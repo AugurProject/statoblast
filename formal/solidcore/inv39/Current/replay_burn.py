@@ -17,6 +17,7 @@ TRANSFER_ENTRY = 'Rep039TransferProved'
 DELEGATE_ENTRY = 'Rep039DelegateProved'
 APPROVAL_ENTRY = 'Rep039ApprovalProved'
 ALLOWANCE_HISTORY_ENTRY = 'Rep039AllowanceHistoryProved'
+TOKEN_HISTORY_ENTRY = 'Rep039TokenHistoryProved'
 SOLIDCORE_REVISION = 'e35dfa436c3855f16a9ed15d251ec5c640dd4399'
 # Namespace-normalized outputs from pinned main 4e35331bcc, solc0.8.39 and Core e35dfa436c.
 MODEL_INPUTS = {
@@ -108,11 +109,14 @@ def main(argv=None):
     parser.add_argument('--with-delegate', action='store_true', help='Also replay current delegated transfer and allowance semantics')
     parser.add_argument('--with-approval', action='store_true', help='Also replay current public approval framing and approval histories')
     parser.add_argument('--with-allowance-history', action='store_true', help='Also replay current interleaved approval/delegated histories from initial storage invariants')
+    parser.add_argument('--with-token-history', action='store_true', help='Also replay current five-method token histories and their derived mint budget')
     args = parser.parse_args(argv)
     if not args.dry_run and args.solidcore is None:
         parser.error('solidcore is required unless --dry-run is set')
     entry = ENTRY
-    if args.with_allowance_history:
+    if args.with_token_history:
+        entry = TOKEN_HISTORY_ENTRY
+    elif args.with_allowance_history:
         entry = ALLOWANCE_HISTORY_ENTRY
     elif args.with_approval:
         entry = APPROVAL_ENTRY

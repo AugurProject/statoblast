@@ -142,3 +142,14 @@ boundaries. Successful mint/burn/ordinary-transfer/signature/init interleaving,
 complete abstract allowance-map history and coordinator/world correspondence
 remain open. Earlier roots and counterexamples are unchanged; coverage stays
 **52/74**.
+
+Current REP [five-method histories](../inv39/Current/TOKEN_HISTORY.md) now
+interleave actual public mint, burn, ordinary transfer, approval, delegated
+transfer and observed reverted calls. Source-derived normalized writes lift
+one initial physical ledger/storage invariant through all prefixes, deriving
+intermediate allowance bounds, bounded supply and the exact existing mint
+budget. Burns still do not replenish unused capacity. Five mixed-method
+cases retain all earlier roots, guards and counterexamples. Per-call owner
+conditions remain explicit; signatures, initialization, canonical lifecycle,
+complete abstract allowance-map history and coordinator/world correspondence
+remain open. Coverage stays **52/74**.
