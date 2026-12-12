@@ -94,8 +94,9 @@ the prior rejection cases and check additive closure/CLI precedence.
 Recursive axiom audits retain the existing standard/native-decision
 allowlist.
 
-The two ERC-3009 signed-transfer entrypoints, general cryptographic arguments,
-initialization, canonical lifecycle, complete abstract allowance/authorization
+The later [signed-transfer/nine-method refinement](SIGNED.md) adds both
+ERC-3009 signed-transfer entrypoints and used-flag refusal through their
+complete wrappers. General cryptographic arguments, initialization, canonical lifecycle, complete abstract allowance/authorization
 maps and coordinator/world correspondence remain open. No entire UNI claim
 is added; coverage remains **52/74**. Existing pins, tests, counterexamples and
 proof statements are unchanged.

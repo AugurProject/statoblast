@@ -68,8 +68,11 @@ are included.
 The later [cancellation/history refinement](CANCELLATION.md) adds signed
 cancellation, adjacent cancellation refusal and seven-method histories.
 
+The later [signed-transfer/nine-method refinement](SIGNED.md) adds both
+ERC-3009 signed-transfer entrypoints and their history composition.
+
 This is a conditional token-history component. General cryptographic replay
-or unforgeability arguments, ERC-3009 signed transfers,
+or unforgeability arguments,
 initialization, canonical lifecycle, abstract allowance-map history and
 coordinator/world correspondence remain open. No entire UNI claim is added;
 coverage remains **52/74**. Source pins and existing counterexamples remain

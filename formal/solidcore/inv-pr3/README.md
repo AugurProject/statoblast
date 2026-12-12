@@ -209,3 +209,18 @@ Twelve actual selector and two mixed-signature traces retain every earlier
 case. The ERC-3009 signed-transfer entrypoints, general cryptographic arguments,
 initialization and canonical lifecycle/world correspondence remain open;
 coverage stays **52/74**.
+
+Current REP [signed transfers and nine-method histories](../inv39/Current/SIGNED.md)
+now bind both complete ERC-3009 transfer entrypoints through their actual
+private helper, wrappers, signature library and framed token movement.
+Normal source execution derives funded physical debit, the ledger move,
+unchanged supply cap and well-formed storage/transient maps under the earlier
+premises. Used-flag refusal follows through both public wrappers and excludes
+a normal signed transfer immediately after cancellation of that key.
+A nine-method history derives every prefix's ledger/maps, word bounds,
+accounting fold and mint budget from one initial state and explicit footprints,
+retaining per-call mint/burn authorization. Twenty-four real-signature selector
+and three mixed traces preserve every earlier case, including valid-signature
+failures after flag storage/event emission. General cryptographic arguments,
+initialization and canonical lifecycle/world correspondence remain open;
+coverage stays **52/74**.

@@ -61,8 +61,11 @@ rejection cases and check additive closure/CLI precedence. Recursive axiom
 audits allow only the existing standard axioms and checked native Boolean
 decisions.
 
+The later [signed-transfer/nine-method refinement](SIGNED.md) also covers
+both ERC-3009 transfer entrypoints and their history composition.
+
 General cryptographic unforgeability/replay
-arguments, signed-transfer methods, initialization, canonical
+arguments, initialization, canonical
 lifecycle, complete abstract allowance-map history and coordinator/world
 correspondence remain open. No entire UNI-03/06/08/09 claim is added;
 coverage stays **52/74**. Existing pins, tests, counterexamples and earlier

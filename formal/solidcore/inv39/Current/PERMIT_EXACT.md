@@ -55,13 +55,16 @@ rejection cases and check additive closure/CLI precedence. Recursive axiom
 audits retain only the existing standard axioms and checked native Boolean
 decisions.
 
+The later [signed-transfer/nine-method refinement](SIGNED.md) additionally
+covers both ERC-3009 transfer entrypoints and their history composition.
+
 The [map-preservation refinement](PERMIT_WF.md) now carries well-formed
 storage and transient maps through permit. The [six-method history](PERMIT_HISTORY.md)
 now derives prefix invariants through interleaved permits and token methods.
 The [cancellation/history refinement](CANCELLATION.md) additionally covers
 signed cancellation and adjacent cancellation refusal. General cryptographic
 unforgeability/replay arguments,
-signed-transfer methods, initialization, canonical lifecycle,
+initialization, canonical lifecycle,
 complete abstract allowance-map history and coordinator/world correspondence
 remain open. No entire UNI-03/06/08/09 claim is added; coverage stays **52/74**.
 Existing pins, tests, counterexamples and earlier proof statements are unchanged.

@@ -105,7 +105,9 @@ class ReplayTests(unittest.TestCase):
                                 (['--with-permit-history'], 'Rep039PermitHistoryProved'),
                                 (['--with-permit-wf', '--with-permit-history'], 'Rep039PermitHistoryProved'),
                                 (['--with-cancellation-history'], 'Rep039CancellationHistoryProved'),
-                                (['--with-permit-history', '--with-cancellation-history'], 'Rep039CancellationHistoryProved')]:
+                                (['--with-permit-history', '--with-cancellation-history'], 'Rep039CancellationHistoryProved'),
+                                (['--with-signed-history'], 'Rep039SignedHistoryProved'),
+                                (['--with-cancellation-history', '--with-signed-history'], 'Rep039SignedHistoryProved')]:
             with self.subTest(flags=flags), patch.object(replay, 'replay') as run:
                 replay.main(['models', 'core', *flags])
                 self.assertEqual(run.call_args.kwargs['entry'], expected)
@@ -178,6 +180,13 @@ class ReplayTests(unittest.TestCase):
         self.write('Rep039CancellationHistoryProved', 'import Rep039PermitHistoryProved\n', current=True)
         order = replay.stage(self.models, self.work, self.proofs, self.current, entry='Rep039CancellationHistoryProved')
         self.assertEqual(order, ['Inv39Generated', 'Inv39Base', 'Rep039PermitHistoryProved', 'Rep039CancellationHistoryProved'])
+        self.assertFalse((self.work / 'Rep039BurnProved.lean').exists())
+
+    def test_optional_signed_history_root_selects_combined_closure(self):
+        self.write('Rep039CancellationHistoryProved', 'import Inv39Base\n', current=True)
+        self.write('Rep039SignedHistoryProved', 'import Rep039CancellationHistoryProved\n', current=True)
+        order = replay.stage(self.models, self.work, self.proofs, self.current, entry='Rep039SignedHistoryProved')
+        self.assertEqual(order, ['Inv39Generated', 'Inv39Base', 'Rep039CancellationHistoryProved', 'Rep039SignedHistoryProved'])
         self.assertFalse((self.work / 'Rep039BurnProved.lean').exists())
 
     def test_mutated_model_rejected_before_staging(self):

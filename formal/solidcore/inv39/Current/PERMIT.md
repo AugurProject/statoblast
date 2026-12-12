@@ -77,7 +77,8 @@ The [map-preservation refinement](PERMIT_WF.md) also derives well-formed
 storage and transient maps through permit. The [six-method history](PERMIT_HISTORY.md)
 now interleaves normal permits with the five methods. The
 [cancellation/history refinement](CANCELLATION.md) adds signed cancellation.
-Signed-transfer methods, initialization,
+The [signed-transfer/nine-method refinement](SIGNED.md) adds both ERC-3009
+transfer methods. General cryptographic arguments, initialization,
 canonical lifecycle, complete abstract allowance-map history and
 coordinator/world correspondence remain open.
 No entire UNI-03/06/08/09 claim is added; coverage remains **52/74**. Existing
