@@ -175,3 +175,12 @@ nonce-expression boundary cases retain all earlier real-signature selector
 and mixed-history cases. Map well-formedness through permit, permit/history
 interleaving and canonical lifecycle/world correspondence remain open;
 coverage stays **52/74**.
+
+Current REP [permit map preservation](../inv39/Current/PERMIT_WF.md) now
+carries well-formed storage and transient maps through the actual nonce,
+signature/precompile and approval execution. A combined public result
+retains exact ordered writes and derives all post-state word-read bounds
+from the unchanged initial premises. Five transient-sentinel selector cases
+retain all earlier roots and counters. Permits are not yet interleaved into
+the five-method history; canonical lifecycle/world correspondence remains
+open and coverage stays **52/74**.

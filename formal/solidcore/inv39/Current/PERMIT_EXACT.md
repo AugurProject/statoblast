@@ -55,8 +55,9 @@ rejection cases and check additive closure/CLI precedence. Recursive axiom
 audits retain only the existing standard axioms and checked native Boolean
 decisions.
 
-Preservation of well-formed maps through permit, permit/token-history
-interleaving, general cryptographic unforgeability/replay arguments,
+The [map-preservation refinement](PERMIT_WF.md) now carries well-formed
+storage and transient maps through permit. Permit/token-history interleaving,
+general cryptographic unforgeability/replay arguments,
 signed-transfer/cancellation methods, initialization, canonical lifecycle,
 complete abstract allowance-map history and coordinator/world correspondence
 remain open. No entire UNI-03/06/08/09 claim is added; coverage stays **52/74**.
