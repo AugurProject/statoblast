@@ -71,9 +71,11 @@ rejection cases and check additive closure/CLI precedence. Recursive axiom
 audits allow only the existing standard axioms and checked native Boolean
 decisions.
 
-The exact general nonce increment, preservation of well-formed maps through
-permit, interleaving permits with the five-method history, signed-transfer and
-cancellation methods, initialization, canonical lifecycle, complete abstract
-allowance-map history and coordinator/world correspondence remain open.
+The [additive exact-nonce refinement](PERMIT_EXACT.md) now strengthens this
+root's existential write result and derives the checked-mode nonce increment.
+Preservation of well-formed maps through permit, interleaving permits with the
+five-method history, signed-transfer and cancellation methods, initialization,
+canonical lifecycle, complete abstract allowance-map history and
+coordinator/world correspondence remain open.
 No entire UNI-03/06/08/09 claim is added; coverage remains **52/74**. Existing
 pins, tests, counterexamples and earlier proof statements are unchanged.

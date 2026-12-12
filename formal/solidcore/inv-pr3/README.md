@@ -164,3 +164,14 @@ all earlier current REP roots. The exact general nonce increment, map
 well-formedness through permit, permit/token-history interleaving and
 canonical lifecycle/world correspondence remain open; coverage stays
 **52/74**. Historical statements, pins, tests and counterexamples are unchanged.
+
+Current REP [exact permit nonce refinement](../inv39/Current/PERMIT_EXACT.md)
+now derives the ordered `old + 1` nonce write from the actual increment and
+complete public call, with normalization handling both interpreter modes.
+Successful checked execution derives its no-overflow bound; explicit
+nonce/allowance key separation derives the unwrapped physical nonce read.
+The stronger result implies the unchanged existential-write theorem. Six
+nonce-expression boundary cases retain all earlier real-signature selector
+and mixed-history cases. Map well-formedness through permit, permit/history
+interleaving and canonical lifecycle/world correspondence remain open;
+coverage stays **52/74**.
