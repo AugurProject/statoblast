@@ -74,8 +74,9 @@ decisions.
 The [additive exact-nonce refinement](PERMIT_EXACT.md) now strengthens this
 root's existential write result and derives the checked-mode nonce increment.
 The [map-preservation refinement](PERMIT_WF.md) also derives well-formed
-storage and transient maps through permit. Interleaving permits with the
-five-method history, signed-transfer and cancellation methods, initialization,
+storage and transient maps through permit. The [six-method history](PERMIT_HISTORY.md)
+now interleaves normal permits with the five methods. Signed-transfer and
+cancellation methods, initialization,
 canonical lifecycle, complete abstract allowance-map history and
 coordinator/world correspondence remain open.
 No entire UNI-03/06/08/09 claim is added; coverage remains **52/74**. Existing

@@ -28,9 +28,9 @@ bounds for all reads from both maps. The original well-formedness premises
 remain necessary to the existing echo/readback proof and are retained; they
 are not replaced with separately supplied post-state invariants.
 
-This completes a preservation component needed for a larger history. It does
-not yet add normal permits to the five-method history or derive transient
-preservation for every other normal token method. The storage effects retain
+This completes a preservation component used by the later
+[six-method history](PERMIT_HISTORY.md). That additive root also derives
+transient preservation for the other five normal token methods. The storage effects retain
 ordered writes and explicit key separation for framed account/supply/nonce
 reads, without asserting arbitrary hash injectivity.
 
@@ -59,7 +59,7 @@ rejection cases and check additive closure/CLI precedence. Recursive axiom
 audits allow only the existing standard axioms and checked native Boolean
 decisions.
 
-Permit/token-history interleaving, general cryptographic unforgeability/replay
+General cryptographic unforgeability/replay
 arguments, signed-transfer/cancellation methods, initialization, canonical
 lifecycle, complete abstract allowance-map history and coordinator/world
 correspondence remain open. No entire UNI-03/06/08/09 claim is added;

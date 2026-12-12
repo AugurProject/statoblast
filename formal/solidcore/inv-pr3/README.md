@@ -181,6 +181,18 @@ carries well-formed storage and transient maps through the actual nonce,
 signature/precompile and approval execution. A combined public result
 retains exact ordered writes and derives all post-state word-read bounds
 from the unchanged initial premises. Five transient-sentinel selector cases
-retain all earlier roots and counters. Permits are not yet interleaved into
-the five-method history; canonical lifecycle/world correspondence remains
+retain all earlier roots and counters. The later six-method history below
+adds permit interleaving; canonical lifecycle/world correspondence remains
 open and coverage stays **52/74**.
+
+Current REP [six-method histories](../inv39/Current/PERMIT_HISTORY.md) now
+interleave actual permits with mint, burn, transfer, approve and transferFrom.
+Fresh additive helpers preserve transient storage through the five methods;
+one initial ledger, solvent word-sized cap and well-formed storage/transient
+maps derive all prefix readiness, exact accounting folds and mint budget.
+Per-call authorization and finite allowance/nonce footprint separation remain
+explicit; no intermediate readback or map-invariant witness is added.
+Four actual real-signature mixed traces preserve all prior cases, including
+replay, expiry, charged-prefix rollback, maximum allowance and a transient
+sentinel. Other signed methods, initialization and canonical lifecycle/world
+correspondence remain open; coverage stays **52/74**.

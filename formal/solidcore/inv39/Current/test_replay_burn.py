@@ -101,7 +101,9 @@ class ReplayTests(unittest.TestCase):
                                 (['--with-permit-exact'], 'Rep039PermitExactProved'),
                                 (['--with-permit', '--with-permit-exact'], 'Rep039PermitExactProved'),
                                 (['--with-permit-wf'], 'Rep039PermitWfProved'),
-                                (['--with-permit-exact', '--with-permit-wf'], 'Rep039PermitWfProved')]:
+                                (['--with-permit-exact', '--with-permit-wf'], 'Rep039PermitWfProved'),
+                                (['--with-permit-history'], 'Rep039PermitHistoryProved'),
+                                (['--with-permit-wf', '--with-permit-history'], 'Rep039PermitHistoryProved')]:
             with self.subTest(flags=flags), patch.object(replay, 'replay') as run:
                 replay.main(['models', 'core', *flags])
                 self.assertEqual(run.call_args.kwargs['entry'], expected)
@@ -160,6 +162,13 @@ class ReplayTests(unittest.TestCase):
         self.write('Rep039PermitWfProved', 'import Rep039PermitExactProved\n', current=True)
         order = replay.stage(self.models, self.work, self.proofs, self.current, entry='Rep039PermitWfProved')
         self.assertEqual(order, ['Inv39Generated', 'Inv39Base', 'Rep039PermitExactProved', 'Rep039PermitWfProved'])
+        self.assertFalse((self.work / 'Rep039BurnProved.lean').exists())
+
+    def test_optional_permit_history_root_selects_combined_closure(self):
+        self.write('Rep039PermitWfProved', 'import Inv39Base\n', current=True)
+        self.write('Rep039PermitHistoryProved', 'import Rep039PermitWfProved\n', current=True)
+        order = replay.stage(self.models, self.work, self.proofs, self.current, entry='Rep039PermitHistoryProved')
+        self.assertEqual(order, ['Inv39Generated', 'Inv39Base', 'Rep039PermitWfProved', 'Rep039PermitHistoryProved'])
         self.assertFalse((self.work / 'Rep039BurnProved.lean').exists())
 
     def test_mutated_model_rejected_before_staging(self):
