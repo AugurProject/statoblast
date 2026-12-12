@@ -30,7 +30,9 @@ are not replaced with separately supplied post-state invariants.
 
 This completes a preservation component used by the later
 [six-method history](PERMIT_HISTORY.md). That additive root also derives
-transient preservation for the other five normal token methods. The storage effects retain
+transient preservation for the other five normal token methods. The later
+[cancellation/history refinement](CANCELLATION.md) adds signed cancellation
+and its composition with those methods. The storage effects retain
 ordered writes and explicit key separation for framed account/supply/nonce
 reads, without asserting arbitrary hash injectivity.
 
@@ -60,7 +62,7 @@ audits allow only the existing standard axioms and checked native Boolean
 decisions.
 
 General cryptographic unforgeability/replay
-arguments, signed-transfer/cancellation methods, initialization, canonical
+arguments, signed-transfer methods, initialization, canonical
 lifecycle, complete abstract allowance-map history and coordinator/world
 correspondence remain open. No entire UNI-03/06/08/09 claim is added;
 coverage stays **52/74**. Existing pins, tests, counterexamples and earlier

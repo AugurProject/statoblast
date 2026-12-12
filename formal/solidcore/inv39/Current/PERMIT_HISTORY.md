@@ -65,8 +65,11 @@ axiom audits retain the existing standard/native-decision allowlist. Seventy
 selector cases, thirty mixed-history groups and six nonce-expression cases
 are included.
 
+The later [cancellation/history refinement](CANCELLATION.md) adds signed
+cancellation, adjacent cancellation refusal and seven-method histories.
+
 This is a conditional token-history component. General cryptographic replay
-or unforgeability arguments, ERC-3009 signed transfers and cancellation,
+or unforgeability arguments, ERC-3009 signed transfers,
 initialization, canonical lifecycle, abstract allowance-map history and
 coordinator/world correspondence remain open. No entire UNI claim is added;
 coverage remains **52/74**. Source pins and existing counterexamples remain

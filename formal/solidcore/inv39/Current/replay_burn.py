@@ -22,6 +22,7 @@ PERMIT_ENTRY = 'Rep039PermitProved'
 PERMIT_EXACT_ENTRY = 'Rep039PermitExactProved'
 PERMIT_WF_ENTRY = 'Rep039PermitWfProved'
 PERMIT_HISTORY_ENTRY = 'Rep039PermitHistoryProved'
+CANCELLATION_HISTORY_ENTRY = 'Rep039CancellationHistoryProved'
 SOLIDCORE_REVISION = 'e35dfa436c3855f16a9ed15d251ec5c640dd4399'
 # Namespace-normalized outputs from pinned main 4e35331bcc, solc0.8.39 and Core e35dfa436c.
 MODEL_INPUTS = {
@@ -118,11 +119,14 @@ def main(argv=None):
     parser.add_argument('--with-permit-exact', action='store_true', help='Also replay the exact current permit nonce update and derived checked-mode bound')
     parser.add_argument('--with-permit-wf', action='store_true', help='Also replay current permit storage/transient well-formedness preservation')
     parser.add_argument('--with-permit-history', action='store_true', help='Also replay current six-method histories with derived physical/transient prefix invariants')
+    parser.add_argument('--with-cancellation-history', action='store_true', help='Also replay current cancellation framing and seven-method token histories')
     args = parser.parse_args(argv)
     if not args.dry_run and args.solidcore is None:
         parser.error('solidcore is required unless --dry-run is set')
     entry = ENTRY
-    if args.with_permit_history:
+    if args.with_cancellation_history:
+        entry = CANCELLATION_HISTORY_ENTRY
+    elif args.with_permit_history:
         entry = PERMIT_HISTORY_ENTRY
     elif args.with_permit_wf:
         entry = PERMIT_WF_ENTRY

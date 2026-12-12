@@ -196,3 +196,16 @@ Four actual real-signature mixed traces preserve all prior cases, including
 replay, expiry, charged-prefix rollback, maximum allowance and a transient
 sentinel. Other signed methods, initialization and canonical lifecycle/world
 correspondence remain open; coverage stays **52/74**.
+
+Current REP [cancellation and seven-method histories](../inv39/Current/CANCELLATION.md)
+now bind the complete public cancellation call to its exact used-flag write,
+explicit physical-ledger/supply framing and derived map well-formedness.
+The used-flag guard rules out a second normal adjacent cancellation of the
+same key, deriving the second call's map readiness from the first call.
+A seven-method history embeds the earlier histories and derives all prefix
+ledger/map invariants, accounting folds and mint budget from one initial
+state plus explicit allowance/nonce/flag footprints and per-call authorization.
+Twelve actual selector and two mixed-signature traces retain every earlier
+case. The ERC-3009 signed-transfer entrypoints, general cryptographic arguments,
+initialization and canonical lifecycle/world correspondence remain open;
+coverage stays **52/74**.
