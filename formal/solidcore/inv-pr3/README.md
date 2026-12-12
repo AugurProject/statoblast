@@ -153,3 +153,14 @@ cases retain all earlier roots, guards and counterexamples. Per-call owner
 conditions remain explicit; signatures, initialization, canonical lifecycle,
 complete abstract allowance-map history and coordinator/world correspondence
 remain open. Coverage stays **52/74**.
+
+Current REP [public permit framing](../inv39/Current/PERMIT.md) now follows
+the complete named/selector call through nonce access, actual signature
+helpers/precompile and approval. It retains the historical ordered-write
+result with an existential nonce value, and derives unchanged physical books
+and both supply words under explicit nonce/allowance-key separation from
+accounting storage. Eleven real `Reputation`-domain signature cases retain
+all earlier current REP roots. The exact general nonce increment, map
+well-formedness through permit, permit/token-history interleaving and
+canonical lifecycle/world correspondence remain open; coverage stays
+**52/74**. Historical statements, pins, tests and counterexamples are unchanged.

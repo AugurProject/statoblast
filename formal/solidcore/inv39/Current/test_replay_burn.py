@@ -95,7 +95,9 @@ class ReplayTests(unittest.TestCase):
                                 (['--with-allowance-history'], 'Rep039AllowanceHistoryProved'),
                                 (['--with-approval', '--with-allowance-history'], 'Rep039AllowanceHistoryProved'),
                                 (['--with-token-history'], 'Rep039TokenHistoryProved'),
-                                (['--with-allowance-history', '--with-token-history'], 'Rep039TokenHistoryProved')]:
+                                (['--with-allowance-history', '--with-token-history'], 'Rep039TokenHistoryProved'),
+                                (['--with-permit'], 'Rep039PermitProved'),
+                                (['--with-token-history', '--with-permit'], 'Rep039PermitProved')]:
             with self.subTest(flags=flags), patch.object(replay, 'replay') as run:
                 replay.main(['models', 'core', *flags])
                 self.assertEqual(run.call_args.kwargs['entry'], expected)
@@ -133,6 +135,13 @@ class ReplayTests(unittest.TestCase):
         self.write('Rep039TokenHistoryProved', 'import Rep039AllowanceHistoryProved\n', current=True)
         order = replay.stage(self.models, self.work, self.proofs, self.current, entry='Rep039TokenHistoryProved')
         self.assertEqual(order, ['Inv39Generated', 'Inv39Base', 'Rep039AllowanceHistoryProved', 'Rep039TokenHistoryProved'])
+        self.assertFalse((self.work / 'Rep039BurnProved.lean').exists())
+
+    def test_optional_permit_root_selects_combined_closure(self):
+        self.write('Rep039TokenHistoryProved', 'import Inv39Base\n', current=True)
+        self.write('Rep039PermitProved', 'import Rep039TokenHistoryProved\n', current=True)
+        order = replay.stage(self.models, self.work, self.proofs, self.current, entry='Rep039PermitProved')
+        self.assertEqual(order, ['Inv39Generated', 'Inv39Base', 'Rep039TokenHistoryProved', 'Rep039PermitProved'])
         self.assertFalse((self.work / 'Rep039BurnProved.lean').exists())
 
     def test_mutated_model_rejected_before_staging(self):
