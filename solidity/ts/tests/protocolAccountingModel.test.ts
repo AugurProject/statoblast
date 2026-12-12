@@ -1,0 +1,265 @@
+import { readOwnerCollateral } from '../testSupport/capitalLens'
+import { describe, expect, test } from 'bun:test'
+import { statoblast_questions_QuestionLedger_QuestionLedger as ledger, statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capital, statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auction } from '../types/contractArtifact'
+import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
+import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
+import { getChildUniverseId } from '../testSupport/simulator/utils/utilities'
+import { BURN_ADDRESS, DAY } from '../testSupport/simulator/utils/constants'
+import { addressString } from '../testSupport/simulator/utils/bigint'
+import { BRANCH_GAS, createE2E, NO, OUTCOMES, YES } from './auditE2EHarness'
+import { accountingModel } from './protocolAccountingModel'
+import { repairAuctionControls } from './statoblast/securityPoolCollateralRepairAuctionFixture'
+import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
+
+test('the model rejects duplicate commitments and separates source recovery from child redemption', () => {
+	const model = accountingModel(0n, 1n)
+	model.underwrite('a', 100n, 2n)
+	model.underwrite('b', 100n, 1n)
+	model.mint(9n, 11n)
+	expect(() =>
+		model.fork(
+			0n,
+			new Map([
+				[1n, ['a']],
+				[2n, ['a']],
+			]),
+		),
+	).toThrow('Missing accounting entry')
+	model.fork(0n, new Map([[1n, ['a']]]))
+	expect(() => model.redeem(0n, 9n, 1n)).toThrow('Frozen book')
+	expect(model.recover(0n, 9n, 5n)).toBe(1n)
+	expect(model.recover(0n, 9n, 6n)).toBe(3n)
+	expect(() => model.recover(0n, 9n, 1n)).toThrow('Claim exceeds entitlement')
+	expect(model.redeem(1n, 9n, 11n)).toBe(7n)
+	expect(() => model.redeem(1n, 9n, 1n)).toThrow('Claim exceeds entitlement')
+	expect(model.custody()).toEqual({ settlement: 0n, coordinator: 0n, fees: 1n, traderDelta: -1n })
+})
+
+describe('Protocol accounting across Zoltar and Statoblast', () => {
+	const fee = unit / 1000n
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeAttoEth: fee })
+	const chain = createE2E(fixture)
+	for (const seed of [17n, 42n])
+		test(`two questions, repair, sibling migrations and staggered claims (seed ${seed})`, async () => {
+			let state = seed
+			const draw = (limit: bigint) => {
+				state = (state * 48271n) % 2147483647n
+				return state % limit
+			}
+			const { genesisUniverse: root, questionId: first } = fixture.base
+			const questions = [first, fixture.secondQuestionId]
+			const owner = fixture.owner()
+			const trader = fixture.other()
+			const idle = chain.account(2)
+			const bidder = chain.account(3)
+			const late = chain.account(4)
+			const forker = chain.account(6)
+			const coordinator = await chain.coordinator()
+			const settlement = await chain.settlement()
+			const initialCash = await chain.cash(trader.account.address)
+			const model = accountingModel(root, fee)
+			const reconcile = async () => {
+				const expected = model.custody()
+				expect(await chain.cash(settlement)).toBe(expected.settlement)
+				expect(await chain.cash(coordinator.address)).toBe(expected.coordinator)
+				expect((await chain.cash(trader.account.address)) - initialCash).toBe(expected.traderDelta)
+			}
+			const verifyBook = async (id: bigint) => {
+				const address = await chain.capital(id)
+				const { rep, commitment } = model.capital(id)
+				expect(await chain.rep(id, address)).toBe(rep)
+				expect((await owner.readContract({ abi: capital.abi, address, functionName: 'totals' })).slice(0, 2)).toEqual([rep, commitment])
+				expect((await chain.bookTotals(id))[0]).toBe(model.cash(id))
+				await reconcile()
+			}
+			const redeem = async (id: bigint, q: bigint, amount: bigint) => {
+				const address = await chain.poolOf(q, id)
+				await writeContractAndWait(trader, () => trader.writeContract({ abi: ledger.abi, address, functionName: 'redeemCompleteSet', args: [amount], gas: BRANCH_GAS }))
+				model.redeem(id, q, amount)
+				for (const outcome of OUTCOMES) expect(await chain.shareBalance(trader.account.address, id, outcome, q)).toBe(model.shares(id, q))
+				await verifyBook(id)
+			}
+			const migrate = async (source: bigint, targets: number[]) => {
+				const rep = model.capital(source).rep
+				const ids = targets.map(outcome => getChildUniverseId(source, outcome))
+				expect(await chain.rep(source, await chain.capital(source))).toBe(0n)
+				expect(await owner.readContract({ ...chain.zoltar(), functionName: 'getMigrationRepBalanceAttoRep', args: [coordinator.address, source] })).toBe(rep)
+				expect(await owner.readContract({ ...chain.zoltar(), functionName: 'getChildMigrationRepAmountsAttoRep', args: [coordinator.address, source, ids] })).toEqual(ids.map(() => rep))
+				for (const q of questions) {
+					for (const id of ids) await chain.materialize(await chain.poolOf(q, source), id)
+					for (const outcome of OUTCOMES) {
+						await chain.migrateShares(trader, source, outcome, targets, q)
+						await expect(trader.simulateContract({ ...chain.shares(q), functionName: 'migrate', args: [source * 256n + BigInt(outcome), targets.map(BigInt)] })).rejects.toThrow('ShareToken has no new shares to migrate')
+						for (const id of ids) expect(await chain.shareBalance(trader.account.address, id, outcome, q)).toBe(model.shares(id, q))
+					}
+				}
+				for (const id of ids) await verifyBook(id)
+			}
+			const freeze = async (id: bigint) => {
+				const initiator = id === root ? owner : forker
+				const supply = await chain.supply(id)
+				const divisor = await owner.readContract({ ...chain.zoltar(), functionName: 'forkThresholdDivisor' })
+				const burn = await owner.readContract({ ...chain.zoltar(), functionName: 'forkBurnDivisor' })
+				const threshold = (supply + divisor - 1n) / divisor
+				await chain.forkOn(initiator, id, await chain.unrelatedQuestion(`Accounting fork ${id}`))
+				await chain.freeze(id)
+				expect(await chain.supply(id)).toBe(supply - threshold)
+				expect(await owner.readContract({ ...chain.zoltar(), functionName: 'getMigrationRepBalanceAttoRep', args: [initiator.account.address, id] })).toBe(threshold - threshold / burn)
+				return supply - threshold / burn
+			}
+			await fixture.prepare()
+			await fixture.deposit(1000n * unit, idle)
+			await fixture.authorize(200n * unit, idle)
+			for (const provider of [owner, idle]) model.underwrite(provider.account.address, 1000n * unit, 200n * unit)
+			const extra = draw(unit) + 1n
+			const split = (6n + draw(8n)) * unit
+			for (const [q, amount] of [
+				[first, split + extra],
+				[fixture.secondQuestionId, 20n * unit + 2n - split],
+			] as const) {
+				await fixture.mint(amount, q)
+				model.mint(q, amount)
+				await verifyBook(root)
+			}
+			await redeem(root, first, extra)
+			const burnAddress = addressString(BURN_ADDRESS)
+			const beforeBurn = await chain.cash(burnAddress)
+			expect(await chain.cash(fixture.capitalLedger)).toBe(model.custody().fees)
+			const childSupply = await freeze(root)
+			await chain.choose(owner, root, YES)
+			const child = await chain.startBranch(root, YES)
+			model.fork(root, new Map([[child, [owner.account.address]]]))
+			const controls = await repairAuctionControls(fixture, { forks: coordinator.address, parent: root, outcome: YES, deadline: await owner.readContract({ ...coordinator, functionName: 'getForkRecapitalizationDeadline', args: [root] }) })
+			const inventory = model.capital(root).rep - model.capital(child).rep
+			expect(await chain.rep(child, coordinator.address)).toBe(inventory)
+			await controls.report()
+			await controls.open()
+			// Both seeds leave a deficit of 10 ETH + 1 wei, split over ten lots.
+			const lot = unit + 1n
+			expect(await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'lotAttoEth' })).toBe(lot)
+			const bids = []
+			for (const [sender, lots, limit] of [
+				[bidder, 3n + draw(3n), 10n * unit],
+				[late, seed % 2n === 0n ? 8n : 2n, 12n * unit],
+			] as const) {
+				await wrapWeth(sender, 20n * unit)
+				const before = await chain.cash(sender.account.address)
+				const { id } = await controls.bid(sender, lots, limit)
+				bids.push({ sender, owner: sender.account.address, id, lots, limit, before })
+			}
+			expect(await chain.cash(controls.auction)).toBe(bids.reduce((total, bid) => total + bid.lots * lot, 0n))
+			await controls.closingQuote()
+			// Both asks exceed the conservative floor for the unit quote.
+			const result = model.repair(child, inventory, lot, 0n, bids)
+			const beforeClose = await chain.cash(burnAddress)
+			await controls.finalize()
+			expect((await chain.cash(burnAddress)) - beforeClose).toBe(result.surplus)
+			expect(await chain.supply(child)).toBe(childSupply - result.burned)
+			expect(await chain.rep(child, coordinator.address)).toBe(0n)
+			expect((await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'clearing' })).slice(2, 4)).toEqual([result.gross, result.sold])
+			for (const bid of bids) {
+				const filled = result.fills.get(bid.owner) ?? 0n
+				if (filled < bid.lots) await writeContractAndWait(bid.sender, () => bid.sender.writeContract({ abi: auction.abi, address: controls.auction, functionName: 'refundBid', args: [bid.id, bid.owner] }))
+				expect(await chain.cash(bid.owner)).toBe(bid.before - filled * lot)
+			}
+			expect(await chain.cash(controls.auction)).toBe(0n)
+			await migrate(root, [YES])
+			await chain.migrateWalletRep(forker, root, 700000n * unit, [YES])
+			const grandSupply = await freeze(child)
+			await chain.choose(owner, child, YES)
+			for (const bid of bids) {
+				await writeContractAndWait(owner, () => owner.writeContract({ abi: capital.abi, address: controls.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
+				if (bid.owner === bidder.account.address) await chain.choose(bidder, child, NO)
+			}
+			const left = await chain.activateBranch(child, YES)
+			const right = await chain.activateBranch(child, NO)
+			model.fork(
+				child,
+				new Map([
+					[left, [owner.account.address]],
+					[right, [bidder.account.address]],
+				]),
+			)
+			for (const id of [left, right]) expect(await chain.supply(id)).toBe(grandSupply - model.capital(child).rep + model.capital(id).rep)
+			await migrate(child, [YES, NO])
+			for (const id of [left, right]) {
+				const address = await chain.capital(id)
+				for (const provider of [owner, idle, bidder, late]) {
+					const holder = provider.account.address
+					const { rep, commitment } = model.position(id, holder)
+					expect((await readOwnerCollateral(owner, address, holder)).slice(0, 2)).toEqual([rep, commitment])
+				}
+			}
+			if (draw(2n)) questions.reverse()
+			for (const q of questions) {
+				const amount = model.shares(root, q)
+				const part = draw(amount - 1n) + 1n
+				for (const source of [root, child]) {
+					const recover = (shares: bigint) => writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [source, q, shares], gas: BRANCH_GAS }))
+					for (const shares of [part, amount - part]) {
+						await recover(shares)
+						model.recover(source, q, shares)
+						await reconcile()
+					}
+					await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [source, q, 1n] })).rejects.toThrow('Recovery requires unclaimed complete sets')
+				}
+				for (const id of [left, right]) {
+					await redeem(id, q, part)
+					await redeem(id, q, amount - part)
+				}
+			}
+			expect(model.custody().settlement).toBe(0n)
+			expect(model.custody().coordinator).toBe(0n)
+			let distributed = 0n
+			for (const provider of [owner, idle]) {
+				const address = provider.account.address
+				const before = await chain.cash(address)
+				await writeContractAndWait(provider, () => provider.writeContract({ abi: capital.abi, address: fixture.capitalLedger, functionName: 'claimEarnings', args: [address] }))
+				distributed += (await chain.cash(address)) - before
+			}
+			expect(await chain.cash(fixture.capitalLedger)).toBe(0n)
+			expect(distributed + (await chain.cash(burnAddress)) - beforeBurn).toBe(model.custody().fees + result.surplus)
+		})
+	test('reporter escrow and winning shares settle independently in the same child', async () => {
+		const { genesisUniverse: root, questionId: q, mockWindow, questionData } = fixture.base
+		const owner = fixture.owner()
+		const trader = fixture.other()
+		const source = fixture.poolFor(q).questionLedger
+		const reporters = await chain.reporterLedger()
+		const model = accountingModel(root, fee)
+		await fixture.prepare()
+		model.underwrite(owner.account.address, 1000n * unit, 200n * unit)
+		await fixture.mint(10n * unit)
+		model.mint(q, 10n * unit)
+		await mockWindow.setTime(questionData.endTime + 1n)
+		// With two funded outcomes and one winner deposit below the cap,
+		// the smaller side funds a 60% reward and a 40% burn.
+		const winning = 30000n * unit
+		const losing = 25000n * unit
+		const winner = chain.account(2)
+		expect(await chain.deposit(winner, source, YES, winning)).toBe(winning)
+		expect(await chain.deposit(chain.account(3), source, NO, losing)).toBe(losing)
+		const escrow = winning + losing
+		expect(await chain.rep(root, reporters)).toBe(escrow)
+		const leaves = await chain.lineageLeaves([await chain.gameOf(source)], YES)
+		await chain.forkOn(chain.account(6), root, q)
+		await chain.choose(owner, root, YES)
+		const child = await chain.activateBranch(root, YES)
+		model.fork(root, new Map([[child, [owner.account.address]]]))
+		const { pool, game } = await chain.materialize(source, child)
+		expect(await chain.rep(root, reporters)).toBe(0n)
+		expect(await chain.rep(child, reporters)).toBe(escrow)
+		const supply = await chain.supply(child)
+		const paid = await chain.claimInherited(owner, pool, YES, leaves)
+		expect(paid).toBe(winning + (losing * 3n) / 5n)
+		expect(await chain.rep(child, winner.account.address)).toBe(paid)
+		expect(await chain.supply(child)).toBe(supply - (escrow - paid))
+		expect(await chain.gameBalance(game)).toBe(0n)
+		expect(await chain.rep(child, reporters)).toBe(0n)
+		for (const outcome of OUTCOMES) await chain.migrateShares(trader, root, outcome, [YES])
+		await mockWindow.advanceTime(3n * DAY + 1n)
+		expect(await chain.redeemShares(trader, pool)).toEqual({ cash: model.redeem(child, q, 10n * unit), rep: 0n })
+		expect(await chain.cash(await chain.settlement())).toBe(model.custody().settlement)
+		expect(await chain.redeemShares(trader, pool)).toEqual({ cash: 0n, rep: 0n })
+	})
+})
