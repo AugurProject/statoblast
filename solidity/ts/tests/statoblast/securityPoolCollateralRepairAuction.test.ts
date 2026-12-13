@@ -29,6 +29,20 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 	const prepare = () => prepareSecurityPoolCollateralRepairAuction(fixture)
 	const preview = (context: Awaited<ReturnType<typeof prepare>>) => context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewSettlement' })
 
+	test('the coordinator installs the eleven auction bindings in the client ABI order', async () => {
+		const { owner, child, forks, auction, capital, deadline } = await prepare()
+		const pool = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
+		const collateralToken = await owner.readContract({ ...pool, functionName: 'collateralToken' })
+		const minimumCommitmentAttoEth = await owner.readContract({ ...pool, functionName: 'minimumCommitmentAttoEth' })
+		const securityMultiplierBps = await owner.readContract({ ...pool, functionName: 'statoblastSecurityMultiplierBps' })
+		const shortfallAttoEth = await owner.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'shortfallAttoEth' })
+		const bindings = repairAuctionCloneBindings({ forkAuthority: forks, securityPool: fixture.securityPool, universeId: child, closesAt: deadline, inventoryAttoRep: 1_000n * unit, shortfallAttoEth, capitalLedger: capital, collateralToken, minimumCommitmentAttoEth, securityMultiplierBps })
+		expect((await owner.getCode({ address: auction }))?.toLowerCase()).toBe(boundCloneRuntimeCode(getInfraContractAddresses().securityPoolRepairAuctionImplementation, bindings).toLowerCase())
+		const getters = ['forkAuthority', 'securityPool', 'universeId', 'closesAt', 'inventoryAttoRep', 'shortfallAttoEth', 'capital', 'collateralToken', 'minimumLotAttoEth', 'securityMultiplierBps', 'repGrid'] as const
+		const actual = await Promise.all(getters.map(functionName => owner.readContract({ abi: auctionArtifact.abi, address: auction, functionName })))
+		expect(actual.map(value => BigInt(value))).toEqual(Array.from({ length: 11 }, (_, i) => BigInt(`0x${bindings.slice(2 + 64 * i, 66 + 64 * i)}`)))
+	})
+
 	test('a bounded bid caps the entire deposit and expires independently of the auction', async () => {
 		const context = await prepare()
 		await context.report()
