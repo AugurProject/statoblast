@@ -90,10 +90,11 @@ contract SecurityPoolCapitalLens {
 		result.nextBatch = result.commitmentIndex.nextBatch();
 		result.lastPositionId = result.commitmentIndex.lastPositionId();
 		result.availableMintCapacityAttoEth = SecurityPoolSettlement(host.settlement()).availableMintCapacity(result.universeId);
-		result.forkTime = host.zoltar().getForkTime(result.universeId);
 		ISecurityPoolForkCoordinator coordinator = ISecurityPoolForkCoordinator(host.forkAuthority());
-		result.forkChoiceDeadline = coordinator.getForkChoiceDeadline(result.universeId);
-		result.forkRecapitalizationDeadline = coordinator.getForkRecapitalizationDeadline(result.universeId);
+		ISecurityPoolForkCoordinator.ForkSchedule memory schedule = coordinator.getForkSchedule(result.universeId);
+		result.forkTime = schedule.forkTime;
+		result.forkChoiceDeadline = schedule.choiceDeadline;
+		result.forkRecapitalizationDeadline = schedule.activationDeadline;
 		result.frozen = host.frozen();
 		result.importing = host.importing();
 	}

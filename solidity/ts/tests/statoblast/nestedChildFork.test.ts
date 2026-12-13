@@ -1,3 +1,4 @@
+import { readCapitalPoolState } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { decodeEventLog, encodeFunctionData, getAddress, maxUint256, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -165,8 +166,10 @@ describe('nested child fork during the parent fork phases', () => {
 		// Until A's own branch activates, its fork has no schedule and owners cannot choose yet.
 		const coordinator = await e2e.coordinator()
 		const deadlines = async () => Promise.all([e2e.owner().readContract({ ...coordinator, functionName: 'getForkChoiceDeadline', args: [A] }), e2e.owner().readContract({ ...coordinator, functionName: 'getForkRecapitalizationDeadline', args: [A] })])
+		const childLedger = await e2e.capital(A)
 		const schedule = () => e2e.owner().readContract({ ...coordinator, functionName: 'getForkSchedule', args: [A] })
 		const status = () => e2e.owner().readContract({ ...coordinator, functionName: 'getBranchStatus', args: [A] })
+		expect(await readCapitalPoolState(e2e.owner(), childLedger)).toMatchObject({ forkTime: childForkTime, forkChoiceDeadline: 0n, forkRecapitalizationDeadline: 0n })
 		expect(await schedule()).toMatchObject({ phase: 0n, forkTime: childForkTime, choiceDeadline: 0n, activationDeadline: 0n })
 		expect(await status()).toMatchObject({ stage: 1n, reportingOpen: false })
 		expect(await deadlines()).toEqual([0n, 0n])
@@ -179,6 +182,7 @@ describe('nested child fork during the parent fork phases', () => {
 		const activation = await e2e.activationTime(A)
 		expect(await status()).toMatchObject({ stage: 3n, reportingOpen: false, activatedAt: activation })
 		expect(await schedule()).toMatchObject({ phase: 2n, forkTime: childForkTime, choiceDeadline: activation + 8n * WEEK, activationDeadline: activation + 9n * WEEK })
+		expect(await readCapitalPoolState(e2e.owner(), childLedger)).toMatchObject({ forkTime: childForkTime, forkChoiceDeadline: activation + 8n * WEEK, forkRecapitalizationDeadline: activation + 9n * WEEK })
 		expect(await deadlines()).toEqual([activation + 8n * WEEK, activation + 9n * WEEK])
 		await runChildFork(U0, A)
 	})
