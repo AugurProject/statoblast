@@ -27,6 +27,39 @@ import { settlementOf } from '../../testSupport/securityPoolModules'
 describe('Statoblast: collateral repair auction winners own their lots', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const prepare = () => prepareSecurityPoolCollateralRepairAuction(fixture)
+	const preview = (context: Awaited<ReturnType<typeof prepare>>) => context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewSettlement' })
+
+	test('unopened auctions project a full burn and the entire shortfall even after activation', async () => {
+		const context = await prepare()
+		const sale = await preview(context)
+		expect(sale).toMatchObject({ quoteEligible: false, conservativePrice: 0n, floorAttoRepPerLot: 0n, gross: { filledLots: 0n, raisedAttoEth: 0n, soldAttoRep: 0n }, burnedAttoRep: 1000n * unit, netAttoEth: 0n, surplusAttoEth: 0n, remainingShortfallAttoEth: 5n * unit })
+		await context.finalize()
+		expect(await preview(context)).toEqual(sale)
+	})
+
+	test('deadline eligibility is inclusive and the projected sale survives delayed activation and later reports', async () => {
+		const context = await prepare()
+		await context.report()
+		await context.open()
+		await context.bid(context.other, 2n)
+		// The opening report would be too old at the immutable close.
+		expect(await preview(context)).toMatchObject({ quoteEligible: false, netAttoEth: 0n })
+		await context.mock.setTime(context.deadline - DAY - 481n)
+		await context.report()
+		const feed = { abi: feedArtifact.abi, address: context.feed }
+		expect(await context.owner.readContract({ ...feed, functionName: 'lastSettlementTimestamp' })).toBe(context.deadline - DAY)
+		const price = await context.owner.readContract({ ...feed, functionName: 'conservativePrice' })
+		const sale = await preview(context)
+		expect(sale).toMatchObject({ quoteEligible: true, conservativePrice: price, gross: { attoRepPerLot: 6n * unit, filledLots: 2n, raisedAttoEth: 2n * unit, soldAttoRep: 12n * unit, raiseLimitReached: false }, burnedAttoRep: 988n * unit, netAttoEth: 2n * unit, surplusAttoEth: 0n, remainingShortfallAttoEth: 3n * unit })
+		await context.mock.setTime(context.deadline)
+		expect(await preview(context)).toEqual(sale)
+		await context.finalize(context.deadline + DAY)
+		expect(await preview(context)).toEqual(sale)
+		await context.report(2n * unit)
+		expect(await context.owner.readContract({ ...feed, functionName: 'conservativePrice' })).not.toBe(price)
+		expect(await preview(context)).toEqual(sale)
+	})
+
 	test('#1339 #1551 equal lots cover a shortfall that is not a multiple of the minimum', async () => {
 		const context = await prepare()
 		const shortfall = (35n * unit) / 10n
@@ -281,6 +314,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		await context.mock.setTime(context.deadline - DAY - 482n)
 		await context.report()
 		expect(await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'lastSettlementTimestamp' })).toBe(context.deadline - DAY - 1n)
+		expect(await preview(context)).toMatchObject({ quoteEligible: false, netAttoEth: 0n, remainingShortfallAttoEth: 5n * unit })
 		expect((await context.owner.getBlock()).timestamp).toBeGreaterThan(context.deadline - DAY)
 		await context.finalize()
 		expect((await context.other.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })).filledLots).toBe(0n)
@@ -311,6 +345,11 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		await splitMigrationRep(context.owner, context.source, 30_000n * unit, [1])
 		await approveToken(context.owner, context.token, context.feed)
 		await context.closingQuote(2_000n * unit)
+		const sale = await preview(context)
+		expect(sale.quoteEligible).toBe(true)
+		expect(sale.floorAttoRepPerLot).toBeGreaterThan(1000n * unit)
+		expect(sale.gross.filledLots).toBe(0n)
+		expect(sale.burnedAttoRep).toBe(1000n * unit)
 		const supplyBefore = await context.owner.readContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })
 		await context.finalize()
 		expect((await context.other.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })).filledLots).toBe(0n)

@@ -1764,6 +1764,40 @@ export const securityPoolRepairAuctionAbi = [
 	},
 	{
 		type: 'function',
+		name: 'previewSettlement',
+		stateMutability: 'view',
+		inputs: [],
+		outputs: [
+			{
+				name: 'sale',
+				type: 'tuple',
+				internalType: 'struct SecurityPoolRepairAuction.Settlement',
+				components: [
+					{ name: 'quoteEligible', type: 'bool', internalType: 'bool' },
+					{ name: 'conservativePrice', type: 'uint256', internalType: 'uint256' },
+					{ name: 'floorAttoRepPerLot', type: 'uint256', internalType: 'uint256' },
+					{
+						name: 'gross',
+						type: 'tuple',
+						internalType: 'struct SecurityPoolRepairAuction.Clearing',
+						components: [
+							{ name: 'attoRepPerLot', type: 'uint256', internalType: 'uint256' },
+							{ name: 'filledLots', type: 'uint256', internalType: 'uint256' },
+							{ name: 'raisedAttoEth', type: 'uint256', internalType: 'uint256' },
+							{ name: 'soldAttoRep', type: 'uint256', internalType: 'uint256' },
+							{ name: 'raiseLimitReached', type: 'bool', internalType: 'bool' },
+						],
+					},
+					{ name: 'burnedAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'netAttoEth', type: 'uint256', internalType: 'uint256' },
+					{ name: 'surplusAttoEth', type: 'uint256', internalType: 'uint256' },
+					{ name: 'remainingShortfallAttoEth', type: 'uint256', internalType: 'uint256' },
+				],
+			},
+		],
+	},
+	{
+		type: 'function',
 		name: 'refundBid',
 		stateMutability: 'nonpayable',
 		inputs: [
@@ -5048,6 +5082,6 @@ export const securityPoolRuntimeIdentities = {
 			],
 		},
 	},
-	SecurityPoolRepairAuction: { runtimeCodeHash: '0x935ca4502f0f8b158e2087184b8ef4fff3a2cf1cf720cd3b4a8d8b051e849bee', runtimeCodeLength: 15248, immutableReferences: {} },
+	SecurityPoolRepairAuction: { runtimeCodeHash: '0x845319800f3209a579e96c09f27bf400eb2a37c55e2a94087877d8815a411a5a', runtimeCodeLength: 15636, immutableReferences: {} },
 	Multicall3: { runtimeCodeHash: '0xad55caea7364f94219be562b8d5eb0484d8262cd419014bec8f8c943fd7ed0db', runtimeCodeLength: 2575, immutableReferences: {} },
 } as const

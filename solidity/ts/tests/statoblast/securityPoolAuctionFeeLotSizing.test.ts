@@ -54,7 +54,10 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		const parentBookId = await read({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [context.source] })
 		const targetCash = await read({ abi: bookArtifact.abi, address: book, functionName: 'requiredForkCash', args: [parentBookId] })
 
+		const preview = await read({ ...auction, functionName: 'previewSettlement' })
+		expect(preview).toMatchObject({ quoteEligible: true, gross: { filledLots: lots, raisedAttoEth: lots * lot, soldAttoRep: price * lots, raiseLimitReached: true }, burnedAttoRep: inventory - price * lots, netAttoEth: shortfall, surplusAttoEth: lots * lot - shortfall, remainingShortfallAttoEth: 0n })
 		await context.finalize()
+		expect(await read({ ...auction, functionName: 'previewSettlement' })).toEqual(preview)
 
 		const clearing = await read({ abi: auctionArtifact.abi, address: context.auction, functionName: 'clearing' })
 		const [, filledLots, raisedAttoEth, soldAttoRep] = clearing

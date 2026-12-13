@@ -28,6 +28,8 @@ describe('audit: a higher closing price no longer cancels the collateral repair 
 		await context.closingQuote(unit + 1n)
 		const closing = await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'conservativePrice' })
 		expect(closing).toBeGreaterThan(opening)
+		const sale = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewSettlement' })
+		expect(sale.conservativePrice).toBe(closing)
 		await context.finalize()
 		const fill = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })
 		expect(fill.filledLots).toBe(5n)
@@ -40,6 +42,8 @@ describe('audit: a higher closing price no longer cancels the collateral repair 
 		])
 		const required = await context.owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'requiredRep', args: [lot, 10_000n] })
 		const repPerLot = fill.principalAttoRep / fill.filledLots
+		expect(sale.floorAttoRepPerLot).toBe(((required + grid - 1n) / grid) * grid)
+		expect(sale.gross.attoRepPerLot).toBe(repPerLot)
 		expect(repPerLot).toBeGreaterThanOrEqual(required)
 		expect(repPerLot % grid).toBe(0n)
 		// The branch is fully repaired.
