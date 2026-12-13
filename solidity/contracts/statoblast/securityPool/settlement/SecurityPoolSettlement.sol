@@ -2,7 +2,7 @@
 pragma solidity 0.8.39;
 
 import { SecurityPoolReporterLedger } from '../reporting/SecurityPoolReporterLedger.sol';
-import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
+import { SecurityPoolFeePolicy } from './SecurityPoolFeePolicy.sol';
 import { IQuestionLedger } from '../../interfaces/IQuestionLedger.sol';
 import { Collateral } from '../../../Collateral.sol';
 import { SecurityPoolCapitalLedger } from '../capital/SecurityPoolCapitalLedger.sol';
@@ -19,8 +19,6 @@ import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones
 /// collecting universe's capital ledger, which withdraws it when a payout needs cash; Settlement
 /// credits old underwriting weights before changing commitments or accepted prices.
 contract SecurityPoolSettlement {
-	/// @dev The basis-point denominator over one year in seconds.
-	uint256 private constant RESOLUTION_FEE_DENOMINATOR = 10_000 * 365 days;
 	/// @dev Each settlement clone binds its security pool and that pool's collateral token as ABI words.
 	uint256 private constant BINDING_WORDS = 2;
 	uint256 private constant SECURITY_POOL_BINDING_INDEX = 0;
@@ -149,7 +147,7 @@ contract SecurityPoolSettlement {
 	function _scheduleFinality(address pool, uint48 finalAfter, uint48 timestamp, uint256 resolutionFeeNumerator) internal nonReentrant returns (Snapshot memory snapshot, uint256 resolutionFeeAttoEth) {
 		(QuestionSource memory source, uint64 bookId) = _question(pool);
 		(SecurityPoolSettlementBook.Question memory state, ) = ledger.scaledQuestion(bookId, source.questionId);
-		uint256 units = Math.mulDiv(state.feePrincipalAttoEth, resolutionFeeNumerator, RESOLUTION_FEE_DENOMINATOR, Math.Rounding.Ceil);
+		uint256 units = SecurityPoolFeePolicy.charge(state.feePrincipalAttoEth, resolutionFeeNumerator);
 		resolutionFeeAttoEth = ledger.scheduleFinality(bookId, source.questionId, finalAfter, timestamp, units);
 		snapshot = _collectQuestionSnapshot(source, bookId);
 	}
@@ -361,11 +359,7 @@ contract SecurityPoolSettlement {
 	function purchaseQuote(uint248 universeId, uint256 questionId, uint256 cash) public view returns (uint256 fee) {
 		ISecurityPool poolRoot = securityPool();
 		uint256 principal = ledger.quoteMintPrincipal(_bookId(universeId), questionId, cash);
-		fee = Math.max(poolRoot.minimumPurchaseFeeAttoEth(), _periodFee(Math.min(cash, principal), poolRoot.annualFeeBps(), poolRoot.purchaseFeePeriod()));
-	}
-	function _periodFee(uint256 principal, uint256 annualFeeBps, uint48 period) private pure returns (uint256) {
-		return
-			Math.mulDiv(principal, annualFeeBps * period, SecurityPoolUtils.BPS_DENOMINATOR * 365 days, Math.Rounding.Ceil);
+		fee = SecurityPoolFeePolicy.purchase(cash, principal, poolRoot.annualFeeBps(), poolRoot.purchaseFeePeriod(), poolRoot.minimumPurchaseFeeAttoEth());
 	}
 	function availableMintCapacity(uint248 universeId) public view returns (uint256) {
 		ISecurityPoolForkCoordinator coordinator = securityPool().forkController();
@@ -386,21 +380,13 @@ contract SecurityPoolSettlement {
 		if (address(pool.escalationGame()) != address(0)) return (0, 0);
 		(SecurityPoolReporterLedger.Question memory reporter, ) = poolRoot.reporters().question(universeId, questionId);
 		if (reporter.sourceGame != address(0)) return (0, 0);
-		uint48 nativeTime = ledger.feeTimestamp(_bookId(universeId));
 		SecurityPoolSettlementBook book = ledger;
 		uint64 bookId = _bookId(universeId);
+		uint48 nativeTime = book.feeTimestamp(bookId);
 		(SecurityPoolSettlementBook.Question memory question, ) = book.scaledQuestion(bookId, questionId);
 		if (question.finalAfter != 0) return (0, 0);
-		// Round the stream up so truncation never undercharges the underwriters.
-		// Principal stays below 2^128 and the annual fee is at most 100%, so the per-second rate fits uint128.
-		uint256 annualFeeBps = poolRoot.annualFeeBps();
-		uint256 calculated = _periodFee(question.feePrincipalAttoEth, annualFeeBps, 1);
-		// The budget keeps the question's resolution fee in reserve, so reporting can always charge it.
-		uint256 budget = book.scaledAvailableFeeBudget(bookId, questionId);
-		uint256 reserve = _periodFee(question.feePrincipalAttoEth, annualFeeBps, poolRoot.resolutionFeePeriod());
-		// Normalization stops a zero rate and bounds the end by the budget and fee horizon.
-		return
-			book.normalizeFeeStream(uint128(calculated), type(uint48).max, nativeTime, budget > reserve ? budget - reserve : 0);
+		(uint128 perSecond, uint256 spendable) = SecurityPoolFeePolicy.stream(question.feePrincipalAttoEth, poolRoot.annualFeeBps(), poolRoot.resolutionFeePeriod(), book.scaledAvailableFeeBudget(bookId, questionId));
+		return book.normalizeFeeStream(perSecond, type(uint48).max, nativeTime, spendable);
 	}
 	function mintCompleteSets(address trader, uint248 universeId, uint256 questionId, uint256 cash, address recipient, uint256 minimumShares, uint256 maximumFee) external onlySecurityPool nonReentrantOperation returns (uint256 minted, uint256 fee) {
 		require(cash != 0, 'Purchase amount zero');
