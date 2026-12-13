@@ -1,38 +1,13 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { requiredRepOf, repBackedAmount } from '../capital/SecurityPoolCapitalMath.sol';
 import { CheckedCast } from '../../../CheckedCast.sol';
 
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { SecurityPoolCommitmentTree } from './SecurityPoolCommitmentTree.sol';
 import { SecurityPoolCapitalModule } from '../capital/SecurityPoolCapitalModule.sol';
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
-
-/// @dev Commitment that `rep` backs at price `divisor`, or equivalently the
-/// highest price at which it backs commitment `divisor`. Both divisions round
-/// down; preserve the intermediate rounding when changing the expression.
-function repBackedAmount(uint256 rep, uint256 multiplier, uint256 divisor) pure returns (uint256) {
-	return
-		Math.mulDiv(Math.mulDiv(rep, SecurityPoolUtils.BPS_DENOMINATOR, multiplier), SecurityPoolUtils.PRICE_PRECISION, divisor);
-}
-
-/// @dev Zero commitment returns the uint256 maximum sentinel.
-function maximumHealthyPriceOf(uint256 rep, uint256 commitment, uint256 multiplier) pure returns (uint256) {
-	if (commitment == 0) return type(uint256).max;
-	return repBackedAmount(rep, multiplier, commitment);
-}
-
-/// @dev Required backing in attoREP for `commitment` raw collateral token units at `price`
-/// (attoREP per unit, scaled by SecurityPoolUtils.PRICE_PRECISION), security multiplier
-/// `multiplier` and target health `health`, both in basis points. Each conversion rounds up
-/// separately to avoid understating required backing; preserve these intermediate rounding
-/// steps when changing the expression.
-function requiredRepOf(uint256 commitment, uint256 price, uint256 multiplier, uint256 health) pure returns (uint256) {
-	require(health >= SecurityPoolUtils.BPS_DENOMINATOR && price > 0, 'Invalid health or price');
-	uint256 base = Math.mulDiv(commitment, price, SecurityPoolUtils.PRICE_PRECISION, Math.Rounding.Ceil);
-	base = Math.mulDiv(base, multiplier, SecurityPoolUtils.BPS_DENOMINATOR, Math.Rounding.Ceil);
-	return Math.mulDiv(base, health, SecurityPoolUtils.BPS_DENOMINATOR, Math.Rounding.Ceil);
-}
 
 /// @notice Security pool-owned collateral, commitment, fee and retirement accounting.
 /// @dev The controller settles time and prices before mutations and owns token
@@ -360,32 +335,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 		(, uint256 totalCommitment) = totals();
 		uint256 spare = totalCommitment > demand ? totalCommitment - demand : 0;
-		// `supported` rounds down, so the deficit rounds up and removing it leaves
-		// a residual that the remaining REP fully backs.
-		uint256 reduction = account.commitment - supported;
-		// Preserve supported commitment when an owner's reduction queues for retirement (#1364, #1449).
-		if ((ownerExit || target != 0) && reduction < minimumCommitment) {
-			return result;
-		}
-		uint256 removed = Math.min(account.commitment - target, Math.min(Math.max(reduction, minimumCommitment), spare));
-		if (removed < minimumCommitment && removed != account.commitment) removed = 0;
-		// A rest above the target must be at least the minimum: it is either queued
-		// as a partial retirement request or, on a takeover with a zero target, left
-		// as the owner's live commitment. An owner's full exit may queue any rest.
-		// Prefer finishing the reduction now, which still uses no healthy spare;
-		// otherwise cut less so the rest is the minimum.
-		uint256 rest = account.commitment - target - removed;
-		if (!ownerExit && rest != 0 && rest < minimumCommitment) {
-			if (removed >= minimumCommitment && account.commitment - target <= spare) {
-				removed = account.commitment - target;
-			} else {
-				uint256 shortfall = minimumCommitment - rest;
-				removed = removed >= minimumCommitment + shortfall ? removed - shortfall : 0;
-			}
-		}
-		// A minimum-size cut must not turn removal of unsupported commitment
-		// into an immediate withdrawal of REP that still backs a live position.
-		if (account.rep != 0 && removed == account.commitment) removed = 0;
+		uint256 removed = _cureReduction(account.commitment, account.rep, supported, minimumCommitment, spare, target, ownerExit);
 		uint256 remaining = account.commitment - removed;
 		result.removed = removed;
 		if (removed != 0) {
@@ -397,6 +347,36 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			}
 		}
 		if (priceValid && remaining <= supported) positions[id].healthyMutationEpoch = healthObservationEpoch;
+	}
+
+	/// @dev Called only for an undercollateralized position with commitment above target.
+	function _cureReduction(uint256 commitment, uint256 rep, uint256 supported, uint256 minimumCommitment, uint256 spare, uint256 target, bool ownerExit) private pure returns (uint256 removed) {
+		// `supported` rounds down, so the deficit rounds up and removing it leaves
+		// a residual that the remaining REP fully backs.
+		uint256 reduction = commitment - supported;
+		// Preserve supported commitment when an owner's reduction queues for retirement (#1364, #1449).
+		if ((ownerExit || target != 0) && reduction < minimumCommitment) {
+			return 0;
+		}
+		removed = Math.min(commitment - target, Math.min(Math.max(reduction, minimumCommitment), spare));
+		if (removed < minimumCommitment && removed != commitment) removed = 0;
+		// A rest above the target must be at least the minimum: it is either queued
+		// as a partial retirement request or, on a takeover with a zero target, left
+		// as the owner's live commitment. An owner's full exit may queue any rest.
+		// Prefer finishing the reduction now, which still uses no healthy spare;
+		// otherwise cut less so the rest is the minimum.
+		uint256 rest = commitment - target - removed;
+		if (!ownerExit && rest != 0 && rest < minimumCommitment) {
+			if (removed >= minimumCommitment && commitment - target <= spare) {
+				removed = commitment - target;
+			} else {
+				uint256 shortfall = minimumCommitment - rest;
+				removed = removed >= minimumCommitment + shortfall ? removed - shortfall : 0;
+			}
+		}
+		// A minimum-size cut must not turn removal of unsupported commitment
+		// into an immediate withdrawal of REP that still backs a live position.
+		if (rep != 0 && removed == commitment) removed = 0;
 	}
 
 	function eligibleCommitment(uint256 acceptedPrice) public view returns (uint256) {
@@ -450,6 +430,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		// A cut that alone repairs the position leaves nothing to take over.
 		if (cured.removed != 0 && (source.commitment == 0 || source.maxHealthyPrice >= repairPrice))
 			return (cured, source, 0, 0, 0);
+		(commitment, takeoverReward, debit) = _takeoverAmounts(source, requested, elapsed, penaltyPaid, multiplier, minimumCommitment, price, repairPrice);
+		liquidationPenalties[id] = LiquidationPenalty(observationTimes[observation], penaltyPaid + takeoverReward);
+	}
+
+	/// @dev Price the requested transfer against the post-cure position before recording any penalty.
+	function _takeoverAmounts(Account memory source, uint256 requested, uint256 elapsed, uint256 penaltyPaid, uint256 multiplier, uint256 minimumCommitment, uint256 price, uint256 repairPrice) private pure returns (uint256 commitment, uint256 takeoverReward, uint256 debit) {
 		uint256 vestedPenalty = Math.mulDiv(source.rep + penaltyPaid, Math.min(elapsed, LIQUIDATION_AUCTION_DURATION), LIQUIDATION_AUCTION_DURATION);
 		uint256 availableTakeoverReward = vestedPenalty > penaltyPaid ? vestedPenalty - penaltyPaid : 0;
 		uint256 supported = repBackedAmount(source.rep - availableTakeoverReward, multiplier, repairPrice);
@@ -464,7 +450,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 remainingRep = source.rep - takeoverReward;
 		require(commitment == fullCommitment || source.commitment - commitment <= repBackedAmount(remainingRep, multiplier, repairPrice) || source.commitment - commitment > repBackedAmount(remainingRep, multiplier, price), 'Takeover would strand source between prices');
 		debit = commitment == source.commitment ? source.rep : takeoverReward;
-		liquidationPenalties[id] = LiquidationPenalty(observationTimes[observation], penaltyPaid + takeoverReward);
 	}
 
 	/// @notice Returns required backing in attoREP for a commitment in raw collateral token units.

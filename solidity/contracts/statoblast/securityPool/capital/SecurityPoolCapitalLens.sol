@@ -6,7 +6,8 @@ import { RepairAuctionFees } from './RepairAuctionFees.sol';
 import { SecurityPoolCapitalState } from './SecurityPoolCapitalState.sol';
 import { SecurityPoolSettlement } from '../settlement/SecurityPoolSettlement.sol';
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
-import { SecurityPoolCommitmentIndex, requiredRepOf } from '../commitments/SecurityPoolCommitmentIndex.sol';
+import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
+import { requiredRepOf } from './SecurityPoolCapitalMath.sol';
 import { ISecurityPoolRepairAuctionCapital } from '../../interfaces/ISecurityPoolRepairAuctionCapital.sol';
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 
