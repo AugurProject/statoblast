@@ -125,40 +125,59 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		return clocks[universeId].ready;
 	}
 
-	/// @notice Returns when owners stop choosing branches for a universe's fork, or zero
-	/// while the universe has not forked or its own branch is not yet operational.
-	/// @dev Zoltar lets a child fork at any time, even before this security pool activates
-	/// the child's branch. The fork's phases therefore start at the later of the native
-	/// fork and the branch activation, so owners always get the whole choice window.
-	function getForkChoiceDeadline(uint248 universeId) public view returns (uint256) {
-		uint256 forkTime = zoltar().getForkTime(universeId);
+	/// @notice A universe's own fork cannot start its choice clock until the branch is active.
+	/// Freezing is lazy and never changes the schedule. Both windows exclude their closing second.
+	function getForkSchedule(uint248 universeId) public view returns (ForkSchedule memory schedule) {
+		schedule.forkTime = zoltar().getForkTime(universeId);
 		UniverseClock memory clock = clocks[universeId];
-		if (forkTime == 0 || !clock.ready) return 0;
-		return Math.max(forkTime, clock.activatedAt) + FORK_CHOICE_TIME;
+		if (!clock.ready) return schedule;
+		if (schedule.forkTime == 0) {
+			schedule.phase = ForkPhase.Operational;
+			return schedule;
+		}
+		schedule.choiceDeadline = Math.max(schedule.forkTime, clock.activatedAt) + FORK_CHOICE_TIME;
+		schedule.activationDeadline = schedule.choiceDeadline + FORK_RECAPITALIZATION_TIME;
+		if (block.timestamp < schedule.choiceDeadline) schedule.phase = ForkPhase.Choosing;
+		else if (block.timestamp < schedule.activationDeadline) schedule.phase = ForkPhase.Recapitalizing;
+		else schedule.phase = ForkPhase.Finalizable;
 	}
-	/// @notice Returns the earliest time a branch of this universe's fork can activate, or zero
-	/// when `getForkChoiceDeadline` is zero.
-	function getForkRecapitalizationDeadline(uint248 universeId) public view returns (uint256) {
-		uint256 choiceDeadline = getForkChoiceDeadline(universeId);
-		return choiceDeadline == 0 ? 0 : choiceDeadline + FORK_RECAPITALIZATION_TIME;
-	}
-	/// @dev Every caller has frozen the source, which requires its branch to be operational.
-	function _choiceDeadline(uint248 universeId) private view returns (uint256 deadline) {
-		deadline = getForkChoiceDeadline(universeId);
-		require(deadline != 0, 'Fork schedule unavailable');
-	}
-	function _recapitalizationDeadline(uint248 universeId) private view returns (uint256) {
-		return _choiceDeadline(universeId) + FORK_RECAPITALIZATION_TIME;
-	}
-	/// @notice Preparation reports stop at the fixed closing time. The last
-	/// accepted observation stays unchanged until branch activation, so delaying
-	/// finalization cannot choose a different auction price or freshness cutoff.
-	/// A native fork of the child does not close preparation reports: its repair auction still prices them.
-	function isPriceReportingOpen(uint248 universeId) external view returns (bool) {
+
+	/// @notice Incoming branch progress and custody, including branches started after the auction window.
+	function getBranchStatus(uint248 universeId) external view returns (BranchStatus memory status) {
 		Branch storage branch = branches[universeId];
-		if (branch.started && !clocks[universeId].ready)
-			return block.timestamp < _recapitalizationDeadline(branch.parent);
-		return clocks[universeId].ready && zoltar().getForkTime(universeId) == 0;
+		UniverseClock memory clock = clocks[universeId];
+		if (clock.ready) status.stage = BranchStage.Active;
+		else if (branch.started) status.stage = BranchStage.Started;
+		else if (branch.prepared) status.stage = BranchStage.Prepared;
+		status.parent = branch.parent;
+		status.outcome = branch.outcome;
+		status.chosenBacking = branch.chosenBacking;
+		status.chosenCommitment = branch.chosenCommitment;
+		status.parentCash = branch.parentCash;
+		status.repairAuction = branch.repairAuction;
+		status.inheritedTime = clock.inheritedTime;
+		status.activatedAt = clock.activatedAt;
+		status.reportingOpen = isPriceReportingOpen(universeId);
+	}
+
+	function getForkChoiceDeadline(uint248 universeId) external view returns (uint256) {
+		return getForkSchedule(universeId).choiceDeadline;
+	}
+	function getForkRecapitalizationDeadline(uint248 universeId) external view returns (uint256) {
+		return getForkSchedule(universeId).activationDeadline;
+	}
+	function _scheduledFork(uint248 universeId) private view returns (ForkSchedule memory schedule) {
+		schedule = getForkSchedule(universeId);
+		require(schedule.choiceDeadline != 0, 'Fork schedule unavailable');
+	}
+	function _afterChoice(uint248 universeId) private view {
+		require(_scheduledFork(universeId).phase != ForkPhase.Choosing, 'Fork choices still open');
+	}
+	/// @dev A child's own native fork cannot close its parent's preparation window.
+	function isPriceReportingOpen(uint248 universeId) public view returns (bool) {
+		if (clocks[universeId].ready) return zoltar().getForkTime(universeId) == 0;
+		Branch storage branch = branches[universeId];
+		return branch.started && _scheduledFork(branch.parent).phase == ForkPhase.Recapitalizing;
 	}
 	/// @notice Reports reserve the maximum winning liability before bids begin.
 	/// These budgets remain fixed until activation, including a delayed closing.
@@ -199,7 +218,8 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		if (universeId == originUniverseId()) return timestamp;
 		// An active branch's base, the native second before activation, is after its parent universe's fork, whose
 		// security pool time it inherited, so `base - inheritedTime` cannot underflow.
-		uint256 base = clock.ready ? clock.activatedAt - 1 : _recapitalizationDeadline(branches[universeId].parent);
+		uint256 base =
+			clock.ready ? clock.activatedAt - 1 : _scheduledFork(branches[universeId].parent).activationDeadline;
 		uint256 wall = !clock.ready && timestamp <= clock.inheritedTime ? base : base - clock.inheritedTime + timestamp;
 		require(wall <= type(uint48).max, 'Native clock exhausted');
 		return uint48(wall);
@@ -254,7 +274,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 
 	function choose(uint248 source, uint256 outcome) external nonReentrant {
 		_freeze(source);
-		require(block.timestamp < _choiceDeadline(source), 'Fork choice window closed');
+		require(_scheduledFork(source).phase == ForkPhase.Choosing, 'Fork choice window closed');
 		require(!choices[source][msg.sender].recorded, 'Fork choice already recorded');
 		uint248 child = _prepare(source, outcome);
 		SecurityPoolCapitalLedger parentCapital = securityPool().capitalLedger(source);
@@ -315,7 +335,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	function _start(uint248 child) private {
 		Branch storage branch = branches[child];
 		if (branch.started) return;
-		require(block.timestamp >= _choiceDeadline(branch.parent), 'Fork choices still open');
+		_afterChoice(branch.parent);
 		Fork storage fork = forks[branch.parent];
 		branch.started = true;
 		SecurityPoolCapitalLedger childCapital = securityPool().capitalLedger(child);
@@ -358,7 +378,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		uint256 targetCash = settlement.ledger().requiredForkCash(settlement.bookIds(branch.parent));
 		uint256 settlementShortfallAttoEth = targetCash - branch.parentCash;
 		if (fork.units != 0 && settlementShortfallAttoEth >= securityPool().minimumCommitmentAttoEth()) {
-			SecurityPoolRepairAuction repairAuction = _createRepairAuction(child, _recapitalizationDeadline(branch.parent), inventoryAttoRep, settlementShortfallAttoEth);
+			SecurityPoolRepairAuction repairAuction = _createRepairAuction(child, _scheduledFork(branch.parent).activationDeadline, inventoryAttoRep, settlementShortfallAttoEth);
 			repairAuction.initialize();
 			branch.repairAuction = repairAuction;
 			return true;
@@ -383,7 +403,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		if (clocks[child].ready) return;
 		_start(child);
 		// The earliest activation date remains fixed even when bids or quotes are missing.
-		require(block.timestamp >= _recapitalizationDeadline(branch.parent), 'Fork activation window still open');
+		require(_scheduledFork(branch.parent).phase == ForkPhase.Finalizable, 'Fork activation window still open');
 		uint256 raisedAttoEth = _settleBranchRepairAuction(child, branch);
 		// No inherited reporting time elapses while the branch is in preparation.
 		clocks[child].activatedAt = CheckedCast.toUint48(block.timestamp);
@@ -447,7 +467,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	/// every child token mint. Spending this right never burns branch entitlements.
 	function recoverUnchosenCash(uint248 source, uint256 questionId, uint256 shares) external nonReentrant returns (uint256 cash) {
 		_freeze(source);
-		require(block.timestamp >= _choiceDeadline(source), 'Fork choices still open');
+		_afterChoice(source);
 		SecurityPoolSettlementBook.Question memory question = _recoveryQuestion(source, questionId);
 		IQuestionLedger pool = securityPool().getQuestionLedger(questionId, source);
 		ISecurityPoolRecoveryShares(address(pool.shareToken())).consumeSecurityPoolRecoveryCompleteSets(source, msg.sender, shares);

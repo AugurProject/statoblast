@@ -1,0 +1,60 @@
+import { describe, expect, test } from 'bun:test'
+import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { loadSecurityPoolForkSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
+import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
+import { createE2E, YES, NO, WEEK } from '../auditE2EHarness'
+import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+
+describe('Security pool fork schedules and incoming branch stages', () => {
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
+	const chain = createE2E(fixture)
+	test('source gates and the pinned client agree at both exclusive cutoffs, including delayed and empty siblings', async () => {
+		await fixture.prepare()
+		await fixture.mint()
+		const owner = fixture.owner()
+		const root = fixture.base.genesisUniverse
+		const coordinator = await chain.coordinator()
+		const schedule = (id: bigint) => owner.readContract({ ...coordinator, functionName: 'getForkSchedule', args: [id] })
+		const status = (id: bigint) => owner.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [id] })
+		const yes = getChildUniverseId(root, YES)
+		const no = getChildUniverseId(root, NO)
+		const snapshot = () => loadSecurityPoolForkSnapshot({ client: owner, securityPool: fixture.securityPool, owner: owner.account.address, universeId: root, outcomeIndex: BigInt(YES) })
+		expect(await schedule(root)).toMatchObject({ phase: 1n, forkTime: 0n, choiceDeadline: 0n, activationDeadline: 0n })
+		expect(await status(root)).toMatchObject({ stage: 3n, reportingOpen: true })
+		expect(await status(yes)).toMatchObject({ stage: 0n, reportingOpen: false })
+		const forkTime = await chain.forkOn(chain.account(6), root, await chain.unrelatedQuestion('Fork lifecycle'))
+		const choice = forkTime + 8n * WEEK
+		const activation = choice + WEEK
+		expect(await schedule(root)).toMatchObject({ phase: 2n, forkTime, choiceDeadline: choice, activationDeadline: activation })
+		expect((await snapshot()).branch?.stage).toBe('unprepared')
+		await chain.choose(owner, root, YES)
+		const prepared = await status(yes)
+		expect(prepared).toMatchObject({ stage: 1n, parent: root, outcome: 1n, chosenBacking: 1000n * unit, chosenCommitment: 200n * unit, parentCash: 10n * unit, repairAuction: zeroAddress, reportingOpen: false })
+		await chain.mock().setTime(choice - 1n)
+		expect((await snapshot()).phase).toBe('choosing')
+		await expect(owner.simulateContract({ ...coordinator, functionName: 'startBranch', args: [root, 1n] })).rejects.toThrow('Fork choices still open')
+		await chain.mock().setTime(choice)
+		expect((await snapshot()).phase).toBe('recapitalizing')
+		await expect(owner.simulateContract({ ...coordinator, functionName: 'choose', args: [root, 1n] })).rejects.toThrow('Fork choice window closed')
+		await chain.startBranch(root, YES)
+		await chain.startBranch(root, NO)
+		expect((await status(no)).repairAuction).not.toBe(zeroAddress)
+		await chain.mock().setTime(activation - 1n)
+		expect((await snapshot()).branch).toMatchObject({ stage: 'started', reportingOpen: true, ready: false })
+		await expect(owner.simulateContract({ ...coordinator, functionName: 'finalizeBranch', args: [yes] })).rejects.toThrow('Fork activation window still open')
+		await chain.mock().setTime(activation)
+		expect(await snapshot()).toMatchObject({ phase: 'finalizable', branch: { stage: 'started', reportingOpen: false } })
+		await chain.finalizeBranch(root, YES)
+		const active = await status(yes)
+		expect(active).toMatchObject({ ...prepared, stage: 3n, activatedAt: await chain.activationTime(yes), reportingOpen: true })
+		expect((await schedule(yes)).phase).toBe(1n)
+		expect((await status(no)).stage).toBe(2n)
+		await chain.mock().advanceTime(WEEK)
+		await chain.finalizeBranch(root, NO)
+		expect(await status(no)).toMatchObject({ stage: 3n, parentCash: 0n, chosenBacking: 0n, reportingOpen: true })
+		expect((await schedule(root)).phase).toBe(4n)
+		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'finalizeBranch', args: [yes] }))
+		expect(await status(yes)).toEqual(active)
+	})
+})

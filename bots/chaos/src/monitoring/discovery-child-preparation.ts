@@ -1,3 +1,4 @@
+import { decodeForkPhase } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { securityPoolAbi, securityPoolFactoryAbi, securityPoolForkCoordinatorAbi, securityPoolReporterLedgerAbi, questionLedgerAbi, escalationGameAbi, zoltarAbi } from '@zoltar/bot-shared/contracts/abi'
 import { type Address, zeroAddress } from '@zoltar/bot-shared/ethereum'
 import type { PoolSnapshot } from '../operations/types.ts'
@@ -16,8 +17,7 @@ export async function discoverChildPoolPreparations(client: ChaosReadClient, fac
 				const childOperational = childPool !== zeroAddress && (!bound || (await client.readContract({ abi: questionLedgerAbi, address: childPool, blockNumber, functionName: 'systemState' })) === 0n)
 				// One materialization deploys any continuation with its carry and activates the child.
 				const historyReady = childOperational
-				const branchReady =
-					!bound || ((await client.readContract({ abi: securityPoolForkCoordinatorAbi, address: forkController, blockNumber, functionName: 'isReady', args: [childUniverseId] })) && (await client.readContract({ abi: zoltarAbi, address: zoltar, blockNumber, functionName: 'getForkTime', args: [childUniverseId] })) === 0n)
+				const branchReady = !bound || decodeForkPhase((await client.readContract({ abi: securityPoolForkCoordinatorAbi, address: forkController, blockNumber, functionName: 'getForkSchedule', args: [childUniverseId] })).phase) === 'operational'
 				const sourceGame = !bound || !branchReady ? zeroAddress : (await client.readContract({ abi: securityPoolReporterLedgerAbi, address: reporters, blockNumber, functionName: 'question', args: [childUniverseId, questionId] }))[0].sourceGame
 				const sourcePool = sourceGame === zeroAddress ? parent : await client.readContract({ abi: escalationGameAbi, address: sourceGame, blockNumber, functionName: 'questionLedger' })
 				return [outcome, { securityPool, branchReady, sourcePool, sourceGame, game, historyReady, childUniverseId: childUniverseId.toString(), childPool }]

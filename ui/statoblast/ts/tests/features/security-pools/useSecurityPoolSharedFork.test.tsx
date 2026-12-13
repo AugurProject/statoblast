@@ -30,17 +30,23 @@ async function setup(overrides: Parameters<typeof capitalSnapshot>[0] = {}, extr
 	const client = source.client.extend(() =>
 		createMockReadClient(async request => {
 			expectForkCoordinatorDeadlineRead(request)
-			if (request.functionName === 'getForkChoiceDeadline' && forkReadError !== undefined) throw forkReadError
-			if (readDelay > 0 && (request.functionName === 'getForkChoiceDeadline' || request.functionName === 'getChildUniverseId')) await Bun.sleep(readDelay)
+			if (request.functionName === 'getForkSchedule' && forkReadError !== undefined) throw forkReadError
+			if (readDelay > 0 && (request.functionName === 'getForkSchedule' || request.functionName === 'getChildUniverseId')) await Bun.sleep(readDelay)
+			const { timestamp } = await source.client.getBlock()
+			let phase = 2n
+			if (timestamp >= 2000n) phase = 3n
+			if (timestamp >= 3000n) phase = 4n
+			let stage = 0n
+			if (prepared || chosen) stage = 1n
+			if (started) stage = 2n
+			if (ready) stage = 3n
 			const values: Record<string, unknown> = {
-				getForkChoiceDeadline: 2_000n,
-				getForkRecapitalizationDeadline: 3_000n,
+				getForkSchedule: [phase, snapshot.forkTime, 2000n, 3000n],
 				forks: [100n * unit, 20n * unit, 10n * unit, 10n * unit, 0n, 0n, 0n, true, false, true],
 				choices: [1n, chosen],
 				getChildUniverseId: 42n,
 				getRepToken: token,
-				branches: [0n, 1n, 0n, 0n, 0n, prepared || chosen, started, zeroAddress, 0n],
-				isReady: ready,
+				getBranchStatus: [stage, 0n, 1n, 0n, 0n, 0n, zeroAddress, 900n, 0n, started],
 				universes: [900n, 7n, 0n, false, 0n],
 				zoltarQuestionData: token,
 				questions: ['Fork question', 0n, 0n, 0n, 0n, 0n, 0n, ''],
@@ -267,7 +273,7 @@ test('shared preparation waits until cutoff and activation waits until the activ
 })
 
 test('a forked child whose own branch is not yet active waits for activation instead of reporting a closed choice window', async () => {
-	const { hook, parameters } = await setup({}, { getForkChoiceDeadline: 0n, getForkRecapitalizationDeadline: 0n })
+	const { hook, parameters } = await setup({}, { getForkSchedule: [0n, 900n, 0n, 0n] })
 	const waiting = 'The fork choice window opens after this universe’s own branch activates.'
 	expect(hook.state().chooseReason).toBe(waiting)
 	expect(hook.state().startReason).toBe(waiting)
@@ -550,8 +556,7 @@ test('preparing recovery is not sent once the source fork has no schedule yet', 
 	const request = requests[0]
 	if (request?.validateBeforeSubmit === undefined) throw new Error('Recovery preparation request missing')
 	await expect(request.validateBeforeSubmit()).resolves.toBeUndefined()
-	extraValues['getForkChoiceDeadline'] = 0n
-	extraValues['getForkRecapitalizationDeadline'] = 0n
+	extraValues['getForkSchedule'] = [0n, 900n, 0n, 0n]
 	await expect(request.validateBeforeSubmit()).rejects.toThrow('recovery status changed')
 })
 test('outcome recovery transfer reviews one exact transaction before the choice deadline and rechecks each right', async () => {
@@ -716,4 +721,12 @@ test('without unclaimed bids the choice is not blocked by the auction', async ()
 	expect(state.hook.state().unclaimedBids).toBe(0n)
 	expect(state.hook.state().chooseReason).not.toBe(forkCopy.claimBidsFirst)
 	expect(state.hook.state().claimBidsReason).toBe(forkCopy.noBidsToClaim)
+})
+
+test('an inactive source blocks preparing a grandchild until activation', async () => {
+	const { hook, snapshot, setPrepared } = await setup({}, { getForkSchedule: [0n, 900n, 0n, 0n] })
+	setPrepared(false)
+	await hook.setProps({ snapshot: { ...snapshot, blockHash: `0x${'66'.repeat(32)}` } })
+	await waitFor(() => expect(hook.state().state?.branch?.prepared).toBe(false))
+	expect(hook.state().prepareBranchReason).toBe('The fork choice window opens after this universe’s own branch activates.')
 })

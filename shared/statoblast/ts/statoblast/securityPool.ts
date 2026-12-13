@@ -149,6 +149,7 @@ export {
 	buildSecurityPoolForkFinalizeRequest,
 	buildSecurityPoolForkRecoveryRequest,
 	buildSecurityPoolRecoveryRightsTransferRequest,
+	decodeForkPhase,
 	loadSecurityPoolForkSnapshot,
 	type SecurityPoolForkSnapshot,
 } from './securityPoolFork.js'

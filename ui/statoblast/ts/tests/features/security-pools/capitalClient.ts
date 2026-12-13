@@ -37,7 +37,7 @@ export function fixtureInfrastructure() {
 }
 /** Fork windows belong to the pool's fork coordinator, not to Zoltar. */
 export function expectForkCoordinatorDeadlineRead(request: { address: Address; functionName: string }) {
-	if ((request.functionName === 'getForkChoiceDeadline' || request.functionName === 'getForkRecapitalizationDeadline') && getAddress(request.address) !== modules.fork) throw new Error(`Expected ${request.functionName} from the fork coordinator, got ${request.address}`)
+	if ((request.functionName === 'getForkSchedule' || request.functionName === 'getBranchStatus') && getAddress(request.address) !== modules.fork) throw new Error(`Expected ${request.functionName} from the fork coordinator, got ${request.address}`)
 }
 export function capitalClient(initial = capitalSnapshot()) {
 	let snapshot = initial
