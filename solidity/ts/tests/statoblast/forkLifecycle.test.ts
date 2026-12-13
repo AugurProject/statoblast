@@ -1,3 +1,4 @@
+import { readCapitalPoolState } from '../../testSupport/capitalLens'
 import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
 import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
@@ -21,6 +22,8 @@ describe('Security pool fork schedules and incoming branch stages', () => {
 		const yes = getChildUniverseId(root, YES)
 		const no = getChildUniverseId(root, NO)
 		const snapshot = () => loadSecurityPoolForkSnapshot({ client: owner, securityPool: fixture.securityPool, owner: owner.account.address, universeId: root, outcomeIndex: BigInt(YES) })
+		const poolState = () => readCapitalPoolState(owner, fixture.capitalLedger)
+		expect(await poolState()).toMatchObject({ forkTime: 0n, forkChoiceDeadline: 0n, forkRecapitalizationDeadline: 0n })
 		expect(await schedule(root)).toMatchObject({ phase: 1n, forkTime: 0n, choiceDeadline: 0n, activationDeadline: 0n })
 		expect(await status(root)).toMatchObject({ stage: 3n, reportingOpen: true })
 		expect(await status(yes)).toMatchObject({ stage: 0n, reportingOpen: false })
@@ -36,6 +39,7 @@ describe('Security pool fork schedules and incoming branch stages', () => {
 		expect((await snapshot()).phase).toBe('choosing')
 		await expect(owner.simulateContract({ ...coordinator, functionName: 'startBranch', args: [root, 1n] })).rejects.toThrow('Fork choices still open')
 		await chain.mock().setTime(choice)
+		expect(await poolState()).toMatchObject({ forkTime, forkChoiceDeadline: choice, forkRecapitalizationDeadline: activation })
 		expect((await snapshot()).phase).toBe('recapitalizing')
 		await expect(owner.simulateContract({ ...coordinator, functionName: 'choose', args: [root, 1n, 0n, 0n, MAX_UINT256] })).rejects.toThrow('Fork choice window closed')
 		await chain.startBranch(root, YES)
@@ -45,6 +49,7 @@ describe('Security pool fork schedules and incoming branch stages', () => {
 		expect((await snapshot()).branch).toMatchObject({ stage: 'started', reportingOpen: true, ready: false })
 		await expect(owner.simulateContract({ ...coordinator, functionName: 'finalizeBranch', args: [yes] })).rejects.toThrow('Fork activation window still open')
 		await chain.mock().setTime(activation)
+		expect(await poolState()).toMatchObject({ forkTime, forkChoiceDeadline: choice, forkRecapitalizationDeadline: activation })
 		expect(await snapshot()).toMatchObject({ phase: 'finalizable', branch: { stage: 'started', reportingOpen: false } })
 		await chain.finalizeBranch(root, YES)
 		const active = await status(yes)
