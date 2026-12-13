@@ -14,11 +14,11 @@ const abi = parseAbi([
 	'function forks(uint248 universeId) view returns (uint256 backing,uint256 commitment,uint256 cash,uint256 units,uint256 assignedCash,uint256 neutralCash,uint256 recoveredUnits,bool frozen,bool recoveryFunded,bool migrationPrepared)',
 	'function choices(uint248 source,address owner) view returns (uint256 outcome,bool recorded)',
 	'function freeze(uint248 source)',
-	'function choose(uint248 source,uint256 outcome)',
+	'function choose(uint248 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)',
 	'function prepareBranch(uint248 source,uint256 outcome) returns (uint248)',
 	'function startBranch(uint248 source,uint256 outcome) returns (uint248)',
 	'function finalizeBranch(uint248 child)',
-	'function recoverUnchosenCash(uint248 source,uint256 questionId,uint256 shares) returns (uint256)',
+	'function recoverUnchosenCash(uint248 source,uint256 questionId,uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)',
 	'function transferSecurityPoolRecoveryRights(uint248 sourceUniverse,address recipient,uint256[3] amountsAttoShares)',
 ])
 function address(value: unknown, allowZero = false): Address {
@@ -30,8 +30,8 @@ function request(parameters: ForkRequest, functionName: string, args: readonly A
 	return { account: address(parameters.owner), to: address(parameters.controller), value: decodeUint(value, 'Transaction value'), data: encodeFunctionData({ abi, functionName, args: [decodeUint(parameters.universeId, 'Universe', 248), ...args] }) }
 }
 /** One irrevocable choice moves the owner's committed principal; idle REP and old fees stay in the source. */
-export function buildSecurityPoolForkChoiceRequest(parameters: ForkRequest & { outcomeIndex: bigint }) {
-	return request(parameters, 'choose', [decodeUint(parameters.outcomeIndex, 'Fork outcome')])
+export function buildSecurityPoolForkChoiceRequest(parameters: ForkRequest & { outcomeIndex: bigint; position: { rep: bigint; commitment: bigint }; deadline: bigint }) {
+	return request(parameters, 'choose', [decodeUint(parameters.outcomeIndex, 'Fork outcome'), decodeUint(parameters.position.rep, 'Pledged REP'), decodeUint(parameters.position.commitment, 'Commitment'), decodeUint(parameters.deadline, 'Deadline')])
 }
 /** Prepare one branch's capital modules in a separate, bounded deployment transaction. */
 export function buildSecurityPoolForkPreparationRequest(parameters: ForkRequest & { outcomeIndex: bigint }) {
@@ -44,10 +44,10 @@ export function buildSecurityPoolForkStartRequest(parameters: ForkRequest & { ou
 export function buildSecurityPoolForkFinalizeRequest(parameters: ForkRequest) {
 	return request(parameters, 'finalizeBranch')
 }
-export function buildSecurityPoolForkRecoveryRequest(parameters: ForkRequest & { questionId: bigint; shares: bigint }) {
+export function buildSecurityPoolForkRecoveryRequest(parameters: ForkRequest & { questionId: bigint; shares: bigint; minimumCash: bigint; deadline: bigint }) {
 	const shares = decodeUint(parameters.shares, 'Complete sets')
 	if (shares === 0n) throw new Error('Recovery shares must be positive.')
-	return request(parameters, 'recoverUnchosenCash', [decodeUint(parameters.questionId, 'Question'), shares])
+	return request(parameters, 'recoverUnchosenCash', [decodeUint(parameters.questionId, 'Question'), shares, decodeUint(parameters.minimumCash, 'Minimum collateral'), decodeUint(parameters.deadline, 'Deadline')])
 }
 /** Transfer only source cash-recovery rights, in Invalid/Yes/No order, without moving branch shares. */
 export function buildSecurityPoolRecoveryRightsTransferRequest(parameters: { owner: Address; shareToken: Address; universeId: bigint; recipient: Address; amountsAttoShares: readonly [bigint, bigint, bigint] }) {

@@ -8,7 +8,7 @@ import {
 } from '../../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
-import { DAY } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { forkUniverse, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { BRANCH_GAS, createE2E, NO, NONE, WEEK, YES } from '../auditE2EHarness'
@@ -170,7 +170,7 @@ describe('nested child fork during the parent fork phases', () => {
 		expect(await schedule()).toMatchObject({ phase: 0n, forkTime: childForkTime, choiceDeadline: 0n, activationDeadline: 0n })
 		expect(await status()).toMatchObject({ stage: 1n, reportingOpen: false })
 		expect(await deadlines()).toEqual([0n, 0n])
-		await expect(e2e.owner().simulateContract({ ...coordinator, functionName: 'choose', args: [A, BigInt(NO)] })).rejects.toThrow('Prepare source branch first')
+		await expect(e2e.owner().simulateContract({ ...coordinator, functionName: 'choose', args: [A, BigInt(NO), 0n, 0n, MAX_UINT256] })).rejects.toThrow('Prepare source branch first')
 		await e2e.startBranch(U0, YES)
 		expect(await status()).toMatchObject({ stage: 2n, reportingOpen: true })
 		expect((await schedule()).phase).toBe(0n)
@@ -343,7 +343,7 @@ describe('nested child fork during the parent fork phases', () => {
 		// Second generation, inside the child that forked before it activated: its two owners part ways.
 		await e2e.choose(owner, A, YES)
 		await e2e.choose(second, A, NO)
-		await expect(third.simulateContract({ ...target, functionName: 'choose', args: [A, BigInt(YES)], gas: BRANCH_GAS })).rejects.toThrow('No pledged fork principal')
+		await expect(third.simulateContract({ ...target, functionName: 'choose', args: [A, BigInt(YES), 0n, 0n, MAX_UINT256], gas: BRANCH_GAS })).rejects.toThrow('No pledged fork principal')
 		const AY = await e2e.activateBranch(A, YES)
 		const AN = await e2e.activateBranch(A, NO)
 		const child = await frozen(A)

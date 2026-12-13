@@ -13,7 +13,7 @@ import { renderHookWithProps } from '../../support/renderHook.js'
 import { capital, owner, token, unit } from './capitalFixture.js'
 import { auctionFixture, auctionAddress } from './auctionFixture.js'
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
-const abi = parseAbi(['function open()', 'function submitBid(uint256 lots,uint256 minimumAttoRepPerLot) returns (uint256)', 'function claimRepairAuctionBids(uint256[] bidIds) returns (uint96[])', 'function refundBid(uint256 bidId,address recipient) returns (uint256)'])
+const abi = parseAbi(['function open()', 'function submitBid(uint256 lots,uint256 minimumAttoRepPerLot,uint256 maximumCash,uint256 deadline) returns (uint256)', 'function claimRepairAuctionBids(uint256[] bidIds) returns (uint96[])', 'function refundBid(uint256 bidId,address recipient) returns (uint256)'])
 async function setup(configure: (fixture: Awaited<ReturnType<typeof auctionFixture>>) => void = () => undefined) {
 	const fixture = await auctionFixture()
 	configure(fixture)
@@ -65,7 +65,7 @@ test('auction bidding sends only the reviewed collateral bid without REP approva
 	await act(() => state.hook.state().bid())
 	expect(state.requests).toHaveLength(1)
 	expect(last(state.requests)).toMatchObject({ account: owner, to: auctionAddress, value: 0n })
-	expect(decodeFunctionData({ abi, data: last(state.requests).data })).toEqual({ functionName: 'submitBid', args: [2n, 5n * unit] })
+	expect(decodeFunctionData({ abi, data: last(state.requests).data })).toEqual({ functionName: 'submitBid', args: [2n, 5n * unit, 2n * unit, 3_000n] })
 	expect(last(state.requests).reviewDescription).toContain('claim the bid to add them to your position')
 	await last(state.requests).validateBeforeSubmit?.()
 	expect(last(state.requests).readReviewRows?.()).toContainEqual({ label: 'Number of lots', value: '0 → 2' })
@@ -84,7 +84,7 @@ test('a native fork of the auction universe keeps bidding open until the fixed c
 	await terms(state)
 	expect(state.hook.state().bidReason).toBeUndefined()
 	await act(() => state.hook.state().bid())
-	expect(decodeFunctionData({ abi, data: last(state.requests).data })).toEqual({ functionName: 'submitBid', args: [2n, 5n * unit] })
+	expect(decodeFunctionData({ abi, data: last(state.requests).data })).toEqual({ functionName: 'submitBid', args: [2n, 5n * unit, 2n * unit, 3_000n] })
 })
 
 test('a visited bid page stays readable after remount when the auction RPC fails', async () => {

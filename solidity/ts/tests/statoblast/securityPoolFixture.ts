@@ -1,3 +1,4 @@
+import { writeForkChoice } from '../../testSupport/capitalLens'
 import { wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { beforeAll, expect } from 'bun:test'
 import { encodeDeployData, parseAbi, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
@@ -109,7 +110,7 @@ export function useSecurityPoolFixture(economicsOverrides: Partial<SecurityPoolE
 		await approveToken(owner(), getRepTokenAddress(source), getZoltarAddress())
 		await forkUniverse(owner(), source, base.questionId)
 		const forkTime = (await getUniverseData(owner(), source)).forkTime
-		await writeContractAndWait(owner(), () => owner().writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'choose', args: [source, 1n] }))
+		await writeContractAndWait(owner(), () => writeForkChoice(owner(), forks, source, 1n))
 		const child = getChildUniverseId(source, 1)
 		if (beforeStart !== undefined) await beforeStart(child)
 		await base.mockWindow.setTime(forkTime + 56n * DAY)

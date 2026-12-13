@@ -1,3 +1,4 @@
+import { writeForkChoice } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { buildSecurityPoolPricePreparationRequest, buildSecurityPoolPriceRequest, loadSecurityPoolPriceSnapshot, quoteSecurityPoolPriceFunding } from '@zoltar/statoblast-shared/statoblast/securityPool'
@@ -41,7 +42,7 @@ describe('Statoblast: child security pool price preparation', () => {
 		await approveToken(owner, getRepTokenAddress(source), getZoltarAddress())
 		await forkUniverse(owner, source, fixture.base.questionId)
 		const forkTime = (await getUniverseData(owner, source)).forkTime
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'choose', args: [source, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, forks, source, 1n))
 		const child = getChildUniverseId(source, 1)
 		if (useSdk) {
 			const missing = await loadSecurityPoolPriceSnapshot({ client: owner, securityPool: fixture.securityPool, owner: owner.account.address, universeId: child })

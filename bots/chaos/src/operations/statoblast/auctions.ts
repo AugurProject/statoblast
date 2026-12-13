@@ -77,7 +77,7 @@ function auctionBidDefinition(): OperationDefinition {
 								}),
 							]
 						: []),
-					encodeStep({ abi: securityPoolRepairAuctionAbi, args: [terms.lots, terms.minimum], functionName: 'submitBid', id: 'bid', label: 'Bid collateral lots', to: auction.address, value: 0n, walletAssetDebits: [erc20WalletDebit(auction.collateralToken, terms.value, 'weth')] }),
+					encodeStep({ abi: securityPoolRepairAuctionAbi, args: [terms.lots, terms.minimum, terms.value, amount(auction.endTime)], functionName: 'submitBid', id: 'bid', label: 'Bid collateral lots', to: auction.address, value: 0n, walletAssetDebits: [erc20WalletDebit(auction.collateralToken, terms.value, 'weth')] }),
 				],
 			})
 		},

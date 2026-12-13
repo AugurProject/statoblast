@@ -50,7 +50,7 @@ interface IQuestionLedger {
 	function requireCompleteSetMintOpen() external view;
 	function applyCompleteSetMint(uint256 cash, uint256 minted, uint256 supply, uint256 collateral, uint48 timestamp) external;
 	function mintCompleteSetShares(address recipient, uint256 minted) external;
-	function redeemCompleteSet(uint256 amountAttoShares) external;
+	function redeemCompleteSet(uint256 amountAttoShares, uint256 minimumCash, uint256 deadline) external returns (uint256 cash);
 
 	function escalationGame() external view returns (EscalationGame);
 	function initializeForkedEscalationGame(uint256 startBondAttoRep, uint256 nonDecisionThresholdAttoRep, BinaryOutcomes.BinaryOutcome fixedQuestionOutcome, address sourceGame) external;

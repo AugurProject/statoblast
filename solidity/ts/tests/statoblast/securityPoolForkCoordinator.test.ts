@@ -1,3 +1,4 @@
+import { writeForkChoice } from '../../testSupport/capitalLens'
 import { collateralBalance } from './burnEvidence'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, parseAbi, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
@@ -16,7 +17,7 @@ import {
 import { deploySecurityPoolForkHarness } from './securityPoolForkHarnessFixture'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
-import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 
 const E = 10n ** 18n
@@ -49,7 +50,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		if (timestamp > now) await getAnvilWindowEthereum().advanceTime(timestamp - now)
 	}
 	const childId = (outcome: bigint) => owner.readContract({ ...zoltarTarget(), functionName: 'getChildUniverseId', args: [0n, outcome] })
-	const choose = (client: WriteClient, outcome: bigint) => writeContractAndWait(client, () => client.writeContract({ ...forkTarget(), functionName: 'choose', args: [0n, outcome] }))
+	const choose = (client: WriteClient, outcome: bigint) => writeContractAndWait(client, () => writeForkChoice(client, forkTarget().address, 0n, outcome))
 	const start = (outcome: bigint) => writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'startBranch', args: [0n, outcome] }))
 	const finalize = (child: bigint) => writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'finalizeBranch', args: [child] }))
 
@@ -88,17 +89,17 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 	})
 
 	test('choice and recovery limits leave positions and rights available after a stale quote', async () => {
-		const [rep, commitment] = (await alice.simulateContract({ ...forkTarget(), functionName: 'choose', args: [0n, 1n] })).result
+		const [rep, commitment] = (await alice.simulateContract({ ...forkTarget(), functionName: 'choose', args: [0n, 1n, 150n * E, 100n * E, forkTime + week] })).result
 		expect([rep, commitment]).toEqual([150n * E, 100n * E])
-		const select = (stake: bigint, cover: bigint, deadline: bigint) => writeContractAndWait(alice, () => alice.writeContract({ ...forkTarget(), functionName: 'chooseWithBounds', args: [0n, 1n, stake, cover, deadline] }))
+		const select = (stake: bigint, cover: bigint, deadline: bigint) => writeContractAndWait(alice, () => alice.writeContract({ ...forkTarget(), functionName: 'choose', args: [0n, 1n, stake, cover, deadline] }))
 		await expect(select(rep, commitment, forkTime - 1n)).rejects.toThrow('Execution deadline passed')
 		await expect(select(rep + 1n, commitment, forkTime + week)).rejects.toThrow('Fork position changed')
 		await expect(select(rep, commitment - 1n, forkTime + week)).rejects.toThrow('Fork position changed')
 		await select(rep, commitment, forkTime + week)
 		await moveTo(forkTime + 8n * week)
-		const cash = (await buyer.simulateContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 200n * E] })).result
+		const cash = (await buyer.simulateContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 200n * E, 0n, MAX_UINT256] })).result
 		expect(cash).toBe(100n * E)
-		const recover = (minimum: bigint, deadline: bigint) => writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCashWithBounds', args: [0n, 1n, 200n * E, minimum, deadline] }))
+		const recover = (minimum: bigint, deadline: bigint) => writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 200n * E, minimum, deadline] }))
 		const before = await collateralBalance(buyer, root, buyer.account.address)
 		await expect(recover(0n, forkTime)).rejects.toThrow('Execution deadline passed')
 		await expect(recover(cash + 1n, forkTime + 9n * week)).rejects.toThrow('Recovery below minimum')
@@ -252,7 +253,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		const childToken = await owner.readContract({ ...zoltarTarget(), functionName: 'getRepToken', args: [child] })
 		await writeContractAndWait(owner, () => owner.writeContract({ ...zoltarTarget(), functionName: 'setFork', args: [child, 3n] }))
 		const secondTime = await owner.readContract({ ...zoltarTarget(), functionName: 'getForkTime', args: [child] })
-		await writeContractAndWait(alice, () => alice.writeContract({ ...forkTarget(), functionName: 'choose', args: [child, 1n] }))
+		await writeContractAndWait(alice, () => writeForkChoice(alice, forkTarget().address, child, 1n))
 		await moveTo(secondTime + 9n * week)
 		for (const outcome of [1n, 2n]) {
 			await writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'startBranch', args: [child, outcome] }))
@@ -318,12 +319,12 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		const floorForkTime = (await owner.getBlock()).timestamp
 		await writeContractAndWait(owner, () => owner.writeContract({ ...zoltarTarget(), functionName: 'setForkTimestamp', args: [0n, floorForkTime] }))
 		await moveTo(floorForkTime + 8n * week)
-		const recoveryQuote = await buyer.simulateContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 200n * E] })
+		const recoveryQuote = await buyer.simulateContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 200n * E, 0n, MAX_UINT256] })
 		expect(recoveryQuote.result).toBe(200n * 10n ** 12n)
-		for (const amount of [80n * E, 120n * E]) await writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, amount] }))
+		for (const amount of [80n * E, 120n * E]) await writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, amount, 0n, MAX_UINT256] }))
 		expect((await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })).units).toBe(200n * 10n ** 12n * 1_000_000_000n)
 		expect(await owner.readContract({ ...forkTarget(), functionName: 'recoveredQuestionShares', args: [0n, 1n] })).toBe(200n * E)
-		await expect(writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 1n] }))).rejects.toThrow('Recovery requires unclaimed complete sets')
+		await expect(writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 1n, 0n, MAX_UINT256] }))).rejects.toThrow('Recovery requires unclaimed complete sets')
 	})
 
 	test('already final floor-backed questions have no fork recovery right', async () => {
@@ -336,16 +337,16 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		const finalForkTime = (await owner.getBlock()).timestamp
 		await writeContractAndWait(owner, () => owner.writeContract({ ...zoltarTarget(), functionName: 'setForkTimestamp', args: [0n, finalForkTime] }))
 		await moveTo(finalForkTime + 8n * week)
-		await expect(writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 200n * E] }))).rejects.toThrow('No live source recovery right')
+		await expect(writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 200n * E, 0n, MAX_UINT256] }))).rejects.toThrow('No live source recovery right')
 	})
 
 	test('unchosen cash is recoverable once without spending chosen branch or final-parent backing', async () => {
 		await choose(alice, 1n)
-		await expect(writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 200n * E] }))).rejects.toThrow('Fork choices still open')
+		await expect(writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 200n * E, 0n, MAX_UINT256] }))).rejects.toThrow('Fork choices still open')
 		await moveTo(forkTime + 8n * week)
-		await writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 200n * E] }))
+		await writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 200n * E, 0n, MAX_UINT256] }))
 		expect((await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [0n] }))[1]).toBe(100n * E)
-		await expect(writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 1n] }))).rejects.toThrow('Recovery requires unclaimed complete sets')
+		await expect(writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 1n, 0n, MAX_UINT256] }))).rejects.toThrow('Recovery requires unclaimed complete sets')
 		await start(1n)
 		expect((await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [0n] }))[1]).toBe(100n * E)
 		await moveTo(forkTime + 9n * week)
@@ -379,7 +380,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 				const cumulative = (basket * units) / frozen.units
 				const balance = () => collateralBalance(holder, root, holder.account.address)
 				const before = await balance()
-				await writeContractAndWait(holder, () => holder.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCashWithBounds', args: [0n, 1n, amount, cumulative - paid, timestamp + 9n * week] }))
+				await writeContractAndWait(holder, () => holder.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, amount, cumulative - paid, timestamp + 9n * week] }))
 				expect(await balance()).toBe(before + cumulative - paid)
 				expect((await readFork()).recoveredUnits).toBe(units)
 				expect(await collateralBalance(owner, root, forks)).toBe(basket - cumulative)
@@ -395,9 +396,9 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await writeContractAndWait(buyer, () => buyer.writeContract({ ...target, functionName: 'safeBatchTransferFrom', args: [buyer.account.address, bob.account.address, [0n, 2n], [200n * E, 200n * E], '0x'] }))
 		await choose(alice, 1n)
 		await moveTo(forkTime + 8n * week)
-		for (const client of [buyer, bob]) await expect(writeContractAndWait(client, () => client.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, E] }))).rejects.toThrow('unclaimed complete sets')
+		for (const client of [buyer, bob]) await expect(writeContractAndWait(client, () => client.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, E, 0n, MAX_UINT256] }))).rejects.toThrow('unclaimed complete sets')
 		await writeContractAndWait(bob, () => bob.writeContract({ ...target, functionName: 'transferSecurityPoolRecoveryRights', args: [0n, buyer.account.address, [200n * E, 0n, 200n * E]] }))
-		for (const amount of [80n * E, 120n * E]) await writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, amount] }))
+		for (const amount of [80n * E, 120n * E]) await writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, amount, 0n, MAX_UINT256] }))
 		expect((await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })).neutralCash).toBe(100n * E)
 		expect(await collateralBalance(owner, root, forks)).toBe(0n)
 		expect(await collateralBalance(owner, root, engine)).toBe(100n * E)
@@ -405,7 +406,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		expect(await owner.readContract({ ...target, functionName: 'balanceOfShares', args: [0n, bob.account.address] })).toEqual([200n * E, 0n, 200n * E])
 		for (const client of [buyer, bob]) {
 			expect(await owner.readContract({ ...target, functionName: 'balanceOfSecurityPoolRecoveryRights', args: [0n, client.account.address] })).toEqual([0n, 0n, 0n])
-			await expect(writeContractAndWait(client, () => client.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 1n] }))).rejects.toThrow('unclaimed complete sets')
+			await expect(writeContractAndWait(client, () => client.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 1n, 0n, MAX_UINT256] }))).rejects.toThrow('unclaimed complete sets')
 		}
 		await start(1n)
 		expect(await collateralBalance(owner, root, engine)).toBe(100n * E)

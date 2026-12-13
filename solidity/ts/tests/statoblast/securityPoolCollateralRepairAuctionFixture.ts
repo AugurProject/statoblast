@@ -10,7 +10,7 @@ import {
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
-import { DAY } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { openOracleSettle, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { addRepToMigrationBalance, getRepTokenAddress, splitMigrationRep } from '../../testSupport/simulator/utils/contracts/zoltar'
@@ -72,7 +72,7 @@ export async function repairAuctionControls(fixture: ReturnType<typeof useSecuri
 	const bid = async (bidder: WriteClient, lots: bigint, price = 6n * unit) => {
 		const id = (await bidder.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'bidCount' })) + 1n
 		await approveToken(bidder, weth, auction)
-		const hash = await writeContractAndWait(bidder, () => bidder.writeContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [lots, price] }))
+		const hash = await writeContractAndWait(bidder, () => bidder.writeContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [lots, price, MAX_UINT256, MAX_UINT256] }))
 		return { id, bidder: bidder.account.address, hash }
 	}
 	const closingQuote = async (price = unit) => {

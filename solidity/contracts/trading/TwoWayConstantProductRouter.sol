@@ -236,7 +236,7 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		ISecurityPool securityPool = ISecurityPool(context.request.questionLedger.securityPoolFactory().securityPoolOf(context.request.questionLedger));
 		IERC20 collateral = securityPool.collateralToken();
 		uint256 collateralBefore = collateral.balanceOf(address(this));
-		context.request.questionLedger.redeemCompleteSet(context.request.completeSetShares);
+		context.request.questionLedger.redeemCompleteSet(context.request.completeSetShares, context.request.minEthOut, context.request.deadline);
 		uint256 collateralOut = collateral.balanceOf(address(this)) - collateralBefore;
 		require(collateralOut >= context.request.minEthOut && collateralOut > 0, 'Minimum ETH output');
 		if (address(collateral) == address(context.request.questionLedger.priceFeed().weth())) {

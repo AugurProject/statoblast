@@ -1,4 +1,4 @@
-import { readOwnerCollateral } from '../testSupport/capitalLens'
+import { writeForkChoice, readOwnerCollateral } from '../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -9,7 +9,7 @@ import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 } from '../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
-import { DAY } from '../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../testSupport/simulator/utils/constants'
 import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
 import { getChildUniverseId } from '../testSupport/simulator/utils/utilities'
 import { BRANCH_GAS, createE2E, NO, OUTCOMES, WEEK, YES } from './auditE2EHarness'
@@ -70,7 +70,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		expect(await owner.readContract({ ...auction, functionName: 'earlyRefundAttoEth', args: [losing.id] })).toBe(2n * unit)
 		await writeContractAndWait(loser, () => loser.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [losing.id, loser.account.address] }))
 		expect(await e2e.cash(loser.account.address)).toBe(cashBeforeBids['loser'] ?? 0n)
-		await expect(loser.simulateContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'submitBid', args: [1n, 100n * unit] })).rejects.toThrow('Better bids already exclude this bid')
+		await expect(loser.simulateContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'submitBid', args: [1n, 100n * unit, MAX_UINT256, MAX_UINT256] })).rejects.toThrow('Better bids already exclude this bid')
 
 		// The closing report is three times the opening price: the REP floor per lot now exceeds every bid.
 		await context.closingQuote(3n * unit)
@@ -144,7 +144,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 
 		// ---- choices: owner and the unmaterialized b4 follow Yes, the materialized b3 follows No, b5 never acts ----
 		await e2e.choose(owner, C, YES)
-		const chooseAs = (bidder: WriteClient, outcome: number) => writeContractAndWait(bidder, () => bidder.writeContract({ ...coordinator, functionName: 'choose', args: [C, BigInt(outcome)], gas: BRANCH_GAS }))
+		const chooseAs = (bidder: WriteClient, outcome: number) => writeContractAndWait(bidder, () => writeForkChoice(bidder, coordinator.address, C, BigInt(outcome), BRANCH_GAS))
 		// An unclaimed bid blocks its bidder's choice until anyone claims it; the claim then lets the lots follow the choice.
 		expect((await position(tieA.id)).claimed).toBe(false)
 		await expect(chooseAs(b4, YES)).rejects.toThrow('Claim repair auction bids before choosing')
@@ -211,7 +211,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 			for (const outcome of OUTCOMES) expect(await e2e.shareBalance(trader.account.address, universe, outcome, q2)).toBe(10n * unit)
 			const quoteCash = await owner.readContract({ ...(await settlementOf(owner, e2e.securityPool().address)), functionName: 'quoteRedemptionAt', args: [pool, 10n * unit] })
 			const before = { cash: await e2e.cash(trader.account.address), rep: await e2e.rep(universe, trader.account.address) }
-			await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'redeemCompleteSet', args: [10n * unit], gas: BRANCH_GAS }))
+			await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'redeemCompleteSet', args: [10n * unit, 0n, MAX_UINT256], gas: BRANCH_GAS }))
 			const got = { cash: (await e2e.cash(trader.account.address)) - before.cash, rep: (await e2e.rep(universe, trader.account.address)) - before.rep }
 			expect(got).toEqual({ cash: quoteCash, rep: 0n })
 			q2Cash += got.cash
@@ -219,7 +219,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		}
 		// Cash no provider carried into a branch is recovered at the source with complete sets.
 		const before = await e2e.cash(trader.account.address)
-		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [C, q2, 10n * unit], gas: BRANCH_GAS }))
+		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [C, q2, 10n * unit, 0n, MAX_UINT256], gas: BRANCH_GAS }))
 		const neutralC = (await e2e.cash(trader.account.address)) - before
 		expect(g1.parentCash + g2.parentCash + neutralC).toBeLessThanOrEqual(cash)
 		expect(cash - (g1.parentCash + g2.parentCash + neutralC)).toBeLessThanOrEqual(4n)
@@ -231,14 +231,14 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		const neutral: bigint[] = []
 		for (const questionId of [q1, q2]) {
 			const start = await e2e.cash(trader.account.address)
-			await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [U0, questionId, 10n * unit], gas: BRANCH_GAS }))
+			await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [U0, questionId, 10n * unit, 0n, MAX_UINT256], gas: BRANCH_GAS }))
 			neutral.push((await e2e.cash(trader.account.address)) - start)
-			await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [U0, questionId, 1n] })).rejects.toThrow()
+			await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [U0, questionId, 1n, 0n, MAX_UINT256] })).rejects.toThrow()
 		}
 		expect(neutral).toEqual([5n * unit, 5n * unit])
-		await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [C, q2, 1n] })).rejects.toThrow()
+		await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [C, q2, 1n, 0n, MAX_UINT256] })).rejects.toThrow()
 		// The finalized fork question had no live recovery right in the forked child.
-		await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [C, q1, 1n] })).rejects.toThrow()
+		await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [C, q1, 1n, 0n, MAX_UINT256] })).rejects.toThrow()
 		const custody = await cashOf({ settlement, coordinator: coordinator.address, auction: context.auction, capitalC: context.capital, capitalG1, capitalG2 })
 		// Settlement custody ends at the rounding dust of the three-way split.
 		expect(custody['settlement']).toBe(cash - g1.parentCash - g2.parentCash - neutralC)
@@ -298,7 +298,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		expect(backing).toBe(1_000n * unit + 3n * repPerLot)
 		await e2e.choose(owner, C, YES)
 		await writeContractAndWait(forker, () => forker.writeContract({ ...capitalC, functionName: 'claimRepairAuctionBids', args: [[second.id]] }))
-		for (const bidder of [b4, b3]) await writeContractAndWait(bidder, () => bidder.writeContract({ ...coordinator, functionName: 'choose', args: [C, BigInt(YES)], gas: BRANCH_GAS }))
+		for (const bidder of [b4, b3]) await writeContractAndWait(bidder, () => writeForkChoice(bidder, coordinator.address, C, BigInt(YES), BRANCH_GAS))
 		const G1 = await e2e.activateBranch(C, YES)
 		const capitalG1 = await e2e.capital(G1)
 		// Every purchased lot moved to the chosen branch.

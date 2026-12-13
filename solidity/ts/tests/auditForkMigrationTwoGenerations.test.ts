@@ -1,3 +1,4 @@
+import { writeForkChoice } from '../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -12,7 +13,7 @@ import {
 	statoblast_tokens_ShareToken_ShareToken as shareArtifact,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 } from '../types/contractArtifact'
-import { DAY } from '../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../testSupport/simulator/utils/constants'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { approveToken, getChildUniverseId, getERC20Balance } from '../testSupport/simulator/utils/utilities'
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
@@ -78,7 +79,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		await splitMigrationRep(owner, U0, 1_000_000n * unit, [1n])
 		const fork1 = (await getUniverseData(owner, U0)).forkTime
 		expect(fork1).toBeLessThan(end0)
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'choose', args: [U0, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, coordinator.address, U0, 1n))
 		const sealed0 = await totals(U0)
 		const A = getChildUniverseId(U0, 1)
 		const W = fork1 + 63n * DAY
@@ -91,7 +92,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		await approveToken(owner, getRepTokenAddress(A), getZoltarAddress())
 		await forkUniverse(owner, A, await unrelatedQuestion('Audit second unrelated fork'))
 		const fork2 = (await getUniverseData(owner, A)).forkTime
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'choose', args: [A, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, coordinator.address, A, 1n))
 		// Q1 became final in A without ever being materialized there.
 		const [, q1FrozenA] = await question(A, q1)
 		expect(q1FrozenA).not.toBe(0n)
@@ -114,17 +115,17 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		expect(balanceA1[0]).toBe(10n * unit)
 		const quoteA1 = await owner.readContract({ ...(await settlementOf(owner, p.address)), functionName: 'quoteRedemptionAt', args: [pool2A1, 10n * unit] })
 		let before = await cash(trader.account.address)
-		await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: pool2A1, functionName: 'redeemCompleteSet', args: [10n * unit] }))
+		await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: pool2A1, functionName: 'redeemCompleteSet', args: [10n * unit, 0n, MAX_UINT256] }))
 		const q2FromA1 = (await cash(trader.account.address)) - before
 		expect(q2FromA1).toBe(quoteA1)
 		// Recovery of unassigned cash at both generations.
-		const originRecovery = await trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [U0, q2, 10n * unit] })
+		const originRecovery = await trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [U0, q2, 10n * unit, 0n, MAX_UINT256] })
 		before = await cash(trader.account.address)
-		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [U0, q2, 10n * unit] }))
+		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [U0, q2, 10n * unit, 0n, MAX_UINT256] }))
 		const q2FromU0 = (await cash(trader.account.address)) - before
 		expect(originRecovery.result).toBe(q2FromU0)
 		before = await cash(trader.account.address)
-		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [A, q2, 10n * unit] }))
+		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [A, q2, 10n * unit, 0n, MAX_UINT256] }))
 		const q2FromA = (await cash(trader.account.address)) - before
 
 		// ---- Q1 (final in the forked, never materialized A) ----
@@ -138,12 +139,12 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: game1A, functionName: 'getDisputeBackingAttoRep' })).toBe(170n * unit)
 		await expect(trader.simulateContract({ ...shares1, functionName: 'migrate', args: [A * 256n + 1n, [1n]] })).rejects.toThrow('ShareToken question finalized before fork')
 		before = await cash(trader.account.address)
-		await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: pool1A, functionName: 'redeemShares', args: [] }))
+		await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: pool1A, functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 		const q1FromA = (await cash(trader.account.address)) - before
 		before = await cash(trader.account.address)
-		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [U0, q1, 10n * unit] }))
+		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [U0, q1, 10n * unit, 0n, MAX_UINT256] }))
 		const q1FromU0 = (await cash(trader.account.address)) - before
-		await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [A, q1, 10n * unit] })).rejects.toThrow()
+		await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [A, q1, 10n * unit, 0n, MAX_UINT256] })).rejects.toThrow()
 
 		const engineAfter = await cash(engine)
 		const coordinatorCash = await cash(coordinator.address)
@@ -187,7 +188,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		await addRepToMigrationBalance(owner, U0, 1_000_000n * unit)
 		await splitMigrationRep(owner, U0, 1_000_000n * unit, [1n])
 		const fork1 = (await getUniverseData(owner, U0)).forkTime
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'choose', args: [U0, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, coordinator.address, U0, 1n))
 		const A = getChildUniverseId(U0, 1)
 		await base.mockWindow.setTime(fork1 + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'startBranch', args: [U0, 1n], gas: 16_777_216n }))
@@ -207,7 +208,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		await approveToken(owner, getRepTokenAddress(A), getZoltarAddress())
 		await forkUniverse(owner, A, await unrelatedQuestion('Audit final-game second fork'))
 		const fork2 = (await getUniverseData(owner, A)).forkTime
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'choose', args: [A, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, coordinator.address, A, 1n))
 		const A1 = getChildUniverseId(A, 1)
 		await base.mockWindow.setTime(fork2 + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'startBranch', args: [A, 1n], gas: 16_777_216n }))
@@ -237,7 +238,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		await addRepToMigrationBalance(owner, U0, 1_000_000n * unit)
 		await splitMigrationRep(owner, U0, 1_000_000n * unit, [1n])
 		const fork1 = (await getUniverseData(owner, U0)).forkTime
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'choose', args: [U0, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, coordinator.address, U0, 1n))
 		const A = getChildUniverseId(U0, 1)
 		await base.mockWindow.setTime(fork1 + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'startBranch', args: [U0, 1n], gas: 16_777_216n }))

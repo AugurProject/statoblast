@@ -26,13 +26,6 @@ const entry = (contract: string, method: string, classification: OperationClassi
 	return { ...base, ...(operationId === undefined ? {} : { operationId }), ...(reason === undefined ? {} : { reason }), ...(signatures === undefined ? {} : { signatures }) }
 }
 
-// The bot exercises the shared mutation through its existing unbounded operation.
-// A randomized deadline or user cash limit would change only whether that operation reverts.
-const boundedVariant = (contract: string, method: string, operationId: string): ContractMethodClassification => ({
-	...entry(contract, `${method}WithBounds`, 'selectable', operationId),
-	semanticAliasOf: { contract, method, relation: 'target-subsumes-source', sharedImplementation: `_${method}` },
-})
-
 // This is deliberately explicit. New protocol methods should fail the artifact coverage
 // test until their chaos behavior (or exclusion reason) is reviewed.
 export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] = [
@@ -63,9 +56,7 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('QuestionLedger', 'applyCompleteSetMint', 'role-restricted', undefined, 'Only settlement may apply the final accounting of a funded complete-set mint.'),
 	entry('QuestionLedger', 'mintCompleteSetShares', 'role-restricted', undefined, 'Only settlement may issue shares after complete-set mint accounting and fee funding.'),
 	entry('QuestionLedger', 'redeemCompleteSet', 'selectable', 'statoblast.complete-set.redeem'),
-	boundedVariant('QuestionLedger', 'redeemCompleteSet', 'statoblast.complete-set.redeem'),
 	entry('QuestionLedger', 'redeemShares', 'selectable', 'statoblast.shares.redeem-winning'),
-	boundedVariant('QuestionLedger', 'redeemShares', 'statoblast.shares.redeem-winning'),
 	entry('QuestionLedger', 'withdrawForkedEscalationDeposits', 'lifecycle-obligation', 'statoblast.escalation.withdraw-forked'),
 	entry('QuestionLedger', 'depositWalletRepToEscalationGame', 'selectable', 'statoblast.escalation.deposit'),
 	entry('QuestionLedger', 'withdrawFromEscalationGame', 'lifecycle-obligation', 'statoblast.escalation.withdraw'),
@@ -230,17 +221,14 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('SecurityPoolRepairAuction', 'open', 'lifecycle-obligation', 'statoblast.auction.start'),
 	entry('SecurityPoolRepairAuction', 'refundBid', 'lifecycle-obligation', 'statoblast.auction.settle-bids'),
 	entry('SecurityPoolRepairAuction', 'submitBid', 'selectable', 'statoblast.auction.bid'),
-	boundedVariant('SecurityPoolRepairAuction', 'submitBid', 'statoblast.auction.bid'),
 	entry('SecurityPoolForkCoordinator', 'activateOrigin', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolForkCoordinator', 'choose', 'excluded-dangerous', undefined, 'An irreversible owner branch choice requires explicit branch intent, a prepared child ledger and no unclaimed repair auction bids of the owner.'),
-	entry('SecurityPoolForkCoordinator', 'chooseWithBounds', 'excluded-dangerous', undefined, 'An irreversible owner branch choice requires explicit branch intent, a prepared child ledger and no unclaimed repair auction bids of the owner.'),
 	entry('SecurityPoolForkCoordinator', 'ensureReady', 'excluded-dangerous', undefined, 'Branch readiness may finalize an auction; use the explicit finalization workflow for an indexed auction.'),
 	entry('SecurityPoolForkCoordinator', 'finalizeBranch', 'lifecycle-obligation', 'statoblast.auction.finalize-route'),
 	entry('SecurityPoolForkCoordinator', 'freeze', 'excluded-dangerous', undefined, 'Fork freeze belongs to the shared owner branch workflow, not a standalone randomized mutation.'),
 	entry('SecurityPoolForkCoordinator', 'prepareSourceMigration', 'excluded-dangerous', undefined, 'Early source REP admission is an explicit frozen-pool migration step; randomized preparation must not choose when custody REP is burned into migration credit.'),
 	entry('SecurityPoolForkCoordinator', 'prepareBranch', 'excluded-dangerous', undefined, 'Shared branch deployment is a bounded owner fork workflow coordinated before recording a branch choice.'),
 	entry('SecurityPoolForkCoordinator', 'recoverUnchosenCash', 'excluded-dangerous', undefined, 'Unchosen cash recovery consumes independent share recovery rights and requires an explicit amount and source-owner intent.'),
-	entry('SecurityPoolForkCoordinator', 'recoverUnchosenCashWithBounds', 'excluded-dangerous', undefined, 'Unchosen cash recovery consumes independent share recovery rights and requires an explicit amount and source-owner intent.'),
 	entry('SecurityPoolForkCoordinator', 'startBranch', 'excluded-dangerous', undefined, 'Branch opening requires the completed owner-choice window and shared capital import; use the security pool fork workflow.'),
 	entry('SecurityPoolSettlement', 'activateFees', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolSettlement', 'checkpointCapitalFees', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),

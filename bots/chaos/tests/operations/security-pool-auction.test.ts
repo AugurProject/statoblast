@@ -16,7 +16,7 @@ test('security pool auction bids exact collateral lots and chosen REP price on t
 	if (step === undefined) throw new Error('Missing auction bid')
 	expect(step.to).toBe(auction.address)
 	expect(step.value).toBe('0')
-	expect(decodeFunctionData({ abi: securityPoolRepairAuctionAbi, data: step.data }).args).toEqual([2n, 15n])
+	expect(decodeFunctionData({ abi: securityPoolRepairAuctionAbi, data: step.data }).args).toEqual([2n, 15n, 2000n, 2100000000n])
 	expect(operation.buildPlan(snapshot, { ...options, maxEthSpendAttoEth: 1999n.toString() })).toBeUndefined()
 	expect(operation.buildPlan(snapshot, { ...options, operationInputs: { minimumAttoRepPerLot: 14n.toString() } })).toBeUndefined()
 	expect(operation.buildPlan(snapshot, { ...options, allowHighRisk: false })).toBeUndefined()

@@ -1,4 +1,4 @@
-import { readOwnerCollateral } from '../../testSupport/capitalLens'
+import { writeForkChoice, readOwnerCollateral } from '../../testSupport/capitalLens'
 import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
 import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
@@ -12,7 +12,7 @@ import {
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 } from '../../types/contractArtifact'
-import { DAY } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { approveToken, getChildUniverseId, getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
@@ -51,8 +51,8 @@ describe('Statoblast: native fork reporter registration', () => {
 			await splitMigrationRep(owner, base.genesisUniverse, 3_000n * unit, [1n])
 		}
 		const coordinator = await owner.readContract({ ...securityPool(), functionName: 'forkController' })
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: coordinatorArtifact.abi, address: coordinator, functionName: 'choose', args: [base.genesisUniverse, chosen ? 1n : 2n] }))
-		await writeContractAndWait(other, () => other.writeContract({ abi: coordinatorArtifact.abi, address: coordinator, functionName: 'choose', args: [base.genesisUniverse, otherChoosesYes ? 1n : 2n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, coordinator, base.genesisUniverse, chosen ? 1n : 2n))
+		await writeContractAndWait(other, () => writeForkChoice(other, coordinator, base.genesisUniverse, otherChoosesYes ? 1n : 2n))
 		const forkTime = (await getUniverseData(owner, base.genesisUniverse)).forkTime
 		await base.mockWindow.setTime(forkTime + 63n * DAY)
 		const child = getChildUniverseId(base.genesisUniverse, 1)
@@ -175,7 +175,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		// Include the redemption at the exact quoted timestamp, preserving the
 		// quote-versus-execution assertion without imposing a collateral floor.
 		await fixture.base.mockWindow.anvilRevert(saved)
-		await writeContractAndWait(trader, () => trader.writeContract({ ...pool, functionName: 'redeemCompleteSet', args: [10n * unit] }))
+		await writeContractAndWait(trader, () => trader.writeContract({ ...pool, functionName: 'redeemCompleteSet', args: [10n * unit, 0n, MAX_UINT256] }))
 		expect((await trader.getBlock()).timestamp).toBe(executionTime)
 		expect((await getERC20Balance(trader, collateral, trader.account.address)) - balance).toBe(quote)
 	})

@@ -18,16 +18,16 @@ function fixture() {
 
 describe('standing commitment keeper planning', () => {
 	for (const kind of ['redeem', 'winning'] as const) {
-		test(`native ${kind} has no payout floor arguments`, () => {
+		test(`native ${kind} requires a positive payout before expiry`, () => {
 			const { snapshot, pool } = fixture()
 			pool.projectedSettlementCollateralAttoEth = pool.shareTokenSupplyAttoShares
 			if (kind === 'winning') pool.questionOutcome = 1
 			const plan = completeSetDefinition(kind).buildPlan(snapshot, options)
 			const step = plan?.steps[0]
 			if (step === undefined) throw new Error('Expected native redemption plan')
-			const decoded = decodeFunctionData({ abi: parseAbi(['function redeemCompleteSet(uint256)', 'function redeemShares()']), data: step.data })
+			const decoded = decodeFunctionData({ abi: parseAbi(['function redeemCompleteSet(uint256,uint256,uint256)', 'function redeemShares(uint256,uint256)']), data: step.data })
 			expect(decoded.functionName).toBe(kind === 'redeem' ? 'redeemCompleteSet' : 'redeemShares')
-			expect(decoded.args?.length ?? 0).toBe(kind === 'redeem' ? 1 : 0)
+			expect(decoded.args?.slice(-2)).toEqual([1n, BigInt(snapshot.anchor.timestamp) + 1200n])
 		})
 	}
 

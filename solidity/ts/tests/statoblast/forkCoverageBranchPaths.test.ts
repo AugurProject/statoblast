@@ -8,7 +8,7 @@ import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/
 import { boundCloneInitCode } from '../../testSupport/boundClones'
 import { getQuestionLedgerImplementationAddress, questionLedgerCloneBindings } from '../../testSupport/evm/questionLedgerAddressDerivation'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
-import { DAY } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { BRANCH_GAS, createE2E, NO, WEEK, YES } from '../auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { forkCoordinatorOf, settlementOf } from '../../testSupport/securityPoolModules'
@@ -157,8 +157,8 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		await approveToken(owner, getRepTokenAddress(U0), clone)
 		await expect(owner.simulateContract({ ...ledger, functionName: 'depositWalletRepToEscalationGame', args: [YES, unit] })).rejects.toThrow('Not initialized')
-		await expect(owner.simulateContract({ ...ledger, functionName: 'redeemCompleteSet', args: [0n] })).rejects.toThrow('Not initialized')
-		await expect(owner.simulateContract({ ...ledger, functionName: 'redeemShares' })).rejects.toThrow('Not initialized')
+		await expect(owner.simulateContract({ ...ledger, functionName: 'redeemCompleteSet', args: [0n, 0n, MAX_UINT256] })).rejects.toThrow('Not initialized')
+		await expect(owner.simulateContract({ ...ledger, functionName: 'redeemShares', args: [0n, MAX_UINT256] })).rejects.toThrow('Not initialized')
 		await expect(owner.simulateContract({ ...ledger, account: services.address, functionName: 'applyCompleteSetMint', args: [unit, unit, unit, unit, 0n] })).rejects.toThrow('Not initialized')
 		const pairFactory = await deployContract(owner, encodeDeployData({ abi: pairFactoryArtifact.abi, bytecode: `0x${pairFactoryArtifact.evm.bytecode.object}`, args: [getInfraContractAddresses().securityPoolFactory, 30n] }))
 		await expect(owner.simulateContract({ abi: pairFactoryArtifact.abi, address: pairFactory, functionName: 'createPair', args: [clone] })).rejects.toThrow('Noncanonical question ledger')

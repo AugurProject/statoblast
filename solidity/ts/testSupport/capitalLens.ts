@@ -1,6 +1,7 @@
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
+import { statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact, statoblast_securityPool_SecurityPool_SecurityPool as poolArtifact } from '../types/contractArtifact'
 import { statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as ledgerArtifact, statoblast_securityPool_capital_SecurityPoolCapitalLens_SecurityPoolCapitalLens as lensArtifact } from '../types/contractArtifact'
-import type { ReadClient } from './simulator/utils/clients'
+import type { ReadClient, WriteClient } from './simulator/utils/clients'
 
 export async function readOwnerCollateral(client: Pick<ReadClient, 'readContract'>, ledger: Address, owner: Address) {
 	const lens = await client.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'lens' })
@@ -12,4 +13,14 @@ export async function readOwnerCollateral(client: Pick<ReadClient, 'readContract
 export async function readRepairAuctionPositions(client: Pick<ReadClient, 'readContract'>, ledger: Address, bidIds: readonly bigint[]) {
 	const lens = await client.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'lens' })
 	return client.readContract({ abi: lensArtifact.abi, address: lens, functionName: 'repairAuctionPositions', args: [ledger, bidIds] })
+}
+
+/** Only pledged REP moves to the child. Exclude free and released principal. */
+export async function writeForkChoice(client: WriteClient, address: Address, source: bigint, outcome: bigint, gas?: bigint) {
+	const block = await client.getBlock()
+	const securityPool = await client.readContract({ abi: forkArtifact.abi, address, functionName: 'securityPool' })
+	const ledger = await client.readContract({ abi: poolArtifact.abi, address: securityPool, functionName: 'capitalLedger', args: [source] })
+	const lens = await client.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'lens' })
+	const { position } = await client.readContract({ abi: lensArtifact.abi, address: lens, functionName: 'ownerState', args: [ledger, client.account.address] })
+	return client.writeContract({ abi: forkArtifact.abi, address, functionName: 'choose', args: [source, outcome, position.rep, position.commitment, block.timestamp + 600n], ...(gas === undefined ? {} : { gas }) })
 }

@@ -71,12 +71,13 @@ export function settlementAvailability(market: SettlementLifecycle, balances: Se
 /** Local settlement intent, with the displayed minimum retained through fresh validation. */
 export type SettlementApproval =
 	| Readonly<{ operation: 'redeem-complete-set'; market: LiveMarket; amount: bigint; deadline: TransactionExpiry; slippageBps: bigint; expectedAttoEth: bigint; minimumAttoEth: bigint }>
-	| Readonly<{ operation: 'redeem-winning-shares'; market: LiveMarket }>
+	| Readonly<{ operation: 'redeem-winning-shares'; market: LiveMarket; deadline?: bigint; minimumAttoEth?: bigint }>
 	| Readonly<{ operation: 'migrate-shares'; market: LiveMarket; sourceOutcome: ShareOutcome; targetOutcomeIndexes: readonly bigint[] }>
 
 export async function submitFreshSettlement(client: WalletClient, configuration: DeploymentConfiguration, account: Address, quote: SettlementApproval, guardedWrite: GuardedWalletWrite): Promise<Hash> {
 	let parameters: Readonly<{ amount?: bigint; deadline?: bigint; validityMinutes?: bigint; slippageBps?: bigint; sourceOutcome?: ShareOutcome; targetOutcomeIndexes?: readonly bigint[] }> = {}
 	if (quote.operation === 'redeem-complete-set') parameters = { amount: quote.amount, ...(typeof quote.deadline === 'bigint' ? { deadline: quote.deadline } : quote.deadline), slippageBps: quote.slippageBps }
+	else if (quote.operation === 'redeem-winning-shares' && quote.deadline !== undefined) parameters = { deadline: quote.deadline }
 	else if (quote.operation === 'migrate-shares') parameters = { sourceOutcome: quote.sourceOutcome, targetOutcomeIndexes: quote.targetOutcomeIndexes }
 	const refreshed = await simulateSettlement(client, configuration, quote.market, account, quote.operation, parameters)
 	if (quote.operation === 'redeem-complete-set') {
@@ -93,7 +94,11 @@ export async function submitFreshSettlement(client: WalletClient, configuration:
 			return await client.writeContract({ abi: shareTokenAbi, address: quote.market.shareToken, functionName: 'safeBatchTransferFrom', account, args: [account, shareOperationRouter(configuration), [invalidTokenId, invalidTokenId | 1n, invalidTokenId | 2n], [quote.amount, quote.amount, quote.amount], data] })
 		})
 	}
-	if (quote.operation === 'redeem-winning-shares') return await guardedWrite(async () => await client.writeContract({ abi: questionLedgerAbi, address: quote.market.pool, functionName: 'redeemShares', account, args: [] }))
+	if (quote.operation === 'redeem-winning-shares') {
+		if (refreshed.operation !== quote.operation) throw new Error('Settlement operation changed during revalidation')
+		const minimum = retainApprovedMinimum(quote.minimumAttoEth ?? refreshed.minimumAttoEth, refreshed.minimumAttoEth, 'ETH output')
+		return await guardedWrite(async () => await client.writeContract({ abi: questionLedgerAbi, address: quote.market.pool, functionName: 'redeemShares', account, args: [minimum, refreshed.deadline] }))
+	}
 	if (refreshed.operation !== 'migrate-shares') throw new Error('Settlement operation changed during revalidation')
 	const sourceTokenId = (quote.market.universeId << 8n) | outcomeValue(refreshed.sourceOutcome)
 	return await guardedWrite(async () => await client.writeContract({ abi: shareTokenAbi, address: quote.market.shareToken, functionName: 'migrate', account, args: [sourceTokenId, refreshed.targetOutcomeIndexes] }))

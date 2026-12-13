@@ -1,3 +1,4 @@
+import { writeForkChoice } from '../testSupport/capitalLens'
 import { expect } from 'bun:test'
 import { decodeEventLog, toEventSelector, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -14,7 +15,7 @@ import {
 	Zoltar_Zoltar as zoltarArtifact,
 } from '../types/contractArtifact'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
-import { BURN_ADDRESS, DAY, TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
+import { MAX_UINT256, BURN_ADDRESS, DAY, TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { addressString } from '../testSupport/simulator/utils/bigint'
 import { approveToken, getChildUniverseId, getERC20Balance } from '../testSupport/simulator/utils/utilities'
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
@@ -127,7 +128,7 @@ export function createE2E(fixture: Fixture) {
 		const target = await coordinator()
 		await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'freeze', args: [universe], gas: BRANCH_GAS }))
 		await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'prepareBranch', args: [universe, BigInt(outcome)], gas: BRANCH_GAS }))
-		const hash = await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'choose', args: [universe, BigInt(outcome)], gas: BRANCH_GAS }))
+		const hash = await writeContractAndWait(sender, () => writeForkChoice(sender, target.address, universe, BigInt(outcome), BRANCH_GAS))
 		return (await sender.getTransactionReceipt({ hash })).gasUsed
 	}
 	const freeze = async (universe: bigint, sender = owner()) => {
@@ -246,7 +247,7 @@ export function createE2E(fixture: Fixture) {
 	const redeemShares = async (sender: WriteClient, pool: Address) => {
 		const universe = await owner().readContract({ abi: poolArtifact.abi, address: pool, functionName: 'universeId' })
 		const before = { cash: await cash(sender.account.address), rep: await rep(universe, sender.account.address) }
-		await writeContractAndWait(sender, () => sender.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'redeemShares', args: [], gas: BRANCH_GAS }))
+		await writeContractAndWait(sender, () => sender.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'redeemShares', args: [0n, MAX_UINT256], gas: BRANCH_GAS }))
 		return { cash: (await cash(sender.account.address)) - before.cash, rep: (await rep(universe, sender.account.address)) - before.rep }
 	}
 

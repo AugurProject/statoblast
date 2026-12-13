@@ -3,7 +3,12 @@ import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import type { SecurityPoolAuctionSnapshot } from './securityPoolAuctionRead.js'
 export { loadSecurityPoolAuctionSnapshot, loadSecurityPoolAuctionClaimableBidIds, type SecurityPoolAuctionSnapshot, type SecurityPoolAuctionBid } from './securityPoolAuctionRead.js'
 
-const abi = parseAbi(['function open()', 'function submitBid(uint256 lots,uint256 minimumAttoRepPerLot) returns (uint256 bidId)', 'function refundBid(uint256 bidId,address recipient) returns (uint256 amountAttoEth)', 'function claimRepairAuctionBids(uint256[] bidIds) returns (uint96[] positionIds)'])
+const abi = parseAbi([
+	'function open()',
+	'function submitBid(uint256 lots,uint256 minimumAttoRepPerLot,uint256 maximumCash,uint256 deadline) returns (uint256 bidId)',
+	'function refundBid(uint256 bidId,address recipient) returns (uint256 amountAttoEth)',
+	'function claimRepairAuctionBids(uint256[] bidIds) returns (uint96[] positionIds)',
+])
 const ATTO_UNITS = 10n ** 18n
 const BPS = 10_000n
 const secondsPerDay = 86_400n
@@ -87,7 +92,7 @@ export function buildSecurityPoolAuctionBidRequest(snapshot: SecurityPoolAuction
 	const quote = quoteSecurityPoolAuctionBid(snapshot, terms)
 	if (snapshot.collateralAllowance < quote.bidAttoEth) throw new Error('Collateral approval required.')
 	if (snapshot.walletCollateral < quote.bidAttoEth) throw new Error('Insufficient collateral for the bid.')
-	return { account: snapshot.bidder, to: auction.address, value: 0n, data: encodeFunctionData({ abi, functionName: 'submitBid', args: [quote.lots, quote.minimumAttoRepPerLot] }) }
+	return { account: snapshot.bidder, to: auction.address, value: 0n, data: encodeFunctionData({ abi, functionName: 'submitBid', args: [quote.lots, quote.minimumAttoRepPerLot, quote.bidAttoEth, auction.closesAt] }) }
 }
 /** Why a bid cannot be claimed now, or undefined when it can. Anyone may claim any bid; the UI claims the bidder's own. */
 export function securityPoolAuctionClaimReason(snapshot: SecurityPoolAuctionSnapshot, bidId: bigint): string | undefined {
