@@ -8,6 +8,42 @@ import { SecurityPoolRepairAuction } from '../securityPool/repair/SecurityPoolRe
 /// clock advances only once that branch is operational. Settlement, reporting and
 /// finality use security pool time; native fee deadlines use blockchain time.
 interface ISecurityPoolForkCoordinator {
+	/// @dev A source remains Finalizable indefinitely. Each child activates independently.
+	enum ForkPhase {
+		Inactive,
+		Operational,
+		Choosing,
+		Recapitalizing,
+		Finalizable
+	}
+	enum BranchStage {
+		Unprepared,
+		Prepared,
+		Started,
+		Active
+	}
+	struct ForkSchedule {
+		ForkPhase phase;
+		uint256 forkTime;
+		uint256 choiceDeadline;
+		uint256 activationDeadline;
+	}
+	/// @dev Stage describes entry from the parent, independent of this universe's own fork.
+	/// An active origin has no incoming branch. Unprepared children have no parent binding.
+	struct BranchStatus {
+		BranchStage stage;
+		uint248 parent;
+		uint256 outcome;
+		uint256 chosenBacking;
+		uint256 chosenCommitment;
+		uint256 parentCash;
+		SecurityPoolRepairAuction repairAuction;
+		uint48 inheritedTime;
+		uint48 activatedAt;
+		bool reportingOpen;
+	}
+	function getForkSchedule(uint248 universeId) external view returns (ForkSchedule memory);
+	function getBranchStatus(uint248 universeId) external view returns (BranchStatus memory);
 	function clocks(uint248 universeId) external view returns (uint48 inheritedTime, uint48 activatedAt, bool ready);
 	function getForkChoiceDeadline(uint248 universeId) external view returns (uint256);
 	function getForkRecapitalizationDeadline(uint248 universeId) external view returns (uint256);

@@ -194,21 +194,21 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 	const claims = current?.claims
 	const unclaimedBids = claims?.unclaimed ?? 0n
 	// The coordinator reports zero deadlines for a forked universe until its own branch activates.
-	const scheduleReason = (selected: SecurityPoolForkSnapshot) => (selected.forkTime !== 0n && selected.choiceDeadline === 0n ? transactionCopy.waitForBranchActivation : undefined)
+	const scheduleReason = (selected: SecurityPoolForkSnapshot) => (selected.forkTime !== 0n && selected.phase === 'inactive' ? transactionCopy.waitForBranchActivation : undefined)
 	const chooseReason =
 		ownerReason ??
 		branchReason ??
 		(state?.choice.recorded ? transactionCopy.choiceRecorded : undefined) ??
 		(state === undefined ? undefined : scheduleReason(state)) ??
-		(state !== undefined && state.timestamp >= state.choiceDeadline ? transactionCopy.choiceWindowClosed : undefined) ??
+		(state !== undefined && state.phase !== 'choosing' ? transactionCopy.choiceWindowClosed : undefined) ??
 		// The source ledger refuses to export a choice while any of the owner's auction bids there is unclaimed.
 		(unclaimedBids > 0n ? copy.claimBidsFirst : undefined) ??
 		(securityPool !== undefined && universeId === securityPool.universeId && !securityPool.positions.some(position => position.rep > 0n && position.commitment > 0n) ? transactionCopy.noPledgedRep : undefined)
-	const custodyPreparationReason = (selected: SecurityPoolForkSnapshot) => (selected.branch?.prepared ? transactionCopy.capitalPrepared : undefined)
+	const custodyPreparationReason = (selected: SecurityPoolForkSnapshot) => scheduleReason(selected) ?? (selected.branch?.prepared ? transactionCopy.capitalPrepared : undefined)
 	const migrationReason = (selected: SecurityPoolForkSnapshot) => {
 		const schedule = scheduleReason(selected)
 		if (schedule !== undefined) return schedule
-		if (selected.timestamp < selected.choiceDeadline) return transactionCopy.waitForChoiceDeadline
+		if (selected.phase === 'choosing') return transactionCopy.waitForChoiceDeadline
 		return selected.branch?.started ? transactionCopy.migrationStarted : undefined
 	}
 	const prepareBranchReason = publicBranchReason ?? (state && custodyPreparationReason(state))
@@ -226,7 +226,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		if (!selected.branch?.prepared) return transactionCopy.prepareCapitalFirst
 		const schedule = scheduleReason(selected)
 		if (schedule !== undefined) return schedule
-		if (selected.timestamp < selected.activationDeadline) return transactionCopy.waitUntilActivation
+		if (selected.phase !== 'finalizable') return transactionCopy.waitUntilActivation
 		return selected.branch.ready ? transactionCopy.branchActive : undefined
 	}
 	const finalizeReason = publicBranchReason ?? (state && activationReason(state))
@@ -237,7 +237,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		recoveryState?.error ??
 		(recovery === undefined ? recoveryCopy.loadingRecoveryRights : undefined) ??
 		(recovery !== undefined && recovery.pool !== zeroAddress && !recovery.eligible ? recoveryCopy.closedRecovery : undefined)
-	const recoveryDeadlineReason = state === undefined ? undefined : (scheduleReason(state) ?? (state.timestamp < state.choiceDeadline ? recoveryCopy.waitForRecovery : undefined))
+	const recoveryDeadlineReason = state === undefined ? undefined : (scheduleReason(state) ?? (state.phase === 'choosing' ? recoveryCopy.waitForRecovery : undefined))
 	const prepareReason = sourceReason ?? recoveryDeadlineReason ?? (recovery?.pool !== zeroAddress ? recoveryCopy.recoveryAlreadyPrepared : undefined)
 	const recoverReason =
 		sourceReason ??
@@ -375,7 +375,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 					}
 				},
 				async latest => {
-					if (latest.forkTime === 0n || latest.branch === undefined || latest.choice.recorded || latest.timestamp >= latest.choiceDeadline) throw new Error(transactionCopy.choiceUnavailable)
+					if (latest.forkTime === 0n || latest.branch === undefined || latest.choice.recorded || latest.phase !== 'choosing') throw new Error(transactionCopy.choiceUnavailable)
 					const outcomeLabel = current?.outcome?.outcomeLabel
 					if (outcomeLabel === undefined) throw new Error(copy.forkReadFailed)
 					return [{ label: copy.yourBranch, value: `${copy.unchosen} → ${outcomeLabel}` }]
@@ -426,7 +426,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 				async (latest, client) => {
 					if (questionId === undefined || recovery === undefined) throw new Error(recoveryCopy.questionUnavailable)
 					const fresh = await loadSecurityPoolSourceRecovery(client, latest, questionId)
-					if (latest.forkTime === 0n || scheduleReason(latest) !== undefined || latest.timestamp < latest.choiceDeadline || fresh.pool !== zeroAddress || fresh.source !== recovery.source) throw new Error(recoveryCopy.prepareRecoveryChanged)
+					if (latest.forkTime === 0n || scheduleReason(latest) !== undefined || latest.phase === 'choosing' || fresh.pool !== zeroAddress || fresh.source !== recovery.source) throw new Error(recoveryCopy.prepareRecoveryChanged)
 					return [{ label: copy.recoveryPreparation, value: `${copy.branchStates.unprepared} → ${copy.recoveryPrepared}` }]
 				},
 			),
@@ -470,7 +470,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 				async (latest, client) => {
 					if (questionId === undefined || recovery === undefined || shares === undefined) throw new Error(recoveryCopy.recoveryAmountUnavailable)
 					const fresh = await loadSecurityPoolSourceRecovery(client, latest, questionId)
-					if (latest.forkTime === 0n || scheduleReason(latest) !== undefined || latest.timestamp < latest.choiceDeadline || !fresh.eligible || fresh.availableShares < shares || fresh.pool === zeroAddress || fresh.shareToken !== recovery.shareToken) throw new Error(recoveryCopy.recoveryChanged)
+					if (latest.forkTime === 0n || scheduleReason(latest) !== undefined || latest.phase === 'choosing' || !fresh.eligible || fresh.availableShares < shares || fresh.pool === zeroAddress || fresh.shareToken !== recovery.shareToken) throw new Error(recoveryCopy.recoveryChanged)
 					return [reviewBalance(copy.available, fresh.availableShares, fresh.availableShares - shares, securityPool?.collateral.decimals ?? 18)]
 				},
 			),

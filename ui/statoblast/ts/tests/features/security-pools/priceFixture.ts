@@ -17,13 +17,11 @@ export const priceReportCallback = getAddress('0x0000000000000000000000000000000
 export function priceFixture(account = capitalSnapshot({ forkTime: 100n })) {
 	const source = capitalClient(account)
 	const values: Record<string, unknown> = {
-		getForkChoiceDeadline: 500n,
-		getForkRecapitalizationDeadline: 3_000n,
 		forks: [100n * unit, 20n * unit, 10n * unit, 10n * unit, 0n, 0n, 0n, true, false, true],
 		choices: [1n, true],
 		getChildUniverseId: 42n,
 		branches: [0n, 1n, 0n, 0n, 0n, true, true, zeroAddress, 0n],
-		isReady: false,
+		getBranchStatus: [2n, 0n, 1n, 0n, 0n, 0n, zeroAddress, 100n, 0n, true],
 		seedPool: token,
 		priceFeed,
 		sharedPriceFeeds: priceFeed,
@@ -88,6 +86,14 @@ export function priceFixture(account = capitalSnapshot({ forkTime: 100n })) {
 		createMockReadClient(async request => {
 			reads.push(request)
 			expectForkCoordinatorDeadlineRead(request)
+			if (request.functionName === 'getForkSchedule') {
+				const { timestamp } = await source.client.getBlock()
+				if (account.forkTime === 0n) return [1n, 0n, 0n, 0n]
+				let phase = 2n
+				if (timestamp >= 500n) phase = 3n
+				if (timestamp >= 3000n) phase = 4n
+				return [phase, account.forkTime, 500n, 3000n]
+			}
 			const override = `${request.address}:${request.functionName}`
 			if (scoped.has(override)) return scoped.get(override)
 			if (request.functionName === 'universeId') return request.address === priceFeed ? 42n : 0n
