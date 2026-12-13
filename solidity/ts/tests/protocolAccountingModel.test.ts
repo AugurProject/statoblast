@@ -134,7 +134,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			expect(await chain.rep(child, coordinator.address)).toBe(inventory)
 			await controls.report()
 			await controls.open()
-			// Both seeds leave a deficit of 10 ETH + 1 wei, split over ten lots.
+			// Both seeds leave a deficit of 10 ETH plus 1 attoETH, split over ten lots.
 			const lot = unit + 1n
 			expect(await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'lotAttoEth' })).toBe(lot)
 			const bids = []
