@@ -7,6 +7,8 @@ import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolFork
 import { ISecurityPoolRepairAuctionCapital } from '../../interfaces/ISecurityPoolRepairAuctionCapital.sol';
 import { SecurityPoolCommitmentIndex, maximumHealthyPriceOf } from '../commitments/SecurityPoolCommitmentIndex.sol';
 import {
+	PURCHASE_FEE_SCHEDULE,
+	RESOLUTION_FEE_SCHEDULE,
 	ICapitalFeeStreams,
 	ICapitalPriceExposure,
 	ICapitalSettlementAccounting
@@ -32,8 +34,6 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	SecurityPoolCapitalLens public immutable lens = new SecurityPoolCapitalLens();
 	bool private constant USE_FUNDED_REPORT = true;
 	bool private constant USE_ACCEPTED_PRICE = false;
-	uint8 private constant PURCHASE_FEES = 0;
-	uint8 private constant RESOLUTION_FEES = 1;
 
 	event PrincipalDeposited(address indexed owner, uint256 amountAttoRep);
 	event RetirementServed(uint256 rep, uint256 commitment);
@@ -341,13 +341,13 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	/// @notice Vest a purchase fee over the purchase-fee period.
 	/// @dev Settlement has already transferred `cash` collateral from the buyer to this ledger.
 	function fundVestedFees(uint256 cash) external onlySettlement {
-		_fundFees(PURCHASE_FEES, cash);
+		_fundFees(PURCHASE_FEE_SCHEDULE, cash);
 	}
 
 	/// @notice Vest a resolution fee over the resolution-fee period while settlement keeps its custody,
 	/// owed to this ledger, so reporting never depends on a collateral transfer.
 	function fundDeferredResolutionFees(uint256 cash) external onlySettlement {
-		_fundFees(RESOLUTION_FEES, cash);
+		_fundFees(RESOLUTION_FEE_SCHEDULE, cash);
 	}
 
 	function _fundFees(uint8 kind, uint256 cash) private {

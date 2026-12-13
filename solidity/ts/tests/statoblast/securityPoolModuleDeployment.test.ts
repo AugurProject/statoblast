@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { encodeAbiParameters, parseAbiParameters, keccak256 } from '@zoltar/core-shared/evm/ethereum'
 import {
+	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLifecycleDelegate_SecurityPoolCapitalLifecycleDelegate as lifecycleArtifact,
@@ -62,6 +64,9 @@ describe('Statoblast: production security pool module deployment', () => {
 		const multiplier = await client.readContract({ ...pool, functionName: 'statoblastSecurityMultiplierBps' })
 		const minimum = await client.readContract({ ...pool, functionName: 'minimumCommitmentAttoEth' })
 		const settlement = await client.readContract({ ...pool, functionName: 'settlement' })
+		const book = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
+		expect(await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'securityPool' })).toBe(settlement)
+		expect(await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'securityPool' })).toBe(fixture.securityPool)
 		const forks = await client.readContract({ ...pool, functionName: 'forkController' })
 		const expected = [fixture.base.genesisUniverse, rep, fixture.securityPool, getZoltarAddress(), multiplier, minimum, infrastructure.securityPoolCapitalLifecycleDelegate, settlement, forks] as const
 		const code = await client.getCode({ address: fixture.capitalLedger })

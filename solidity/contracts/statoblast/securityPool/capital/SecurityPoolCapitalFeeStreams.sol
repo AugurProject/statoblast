@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { PURCHASE_FEE_SCHEDULE, RESOLUTION_FEE_SCHEDULE } from '../../interfaces/ICapitalAccounting.sol';
 import { CheckedCast } from '../../../CheckedCast.sol';
 
 import { SecurityPoolCapitalModule } from './SecurityPoolCapitalModule.sol';
@@ -13,8 +14,8 @@ import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones
 contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 	uint256 private constant BINDING_WORDS = 3;
 	uint8 private constant FEE_PERIODS_BINDING_INDEX = 1;
-	uint8 public constant PURCHASE_FEES = 0;
-	uint8 public constant RESOLUTION_FEES = 1;
+	uint8 public constant PURCHASE_FEES = PURCHASE_FEE_SCHEDULE;
+	uint8 public constant RESOLUTION_FEES = RESOLUTION_FEE_SCHEDULE;
 	uint256 private constant MAX_TIMESTAMP = type(uint48).max;
 	uint256 private constant MAX_OUTSTANDING = type(uint128).max;
 	uint48 public releasedThrough;
