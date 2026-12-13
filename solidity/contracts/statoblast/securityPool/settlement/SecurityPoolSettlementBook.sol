@@ -20,7 +20,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	uint256 internal constant EXCHANGE_RATE_SCALE = 1e18;
 	uint256 internal constant UNIT_SCALE = SettlementMath.SCALE;
 	/// @dev Exclusive bound of book cash, claim units and fee principal.
-	uint256 internal constant AMOUNT_BOUND = 1 << 128;
+	uint256 internal constant AMOUNT_BOUND = SettlementMath.LIMIT;
 
 	event AggregateFeesAccrued(uint64 indexed bookId, uint48 securityPoolTimestamp, uint256 cashAttoEth);
 
@@ -29,10 +29,11 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 		(state, frozenBookId) = scaledQuestion(bookId, questionId);
 		Book storage book = _book(bookId);
 		uint256 units = frozenBookId == 0 ? book.units : frozenBooks[frozenBookId].units;
-		uint256 net = frozenBookId == 0 ? _netCash(bookId, book) : frozenBooks[frozenBookId].cashAttoEth * UNIT_SCALE;
+		uint256 scaledNetCash =
+			frozenBookId == 0 ? _netCash(bookId, book) : frozenBooks[frozenBookId].cashAttoEth * UNIT_SCALE;
 		state.units = _descaled(state.units);
-		state.feePrincipalAttoEth = SettlementMath.rawValue(state.feePrincipalAttoEth, net, units, Math.Rounding.Ceil);
-		state.feeRateAttoEthPerSecond = SettlementMath.scaledValue(state.feeRateAttoEthPerSecond, net, units);
+		state.feePrincipalAttoEth = SettlementMath.rawValue(state.feePrincipalAttoEth, scaledNetCash, units, Math.Rounding.Ceil);
+		state.feeRateAttoEthPerSecond = SettlementMath.scaledValue(state.feeRateAttoEthPerSecond, scaledNetCash, units);
 	}
 	/// @dev INV-04: target allocation is at most (AMOUNT_BOUND - 1) * UNIT_SCALE.
 	/// Targets start at 1:1 or snapshot funded cash/units. Underfunded forks inherit them.
@@ -157,7 +158,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	uint48 public immutable feeEndGranularity;
 	/// @dev Each book clone binds its authority and its minimum outcome exchange rate as ABI words.
 	uint256 private constant BINDING_WORDS = 2;
-	uint256 private constant SECURITY_POOL_BINDING_INDEX = 0;
+	uint256 private constant SETTLEMENT_BINDING_INDEX = 0;
 	uint256 private constant MINIMUM_OUTCOME_EXCHANGE_RATE_BINDING_INDEX = 1;
 
 	event SettlementBookRepaired(uint64 indexed bookId, uint256 cashAttoEth);
@@ -174,9 +175,10 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 		feeEndGranularity = endGranularity;
 	}
 
-	/// @notice The settlement custody that authorizes every mutation of this book.
+	/// @notice The settlement contract that holds collateral and authorizes book mutations.
+	/// @dev The pool root binds its settlement clone here, so only that clone can write.
 	function securityPool() public view returns (address) {
-		return SecurityPoolBoundClones.boundAddress(SECURITY_POOL_BINDING_INDEX, BINDING_WORDS);
+		return SecurityPoolBoundClones.boundAddress(SETTLEMENT_BINDING_INDEX, BINDING_WORDS);
 	}
 
 	/// @notice The lowest cash value of one complete set, in units of EXCHANGE_RATE_SCALE.
@@ -184,17 +186,16 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 		return SecurityPoolBoundClones.word(MINIMUM_OUTCOME_EXCHANGE_RATE_BINDING_INDEX, BINDING_WORDS);
 	}
 
-	modifier onlySecurityPool() {
-		_requireSecurityPool();
+	modifier onlySettlement() {
+		_requireSettlement();
 		_;
 	}
-
-	function _requireSecurityPool() private view {
+	function _requireSettlement() private view {
 		require(msg.sender == securityPool(), 'Only security pool');
 	}
 
 	/// @notice New books start with fee accrual disabled; the security pool enables it once prices are valid.
-	function createBook(uint48 securityPoolTimestamp) external onlySecurityPool returns (uint64 bookId) {
+	function createBook(uint48 securityPoolTimestamp) external onlySettlement returns (uint64 bookId) {
 		bookId = ++lastBookId;
 		fundingTargets[bookId] = FundingTarget(1, 1);
 		books[bookId].securityPoolTimestamp = securityPoolTimestamp;
@@ -204,7 +205,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 
 	/// @notice Seal a source at fork time after protecting claims already final strictly before it.
 	/// @dev Sealed sources allow frozen claims and fee collection, but no active-unit redemptions.
-	function sealForFork(uint64 bookId, uint48 securityPoolTimestamp) external onlySecurityPool {
+	function sealForFork(uint64 bookId, uint48 securityPoolTimestamp) external onlySettlement {
 		Book storage book = _activeBook(bookId);
 		// Keep finality dust with live units: fork-time fee collection bypasses the
 		// ordinary settlement path, so sealing must not create fee escrow.
@@ -216,7 +217,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	/// @dev Source fee escrow and finalized claims remain source obligations and are not duplicated.
 	/// Inherit claim weights and snapshot roots from the sealed source book.
 	/// The child starts with fee accrual disabled.
-	function createChildBook(uint64 sourceBookId, uint256 fundedCashAttoEth) external onlySecurityPool returns (uint64 bookId) {
+	function createChildBook(uint64 sourceBookId, uint256 fundedCashAttoEth) external onlySettlement returns (uint64 bookId) {
 		Book storage source = _book(sourceBookId);
 		require(source.isSealed, 'Settlement source not sealed');
 		require(fundedCashAttoEth <= requiredForkCash(sourceBookId), 'Child cash exceeds liabilities');
@@ -270,7 +271,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	/// @notice Skip an inactive fork window without extending any question's calendar deadline.
 	/// @dev The child is prepared before its activation date, so this clock may be in the future
 	/// while fees are disabled. Its security pool finality clock and inherited claims do not advance.
-	function setFeeClock(uint64 bookId, uint48 nativeTimestamp) external onlySecurityPool {
+	function setFeeClock(uint64 bookId, uint48 nativeTimestamp) external onlySettlement {
 		Book storage book = _activeBook(bookId);
 		require(!book.feesEnabled, 'Pause fees before clock change');
 		require(nativeTimestamp >= _feeTimestamp(book), 'Fee clock cannot go backwards');
@@ -303,7 +304,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 
 	/// @notice Donate the active cash deficit.
 	/// @dev Settlement passes the book's whole nonzero deficit, computed in the same call.
-	function topUp(uint64 bookId, uint256 cashAttoEth) external onlySecurityPool {
+	function topUp(uint64 bookId, uint256 cashAttoEth) external onlySettlement {
 		Book storage book = _activeBook(bookId);
 		book.cashAttoEth += cashAttoEth;
 		_syncFeeMode(bookId, book);
@@ -311,7 +312,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	}
 
 	/// @notice Mint outcome shares for funded cash.
-	function mint(uint64 bookId, uint256 questionId, uint256 cashAttoEth, uint48 securityPoolTimestamp) external onlySecurityPool returns (uint256 outcomeShares) {
+	function mint(uint64 bookId, uint256 questionId, uint256 cashAttoEth, uint48 securityPoolTimestamp) external onlySettlement returns (uint256 outcomeShares) {
 		Book storage book = _activeBook(bookId);
 		_accrueFees(bookId, book, securityPoolTimestamp);
 		require(cashAttoEth > 0, 'Zero settlement funding');
@@ -339,7 +340,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	}
 
 	/// @notice Burn authenticated complete sets or winning outcomes and return their funded cash.
-	function redeem(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) public onlySecurityPool returns (uint256 cashAttoEth, uint256 unitsBurned) {
+	function redeem(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) public onlySettlement returns (uint256 cashAttoEth, uint256 unitsBurned) {
 		Book storage book = _book(bookId);
 		if (!book.isSealed) _accrueFees(bookId, book, securityPoolTimestamp);
 		(Question memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
@@ -389,7 +390,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	/// are never charged after recap. The budget bound counts from the current fee clock, so a
 	/// replacement after a pause can end later than the stream it replaces, at the same rate; its
 	/// charges stay within the fee budget above the backing floor.
-	function replaceFeeStream(uint64 bookId, uint256 questionId, uint128 rateAttoEthPerSecond, uint48 end, uint48 securityPoolTimestamp) external onlySecurityPool {
+	function replaceFeeStream(uint64 bookId, uint256 questionId, uint128 rateAttoEthPerSecond, uint48 end, uint48 securityPoolTimestamp) external onlySettlement {
 		(Book storage book, Question memory state) = _liveQuestion(bookId, questionId, securityPoolTimestamp);
 		_replaceFeeStream(bookId, book, questionId, state, rateAttoEthPerSecond, end);
 		_storeQuestion(bookId, questionId, state, 0);
@@ -424,14 +425,14 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 		emit FeeStreamReplaced(bookId, questionId, rateAttoEthPerSecond, nextEnd);
 	}
 
-	function collectFees(uint64 bookId, uint256 cashAttoEth) external onlySecurityPool {
+	function collectFees(uint64 bookId, uint256 cashAttoEth) external onlySettlement {
 		Book storage book = _book(bookId);
 		require(cashAttoEth <= book.feeCashAttoEth, 'Fee escrow insufficient');
 		book.feeCashAttoEth -= cashAttoEth;
 	}
 
 	/// @notice Stop at the last valid price security pool timestamp before advancing through a stale-price period.
-	function setFeeAccrualEnabled(uint64 bookId, bool enabled, uint48 securityPoolTimestamp) external onlySecurityPool {
+	function setFeeAccrualEnabled(uint64 bookId, bool enabled, uint48 securityPoolTimestamp) external onlySettlement {
 		Book storage book = _activeBook(bookId);
 		_accrueFees(bookId, book, securityPoolTimestamp);
 		require(!enabled || _feeTimestamp(book) <= block.timestamp, 'Fee activation is in the future');
@@ -447,7 +448,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	/// runoff skips the charge and leaves the question uncharged.
 	/// The fee joins the fee escrow and is returned so the authority can vest it instead of crediting
 	/// it as time-weighted income.
-	function scheduleFinality(uint64 bookId, uint256 questionId, uint48 finalAfter, uint48 securityPoolTimestamp, uint256 resolutionFeeUnits) external onlySecurityPool returns (uint256 resolutionFeeAttoEth) {
+	function scheduleFinality(uint64 bookId, uint256 questionId, uint48 finalAfter, uint48 securityPoolTimestamp, uint256 resolutionFeeUnits) external onlySettlement returns (uint256 resolutionFeeAttoEth) {
 		(Book storage book, Question memory state) = _liveQuestion(bookId, questionId, securityPoolTimestamp);
 		_replaceFeeStream(bookId, book, questionId, state, 0, 0);
 		require(!_isMature(book, state.finalAfter, book.securityPoolTimestamp), 'Final claim immutable');
@@ -465,14 +466,14 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	}
 
 	/// @notice Checkpoint time fees only. Unrelated maturities stay pending. A sealed book is left unchanged.
-	function checkpointFees(uint64 bookId, uint48 securityPoolTimestamp) external onlySecurityPool {
+	function checkpointFees(uint64 bookId, uint48 securityPoolTimestamp) external onlySettlement {
 		Book storage book = _book(bookId);
 		if (!book.isSealed) _accrueFees(bookId, book, securityPoolTimestamp);
 	}
 
 	/// @notice Reserve one question's finalized claim without waiting for a redemption.
 	/// A sealed book is left unchanged.
-	function finalizeQuestion(uint64 bookId, uint256 questionId, uint48 securityPoolTimestamp) external onlySecurityPool {
+	function finalizeQuestion(uint64 bookId, uint256 questionId, uint48 securityPoolTimestamp) external onlySettlement {
 		Book storage book = _book(bookId);
 		if (book.isSealed) return;
 		_accrueFees(bookId, book, securityPoolTimestamp);
@@ -480,7 +481,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 		if (frozenBookId == 0) _finalizeQuestion(bookId, book, questionId, state);
 	}
 
-	function freezeMatured(uint64 bookId, uint48 securityPoolTimestamp) external onlySecurityPool returns (uint64 frozenBookId) {
+	function freezeMatured(uint64 bookId, uint48 securityPoolTimestamp) external onlySettlement returns (uint64 frozenBookId) {
 		Book storage book = _activeBook(bookId);
 		return _freezeMatured(bookId, book, securityPoolTimestamp, true);
 	}
@@ -496,6 +497,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 		return quoteRedemptionThrough(bookId, questionId, outcomeShares, securityPoolTimestamp, securityPoolTimestamp);
 	}
 	/// @notice Project fees only through the effective capital price checkpoint, retaining the current finality clock.
+	/// @dev Maturity uses securityPoolTimestamp. Only the fee projection is limited by feeThrough.
 	function quoteRedemptionThrough(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp, uint48 feeThrough) public view returns (uint256, uint256) {
 		Book storage book = _book(bookId);
 		(Question memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
