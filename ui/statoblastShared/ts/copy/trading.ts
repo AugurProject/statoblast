@@ -5,7 +5,8 @@ export const redeemCompleteSets = 'Redeem complete sets'
 export const estimatedRedemptionCollateral = 'Estimated collateral received'
 export const redemptionNeedsBlock = 'Couldn’t check the redemption at a confirmed block. Try again.'
 export const redemptionInsufficientShares = 'Your balance is too low for this redemption. Review the available shares and try again.'
-export const redemptionEstimate = (shares: string, collateral: string) => `Redeem ${shares} for approximately ${collateral} in this universe.`
+export const minimumRedemptionCollateral = 'Minimum collateral received'
+export const redemptionEstimate = (shares: string, collateral: string) => `Redeem ${shares} for approximately ${collateral} in this universe. This quote allows 0.5% for fees and expires after 20 minutes.`
 export const childDeployed = 'Created'
 export const childNotDeployed = 'Not created yet'
 export const clear = 'Clear'

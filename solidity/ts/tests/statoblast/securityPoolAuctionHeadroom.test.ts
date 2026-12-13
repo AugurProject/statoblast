@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData } from '@zoltar/core-shared/evm/ethereum'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
-import { DAY, TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY, TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 import { deployContract } from '../../testSupport/deployContract'
 import { statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact, test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact, test_statoblast_RepairAuctionTestHarness_RepairAuctionTestHarness as harnessArtifact } from '../../types/contractArtifact'
@@ -29,8 +29,8 @@ describe('auction cumulative collateral headroom', () => {
 		expect(await client.readContract({ ...target, functionName: 'maximumAdmissibleBidAttoRepPerLot' })).toBe(2n * floor)
 		await writeContractAndWait(client, () => client.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'mint', args: [client.account.address, maximum] }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'approve', args: [auction, maximum] }))
-		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'submitBid', args: [1n, 2n * floor] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'submitBid', args: [1n, 2n * floor, MAX_UINT256, MAX_UINT256] }))
 		expect(await client.readContract({ ...target, functionName: 'maximumAdmissibleBidAttoRepPerLot' })).toBe(0n)
-		await expect(client.simulateContract({ ...target, functionName: 'submitBid', args: [1n, floor] })).rejects.toThrow('Auction deposits exceed the supported range')
+		await expect(client.simulateContract({ ...target, functionName: 'submitBid', args: [1n, floor, MAX_UINT256, MAX_UINT256] })).rejects.toThrow('Auction deposits exceed the supported range')
 	})
 })

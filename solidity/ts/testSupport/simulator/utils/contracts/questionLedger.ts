@@ -2,7 +2,7 @@ import { statoblast_questions_QuestionLedger_QuestionLedger } from '../../../../
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { SystemState } from '../../types/statoblastTypes'
 import type { QuestionOutcome } from '../../types/types'
-import { HIGH_GAS_SIMULATOR_WRITE_GAS } from '../constants'
+import { MAX_UINT256, HIGH_GAS_SIMULATOR_WRITE_GAS } from '../constants'
 import { type ReadClient, type WriteClient, writeContractAndWait } from '../clients'
 import { requireAddress, requireBigInt } from '../utilities'
 
@@ -52,7 +52,7 @@ export const redeemCompleteSet = async (client: WriteClient, questionLedgerAddre
 			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 			functionName: 'redeemCompleteSet',
 			address: questionLedgerAddress,
-			args: [amountAttoShares],
+			args: [amountAttoShares, 0n, MAX_UINT256],
 			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
 		}),
 	)
@@ -106,7 +106,7 @@ export const redeemShares = async (client: WriteClient, questionLedgerAddress: A
 			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 			functionName: 'redeemShares',
 			address: questionLedgerAddress,
-			args: [],
+			args: [0n, MAX_UINT256],
 			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
 		}),
 	)

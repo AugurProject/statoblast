@@ -1,3 +1,4 @@
+import { writeForkChoice } from '../../testSupport/capitalLens'
 import { collateralBalance } from './burnEvidence'
 import { describe, expect, test } from 'bun:test'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -12,7 +13,7 @@ import {
 	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
 	statoblast_tokens_ShareToken_ShareToken as shareArtifact,
 } from '../../types/contractArtifact'
-import { DAY } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
@@ -90,7 +91,7 @@ describe('Statoblast: inherited activation delay and finality', () => {
 		const firstFork = (await getUniverseData(owner, base.genesisUniverse)).forkTime
 		expect(firstFork).toBe(activation + forkOffset)
 		const coordinator = { abi: coordinatorArtifact.abi, address: await owner.readContract({ ...p, functionName: 'forkController' }) }
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'choose', args: [base.genesisUniverse, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, coordinator.address, base.genesisUniverse, 1n))
 		const child = getChildUniverseId(base.genesisUniverse, 1),
 			earliestActivation = firstFork + 63n * DAY
 		await base.mockWindow.setTime(earliestActivation)
@@ -145,13 +146,13 @@ describe('Statoblast: inherited activation delay and finality', () => {
 		await base.mockWindow.advanceTime(3600n)
 		await approveToken(owner, getRepTokenAddress(child), getZoltarAddress())
 		await forkUniverse(owner, child, getQuestionId(second, base.outcomes))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'choose', args: [child, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, coordinator.address, child, 1n))
 		const secondFork = (await getUniverseData(owner, child)).forkTime
 		if ((materializationOffset ?? 0n) > 0n) {
 			expect(secondFork).toBeGreaterThan(gameEnd)
 			await expect(trader.simulateContract({ ...shares, functionName: 'migrate', args: [child * 256n + 1n, [1n]] })).rejects.toThrow('ShareToken question finalized before fork')
 			const cashBefore = await collateralBalance(owner, fixture.securityPool, engine)
-			await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemShares', args: [] }))
+			await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 			expect(await collateralBalance(owner, fixture.securityPool, engine)).toBeLessThan(cashBefore)
 			expect(await trader.readContract({ ...shares, functionName: 'balanceOf', args: [trader.account.address, child * 256n + 1n] })).toBe(0n)
 			return
@@ -172,7 +173,7 @@ describe('Statoblast: inherited activation delay and finality', () => {
 		const grandEnd = await owner.readContract({ abi: gameArtifact.abi, address: grandGame, functionName: 'getEscalationGameEndDate' })
 		// Leave room for the fixed-point attrition curve's inverse-rounding boundary.
 		await base.mockWindow.setTime(grandEnd + DAY)
-		await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: grandPool, functionName: 'redeemShares', args: [] }))
+		await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: grandPool, functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 		expect(await trader.readContract({ ...shares, functionName: 'balanceOf', args: [trader.account.address, grandchild * 256n + 1n] })).toBe(0n)
 	})
 })

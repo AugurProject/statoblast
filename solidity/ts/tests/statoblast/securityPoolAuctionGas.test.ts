@@ -1,3 +1,4 @@
+import { writeForkChoice } from '../../testSupport/capitalLens'
 import { securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { withdrawSettledReportFunding, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { describe, expect, test } from 'bun:test'
@@ -5,7 +6,7 @@ import { encodeFunctionData, getAddress, type Address, type Hex } from '@zoltar/
 import { prepareSecurityPoolCollateralRepairAuction, repairAuctionPositionOf } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
-import { DAY, TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY, TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { addRepToMigrationBalance, forkUniverse, getZoltarForkThreshold, splitMigrationRep } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import {
@@ -127,7 +128,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 			await wrapWeth(bidder, lots * unit)
 			await approveToken(bidder, collateral, context.auction)
 			const id = (await bidder.readContract({ ...auction, functionName: 'bidCount' })) + 1n
-			const send = () => bidder.writeContract({ ...auction, functionName: 'submitBid', args: [lots, price], value: 0n })
+			const send = () => bidder.writeContract({ ...auction, functionName: 'submitBid', args: [lots, price, MAX_UINT256, MAX_UINT256], value: 0n })
 			if (label === undefined) await writeContractAndWait(bidder, send)
 			else await gasOf(label, bidder, send)
 			return { id, bidder }
@@ -179,7 +180,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		const sendFiller = async (count: number, price: bigint, label?: string) => {
 			const client = await fillerFor(count)
 			const id = (await client.readContract({ ...auction, functionName: 'bidCount' })) + 1n
-			const send = () => client.writeContract({ ...auction, functionName: 'submitBid', args: [targetLots, price], value: 0n })
+			const send = () => client.writeContract({ ...auction, functionName: 'submitBid', args: [targetLots, price, MAX_UINT256, MAX_UINT256], value: 0n })
 			if (label === undefined) await writeContractAndWait(client, send)
 			else await gasOf(label, client, send)
 			bidderOf.set(id, client)
@@ -333,7 +334,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		const forkTime = context.deadline + 8n * DAY
 		await mock.setTime(forkTime)
 		await forkUniverse(owner, context.child, fixture.base.questionId)
-		const choose = (label: string, client: WriteClient) => gasOf(label, client, () => client.writeContract({ ...forks, functionName: 'choose', args: [context.child, 1n] }))
+		const choose = (label: string, client: WriteClient) => gasOf(label, client, () => writeForkChoice(client, forks.address, context.child, 1n))
 		// A bidder chooses only after every one of its bids is claimed.
 		await claimBids('fork: winner claims its bids', other, [winner.id, loser.id])
 		await choose('fork: winner chooses a branch', other)

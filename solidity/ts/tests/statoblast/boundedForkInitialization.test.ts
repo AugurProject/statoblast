@@ -1,3 +1,4 @@
+import { writeForkChoice } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { addressCloneBindings, boundCloneRuntimeCode, capitalCloneBindings, feeStreamsCloneBindings } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { priceFeedCloneBindings } from '../../testSupport/boundClones'
@@ -241,7 +242,7 @@ describe('Statoblast: bounded fork initialization', () => {
 		const no = getChildUniverseId(source, QuestionOutcome.No)
 		expect(await nativeToken(yes)).toBe(zeroAddress)
 		expect(await nativeToken(no)).toBe(zeroAddress)
-		const choiceHash = await writeContractAndWait(owner(), () => owner().writeContract({ ...coordinator, functionName: 'choose', args: [source, BigInt(QuestionOutcome.Yes)], gas: 4_000_000n }))
+		const choiceHash = await writeContractAndWait(owner(), () => writeForkChoice(owner(), coordinator.address, source, BigInt(QuestionOutcome.Yes), 4_000_000n))
 		expect(await nativeToken(yes)).toBe(getRepTokenAddress(yes))
 		expect([...(await owner().readContract({ ...coordinator, functionName: 'choices', args: [source, owner().account.address] }))]).toEqual([BigInt(QuestionOutcome.Yes), true])
 		const forkTime = (await getUniverseData(owner(), source)).forkTime

@@ -1,3 +1,4 @@
+import { writeForkChoice } from '../../testSupport/capitalLens'
 import { collateralBalance } from './burnEvidence'
 import { describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
@@ -10,7 +11,7 @@ import {
 	statoblast_tokens_ShareToken_ShareToken as sharesArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
-import { DAY } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
@@ -32,8 +33,8 @@ describe('Statoblast: native fork claim basket recovery', () => {
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		await forkUniverse(owner(), base.genesisUniverse, base.questionId)
 		const coordinator = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'forkController' })
-		await writeContractAndWait(owner(), () => owner().writeContract({ abi: coordinatorArtifact.abi, address: coordinator, functionName: 'choose', args: [base.genesisUniverse, chosen ? 1n : 2n] }))
-		await writeContractAndWait(other(), () => other().writeContract({ abi: coordinatorArtifact.abi, address: coordinator, functionName: 'choose', args: [base.genesisUniverse, 2n] }))
+		await writeContractAndWait(owner(), () => writeForkChoice(owner(), coordinator, base.genesisUniverse, chosen ? 1n : 2n))
+		await writeContractAndWait(other(), () => writeForkChoice(other(), coordinator, base.genesisUniverse, 2n))
 		const forkTime = (await getUniverseData(owner(), base.genesisUniverse)).forkTime
 		await base.mockWindow.setTime(forkTime + 63n * DAY)
 		const child = getChildUniverseId(base.genesisUniverse, 1)
@@ -57,11 +58,11 @@ describe('Statoblast: native fork claim basket recovery', () => {
 		const cashBefore = await collateralBalance(owner(), fixture.securityPool, engine)
 		// The fork fixed this question in the child, so its claims redeem from the branch's activation.
 		expect((await owner().getBlock()).timestamp).toBeLessThan(activatedAt + DAY)
-		await writeContractAndWait(other(), () => other().writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemShares', args: [] }))
+		await writeContractAndWait(other(), () => other().writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 		expect(await owner().readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [other().account.address] })).toBe(repBefore)
 		expect(await collateralBalance(owner(), fixture.securityPool, engine)).toBe(cashBefore - expectedCash)
 		expect((await other().readContract({ abi: sharesArtifact.abi, address: shares, functionName: 'balanceOfShares', args: [child, other().account.address] }))[1]).toBe(0n)
-		await writeContractAndWait(other(), () => other().writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemShares', args: [] }))
+		await writeContractAndWait(other(), () => other().writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 		expect(await owner().readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [other().account.address] })).toBe(repBefore)
 	})
 })

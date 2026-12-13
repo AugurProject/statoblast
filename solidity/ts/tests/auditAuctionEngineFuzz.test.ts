@@ -4,7 +4,7 @@ import { getContractOutput, loadContractsJson, normalizeStorageLayout } from './
 import { keccak256, encodeAbiParameters, encodeDeployData, encodeFunctionData, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, type WriteClient } from '../testSupport/simulator/utils/clients'
-import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
+import { MAX_UINT256, TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { addressString } from '../testSupport/simulator/utils/bigint'
 import {
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as engineArtifact,
@@ -299,7 +299,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 	const submit = async (engine: Engine, lots: bigint, min: bigint, bidder: Address) => {
 		const candidate: ModelBid = { id: BigInt(engine.bids.length) + 1n, lots, min, bidder }
 		const excluded = cannotWin(engine.config, [...engine.bids, candidate], candidate)
-		const data = encodeFunctionData({ abi: engineArtifact.abi, functionName: 'submitBid', args: [lots, min] })
+		const data = encodeFunctionData({ abi: engineArtifact.abi, functionName: 'submitBid', args: [lots, min, MAX_UINT256, MAX_UINT256] })
 		if (excluded) {
 			let reason = ''
 			try {
@@ -492,7 +492,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 			return 'no revert'
 		}
 		const bidder = bidderPool[0] ?? controller
-		const bid = (lots: bigint, min: bigint) => encodeFunctionData({ abi: engineArtifact.abi, functionName: 'submitBid', args: [lots, min] })
+		const bid = (lots: bigint, min: bigint) => encodeFunctionData({ abi: engineArtifact.abi, functionName: 'submitBid', args: [lots, min, MAX_UINT256, MAX_UINT256] })
 		const closeAt = (floorUnits: bigint) => encodeFunctionData({ abi: harnessArtifact.abi, functionName: 'finalize', args: [engine.address, floorUnits] })
 		const claimOf = (id: bigint) => encodeFunctionData({ abi: harnessArtifact.abi, functionName: 'claimBid', args: [engine.address, id] })
 		const refundOf = (id: bigint, recipient: Address = bidder) => encodeFunctionData({ abi: engineArtifact.abi, functionName: 'refundBid', args: [id, recipient] })

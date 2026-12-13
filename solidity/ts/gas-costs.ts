@@ -1,3 +1,4 @@
+import { writeForkChoice } from './testSupport/capitalLens'
 import { wrapWeth } from './testSupport/simulator/utils/contracts/statoblast'
 import { bigintToSafeNumber, encodeDeployData, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import { buildSecurityPoolDeploymentRequest, securityPoolAddressFromDeploymentLogs } from '@zoltar/statoblast-shared/statoblast/securityPool'
@@ -11,7 +12,7 @@ import {
 } from './types/contractArtifact'
 import { createAnvilNodeForConnectionMode, getGasCostsAnvilConnectionMode } from './testSupport/simulator/anvilNode'
 import { createWriteClient, type WriteClient } from './testSupport/simulator/utils/clients'
-import { DAY, TEST_ADDRESSES } from './testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY, TEST_ADDRESSES } from './testSupport/simulator/utils/constants'
 import { setupTestAccounts, approveToken, getChildUniverseId } from './testSupport/simulator/utils/utilities'
 import { ensureZoltarDeployed, getRepTokenAddress, getZoltarAddress, ensureChild, forkUniverse, getUniverseData } from './testSupport/simulator/utils/contracts/zoltar'
 import { ensureInfraDeployed, getInfraContractAddresses } from './testSupport/simulator/utils/contracts/deployStatoblast'
@@ -90,7 +91,7 @@ try {
 	await approveToken(trader, collateral, services)
 	await measure('2. Shared underwriting and trading', 'Purchase complete sets', trader, () => trader.writeContract({ ...securityPool, functionName: 'createCompleteSet', args: [0n, questionId, 100n * unit, trader.account.address, 0n, 100n * unit + (quote * 10_100n + 9_999n) / 10_000n - 100n * unit], value: 0n }))
 	const shares = await trader.readContract({ ...pool, functionName: 'shareTokenSupplyAttoShares' })
-	await measure('2. Shared underwriting and trading', 'Return half of complete sets', trader, () => trader.writeContract({ ...pool, functionName: 'redeemCompleteSet', args: [shares / 2n] }))
+	await measure('2. Shared underwriting and trading', 'Return half of complete sets', trader, () => trader.writeContract({ ...pool, functionName: 'redeemCompleteSet', args: [shares / 2n, 0n, MAX_UINT256] }))
 	await measure('2. Shared underwriting and trading', 'Checkpoint question accounting', trader, () => trader.writeContract({ ...pool, functionName: 'updateSettlementCollateral' }))
 	// An unrelated native fork leaves this question open. All underwriting moves
 	// once at branch level; lazy question creation does not process owner lists.
@@ -102,7 +103,7 @@ try {
 	const branch = { abi: forkArtifact.abi, address: await owner.readContract({ ...securityPool, functionName: 'forkController' }) }
 	await measure('3. Shared fork', 'Deploy native child REP', owner, () => ensureChild(owner, 0n, 1n))
 	await measure('3. Shared fork', 'Prepare branch capital and freeze source', owner, () => owner.writeContract({ ...branch, functionName: 'prepareBranch', args: [0n, 1n] }))
-	await measure('3. Shared fork', 'Choose prepared owner branch', owner, () => owner.writeContract({ ...branch, functionName: 'choose', args: [0n, 1n] }))
+	await measure('3. Shared fork', 'Choose prepared owner branch', owner, () => writeForkChoice(owner, branch.address, 0n, 1n))
 	const forkTime = (await getUniverseData(owner, 0n)).forkTime
 	await anvil.setTime(forkTime + 56n * DAY)
 	await measure('3. Shared fork', 'Migrate chosen branch once', owner, () => owner.writeContract({ ...branch, functionName: 'startBranch', args: [0n, 1n] }))

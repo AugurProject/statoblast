@@ -1,3 +1,5 @@
+import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
+import { writeForkChoice } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import type { Hash } from '@zoltar/core-shared/evm/ethereum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -40,7 +42,7 @@ describe('Security pool fork and exit gas', () => {
 		for (let generation = 0; generation < 3; generation++) {
 			await chain.forkOn(chain.account(generation === 0 ? 6 : 5), source, await chain.unrelatedQuestion(`Gas generation ${generation}`))
 			const child = getChildUniverseId(source, YES)
-			const choose = await gas(writeContractAndWait(owner, () => owner.writeContract({ ...controller, functionName: 'choose', args: [source, BigInt(YES)], gas: 4_300_000n })))
+			const choose = await gas(writeContractAndWait(owner, () => writeForkChoice(owner, controller.address, source, BigInt(YES), 4_300_000n)))
 			if (generation < 2) await chain.migrateWalletRep(chain.account(5), source, BigInt(2 - generation) * threshold, [YES])
 			const schedule = await owner.readContract({ ...controller, functionName: 'getForkSchedule', args: [source] })
 			await base.mockWindow.setTime(schedule.choiceDeadline)
@@ -56,7 +58,7 @@ describe('Security pool fork and exit gas', () => {
 			}
 			const cash = () => collateralBalance(owner, securityPool, trader.account.address)
 			const before = await cash()
-			const redeem = await gas(writeContractAndWait(trader, () => trader.writeContract({ abi: ledger.abi, address: pool, functionName: 'redeemCompleteSet', args: [unit], gas: 3_000_000n })))
+			const redeem = await gas(writeContractAndWait(trader, () => trader.writeContract({ abi: ledger.abi, address: pool, functionName: 'redeemCompleteSet', args: [unit, 0n, MAX_UINT256], gas: 3_000_000n })))
 			expect((await cash()) - before).toBe(unit)
 			samples.push({ choose, start, activate, materialize, migrate, redeem })
 			source = child

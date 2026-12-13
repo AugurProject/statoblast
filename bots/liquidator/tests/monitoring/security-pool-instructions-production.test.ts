@@ -204,7 +204,7 @@ describe('explicit security pool instruction lifecycle', () => {
 			await client.waitForTransactionReceipt({ hash: await wallet.sendTransaction({ to: settings.deployment.weth, value: collateral }) })
 			await client.waitForTransactionReceipt({ hash: await wallet.writeContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'approve', args: [context.auction, collateral] }) })
 			// Each later bid asks for less REP, so earlier bids never exclude it; the book holds more bids than one claim batch.
-			for (let index = 0; index < count; index++) await client.waitForTransactionReceipt({ hash: await wallet.writeContract({ address: context.auction, abi: auctionAbi, functionName: 'submitBid', args: [1n, terms.repPerLot - BigInt(index) * terms.grid] }) })
+			for (let index = 0; index < count; index++) await client.waitForTransactionReceipt({ hash: await wallet.writeContract({ address: context.auction, abi: auctionAbi, functionName: 'submitBid', args: [1n, terms.repPerLot - BigInt(index) * terms.grid, terms.collateralPerLot, 2n ** 256n - 1n] }) })
 			await context.closingQuote()
 			await context.finalize()
 			const bids = (await loadSecurityPoolAuctionSnapshot({ client, securityPool: fixture.securityPool, universeId: context.child, bidder: account.address, bidCount: 64 })).auction?.bids ?? []

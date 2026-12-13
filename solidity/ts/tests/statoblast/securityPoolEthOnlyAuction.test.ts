@@ -1,10 +1,11 @@
+import { writeForkChoice } from '../../testSupport/capitalLens'
 import { collateralBalance } from './burnEvidence'
 import { describe, expect, test } from 'bun:test'
 import { decodeEventLog, parseAbi, toEventSelector, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { prepareSecurityPoolCollateralRepairAuction, repairAuctionPositionOf } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
-import { DAY } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { addRepToMigrationBalance, forkUniverse, getZoltarForkThreshold, splitMigrationRep } from '../../testSupport/simulator/utils/contracts/zoltar'
 import {
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
@@ -31,11 +32,11 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		const collateralAbi = parseAbi(['function approve(address,uint256) returns (bool)', 'function allowance(address,address) view returns (uint256)'])
 		const approveCollateral = async (amount: bigint) => await writeContractAndWait(context.other, () => context.other.writeContract({ abi: collateralAbi, address: collateralToken, functionName: 'approve', args: [context.auction, amount] }))
 		await approveCollateral(2n * unit - 1n)
-		await expect(context.other.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'submitBid', args: [2n, minimum] })).rejects.toThrow('SafeERC20Ops token call reverted')
+		await expect(context.other.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'submitBid', args: [2n, minimum, MAX_UINT256, MAX_UINT256] })).rejects.toThrow('SafeERC20Ops token call reverted')
 		expect(await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'bidCount' })).toBe(0n)
 		expect(await collateralBalance(context.other, fixture.securityPool, context.auction)).toBe(0n)
 		await approveCollateral(2n * unit + 1n)
-		const hash = await writeContractAndWait(context.other, () => context.other.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'submitBid', args: [2n, minimum] }))
+		const hash = await writeContractAndWait(context.other, () => context.other.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'submitBid', args: [2n, minimum, MAX_UINT256, MAX_UINT256] }))
 		const bid = { hash, id: 1n }
 		expect(await context.other.readContract({ abi: collateralAbi, address: collateralToken, functionName: 'allowance', args: [context.other.account.address, context.auction] })).toBe(1n)
 
@@ -194,7 +195,7 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		const forkTime = context.deadline + 8n * DAY
 		await context.mock.setTime(forkTime)
 		await forkUniverse(context.owner, context.child, fixture.base.questionId)
-		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'choose', args: [context.child, 1n] }))
+		await writeContractAndWait(context.other, () => writeForkChoice(context.other, context.forks, context.child, 1n))
 		await context.mock.setTime(forkTime + 56n * DAY)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'startBranch', args: [context.child, 1n] }))
 		const before = await context.balance(context.other.account.address)

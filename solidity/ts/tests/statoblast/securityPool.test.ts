@@ -1,3 +1,4 @@
+import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
 import { decodeEventLog, encodeAbiParameters, encodeDeployData, encodeFunctionData, parseAbi, getAddress, parseAbiParameters, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -174,14 +175,14 @@ describe('Statoblast: central security pool and native question integration', ()
 		}
 	})
 
-	test('native redemption pays the current entitlement without a caller minimum', async () => {
+	test('native redemption pays the current entitlement with an explicit zero minimum', async () => {
 		await fixture.prepare()
 		await fixture.mint()
 		const trader = fixture.other()
 		const pool = fixture.poolFor(fixture.base.questionId)
 		const before = await balanceOfShares(trader, pool.shareToken, fixture.base.genesisUniverse, trader.account.address)
-		const abi = parseAbi(['function redeemCompleteSet(uint256 shares)'])
-		const redeem = () => writeContractAndWait(trader, () => trader.writeContract({ abi, address: pool.questionLedger, functionName: 'redeemCompleteSet', args: [before[0]] }))
+		const abi = parseAbi(['function redeemCompleteSet(uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)'])
+		const redeem = () => writeContractAndWait(trader, () => trader.writeContract({ abi, address: pool.questionLedger, functionName: 'redeemCompleteSet', args: [before[0], 0n, MAX_UINT256] }))
 		await redeem()
 		expect(await balanceOfShares(trader, pool.shareToken, fixture.base.genesisUniverse, trader.account.address)).toEqual([0n, 0n, 0n])
 	})

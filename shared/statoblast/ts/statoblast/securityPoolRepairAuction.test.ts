@@ -27,7 +27,12 @@ const rep: Address = '0x0000000000000000000000000000000000000008'
 const auction: Address = '0x0000000000000000000000000000000000000009'
 const unit = 10n ** 18n
 const hash: Hex = `0x${'11'.repeat(32)}`
-const abi = parseAbi(['function open()', 'function submitBid(uint256 lots,uint256 minimumAttoRepPerLot) returns (uint256 bidId)', 'function refundBid(uint256 bidId,address recipient) returns (uint256)', 'function claimRepairAuctionBids(uint256[] bidIds) returns (uint96[] positionIds)'])
+const abi = parseAbi([
+	'function open()',
+	'function submitBid(uint256 lots,uint256 minimumAttoRepPerLot,uint256 maximumCash,uint256 deadline) returns (uint256 bidId)',
+	'function refundBid(uint256 bidId,address recipient) returns (uint256)',
+	'function claimRepairAuctionBids(uint256[] bidIds) returns (uint96[] positionIds)',
+])
 function fixture(overrides: Record<string, unknown> = {}, options: { timestamp?: bigint; walletAttoEth?: bigint; finalized?: boolean; opened?: boolean } = {}) {
 	const calls: { functionName: string; address: Address; blockNumber: bigint; args?: readonly unknown[] }[] = []
 	const opened = options.opened ?? true
@@ -238,7 +243,7 @@ describe('security pool collateral repair auction SDK', () => {
 		})
 		const request = buildSecurityPoolAuctionBidRequest(snapshot, quote)
 		expect(request).toMatchObject({ account: bidder, to: auction, value: 0n })
-		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'submitBid', args: [2n, 5n * unit] })
+		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'submitBid', args: [2n, 5n * unit, 2n * unit, 100_000n] })
 		expect(quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 4n * unit }).minimumPrincipalAttoRep).toBe(8n * unit)
 		for (const patch of [{ lots: 0n }, { minimumAttoRepPerLot: 1n }, { minimumAttoRepPerLot: 101n * unit }, { minimumAttoRepPerLot: 4n * unit - 2n }, { lots: 1n << 128n }]) expect(() => quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, ...patch })).toThrow()
 	})
