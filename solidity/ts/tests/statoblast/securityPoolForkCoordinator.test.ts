@@ -354,6 +354,42 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		expect(await collateralBalance(owner, root, engine)).toBe(100n * E)
 	})
 
+	test('fragmented recovery after fee decay conserves both rounding stages across alternating holders', async () => {
+		const supply = 200n * E
+		const scale = 1_000_000_000n
+		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'setQuestionFee', args: [0n, 1n, (7n * scale) / 10n, Number(forkTime + 10n)] }))
+		await moveTo(forkTime + 10n)
+		const timestamp = (await owner.getBlock()).timestamp
+		await writeContractAndWait(owner, () => owner.writeContract({ ...zoltarTarget(), functionName: 'setForkTimestamp', args: [0n, timestamp] }))
+		await choose(alice, 1n)
+		await moveTo(timestamp + 8n * week)
+		const half = supply / 2n
+		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: sharesArtifact.abi, address: shares, functionName: 'transferSecurityPoolRecoveryRights', args: [0n, bob.account.address, [half, half, half]] }))
+		const readFork = () => owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })
+		const frozen = await readFork()
+		expect(frozen.cash).toBe(supply - 7n)
+		const basket = frozen.cash - frozen.cash / 2n
+		let claimed = 0n
+		let paid = 0n
+		// Adjacent dust-sized claims can pay zero, but their fractional rights must carry forward.
+		for (const amount of [1n, 1n, 3n, 11n, half / 3n, half - half / 3n - 16n]) {
+			for (const holder of [buyer, bob]) {
+				claimed += amount
+				const units = (frozen.units * claimed) / supply
+				const cumulative = (basket * units) / frozen.units
+				const balance = () => collateralBalance(holder, root, holder.account.address)
+				const before = await balance()
+				await writeContractAndWait(holder, () => holder.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCashWithBounds', args: [0n, 1n, amount, cumulative - paid, timestamp + 9n * week] }))
+				expect(await balance()).toBe(before + cumulative - paid)
+				expect((await readFork()).recoveredUnits).toBe(units)
+				expect(await collateralBalance(owner, root, forks)).toBe(basket - cumulative)
+				paid = cumulative
+			}
+		}
+		expect(claimed).toBe(supply)
+		expect(paid).toBe(basket)
+	})
+
 	test('split holders combine only their recovery rights and collect all unchosen cash in partial redemptions', async () => {
 		const target = { abi: sharesArtifact.abi, address: shares }
 		await writeContractAndWait(buyer, () => buyer.writeContract({ ...target, functionName: 'safeBatchTransferFrom', args: [buyer.account.address, bob.account.address, [0n, 2n], [200n * E, 200n * E], '0x'] }))
