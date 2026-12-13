@@ -16,7 +16,7 @@ import type { ShareMigrationTarget, TradingActionResult, TradingDetails, Trading
 import { getMinBigintValue, isBigintTriple } from '@zoltar/ui-zoltar-shared/protocol/helpers.js'
 import { type WriteContractClient, readOptionalMulticall, readRequiredMulticall, writeContractAndWait } from '@zoltar/ui-zoltar-shared/protocol/core.js'
 import { readQuestionLedgerUniverseId } from './questionLedgerActions.js'
-import { formatAmount, formatCurrencyBalance, formatCurrencyBalanceWithUnit, formatValueWithUnit } from '@zoltar/ui-core-shared/lib/formatters.js'
+import { formatAmount, formatScaledPercentage, formatCurrencyBalance, formatCurrencyBalanceWithUnit, formatValueWithUnit } from '@zoltar/ui-core-shared/lib/formatters.js'
 import * as tradingCopy from '../copy/trading.js'
 import * as collateralCopy from '../copy/collateral.js'
 import { estimatedPurchaseFee, insufficientMintCapacity, invalidMintLimits, maximumMintAmountUnavailable, mintFeeChanged, mintSharesChanged, mintingAfterReportingStarts, mintReview, questionPoolVerificationFailed } from '../copy/securityPool.js'
@@ -250,6 +250,10 @@ function getShareTokenId(universeId: bigint, outcome: ReportingOutcomeKey) {
 	const universeMask = (1n << 248n) - 1n
 	return ((universeId & universeMask) << 8n) | (getShareMigrationOutcomeValue(outcome) & 255n)
 }
+const redemptionAllowanceBps = 50n
+const redemptionValidityMinutes = 20n
+const redemptionValiditySeconds = redemptionValidityMinutes * 60n
+
 export async function redeemSharesInQuestionLedger(client: WriteClient, questionLedgerAddress: Address) {
 	const universeId = await readQuestionLedgerUniverseId(client, questionLedgerAddress)
 	const [shareToken, forker, initialBlock] = await Promise.all([
@@ -276,7 +280,7 @@ export async function redeemSharesInQuestionLedger(client: WriteClient, question
 		address: questionLedgerAddress,
 		abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 		functionName: 'redeemShares',
-		args: [reviewedQuote.minimumCash, initialBlock.timestamp + 1200n],
+		args: [reviewedQuote.minimumCash, initialBlock.timestamp + redemptionValiditySeconds],
 	} as const
 	let reviewRows: ReturnType<typeof redemptionRows> = []
 	client.onTransactionPlan?.([
@@ -296,7 +300,7 @@ export async function redeemSharesInQuestionLedger(client: WriteClient, question
 				const block = await client.getBlock()
 				reviewedBalance = await readBalance(block.number)
 				reviewedQuote = await readRedemptionQuote(client, questionLedgerAddress, reviewedBalance.amount, reviewedBalance.blockNumber, collateral)
-				callParams = { ...callParams, args: [reviewedQuote.minimumCash, block.timestamp + 1200n] }
+				callParams = { ...callParams, args: [reviewedQuote.minimumCash, block.timestamp + redemptionValiditySeconds] }
 				return encodeFunctionData(callParams)
 			},
 			validateBeforeSubmit: async () => {
@@ -477,7 +481,7 @@ export async function redeemCompleteSetInQuestionLedger(client: WriteClient, que
 		address: questionLedgerAddress,
 		abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 		functionName: 'redeemCompleteSet',
-		args: [amount, reviewedQuote.minimumCash, initialBlock.timestamp + 1200n],
+		args: [amount, reviewedQuote.minimumCash, initialBlock.timestamp + redemptionValiditySeconds],
 	} as const
 	let reviewRows: ReturnType<typeof redemptionRows> = []
 	client.onTransactionPlan?.([
@@ -513,8 +517,8 @@ export async function redeemCompleteSetInQuestionLedger(client: WriteClient, que
 
 async function readRedemptionQuote(client: Pick<ReadClient, 'multicall'>, pool: Address, shares: bigint, blockNumber: bigint | undefined, collateral: Awaited<ReturnType<typeof loadTradingCollateralIdentity>>) {
 	const { cash } = await loadCompleteSetRedemptionQuote(client, pool, shares, blockNumber)
-	// Allow 0.5% for ongoing fees. Rounding the allowance down preserves positive dust payouts.
-	const minimumCash = cash - cash / 200n
+	// Rounding the allowance down preserves positive dust payouts.
+	const minimumCash = cash - (cash * redemptionAllowanceBps) / 10_000n
 	const collateralAmount = formatCurrencyBalanceWithUnit(cash, collateral.symbol, collateral.decimals)
 	return {
 		cash,
@@ -522,7 +526,7 @@ async function readRedemptionQuote(client: Pick<ReadClient, 'multicall'>, pool: 
 		minimumAmount: formatCurrencyBalanceWithUnit(minimumCash, collateral.symbol, collateral.decimals),
 		collateralAmount,
 		decimals: collateral.decimals,
-		description: tradingCopy.redemptionEstimate(formatCurrencyBalanceWithUnit(shares, 'shares', collateral.decimals), collateralAmount),
+		description: tradingCopy.redemptionEstimate(formatCurrencyBalanceWithUnit(shares, 'shares', collateral.decimals), collateralAmount, formatScaledPercentage(redemptionAllowanceBps, 2), redemptionValidityMinutes),
 	}
 }
 
