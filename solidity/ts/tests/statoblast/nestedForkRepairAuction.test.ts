@@ -8,7 +8,7 @@ import {
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
-import { DAY } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { addRepToMigrationBalance, forkUniverse, getUniverseData, getZoltarForkThreshold, splitMigrationRep } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { BRANCH_GAS, createE2E, WEEK, YES } from '../auditE2EHarness'
@@ -157,7 +157,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		expect(await e2e.rep(grandchild, await e2e.capital(grandchild))).toBe(ownerPrincipal)
 		// After the window the winner can still claim the lots in the forked child, but can no longer move them.
 		await claim(context, [bid.id])
-		await expect(context.other.simulateContract({ ...target, functionName: 'choose', args: [context.child, BigInt(YES)], gas: BRANCH_GAS })).rejects.toThrow('Fork choice window closed')
+		await expect(context.other.simulateContract({ ...target, functionName: 'choose', args: [context.child, BigInt(YES), 0n, 0n, MAX_UINT256], gas: BRANCH_GAS })).rejects.toThrow('Fork choice window closed')
 		await e2e.finalizeBranch(context.child, YES)
 		expect((await branch(context, grandchild)).ready).toBe(true)
 	})

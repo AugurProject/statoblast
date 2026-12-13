@@ -4,7 +4,7 @@ import { statoblast_questions_QuestionLedger_QuestionLedger as ledger, statoblas
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
 import { getChildUniverseId } from '../testSupport/simulator/utils/utilities'
-import { BURN_ADDRESS, DAY } from '../testSupport/simulator/utils/constants'
+import { MAX_UINT256, BURN_ADDRESS, DAY } from '../testSupport/simulator/utils/constants'
 import { addressString } from '../testSupport/simulator/utils/bigint'
 import { BRANCH_GAS, createE2E, NO, OUTCOMES, YES } from './auditE2EHarness'
 import { accountingModel } from './protocolAccountingModel'
@@ -74,7 +74,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			}
 			const redeem = async (id: bigint, q: bigint, amount: bigint) => {
 				const address = await chain.poolOf(q, id)
-				await writeContractAndWait(trader, () => trader.writeContract({ abi: ledger.abi, address, functionName: 'redeemCompleteSet', args: [amount], gas: BRANCH_GAS }))
+				await writeContractAndWait(trader, () => trader.writeContract({ abi: ledger.abi, address, functionName: 'redeemCompleteSet', args: [amount, 0n, MAX_UINT256], gas: BRANCH_GAS }))
 				model.redeem(id, q, amount)
 				for (const outcome of OUTCOMES) expect(await chain.shareBalance(trader.account.address, id, outcome, q)).toBe(model.shares(id, q))
 				await verifyBook(id)
@@ -195,13 +195,13 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				const amount = model.shares(root, q)
 				const part = draw(amount - 1n) + 1n
 				for (const source of [root, child]) {
-					const recover = (shares: bigint) => writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [source, q, shares], gas: BRANCH_GAS }))
+					const recover = (shares: bigint) => writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [source, q, shares, 0n, MAX_UINT256], gas: BRANCH_GAS }))
 					for (const shares of [part, amount - part]) {
 						await recover(shares)
 						model.recover(source, q, shares)
 						await reconcile()
 					}
-					await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [source, q, 1n] })).rejects.toThrow('Recovery requires unclaimed complete sets')
+					await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [source, q, 1n, 0n, MAX_UINT256] })).rejects.toThrow('Recovery requires unclaimed complete sets')
 				}
 				for (const id of [left, right]) {
 					await redeem(id, q, part)

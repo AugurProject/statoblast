@@ -272,16 +272,19 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		emit ForkFrozen(universeId, fork.backing, fork.cash, fork.units);
 	}
 
-	function choose(uint248 source, uint256 outcome) external nonReentrant {
+	/// @notice Export only the reviewed active position. Idle principal remains in the source.
+	function choose(uint248 source, uint256 outcome, uint256 expectedRep, uint256 expectedCommitment, uint256 deadline) external nonReentrant returns (uint256 rep, uint256 commitment) {
+		SecurityPoolUtils.checkDeadline(deadline);
 		_freeze(source);
 		require(_scheduledFork(source).phase == ForkPhase.Choosing, 'Fork choice window closed');
 		require(!choices[source][msg.sender].recorded, 'Fork choice already recorded');
 		uint248 child = _prepare(source, outcome);
 		SecurityPoolCapitalLedger parentCapital = securityPool().capitalLedger(source);
 		(SecurityPoolCapitalLedger.ChoicePosition memory position, uint256 target) = parentCapital.exportChoice(msg.sender);
-		uint256 rep = position.rep;
-		uint256 commitment = position.commitment;
+		rep = position.rep;
+		commitment = position.commitment;
 		require(rep != 0, 'No pledged fork principal');
+		require(rep == expectedRep && commitment == expectedCommitment, 'Fork position changed');
 		Fork storage fork = forks[source];
 		Branch storage branch = branches[child];
 		uint256 previousCash = branch.parentCash;
@@ -465,13 +468,15 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 
 	/// @notice Unassigned source cash requires complete sets, independently of
 	/// every child token mint. Spending this right never burns branch entitlements.
-	function recoverUnchosenCash(uint248 source, uint256 questionId, uint256 shares) external nonReentrant returns (uint256 cash) {
+	function recoverUnchosenCash(uint248 source, uint256 questionId, uint256 shares, uint256 minimumCash, uint256 deadline) external nonReentrant returns (uint256 cash) {
+		SecurityPoolUtils.checkDeadline(deadline);
 		_freeze(source);
 		_afterChoice(source);
 		SecurityPoolSettlementBook.Question memory question = _recoveryQuestion(source, questionId);
 		IQuestionLedger pool = securityPool().getQuestionLedger(questionId, source);
 		ISecurityPoolRecoveryShares(address(pool.shareToken())).consumeSecurityPoolRecoveryCompleteSets(source, msg.sender, shares);
 		cash = _recordRecovery(source, questionId, question, shares);
+		require(cash >= minimumCash, 'Recovery below minimum');
 		Collateral.send(securityPool().collateralToken(), msg.sender, cash);
 		emit NeutralCashRecovered(source, questionId, msg.sender, shares, cash);
 	}

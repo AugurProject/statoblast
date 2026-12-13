@@ -1,3 +1,4 @@
+import { writeForkChoice } from '../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import {
@@ -49,7 +50,7 @@ describe('audit: a security pool question ledger descends only from an ancestor 
 		await addRepToMigrationBalance(owner, U0, 1_000_000n * unit)
 		await splitMigrationRep(owner, U0, 1_000_000n * unit, [1n])
 		const fork1 = (await getUniverseData(owner, U0)).forkTime
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'choose', args: [U0, 1n], gas: GAS }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, coordinator.address, U0, 1n, GAS))
 		const A = getChildUniverseId(U0, 1)
 		const B = getChildUniverseId(U0, 2)
 		await base.mockWindow.setTime(fork1 + 63n * DAY)

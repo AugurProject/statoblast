@@ -1274,7 +1274,7 @@ test.each(['complete sets', 'winning shares'] as const)('aged %s review accepts 
 		const sending = redeem()
 		void sending.catch(() => undefined)
 		await waitForTransactionStep(0)
-		cash = 0n
+		cash = unit - 1n
 		now.mockReturnValue(31_000)
 		transactionSteps.value?.confirmStep(0)
 		for (let attempt = 0; attempt < 100 && sendTransaction.mock.calls.length === 0 && transactionSteps.value?.reviewCheck?.status !== 'changed'; attempt += 1) await Bun.sleep(1)
@@ -1283,7 +1283,7 @@ test.each(['complete sets', 'winning shares'] as const)('aged %s review accepts 
 		expect(sendTransaction).toHaveBeenCalledTimes(1)
 		const data = sendTransaction.mock.calls[0]?.[0].data
 		if (data === undefined) throw new Error('Missing native redemption calldata')
-		expect(decodeFunctionData({ abi: parseAbi(['function redeemShares()', 'function redeemCompleteSet(uint256)']), data }).args).toEqual(operation === 'complete sets' ? [unit] : [])
+		expect(decodeFunctionData({ abi: parseAbi(['function redeemShares(uint256,uint256)', 'function redeemCompleteSet(uint256,uint256,uint256)']), data }).args).toEqual(operation === 'complete sets' ? [unit, unit - unit / 200n, 1201n] : [unit - unit / 200n, 1201n])
 		transactionSteps.value?.cancel()
 		now.mockReturnValue(0)
 		// A new action also permits its collateral estimate to decrease.
@@ -1291,7 +1291,7 @@ test.each(['complete sets', 'winning shares'] as const)('aged %s review accepts 
 		const nextRedemption = redeem()
 		void nextRedemption.catch(() => undefined)
 		await waitForTransactionStep(0)
-		cash = 0n
+		cash = unit - 1n
 		now.mockReturnValue(31_000)
 		transactionSteps.value?.confirmStep(0)
 		await expect(nextRedemption).resolves.toMatchObject({ hash })

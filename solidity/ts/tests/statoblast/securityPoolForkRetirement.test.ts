@@ -1,3 +1,4 @@
+import { writeForkChoice } from '../../testSupport/capitalLens'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -46,7 +47,7 @@ describe('Statoblast: chosen underwriting and claimant recovery remain separate'
 		if (timestamp > now) await getAnvilWindowEthereum().advanceTime(timestamp - now)
 	}
 	const childId = (outcome: bigint) => owner.readContract({ ...zoltarTarget(), functionName: 'getChildUniverseId', args: [0n, outcome] })
-	const choose = (client: WriteClient, outcome: bigint) => writeContractAndWait(client, () => client.writeContract({ ...forkTarget(), functionName: 'choose', args: [0n, outcome] }))
+	const choose = (client: WriteClient, outcome: bigint) => writeContractAndWait(client, () => writeForkChoice(client, forkTarget().address, 0n, outcome))
 	const finalize = (child: bigint) => writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'finalizeBranch', args: [child] }))
 
 	beforeAll(async () => {

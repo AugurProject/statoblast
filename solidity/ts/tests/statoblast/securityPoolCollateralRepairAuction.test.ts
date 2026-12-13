@@ -1,4 +1,4 @@
-import { readOwnerCollateral, readRepairAuctionPositions } from '../../testSupport/capitalLens'
+import { writeForkChoice, readOwnerCollateral, readRepairAuctionPositions } from '../../testSupport/capitalLens'
 import { collateralBalance } from './burnEvidence'
 import { describe, expect, test } from 'bun:test'
 import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
@@ -28,6 +28,22 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const prepare = () => prepareSecurityPoolCollateralRepairAuction(fixture)
 	const preview = (context: Awaited<ReturnType<typeof prepare>>) => context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewSettlement' })
+
+	test('a bounded bid caps the entire deposit and expires independently of the auction', async () => {
+		const context = await prepare()
+		await context.report()
+		await context.open()
+		const collateral = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
+		await approveToken(context.other, collateral, context.auction)
+		const bid = (cap: bigint, deadline: bigint) => writeContractAndWait(context.other, () => context.other.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'submitBid', args: [2n, 6n * unit, cap, deadline] }))
+		const balance = () => collateralBalance(context.other, fixture.securityPool, context.auction)
+		const before = await balance()
+		await expect(bid(2n * unit, 0n)).rejects.toThrow('Execution deadline passed')
+		await expect(bid(2n * unit - 1n, context.deadline)).rejects.toThrow('Bid exceeds maximum collateral')
+		expect(await balance()).toBe(before)
+		await bid(2n * unit, context.deadline)
+		expect(await balance()).toBe(before + 2n * unit)
+	})
 
 	test('unopened auctions project a full burn and the entire shortfall even after activation', async () => {
 		const context = await prepare()
@@ -448,7 +464,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		expect(choiceDeadline).toBe(BigInt(activation) + 8n * 7n * DAY)
 		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[first.id, second.id]], gas: 16_777_216n }))
 		await writeContractAndWait(context.other, () => context.other.writeContract({ ...forks, functionName: 'freeze', args: [context.child], gas: 16_777_216n }))
-		await writeContractAndWait(context.other, () => context.other.writeContract({ ...forks, functionName: 'choose', args: [context.child, 1n], gas: 16_777_216n }))
+		await writeContractAndWait(context.other, () => writeForkChoice(context.other, forks.address, context.child, 1n, 16_777_216n))
 		// The grandchild branch starts after that window, activates one week later and holds the winner's chosen backing.
 		await context.mock.setTime(choiceDeadline)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ ...forks, functionName: 'startBranch', args: [context.child, 1n], gas: 16_777_216n }))

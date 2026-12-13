@@ -17,11 +17,11 @@ const protocol: Address = '0x0000000000000000000000000000000000000004'
 const capital: Address = '0x0000000000000000000000000000000000000005'
 const hash: Hex = `0x${'11'.repeat(32)}`
 const abi = parseAbi([
-	'function choose(uint248 source,uint256 outcome)',
+	'function choose(uint248 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)',
 	'function prepareBranch(uint248 source,uint256 outcome) returns (uint248)',
 	'function startBranch(uint248 source,uint256 outcome) returns (uint248)',
 	'function finalizeBranch(uint248 child)',
-	'function recoverUnchosenCash(uint248 source,uint256 questionId,uint256 shares) returns (uint256)',
+	'function recoverUnchosenCash(uint248 source,uint256 questionId,uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)',
 	'function transferSecurityPoolRecoveryRights(uint248 sourceUniverse,address recipient,uint256[3] amountsAttoShares)',
 ])
 function fixture(overrides: Record<string, unknown> = {}) {
@@ -53,13 +53,13 @@ function fixture(overrides: Record<string, unknown> = {}) {
 describe('bounded security pool fork SDK', () => {
 	test('one owner choice, shared activation and source-only complete-set recovery encode exact identities', () => {
 		const base = { owner, controller, universeId: 8n }
-		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkChoiceRequest({ ...base, outcomeIndex: 7n }).data })).toEqual({ functionName: 'choose', args: [8n, 7n] })
+		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkChoiceRequest({ ...base, outcomeIndex: 7n, position: { rep: 20n, commitment: 8n }, deadline: 900n }).data })).toEqual({ functionName: 'choose', args: [8n, 7n, 20n, 8n, 900n] })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkPreparationRequest({ ...base, outcomeIndex: 7n }).data })).toEqual({ functionName: 'prepareBranch', args: [8n, 7n] })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkStartRequest({ ...base, outcomeIndex: 7n }).data })).toEqual({ functionName: 'startBranch', args: [8n, 7n] })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkFinalizeRequest({ ...base, universeId: 42n }).data })).toEqual({ functionName: 'finalizeBranch', args: [42n] })
-		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkRecoveryRequest({ ...base, questionId: 123n, shares: 99n }).data })).toEqual({ functionName: 'recoverUnchosenCash', args: [8n, 123n, 99n] })
-		expect(() => buildSecurityPoolForkRecoveryRequest({ ...base, questionId: 123n, shares: 0n })).toThrow('positive')
-		expect(() => buildSecurityPoolForkChoiceRequest({ ...base, universeId: 1n << 248n, outcomeIndex: 7n })).toThrow('Universe is out of range.')
+		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkRecoveryRequest({ ...base, questionId: 123n, shares: 99n, minimumCash: 23n, deadline: 1000n }).data })).toEqual({ functionName: 'recoverUnchosenCash', args: [8n, 123n, 99n, 23n, 1000n] })
+		expect(() => buildSecurityPoolForkRecoveryRequest({ ...base, questionId: 123n, shares: 0n, minimumCash: 0n, deadline: 1000n })).toThrow('positive')
+		expect(() => buildSecurityPoolForkChoiceRequest({ ...base, universeId: 1n << 248n, outcomeIndex: 7n, position: { rep: 20n, commitment: 8n }, deadline: 900n })).toThrow('Universe is out of range.')
 	})
 	test('independent recovery transfers bind the source, share token, recipient and all three outcome amounts', () => {
 		const parameters = { owner, shareToken: capital, universeId: 8n, recipient: securityPool, amountsAttoShares: [4n, 0n, 7n] satisfies readonly [bigint, bigint, bigint] }

@@ -1,6 +1,6 @@
 import { getPendingReportId, getRequestPriceCostAttoEth, openOracleSettle, requestPriceWithValue } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { getZoltarAddress, getRepTokenAddress, forkUniverse } from '../../testSupport/simulator/utils/contracts/zoltar'
-import { DAY } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { withdrawFromEscalationGame } from '../../testSupport/simulator/utils/contracts/questionLedger'
@@ -904,7 +904,7 @@ describe('event-only replay', () => {
 			const pool = securityPoolFixture.poolFor(question)
 			for (const amount of [3n * unit, 5n * unit, 2n * unit]) {
 				await securityPoolFixture.mint(amount, question)
-				await writeContractAndWait(holder, () => holder.writeContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: pool.questionLedger, functionName: 'redeemCompleteSet', args: [amount / 2n] }))
+				await writeContractAndWait(holder, () => holder.writeContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: pool.questionLedger, functionName: 'redeemCompleteSet', args: [amount / 2n, 0n, MAX_UINT256] }))
 			}
 			await mockWindow.advanceTime(10n)
 			await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: pool.questionLedger, functionName: 'updateSettlementCollateral' }))

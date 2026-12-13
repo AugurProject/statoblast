@@ -1,3 +1,4 @@
+import { writeForkChoice } from '../../testSupport/capitalLens'
 import { sortBigIntsAscending } from '@zoltar/core-shared/serialization/bigInt'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { beforeEach, describe, expect, test } from 'bun:test'
@@ -6,7 +7,7 @@ import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import assert from '../../testSupport/simulator/utils/assert'
 import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
-import { DAY, GENESIS_REPUTATION_TOKEN, TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY, GENESIS_REPUTATION_TOKEN, TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { getScalarOutcomeIndex } from '@zoltar/zoltar-shared/questions/scalarOutcome'
 import { getSystemState } from '../../testSupport/simulator/utils/contracts/questionLedger'
@@ -143,13 +144,13 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 			/ShareToken migrated source balance is locked/,
 		)
 		// #1561: both production burn entrypoints reject the forked source pool.
-		await assert.rejects(openInterestHolder.writeContract({ abi: poolArtifact.abi, address: questionLedgerAddresses.questionLedger, functionName: 'redeemShares', args: [] }), /Pool inactive/)
-		await assert.rejects(openInterestHolder.writeContract({ abi: poolArtifact.abi, address: questionLedgerAddresses.questionLedger, functionName: 'redeemCompleteSet', args: [1n] }), /Forked/)
+		await assert.rejects(openInterestHolder.writeContract({ abi: poolArtifact.abi, address: questionLedgerAddresses.questionLedger, functionName: 'redeemShares', args: [0n, MAX_UINT256] }), /Pool inactive/)
+		await assert.rejects(openInterestHolder.writeContract({ abi: poolArtifact.abi, address: questionLedgerAddresses.questionLedger, functionName: 'redeemCompleteSet', args: [1n, 0n, MAX_UINT256] }), /Forked/)
 		await assert.rejects(openInterestHolder.writeContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: questionLedgerAddresses.shareToken, functionName: 'burnCompleteSets', args: [genesisUniverse, holderAddress, 1n] }), /not authorized/)
 		await assert.rejects(openInterestHolder.writeContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: questionLedgerAddresses.shareToken, functionName: 'burnTokenId', args: [parentYesTokenId, holderAddress] }), /not authorized/)
 		// Recovery consumes independent rights, not locked branch entitlements.
 		const recoveryController = await controller()
-		await writeContractAndWait(openInterestHolder, () => openInterestHolder.writeContract({ ...recoveryController, functionName: 'recoverUnchosenCash', args: [genesisUniverse, questionId, 1n] }))
+		await writeContractAndWait(openInterestHolder, () => openInterestHolder.writeContract({ ...recoveryController, functionName: 'recoverUnchosenCash', args: [genesisUniverse, questionId, 1n, 0n, MAX_UINT256] }))
 		assert.deepStrictEqual(await balanceOfShares(client, questionLedgerAddresses.shareToken, genesisUniverse, holderAddress), parentBalancesBeforeMigration)
 	})
 
@@ -216,7 +217,7 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 			[client, 1n],
 			[fixture.other(), 2n],
 		] as const) {
-			await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'choose', args: [genesisUniverse, outcome] }))
+			await writeContractAndWait(sender, () => writeForkChoice(sender, target.address, genesisUniverse, outcome))
 		}
 		await finishChoiceWindow()
 		const settlement = await client.readContract({ ...securityPool(), functionName: 'settlement' })
@@ -236,7 +237,7 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 				expect(cash).toBeLessThanOrEqual((amount + 1n) / 2n)
 				// Claims are collateral only: the unchosen backing was auctioned or burned, never paid to holders.
 				const balanceBefore = await getERC20Balance(client, getRepTokenAddress(child), fixture.other().account.address)
-				await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemCompleteSet', args: [amount] }))
+				await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemCompleteSet', args: [amount, 0n, MAX_UINT256] }))
 				expect(await getERC20Balance(client, getRepTokenAddress(child), fixture.other().account.address)).toBe(balanceBefore)
 				paid += cash
 				expect(await collateralBalance(client, fixture.securityPool, settlement)).toBe(cashBefore - paid)

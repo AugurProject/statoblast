@@ -285,26 +285,30 @@ contract QuestionLedger {
 	/// @notice Burns `amountAttoShares` complete sets from the caller and sends the matching settlement collateral in the configured token.
 	/// @dev Complete-set exits use the current collateral-per-share rate after fee
 	/// accrual, preserving the exchange rate for remaining complete sets.
-	function redeemCompleteSet(uint256 amountAttoShares) external isOperational {
+	function redeemCompleteSet(uint256 amountAttoShares, uint256 minimumCash, uint256 deadline) external isOperational returns (uint256 cash) {
+		SecurityPoolUtils.checkDeadline(deadline);
 		updateSettlementCollateral();
 		shareToken().burnCompleteSets(universeId(), msg.sender, amountAttoShares);
-		uint256 settlementCollateralRedeemedAttoEth = _redeemSecurityPoolSettlement(msg.sender, amountAttoShares);
+		cash = _redeemSecurityPoolSettlement(msg.sender, amountAttoShares);
+		require(cash >= minimumCash, 'Redemption below minimum');
 		_synchronizeSettlement(true);
-		emit CompleteSetRedeemed(msg.sender, amountAttoShares, settlementCollateralRedeemedAttoEth, shareTokenSupplyAttoShares, settlementCollateralAttoEth);
+		emit CompleteSetRedeemed(msg.sender, amountAttoShares, cash, shareTokenSupplyAttoShares, settlementCollateralAttoEth);
 		_emitAccountingCheckpoint(AccountingReason.CollateralReconciliation);
 	}
 
 	/// @notice Burns the caller's winning-outcome shares after finalization and sends their settlement collateral in the configured token.
-	function redeemShares() external {
+	function redeemShares(uint256 minimumCash, uint256 deadline) external returns (uint256 cash) {
+		SecurityPoolUtils.checkDeadline(deadline);
 		_requireOperational();
 		updateSettlementCollateral();
 		BinaryOutcomes.BinaryOutcome outcome = IQuestionForker(questionForker).getQuestionOutcome(IQuestionLedger(address(this)));
 		require(outcome != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
 		IShareToken token = shareToken();
 		uint256 winningSharesBurnedAttoShares = token.burnTokenId(token.getTokenId(universeId(), outcome), msg.sender);
-		uint256 settlementCollateralRedeemedAttoEth = _redeemSecurityPoolSettlement(msg.sender, winningSharesBurnedAttoShares);
+		cash = _redeemSecurityPoolSettlement(msg.sender, winningSharesBurnedAttoShares);
+		require(cash >= minimumCash, 'Redemption below minimum');
 		_synchronizeSettlement(true);
-		emit SharesRedeemed(msg.sender, winningSharesBurnedAttoShares, settlementCollateralRedeemedAttoEth, shareTokenSupplyAttoShares, settlementCollateralAttoEth);
+		emit SharesRedeemed(msg.sender, winningSharesBurnedAttoShares, cash, shareTokenSupplyAttoShares, settlementCollateralAttoEth);
 		_emitAccountingCheckpoint(AccountingReason.CollateralReconciliation);
 	}
 
