@@ -5131,7 +5131,7 @@ export const securityPoolRuntimeIdentities = {
 	SecurityPoolCapitalLedger: { runtimeCodeHash: '0xc486ad88929be599ddb4dc15b3af7e88b17107549a486d745dfaef22838928b8', runtimeCodeLength: 20655, immutableReferences: { '32836': [{ length: 32, start: 10358 }] } },
 	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0xbe3e5855563587c5205e9f13e2204b9775c703d535f6bc27f1047d118c415e9d', runtimeCodeLength: 20749, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0x3ef5c563cd0c9fbc1cd31a7cbaee63ec2690ee1a015380f75a9ebda3bd7619d6', runtimeCodeLength: 3345, immutableReferences: {} },
-	SecurityPoolSettlement: { runtimeCodeHash: '0xfadef731dcd35a1e1f274d081f904709bcd81f6e2f1a48965970f73eea364903', runtimeCodeLength: 23453, immutableReferences: {} },
+	SecurityPoolSettlement: { runtimeCodeHash: '0x5dbb5a9cd3822ccaf4a8962cf80d26bde6c26eda080e8b7a6d28200f943db0af', runtimeCodeLength: 23453, immutableReferences: {} },
 	SecurityPoolSettlementBook: {
 		runtimeCodeHash: '0xe272af680b8b307235fb41c3b883b685958cfeb96a062ac0c98acacb71a71977',
 		runtimeCodeLength: 22349,

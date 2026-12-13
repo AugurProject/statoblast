@@ -164,15 +164,13 @@ contract SecurityPoolSettlement {
 	function _checkpointUniverse(uint248 universeId, uint48 timestamp) internal nonReentrant returns (uint256 earnedFeesAttoEth, uint256 demandAttoEth) {
 		uint64 bookId = _bookId(universeId);
 		ledger.checkpointFees(bookId, timestamp);
-		Snapshot memory collected = _collectFees(universeId, bookId);
-		return (collected.earnedFeesAttoEth, collected.demandAttoEth);
+		(earnedFeesAttoEth, demandAttoEth, ) = _collectFees(universeId, bookId);
 	}
 
 	function _setFeesEnabled(uint248 universeId, bool enabled, uint48 timestamp) internal nonReentrant returns (uint256 earnedFeesAttoEth, uint256 demandAttoEth) {
 		uint64 bookId = _bookId(universeId);
 		ledger.setFeeAccrualEnabled(bookId, enabled, timestamp);
-		Snapshot memory collected = _collectFees(universeId, bookId);
-		return (collected.earnedFeesAttoEth, collected.demandAttoEth);
+		(earnedFeesAttoEth, demandAttoEth, ) = _collectFees(universeId, bookId);
 	}
 
 	function feeTimestamp(uint248 universeId) external view returns (uint48) {
@@ -184,9 +182,9 @@ contract SecurityPoolSettlement {
 		uint64 bookId = _bookId(universeId);
 		ledger.sealForFork(bookId, timestamp);
 		// Collecting fees changes only the fee escrow, never the book's cash.
-		Snapshot memory snapshot = _collectFees(universeId, bookId);
-		require(snapshot.earnedFeesAttoEth == 0, 'Uncollected settlement fees');
-		cashAttoEth = snapshot.demandAttoEth;
+		uint256 earnedFeesAttoEth;
+		(earnedFeesAttoEth, cashAttoEth, ) = _collectFees(universeId, bookId);
+		require(earnedFeesAttoEth == 0, 'Uncollected settlement fees');
 		units = ledger.scaledUnits(bookId);
 		universes[universeId].availableForkCashAttoEth = cashAttoEth;
 	}
@@ -305,7 +303,9 @@ contract SecurityPoolSettlement {
 
 	/// @dev Collects earned book fees before completing the question snapshot.
 	function _collectQuestionSnapshot(QuestionSource memory source, uint64 bookId) private returns (Snapshot memory) {
-		return _snapshot(source, bookId, _collectFees(source.universeId, bookId));
+		Snapshot memory snapshot;
+		(snapshot.earnedFeesAttoEth, snapshot.demandAttoEth, snapshot.timestamp) = _collectFees(source.universeId, bookId);
+		return _snapshot(source, bookId, snapshot);
 	}
 
 	/// @dev Completes `snapshot`, which already holds the book's fees, cash and clock, with the question's claim.
@@ -321,16 +321,13 @@ contract SecurityPoolSettlement {
 		return snapshot;
 	}
 
-	/// @dev Collects the book's earned fees into a snapshot that also holds the book's cash and clock,
-	/// which fee collection leaves unchanged, and owes them to `universeId`'s capital ledger.
-	function _collectFees(uint248 universeId, uint64 bookId) private returns (Snapshot memory snapshot) {
-		uint256 feesAttoEth;
-		(snapshot.demandAttoEth, , feesAttoEth, snapshot.timestamp, , ) = ledger.totals(bookId);
-		if (feesAttoEth == 0) return snapshot;
-
-		ledger.collectFees(bookId, feesAttoEth);
-		universes[universeId].owedCapitalFeesAttoEth += feesAttoEth;
-		snapshot.earnedFeesAttoEth = feesAttoEth;
+	/// @dev Moving earned fees to capital leaves demand and the book clock unchanged.
+	function _collectFees(uint248 universeId, uint64 bookId) private returns (uint256 earnedFeesAttoEth, uint256 demandAttoEth, uint48 poolTime) {
+		(demandAttoEth, , earnedFeesAttoEth, poolTime, , ) = ledger.totals(bookId);
+		if (earnedFeesAttoEth != 0) {
+			ledger.collectFees(bookId, earnedFeesAttoEth);
+			universes[universeId].owedCapitalFeesAttoEth += earnedFeesAttoEth;
+		}
 	}
 
 	/// @notice Pay the calling capital ledger the fees collected for its universe; a capital
@@ -410,11 +407,13 @@ contract SecurityPoolSettlement {
 		ISecurityPool poolRoot = securityPool();
 		IQuestionLedger questionLedger = poolRoot.prepareCompleteSetMint(universeId, questionId);
 		SecurityPoolCapitalLedger capital = poolRoot.capitalLedger(universeId);
+		// Capital calls checkpointCapitalFees here while the old weights still apply.
 		capital.checkpoint();
 		fee = _collectPurchase(trader, universeId, questionId, capital, cash, maximumFee);
 
 		require(cash <= availableMintCapacity(universeId), 'Purchase exceeds healthy capacity');
 		require(recipient != address(0) && recipient != address(this), 'Invalid share recipient');
+		// Reserve capacity before minting because synchronizeDemand cannot increase demand.
 		capital.setDemand(capital.demandAttoEth() + cash);
 
 		minted = _recordPurchase(questionLedger, universeId, capital, cash, minimumShares);
@@ -439,6 +438,7 @@ contract SecurityPoolSettlement {
 		(minted, snapshot) = _mint(address(questionLedger), cash, poolTime);
 		_creditSnapshot(universeId, snapshot);
 		require(minted > 0 && minted >= minimumShares, 'Minimum shares not met');
+		// Settle the updated book before replacing the question's holding fee stream.
 		capital.checkpoint();
 		snapshot = _refreshQuestionSettlement(address(questionLedger), universeId, capital, poolTime, true);
 		questionLedger.applyCompleteSetMint(cash, minted, snapshot.outcomeSupplyAttoShares, snapshot.questionCashAttoEth, snapshot.timestamp);
@@ -503,17 +503,17 @@ contract SecurityPoolSettlement {
 	function checkpointCapitalFees(uint248 universeId, uint48 through) external {
 		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(universeId);
 		require(msg.sender == address(capital), 'Only universe capital ledger');
-		(, , , uint48 previous, bool isSealed, bool feesEnabled) = ledger.totals(_bookId(universeId));
+		(, , , uint48 previousPoolTime, bool isSealed, bool feesEnabled) = ledger.totals(_bookId(universeId));
 		ISecurityPoolForkCoordinator clock = _clock();
-		uint48 nowTime = clock.securityPoolTime(universeId);
-		uint48 earnedThrough = uint48(Math.min(nowTime, clock.securityPoolTimeForNative(universeId, through)));
+		uint48 poolTime = clock.securityPoolTime(universeId);
+		uint48 eligiblePoolTime = uint48(Math.min(poolTime, clock.securityPoolTimeForNative(universeId, through)));
 		if (isSealed) return;
 
 		// Stop accrual at price expiry without rewinding an existing checkpoint.
 		// Finality still advances to the current pool time even when fees pause.
 		if (through < capital.effectiveTime() && feesEnabled)
-			_setFeeAccrualAndCredit(universeId, false, uint48(Math.max(previous, earnedThrough)));
-		(uint256 fees, uint256 demand) = _checkpointUniverse(universeId, nowTime);
+			_setFeeAccrualAndCredit(universeId, false, uint48(Math.max(previousPoolTime, eligiblePoolTime)));
+		(uint256 fees, uint256 demand) = _checkpointUniverse(universeId, poolTime);
 		_creditUniverse(universeId, fees, demand);
 	}
 
@@ -528,8 +528,8 @@ contract SecurityPoolSettlement {
 		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(universeId);
 		capital.checkpoint();
 		(Snapshot memory snapshot, uint256 resolutionFee) = _scheduleFinality(address(pool), finalAfter, _clock().securityPoolTime(universeId), securityPool().annualFeeBps() * securityPool().resolutionFeePeriod());
-		snapshot.earnedFeesAttoEth -= resolutionFee;
-		_creditSnapshot(universeId, snapshot);
+		uint256 holdingFees = snapshot.earnedFeesAttoEth - resolutionFee;
+		_creditUniverse(universeId, holdingFees, snapshot.demandAttoEth);
 		if (resolutionFee == 0) return;
 		emit ResolutionFeeCharged(universeId, pool.questionId(), resolutionFee);
 		capital.fundDeferredResolutionFees(resolutionFee);
