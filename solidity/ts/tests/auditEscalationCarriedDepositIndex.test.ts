@@ -1,4 +1,4 @@
-import { beforeEach, describe, test } from 'bun:test'
+import { beforeEach, describe, expect, test } from 'bun:test'
 import { encodeDeployData, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { deployContract } from '../testSupport/deployContract'
 import type { AnvilWindowEthereum } from '../testSupport/simulator/AnvilWindowEthereum'
@@ -64,6 +64,32 @@ describe('Audit regression: carried claims name a deposit by its own game and in
 	}
 
 	const claim = (grandchild: Game, origin: Address, depositIndex: bigint) => client.writeContract({ abi: proofTestPoolArtifact.abi, address: grandchild.questionLedger, functionName: 'claimCarriedDeposit', args: [origin, QuestionOutcome.Yes, depositIndex] })
+
+	test('the last reporter can claim through two continuations without settling earlier deposits', async () => {
+		const measure = async (count: bigint) => {
+			const root = await deployGame()
+			await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: root.escalationGame, functionName: 'start', args: [REPORT_BOND, NON_DECISION_THRESHOLD] }))
+			const last = addressString(TEST_ADDRESSES[1])
+			for (let i = 1n; i < count; i++) await depositYes(root.questionLedger, client.account.address, REPORT_BOND)
+			await depositYes(root.questionLedger, last, REPORT_BOND)
+			const child = await deployContinuation(root.escalationGame)
+			const grandchild = await deployContinuation(child.escalationGame)
+			await finalizeContinuation(grandchild)
+			expect(await readYesCarry(grandchild.escalationGame)).toBe(count * REPORT_BOND)
+			const before = await getERC20Balance(client, repToken, last)
+			const hash = await writeContractAndWait(client, () => claim(grandchild, root.escalationGame, count - 1n))
+			expect((await getERC20Balance(client, repToken, last)) - before).toBe(REPORT_BOND)
+			expect(await readYesCarry(grandchild.escalationGame)).toBe((count - 1n) * REPORT_BOND)
+			await assert.rejects(claim(grandchild, root.escalationGame, count - 1n), /Deposit settled/)
+			return (await client.getTransactionReceipt({ hash })).gasUsed
+		}
+		const baseline = await mockWindow.anvilSnapshot()
+		const small = await measure(8n)
+		await mockWindow.anvilRevert(baseline)
+		const large = await measure(128n)
+		expect(large).toBeLessThan(500_000n)
+		expect(large).toBeLessThan(small + 50_000n)
+	})
 
 	test('a child-local deposit keeps its own interval in a grandchild claim and never aliases an ancestor index', async () => {
 		const childDepositorA = addressString(TEST_ADDRESSES[1])

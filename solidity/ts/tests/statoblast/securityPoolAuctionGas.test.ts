@@ -348,7 +348,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 
 		// Every bidder, owner and keeper transaction stays within an ordinary allowance.
 		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log(`collateralRepairAuctionGas:${bookSize}`, JSON.stringify(measurements.map(entry => ({ ...entry, gas: entry.gas.toString() }))))
-		expect(measurements.filter(measurement => !branchTransactions.has(measurement.label) && measurement.gas >= 3_000_000n).map(measurement => measurement.label)).toEqual([])
+		expect(measurements.filter(measurement => measurement.gas >= (branchTransactions.has(measurement.label) ? 4_000_000n : 3_000_000n)).map(measurement => measurement.label)).toEqual([])
 		expect(secondOwnerOperation).toBeLessThanOrEqual(firstOwnerOperation)
 		expect(secondAfterKeeper).toBeLessThanOrEqual(firstAfterKeeper)
 

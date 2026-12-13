@@ -166,6 +166,39 @@ describe('Statoblast: fixed-horizon capital fee streams', () => {
 		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ longHistoryReleaseGas: gas })
 	})
 
+	test('collecting overlapping purchase and resolution fees stays bounded as both histories grow', async () => {
+		const measure = async (count: number) => {
+			const { harness } = await deploy(512n, 1024n)
+			const target = { abi: harnessArtifact.abi, address: harness }
+			const chain = getAnvilWindowEthereum()
+			// Each second starts a distinct stream. Each stream earns exactly
+			// one attoETH per second, independent of the checkpoint schedule.
+			let earned = 0n
+			let funded = 0n
+			for (let i = 0; i < count; i++) {
+				const start = 10n + BigInt(i)
+				await chain.setTime(start - 1n)
+				const purchase = i % 2 === 0
+				const duration = purchase ? 512n : 1024n
+				await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: purchase ? 'add' : 'addResolution', args: [duration] }))
+				earned += 300n - start
+				funded += duration
+			}
+			const collect = async (time: bigint, expected: bigint) => {
+				await chain.setTime(time)
+				const hash = await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'release', args: [time], gas: 500_000n }))
+				expect(await client.readContract({ ...target, functionName: 'releasedEth' })).toBe(expected)
+				return (await client.getTransactionReceipt({ hash })).gasUsed
+			}
+			return { active: await collect(300n, earned), expired: await collect(1500n, funded) }
+		}
+		const baseline = await getAnvilWindowEthereum().anvilSnapshot()
+		const small = await measure(8)
+		await getAnvilWindowEthereum().anvilRevert(baseline)
+		const large = await measure(256)
+		for (const phase of ['active', 'expired'] as const) expect(large[phase]).toBeLessThan(small[phase] + 100_000n)
+	})
+
 	test('a sparse cold expiry funds a stream without making the next caller pay for six-slot ancestors', async () => {
 		const start = (1n << 24n) + 1n - 100n
 		const hash = await add(start, 10n ** 18n + 7n)

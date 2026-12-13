@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
+import { getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 
 async function importOwners(fixture: ReturnType<typeof useCapitalTestFixture>, count: number, alternating: boolean, demand: bigint) {
@@ -31,7 +32,7 @@ describe('Statoblast: production capital retirement gas', () => {
 			const ethereum = fixture.getAnvilWindowEthereum()
 			const sender = fixture.client()
 			const baseline = await ethereum.anvilSnapshot()
-			const measurements: { owners: number; checkpoint: bigint; preview: bigint; targeted: bigint }[] = []
+			const measurements: { owners: number; checkpoint: bigint; preview: bigint; targeted: bigint; claim: bigint }[] = []
 			for (const count of [64, 512]) {
 				if (count === 512) await ethereum.anvilRevert(baseline)
 				await importOwners(fixture, count, alternating, BigInt(count) * 2n * E)
@@ -46,6 +47,16 @@ describe('Statoblast: production capital retirement gas', () => {
 				const claimant = createWriteClient(ethereum, 0x1001n)
 				await ethereum.impersonateAccount(claimant.account.address)
 				await ethereum.setBalance(claimant.account.address, 10n * E)
+				// Claim directly from the historical state. A keeper checkpoint or retirement
+				// must not be a prerequisite for collecting accrued fees.
+				const beforeClaim = await ethereum.anvilSnapshot()
+				const collateral = await sender.readContract({ ...fixture.harness, functionName: 'collateralToken' })
+				const balance = () => getERC20Balance(sender, collateral, claimant.account.address)
+				const initial = await balance()
+				const claimHash = await writeContractAndWait(claimant, () => claimant.writeContract({ ...fixture.capital, functionName: 'claimEarnings', args: [claimant.account.address], gas: 3_000_000n }))
+				const claim = (await sender.getTransactionReceipt({ hash: claimHash })).gasUsed
+				expect(await balance()).toBeGreaterThan(initial)
+				await ethereum.anvilRevert(beforeClaim)
 				const price = await sender.readContract({ ...fixture.capital, functionName: 'conservativePrice' })
 				const demand = await sender.readContract({ ...fixture.capital, functionName: 'demandAttoEth' })
 				const preview = await sender.estimateContractGas({ ...fixture.commitments, functionName: 'previewRetirement', args: [2n, price, demand] })
@@ -55,13 +66,13 @@ describe('Statoblast: production capital retirement gas', () => {
 				expect(before[1] - after[1]).toBe(10n * E)
 				expect(after[0]).toBe(before[0])
 				expect(await fixture.position(2n)).toMatchObject({ batch: 0n, commitment: 10n * E, remainingCommitment: 0n })
-				for (const gas of [checkpoint, preview, targeted]) expect(gas).toBeLessThan(3_000_000n)
-				measurements.push({ owners: count, checkpoint, preview, targeted })
+				for (const gas of [checkpoint, preview, targeted, claim]) expect(gas).toBeLessThan(3_000_000n)
+				measurements.push({ owners: count, checkpoint, preview, targeted, claim })
 			}
 			const small = measurements[0]
 			const large = measurements[1]
 			if (small === undefined || large === undefined) throw new Error('Missing production gas populations')
-			for (const operation of ['checkpoint', 'preview', 'targeted'] as const) expect(large[operation]).toBeLessThan(small[operation] * 3n + 250_000n)
+			for (const operation of ['checkpoint', 'preview', 'targeted', 'claim'] as const) expect(large[operation]).toBeLessThan(small[operation] * 3n + 250_000n)
 			if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ productionLedgerGas: measurements, alternating })
 		})
 	}
