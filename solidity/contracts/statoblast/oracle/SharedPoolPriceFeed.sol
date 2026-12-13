@@ -70,6 +70,34 @@ contract SharedPoolPriceFeed {
 	uint8 private constant REPORT_PENDING = 0;
 	uint8 private constant REPORT_ACCEPTED = 1;
 	uint8 private constant REPORT_REJECTED = 2;
+	/// @notice Accepted evidence. The timestamp is settlement eligibility, not callback execution.
+	struct Observation {
+		uint256 price;
+		uint256 conservativePrice;
+		uint256 liquidationPrice;
+		uint256 timestamp;
+		uint256 validUntil;
+		uint256 exposureLimitAttoEth;
+		uint256 repExposureLimitAttoRep;
+	}
+
+	enum AuthorizationStatus {
+		Unknown,
+		Pending,
+		Rejected,
+		BaseFeeExceeded,
+		Stale,
+		InsufficientExposure,
+		Eligible
+	}
+
+	struct ReportAuthorization {
+		AuthorizationStatus status;
+		uint256 maxSettlementBaseFee;
+		uint256 canonicalEpoch;
+		Observation observation;
+	}
+
 	struct ReportFundingQuote {
 		uint256 collateralAmount;
 		uint256 repAttoRep;
@@ -361,7 +389,7 @@ contract SharedPoolPriceFeed {
 				require(priceTimestamp + validForSeconds <= type(uint48).max, 'Price clock overflow');
 				// Final report collateral may increase during disputes. Only its actually
 				// challenged final amount grants capacity, never a pending candidate.
-				acceptedExposureLimitAttoEth = (amount1 - minimumReportCollateral()) * OPEN_INTEREST_DIVIDER;
+				acceptedExposureLimitAttoEth = _exposureLimit(amount1);
 				acceptedRepExposureLimitAttoRep = amount2 * OPEN_INTEREST_DIVIDER;
 				acceptedEpoch++;
 				lastSettlementTimestamp = priceTimestamp;
@@ -450,23 +478,61 @@ contract SharedPoolPriceFeed {
 			return (PriceReportRejectionReason.ZeroLiquidationPrice, 0, 0);
 	}
 
-	/// @notice An accepted candidate may authorize growth even when a
-	/// newer, smaller canonical report has already arrived. The capital ledger
-	/// retains this conservative quote as that owner's withdrawal floor until
-	/// a later canonical epoch has independently secured the enlarged exposure.
-	/// @dev Acceptance validated the stored settlement, its report counter and a nonzero price, and
-	/// OpenOracle never changes a settled game.
-	function reportAuthorization(uint256 reportId, uint256 newExposure) external view returns (uint256 conservativeReportPrice, uint256 epoch) {
+	/// @notice The current pool-wide observation. Expiry does not erase the last accepted evidence.
+	function canonicalObservation() external view returns (Observation memory observation, uint256 epoch) {
+		return (
+			_observation(lastPrice, lastSettlementTimestamp, acceptedExposureLimitAttoEth, acceptedRepExposureLimitAttoRep),
+			acceptedEpoch
+		);
+	}
+
+	function _observation(uint256 price, uint256 timestamp, uint256 exposureLimit, uint256 repLimit) private view returns (Observation memory observation) {
+		observation.price = price;
+		observation.conservativePrice = OraclePriceMath.conservativePrice(price, targetPriceErrorForDispute);
+		observation.liquidationPrice = OraclePriceMath.liquidationPrice(price, targetPriceErrorForDispute);
+		observation.timestamp = timestamp;
+		observation.validUntil = _validUntil(timestamp);
+		observation.exposureLimitAttoEth = exposureLimit;
+		observation.repExposureLimitAttoRep = repLimit;
+	}
+
+	/// @notice Evaluate a report proof for projected aggregate exposure, independently of the current
+	/// canonical price. Only accepted reports have an observation. Eligibility can change each block.
+	/// @dev Accepted OpenOracle games are immutable. Reconstruct their evidence without another storage copy.
+	function previewReportAuthorization(uint256 reportId, uint256 newExposure) public view returns (ReportAuthorization memory proof) {
 		ReportCandidate memory candidate = reports[reportId];
-		require(candidate.sponsor != address(0), 'Unknown report candidate');
-		require(candidate.outcome == REPORT_ACCEPTED, 'Report candidate not accepted');
+		proof.canonicalEpoch = acceptedEpoch;
+		proof.maxSettlementBaseFee = candidate.maxSettlementBaseFee;
+		if (candidate.sponsor == address(0)) return proof;
+		if (candidate.outcome != REPORT_ACCEPTED) {
+			proof.status =
+				candidate.outcome == REPORT_PENDING ? AuthorizationStatus.Pending : AuthorizationStatus.Rejected;
+			return proof;
+		}
 		(uint128 amount1, uint128 amount2, , uint48 reportedAt, ) = IStoredOpenOracleGame(address(openOracle)).storedGame(reportId);
-		require(block.basefee <= candidate.maxSettlementBaseFee, 'Report base fee limit exceeded');
-		require(_isFreshPriceTimestamp(uint256(reportedAt) + settlementTime), 'Report candidate stale');
-		require(_isProfitableForExposure(amount1, newExposure), 'Report exposure insufficient');
-		uint256 price = Math.mulDiv(amount2, SecurityPoolUtils.PRICE_PRECISION, amount1);
-		conservativeReportPrice = OraclePriceMath.conservativePrice(price, targetPriceErrorForDispute);
-		return (conservativeReportPrice, acceptedEpoch);
+		proof.observation = _observation(Math.mulDiv(amount2, SecurityPoolUtils.PRICE_PRECISION, amount1), uint256(reportedAt) + settlementTime, _exposureLimit(amount1), uint256(amount2) * OPEN_INTEREST_DIVIDER);
+		if (block.basefee > candidate.maxSettlementBaseFee) proof.status = AuthorizationStatus.BaseFeeExceeded;
+		else if (block.timestamp >= proof.observation.validUntil) proof.status = AuthorizationStatus.Stale;
+		else if (newExposure > proof.observation.exposureLimitAttoEth)
+			proof.status = AuthorizationStatus.InsufficientExposure;
+		else proof.status = AuthorizationStatus.Eligible;
+	}
+
+	/// @notice An accepted candidate can authorize growth even after a smaller canonical report arrives.
+	/// The ledger retains the proof's price floor until a later canonical epoch secures the enlarged exposure.
+	function reportAuthorization(uint256 reportId, uint256 newExposure) external view returns (uint256 conservativeReportPrice, uint256 epoch) {
+		ReportAuthorization memory proof = previewReportAuthorization(reportId, newExposure);
+		AuthorizationStatus status = proof.status;
+		require(status != AuthorizationStatus.Unknown, 'Unknown report candidate');
+		require(status != AuthorizationStatus.Pending && status != AuthorizationStatus.Rejected, 'Report candidate not accepted');
+		require(status != AuthorizationStatus.BaseFeeExceeded, 'Report base fee limit exceeded');
+		require(status != AuthorizationStatus.Stale, 'Report candidate stale');
+		require(status == AuthorizationStatus.Eligible, 'Report exposure insufficient');
+		return (proof.observation.conservativePrice, proof.canonicalEpoch);
+	}
+
+	function _exposureLimit(uint256 acceptedAmount) private view returns (uint256) {
+		return (acceptedAmount - minimumReportCollateral()) * OPEN_INTEREST_DIVIDER;
 	}
 
 	function _isProfitableForExposure(uint256 finalAmount1, uint256 exposure) private view returns (bool) {
@@ -488,10 +554,14 @@ contract SharedPoolPriceFeed {
 	}
 
 	function priceValidUntil() public view returns (uint256) {
-		return lastSettlementTimestamp == 0 ? 0 : lastSettlementTimestamp + priceValidityWindowSeconds();
+		return _validUntil(lastSettlementTimestamp);
+	}
+
+	function _validUntil(uint256 timestamp) private view returns (uint256) {
+		return timestamp == 0 ? 0 : timestamp + priceValidityWindowSeconds();
 	}
 
 	function _isFreshPriceTimestamp(uint256 priceTimestamp) private view returns (bool) {
-		return priceTimestamp != 0 && priceTimestamp + priceValidityWindowSeconds() > block.timestamp;
+		return _validUntil(priceTimestamp) > block.timestamp;
 	}
 }

@@ -356,6 +356,8 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		clock = maxOf(clock, CLOSE)
 		const authorityBefore = await balanceOf(harness)
 		await send(harness, encodeFunctionData({ abi: harnessArtifact.abi, functionName: 'finalize', args: [engine.address, floor / config.grid] }))
+		const sale = await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'previewSettlement' })
+		expect(sale).toMatchObject({ quoteEligible: floor !== 0n, floorAttoRepPerLot: floor, gross: expectedFields, burnedAttoRep: config.inventory - expected.soldAttoRep, netAttoEth: expected.raisedAttoEth, surplusAttoEth: 0n, remainingShortfallAttoEth: config.target * config.lot - expected.raisedAttoEth })
 		// Finalization pays the raised collateral straight to the fork authority.
 		if ((await balanceOf(harness)) - authorityBefore !== expected.raisedAttoEth) throw new Error(`finalize paid the fork authority a different amount than ${expected.raisedAttoEth}: ${context}`)
 		const stored = await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'clearing' })

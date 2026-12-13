@@ -45,6 +45,18 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		bool raiseLimitReached;
 	}
 
+	/// @dev Gross clearing is the bid book result. Net collateral is the amount the child receives.
+	struct Settlement {
+		bool quoteEligible;
+		uint256 conservativePrice;
+		uint256 floorAttoRepPerLot;
+		Clearing gross;
+		uint256 burnedAttoRep;
+		uint256 netAttoEth;
+		uint256 surplusAttoEth;
+		uint256 remainingShortfallAttoEth;
+	}
+
 	struct Fill {
 		address bidder;
 		uint256 filledLots;
@@ -83,6 +95,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	bool public opened;
 	bool public finalized;
 	bool private entered;
+	bool private closingQuoteEligible;
 	uint256 public lotAttoEth;
 	uint256 public targetLots;
 	uint256 public openingConservativePrice;
@@ -95,6 +108,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	mapping(address => uint256[]) private bidderIds;
 	mapping(uint256 => Node) private nodes;
 	uint96 private root;
+	uint256 private closingConservativePrice;
 
 	event RepairAuctionOpened(uint256 closesAt, uint256 lotAttoEth, uint256 targetLots, uint256 inventoryAttoRep, uint256 conservativePrice, uint256 minimumCollateralAttoRepPerLot, uint256 maximumBidAttoRepPerLot);
 	event BidSubmitted(uint256 indexed bidId, address indexed bidder, uint256 lots, uint256 minimumAttoRepPerLot);
@@ -219,48 +233,51 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		capital().registerRepairAuctionBidder(msg.sender);
 	}
 
-	/// @notice Closing never requires a bidder transaction. The quote is tested
-	/// at the immutable deadline, so a late closer cannot select a later price.
-	/// A quote that no longer covers the exposure cancels the sale. A native fork of the child,
-	/// even before the deadline, does not: the branch's own fork phases start at its activation,
-	/// so winning lots join the child fork like any other position.
-	/// `clearing` and `RepairAuctionFinalized` record the gross sale. The returned result is
-	/// net: the raised collateral, capped at the shortfall, goes to the fork coordinator in the
-	/// same call, and the coordinator moves `soldAttoRep` of its inventory to capital custody
-	/// and burns the rest.
+	/// @notice Project the fixed-deadline settlement using the current book and latest accepted observation.
+	/// Before closesAt, new bids and reports can change the projection. Unopened auctions and ineligible
+	/// observations have no closing price or floor. After finalization the recorded outcome is immutable.
+	function previewSettlement() public view returns (Settlement memory sale) {
+		if (finalized) {
+			sale.quoteEligible = closingQuoteEligible;
+			sale.conservativePrice = closingConservativePrice;
+		} else if (opened) {
+			ICollateralRepairAuctionPriceFeed feed = _priceFeed();
+			uint256 deadline = closesAt();
+			// A final-day observation survives short validity windows and delayed branch activation.
+			sale.quoteEligible =
+				_fundedQuote(feed, deadline, ALLOW_EXPIRED_QUOTE) &&
+				deadline - feed.lastSettlementTimestamp() <= 1 days;
+			if (sale.quoteEligible) sale.conservativePrice = feed.conservativePrice();
+		}
+		// A higher closing floor can reduce the winning prefix without cancelling all bids.
+		if (sale.quoteEligible) (, sale.floorAttoRepPerLot) = _lotFloor(sale.conservativePrice);
+		if (finalized) sale.gross = clearing;
+		else if (sale.quoteEligible) sale.gross = _clear(targetLots, sale.floorAttoRepPerLot);
+		sale.burnedAttoRep = inventoryAttoRep() - sale.gross.soldAttoRep;
+		uint256 shortfall = shortfallAttoEth();
+		sale.netAttoEth = Math.min(sale.gross.raisedAttoEth, shortfall);
+		sale.surplusAttoEth = sale.gross.raisedAttoEth - sale.netAttoEth;
+		sale.remainingShortfallAttoEth = shortfall - sale.netAttoEth;
+	}
+
+	/// @notice Closing never requires a bidder transaction. Even a native child fork cannot
+	/// cancel the sale, as that fork's own phases start at branch activation.
+	/// The event and stored clearing are gross. The coordinator receives the net result,
+	/// transfers sold REP to child capital and burns the remaining inventory.
 	function finalize() external nonReentrant returns (Clearing memory result) {
 		address authority = forkAuthority();
-		uint256 deadline = closesAt();
 		require(msg.sender == authority, 'Only collateral repair auction fork authority');
-		require(!finalized && block.timestamp >= deadline, 'Collateral repair auction closing unavailable');
+		require(!finalized && block.timestamp >= closesAt(), 'Collateral repair auction closing unavailable');
+		Settlement memory sale = previewSettlement();
 		finalized = true;
-		if (opened) {
-			ICollateralRepairAuctionPriceFeed feed = _priceFeed();
-			// A final-day observation survives short settlement delays, while an
-			// unattended auction cannot silently reuse its week-old opening quote.
-			bool eligible =
-				_fundedQuote(feed, deadline, ALLOW_EXPIRED_QUOTE) &&
-					deadline - feed.lastSettlementTimestamp() <= 1 days;
-			// A higher closing price does not cancel the sale: one marginally higher
-			// report would otherwise void every funded bid and leave the branch
-			// impaired for good. Every winning lot instead receives at least the REP
-			// that backs it at the closing conservative price, and fewer lots fill
-			// when the inventory cannot provide that.
-			uint256 floorAttoRepPerLot;
-			if (eligible) (, floorAttoRepPerLot) = _lotFloor(feed.conservativePrice());
-			result = _clear(eligible ? targetLots : 0, floorAttoRepPerLot);
-			clearing = result;
-		}
+		closingQuoteEligible = sale.quoteEligible;
+		closingConservativePrice = sale.conservativePrice;
+		result = sale.gross;
+		clearing = result;
 		emit RepairAuctionFinalized(result.attoRepPerLot, result.filledLots, result.raisedAttoEth, result.soldAttoRep);
-		// Equal lots round up, so a full fill can exceed the deficit: by less
-		// than one raw collateral unit per lot once the deficit spans at least one minimum
-		// commitment, and otherwise by up to the minimum lot. The child book
-		// accepts at most the deficit, and the surplus has no owner, so it is burned.
-		uint256 shortfall = shortfallAttoEth();
-		if (result.raisedAttoEth > shortfall) {
-			Collateral.send(collateralToken(), Constants.BURN_ADDRESS, result.raisedAttoEth - shortfall);
-			result.raisedAttoEth = shortfall;
-		}
+		// Equal lots round up. The child book accepts only the deficit, so burn the excess.
+		if (sale.surplusAttoEth != 0) Collateral.send(collateralToken(), Constants.BURN_ADDRESS, sale.surplusAttoEth);
+		result.raisedAttoEth = sale.netAttoEth;
 		Collateral.send(collateralToken(), authority, result.raisedAttoEth);
 	}
 
@@ -335,7 +352,8 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		return low * grid;
 	}
 
-	/// @notice `floorAttoRepPerLot` is the least REP every winning lot must receive,
+	/// @notice Hypothetical clearing with caller-supplied limits. Use previewSettlement for the actual quote policy.
+	/// `floorAttoRepPerLot` is the least REP every winning lot must receive,
 	/// whatever its bid accepted. It lowers the lots the inventory can fund and
 	/// raises the clearing REP per lot, and never changes which bids rank first.
 	/// Once finalized, this returns the recorded clearing.
