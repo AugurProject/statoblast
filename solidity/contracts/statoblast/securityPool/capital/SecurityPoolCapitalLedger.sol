@@ -332,9 +332,13 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		_checkpointAccounting();
 	}
 
+	/// @dev Complete this sequence before changing underwriting weights.
+	/// 1. Capital sets checkpointing and asks settlement to accrue through price expiry.
+	/// 2. Settlement collects under its custody lock, releases it, then calls
+	///    creditDeferredTimedFees for nonzero income and synchronizeDemand for book cash.
+	/// 3. Back here, vest purchase and resolution streams at the old weights exactly once.
+	/// The recursion flag spans all three steps. Imports have no live weights yet.
 	function _checkpointAccounting() private {
-		// Imports have no live weights yet. During settlement callbacks the outer
-		// checkpoint owns fee collection and will finish vesting exactly once.
 		if (importing || checkpointing) return;
 		checkpointing = true;
 		// The canonical book pauses cash-funded fees at stale-price boundaries.

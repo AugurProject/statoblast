@@ -134,21 +134,25 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 		_recordCure(id, result);
 	}
 
+	/// @dev The ledger has checkpointed earnings. The index applies any cure
+	/// and records the penalty before returning a quote. Only after checking
+	/// receiver consent and backing do we transfer the position and reconcile
+	/// free REP. A failed bound reverts the cure and penalty with the transfer.
 	function takeOver(address receiverOwner, bool allowUnspecifiedEpoch, uint96 id, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnRep, TakeoverBounds calldata bounds) external onlyDelegateCall returns (uint96 receiverId) {
 		uint256 multiplier = securityMultiplierBps();
 		uint256 minimumCommitment = minimumCommitmentAttoEth();
 		(
 			SecurityPoolCommitmentIndex.Cure memory cured,
 			SecurityPoolCommitmentIndex.Account memory source,
-			uint256 repaired,
+			uint256 transferredCommitment,
 			uint256 takeoverReward,
-			uint256 debit
+			uint256 sourceDebitAttoRep
 		) = commitmentIndex.takeover({id: id, cohort: repairAuctionCohort.positionId, receiver: receiverOwner, requested: commitment, minimumCommitment: minimumCommitment, demand: demandAttoEth, price: liquidationPrice, repairPrice: conservativePrice, multiplier: multiplier, priceValid: isPriceValid()});
 		require(takeoverReward >= minimumTakeoverReward, 'Takeover reward below minimum');
 		_recordCure(id, cured);
 		// A cure that alone repairs the source leaves nothing to take over.
-		if (repaired == 0) return 0;
-		commitment = repaired;
+		if (transferredCommitment == 0) return 0;
+		commitment = transferredCommitment;
 		ICapitalPriceExposure feed = ICapitalPriceExposure(ISecurityPool(securityPool()).priceFeed(universeId()));
 		require(source.rep <= feed.acceptedRepExposureLimitAttoRep(), 'Accepted report REP exposure exceeded');
 		_settleOwner(receiverOwner);
@@ -160,16 +164,17 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 		uint256 requiredReceiverPrincipalAttoRep = _requiredRep(receiverOwner, existing.commitment + commitment, _target(receiver), multiplier);
 		require(existing.rep + receiverFreePrincipalAttoRep + takeoverReward >= requiredReceiverPrincipalAttoRep, 'Receiver collateral insufficient');
 		require(existing.commitment + commitment >= minimumCommitment, 'Receiver commitment below minimum');
-		TakeoverPlan memory plan = TakeoverPlan({receivedPrincipalAttoRep: receiverFreePrincipalAttoRep + takeoverReward, remainingMaxPrice: maximumHealthyPriceOf(source.rep - debit, source.commitment - commitment, multiplier)});
+		TakeoverPlan memory plan = TakeoverPlan({receivedPrincipalAttoRep: receiverFreePrincipalAttoRep + takeoverReward, remainingMaxPrice: maximumHealthyPriceOf(source.rep - sourceDebitAttoRep, source.commitment - commitment, multiplier)});
 		require(existing.rep + plan.receivedPrincipalAttoRep <= bounds.maximumOwnerPrincipal, 'Takeover owner principal exceeds limit');
 		require(existing.commitment + commitment <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit');
-		receiverId = _transferTakeoverPosition(id, commitment, debit, receiver, existing, plan, receiverOwner, minimumCommitment, multiplier);
+		receiverId = _transferTakeoverPosition(id, commitment, sourceDebitAttoRep, receiver, existing, plan, receiverOwner, minimumCommitment, multiplier);
 		// A fully transferred source has the maximum sentinel price.
 		if (isPriceValid() && plan.remainingMaxPrice >= liquidationPrice) commitmentIndex.clearLiquidation(id);
 		receiver.freeAttoRep -= receiverFreePrincipalAttoRep;
 		totalFreeAttoRep -= receiverFreePrincipalAttoRep;
-		owners[source.owner].account.freeAttoRep += debit - takeoverReward;
-		totalFreeAttoRep += debit - takeoverReward;
+		uint256 returnedPrincipalAttoRep = sourceDebitAttoRep - takeoverReward;
+		owners[source.owner].account.freeAttoRep += returnedPrincipalAttoRep;
+		totalFreeAttoRep += returnedPrincipalAttoRep;
 		emit CommitmentTakenOver(id, receiverId, commitment, takeoverReward);
 	}
 
@@ -186,6 +191,9 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 		}
 	}
 
+	/// @dev The split or merge debits the full source amount. Immediately replace
+	/// the receiver's backing with its prior REP, idle principal and reward.
+	/// The caller credits any excess debit back to the source as free principal.
 	function _transferTakeoverPosition(uint96 id, uint256 commitment, uint256 debit, Owner storage receiver, SecurityPoolCommitmentIndex.Account memory existing, TakeoverPlan memory plan, address receiverOwner, uint256 minimumCommitment, uint256 multiplier) private returns (uint96 receiverId) {
 		// A receiver without a position has an empty `existing` account.
 		uint256 receiverPrincipalAttoRep = existing.rep + plan.receivedPrincipalAttoRep;

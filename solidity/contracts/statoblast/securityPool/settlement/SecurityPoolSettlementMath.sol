@@ -73,8 +73,12 @@ library SecurityPoolSettlementMath {
 		return Math.ceilDiv(units, SCALE);
 	}
 
-	/// @dev The public ABI uses the same fields for both views. Convert the
-	/// returned memory copy only, using the index of the book backing this claim.
+	/// @dev Consumes the caller's memory copy of a scaled question. Never store
+	/// the converted result. Supply and timestamps pass through unchanged.
+	/// units: scaled claim weight to whole units, rounded up.
+	/// feePrincipalAttoEth: weight to raw collateral, rounded up.
+	/// feeRateAttoEthPerSecond: weight per second to raw collateral times SCALE
+	/// per second, rounded down at the backing book's net cash index.
 	function cashView(State.Question memory weights, uint256 scaledNetCash, uint256 totalWeight) internal pure returns (State.Question memory) {
 		weights.units = wholeUnits(weights.units);
 		weights.feePrincipalAttoEth = rawValue(weights.feePrincipalAttoEth, scaledNetCash, totalWeight, Math.Rounding.Ceil);

@@ -340,12 +340,12 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 		(Question memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
 		if (!book.isSealed && frozenBookId == 0) frozenBookId = _finalizeQuestion(bookId, book, questionId, state);
 		require(outcomeShares > 0 && outcomeShares <= state.outcomeSupplyAttoShares, 'Invalid outcome burn');
-		unitsBurned = SettlementMath.unitsForRedeemedShares(state.units, state.outcomeSupplyAttoShares, outcomeShares);
-		cashAttoEth = _releaseClaim(bookId, book, frozenBookId, unitsBurned);
-		_reduceQuestion(bookId, state, outcomeShares, unitsBurned);
+		uint256 scaledUnitsBurned = SettlementMath.unitsForRedeemedShares(state.units, state.outcomeSupplyAttoShares, outcomeShares);
+		cashAttoEth = _releaseClaim(bookId, book, frozenBookId, scaledUnitsBurned);
+		_reduceQuestionAndFeeRate(bookId, state, outcomeShares, scaledUnitsBurned);
 		_storeQuestion(bookId, questionId, state, 0);
 		_syncFeeMode(bookId, book);
-		unitsBurned = SettlementMath.wholeUnits(unitsBurned);
+		unitsBurned = SettlementMath.wholeUnits(scaledUnitsBurned);
 		emit SettlementRedeemed(bookId, questionId, outcomeShares, unitsBurned, cashAttoEth);
 	}
 
@@ -362,9 +362,10 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 		frozen.units -= unitsBurned;
 	}
 
-	/// @dev Reduce scaled claim weights in memory before persisting the question.
+	/// @dev Update the aggregate fee-rate tree in storage and reduce the question
+	/// in memory. The caller persists that question after the tree update.
 	/// Both ratios use the original supply. Principal rounds up and the fee rate rounds down.
-	function _reduceQuestion(uint64 bookId, Question memory state, uint256 outcomeShares, uint256 unitsBurned) private {
+	function _reduceQuestionAndFeeRate(uint64 bookId, Question memory state, uint256 outcomeShares, uint256 unitsBurned) private {
 		state.units -= unitsBurned;
 		uint256 remainingShares = state.outcomeSupplyAttoShares - outcomeShares;
 		state.feePrincipalAttoEth = Math.mulDiv(state.feePrincipalAttoEth, remainingShares, state.outcomeSupplyAttoShares, Math.Rounding.Ceil);
