@@ -12,7 +12,7 @@ import {
 	curableCommitment,
 	quoteTakeover,
 	TakeoverTerms
-} from './SecurityPoolCommitmentMath.sol';
+} from '../capital/SecurityPoolCapitalMath.sol';
 
 /// @notice Security pool-owned collateral, commitment, fee and retirement accounting.
 /// @dev The controller settles time and prices before mutations and owns token

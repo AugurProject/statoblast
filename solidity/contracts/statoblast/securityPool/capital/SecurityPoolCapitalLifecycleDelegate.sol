@@ -6,7 +6,7 @@ import { OraclePriceMath } from '../../oracle/OraclePriceMath.sol';
 
 import { SecurityPoolCapitalDelegate } from './SecurityPoolCapitalState.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
-import { maximumHealthyPriceOf, requiredRepOf } from '../commitments/SecurityPoolCommitmentMath.sol';
+import { maximumHealthyPriceOf, requiredRepOf } from './SecurityPoolCapitalMath.sol';
 import { ICapitalPriceExposure } from '../../interfaces/ICapitalAccounting.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
@@ -18,7 +18,11 @@ import { SafeERC20Ops } from '../../../SafeERC20Ops.sol';
 contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 	using SafeERC20Ops for IERC20;
 	struct TakeoverPlan {
-		uint256 receivedPrincipalAttoRep;
+		uint256 commitment;
+		uint256 debit;
+		uint256 receiverPrincipalAttoRep;
+		uint256 receiverCommitmentAttoEth;
+		uint256 receiverMaxPrice;
 		uint256 remainingMaxPrice;
 	}
 
@@ -164,10 +168,16 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 		uint256 requiredReceiverPrincipalAttoRep = _requiredRep(receiverOwner, existing.commitment + commitment, _target(receiver), multiplier);
 		require(existing.rep + receiverFreePrincipalAttoRep + takeoverReward >= requiredReceiverPrincipalAttoRep, 'Receiver collateral insufficient');
 		require(existing.commitment + commitment >= minimumCommitment, 'Receiver commitment below minimum');
-		TakeoverPlan memory plan = TakeoverPlan({receivedPrincipalAttoRep: receiverFreePrincipalAttoRep + takeoverReward, remainingMaxPrice: maximumHealthyPriceOf(source.rep - sourceDebitAttoRep, source.commitment - commitment, multiplier)});
-		require(existing.rep + plan.receivedPrincipalAttoRep <= bounds.maximumOwnerPrincipal, 'Takeover owner principal exceeds limit');
-		require(existing.commitment + commitment <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit');
-		receiverId = _transferTakeoverPosition(id, commitment, sourceDebitAttoRep, receiver, existing, plan, receiverOwner, minimumCommitment, multiplier);
+		TakeoverPlan memory plan;
+		plan.commitment = commitment;
+		plan.debit = sourceDebitAttoRep;
+		plan.receiverPrincipalAttoRep = existing.rep + (receiverFreePrincipalAttoRep + takeoverReward);
+		plan.receiverCommitmentAttoEth = existing.commitment + commitment;
+		plan.remainingMaxPrice = maximumHealthyPriceOf(source.rep - sourceDebitAttoRep, source.commitment - commitment, multiplier);
+		require(plan.receiverPrincipalAttoRep <= bounds.maximumOwnerPrincipal, 'Takeover owner principal exceeds limit');
+		require(plan.receiverCommitmentAttoEth <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit');
+		plan.receiverMaxPrice = maximumHealthyPriceOf(plan.receiverPrincipalAttoRep, plan.receiverCommitmentAttoEth, multiplier);
+		receiverId = _transferTakeoverPosition(id, receiver, plan, receiverOwner, minimumCommitment);
 		// A fully transferred source has the maximum sentinel price.
 		if (isPriceValid() && plan.remainingMaxPrice >= liquidationPrice) commitmentIndex.clearLiquidation(id);
 		receiver.freeAttoRep -= receiverFreePrincipalAttoRep;
@@ -194,20 +204,16 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 	/// @dev The split or merge debits the full source amount. Immediately replace
 	/// the receiver's backing with its prior REP, idle principal and reward.
 	/// The caller credits any excess debit back to the source as free principal.
-	function _transferTakeoverPosition(uint96 id, uint256 commitment, uint256 debit, Owner storage receiver, SecurityPoolCommitmentIndex.Account memory existing, TakeoverPlan memory plan, address receiverOwner, uint256 minimumCommitment, uint256 multiplier) private returns (uint96 receiverId) {
-		// A receiver without a position has an empty `existing` account.
-		uint256 receiverPrincipalAttoRep = existing.rep + plan.receivedPrincipalAttoRep;
-		uint256 receiverCommitmentAttoEth = existing.commitment + commitment;
-		uint256 maxPrice = maximumHealthyPriceOf(receiverPrincipalAttoRep, receiverCommitmentAttoEth, multiplier);
+	function _transferTakeoverPosition(uint96 id, Owner storage receiver, TakeoverPlan memory plan, address receiverOwner, uint256 minimumCommitment) private returns (uint96 receiverId) {
 		receiverId = receiver.positionId;
 		if (receiverId == 0) {
-			receiverId = commitmentIndex.split(id, receiverOwner, debit, commitment, plan.remainingMaxPrice, maxPrice, minimumCommitment);
+			receiverId = commitmentIndex.split(id, receiverOwner, plan.debit, plan.commitment, plan.remainingMaxPrice, plan.receiverMaxPrice, minimumCommitment);
 			receiver.positionId = receiverId;
 		} else
-			commitmentIndex.transferTo(id, receiverId, debit, commitment, plan.remainingMaxPrice, maxPrice, minimumCommitment);
+			commitmentIndex.transferTo(id, receiverId, plan.debit, plan.commitment, plan.remainingMaxPrice, plan.receiverMaxPrice, minimumCommitment);
 		// Balanced transfer preserved a closed cohort's commitment. This replacement only
 		// adjusts collateral and therefore cannot refill that cohort.
-		_replaceAndClear(receiverId, receiverPrincipalAttoRep, receiverCommitmentAttoEth, maxPrice);
+		_replaceAndClear(receiverId, plan.receiverPrincipalAttoRep, plan.receiverCommitmentAttoEth, plan.receiverMaxPrice);
 	}
 
 	function exportChoice(address owner) external onlyDelegateCall returns (ChoicePosition memory choice, uint256 target) {

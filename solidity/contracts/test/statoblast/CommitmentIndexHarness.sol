@@ -2,7 +2,7 @@
 pragma solidity 0.8.39;
 
 import { SecurityPoolCommitmentIndex } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol';
-import { maximumHealthyPriceOf } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentMath.sol';
+import { maximumHealthyPriceOf } from '../../statoblast/securityPool/capital/SecurityPoolCapitalMath.sol';
 import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 
 contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
