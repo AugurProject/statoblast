@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { REPORT_EXPOSURE_DIVISOR } from '../oracle/OraclePriceTypes.sol';
+
 import { Pagination } from '../../Pagination.sol';
 
 import { Constants } from '../../Constants.sol';
@@ -170,7 +172,7 @@ contract SecurityPool is ISecurityPool {
 		_validateOrigin(origin);
 		_validateCollateral(address(origin.collateralToken));
 		require(origin.minimumReportCollateral > 0 && origin.minimumReportCollateral <= factory.maximumReportCollateral(), 'Invalid report collateral floor');
-		require(config.minimumCommitmentAttoEth <= 100 * (uint256(type(uint128).max) - origin.minimumReportCollateral), 'Minimum commitment exceeds report exposure');
+		require(config.minimumCommitmentAttoEth <= REPORT_EXPOSURE_DIVISOR * (uint256(type(uint128).max) - origin.minimumReportCollateral), 'Minimum commitment exceeds report exposure');
 	}
 
 	function _validateModules() private view {

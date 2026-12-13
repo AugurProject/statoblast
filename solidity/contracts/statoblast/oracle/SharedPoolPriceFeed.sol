@@ -15,6 +15,7 @@ import { ReputationToken } from '../../ReputationToken.sol';
 import { SecurityPoolUtils } from '../securityPool/SecurityPoolUtils.sol';
 import { Math } from '../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import {
+	REPORT_EXPOSURE_DIVISOR,
 	PRICE_VALID_FOR_SECONDS,
 	SEPOLIA_CHAIN_ID,
 	SEPOLIA_PRICE_VALID_FOR_SECONDS,
@@ -34,7 +35,7 @@ contract SharedPoolPriceFeed {
 	using SafeERC20Ops for IERC20;
 	bool public constant timeType = true;
 	bool public constant trackDisputes = true;
-	uint256 public constant OPEN_INTEREST_DIVIDER = 100;
+	uint256 public constant OPEN_INTEREST_DIVIDER = REPORT_EXPOSURE_DIVISOR;
 	uint32 public constant REPORT_OPERATION_GAS_OVERHEAD = 100_000;
 	// Every allowed capital operation is a fixed-size call far below this length. Stored
 	// operation data is read back inside the callback, which REPORT_OPERATION_GAS_OVERHEAD
@@ -366,15 +367,8 @@ contract SharedPoolPriceFeed {
 		require(candidate.outcome == REPORT_PENDING, 'Report already completed');
 		(PriceReportRejectionReason reason, uint256 priceTimestamp, uint256 candidatePrice) = _validateSettledReport(reportId, amount1, amount2);
 		bool accepted = reason == PriceReportRejectionReason.None;
-		bool canonicalOperations =
-			!accepted &&
-				operationBatches[reportId].operations.length != 0 &&
-				lastPrice != 0 &&
-				_isFreshPriceTimestamp(lastSettlementTimestamp) &&
-				(reason == PriceReportRejectionReason.Uneconomic ||
-					reason == PriceReportRejectionReason.RepBudgetInsufficient ||
-					reason == PriceReportRejectionReason.NotNewer);
-		if ((accepted || canonicalOperations) && block.basefee > candidate.maxSettlementBaseFee) {
+		bool runOperations = accepted || _canUseCanonicalPrice(reportId, reason);
+		if (runOperations && block.basefee > candidate.maxSettlementBaseFee) {
 			emit PriceReportDeferred(reportId, block.basefee, candidate.maxSettlementBaseFee);
 			return false;
 		}
@@ -384,18 +378,7 @@ contract SharedPoolPriceFeed {
 		if (accepted) {
 			// Equal-time reports retain operation authority without replacing shared values.
 			bool canonicalUpdated = priceTimestamp > lastSettlementTimestamp;
-			if (canonicalUpdated) {
-				uint256 validForSeconds = priceValidityWindowSeconds();
-				require(priceTimestamp + validForSeconds <= type(uint48).max, 'Price clock overflow');
-				// Final report collateral may increase during disputes. Only its actually
-				// challenged final amount grants capacity, never a pending candidate.
-				acceptedExposureLimitAttoEth = _exposureLimit(amount1);
-				acceptedRepExposureLimitAttoRep = amount2 * OPEN_INTEREST_DIVIDER;
-				acceptedEpoch++;
-				lastSettlementTimestamp = priceTimestamp;
-				lastPrice = candidatePrice;
-				securityPool().capitalLedger(universeId()).acceptPrice(candidatePrice, uint48(priceTimestamp + validForSeconds), acceptedEpoch, targetPriceErrorForDispute);
-			}
+			if (canonicalUpdated) _advanceCanonicalPrice(amount1, amount2, priceTimestamp, candidatePrice);
 			emit PriceReported(reportId, lastPrice, lastSettlementTimestamp);
 			emit PriceCandidateAccepted(reportId, candidatePrice, lastPrice, priceTimestamp, canonicalUpdated);
 		} else {
@@ -403,9 +386,33 @@ contract SharedPoolPriceFeed {
 		}
 		// Rejection grants no price authority. Independently secured canonical
 		// prices can still satisfy the sponsor's signed operation bounds.
-		if (accepted || canonicalOperations) _executeReportOperations(reportId, candidate.sponsor);
+		if (runOperations) _executeReportOperations(reportId, candidate.sponsor);
 		processingReport = false;
 		return true;
+	}
+
+	/// @dev Only these rejection reasons allow an existing fresh price to authorize a batch.
+	function _canUseCanonicalPrice(uint256 reportId, PriceReportRejectionReason reason) private view returns (bool) {
+		return
+			operationBatches[reportId].operations.length != 0 &&
+			lastPrice != 0 &&
+			_isFreshPriceTimestamp(lastSettlementTimestamp) &&
+			(reason == PriceReportRejectionReason.Uneconomic ||
+				reason == PriceReportRejectionReason.RepBudgetInsufficient ||
+				reason == PriceReportRejectionReason.NotNewer);
+	}
+
+	function _advanceCanonicalPrice(uint256 amount1, uint256 amount2, uint256 priceTimestamp, uint256 candidatePrice) private {
+		uint256 validForSeconds = priceValidityWindowSeconds();
+		require(priceTimestamp + validForSeconds <= type(uint48).max, 'Price clock overflow');
+		// Final report collateral may increase during disputes. Only its actually
+		// challenged final amount grants capacity, never a pending candidate.
+		acceptedExposureLimitAttoEth = _exposureLimit(amount1);
+		acceptedRepExposureLimitAttoRep = amount2 * OPEN_INTEREST_DIVIDER;
+		acceptedEpoch++;
+		lastSettlementTimestamp = priceTimestamp;
+		lastPrice = candidatePrice;
+		securityPool().capitalLedger(universeId()).acceptPrice(candidatePrice, uint48(priceTimestamp + validForSeconds), acceptedEpoch, targetPriceErrorForDispute);
 	}
 
 	function _executeReportOperations(uint256 reportId, address sponsor) private {
