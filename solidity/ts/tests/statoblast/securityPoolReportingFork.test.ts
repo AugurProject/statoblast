@@ -165,7 +165,9 @@ describe('Statoblast: native fork reporter registration', () => {
 		const now = (await owner.getBlock()).timestamp
 		await fixture.base.mockWindow.setTime(stale ? validUntil + DAY : now + (validUntil - now) / 2n)
 		const saved = await fixture.base.mockWindow.anvilSnapshot()
-		await fixture.base.mockWindow.advanceTime(1n)
+		// The simulator mines a transaction at the parent timestamp plus one, independent of wall time.
+		const executionTime = (await trader.getBlock()).timestamp + 1n
+		await fixture.base.mockWindow.setTime(executionTime)
 		const quote = await trader.readContract({ ...pool, functionName: 'attoSharesToAttoEth', args: [10n * unit] })
 		expect(quote).toBeLessThan(10n * unit)
 		const collateral = await trader.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
@@ -174,6 +176,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		// quote-versus-execution assertion without imposing a collateral floor.
 		await fixture.base.mockWindow.anvilRevert(saved)
 		await writeContractAndWait(trader, () => trader.writeContract({ ...pool, functionName: 'redeemCompleteSet', args: [10n * unit] }))
+		expect((await trader.getBlock()).timestamp).toBe(executionTime)
 		expect((await getERC20Balance(trader, collateral, trader.account.address)) - balance).toBe(quote)
 	})
 

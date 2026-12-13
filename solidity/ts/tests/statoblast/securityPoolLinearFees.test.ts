@@ -205,7 +205,9 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		const reviewedCash = await client.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'attoSharesToAttoEth', args: [shares] })
 		await fixture.base.mockWindow.advanceTime(120n)
 		const saved = await fixture.base.mockWindow.anvilSnapshot()
-		await fixture.base.mockWindow.advanceTime(1n)
+		// The simulator mines a transaction at the parent timestamp plus one, independent of wall time.
+		const executionTime = (await client.getBlock()).timestamp + 1n
+		await fixture.base.mockWindow.setTime(executionTime)
 		const publicQuote = await client.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'attoSharesToAttoEth', args: [shares] })
 		const quote = await loadCompleteSetRedemptionQuote(client, pool, shares, await client.getBlockNumber())
 		expect(quote.cash).toBe(publicQuote)
@@ -215,6 +217,7 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		const before = await getERC20Balance(client, token, client.account.address)
 		await fixture.base.mockWindow.anvilRevert(saved)
 		await writeContractAndWait(client, () => client.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'redeemCompleteSet', args: [shares] }))
+		expect((await client.getBlock()).timestamp).toBe(executionTime)
 		expect((await getERC20Balance(client, token, client.account.address)) - before).toBe(quote.cash)
 	})
 
