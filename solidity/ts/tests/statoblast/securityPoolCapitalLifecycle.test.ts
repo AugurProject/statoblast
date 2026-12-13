@@ -20,6 +20,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		const sender = fixture.client()
 		const delegate = await sender.readContract({ ...fixture.capital, functionName: 'lifecycleDelegate' })
 		const delegateAbi = delegateArtifact.abi
+		expect(await sender.readContract({ abi: delegateAbi, address: delegate, functionName: 'implementation' })).toBe(delegate)
 		const ownerUpdates = [encodeFunctionData({ abi: delegateAbi, functionName: 'setHealthTarget', args: [sender.account.address, 10_000n] }), encodeFunctionData({ abi: delegateAbi, functionName: 'recordSettlementRepair', args: [0n] })]
 		for (const data of [
 			...ownerUpdates,

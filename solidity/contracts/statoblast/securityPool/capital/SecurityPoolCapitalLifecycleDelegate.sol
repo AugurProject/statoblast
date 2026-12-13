@@ -38,9 +38,8 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 		emit HealthTargetSet(ownerAddress, targetHealthFactorBps);
 	}
 
-	/// @notice Record a canonical settlement's donation without changing index weights.
+	/// @notice Record the ledger-authenticated settlement donation without changing index weights.
 	function recordSettlementRepair(uint256 demand) external onlyDelegateCall {
-		require(msg.sender == address(ISecurityPool(securityPool()).settlement()), 'Only canonical settlement');
 		_requireOpen();
 		require(demand >= demandAttoEth, 'Repair cannot remove demand');
 		(, uint256 commitment) = commitmentIndex.totals();

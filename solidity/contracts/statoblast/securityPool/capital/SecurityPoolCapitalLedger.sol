@@ -46,6 +46,12 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 			SecurityPoolCapitalLifecycleDelegate(SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.LIFECYCLE_DELEGATE, SecurityPoolCapitalBindings.WORDS));
 	}
 
+	/// @dev The custody ledger authenticates each operation and builds its typed calldata.
+	/// No caller supplies a delegate address or a raw payload.
+	function _invokeLifecycle(bytes memory operation) private returns (bytes memory) {
+		return DelegateCall.invoke(address(lifecycleDelegate()), operation);
+	}
+
 	function _requireInitialized() private view {
 		require(address(commitmentIndex) != address(0), 'Capital not initialized');
 	}
@@ -164,7 +170,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	function _withdrawPrincipal(address owner, uint256 amount, address recipient) private {
 		_checkpointAccounting();
 		if (zoltar().getForkTime(universeId()) == 0) _serveRetirement(owners[owner].account.positionId);
-		DelegateCall.invoke(address(lifecycleDelegate()), abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.withdrawPrincipal, (owner, amount, recipient)));
+		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.withdrawPrincipal, (owner, amount, recipient)));
 	}
 
 	function setHealthTarget(uint256 targetHealthFactorBps) external nonReentrant {
@@ -192,7 +198,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	}
 	/// @dev The caller has required an open universe, checkpointed fees, and settled the owner.
 	function _setHealthTarget(address owner, uint256 targetHealthFactorBps) private {
-		DelegateCall.invoke(address(lifecycleDelegate()), abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.setHealthTarget, (owner, targetHealthFactorBps)));
+		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.setHealthTarget, (owner, targetHealthFactorBps)));
 	}
 
 	/// @notice Set the owner's single commitment, which all deposited principal backs.
@@ -217,7 +223,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		if (commitment >= position.commitment) {
 			_requireFresh();
 			return
-				abi.decode(DelegateCall.invoke(address(lifecycleDelegate()), abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.authorize, (owner, commitment, reportId, useReport, position.rep, position.commitment))), (uint96));
+				abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.authorize, (owner, commitment, reportId, useReport, position.rep, position.commitment))), (uint96));
 		}
 		require(!useReport, 'Reports price growth only');
 		require(commitment == 0 || commitment >= minimumCommitmentAttoEth(), 'Commitment below minimum');
@@ -276,7 +282,8 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	/// then supplies its actual active cash balance. No new shares are minted.
 	function recordSettlementRepair(uint256 demand) external {
 		_requireInitialized();
-		DelegateCall.invoke(address(lifecycleDelegate()), abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.recordSettlementRepair, (demand)));
+		require(msg.sender == address(ISecurityPool(securityPool()).settlement()), 'Only canonical settlement');
+		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.recordSettlementRepair, (demand)));
 	}
 
 	/// @notice Adopt the canonical feed's newly accepted price. The feed calls only after it
@@ -286,7 +293,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	/// lets settlement enable fee accrual. All acceptance changes are atomic.
 	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty) external onlyPriceFeed {
 		_checkpointAccounting();
-		DelegateCall.invoke(address(lifecycleDelegate()), abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.acceptPrice, (price, validUntil, epoch, uncertainty)));
+		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.acceptPrice, (price, validUntil, epoch, uncertainty)));
 		ICapitalSettlementAccounting(settlement()).activateFees(universeId());
 	}
 
@@ -354,14 +361,14 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	}
 	function _claimEarnings(address owner, address recipient) private {
 		_checkpointAccounting();
-		DelegateCall.invoke(address(lifecycleDelegate()), abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.claimEarnings, (owner, recipient)));
+		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.claimEarnings, (owner, recipient)));
 	}
 
 	/// @dev Cut unbacked commitment down to `target`. Only the owner's own
 	/// `setCommitment` and a takeover, which needs an adverse observation, cure.
 	function _cure(uint96 id, uint256 target, bool ownerExit) private returns (uint256) {
 		return
-			abi.decode(DelegateCall.invoke(address(lifecycleDelegate()), abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.cure, (id, target, ownerExit))), (uint256));
+			abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.cure, (id, target, ownerExit))), (uint256));
 	}
 
 	/// @notice Keeper-owned acquisition with signed owner exposure and quote bounds.
@@ -428,7 +435,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	/// executable at the last accepted valuation after that report expires.
 	function _takeOver(address owner, bool allowUnspecifiedEpoch, uint96 id, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnRep, TakeoverBounds memory bounds) private returns (uint96) {
 		return
-			abi.decode(DelegateCall.invoke(address(lifecycleDelegate()), abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.takeOver, (owner, allowUnspecifiedEpoch, id, commitment, minimumTakeoverReward, maximumOwnRep, bounds))), (uint96));
+			abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.takeOver, (owner, allowUnspecifiedEpoch, id, commitment, minimumTakeoverReward, maximumOwnRep, bounds))), (uint96));
 	}
 
 	/// @notice Freeze weights at the fork once. Returns the pledged backing and commitment that
@@ -444,16 +451,16 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	/// @notice Fork choices preserve exact owner principal and retirement intent.
 	function exportChoice(address owner) external onlyForkAuthority returns (ChoicePosition memory choice, uint256 target) {
 		return
-			abi.decode(DelegateCall.invoke(address(lifecycleDelegate()), abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.exportChoice, (owner))), (ChoicePosition, uint256));
+			abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.exportChoice, (owner))), (ChoicePosition, uint256));
 	}
 	function beginForkImport() external onlyForkAuthority {
-		DelegateCall.invoke(address(lifecycleDelegate()), abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.beginForkImport, ()));
+		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.beginForkImport, ()));
 	}
 	function importChoice(address owner, ChoicePosition calldata position, uint256 target) external onlyForkAuthority {
-		DelegateCall.invoke(address(lifecycleDelegate()), abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.importChoice, (owner, position, target)));
+		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.importChoice, (owner, position, target)));
 	}
 	function finishForkImport(uint256 fundedDemand) external onlyForkAuthority {
-		DelegateCall.invoke(address(lifecycleDelegate()), abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.finishForkImport, (fundedDemand)));
+		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.finishForkImport, (fundedDemand)));
 	}
 	/// @notice Send the frozen pledged backing to the fork coordinator, which migrates it once.
 	function releaseForkBacking(uint256 backingAttoRep) external onlyForkAuthority {
