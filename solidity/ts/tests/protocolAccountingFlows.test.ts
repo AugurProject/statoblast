@@ -56,7 +56,11 @@ describe('Accounting across liquidation fills', () => {
 		] as const) {
 			await mockWindow.setTime(start + elapsed)
 			await take(amount, idle)
-			const expected = fill(receiver.account.address, amount, (await owner.getBlock()).timestamp - start, idle)
+			const age = (await owner.getBlock()).timestamp - start
+			const expected = fill(receiver.account.address, amount, age, idle)
+			const paid = (await readOwnerCollateral(owner, address, receiver.account.address))[0] - deposit
+			expect(paid).toBeGreaterThanOrEqual(0n)
+			expect(paid).toBeLessThanOrEqual((400n * unit * (age < 3600n ? age : 3600n)) / 3600n)
 			expect(expected.commitment).toBe(amount)
 			for (const provider of [owner, receiver]) {
 				const holder = provider.account.address
@@ -73,7 +77,7 @@ describe('Accounting across liquidation fills', () => {
 	})
 })
 
-for (const annualBps of [375n, 2300n])
+for (const annualBps of [1n, 375n, 2300n, 10000n])
 	describe(`Trading and settlement at ${annualBps} annual basis points`, () => {
 		const minimum = unit / 1000n
 		const fixture = useSecurityPoolFixture({ annualFeeBps: annualBps, minimumPurchaseFeeAttoEth: minimum })
@@ -115,9 +119,14 @@ for (const annualBps of [375n, 2300n])
 					expect(await chain.cash(host.address)).toBe(expected.fees)
 					expect((await chain.cash(trader.account.address)) - initial).toBe(expected.traderDelta)
 				}
-				const verifyTrades = async () => {
+				let previousProduct = 0n
+				const verifyTrades = async (swap = false) => {
 					const { yes, no } = amm.reserves
-					expect(await owner.readContract({ ...pair, functionName: 'getReserves' })).toEqual([yes, no])
+					const reserves = await owner.readContract({ ...pair, functionName: 'getReserves' })
+					expect(reserves).toEqual([yes, no])
+					const product = reserves[0] * reserves[1]
+					if (swap) expect(product).toBeGreaterThanOrEqual(previousProduct)
+					previousProduct = product
 					expect(await owner.readContract({ ...pair, functionName: 'totalSupply' })).toBe(amm.supply())
 					let yesTotal = yes
 					let noTotal = no
@@ -192,7 +201,7 @@ for (const annualBps of [375n, 2300n])
 						await writeContractAndWait(actor, () => actor.writeContract({ ...pair, functionName: 'swapExactInput', args: [yesForNo, amount, 1n, holder, deadline] }))
 						amm.apply(holder, { kind: 'input', yesForNo, amount })
 					}
-					await verifyTrades()
+					await verifyTrades(kind >= 2n)
 					if (step === 10) await redeem(unit + 3n)
 					if (step === 15) {
 						await expect(actor.simulateContract({ ...pair, functionName: 'swapExactOutput', args: [yesForNo, amount, 0n, holder, deadline] })).rejects.toThrow('Swap slippage')
