@@ -15,7 +15,18 @@ import { SecurityPoolSettlementBook } from '../securityPool/settlement/SecurityP
 /// @dev Security pool assets already migrated at branch level. No per-question collateral
 /// repair auction, vault migration or reporter-token transfer occurs here.
 contract QuestionForker {
+	/// @dev The reporter book selects the source game. An already operational
+	/// child needs no source lookup and must never be activated a second time.
+	struct PreparedQuestion {
+		IQuestionLedger child;
+		ISecurityPool pool;
+		uint256 questionId;
+		address sourceGame;
+		bool operational;
+	}
+
 	Zoltar public immutable zoltar;
+
 	constructor(Zoltar protocol) {
 		require(address(protocol).code.length != 0, 'Native fork protocol is missing');
 		zoltar = protocol;
@@ -55,23 +66,17 @@ contract QuestionForker {
 	/// materialized there cannot activate a live question: it reverts when `requireActivation`, otherwise it leaves
 	/// the prepared, forked ledger for share migration.
 	function materialize(IQuestionLedger questionLedger, uint248 targetUniverse, bool requireActivation) external returns (IQuestionLedger child) {
-		(
-			IQuestionLedger deployed,
-			ISecurityPool securityPool,
-			uint256 questionId,
-			address sourceGame,
-			bool operational
-		) = _deploy(questionLedger, targetUniverse);
-		child = deployed;
-		if (operational) return child;
+		PreparedQuestion memory prepared = _deploy(questionLedger, targetUniverse);
+		child = prepared.child;
+		if (prepared.operational) return child;
 		if (
 			zoltar.getForkTime(targetUniverse) != 0 &&
-			!_canActivateInForkedUniverse(securityPool, targetUniverse, questionId)
+			!_canActivateInForkedUniverse(prepared.pool, targetUniverse, prepared.questionId)
 		) {
 			require(!requireActivation, 'Only finalized questions can activate in a forked universe');
 			return child;
 		}
-		_activate(securityPool, child, sourceGame);
+		_activate(prepared.pool, child, prepared.sourceGame);
 	}
 
 	/// @notice Deploys `questionLedger`'s question in an already forked `targetUniverse` without activating it, so its
@@ -79,48 +84,43 @@ contract QuestionForker {
 	/// @dev A live universe has no prepare-only state: `materialize` activates the child there in the same call.
 	function prepare(IQuestionLedger questionLedger, uint248 targetUniverse) external returns (IQuestionLedger child) {
 		require(zoltar.getForkTime(targetUniverse) != 0, 'Only a forked universe prepares without activation');
-		(child, , , , ) = _deploy(questionLedger, targetUniverse);
+		child = _deploy(questionLedger, targetUniverse).child;
 	}
 
 	/// @dev Returns the target's ledger, deploying it from its derived parent when missing; `operational` reports an
 	/// existing ledger already in operation, which callers return unchanged.
-	function _deploy(IQuestionLedger questionLedger, uint248 targetUniverse)
-		private
-		returns (
-			IQuestionLedger child,
-			ISecurityPool securityPool,
-			uint256 questionId,
-			address sourceGame,
-			bool operational
-		)
-	{
+	function _deploy(IQuestionLedger questionLedger, uint248 targetUniverse) private returns (PreparedQuestion memory prepared) {
 		ISecurityPoolFactory factory = questionLedger.securityPoolFactory();
-		securityPool = ISecurityPool(factory.securityPoolOf(questionLedger));
+		ISecurityPool securityPool = ISecurityPool(factory.securityPoolOf(questionLedger));
 		require(address(securityPool) != address(0), 'Question ledger is not canonical');
-		questionId = questionLedger.questionId();
+		uint256 questionId = questionLedger.questionId();
+		prepared.pool = securityPool;
+		prepared.questionId = questionId;
 		// Readies the target branch, which proves it descends from the security pool's origin.
 		securityPool.forkController().ensureReady(targetUniverse);
-		child = factory.getQuestionLedger(address(securityPool), questionId, targetUniverse);
-		if (address(child) != address(0)) {
-			_requireFromFactory(child, factory);
-			if (child.systemState() == SystemState.Operational)
-				return (child, securityPool, questionId, address(0), true);
+		prepared.child = factory.getQuestionLedger(address(securityPool), questionId, targetUniverse);
+		if (address(prepared.child) != address(0)) {
+			_requireFromFactory(prepared.child, factory);
+			if (prepared.child.systemState() == SystemState.Operational) {
+				prepared.operational = true;
+				return prepared;
+			}
 		}
 		SecurityPoolReporterLedger reporters = securityPool.reporters();
 		reporters.checkpoint(targetUniverse);
 		(SecurityPoolReporterLedger.Question memory reporterState, bool finalClaim) = reporters.question(targetUniverse, questionId);
 		require(!finalClaim || reporterState.balanceAttoRep != 0, 'Question finalized in source universe');
-		sourceGame = reporterState.sourceGame;
-		if (address(child) == address(0)) {
+		prepared.sourceGame = reporterState.sourceGame;
+		if (address(prepared.child) == address(0)) {
 			IQuestionLedger source =
-				sourceGame == address(0)
+				prepared.sourceGame == address(0)
 					? _nearestAncestorLedger(factory, securityPool, questionId, targetUniverse)
-					: EscalationGame(sourceGame).questionLedger();
+					: EscalationGame(prepared.sourceGame).questionLedger();
 			// The factory creates the branch's shared price feed if needed and registers the child with the
 			// question's share token as it deploys it. A child in an already forked universe starts forked.
-			child = factory.deployChildQuestionLedger(source, targetUniverse);
-			_requireFromFactory(child, factory);
-			securityPool.registerChildQuestionLedger(child);
+			prepared.child = factory.deployChildQuestionLedger(source, targetUniverse);
+			_requireFromFactory(prepared.child, factory);
+			securityPool.registerChildQuestionLedger(prepared.child);
 		}
 	}
 

@@ -178,30 +178,40 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		from.rep -= rep;
 		from.commitment -= commitment;
 		_reinsert(source);
-		if (receiverId == 0) receiverId = _create(owner, 0, rep, commitment, from.price, 0, 0);
-		else {
-			_touch(receiverId);
-			Position storage receiver = positions[receiverId];
-			Node storage to = nodes[receiver.node];
-			require(!to.retired && to.commitment != 0, 'Position is not live');
-			mutation = observed = uint64(Math.max(to.healthEpoch, receiver.healthyMutationEpoch));
-			if (observed == healthObservationEpoch && receiverMaxPrice < observedPrice) {
-				// Distress first observed at the latest report, auctioned from now.
-				// A stale penalty record must not match that observation.
-				mutation = --observed;
-				auctionStartFloors[receiverId] = CheckedCast.toUint48(block.timestamp);
-				delete liquidationPenalties[receiverId];
-			}
-			_detach(receiver.batch, receiver.node);
-			to.rep += rep;
-			to.commitment += commitment;
-			to.price = receiverMaxPrice;
-			if (receiver.batch != 0) to.retainedCommitment += commitment;
-			_reinsert(receiver);
+		if (receiverId == 0) {
+			receiverId = _create(owner, 0, rep, commitment, from.price, 0, 0);
+		} else {
+			observed = _mergeAuctionShare(receiverId, rep, commitment, receiverMaxPrice);
+			mutation = observed;
 		}
+		// Reinsertion may propagate tree history. Restore the split's two
+		// original epochs or the merged position's single healthy boundary last.
 		nodes[positions[receiverId].node].healthEpoch = observed;
 		positions[receiverId].healthyMutationEpoch = mutation;
 		return receiverId;
+	}
+
+	/// @dev A merge keeps the receiver's history, independent of the cohort.
+	/// A queued receiver keeps the same reduction by retaining all new lots.
+	function _mergeAuctionShare(uint96 receiverId, uint256 rep, uint256 commitment, uint256 receiverMaxPrice) private returns (uint64 lastHealthy) {
+		_touch(receiverId);
+		Position storage receiver = positions[receiverId];
+		Node storage to = nodes[receiver.node];
+		require(!to.retired && to.commitment != 0, 'Position is not live');
+		lastHealthy = uint64(Math.max(to.healthEpoch, receiver.healthyMutationEpoch));
+		if (lastHealthy == healthObservationEpoch && receiverMaxPrice < observedPrice) {
+			// The merge caused distress. Treat the latest observation as the
+			// first adverse one, with no penalty earned before this transaction.
+			lastHealthy = healthObservationEpoch - 1;
+			auctionStartFloors[receiverId] = CheckedCast.toUint48(block.timestamp);
+			delete liquidationPenalties[receiverId];
+		}
+		_detach(receiver.batch, receiver.node);
+		to.rep += rep;
+		to.commitment += commitment;
+		to.price = receiverMaxPrice;
+		if (receiver.batch != 0) to.retainedCommitment += commitment;
+		_reinsert(receiver);
 	}
 
 	/// @dev Supports an existing receiver slot without refreshing retirement

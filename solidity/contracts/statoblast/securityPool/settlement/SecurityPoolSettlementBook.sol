@@ -681,24 +681,26 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 		return book.securityPoolTimestamp + book.feeTimeOffset;
 	}
 
+	/// @dev Scheduled questions no longer accrue fees, so stored units match
+	/// the index. MaturityMap ignores deadline zero and accepts modular deltas.
+	function _updateDeadline(uint64 root, Question storage previous, Question memory next, bool freezing) private returns (uint64) {
+		unchecked {
+			if (freezing) return maturities.add(root, previous.finalAfter, 0 - previous.units, 0);
+			if (previous.finalAfter == next.finalAfter)
+				return maturities.add(root, next.finalAfter, next.units - previous.units, 0);
+			uint64 removed = maturities.add(root, previous.finalAfter, 0 - previous.units, 0);
+			return maturities.add(removed, next.finalAfter, next.units, 0);
+		}
+	}
+
+	/// @dev Publish a new immutable snapshot. Fork siblings keep the previous root.
 	function _storeQuestion(uint64 bookId, uint256 questionId, Question memory state, uint64 frozenBookId) private {
 		Book storage book = books[bookId];
 		StoredQuestionState storage stored = questionStates[uint64(questionMap.get(book.questionRoot, questionId))];
-		Question storage previous = stored.question;
-		if (_frozenBookId(book, stored) == 0) {
-			// All scheduled questions have stopped accruing fees. Their stored
-			// units therefore equal the units already in the deadline index.
-			unchecked {
-				if (frozenBookId != 0) {
-					book.finalityRoot = maturities.add(book.finalityRoot, previous.finalAfter, 0 - previous.units, 0);
-				} else if (previous.finalAfter == state.finalAfter) {
-					book.finalityRoot = maturities.add(book.finalityRoot, state.finalAfter, state.units - previous.units, 0);
-				} else {
-					uint64 root = maturities.add(book.finalityRoot, previous.finalAfter, 0 - previous.units, 0);
-					book.finalityRoot = maturities.add(root, state.finalAfter, state.units, 0);
-				}
-			}
-		}
+		// Individual freezes remove the weight here. Bulk freezes leave it in
+		// the tree and advance finalizedUnitsPrefix. Neither changes on later burns.
+		if (_frozenBookId(book, stored) == 0)
+			book.finalityRoot = _updateDeadline(book.finalityRoot, stored.question, state, frozenBookId != 0);
 		uint64 stateId = ++lastQuestionStateId;
 		questionStates[stateId] = StoredQuestionState({question: state, frozenBookId: frozenBookId == 0 ? stored.frozenBookId : frozenBookId});
 		book.questionRoot = questionMap.set(book.questionRoot, questionId, stateId);

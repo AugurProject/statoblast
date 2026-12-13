@@ -82,6 +82,25 @@ describe('Statoblast: individual shared-custody capital', () => {
 		// An unknown position has no request to serve.
 		await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'serveRetirement', args: [999n] }))
 	})
+	test('partial retirement reprices retained principal before the next capacity query', async () => {
+		await deposit(alice, 210n * E)
+		const id = await authorize(alice, 100n * E)
+		const before = await position(id)
+		await demand(100n * E)
+		await setCommitment(alice, 50n * E)
+		expect((await position(id)).commitment).toBe(100n * E)
+
+		await demand(50n * E)
+		await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'serveRetirement', args: [id] }))
+		const after = await position(id)
+		expect(after.rep).toBe(before.rep)
+		expect(after.commitment).toBe(50n * E)
+		expect(after.maxHealthyPrice).toBe(2n * before.maxHealthyPrice)
+		const capacity = (atPrice: bigint) => keeper.readContract({ abi: indexArtifact.abi, address: index, functionName: 'eligibleActiveCommitment', args: [atPrice] })
+		expect(await capacity(after.maxHealthyPrice)).toBe(after.commitment)
+		expect(await capacity(after.maxHealthyPrice + 1n)).toBe(0n)
+	})
+
 	test('#1326 ready principal is quoted and withdrawn without processing other owners', async () => {
 		await deposit(alice, 210n * E)
 		await deposit(bob, 210n * E)

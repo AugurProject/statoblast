@@ -20,6 +20,8 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 	struct TakeoverPlan {
 		uint256 commitment;
 		uint256 debit;
+		uint256 reward;
+		uint256 freePrincipal;
 		uint256 receiverPrincipalAttoRep;
 		uint256 receiverCommitmentAttoEth;
 		uint256 receiverMaxPrice;
@@ -156,36 +158,47 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 		_recordCure(id, cured);
 		// A cure that alone repairs the source leaves nothing to take over.
 		if (transferredCommitment == 0) return 0;
-		commitment = transferredCommitment;
 		ICapitalPriceExposure feed = ICapitalPriceExposure(ISecurityPool(securityPool()).priceFeed(universeId()));
 		require(source.rep <= feed.acceptedRepExposureLimitAttoRep(), 'Accepted report REP exposure exceeded');
 		_settleOwner(receiverOwner);
 		Owner storage receiver = owners[receiverOwner].account;
 		SecurityPoolCommitmentIndex.Account memory existing = _checkedReceiver(receiver, source.batch, bounds, allowUnspecifiedEpoch);
-		// Any previously idle receiver principal joins its one live position.
-		uint256 receiverFreePrincipalAttoRep = receiver.freeAttoRep;
-		require(receiverFreePrincipalAttoRep <= maximumOwnRep, 'Receiver consent exceeded');
-		uint256 requiredReceiverPrincipalAttoRep = _requiredRep(receiverOwner, existing.commitment + commitment, _target(receiver), multiplier);
-		require(existing.rep + receiverFreePrincipalAttoRep + takeoverReward >= requiredReceiverPrincipalAttoRep, 'Receiver collateral insufficient');
-		require(existing.commitment + commitment >= minimumCommitment, 'Receiver commitment below minimum');
 		TakeoverPlan memory plan;
-		plan.commitment = commitment;
+		plan.commitment = transferredCommitment;
 		plan.debit = sourceDebitAttoRep;
-		plan.receiverPrincipalAttoRep = existing.rep + (receiverFreePrincipalAttoRep + takeoverReward);
-		plan.receiverCommitmentAttoEth = existing.commitment + commitment;
-		plan.remainingMaxPrice = maximumHealthyPriceOf(source.rep - sourceDebitAttoRep, source.commitment - commitment, multiplier);
-		require(plan.receiverPrincipalAttoRep <= bounds.maximumOwnerPrincipal, 'Takeover owner principal exceeds limit');
-		require(plan.receiverCommitmentAttoEth <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit');
-		plan.receiverMaxPrice = maximumHealthyPriceOf(plan.receiverPrincipalAttoRep, plan.receiverCommitmentAttoEth, multiplier);
+		plan.reward = takeoverReward;
+		plan.freePrincipal = receiver.freeAttoRep;
+		_checkAndPriceTransfer(plan, source, receiverOwner, existing, maximumOwnRep, multiplier, minimumCommitment, bounds);
 		receiverId = _transferTakeoverPosition(id, receiver, plan, receiverOwner, minimumCommitment);
 		// A fully transferred source has the maximum sentinel price.
 		if (isPriceValid() && plan.remainingMaxPrice >= liquidationPrice) commitmentIndex.clearLiquidation(id);
-		receiver.freeAttoRep -= receiverFreePrincipalAttoRep;
-		totalFreeAttoRep -= receiverFreePrincipalAttoRep;
-		uint256 returnedPrincipalAttoRep = sourceDebitAttoRep - takeoverReward;
-		owners[source.owner].account.freeAttoRep += returnedPrincipalAttoRep;
+		_reconcilePrincipal(receiver, source.owner, plan);
+		emit CommitmentTakenOver(id, receiverId, plan.commitment, plan.reward);
+	}
+
+	/// @dev Price both post-transfer positions before the first index write
+	/// that moves commitment. A receiver pledges all idle REP plus the reward.
+	function _checkAndPriceTransfer(TakeoverPlan memory plan, SecurityPoolCommitmentIndex.Account memory source, address receiverOwner, SecurityPoolCommitmentIndex.Account memory existing, uint256 maximumOwnRep, uint256 multiplier, uint256 minimumCommitment, TakeoverBounds calldata bounds) private view {
+		require(plan.freePrincipal <= maximumOwnRep, 'Receiver consent exceeded');
+		plan.receiverCommitmentAttoEth = existing.commitment + plan.commitment;
+		uint256 required = _requiredRep(receiverOwner, plan.receiverCommitmentAttoEth, _target(owners[receiverOwner].account), multiplier);
+		plan.receiverPrincipalAttoRep = existing.rep + plan.freePrincipal + plan.reward;
+		require(plan.receiverPrincipalAttoRep >= required, 'Receiver collateral insufficient');
+		require(plan.receiverCommitmentAttoEth >= minimumCommitment, 'Receiver commitment below minimum');
+		plan.remainingMaxPrice = maximumHealthyPriceOf(source.rep - plan.debit, source.commitment - plan.commitment, multiplier);
+		require(plan.receiverPrincipalAttoRep <= bounds.maximumOwnerPrincipal, 'Takeover owner principal exceeds limit');
+		require(plan.receiverCommitmentAttoEth <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit');
+		plan.receiverMaxPrice = maximumHealthyPriceOf(plan.receiverPrincipalAttoRep, plan.receiverCommitmentAttoEth, multiplier);
+	}
+
+	/// @dev The source debit funds the reward. A full exit returns the excess
+	/// to the source owner. Only idle principal enters or leaves totalFreeAttoRep.
+	function _reconcilePrincipal(Owner storage receiver, address sourceOwner, TakeoverPlan memory plan) private {
+		receiver.freeAttoRep -= plan.freePrincipal;
+		totalFreeAttoRep -= plan.freePrincipal;
+		uint256 returnedPrincipalAttoRep = plan.debit - plan.reward;
+		owners[sourceOwner].account.freeAttoRep += returnedPrincipalAttoRep;
 		totalFreeAttoRep += returnedPrincipalAttoRep;
-		emit CommitmentTakenOver(id, receiverId, commitment, takeoverReward);
 	}
 
 	/// @dev Check the signed assumptions against the settled receiver and the

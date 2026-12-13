@@ -121,38 +121,51 @@ contract ShareToken is ERC1155, IShareToken {
 		uint256 fromIdBalanceAttoShares = balanceOf(msg.sender, fromId);
 		require(fromIdBalanceAttoShares > 0, 'ShareToken holder has no balance to migrate from the source token id');
 
+		_validateMigrationTargets(universeId, targetOutcomeIndexes);
+		(IQuestionLedger source, IQuestionForker forker) = _prepareMigrationSource(universeId);
+		uint248[] memory destinations = _prepareDestinations(source, forker, universeId, targetOutcomeIndexes);
+		_mintMigrationDeltas(fromId, fromIdBalanceAttoShares, destinations);
+	}
+
+	/// @dev Reject malformed, duplicate or unordered targets before changing any ledger.
+	function _validateMigrationTargets(uint248 universeId, uint256[] calldata targetOutcomeIndexes) private view {
 		(, uint256 questionId, , , ) = zoltar.universes(universeId);
-		uint256 targetOutcomeIndexesLength = targetOutcomeIndexes.length;
 		uint256 previousOutcomeIndex;
-		for (uint256 i = 0; i < targetOutcomeIndexesLength; i++) {
+		for (uint256 i = 0; i < targetOutcomeIndexes.length; i++) {
 			uint256 outcomeIndex = targetOutcomeIndexes[i];
 			require(!zoltar.zoltarQuestionData().isMalformedAnswerOption(questionId, outcomeIndex), 'ShareToken target outcome is malformed for the fork question');
 			if (i > 0)
 				require(outcomeIndex > previousOutcomeIndex, 'ShareToken target outcomes must be provided in strictly increasing order');
 			previousOutcomeIndex = outcomeIndex;
 		}
+	}
 
-		IQuestionLedger sourcePool = canonicalQuestionLedgerByUniverse[universeId];
+	function _prepareMigrationSource(uint248 universeId) private returns (IQuestionLedger sourcePool, IQuestionForker forker) {
+		sourcePool = canonicalQuestionLedgerByUniverse[universeId];
 		require(address(sourcePool) != address(0x0), 'ShareToken source universe is missing a canonical pool');
 		// A question whose claims became final before the fork settles in this
 		// universe. A ledger that was never activated there reports no outcome, so
 		// finality is read from the settlement schedule, as for recovery rights.
 		require(isSecurityPoolRecoveryEligible(universeId), 'ShareToken question finalized before fork');
-		IQuestionForker forker = IQuestionForker(sourcePool.questionForker());
+		forker = IQuestionForker(sourcePool.questionForker());
 		// A source ledger that was prepared but never activated before its universe
 		// forked enters fork mode the same way an operational one does.
 		if (sourcePool.systemState() != SystemState.PoolForked) {
 			forker.initiateQuestionLedgerFork(sourcePool);
 		}
 		require(sourcePool.systemState() == SystemState.PoolForked, 'ShareToken source pool cannot migrate');
+	}
 
-		uint248[] memory targetUniverseIds = new uint248[](targetOutcomeIndexesLength);
-		for (uint256 i = 0; i < targetOutcomeIndexesLength; i++) {
+	/// @dev Resolve every child before the first ERC-1155 receiver callback.
+	/// Only a single-target migration may create a missing child.
+	function _prepareDestinations(IQuestionLedger sourcePool, IQuestionForker forker, uint248 universeId, uint256[] calldata targetOutcomeIndexes) private returns (uint248[] memory targetUniverseIds) {
+		targetUniverseIds = new uint248[](targetOutcomeIndexes.length);
+		for (uint256 i = 0; i < targetOutcomeIndexes.length; i++) {
 			uint256 outcomeIndex = targetOutcomeIndexes[i];
 			uint248 targetUniverseId = UniverseIds.child(universeId, outcomeIndex);
 			IQuestionLedger targetPool = canonicalQuestionLedgerByUniverse[targetUniverseId];
 			if (address(targetPool) == address(0x0)) {
-				require(targetOutcomeIndexesLength == 1, 'ShareToken bulk migration requires canonical child pools');
+				require(targetOutcomeIndexes.length == 1, 'ShareToken bulk migration requires canonical child pools');
 				// Activating a branch together with materializing its question can exceed the
 				// per-transaction gas cap, so migration only materializes into an active branch.
 				// The branch steps are separate permissionless coordinator transactions.
@@ -163,9 +176,13 @@ contract ShareToken is ERC1155, IShareToken {
 			require(address(targetPool) != address(0x0), 'ShareToken destination is missing a canonical child pool');
 			targetUniverseIds[i] = targetUniverseId;
 		}
+	}
 
+	/// @dev Record each child's migrated balance and lock the source before minting.
+	/// A callback cannot migrate the same shares again to that child.
+	function _mintMigrationDeltas(uint256 fromId, uint256 fromIdBalanceAttoShares, uint248[] memory targetUniverseIds) private {
 		bool migratedAnyShares;
-		for (uint256 i = 0; i < targetOutcomeIndexesLength; i++) {
+		for (uint256 i = 0; i < targetUniverseIds.length; i++) {
 			uint248 targetUniverseId = targetUniverseIds[i];
 			uint256 alreadyMigratedAttoShares = migratedShareAmountAttoShares[fromId][targetUniverseId][msg.sender];
 			require(alreadyMigratedAttoShares <= fromIdBalanceAttoShares, 'ShareToken migrated amount exceeds source balance');
@@ -275,15 +292,19 @@ contract ShareToken is ERC1155, IShareToken {
 			require(value <= balanceOf(account, id) - spent, 'ShareToken source recovery rights already separated');
 	}
 
-	function _internalTransferFrom(address from, address to, uint256 id, uint256 value, bytes memory data) internal override {
+	/// @dev Migration and recovery both lock transfers. Burns have a separate
+	/// limit because only detached recovery rights reduce burnable principal.
+	function _requireTransferable(address from, uint256 id) private view {
 		require(!sourceAccounts[id][from].balanceLocked, 'ShareToken migrated source balance is locked');
+	}
+
+	function _internalTransferFrom(address from, address to, uint256 id, uint256 value, bytes memory data) internal override {
+		_requireTransferable(from, id);
 		super._internalTransferFrom(from, to, id, value, data);
 	}
 
 	function _internalBatchTransferFrom(address from, address to, uint256[] memory ids, uint256[] memory values, bytes memory data) internal override {
-		for (uint256 i = 0; i < ids.length; i++) {
-			require(!sourceAccounts[ids[i]][from].balanceLocked, 'ShareToken migrated source balance is locked');
-		}
+		for (uint256 i; i < ids.length; i++) _requireTransferable(from, ids[i]);
 		super._internalBatchTransferFrom(from, to, ids, values, data);
 	}
 }
