@@ -144,6 +144,9 @@ describe('audit fuzz: capital auction cohort owned by bidders', () => {
 				if (cohort[2] !== remaining) throw new Error(`${label}: cohort remainingLots ${cohort[2]} != ${remaining}: ${context()}`)
 				const aggregate = await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [cohortId] })
 				if (aggregate.rep !== remaining * repPerLot || aggregate.commitment !== remaining * LOT) throw new Error(`${label}: cohort position holds rep ${aggregate.rep} commitment ${aggregate.commitment}, expected ${remaining} lots: ${context()}`)
+				const scale = 10n ** 18n
+				const increment = aggregate.ethFees === 0n ? 0n : (aggregate.ethFees * scale + cohort[7]) / remaining
+				const previewPerLot = cohort[6] + increment
 				let earned = 0n
 				for (const holder of owners) {
 					const account = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'ownerAccount', args: [holder.address] })
@@ -164,6 +167,7 @@ describe('audit fuzz: capital auction cohort owned by bidders', () => {
 						// A claimed bid's lots and earnings belong to its bidder's own position.
 						if (bid.claimed && ((account.positionId === 0n && !holder.takenOver) || position.earnedAttoEth !== 0n || BigInt(position.liquidationStarted) !== 0n)) throw new Error(`${label}: claimed bid ${bid.id} is not part of its bidder's position ${account.positionId}: ${context()}`)
 						if (position.principal !== bid.lots * repPerLot || position.commitment !== bid.lots * LOT) throw new Error(`${label}: bid ${bid.id} principal ${position.principal} commitment ${position.commitment}, expected ${bid.lots} lots: ${context()}`)
+						expect(position.earnedAttoEth).toBe(bid.claimed ? 0n : (bid.lots * previewPerLot) / scale)
 						ownerEarned += position.earnedAttoEth
 					}
 					const collateral = await readOwnerCollateral(caller, capital, holder.address)
