@@ -216,14 +216,15 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		require(block.timestamp < closesAt(), 'Auction bidding window is closed');
 		uint256 lot = lotAttoEth;
 		require(lots > 0 && lots <= type(uint128).max / lot, 'Auction bid must fund exact whole ETH lots');
-		require(lots * lot <= maximumCash, 'Bid exceeds maximum collateral');
-		require(lots * lot <= type(uint128).max - depositedAttoEth, 'Auction deposits exceed the supported range');
+		uint256 bidCash = lots * lot;
+		require(bidCash <= maximumCash, 'Bid exceeds maximum collateral');
+		require(bidCash <= type(uint128).max - depositedAttoEth, 'Auction deposits exceed the supported range');
 		require(minimumAttoRepPerLot > 0 && minimumAttoRepPerLot % repGrid() == 0, 'Auction bid must use the REP price grid');
 		require(minimumAttoRepPerLot <= maximumBidAttoRepPerLot, 'Auction bid exceeds the REP inventory per lot');
 		// Equal limits fill in submission order, so a new bid ranks after every equal one.
 		require(!_isBidExcluded(minimumAttoRepPerLot), 'Better bids already exclude this bid');
 		require(bidCount < type(uint96).max, 'Auction bid identifiers exhausted');
-		depositedAttoEth += lots * lot;
+		depositedAttoEth += bidCash;
 		bidId = ++bidCount;
 		bids[bidId] = Bid({bidder: msg.sender, settled: false, claimed: false, lots: lots, minimumAttoRepPerLot: minimumAttoRepPerLot});
 		nodes[bidId].height = 1;
@@ -231,8 +232,13 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		root = _insert(root, uint96(bidId));
 		bidderIds[msg.sender].push(bidId);
 		emit BidSubmitted(bidId, msg.sender, lots, minimumAttoRepPerLot);
-		Collateral.pull(collateralToken(), msg.sender, address(this), lots * lot);
+		Collateral.pull(collateralToken(), msg.sender, address(this), bidCash);
 		capital().registerRepairAuctionBidder(msg.sender);
+	}
+
+	/// @dev A funded final-day observation survives short validity windows and delayed branch activation.
+	function _closingQuoteEligible(ICollateralRepairAuctionPriceFeed feed, uint256 deadline) private view returns (bool) {
+		return _fundedQuote(feed, deadline, ALLOW_EXPIRED_QUOTE) && deadline - feed.lastSettlementTimestamp() <= 1 days;
 	}
 
 	/// @notice Project the fixed-deadline settlement using the current book and latest accepted observation.
@@ -244,11 +250,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 			sale.conservativePrice = closingConservativePrice;
 		} else if (opened) {
 			ICollateralRepairAuctionPriceFeed feed = _priceFeed();
-			uint256 deadline = closesAt();
-			// A final-day observation survives short validity windows and delayed branch activation.
-			sale.quoteEligible =
-				_fundedQuote(feed, deadline, ALLOW_EXPIRED_QUOTE) &&
-				deadline - feed.lastSettlementTimestamp() <= 1 days;
+			sale.quoteEligible = _closingQuoteEligible(feed, closesAt());
 			if (sale.quoteEligible) sale.conservativePrice = feed.conservativePrice();
 		}
 		// A higher closing floor can reduce the winning prefix without cancelling all bids.
@@ -274,13 +276,13 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		finalized = true;
 		closingQuoteEligible = sale.quoteEligible;
 		closingConservativePrice = sale.conservativePrice;
-		result = sale.gross;
-		clearing = result;
-		emit RepairAuctionFinalized(result.attoRepPerLot, result.filledLots, result.raisedAttoEth, result.soldAttoRep);
+		Clearing memory gross = sale.gross;
+		clearing = gross;
+		emit RepairAuctionFinalized(gross.attoRepPerLot, gross.filledLots, gross.raisedAttoEth, gross.soldAttoRep);
 		// Equal lots round up. The child book accepts only the deficit, so burn the excess.
 		if (sale.surplusAttoEth != 0) Collateral.send(collateralToken(), Constants.BURN_ADDRESS, sale.surplusAttoEth);
-		result.raisedAttoEth = sale.netAttoEth;
-		Collateral.send(collateralToken(), authority, result.raisedAttoEth);
+		result = Clearing({attoRepPerLot: gross.attoRepPerLot, filledLots: gross.filledLots, raisedAttoEth: sale.netAttoEth, soldAttoRep: gross.soldAttoRep, raiseLimitReached: gross.raiseLimitReached});
+		Collateral.send(collateralToken(), authority, sale.netAttoEth);
 	}
 
 	function bidPosition(uint256 bidId) public view returns (BidPosition memory position) {

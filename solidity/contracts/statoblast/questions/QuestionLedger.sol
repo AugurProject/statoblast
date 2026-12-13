@@ -289,9 +289,7 @@ contract QuestionLedger {
 		SecurityPoolUtils.checkDeadline(deadline);
 		updateSettlementCollateral();
 		shareToken().burnCompleteSets(universeId(), msg.sender, amountAttoShares);
-		cash = _redeemSecurityPoolSettlement(msg.sender, amountAttoShares);
-		require(cash >= minimumCash, 'Redemption below minimum');
-		_synchronizeSettlement(true);
+		cash = _redeemSecurityPoolSettlement(msg.sender, amountAttoShares, minimumCash);
 		emit CompleteSetRedeemed(msg.sender, amountAttoShares, cash, shareTokenSupplyAttoShares, settlementCollateralAttoEth);
 		_emitAccountingCheckpoint(AccountingReason.CollateralReconciliation);
 	}
@@ -305,16 +303,17 @@ contract QuestionLedger {
 		require(outcome != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
 		IShareToken token = shareToken();
 		uint256 winningSharesBurnedAttoShares = token.burnTokenId(token.getTokenId(universeId(), outcome), msg.sender);
-		cash = _redeemSecurityPoolSettlement(msg.sender, winningSharesBurnedAttoShares);
-		require(cash >= minimumCash, 'Redemption below minimum');
-		_synchronizeSettlement(true);
+		cash = _redeemSecurityPoolSettlement(msg.sender, winningSharesBurnedAttoShares, minimumCash);
 		emit SharesRedeemed(msg.sender, winningSharesBurnedAttoShares, cash, shareTokenSupplyAttoShares, settlementCollateralAttoEth);
 		_emitAccountingCheckpoint(AccountingReason.CollateralReconciliation);
 	}
 
-	function _redeemSecurityPoolSettlement(address recipient, uint256 burnedShares) private returns (uint256 paidCashAttoEth) {
-		if (burnedShares == 0) return 0;
-		(paidCashAttoEth, shareTokenSupplyAttoShares, settlementCollateralAttoEth) = securityPool().settlement().redeemQuestionSettlement(recipient, burnedShares);
+	function _redeemSecurityPoolSettlement(address recipient, uint256 burnedShares, uint256 minimumCash) private returns (uint256 paidCashAttoEth) {
+		if (burnedShares != 0) {
+			(paidCashAttoEth, shareTokenSupplyAttoShares, settlementCollateralAttoEth) = securityPool().settlement().redeemQuestionSettlement(recipient, burnedShares);
+		}
+		require(paidCashAttoEth >= minimumCash, 'Redemption below minimum');
+		_synchronizeSettlement(true);
 	}
 
 	/// @notice Withdraws winning deposits this fork continuation carries from ancestor games after the question

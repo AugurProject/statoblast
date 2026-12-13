@@ -450,6 +450,10 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		await win(payout, expiry)
 		expect((await shares())[1]).toBe(0n)
 		expect(await balance()).toBe(start + quote + payout)
+		// With no winning shares left, the floor and final synchronization still apply.
+		await expect(win(1n, expiry)).rejects.toThrow('Redemption below minimum')
+		await win(0n, expiry)
+		expect(await balance()).toBe(start + quote + payout)
 	})
 
 	test('winning redemption pays its frozen entitlement with an explicit zero minimum', async () => {
