@@ -22,7 +22,7 @@
 				<h2 id="interactions">State-changing interactions</h2>
 				<p>The <a href="../contracts.html#table-columns">contract index</a> defines the columns. See the <a href="../contract-inventory.html#security-pool-boundary">security pool module boundaries</a> for capital, settlement, and reporter custody.</p>
 				<!-- Validated read ABI fingerprint: 5b61f26412293ca62047c21184970f93a5dd367815596708d46c10a2eec0a981 -->
-				<!-- Validated complete compiled ABI fingerprint: b27889e28bc3887a96922bddc70aabe8c71cdbbd7af46c025be0da961e8e6689 -->
+				<!-- Validated complete compiled ABI fingerprint: efd42a1bab60e83648b1c7116858de07e3eecd8f3eb2691a5f81601c981277d7 -->
 				<table>
 					<thead>
 						<tr>
@@ -79,14 +79,28 @@
 						<tr>
 							<td><code>redeemCompleteSet(amountAttoShares)</code></td>
 							<td>A complete-set holder</td>
-							<td>Operational unforked universe; holder has all outcome shares. Collateral is paid at its execution-time value without a caller-supplied floor; worthless shares can be disposed of.</td>
+							<td>Operational unforked universe; holder has all outcome shares. The plain call accepts any payout, including zero.</td>
+							<td>Burns complete sets and pays their current collateral entitlement. Released exposure becomes available to the security pool.</td>
+							<td>Relevant share, reporting or central accounting events; no standalone vault accounting.</td>
+						</tr>
+						<tr>
+							<td><code>redeemCompleteSetWithBounds(amountAttoShares, minimumCash, deadline)</code><wbr /></td>
+							<td>A complete-set holder</td>
+							<td>Operational unforked universe; holder has all outcome shares. The bounded call returns the payout and reverts the burn if it pays less than minimumCash or the block timestamp exceeds deadline.</td>
 							<td>Burns complete sets and pays their current collateral entitlement. Released exposure becomes available to the security pool.</td>
 							<td>Relevant share, reporting or central accounting events; no standalone vault accounting.</td>
 						</tr>
 						<tr>
 							<td><code>redeemShares()</code></td>
 							<td>A winning-share holder</td>
-							<td>Operational question with a final outcome; finalized claims retain their protected settlement path. Collateral is paid at its execution-time value without a caller-supplied floor.</td>
+							<td>Operational question with a final outcome; finalized claims retain their protected settlement path. The plain call accepts any payout.</td>
+							<td>Burns winning shares and pays their central collateral entitlement.</td>
+							<td>Relevant share, reporting or central accounting events; no standalone vault accounting.</td>
+						</tr>
+						<tr>
+							<td><code>redeemSharesWithBounds(minimumCash, deadline)</code><wbr /></td>
+							<td>A winning-share holder</td>
+							<td>Operational question with a final outcome; finalized claims retain their protected settlement path. Simulate the bounded call as the holder to quote the payout. It returns the amount paid and reverts if it falls below minimumCash or the block timestamp exceeds deadline.</td>
 							<td>Burns winning shares and pays their central collateral entitlement.</td>
 							<td>Relevant share, reporting or central accounting events; no standalone vault accounting.</td>
 						</tr>

@@ -1,6 +1,6 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const questionLedgerContractReference: ContractReference = {
-	compiledAbiFingerprint: 'b27889e28bc3887a96922bddc70aabe8c71cdbbd7af46c025be0da961e8e6689',
+	compiledAbiFingerprint: 'efd42a1bab60e83648b1c7116858de07e3eecd8f3eb2691a5f81601c981277d7',
 	name: 'QuestionLedger',
 	interactionNotes: 'See the [security pool module boundaries](./contract-inventory.html#security-pool-boundary) for capital, settlement, and reporter custody.',
 	purpose: 'Question ledger for one shared security pool, question and universe. Shares and reporting are question-specific; provider capital, settlement cash and fees are accounted centrally.',
@@ -171,7 +171,19 @@ export const questionLedgerContractReference: ContractReference = {
 					name: 'redeemCompleteSet',
 				},
 			],
-			preconditions: 'Operational unforked universe; holder has all outcome shares. Collateral is paid at its execution-time value without a caller-supplied floor; worthless shares can be disposed of.',
+			preconditions: 'Operational unforked universe; holder has all outcome shares. The plain call accepts any payout, including zero.',
+			signals: 'Relevant share, reporting or central accounting events; no standalone vault accounting.',
+		},
+		{
+			call: '`redeemCompleteSetWithBounds(amountAttoShares, minimumCash, deadline)`',
+			caller: 'A complete-set holder',
+			effect: 'Burns complete sets and pays their current collateral entitlement. Released exposure becomes available to the security pool.',
+			declarations: [
+				{
+					name: 'redeemCompleteSetWithBounds',
+				},
+			],
+			preconditions: 'Operational unforked universe; holder has all outcome shares. The bounded call returns the payout and reverts the burn if it pays less than minimumCash or the block timestamp exceeds deadline.',
 			signals: 'Relevant share, reporting or central accounting events; no standalone vault accounting.',
 		},
 		{
@@ -183,7 +195,19 @@ export const questionLedgerContractReference: ContractReference = {
 					name: 'redeemShares',
 				},
 			],
-			preconditions: 'Operational question with a final outcome; finalized claims retain their protected settlement path. Collateral is paid at its execution-time value without a caller-supplied floor.',
+			preconditions: 'Operational question with a final outcome; finalized claims retain their protected settlement path. The plain call accepts any payout.',
+			signals: 'Relevant share, reporting or central accounting events; no standalone vault accounting.',
+		},
+		{
+			call: '`redeemSharesWithBounds(minimumCash, deadline)`',
+			caller: 'A winning-share holder',
+			effect: 'Burns winning shares and pays their central collateral entitlement.',
+			declarations: [
+				{
+					name: 'redeemSharesWithBounds',
+				},
+			],
+			preconditions: 'Operational question with a final outcome; finalized claims retain their protected settlement path. Simulate the bounded call as the holder to quote the payout. It returns the amount paid and reverts if it falls below minimumCash or the block timestamp exceeds deadline.',
 			signals: 'Relevant share, reporting or central accounting events; no standalone vault accounting.',
 		},
 		{

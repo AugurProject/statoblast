@@ -421,6 +421,36 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		expect(await questionCash(fixture.secondQuestionId)).toBe(0n)
 	})
 
+	test('bounded redemptions enforce expiry and cash floors atomically for both burns', async () => {
+		const deadline = await prepareReportedQuestion()
+		await fixture.base.mockWindow.setTime(deadline + 1n)
+		await refresh()
+		const client = fixture.other()
+		const initial = await shares()
+		const amount = initial[0] / 3n
+		const balance = () => collateralBalance(client, fixture.securityPool, client.account.address)
+		const start = await balance()
+		const redeem = (floor: bigint, expiry: bigint) => writeContractAndWait(client, () => client.writeContract({ ...pool(), functionName: 'redeemCompleteSetWithBounds', args: [amount, floor, expiry] }))
+		const quote = await client.readContract({ ...pool(), functionName: 'attoSharesToAttoEth', args: [amount] })
+		const expiry = (await client.getBlock()).timestamp + 600n
+		await expect(redeem(0n, 0n)).rejects.toThrow('Execution deadline passed')
+		await expect(redeem(quote + 1n, expiry)).rejects.toThrow('Redemption below minimum')
+		expect(await shares()).toEqual(initial)
+		expect(await balance()).toBe(start)
+		await redeem(quote, expiry)
+		const remaining = await shares()
+		expect(remaining[1]).toBe(initial[1] - amount)
+		const payout = (await client.simulateContract({ ...pool(), functionName: 'redeemSharesWithBounds', args: [0n, expiry] })).result
+		const win = (floor: bigint, until: bigint) => writeContractAndWait(client, () => client.writeContract({ ...pool(), functionName: 'redeemSharesWithBounds', args: [floor, until] }))
+		await expect(win(0n, 0n)).rejects.toThrow('Execution deadline passed')
+		await expect(win(payout + 1n, expiry)).rejects.toThrow('Redemption below minimum')
+		expect(await shares()).toEqual(remaining)
+		expect(await balance()).toBe(start + quote)
+		await win(payout, expiry)
+		expect((await shares())[1]).toBe(0n)
+		expect(await balance()).toBe(start + quote + payout)
+	})
+
 	test('winning redemption pays its frozen entitlement without a caller minimum', async () => {
 		const deadline = await prepareReportedQuestion()
 		await fixture.base.mockWindow.setTime(deadline + 1n)

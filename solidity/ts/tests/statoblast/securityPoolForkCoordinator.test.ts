@@ -87,6 +87,26 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await setBaselineSnapshot()
 	})
 
+	test('choice and recovery limits leave positions and rights available after a stale quote', async () => {
+		const [rep, commitment] = (await alice.simulateContract({ ...forkTarget(), functionName: 'choose', args: [0n, 1n] })).result
+		expect([rep, commitment]).toEqual([150n * E, 100n * E])
+		const select = (stake: bigint, cover: bigint, deadline: bigint) => writeContractAndWait(alice, () => alice.writeContract({ ...forkTarget(), functionName: 'chooseWithBounds', args: [0n, 1n, stake, cover, deadline] }))
+		await expect(select(rep, commitment, forkTime - 1n)).rejects.toThrow('Execution deadline passed')
+		await expect(select(rep + 1n, commitment, forkTime + week)).rejects.toThrow('Fork position changed')
+		await expect(select(rep, commitment - 1n, forkTime + week)).rejects.toThrow('Fork position changed')
+		await select(rep, commitment, forkTime + week)
+		await moveTo(forkTime + 8n * week)
+		const cash = (await buyer.simulateContract({ ...forkTarget(), functionName: 'recoverUnchosenCash', args: [0n, 1n, 200n * E] })).result
+		expect(cash).toBe(100n * E)
+		const recover = (minimum: bigint, deadline: bigint) => writeContractAndWait(buyer, () => buyer.writeContract({ ...forkTarget(), functionName: 'recoverUnchosenCashWithBounds', args: [0n, 1n, 200n * E, minimum, deadline] }))
+		const before = await collateralBalance(buyer, root, buyer.account.address)
+		await expect(recover(0n, forkTime)).rejects.toThrow('Execution deadline passed')
+		await expect(recover(cash + 1n, forkTime + 9n * week)).rejects.toThrow('Recovery below minimum')
+		expect(await owner.readContract({ ...forkTarget(), functionName: 'recoveredQuestionShares', args: [0n, 1n] })).toBe(0n)
+		await recover(cash, forkTime + 9n * week)
+		expect(await collateralBalance(buyer, root, buyer.account.address)).toBe(before + cash)
+	})
+
 	test('missing the choice cutoff cannot move the unchosen principal', async () => {
 		await choose(alice, 1n)
 		await moveTo(forkTime + 8n * week)

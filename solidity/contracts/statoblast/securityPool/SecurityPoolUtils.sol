@@ -8,6 +8,11 @@ library SecurityPoolUtils {
 	uint256 constant BPS_DENOMINATOR = 10_000;
 	uint256 constant MINIMUM_SECURITY_MULTIPLIER_BPS = 10_500;
 
+	/// @dev User limits use native block time, including the deadline second.
+	function checkDeadline(uint256 deadline) internal view {
+		require(block.timestamp <= deadline, 'Execution deadline passed');
+	}
+
 	function calculateInitialEscalationDepositAttoRep(uint256 theoreticalSupplyAttoRep) internal pure returns (uint256) {
 		uint256 supplyBasedDepositAttoRep = theoreticalSupplyAttoRep / 10_000_000;
 		return supplyBasedDepositAttoRep < 1e18 ? 1e18 : supplyBasedDepositAttoRep;
