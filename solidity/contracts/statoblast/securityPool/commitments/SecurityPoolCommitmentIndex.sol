@@ -6,7 +6,13 @@ import { CheckedCast } from '../../../CheckedCast.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { SecurityPoolCommitmentTree } from './SecurityPoolCommitmentTree.sol';
 import { SecurityPoolCapitalModule } from '../capital/SecurityPoolCapitalModule.sol';
-import { repBackedAmount, requiredRepOf, curableCommitment, quoteTakeover } from './SecurityPoolCommitmentMath.sol';
+import {
+	repBackedAmount,
+	requiredRepOf,
+	curableCommitment,
+	quoteTakeover,
+	TakeoverTerms
+} from './SecurityPoolCommitmentMath.sol';
 
 /// @notice Security pool-owned collateral, commitment, fee and retirement accounting.
 /// @dev The controller settles time and prices before mutations and owns token
@@ -404,7 +410,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			return (cured, source, 0, 0, 0);
 		uint256 vestedPenalty = Math.mulDiv(source.rep + penaltyPaid, Math.min(elapsed, LIQUIDATION_AUCTION_DURATION), LIQUIDATION_AUCTION_DURATION);
 		uint256 availableTakeoverReward = vestedPenalty > penaltyPaid ? vestedPenalty - penaltyPaid : 0;
-		(commitment, takeoverReward, debit) = quoteTakeover({principal: source.rep, outstanding: source.commitment, requested: requested, minimumCommitment: minimumCommitment, availableTakeoverReward: availableTakeoverReward, multiplier: multiplier, liquidationPrice: price, repairPrice: repairPrice});
+		TakeoverTerms memory terms = TakeoverTerms({minimumCommitment: minimumCommitment, multiplier: multiplier, liquidationPrice: price, repairPrice: repairPrice});
+		(commitment, takeoverReward, debit) = quoteTakeover(source.rep, source.commitment, requested, availableTakeoverReward, terms);
 		liquidationPenalties[id] = LiquidationPenalty(observationTimes[observation], penaltyPaid + takeoverReward);
 	}
 

@@ -3,6 +3,8 @@ pragma solidity 0.8.39;
 
 import { Math } from '../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
+// Each unit of report backing supports this many units of exposure, in collateral or REP.
+uint256 constant REPORT_EXPOSURE_DIVISOR = 100;
 uint256 constant PRICE_VALID_FOR_SECONDS = 5 minutes;
 // Sepolia test deployments have sparse oracle activity, so their prices stay valid longer.
 uint256 constant SEPOLIA_CHAIN_ID = 11155111;

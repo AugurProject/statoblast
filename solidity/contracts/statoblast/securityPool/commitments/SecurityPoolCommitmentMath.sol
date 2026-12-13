@@ -62,18 +62,25 @@ function curableCommitment(uint256 commitment, uint256 rep, uint256 supported, u
 	if (rep != 0 && removed == commitment) removed = 0;
 }
 
+struct TakeoverTerms {
+	uint256 minimumCommitment;
+	uint256 multiplier;
+	uint256 liquidationPrice;
+	uint256 repairPrice;
+}
+
 /// @dev Price the requested share of a post-cure deficit. A partial takeover
 /// pays only its pro-rata reward. Closing the position also releases the
 /// source owner's remaining REP, so the debit can exceed the reward.
-function quoteTakeover(uint256 principal, uint256 outstanding, uint256 requested, uint256 minimumCommitment, uint256 availableTakeoverReward, uint256 multiplier, uint256 liquidationPrice, uint256 repairPrice) pure returns (uint256 commitment, uint256 takeoverReward, uint256 debit) {
-	uint256 supported = repBackedAmount(principal - availableTakeoverReward, multiplier, repairPrice);
+function quoteTakeover(uint256 principal, uint256 outstanding, uint256 requested, uint256 availableTakeoverReward, TakeoverTerms memory terms) pure returns (uint256 commitment, uint256 takeoverReward, uint256 debit) {
+	uint256 supported = repBackedAmount(principal - availableTakeoverReward, terms.multiplier, terms.repairPrice);
 	uint256 fullCommitment = outstanding - Math.min(outstanding, supported);
-	if (outstanding - fullCommitment < minimumCommitment) fullCommitment = outstanding;
+	if (outstanding - fullCommitment < terms.minimumCommitment) fullCommitment = outstanding;
 	require(fullCommitment != 0, 'Position does not need takeover');
 
 	commitment = Math.min(requested, fullCommitment);
-	if (outstanding - commitment != 0 && outstanding - commitment < minimumCommitment)
-		commitment = outstanding - Math.min(outstanding, minimumCommitment);
+	if (outstanding - commitment != 0 && outstanding - commitment < terms.minimumCommitment)
+		commitment = outstanding - Math.min(outstanding, terms.minimumCommitment);
 	require(commitment != 0, 'Takeover commitment below minimum');
 	takeoverReward = Math.mulDiv(availableTakeoverReward, commitment, fullCommitment);
 
@@ -83,8 +90,8 @@ function quoteTakeover(uint256 principal, uint256 outstanding, uint256 requested
 	uint256 remainingCommitment = outstanding - commitment;
 	bool validRemainder =
 		commitment == fullCommitment ||
-			remainingCommitment <= repBackedAmount(remainingRep, multiplier, repairPrice) ||
-			remainingCommitment > repBackedAmount(remainingRep, multiplier, liquidationPrice);
+			remainingCommitment <= repBackedAmount(remainingRep, terms.multiplier, terms.repairPrice) ||
+			remainingCommitment > repBackedAmount(remainingRep, terms.multiplier, terms.liquidationPrice);
 	require(validRemainder, 'Takeover would strand source between prices');
 	debit = commitment == outstanding ? principal : takeoverReward;
 }

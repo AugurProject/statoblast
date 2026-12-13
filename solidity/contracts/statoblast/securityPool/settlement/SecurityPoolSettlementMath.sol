@@ -73,17 +73,26 @@ library SecurityPoolSettlementMath {
 		return Math.ceilDiv(units, SCALE);
 	}
 
-	/// @dev Consumes the caller's memory copy of a scaled question. Never store
-	/// the converted result. Supply and timestamps pass through unchanged.
-	/// units: scaled claim weight to whole units, rounded up.
-	/// feePrincipalAttoEth: weight to raw collateral, rounded up.
-	/// feeRateAttoEthPerSecond: weight per second to raw collateral times SCALE
-	/// per second, rounded down at the backing book's net cash index.
-	function cashView(State.Question memory weights, uint256 scaledNetCash, uint256 totalWeight) internal pure returns (State.Question memory) {
-		weights.units = wholeUnits(weights.units);
-		weights.feePrincipalAttoEth = rawValue(weights.feePrincipalAttoEth, scaledNetCash, totalWeight, Math.Rounding.Ceil);
-		weights.feeRateAttoEthPerSecond = scaledValue(weights.feeRateAttoEthPerSecond, scaledNetCash, totalWeight);
-		return weights;
+	// Only these three fields change dimensions at the public question() boundary.
+	struct ClaimWeights {
+		uint256 units;
+		uint256 principal;
+		uint256 ratePerSecond;
+	}
+
+	/// @dev Construct a fresh ABI result. The book keeps the original scaled
+	/// weights even when the caller holds another reference to the same question.
+	function cashView(State.Question memory stored, uint256 scaledNetCash, uint256 totalWeight) internal pure returns (State.Question memory result) {
+		ClaimWeights memory weights = ClaimWeights(stored.units, stored.feePrincipalAttoEth, stored.feeRateAttoEthPerSecond);
+		result.units = wholeUnits(weights.units);
+		result.feePrincipalAttoEth = rawValue(weights.principal, scaledNetCash, totalWeight, Math.Rounding.Ceil);
+		// The displayed rate retains SCALE precision and rounds down.
+		result.feeRateAttoEthPerSecond = scaledValue(weights.ratePerSecond, scaledNetCash, totalWeight);
+		result.outcomeSupplyAttoShares = stored.outcomeSupplyAttoShares;
+		result.finalAfter = stored.finalAfter;
+		result.resolutionFeeCharged = stored.resolutionFeeCharged;
+		result.feeStart = stored.feeStart;
+		result.feeEnd = stored.feeEnd;
 	}
 
 	function quoteRedemption(uint256 cash, uint256 units, uint256 remainder, State.Question memory state, uint256 outcomeShares, bool mature) internal pure returns (uint256 cashAttoEth, uint256 unitsBurned) {

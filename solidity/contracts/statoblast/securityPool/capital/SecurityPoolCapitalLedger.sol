@@ -154,8 +154,11 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	}
 
 	function depositAndSetHealthTarget(uint256 amount, uint256 targetHealthFactorBps) external nonReentrant {
-		_deposit(msg.sender, amount);
-		_setHealthTarget(msg.sender, targetHealthFactorBps);
+		_depositAndSetHealthTarget(msg.sender, amount, targetHealthFactorBps);
+	}
+	function _depositAndSetHealthTarget(address owner, uint256 amount, uint256 targetHealthFactorBps) private {
+		_deposit(owner, amount);
+		_setHealthTarget(owner, targetHealthFactorBps);
 	}
 
 	function _deposit(address owner, uint256 amount) private {
@@ -432,8 +435,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 			_deposit(sponsor, abi.decode(arguments, (uint256)));
 		} else if (selector == this.depositAndSetHealthTarget.selector) {
 			(uint256 amount, uint256 target) = abi.decode(arguments, (uint256, uint256));
-			_deposit(sponsor, amount);
-			_setHealthTarget(sponsor, target);
+			_depositAndSetHealthTarget(sponsor, amount, target);
 		} else if (selector == this.withdrawPrincipal.selector) {
 			(uint256 amount, address recipient) = abi.decode(arguments, (uint256, address));
 			_withdrawPrincipal(sponsor, amount, recipient);
@@ -459,6 +461,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 
 	/// @dev Only a feed-authenticated sponsor can omit the epoch. Claim auction
 	/// lots before the takeover so the source is an individual owner position.
+	/// @dev Auction bid IDs use a full word. Direct position IDs must decode as uint96.
 	function _executeReportTakeover(address sponsor, bytes4 selector, bytes calldata arguments) private {
 		_prepareOpenOperation();
 		uint96 id;

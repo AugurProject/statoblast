@@ -312,6 +312,36 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		expect((await context.sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [context.sponsor.account.address] })).freeAttoRep).toBe(2999n * unit)
 	})
 
+	test('the same owner calldata directly and through a funded batch produces the same principal and target', async () => {
+		const context = await prepare()
+		const { sponsor } = context
+		const address = sponsor.account.address
+		const account = () => sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [address] })
+		expect(await sponsor.readContract({ ...context.feed, functionName: 'OPEN_INTEREST_DIVIDER' })).toBe(100n)
+		const operations = [
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'deposit', args: [unit] }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setHealthTarget', args: [12_000n] }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'depositAndSetHealthTarget', args: [5n * unit, 15_000n] }),
+			withdraw(2n * unit, address).data,
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'claimEarnings', args: [address] }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'serveRetirement', args: [0n] }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'claimRepairAuctionBids', args: [[]] }),
+		]
+		const ethereum = fixture.base.mockWindow
+		const saved = await ethereum.requestRaw({ method: 'evm_snapshot', params: [] })
+		if (typeof saved !== 'string') throw new Error('Missing sponsor snapshot')
+		for (const data of operations) await writeContractAndWait(sponsor, () => sponsor.sendTransaction({ to: capital().address, data }))
+		const direct = await account()
+		expect(direct).toMatchObject({ freeAttoRep: 3004n * unit, targetHealthFactorBps: 15_000n })
+		expect(await ethereum.requestRaw({ method: 'evm_revert', params: [saved] })).toBe(true)
+		const attempts = await run(
+			context,
+			operations.map(data => ({ gasLimit: 600_000n, data })),
+		)
+		expect(attempts.map(event => event.success)).toEqual(operations.map(() => true))
+		expect(await account()).toEqual(direct)
+	})
+
 	test('ordinary calls after a sponsor batch affect only their actual caller', async () => {
 		const context = await prepare()
 		const sponsorAddress = context.sponsor.account.address

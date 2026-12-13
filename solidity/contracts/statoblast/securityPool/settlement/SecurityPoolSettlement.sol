@@ -25,8 +25,9 @@ contract SecurityPoolSettlement {
 	uint256 private constant COLLATERAL_TOKEN_BINDING_INDEX = 1;
 
 	// The outer lock spans the entire mint or redemption, including callbacks.
-	// The inner lock protects book and custody changes. Release it before
-	// crediting capital, which can checkpoint fees through settlement again.
+	// The inner lock protects book and custody changes. Snapshot credits only
+	// update fees and demand. Explicit checkpoints and fee funding can call
+	// checkpointCapitalFees, so they run outside the inner lock.
 	bool private operationEntered;
 	SecurityPoolSettlementBook public ledger;
 	bool private custodyEntered;
