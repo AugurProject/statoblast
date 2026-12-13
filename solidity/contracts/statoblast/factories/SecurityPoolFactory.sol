@@ -14,6 +14,7 @@ import { QuestionLedger } from '../questions/QuestionLedger.sol';
 import { SecurityPoolUtils } from '../securityPool/SecurityPoolUtils.sol';
 import { SecurityPool } from '../securityPool/SecurityPool.sol';
 import { SecurityPoolBindings } from '../libraries/bindings/SecurityPoolBindings.sol';
+import { QuestionLedgerBindings } from '../libraries/bindings/QuestionLedgerBindings.sol';
 import { SecurityPoolBoundClones } from '../libraries/SecurityPoolBoundClones.sol';
 
 contract SecurityPoolFactory is ISecurityPoolFactory {
@@ -157,13 +158,13 @@ contract SecurityPoolFactory is ISecurityPoolFactory {
 	}
 
 	/// @dev Atomically clones, initializes and registers the canonical ledger for (security pool, question, universe).
-	/// Bindings follow `QuestionLedger`'s order; security multiplier and priority fee come from the pool.
+	/// Bindings follow `QuestionLedgerBindings.Config`; security multiplier and priority fee come from the pool.
 	/// Only this function writes the registry, `securityPoolOf` and the share token's ledger registration.
 	function _deployQuestionLedger(SharedPoolPriceFeed priceFeed, IShareToken shareToken, IQuestionLedger parent, uint248 universeId, uint256 questionId, address securityPool) private returns (IQuestionLedger questionLedger) {
 		mapping(uint248 => IQuestionLedger) storage universes = questionLedgers[securityPool][questionId];
 		require(address(universes[universeId]) == address(0), 'Question ledger already deployed');
 		QuestionLedgerDeployment memory deployment = QuestionLedgerDeployment({questionLedger: IQuestionLedger(payable(address(0))), priceFeed: priceFeed, shareToken: shareToken, parent: parent, universeId: universeId, questionId: questionId, statoblastSecurityMultiplierBps: ISecurityPool(securityPool).statoblastSecurityMultiplierBps(), initialReportPriorityFeeAttoEthPerGas: ISecurityPool(securityPool).initialReportPriorityFeeAttoEthPerGas()});
-		bytes memory bindings = abi.encode(securityPool, deployment.parent, deployment.shareToken, deployment.priceFeed, zoltar.getRepToken(deployment.universeId), deployment.universeId, deployment.questionId, deployment.statoblastSecurityMultiplierBps);
+		bytes memory bindings = abi.encode(QuestionLedgerBindings.Config({securityPool: securityPool, parent: address(deployment.parent), shareToken: address(deployment.shareToken), priceFeed: address(deployment.priceFeed), repToken: address(zoltar.getRepToken(deployment.universeId)), universeId: deployment.universeId, questionId: deployment.questionId, statoblastSecurityMultiplierBps: deployment.statoblastSecurityMultiplierBps}));
 		questionLedger = IQuestionLedger(payable(SecurityPoolBoundClones.create2(address(questionLedgerImplementation), bindings, keccak256(abi.encode(securityPool, deployment.questionId, deployment.universeId)))));
 		QuestionLedger(address(questionLedger)).initialize();
 		universes[deployment.universeId] = questionLedger;

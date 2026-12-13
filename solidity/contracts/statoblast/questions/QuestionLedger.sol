@@ -26,6 +26,7 @@ import { ISecurityPool } from '../interfaces/ISecurityPool.sol';
 import { ISecurityPoolForkCoordinator } from '../interfaces/ISecurityPoolForkCoordinator.sol';
 import { EscalationGame } from '../escalation/EscalationGame.sol';
 import { SecurityPoolSettlement } from '../securityPool/settlement/SecurityPoolSettlement.sol';
+import { QuestionLedgerBindings } from '../libraries/bindings/QuestionLedgerBindings.sol';
 import { SecurityPoolBoundClones } from '../libraries/SecurityPoolBoundClones.sol';
 
 /// @notice Question ledger for one question and one universe, settled in its security pool's collateral token.
@@ -37,9 +38,6 @@ contract QuestionLedger {
 
 	/// @notice Seconds between the first report and activation of an ordinary escalation game.
 	uint256 public constant initialReportingResponseWindow = Constants.FORK_RESPONSE_DELAY;
-	/// @dev Clone bindings, in order: security pool, parent, share token, price feed, REP token,
-	/// universe, question and security multiplier.
-	uint256 private constant BINDING_WORDS = 8;
 
 	Zoltar public immutable zoltar;
 	OpenOracle public immutable openOracle;
@@ -119,36 +117,42 @@ contract QuestionLedger {
 
 	/// @notice The canonical security pool that owns this ledger's settlement and capital.
 	function securityPool() public view returns (ISecurityPool) {
-		return ISecurityPool(SecurityPoolBoundClones.boundAddress(0, BINDING_WORDS));
+		return
+			ISecurityPool(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.SECURITY_POOL, QuestionLedgerBindings.WORDS));
 	}
 
 	/// @notice The ledger this fork child continues, or zero for an origin ledger.
 	function parent() public view returns (IQuestionLedger) {
-		return IQuestionLedger(SecurityPoolBoundClones.boundAddress(1, BINDING_WORDS));
+		return
+			IQuestionLedger(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.PARENT, QuestionLedgerBindings.WORDS));
 	}
 
 	function shareToken() public view returns (IShareToken) {
-		return IShareToken(SecurityPoolBoundClones.boundAddress(2, BINDING_WORDS));
+		return
+			IShareToken(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.SHARE_TOKEN, QuestionLedgerBindings.WORDS));
 	}
 
 	function priceFeed() public view returns (SharedPoolPriceFeed) {
-		return SharedPoolPriceFeed(payable(SecurityPoolBoundClones.boundAddress(3, BINDING_WORDS)));
+		return
+			SharedPoolPriceFeed(payable(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.PRICE_FEED, QuestionLedgerBindings.WORDS)));
 	}
 
 	function repToken() public view returns (ReputationToken) {
-		return ReputationToken(SecurityPoolBoundClones.boundAddress(4, BINDING_WORDS));
+		return
+			ReputationToken(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.REP_TOKEN, QuestionLedgerBindings.WORDS));
 	}
 
 	function universeId() public view returns (uint248) {
-		return uint248(SecurityPoolBoundClones.word(5, BINDING_WORDS));
+		return uint248(SecurityPoolBoundClones.word(QuestionLedgerBindings.UNIVERSE_ID, QuestionLedgerBindings.WORDS));
 	}
 
 	function questionId() public view returns (uint256) {
-		return SecurityPoolBoundClones.word(6, BINDING_WORDS);
+		return SecurityPoolBoundClones.word(QuestionLedgerBindings.QUESTION_ID, QuestionLedgerBindings.WORDS);
 	}
 
 	function statoblastSecurityMultiplierBps() public view returns (uint256) {
-		return SecurityPoolBoundClones.word(7, BINDING_WORDS);
+		return
+			SecurityPoolBoundClones.word(QuestionLedgerBindings.STATOBLAST_SECURITY_MULTIPLIER_BPS, QuestionLedgerBindings.WORDS);
 	}
 
 	function _requireUnforkedOperational(uint256 forkTime) private view {

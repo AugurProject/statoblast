@@ -3,6 +3,7 @@ pragma solidity 0.8.39;
 
 import { CheckedCast } from '../../../CheckedCast.sol';
 
+import { RepairAuctionBindings } from '../../libraries/bindings/RepairAuctionBindings.sol';
 import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones.sol';
 import { Zoltar } from '../../../Zoltar.sol';
 import { Collateral } from '../../../Collateral.sol';
@@ -388,13 +389,13 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		}
 	}
 
-	/// @dev Binds the auction's configuration in `SecurityPoolRepairAuction`'s binding order.
+	/// @dev Binds the auction's configuration using the shared static layout.
 	function _createRepairAuction(uint248 child, uint256 closesAt, uint256 inventoryAttoRep, uint256 shortfallAttoEth) private returns (SecurityPoolRepairAuction) {
 		ISecurityPool pool = securityPool();
 		SecurityPoolCapitalLedger capital = pool.capitalLedger(child);
 		uint256 multiplier = capital.securityMultiplierBps();
-		return
-			SecurityPoolRepairAuction(SecurityPoolBoundClones.create(pool.repairAuctionImplementation(), abi.encode(address(this), pool, child, closesAt, inventoryAttoRep, shortfallAttoEth, capital, pool.collateralToken(), pool.minimumCommitmentAttoEth(), multiplier, SecurityPoolUtils.repairRepGrid(multiplier))));
+		bytes memory bindings = abi.encode(RepairAuctionBindings.Config({forkAuthority: address(this), securityPool: address(pool), universeId: child, closesAt: closesAt, inventoryAttoRep: inventoryAttoRep, shortfallAttoEth: shortfallAttoEth, capital: address(capital), collateralToken: address(pool.collateralToken()), minimumLotAttoEth: pool.minimumCommitmentAttoEth(), securityMultiplierBps: multiplier, repGrid: SecurityPoolUtils.repairRepGrid(multiplier)}));
+		return SecurityPoolRepairAuction(SecurityPoolBoundClones.create(pool.repairAuctionImplementation(), bindings));
 	}
 
 	function finalizeBranch(uint248 child) external nonReentrant {

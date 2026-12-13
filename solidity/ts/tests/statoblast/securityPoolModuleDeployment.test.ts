@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import { encodeAbiParameters, parseAbiParameters, keccak256 } from '@zoltar/core-shared/evm/ethereum'
+import { encodeAbiParameters, parseAbiParameters, keccak256, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
+	statoblast_questions_QuestionLedger_QuestionLedger as questionArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
@@ -53,6 +54,19 @@ describe('Statoblast: production security pool module deployment', () => {
 			client.readContract({ ...pool, functionName: 'resolutionFeePeriod' }).then(BigInt),
 		])
 		expect(actual).toEqual([...expected])
+	})
+
+	test('question ledger bindings match the eight ABI words and getters', async () => {
+		const client = fixture.owner()
+		const { genesisUniverse, questionId } = fixture.base
+		const { questionLedger, shareToken, priceFeed } = fixture.poolFor(questionId)
+		const multiplier = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'statoblastSecurityMultiplierBps' })
+		const expected = [fixture.securityPool, zeroAddress, shareToken, priceFeed, getRepTokenAddress(genesisUniverse), genesisUniverse, questionId, multiplier] as const
+		const code = await client.getCode({ address: questionLedger })
+		if (code === undefined) throw new Error('Question ledger clone runtime missing')
+		expect(`0x${code.slice(2 + 45 * 2)}`).toBe(encodeAbiParameters(parseAbiParameters('address,address,address,address,address,uint248,uint256,uint256'), expected))
+		const getters = ['securityPool', 'parent', 'shareToken', 'priceFeed', 'repToken', 'universeId', 'questionId', 'statoblastSecurityMultiplierBps'] as const
+		expect(await Promise.all(getters.map(functionName => client.readContract({ abi: questionArtifact.abi, address: questionLedger, functionName })))).toEqual([...expected])
 	})
 
 	test('capital clone bindings retain the exact nine-word wire layout and getters', async () => {
