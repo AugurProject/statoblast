@@ -301,7 +301,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		_freeze(source);
 		require(_scheduledFork(source).phase == ForkPhase.Choosing, 'Fork choice window closed');
 		require(!choices[source][msg.sender].recorded, 'Fork choice already recorded');
-		uint248 child = _prepare(source, outcome);
+		uint248 child = _prepareBranch(source, outcome);
 		SecurityPoolCapitalLedger parentCapital = securityPool().capitalLedger(source);
 		(SecurityPoolCapitalLedger.ChoicePosition memory position, uint256 target) = parentCapital.exportChoice(msg.sender);
 		rep = position.rep;
@@ -329,7 +329,9 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		fork.assignedCash += branch.parentCash - previousCash;
 	}
 
-	function _prepare(uint248 parent, uint256 outcome) private returns (uint248 child) {
+	/// @dev Unprepared -> Prepared. The parent is frozen. Bind the inherited clock
+	/// and fixed answers once, even when preparation is reached through choose().
+	function _prepareBranch(uint248 parent, uint256 outcome) private returns (uint248 child) {
 		child = zoltar().getChildUniverseId(parent, outcome);
 		Branch storage branch = branches[child];
 		if (branch.prepared) return child;
@@ -347,12 +349,18 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		branch.fixedRoot = root;
 	}
 
+	/// @dev Preparation changes the root only for a newly fixed answer. Inherited
+	/// answers keep both the ancestor's reporter decision and its settlement deadline.
+	function _inheritsFixedAnswer(Branch storage branch) private view returns (bool) {
+		return branch.fixedRoot == branches[branch.parent].fixedRoot;
+	}
+
 	/// @notice Prepare custody separately from migration and auction deployment.
 	/// This fixed setup step keeps a branch with no choosing owners deployable
 	/// within the transaction gas limit, without processing any owner or bid list.
 	function prepareBranch(uint248 parent, uint256 outcome) external nonReentrant returns (uint248 child) {
 		_freeze(parent);
-		return _prepare(parent, outcome);
+		return _prepareBranch(parent, outcome);
 	}
 
 	/// @notice Reserve frozen source REP admission while owners are still choosing branches.
@@ -363,11 +371,13 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 
 	function startBranch(uint248 parent, uint256 outcome) external nonReentrant returns (uint248 child) {
 		_freeze(parent);
-		child = _prepare(parent, outcome);
-		_start(child);
+		child = _prepareBranch(parent, outcome);
+		_startBranch(child);
 	}
 
-	function _start(uint248 child) private {
+	/// @dev Prepared -> Started after choice closes. Split the source REP once,
+	/// fund chosen positions and auction or burn the remaining inventory.
+	function _startBranch(uint248 child) private {
 		Branch storage branch = branches[child];
 		if (branch.started) return;
 		_afterChoice(branch.parent);
@@ -383,106 +393,102 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		IERC20 token = IERC20(address(zoltar().getRepToken(child)));
 		if (branch.chosenBacking != 0) token.safeTransfer(address(childCapital), branch.chosenBacking);
 		(, uint256 forkQuestionId, , , ) = zoltar().universes(branch.parent);
-		// _prepare keeps the parent root exactly when the fork question was already fixed.
-		securityPool().reporters().createChild(branch.parent, branch.outcome, forkQuestionId, branch.fixedRoot == branches[branch.parent].fixedRoot);
-		// Backing that did not choose this branch is sold for collateral or burned; claims never hold REP.
-		// An auction's inventory stays here until its branch settles.
-		uint256 inventoryAttoRep = migratingPrincipalAttoRep - branch.chosenBacking;
-		if (inventoryAttoRep != 0 && !_createBranchRepairAuctionIfNeeded(child, branch, fork, inventoryAttoRep))
-			zoltar().burnRep(child, inventoryAttoRep);
+		securityPool().reporters().createChild(branch.parent, branch.outcome, forkQuestionId, _inheritsFixedAnswer(branch));
+		_allocateBranchInventory(child, branch, fork, migratingPrincipalAttoRep - branch.chosenBacking);
 		emit BranchStarted(child, branch.parentCash);
 	}
 
-	/// @return migratingPrincipalAttoRep The frozen backing that migrates to the children.
-	function _prepareSourceMigration(uint248 sourceUniverseId, Fork storage fork) private returns (uint256 migratingPrincipalAttoRep) {
-		migratingPrincipalAttoRep = fork.backing;
-		if (!fork.migrationPrepared) {
-			fork.migrationPrepared = true;
-			securityPool().capitalLedger(sourceUniverseId).releaseForkBacking(migratingPrincipalAttoRep);
-			if (migratingPrincipalAttoRep != 0) {
-				IERC20 sourceToken = IERC20(address(zoltar().getRepToken(sourceUniverseId)));
-				if (address(sourceToken) == address(zoltar().genesisReputationToken()))
-					sourceToken.safeApprove(address(zoltar()), migratingPrincipalAttoRep);
-				zoltar().addRepToMigrationBalance(sourceUniverseId, migratingPrincipalAttoRep);
-			}
-		}
+	/// @dev Release parent custody once. Every child splits the same migration credit.
+	function _prepareSourceMigration(uint248 source, Fork storage fork) private returns (uint256 backing) {
+		backing = fork.backing;
+		if (fork.migrationPrepared) return backing;
+		fork.migrationPrepared = true;
+		securityPool().capitalLedger(source).releaseForkBacking(backing);
+		if (backing == 0) return 0;
+		IERC20 sourceToken = IERC20(address(zoltar().getRepToken(source)));
+		if (address(sourceToken) == address(zoltar().genesisReputationToken()))
+			sourceToken.safeApprove(address(zoltar()), backing);
+		zoltar().addRepToMigrationBalance(source, backing);
 	}
 
-	/// @return created Whether an auction now sells the inventory; otherwise the caller burns it.
-	function _createBranchRepairAuctionIfNeeded(uint248 child, Branch storage branch, Fork storage fork, uint256 inventoryAttoRep) private returns (bool created) {
+	/// @dev Only collateral backs claims. Burn unchosen REP if the branch
+	/// needs no auction, otherwise hold it here until the auction settles.
+	function _allocateBranchInventory(uint248 child, Branch storage branch, Fork storage fork, uint256 inventoryAttoRep) private {
+		if (inventoryAttoRep == 0) return;
 		SecurityPoolSettlement settlement = securityPool().settlement();
 		uint256 targetCash = settlement.ledger().requiredForkCash(settlement.bookIds(branch.parent));
-		uint256 settlementShortfallAttoEth = targetCash - branch.parentCash;
-		if (fork.units != 0 && settlementShortfallAttoEth >= securityPool().minimumCommitmentAttoEth()) {
-			SecurityPoolRepairAuction repairAuction = _createRepairAuction(child, _scheduledFork(branch.parent).activationDeadline, inventoryAttoRep, settlementShortfallAttoEth);
-			repairAuction.initialize();
-			branch.repairAuction = repairAuction;
-			return true;
+		uint256 collateralShortfall = targetCash - branch.parentCash;
+		if (fork.units == 0 || collateralShortfall < securityPool().minimumCommitmentAttoEth()) {
+			zoltar().burnRep(child, inventoryAttoRep);
+			return;
 		}
+		SecurityPoolRepairAuction auction = _createRepairAuction(child, _scheduledFork(branch.parent).activationDeadline, inventoryAttoRep, collateralShortfall);
+		auction.initialize();
+		branch.repairAuction = auction;
 	}
 
 	/// @dev Binds the auction's configuration using the shared static layout.
-	function _createRepairAuction(uint248 child, uint256 closesAt, uint256 inventoryAttoRep, uint256 shortfallAttoEth) private returns (SecurityPoolRepairAuction) {
+	function _createRepairAuction(uint248 child, uint256 closesAt, uint256 inventoryAttoRep, uint256 collateralShortfall) private returns (SecurityPoolRepairAuction) {
 		ISecurityPool pool = securityPool();
 		SecurityPoolCapitalLedger capital = pool.capitalLedger(child);
 		uint256 multiplier = capital.securityMultiplierBps();
-		bytes memory bindings = abi.encode(RepairAuctionBindings.Config({forkAuthority: address(this), securityPool: address(pool), universeId: child, closesAt: closesAt, inventoryAttoRep: inventoryAttoRep, shortfallAttoEth: shortfallAttoEth, capital: address(capital), collateralToken: address(pool.collateralToken()), minimumLotAttoEth: pool.minimumCommitmentAttoEth(), securityMultiplierBps: multiplier, repGrid: SecurityPoolUtils.repairRepGrid(multiplier)}));
+		bytes memory bindings = abi.encode(RepairAuctionBindings.Config({forkAuthority: address(this), securityPool: address(pool), universeId: child, closesAt: closesAt, inventoryAttoRep: inventoryAttoRep, shortfallAttoEth: collateralShortfall, capital: address(capital), collateralToken: address(pool.collateralToken()), minimumLotAttoEth: pool.minimumCommitmentAttoEth(), securityMultiplierBps: multiplier, repGrid: SecurityPoolUtils.repairRepGrid(multiplier)}));
 		return SecurityPoolRepairAuction(SecurityPoolBoundClones.create(pool.repairAuctionImplementation(), bindings));
 	}
 
 	function finalizeBranch(uint248 child) external nonReentrant {
-		_finalize(child);
+		_activateBranch(child);
 	}
 
-	function _finalize(uint248 child) private {
+	/// @dev Started -> Active. A late activation can start the branch here.
+	/// Publish readiness only after settlement and capital imports are complete.
+	function _activateBranch(uint248 child) private {
 		Branch storage branch = branches[child];
 		require(branch.prepared, 'Fork branch unknown');
 		if (clocks[child].ready) return;
-		_start(child);
+		_startBranch(child);
 		// The earliest activation date remains fixed even when bids or quotes are missing.
 		require(_scheduledFork(branch.parent).phase == ForkPhase.Finalizable, 'Fork activation window still open');
-		uint256 raisedAttoEth = _settleBranchRepairAuction(child, branch);
+		uint256 raisedCollateral = _settleBranchRepairAuction(child, branch);
 		// No inherited reporting time elapses while the branch is in preparation.
 		clocks[child].activatedAt = CheckedCast.toUint48(block.timestamp);
-		_initializeChildSettlement(child, branch, raisedAttoEth);
-		securityPool().capitalLedger(child).finishForkImport(branch.parentCash + raisedAttoEth);
+		_initializeChildSettlement(child, branch, raisedCollateral);
+		securityPool().capitalLedger(child).finishForkImport(branch.parentCash + raisedCollateral);
 		clocks[child].ready = true;
 		securityPool().activateForkChild(child);
-		emit BranchActivated(child, branch.parentCash + raisedAttoEth);
+		emit BranchActivated(child, branch.parentCash + raisedCollateral);
 	}
 
-	function _settleBranchRepairAuction(uint248 child, Branch storage branch) private returns (uint256 raisedAttoEth) {
+	function _settleBranchRepairAuction(uint248 child, Branch storage branch) private returns (uint256 raisedCollateral) {
 		SecurityPoolRepairAuction repairAuction = branch.repairAuction;
-		if (address(repairAuction) != address(0)) {
-			SecurityPoolRepairAuction.Clearing memory result = repairAuction.finalize();
-			raisedAttoEth = result.raisedAttoEth;
-			// Sold inventory enters capital custody for the winning lots. Claims are backed by
-			// collateral only: REP that found no buyer, including any indivisible remainder,
-			// is burned whether or not the sale raised the whole shortfall.
-			uint256 unsoldAttoRep = repairAuction.inventoryAttoRep() - result.soldAttoRep;
-			if (unsoldAttoRep != 0) zoltar().burnRep(child, unsoldAttoRep);
-			if (result.filledLots != 0) {
-				SecurityPoolCapitalLedger capital = securityPool().capitalLedger(child);
-				IERC20(address(zoltar().getRepToken(child))).safeTransfer(address(capital), result.soldAttoRep);
-				capital.installRepairAuctionCohort(address(repairAuction), result.filledLots, result.attoRepPerLot, repairAuction.lotAttoEth());
-			}
+		if (address(repairAuction) == address(0)) return 0;
+		SecurityPoolRepairAuction.Clearing memory result = repairAuction.finalize();
+		raisedCollateral = result.raisedAttoEth;
+		// Sold inventory enters capital custody for the winning lots. Claims are backed by
+		// collateral only: REP that found no buyer, including any indivisible remainder,
+		// is burned whether or not the sale raised the whole shortfall.
+		uint256 unsoldAttoRep = repairAuction.inventoryAttoRep() - result.soldAttoRep;
+		if (unsoldAttoRep != 0) zoltar().burnRep(child, unsoldAttoRep);
+		if (result.filledLots != 0) {
+			SecurityPoolCapitalLedger capital = securityPool().capitalLedger(child);
+			IERC20(address(zoltar().getRepToken(child))).safeTransfer(address(capital), result.soldAttoRep);
+			capital.installRepairAuctionCohort(address(repairAuction), result.filledLots, result.attoRepPerLot, repairAuction.lotAttoEth());
 		}
 	}
 
-	function _initializeChildSettlement(uint248 child, Branch storage branch, uint256 raisedAttoEth) private {
+	function _initializeChildSettlement(uint248 child, Branch storage branch, uint256 raisedCollateral) private {
 		SecurityPoolSettlement settlement = securityPool().settlement();
-		securityPool().collateralToken().safeApprove(address(settlement), raisedAttoEth);
+		securityPool().collateralToken().safeApprove(address(settlement), raisedCollateral);
 		uint256 nativeForkTime = zoltar().getForkTime(child);
-		// _prepare replaces the parent root exactly when it fixes the fork question.
 		uint256 forkQuestion;
 		uint48 finalAfter;
-		if (branch.fixedRoot != branches[branch.parent].fixedRoot) {
+		if (!_inheritsFixedAnswer(branch)) {
 			(, forkQuestion, , , ) = zoltar().universes(branch.parent);
 			// The fork decided this question here; activation starts the clock past this deadline.
 			finalAfter = clocks[child].inheritedTime;
 		}
 		// The fee clock follows the security pool clock, which reads `inheritedTime + 1` at activation.
-		settlement.createChildUniverse(branch.parent, child, branch.parentCash, raisedAttoEth, CheckedCast.toUint48(nativeForkTime == 0 ? block.timestamp - 1 : nativeForkTime), forkQuestion, finalAfter);
+		settlement.createChildUniverse(branch.parent, child, branch.parentCash, raisedCollateral, CheckedCast.toUint48(nativeForkTime == 0 ? block.timestamp - 1 : nativeForkTime), forkQuestion, finalAfter);
 	}
 
 	/// @notice Resolve only this actual fork, never recursively walk ancestors.
@@ -494,9 +500,9 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 				require(address(zoltar().getRepToken(child)) != address(0), 'Native child not deployed');
 				_freeze(parent);
 				// The deployed child's stored parent and outcome derive this same child ID.
-				_prepare(parent, outcome);
+				_prepareBranch(parent, outcome);
 			}
-			_finalize(child);
+			_activateBranch(child);
 		}
 		require(clocks[child].ready, 'Child settlement not ready');
 	}

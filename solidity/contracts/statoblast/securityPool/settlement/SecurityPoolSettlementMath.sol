@@ -51,6 +51,25 @@ library SecurityPoolSettlementMath {
 		return supply == 0 ? addedUnits : Math.mulDiv(previous, shares, supply, Math.Rounding.Ceil);
 	}
 
+	/// @dev Mutate the in-memory claim only. The book carries dust after recording the deposit.
+	function applyMint(State.Question memory state, uint256 outcomeShares, uint256 creditedUnits) internal pure {
+		state.feePrincipalAttoEth += principal(state.feePrincipalAttoEth, state.outcomeSupplyAttoShares, outcomeShares, creditedUnits);
+		require(state.feePrincipalAttoEth < LIMIT, 'Principal above precision bound');
+		state.units += creditedUnits;
+		state.outcomeSupplyAttoShares += outcomeShares;
+	}
+
+	/// @dev Both ratios use the original supply. Principal rounds up and the fee rate rounds down.
+	function applyRedemption(State.Question memory state, uint256 outcomeShares, uint256 unitsBurned) internal pure {
+		state.units -= unitsBurned;
+		uint256 supply = state.outcomeSupplyAttoShares;
+		uint256 remainingShares = supply - outcomeShares;
+		state.feePrincipalAttoEth = Math.mulDiv(state.feePrincipalAttoEth, remainingShares, supply, Math.Rounding.Ceil);
+		if (state.feeRateAttoEthPerSecond != 0)
+			state.feeRateAttoEthPerSecond = Math.mulDiv(state.feeRateAttoEthPerSecond, remainingShares, supply);
+		state.outcomeSupplyAttoShares = remainingShares;
+	}
+
 	/// @dev Round the target allocation up before converting scaled cash to raw units.
 	/// Keep both ceiling steps and include the carried fee remainder.
 	/// Domain: denominator > 0 and ceil(units * numerator / denominator) + remainder fits uint256.

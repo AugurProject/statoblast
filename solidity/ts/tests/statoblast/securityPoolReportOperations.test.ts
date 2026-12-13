@@ -252,7 +252,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
 		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(2997n * unit)
 	})
-	test('two funded takeovers execute in order for the sponsor, never the competing settler', async () => {
+	const prepareTakeovers = async () => {
 		const context = await prepare(2)
 		const third = createWriteClient(fixture.base.mockWindow, TEST_ADDRESSES[2])
 		const targets = await Promise.all([fixture.owner(), third].map(client => client.readContract({ ...capital(), functionName: 'ownerAccount', args: [client.account.address] })))
@@ -265,6 +265,22 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 				args: [account.positionId, 100n * unit, 0n, index === 0 ? 3000n * unit : 0n, { maximumOwnerPrincipal: 5000n * unit, maximumOwnerCommitment: 200n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 0n, expectedSourceBatch: 0n }],
 			}),
 		}))
+		return { context, third, operations }
+	}
+
+	test('a sponsored takeover rejects high bits in the position ID before the valid request runs', async () => {
+		const { context, operations } = await prepareTakeovers()
+		const valid = operations[0]
+		if (valid === undefined) throw new Error('Missing takeover operation')
+		const malformed = hexToBytes(valid.data)
+		// Keep the low 96 bits intact. Truncating the first ABI word would take over the real position.
+		malformed[4] = 1
+		const attempts = await run(context, [{ ...valid, data: toHex(malformed) }, valid], 4n * unit)
+		expect(attempts.map(event => event.success)).toEqual([false, true])
+	})
+
+	test('two funded takeovers execute in order for the sponsor, never the competing settler', async () => {
+		const { context, third, operations } = await prepareTakeovers()
 		expect((await run(context, operations, 4n * unit)).map(event => event.success)).toEqual([true, true])
 		const receiver = await readOwnerCollateral(context.sponsor, capital().address, context.sponsor.account.address)
 		expect(receiver[0]).toBe(3800n * unit)
