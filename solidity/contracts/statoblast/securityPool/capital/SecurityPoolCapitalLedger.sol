@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
+import { RepairAuctionFees } from './RepairAuctionFees.sol';
 import { SecurityPoolCapitalState } from './SecurityPoolCapitalState.sol';
 import { SecurityPoolCapitalBindings } from '../../libraries/bindings/SecurityPoolCapitalBindings.sol';
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
@@ -526,19 +527,15 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		_settleOwner(bidder);
 		require(!state.exported, 'Auction bidder already exported');
 		(, uint256 addedEth, ) = commitmentIndex.claim(cohort.positionId);
-		// Only a new accrual moves the accumulator, so claims alone never change
-		// what another unclaimed bid is owed.
 		if (addedEth != 0) {
-			uint256 scaled = addedEth * REPAIR_AUCTION_FEES_PER_LOT_SCALE + cohort.feesPerLotRemainder;
-			cohort.feesPerLot += scaled / cohort.remainingLots;
-			cohort.feesPerLotRemainder = scaled % cohort.remainingLots;
+			(cohort.feesPerLot, cohort.feesPerLotRemainder) = RepairAuctionFees.accrue(cohort.feesPerLot, cohort.feesPerLotRemainder, addedEth, cohort.remainingLots);
 			cohort.unallocatedFeesAttoEth += addedEth;
 		}
 		// remainingLots * feesPerLot + remainder never exceeds scaled unallocated fees, so this floor is funded.
 		// Final dust is unowned: less than one raw collateral unit per claimed winning bid, plus the
 		// carried remainder / scale. That remainder is below the lot count at the last accrual, so its
 		// contribution is below one raw unit when that count is below 1e18.
-		uint256 ethFees = (bid.filledLots * cohort.feesPerLot) / REPAIR_AUCTION_FEES_PER_LOT_SCALE;
+		uint256 ethFees = RepairAuctionFees.earned(bid.filledLots, cohort.feesPerLot);
 		cohort.unallocatedFeesAttoEth -= ethFees;
 		uint256 principal = bid.filledLots * cohort.repPerLot;
 		uint256 commitment = bid.filledLots * cohort.commitmentPerLot;

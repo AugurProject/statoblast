@@ -132,7 +132,6 @@ abstract contract SecurityPoolCapitalState {
 				: conservativePrice;
 	}
 
-	uint256 internal constant REPAIR_AUCTION_FEES_PER_LOT_SCALE = 1e18;
 	struct RepairAuctionCohort {
 		ISecurityPoolRepairAuctionCapital adapter;
 		uint96 positionId;
@@ -143,7 +142,7 @@ abstract contract SecurityPoolCapitalState {
 		/// After the last claim it holds only rounding dust, which stays in the
 		/// ledger owned by no account.
 		uint256 unallocatedFeesAttoEth;
-		/// @dev Cumulative fees per lot, scaled by `REPAIR_AUCTION_FEES_PER_LOT_SCALE`.
+		/// @dev Cumulative fees per lot, scaled by `RepairAuctionFees.SCALE`.
 		/// Each bid receives `filledLots * feesPerLot / scale`, floored.
 		uint256 feesPerLot;
 		/// @dev The scaled division remainder carried into the next accrual.

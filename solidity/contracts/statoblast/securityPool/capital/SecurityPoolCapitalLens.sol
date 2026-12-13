@@ -2,6 +2,7 @@
 pragma solidity 0.8.39;
 
 import { SecurityPoolCapitalLedger } from './SecurityPoolCapitalLedger.sol';
+import { RepairAuctionFees } from './RepairAuctionFees.sol';
 import { SecurityPoolCapitalState } from './SecurityPoolCapitalState.sol';
 import { SecurityPoolSettlement } from '../settlement/SecurityPoolSettlement.sol';
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
@@ -12,7 +13,6 @@ import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolFork
 /// @notice Stateless capital views assembled from canonical ledger, index and auction state.
 /// @dev Shared by every ledger clone of one implementation. Views do not checkpoint accounting.
 contract SecurityPoolCapitalLens {
-	uint256 private constant REPAIR_AUCTION_FEES_PER_LOT_SCALE = 1e18;
 	/// @dev Liquidation and earnings describe an unclaimed winning bid's share of
 	/// the cohort. A claimed bid's lots belong to its bidder's account.
 	struct RepairAuctionPosition {
@@ -185,13 +185,11 @@ contract SecurityPoolCapitalLens {
 			if (!cohortLoaded) {
 				aggregate = index.accountOf(cohortId);
 				liquidationStarted = index.liquidationStarted(cohortId);
-				if (aggregate.ethFees != 0)
-					feesPerLot +=
-						(aggregate.ethFees * REPAIR_AUCTION_FEES_PER_LOT_SCALE + feesPerLotRemainder) / remainingLots;
+				(feesPerLot, ) = RepairAuctionFees.accrue(feesPerLot, feesPerLotRemainder, aggregate.ethFees, remainingLots);
 				cohortLoaded = true;
 			}
 			result.liquidationStarted = liquidationStarted;
-			result.earnedAttoEth = (bid.filledLots * feesPerLot) / REPAIR_AUCTION_FEES_PER_LOT_SCALE;
+			result.earnedAttoEth = RepairAuctionFees.earned(bid.filledLots, feesPerLot);
 		}
 	}
 	function _repairAuction(address authority, uint248 universe) private view returns (ISecurityPoolRepairAuctionCapital auction) {
