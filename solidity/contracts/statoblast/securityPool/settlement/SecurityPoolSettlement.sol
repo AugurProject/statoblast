@@ -23,16 +23,13 @@ contract SecurityPoolSettlement {
 	uint256 private constant BINDING_WORDS = 2;
 	uint256 private constant SECURITY_POOL_BINDING_INDEX = 0;
 	uint256 private constant COLLATERAL_TOKEN_BINDING_INDEX = 1;
+
+	// The outer lock spans the entire mint or redemption, including callbacks.
+	// The inner lock protects book and custody changes. Release it before
+	// crediting capital, which can checkpoint fees through settlement again.
 	bool private operationEntered;
-	event ResolutionFeeCharged(uint248 indexed universeId, uint256 indexed questionId, uint256 amountAttoEth);
-	modifier nonReentrantOperation() {
-		require(!operationEntered, 'Settlement operation active');
-		operationEntered = true;
-		_;
-		operationEntered = false;
-	}
 	SecurityPoolSettlementBook public ledger;
-	bool private entered;
+	bool private custodyEntered;
 
 	struct QuestionSource {
 		uint248 universeId;
@@ -40,6 +37,8 @@ contract SecurityPoolSettlement {
 		bool registered;
 	}
 
+	/// @dev Cash, demand and fees are raw collateral token amounts regardless of
+	/// token decimals. Only outcome supply is denominated in attoShares.
 	struct Snapshot {
 		uint256 outcomeSupplyAttoShares;
 		uint256 questionCashAttoEth;
@@ -57,13 +56,15 @@ contract SecurityPoolSettlement {
 		uint256 availableForkCashAttoEth;
 		uint256 owedCapitalFeesAttoEth;
 	}
+
 	mapping(uint248 => UniverseSettlement) public universes;
+
+	event ResolutionFeeCharged(uint248 indexed universeId, uint256 indexed questionId, uint256 amountAttoEth);
+	event SettlementRepaired(uint248 indexed universeId, address indexed sponsor, uint256 cashAttoEth);
 
 	function bookIds(uint248 universeId) external view returns (uint64) {
 		return universes[universeId].bookId;
 	}
-
-	event SettlementRepaired(uint248 indexed universeId, address indexed sponsor, uint256 cashAttoEth);
 
 	/// @notice The security pool that created this custody and authenticates its callbacks.
 	function securityPool() public view returns (ISecurityPool) {
@@ -84,11 +85,18 @@ contract SecurityPoolSettlement {
 		_;
 	}
 
-	modifier nonReentrant() {
-		require(!entered, 'Settlement reentry');
-		entered = true;
+	modifier nonReentrantOperation() {
+		require(!operationEntered, 'Settlement operation active');
+		operationEntered = true;
 		_;
-		entered = false;
+		operationEntered = false;
+	}
+
+	modifier nonReentrant() {
+		require(!custodyEntered, 'Settlement reentry');
+		custodyEntered = true;
+		_;
+		custodyEntered = false;
 	}
 
 	/// @notice Installs the book, then opens the origin universe's book with fee accrual disabled.
@@ -272,7 +280,7 @@ contract SecurityPoolSettlement {
 
 	/// @dev Shared prologue of the permissionless entry points that checkpoint unforked capital.
 	function _unforkedCapital(uint248 universeId) private view returns (SecurityPoolCapitalLedger capital) {
-		require(!entered, 'Settlement reentry');
+		require(!custodyEntered, 'Settlement reentry');
 		require(securityPool().zoltar().getForkTime(universeId) == 0, 'Settlement universe forked');
 		capital = securityPool().capitalLedger(universeId);
 	}
@@ -351,6 +359,7 @@ contract SecurityPoolSettlement {
 		bookId = universes[universeId].bookId;
 		require(bookId != 0, 'Unknown settlement universe');
 	}
+
 	/// @notice The purchase fee is `purchaseFeePeriod` of holding fee on the cash a purchase adds, or on
 	/// its principal when that is smaller, at least the minimum purchase fee. It vests over that period.
 	/// @dev A decayed question's principal increment exceeds the cash added; the cash is the risk
@@ -362,6 +371,7 @@ contract SecurityPoolSettlement {
 		uint256 principal = ledger.quoteMintPrincipal(_bookId(universeId), questionId, cash);
 		fee = SecurityPoolFeePolicy.purchase(cash, principal, poolRoot.annualFeeBps(), poolRoot.purchaseFeePeriod(), poolRoot.minimumPurchaseFeeAttoEth());
 	}
+
 	function availableMintCapacity(uint248 universeId) public view returns (uint256) {
 		ISecurityPoolForkCoordinator coordinator = securityPool().forkController();
 		if (address(coordinator) == address(0) || !coordinator.isReady(universeId)) return 0;
@@ -374,6 +384,7 @@ contract SecurityPoolSettlement {
 		uint256 demand = capital.demandAttoEth();
 		return active > demand ? active - demand : 0;
 	}
+
 	function feeStream(IQuestionLedger pool) public view returns (uint128 rate, uint48 stop) {
 		ISecurityPool poolRoot = securityPool();
 		uint248 universeId = pool.universeId();
@@ -389,32 +400,49 @@ contract SecurityPoolSettlement {
 		(uint128 perSecond, uint256 spendable) = SecurityPoolFeePolicy.stream(question.feePrincipalAttoEth, poolRoot.annualFeeBps(), poolRoot.resolutionFeePeriod(), book.scaledAvailableFeeBudget(bookId, questionId));
 		return book.normalizeFeeStream(perSecond, type(uint48).max, feeTime, spendable);
 	}
+
+	/// @notice Collect collateral and the purchase fee before issuing complete sets.
+	/// @dev Checkpoint the old underwriting weights before pricing. Reserve the full
+	/// purchase against healthy capacity, then reconcile demand to actual book cash.
 	function mintCompleteSets(address trader, uint248 universeId, uint256 questionId, uint256 cash, address recipient, uint256 minimumShares, uint256 maximumFee) external onlySecurityPool nonReentrantOperation returns (uint256 minted, uint256 fee) {
 		require(cash != 0, 'Purchase amount zero');
 		ISecurityPool poolRoot = securityPool();
 		IQuestionLedger questionLedger = poolRoot.prepareCompleteSetMint(universeId, questionId);
 		SecurityPoolCapitalLedger capital = poolRoot.capitalLedger(universeId);
 		capital.checkpoint();
+		fee = _collectPurchase(trader, universeId, questionId, capital, cash, maximumFee);
+
+		require(cash <= availableMintCapacity(universeId), 'Purchase exceeds healthy capacity');
+		require(recipient != address(0) && recipient != address(this), 'Invalid share recipient');
+		capital.setDemand(capital.demandAttoEth() + cash);
+
+		minted = _recordPurchase(questionLedger, universeId, capital, cash, minimumShares);
+		if (fee != 0) capital.fundVestedFees(fee);
+		// Every book, local snapshot and fee allocation is complete before recipient callbacks.
+		questionLedger.mintCompleteSetShares(recipient, minted);
+	}
+
+	function _collectPurchase(address trader, uint248 universeId, uint256 questionId, SecurityPoolCapitalLedger capital, uint256 cash, uint256 maximumFee) private returns (uint256 fee) {
 		fee = purchaseQuote(universeId, questionId, cash);
 		require(fee <= maximumFee, 'Purchase fee exceeds budget');
 		IERC20 collateral = collateralToken();
 		Collateral.pull(collateral, trader, address(this), cash);
 		Collateral.pull(collateral, trader, address(capital), fee);
-		require(cash <= availableMintCapacity(universeId), 'Purchase exceeds healthy capacity');
-		require(recipient != address(0) && recipient != address(this), 'Invalid share recipient');
-		capital.setDemand(capital.demandAttoEth() + cash);
+	}
+
+	/// @dev Use one pool time for both snapshots. The first credits the mint;
+	/// after capital checkpoints, the second includes the new holding-fee stream.
+	function _recordPurchase(IQuestionLedger questionLedger, uint248 universeId, SecurityPoolCapitalLedger capital, uint256 cash, uint256 minimumShares) private returns (uint256 minted) {
 		Snapshot memory snapshot;
-		uint48 timestamp = _clock().securityPoolTime(universeId);
-		(minted, snapshot) = _mint(address(questionLedger), cash, timestamp);
+		uint48 poolTime = _clock().securityPoolTime(universeId);
+		(minted, snapshot) = _mint(address(questionLedger), cash, poolTime);
 		_creditSnapshot(universeId, snapshot);
 		require(minted > 0 && minted >= minimumShares, 'Minimum shares not met');
 		capital.checkpoint();
-		snapshot = _refreshQuestionSettlement(address(questionLedger), universeId, capital, timestamp, true);
+		snapshot = _refreshQuestionSettlement(address(questionLedger), universeId, capital, poolTime, true);
 		questionLedger.applyCompleteSetMint(cash, minted, snapshot.outcomeSupplyAttoShares, snapshot.questionCashAttoEth, snapshot.timestamp);
-		if (fee != 0) capital.fundVestedFees(fee);
-		// Every book, local snapshot and fee allocation is complete before recipient callbacks.
-		questionLedger.mintCompleteSetShares(recipient, minted);
 	}
+
 	/// @notice Pay `recipient` for `shares` the calling question ledger has already burned.
 	function redeemQuestionSettlement(address recipient, uint256 shares) external nonReentrantOperation returns (uint256, uint256, uint256) {
 		uint248 universeId = _registeredLedger();
@@ -423,6 +451,7 @@ contract SecurityPoolSettlement {
 		_creditSnapshot(universeId, snapshot);
 		return (paid, snapshot.outcomeSupplyAttoShares, snapshot.questionCashAttoEth);
 	}
+
 	/// @notice Checkpoint the calling question ledger's claim; `refresh` also restarts its holding-fee stream.
 	function checkpointQuestionSettlement(bool refresh) external returns (uint256, uint256, uint48) {
 		uint248 universeId = _registeredLedger();
@@ -431,6 +460,7 @@ contract SecurityPoolSettlement {
 		Snapshot memory snapshot = _refreshQuestionSettlement(msg.sender, universeId, capital, _clock().securityPoolTime(universeId), refresh);
 		return (snapshot.outcomeSupplyAttoShares, snapshot.questionCashAttoEth, snapshot.timestamp);
 	}
+
 	/// @dev Callers checkpoint capital first; complete-set mints reuse their clock within the same transaction.
 	function _refreshQuestionSettlement(address questionLedger, uint248 universeId, SecurityPoolCapitalLedger capital, uint48 timestamp, bool refresh) private returns (Snapshot memory snapshot) {
 		if (!refresh || capital.zoltar().getForkTime(universeId) != 0 || isQuestionScheduled(questionLedger))
@@ -441,6 +471,7 @@ contract SecurityPoolSettlement {
 		}
 		_creditSnapshot(universeId, snapshot);
 	}
+
 	/// @dev Authenticates the caller as a question ledger the security pool registered: settlement's
 	/// registry holds exactly those ledgers, each with the universe it was registered in.
 	function _registeredLedger() private view returns (uint248 universeId) {
@@ -448,17 +479,25 @@ contract SecurityPoolSettlement {
 		require(source.registered, 'Unknown question callback');
 		return source.universeId;
 	}
+
 	function _clock() private view returns (ISecurityPoolForkCoordinator) {
 		return securityPool().forkController();
 	}
+
 	/// @dev The security pool activates a fork child once it is ready; the universe's capital
 	/// ledger asks each time it accepts a price, which counts only once the universe is ready.
 	function activateFees(uint248 universeId) external {
 		require(msg.sender == address(securityPool()) || msg.sender == address(securityPool().capitalLedger(universeId)), 'Only security pool or universe capital');
 		if (!_clock().isReady(universeId)) return;
-		(uint256 fees, uint256 demand) = _setFeesEnabled(universeId, true, _clock().securityPoolTime(universeId));
+		_setFeeAccrualAndCredit(universeId, true, _clock().securityPoolTime(universeId));
+	}
+
+	/// @dev Distribute the old stream's earnings after leaving the custody lock.
+	function _setFeeAccrualAndCredit(uint248 universeId, bool enabled, uint48 poolTime) private {
+		(uint256 fees, uint256 demand) = _setFeesEnabled(universeId, enabled, poolTime);
 		_creditUniverse(universeId, fees, demand);
 	}
+
 	/// @dev Capital owns checkpoint recursion and calls settlement before changing weights.
 	function checkpointCapitalFees(uint248 universeId, uint48 through) external {
 		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(universeId);
@@ -467,15 +506,16 @@ contract SecurityPoolSettlement {
 		ISecurityPoolForkCoordinator clock = _clock();
 		uint48 nowTime = clock.securityPoolTime(universeId);
 		uint48 earnedThrough = uint48(Math.min(nowTime, clock.securityPoolTimeForNative(universeId, through)));
-		if (!isSealed) {
-			if (through < capital.effectiveTime() && feesEnabled) {
-				(uint256 stoppedFees, uint256 stoppedDemand) = _setFeesEnabled(universeId, false, uint48(Math.max(previous, earnedThrough)));
-				_creditUniverse(universeId, stoppedFees, stoppedDemand);
-			}
-			(uint256 fees, uint256 demand) = _checkpointUniverse(universeId, nowTime);
-			_creditUniverse(universeId, fees, demand);
-		}
+		if (isSealed) return;
+
+		// Stop accrual at price expiry without rewinding an existing checkpoint.
+		// Finality still advances to the current pool time even when fees pause.
+		if (through < capital.effectiveTime() && feesEnabled)
+			_setFeeAccrualAndCredit(universeId, false, uint48(Math.max(previous, earnedThrough)));
+		(uint256 fees, uint256 demand) = _checkpointUniverse(universeId, nowTime);
+		_creditUniverse(universeId, fees, demand);
 	}
+
 	/// @dev The first schedule while the book is funded charges the question's resolution fee, even while a stale or
 	/// missing price pauses holding fees; income no accepted price can assign is burned as it
 	/// vests. It vests over the resolution-fee period, so the reporter who starts reporting
@@ -497,6 +537,7 @@ contract SecurityPoolSettlement {
 	function _creditSnapshot(uint248 universeId, Snapshot memory snapshot) private {
 		_creditUniverse(universeId, snapshot.earnedFeesAttoEth, snapshot.demandAttoEth);
 	}
+
 	/// @dev Settlement collected `fees` into the universe capital ledger's owed balance.
 	function _creditUniverse(uint248 universeId, uint256 fees, uint256 demand) private {
 		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(universeId);

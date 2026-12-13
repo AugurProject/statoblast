@@ -8,7 +8,7 @@ import { Constants } from '../../../Constants.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { IERC20 } from '../../../IERC20.sol';
 import { SecurityPoolCapitalLedger } from '../capital/SecurityPoolCapitalLedger.sol';
-import { requiredRepOf } from '../commitments/SecurityPoolCommitmentIndex.sol';
+import { requiredRepOf } from '../commitments/SecurityPoolCommitmentMath.sol';
 import { ISecurityPoolRepairAuctionCapital } from '../../interfaces/ISecurityPoolRepairAuctionCapital.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 

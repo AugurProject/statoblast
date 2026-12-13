@@ -6,33 +6,7 @@ import { CheckedCast } from '../../../CheckedCast.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { SecurityPoolCommitmentTree } from './SecurityPoolCommitmentTree.sol';
 import { SecurityPoolCapitalModule } from '../capital/SecurityPoolCapitalModule.sol';
-import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
-
-/// @dev Commitment that `rep` backs at price `divisor`, or equivalently the
-/// highest price at which it backs commitment `divisor`. Both divisions round
-/// down; preserve the intermediate rounding when changing the expression.
-function repBackedAmount(uint256 rep, uint256 multiplier, uint256 divisor) pure returns (uint256) {
-	return
-		Math.mulDiv(Math.mulDiv(rep, SecurityPoolUtils.BPS_DENOMINATOR, multiplier), SecurityPoolUtils.PRICE_PRECISION, divisor);
-}
-
-/// @dev Zero commitment returns the uint256 maximum sentinel.
-function maximumHealthyPriceOf(uint256 rep, uint256 commitment, uint256 multiplier) pure returns (uint256) {
-	if (commitment == 0) return type(uint256).max;
-	return repBackedAmount(rep, multiplier, commitment);
-}
-
-/// @dev Required backing in attoREP for `commitment` raw collateral token units at `price`
-/// (attoREP per unit, scaled by SecurityPoolUtils.PRICE_PRECISION), security multiplier
-/// `multiplier` and target health `health`, both in basis points. Each conversion rounds up
-/// separately to avoid understating required backing; preserve these intermediate rounding
-/// steps when changing the expression.
-function requiredRepOf(uint256 commitment, uint256 price, uint256 multiplier, uint256 health) pure returns (uint256) {
-	require(health >= SecurityPoolUtils.BPS_DENOMINATOR && price > 0, 'Invalid health or price');
-	uint256 base = Math.mulDiv(commitment, price, SecurityPoolUtils.PRICE_PRECISION, Math.Rounding.Ceil);
-	base = Math.mulDiv(base, multiplier, SecurityPoolUtils.BPS_DENOMINATOR, Math.Rounding.Ceil);
-	return Math.mulDiv(base, health, SecurityPoolUtils.BPS_DENOMINATOR, Math.Rounding.Ceil);
-}
+import { repBackedAmount, requiredRepOf, curableCommitment, quoteTakeover } from './SecurityPoolCommitmentMath.sol';
 
 /// @notice Security pool-owned collateral, commitment, fee and retirement accounting.
 /// @dev The controller settles time and prices before mutations and owns token
@@ -66,6 +40,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 ethFees;
 		uint256 remainingCommitment;
 	}
+
 	struct Cure {
 		uint256 removed;
 		uint256 freedRep;
@@ -86,6 +61,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		InsufficientSpare,
 		Ready
 	}
+
 	struct RetirementPreview {
 		RetirementStatus status;
 		uint96 effectiveCurrentBatch;
@@ -168,9 +144,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		require(commitment != leaf.commitment || rep == leaf.rep, 'Residual REP has no commitment');
 		uint96 batch = source.batch;
 		_detach(source.batch, source.node);
-		leaf.rep -= rep;
-		leaf.commitment -= commitment;
-		leaf.price = remainingMaxPrice;
+		_debitSource(leaf, rep, commitment, remainingMaxPrice);
 		uint256 remaining = _transferRemaining(leaf, leaf.commitment);
 		// A residual target below the economic minimum becomes a full exit (#1563).
 		if (remaining < minimumCommitment) remaining = 0;
@@ -248,9 +222,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			_syncReservation(receiverId, 0);
 			_assignRetirementOrder(receiverId);
 		}
-		from.rep -= rep;
-		from.commitment -= commitment;
-		from.price = sourceMaxPrice;
+		_debitSource(from, rep, commitment, sourceMaxPrice);
 		to.rep += rep;
 		to.commitment += commitment;
 		to.price = receiverMaxPrice;
@@ -312,16 +284,19 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		if (epoch == healthObservationEpoch) return 0;
 		return epoch + 1;
 	}
+
 	/// @dev The auction starts at the adverse observation, or later when an
 	/// auction merge made a healthy receiver distressed. A merge floor never outlives
 	/// its liquidation: any later observation is newer than the merge.
 	function _auctionStart(uint96 id, uint64 observation) private view returns (uint48) {
 		return uint48(Math.max(observationTimes[observation], auctionStartFloors[id]));
 	}
+
 	function liquidationStarted(uint96 id) public view returns (uint48) {
 		uint64 observation = _distressObservation(id);
 		return observation == 0 ? 0 : uint48(Math.max(_auctionStart(id, observation), distressRestart));
 	}
+
 	/// @notice Wall-clock time advances compensation; an existing auction survives price expiry.
 	function liquidationElapsed(uint96 id) public view returns (uint256) {
 		uint64 observation = _distressObservation(id);
@@ -360,32 +335,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 		(, uint256 totalCommitment) = totals();
 		uint256 spare = totalCommitment > demand ? totalCommitment - demand : 0;
-		// `supported` rounds down, so the deficit rounds up and removing it leaves
-		// a residual that the remaining REP fully backs.
-		uint256 reduction = account.commitment - supported;
-		// Preserve supported commitment when an owner's reduction queues for retirement (#1364, #1449).
-		if ((ownerExit || target != 0) && reduction < minimumCommitment) {
-			return result;
-		}
-		uint256 removed = Math.min(account.commitment - target, Math.min(Math.max(reduction, minimumCommitment), spare));
-		if (removed < minimumCommitment && removed != account.commitment) removed = 0;
-		// A rest above the target must be at least the minimum: it is either queued
-		// as a partial retirement request or, on a takeover with a zero target, left
-		// as the owner's live commitment. An owner's full exit may queue any rest.
-		// Prefer finishing the reduction now, which still uses no healthy spare;
-		// otherwise cut less so the rest is the minimum.
-		uint256 rest = account.commitment - target - removed;
-		if (!ownerExit && rest != 0 && rest < minimumCommitment) {
-			if (removed >= minimumCommitment && account.commitment - target <= spare) {
-				removed = account.commitment - target;
-			} else {
-				uint256 shortfall = minimumCommitment - rest;
-				removed = removed >= minimumCommitment + shortfall ? removed - shortfall : 0;
-			}
-		}
-		// A minimum-size cut must not turn removal of unsupported commitment
-		// into an immediate withdrawal of REP that still backs a live position.
-		if (account.rep != 0 && removed == account.commitment) removed = 0;
+		uint256 removed = curableCommitment(account.commitment, account.rep, supported, target, minimumCommitment, spare, ownerExit);
 		uint256 remaining = account.commitment - removed;
 		result.removed = removed;
 		if (removed != 0) {
@@ -405,10 +355,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			_eligibleAmount(_currentRoot(), acceptedPrice, false) +
 			_eligibleAmount(roots[nextBatch], acceptedPrice, false);
 	}
+
 	struct LiquidationPenalty {
 		uint48 started;
 		uint256 paidAttoRep;
 	}
+
 	mapping(uint96 => LiquidationPenalty) private liquidationPenalties;
 	uint256 public constant LIQUIDATION_AUCTION_DURATION = 1 hours;
 
@@ -452,18 +404,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			return (cured, source, 0, 0, 0);
 		uint256 vestedPenalty = Math.mulDiv(source.rep + penaltyPaid, Math.min(elapsed, LIQUIDATION_AUCTION_DURATION), LIQUIDATION_AUCTION_DURATION);
 		uint256 availableTakeoverReward = vestedPenalty > penaltyPaid ? vestedPenalty - penaltyPaid : 0;
-		uint256 supported = repBackedAmount(source.rep - availableTakeoverReward, multiplier, repairPrice);
-		uint256 fullCommitment = source.commitment - Math.min(source.commitment, supported);
-		if (source.commitment - fullCommitment < minimumCommitment) fullCommitment = source.commitment;
-		require(fullCommitment != 0, 'Position does not need takeover');
-		commitment = Math.min(requested, fullCommitment);
-		if (source.commitment - commitment != 0 && source.commitment - commitment < minimumCommitment)
-			commitment = source.commitment - Math.min(source.commitment, minimumCommitment);
-		require(commitment != 0, 'Takeover commitment below minimum');
-		takeoverReward = Math.mulDiv(availableTakeoverReward, commitment, fullCommitment);
-		uint256 remainingRep = source.rep - takeoverReward;
-		require(commitment == fullCommitment || source.commitment - commitment <= repBackedAmount(remainingRep, multiplier, repairPrice) || source.commitment - commitment > repBackedAmount(remainingRep, multiplier, price), 'Takeover would strand source between prices');
-		debit = commitment == source.commitment ? source.rep : takeoverReward;
+		(commitment, takeoverReward, debit) = quoteTakeover({principal: source.rep, outstanding: source.commitment, requested: requested, minimumCommitment: minimumCommitment, availableTakeoverReward: availableTakeoverReward, multiplier: multiplier, liquidationPrice: price, repairPrice: repairPrice});
 		liquidationPenalties[id] = LiquidationPenalty(observationTimes[observation], penaltyPaid + takeoverReward);
 	}
 
@@ -544,6 +485,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		} else {
 			leaf.commitment = leaf.retainedCommitment;
 			_reinsert(position);
+			// Only the capital ledger knows the multiplier. It must reprice this
+			// leaf with the reduced commitment before serving another request.
 			result.boundaryPositionId = id;
 		}
 	}
@@ -656,6 +599,14 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			}
 			_syncReservation(id, commitment - remainingCommitment);
 		}
+	}
+
+	/// @dev Split and merge both debit a detached source at its post-transfer price.
+	/// Proportional auction claims keep their price and liquidation history separately.
+	function _debitSource(Node storage source, uint256 rep, uint256 commitment, uint256 remainingMaxPrice) private {
+		source.rep -= rep;
+		source.commitment -= commitment;
+		source.price = remainingMaxPrice;
 	}
 
 	/// @dev Takeovers transfer requested exits first. Only commitment beyond the

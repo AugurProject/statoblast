@@ -57,6 +57,7 @@ abstract contract SecurityPoolCapitalState {
 		uint256 targetHealthFactorBps;
 		uint96 positionId;
 	}
+
 	struct ChoicePosition {
 		uint256 rep;
 		uint256 commitment;
@@ -64,10 +65,12 @@ abstract contract SecurityPoolCapitalState {
 		uint256 remainingCommitment;
 		uint64 retirementOrder;
 	}
+
 	struct FundingPrice {
 		uint256 floor;
 		uint256 epoch;
 	}
+
 	/// @dev `unclaimedRepairAuctionBids` counts the owner's repair auction bids
 	/// not yet claimed; an owner cannot export a fork choice while any remain.
 	/// It shares `exported`'s slot.
@@ -77,6 +80,7 @@ abstract contract SecurityPoolCapitalState {
 		bool exported;
 		uint64 unclaimedRepairAuctionBids;
 	}
+
 	mapping(address => OwnerState) internal owners;
 
 	function exported(address owner) public view returns (bool) {
@@ -87,42 +91,52 @@ abstract contract SecurityPoolCapitalState {
 		return
 			uint248(SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.UNIVERSE_ID, SecurityPoolCapitalBindings.WORDS));
 	}
+
 	function repToken() public view returns (IERC20) {
 		return
 			IERC20(SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.REP_TOKEN, SecurityPoolCapitalBindings.WORDS));
 	}
+
 	/// @notice The security pool that created this ledger and authorizes its accounting.
 	function securityPool() public view returns (address) {
 		return
 			SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.SECURITY_POOL, SecurityPoolCapitalBindings.WORDS);
 	}
+
 	function zoltar() public view returns (Zoltar) {
 		return
 			Zoltar(SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.ZOLTAR, SecurityPoolCapitalBindings.WORDS));
 	}
+
 	function securityMultiplierBps() public view returns (uint256) {
 		return
 			SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.SECURITY_MULTIPLIER_BPS, SecurityPoolCapitalBindings.WORDS);
 	}
+
 	function minimumCommitmentAttoEth() public view returns (uint256) {
 		return
 			SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.MINIMUM_COMMITMENT_ATTO_ETH, SecurityPoolCapitalBindings.WORDS);
 	}
+
 	function settlement() public view returns (address) {
 		return
 			SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.SETTLEMENT, SecurityPoolCapitalBindings.WORDS);
 	}
+
 	function forkAuthority() public view returns (address) {
 		return
 			SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.FORK_AUTHORITY, SecurityPoolCapitalBindings.WORDS);
 	}
+
 	function _requireOpen() internal view {
 		require(!importing && zoltar().getForkTime(universeId()) == 0, 'Capital universe inactive');
 	}
+
 	/// @dev Only an accepted positive price sets a nonzero validity end.
 	function isPriceValid() public view returns (bool) {
 		return block.timestamp < priceValidUntil;
 	}
+
 	/// @notice A funded growth proof keeps its collateral floor until a newer
 	/// canonical report covers the enlarged security pool. No owner scan is needed.
 	function ownerConservativePrice(address owner) public view returns (uint256) {
@@ -148,7 +162,15 @@ abstract contract SecurityPoolCapitalState {
 		/// @dev The scaled division remainder carried into the next accrual.
 		uint256 feesPerLotRemainder;
 	}
+
 	RepairAuctionCohort public repairAuctionCohort;
+
+	/// @dev Preserve the liquidation clock across deposits, withdrawals, takeovers
+	/// and partial exits. Only an empty position or fresh proof of health resets it.
+	function _replaceAndClear(uint96 id, uint256 rep, uint256 commitment, uint256 maxPrice) internal {
+		commitmentIndex.replace(id, rep, commitment, maxPrice);
+		if (commitment == 0 || (isPriceValid() && maxPrice >= liquidationPrice)) commitmentIndex.clearLiquidation(id);
+	}
 
 	function _settleOwner(address owner) internal {
 		require(owner != address(repairAuctionCohort.adapter), 'Claim an individual repair auction bid');
@@ -162,9 +184,11 @@ abstract contract SecurityPoolCapitalState {
 		account.feesAttoEth += ethFees;
 		if (commitment == 0) account.positionId = 0;
 	}
+
 	function _target(Owner storage owner) internal view returns (uint256) {
 		return owner.targetHealthFactorBps == 0 ? SecurityPoolUtils.BPS_DENOMINATOR : owner.targetHealthFactorBps;
 	}
+
 	function _sendCollateral(address recipient, uint256 amount) internal {
 		if (amount == 0) return;
 		// Earned timed and resolution fees stay in settlement until a payout needs them.
