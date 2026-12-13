@@ -334,6 +334,14 @@ contract EscalationGame is IEscalationGameEvents {
 		return consumedDeposits[depositId];
 	}
 
+	/// @dev The origin distinguishes equal indexes in different generations.
+	/// Each continuation records consumption in its own storage.
+	function _markConsumed(address origin, uint8 outcomeIndex, uint256 depositIndex) private returns (uint256 depositId) {
+		depositId = depositIdOf(origin, outcomeIndex, depositIndex);
+		require(!consumedDeposits[depositId], 'Deposit settled');
+		consumedDeposits[depositId] = true;
+	}
+
 	/// @dev Proves `originGame` is on the canonical forker-installed source chain, stopping at the first ordinary game.
 	/// Forked ancestors have immutable deposit lists. Consumption is local so sibling continuations claim independently.
 	function _consumeCarriedDeposit(uint8 outcomeIndex, address originGame, uint256 depositIndex) internal returns (Deposit memory deposit, uint256 depositId) {
@@ -344,9 +352,7 @@ contract EscalationGame is IEscalationGameEvents {
 		}
 		require(originGame != address(0), 'Not a carried game');
 		deposit = IEscalationGameCarrySource(originGame).getDeposit(BinaryOutcomes.BinaryOutcome(outcomeIndex), depositIndex);
-		depositId = depositIdOf(originGame, outcomeIndex, depositIndex);
-		require(!consumedDeposits[depositId], 'Deposit settled');
-		consumedDeposits[depositId] = true;
+		depositId = _markConsumed(originGame, outcomeIndex, depositIndex);
 		// Callers consume only the final winning outcome, whose effective inherited total is the stored total.
 		OutcomeState storage state = outcomeState[outcomeIndex];
 		require(deposit.amountAttoRep <= state.inheritedUnresolvedTotalAttoRep, 'Carried source low');
@@ -358,9 +364,7 @@ contract EscalationGame is IEscalationGameEvents {
 		OutcomeState storage state = outcomeState[outcomeIndex];
 		require(depositIndex < state.deposits.length, 'Bad deposit index');
 		deposit = state.deposits[depositIndex];
-		depositId = depositIdOf(address(this), outcomeIndex, depositIndex);
-		require(!consumedDeposits[depositId], 'Deposit settled');
-		consumedDeposits[depositId] = true;
+		depositId = _markConsumed(address(this), outcomeIndex, depositIndex);
 		state.localUnresolvedTotalAttoRep -= deposit.amountAttoRep;
 		localUnresolvedPrincipalByDepositor[deposit.depositor][outcomeIndex] -= deposit.amountAttoRep;
 	}
@@ -371,25 +375,29 @@ contract EscalationGame is IEscalationGameEvents {
 		return state.inheritedUnresolvedTotalAttoRep;
 	}
 
-	// Deposit recording and fork continuation
+	/// @dev Ordinary settlement retires all losing principal at once. A claim
+	/// reserves the winners' REP without sweeping the residual to the ledger.
+	function _reserveOrdinaryWinnings(address ledger) private returns (ISecurityPoolReporterLedger custody) {
+		BinaryOutcomes.BinaryOutcome outcome = getFinalQuestionResolution();
+		require(outcome != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
+		uint256 winningPrincipal = outcomeState[uint8(outcome)].balanceAttoRep;
+		(uint256 payout, uint256 burn) = EscalationGameMath.computeOrdinaryWinningWithdrawal(winningPrincipal, winningPrincipal, getBindingCapitalAttoRep(), winningPrincipal);
+		ordinaryWinningReserveAttoRep = payout + burn;
+		custody = EscalationGameRepCustody.ledger(ledger);
+		require(EscalationGameRepCustody.balance(custody) >= ordinaryWinningReserveAttoRep, 'Winner reserve underfunded');
+		ordinarySettlementOutcome = outcome;
+		ordinarySettlementInitialized = true;
+		emit OrdinarySettlementInitialized(outcome, winningPrincipal, ordinaryWinningReserveAttoRep);
+	}
+
 	function _settleOrdinaryGame(bool releaseSurplus) internal returns (uint256) {
 		require(!forkContinuation && nonDecisionState == NonDecisionState.None, 'Not ordinary settlement');
 		address ledger = address(questionLedger());
-		ISecurityPoolReporterLedger custody;
-		if (!ordinarySettlementInitialized) {
-			BinaryOutcomes.BinaryOutcome outcome = getFinalQuestionResolution();
-			require(outcome != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
-			uint256 winningPrincipal = outcomeState[uint8(outcome)].balanceAttoRep;
-			(uint256 payout, uint256 burn) = EscalationGameMath.computeOrdinaryWinningWithdrawal(winningPrincipal, winningPrincipal, getBindingCapitalAttoRep(), winningPrincipal);
-			ordinaryWinningReserveAttoRep = payout + burn;
-			custody = EscalationGameRepCustody.ledger(ledger);
-			require(EscalationGameRepCustody.balance(custody) >= ordinaryWinningReserveAttoRep, 'Winner reserve underfunded');
-			ordinarySettlementOutcome = outcome;
-			ordinarySettlementInitialized = true;
-			emit OrdinarySettlementInitialized(outcome, winningPrincipal, ordinaryWinningReserveAttoRep);
-		}
+		// Once the reserve is fixed, later claims need no custody lookup here.
+		if (ordinarySettlementInitialized && !releaseSurplus) return 0;
+		ISecurityPoolReporterLedger custody =
+			ordinarySettlementInitialized ? EscalationGameRepCustody.ledger(ledger) : _reserveOrdinaryWinnings(ledger);
 		if (!releaseSurplus) return 0;
-		if (address(custody) == address(0)) custody = EscalationGameRepCustody.ledger(ledger);
 		uint256 amount = EscalationGameRepCustody.balance(custody) - ordinaryWinningReserveAttoRep;
 		if (amount == 0) return 0;
 		EscalationGameRepCustody.transfer(custody, ledger, amount);
@@ -560,16 +568,19 @@ contract EscalationGame is IEscalationGameEvents {
 		require(nonDecisionState == NonDecisionState.None, 'Non-decision done');
 		BinaryOutcomes.BinaryOutcome questionResolution = getFinalQuestionResolution();
 		require(questionResolution != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
-		if (!forkContinuation) {
-			// Settlement fixes the final resolution, which cannot change once an ordinary game is final.
-			_settleOrdinaryGame(false);
-			if (outcome != questionResolution) {
-				Deposit[] storage deposits = outcomeState[uint8(outcome)].deposits;
-				require(depositIndex < deposits.length, 'Bad deposit index');
-				return (deposits[depositIndex].depositor, 0, deposits[depositIndex].amountAttoRep);
-			}
-		}
+		if (!forkContinuation) _settleOrdinaryGame(false);
 		if (outcome == questionResolution) return _claimDepositForWinning(depositIndex, outcome);
+		return _settleLosingDeposit(depositIndex, outcome);
+	}
+
+	/// @dev Ordinary losers were retired in aggregate. Reading their receipt
+	/// again is harmless. Continuations still settle each local loser once.
+	function _settleLosingDeposit(uint256 depositIndex, BinaryOutcomes.BinaryOutcome outcome) private returns (address, uint256, uint256) {
+		if (!forkContinuation) {
+			Deposit[] storage deposits = outcomeState[uint8(outcome)].deposits;
+			require(depositIndex < deposits.length, 'Bad deposit index');
+			return (deposits[depositIndex].depositor, 0, deposits[depositIndex].amountAttoRep);
+		}
 		(Deposit memory deposit, uint256 depositId) = _consumeLocalDeposit(uint8(outcome), depositIndex);
 		emit LosingDepositSettled(depositId, deposit.depositor, outcome, deposit.amountAttoRep);
 		_emitVaultEscrowUpdated(deposit.depositor);

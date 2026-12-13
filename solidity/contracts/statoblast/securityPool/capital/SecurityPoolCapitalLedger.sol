@@ -63,16 +63,19 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		require(msg.sender == securityPool() || msg.sender == settlement() || msg.sender == forkAuthority(), 'Only demand accounting');
 		_;
 	}
+
 	modifier onlyForkAuthority() {
 		_requireInitialized();
 		require(msg.sender == securityPool() || msg.sender == forkAuthority(), 'Only fork authority');
 		_;
 	}
+
 	modifier onlyPriceFeed() {
 		_requireInitialized();
 		require(msg.sender == ISecurityPool(securityPool()).priceFeed(universeId()), 'Only canonical shared feed');
 		_;
 	}
+
 	modifier nonReentrant() {
 		_requireInitialized();
 		require(!entered, 'Capital operation active');
@@ -96,28 +99,34 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	function ownerAccount(address owner) external view returns (Owner memory) {
 		return owners[owner].account;
 	}
+
 	function installRepairAuctionCohort(address adapter, uint256 lots, uint256 repPerLot, uint256 commitmentPerLot) external onlyForkAuthority nonReentrant {
 		_installRepairAuctionCohort(adapter, lots, repPerLot, commitmentPerLot);
 	}
+
 	/// @notice Count one more unclaimed bid for `bidder`. Only this universe's auction calls.
 	function registerRepairAuctionBidder(address bidder) external {
 		require(msg.sender == address(ISecurityPoolForkCoordinator(forkAuthority()).repairAuctions(universeId())), 'Only the repair auction');
 		owners[bidder].unclaimedRepairAuctionBids += 1;
 	}
+
 	function unclaimedRepairAuctionBids(address owner) external view returns (uint256) {
 		return owners[owner].unclaimedRepairAuctionBids;
 	}
+
 	/// @notice Anyone may claim bids: each bid's winning lots join its bidder's
 	/// account, and a bid that won nothing only stops counting as unclaimed.
 	/// Returns each bidder's resulting position identifier.
 	function claimRepairAuctionBids(uint256[] calldata bidIds) external nonReentrant returns (uint96[] memory positionIds) {
 		positionIds = _claimRepairAuctionBids(bidIds);
 	}
+
 	function _claimRepairAuctionBids(uint256[] memory bidIds) private returns (uint96[] memory positionIds) {
 		_checkpointAccounting();
 		positionIds = new uint96[](bidIds.length);
 		for (uint256 slot = 0; slot < bidIds.length; slot++) positionIds[slot] = _claimRepairAuctionBid(bidIds[slot]);
 	}
+
 	function effectiveTime() public view returns (uint48) {
 		uint256 timestamp = block.timestamp;
 		uint256 forkTimestamp = zoltar().getForkTime(universeId());
@@ -125,13 +134,16 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		require(timestamp <= type(uint48).max, 'Capital clock exhausted');
 		return uint48(timestamp);
 	}
+
 	function totals() external view returns (uint256 rep, uint256 commitment, uint256 healthy) {
 		(rep, commitment) = commitmentIndex.totals();
 		healthy = isPriceValid() ? commitmentIndex.eligibleCommitment(conservativePrice) : 0;
 	}
+
 	function requiredRep(uint256 commitment, uint256 health) public view returns (uint256) {
 		return commitmentIndex.requiredRep(commitment, conservativePrice, securityMultiplierBps(), health);
 	}
+
 	function _requireFresh() private view {
 		require(isPriceValid(), 'Capital price stale');
 	}
@@ -140,6 +152,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	function deposit(uint256 amount) external nonReentrant {
 		_deposit(msg.sender, amount);
 	}
+
 	function depositAndSetHealthTarget(uint256 amount, uint256 targetHealthFactorBps) external nonReentrant {
 		_depositAndSetHealthTarget(msg.sender, amount, targetHealthFactorBps);
 	}
@@ -147,10 +160,12 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		_deposit(owner, amount);
 		_setHealthTarget(owner, targetHealthFactorBps);
 	}
+
 	function _deposit(address owner, uint256 amount) private {
 		_requireOpen();
 		require(owner != forkAuthority() && amount > 0, 'Invalid capital deposit');
-		_checkpointOwner(owner);
+		_checkpointAccounting();
+		_settleOwner(owner);
 		Owner storage account = owners[owner].account;
 		if (account.positionId == 0) {
 			account.freeAttoRep += amount;
@@ -172,6 +187,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	function withdrawPrincipal(uint256 amount, address recipient) external nonReentrant {
 		_withdrawPrincipal(msg.sender, amount, recipient);
 	}
+
 	function _withdrawPrincipal(address owner, uint256 amount, address recipient) private {
 		_checkpointAccounting();
 		if (zoltar().getForkTime(universeId()) == 0) _serveRetirement(owners[owner].account.positionId);
@@ -181,26 +197,26 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	function setHealthTarget(uint256 targetHealthFactorBps) external nonReentrant {
 		_changeHealthTarget(msg.sender, targetHealthFactorBps);
 	}
+
 	function _changeHealthTarget(address owner, uint256 targetHealthFactorBps) private {
 		_prepareOwnerOperation(owner);
 		_setHealthTarget(owner, targetHealthFactorBps);
 	}
+
 	/// @dev Keep operation preparation ordered: validate openness, allocate old income,
 	/// then claim the owner's existing position before changing its weights.
 	function _prepareOwnerOperation(address owner) private {
 		_requireOpen();
-		_checkpointOwner(owner);
+		_checkpointAccounting();
+		_settleOwner(owner);
 	}
+
 	/// @dev Also used before takeovers can materialize bids or change weights.
 	function _prepareOpenOperation() private {
 		_requireOpen();
 		_checkpointAccounting();
 	}
-	/// @dev Deposits validate their amount after openness but before this sequence.
-	function _checkpointOwner(address owner) private {
-		_checkpointAccounting();
-		_settleOwner(owner);
-	}
+
 	/// @dev The caller has required an open universe, checkpointed fees, and settled the owner.
 	function _setHealthTarget(address owner, uint256 targetHealthFactorBps) private {
 		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.setHealthTarget, (owner, targetHealthFactorBps)));
@@ -215,10 +231,12 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	function setCommitment(uint256 commitment) external nonReentrant returns (uint96 id) {
 		return _setCommitment(msg.sender, commitment, 0, USE_ACCEPTED_PRICE);
 	}
+
 	/// @notice Raise the commitment under a funded growth report's price floor.
 	function setCommitmentWithReport(uint256 reportId, uint256 commitment) external nonReentrant returns (uint96 id) {
 		return _setCommitment(msg.sender, commitment, reportId, USE_FUNDED_REPORT);
 	}
+
 	function _setCommitment(address owner, uint256 commitment, uint256 reportId, bool useReport) private returns (uint96 id) {
 		_prepareOwnerOperation(owner);
 		id = owners[owner].account.positionId;
@@ -227,8 +245,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		require(!pending || commitment == position.remainingCommitment, 'Retirement pending');
 		if (commitment >= position.commitment) {
 			_requireFresh();
-			return
-				abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.authorize, (owner, commitment, reportId, useReport, position.rep, position.commitment))), (uint96));
+			return _authorizeCommitment(owner, commitment, reportId, useReport, position);
 		}
 		require(!useReport, 'Reports price growth only');
 		require(commitment == 0 || commitment >= minimumCommitmentAttoEth(), 'Commitment below minimum');
@@ -239,6 +256,12 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		_serveRetirement(id);
 	}
 
+	/// @dev Authorization binds the new commitment to the position read after settlement.
+	function _authorizeCommitment(address owner, uint256 commitment, uint256 reportId, bool useReport, SecurityPoolCommitmentIndex.Account memory position) private returns (uint96) {
+		bytes memory operation = abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.authorize, (owner, commitment, reportId, useReport, position.rep, position.commitment));
+		return abi.decode(_invokeLifecycle(operation), (uint96));
+	}
+
 	/// @notice Execute any owner's ready retirement request. Serving only carries out
 	/// the owner's own request and its REP stays with that owner, so anyone may call
 	/// it; an owner cannot keep an ineligible request reserving spare it does not supply.
@@ -246,23 +269,29 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	function serveRetirement(uint96 id) external nonReentrant {
 		_serveOwnerRetirement(id);
 	}
+
 	function _serveOwnerRetirement(uint96 id) private {
 		_prepareOpenOperation();
 		// The auction cohort must be claimed bid by bid, never served as an owner's position.
 		require(id == 0 || id != repairAuctionCohort.positionId, 'Claim an individual repair auction bid');
 		_serveRetirement(id);
 	}
+
 	/// @dev The caller has required an unforked universe.
 	function _serveRetirement(uint96 id) private {
 		if (id == 0 || !isPriceValid()) return;
 		SecurityPoolCommitmentIndex.Retirement memory result = commitmentIndex.retire(conservativePrice, demandAttoEth, id);
 		retirementCashAttoRep += result.rep;
-		// A partial retirement leaves the served position itself as the boundary.
-		if (result.boundaryPositionId != 0) {
-			SecurityPoolCommitmentIndex.Account memory boundary = commitmentIndex.accountOf(id);
-			_replace(id, boundary.rep, boundary.commitment);
-		}
+		// Partial retirement retains all REP. Reprice the smaller commitment immediately.
+		if (result.boundaryPositionId != 0) _repriceAfterRetirement(id);
 		if (result.commitment != 0) emit RetirementServed(result.rep, result.commitment);
+	}
+
+	/// @dev The index changed this leaf's commitment without its health key.
+	/// Finish the update before any other operation can use aggregate capacity.
+	function _repriceAfterRetirement(uint96 id) private {
+		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
+		_replace(id, position.rep, position.commitment);
 	}
 
 	/// @dev All question liabilities enter through this aggregate, after old-time fees.
@@ -305,9 +334,15 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	function checkpoint() external nonReentrant {
 		_checkpointAccounting();
 	}
+
+	/// @dev Complete this sequence before changing underwriting weights.
+	/// 1. Capital sets checkpointing and asks settlement to accrue through price expiry.
+	/// 2. Settlement collects under its custody lock, releases it, then calls
+	///    creditDeferredTimedFees for nonzero income and synchronizeDemand for book cash.
+	/// 3. Back here, vest purchase and resolution streams at the old weights exactly once.
+	/// The recursion flag spans all three steps. Imports have no live weights yet.
 	function _checkpointAccounting() private {
-		if (importing) return;
-		if (checkpointing) return;
+		if (importing || checkpointing) return;
 		checkpointing = true;
 		// The canonical book pauses cash-funded fees at stale-price boundaries.
 		ICapitalSettlementAccounting(settlement()).checkpointCapitalFees(universeId(), uint48(Math.min(effectiveTime(), priceValidUntil)));
@@ -364,6 +399,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	function claimEarnings(address recipient) external nonReentrant {
 		_claimEarnings(msg.sender, recipient);
 	}
+
 	function _claimEarnings(address owner, address recipient) private {
 		_checkpointAccounting();
 		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.claimEarnings, (owner, recipient)));
@@ -381,11 +417,13 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		_prepareOpenOperation();
 		return _takeOver(msg.sender, false, id, commitment, minimumTakeoverReward, maximumOwnRep, bounds);
 	}
+
 	function takeOverRepairAuctionBid(uint256 bidId, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnRep, TakeoverBounds calldata bounds) external nonReentrant returns (uint96 receiverId) {
 		_prepareOpenOperation();
 		uint96 id = _claimRepairAuctionBid(bidId);
 		return _takeOver(msg.sender, false, id, commitment, minimumTakeoverReward, maximumOwnRep, bounds);
 	}
+
 	/// @notice Execute one listed operation as its funding sponsor, authenticated by the feed.
 	/// @dev The feed isolates each attempt. Shared operations receive the owner explicitly.
 	function executeReportOperation(address sponsor, bytes calldata data) external onlyPriceFeed nonReentrant {
@@ -421,6 +459,8 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		}
 	}
 
+	/// @dev Only a feed-authenticated sponsor can omit the epoch. Claim auction
+	/// lots before the takeover so the source is an individual owner position.
 	/// @dev Auction bid IDs use a full word. Direct position IDs must decode as uint96.
 	function _executeReportTakeover(address sponsor, bytes4 selector, bytes calldata arguments) private {
 		_prepareOpenOperation();
@@ -443,8 +483,8 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	/// index requires an existing adverse observation. Its auction remains
 	/// executable at the last accepted valuation after that report expires.
 	function _takeOver(address owner, bool allowUnspecifiedEpoch, uint96 id, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnRep, TakeoverBounds memory bounds) private returns (uint96) {
-		return
-			abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.takeOver, (owner, allowUnspecifiedEpoch, id, commitment, minimumTakeoverReward, maximumOwnRep, bounds))), (uint96));
+		bytes memory operation = abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.takeOver, (owner, allowUnspecifiedEpoch, id, commitment, minimumTakeoverReward, maximumOwnRep, bounds));
+		return abi.decode(_invokeLifecycle(operation), (uint96));
 	}
 
 	/// @notice Freeze weights at the fork once. Returns the pledged backing and commitment that
@@ -462,15 +502,19 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		return
 			abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.exportChoice, (owner))), (ChoicePosition, uint256));
 	}
+
 	function beginForkImport() external onlyForkAuthority {
 		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.beginForkImport, ()));
 	}
+
 	function importChoice(address owner, ChoicePosition calldata position, uint256 target) external onlyForkAuthority {
 		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.importChoice, (owner, position, target)));
 	}
+
 	function finishForkImport(uint256 fundedDemand) external onlyForkAuthority {
 		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.finishForkImport, (fundedDemand)));
 	}
+
 	/// @notice Send the frozen pledged backing to the fork coordinator, which migrates it once.
 	function releaseForkBacking(uint256 backingAttoRep) external onlyForkAuthority {
 		require(frozen, 'Fork backing release unavailable');
@@ -482,16 +526,18 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	function liquidationElapsed(uint96 id) external view returns (uint256) {
 		return commitmentIndex.liquidationElapsed(id);
 	}
+
 	function liquidationPenaltyPaid(uint96 id) external view returns (uint256) {
 		return commitmentIndex.liquidationPenaltyPaid(id);
 	}
+
 	function liquidationStarted(uint96 id) public view returns (uint48 started) {
 		return commitmentIndex.liquidationStarted(id);
 	}
+
 	function _replace(uint96 id, uint256 rep, uint256 commitment) private {
 		uint256 maxPrice = maximumHealthyPriceOf(rep, commitment, securityMultiplierBps());
-		commitmentIndex.replace(id, rep, commitment, maxPrice);
-		if (commitment == 0 || (isPriceValid() && maxPrice >= liquidationPrice)) commitmentIndex.clearLiquidation(id);
+		_replaceAndClear(id, rep, commitment, maxPrice);
 	}
 
 	function _installRepairAuctionCohort(address adapter, uint256 lots, uint256 repPerLot, uint256 commitmentPerLot) private {

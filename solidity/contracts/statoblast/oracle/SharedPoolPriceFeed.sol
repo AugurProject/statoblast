@@ -356,6 +356,34 @@ contract SharedPoolPriceFeed {
 		_completeReport(reportId, amount1, amount2, candidate);
 	}
 
+	/// @dev Acceptance records evidence. Only a newer observation replaces the
+	/// canonical price. A rejected candidate can still use an independent price.
+	enum ReportAction {
+		Reject,
+		UseCanonical,
+		AcceptEqualTime,
+		AdvancePrice
+	}
+
+	struct ReportDecision {
+		ReportAction action;
+		PriceReportRejectionReason reason;
+		uint256 timestamp;
+		uint256 price;
+	}
+
+	function _decideReport(uint256 reportId, uint256 collateral, uint256 rep) private view returns (ReportDecision memory decision) {
+		(decision.reason, decision.timestamp, decision.price) = _validateSettledReport(reportId, collateral, rep);
+		if (decision.reason == PriceReportRejectionReason.None) {
+			decision.action =
+				decision.timestamp > lastSettlementTimestamp ? ReportAction.AdvancePrice : ReportAction.AcceptEqualTime;
+		} else if (_canUseCanonicalPrice(reportId, decision.reason)) {
+			decision.action = ReportAction.UseCanonical;
+		} else {
+			decision.action = ReportAction.Reject;
+		}
+	}
+
 	/// @dev Callback and recovery use identical freshness, funding and operation checks.
 	/// Anyone may choose the settlement block, so a base fee above the report's ceiling
 	/// is never final: when it is the only failed check the report stays pending and
@@ -365,30 +393,36 @@ contract SharedPoolPriceFeed {
 		require(!processingReport, 'Report processing active');
 		// Both callers loaded the candidate just before, with no write in between.
 		require(candidate.outcome == REPORT_PENDING, 'Report already completed');
-		(PriceReportRejectionReason reason, uint256 priceTimestamp, uint256 candidatePrice) = _validateSettledReport(reportId, amount1, amount2);
-		bool accepted = reason == PriceReportRejectionReason.None;
-		bool runOperations = accepted || _canUseCanonicalPrice(reportId, reason);
+		ReportDecision memory decision = _decideReport(reportId, amount1, amount2);
+		bool runOperations = decision.action != ReportAction.Reject;
 		if (runOperations && block.basefee > candidate.maxSettlementBaseFee) {
 			emit PriceReportDeferred(reportId, block.basefee, candidate.maxSettlementBaseFee);
 			return false;
 		}
 		processingReport = true;
-		reports[reportId].outcome = accepted ? REPORT_ACCEPTED : REPORT_REJECTED;
-		if (reportId == pendingReportId) pendingReportId = 0;
-		if (accepted) {
-			// Equal-time reports retain operation authority without replacing shared values.
-			bool canonicalUpdated = priceTimestamp > lastSettlementTimestamp;
-			if (canonicalUpdated) _advanceCanonicalPrice(amount1, amount2, priceTimestamp, candidatePrice);
-			emit PriceReported(reportId, lastPrice, lastSettlementTimestamp);
-			emit PriceCandidateAccepted(reportId, candidatePrice, lastPrice, priceTimestamp, canonicalUpdated);
-		} else {
-			emit PriceReportRejected(reportId, reason, pendingReportId, _pendingReportMaxSettlementBaseFee(), lastPrice, lastSettlementTimestamp);
-		}
+		_recordReport(reportId, amount1, amount2, decision);
 		// Rejection grants no price authority. Independently secured canonical
 		// prices can still satisfy the sponsor's signed operation bounds.
 		if (runOperations) _executeReportOperations(reportId, candidate.sponsor);
 		processingReport = false;
 		return true;
+	}
+
+	/// @dev Publish the terminal outcome before calling capital. Keep the
+	/// processing guard through the last operation, including rejected reports
+	/// that use an existing canonical price.
+	function _recordReport(uint256 reportId, uint256 collateral, uint256 rep, ReportDecision memory decision) private {
+		bool accepted = decision.action == ReportAction.AdvancePrice || decision.action == ReportAction.AcceptEqualTime;
+		reports[reportId].outcome = accepted ? REPORT_ACCEPTED : REPORT_REJECTED;
+		if (reportId == pendingReportId) pendingReportId = 0;
+		if (!accepted) {
+			emit PriceReportRejected(reportId, decision.reason, pendingReportId, _pendingReportMaxSettlementBaseFee(), lastPrice, lastSettlementTimestamp);
+			return;
+		}
+		bool advance = decision.action == ReportAction.AdvancePrice;
+		if (advance) _advanceCanonicalPrice(collateral, rep, decision.timestamp, decision.price);
+		emit PriceReported(reportId, lastPrice, lastSettlementTimestamp);
+		emit PriceCandidateAccepted(reportId, decision.price, lastPrice, decision.timestamp, advance);
 	}
 
 	/// @dev Only these rejection reasons allow an existing fresh price to authorize a batch.

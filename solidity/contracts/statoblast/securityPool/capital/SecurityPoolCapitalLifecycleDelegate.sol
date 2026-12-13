@@ -20,6 +20,8 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 	struct TakeoverPlan {
 		uint256 commitment;
 		uint256 debit;
+		uint256 reward;
+		uint256 freePrincipal;
 		uint256 receiverPrincipalAttoRep;
 		uint256 receiverCommitmentAttoEth;
 		uint256 receiverMaxPrice;
@@ -118,6 +120,7 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 		repToken().safeTransfer(recipient, amount);
 		emit PrincipalWithdrawn(ownerAddress, recipient, amount);
 	}
+
 	/// @dev Pays to a recipient the owner chooses, so a token that refuses the owner
 	/// cannot strand the collateral earnings.
 	function claimEarnings(address ownerAddress, address recipient) external onlyDelegateCall {
@@ -137,59 +140,83 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 		_recordCure(id, result);
 	}
 
+	/// @dev The ledger has checkpointed earnings. The index applies any cure
+	/// and records the penalty before returning a quote. Only after checking
+	/// receiver consent and backing do we transfer the position and reconcile
+	/// free REP. A failed bound reverts the cure and penalty with the transfer.
 	function takeOver(address receiverOwner, bool allowUnspecifiedEpoch, uint96 id, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnRep, TakeoverBounds calldata bounds) external onlyDelegateCall returns (uint96 receiverId) {
 		uint256 multiplier = securityMultiplierBps();
 		uint256 minimumCommitment = minimumCommitmentAttoEth();
 		(
 			SecurityPoolCommitmentIndex.Cure memory cured,
 			SecurityPoolCommitmentIndex.Account memory source,
-			uint256 repaired,
+			uint256 transferredCommitment,
 			uint256 takeoverReward,
-			uint256 debit
-		) = commitmentIndex.takeover(id, repairAuctionCohort.positionId, receiverOwner, commitment, minimumCommitment, demandAttoEth, liquidationPrice, conservativePrice, multiplier, isPriceValid());
+			uint256 sourceDebitAttoRep
+		) = commitmentIndex.takeover({id: id, cohort: repairAuctionCohort.positionId, receiver: receiverOwner, requested: commitment, minimumCommitment: minimumCommitment, demand: demandAttoEth, price: liquidationPrice, repairPrice: conservativePrice, multiplier: multiplier, priceValid: isPriceValid()});
 		require(takeoverReward >= minimumTakeoverReward, 'Takeover reward below minimum');
 		_recordCure(id, cured);
 		// A cure that alone repairs the source leaves nothing to take over.
-		if (repaired == 0) return 0;
-		commitment = repaired;
+		if (transferredCommitment == 0) return 0;
 		ICapitalPriceExposure feed = ICapitalPriceExposure(ISecurityPool(securityPool()).priceFeed(universeId()));
 		require(source.rep <= feed.acceptedRepExposureLimitAttoRep(), 'Accepted report REP exposure exceeded');
 		_settleOwner(receiverOwner);
 		Owner storage receiver = owners[receiverOwner].account;
-		require(acceptedPriceEpoch == bounds.expectedAcceptedPriceEpoch || (bounds.expectedAcceptedPriceEpoch == 0 && allowUnspecifiedEpoch), 'Takeover price epoch changed');
-		require(_target(receiver) == bounds.expectedTargetHealthFactorBps, 'Takeover owner target changed');
-		require(source.batch == bounds.expectedSourceBatch, 'Takeover source cohort changed');
-		receiverId = receiver.positionId;
-		SecurityPoolCommitmentIndex.Account memory existing;
-		if (receiverId != 0) {
-			existing = commitmentIndex.accountOf(receiverId);
-			require(existing.batch == source.batch || existing.batch == 0, 'Receiver retirement differs');
-		}
-		// Any previously idle receiver principal joins its one live position.
-		uint256 receiverFreePrincipalAttoRep = receiver.freeAttoRep;
-		require(receiverFreePrincipalAttoRep <= maximumOwnRep, 'Receiver consent exceeded');
-		uint256 requiredReceiverPrincipalAttoRep = _requiredRep(receiverOwner, existing.commitment + commitment, _target(receiver), multiplier);
-		require(existing.rep + receiverFreePrincipalAttoRep + takeoverReward >= requiredReceiverPrincipalAttoRep, 'Receiver collateral insufficient');
-		require(existing.commitment + commitment >= minimumCommitment, 'Receiver commitment below minimum');
+		SecurityPoolCommitmentIndex.Account memory existing = _checkedReceiver(receiver, source.batch, bounds, allowUnspecifiedEpoch);
 		TakeoverPlan memory plan;
-		plan.commitment = commitment;
-		plan.debit = debit;
-		plan.receiverPrincipalAttoRep = existing.rep + (receiverFreePrincipalAttoRep + takeoverReward);
-		plan.receiverCommitmentAttoEth = existing.commitment + commitment;
-		plan.remainingMaxPrice = maximumHealthyPriceOf(source.rep - debit, source.commitment - commitment, multiplier);
-		require(plan.receiverPrincipalAttoRep <= bounds.maximumOwnerPrincipal, 'Takeover owner principal exceeds limit');
-		require(plan.receiverCommitmentAttoEth <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit');
-		plan.receiverMaxPrice = maximumHealthyPriceOf(plan.receiverPrincipalAttoRep, plan.receiverCommitmentAttoEth, multiplier);
+		plan.commitment = transferredCommitment;
+		plan.debit = sourceDebitAttoRep;
+		plan.reward = takeoverReward;
+		plan.freePrincipal = receiver.freeAttoRep;
+		_checkAndPriceTransfer(plan, source, receiverOwner, existing, maximumOwnRep, multiplier, minimumCommitment, bounds);
 		receiverId = _transferTakeoverPosition(id, receiver, plan, receiverOwner, minimumCommitment);
 		// A fully transferred source has the maximum sentinel price.
 		if (isPriceValid() && plan.remainingMaxPrice >= liquidationPrice) commitmentIndex.clearLiquidation(id);
-		receiver.freeAttoRep -= receiverFreePrincipalAttoRep;
-		totalFreeAttoRep -= receiverFreePrincipalAttoRep;
-		owners[source.owner].account.freeAttoRep += debit - takeoverReward;
-		totalFreeAttoRep += debit - takeoverReward;
-		emit CommitmentTakenOver(id, receiverId, commitment, takeoverReward);
+		_reconcilePrincipal(receiver, source.owner, plan);
+		emit CommitmentTakenOver(id, receiverId, plan.commitment, plan.reward);
 	}
 
+	/// @dev Price both post-transfer positions before the first index write
+	/// that moves commitment. A receiver pledges all idle REP plus the reward.
+	function _checkAndPriceTransfer(TakeoverPlan memory plan, SecurityPoolCommitmentIndex.Account memory source, address receiverOwner, SecurityPoolCommitmentIndex.Account memory existing, uint256 maximumOwnRep, uint256 multiplier, uint256 minimumCommitment, TakeoverBounds calldata bounds) private view {
+		require(plan.freePrincipal <= maximumOwnRep, 'Receiver consent exceeded');
+		plan.receiverCommitmentAttoEth = existing.commitment + plan.commitment;
+		uint256 required = _requiredRep(receiverOwner, plan.receiverCommitmentAttoEth, _target(owners[receiverOwner].account), multiplier);
+		plan.receiverPrincipalAttoRep = existing.rep + plan.freePrincipal + plan.reward;
+		require(plan.receiverPrincipalAttoRep >= required, 'Receiver collateral insufficient');
+		require(plan.receiverCommitmentAttoEth >= minimumCommitment, 'Receiver commitment below minimum');
+		plan.remainingMaxPrice = maximumHealthyPriceOf(source.rep - plan.debit, source.commitment - plan.commitment, multiplier);
+		require(plan.receiverPrincipalAttoRep <= bounds.maximumOwnerPrincipal, 'Takeover owner principal exceeds limit');
+		require(plan.receiverCommitmentAttoEth <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit');
+		plan.receiverMaxPrice = maximumHealthyPriceOf(plan.receiverPrincipalAttoRep, plan.receiverCommitmentAttoEth, multiplier);
+	}
+
+	/// @dev The source debit funds the reward. A full exit returns the excess
+	/// to the source owner. Only idle principal enters or leaves totalFreeAttoRep.
+	function _reconcilePrincipal(Owner storage receiver, address sourceOwner, TakeoverPlan memory plan) private {
+		receiver.freeAttoRep -= plan.freePrincipal;
+		totalFreeAttoRep -= plan.freePrincipal;
+		uint256 returnedPrincipalAttoRep = plan.debit - plan.reward;
+		owners[sourceOwner].account.freeAttoRep += returnedPrincipalAttoRep;
+		totalFreeAttoRep += returnedPrincipalAttoRep;
+	}
+
+	/// @dev Check the signed assumptions against the settled receiver and the
+	/// source cohort after curing. Only sponsored operations can omit the epoch.
+	function _checkedReceiver(Owner storage receiver, uint96 sourceBatch, TakeoverBounds calldata bounds, bool allowUnspecifiedEpoch) private view returns (SecurityPoolCommitmentIndex.Account memory existing) {
+		require(acceptedPriceEpoch == bounds.expectedAcceptedPriceEpoch || (bounds.expectedAcceptedPriceEpoch == 0 && allowUnspecifiedEpoch), 'Takeover price epoch changed');
+		require(_target(receiver) == bounds.expectedTargetHealthFactorBps, 'Takeover owner target changed');
+		require(sourceBatch == bounds.expectedSourceBatch, 'Takeover source cohort changed');
+		uint96 receiverId = receiver.positionId;
+		if (receiverId != 0) {
+			existing = commitmentIndex.accountOf(receiverId);
+			require(existing.batch == sourceBatch || existing.batch == 0, 'Receiver retirement differs');
+		}
+	}
+
+	/// @dev The split or merge debits the full source amount. Immediately replace
+	/// the receiver's backing with its prior REP, idle principal and reward.
+	/// The caller credits any excess debit back to the source as free principal.
 	function _transferTakeoverPosition(uint96 id, Owner storage receiver, TakeoverPlan memory plan, address receiverOwner, uint256 minimumCommitment) private returns (uint96 receiverId) {
 		receiverId = receiver.positionId;
 		if (receiverId == 0) {
@@ -217,12 +244,14 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 		owners[owner].exported = true;
 		target = _target(account);
 	}
+
 	/// @dev The index accepts imports only on a fresh index, before any position
 	/// or earlier import, and opens and seals them together with `importing`.
 	function beginForkImport() external onlyDelegateCall {
 		importing = true;
 		commitmentIndex.initCohorts(1, 2);
 	}
+
 	function importChoice(address owner, ChoicePosition calldata position, uint256 target) external onlyDelegateCall {
 		require(importing && target >= SecurityPoolUtils.BPS_DENOMINATOR, 'Fork import unavailable');
 		Owner storage account = owners[owner].account;
@@ -232,6 +261,7 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 		uint96 id = commitmentIndex.importPosition(owner, position.rep, position.commitment, maximumHealthyPriceOf(position.rep, position.commitment, securityMultiplierBps()), position.batch, position.remainingCommitment, position.retirementOrder);
 		account.positionId = id;
 	}
+
 	function finishForkImport(uint256 fundedDemand) external onlyDelegateCall {
 		(uint256 pledged, ) = commitmentIndex.totals();
 		require(repToken().balanceOf(address(this)) >= pledged + totalFreeAttoRep + retirementCashAttoRep, 'Fork principal unfunded');
@@ -240,19 +270,14 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 		demandAttoEth = fundedDemand;
 		if (isPriceValid()) commitmentIndex.observeHealthy(liquidationPrice);
 	}
+
 	function _recordCure(uint96 id, SecurityPoolCommitmentIndex.Cure memory result) private {
 		if (result.removed == 0) return;
 		owners[result.owner].account.freeAttoRep += result.freedRep;
 		totalFreeAttoRep += result.freedRep;
 		emit CommitmentCured(id, result.removed);
 	}
-	/// @dev As in the ledger's `_replace`, a stale price cannot reset distress: only a fresh price
-	/// or an empty commitment clears the liquidation, so a takeover receiver healthy only at a
-	/// stale price keeps its liquidation clock (#1877).
-	function _replaceAndClear(uint96 id, uint256 rep, uint256 commitment, uint256 maxPrice) private {
-		commitmentIndex.replace(id, rep, commitment, maxPrice);
-		if (commitment == 0 || (isPriceValid() && maxPrice >= liquidationPrice)) commitmentIndex.clearLiquidation(id);
-	}
+
 	function _requiredRep(address ownerAddress, uint256 commitment, uint256 health, uint256 multiplier) private view returns (uint256) {
 		return requiredRepOf(commitment, ownerConservativePrice(ownerAddress), multiplier, health);
 	}

@@ -31,7 +31,11 @@ interface ISecurityPoolReporterIdentity {
 	function questionLedger() external view returns (IQuestionLedger);
 }
 
-/// @notice Shared REP custody and aggregate settlement with personal vault commitments.
+/// @notice Coordinates question admission, pricing and the pool's per-universe modules.
+/// @dev Capital holds underwriting REP and the index tracks each owner's commitment.
+/// Settlement holds collateral and its book prices question claims. Reporter REP stays
+/// in a separate ledger. The fork coordinator freezes these ledgers before migration
+/// and uses a repair auction when a child needs additional collateral.
 contract SecurityPool is ISecurityPool {
 	using SafeERC20Ops for IERC20;
 	using SecurityPoolBindings for SecurityPoolBindings.Field;
@@ -48,6 +52,7 @@ contract SecurityPool is ISecurityPool {
 		address forks;
 		address repairAuction;
 	}
+
 	/// @dev The factory that created the implementation; it is the only caller that may initialize a clone.
 	ISecurityPoolFactory public immutable factory;
 	Zoltar public immutable zoltar;
@@ -105,36 +110,47 @@ contract SecurityPool is ISecurityPool {
 	function collateralToken() public view returns (IERC20) {
 		return IERC20(SecurityPoolBindings.Field.CollateralToken.boundAddress());
 	}
+
 	function minimumReportCollateral() external view returns (uint256) {
 		return SecurityPoolBindings.Field.MinimumReportCollateral.word();
 	}
+
 	function originUniverseId() public view returns (uint248) {
 		return uint248(SecurityPoolBindings.Field.UniverseId.word());
 	}
+
 	function statoblastSecurityMultiplierBps() public view returns (uint256) {
 		return SecurityPoolBindings.Field.SecurityMultiplierBps.word();
 	}
+
 	function initialReportPriorityFeeAttoEthPerGas() public view returns (uint256) {
 		return SecurityPoolBindings.Field.ReportPriorityFeeAttoEthPerGas.word();
 	}
+
 	function questionAdmissionPolicy() public view returns (ISecurityPoolQuestionAdmissionPolicy) {
 		return ISecurityPoolQuestionAdmissionPolicy(SecurityPoolBindings.Field.QuestionAdmissionPolicy.boundAddress());
 	}
+
 	function annualFeeBps() external view returns (uint256) {
 		return SecurityPoolBindings.Field.AnnualFeeBps.word();
 	}
+
 	function minimumPurchaseFeeAttoEth() external view returns (uint256) {
 		return SecurityPoolBindings.Field.MinimumPurchaseFeeAttoEth.word();
 	}
+
 	function minimumCommitmentAttoEth() public view returns (uint256) {
 		return SecurityPoolBindings.Field.MinimumCommitmentAttoEth.word();
 	}
+
 	function minimumOutcomeRate() external view returns (uint256) {
 		return SecurityPoolBindings.Field.MinimumOutcomeRate.word();
 	}
+
 	function purchaseFeePeriod() public view returns (uint48) {
 		return uint48(SecurityPoolBindings.Field.PurchaseFeePeriod.word());
 	}
+
 	function resolutionFeePeriod() public view returns (uint48) {
 		return uint48(SecurityPoolBindings.Field.ResolutionFeePeriod.word());
 	}
@@ -210,21 +226,26 @@ contract SecurityPool is ISecurityPool {
 		_;
 		entered = false;
 	}
+
 	modifier onlySettlement() {
 		require(msg.sender == address(settlement), 'Only security pool settlement');
 		_;
 	}
+
 	modifier onlyForkController() {
 		require(msg.sender == address(forkController), 'Only fork coordinator');
 		_;
 	}
+
 	function questionCount() external view returns (uint256) {
 		return questions.length;
 	}
+
 	function getQuestions(uint256 start, uint256 count) external view returns (uint256[] memory page) {
 		require(start <= questions.length, 'Invalid question page');
 		return Pagination.questionPage(questions, start, count);
 	}
+
 	/// @notice This pool's canonical ledger of `questionId` in `universeId`, from the factory's registry.
 	function getQuestionLedger(uint256 questionId, uint248 universeId) public view returns (IQuestionLedger pool) {
 		pool = factory.getQuestionLedger(address(this), questionId, universeId);
@@ -232,28 +253,34 @@ contract SecurityPool is ISecurityPool {
 		require(address(factory.getQuestionLedger(address(this), questionId, originUniverseId())) != address(0), 'Question not registered');
 		revert('Question pool unavailable');
 	}
+
 	function priceFeed(uint248 universeId) external view returns (address) {
 		return factory.sharedPriceFeeds(address(this), universeId);
 	}
+
 	function oracleExposure(uint248 universeId) external view returns (uint256) {
 		(, uint256 commitment, ) = capitalLedger[universeId].totals();
 		(uint256 repairAuctionCommitment, ) = forkController.repairAuctionExposure(universeId);
 		return Math.max(Math.max(commitment, repairAuctionCommitment), capitalLedger[universeId].demandAttoEth());
 	}
+
 	function oracleRepExposure(uint248 universeId) external view returns (uint256 rep) {
 		(, rep) = forkController.repairAuctionExposure(universeId);
 		(uint256 pledged, , ) = capitalLedger[universeId].totals();
 		rep += pledged;
 	}
+
 	function prepareForkChild(uint248 parent, uint256 outcome) external onlyForkController {
 		uint248 child = zoltar.ensureChild(parent, outcome);
 		require(address(capitalLedger[child]) == address(0), 'Child already prepared');
 		_createCapital(child).beginForkImport();
 	}
+
 	function activateForkChild(uint248 child) external onlyForkController {
 		factory.ensurePriceFeed(address(this), child);
 		if (zoltar.getForkTime(child) == 0 && capitalLedger[child].isPriceValid()) settlement.activateFees(child);
 	}
+
 	function addQuestion(uint256 questionId) public returns (IQuestionLedger pool) {
 		_requireAdmitted(questionId);
 		uint248 origin = originUniverseId();
@@ -265,15 +292,18 @@ contract SecurityPool is ISecurityPool {
 		_registerPool(pool, origin, questionId);
 		emit QuestionRegistered(questionId, pool);
 	}
+
 	function _requireAdmitted(uint256 questionId) private view {
 		require(questionAdmissionPolicy().isQuestionAllowed(address(this), originUniverseId(), questionId), 'Question rejected by admission policy');
 	}
+
 	/// @dev `pool` is the unregistered canonical ledger of `questionId` in `universeId`, created in this
 	/// transaction. Settlement registers it before its first synchronization.
 	function _registerPool(IQuestionLedger pool, uint248 universeId, uint256 questionId) private {
 		settlement.registerQuestion(address(pool), universeId, questionId);
 		pool.initializeSettlement();
 	}
+
 	function registerChildQuestionLedger(IQuestionLedger pool) external {
 		uint248 universeId = pool.universeId();
 		forkController.ensureReady(universeId);
@@ -281,19 +311,23 @@ contract SecurityPool is ISecurityPool {
 		require(address(getQuestionLedger(questionId, universeId)) == address(pool), 'Pool is not canonical');
 		if (!_isRegistered(address(pool))) _registerPool(pool, universeId, questionId);
 	}
+
 	/// @dev Settlement's question registry holds exactly the ledgers `_registerPool` registered.
 	function _isRegistered(address pool) private view returns (bool registered) {
 		(, , registered) = settlement.questions(pool);
 	}
+
 	function _pool(address caller) private view returns (IQuestionLedger pool) {
 		require(_isRegistered(caller), 'Unknown question callback');
 		return IQuestionLedger(payable(caller));
 	}
+
 	function createCompleteSet(uint248 universeId, uint256 questionId, uint256 mintAttoEth, address recipient, uint256 minimumShares, uint256 maximumFee) external nonReentrant returns (uint256) {
 		(uint256 minted, uint256 fee) = settlement.mintCompleteSets(msg.sender, universeId, questionId, mintAttoEth, recipient, minimumShares, maximumFee);
 		emit CompleteSetsFunded(universeId, questionId, recipient, mintAttoEth, minted, fee);
 		return minted;
 	}
+
 	function prepareCompleteSetMint(uint248 universeId, uint256 questionId) external onlySettlement returns (IQuestionLedger pool) {
 		forkController.ensureReady(universeId);
 		bool origin = universeId == originUniverseId();
@@ -309,6 +343,7 @@ contract SecurityPool is ISecurityPool {
 		require(address(pool.escalationGame()) == game, 'Reporter game is not canonical');
 		reporters.registerGame(pool.universeId(), pool.questionId(), game);
 	}
+
 	function onQuestionFinalityChanged(uint48 finalAfter) external {
 		IQuestionLedger pool = ISecurityPoolReporterIdentity(msg.sender).questionLedger();
 		_pool(address(pool));
@@ -320,6 +355,7 @@ contract SecurityPool is ISecurityPool {
 		IQuestionLedger pool = _pool(msg.sender);
 		forkController.freeze(pool.universeId());
 	}
+
 	/// @dev `payer` funds any fork admission shortfall; only the canonical forker supplies it, as its own caller.
 	function forkWithReporterQuestion(IQuestionLedger pool, address payer) external {
 		_pool(address(pool));
@@ -328,6 +364,7 @@ contract SecurityPool is ISecurityPool {
 		uint248 universeId = pool.universeId();
 		reporters.triggerFork(universeId, pool.questionId(), payer);
 	}
+
 	function _createCapital(uint248 universeId) private returns (SecurityPoolCapitalLedger capital) {
 		address rep = address(zoltar.getRepToken(universeId));
 		require(rep != address(0), 'Capital REP unavailable');
