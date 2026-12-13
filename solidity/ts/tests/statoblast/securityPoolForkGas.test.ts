@@ -1,0 +1,92 @@
+import { describe, expect, test } from 'bun:test'
+import type { Hash } from '@zoltar/core-shared/evm/ethereum'
+import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
+import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
+import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
+import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
+import { statoblast_questions_QuestionLedger_QuestionLedger as ledger, statoblast_tokens_ShareToken_ShareToken as shares } from '../../types/contractArtifact'
+import { createE2E, YES } from '../auditE2EHarness'
+import { collateralBalance } from './burnEvidence'
+import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+
+// Send with explicit limits so storage refunds cannot hide an unaffordable transaction.
+// Compare the same generation across populations to isolate unrelated question work.
+describe('Security pool fork and exit gas', () => {
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
+	const chain = createE2E(fixture)
+	const measure = async (questions: number) => {
+		const { base, securityPool } = fixture
+		const owner = fixture.owner()
+		const trader = fixture.other()
+		const controller = await chain.coordinator()
+		const parent = fixture.poolFor(base.questionId)
+		await fixture.prepare()
+		await fixture.mint(3n * unit)
+		for (let i = 1; i < questions; i++) {
+			const question = { ...base.questionData, title: `Funded sibling ${i}` }
+			await createQuestion(owner, question, base.outcomes)
+			const id = getQuestionId(question, base.outcomes)
+			await fixture.register(id)
+			await fixture.mint(unit, id)
+		}
+		const gas = async (hash: Promise<Hash>) => (await owner.getTransactionReceipt({ hash: await hash })).gasUsed
+		const samples = []
+		let source = base.genesisUniverse
+		let pool = parent.questionLedger
+		// A separate wallet supplies the next two native forks, leaving all
+		// pool backing and the trader's claim intact.
+		const threshold = await owner.readContract({ ...chain.zoltar(), functionName: 'getForkThresholdAttoRep', args: [source] })
+		await base.mockWindow.setTime(base.questionData.endTime + 1n)
+		for (let generation = 0; generation < 3; generation++) {
+			await chain.forkOn(chain.account(generation === 0 ? 6 : 5), source, await chain.unrelatedQuestion(`Gas generation ${generation}`))
+			const child = getChildUniverseId(source, YES)
+			const choose = await gas(writeContractAndWait(owner, () => owner.writeContract({ ...controller, functionName: 'choose', args: [source, BigInt(YES)], gas: 4_300_000n })))
+			if (generation < 2) await chain.migrateWalletRep(chain.account(5), source, BigInt(2 - generation) * threshold, [YES])
+			const schedule = await owner.readContract({ ...controller, functionName: 'getForkSchedule', args: [source] })
+			await base.mockWindow.setTime(schedule.choiceDeadline)
+			const start = await gas(writeContractAndWait(owner, () => owner.writeContract({ ...controller, functionName: 'startBranch', args: [source, BigInt(YES)], gas: 650_000n })))
+			await base.mockWindow.setTime(schedule.activationDeadline)
+			const activate = await gas(writeContractAndWait(owner, () => owner.writeContract({ ...controller, functionName: 'finalizeBranch', args: [child], gas: 2_000_000n })))
+			const materialize = await gas(writeContractAndWait(trader, () => trader.writeContract({ ...chain.forker(), functionName: 'materialize', args: [pool, child, true], gas: 3_000_000n })))
+			pool = await chain.poolOf(base.questionId, child)
+			let migrate = 0n
+			for (const outcome of [0n, 1n, 2n]) {
+				const used = await gas(writeContractAndWait(trader, () => trader.writeContract({ abi: shares.abi, address: parent.shareToken, functionName: 'migrate', args: [source * 256n + outcome, [BigInt(YES)]], gas: 500_000n })))
+				if (used > migrate) migrate = used
+			}
+			const cash = () => collateralBalance(owner, securityPool, trader.account.address)
+			const before = await cash()
+			const redeem = await gas(writeContractAndWait(trader, () => trader.writeContract({ abi: ledger.abi, address: pool, functionName: 'redeemCompleteSet', args: [unit], gas: 3_000_000n })))
+			expect((await cash()) - before).toBe(unit)
+			samples.push({ choose, start, activate, materialize, migrate, redeem })
+			source = child
+		}
+		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ questions, samples })
+		return samples
+	}
+
+	test('one holder can migrate and redeem through three forks with 1, 64 or 128 funded questions', async () => {
+		const baseline = await fixture.base.mockWindow.anvilSnapshot()
+		const small = await measure(1)
+		await fixture.base.mockWindow.anvilRevert(baseline)
+		const second = await fixture.base.mockWindow.anvilSnapshot()
+		const medium = await measure(64)
+		await fixture.base.mockWindow.anvilRevert(second)
+		const large = await measure(128)
+		for (const [generation, sample] of large.entries()) {
+			const reference = small[generation]
+			const midpoint = medium[generation]
+			if (!reference || !midpoint) throw new Error('Missing fork gas baseline')
+			for (const step of ['choose', 'start', 'activate', 'materialize', 'migrate', 'redeem'] as const) {
+				// Materialization and redemption update persistent question trees, while
+				// the shared branch operations copy roots without visiting each question.
+				const indexed = step === 'materialize' || step === 'redeem'
+				const label = `generation ${generation + 1} ${step}`
+				const allowance = indexed ? 850_000n : 200_000n
+				expect(midpoint[step], label).toBeLessThan(reference[step] + allowance)
+				expect(sample[step], label).toBeLessThan(reference[step] + allowance)
+				expect(sample[step], label).toBeLessThan(midpoint[step] + (indexed ? 300_000n : 75_000n))
+			}
+		}
+	})
+})
