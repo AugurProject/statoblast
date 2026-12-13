@@ -140,8 +140,11 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		_deposit(msg.sender, amount);
 	}
 	function depositAndSetHealthTarget(uint256 amount, uint256 targetHealthFactorBps) external nonReentrant {
-		_deposit(msg.sender, amount);
-		_setHealthTarget(msg.sender, targetHealthFactorBps);
+		_depositAndSetHealthTarget(msg.sender, amount, targetHealthFactorBps);
+	}
+	function _depositAndSetHealthTarget(address owner, uint256 amount, uint256 targetHealthFactorBps) private {
+		_deposit(owner, amount);
+		_setHealthTarget(owner, targetHealthFactorBps);
 	}
 	function _deposit(address owner, uint256 amount) private {
 		_requireOpen();
@@ -393,8 +396,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 			_deposit(sponsor, abi.decode(arguments, (uint256)));
 		} else if (selector == this.depositAndSetHealthTarget.selector) {
 			(uint256 amount, uint256 target) = abi.decode(arguments, (uint256, uint256));
-			_deposit(sponsor, amount);
-			_setHealthTarget(sponsor, target);
+			_depositAndSetHealthTarget(sponsor, amount, target);
 		} else if (selector == this.withdrawPrincipal.selector) {
 			(uint256 amount, address recipient) = abi.decode(arguments, (uint256, address));
 			_withdrawPrincipal(sponsor, amount, recipient);
@@ -412,23 +414,28 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		} else if (selector == this.claimRepairAuctionBids.selector) {
 			_claimRepairAuctionBids(abi.decode(arguments, (uint256[])));
 		} else if (selector == this.takeOverWithBounds.selector || selector == this.takeOverRepairAuctionBid.selector) {
-			_prepareOpenOperation();
-			uint96 id;
-			uint256 commitment;
-			uint256 reward;
-			uint256 ownRep;
-			TakeoverBounds memory bounds;
-			if (selector == this.takeOverRepairAuctionBid.selector) {
-				uint256 bidId;
-				(bidId, commitment, reward, ownRep, bounds) = abi.decode(arguments, (uint256, uint256, uint256, uint256, TakeoverBounds));
-				id = _claimRepairAuctionBid(bidId);
-			} else {
-				(id, commitment, reward, ownRep, bounds) = abi.decode(arguments, (uint96, uint256, uint256, uint256, TakeoverBounds));
-			}
-			_takeOver(sponsor, true, id, commitment, reward, ownRep, bounds);
+			_executeReportTakeover(sponsor, selector, arguments);
 		} else {
 			revert('Not a report operation');
 		}
+	}
+
+	/// @dev Auction bid IDs use a full word. Direct position IDs must decode as uint96.
+	function _executeReportTakeover(address sponsor, bytes4 selector, bytes calldata arguments) private {
+		_prepareOpenOperation();
+		uint96 id;
+		uint256 commitment;
+		uint256 reward;
+		uint256 ownRep;
+		TakeoverBounds memory bounds;
+		if (selector == this.takeOverRepairAuctionBid.selector) {
+			uint256 bidId;
+			(bidId, commitment, reward, ownRep, bounds) = abi.decode(arguments, (uint256, uint256, uint256, uint256, TakeoverBounds));
+			id = _claimRepairAuctionBid(bidId);
+		} else {
+			(id, commitment, reward, ownRep, bounds) = abi.decode(arguments, (uint96, uint256, uint256, uint256, TakeoverBounds));
+		}
+		_takeOver(sponsor, true, id, commitment, reward, ownRep, bounds);
 	}
 
 	/// @dev The caller has required an open universe and checkpointed fees. The
