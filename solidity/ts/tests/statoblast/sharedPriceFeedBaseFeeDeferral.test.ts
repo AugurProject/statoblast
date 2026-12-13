@@ -93,6 +93,12 @@ describe('Statoblast: shared price feed defers settlements above the report base
 		const [price, epoch] = await sponsor.readContract(proof)
 		expect(price).toBeGreaterThan(unit)
 		expect(epoch).toBe(await sponsor.readContract({ ...feed, functionName: 'acceptedEpoch' }))
+		const preview = { ...proof, functionName: 'previewReportAuthorization' } as const
+		expect(await sponsor.readContract({ ...preview, gasPrice: ceiling })).toMatchObject({ status: 6n, maxSettlementBaseFee: ceiling })
+		await setNextBlockBaseFee(ceiling + 1n)
+		await fixture.base.mockWindow.request({ method: 'evm_mine', params: [] })
+		expect(await sponsor.readContract({ ...preview, gasPrice: ceiling + 1n })).toMatchObject({ status: 3n, observation: { conservativePrice: price } })
+		await expect(sponsor.readContract({ ...proof, gasPrice: ceiling + 1n })).rejects.toThrow('Report base fee limit exceeded')
 	})
 
 	test('a third-party settlement one attoETH per gas above the ceiling leaves the report pending and its funding released', async () => {
