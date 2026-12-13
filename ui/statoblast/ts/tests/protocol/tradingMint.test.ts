@@ -72,7 +72,7 @@ void describe('complete-set mint submission', () => {
 const securityPool = getAddress('0x00000000000000000000000000000000000000b1')
 const securityPoolMintAbi = parseAbi(['function createCompleteSet(uint248 universeId,uint256 questionId,uint256 mintEth,address recipient,uint256 minimumShares,uint256 maximumFee)'])
 
-test.each(['winning shares', 'complete sets'] as const)('%s redemption allows the collateral estimate to fall without payout floor arguments', async operation => {
+test.each(['winning shares', 'complete sets'] as const)('%s redemption limits fee drift and expires after 20 minutes', async operation => {
 	const unit = 10n ** 18n
 	let review: TransactionRequestPreview | undefined
 	let plan: readonly TransactionPlanStep[] = []
@@ -83,9 +83,9 @@ test.each(['winning shares', 'complete sets'] as const)('%s redemption allows th
 	const send = mock((request: MockSentTransaction) => {
 		expect(request.to).toBe(pool)
 		if (request.data === undefined) throw new Error('Missing redemption calldata')
-		expect(decodeFunctionData({ abi: parseAbi(['function redeemShares()', 'function redeemCompleteSet(uint256)']), data: request.data })).toEqual({
+		expect(decodeFunctionData({ abi: parseAbi(['function redeemShares(uint256,uint256)', 'function redeemCompleteSet(uint256,uint256,uint256)']), data: request.data })).toEqual({
 			functionName: operation === 'winning shares' ? 'redeemShares' : 'redeemCompleteSet',
-			args: operation === 'winning shares' ? [] : [unit],
+			args: operation === 'winning shares' ? [unit - unit / 200n, 1300n] : [unit, unit - unit / 200n, 1300n],
 		})
 	})
 	const pinned: (bigint | undefined)[] = []
@@ -139,10 +139,11 @@ test.each(['winning shares', 'complete sets'] as const)('%s redemption allows th
 	expect(identityReads).toBe(5)
 	expect(pinned.slice(operation === 'winning shares' ? -3 : -2)).toEqual(operation === 'winning shares' ? [100n, 100n, 100n] : [100n, 100n])
 	expect(step.readReviewRows()).toContainEqual({ label: 'No shares', value: operation === 'winning shares' ? '3 → 0' : '3 → 2' })
-	expect(step.readReviewRows().some(row => row.label.startsWith('Minimum'))).toBe(false)
-	quotedCash = 0n
+	expect(step.readReviewRows()).toContainEqual({ label: 'Minimum collateral received', value: '0.995\u00a0WETH' })
+	quotedCash = unit - unit / 200n
 	await expect(step.validateBeforeSubmit()).resolves.toBeUndefined()
-	expect(step.readReviewRows()).toContainEqual({ label: 'Estimated collateral received', value: '0\u00a0WETH', allowValueChange: true })
+	quotedCash -= 1n
+	await expect(step.validateBeforeSubmit()).rejects.toThrow('Changed since you reviewed')
 	quotedCash = unit
 	expect(step.readReviewRows().some(row => row.label.includes('REP'))).toBe(false)
 	if (operation === 'winning shares') {
@@ -150,9 +151,9 @@ test.each(['winning shares', 'complete sets'] as const)('%s redemption allows th
 		await expect(step.validateBeforeSubmit()).rejects.toThrow('Changed since you reviewed')
 		if (step.refreshReviewData === undefined) throw new Error('Missing winning-share review refresh')
 		const data = await step.refreshReviewData()
-		expect(decodeFunctionData({ abi: parseAbi(['function redeemShares()']), data }).args).toEqual([])
+		expect(decodeFunctionData({ abi: parseAbi(['function redeemShares(uint256,uint256)']), data }).args).toEqual([unit - unit / 200n, 1300n])
 		if (step.readReviewArgs === undefined) throw new Error('Missing refreshed redemption argument reader')
-		expect(step.readReviewArgs(data)).toEqual([])
+		expect(step.readReviewArgs(data)).toEqual([unit - unit / 200n, 1300n])
 		await step.validateBeforeSubmit()
 		expect(identityReads).toBe(5)
 		expect(step.readReviewRows()).toContainEqual({ label: 'No shares', value: '4 → 0' })
@@ -164,7 +165,7 @@ test('complete-set redemption refreshes all three share balances and its payout 
 	const base = mintClient(() => undefined, 1n, 100n)
 	let plan: readonly TransactionPlanStep[] = []
 	let holdings = [unit, 2n * unit, 3n * unit]
-	let cash = 2n * unit
+	let cash = unit
 	const client = {
 		...base,
 		readContract: createReadContractStub(async request => {
@@ -188,6 +189,7 @@ test('complete-set redemption refreshes all three share balances and its payout 
 		['Yes shares', '2 → 1'],
 		['No shares', '3 → 2'],
 		['Invalid shares', '1 → 0'],
+		['Minimum collateral received', '0.995\u00a0WETH'],
 		['Estimated collateral received', '1\u00a0WETH'],
 	])
 	holdings = [unit, 0n, 3n * unit]

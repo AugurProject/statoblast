@@ -1,3 +1,4 @@
+import { statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact } from '../../../contractArtifact.js'
 import { fork as transactionCopy } from '../../../copy/securityPoolTransactions.js'
 import { useSignal } from '@preact/signals'
 import { useEffect, useMemo, useRef } from 'preact/hooks'
@@ -9,6 +10,7 @@ import {
 	buildSecurityPoolForkFinalizeRequest,
 	buildSecurityPoolForkRecoveryRequest,
 	buildSecurityPoolRecoveryRightsTransferRequest,
+	loadSecurityPoolCapitalSnapshot,
 	loadSecurityPoolForkSnapshot,
 	loadSecurityPoolUnclaimedRepairAuctionBids,
 	buildSecurityPoolAuctionClaimAllRequest,
@@ -260,11 +262,11 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 			claimBidsReason = getErrorMessage(error, copy.claimBidsFirst)
 		}
 	}
-	const run = (action: string, title: string, reason: string | undefined, build: (selected: SecurityPoolForkSnapshot) => SecurityPoolTransaction, check?: (latest: SecurityPoolForkSnapshot, client: ReadClient) => Promise<readonly ReviewRow[] | void>) =>
-		actions.runSecurityPoolAction(action, title, () => {
+	const run = (action: string, title: string, reason: string | undefined, build: (selected: SecurityPoolForkSnapshot) => SecurityPoolTransaction | Promise<SecurityPoolTransaction>, check?: (latest: SecurityPoolForkSnapshot, client: ReadClient) => Promise<readonly ReviewRow[] | void>) =>
+		actions.runSecurityPoolAction(action, title, async () => {
 			if (reason !== undefined || state === undefined) throw new Error(reason ?? transactionCopy.stateUnavailable)
 			const selected = state
-			const request = build(selected)
+			const request = await build(selected)
 			let reviewRows: readonly ReviewRow[] = []
 			return {
 				...request,
@@ -366,11 +368,15 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 				'chooseSecurityPoolFork',
 				transactionCopy.commitBranch,
 				chooseReason,
-				selected => {
+				async selected => {
 					const outcomeLabel = current?.outcome?.outcomeLabel
 					if (selected.branch === undefined || outcomeLabel === undefined) throw new Error(transactionCopy.selectBranch)
+					const source =
+						securityPool?.universeId === selected.universeId ? securityPool : await loadSecurityPoolCapitalSnapshot({ client: securityPoolReadClient(createConnectedReadClient()), securityPool: selected.securityPool, owner: selected.owner, universeId: selected.universeId, blockNumber: selected.blockNumber })
+					const position = source.positions.find(item => item.rep > 0n && item.commitment > 0n)
+					if (position === undefined) throw new Error(transactionCopy.choiceUnavailable)
 					return {
-						...buildSecurityPoolForkChoiceRequest({ ...base(selected), outcomeIndex: selected.branch.outcomeIndex }),
+						...buildSecurityPoolForkChoiceRequest({ ...base(selected), outcomeIndex: selected.branch.outcomeIndex, position, deadline: selected.choiceDeadline }),
 						reviewDescription: copy.choiceReview(outcomeLabel),
 					}
 				},
@@ -460,10 +466,13 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 				'recoverSecurityPoolSource',
 				copy.recover,
 				recoverReason,
-				selected => {
+				async selected => {
 					if (questionId === undefined || shares === undefined) throw new Error(recoveryCopy.enterRecoveryAmount)
+					const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
+					const deadline = selected.timestamp + 1200n
+					const { result: minimumCash } = await client.simulateContract({ abi: forkArtifact.abi, address: selected.controller, account: selected.owner, functionName: 'recoverUnchosenCash', args: [selected.universeId, questionId, shares, 0n, deadline], blockNumber: selected.blockNumber })
 					return {
-						...buildSecurityPoolForkRecoveryRequest({ ...base(selected), questionId, shares }),
+						...buildSecurityPoolForkRecoveryRequest({ ...base(selected), questionId, shares, minimumCash, deadline }),
 						reviewDescription: recoveryCopy.reviewRecoveryClaim(formatUnits(shares, securityPool?.collateral.decimals ?? 18), formatQuestionIdHex(questionId)),
 					}
 				},

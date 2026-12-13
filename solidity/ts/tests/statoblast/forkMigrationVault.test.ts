@@ -1,4 +1,4 @@
-import { readOwnerCollateral } from '../../testSupport/capitalLens'
+import { writeForkChoice, readOwnerCollateral } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -10,7 +10,7 @@ import {
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
 } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
-import { DAY } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { addRepToMigrationBalance, splitMigrationRep, forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress, getZoltarNonDecisionThreshold } from '../../testSupport/simulator/utils/contracts/zoltar'
@@ -51,7 +51,7 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 		const owner = fixture.owner()
 		const { choice, branch } = await trigger(own)
 		await fixture.base.mockWindow.setTime(choice - 2n)
-		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'choose', args: [fixture.base.genesisUniverse, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, branch.address, fixture.base.genesisUniverse, 1n))
 		expect((await owner.getBlock()).timestamp).toBe(choice - 1n)
 		expect([...(await owner.readContract({ ...branch, functionName: 'choices', args: [fixture.base.genesisUniverse, owner.account.address] }))]).toEqual([1n, true])
 		const child = getChildUniverseId(fixture.base.genesisUniverse, 1)
@@ -59,7 +59,7 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 		const before = await readOwnerCollateral(owner, capital, owner.account.address)
 		for (const offset of [0n, 1n]) {
 			await fixture.base.mockWindow.setTime(choice + offset)
-			await expect(fixture.other().simulateContract({ ...branch, functionName: 'choose', args: [fixture.base.genesisUniverse, 2n] })).rejects.toThrow('Fork choice window closed')
+			await expect(fixture.other().simulateContract({ ...branch, functionName: 'choose', args: [fixture.base.genesisUniverse, 2n, 0n, 0n, MAX_UINT256] })).rejects.toThrow('Fork choice window closed')
 		}
 		expect(await readOwnerCollateral(owner, capital, owner.account.address)).toEqual(before)
 	})
@@ -67,7 +67,7 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 	test.each([false, true])('shared branch activation uses fixed phase boundaries (own: %s)', async own => {
 		const owner = fixture.owner()
 		const { choice, recap, branch } = await trigger(own)
-		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'choose', args: [fixture.base.genesisUniverse, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, branch.address, fixture.base.genesisUniverse, 1n))
 		const child = getChildUniverseId(fixture.base.genesisUniverse, 1)
 		await fixture.base.mockWindow.setTime(choice - 1n)
 		await expect(owner.simulateContract({ ...branch, functionName: 'startBranch', args: [fixture.base.genesisUniverse, 1n] })).rejects.toThrow('Fork choices still open')
@@ -85,7 +85,7 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 	test.each([false, true])('question materialization stays available long after shared migration (own: %s)', async own => {
 		const owner = fixture.owner()
 		const { recap, branch } = await trigger(own)
-		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'choose', args: [fixture.base.genesisUniverse, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, branch.address, fixture.base.genesisUniverse, 1n))
 		const child = getChildUniverseId(fixture.base.genesisUniverse, 1)
 		await fixture.base.mockWindow.setTime(recap)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'startBranch', args: [fixture.base.genesisUniverse, 1n] }))
@@ -117,7 +117,7 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 		await addRepToMigrationBalance(owner, fixture.base.genesisUniverse, 1_000_000n * unit)
 		await splitMigrationRep(owner, fixture.base.genesisUniverse, 1_000_000n * unit, [1n])
 		const branch = await controller()
-		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'choose', args: [fixture.base.genesisUniverse, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, branch.address, fixture.base.genesisUniverse, 1n))
 		const child = getChildUniverseId(fixture.base.genesisUniverse, 1)
 		const firstForkTime = (await getUniverseData(owner, fixture.base.genesisUniverse)).forkTime
 		await fixture.base.mockWindow.setTime(firstForkTime + 63n * DAY)

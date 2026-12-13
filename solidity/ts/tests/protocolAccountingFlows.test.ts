@@ -6,7 +6,7 @@ import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import { balanceOfShares } from '../testSupport/simulator/utils/contracts/statoblast'
 import { takeoverRequest } from '../testSupport/simulator/utils/contracts/takeover'
-import { DAY } from '../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../testSupport/simulator/utils/constants'
 import {
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streams,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capital,
@@ -145,7 +145,7 @@ for (const annualBps of [375n, 2300n])
 					await verifyCash()
 				}
 				const redeem = async (amount: bigint) => {
-					await writeContractAndWait(trader, () => trader.writeContract({ abi: ledger.abi, address: questionLedger, functionName: 'redeemCompleteSet', args: [amount] }))
+					await writeContractAndWait(trader, () => trader.writeContract({ abi: ledger.abi, address: questionLedger, functionName: 'redeemCompleteSet', args: [amount, 0n, MAX_UINT256] }))
 					await sync()
 					amm.redeem(trader.account.address, amount)
 					model.redeem(root, q, amount)
@@ -217,7 +217,7 @@ for (const annualBps of [375n, 2300n])
 				await checkpoint()
 				expect(model.holdingFees()).toBe(frozen)
 				await redeem(3n * unit + 7n)
-				await writeContractAndWait(trader, () => trader.writeContract({ abi: ledger.abi, address: fixture.poolFor(otherQuestion).questionLedger, functionName: 'redeemCompleteSet', args: [7n * unit + 11n] }))
+				await writeContractAndWait(trader, () => trader.writeContract({ abi: ledger.abi, address: fixture.poolFor(otherQuestion).questionLedger, functionName: 'redeemCompleteSet', args: [7n * unit + 11n, 0n, MAX_UINT256] }))
 				model.redeem(root, otherQuestion, 7n * unit + 11n)
 				await verifyCash()
 				await mockWindow.advanceTime(DAY)

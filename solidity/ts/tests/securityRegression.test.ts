@@ -1,3 +1,4 @@
+import { writeForkChoice } from '../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { encodeAbiParameters, encodeDeployData, getCreate2Address, keccak256, parseAbi, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -67,7 +68,7 @@ describe('security pool security regression coverage', () => {
 		await approveToken(fixture.owner(), getRepTokenAddress(fixture.base.genesisUniverse), getZoltarAddress())
 		await forkUniverse(fixture.owner(), fixture.base.genesisUniverse, getQuestionId(scalar, []))
 		const forks = { abi: forkArtifact.abi, address: await fixture.owner().readContract({ ...securityPool(), functionName: 'forkController' }) }
-		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...forks, functionName: 'choose', args: [fixture.base.genesisUniverse, outcome] }))
+		await writeContractAndWait(fixture.owner(), () => writeForkChoice(fixture.owner(), forks.address, fixture.base.genesisUniverse, outcome))
 		await fixture.base.mockWindow.advanceTime(63n * DAY)
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...forks, functionName: 'startBranch', args: [fixture.base.genesisUniverse, outcome] }))
 		const child = getChildUniverseId(fixture.base.genesisUniverse, outcome)

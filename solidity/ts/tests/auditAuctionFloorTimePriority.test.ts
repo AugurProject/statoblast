@@ -3,7 +3,7 @@ import { encodeDeployData, type Address } from '@zoltar/core-shared/evm/ethereum
 import { deployContract } from '../testSupport/deployContract'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, type WriteClient, writeContractAndWait } from '../testSupport/simulator/utils/clients'
-import { DAY, TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY, TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { addressString } from '../testSupport/simulator/utils/bigint'
 import { statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact, test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact, test_statoblast_RepairAuctionTestHarness_RepairAuctionTestHarness as harnessArtifact } from '../types/contractArtifact'
 
@@ -51,7 +51,7 @@ describe('audit: collateral repair auction equal-limit bids fill in submission o
 		}
 		const bid = async (bidder: WriteClient, lots: bigint) => {
 			await fund(bidder, lots)
-			await writeContractAndWait(bidder, () => bidder.writeContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [lots, FLOOR] }))
+			await writeContractAndWait(bidder, () => bidder.writeContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [lots, FLOOR, MAX_UINT256, MAX_UINT256] }))
 			return await client.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'bidCount' })
 		}
 		const finalize = async () => {
@@ -75,7 +75,7 @@ describe('audit: collateral repair auction equal-limit bids fill in submission o
 		const { auction, fund, bid, finalize, filled } = await startAuction()
 		const first = await bid(honest, TARGET)
 		await fund(attacker, 10_000n)
-		await expect(attacker.simulateContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [10_000n, FLOOR] })).rejects.toThrow('Better bids already exclude this bid')
+		await expect(attacker.simulateContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [10_000n, FLOOR, MAX_UINT256, MAX_UINT256] })).rejects.toThrow('Better bids already exclude this bid')
 		await finalize()
 		expect(await filled(first)).toBe(TARGET)
 	})

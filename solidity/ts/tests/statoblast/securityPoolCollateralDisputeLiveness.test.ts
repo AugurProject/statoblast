@@ -1,3 +1,4 @@
+import { writeForkChoice } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { encodeDeployData } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -196,7 +197,7 @@ describe('collateral-independent outcome disputes', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ ...token, functionName: 'setPaused', args: [true] }))
 		const forks = { abi: forkArtifact.abi, address: await owner.readContract({ ...target, functionName: 'forkController' }) }
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forks, functionName: 'freeze', args: [fixture.base.genesisUniverse] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...forks, functionName: 'choose', args: [fixture.base.genesisUniverse, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, forks.address, fixture.base.genesisUniverse, 1n))
 		const [outcome, chosen] = await owner.readContract({ ...forks, functionName: 'choices', args: [fixture.base.genesisUniverse, owner.account.address] })
 		expect(outcome).toBe(1n)
 		expect(chosen).toBe(true)

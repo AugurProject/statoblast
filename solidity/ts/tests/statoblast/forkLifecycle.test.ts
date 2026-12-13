@@ -1,3 +1,4 @@
+import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
 import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { loadSecurityPoolForkSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
@@ -36,7 +37,7 @@ describe('Security pool fork schedules and incoming branch stages', () => {
 		await expect(owner.simulateContract({ ...coordinator, functionName: 'startBranch', args: [root, 1n] })).rejects.toThrow('Fork choices still open')
 		await chain.mock().setTime(choice)
 		expect((await snapshot()).phase).toBe('recapitalizing')
-		await expect(owner.simulateContract({ ...coordinator, functionName: 'choose', args: [root, 1n] })).rejects.toThrow('Fork choice window closed')
+		await expect(owner.simulateContract({ ...coordinator, functionName: 'choose', args: [root, 1n, 0n, 0n, MAX_UINT256] })).rejects.toThrow('Fork choice window closed')
 		await chain.startBranch(root, YES)
 		await chain.startBranch(root, NO)
 		expect((await status(no)).repairAuction).not.toBe(zeroAddress)

@@ -1,3 +1,4 @@
+import { writeForkChoice } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import {
@@ -8,7 +9,7 @@ import {
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
 	statoblast_tokens_ShareToken_ShareToken as shareArtifact,
 } from '../../types/contractArtifact'
-import { DAY } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { approveToken, getChildUniverseId, getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
@@ -73,7 +74,7 @@ describe('Statoblast: reject materializing a question that finalized before an u
 		const forkTime = (await getUniverseData(owner, base.genesisUniverse)).forkTime
 		expect(forkTime).toBeGreaterThan(end)
 		const c = await coordinator()
-		await writeContractAndWait(owner, () => owner.writeContract({ ...c, functionName: 'choose', args: [base.genesisUniverse, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, c.address, base.genesisUniverse, 1n))
 		const child = getChildUniverseId(base.genesisUniverse, 1)
 		await base.mockWindow.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...c, functionName: 'startBranch', args: [base.genesisUniverse, 1n] }))
@@ -85,7 +86,7 @@ describe('Statoblast: reject materializing a question that finalized before an u
 		}
 
 		await expect(trader.simulateContract({ ...shares(), functionName: 'migrate', args: [base.genesisUniverse * 256n + 1n, [1n]] })).rejects.toThrow('ShareToken question finalized before fork')
-		await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: sourcePool(), functionName: 'redeemShares', args: [] }))
+		await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: sourcePool(), functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 		const rep = getRepTokenAddress(base.genesisUniverse)
 		const repBefore = await getERC20Balance(owner, rep, owner.account.address)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: sourcePool(), functionName: 'withdrawFromEscalationGame', args: [1, [0n]] }))

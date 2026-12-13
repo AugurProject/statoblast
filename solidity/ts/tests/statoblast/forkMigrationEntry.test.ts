@@ -1,4 +1,4 @@
-import { readOwnerCollateral } from '../../testSupport/capitalLens'
+import { writeForkChoice, readOwnerCollateral } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { decodeEventLog, encodeDeployData, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -74,7 +74,7 @@ describe('Statoblast: shared security pool fork entry', () => {
 		}
 		expect(stateEvents).toEqual([1n])
 		const game = await owner.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'escalationGame' })
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: controller, functionName: 'choose', args: [universe, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, controller, universe, 1n))
 		expect((await owner.readContract({ abi: forkArtifact.abi, address: controller, functionName: 'forks', args: [universe] }))[0]).toBe(1_000n * unit)
 		const reporterBacking = await owner.readContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'balanceOfGame', args: [game] })
 		if (own) {

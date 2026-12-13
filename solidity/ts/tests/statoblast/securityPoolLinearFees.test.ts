@@ -1,3 +1,4 @@
+import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { loadCompleteSetRedemptionQuote } from '../../../../ui/statoblastShared/ts/protocol/redemptionQuote.js'
 import { describe, expect, test } from 'bun:test'
 import {
@@ -196,7 +197,7 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		expect(await fixture.owner().readContract({ ...capital(), functionName: 'demandAttoEth' })).toBe(demand)
 	})
 
-	test('#1633 native redemption accepts accrued holding fees without a collateral minimum', async () => {
+	test('#1633 native redemption accepts accrued holding fees with an explicit zero minimum', async () => {
 		await fixture.prepare()
 		const client = fixture.other()
 		await fixture.mint(100n * unit)
@@ -216,7 +217,7 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		const token = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
 		const before = await getERC20Balance(client, token, client.account.address)
 		await fixture.base.mockWindow.anvilRevert(saved)
-		await writeContractAndWait(client, () => client.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'redeemCompleteSet', args: [shares] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'redeemCompleteSet', args: [shares, 0n, MAX_UINT256] }))
 		expect((await client.getBlock()).timestamp).toBe(executionTime)
 		expect((await getERC20Balance(client, token, client.account.address)) - before).toBe(quote.cash)
 	})

@@ -70,8 +70,12 @@ export async function simulateSettlement(
 		return { blockNumber, blockHash, operation, market: simulation.feeMarket, amount, deadline, slippageBps, expectedAttoEth: simulation.result, minimumAttoEth: minimumAfterSlippage(simulation.result, slippageBps) }
 	}
 	if (operation === 'redeem-winning-shares') {
-		const { blockNumber, blockHash } = await stableSimulation(client, async block => await client.simulateContract({ abi: questionLedgerAbi, address: market.pool, functionName: 'redeemShares', account, args: [], blockNumber: block.blockNumber }))
-		return { blockNumber, blockHash, operation, market }
+		const expiry = parameters.deadline ?? { validityMinutes: parameters.validityMinutes ?? 20n }
+		const { blockNumber, blockHash, deadline, result } = await simulateWithDeadline(client, expiry, async (block, until) => {
+			const simulation = await client.simulateContract({ abi: questionLedgerAbi, address: market.pool, functionName: 'redeemShares', account, args: [0n, until], blockNumber: block.blockNumber })
+			return simulation.result
+		})
+		return { blockNumber, blockHash, operation, market, deadline, minimumAttoEth: result }
 	}
 	if (parameters.sourceOutcome === undefined || parameters.targetOutcomeIndexes === undefined) throw new Error('Select a share and at least one child universe')
 	const sourceOutcome = parameters.sourceOutcome

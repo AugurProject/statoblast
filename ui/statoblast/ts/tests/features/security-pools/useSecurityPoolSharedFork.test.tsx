@@ -1,3 +1,5 @@
+import { testDouble } from '@zoltar/ui-core-shared/tests/testUtils/testDouble.js'
+import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
 import { SecurityPoolSharedFork } from '@zoltar/ui-statoblast-shared/features/security-pools/components/SecurityPoolSharedFork.js'
 import * as forkCopy from '@zoltar/ui-statoblast-shared/copy/securityPoolSharedFork.js'
@@ -27,8 +29,9 @@ async function setup(overrides: Parameters<typeof capitalSnapshot>[0] = {}, extr
 	let ready = false
 	let forkReadError: Error | undefined
 	let readDelay = 0
-	const client = source.client.extend(() =>
-		createMockReadClient(async request => {
+	const client = source.client.extend(() => ({
+		simulateContract: testDouble<ReadClient['simulateContract']>(async () => ({ result: 2n * unit })),
+		...createMockReadClient(async request => {
 			expectForkCoordinatorDeadlineRead(request)
 			if (request.functionName === 'getForkSchedule' && forkReadError !== undefined) throw forkReadError
 			if (readDelay > 0 && (request.functionName === 'getForkSchedule' || request.functionName === 'getChildUniverseId')) await Bun.sleep(readDelay)
@@ -56,7 +59,7 @@ async function setup(overrides: Parameters<typeof capitalSnapshot>[0] = {}, extr
 			if (request.functionName in values) return values[request.functionName]
 			return source.client.readContract(request)
 		}),
-	)
+	}))
 	installActiveEnvironmentForTesting({ ...source.backend, createReadClient: () => client })
 	const requests: SecurityPoolTransaction[] = []
 	const opened: bigint[] = []
@@ -255,7 +258,7 @@ test('one irreversible choice has an explicit review and rechecks the strict nat
 	const request = requests[0]
 	if (request === undefined) throw new Error('Choice request missing')
 	expect(request.to).toBe(modules.fork)
-	expect(decodeFunctionData({ abi: parseAbi(['function choose(uint248 source,uint256 outcome)']), data: request.data })).toEqual({ functionName: 'choose', args: [0n, 1n] })
+	expect(decodeFunctionData({ abi: parseAbi(['function choose(uint248 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)']), data: request.data })).toEqual({ functionName: 'choose', args: [0n, 1n, 30n * unit, 10n * unit, 2_000n] })
 	expect(request.reviewDescription).toContain('This choice is irreversible.')
 	source.setSnapshot({ ...snapshot, timestamp: 2_000n })
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('no longer available')
@@ -615,7 +618,7 @@ test('received recovery sets can be redeemed independently of source balances an
 	await act(() => hook.state().recover())
 	const request = requests[0]
 	if (request === undefined) throw new Error('Recovery request missing')
-	expect(decodeFunctionData({ abi: parseAbi(['function recoverUnchosenCash(uint248 source,uint256 questionId,uint256 shares) returns (uint256)']), data: request.data })).toEqual({ functionName: 'recoverUnchosenCash', args: [0n, 7n, 3n * unit] })
+	expect(decodeFunctionData({ abi: parseAbi(['function recoverUnchosenCash(uint248 source,uint256 questionId,uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)']), data: request.data })).toEqual({ functionName: 'recoverUnchosenCash', args: [0n, 7n, 3n * unit, 2n * unit, 3_200n] })
 	expect(request.reviewDescription).toContain('Received recovery rights are consumed first')
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.()).toEqual([{ label: 'Available recovery sets', value: '3 → 0' }])
@@ -650,7 +653,7 @@ test('the first owner can record a choice for a fresh branch in one transaction'
 	const choose = requests[0]
 	if (choose === undefined) throw new Error('Choice request missing')
 	expect(requests).toHaveLength(1)
-	expect(decodeFunctionData({ abi: parseAbi(['function choose(uint248 source,uint256 outcome)']), data: choose.data })).toEqual({ functionName: 'choose', args: [0n, 1n] })
+	expect(decodeFunctionData({ abi: parseAbi(['function choose(uint248 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)']), data: choose.data })).toEqual({ functionName: 'choose', args: [0n, 1n, 30n * unit, 10n * unit, 2_000n] })
 	await expect(choose.validateBeforeSubmit?.()).resolves.toBeUndefined()
 	setChosen(true)
 	await expect(choose.validateBeforeSubmit?.()).rejects.toThrow('Fork choice is no longer available')

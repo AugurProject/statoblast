@@ -1,10 +1,11 @@
 import type { OperatorSettings } from '#config/settings'
 import type { CapitalInstruction, SecurityPoolInstruction } from '#config/security-pool-instructions'
 import type { SecurityPoolExecutionContext } from './security-pool-execution-snapshot.ts'
-import { erc20Abi, zoltarAbi, securityPoolCapitalLedgerAbi as capitalAbi, securityPoolForkCoordinatorAbi as forkAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, zoltarAbi, securityPoolCapitalLedgerAbi as capitalAbi } from '@zoltar/bot-shared/contracts/abi'
 import { encodeFunctionData, type Address, type Hex } from '@zoltar/bot-shared/ethereum'
 import {
 	buildSecurityPoolAuctionBidRequest,
+	buildSecurityPoolForkChoiceRequest,
 	quoteSecurityPoolAuctionBid,
 	buildSecurityPoolAuctionRefundRequest,
 	buildSecurityPoolCapitalClaimEarningsRequest,
@@ -62,7 +63,9 @@ async function forkChoiceRequest(context: Context, owner: Address, outcome: bigi
 		return { disposition: 'retry', reason: 'Claim repair auction bids before choosing; the auction has not settled every unclaimed bid yet' }
 	}
 	const controller = await client.readContract({ address: snapshot.capitalLedger, abi: capitalAbi, functionName: 'forkAuthority', blockNumber })
-	return { completes: true, request: { account: owner, to: controller, value: 0n, data: encodeFunctionData({ abi: forkAbi, functionName: 'choose', args: [selection.universeId, outcome] }) } }
+	const position = snapshot.positions.find(item => item.owner === owner && item.commitment > 0n)
+	if (position === undefined) throw new SecurityPoolOpportunityExpired('No pledged fork position')
+	return { completes: true, request: buildSecurityPoolForkChoiceRequest({ owner, controller, universeId: selection.universeId, outcomeIndex: outcome, position, deadline: snapshot.timestamp + 1200n }) }
 }
 
 /** Claim the listed bids of the operator; anyone may claim, but this signer claims only its own bids. */
