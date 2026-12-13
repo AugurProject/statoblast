@@ -128,6 +128,7 @@ test.each(['winning shares', 'complete sets'] as const)('%s redemption limits fe
 	else await redeemCompleteSetInQuestionLedger(client, pool, unit)
 	expect(pinned).toEqual(operation === 'winning shares' ? [99n, 99n, 99n] : [99n])
 	expect(review?.reviewDescription).toMatch(/1\sWETH/)
+	expect(review?.reviewDescription).toMatch(/0[.,]5% for fees and expires after 20 minutes/)
 	expect(review?.reviewDescription).not.toContain('REP')
 	expect(send).toHaveBeenCalledTimes(1)
 	expect(identityReads).toBe(5)
