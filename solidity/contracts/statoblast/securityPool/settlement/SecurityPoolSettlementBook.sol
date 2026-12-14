@@ -479,34 +479,51 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		return _freezeMatured(bookId, book, securityPoolTimestamp, true);
 	}
 
-	/// @notice Value at the last checkpoint. A sealed source still reports its
-	/// active value for accounting, even though only its frozen claims can pay out.
-	function quoteRedemption(uint64 bookId, uint256 questionId, uint256 outcomeShares) public view returns (uint256 cashAttoEth, uint256 unitsBurned) {
-		Book storage book = _book(bookId);
-		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
-		if (frozenBookId != 0) return _quoteFrozen(bookId, frozenBookId, state, outcomeShares);
-		bool mature = !book.isSealed && _isMature(book, state.finalAfter, book.securityPoolTimestamp);
-		return SettlementMath.quoteRedemption(_backing(bookId, book), state, outcomeShares, mature);
+	// The API distinguishes accounting value from proceeds available in this book.
+	// Only the latter advances time and rejects active claims in sealed sources.
+	enum QuoteMode {
+		CheckpointValue,
+		PayableProceeds
 	}
 
-	/// @notice Executable collateral proceeds after fees through the supplied redemption clock.
+	struct RedemptionClock {
+		QuoteMode mode;
+		uint48 finalityTime;
+		uint48 feeThrough;
+	}
+
+	/// @notice Value at the last checkpoint, including active claims in sealed sources.
+	function quoteRedemption(uint64 bookId, uint256 questionId, uint256 outcomeShares) public view returns (uint256 cashAttoEth, uint256 unitsBurned) {
+		uint48 checkpoint = _book(bookId).securityPoolTimestamp;
+		return _quoteRedemption(bookId, questionId, outcomeShares, RedemptionClock(QuoteMode.CheckpointValue, checkpoint, checkpoint));
+	}
+
+	/// @notice Payable proceeds assuming fees run through the redemption time.
 	function quoteRedemptionAt(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) external view returns (uint256, uint256) {
 		return quoteRedemptionThrough(bookId, questionId, outcomeShares, securityPoolTimestamp, securityPoolTimestamp);
 	}
 
-	/// @notice Project fees only through the effective capital price checkpoint, retaining the current finality clock.
-	/// @dev Maturity uses securityPoolTimestamp. Only the fee projection is limited by feeThrough.
+	/// @notice Payable proceeds with fees capped by price validity. Both inputs use pool time.
 	function quoteRedemptionThrough(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp, uint48 feeThrough) public view returns (uint256, uint256) {
-		Book storage book = _book(bookId);
+		return _quoteRedemption(bookId, questionId, outcomeShares, RedemptionClock(QuoteMode.PayableProceeds, securityPoolTimestamp, feeThrough));
+	}
+
+	/// @dev Frozen claims use their own reserve regardless of clock or seal.
+	/// Active claims use the book checkpoint or a forward projection of that same basket.
+	function _quoteRedemption(uint64 bookId, uint256 questionId, uint256 shares, RedemptionClock memory clock) private view returns (uint256 cash, uint256 wholeUnitsBurned) {
 		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
-		if (frozenBookId != 0) return _quoteFrozen(bookId, frozenBookId, state, outcomeShares);
-		if (book.isSealed) return (0, 0);
-		_validateClock(book, securityPoolTimestamp);
-		uint48 feeCutoff = uint48(Math.max(book.securityPoolTimestamp, Math.min(securityPoolTimestamp, feeThrough)));
+		if (frozenBookId != 0) return _quoteFrozen(bookId, frozenBookId, state, shares);
+
+		Book storage book = books[bookId];
 		SettlementMath.Backing memory backing = _backing(bookId, book);
-		_projectFees(book, backing, state, feeCutoff);
-		return
-			SettlementMath.quoteRedemption(backing, state, outcomeShares, _isMature(book, state.finalAfter, securityPoolTimestamp));
+		if (clock.mode == QuoteMode.PayableProceeds) {
+			if (book.isSealed) return (0, 0);
+			_validateClock(book, clock.finalityTime);
+			uint48 cutoff = uint48(Math.max(book.securityPoolTimestamp, Math.min(clock.finalityTime, clock.feeThrough)));
+			_projectFees(book, backing, state, cutoff);
+		}
+		bool mature = !book.isSealed && _isMature(book, state.finalAfter, clock.finalityTime);
+		return SettlementMath.quoteRedemption(backing, state, shares, mature);
 	}
 
 	/// @dev Project only the interval after the last checkpoint. The historical

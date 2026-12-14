@@ -637,6 +637,11 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 					const wantCash = frozen === undefined ? cashFor(expected.cash, expected.units, want.units, expected.remainder) : frozenCash(frozen)
 					const wantUnits = frozen !== undefined && frozen.source !== bookId ? 0n : want.units
 					if (quoteCash !== wantCash || quoteUnits !== ceilDiv(wantUnits, UNIT_SCALE)) return `${label}: quoteRedemption (${quoteCash}, ${quoteUnits}) != model (${wantCash}, ${wantUnits})`
+					// At the checkpoint the quotes agree except for sealed active claims.
+					// Frozen reserves belonging to this source remain payable after sealing.
+					const [payableCash, payableUnits] = await client.readContract({ ...target, functionName: 'quoteRedemptionAt', args: [BigInt(bookId), BigInt(id), want.supply, expected.ts] })
+					const blocked = expected.isSealed && frozen === undefined
+					if (payableCash !== (blocked ? 0n : wantCash) || payableUnits !== (blocked ? 0n : ceilDiv(wantUnits, UNIT_SCALE))) return `${label}: payable quote (${payableCash}, ${payableUnits}) disagrees with source reserve ownership`
 				}
 				if (quotes) {
 					// Would sealing at `cutoff` copy this question to children as a live liability?
@@ -695,6 +700,18 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 			// before the transaction changes the book. A failed preview must never count
 			// as an expected redemption revert.
 			const preview = outcome.ok && op.k === 'redeem' ? await client.readContract({ ...target, functionName: 'quoteRedemptionAt', args: [BigInt(op.b), BigInt(op.q), op.shares, op.ts] }) : undefined
+			// A stale price stops fees partway through the interval. Independently
+			// simulate pausing there and then burning at the original finality time.
+			if (outcome.ok && op.k === 'redeem' && book !== undefined && !book.isSealed && op.ts > book.ts) {
+				const cutoff = book.ts + Math.floor((op.ts - book.ts) / 2)
+				const paused = cloneModel(model)
+				const pause = apply(paused, { k: 'enable', b: op.b, on: false, ts: cutoff }, blockTime)
+				if (!pause.ok) return `unexpected model pause failure: ${pause.why}${context()}`
+				const burn = apply(paused, op, blockTime)
+				if (!burn.ok) return `unexpected paused model burn failure: ${burn.why}${context()}`
+				const [cash, units] = await client.readContract({ ...target, functionName: 'quoteRedemptionThrough', args: [BigInt(op.b), BigInt(op.q), op.shares, op.ts, cutoff] })
+				if (cash !== burn.paid || units !== burn.wholeUnitsBurned) return `capped quote (${cash}, ${units}) != paused model (${burn.paid}, ${burn.wholeUnitsBurned}) at ${cutoff}${context()}`
+			}
 			const result = await send(op)
 			if (outcome.ok && result.reverted !== undefined) return `UNEXPECTED REVERT (model: must succeed) at ${show(op)}: ${result.reverted}${context()}`
 			if (!outcome.ok && result.reverted === undefined) return `UNEXPECTED SUCCESS (model: must revert, ${outcome.why}) at ${show(op)}${context()}`

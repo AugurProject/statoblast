@@ -4,6 +4,19 @@ Start at [Settlement](settlement/SecurityPoolSettlement.sol) for token transfers
 
 ## Trace a redemption
 
+The indentation shows nested calls. Brackets show where settlement takes the custody lock. The outer operation lock spans the entire sequence.
+
+```text
+Question ledger burns shares
+└─ Settlement.redeemQuestionSettlement
+   ├─ Capital.checkpoint
+   │  └─ Settlement.checkpointCapitalFees
+   │     ├─ [Book accrues fees → settlement records debt]
+   │     └─ Capital credits old weights → synchronizes demand
+   ├─ [Book redeems → settlement snapshots → collateral transfer]
+   └─ Capital credits remaining fees → synchronizes demand
+```
+
 1. The registered question ledger burns shares and calls `redeemQuestionSettlement`. Settlement holds the operation lock through payment and demand synchronization.
 2. Capital checkpoints the **old** underwriting weights. Its `checkpointCapitalFees` callback can enter settlement here. Under the custody lock, `_checkpointBook` collects fee escrow into the universe's deferred debt. After releasing that lock, settlement credits fees before reducing demand. A stale price splits the checkpoint at expiry.
 3. Under the custody lock, `_redeem` calls the book, records a snapshot and sends collateral. The book charges any remaining eligible interval, identifies the paying basket below and reduces the question's supply, principal and rate. A failed transfer reverts the entire transaction, including the original burn.
