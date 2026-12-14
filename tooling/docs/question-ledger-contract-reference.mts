@@ -125,14 +125,14 @@ export const questionLedgerContractReference: ContractReference = {
 		{
 			call: '`refreshSecurityPoolFees()`',
 			caller: 'Anyone',
-			effect: 'Refreshes the question linear stream and settlement mirrors.',
+			effect: 'Refreshes the linear fee stream and copies settlement values from the central book.',
 			declarations: [
 				{
 					name: 'refreshSecurityPoolFees',
 				},
 			],
 			preconditions: 'The security pool has registered the ledger.',
-			signals: 'Relevant share, reporting or central accounting events; no standalone vault accounting.',
+			signals: '`QuestionAccountingCheckpoint` with reason Accrual only if settlement collateral, share supply or settlement time changes.',
 		},
 		{
 			call: '`burnEscalationWinnerHaircut(amountAttoRep)`',
@@ -198,7 +198,7 @@ export const questionLedgerContractReference: ContractReference = {
 			],
 			preconditions:
 				'No inherited fixed outcome and universe unforked (`Forked`); question ledger operational (`Pool inactive`); without a game, the question has ended (`Question active`); the game is ordinary or a resumed continuation without a fixed outcome, its provisional resolution is `None`, the outcome is not `None`, the requested amount is at least the start bond, and the preview accepts a positive amount within the remaining threshold room, which may be one attoREP short to avoid a tie or below the start bond when it fills the threshold (`Invalid deposit preview`); the caller balance and allowance to this question ledger cover the accepted REP.',
-			signals: '`EscalationGameSet` when the game is created, then REP `Transfer`, `DepositOnOutcome`, `EscalationSurplusBurned` when the ordinary minimum increases, and `NonDecisionReached` when the deposit reaches non-decision.',
+			signals: '`EscalationGameSet` when the game is created, then REP `Transfer`, `DepositOnOutcome`, `EscalationSurplusBurned` when the ordinary minimum increases, and `NonDecisionReached` when the deposit reaches non-decision. The fee refresh emits `QuestionAccountingCheckpoint` if ledger accounting changes.',
 		},
 		{
 			call: '`withdrawFromEscalationGame(outcome, depositIndexes)`',
@@ -273,7 +273,7 @@ export const questionLedgerContractReference: ContractReference = {
 				'Makes a prepared child ledger operational and, when it has a continuation game, resumes that game from the shared child branch activation timestamp, then refreshes security pool fee accounting. Until then, a child with a continuation game is not operational, which blocks complete-set minting and wallet reporting.',
 			preconditions:
 				'The forker activates only a prepared child ledger that has never been operational, once, after its inherited carry is installed and its game is registered as the reporter source; an origin ledger or an activated child, even after its universe forks, reverts with `Ledger already activated`. Resumption requires funded central reporter custody.',
-			signals: '`SystemStateSet` with Operational; `ForkContinuationResumed` from a resumed game; central checkpoints and stream replacement when applicable',
+			signals: '`SystemStateSet` with Operational and `ForkContinuationResumed` for a resumed game. The fee refresh emits `QuestionAccountingCheckpoint` if ledger accounting changes. Central checkpoints and stream replacement apply when needed.',
 		},
 	],
 }

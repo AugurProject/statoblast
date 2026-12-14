@@ -222,7 +222,15 @@ contract QuestionLedger {
 
 	/// @notice Refreshes the security pool's linear fee stream after a reporting change.
 	function refreshSecurityPoolFees() public {
+		uint256 previousCollateral = settlementCollateralAttoEth;
+		uint256 previousSupply = shareTokenSupplyAttoShares;
+		uint256 previousTime = lastSettlementSecurityPoolTime;
 		_synchronizeSettlement(true);
+		if (
+			settlementCollateralAttoEth != previousCollateral ||
+			shareTokenSupplyAttoShares != previousSupply ||
+			lastSettlementSecurityPoolTime != previousTime
+		) _emitAccountingCheckpoint(AccountingReason.Accrual);
 	}
 
 	function _synchronizeSettlement(bool refresh) private {
