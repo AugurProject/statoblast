@@ -258,21 +258,24 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	function _weightedQuestion(uint64 bookId, uint256 questionId) private view returns (WeightedQuestion memory state, uint64 frozenBookId) {
 		Book storage book = _book(bookId);
 		StoredQuestionState storage stored = questionStates[uint64(questionMap.get(book.questionRoot, questionId))];
-		state = _materializeFees(book, stored.question);
-		frozenBookId = _frozenBookId(book, stored);
+		return (_materializeFees(book, stored.question), _frozenBookId(book, stored));
 	}
 
 	/// @notice Whether sealing at the fork clock preserves this question as a live source liability.
 	function hasLiveForkRecoveryRight(uint64 bookId, uint256 questionId, uint48 forkTimestamp) external view returns (bool) {
+		(uint256 supply, ) = forkRecoveryTerms(bookId, questionId, forkTimestamp);
+		return supply != 0;
+	}
+
+	/// @dev Only live source shares participate. Their units can be zero, so supply determines eligibility.
+	function forkRecoveryTerms(uint64 bookId, uint256 questionId, uint48 forkTimestamp) public view returns (uint256 supply, uint256 units) {
 		Book storage book = _book(bookId);
 		(WeightedQuestion memory state, uint64 frozenBookId) = _weightedQuestion(bookId, questionId);
-		// A zero-unit final question has no funded FrozenBook. Its immutable
-		// source cutoff still closes its recovery rights.
+		if (frozenBookId != 0 || state.outcomeSupplyAttoShares == 0) return (0, 0);
+		// A zero-unit final question has no funded FrozenBook. Its cutoff still closes recovery.
 		uint48 cutoff = book.isSealed ? book.securityPoolTimestamp : forkTimestamp;
-		return
-			frozenBookId == 0 &&
-			state.outcomeSupplyAttoShares != 0 &&
-			(cutoff <= book.minimumFinalAfter || state.finalAfter == 0 || state.finalAfter >= cutoff);
+		if (cutoff > book.minimumFinalAfter && state.finalAfter != 0 && state.finalAfter < cutoff) return (0, 0);
+		return (state.outcomeSupplyAttoShares, state.units);
 	}
 
 	function feeTimestamp(uint64 bookId) external view returns (uint48) {

@@ -3034,7 +3034,7 @@ export const securityPoolForkCoordinatorAbi = [
 			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 		],
-		outputs: [{ name: '', type: 'uint48', internalType: 'uint48' }],
+		outputs: [{ name: 'finalAfter', type: 'uint48', internalType: 'uint48' }],
 	},
 	{ type: 'function', name: 'forkSecurityPoolTime', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'uint48', internalType: 'uint48' }] },
 	{
@@ -3111,8 +3111,9 @@ export const securityPoolForkCoordinatorAbi = [
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [
-			{ name: '', type: 'bool', internalType: 'bool' },
-			{ name: '', type: 'uint256', internalType: 'uint256' },
+			{ name: 'fixedOutcome', type: 'bool', internalType: 'bool' },
+			{ name: 'outcome', type: 'uint256', internalType: 'uint256' },
+			{ name: 'finalAfter', type: 'uint48', internalType: 'uint48' },
 		],
 	},
 	{ type: 'function', name: 'isPriceReportingOpen', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'bool', internalType: 'bool' }] },
@@ -5074,7 +5075,7 @@ export const securityPoolRuntimeIdentities = {
 		runtimeCodeHash: '0x5e4ddebe75c5d7e5913b3370be999ccc687d53f26c4ae283a1bc4c0e50ae2031',
 		runtimeCodeLength: 15569,
 		immutableReferences: {
-			'30144': [
+			'30129': [
 				{ length: 32, start: 2212 },
 				{ length: 32, start: 2343 },
 				{ length: 32, start: 4332 },
@@ -5082,7 +5083,7 @@ export const securityPoolRuntimeIdentities = {
 				{ length: 32, start: 11591 },
 				{ length: 32, start: 12385 },
 			],
-			'30147': [
+			'30132': [
 				{ length: 32, start: 2437 },
 				{ length: 32, start: 5258 },
 				{ length: 32, start: 9446 },
@@ -5090,71 +5091,71 @@ export const securityPoolRuntimeIdentities = {
 				{ length: 32, start: 12508 },
 				{ length: 32, start: 12999 },
 			],
-			'30171': [
+			'30156': [
 				{ length: 32, start: 8203 },
 				{ length: 32, start: 9784 },
 			],
-			'30173': [
+			'30158': [
 				{ length: 32, start: 4923 },
 				{ length: 32, start: 13378 },
 			],
-			'30175': [
+			'30160': [
 				{ length: 32, start: 8497 },
 				{ length: 32, start: 13206 },
 			],
-			'30177': [
+			'30162': [
 				{ length: 32, start: 8455 },
 				{ length: 32, start: 13455 },
 			],
-			'30179': [
+			'30164': [
 				{ length: 32, start: 8413 },
 				{ length: 32, start: 13579 },
 			],
-			'30181': [
+			'30166': [
 				{ length: 32, start: 6079 },
 				{ length: 32, start: 8371 },
 			],
-			'30183': [
+			'30168': [
 				{ length: 32, start: 5759 },
 				{ length: 32, start: 8329 },
 			],
-			'30185': [
+			'30170': [
 				{ length: 32, start: 5857 },
 				{ length: 32, start: 8287 },
 			],
-			'30187': [
+			'30172': [
 				{ length: 32, start: 5970 },
 				{ length: 32, start: 8245 },
 			],
 		},
 	},
-	SecurityPoolCapitalLedger: { runtimeCodeHash: '0xf48ef1cd66e2b76efaf93e9be73e553366c214c1fa8f2c25e71ad6bdb978cf4d', runtimeCodeLength: 20778, immutableReferences: { '33688': [{ length: 32, start: 10384 }] } },
+	SecurityPoolCapitalLedger: { runtimeCodeHash: '0xf48ef1cd66e2b76efaf93e9be73e553366c214c1fa8f2c25e71ad6bdb978cf4d', runtimeCodeLength: 20778, immutableReferences: { '33673': [{ length: 32, start: 10384 }] } },
 	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x37537b55197c9a7ee191d85b2cef9388f343e9d5fab102f54405a3bfc2c88f8d', runtimeCodeLength: 20752, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0x3ef5c563cd0c9fbc1cd31a7cbaee63ec2690ee1a015380f75a9ebda3bd7619d6', runtimeCodeLength: 3345, immutableReferences: {} },
 	SecurityPoolSettlement: { runtimeCodeHash: '0x42e59cddbdbbd665c58aa2eb25c839e427b1ddde22706561c2c16ad5201be23b', runtimeCodeLength: 23072, immutableReferences: {} },
 	SecurityPoolSettlementBook: {
-		runtimeCodeHash: '0x5da73180034bf5efbce364e7b2c0d91115f1e6820f3527fe7d3e29061d8ea0dd',
-		runtimeCodeLength: 22301,
+		runtimeCodeHash: '0x7114ad2e51bf255a714458727dab950068785df2dce8cabca5381390761cc12e',
+		runtimeCodeLength: 22339,
 		immutableReferences: {
 			'5350': [
-				{ length: 32, start: 1561 },
-				{ length: 32, start: 1996 },
-				{ length: 32, start: 4103 },
-				{ length: 32, start: 5874 },
-				{ length: 32, start: 18493 },
-				{ length: 32, start: 18720 },
-				{ length: 32, start: 18807 },
-				{ length: 32, start: 19320 },
+				{ length: 32, start: 1572 },
+				{ length: 32, start: 2007 },
+				{ length: 32, start: 3917 },
+				{ length: 32, start: 5707 },
+				{ length: 32, start: 18531 },
+				{ length: 32, start: 18758 },
+				{ length: 32, start: 18845 },
+				{ length: 32, start: 19358 },
 			],
 		},
 	},
 	SecurityPoolReporterLedger: { runtimeCodeHash: '0xdf78624c37e5aebf52a46d2278dae4abc3c89c2b567db14fccb58224770b2fce', runtimeCodeLength: 15407, immutableReferences: {} },
-	SecurityPoolForkCoordinator: { runtimeCodeHash: '0x417b7099b8d56135ca5441e6d3baf04000109c5478fa83a150233fbbbc0effd2', runtimeCodeLength: 21220, immutableReferences: {} },
+	SecurityPoolForkCoordinator: { runtimeCodeHash: '0xc8747031234941da4d24c33495e9fa87c4b517f60b8f1c010978c5f8f44620f6', runtimeCodeLength: 20651, immutableReferences: {} },
 	SecurityPoolCapitalLifecycleDelegate: {
 		runtimeCodeHash: '0xb4253ee24ed6c5f1a55d10f8ac11ea27998b621744abae139d7fdf081e09869a',
 		runtimeCodeLength: 15725,
 		immutableReferences: {
-			'39569': [
+			'39554': [
 				{ length: 32, start: 552 },
 				{ length: 32, start: 1165 },
 				{ length: 32, start: 1979 },

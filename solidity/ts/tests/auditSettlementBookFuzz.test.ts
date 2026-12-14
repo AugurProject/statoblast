@@ -645,6 +645,8 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 						const matures = cutoff > expected.minimumFinalAfter && want.finalAfter !== 0 && want.finalAfter <= cutoff - 1
 						const wantRight = want.frozen === 0 && want.supply !== 0n && !(expected.isSealed ? false : matures)
 						if (right !== wantRight) return `${label}: hasLiveForkRecoveryRight(${cutoff}) ${right} != model ${wantRight}`
+						const [supply, units] = await client.readContract({ ...target, functionName: 'forkRecoveryTerms', args: [BigInt(bookId), BigInt(id), cutoff] })
+						if (supply !== (wantRight ? want.supply : 0n) || units !== (wantRight ? want.units : 0n)) return `${label}: unexpected recovery terms at ${cutoff} (${supply}, ${units})`
 					}
 				}
 			}

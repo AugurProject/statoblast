@@ -961,6 +961,13 @@ describe('Statoblast: central internal settlement units', () => {
 		const clockAbi = parseAbi(['function setFeeClock(uint64 bookId,uint48 nativeTimestamp)', 'function feeTimestamp(uint64 bookId) view returns(uint48)'])
 		const enabled = (bookId: bigint, on: boolean, time: number) => writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [bookId, on, time] }))
 		const clock = (bookId: bigint, time: number) => writeContractAndWait(client, () => client.writeContract({ address, abi: clockAbi, functionName: 'setFeeClock', args: [bookId, time] }))
+		const checkProjectedRedemption = async (bookId: bigint, timestamp: number, expectedCash: bigint) => {
+			const args = [bookId, 2n, 1_000n, timestamp] as const
+			const preview = await client.readContract({ ...target(), functionName: 'quoteRedemptionAt', args })
+			const execution = await client.simulateContract({ ...target(), functionName: 'redeem', args })
+			expect(preview[0]).toBe(expectedCash)
+			expect(execution.result[0]).toBe(preview[0])
+		}
 		await mint(1n, 1n, 1_000n)
 		await mint(1n, 2n, 1_000n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 1n * 1_000_000_000n, 200, 0] }))
@@ -970,6 +977,7 @@ describe('Statoblast: central internal settlement units', () => {
 		await enabled(2n, false, 100)
 		await clock(2n, 400)
 		await enabled(2n, true, 100)
+		await checkProjectedRedemption(2n, 150, 700n)
 		await freeze(2n, 150)
 		expect((await question(2n, 1n))[0].units).toBe(900n)
 		expect((await question(2n, 2n))[0].units).toBe(700n)
@@ -979,6 +987,7 @@ describe('Statoblast: central internal settlement units', () => {
 		await enabled(3n, false, 150)
 		await clock(3n, 475)
 		await enabled(3n, true, 150)
+		await checkProjectedRedemption(3n, 200, 437n)
 		await freeze(3n, 160)
 		expect((await question(3n, 2n))[0].units).toBe(700n)
 		await freeze(3n, 200)

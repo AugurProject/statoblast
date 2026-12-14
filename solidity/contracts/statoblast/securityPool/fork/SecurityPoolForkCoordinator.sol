@@ -12,7 +12,6 @@ import { SafeERC20Ops } from '../../../SafeERC20Ops.sol';
 import { IQuestionLedger } from '../../interfaces/IQuestionLedger.sol';
 import { SecurityPoolCapitalLedger } from '../capital/SecurityPoolCapitalLedger.sol';
 import { SecurityPoolSettlement } from '../settlement/SecurityPoolSettlement.sol';
-import { SecurityPoolSettlementBook } from '../settlement/SecurityPoolSettlementBook.sol';
 import { SecurityPoolReporterLedger } from '../reporting/SecurityPoolReporterLedger.sol';
 import { SecurityPoolQuestionMap } from '../commitments/SecurityPoolQuestionMap.sol';
 import { SecurityPoolRepairAuction } from '../repair/SecurityPoolRepairAuction.sol';
@@ -267,17 +266,17 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		require(clock.ready || branches[universeId].prepared, 'Unknown security pool universe');
 	}
 
-	function inheritedFixedOutcome(uint248 universeId, uint256 questionId) external view returns (bool, uint256) {
+	/// @dev The first branch to fix the answer owns both the outcome and its deadline.
+	/// Later forks inherit both unchanged. Zero is a valid outcome (Invalid).
+	function inheritedFixedOutcome(uint248 universeId, uint256 questionId) public view returns (bool fixedOutcome, uint256 outcome, uint48 finalAfter) {
 		uint256 fixer = fixedTree.get(branches[universeId].fixedRoot, questionId);
-		return fixer == 0 ? (false, uint256(0)) : (true, branches[uint248(fixer - 1)].outcome);
+		if (fixer == 0) return (false, 0, 0);
+		uint248 branch = uint248(fixer - 1);
+		return (true, branches[branch].outcome, clocks[branch].inheritedTime);
 	}
 
-	/// @notice The security pool time after which a fork-fixed question is final, or zero when no fork fixed it.
-	/// @dev The only record of this deadline: the fork decided the question in the branch that fixed it, so it is
-	/// final from that branch's first second, and unrelated later forks inherit it unchanged.
-	function fixedQuestionFinalAfter(uint248 universeId, uint256 questionId) external view returns (uint48) {
-		uint256 fixer = fixedTree.get(branches[universeId].fixedRoot, questionId);
-		return fixer == 0 ? 0 : clocks[uint248(fixer - 1)].inheritedTime;
+	function fixedQuestionFinalAfter(uint248 universeId, uint256 questionId) external view returns (uint48 finalAfter) {
+		(, , finalAfter) = inheritedFixedOutcome(universeId, questionId);
 	}
 
 	function freeze(uint248 universeId) external nonReentrant {
@@ -532,36 +531,33 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		SecurityPoolUtils.checkDeadline(deadline);
 		_freeze(source);
 		_afterChoice(source);
-		SecurityPoolSettlementBook.Question memory question = _recoveryQuestion(source, questionId);
+		SecurityPoolSettlement settlement = securityPool().settlement();
+		_fundRecoveryIfNeeded(source, settlement);
+		(uint256 supply, uint256 units) = settlement.ledger().forkRecoveryTerms(settlement.bookIds(source), questionId, 0);
+		require(supply != 0, 'No live source recovery right');
 		IQuestionLedger questionLedger = securityPool().getQuestionLedger(questionId, source);
 		ISecurityPoolRecoveryShares(address(questionLedger.shareToken())).consumeSecurityPoolRecoveryCompleteSets(source, msg.sender, shares);
-		cash = _recordRecovery(source, questionId, question, shares);
+		cash = _recordRecovery(source, questionId, shares, supply, units);
 		require(cash >= minimumCash, 'Recovery below minimum');
 		Collateral.send(securityPool().collateralToken(), msg.sender, cash);
 		emit NeutralCashRecovered(source, questionId, msg.sender, shares, cash);
 	}
 
-	function _recoveryQuestion(uint248 source, uint256 questionId) private returns (SecurityPoolSettlementBook.Question memory question) {
+	function _fundRecoveryIfNeeded(uint248 source, SecurityPoolSettlement settlement) private {
 		Fork storage fork = forks[source];
-		SecurityPoolSettlement settlement = securityPool().settlement();
-		if (!fork.recoveryFunded) {
-			fork.recoveryFunded = true;
-			fork.neutralCash = fork.cash - fork.assignedCash;
-			if (fork.neutralCash != 0) settlement.withdrawForkRecoveryCash(source, fork.neutralCash);
-		}
-		SecurityPoolSettlementBook ledger = settlement.ledger();
-		uint64 bookId = settlement.bookIds(source);
-		(question, ) = ledger.scaledQuestion(bookId, questionId);
-		require(ledger.hasLiveForkRecoveryRight(bookId, questionId, 0), 'No live source recovery right');
+		if (fork.recoveryFunded) return;
+		fork.recoveryFunded = true;
+		fork.neutralCash = fork.cash - fork.assignedCash;
+		if (fork.neutralCash != 0) settlement.withdrawForkRecoveryCash(source, fork.neutralCash);
 	}
 
-	function _recordRecovery(uint248 source, uint256 questionId, SecurityPoolSettlementBook.Question memory question, uint256 shares) private returns (uint256 cash) {
+	function _recordRecovery(uint248 source, uint256 questionId, uint256 shares, uint256 supply, uint256 questionUnits) private returns (uint256 cash) {
 		Fork storage fork = forks[source];
 		uint256 beforeShares = recoveredQuestionShares[source][questionId];
 		uint256 afterShares = beforeShares + shares;
-		require(afterShares <= question.outcomeSupplyAttoShares, 'Recovery exceeds source supply');
+		require(afterShares <= supply, 'Recovery exceeds source supply');
 		recoveredQuestionShares[source][questionId] = afterShares;
-		uint256 units = SecurityPoolUtils.cumulativeShare(question.units, beforeShares, afterShares, question.outcomeSupplyAttoShares);
+		uint256 units = SecurityPoolUtils.cumulativeShare(questionUnits, beforeShares, afterShares, supply);
 		// Apply the same cumulative allocation to the fixed neutral cash basket.
 		if (fork.units != 0)
 			cash = SecurityPoolUtils.cumulativeShare(fork.neutralCash, fork.recoveredUnits, fork.recoveredUnits + units, fork.units);

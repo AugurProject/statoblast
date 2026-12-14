@@ -4,7 +4,7 @@ import { gasMeasurements, inventory, verifiedCounts } from './launch-invariants.
 
 test('each launch property owns executable suites and each file runs once', () => {
 	const files = inventory.flatMap(group => group.files)
-	expect(inventory).toHaveLength(6)
+	expect(inventory).toHaveLength(8)
 	expect(new Set(files).size).toBe(files.length)
 	for (const { property, files } of inventory) {
 		expect(files.length, property).toBeGreaterThan(0)

@@ -15,6 +15,14 @@ export const inventory = [
 		suites: ['statoblastInvariant', 'statoblast/securityPoolCommitmentStateful', 'protocolAccountingFlows'],
 	},
 	{
+		property: 'Redemption quotes match execution through fee accrual, expiry and fork pauses',
+		suites: ['statoblast/securityPoolSettlementBook', 'statoblast/securityPoolSettlementSnapshot'],
+	},
+	{
+		property: 'Replayed question checkpoints match on-chain balances and time without duplicate refresh events',
+		suites: ['eventReplay/eventReplay'],
+	},
+	{
 		property: 'Valid claim orders preserve payouts, burns and the remaining reserve',
 		suites: ['statoblast/ordinarySettlementRecovery', 'auditE2EContinuationMixedClaims', 'statoblast/securityPoolBasketRecovery'],
 	},
