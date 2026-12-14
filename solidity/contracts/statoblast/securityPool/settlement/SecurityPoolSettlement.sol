@@ -300,7 +300,7 @@ contract SecurityPoolSettlement {
 		uint48 feeTime = book.feeTimestamp(bookId);
 		(SecurityPoolSettlementBook.WeightedQuestion memory question, ) = book.scaledQuestion(bookId, questionId);
 		if (question.finalAfter != 0) return (0, 0);
-		(uint128 perSecond, uint256 spendable) = SecurityPoolFeePolicy.stream(question.principalUnits, poolRoot.annualFeeBps(), poolRoot.resolutionFeePeriod(), ClaimUnits.wrap(book.scaledAvailableFeeBudget(bookId, questionId)));
+		(uint128 perSecond, uint256 spendable) = SecurityPoolFeePolicy.stream(question.principalUnits, poolRoot.annualFeeBps(), poolRoot.resolutionFeePeriod(), book.scaledAvailableFeeBudget(bookId, questionId));
 		return book.normalizeFeeStream(perSecond, type(uint48).max, feeTime, spendable);
 	}
 
@@ -336,7 +336,7 @@ contract SecurityPoolSettlement {
 		(QuestionSource memory source, uint64 bookId) = _question(questionLedger);
 		(SecurityPoolSettlementBook.WeightedQuestion memory state, ) = ledger.scaledQuestion(bookId, source.questionId);
 		ClaimUnits units = SecurityPoolFeePolicy.resolution(state.principalUnits, resolutionFeeNumerator);
-		resolutionFeeCash = ledger.scheduleFinality(bookId, source.questionId, finalAfter, timestamp, ClaimUnits.unwrap(units));
+		resolutionFeeCash = ledger.scheduleFinality(bookId, source.questionId, finalAfter, timestamp, units);
 		snapshot = _collectQuestionSnapshot(source, bookId);
 	}
 
@@ -551,7 +551,7 @@ contract SecurityPoolSettlement {
 			(, uint64 frozenBookId) = ledger.scaledQuestion(bookId, fixedQuestionId);
 			if (frozenBookId == 0) {
 				uint48 timestamp = _bookStatus(bookId).poolTime;
-				ledger.scheduleFinality(bookId, fixedQuestionId, finalAfter, timestamp, 0);
+				ledger.scheduleFinality(bookId, fixedQuestionId, finalAfter, timestamp, ClaimUnits.wrap(0));
 			}
 		}
 	}
