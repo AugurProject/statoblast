@@ -45,8 +45,8 @@ contract QuestionForker {
 	function forkZoltarWithOwnEscalationGame(IQuestionLedger questionLedger) external {
 		ISecurityPool securityPool = ISecurityPool(questionLedger.securityPoolFactory().securityPoolOf(questionLedger));
 		// A question whose outcome an ancestor fork fixed can be carried by a later fork, never fork on its own.
-		(bool isFixed, ) = _inheritedFixedOutcome(securityPool, questionLedger);
-		require(!isFixed, 'Forked');
+		(BinaryOutcomes.BinaryOutcome outcome, ) = _inheritedFixedOutcome(securityPool.forkController(), questionLedger.universeId(), questionLedger.questionId());
+		require(outcome == BinaryOutcomes.BinaryOutcome.None, 'Forked');
 		securityPool.forkWithReporterQuestion(questionLedger, msg.sender);
 		questionLedger.activateForkMode();
 	}
@@ -136,31 +136,13 @@ contract QuestionForker {
 	}
 
 	function _hasProtectedQuestionCash(ISecurityPool securityPool, uint248 universe, uint256 questionId) private view returns (bool) {
-		(
-			SecurityPoolSettlementBook.Question memory question,
-			uint64 frozenBookId,
-			SecurityPoolSettlementBook ledger,
-			uint64 bookId
-		) = _settlementQuestion(securityPool, universe, questionId);
+		SecurityPoolSettlement settlement = securityPool.settlement();
+		SecurityPoolSettlementBook ledger = settlement.ledger();
+		uint64 bookId = settlement.bookIds(universe);
+		(SecurityPoolSettlementBook.WeightedQuestion memory question, uint64 frozenBookId) = ledger.scaledQuestion(bookId, questionId);
 		if (frozenBookId == 0 || question.outcomeSupplyAttoShares == 0) return false;
 		(, , uint64 sourceBookId) = ledger.frozenBooks(frozenBookId);
 		return sourceBookId == bookId;
-	}
-
-	function _settlementQuestion(ISecurityPool securityPool, uint248 universe, uint256 questionId)
-		private
-		view
-		returns (
-			SecurityPoolSettlementBook.Question memory question,
-			uint64 frozenBookId,
-			SecurityPoolSettlementBook ledger,
-			uint64 bookId
-		)
-	{
-		SecurityPoolSettlement engine = securityPool.settlement();
-		ledger = engine.ledger();
-		bookId = engine.bookIds(universe);
-		(question, frozenBookId) = ledger.question(bookId, questionId);
 	}
 
 	function _canActivateInForkedUniverse(ISecurityPool securityPool, uint248 targetUniverse, uint256 questionId) private view returns (bool) {
@@ -192,28 +174,26 @@ contract QuestionForker {
 		EscalationGame game = pool.escalationGame();
 		if (address(game) != address(0)) return game.getFinalQuestionResolution();
 		ISecurityPool securityPool = ISecurityPool(pool.securityPoolFactory().securityPoolOf(pool));
-		(bool isFixed, BinaryOutcomes.BinaryOutcome fixedOutcome) = _inheritedFixedOutcome(securityPool, pool);
-		if (!isFixed) return BinaryOutcomes.BinaryOutcome.None;
 		ISecurityPoolForkCoordinator clock = securityPool.forkController();
-		return
-			clock.securityPoolTime(pool.universeId()) >
-				clock.fixedQuestionFinalAfter(pool.universeId(), pool.questionId())
-				? fixedOutcome
-				: BinaryOutcomes.BinaryOutcome.None;
+		uint248 universe = pool.universeId();
+		(BinaryOutcomes.BinaryOutcome outcome, uint48 finalAfter) = _inheritedFixedOutcome(clock, universe, pool.questionId());
+		if (outcome == BinaryOutcomes.BinaryOutcome.None || clock.securityPoolTime(universe) <= finalAfter)
+			return BinaryOutcomes.BinaryOutcome.None;
+		return outcome;
 	}
 
-	function _inheritedFixedOutcome(ISecurityPool securityPool, IQuestionLedger pool) private view returns (bool isFixed, BinaryOutcomes.BinaryOutcome outcome) {
-		uint256 value;
-		(isFixed, value) = securityPool.forkController().inheritedFixedOutcome(pool.universeId(), pool.questionId());
-		require(!isFixed || value < uint256(BinaryOutcomes.BinaryOutcome.None), 'Unsupported inherited reporter outcome');
-		outcome = isFixed ? BinaryOutcomes.BinaryOutcome(value) : BinaryOutcomes.BinaryOutcome.None;
+	function _inheritedFixedOutcome(ISecurityPoolForkCoordinator clock, uint248 universe, uint256 questionId) private view returns (BinaryOutcomes.BinaryOutcome, uint48) {
+		(bool isFixed, uint256 value, uint48 finalAfter) = clock.inheritedFixedOutcome(universe, questionId);
+		if (!isFixed) return (BinaryOutcomes.BinaryOutcome.None, 0);
+		require(value < uint256(BinaryOutcomes.BinaryOutcome.None), 'Unsupported inherited reporter outcome');
+		return (BinaryOutcomes.BinaryOutcome(value), finalAfter);
 	}
 
 	/// @dev The source universe has forked, so `game` takes no more deposits, and it is not final, so none
 	/// were consumed: its totals are every deposit of its lineage, which child claims read from those games.
 	function _continueReporterGame(ISecurityPool securityPool, IQuestionLedger child, EscalationGame game) private {
 		require(game.getFinalQuestionResolution() == BinaryOutcomes.BinaryOutcome.None, 'Final reporter game cannot export live carry');
-		(, BinaryOutcomes.BinaryOutcome fixedOutcome) = _inheritedFixedOutcome(securityPool, child);
+		(BinaryOutcomes.BinaryOutcome fixedOutcome, ) = _inheritedFixedOutcome(securityPool.forkController(), child.universeId(), child.questionId());
 		child.initializeForkedEscalationGame(game.startBondAttoRep(), game.nonDecisionThresholdAttoRep(), fixedOutcome, address(game));
 	}
 }

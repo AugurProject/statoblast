@@ -259,10 +259,18 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 
 	/// @notice Whether sealing at the fork clock preserves this question as a live source liability.
 	function hasLiveForkRecoveryRight(uint64 bookId, uint256 questionId, uint48 forkTimestamp) external view returns (bool) {
+		(uint256 supply, ) = forkRecoveryTerms(bookId, questionId, forkTimestamp);
+		return supply != 0;
+	}
+
+	/// @dev Only live source shares participate. Their units can be zero, so supply determines eligibility.
+	function forkRecoveryTerms(uint64 bookId, uint256 questionId, uint48 forkTimestamp) public view returns (uint256 supply, uint256 units) {
 		Book storage book = _book(bookId);
 		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
 		ClaimSource source = _resolveClaim(bookId, book, frozenBookId, state.finalAfter, forkTimestamp);
-		return state.outcomeSupplyAttoShares != 0 && (source == ClaimSource.Active || source == ClaimSource.Sealed);
+		if (state.outcomeSupplyAttoShares == 0 || (source != ClaimSource.Active && source != ClaimSource.Sealed))
+			return (0, 0);
+		return (state.outcomeSupplyAttoShares, state.units);
 	}
 
 	function feeTimestamp(uint64 bookId) external view returns (uint48) {
