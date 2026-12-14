@@ -556,9 +556,9 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 						return { reverted: undefined, returned: [minted.result, 0n] }
 					}
 					case 'redeem': {
-						const quote = await client.simulateContract({ ...target, functionName: 'redeem', args: [b, BigInt(op.q), op.shares, op.ts] })
+						const execution = await client.simulateContract({ ...target, functionName: 'redeem', args: [b, BigInt(op.q), op.shares, op.ts] })
 						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'redeem', args: [b, BigInt(op.q), op.shares, op.ts] }))
-						return { reverted: undefined, returned: [quote.result[0], quote.result[1]] }
+						return { reverted: undefined, returned: execution.result }
 					}
 					case 'fee':
 						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'replaceFeeStream', args: [b, BigInt(op.q), op.rate, op.end, op.ts] }))
@@ -691,6 +691,10 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 			} catch (error) {
 				return `${String(error instanceof Error ? error.message : error)} at ${show(op)}${context()}`
 			}
+			// Compare the projected fee and finality clocks with the actual redeem path
+			// before the transaction changes the book. A failed preview must never count
+			// as an expected redemption revert.
+			const preview = outcome.ok && op.k === 'redeem' ? await client.readContract({ ...target, functionName: 'quoteRedemptionAt', args: [BigInt(op.b), BigInt(op.q), op.shares, op.ts] }) : undefined
 			const result = await send(op)
 			if (outcome.ok && result.reverted !== undefined) return `UNEXPECTED REVERT (model: must succeed) at ${show(op)}: ${result.reverted}${context()}`
 			if (!outcome.ok && result.reverted === undefined) return `UNEXPECTED SUCCESS (model: must revert, ${outcome.why}) at ${show(op)}${context()}`
@@ -706,8 +710,10 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 				if (growth >= (keepsDust ? UNIT_SCALE + 4n : 4n) * book.units) return `INDEX GROWTH book ${op.b}: net cash per unit rose by ${growth}/${book.units * after.units} at ${show(op)}${context()}`
 			}
 			model = next
-			if (op.k === 'redeem' && result.returned !== undefined) {
-				const [cash] = result.returned
+			if (op.k === 'redeem') {
+				if (preview === undefined || result.returned === undefined) return `missing redemption result at ${show(op)}${context()}`
+				const [cash, burned] = result.returned
+				if (preview[0] !== cash || preview[1] !== burned) return `preview (${preview}) != redeem (${cash},${burned}) at ${show(op)}${context()}`
 				if (cash !== outcome.paid) return `redeem returned cash ${cash} != model ${outcome.paid} at ${show(op)}${context()}`
 			}
 			for (const id of outcome.touched) {

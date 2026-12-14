@@ -5136,7 +5136,7 @@ export const securityPoolRuntimeIdentities = {
 		runtimeCodeHash: '0x3575135eb8169f50974a239ada161ab40ba8d846c5429c8df2b8c5976cd53f6f',
 		runtimeCodeLength: 22282,
 		immutableReferences: {
-			'5350': [
+			'5351': [
 				{ length: 32, start: 1695 },
 				{ length: 32, start: 2130 },
 				{ length: 32, start: 4316 },
