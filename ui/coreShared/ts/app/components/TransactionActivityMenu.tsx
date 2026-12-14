@@ -9,7 +9,7 @@ import { Badge } from '../../components/Badge.js'
 import { IdentifierValue } from '../../components/IdentifierValue.js'
 import { getActiveNetworkProfile } from '../../lib/activeEnvironment.js'
 import { formatRelativeTimestamp, formatTimestamp, getWallClockTimestamp } from '../../lib/formatters.js'
-import { countPendingTransactionActivity, type TransactionActivityEntry } from '../../transactions/transactionActivity.js'
+import { countPendingTransactionActivity, visibleTransactionActivity, type TransactionActivityEntry } from '../../transactions/transactionActivity.js'
 import { markTransactionActivityOutcomesSeen, stopTrackingTransactionActivity, transactionActivity, unseenTransactionActivityOutcomes } from '../../transactions/transactionActivityStore.js'
 import { buildTransactionExplorerUrl } from '../../wallet/networkProfile.js'
 import type { BadgeTone } from '../../types/components.js'
@@ -137,7 +137,8 @@ export function TransactionActivityMenu({ showWalletSpeedUp = false }: { showWal
 	const { containerRef, open, toggle, triggerRef } = useDisclosurePopover()
 	const panelRef = useRef<HTMLDivElement>(null)
 	const titleId = useId()
-	const { entries, ownerKey } = transactionActivity.value
+	const { entries: tracked, ownerKey } = transactionActivity.value
+	const entries = visibleTransactionActivity(tracked)
 	const unseen = unseenTransactionActivityOutcomes.value
 	const pendingCount = countPendingTransactionActivity(entries)
 	const unseenEntries = entries.filter(entry => entry.status !== 'pending' && unseen.includes(entry.hash))

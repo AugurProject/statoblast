@@ -16,6 +16,7 @@ import {
 	replaceTransactionActivityHash,
 	serializeTransactionActivity,
 	settleTransactionActivity,
+	visibleTransactionActivity,
 	type TransactionActivityEntry,
 } from '../transactions/transactionActivity.js'
 import { isTransactionTrackingStopped, subscribeTransactionTrackingStopped } from '../transactions/transactionTrackingStop.js'
@@ -111,6 +112,21 @@ describe('transaction activity list', () => {
 		expect(entries).toHaveLength(MAX_TRANSACTION_ACTIVITY_ENTRIES)
 		expect(entries.some(item => item.hash === hashOf(0))).toBe(true)
 		expect(entries[0]?.hash).toBe(hashOf(MAX_TRANSACTION_ACTIVITY_ENTRIES + 5))
+	})
+
+	test('retains hidden settlements only while a pending copy can still lock a tab', () => {
+		const now = 100000000
+		const clock = spyOn(Date, 'now').mockReturnValue(now)
+		try {
+			const oldest = { ...entry(1), submittedAt: now - MAX_PENDING_TRANSACTION_AGE_MILLISECONDS }
+			const recent = Array.from({ length: MAX_TRANSACTION_ACTIVITY_ENTRIES }, (_, index) => ({ ...entry(index + 2), submittedAt: now }))
+			const raw = serializeTransactionActivity([...recent, oldest])
+			expect(parseStoredTransactionActivity(raw)).toHaveLength(MAX_TRANSACTION_ACTIVITY_ENTRIES + 1)
+			clock.mockReturnValue(now + 1)
+			expect(parseStoredTransactionActivity(raw)).toEqual(recent)
+		} finally {
+			clock.mockRestore()
+		}
 	})
 
 	test('expires pending transactions past the tracking window and lets the user dismiss a row', () => {
@@ -347,6 +363,28 @@ describe('transaction activity store', () => {
 		expect(hasPendingTransactionActivity(['market:0x1'])).toBeFalse()
 		expect(countPendingTransactionActivity(transactionActivity.value.entries)).toBe(0)
 	})
+
+	for (const replacement of [false, true]) {
+		test(`a stale tab cannot restore a settled lock after history eviction (replacement=${replacement})`, () => {
+			installActiveEnvironmentForTesting(createFakeBackend())
+			setTransactionActivityOwner('0x00000000000000000000000000000000000000a1')
+			const scope = ['market:0x1']
+			recordTransactionSubmitted({ hash: hashOf(1), scope, title: 'Trade' })
+			const staleTab = transactionActivity.value
+			if (replacement) recordTransactionSubmitted({ hash: hashOf(2), previousHash: hashOf(1), scope, title: 'Trade' })
+			recordTransactionSettled(hashOf(replacement ? 2 : 1), { status: 'confirmed' })
+			for (let index = 3; index < MAX_TRANSACTION_ACTIVITY_ENTRIES + 3; index += 1) {
+				recordTransactionSubmitted({ hash: hashOf(index), scope: [], title: 'Newer transaction' })
+				recordTransactionSettled(hashOf(index), { status: 'confirmed' })
+			}
+			const visible = visibleTransactionActivity(transactionActivity.value.entries)
+			expect(visible).toHaveLength(MAX_TRANSACTION_ACTIVITY_ENTRIES)
+			expect(visible.some(item => item.scope.includes('market:0x1'))).toBeFalse()
+			transactionActivity.value = staleTab
+			recordTransactionSubmitted({ hash: hashOf(100), scope: [], title: 'Another transaction' })
+			expect(hasPendingTransactionActivity(scope)).toBeFalse()
+		})
+	}
 
 	test('settles stale pending transactions when the stored list is loaded', () => {
 		const restore = installActiveEnvironmentForTesting(createFakeBackend())
