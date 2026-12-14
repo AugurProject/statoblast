@@ -52,8 +52,8 @@
 							<td><code>refreshSecurityPoolFees()</code></td>
 							<td>Anyone</td>
 							<td>The security pool has registered the ledger.</td>
-							<td>Refreshes the question linear stream and settlement mirrors.</td>
-							<td>Relevant share, reporting or central accounting events; no standalone vault accounting.</td>
+							<td>Refreshes the linear fee stream and copies settlement values from the central book.</td>
+							<td><code>QuestionAccountingCheckpoint</code> with reason Accrual only if settlement collateral, share supply or settlement time changes.</td>
 						</tr>
 						<tr>
 							<td><code>burnEscalationWinnerHaircut(amountAttoRep)</code></td>
@@ -95,7 +95,7 @@
 							<td>Any reporter</td>
 							<td>No inherited fixed outcome and universe unforked (<code>Forked</code>); question ledger operational (<code>Pool inactive</code>); without a game, the question has ended (<code>Question active</code>); the game is ordinary or a resumed continuation without a fixed outcome, its provisional resolution is <code>None</code>, the outcome is not <code>None</code>, the requested amount is at least the start bond, and the preview accepts a positive amount within the remaining threshold room, which may be one attoREP short to avoid a tie or below the start bond when it fills the threshold (<code>Invalid deposit preview</code>); the caller balance and allowance to this question ledger cover the accepted REP.</td>
 							<td>Transfers the accepted wallet REP from the caller into the escalation game, which moves it into separate reporter custody and appends its nominal deposit on the chosen outcome without minting reporter backing units; deploys and starts the game on the first deposit. This is the only wallet entry point into a game. Ordinary games burn each increase in the minimum outcome balance as it accrues; continuations do not.</td>
-							<td><code>EscalationGameSet</code> when the game is created, then REP <code>Transfer</code>, <code>DepositOnOutcome</code>, <code>EscalationSurplusBurned</code> when the ordinary minimum increases, and <code>NonDecisionReached</code> when the deposit reaches non-decision.</td>
+							<td><code>EscalationGameSet</code> when the game is created, then REP <code>Transfer</code>, <code>DepositOnOutcome</code>, <code>EscalationSurplusBurned</code> when the ordinary minimum increases, and <code>NonDecisionReached</code> when the deposit reaches non-decision. The fee refresh emits <code>QuestionAccountingCheckpoint</code> if ledger accounting changes.</td>
 						</tr>
 						<tr>
 							<td><code>withdrawFromEscalationGame(outcome, depositIndexes)</code><wbr /></td>
@@ -137,7 +137,7 @@
 							<td><code>QuestionForker</code> only</td>
 							<td>The forker activates only a prepared child ledger that has never been operational, once, after its inherited carry is installed and its game is registered as the reporter source; an origin ledger or an activated child, even after its universe forks, reverts with <code>Ledger already activated</code>. Resumption requires funded central reporter custody.</td>
 							<td>Makes a prepared child ledger operational and, when it has a continuation game, resumes that game from the shared child branch activation timestamp, then refreshes security pool fee accounting. Until then, a child with a continuation game is not operational, which blocks complete-set minting and wallet reporting.</td>
-							<td><code>SystemStateSet</code> with Operational; <code>ForkContinuationResumed</code> from a resumed game; central checkpoints and stream replacement when applicable</td>
+							<td><code>SystemStateSet</code> with Operational and <code>ForkContinuationResumed</code> for a resumed game. The fee refresh emits <code>QuestionAccountingCheckpoint</code> if ledger accounting changes. Central checkpoints and stream replacement apply when needed.</td>
 						</tr>
 					</tbody>
 				</table>

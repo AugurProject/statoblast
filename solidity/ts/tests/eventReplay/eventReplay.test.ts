@@ -9,8 +9,9 @@ import { createQuestion } from '../../testSupport/simulator/utils/contracts/zolt
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { strictEqualTypeSafe } from '../../testSupport/simulator/utils/testUtils'
 import { beforeEach, describe, expect, test } from 'bun:test'
-import { decodeEventLog, zeroAddress, type Abi, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, encodeFunctionData, zeroAddress, type Abi, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import {
+	statoblast_Multicall3_Multicall3,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as repairAuctionArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
@@ -896,6 +897,32 @@ describe('event-only replay', () => {
 			throw new Error('origin canonical shared feed relationship was not replayed')
 		}
 	})
+
+	for (const action of ['direct refresh', 'reporting deposit', 'repeated refresh in one transaction'] as const) {
+		test(`#1992 ${action} replays changed settlement accounting exactly once`, async () => {
+			await securityPoolFixture.prepare()
+			await securityPoolFixture.mint()
+			await mockWindow.advanceTime(300n)
+			const address = questionLedgerAddresses.questionLedger
+			const abi = statoblast_questions_QuestionLedger_QuestionLedger.abi
+			const refresh = { abi, functionName: 'refreshSecurityPoolFees' } as const
+			const submit = () => {
+				if (action === 'reporting deposit') return depositWallet(0, reportBond)
+				if (action === 'direct refresh') return writeContractAndWait(client, () => client.writeContract({ address, ...refresh }))
+				const call = { target: address, allowFailure: false, callData: encodeFunctionData(refresh) }
+				return writeContractAndWait(client, () => client.writeContract({ address: getInfraContractAddresses().multicall3, abi: statoblast_Multicall3_Multicall3.abi, functionName: 'aggregate3', args: [[call, call]] }))
+			}
+			const hash = await submit()
+			const { blockNumber } = await client.getTransactionReceipt({ hash })
+			const logs = await getContractReplayLogs(address, abi, 0n, blockNumber)
+			const state = replayZoltarEvents(logs).pools.get(address)
+			for (const functionName of ['settlementCollateralAttoEth', 'shareTokenSupplyAttoShares', 'lastSettlementSecurityPoolTime'] as const) {
+				expect(state?.[functionName]).toBe(await client.readContract({ address, abi, functionName, blockNumber }))
+			}
+			const checkpoints = logs.filter(log => log.transactionHash === hash && log.eventName === 'QuestionAccountingCheckpoint')
+			expect(checkpoints.map(log => log.args['reason'])).toEqual([0n])
+		})
+	}
 
 	test('shared question accounting and share balances replay across purchases and returns', async () => {
 		await securityPoolFixture.prepare()
