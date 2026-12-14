@@ -58,7 +58,7 @@ interface ISecurityPoolReporterIdentity {
 /// Activation funds the child book and finishes capital imports before marking it ready.
 ///
 /// Cash, demand and commitments are raw token amounts even where ABI names say
-/// AttoEth. Gas priority fees are wei per gas. REP and shares use 18 decimals.
+/// AttoEth. Priority fees use attoETH per gas. REP uses attoREP and share supply uses attoShares.
 /// For the difference between cash and claim weights see SecurityPoolSettlementState.
 contract SecurityPool is ISecurityPool {
 	using SafeERC20Ops for IERC20;
