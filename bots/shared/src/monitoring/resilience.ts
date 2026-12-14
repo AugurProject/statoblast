@@ -1,7 +1,7 @@
 import { RpcError } from '../ethereum.ts'
 import { RpcEndpointPoolFailure } from '../ethereum/rpc-resilience.ts'
 import { isRateLimitError } from '../ethereum/rpc-transport.ts'
-import { EndpointCheckFailure } from './connectivity.ts'
+import { EndpointCheckFailure } from './endpoint-health.ts'
 
 export type OperationalFailureDisposition = 'connectivity-degraded' | 'safety-paused'
 
