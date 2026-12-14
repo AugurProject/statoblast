@@ -1,6 +1,6 @@
 import type { Hash, ReplacementReason, TransactionReceipt } from '@zoltar/core-shared/evm/ethereum'
 import type { WriteClient } from '../wallet/chainBackend.js'
-import { createTransactionFailureError } from './transactionLifecycle.js'
+import { createTransactionFailureError, transactionReceiptOutcome } from './transactionLifecycle.js'
 
 export type SubmittedTransactionClient<TReceipt extends Pick<TransactionReceipt, 'status'> = TransactionReceipt> = {
 	onTransactionSubmitted?: ((hash: Hash, status?: 'pending', replacedHash?: Hash) => void) | undefined
@@ -11,11 +11,6 @@ export type SubmittedTransactionReceiptOptions = {
 	allowRevertedReceipt?: boolean
 	onKnownReceipt?: () => void
 	onTransactionReplaced?: (hash: Hash, reason: ReplacementReason) => void
-}
-
-function replacementFailureMessage(reason: ReplacementReason) {
-	if (reason === 'cancelled') return 'Transaction was canceled in the wallet before confirmation.'
-	return 'Transaction was replaced in the wallet before confirmation.'
 }
 
 export async function waitForSubmittedTransactionReceipt<TReceipt extends Pick<TransactionReceipt, 'status'>>(
@@ -36,8 +31,8 @@ export async function waitForSubmittedTransactionReceipt<TReceipt extends Pick<T
 		},
 	})
 	onKnownReceipt?.()
-	if (replacementReason === 'cancelled' || replacementReason === 'replaced') throw createTransactionFailureError('replaced', replacementFailureMessage(replacementReason))
-	if (!allowRevertedReceipt && receipt.status === 'reverted') throw createTransactionFailureError('reverted', 'Transaction reverted.')
+	const outcome = transactionReceiptOutcome(receipt.status, replacementReason)
+	if (outcome.status === 'failed' && (outcome.failureKind !== 'reverted' || !allowRevertedReceipt)) throw createTransactionFailureError(outcome.failureKind, outcome.message)
 	return {
 		hash: resolvedHash,
 		receipt,
