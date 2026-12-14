@@ -4,7 +4,7 @@ import { getActiveNetworkProfile } from '@zoltar/ui-core-shared/lib/activeEnviro
 import { resolveConfiguredRpcUrl } from '@zoltar/ui-core-shared/wallet/rpcConfig.js'
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 
-import { recordTransactionSettled, recordTransactionSubmitted, releaseTransactionActivityWatch } from '@zoltar/ui-core-shared/transactions/transactionActivityStore.js'
+import { recordBroadcastFailure, recordTransactionSettled, recordTransactionSubmitted } from '@zoltar/ui-core-shared/transactions/transactionActivityStore.js'
 import { getTransactionFailureKind } from '@zoltar/ui-core-shared/transactions/transactionLifecycle.js'
 
 import { parseDeploymentSetupInput, type DeploymentConfiguration } from '../protocol/config.js'
@@ -426,12 +426,7 @@ export function useTradingDeploymentSetup({ currentConfiguration, onComplete, on
 			}
 			setActionMessage(deploymentCopy.contractDeployedContinue(step.label, nextTradingDeploymentStep(plan, status)?.label ?? deploymentCopy.nextContractFallbackLabel))
 		} catch (error) {
-			if (broadcastHash !== undefined) {
-				// A reverted receipt settles the entry; any other failure leaves the activity list watching the broadcast.
-				const failureKind = getTransactionFailureKind(error)
-				if (failureKind === 'reverted' || failureKind === 'replaced') recordTransactionSettled(broadcastHash, { status: 'failed', failureKind })
-				else releaseTransactionActivityWatch(broadcastHash)
-			}
+			if (broadcastHash !== undefined) recordBroadcastFailure(broadcastHash, getTransactionFailureKind(error))
 			setActionError(true)
 			let detail = publicErrorMessage(error, deploymentCopy.deployFailed(step.label))
 			try {

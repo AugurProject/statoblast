@@ -34,6 +34,13 @@ describe('submitted transaction receipts', () => {
 		expect(onKnownReceipt).toHaveBeenCalledTimes(1)
 	})
 
+	test('allows inspecting a revert without treating a wallet cancellation as a revert', async () => {
+		const client = { waitForTransactionReceipt: async () => ({ status: 'reverted' as const }) }
+		await expect(waitForSubmittedTransactionReceipt(client, originalHash)).rejects.toThrow('Transaction reverted.')
+		await expect(waitForSubmittedTransactionReceipt(client, originalHash, { allowRevertedReceipt: true })).resolves.toEqual({ hash: originalHash, receipt: { status: 'reverted' } })
+		await expect(waitForSubmittedTransactionReceipt(replacementClient('cancelled'), originalHash, { allowRevertedReceipt: true })).rejects.toThrow('Transaction was canceled in the wallet before confirmation.')
+	})
+
 	test('marks a cancelled replacement receipt as known before rejecting it', async () => {
 		const onTransactionReplaced = mock(() => undefined)
 		const onKnownReceipt = mock(() => undefined)

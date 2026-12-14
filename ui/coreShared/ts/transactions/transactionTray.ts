@@ -3,6 +3,7 @@ import { getActiveBackend } from '../lib/activeEnvironment.js'
 import { createAwaitingWalletPresentation, createPreparedWalletPresentation, createTransactionFailurePresentation } from './transactionPresentations.js'
 import type { TransactionRequestPreview, TransactionSubmissionStatus } from '../wallet/chainBackend.js'
 import { confirmationUnavailableDetail } from '../copy/transaction.js'
+import type { TransactionActivityOutcome } from './transactionActivity.js'
 import type { GlobalTransactionPresentation, TransactionIntent } from '../types/components.js'
 import { getTransactionLifecycleHash, isTransactionAwaitingUser, startTransactionLifecycle, transitionTransactionLifecycle, type TransactionFailure, type TransactionLifecycle } from './transactionLifecycle.js'
 import { transactionScopesOverlap, type TransactionScope } from './transactionScope.js'
@@ -244,6 +245,14 @@ export function markTransactionTrackingStopped(state: TransactionTrayState, hash
 	const presentations = records.filter(record => !isStoppedHash(record.presentation.hash))
 	if (entries.length === state.entries.length && presentations.length === records.length) return state
 	return deriveActive({ ...state, entries, presentations })
+}
+
+/** A finished action may have stopped waiting without learning what happened on chain. */
+export function finishedTransactionOutcome(entry: TransactionTrayEntry): TransactionActivityOutcome | undefined {
+	const { lifecycle, presentation } = entry
+	if (lifecycle.phase !== 'pending' || presentation?.hash !== lifecycle.hash) return undefined
+	if (presentation.tone !== 'success' && presentation.tone !== 'warning') return undefined
+	return { status: 'confirmed', ...(typeof presentation.title === 'string' ? { title: presentation.title } : {}) }
 }
 
 export function markTransactionFinished(state: TransactionTrayState, key?: string): TransactionTrayState {
