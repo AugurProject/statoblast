@@ -185,7 +185,7 @@ contract SecurityPoolSettlement {
 		Snapshot memory snapshot;
 		uint48 poolTime = _clock().securityPoolTime(universeId);
 		(minted, snapshot) = _mint(address(questionLedger), cash, poolTime);
-		_applySnapshotToCapital(universeId, snapshot);
+		_creditFeesAndSyncDemand(universeId, snapshot.earnedFeesAttoEth, snapshot.demandAttoEth);
 		require(minted > 0 && minted >= minimumShares, 'Minimum shares not met');
 		// Settle the updated book before replacing the question's holding fee stream.
 		capital.checkpoint();
@@ -212,7 +212,7 @@ contract SecurityPoolSettlement {
 		uint248 universeId = _registeredLedger();
 		securityPool().capitalLedger(universeId).checkpoint();
 		(uint256 paid, Snapshot memory snapshot) = _redeem(msg.sender, recipient, shares, _clock().securityPoolTime(universeId));
-		_applySnapshotToCapital(universeId, snapshot);
+		_creditFeesAndSyncDemand(universeId, snapshot.earnedFeesAttoEth, snapshot.demandAttoEth);
 		return (paid, snapshot.outcomeSupplyAttoShares, snapshot.questionCashAttoEth);
 	}
 
@@ -261,7 +261,7 @@ contract SecurityPoolSettlement {
 			(uint128 rate, uint48 end) = feeStream(IQuestionLedger(payable(questionLedger)));
 			snapshot = _replaceFeeStream(questionLedger, rate, end, timestamp);
 		}
-		_applySnapshotToCapital(universeId, snapshot);
+		_creditFeesAndSyncDemand(universeId, snapshot.earnedFeesAttoEth, snapshot.demandAttoEth);
 	}
 
 	function _checkpointQuestion(address questionLedger, uint48 timestamp) internal custodyLock returns (Snapshot memory snapshot) {
@@ -316,7 +316,8 @@ contract SecurityPoolSettlement {
 		capital.fundDeferredResolutionFees(resolutionFee);
 	}
 
-	/// @notice Reporting stops its time fee, charges its one resolution fee and installs a bound irreversible deadline.
+	/// @notice Reporting stops holding fees and can charge the resolution fee once.
+	/// @dev Reporting may replace the deadline or cancel it with zero until the claim matures.
 	/// @return snapshot Its earned fees include `resolutionFeeCash`.
 	/// @param resolutionFeeNumerator The annual fee in basis points times the resolution-fee period in seconds.
 	function _scheduleFinality(address questionLedger, uint48 finalAfter, uint48 timestamp, uint256 resolutionFeeNumerator) internal custodyLock returns (Snapshot memory snapshot, uint256 resolutionFeeCash) {
@@ -425,10 +426,6 @@ contract SecurityPoolSettlement {
 			ledger.collectFees(bookId, fees);
 			universes[universeId].owedCapitalFeesAttoEth += fees;
 		}
-	}
-
-	function _applySnapshotToCapital(uint248 universeId, Snapshot memory snapshot) private {
-		_creditFeesAndSyncDemand(universeId, snapshot.earnedFeesAttoEth, snapshot.demandAttoEth);
 	}
 
 	/// @dev First credit income to the old weights, then release any excess

@@ -418,11 +418,17 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		// A cut that alone repairs the position leaves nothing to take over.
 		if (cured.removed != 0 && (source.commitment == 0 || source.maxHealthyPrice >= repairPrice))
 			return (cured, source, 0, 0, 0);
-		uint256 vestedPenalty = Math.mulDiv(source.rep + penaltyPaid, Math.min(elapsed, LIQUIDATION_AUCTION_DURATION), LIQUIDATION_AUCTION_DURATION);
-		uint256 availableTakeoverReward = vestedPenalty > penaltyPaid ? vestedPenalty - penaltyPaid : 0;
+		uint256 availableTakeoverReward = _unpaidPenalty(source.rep, penaltyPaid, elapsed);
 		TakeoverTerms memory terms = TakeoverTerms({minimumCommitment: minimumCommitment, multiplier: multiplier, liquidationPrice: price, repairPrice: repairPrice});
 		(commitment, takeoverReward, debit) = quoteTakeover(source.rep, source.commitment, requested, availableTakeoverReward, terms);
 		liquidationPenalties[id] = LiquidationPenalty(observationTimes[observation], penaltyPaid + takeoverReward);
+	}
+
+	/// @dev Restore earlier payouts to the penalty basis before applying elapsed
+	/// time. Repeated takeovers can collect only the unpaid part of that total.
+	function _unpaidPenalty(uint256 remainingRep, uint256 paid, uint256 elapsed) private pure returns (uint256) {
+		uint256 vested = Math.mulDiv(remainingRep + paid, Math.min(elapsed, LIQUIDATION_AUCTION_DURATION), LIQUIDATION_AUCTION_DURATION);
+		return vested > paid ? vested - paid : 0;
 	}
 
 	/// @notice Returns required backing in attoREP for a commitment in raw collateral token units.

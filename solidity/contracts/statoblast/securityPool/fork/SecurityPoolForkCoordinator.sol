@@ -427,7 +427,11 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		branch.repairAuction = auction;
 	}
 
-	/// @dev Binds the auction's configuration using the shared static layout.
+	/// @dev The coordinator supplies REP and receives proceeds. The child capital
+	/// ledger records winning positions. Read the static layout in three groups:
+	///   0–3   coordinator, pool root, child universe and native close time
+	///   4–7   REP inventory, raw collateral deficit, child ledger and collateral token
+	///   8–10  minimum raw collateral per lot, multiplier in bps and REP grid
 	function _createRepairAuction(uint248 child, uint256 closesAt, uint256 inventoryAttoRep, uint256 collateralShortfall) private returns (SecurityPoolRepairAuction) {
 		ISecurityPool poolRoot = securityPool();
 		SecurityPoolCapitalLedger capital = poolRoot.capitalLedger(child);
