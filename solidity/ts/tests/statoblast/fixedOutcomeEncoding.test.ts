@@ -23,11 +23,12 @@ describe('fixed fork outcome leaf encoding (#1538)', () => {
 		const outcomes = [0n, (1n << 255n) | (ticks << 120n)]
 		for (const outcome of outcomes) {
 			const child = getChildUniverseId(source, outcome)
-			expect(await client.readContract({ ...target, functionName: 'inheritedFixedOutcome', args: [child, question] })).toEqual([false, 0n])
+			expect([...(await client.readContract({ ...target, functionName: 'inheritedFixedOutcome', args: [child, question] }))]).toEqual([false, 0n, 0n])
 			await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'prepareBranch', args: [source, outcome], gas: BRANCH_GAS }))
 			await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'prepareBranch', args: [source, outcome], gas: BRANCH_GAS }))
 		}
-		for (const outcome of outcomes) expect(await client.readContract({ ...target, functionName: 'inheritedFixedOutcome', args: [getChildUniverseId(source, outcome), question] })).toEqual([true, outcome])
+		const deadline = await client.readContract({ ...target, functionName: 'forkSecurityPoolTime', args: [source] })
+		for (const outcome of outcomes) expect([...(await client.readContract({ ...target, functionName: 'inheritedFixedOutcome', args: [getChildUniverseId(source, outcome), question] }))]).toEqual([true, outcome, deadline])
 	})
 	for (const first of [0, YES, NO])
 		test('repeated forks retain the original outcome ' + first, async () => {
@@ -62,10 +63,10 @@ describe('fixed fork outcome leaf encoding (#1538)', () => {
 			await e2e.forkOn(reporter, child, q)
 			for (const next of [0, YES, NO]) {
 				const grand = getChildUniverseId(child, next)
-				expect(await owner.readContract({ ...target, functionName: 'inheritedFixedOutcome', args: [grand, q] })).toEqual([false, 0n])
+				expect([...(await owner.readContract({ ...target, functionName: 'inheritedFixedOutcome', args: [grand, q] }))]).toEqual([false, 0n, 0n])
 				await writeContractAndWait(owner, () => owner.writeContract({ ...target, functionName: 'prepareBranch', args: [child, BigInt(next)], gas: BRANCH_GAS }))
-				expect(await owner.readContract({ ...target, functionName: 'inheritedFixedOutcome', args: [grand, q] })).toEqual([true, BigInt(first)])
+				expect([...(await owner.readContract({ ...target, functionName: 'inheritedFixedOutcome', args: [grand, q] }))]).toEqual([true, BigInt(first), logic])
 			}
-			expect(await owner.readContract({ ...target, functionName: 'inheritedFixedOutcome', args: [child, q] })).toEqual([true, BigInt(first)])
+			expect([...(await owner.readContract({ ...target, functionName: 'inheritedFixedOutcome', args: [child, q] }))]).toEqual([true, BigInt(first), logic])
 		})
 })

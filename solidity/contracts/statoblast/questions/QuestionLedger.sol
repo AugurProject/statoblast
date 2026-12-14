@@ -109,7 +109,7 @@ contract QuestionLedger {
 		initialEscalationGameDepositAttoRep = SecurityPoolUtils.calculateInitialEscalationDepositAttoRep(zoltar.getUniverseTheoreticalSupplyAttoRep(universe));
 		if (address(parent()) != address(0x0)) {
 			systemState = SystemState.ForkMigration;
-			(hasInheritedForkOutcome, ) = forkController.inheritedFixedOutcome(universe, questionId());
+			(hasInheritedForkOutcome, , ) = forkController.inheritedFixedOutcome(universe, questionId());
 		}
 		lastSettlementSecurityPoolTime = forkController.securityPoolTime(universe);
 		_emitAccountingCheckpoint(AccountingReason.PoolInitialization);
@@ -199,13 +199,9 @@ contract QuestionLedger {
 	/// `DeployQuestionLedger`, so indexers that start from that log see the state change.
 	function initializeSettlement() external {
 		require(msg.sender == address(securityPool()), 'Only security pool');
-		uint256 previousTime = lastSettlementSecurityPoolTime;
-		_synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
-		if (
-			settlementCollateralAttoEth != 0 ||
-			shareTokenSupplyAttoShares != 0 ||
-			lastSettlementSecurityPoolTime != previousTime
-		) _emitAccountingCheckpoint(AccountingReason.CollateralReconciliation);
+		(bool timeChanged, ) = _synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
+		if (settlementCollateralAttoEth != 0 || shareTokenSupplyAttoShares != 0 || timeChanged)
+			_emitAccountingCheckpoint(AccountingReason.CollateralReconciliation);
 		if (systemState == SystemState.ForkMigration && zoltar.getForkTime(universeId()) != 0) {
 			systemState = SystemState.PoolForked;
 			emit SystemStateSet(systemState);
@@ -215,28 +211,23 @@ contract QuestionLedger {
 	/// @notice Checkpoints the security pool settlement book; callable by anyone.
 	/// @dev Mirrors the central book after accruing fees and reserving any matured claim for this question.
 	function updateSettlementCollateral() public {
-		uint256 previousTimestamp = lastSettlementSecurityPoolTime;
-		_synchronizeSettlement(SecurityPoolSettlement.StreamAction.Checkpoint);
-		if (lastSettlementSecurityPoolTime != previousTimestamp) _emitAccountingCheckpoint(AccountingReason.Accrual);
+		(bool timeChanged, ) = _synchronizeSettlement(SecurityPoolSettlement.StreamAction.Checkpoint);
+		if (timeChanged) _emitAccountingCheckpoint(AccountingReason.Accrual);
 	}
 
 	/// @notice Refreshes the security pool's linear fee stream after a reporting change.
 	function refreshSecurityPoolFees() public {
-		uint256 previousCollateral = settlementCollateralAttoEth;
-		uint256 previousSupply = shareTokenSupplyAttoShares;
-		uint256 previousTime = lastSettlementSecurityPoolTime;
-		_synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
-		if (
-			settlementCollateralAttoEth != previousCollateral ||
-			shareTokenSupplyAttoShares != previousSupply ||
-			lastSettlementSecurityPoolTime != previousTime
-		) _emitAccountingCheckpoint(AccountingReason.Accrual);
+		(bool timeChanged, bool balancesChanged) = _synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
+		if (timeChanged || balancesChanged) _emitAccountingCheckpoint(AccountingReason.Accrual);
 	}
 
-	function _synchronizeSettlement(SecurityPoolSettlement.StreamAction action) private {
-		uint48 securityPoolTime;
-		(shareTokenSupplyAttoShares, settlementCollateralAttoEth, securityPoolTime) = securityPool().settlement().checkpointQuestionSettlement(action);
-		lastSettlementSecurityPoolTime = securityPoolTime;
+	function _synchronizeSettlement(SecurityPoolSettlement.StreamAction action) private returns (bool timeChanged, bool balancesChanged) {
+		(uint256 supply, uint256 collateral, uint48 poolTime) = securityPool().settlement().checkpointQuestionSettlement(action);
+		timeChanged = poolTime != lastSettlementSecurityPoolTime;
+		balancesChanged = supply != shareTokenSupplyAttoShares || collateral != settlementCollateralAttoEth;
+		shareTokenSupplyAttoShares = supply;
+		settlementCollateralAttoEth = collateral;
+		lastSettlementSecurityPoolTime = poolTime;
 	}
 
 	function _emitAccountingCheckpoint(AccountingReason reason) private {

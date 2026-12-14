@@ -16,7 +16,6 @@ import { getInfraContractAddresses } from '../../testSupport/simulator/utils/con
 import { addRepToMigrationBalance, splitMigrationRep, forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress, getZoltarNonDecisionThreshold } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
-import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
 
 describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
@@ -125,7 +124,8 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'finalizeBranch', args: [child] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forker(), functionName: 'materialize', args: [pool(), child, true] }))
 		const childPool = await owner.readContract({ ...securityPool(), functionName: 'getQuestionLedger', args: [fixture.base.questionId, child] })
-		expect([...(await owner.readContract({ ...(await forkCoordinatorOf(owner, securityPool().address)), functionName: 'inheritedFixedOutcome', args: [child, fixture.base.questionId] }))]).toEqual([true, 1n])
+		const deadline = await owner.readContract({ ...branch, functionName: 'forkSecurityPoolTime', args: [fixture.base.genesisUniverse] })
+		expect([...(await owner.readContract({ ...branch, functionName: 'inheritedFixedOutcome', args: [child, fixture.base.questionId] }))]).toEqual([true, 1n, deadline])
 		await expect(owner.writeContract({ ...securityPool(), functionName: 'createCompleteSet', args: [child, fixture.base.questionId, unit, owner.account.address, 0n, 2n * unit - unit], value: 0n })).rejects.toThrow()
 		await fixture.base.mockWindow.setTime(firstForkTime + 70n * DAY)
 		await expect(owner.writeContract({ ...forker(), functionName: 'forkZoltarWithOwnEscalationGame', args: [childPool] })).rejects.toThrow('Forked')
@@ -133,6 +133,6 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 		await forkUniverse(owner, child, fixture.base.questionId)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'prepareBranch', args: [child, 2n] }))
 		const grandchild = getChildUniverseId(child, 2)
-		expect([...(await owner.readContract({ ...(await forkCoordinatorOf(owner, securityPool().address)), functionName: 'inheritedFixedOutcome', args: [grandchild, fixture.base.questionId] }))]).toEqual([true, 1n])
+		expect([...(await owner.readContract({ ...branch, functionName: 'inheritedFixedOutcome', args: [grandchild, fixture.base.questionId] }))]).toEqual([true, 1n, deadline])
 	})
 })
