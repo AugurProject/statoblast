@@ -3,7 +3,7 @@ pragma solidity 0.8.39;
 
 import { SecurityPoolFinality } from './SecurityPoolFinality.sol';
 import { SecurityPoolFeeClock } from './SecurityPoolFeeClock.sol';
-import { ScaledNetCash, ClaimUnits } from './SecurityPoolSettlementState.sol';
+import { ScaledNetCash, ClaimUnits, FeeTime, PoolTime } from './SecurityPoolSettlementState.sol';
 import { SecurityPoolSettlementMath as SettlementMath } from './SecurityPoolSettlementMath.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones.sol';
@@ -118,35 +118,37 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	}
 
 	function quoteMint(uint64 bookId, uint256 questionId, uint256 rawCash) public view returns (uint256 outcomeShares) {
-		(outcomeShares, , ) = _quoteMint(bookId, questionId, rawCash);
+		return _quoteMint(bookId, questionId, rawCash).shares;
 	}
 
 	/// @dev The minted shares with the question state and the claim units the mint credits.
 	/// An existing question credits only the units its whole minted shares are worth, rounded up for the
 	/// incumbents. The purchased fraction of a share is not a gift to them: if it were, a sole holder could
 	/// ratchet one share's value without bound by buying just under two shares and redeeming one (#1832).
-	function _quoteMint(uint64 bookId, uint256 questionId, uint256 cash) internal view returns (uint256 outcomeShares, WeightedQuestion memory state, ClaimUnits creditedUnits) {
+	function _quoteMint(uint64 bookId, uint256 questionId, uint256 cash) private view returns (SettlementMath.MintQuote memory quote) {
 		Book storage book = _activeBook(bookId);
 		require(isCashFunded(bookId), 'Settlement in runoff');
 		uint64 frozenBookId;
-		(state, frozenBookId) = scaledQuestion(bookId, questionId);
+		(quote.question, frozenBookId) = scaledQuestion(bookId, questionId);
+		WeightedQuestion memory state = quote.question;
 		require(frozenBookId == 0 && state.finalAfter == 0, 'Settlement mint closed');
-		uint256 addedUnits = SettlementMath.checkedMintUnits(cash, _backing(bookId, book));
+		quote.rawCash = cash;
+		quote.backing = _backing(bookId, book);
+		uint256 addedUnits = SettlementMath.checkedMintUnits(cash, quote.backing);
 		if (state.outcomeSupplyAttoShares == 0) {
-			// Only mints increase question units, and the final share redemption consumes all remaining units.
-			return (cash, state, ClaimUnits.wrap(addedUnits));
+			quote.shares = cash;
+			quote.creditedUnits = ClaimUnits.wrap(addedUnits);
+			return quote;
 		}
 		uint256 value = SettlementMath.scaledValue(state.units, _netCash(bookId, book), book.units);
 		require(Math.mulDiv(value, EXCHANGE_RATE_SCALE / UNIT_SCALE, state.outcomeSupplyAttoShares) >= minimumOutcomeExchangeRate(), 'Outcome exchange below minimum');
-		outcomeShares = Math.mulDiv(addedUnits, state.outcomeSupplyAttoShares, state.units);
-		// outcomeShares * units / supply <= addedUnits, so the ceiling never exceeds the purchased units.
-		creditedUnits = ClaimUnits.wrap(Math.mulDiv(outcomeShares, state.units, state.outcomeSupplyAttoShares, Math.Rounding.Ceil));
+		quote.shares = Math.mulDiv(addedUnits, state.outcomeSupplyAttoShares, state.units);
+		// shares * units / supply <= addedUnits, so the ceiling never exceeds the purchased units.
+		quote.creditedUnits = ClaimUnits.wrap(Math.mulDiv(quote.shares, state.units, state.outcomeSupplyAttoShares, Math.Rounding.Ceil));
 	}
 
 	function quoteMintPrincipal(uint64 bookId, uint256 questionId, uint256 rawCash) external view returns (uint256) {
-		(uint256 shares, WeightedQuestion memory state, ClaimUnits creditedUnits) = _quoteMint(bookId, questionId, rawCash);
-		Book storage book = _book(bookId);
-		return SettlementMath.quoteMintPrincipal(state, shares, creditedUnits, rawCash, _backing(bookId, book));
+		return SettlementMath.quoteMintPrincipal(_quoteMint(bookId, questionId, rawCash));
 	}
 
 	function _netCash(uint64 bookId, Book storage book) internal view returns (ScaledNetCash) {
@@ -269,7 +271,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	}
 
 	function feeTimestamp(uint64 bookId) external view returns (uint48) {
-		return _feeTimestamp(_book(bookId));
+		return FeeTime.unwrap(_feeTimestamp(_book(bookId)));
 	}
 
 	/// @notice Skip an inactive fork window without extending any question's calendar deadline.
@@ -278,7 +280,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	function setFeeClock(uint64 bookId, uint48 nativeTimestamp) external onlySettlement {
 		Book storage book = _activeBook(bookId);
 		require(!book.feesEnabled, 'Pause fees before clock change');
-		require(nativeTimestamp >= _feeTimestamp(book), 'Fee clock cannot go backwards');
+		require(nativeTimestamp >= FeeTime.unwrap(_feeTimestamp(book)), 'Fee clock cannot go backwards');
 		book.feeTimeOffset = nativeTimestamp - book.securityPoolTimestamp;
 		_setFeeMode(book, false);
 	}
@@ -320,17 +322,16 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		Book storage book = _activeBook(bookId);
 		_accrueFees(bookId, book, securityPoolTimestamp);
 		require(rawCash > 0, 'Zero settlement funding');
-		WeightedQuestion memory state;
-		ClaimUnits creditedUnits;
-		(outcomeShares, state, creditedUnits) = _quoteMint(bookId, questionId, rawCash);
+		SettlementMath.MintQuote memory quote = _quoteMint(bookId, questionId, rawCash);
+		outcomeShares = quote.shares;
 		require(outcomeShares > 0, 'Insufficient outcome shares');
-		uint256 dust = SettlementMath.mintDust(rawCash, creditedUnits, _backing(bookId, book));
-		SettlementMath.applyMint(state, outcomeShares, creditedUnits);
+		uint256 dust = SettlementMath.mintDust(quote);
+		SettlementMath.applyMint(quote);
 		book.rawCash += rawCash;
-		book.units += ClaimUnits.unwrap(creditedUnits);
-		// Carry only after the deposit is booked: the excess can be whole raw units, more than a tiny book held before.
+		book.units += ClaimUnits.unwrap(quote.creditedUnits);
+		// Carry after booking the deposit. Dust can exceed the old book's entire cash balance.
 		_carryDust(bookId, book, dust);
-		_storeQuestion(bookId, questionId, state, 0);
+		_storeQuestion(bookId, questionId, quote.question, 0);
 		emit SettlementMinted(bookId, questionId, rawCash, outcomeShares);
 	}
 
@@ -397,7 +398,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 
 	/// @dev Install the normalized stream in `state` and the aggregate fee-rate index; the caller writes `state`.
 	function _replaceFeeStream(uint64 bookId, Book storage book, uint256 questionId, WeightedQuestion memory state, uint128 unitsPerSecond, uint48 end) private {
-		uint48 feeClockTimestamp = _feeTimestamp(book);
+		uint48 feeClockTimestamp = FeeTime.unwrap(_feeTimestamp(book));
 		require(unitsPerSecond == 0 || (state.finalAfter == 0 && end > feeClockTimestamp), 'Invalid question fee interval');
 		(unitsPerSecond, end) = normalizeFeeStream(unitsPerSecond, end, feeClockTimestamp, _feeBudget(bookId, book, state));
 		uint48 nextEnd = unitsPerSecond == 0 ? 0 : end;
@@ -425,7 +426,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	function setFeeAccrualEnabled(uint64 bookId, bool enabled, uint48 securityPoolTimestamp) external onlySettlement {
 		Book storage book = _activeBook(bookId);
 		_accrueFees(bookId, book, securityPoolTimestamp);
-		require(!enabled || _feeTimestamp(book) <= block.timestamp, 'Fee activation is in the future');
+		require(!enabled || FeeTime.unwrap(_feeTimestamp(book)) <= block.timestamp, 'Fee activation is in the future');
 		book.feesEnabled = enabled;
 		_syncFeeMode(bookId, book);
 	}
@@ -517,8 +518,8 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		SettlementMath.Backing memory backing = _backing(bookId, book);
 		if (clock.mode == QuoteMode.PayableProceeds) {
 			if (book.isSealed) return (0, 0);
-			_validateClock(book, clock.finalityTime);
-			uint48 cutoff = uint48(Math.max(book.securityPoolTimestamp, Math.min(clock.finalityTime, clock.feeThrough)));
+			PoolTime finality = _validateClock(book, clock.finalityTime);
+			PoolTime cutoff = _feeCutoff(book, finality, clock.feeThrough);
 			_projectFees(book, backing, state, cutoff);
 		}
 		bool mature = !book.isSealed && _isMature(book, state.finalAfter, clock.finalityTime);
@@ -527,20 +528,28 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 
 	/// @dev Project only the interval after the last checkpoint. The historical
 	/// portion of this question's stream was already applied by scaledQuestion.
-	function _projectFees(Book storage book, SettlementMath.Backing memory backing, WeightedQuestion memory state, uint48 feeCutoff) private view {
+	function _projectFees(Book storage book, SettlementMath.Backing memory backing, WeightedQuestion memory state, PoolTime feeCutoff) private view {
 		FeeWindow memory window = _feeWindow(book, feeCutoff);
 		if (!window.funded) return;
 		SettlementMath.deductFees(backing, window.aggregateCharge);
 		_materializeFees(book, state, window.nativeEnd);
 	}
 
-	function _validateClock(Book storage book, uint48 timestamp) private view {
+	/// @dev Price expiry can cap the fee interval but cannot rewind the book
+	/// or push accrual beyond the validated redemption time.
+	function _feeCutoff(Book storage book, PoolTime finality, uint48 feeThrough) private view returns (PoolTime) {
+		uint256 end = Math.min(PoolTime.unwrap(finality), feeThrough);
+		return PoolTime.wrap(uint48(Math.max(book.securityPoolTimestamp, end)));
+	}
+
+	function _validateClock(Book storage book, uint48 timestamp) private view returns (PoolTime) {
 		require(timestamp >= book.securityPoolTimestamp && timestamp <= block.timestamp, 'Invalid settlement clock');
+		return PoolTime.wrap(timestamp);
 	}
 
 	function _accrueFees(uint64 bookId, Book storage book, uint48 securityPoolTimestamp) private {
-		_validateClock(book, securityPoolTimestamp);
-		FeeWindow memory window = _feeWindow(book, securityPoolTimestamp);
+		PoolTime through = _validateClock(book, securityPoolTimestamp);
+		FeeWindow memory window = _feeWindow(book, through);
 		// The escrow reports at the book clock, so advance it before charging.
 		book.securityPoolTimestamp = securityPoolTimestamp;
 		if (window.funded) _chargeFees(bookId, book, window.aggregateCharge);

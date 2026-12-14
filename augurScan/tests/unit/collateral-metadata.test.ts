@@ -8,7 +8,7 @@ const securityPool = getAddress('0x2222222222222222222222222222222222222222')
 const factory = getAddress('0x3333333333333333333333333333333333333333')
 const token = getAddress('0x4444444444444444444444444444444444444444')
 
-for (const kind of ['questionLedger', 'securityPool', 'sharedPoolPriceFeed', 'ammPair', 'securityPoolSettlement'])
+for (const kind of ['questionLedger', 'securityPool', 'sharedPoolPriceFeed', 'ammPair', 'securityPoolSettlement', 'securityPoolSettlementBook'])
 	test(`${kind} resolves pool collateral through its authenticated dependencies`, async () => {
 		const calls: string[] = []
 		const read: StateRead = async (_address, _abi, name) => {
@@ -18,6 +18,7 @@ for (const kind of ['questionLedger', 'securityPool', 'sharedPoolPriceFeed', 'am
 					return pool
 				case 'securityPoolFactory':
 					return factory
+				case 'settlementAuthority':
 				case 'securityPool':
 				case 'securityPoolOf':
 					return securityPool
@@ -34,6 +35,7 @@ for (const kind of ['questionLedger', 'securityPool', 'sharedPoolPriceFeed', 'am
 		const cachedRead = withCollateralIdentityCache(read, new Map())
 		expect(await readContractCollateral(pool, kind, cachedRead)).toMatchObject({ unit: { symbol: 'USDC', decimals: 6 } })
 		const identities = calls.filter(name => !['symbol', 'decimals'].includes(name))
+		if (kind === 'securityPoolSettlementBook') expect(identities).toEqual(['settlementAuthority', 'collateralToken'])
 		expect(await readContractCollateral(pool, kind, cachedRead)).toMatchObject({ unit: { symbol: 'USDC', decimals: 6 } })
 		expect(calls.filter(name => !['symbol', 'decimals'].includes(name))).toEqual(identities)
 		expect(calls.filter(name => name === 'decimals')).toHaveLength(2)

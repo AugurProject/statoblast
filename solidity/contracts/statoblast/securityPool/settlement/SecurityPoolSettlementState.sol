@@ -12,6 +12,11 @@ type ClaimUnits is uint256;
 /// @dev Raw collateral multiplied by 1e9, net of any fractional fees owed by the book.
 type ScaledNetCash is uint256;
 
+/// @dev Finality and the book cursor use pool time. Fee schedules use native
+/// time. Only the book's offset can translate a pool checkpoint to fee time.
+type PoolTime is uint48;
+type FeeTime is uint48;
+
 /// @dev Shared settlement types and storage; accounting behavior remains in the book.
 abstract contract SecurityPoolSettlementState {
 	uint64 public lastBookId;

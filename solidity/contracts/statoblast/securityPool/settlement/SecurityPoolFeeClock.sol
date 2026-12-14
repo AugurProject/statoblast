@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { SecurityPoolSettlementState, ClaimUnits } from './SecurityPoolSettlementState.sol';
+import { SecurityPoolSettlementState, ClaimUnits, PoolTime, FeeTime } from './SecurityPoolSettlementState.sol';
 import { SecurityPoolPersistentMap } from '../commitments/SecurityPoolPersistentMap.sol';
 import { SecurityPoolMaturityMap } from '../commitments/SecurityPoolMaturityMap.sol';
 
@@ -39,38 +39,41 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 	}
 
 	struct FeeWindow {
-		uint48 nativeStart;
-		uint48 nativeEnd;
+		FeeTime nativeEnd;
 		bool funded;
 		ClaimUnits aggregateCharge;
 	}
 
-	function _feeWindow(Book storage book, uint48 throughPoolTime) internal view returns (FeeWindow memory window) {
-		window.nativeStart = _feeTimestamp(book);
-		window.nativeEnd = throughPoolTime + book.feeTimeOffset;
-		if (window.nativeEnd <= window.nativeStart || !_fundedAt(book, window.nativeStart)) return window;
+	function _feeWindow(Book storage book, PoolTime throughPoolTime) internal view returns (FeeWindow memory window) {
+		FeeTime start = _feeTimestamp(book);
+		window.nativeEnd = _feeTimeAt(book, throughPoolTime);
+		if (FeeTime.unwrap(window.nativeEnd) <= FeeTime.unwrap(start) || !_fundedAt(book, start)) return window;
 		window.funded = true;
-		window.aggregateCharge = ClaimUnits.wrap(_feeIntegral(book, window.nativeEnd) - _feeIntegral(book, window.nativeStart));
+		window.aggregateCharge = ClaimUnits.wrap(_feeIntegral(book, window.nativeEnd) - _feeIntegral(book, start));
 	}
 
-	function _fundedAt(Book storage book, uint48 nativeTime) internal view returns (bool) {
-		return feeModes[uint64(tree.floor(book.feeModeRoot, nativeTime))].funded;
+	function _fundedAt(Book storage book, FeeTime nativeTime) internal view returns (bool) {
+		return feeModes[uint64(tree.floor(book.feeModeRoot, FeeTime.unwrap(nativeTime)))].funded;
 	}
 
 	/// @dev Project the question’s share of aggregate fees. Only funded seconds consume weight.
 	/// Reads and previews both update a memory copy through the requested native time.
 	/// Aggregate fees belong to the book, so this never debits backing again.
-	function _materializeFees(Book storage book, WeightedQuestion memory state, uint48 feeClockTimestamp) internal view {
+	function _materializeFees(Book storage book, WeightedQuestion memory state, FeeTime through) internal view {
 		if (state.unitsPerSecond == 0) return;
+		uint48 feeClockTimestamp = FeeTime.unwrap(through);
 		uint48 end = feeClockTimestamp < state.feeEnd ? feeClockTimestamp : state.feeEnd;
 		if (end > state.feeStart)
-			state.units -= state.unitsPerSecond * (_fundedSeconds(book, end) - _fundedSeconds(book, state.feeStart));
+			state.units -=
+				state.unitsPerSecond *
+				(_fundedSeconds(book, FeeTime.wrap(end)) - _fundedSeconds(book, FeeTime.wrap(state.feeStart)));
 		state.feeStart = feeClockTimestamp;
 	}
 
 	/// @dev Sum rate * min(timestamp, end) over scheduled streams. Subtract two readings
 	/// on the same schedule to obtain the weight accrued between checkpoints.
-	function _feeIntegral(Book storage book, uint48 nativeTimestamp) private view returns (uint256) {
+	function _feeIntegral(Book storage book, FeeTime timestamp) private view returns (uint256) {
+		uint48 nativeTimestamp = FeeTime.unwrap(timestamp);
 		(uint256 endedRate, uint256 weightedEnds) = maturities.prefix(book.feeRateRoot, nativeTimestamp / feeEndGranularity);
 		return (maturities.total(book.feeRateRoot) - endedRate) * nativeTimestamp + weightedEnds;
 	}
@@ -95,7 +98,8 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 		book.feeRateRoot = root;
 	}
 
-	function _fundedSeconds(Book storage book, uint48 nativeTimestamp) private view returns (uint256) {
+	function _fundedSeconds(Book storage book, FeeTime timestamp) private view returns (uint256) {
+		uint48 nativeTimestamp = FeeTime.unwrap(timestamp);
 		uint64 modeId = uint64(tree.floor(book.feeModeRoot, nativeTimestamp));
 		// Creation seeds the history; inherited histories and monotonic clocks keep both callers within it.
 		FeeMode storage mode = feeModes[modeId];
@@ -103,13 +107,18 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 	}
 
 	function _setFeeMode(Book storage book, bool funded) internal {
-		uint48 feeClockTimestamp = _feeTimestamp(book);
-		uint256 elapsed = book.feeModeRoot == 0 ? 0 : _fundedSeconds(book, feeClockTimestamp);
+		FeeTime nowFeeTime = _feeTimestamp(book);
+		uint48 feeClockTimestamp = FeeTime.unwrap(nowFeeTime);
+		uint256 elapsed = book.feeModeRoot == 0 ? 0 : _fundedSeconds(book, nowFeeTime);
 		feeModes[++lastFeeModeId] = FeeMode(elapsed, feeClockTimestamp, funded);
 		book.feeModeRoot = tree.set(book.feeModeRoot, feeClockTimestamp, lastFeeModeId);
 	}
 
-	function _feeTimestamp(Book storage book) internal view returns (uint48) {
-		return book.securityPoolTimestamp + book.feeTimeOffset;
+	function _feeTimestamp(Book storage book) internal view returns (FeeTime) {
+		return _feeTimeAt(book, PoolTime.wrap(book.securityPoolTimestamp));
+	}
+
+	function _feeTimeAt(Book storage book, PoolTime timestamp) private view returns (FeeTime) {
+		return FeeTime.wrap(PoolTime.unwrap(timestamp) + book.feeTimeOffset);
 	}
 }

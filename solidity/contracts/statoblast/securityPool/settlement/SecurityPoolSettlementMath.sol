@@ -18,6 +18,16 @@ library SecurityPoolSettlementMath {
 		uint256 remainder;
 	}
 
+	/// @dev One purchase priced against one pre-deposit snapshot. The principal
+	/// preview and the write both consume this quote before the book adds cash.
+	struct MintQuote {
+		Backing backing;
+		State.WeightedQuestion question;
+		uint256 rawCash;
+		uint256 shares;
+		ClaimUnits creditedUnits;
+	}
+
 	function netCash(uint256 cash, uint256 remainder) internal pure returns (ScaledNetCash) {
 		require(cash < LIMIT, 'Settlement cash too large');
 		return ScaledNetCash.wrap(cash * SCALE - remainder);
@@ -71,22 +81,22 @@ library SecurityPoolSettlementMath {
 	}
 
 	/// @dev Newly minted principal-unit weight, not total principal or raw cash.
-	/// Existing questions round the proportional increment up; the first mint uses addedUnits.
-	function _principalIncrement(ClaimUnits previous, uint256 supply, uint256 shares, ClaimUnits added) private pure returns (ClaimUnits) {
-		return
-			supply == 0
-				? added
-				: ClaimUnits.wrap(Math.mulDiv(ClaimUnits.unwrap(previous), shares, supply, Math.Rounding.Ceil));
+	/// Existing questions round the proportional increment up; the first mint uses the credited weight.
+	function _mintPrincipal(MintQuote memory quote) private pure returns (ClaimUnits) {
+		uint256 supply = quote.question.outcomeSupplyAttoShares;
+		if (supply == 0) return quote.creditedUnits;
+		uint256 principal = ClaimUnits.unwrap(quote.question.principalUnits);
+		return ClaimUnits.wrap(Math.mulDiv(principal, quote.shares, supply, Math.Rounding.Ceil));
 	}
 
 	/// @dev Mutate the in-memory claim only. The book carries dust after recording the deposit.
-	function applyMint(State.WeightedQuestion memory state, uint256 outcomeShares, ClaimUnits creditedUnits) internal pure {
-		ClaimUnits added = _principalIncrement(state.principalUnits, state.outcomeSupplyAttoShares, outcomeShares, creditedUnits);
-		uint256 principal = ClaimUnits.unwrap(state.principalUnits) + ClaimUnits.unwrap(added);
+	function applyMint(MintQuote memory quote) internal pure {
+		State.WeightedQuestion memory state = quote.question;
+		uint256 principal = ClaimUnits.unwrap(state.principalUnits) + ClaimUnits.unwrap(_mintPrincipal(quote));
 		require(principal < LIMIT, 'Principal above precision bound');
 		state.principalUnits = ClaimUnits.wrap(principal);
-		state.units += ClaimUnits.unwrap(creditedUnits);
-		state.outcomeSupplyAttoShares += outcomeShares;
+		state.units += ClaimUnits.unwrap(quote.creditedUnits);
+		state.outcomeSupplyAttoShares += quote.shares;
 	}
 
 	/// @dev Both ratios use the original supply. Principal rounds up and the fee rate rounds down.
@@ -171,20 +181,21 @@ library SecurityPoolSettlementMath {
 
 	/// @dev An empty book starts at par. Otherwise price the added weight
 	/// at the existing net cash index, rounded up to raw collateral units.
-	function quoteMintPrincipal(State.WeightedQuestion memory state, uint256 shares, ClaimUnits creditedUnits, uint256 cash, Backing memory backing) internal pure returns (uint256) {
-		ClaimUnits added = _principalIncrement(state.principalUnits, state.outcomeSupplyAttoShares, shares, creditedUnits);
-		uint256 increment = ClaimUnits.unwrap(added);
-		require(ClaimUnits.unwrap(state.principalUnits) + increment < LIMIT, 'Settlement principal too large');
-		if (backing.units == 0) return cash;
+	function quoteMintPrincipal(MintQuote memory quote) internal pure returns (uint256) {
+		uint256 increment = ClaimUnits.unwrap(_mintPrincipal(quote));
+		require(ClaimUnits.unwrap(quote.question.principalUnits) + increment < LIMIT, 'Settlement principal too large');
+		Backing memory backing = quote.backing;
+		if (backing.units == 0) return quote.rawCash;
 		return rawValue(increment, netCash(backing.cash, backing.remainder), backing.units, Math.Rounding.Ceil);
 	}
 
 	/// @dev Price the uncredited fraction at the pre-mint index. It belongs to
 	/// fee carry, so incumbent units cannot profit from share rounding.
-	function mintDust(uint256 cash, ClaimUnits creditedUnits, Backing memory backing) internal pure returns (uint256) {
+	function mintDust(MintQuote memory quote) internal pure returns (uint256) {
+		Backing memory backing = quote.backing;
 		if (backing.units == 0) return 0;
-		return
-			cash * SCALE -
-			Math.mulDiv(ClaimUnits.unwrap(creditedUnits), ScaledNetCash.unwrap(netCash(backing.cash, backing.remainder)), backing.units, Math.Rounding.Ceil);
+		uint256 net = ScaledNetCash.unwrap(netCash(backing.cash, backing.remainder));
+		uint256 creditedValue = Math.mulDiv(ClaimUnits.unwrap(quote.creditedUnits), net, backing.units, Math.Rounding.Ceil);
+		return quote.rawCash * SCALE - creditedValue;
 	}
 }
