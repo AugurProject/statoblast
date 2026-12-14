@@ -128,8 +128,8 @@ describe('Statoblast: central internal settlement units', () => {
 		// Expiry caps fee accrual only. The second question matures at pool time 11
 		// even when the price expired before the deadline.
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [1n, false, expiry] }))
-		expect((await execute(1n, 47n)).result).toEqual(active)
-		expect((await execute(2n, 31n)).result).toEqual(mature)
+		expect([...(await execute(1n, 47n)).result]).toEqual([...active])
+		expect([...(await execute(2n, 31n)).result]).toEqual([...mature])
 		await redeem(1n, 2n, 31n, 15)
 		const [, frozenId] = await question(1n, 2n)
 		expect(frozenId).toBeGreaterThan(0n)
@@ -690,7 +690,7 @@ describe('Statoblast: central internal settlement units', () => {
 		const [, first] = await question(1n, 1n)
 		await redeem(1n, 1n, 40n, 150)
 		await seal(1n, 200)
-		expect(await reserve(first)).toEqual([60n, 60_000_000_000n, 1n])
+		expect([...(await reserve(first))]).toEqual([60n, 60_000_000_000n, 1n])
 		expect((await book(1n)).slice(0, 2)).toEqual([200n, 200n])
 
 		// The second deadline equals the fork time. Both children inherit it live.
@@ -702,17 +702,17 @@ describe('Statoblast: central internal settlement units', () => {
 		] as const) {
 			await freeze(id, 201)
 			const [, second] = await question(id, 2n)
-			expect(await reserve(second)).toEqual([payout, 100_000_000_000n, id])
+			expect([...(await reserve(second))]).toEqual([payout, 100_000_000_000n, id])
 			await redeem(id, 2n, 100n, 250)
 			await freeze(id, 301)
 			const [, third] = await question(id, 3n)
-			expect(await reserve(third)).toEqual([payout, 100_000_000_000n, id])
+			expect([...(await reserve(third))]).toEqual([payout, 100_000_000_000n, id])
 			expect((await book(id)).slice(0, 2)).toEqual([0n, 0n])
 			expect(await quote(id, 1n, 60n)).toEqual([0n, 0n])
 		}
-		expect(await reserve(first)).toEqual([60n, 60_000_000_000n, 1n])
+		expect([...(await reserve(first))]).toEqual([60n, 60_000_000_000n, 1n])
 		await redeem(1n, 1n, 60n, 200)
-		expect(await reserve(first)).toEqual([0n, 0n, 1n])
+		expect([...(await reserve(first))]).toEqual([0n, 0n, 1n])
 	})
 
 	test('frozen-claim and child-book events report units in the same descaled measure as totals and redemptions', async () => {

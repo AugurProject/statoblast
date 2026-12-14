@@ -1,0 +1,52 @@
+# Reviewing a security pool settlement
+
+Start at [Settlement](settlement/SecurityPoolSettlement.sol) for token transfers and [SettlementBook](settlement/SecurityPoolSettlementBook.sol) for the corresponding liability. The book's `securityPool()` binding is the settlement clone. Only this clone writes the book. Its own `securityPool()` binding points to the pool root.
+
+## Trace a redemption
+
+1. The registered question ledger burns shares and calls `redeemQuestionSettlement`. Settlement holds the operation lock through payment and demand synchronization.
+2. Capital checkpoints the **old** underwriting weights. Its `checkpointCapitalFees` callback can enter settlement here. Under the custody lock, `_checkpointBook` collects fee escrow into the universe's deferred debt. After releasing that lock, settlement credits fees before reducing demand. A stale price splits the checkpoint at expiry.
+3. Under the custody lock, `_redeem` calls the book, records a snapshot and sends collateral. The book charges any remaining eligible interval, identifies the paying basket below and reduces the question's supply, principal and rate. A failed transfer reverts the entire transaction, including the original burn.
+4. Outside the custody lock, settlement credits any fees from this step and synchronizes demand even if the credit is zero. The ledger receives the remaining supply and question cash.
+
+| Claim at redemption | Paying basket | What to check |
+| --- | --- | --- |
+| Live | Active backing | Deduct earned fees before pricing the burn. |
+| Newly mature | New reserve | Price the entire question first, then price the burn against the rounded reserve. |
+| Frozen here | Existing reserve | Use its remaining cash and weight. A bulk reserve can cover several questions. |
+| Frozen in an ancestor | Ancestor only | Child quotes return zero and child execution reverts. |
+| Active in a sealed source | Child only | The source's historical quote can still show value. Execution there reverts. |
+
+Use `quoteRedemption` for the last checkpoint. For execution, `quoteRedemptionAt` on **settlement** selects the eligible fee cutoff. It calls the book's `quoteRedemptionThrough`, which uses current pool time for maturity even when fees stopped earlier. The **book's** `quoteRedemptionAt` assumes fees can run through the supplied pool time.
+
+## Reconcile a book
+
+For each source separately, sum initial funding, mint deposits and top-ups. Subtract payouts and collected fees. The result must equal **active cash + escrow + remaining cash in reserves owned by this source**. Inherited reserve references contribute zero. Collection into deferred capital debt reduces book escrow while the tokens stay in settlement until payment. Purchase fees go directly to capital.
+
+[SettlementMath](settlement/SecurityPoolSettlementMath.sol) prices one basket at a time. For a partial burn of `s` shares from a question with supply `S` and weight `W`, the burned weight is `floor(W × s / S)`. For basket cash `C`, total weight `U` and fractional fee carry `R`, its payout is `floor((C × 10⁹ − R) × burnedWeight / (U × 10⁹))`. The last share takes the remaining question weight. Only the last weight in the basket takes all remaining cash.
+
+| Quantity | Representation |
+| --- | --- |
+| Cash | Raw collateral token units, including fields ending in `AttoEth` |
+| Net backing | Raw cash × 10⁹ less carry. Carry is already inside active cash. |
+| Claim weight | Full precision in `scaledQuestion`. The public `question` view rounds weight up after division by 10⁹. |
+| Principal and rate | Weight and weight per native second in `scaledQuestion`. The cash view rounds principal up to raw cash and rate down to raw cash × 10⁹ per second. |
+| Stream replacement event | `rateAttoEthPerSecond` contains weight per second. AugurScan reads this field by name. |
+
+For example, a child with 50 raw cash backing 100 × 10⁹ weight and zero carry pays 15 for 30 × 10⁹ weight. A sibling with 100 cash pays 30 for the same weight. Neither payout changes the other child's claims.
+
+## Check the time boundaries
+
+[FeeClock](settlement/SecurityPoolFeeClock.sol) integrates scheduled rates in native time. Only funded, enabled seconds count. Each question catches up lazily against the same history. Changing a rate or mode must first settle the old interval. The test **fee clock example** reproduces the timeline in the contract.
+
+[Finality](settlement/SecurityPoolFinality.sol) uses pool time. Scheduling stops the stream. Equality with a deadline still permits cancellation. At time T past the child floor, a bulk freeze uses the deadline prefix through T − 1 less the previously consumed prefix. Individual freezes remove their entries instead. A burn from either reserve leaves that index unchanged.
+
+## Reproduce the checks
+
+From the repository root with contract artifacts built, run
+
+```sh
+bun ./tooling/testing/bun-test.mts solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts solidity/ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts solidity/ts/tests/auditSettlementBookFuzz.test.ts
+```
+
+The [book cases](../../../ts/tests/statoblast/securityPoolSettlementBook.test.ts) exercise sibling forks and overlapping freeze paths. The [snapshot cases](../../../ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts) check token custody and checkpoint ordering. The [eager model](../../../ts/tests/auditSettlementBookFuzz.test.ts) recomputes each question without persistent indexes and compares projected and executed burns. Use its seed settings to reproduce a failing sequence.

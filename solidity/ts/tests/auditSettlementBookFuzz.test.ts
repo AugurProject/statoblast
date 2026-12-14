@@ -163,7 +163,7 @@ const cloneModel = (model: Model): Model => ({
 	books: new Map([...model.books].map(([id, value]) => [id, { ...value, questions: new Map([...value.questions].map(([questionId, state]) => [questionId, { ...state }])) }])),
 })
 
-type Outcome = { ok: true; touched: number[]; frozenTouched: number[]; paid?: bigint; created?: number } | { ok: false; why: string }
+type Outcome = { ok: true; touched: number[]; frozenTouched: number[]; paid?: bigint; wholeUnitsBurned?: bigint; created?: number } | { ok: false; why: string }
 const reject = (why: string): Outcome => ({ ok: false, why })
 
 const isMature = (book: ModelBook, state: ModelQuestion) => book.ts > book.minimumFinalAfter && state.finalAfter !== 0 && state.finalAfter < book.ts
@@ -282,7 +282,7 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 			state.rate = (state.rate * (state.supply - op.shares)) / state.supply
 			state.supply -= op.shares
 			book.cashPaid += cash
-			return { ok: true, touched, frozenTouched, paid: cash }
+			return { ok: true, touched, frozenTouched, paid: cash, wholeUnitsBurned: ceilDiv(burned, UNIT_SCALE) }
 		}
 		case 'fee': {
 			const problem = active() ?? advance(model, op.b, book, op.ts, frozenTouched)
@@ -714,6 +714,8 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 				if (preview === undefined || result.returned === undefined) return `missing redemption result at ${show(op)}${context()}`
 				const [cash, burned] = result.returned
 				if (preview[0] !== cash || preview[1] !== burned) return `preview (${preview}) != redeem (${cash},${burned}) at ${show(op)}${context()}`
+				// Preview and execution share rounding code. Check both against independent full-precision weights.
+				if (burned !== outcome.wholeUnitsBurned) return `redeem reported ${burned} units != model ${outcome.wholeUnitsBurned} at ${show(op)}${context()}`
 				if (cash !== outcome.paid) return `redeem returned cash ${cash} != model ${outcome.paid} at ${show(op)}${context()}`
 			}
 			for (const id of outcome.touched) {
