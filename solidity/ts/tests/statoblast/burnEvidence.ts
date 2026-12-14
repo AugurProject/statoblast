@@ -1,8 +1,30 @@
-import { decodeEventLog, parseAbi, toEventSelector, type Hash, type Address, getAddress } from '@zoltar/core-shared/evm/ethereum'
+import { expect } from 'bun:test'
+import { keccak256, decodeEventLog, parseAbi, toEventSelector, type Hash, type Address, getAddress } from '@zoltar/core-shared/evm/ethereum'
 import { addressString } from '../../testSupport/simulator/utils/bigint'
 import type { ReadClient } from '../../testSupport/simulator/utils/clients'
 import { BURN_ADDRESS } from '../../testSupport/simulator/utils/constants'
 import { statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact } from '../../types/contractArtifact'
+
+// Follow external calls in execution order, skipping the delegatecall that repeats each clone's calldata.
+export function traceCalls(frame: unknown): string[] {
+	if (typeof frame !== 'object' || frame === null) return []
+	const calls: unknown = Reflect.get(frame, 'calls')
+	const input: unknown = Reflect.get(frame, 'input')
+	const to: unknown = Reflect.get(frame, 'to')
+	const result = Reflect.get(frame, 'type') === 'CALL' && typeof input === 'string' && typeof to === 'string' ? [to.toLowerCase() + input.slice(0, 10)] : []
+	if (Array.isArray(calls)) result.push(...calls.flatMap(traceCalls))
+	return result
+}
+
+// The redemption reuses the pre-burn checkpoint. Inspect the unfiltered
+// CALL sequence so even a new receiver hook with an unknown selector fails.
+export function expectCheckpointedBurn(calls: string[], capital: Address, token: Address, settlement: Address, signature: 'burnCompleteSets(uint248,address,uint256)' | 'burnTokenId(uint256,address)') {
+	const call = (address: Address, method: string) => address.toLowerCase() + keccak256(method).slice(0, 10)
+	const burn = call(token, signature)
+	const index = calls.indexOf(burn)
+	expect(index).toBeGreaterThan(0)
+	expect(calls.slice(index - 1, index + 2)).toEqual([call(capital, 'synchronizeDemand(uint256)'), burn, call(settlement, 'redeemQuestionSettlement(address,uint256)')])
+}
 
 const burnAddress = addressString(BURN_ADDRESS)
 

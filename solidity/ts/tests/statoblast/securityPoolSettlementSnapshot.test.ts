@@ -1,4 +1,4 @@
-import { collateralBalance } from './burnEvidence'
+import { collateralBalance, expectCheckpointedBurn, traceCalls } from './burnEvidence'
 import { redeemCompleteSet } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { keccak256 } from '@zoltar/core-shared/evm/ethereum'
 import { describe, expect, test } from 'bun:test'
@@ -11,17 +11,6 @@ import {
 } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { useSecurityPoolFixture, unit } from './securityPoolFixture'
-
-// Follow external calls in execution order, skipping the delegatecall that repeats each clone's calldata.
-function traceCalls(frame: unknown): string[] {
-	if (typeof frame !== 'object' || frame === null) return []
-	const calls: unknown = Reflect.get(frame, 'calls')
-	const input: unknown = Reflect.get(frame, 'input')
-	const to: unknown = Reflect.get(frame, 'to')
-	const result = Reflect.get(frame, 'type') === 'CALL' && typeof input === 'string' && typeof to === 'string' ? [to.toLowerCase() + input.slice(0, 10)] : []
-	if (Array.isArray(calls)) result.push(...calls.flatMap(traceCalls))
-	return result
-}
 
 describe('#1507 question settlement checkpoint semantics', () => {
 	const fixture = useSecurityPoolFixture()
@@ -71,6 +60,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const hash = await redeemCompleteSet(client, question, 4n * unit)
 		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
 		const calls = traceCalls(trace)
+		expectCheckpointedBurn(calls, fixture.capitalLedger, token, settlement, 'burnCompleteSets(uint248,address,uint256)')
 		const capital = fixture.capitalLedger
 		const expected = [
 			[settlement, 'checkpointQuestionSettlement(bool)'],
