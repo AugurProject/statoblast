@@ -224,7 +224,10 @@ contract SecurityPoolSettlement {
 	function redeemQuestionSettlement(address recipient, uint256 shares) external operationLock returns (uint256, uint256, uint256) {
 		uint248 universeId = _registeredLedger();
 		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(universeId);
-		capital.checkpoint();
+		// Both ledger entry points checkpoint before burning. Between that
+		// checkpoint and this call, the outcome lookup is read-only and the
+		// share burn has no receiver hook. Reuse the settled weights here.
+		// The ledger checkpoints again after the external collateral transfer.
 		(uint256 paid, Snapshot memory snapshot) = _redeem(msg.sender, recipient, shares, _clock().securityPoolTime(universeId));
 		_creditFeesAndSyncDemand(capital, snapshot.earnedFeesAttoEth, snapshot.demandAttoEth);
 		return (paid, snapshot.outcomeSupplyAttoShares, snapshot.questionCashAttoEth);

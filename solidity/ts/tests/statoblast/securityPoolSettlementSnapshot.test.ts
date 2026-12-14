@@ -81,8 +81,6 @@ describe('#1507 question settlement checkpoint semantics', () => {
 			[capital, 'synchronizeDemand(uint256)'],
 			[token, 'burnCompleteSets(uint248,address,uint256)'],
 			[settlement, 'redeemQuestionSettlement(address,uint256)'],
-			[capital, 'checkpoint()'],
-			[settlement, 'checkpointCapitalFees(uint248,uint48)'],
 			[book, 'redeem(uint64,uint256,uint256,uint48)'],
 			[collateral, 'transfer(address,uint256)'],
 			[capital, 'synchronizeDemand(uint256)'],

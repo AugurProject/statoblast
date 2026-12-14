@@ -140,13 +140,9 @@ describe('Statoblast: central internal settlement units', () => {
 		await mint(1n, 1n, 100n)
 		await seal(1n)
 		expect(await quote(1n, 1n, 100n)).toEqual([100n, 100n])
-		expect(
-			await client.readContract({
-				...target(),
-				functionName: 'previewRedemptionAt',
-				args: [1n, 1n, 100n, 0],
-			}),
-		).toEqual([0n, 0n])
+		const [rawCash, wholeUnitsBurned] = await client.readContract({ ...target(), functionName: 'previewRedemptionAt', args: [1n, 1n, 100n, 0] })
+		expect(rawCash).toBe(0n)
+		expect(wholeUnitsBurned).toBe(0n)
 	})
 
 	test('#1257 crafted question IDs cannot inflate settlement read or update gas', async () => {

@@ -9,20 +9,20 @@ For a partial complete-set redemption, the question ledger calls settlement thre
 ```text
 QuestionLedger.redeemCompleteSet
 ├─ Settlement.checkpointQuestionSettlement(false)
-│  └─ Capital checkpoint → [finalize if mature] → sync demand
-├─ ShareToken.burnCompleteSets
-├─ Settlement.redeemQuestionSettlement
 │  ├─ Capital.checkpoint
 │  │  ├─ [Settlement.checkpointCapitalFees → book accrues → settlement records debt]
 │  │  └─ Capital credits old weights → releases demand
+│  └─ [Finalize if mature] → sync demand
+├─ ShareToken.burnCompleteSets
+├─ Settlement.redeemQuestionSettlement
 │  ├─ [Book redeems → settlement snapshots → collateral transfer]
 │  └─ Capital credits remaining fees → synchronizes demand
 └─ Settlement.checkpointQuestionSettlement(true)
    └─ Capital checkpoint → [refresh stream or finalize] → sync demand
 ```
 
-1. The first call updates the question before shares burn. A mature claim may already be frozen by the time the ledger requests payment.
-2. Capital checkpoints the **old** underwriting weights. Settlement’s `checkpointCapitalFees` collects fee escrow into the universe’s deferred debt under the custody lock. It returns a single result. Capital credits fees before reducing demand. A stale price stops accrual at expiry, then advances the book clock with fees paused. A sealed book returns an inactive result and leaves demand alone.
+1. Capital checkpoints the **old** underwriting weights. Settlement’s `checkpointCapitalFees` collects fee escrow into the universe’s deferred debt under the custody lock. It returns a single result. Capital credits fees before reducing demand. A stale price stops accrual at expiry, then advances the book clock with fees paused. A sealed book returns an inactive result and leaves demand alone.
+2. The first call also freezes the claim if mature. Both redemption paths then burn shares without a receiver hook. The winning-outcome lookup is read-only. This lets settlement reuse the pre-burn checkpoint until payment.
 3. Under the custody lock, `_redeem` calls the book, records a snapshot and sends collateral. The book charges any remaining eligible interval, identifies the paying basket below and reduces the question's supply, principal and rate. A failed transfer reverts the entire transaction, including the original burn.
 4. Outside the custody lock, settlement credits any fees from this step and synchronizes demand even if the credit is zero. The ledger receives the remaining supply and question cash.
 5. The ledger checks the minimum payout before the last call refreshes fees on the remaining shares. Forked universes and scheduled questions skip stream replacement. A failed minimum check also rolls back the payment and burn.
