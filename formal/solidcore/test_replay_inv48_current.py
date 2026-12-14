@@ -14,6 +14,23 @@ SPEC.loader.exec_module(MODULE)
 
 
 class CurrentGeneratedAuditTests(unittest.TestCase):
+    def test_escrow_bindings_are_mandatory(self):
+        module = 'Inv48EscrowBindings'
+        roots = {'scalar_entry', 'arguments', 'creation'}
+        self.assertEqual(MODULE.ROOTS.get(module), roots)
+        reports = [
+            f"'Inv48.EscrowBindings.{name}' depends on axioms: [propext, Classical.choice, Quot.sound]"
+            for name in sorted(roots)
+        ]
+        marker = '"CURRENT_ESCROW_RETURNS_PASS"'
+        output = '\n'.join([marker, *reports])
+        MODULE.audit(module, output)
+        for invalid in [output.replace(marker, ''), output + '\n' + marker,
+                        output.replace('Classical.choice', 'sorryAx'), output.replace(reports[0], ''),
+                        output + '\n' + reports[0]]:
+            with self.assertRaises(ValueError):
+                MODULE.audit(module, invalid)
+
     def test_public_rejection_roots_are_exact_and_fail_closed(self):
         roots = {
             'list_reverts', 'block_reverts', 'capture_reverts', 'call_reverts',

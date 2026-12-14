@@ -945,6 +945,11 @@ EXACT_AXIOMS['Inv48PublicRejection'] = {
 }
 EXACT_AXIOMS['Inv48PublicRejection']['overflow_numeric_domain_nonempty'] = frozenset({'propext'})
 
+ROOTS['Inv48EscrowBindings'] = {'scalar_entry', 'arguments', 'creation'}
+EXACT_AXIOMS['Inv48EscrowBindings'] = {
+    name: STANDARD_AXIOMS for name in ROOTS['Inv48EscrowBindings']
+}
+
 ROOTS['Inv48Catalogue'] = {
     'least_minimum', 'supplied_rep', 'minimum_execution',
     'initial_rep_execution', 'zero_guard_reverts', 'rep_bound_reverts',
@@ -965,6 +970,7 @@ EXACT_AXIOMS['Inv48TokenCustody'] = {
 
 def audit(module, output):
     namespace = {
+        'Inv48EscrowBindings': 'Inv48.EscrowBindings',
         'Inv48Catalogue': 'Inv48.Catalogue',
         'Inv48PublicRejection': 'Inv48.PublicRejection',
         'Inv48TokenCustody': 'Inv48.TokenCustody',
@@ -1033,6 +1039,9 @@ def audit(module, output):
         'Inv48ProductionCorrespondence', 'Inv48OperandExecution', 'Inv48SuccessfulRounded', 'Inv48PipelineExecution', 'Inv48ReadbackExecution', 'Inv48HoistExecution', 'Inv48MemoryExecution',
     } else 'Inv48.MainSourceBoundary')
     rows = re.findall(r"'" + re.escape(namespace) + r"\.(\w+)' depends on axioms: \[([^\[\]]*)\]", output)
+    if module == 'Inv48EscrowBindings' and (
+            output.splitlines().count('"CURRENT_ESCROW_RETURNS_PASS"') != 1 or 'FAIL' in output):
+        raise ValueError('Escrow parameter or return signature mismatch')
     expected = ROOTS[module]
     if len(rows) != len(expected) or {name for name, _ in rows} != expected:
         raise ValueError(f'{module}: missing, duplicate or unexpected axiom reports')
@@ -1090,7 +1099,7 @@ def replay(model, core, lean):
                  'Inv48SuccessfulFuel', 'Inv48SuccessfulRounded', 'Inv48PipelineExecution', 'Inv48ReadbackExecution', 'Inv48HoistExecution', 'Inv48MemoryExecution', 'Inv48CeilDivMemory', 'Inv48AggregateExecution',
                  'Inv48CloneBytes', 'Inv48CloneMemory', 'Inv48CloneExpressions', 'Inv48CloneLoop',
                  'Inv48CloneExecution', 'Inv48CloneCall', 'Inv48CloneBound', 'Inv48CloneGetters',
-                 'Inv48CloneFrames', 'Inv48AggregateBody', 'Inv48OracleInputs', 'Inv48QuoteFrontier', 'Inv48QuoteSuffix', 'Inv48MinimumExecution', 'Inv48MinimumMax', 'Inv48RequestExecution', 'Inv48CloneSites', 'Inv48RepMinimum', 'Inv48CollateralMinimum', 'Inv48MinimumScalars', 'Inv48ReportMinimum', 'Inv48ScalarTransport', 'Inv48CollateralObserved', 'Inv48RequestArguments', 'Inv48MinimumDerived', 'Inv48LiquidationPrelude', 'Inv48LiquidationWrapper', 'Inv48MinimumJoined', 'Inv48RequestNumeric', 'Inv48RequestFields', 'Inv48RequestTransport', 'Inv48OperationsPrefix', 'Inv48OperationsSyntax', 'Inv48OperationsWrites', 'Inv48OperationsLoop', 'Inv48OperationsEntry', 'Inv48OperationsRoute', 'Inv48PrivateFrame', 'Inv48PrivateSyntax', 'Inv48PrivateExternal', 'Inv48PrivateReporting', 'Inv48PrivateBounty', 'Inv48PrivatePrefix', 'Inv48PrivateRoute', 'Inv48PrivateQuote', 'Inv48PrivateContinuation', 'Inv48PrivateJoin', 'Inv48PrivateFlow', 'Inv48NormalCapture', 'Inv48NormalJoin', 'Inv48NormalEvidence', 'Inv48TokenCustody', 'Inv48Catalogue', 'Inv48PublicRejection', 'Inv48RequestSites']:
+                 'Inv48CloneFrames', 'Inv48AggregateBody', 'Inv48OracleInputs', 'Inv48QuoteFrontier', 'Inv48QuoteSuffix', 'Inv48MinimumExecution', 'Inv48MinimumMax', 'Inv48RequestExecution', 'Inv48CloneSites', 'Inv48RepMinimum', 'Inv48CollateralMinimum', 'Inv48MinimumScalars', 'Inv48ReportMinimum', 'Inv48ScalarTransport', 'Inv48CollateralObserved', 'Inv48RequestArguments', 'Inv48MinimumDerived', 'Inv48LiquidationPrelude', 'Inv48LiquidationWrapper', 'Inv48MinimumJoined', 'Inv48RequestNumeric', 'Inv48RequestFields', 'Inv48RequestTransport', 'Inv48OperationsPrefix', 'Inv48OperationsSyntax', 'Inv48OperationsWrites', 'Inv48OperationsLoop', 'Inv48OperationsEntry', 'Inv48OperationsRoute', 'Inv48PrivateFrame', 'Inv48PrivateSyntax', 'Inv48PrivateExternal', 'Inv48PrivateReporting', 'Inv48PrivateBounty', 'Inv48PrivatePrefix', 'Inv48PrivateRoute', 'Inv48PrivateQuote', 'Inv48PrivateContinuation', 'Inv48PrivateJoin', 'Inv48PrivateFlow', 'Inv48NormalCapture', 'Inv48NormalJoin', 'Inv48NormalEvidence', 'Inv48TokenCustody', 'Inv48Catalogue', 'Inv48PublicRejection', 'Inv48EscrowBindings', 'Inv48RequestSites']:
         sources[name] = here / f'{name}.lean'
     with tempfile.TemporaryDirectory(prefix='inv48-main-') as directory:
         work = Path(directory)
