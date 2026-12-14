@@ -24,8 +24,6 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 
 	uint256 internal constant EXCHANGE_RATE_SCALE = 1e18;
 	uint256 internal constant UNIT_SCALE = SettlementMath.SCALE;
-	/// @dev Exclusive bound of book cash, claim units and fee principal.
-	uint256 internal constant AMOUNT_BOUND = SettlementMath.LIMIT;
 
 	/// @notice Exclusive bound of every fee-stream end (about year 2242). Streams stop charging after it.
 	uint48 public constant FEE_END_LIMIT = uint48(1) << 33;
@@ -81,7 +79,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 		state = SettlementMath.cashView(weights, scaledNetCash, totalWeight);
 	}
 
-	/// @dev INV-04: target allocation is at most (AMOUNT_BOUND - 1) * UNIT_SCALE.
+	/// @dev INV-04: target allocation is at most (SettlementMath.LIMIT - 1) * UNIT_SCALE.
 	/// Targets start at 1:1 or snapshot funded cash/units. Underfunded forks inherit them.
 	/// Funded mints round units down and cap cash; all other unit changes decrease units.
 	/// Fee remainders stay below UNIT_SCALE, so the helper's scaled intermediate fits.
@@ -321,10 +319,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 		(outcomeShares, state, creditedUnits) = _quoteMint(bookId, questionId, cashAttoEth);
 		require(outcomeShares > 0, 'Insufficient outcome shares');
 		uint256 dust = SettlementMath.mintDust(cashAttoEth, creditedUnits, book.cashAttoEth, book.units, feeRemainders[bookId]);
-		state.feePrincipalAttoEth += SettlementMath.principal(state.feePrincipalAttoEth, state.outcomeSupplyAttoShares, outcomeShares, creditedUnits);
-		require(state.feePrincipalAttoEth < AMOUNT_BOUND, 'Principal above precision bound');
-		state.units += creditedUnits;
-		state.outcomeSupplyAttoShares += outcomeShares;
+		SettlementMath.applyMint(state, outcomeShares, creditedUnits);
 		book.cashAttoEth += cashAttoEth;
 		book.units += creditedUnits;
 		// Carry only after the deposit is booked: the excess can be whole raw units, more than a tiny book held before.
@@ -364,18 +359,12 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 
 	/// @dev Update the aggregate fee-rate tree in storage and reduce the question
 	/// in memory. The caller persists that question after the tree update.
-	/// Both ratios use the original supply. Principal rounds up and the fee rate rounds down.
 	function _reduceQuestionAndFeeRate(uint64 bookId, Question memory state, uint256 outcomeShares, uint256 unitsBurned) private {
-		state.units -= unitsBurned;
-		uint256 remainingShares = state.outcomeSupplyAttoShares - outcomeShares;
-		state.feePrincipalAttoEth = Math.mulDiv(state.feePrincipalAttoEth, remainingShares, state.outcomeSupplyAttoShares, Math.Rounding.Ceil);
-		if (state.feeRateAttoEthPerSecond != 0) {
-			uint256 remainingRate = Math.mulDiv(state.feeRateAttoEthPerSecond, remainingShares, state.outcomeSupplyAttoShares);
-			// One net write: the stream keeps its end, so its key is changed once instead of removed and re-added.
-			_changeFeeRate(bookId, state.feeEnd, state.feeRateAttoEthPerSecond - remainingRate, DECREASE_BALANCE);
-			state.feeRateAttoEthPerSecond = remainingRate;
-		}
-		state.outcomeSupplyAttoShares = remainingShares;
+		uint256 oldRate = state.feeRateAttoEthPerSecond;
+		SettlementMath.applyRedemption(state, outcomeShares, unitsBurned);
+		// The end stays fixed, so the aggregate tree needs just one net decrease.
+		if (oldRate != 0)
+			_changeFeeRate(bookId, state.feeEnd, oldRate - state.feeRateAttoEthPerSecond, DECREASE_BALANCE);
 	}
 
 	/// @notice Effective stream after applying the shared horizon, budget and end grid.

@@ -451,17 +451,18 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return (active.rep + current.rep + next.rep, active.commitment + current.commitment + next.commitment);
 	}
 
-	/// @dev Assigns exact, already funded budgets to currently healthy K, which totals `total`.
-	function _creditFees(uint256 acceptedPrice, uint256 total, uint256 ethAmount) internal {
+	/// @dev Each batch takes a floored share of the remaining fees. The last
+	/// eligible batch gets the balance. Root order affects rounding.
+	function _creditFees(uint256 acceptedPrice, uint256 remainingCommitment, uint256 remainingFees) internal {
 		uint256[3] memory batchRoots = [roots[0], _currentRoot(), roots[nextBatch]];
 		for (uint256 i; i < 3; i++) {
 			uint256 root = batchRoots[i];
 			uint256 eligible = _eligibleAmount(root, acceptedPrice, false);
 			if (eligible == 0) continue;
-			uint256 ethPart = Math.mulDiv(ethAmount, eligible, total);
-			_credit(root, acceptedPrice, eligible, ethPart);
-			total -= eligible;
-			ethAmount -= ethPart;
+			uint256 batchFees = Math.mulDiv(remainingFees, eligible, remainingCommitment);
+			_credit(root, acceptedPrice, eligible, batchFees);
+			remainingCommitment -= eligible;
+			remainingFees -= batchFees;
 		}
 	}
 
@@ -470,12 +471,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	function creditProportionalFees(uint256 acceptedPrice, uint256 ethAmount) external onlyCapitalLedger returns (uint256 unassignedEth) {
 		(, uint256 total) = totals();
 		uint256 eligible = acceptedPrice == 0 ? 0 : eligibleCommitment(acceptedPrice);
-		uint256 assignedEth = total == 0 ? 0 : Math.mulDiv(ethAmount, eligible, total);
+		uint256 assignedFees = total == 0 ? 0 : Math.mulDiv(ethAmount, eligible, total);
 		if (eligible != 0) {
 			require(!importsOpen, 'Commitment imports are open');
-			_creditFees(acceptedPrice, eligible, assignedEth);
+			_creditFees(acceptedPrice, eligible, assignedFees);
 		}
-		return ethAmount - assignedEth;
+		return ethAmount - assignedFees;
 	}
 
 	/// @notice Serves exactly the requested position when ready. A position without
@@ -523,15 +524,18 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		result.healthyCommitment = eligibleCommitment(acceptedPrice);
 		result.spareCommitment = result.healthyCommitment > demand ? result.healthyCommitment - demand : 0;
 		result.queuedAheadCommitment = _queuedAhead(id);
-		if (importsOpen) result.status = RetirementStatus.ImportsOpen;
-		else if (result.healthyCommitment < demand) result.status = RetirementStatus.DemandExceedsHealthy;
-		else if (result.spareCommitment < result.queuedAheadCommitment)
-			result.status = RetirementStatus.EarlierRequests;
-		else if (
-			account.maxHealthyPrice >= acceptedPrice &&
-			result.spareCommitment - result.queuedAheadCommitment < result.commitmentReduction
-		) result.status = RetirementStatus.InsufficientSpare;
-		else result.status = RetirementStatus.Ready;
+		result.status = _retirementStatus(result, demand, account.maxHealthyPrice >= acceptedPrice);
+	}
+
+	/// @dev Earlier requests reserve spare first. Removing unhealthy commitment
+	/// costs no healthy capacity, but still respects that queue.
+	function _retirementStatus(RetirementPreview memory preview, uint256 demand, bool healthy) private view returns (RetirementStatus) {
+		if (importsOpen) return RetirementStatus.ImportsOpen;
+		if (preview.healthyCommitment < demand) return RetirementStatus.DemandExceedsHealthy;
+		if (preview.spareCommitment < preview.queuedAheadCommitment) return RetirementStatus.EarlierRequests;
+		uint256 available = preview.spareCommitment - preview.queuedAheadCommitment;
+		if (healthy && available < preview.commitmentReduction) return RetirementStatus.InsufficientSpare;
+		return RetirementStatus.Ready;
 	}
 
 	/// @dev A uint64 Fenwick tree bounds both updates and reads to 65 slots,
