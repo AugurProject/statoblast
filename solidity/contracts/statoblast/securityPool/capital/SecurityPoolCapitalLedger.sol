@@ -29,7 +29,7 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 /// @dev One live position contains all an owner's deposited principal and
 /// commitment. Retirement never leaves a sibling position with stale health.
 /// Index paths, not the number of owners or questions, bound work.
-contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction, SecurityPoolCapitalMigration {
+contract SecurityPoolCapitalLedger is SecurityPoolCapitalMigration {
 	using SafeERC20Ops for IERC20;
 	/// @notice Shared stateless reader, deployed once with this implementation.
 	SecurityPoolCapitalLens public immutable lens = new SecurityPoolCapitalLens();
@@ -520,7 +520,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction, SecurityPoolCa
 	}
 
 	function installRepairAuctionCohort(address adapter, uint256 lots, uint256 repPerLot, uint256 commitmentPerLot) external onlyForkAuthority nonReentrant {
-		_installRepairAuctionCohort(adapter, lots, repPerLot, commitmentPerLot);
+		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalAuction.installRepairAuctionCohort, (adapter, lots, repPerLot, commitmentPerLot)));
 	}
 
 	/// @notice Count one more unclaimed bid for `bidder`. Only this universe's auction calls.
@@ -540,9 +540,15 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction, SecurityPoolCa
 		positionIds = _claimRepairAuctionBids(bidIds);
 	}
 
+	/// @dev Both takeover paths have already checkpointed the open ledger.
+	function _claimRepairAuctionBid(uint256 bidId) private returns (uint96) {
+		return
+			abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalAuction.claimRepairAuctionBid, (bidId))), (uint96));
+	}
+
 	function _claimRepairAuctionBids(uint256[] memory bidIds) private returns (uint96[] memory positionIds) {
 		_checkpointAccounting();
-		positionIds = new uint96[](bidIds.length);
-		for (uint256 slot = 0; slot < bidIds.length; slot++) positionIds[slot] = _claimRepairAuctionBid(bidIds[slot]);
+		return
+			abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalAuction.claimRepairAuctionBids, (bidIds))), (uint96[]));
 	}
 }

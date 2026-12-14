@@ -153,10 +153,16 @@ test('EscalationGame storage layout stays packed in declaration order', () => {
 			{ label: 'ordinaryWinningReserveAttoRep', slot: '21', offset: 0, type: 'uint256' },
 			{ label: 'cachedBindingCapitalAttoRep', slot: '22', offset: 0, type: 'uint256' },
 			{ label: 'cachedFinalityElapsed', slot: '23', offset: 0, type: 'uint256' },
+			{ label: 'lineage', slot: '24', offset: 0, type: 'struct CarryLink' },
 		],
 	)
 
 	const typeTable = getStorageTypes(escalationGameOutput)
+	assert.deepStrictEqual(storageMemberSummary(typeTable, 'struct CarryLink'), [
+		{ label: 'jump', slot: '0', offset: 0, type: 'address' },
+		{ label: 'depth', slot: '0', offset: 20, type: 'uint48' },
+		{ label: 'span', slot: '0', offset: 26, type: 'uint48' },
+	])
 	assert.deepStrictEqual(storageMemberSummary(typeTable, 'struct OutcomeState'), [
 		{ label: 'balanceAttoRep', slot: '0', offset: 0, type: 'uint256' },
 		{ label: 'inheritedUnresolvedTotalAttoRep', slot: '1', offset: 0, type: 'uint256' },

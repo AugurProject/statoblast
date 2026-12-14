@@ -581,6 +581,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		await gasOf(Array.from({ length: 17 }, (_, index) => 102n + BigInt(index)))
 		expect(await unclaimed(caller.account.address)).toBe(1n)
 		const lastClaim = await gasOf([119n])
+		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ secondClaim, lastClaim })
 		// No path loops over the bidder's bids, so the last claim costs no more than an early one.
 		expect(lastClaim).toBeLessThan(secondClaim + 30_000n)
 		expect(await unclaimed(caller.account.address)).toBe(0n)

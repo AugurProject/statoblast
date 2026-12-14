@@ -65,6 +65,32 @@ describe('Audit regression: carried claims name a deposit by its own game and in
 
 	const claim = (grandchild: Game, origin: Address, depositIndex: bigint) => client.writeContract({ abi: proofTestPoolArtifact.abi, address: grandchild.questionLedger, functionName: 'claimCarriedDeposit', args: [origin, QuestionOutcome.Yes, depositIndex] })
 
+	test('shortcuts preserve exact branch membership and deposits inside a skipped run', async () => {
+		const root = await deployGame()
+		const abi = statoblast_escalation_EscalationGame_EscalationGame.abi
+		await writeContractAndWait(client, () => client.writeContract({ abi, address: root.escalationGame, functionName: 'start', args: [REPORT_BOND, NON_DECISION_THRESHOLD] }))
+		await depositYes(root.questionLedger, client.account.address, REPORT_BOND)
+		const sibling = await deployContinuation(root.escalationGame)
+		await depositYes(sibling.questionLedger, client.account.address, REPORT_BOND)
+		let tip = await deployContinuation(root.escalationGame)
+		const first = tip
+		await depositYes(first.questionLedger, client.account.address, REPORT_BOND)
+		for (let depth = 2; depth <= 16; depth++) {
+			tip = await deployContinuation(tip.escalationGame)
+			if (depth === 15) {
+				const link = await client.readContract({ abi, address: tip.escalationGame, functionName: 'carryLink' })
+				expect(link).toEqual({ jump: root.escalationGame, depth: 15n, span: 15n })
+			}
+		}
+		await finalizeContinuation(tip)
+		await assert.rejects(claim(tip, sibling.escalationGame, 0n), /Not a carried game/)
+		expect(await readYesCarry(tip.escalationGame)).toBe(2n * REPORT_BOND)
+		await writeContractAndWait(client, () => claim(tip, first.escalationGame, 0n))
+		await writeContractAndWait(client, () => claim(tip, root.escalationGame, 0n))
+		expect(await readYesCarry(tip.escalationGame)).toBe(0n)
+		await assert.rejects(claim(tip, first.escalationGame, 0n), /Deposit settled/)
+	})
+
 	test('the last reporter can claim through two continuations without settling earlier deposits', async () => {
 		const measure = async (count: bigint) => {
 			const root = await deployGame()

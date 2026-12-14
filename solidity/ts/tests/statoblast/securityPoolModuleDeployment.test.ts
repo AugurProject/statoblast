@@ -173,7 +173,7 @@ describe('Statoblast: production security pool module deployment', () => {
 			const code = await client.getCode({ address })
 			if (code === undefined || code === '0x') throw new Error(`Production ${name} runtime missing`)
 			const runtimeBytes = (code.length - 2) / 2
-			expect(runtimeBytes).toBeLessThanOrEqual(name === 'capital implementation' ? 24_576 : 24_576 - 1_024)
+			expect(runtimeBytes).toBeLessThanOrEqual(24_576 - 1_024)
 			observations.push({ name, address, runtimeBytes, runtimeHash: keccak256(code) })
 		}
 		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ productionSecurityPoolModules: observations })

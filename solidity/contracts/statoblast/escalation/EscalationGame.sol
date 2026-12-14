@@ -18,6 +18,7 @@ import { IEscalationGameEvents, IEscalationGameCarrySource } from '../interfaces
 import { EscalationGameRepCustody } from './EscalationGameRepCustody.sol';
 import { SecurityPoolBoundClones } from '../libraries/SecurityPoolBoundClones.sol';
 import { CheckedCast } from '../../CheckedCast.sol';
+import { CarryLink, EscalationGameLineage } from './EscalationGameLineage.sol';
 import { EscalationGameMath } from './EscalationGameMath.sol';
 import { ISecurityPool } from '../interfaces/ISecurityPool.sol';
 import { ISecurityPoolForkCoordinator } from '../interfaces/ISecurityPoolForkCoordinator.sol';
@@ -58,6 +59,11 @@ contract EscalationGame is IEscalationGameEvents {
 	// The curve second at which the current binding capital is crossed; the deadline is `startTime` plus it.
 	uint256 internal cachedBindingCapitalAttoRep;
 	uint256 internal cachedFinalityElapsed;
+	CarryLink private lineage;
+
+	function carryLink() external view returns (CarryLink memory) {
+		return lineage;
+	}
 
 	function _escrowedRepOfDepositor(address depositor) internal view returns (uint256 amountAttoRep) {
 		uint256[3] storage principal = localUnresolvedPrincipalByDepositor[depositor];
@@ -345,12 +351,7 @@ contract EscalationGame is IEscalationGameEvents {
 	/// @dev Proves `originGame` is on the canonical forker-installed source chain, stopping at the first ordinary game.
 	/// Forked ancestors have immutable deposit lists. Consumption is local so sibling continuations claim independently.
 	function _consumeCarriedDeposit(uint8 outcomeIndex, address originGame, uint256 depositIndex) internal returns (Deposit memory deposit, uint256 depositId) {
-		address game = sourceGame;
-		while (game != originGame) {
-			require(game != address(0), 'Not a carried game');
-			game = IEscalationGameCarrySource(game).sourceGame();
-		}
-		require(originGame != address(0), 'Not a carried game');
+		require(EscalationGameLineage.contains(lineage, sourceGame, originGame), 'Not a carried game');
 		deposit = IEscalationGameCarrySource(originGame).getDeposit(BinaryOutcomes.BinaryOutcome(outcomeIndex), depositIndex);
 		depositId = _markConsumed(originGame, outcomeIndex, depositIndex);
 		// Callers consume only the final winning outcome, whose effective inherited total is the stored total.
@@ -651,6 +652,7 @@ contract EscalationGame is IEscalationGameEvents {
 		fixedQuestionOutcome = _fixedQuestionOutcome;
 		winnerHaircutPaidByFork = _winnerHaircutPaidByFork;
 		sourceGame = source;
+		lineage = EscalationGameLineage.extend(source);
 		emit GameContinuedFromFork(startBondAttoRep, nonDecisionThresholdAttoRep, startTime);
 		_installForkCarry();
 	}

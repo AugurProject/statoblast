@@ -3,7 +3,7 @@ pragma solidity 0.8.39;
 
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 import { RepairAuctionFees } from './RepairAuctionFees.sol';
-import { SecurityPoolCapitalState } from './SecurityPoolCapitalState.sol';
+import { SecurityPoolCapitalDelegate } from './SecurityPoolCapitalState.sol';
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 import { ISecurityPoolRepairAuctionCapital } from '../../interfaces/ISecurityPoolRepairAuctionCapital.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
@@ -12,11 +12,8 @@ import { maximumHealthyPriceOf } from './SecurityPoolCapitalMath.sol';
 /// @dev Repair-auction accounting runs inside the capital ledger and adds no storage.
 /// The ledger enforces fork authority on installation and checkpoints income
 /// before claiming a bid, including claims made as part of a takeover.
-abstract contract SecurityPoolCapitalAuction is SecurityPoolCapitalState {
-	event RepairAuctionCohortInstalled(address indexed adapter, uint96 indexed positionId, uint256 lots, uint256 repPerLot, uint256 commitmentPerLot);
-	event RepairAuctionBidClaimed(uint256 indexed bidId, address indexed bidder, uint96 indexed positionId, uint256 principal, uint256 commitment);
-
-	function _installRepairAuctionCohort(address adapter, uint256 lots, uint256 repPerLot, uint256 commitmentPerLot) internal {
+abstract contract SecurityPoolCapitalAuction is SecurityPoolCapitalDelegate {
+	function installRepairAuctionCohort(address adapter, uint256 lots, uint256 repPerLot, uint256 commitmentPerLot) external onlyDelegateCall {
 		require(importing && address(repairAuctionCohort.adapter) == address(0), 'Auction cohort installation unavailable');
 		require(adapter.code.length != 0 && lots != 0 && repPerLot != 0 && commitmentPerLot >= minimumCommitmentAttoEth(), 'Invalid auction cohort');
 		// The ordinary index floors REP before dividing by K. This congruence
@@ -33,10 +30,21 @@ abstract contract SecurityPoolCapitalAuction is SecurityPoolCapitalState {
 		emit RepairAuctionCohortInstalled(adapter, id, lots, repPerLot, commitmentPerLot);
 	}
 
+	/// @dev A takeover needs the resulting position before moving its commitment.
+	function claimRepairAuctionBid(uint256 bidId) external onlyDelegateCall returns (uint96) {
+		return _claimRepairAuctionBid(bidId);
+	}
+
+	/// @dev The ledger checkpoints once and delegates the entire batch in one call.
+	function claimRepairAuctionBids(uint256[] calldata bidIds) external onlyDelegateCall returns (uint96[] memory positionIds) {
+		positionIds = new uint96[](bidIds.length);
+		for (uint256 slot = 0; slot < bidIds.length; slot++) positionIds[slot] = _claimRepairAuctionBid(bidIds[slot]);
+	}
+
 	/// @dev A first claim removes one pending bid. Winning lots create or
 	/// extend the bidder's position. Repeated claims return the current ID.
 	/// Filled lots always come from the active, nonretiring auction cohort.
-	function _claimRepairAuctionBid(uint256 bidId) internal returns (uint96) {
+	function _claimRepairAuctionBid(uint256 bidId) private returns (uint96) {
 		require(!importing, 'Auction capital unavailable');
 		ISecurityPoolRepairAuctionCapital auction = _repairAuction(forkAuthority(), universeId());
 		// An unfinalized auction claims only bids already excluded by better ones.

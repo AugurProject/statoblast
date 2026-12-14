@@ -5,6 +5,7 @@ import { Zoltar } from '../../Zoltar.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
 import { BinaryOutcomes } from '../../statoblast/libraries/BinaryOutcomes.sol';
 import { EscalationGame } from '../../statoblast/escalation/EscalationGame.sol';
+import { CarryLink } from '../../statoblast/escalation/EscalationGameLineage.sol';
 import { Deposit } from '../../statoblast/escalation/EscalationGameTypes.sol';
 import { SecurityPoolReporterLedger } from '../../statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol';
 
@@ -194,6 +195,10 @@ contract EscalationGameProofTestQuestionLedger {
 	/// @notice Stand-in source game: never a continuation, so a claim's lineage walk stops here.
 	function sourceGame() external pure returns (address) {
 		return address(0);
+	}
+
+	function carryLink() external pure returns (CarryLink memory) {
+		return CarryLink(address(0), 0, 0);
 	}
 
 	function getCarryTotalsAttoRep() external view returns (uint256[3] memory) {

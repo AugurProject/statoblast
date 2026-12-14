@@ -27,6 +27,8 @@ abstract contract SecurityPoolCapitalState {
 
 	// The ledger and its lifecycle delegate share these events: the delegate
 	// emits them in the ledger's context, and the ledger's ABI carries them.
+	event RepairAuctionCohortInstalled(address indexed adapter, uint96 indexed positionId, uint256 lots, uint256 repPerLot, uint256 commitmentPerLot);
+	event RepairAuctionBidClaimed(uint256 indexed bidId, address indexed bidder, uint96 indexed positionId, uint256 principal, uint256 commitment);
 	event HealthTargetSet(address indexed owner, uint256 targetHealthFactorBps);
 	event PrincipalWithdrawn(address indexed owner, address indexed recipient, uint256 amountAttoRep);
 	event EarningsClaimed(address indexed owner, uint256 ethAmount);
