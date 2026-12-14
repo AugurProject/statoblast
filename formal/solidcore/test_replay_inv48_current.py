@@ -14,6 +14,18 @@ SPEC.loader.exec_module(MODULE)
 
 
 class CurrentGeneratedAuditTests(unittest.TestCase):
+    def test_create_frame_audit(self):
+        names = {'frozenHead', 'encode', 'create'}
+        self.assertEqual(MODULE.ROOTS.get('Inv48CreateFrame'), names)
+        output = '\n'.join(
+            f"'Inv48.CreateFrame.{name}' depends on axioms: [propext, Classical.choice, Quot.sound]"
+            for name in sorted(names))
+        MODULE.audit('Inv48CreateFrame', output)
+        for invalid in [output.replace('Quot.sound', 'sorryAx'), output + '\n' + output,
+                        output.replace('CreateFrame.encode', 'CreateFrame.other')]:
+            with self.assertRaises(ValueError):
+                MODULE.audit('Inv48CreateFrame', invalid)
+
     def test_public_success_trace_audit(self):
         names = {'rounded', 'maximum', 'suffix', 'appendRun', 'pop', 'publicEight',
                  'recorded', 'zeroImmutable', 'publicTraces'}

@@ -16,6 +16,44 @@ MODEL = 'b6f706543ae736bb1f34a73c6f9a1b2500aa8357134561dd3f0b77d9a5a89238'
 FEED = 'contracts/statoblast/oracle/SharedPoolPriceFeed.sol'
 
 
+SOURCE_PINS = {
+    'clock': {
+        'statoblast/escalation/EscalationGame.sol':
+            'ccfd5e4a30daf4303ffead138e807ae47a8a0b42ec13f09cfddfce4bfa795136',
+        'statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol':
+            'c4628e90077daad145465657580ffacd6292bacb6b03391bc172a8f3084542e5',
+    },
+    'trading': {
+        'trading/TwoWayConstantProductPair.sol':
+            '9042e61b5e34d1009b410e11f23c2725c6aed8d7c522ae9fd2b734e4bef7d06d',
+        'trading/TwoWayConstantProductRouter.sol':
+            '87bd3f40dc412ce946da6f61fb670e70d7db0482d3f8fe7a2faf89a0799ae8c1',
+        'ERC20.sol':
+            'bbb2d395360502d7badc0a6534d39ff6940e0332f48a3f2c0fc25f840a345a68',
+    },
+    'history': {
+        'statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol':
+            'c66fd313a9ae2dcc66784eb1422df9e3a505ea606c25f805408e6a96eb9be9ad',
+        'statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol':
+            '97cfdc3823c48a0dd5ed877a76dcc99379effa818b1ddbbdda7caf408f3d3b83',
+        'ReputationToken.sol':
+            'bf0b4fdad3b70f8155c9442106543e29c4eb18d133824007f1b87ebd95e08ef0',
+        'ERC20.sol':
+            'bbb2d395360502d7badc0a6534d39ff6940e0332f48a3f2c0fc25f840a345a68',
+        'Zoltar.sol':
+            'c4b121609a447e81ac66fc592f6d2b21277234cc90c98dfec29a4fe7961fc6df',
+    },
+    'sale': {
+        'statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol':
+            'c4628e90077daad145465657580ffacd6292bacb6b03391bc172a8f3084542e5',
+        'statoblast/securityPool/repair/SecurityPoolRepairAuction.sol':
+            '564fc9bd28ae6457f9a990236b76c3b469a47b6cc33881e8099b76dd48bea2eb',
+        'statoblast/securityPool/capital/SecurityPoolCapitalAuction.sol':
+            '30eccdf13b93620e273096a8c7d499a1eb40d63c910e36631c344c84cdaa8a6f',
+    },
+}
+
+
 def require(ok, message):
     if not ok:
         raise ValueError(message)
@@ -54,14 +92,10 @@ def generate(core, work, solc, groups):
     if 'fork' in groups:
         render(core, root, solc, 'contracts/Zoltar.sol', 'Zoltar', 'Inv40Generated', 'Inv40Generated',
                '398987fb9f0af9a3057335478f67c2bdf16df3dc2c74e28fe2dea533d60b76e1')
-    if 'clock' in groups:
-        for path, digest in [
-            ('escalation/EscalationGame.sol', 'ccfd5e4a30daf4303ffead138e807ae47a8a0b42ec13f09cfddfce4bfa795136'),
-            ('securityPool/fork/SecurityPoolForkCoordinator.sol',
-             'c4628e90077daad145465657580ffacd6292bacb6b03391bc172a8f3084542e5'),
-        ]:
-            require(hashlib.sha256((root / 'contracts/statoblast' / path).read_bytes()).hexdigest() == digest,
-                    f'Clock source drift: {path}')
+    for group in groups:
+        for path, digest in SOURCE_PINS.get(group, {}).items():
+            data = (root / 'contracts' / path).read_bytes()
+            require(hashlib.sha256(data).hexdigest() == digest, f'{group} source drift: {path}')
     if 'auction' in groups:
         import auction_8310
         auction_8310.check(root, solc)
@@ -144,6 +178,9 @@ def check_routes(ast, source):
 STANDARD = frozenset({'propext', 'Classical.choice', 'Quot.sound'})
 GROUPS = {
     'clock': ['inv15/Clock8310'],
+    'trading': ['inv-pr3/Trading8310'],
+    'history': ['inv-pr3/History8310', 'inv-pr3/Migration8310'],
+    'sale': ['inv-pr3/Sale8310'],
     'events': ['inv53/Canonical8310'],
     'feed': ['inv03/Inv03Budget', 'inv48/Inv48Minimum', 'inv48/Main8310/Bounds', 'Feed', 'inv48/Main8310/Public'],
     'question': ['Inv45Generated', 'inv45/Inv45Model', 'inv45/Qst01CreationBoundary'],
@@ -155,6 +192,13 @@ GROUPS = {
 PROP = frozenset({'propext'})
 QUOT = PROP | {'Quot.sound'}
 ROOTS = {
+    'History8310': {'History8310.retirement': STANDARD, 'History8310.coherent': STANDARD,
+                    'History8310.afterBurn': frozenset()},
+    'Migration8310': {'Migration8310.' + name: QUOT for name in ('unique', 'limits', 'siblings')},
+    'Trading8310': {'Trading8310.' + name: STANDARD for name in
+                    ('swept', 'locked', 'initialMints', 'entry', 'exit')},
+    'Sale8310': {'Sale8310.preparation': PROP, 'Sale8310.closing': STANDARD,
+                 'Sale8310.expired': STANDARD, 'Sale8310.ownChoice': STANDARD},
     'Clock8310': {'Inv15.Main8310.running': QUOT, 'Inv15.Main8310.native_roundtrip': STANDARD,
                   'Inv15.Main8310.logical_roundtrip': STANDARD, 'Inv15.Main8310.preparation': PROP,
                   'Inv15.Main8310.reporting': PROP},
@@ -190,6 +234,7 @@ ROOTS = {
     'Public': {'Inv48.Main8310.' + name: STANDARD for name in
                ('scriptedTrace_sound', 'publicMinimumTrace_sound')},
 }
+ROOTS['Trading8310']['Trading8310.swept'] = PROP
 ROOTS['Bounds']['Inv48.Main8310.constructor_boundary'] = QUOT
 ROOTS['Award']['Inv22Current.preview_is_payment'] = frozenset()
 ROOTS['IndexFees']['Inv61.IndexFees.rounding_examples'] = PROP

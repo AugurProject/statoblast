@@ -11,6 +11,17 @@ class ReplayAudit(unittest.TestCase):
             'PASS zero', 'PASS liquidation', 'PASS success', 'PASS overflow',
         ]
 
+    def test_registered_source_groups(self):
+        for group in ('clock', 'sale', 'trading', 'history'):
+            self.assertTrue(replay.SOURCE_PINS[group])
+            for path in replay.GROUPS[group]:
+                module = path.rsplit('/', 1)[-1]
+                with self.subTest(module=module):
+                    with self.assertRaises(ValueError):
+                        replay.audit(module, '')
+                    with self.assertRaises(ValueError):
+                        replay.audit(module, "'unexpected' depends on axioms: [sorryAx]")
+
     def test_exact_reports(self):
         replay.audit('Public', '\n'.join(self.lines))
 

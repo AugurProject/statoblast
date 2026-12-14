@@ -6,31 +6,6 @@ open Inv48.RequestExecution Inv48.RequestFields Inv48.OperationsPrefix
 set_option maxRecDepth 262144
 set_option maxHeartbeats 6000000
 
-def namedReturns : List BindingDecl := [⟨"id",.uint256,false⟩,⟨"escrow",.address,false⟩]
-
-def returnsCheck (fn : InternalFunction) : Bool :=
-  match fn.returns with
-  | [⟨"id",.uint256,false⟩,⟨"escrow",.address,false⟩] => true
-  | _ => false
-
-theorem scalar_entry (fn : InternalFunction) (caller entered : Runtime) (saved : LocalEnv)
-    (sponsor weth rep halt bounty gas : Nat) (params : fn.params=escrowParams)
-    (returns : returnsCheck fn=true)
-    (entry : internalCallEnter? fn [.word sponsor,.word weth,.word rep,.word halt,.word bounty,.word gas]
-      caller=some (entered,saved)) :
-    entered.lookupLocal? "escrow"=some (.word 0) := by
-  have named : fn.returns=namedReturns := by
-    unfold returnsCheck at returns
-    split at returns
-    · assumption
-    · contradiction
-  simp [internalCallEnter?,InternalFunction.initialFrame?,params,escrowParams,
-    BindingDecl.bindArgsRef?,BindingDecl.bindArgRef?,BindingDecl.bindArg?,Ty.coerceValue?] at entry
-  obtain ⟨same,rfl⟩ := entry
-  subst entered
-  simp [Runtime.lookupLocal?,LocalEnv.lookup?,Frame.lookup?,InternalFunction.returnDefaultBindings,
-    named,namedReturns,BindingDecl.defaultBinding,Ty.defaultValue]
-
 /-- Recover both untouched arguments from the actual getter frame, even
 when both getter wrappers use the same local temporary. -/
 theorem arguments (n : Nat) (t : FunctionTable) (c : Context)

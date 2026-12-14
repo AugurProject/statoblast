@@ -1,3 +1,4 @@
+import Inv48CreateFrame
 import Inv48Catalogue
 import Inv48NormalEvidence
 open SolidCore.Solidity.Source EvmCompiler.Simulation Inv32Division Inv32Shapes
@@ -1312,6 +1313,37 @@ theorem escrow_getters_rep (n : Nat) (t : FunctionTable) (c : Context)
   simpa [geq,Runtime.declareLocal,LocalEnv.declare,Runtime.lookupLocal?,fs,
     LocalEnv.lookup?,Frame.lookup?,hoist,↓reduceIte] using read
 
+/-- The actual getter wrappers preserve the scalar named CREATE return slot. -/
+theorem escrow_getters_escrow (n : Nat) (t : FunctionTable) (c : Context)
+    (r final : Runtime) (amount : Nat) (trace : Interaction.Transcript)
+    (read : r.lookupLocal? "escrow"=some (.word amount))
+    (run : Ordered (n+3) t c r.pushScope escrowGetterRows trace final) :
+    final.lookupLocal? "escrow"=some (.word amount) := by
+  obtain ⟨a,bt,aft,_,decl,rest⟩ := ordered_head _ _ _ _ _ _ _ _ run
+  have aeq := defaultNormal (n+2) t c r.pushScope a .address hoist bt decl
+  have ashape : a.locals=[(hoist,.word 0)]::r.locals := by
+    rw [aeq]; simp [Runtime.declareLocal,Runtime.pushScope,LocalEnv.declare,Ty.defaultValue]
+  obtain ⟨b,bt,aft,_,call,rest⟩ := ordered_head _ _ _ _ _ _ _ _ rest
+  obtain ⟨bv,bs⟩ := scalarBlock n t c a b .address "_ret_reputationToken_0"
+    "__internal_reputationToken()#[]" [] [] r.locals (by rw [Ty.defaultValue]) (by decide) ashape bt call
+  obtain ⟨d,bt,aft,_,decl,rest⟩ := ordered_head _ _ _ _ _ _ _ _ rest
+  obtain ⟨dv,_,deq⟩ := declarationNormal (n+2) t c b d .address "rep"
+    (.var hoist) (varFrozen c b _) bt decl
+  obtain ⟨e,bt,aft,_,decl,rest⟩ := ordered_head _ _ _ _ _ _ _ _ rest
+  have eeq := defaultNormal (n+2) t c d e .address hoist bt decl
+  have eshape : e.locals=[(hoist,.word 0),("rep",dv),(hoist,bv)]::r.locals := by
+    rw [eeq,deq]; simp only [Runtime.declareLocal,LocalEnv.declare,bs,Ty.defaultValue]
+  obtain ⟨f,bt,aft,_,call,rest⟩ := ordered_head _ _ _ _ _ _ _ _ rest
+  obtain ⟨fv,fs⟩ := scalarBlock n t c e f .address "_ret_collateralToken_0"
+    "__internal_collateralToken()#[]" [] [("rep",dv),(hoist,bv)] r.locals (by rw [Ty.defaultValue])
+    (by decide) eshape bt call
+  obtain ⟨g,bt,aft,_,decl,last⟩ := ordered_head _ _ _ _ _ _ _ _ rest
+  obtain ⟨gv,_,geq⟩ := declarationNormal (n+2) t c f g .address "collateral"
+    (.var hoist) (varFrozen c f _) bt decl
+  cases last
+  simpa [geq,Runtime.declareLocal,LocalEnv.declare,Runtime.lookupLocal?,fs,
+    LocalEnv.lookup?,Frame.lookup?,hoist,↓reduceIte] using read
+
 def escrowConstructorArgs : Expr := .encode .plain none []
   [.address,.address,.address,.address,.uint256]
   [.var "sponsor",.immutable "openOracle",.var "collateral",.var "rep",.var "callbackGasLimit"]
@@ -1336,11 +1368,9 @@ theorem escrow_create_expr_locals (n : Nat) (c : Context) (r after : Runtime)
 /-- The actual CREATE expression and assignment only replace the escrow
 return slot. The REP binding is inherited from before CREATE. -/
 theorem escrow_create_rep (n : Nat) (t : FunctionTable) (c : Context)
-    (r final : Runtime) (old amount : Nat) (args : List Byte) (trace : Interaction.Transcript)
+    (r final : Runtime) (old amount : Nat) (trace : Interaction.Transcript)
     (slot : r.lookupLocal? "escrow"=some (.word old))
     (read : r.lookupLocal? "repAmount"=some (.word amount))
-    (encoded : Expr.evalFuel 14 c r escrowConstructorArgs=pure (.bytes args,r))
-    (clean : args.map normByte=args)
     (run : ExecutesOK (Stmt.eval (n+1) t c r escrowCreate) trace (.normal final)) :
     final.lookupLocal? "repAmount"=some (.word amount) := by
   have notMem : (LValue.var "escrow").wantsMemoryRefRhs r=false := by
@@ -1354,8 +1384,7 @@ theorem escrow_create_rep (n : Nat) (t : FunctionTable) (c : Context)
   | ok pair =>
     obtain ⟨value,evaluated⟩ := pair
     have raw := caught_success _ _ _ expression
-    obtain ⟨word,valueEq,locals⟩ := escrow_create_expr_locals 13 c r evaluated
-      escrowConstructorArgs args value first encoded clean raw
+    obtain ⟨word,valueEq,locals⟩ := Inv48.CreateFrame.create c r evaluated value first raw
     subst value
     have eslot : evaluated.lookupLocal? "escrow"=some (.word old) := by
       simpa only [Runtime.lookupLocal?,locals] using slot
@@ -1427,8 +1456,8 @@ theorem escrow_cleanup_identity (n t c r trace after weth rep halt bounty gas)
 
 /-- The REP operand is derived from the numeric escrow entry and its actual
 ordered prefix, including both getters, CREATE/assignment, collateral pull and
-the bool declaration. CREATE needs only its actual scalar destination and byte
-encoding, never a REP read at a later checkpoint. -/
+the bool declaration. The named scalar slot survives both getters. Successful CREATE preserves
+the REP operand independently of the encoded addresses. -/
 theorem escrow_prefix_rep_operand (n : Nat) (t : FunctionTable) (c : Context)
     (r final : Runtime) (weth amount halt bounty gas : Nat) (suffix : List Stmt)
     (trace : Interaction.Transcript)
@@ -1438,11 +1467,7 @@ theorem escrow_prefix_rep_operand (n : Nat) (t : FunctionTable) (c : Context)
     (B : r.lookupLocal? "bounty"=some (.word bounty))
     (G : r.lookupLocal? "callbackGasLimit"=some (.word gas))
     (WF : weth<R) (PF : amount<R) (HF : halt<R) (BF : bounty<R) (GF : gas<2^32)
-    (creation : ∀ before first,
-      Ordered (n+4) t c r.pushScope.pushScope escrowGetterRows first before →
-      ∃ old args, before.lookupLocal? "escrow"=some (.word old) ∧
-        Expr.evalFuel 14 c before escrowConstructorArgs=pure (.bytes args,before) ∧
-        args.map normByte=args)
+    (slot : r.lookupLocal? "escrow"=some (.word 0))
     (run : ExecutesOK (Stmt.eval (n+6) t c r
       (.block (escrowCleanupRows ++ [.block (escrowGetterRows ++
         [escrowCreate,escrowPull,.varDecl .bool "_sol_hoist_0" none,escrowRep] ++ suffix)])))
@@ -1464,10 +1489,11 @@ theorem escrow_prefix_rep_operand (n : Nat) (t : FunctionTable) (c : Context)
   obtain ⟨createdBefore,getterTrace,restTrace,_,getters,rest⟩ := ordered_split _ _ _ _ _ _ _ _ inside
   have repRead := escrow_getters_rep (n+1) t c r.pushScope createdBefore amount getterTrace
     (by simpa only [lookup_push_scope] using P) getters
-  obtain ⟨old,args,slot,encoded,clean⟩ := creation createdBefore getterTrace getters
+  have destination := escrow_getters_escrow (n+1) t c r.pushScope createdBefore 0 getterTrace
+    (by simpa only [lookup_push_scope] using slot) getters
   obtain ⟨created,bt,aft,_,createRun,rest⟩ := ordered_head _ _ _ _ _ _ _ _ rest
-  have createdRead := escrow_create_rep (n+3) t c createdBefore created old amount args bt
-    slot repRead encoded clean createRun
+  have createdRead := escrow_create_rep (n+3) t c createdBefore created 0 amount bt
+    destination repRead createRun
   obtain ⟨pulled,bt,aft,_,pullRun,rest⟩ := ordered_head _ _ _ _ _ _ _ _ rest
   have pulledLocals := escrow_pull_locals n t c created pulled bt pullRun
   have pulledRead : pulled.lookupLocal? "repAmount"=some (.word amount) := by
@@ -1552,12 +1578,8 @@ theorem initial_rep_finished_operand (n : Nat) (t : FunctionTable) (c : Context)
     (prefixValid : ∀ fn, t.lookup? Inv48.RequestExecution.escrowKey=some fn → escrowPrefixSite fn.body=true)
     (WF : supplied<R) (PF : Inv03.ceilQuot (supplied*price) (10^18)<R)
     (HF : halt<R) (BF : bounty<R) (GF : gas<2^32)
-    (creation : ∀ fn caller entered saved,
-      t.lookup? Inv48.RequestExecution.escrowKey=some fn →
-      internalCallEnter? fn [.word c.sender,.word supplied,
-        .word (Inv03.ceilQuot (supplied*price) (10^18)),.word halt,.word bounty,.word gas]
-        caller=some (entered,saved) →
-      EscrowCreationEnvironment n t {c with checked:=true} entered)
+    (signature : ∀ fn, t.lookup? Inv48.RequestExecution.escrowKey=some fn →
+      Inv48.EscrowBindings.returnsCheck fn=true)
     (actual : FinishedCallee (n+6) t c Inv48.RequestExecution.escrowKey
       [.word c.sender,.word supplied,.word (Inv03.ceilQuot (supplied*price) (10^18)),
         .word halt,.word bounty,.word gas]
@@ -1583,7 +1605,8 @@ theorem initial_rep_finished_operand (n : Nat) (t : FunctionTable) (c : Context)
   obtain ⟨before,after,checkpoint,read,operand,transfer⟩ :=
     escrow_prefix_rep_operand n t {c with checked:=true} entered callee supplied
       (Inv03.ceilQuot (supplied*price) (10^18)) halt bounty gas suffix bodyTrace
-      W P H B G WF PF HF BF GF (creation fn caller entered saved found entry) selected
+      W P H B G WF PF HF BF GF (Inv48.EscrowBindings.scalar_entry fn caller entered saved
+        _ _ _ _ _ _ (params fn found) (signature fn found) entry) selected
   exact ⟨fn,entered,callee,before,after,bodyTrace,checkpoint,found,P,normal,read,operand,
     transfer,fun amount => Inv48.initialRep supplied price amount⟩
 
@@ -1615,12 +1638,8 @@ theorem request_initial_rep_operand (n : Nat) (t : FunctionTable) (c : Context)
         quoteFinal.lookupLocal? "quote"=some (.memoryRef id) →
         quoteFinal.loadMemory? id=some (quoteTuple supplied (Inv03.ceilQuot (supplied*price) (10^18)) halt fee) →
         Inv03.ceilQuot (supplied*price) (10^18)<R → halt<R →
-        (∀ escrowFn escrowCaller escrowEntered escrowSaved,
-          t.lookup? Inv48.RequestExecution.escrowKey=some escrowFn →
-          internalCallEnter? escrowFn [.word c.sender,.word supplied,
-            .word (Inv03.ceilQuot (supplied*price) (10^18)),.word halt,.word bounty,.word gas]
-            escrowCaller=some (escrowEntered,escrowSaved) →
-          EscrowCreationEnvironment n t {c with checked:=true} escrowEntered) →
+        (∀ escrowFn, t.lookup? Inv48.RequestExecution.escrowKey=some escrowFn →
+          Inv48.EscrowBindings.returnsCheck escrowFn=true) →
         ∃ before after checkpoint,
           before.lookupLocal? "repAmount"=some (.word (Inv03.ceilQuot (supplied*price) (10^18))) ∧
           Expr.eval {c with checked:=true} before (.castOp .uintCast 256 (.var "repAmount"))=
@@ -1631,12 +1650,12 @@ theorem request_initial_rep_operand (n : Nat) (t : FunctionTable) (c : Context)
     request_quote_escrow_finished (n+3) t c r body trace final price supplied bounty gas
       hp hs hb hg inputs valid quoteSite transport escrow quoteSource quoteParams run
   refine ⟨fn,caller,entered,quoteFinal,saved,quoteTrace,found,entry,quoteRun,?_⟩
-  intro id halt fee returns binding cell repFit haltFit creation
+  intro id halt fee returns binding cell repFit haltFit signature
   have actual := joined id supplied (Inv03.ceilQuot (supplied*price) (10^18)) halt fee
     returns binding cell hs repFit haltFit
   obtain ⟨escrowFn,escrowEntered,callee,before,after,bodyTrace,checkpoint,
     _,_,_,read,operand,transfer,least⟩ := initial_rep_finished_operand n t c supplied price halt bounty gas
-      params source prefixValid hs repFit haltFit hb hg creation actual
+      params source prefixValid hs repFit haltFit hb hg signature actual
   exact ⟨before,after,checkpoint,read,operand,transfer,least⟩
 
 /-- The actual quote calculation and the escrow operand are composed through
@@ -1675,12 +1694,8 @@ theorem request_catalogue_initial_rep (n : Nat) (t : FunctionTable) (c : Context
     (params : ∀ fn, t.lookup? Inv48.RequestExecution.escrowKey=some fn → fn.params=escrowParams)
     (source : ∀ fn, t.lookup? Inv48.RequestExecution.escrowKey=some fn → escrowNoReturn fn.body=true)
     (prefixValid : ∀ fn, t.lookup? Inv48.RequestExecution.escrowKey=some fn → escrowPrefixSite fn.body=true)
-    (creation : ∀ halt fn caller entered saved,
-      t.lookup? Inv48.RequestExecution.escrowKey=some fn →
-      internalCallEnter? fn [.word c.sender,.word supplied,
-        .word (Inv03.ceilQuot (supplied*p) (10^18)),.word halt,.word bounty,.word gas]
-        caller=some (entered,saved) →
-      EscrowCreationEnvironment (n+94) t {c with checked:=true} entered)
+    (signature : ∀ fn, t.lookup? Inv48.RequestExecution.escrowKey=some fn →
+      Inv48.EscrowBindings.returnsCheck fn=true)
     (run : ExecutesOK (Stmt.eval (n+105) t c r body) trace (.normal final)) :
     ∃ (minimumCaller middle : Runtime) (first second : Interaction.Transcript),
       0<p ∧ ∀ (rows : ScriptedResponder)
@@ -1737,7 +1752,7 @@ theorem request_catalogue_initial_rep (n : Nat) (t : FunctionTable) (c : Context
   obtain ⟨escrowFn,escrowEntered,callee,before,after,bodyTrace,checkpoint,
     _,_,_,read,operand,transfer,least⟩ := initial_rep_finished_operand (n+94) t c supplied p
       (max (a*b/10000) (Inv03.ceilQuot aggregate.value 100)) bounty gas params source prefixValid
-      hs repFit (lt_trans haltBound (by decide)) hb hg (creation _) actual
+      hs repFit (lt_trans haltBound (by decide)) hb hg signature actual
   exact ⟨before,after,checkpoint,read,operand,transfer,least⟩
 
 #print axioms request_catalogue_initial_rep
@@ -2206,12 +2221,8 @@ theorem plain_catalogue_initial_rep (n : Nat) (t : FunctionTable) (c : Context)
     (params : ∀ fn, t.lookup? Inv48.RequestExecution.escrowKey=some fn → fn.params=escrowParams)
     (source : ∀ fn, t.lookup? Inv48.RequestExecution.escrowKey=some fn → escrowNoReturn fn.body=true)
     (prefixValid : ∀ fn, t.lookup? Inv48.RequestExecution.escrowKey=some fn → escrowPrefixSite fn.body=true)
-    (creation : ∀ halt fn caller entered saved,
-      t.lookup? Inv48.RequestExecution.escrowKey=some fn →
-      internalCallEnter? fn [.word {c with checked:=true}.sender,.word supplied,
-        .word (Inv03.ceilQuot (supplied*p) (10^18)),.word halt,.word bounty,.word 4000000]
-        caller=some (entered,saved) →
-      EscrowCreationEnvironment (n+94) t {c with checked:=true} entered)
+    (signature : ∀ fn, t.lookup? Inv48.RequestExecution.escrowKey=some fn →
+      Inv48.EscrowBindings.returnsCheck fn=true)
     (run : ExecutesOK (Stmt.eval (n+111) t c r body) trace (.normal final)) :
     ∃ (caller entered callee returned : Runtime) (saved : LocalEnv)
       (bodyTrace finishTrace : Interaction.Transcript),
@@ -2240,7 +2251,7 @@ theorem plain_catalogue_initial_rep (n : Nat) (t : FunctionTable) (c : Context)
   exact request_catalogue_initial_rep n t {c with checked:=true} entered callee requestFn.body bodyTrace
     p supplied bounty 4000000 liquidationFn minimumFn hp hs hb hg ⟨P,S,B,G⟩ valid quoteSite transport escrow
     quoteSource quoteParams quoteReturns quoteShape product floor liquidationFound checked minimumFound minimumParams
-    minimumReturns minimumBody links rejectionLinks maxLinked ceilLinked uintLinked params source prefixValid creation normal
+    minimumReturns minimumBody links rejectionLinks maxLinked ceilLinked uintLinked params source prefixValid signature normal
 
 /-- The original public invocation supplies both numeric entry words and the
 successful finish of the same captured request before applying its REP theorem. -/
@@ -2284,12 +2295,8 @@ theorem operations_catalogue_initial_rep (n : Nat) (t : FunctionTable) (c : Cont
     (params : ∀ fn, t.lookup? Inv48.RequestExecution.escrowKey=some fn → fn.params=escrowParams)
     (source : ∀ fn, t.lookup? Inv48.RequestExecution.escrowKey=some fn → escrowNoReturn fn.body=true)
     (prefixValid : ∀ fn, t.lookup? Inv48.RequestExecution.escrowKey=some fn → escrowPrefixSite fn.body=true)
-    (creation : ∀ halt fn caller entered saved,
-      t.lookup? Inv48.RequestExecution.escrowKey=some fn →
-      internalCallEnter? fn [.word {c with checked:=true}.sender,.word supplied,
-        .word (Inv03.ceilQuot (supplied*p) (10^18)),.word halt,.word bounty,.word (4000000+budget)]
-        caller=some (entered,saved) →
-      EscrowCreationEnvironment (n+94) t {c with checked:=true} entered)
+    (signature : ∀ fn, t.lookup? Inv48.RequestExecution.escrowKey=some fn →
+      Inv48.EscrowBindings.returnsCheck fn=true)
     (run : ExecutesOK (Stmt.eval (n+110) t c r body) trace (.normal final)) :
     ∃ (caller entered callee returned : Runtime) (saved : LocalEnv)
       (bodyTrace finishTrace : Interaction.Transcript),
@@ -2318,7 +2325,7 @@ theorem operations_catalogue_initial_rep (n : Nat) (t : FunctionTable) (c : Cont
   exact request_catalogue_initial_rep n t {c with checked:=true} entered callee requestFn.body bodyTrace
     p supplied bounty (4000000+budget) liquidationFn minimumFn hp hs hb hg ⟨P,S,B,G⟩ valid quoteSite transport escrow
     quoteSource quoteParams quoteReturns quoteShape product floor liquidationFound checked minimumFound minimumParams
-    minimumReturns minimumBody links rejectionLinks maxLinked ceilLinked uintLinked params source prefixValid creation normal
+    minimumReturns minimumBody links rejectionLinks maxLinked ceilLinked uintLinked params source prefixValid signature normal
 
 end Inv48.PublicRejection
 
@@ -2806,37 +2813,6 @@ namespace Inv48.PublicRejection
 open SolidCore.Solidity.Source EvmCompiler.Simulation Inv32Division
 open Inv48.MainExecution Inv48.OperationsPrefix Inv48.PrivateFrame Inv48.NormalCapture
 open Inv48.PrivatePrefix Inv48.RequestNumeric Inv48.RequestTransport
-
-/-- The actual getter wrappers preserve the scalar named CREATE return slot. -/
-theorem escrow_getters_escrow (n : Nat) (t : FunctionTable) (c : Context)
-    (r final : Runtime) (amount : Nat) (trace : Interaction.Transcript)
-    (read : r.lookupLocal? "escrow"=some (.word amount))
-    (run : Ordered (n+3) t c r.pushScope escrowGetterRows trace final) :
-    final.lookupLocal? "escrow"=some (.word amount) := by
-  obtain ⟨a,bt,aft,_,decl,rest⟩ := ordered_head _ _ _ _ _ _ _ _ run
-  have aeq := defaultNormal (n+2) t c r.pushScope a .address hoist bt decl
-  have ashape : a.locals=[(hoist,.word 0)]::r.locals := by
-    rw [aeq]; simp [Runtime.declareLocal,Runtime.pushScope,LocalEnv.declare,Ty.defaultValue]
-  obtain ⟨b,bt,aft,_,call,rest⟩ := ordered_head _ _ _ _ _ _ _ _ rest
-  obtain ⟨bv,bs⟩ := scalarBlock n t c a b .address "_ret_reputationToken_0"
-    "__internal_reputationToken()#[]" [] [] r.locals (by rw [Ty.defaultValue]) (by decide) ashape bt call
-  obtain ⟨d,bt,aft,_,decl,rest⟩ := ordered_head _ _ _ _ _ _ _ _ rest
-  obtain ⟨dv,_,deq⟩ := declarationNormal (n+2) t c b d .address "rep"
-    (.var hoist) (varFrozen c b _) bt decl
-  obtain ⟨e,bt,aft,_,decl,rest⟩ := ordered_head _ _ _ _ _ _ _ _ rest
-  have eeq := defaultNormal (n+2) t c d e .address hoist bt decl
-  have eshape : e.locals=[(hoist,.word 0),("rep",dv),(hoist,bv)]::r.locals := by
-    rw [eeq,deq]; simp only [Runtime.declareLocal,LocalEnv.declare,bs,Ty.defaultValue]
-  obtain ⟨f,bt,aft,_,call,rest⟩ := ordered_head _ _ _ _ _ _ _ _ rest
-  obtain ⟨fv,fs⟩ := scalarBlock n t c e f .address "_ret_collateralToken_0"
-    "__internal_collateralToken()#[]" [] [("rep",dv),(hoist,bv)] r.locals (by rw [Ty.defaultValue])
-    (by decide) eshape bt call
-  obtain ⟨g,bt,aft,_,decl,last⟩ := ordered_head _ _ _ _ _ _ _ _ rest
-  obtain ⟨gv,_,geq⟩ := declarationNormal (n+2) t c f g .address "collateral"
-    (.var hoist) (varFrozen c f _) bt decl
-  cases last
-  simpa [geq,Runtime.declareLocal,LocalEnv.declare,Runtime.lookupLocal?,fs,
-    LocalEnv.lookup?,Frame.lookup?,hoist,↓reduceIte] using read
 
 /-- Constructor encoding at each actual post-getter runtime follows from its
 source bindings and their ABI domains. This is shared by the plain and operations
