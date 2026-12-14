@@ -507,7 +507,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 			finalAfter = clocks[child].inheritedTime;
 		}
 		// The fee clock follows the security pool clock, which reads `inheritedTime + 1` at activation.
-		settlement.createChildUniverse(branch.parent, child, branch.parentCash, raisedCollateral, CheckedCast.toUint48(nativeForkTime == 0 ? block.timestamp - 1 : nativeForkTime), forkQuestion, finalAfter);
+		settlement.createChildUniverse({sourceUniverseId: branch.parent, childUniverseId: child, parentContributionAttoEth: branch.parentCash, repairAuctionCash: raisedCollateral, nativeTimestamp: CheckedCast.toUint48(nativeForkTime == 0 ? block.timestamp - 1 : nativeForkTime), fixedQuestionId: forkQuestion, finalAfter: finalAfter});
 	}
 
 	/// @notice Resolve only this actual fork, never recursively walk ancestors.

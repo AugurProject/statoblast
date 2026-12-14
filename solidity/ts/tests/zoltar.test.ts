@@ -572,6 +572,33 @@ describe('Contract Test Suite', () => {
 		assert.deepStrictEqual(await readAmounts(childIds, client.account.address), [0n, 0n, 0n, 0n])
 	})
 
+	test('burning child REP does not reopen migration credit or consume a sibling’s allowance', async () => {
+		const zoltar = getZoltarAddress()
+		await approveToken(client, addressString(GENESIS_REPUTATION_TOKEN), zoltar)
+		const question = makeQuestion('Cumulative migration credit per child')
+		const outcomes = sortStringArrayByKeccak(['Yes', 'No'])
+		await createQuestion(client, question, outcomes)
+		await forkUniverse(client, GENESIS_UNIVERSE, getQuestionId(question, outcomes))
+
+		const migrator = createWriteClient(mockWindow, TEST_ADDRESSES[1])
+		const owner = migrator.account.address
+		await approveToken(migrator, addressString(GENESIS_REPUTATION_TOKEN), zoltar)
+		const first = getChildUniverseId(GENESIS_UNIVERSE, 1n)
+		const sibling = getChildUniverseId(GENESIS_UNIVERSE, 2n)
+		const minted = () => migrator.readContract({ address: zoltar, abi: Zoltar_Zoltar.abi, functionName: 'getChildMigrationRepAmountsAttoRep', args: [owner, GENESIS_UNIVERSE, [first, sibling]] })
+		await splitMigrationRep(migrator, GENESIS_UNIVERSE, 5n, [1n, 1n, 2n], 10n)
+		await writeContractAndWait(migrator, () => migrator.writeContract({ abi: Zoltar_Zoltar.abi, address: zoltar, functionName: 'burnRep', args: [first, 5n] }))
+
+		// The sibling mint comes first but must roll back when the second mint exceeds the cap.
+		await assert.rejects(splitMigrationRep(migrator, GENESIS_UNIVERSE, 5n, [2n, 1n]), /Cannot migrate more than internal balance/)
+		assert.deepStrictEqual(await minted(), [10n, 5n])
+		await splitMigrationRep(migrator, GENESIS_UNIVERSE, 5n, [2n])
+		assert.deepStrictEqual(await minted(), [10n, 10n])
+		assert.strictEqual(await getMigrationRepBalanceAttoRep(migrator, GENESIS_UNIVERSE, owner), 10n)
+		assert.strictEqual(await getERC20Balance(migrator, getRepTokenAddress(first), owner), 5n)
+		assert.strictEqual(await getERC20Balance(migrator, getRepTokenAddress(sibling), owner), 10n)
+	})
+
 	test('splitMigrationRep preserves child balances across outcome orderings and rejects double use of the same balance', async () => {
 		const zoltar = getZoltarAddress()
 		await approveToken(client, addressString(GENESIS_REPUTATION_TOKEN), zoltar)

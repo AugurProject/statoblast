@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { SecurityPoolSettlementState as State, ClaimUnits } from './SecurityPoolSettlementState.sol';
+import { SecurityPoolSettlementState as State, ClaimUnits, ScaledNetCash } from './SecurityPoolSettlementState.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
 /// @dev Claim weights trade at the book's net cash per unit; rounding dust joins the fee carry.
@@ -9,25 +9,25 @@ library SecurityPoolSettlementMath {
 	uint256 internal constant SCALE = 1e9;
 	uint256 internal constant LIMIT = 1 << 128;
 
-	function netCash(uint256 cash, uint256 remainder) internal pure returns (uint256) {
+	function netCash(uint256 cash, uint256 remainder) internal pure returns (ScaledNetCash) {
 		require(cash < LIMIT, 'Settlement cash too large');
-		return cash * SCALE - remainder;
+		return ScaledNetCash.wrap(cash * SCALE - remainder);
 	}
 
-	function mintUnits(uint256 cash, uint256 units, uint256 net) internal pure returns (uint256 added) {
+	function mintUnits(uint256 cash, uint256 units, ScaledNetCash net) internal pure returns (uint256 added) {
 		if (cash == 0) return 0;
 		if (units == 0) return cash * SCALE;
-		require(net != 0, 'Settlement backing exhausted');
-		added = Math.mulDiv(cash * SCALE, units, net);
-		require(added != 0 && Math.mulDiv(added, net, units) >= (cash - 1) * SCALE, 'Settlement purchase below unit precision');
+		require(ScaledNetCash.unwrap(net) != 0, 'Settlement backing exhausted');
+		added = Math.mulDiv(cash * SCALE, units, ScaledNetCash.unwrap(net));
+		require(added != 0 && Math.mulDiv(added, ScaledNetCash.unwrap(net), units) >= (cash - 1) * SCALE, 'Settlement purchase below unit precision');
 	}
 
-	function rawValue(uint256 weight, uint256 net, uint256 units, Math.Rounding rounding) internal pure returns (uint256) {
-		return weight == 0 || units == 0 ? 0 : Math.mulDiv(weight, net, units * SCALE, rounding);
+	function rawValue(uint256 weight, ScaledNetCash net, uint256 units, Math.Rounding rounding) internal pure returns (uint256) {
+		return weight == 0 || units == 0 ? 0 : Math.mulDiv(weight, ScaledNetCash.unwrap(net), units * SCALE, rounding);
 	}
 
-	function scaledValue(uint256 weight, uint256 net, uint256 units) internal pure returns (uint256) {
-		return weight == 0 || units == 0 ? 0 : Math.mulDiv(weight, net, units);
+	function scaledValue(uint256 weight, ScaledNetCash net, uint256 units) internal pure returns (uint256) {
+		return weight == 0 || units == 0 ? 0 : Math.mulDiv(weight, ScaledNetCash.unwrap(net), units);
 	}
 
 	/// @dev A partial burn rounds down; the last burn consumes every remaining unit.
@@ -40,7 +40,7 @@ library SecurityPoolSettlementMath {
 		return burned == units ? cash : rawValue(burned, netCash(cash, remainder), units, Math.Rounding.Floor);
 	}
 
-	function feeCash(uint256 fees, uint256 net, uint256 units, uint256 remainder) internal pure returns (uint256 cash, uint256 nextRemainder) {
+	function feeCash(uint256 fees, ScaledNetCash net, uint256 units, uint256 remainder) internal pure returns (uint256 cash, uint256 nextRemainder) {
 		uint256 earned = scaledValue(fees, net, units) + remainder;
 		return (earned / SCALE, earned % SCALE);
 	}
@@ -84,11 +84,11 @@ library SecurityPoolSettlementMath {
 		return Math.ceilDiv(Math.mulDiv(units, numerator, denominator, Math.Rounding.Ceil) + remainder, SCALE);
 	}
 
-	function feeBudget(uint256 questionUnits, uint256 supply, uint256 minimumRate, uint256 net, uint256 totalUnits) internal pure returns (uint256) {
-		if (net == 0 || totalUnits == 0) return 0;
+	function feeBudget(uint256 questionUnits, uint256 supply, uint256 minimumRate, ScaledNetCash net, uint256 totalUnits) internal pure returns (uint256) {
+		if (ScaledNetCash.unwrap(net) == 0 || totalUnits == 0) return 0;
 		uint256 reservedCash = Math.mulDiv(supply, minimumRate, 1e18, Math.Rounding.Ceil);
 		if (reservedCash > rawValue(questionUnits, net, totalUnits, Math.Rounding.Floor)) return 0;
-		uint256 reservedUnits = Math.mulDiv(reservedCash, totalUnits * SCALE, net, Math.Rounding.Ceil);
+		uint256 reservedUnits = Math.mulDiv(reservedCash, totalUnits * SCALE, ScaledNetCash.unwrap(net), Math.Rounding.Ceil);
 		return questionUnits > reservedUnits ? questionUnits - reservedUnits : 0;
 	}
 
@@ -110,7 +110,7 @@ library SecurityPoolSettlementMath {
 		result.feePrincipalAttoEth = ClaimUnits.unwrap(weights.principal);
 	}
 
-	function cashView(State.WeightedQuestion memory weights, uint256 scaledNetCash, uint256 totalWeight) internal pure returns (State.Question memory result) {
+	function cashView(State.WeightedQuestion memory weights, ScaledNetCash scaledNetCash, uint256 totalWeight) internal pure returns (State.Question memory result) {
 		result = weightView(weights);
 		result.units = wholeUnits(weights.units);
 		result.feePrincipalAttoEth = rawValue(ClaimUnits.unwrap(weights.principal), scaledNetCash, totalWeight, Math.Rounding.Ceil);
@@ -169,6 +169,8 @@ library SecurityPoolSettlementMath {
 	/// fee carry, so incumbent units cannot profit from share rounding.
 	function mintDust(uint256 cash, uint256 creditedUnits, uint256 bookCash, uint256 bookUnits, uint256 remainder) internal pure returns (uint256) {
 		if (bookUnits == 0) return 0;
-		return cash * SCALE - Math.mulDiv(creditedUnits, netCash(bookCash, remainder), bookUnits, Math.Rounding.Ceil);
+		return
+			cash * SCALE -
+			Math.mulDiv(creditedUnits, ScaledNetCash.unwrap(netCash(bookCash, remainder)), bookUnits, Math.Rounding.Ceil);
 	}
 }
