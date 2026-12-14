@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { ClaimUnits } from './SecurityPoolSettlementState.sol';
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
-// The book prices claims in weights. Only the purchase fee uses raw collateral.
-// Keep the two domains distinct until the common multiply-and-round step.
-type ClaimUnits is uint256;
-
-/// @dev Pure fee arithmetic. Settlement selects the book, clock and eligibility.
-/// The principal and the result use the same units, including for scaled books.
+/// @dev Only purchases use raw collateral. Holding and resolution fees consume
+/// claim weights. Both domains share the same rounding rule in _charge.
 library SecurityPoolFeePolicy {
 	/// @dev Round once over the whole period. The reserve and final charge must agree.
 	function _charge(uint256 principal, uint256 annualBpsTimesSeconds) private pure returns (uint256) {

@@ -1,9 +1,12 @@
+import { collateralBalance } from './burnEvidence'
+import { redeemCompleteSet } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { keccak256 } from '@zoltar/core-shared/evm/ethereum'
 import { describe, expect, test } from 'bun:test'
 import {
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
 } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -52,6 +55,42 @@ describe('#1507 question settlement checkpoint semantics', () => {
 			expect(index, signature).toBeGreaterThanOrEqual(cursor)
 			cursor = index + 1
 		}
+	})
+
+	test('one live book reconciles token custody, demand and claim weights through the last burn', async () => {
+		await fixture.prepare()
+		const client = fixture.owner()
+		const { genesisUniverse, questionId } = fixture.base
+		const question = fixture.poolFor(questionId).questionLedger
+		const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }) }
+		const book = { abi: bookArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'ledger' }) }
+		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
+		const reconcile = async (shares: bigint) => {
+			const [bookId, unassigned, owed] = await client.readContract({ ...settlement, functionName: 'universes', args: [genesisUniverse] })
+			const [cash, , escrow] = await client.readContract({ ...book, functionName: 'totals', args: [bookId] })
+			const [weights] = await client.readContract({ ...book, functionName: 'scaledQuestion', args: [bookId, questionId] })
+			const demand = await client.readContract({ ...capital, functionName: 'demandAttoEth' })
+			expect(unassigned).toBe(0n)
+			expect(escrow).toBe(0n)
+			expect(demand).toBe(cash)
+			expect(await collateralBalance(client, fixture.securityPool, settlement.address)).toBe(cash + owed)
+			expect(weights.outcomeSupplyAttoShares).toBe(shares)
+			expect(weights.units).toBe(await client.readContract({ ...book, functionName: 'scaledUnits', args: [bookId] }))
+			return { cash, owed }
+		}
+
+		await fixture.mint(10n * unit)
+		const funded = await reconcile(10n * unit)
+		expect(funded.cash).toBe(10n * unit)
+		await fixture.base.mockWindow.advanceTime(60n)
+		await writeContractAndWait(client, () => client.writeContract({ ...capital, functionName: 'checkpoint' }))
+		const accrued = await reconcile(10n * unit)
+		expect(accrued.owed).toBeGreaterThan(funded.owed)
+		expect(funded.cash - accrued.cash).toBe(accrued.owed - funded.owed)
+		await redeemCompleteSet(fixture.other(), question, 4n * unit)
+		await reconcile(6n * unit)
+		await redeemCompleteSet(fixture.other(), question, 6n * unit)
+		expect((await reconcile(0n)).cash).toBe(0n)
 	})
 
 	test('keeps checkpoint evidence stable between writes while quotes use current central accounting', async () => {

@@ -6,6 +6,9 @@ import { SecurityPoolPersistentMap } from '../commitments/SecurityPoolPersistent
 import { SecurityPoolMaturityMap } from '../commitments/SecurityPoolMaturityMap.sol';
 import { SecurityPoolFrozenHistory } from '../commitments/SecurityPoolFrozenHistory.sol';
 
+/// @dev A weight in the book's claim basket. Its cash value depends on the book index.
+type ClaimUnits is uint256;
+
 /// @dev Shared settlement types and storage; accounting behavior remains in the book.
 abstract contract SecurityPoolSettlementState {
 	using SecurityPoolFrozenHistory for SecurityPoolFrozenHistory.Store;

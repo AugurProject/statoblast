@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { SecurityPoolSettlementState as State } from './SecurityPoolSettlementState.sol';
+import { SecurityPoolSettlementState as State, ClaimUnits } from './SecurityPoolSettlementState.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
 /// @dev Claim weights trade at the book's net cash per unit; rounding dust joins the fee carry.
@@ -47,13 +47,15 @@ library SecurityPoolSettlementMath {
 
 	/// @dev Newly minted principal-unit weight, not total principal or raw cash.
 	/// Existing questions round the proportional increment up; the first mint uses addedUnits.
-	function principal(uint256 previous, uint256 supply, uint256 shares, uint256 addedUnits) internal pure returns (uint256) {
-		return supply == 0 ? addedUnits : Math.mulDiv(previous, shares, supply, Math.Rounding.Ceil);
+	function _principalIncrement(ClaimUnits previous, uint256 supply, uint256 shares, ClaimUnits added) private pure returns (ClaimUnits) {
+		return supply == 0 ? added : ClaimUnits.wrap(Math.mulDiv(ClaimUnits.unwrap(previous), shares, supply, Math.Rounding.Ceil));
 	}
 
 	/// @dev Mutate the in-memory claim only. The book carries dust after recording the deposit.
 	function applyMint(State.Question memory state, uint256 outcomeShares, uint256 creditedUnits) internal pure {
-		state.feePrincipalAttoEth += principal(state.feePrincipalAttoEth, state.outcomeSupplyAttoShares, outcomeShares, creditedUnits);
+		ClaimUnits previous = ClaimUnits.wrap(state.feePrincipalAttoEth);
+		ClaimUnits added = _principalIncrement(previous, state.outcomeSupplyAttoShares, outcomeShares, ClaimUnits.wrap(creditedUnits));
+		state.feePrincipalAttoEth += ClaimUnits.unwrap(added);
 		require(state.feePrincipalAttoEth < LIMIT, 'Principal above precision bound');
 		state.units += creditedUnits;
 		state.outcomeSupplyAttoShares += outcomeShares;
@@ -154,7 +156,9 @@ library SecurityPoolSettlementMath {
 	/// @dev An empty book starts at par. Otherwise price the added weight
 	/// at the existing net cash index, rounded up to raw collateral units.
 	function quoteMintPrincipal(State.Question memory state, uint256 shares, uint256 creditedUnits, uint256 cash, uint256 bookCash, uint256 bookUnits, uint256 remainder) internal pure returns (uint256) {
-		uint256 increment = principal(state.feePrincipalAttoEth, state.outcomeSupplyAttoShares, shares, creditedUnits);
+		ClaimUnits previous = ClaimUnits.wrap(state.feePrincipalAttoEth);
+		ClaimUnits added = _principalIncrement(previous, state.outcomeSupplyAttoShares, shares, ClaimUnits.wrap(creditedUnits));
+		uint256 increment = ClaimUnits.unwrap(added);
 		require(state.feePrincipalAttoEth + increment < LIMIT, 'Settlement principal too large');
 		if (bookUnits == 0) return cash;
 		return rawValue(increment, netCash(bookCash, remainder), bookUnits, Math.Rounding.Ceil);

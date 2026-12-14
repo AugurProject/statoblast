@@ -2,7 +2,8 @@
 pragma solidity 0.8.39;
 
 import { SecurityPoolReporterLedger } from '../reporting/SecurityPoolReporterLedger.sol';
-import { SecurityPoolFeePolicy, ClaimUnits } from './SecurityPoolFeePolicy.sol';
+import { ClaimUnits } from './SecurityPoolSettlementState.sol';
+import { SecurityPoolFeePolicy } from './SecurityPoolFeePolicy.sol';
 import { IQuestionLedger } from '../../interfaces/IQuestionLedger.sol';
 import { Collateral } from '../../../Collateral.sol';
 import { SecurityPoolCapitalLedger } from '../capital/SecurityPoolCapitalLedger.sol';
@@ -14,14 +15,15 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones.sol';
 
 /// @notice ERC20 custody for the security pool's virtual question and branch settlement books.
-/// @dev The bound security pool authenticates native callbacks, decides fee policy and supplies
-/// its monotonic security pool clock. Every earned fee it collects stays here, owed to the
-/// collecting universe's capital ledger, which withdraws it when a payout needs cash; Settlement
-/// credits old underwriting weights before changing commitments or accepted prices.
-/// @dev The pool root admits purchases. Only registered question ledgers can redeem.
-/// The book records claims without moving tokens. Capital accounts for underwriting
-/// and may call back here during a checkpoint. A snapshot crosses that boundary
-/// only after the book and its fee escrow agree. See SecurityPool for the transaction map.
+/// @dev The root admits purchases. Only registered question ledgers can redeem.
+/// At rest, settlement collateral backs active book cash, frozen claims, escrowed
+/// fees, unpaid capital fees and unassigned fork cash across all universes. Count
+/// a sealed parent's unassigned balance once, never again as active book cash.
+/// Purchase fees go directly to capital. A holding fee moves from active cash to
+/// escrow to capital debt without moving tokens. Only withdrawal pays that debt.
+/// After synchronization, demand equals active cash. During a purchase capital
+/// reserves the deposit first. See SecurityPool for the transaction map and
+/// securityPoolSettlementSnapshot.test.ts for the live, single-book invariant.
 contract SecurityPoolSettlement {
 	/// @dev Each settlement clone binds its security pool and that pool's collateral token as ABI words.
 	uint256 private constant BINDING_WORDS = 2;
