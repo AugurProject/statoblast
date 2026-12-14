@@ -855,8 +855,10 @@ describe('Statoblast: individual shared-custody capital', () => {
 		const id = await authorize(alice, 100n * E)
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'pendingBurnCash' })).toBeGreaterThan(0n)
 		expect(await burnedCollateralBalance(alice, harness)).toBe(burnedBefore)
-		await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'flushBurn' }))
-		expect(await burnedCollateralBalance(alice, harness)).toBeGreaterThan(burnedBefore)
+		const burnHash = await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'flushBurn' }))
+		const burned = (await burnedCollateralBalance(alice, harness)) - burnedBefore
+		expect(burned).toBeGreaterThan(0n)
+		expect((await receiptBurns(alice, burnHash)).unassignedEth).toBe(burned)
 		expect((await position(id)).ethFees).toBe(0n)
 		for (let i = 0; i < 3; i++) {
 			await getAnvilWindowEthereum().advanceTime(100n)
