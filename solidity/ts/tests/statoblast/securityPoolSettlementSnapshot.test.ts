@@ -57,6 +57,40 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		}
 	})
 
+	test('a stale checkpoint credits the expiring stream once before advancing finality with fees paused', async () => {
+		await fixture.prepare()
+		await fixture.mint(10n * unit)
+		const client = fixture.owner()
+		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
+		const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }) }
+		const book = { abi: bookArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'ledger' }) }
+		const expiry = BigInt(await client.readContract({ ...capital, functionName: 'priceValidUntil' }))
+		await fixture.base.mockWindow.setTime(expiry + 60n)
+		const checkpoint = () => writeContractAndWait(client, () => client.writeContract({ ...capital, functionName: 'checkpoint' }))
+		const hash = await checkpoint()
+		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
+		const call = (address: string, signature: string) => address.toLowerCase() + keccak256(signature).slice(0, 10)
+		const pause = call(book.address, 'setFeeAccrualEnabled(uint64,bool,uint48)')
+		const accrue = call(book.address, 'checkpointFees(uint64,uint48)')
+		const credit = call(capital.address, 'creditDeferredTimedFees(uint256)')
+		const sync = call(capital.address, 'synchronizeDemand(uint256)')
+		const expected = [pause, credit, sync, accrue, sync]
+		expect(traceCalls(trace).filter(entry => expected.includes(entry))).toEqual(expected)
+
+		const balances = () => client.readContract({ ...settlement, functionName: 'universes', args: [fixture.base.genesisUniverse] })
+		const [bookId, , owed] = await balances()
+		const [cash, , escrow, clock, , enabled] = await client.readContract({ ...book, functionName: 'totals', args: [bookId] })
+		expect(enabled).toBe(false)
+		expect(BigInt(clock)).toBeGreaterThan(expiry)
+		expect(escrow).toBe(0n)
+		expect(owed).toBeGreaterThan(0n)
+		expect(cash + owed).toBe(10n * unit)
+		await fixture.base.mockWindow.advanceTime(60n)
+		await checkpoint()
+		expect((await balances())[2]).toBe(owed)
+		expect(await client.readContract({ ...capital, functionName: 'demandAttoEth' })).toBe(cash)
+	})
+
 	test.each([{ siblingShares: 0n }, { siblingShares: 7n * unit }])('reconciles custody, demand and claim weights through the last burn with $siblingShares sibling shares', async ({ siblingShares }) => {
 		await fixture.prepare()
 		const client = fixture.owner()
