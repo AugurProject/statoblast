@@ -53,6 +53,34 @@ For example, a child with 50 raw cash backing 100 × 10⁹ weight and zero carry
 
 [Finality](settlement/SecurityPoolFinality.sol) uses pool time. Scheduling stops the stream. Equality with a deadline still permits cancellation. At time T past the child floor, a bulk freeze uses the deadline prefix through T − 1 less the previously consumed prefix. Individual freezes remove their entries instead. A burn from either reserve leaves that index unchanged.
 
+## Reconcile a fork across universes
+
+At a transaction boundary, read the settlement clone's collateral balance. For a fixture without unsolicited transfers, it must equal the sum of these amounts.
+
+| Add once | Where to read it |
+| --- | --- |
+| Active cash for each open universe | `books.rawCash` |
+| Unassigned collateral for each sealed universe | `universes.availableForkCashAttoEth` |
+| Fee escrow and debt for every universe | `books.escrowedFees` plus `universes.owedCapitalFeesAttoEth` |
+| Every frozen reserve's residual balance | `frozenBooks.rawCash` by reserve ID, even if several descendants reference it |
+
+A sealed book retains a historical cash value. Counting that value alongside the cash assigned to children would double count collateral. For example, after sealing with 100 available, a child funded with 60 from the parent and 15 from auction proceeds leaves 40 available and holds 75 active. Custody grew by just 15. A second child can draw at most 40 from this parent.
+
+Follow `sealUniverse`, `createChildUniverse` and `withdrawForkRecoveryCash` in settlement. Then compare the [custody model](../../../ts/tests/auditSettlementCustodyFuzz.test.ts) with the [three-generation fork test](../../../ts/tests/statoblast/securityPoolForkGas.test.ts). The latter checks real token balances before and after each exit with up to 128 funded questions.
+
+## Trace a capital change
+
+Start at [CapitalLedger](capital/SecurityPoolCapitalLedger.sol). For a position change, identify the last checkpoint before any change in eligible commitment. The old weights receive holding income before purchase and resolution streams vest. Unassigned earnings enter `pendingBurnCash`. A later entrant cannot claim them.
+
+| Boundary | Caller and permitted effect |
+| --- | --- |
+| Ledger checkpoint | Capital calls `checkpointCapitalFees`. Settlement may hold the operation lock already. The custody lock guards book writes and debt reservation. Capital applies the returned credit and demand locally after the call returns. |
+| Reserve or release demand | A purchase calls `setDemand` before minting. Only a fresh price and sufficient healthy capacity allow an increase. `synchronizeDemand` can only reduce or preserve the reservation. |
+| Repair | Settlement pulls the exact deficit, tops up backing and calls `recordSettlementRepair` under the custody lock. The capital checkpoint after repair runs outside that lock. |
+| Payout | Settlement keeps deferred fees until the authorized capital ledger withdraws them. The book has already released that escrow. |
+
+[CommitmentIndex](commitments/SecurityPoolCommitmentIndex.sol) orders positions by health. [CommitmentHistory](commitments/SecurityPoolCommitmentHistory.sol) separately tracks retirement reservations and distress. In `transferTo`, check that both owners' existing fee entitlements survive, the source keeps its queue priority and a queued receiver is requeued. Repricing alone must never reset retirement priority. Compare the [position tests](../../../ts/tests/statoblast/securityPoolCommitmentIndex.test.ts) and [capital model](../../../ts/tests/auditCapitalLedgerModel.test.ts).
+
 ## Reproduce the checks
 
 From the repository root with contract artifacts built, run
