@@ -50,8 +50,18 @@
 							</tr>
 							<tr>
 								<td><code>SecurityPoolCapitalLifecycleDelegate</code></td>
-								<td>All capital ledgers in a security pool share a lifecycle delegate for authorization, owner withdrawals, earnings claims, and fork-choice export, import, and backing release. The ledger calls it through <code>delegatecall</code>, using its own storage layout from <code>SecurityPoolCapitalState</code>. Direct calls to delegate mutation entrypoints revert.</td>
-								<td>The ledger’s entrypoints retain caller permissions, reentrancy guards and price/checkpoint requirements. Principal and earnings stay in the ledger. Preparation reports cache prices without starting imported positions’ health history. <code>finishForkImport</code> seals the funded imports and records a health observation only if the cached price is still valid.</td>
+								<td>Capital ledgers use a fixed delegate for owner operations, takeovers, price acceptance and repair accounting. The delegate writes the calling ledger’s <code>SecurityPoolCapitalState</code> storage. Direct calls to its mutation entrypoints revert.</td>
+								<td>The ledger authenticates callers and checkpoints income before changing underwriting weights. Principal and earnings stay in the ledger.</td>
+							</tr>
+							<tr>
+								<td><code>SecurityPoolCapitalMigration</code></td>
+								<td>Each capital ledger runs fork exports and imports directly. Only the bound pool or fork coordinator can call these entrypoints.</td>
+								<td>Export preserves the owner’s retirement intent. <code>finishForkImport</code> verifies REP funding and seals imports. It records a health observation only if the cached price is still valid.</td>
+							</tr>
+							<tr>
+								<td><code>SecurityPoolSettlementPolicy</code></td>
+								<td>The settlement implementation creates one read-only policy shared by its clones. It calculates purchase fees, available mint capacity and holding-fee streams.</td>
+								<td>Anyone can query the policy. For writes, settlement supplies its own pool and book and uses the resulting calculation. The policy holds no assets.</td>
 							</tr>
 							<tr>
 								<td>Principal withdrawal and retirement</td>
@@ -248,6 +258,7 @@
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalLens.sol"><code>SecurityPoolCapitalLens.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalLifecycleDelegate.sol"><code>SecurityPoolCapitalLifecycleDelegate.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalMath.sol"><code>SecurityPoolCapitalMath.sol</code></a
+									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalMigration.sol"><code>SecurityPoolCapitalMigration.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalModule.sol"><code>SecurityPoolCapitalModule.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalState.sol"><code>SecurityPoolCapitalState.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/RepairAuctionFees.sol"><code>RepairAuctionFees.sol</code></a
@@ -271,6 +282,7 @@
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/settlement/SecurityPoolFinality.sol"><code>SecurityPoolFinality.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlementBook.sol"><code>SecurityPoolSettlementBook.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlementMath.sol"><code>SecurityPoolSettlementMath.sol</code></a
+									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlementPolicy.sol"><code>SecurityPoolSettlementPolicy.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlementState.sol"><code>SecurityPoolSettlementState.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/SecurityPoolUtils.sol"><code>SecurityPoolUtils.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/oracle/SharedPoolReportCallback.sol"><code>SharedPoolReportCallback.sol</code></a

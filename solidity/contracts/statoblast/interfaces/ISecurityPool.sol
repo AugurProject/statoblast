@@ -47,8 +47,8 @@ interface ISecurityPool {
 	function prepareForkChild(uint248 parent, uint256 outcome) external;
 	/// @dev Fork coordinator only.
 	function activateForkChild(uint248 child) external;
-	/// @dev Settlement only.
-	function prepareCompleteSetMint(uint248 universeId, uint256 questionId) external returns (IQuestionLedger);
+	/// @dev Excludes redemption while the root admits a purchase.
+	function purchaseActive() external view returns (bool);
 	/// @dev A registered question ledger only.
 	function freezeForFork() external;
 	/// @dev The canonical game of a registered question ledger only.

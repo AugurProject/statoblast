@@ -24,21 +24,21 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const hash = await fixture.mint()
 		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
 		const calls = traceCalls(trace)
+		expect(calls).not.toContain(settlement.toLowerCase() + keccak256('checkpointCapitalFees(uint248)').slice(0, 10))
 		const expected = [
-			[capital, 'checkpoint()'],
-			[settlement, 'checkpointCapitalFees(uint248)'],
+			[settlement, 'mintCompleteSets(address,address,uint256,address,uint256,uint256)'],
+			[book, 'checkpointFees(uint64,uint48)'],
+			[capital, 'checkpointFromSettlement((bool,uint256,uint256))'],
 			[capital, 'setDemand(uint256)'],
-			[settlement, 'checkpointCapitalFees(uint248)'],
 			[book, 'mint(uint64,uint256,uint256,uint48)'],
 			[capital, 'applySettlement(uint256,uint256)'],
-			[capital, 'checkpoint()'],
-			[settlement, 'checkpointCapitalFees(uint248)'],
 			[book, 'replaceFeeStream(uint64,uint256,uint128,uint48,uint48)'],
 			[capital, 'applySettlement(uint256,uint256)'],
-			[ledger, 'applyCompleteSetMint(uint256,uint256,uint256,uint256,uint48)'],
+			[ledger, 'applyCompleteSetMint(uint256,uint256,(uint256,uint256,uint48))'],
 			[capital, 'fundVestedFees(uint256)'],
 			[ledger, 'mintCompleteSetShares(address,uint256)'],
 		] as const
+		expect(calls.filter(call => call === capital.toLowerCase() + keccak256('checkpointFromSettlement((bool,uint256,uint256))').slice(0, 10))).toHaveLength(1)
 		let cursor = 0
 		for (const [address, signature] of expected) {
 			const index = calls.indexOf(address.toLowerCase() + keccak256(signature).slice(0, 10), cursor)
@@ -61,13 +61,14 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const hash = await redeemCompleteSet(client, question, 4n * unit)
 		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
 		const calls = traceCalls(trace)
+		expect(calls).not.toContain(settlement.toLowerCase() + keccak256('checkpointCapitalFees(uint248)').slice(0, 10))
 		await expectCheckpointedBurn(client, calls, fixture.capitalLedger, token, settlement, 'burnCompleteSets(uint248,address,uint256)')
 		const capital = fixture.capitalLedger
 		const expected = [
 			[settlement, 'checkpointQuestionSettlement(uint8)'],
-			[capital, 'checkpoint()'],
-			[settlement, 'checkpointCapitalFees(uint248)'],
+			[book, 'checkpointFees(uint64,uint48)'],
 			[book, 'collectFees(uint64,uint256)'],
+			[capital, 'checkpointFromSettlement((bool,uint256,uint256))'],
 			[book, 'finalizeQuestion(uint64,uint256,uint48)'],
 			[capital, 'applySettlement(uint256,uint256)'],
 			[token, 'burnCompleteSets(uint248,address,uint256)'],
@@ -76,8 +77,8 @@ describe('#1507 question settlement checkpoint semantics', () => {
 			[collateral, 'transfer(address,uint256)'],
 			[capital, 'applySettlement(uint256,uint256)'],
 			[settlement, 'checkpointQuestionSettlement(uint8)'],
-			[capital, 'checkpoint()'],
-			[settlement, 'checkpointCapitalFees(uint248)'],
+			[book, 'checkpointFees(uint64,uint48)'],
+			[capital, 'checkpointFromSettlement((bool,uint256,uint256))'],
 			[book, 'replaceFeeStream(uint64,uint256,uint128,uint48,uint48)'],
 			[capital, 'applySettlement(uint256,uint256)'],
 		] as const

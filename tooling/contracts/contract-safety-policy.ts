@@ -20,7 +20,7 @@ export const contractSafetyPolicy = {
 		{
 			host: { sourcePath: 'contracts/statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol', contractName: 'SecurityPoolCapitalLedger' },
 			delegate: { sourcePath: 'contracts/statoblast/securityPool/capital/SecurityPoolCapitalLifecycleDelegate.sol', contractName: 'SecurityPoolCapitalLifecycleDelegate' },
-			reason: 'Owner registration and fork choices mutate the original capital custody ledger through a fixed delegate.',
+			reason: 'Owner operations and accepted prices mutate the original capital custody ledger through a fixed delegate.',
 		},
 	] satisfies readonly ExactLayoutPair[],
 } as const

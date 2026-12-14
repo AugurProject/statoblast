@@ -229,48 +229,6 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 		_replaceAndClear(receiverId, plan.receiverPrincipalAttoRep, plan.receiverCommitment, plan.receiverMaxPrice);
 	}
 
-	function exportChoice(address owner) external onlyDelegateCall returns (ChoicePosition memory choice, uint256 target) {
-		require(frozen && !owners[owner].exported, 'Fork choice unavailable');
-		require(owners[owner].unclaimedRepairAuctionBids == 0, 'Claim repair auction bids before choosing');
-		_settleOwner(owner);
-		Owner storage account = owners[owner].account;
-		uint96 id = account.positionId;
-		if (id != 0) {
-			SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
-			uint96 batch;
-			if (position.batch != 0) batch = position.batch == commitmentIndex.currentBatch() ? 1 : 2;
-			choice = ChoicePosition({rep: position.rep, commitment: position.commitment, batch: batch, remainingCommitment: position.remainingCommitment, retirementOrder: commitmentIndex.retirementOrder(id)});
-		}
-		owners[owner].exported = true;
-		target = _target(account);
-	}
-
-	/// @dev The index accepts imports only on a fresh index, before any position
-	/// or earlier import, and opens and seals them together with `importing`.
-	function beginForkImport() external onlyDelegateCall {
-		importing = true;
-		commitmentIndex.initCohorts(1, 2);
-	}
-
-	function importChoice(address owner, ChoicePosition calldata position, uint256 target) external onlyDelegateCall {
-		require(importing && target >= SecurityPoolUtils.BPS_DENOMINATOR, 'Fork import unavailable');
-		Owner storage account = owners[owner].account;
-		require(account.positionId == 0 && account.freeAttoRep == 0, 'Owner already imported');
-		account.targetHealthFactorBps = target;
-		require(position.commitment != 0 && position.rep != 0, 'Empty fork choice');
-		uint96 id = commitmentIndex.importPosition(owner, position.rep, position.commitment, maximumHealthyPriceOf(position.rep, position.commitment, securityMultiplierBps()), position.batch, position.remainingCommitment, position.retirementOrder);
-		account.positionId = id;
-	}
-
-	function finishForkImport(uint256 fundedDemand) external onlyDelegateCall {
-		(uint256 pledged, ) = commitmentIndex.totals();
-		require(repToken().balanceOf(address(this)) >= pledged + totalFreeAttoRep + retirementCashAttoRep, 'Fork principal unfunded');
-		commitmentIndex.sealImports();
-		importing = false;
-		demandAttoEth = fundedDemand;
-		if (isPriceValid()) commitmentIndex.observeHealthy(liquidationPrice);
-	}
-
 	function _recordCure(uint96 id, SecurityPoolCommitmentIndex.Cure memory result) private {
 		if (result.removed == 0) return;
 		owners[result.owner].account.freeAttoRep += result.freedRep;

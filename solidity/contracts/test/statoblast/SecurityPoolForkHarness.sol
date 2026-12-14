@@ -206,6 +206,7 @@ contract SecurityPoolForkHarness {
 		return pools[u][q];
 	}
 	function mintQuestion(uint256 q) external payable {
+		capitalLedger[0].checkpoint();
 		capitalLedger[0].setDemand(capitalLedger[0].demandAttoEth() + msg.value);
 		collateralToken.deposit{value: msg.value}();
 		require(collateralToken.transfer(address(settlement), msg.value), 'Settlement funding failed');

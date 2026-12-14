@@ -10,6 +10,14 @@ import { ZoltarQuestionData } from '../../ZoltarQuestionData.sol';
 import { BinaryOutcomes } from '../libraries/BinaryOutcomes.sol';
 import { ISecurityPool } from './ISecurityPool.sol';
 
+/// @dev Cash, demand and fees are raw collateral token amounts regardless of
+/// token decimals. Only outcome supply is denominated in attoShares.
+struct QuestionSnapshot {
+	uint256 outcomeSupplyAttoShares;
+	uint256 questionCash;
+	uint48 poolTime;
+}
+
 enum AccountingReason {
 	Accrual,
 	PoolInitialization,
@@ -48,7 +56,7 @@ interface IQuestionLedger {
 	function updateSettlementCollateral() external;
 
 	function requireCompleteSetMintOpen() external view;
-	function applyCompleteSetMint(uint256 cash, uint256 minted, uint256 supply, uint256 collateral, uint48 timestamp) external;
+	function applyCompleteSetMint(uint256 cash, uint256 minted, QuestionSnapshot calldata snapshot) external;
 	function mintCompleteSetShares(address recipient, uint256 minted) external;
 	function redeemCompleteSet(uint256 amountAttoShares, uint256 minimumCash, uint256 deadline) external returns (uint256 cash);
 

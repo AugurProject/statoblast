@@ -22,14 +22,18 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		const delegateAbi = delegateArtifact.abi
 		expect(await sender.readContract({ abi: delegateAbi, address: delegate, functionName: 'implementation' })).toBe(delegate)
 		const ownerUpdates = [encodeFunctionData({ abi: delegateAbi, functionName: 'setHealthTarget', args: [sender.account.address, 10_000n] }), encodeFunctionData({ abi: delegateAbi, functionName: 'recordSettlementRepair', args: [0n] })]
-		for (const data of [
-			...ownerUpdates,
-			encodeFunctionData({ abi: delegateAbi, functionName: 'acceptPrice', args: [E, 1_000_000, 1n, 0n] }),
-			encodeFunctionData({ abi: delegateAbi, functionName: 'beginForkImport' }),
-			encodeFunctionData({ abi: delegateAbi, functionName: 'authorize', args: [sender.account.address, E, 0n, false, 0n, 0n] }),
-			encodeFunctionData({ abi: delegateAbi, functionName: 'importChoice', args: [sender.account.address, { rep: 2n * E, commitment: E, batch: 0n, remainingCommitment: 0n, retirementOrder: 0n }, 10_000n] }),
-		])
+		for (const data of [...ownerUpdates, encodeFunctionData({ abi: delegateAbi, functionName: 'acceptPrice', args: [E, 1_000_000, 1n, 0n] }), encodeFunctionData({ abi: delegateAbi, functionName: 'authorize', args: [sender.account.address, E, 0n, false, 0n, 0n] })])
 			await expect(sender.call({ to: delegate, data })).rejects.toThrow('Only capital delegatecall')
+		// Migration runs in the ledger itself. Every entry must authenticate the fork authority.
+		for (const data of [
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'beginForkImport' }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'importChoice', args: [sender.account.address, { rep: 2n * E, commitment: E, batch: 0n, remainingCommitment: 0n, retirementOrder: 0n }, 10_000n] }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'exportChoice', args: [sender.account.address] }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'finishForkImport', args: [0n] }),
+		]) {
+			await expect(sender.call({ to: fixture.capital.address, data })).rejects.toThrow('Only fork authority')
+			await expect(sender.call({ to: delegate, data })).rejects.toThrow()
+		}
 		const runtime = await sender.getCode({ address: fixture.capital.address })
 		if (runtime === undefined) throw new Error('Ledger runtime unavailable for foreign-context regression')
 		const foreign = '0x000000000000000000000000000000000000f00d' as const

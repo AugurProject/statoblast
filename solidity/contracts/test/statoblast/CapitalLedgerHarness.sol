@@ -136,6 +136,7 @@ contract CapitalLedgerHarness {
 		require(ledger.liquidationPrice() != 0, 'Liquidation price rounds to zero');
 	}
 	function setDemand(uint256 demand) external {
+		ledger.checkpoint();
 		ledger.setDemand(demand);
 	}
 	function fundFees() external payable {

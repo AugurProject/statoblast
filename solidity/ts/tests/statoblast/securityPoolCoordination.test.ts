@@ -29,6 +29,10 @@ describe('Security pool purchase and checkpoint ownership', () => {
 		await fixture.base.mockWindow.setBalance(fixture.securityPool, unit)
 		const root = createWriteClient(fixture.base.mockWindow, BigInt(fixture.securityPool))
 		await expect(root.writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe] })).rejects.toThrow('Only universe capital ledger')
+		for (const client of [root, fixture.other()]) {
+			await expect(client.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'checkpointFromSettlement', args: [{ active: true, earnedFees: unit, demand: 0n }] })).rejects.toThrow('Only capital settlement')
+			await expect(client.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'setDemand', args: [0n] })).rejects.toThrow('Only demand accounting')
+		}
 		await fixture.base.mockWindow.impersonateAccount(fixture.capitalLedger)
 		await fixture.base.mockWindow.setBalance(fixture.capitalLedger, unit)
 		const caller = createWriteClient(fixture.base.mockWindow, BigInt(fixture.capitalLedger))
@@ -45,7 +49,7 @@ describe('Security pool purchase and checkpoint ownership', () => {
 		await fixture.base.mockWindow.impersonateAccount(pool)
 		await fixture.base.mockWindow.setBalance(pool, unit)
 		const caller = createWriteClient(fixture.base.mockWindow, BigInt(pool))
-		await expect(caller.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'applyCompleteSetMint', args: [unit, unit, unit, unit, 0n] })).rejects.toThrow('Use security pool mint')
+		await expect(caller.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'applyCompleteSetMint', args: [unit, unit, { outcomeSupplyAttoShares: unit, questionCash: unit, poolTime: 0n }] })).rejects.toThrow('Use security pool mint')
 		await expect(caller.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'mintCompleteSetShares', args: [pool, unit] })).rejects.toThrow('Use security pool mint')
 		await fixture.mint(2n * unit, fixture.secondQuestionId)
 		await fixture.mint(unit)

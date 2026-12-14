@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { encodeAbiParameters, parseAbiParameters, keccak256, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { encodeAbiParameters, parseAbiParameters, getCreateAddress, keccak256, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
@@ -165,6 +165,7 @@ describe('Statoblast: production security pool module deployment', () => {
 			['capital clone', fixture.capitalLedger],
 			['capital implementation', getInfraContractAddresses().securityPoolCapitalLedgerImplementation],
 			['settlement clone', settlement],
+			['settlement policy', getCreateAddress({ from: getInfraContractAddresses().securityPoolSettlementImplementation, nonce: 1n })],
 			['settlement implementation', getInfraContractAddresses().securityPoolSettlementImplementation],
 			['settlement book implementation', getInfraContractAddresses().securityPoolSettlementBookImplementation],
 			['lifecycle', lifecycle],

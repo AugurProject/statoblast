@@ -11,6 +11,7 @@ import { SharedPoolPriceFeed } from '../oracle/SharedPoolPriceFeed.sol';
 import {
 	IQuestionLedger,
 	AccountingReason,
+	QuestionSnapshot,
 	SystemState,
 	QuestionOutcome,
 	ISecurityPoolFactory
@@ -234,9 +235,14 @@ contract QuestionLedger {
 	}
 
 	function _synchronizeSettlement(SecurityPoolSettlement.StreamAction action) private {
-		uint48 securityPoolTime;
-		(shareTokenSupplyAttoShares, settlementCollateralAttoEth, securityPoolTime) = securityPool().settlement().checkpointQuestionSettlement(action);
-		lastSettlementSecurityPoolTime = securityPoolTime;
+		_recordSnapshot(securityPool().settlement().checkpointQuestionSettlement(action));
+	}
+
+	/// @dev These fields are historical evidence. Live quotes always read the book.
+	function _recordSnapshot(QuestionSnapshot memory snapshot) private {
+		shareTokenSupplyAttoShares = snapshot.outcomeSupplyAttoShares;
+		settlementCollateralAttoEth = snapshot.questionCash;
+		lastSettlementSecurityPoolTime = snapshot.poolTime;
 	}
 
 	function _emitAccountingCheckpoint(AccountingReason reason) private {
@@ -277,14 +283,12 @@ contract QuestionLedger {
 	}
 
 	/// @notice Settlement applies a funded complete-set mint's final accounting before funding fees and minting.
-	function applyCompleteSetMint(uint256 cash, uint256 minted, uint256 supply, uint256 collateral, uint48 timestamp) external isOperational {
+	function applyCompleteSetMint(uint256 cash, uint256 minted, QuestionSnapshot calldata snapshot) external isOperational {
 		require(msg.sender == address(securityPool().settlement()), 'Use security pool mint');
 		_requireCompleteSetMintOpen();
 		require(cash != 0, 'Settlement unavailable');
-		shareTokenSupplyAttoShares = supply;
-		settlementCollateralAttoEth = collateral;
-		lastSettlementSecurityPoolTime = timestamp;
-		emit CompleteSetCreated(msg.sender, cash, minted, supply, collateral);
+		_recordSnapshot(snapshot);
+		emit CompleteSetCreated(msg.sender, cash, minted, snapshot.outcomeSupplyAttoShares, snapshot.questionCash);
 		_emitAccountingCheckpoint(AccountingReason.CollateralReconciliation);
 	}
 
@@ -322,7 +326,9 @@ contract QuestionLedger {
 
 	function _redeemSecurityPoolSettlement(address recipient, uint256 burnedShares, uint256 minimumCash) private returns (uint256 paidCashAttoEth) {
 		if (burnedShares != 0) {
-			(paidCashAttoEth, shareTokenSupplyAttoShares, settlementCollateralAttoEth) = securityPool().settlement().redeemQuestionSettlement(recipient, burnedShares);
+			QuestionSnapshot memory remaining;
+			(paidCashAttoEth, remaining) = securityPool().settlement().redeemQuestionSettlement(recipient, burnedShares);
+			_recordSnapshot(remaining);
 		}
 		require(paidCashAttoEth >= minimumCash, 'Redemption below minimum');
 		_synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
