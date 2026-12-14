@@ -222,7 +222,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		Book storage book = _activeBook(bookId);
 		// Keep finality dust with live units: fork-time fee collection bypasses the
 		// ordinary settlement path, so sealing must not create fee escrow.
-		_freezeMatured(bookId, book, securityPoolTimestamp, false);
+		_freezeMatured(bookId, book, securityPoolTimestamp, DustPolicy.RetainAsBacking);
 		book.isSealed = true;
 	}
 
@@ -261,13 +261,8 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	function hasLiveForkRecoveryRight(uint64 bookId, uint256 questionId, uint48 forkTimestamp) external view returns (bool) {
 		Book storage book = _book(bookId);
 		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
-		// A zero-unit final question has no funded FrozenBook. Its immutable
-		// source cutoff still closes its recovery rights.
-		uint48 cutoff = book.isSealed ? book.securityPoolTimestamp : forkTimestamp;
-		return
-			frozenBookId == 0 &&
-			state.outcomeSupplyAttoShares != 0 &&
-			(cutoff <= book.minimumFinalAfter || state.finalAfter == 0 || state.finalAfter >= cutoff);
+		ClaimSource source = _resolveClaim(bookId, book, frozenBookId, state.finalAfter, forkTimestamp);
+		return state.outcomeSupplyAttoShares != 0 && (source == ClaimSource.Active || source == ClaimSource.Sealed);
 	}
 
 	function feeTimestamp(uint64 bookId) external view returns (uint48) {
@@ -337,29 +332,60 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		emit SettlementMinted(bookId, questionId, rawCash, outcomeShares);
 	}
 
+	enum DustPolicy {
+		CreditToFees,
+		RetainAsBacking
+	}
+
+	struct Redemption {
+		ClaimUnits burned;
+		uint256 payout;
+		SettlementMath.Release activeRelease;
+	}
+
+	/// @dev Both reads and writes price the same burn. Maturity first reserves
+	/// the whole question, then prices the partial burn against that rounded cash.
+	function _priceRedemption(ClaimSource source, uint64 frozenBookId, WeightedQuestion memory state, uint256 shares, SettlementMath.Backing memory backing) private view returns (Redemption memory result) {
+		result.burned = SettlementMath.redemptionUnits(state, shares);
+		uint256 burned = ClaimUnits.unwrap(result.burned);
+		if (source == ClaimSource.LocalReserve) {
+			FrozenBook storage frozen = frozenBooks[frozenBookId];
+			result.payout = SettlementMath.cashForUnits(frozen.rawCash, frozen.units, 0, burned);
+		} else if (source == ClaimSource.Mature) {
+			result.activeRelease = SettlementMath.release(backing, ClaimUnits.wrap(state.units));
+			result.payout = SettlementMath.cashForUnits(result.activeRelease.cash, state.units, 0, burned);
+		} else {
+			result.activeRelease = SettlementMath.release(backing, result.burned);
+			result.payout = result.activeRelease.cash;
+		}
+	}
+
 	/// @notice Burn authenticated complete sets or winning outcomes and return their funded cash.
-	function redeem(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) public onlySettlement returns (uint256 rawCash, uint256 wholeUnitsBurned) {
+	function redeem(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) external onlySettlement returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		Book storage book = _book(bookId);
 		if (!book.isSealed) _accrueFees(bookId, book, securityPoolTimestamp);
 		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
-		if (!book.isSealed && frozenBookId == 0) frozenBookId = _finalizeQuestion(bookId, book, questionId, state);
 		require(outcomeShares > 0 && state.outcomeSupplyAttoShares != 0, 'Invalid outcome burn');
-		ClaimUnits burnedWeight = SettlementMath.redemptionUnits(state, outcomeShares);
-		rawCash = _releaseClaim(bookId, book, frozenBookId, burnedWeight);
-		_reduceQuestionAndFeeRate(bookId, state, outcomeShares, burnedWeight);
+		ClaimSource source = _resolveClaim(bookId, book, frozenBookId, state.finalAfter, securityPoolTimestamp);
+		require(source != ClaimSource.AncestorReserve, 'Use source final claim');
+		require(frozenBookId != 0 || !book.isSealed, 'Use child settlement book');
+		Redemption memory result = _priceRedemption(source, frozenBookId, state, outcomeShares, _backing(bookId, book));
+		if (source == ClaimSource.Mature && state.units != 0) {
+			frozenBookId = _reserveClaim(bookId, book, result.activeRelease, DustPolicy.CreditToFees);
+			_storeQuestion(bookId, questionId, state, frozenBookId);
+		}
+		if (frozenBookId == 0) _applyRelease(bookId, book, result.activeRelease, DustPolicy.CreditToFees);
+		else {
+			FrozenBook storage frozen = frozenBooks[frozenBookId];
+			frozen.rawCash -= result.payout;
+			frozen.units -= ClaimUnits.unwrap(result.burned);
+		}
+		_reduceQuestionAndFeeRate(bookId, state, outcomeShares, result.burned);
 		_storeQuestion(bookId, questionId, state, 0);
 		_syncFeeMode(bookId, book);
-		wholeUnitsBurned = SettlementMath.wholeUnits(ClaimUnits.unwrap(burnedWeight));
+		rawCash = result.payout;
+		wholeUnitsBurned = SettlementMath.wholeUnits(ClaimUnits.unwrap(result.burned));
 		emit SettlementRedeemed(bookId, questionId, outcomeShares, wholeUnitsBurned, rawCash);
-	}
-
-	/// @dev A sealed parent can pay only claims frozen in its own book.
-	function _releaseClaim(uint64 bookId, Book storage book, uint64 frozenBookId, ClaimUnits unitsBurned) private returns (uint256 cash) {
-		if (frozenBookId == 0) {
-			require(!book.isSealed, 'Use child settlement book');
-			return _releaseUnits(bookId, book, unitsBurned, true);
-		}
-		return _redeemFrozen(bookId, frozenBookId, unitsBurned);
 	}
 
 	/// @dev Update the aggregate fee-rate tree in storage and reduce the question
@@ -477,63 +503,52 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 
 	function freezeMatured(uint64 bookId, uint48 securityPoolTimestamp) external onlySettlement returns (uint64 frozenBookId) {
 		Book storage book = _activeBook(bookId);
-		return _freezeMatured(bookId, book, securityPoolTimestamp, true);
+		return _freezeMatured(bookId, book, securityPoolTimestamp, DustPolicy.CreditToFees);
 	}
 
-	// The API distinguishes accounting value from proceeds available in this book.
-	// Only the latter advances time and rejects active claims in sealed sources.
-	enum QuoteMode {
-		CheckpointValue,
-		PayableProceeds
+	/// @notice Value at the checkpoint, including active claims in sealed sources.
+	function redemptionValueAtCheckpoint(uint64 bookId, uint256 questionId, uint256 shares) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
+		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
+		Book storage book = books[bookId];
+		ClaimSource source = _resolveClaim(bookId, book, frozenBookId, state.finalAfter, book.securityPoolTimestamp);
+		return _quote(source, frozenBookId, state, shares, _backing(bookId, book));
 	}
 
-	struct RedemptionClock {
-		QuoteMode mode;
-		uint48 finalityTime;
-		uint48 feeThrough;
+	/// @notice A child carries no local supply or cash for an ancestor's reserve.
+	function questionClaim(uint64 bookId, uint256 questionId) external view returns (uint256 supply, uint256 cash) {
+		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
+		Book storage book = books[bookId];
+		ClaimSource source = _resolveClaim(bookId, book, frozenBookId, state.finalAfter, book.securityPoolTimestamp);
+		if (source == ClaimSource.AncestorReserve) return (0, 0);
+		supply = state.outcomeSupplyAttoShares;
+		(cash, ) = _quote(source, frozenBookId, state, supply, _backing(bookId, book));
 	}
 
-	/// @notice Value at the last checkpoint, including active claims in sealed sources.
-	function redemptionValueAtCheckpoint(uint64 bookId, uint256 questionId, uint256 outcomeShares) public view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
-		uint48 checkpoint = _book(bookId).securityPoolTimestamp;
-		return
-			_quoteRedemption(bookId, questionId, outcomeShares, RedemptionClock(QuoteMode.CheckpointValue, checkpoint, checkpoint));
-	}
-
-	/// @notice Payable proceeds assuming fees run through the redemption time.
-	function previewRedemptionAt(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
-		return
-			previewRedemptionWithFeeCutoff(bookId, questionId, outcomeShares, securityPoolTimestamp, securityPoolTimestamp);
+	function _quote(ClaimSource source, uint64 frozenBookId, WeightedQuestion memory state, uint256 shares, SettlementMath.Backing memory backing) private view returns (uint256 cash, uint256 wholeUnitsBurned) {
+		if (source == ClaimSource.AncestorReserve) {
+			SettlementMath.redemptionUnits(state, shares);
+			return (0, 0);
+		}
+		Redemption memory result = _priceRedemption(source, frozenBookId, state, shares, backing);
+		return (result.payout, SettlementMath.wholeUnits(ClaimUnits.unwrap(result.burned)));
 	}
 
 	/// @notice Payable proceeds with fees capped by price validity. Both inputs use pool time.
-	function previewRedemptionWithFeeCutoff(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp, uint48 feeThrough) public view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
-		return
-			_quoteRedemption(bookId, questionId, outcomeShares, RedemptionClock(QuoteMode.PayableProceeds, securityPoolTimestamp, feeThrough));
-	}
-
-	/// @dev Frozen claims use their own reserve regardless of clock or seal.
-	/// Active claims use the book checkpoint or a forward projection of that same basket.
-	function _quoteRedemption(uint64 bookId, uint256 questionId, uint256 shares, RedemptionClock memory clock) private view returns (uint256 cash, uint256 wholeUnitsBurned) {
+	function previewRedemptionWithFeeCutoff(uint64 bookId, uint256 questionId, uint256 shares, uint48 securityPoolTimestamp, uint48 feeThrough) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
-		if (frozenBookId != 0) return _quoteFrozen(bookId, frozenBookId, state, shares);
-
 		Book storage book = books[bookId];
+		ClaimSource source = _resolveClaim(bookId, book, frozenBookId, state.finalAfter, securityPoolTimestamp);
 		SettlementMath.Backing memory backing = _backing(bookId, book);
-		if (clock.mode == QuoteMode.PayableProceeds) {
+		if (frozenBookId == 0) {
 			if (book.isSealed) return (0, 0);
-			PoolTime finality = _validateClock(book, clock.finalityTime);
-			PoolTime cutoff = _feeCutoff(book, finality, clock.feeThrough);
-			// scaledQuestion already applied the history through the checkpoint.
-			// Project only the additional funded interval on both sides.
-			FeeWindow memory window = _feeWindow(book, cutoff);
+			PoolTime finality = _validateClock(book, securityPoolTimestamp);
+			FeeWindow memory window = _feeWindow(book, _feeCutoff(book, finality, feeThrough));
 			if (window.funded) {
 				(backing, ) = SettlementMath.backingAfterFees(backing, window.aggregateCharge);
 				_materializeFees(book, state, window.nativeEnd);
 			}
 		}
-		bool mature = !book.isSealed && _isMature(book, state.finalAfter, clock.finalityTime);
-		return SettlementMath.quoteRedemption(backing, state, shares, mature);
+		return _quote(source, frozenBookId, state, shares, backing);
 	}
 
 	/// @dev Price expiry can cap the fee interval but cannot rewind the book
@@ -558,20 +573,22 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 
 	function _finalizeQuestion(uint64 bookId, Book storage book, uint256 questionId, WeightedQuestion memory state) private returns (uint64 frozenBookId) {
 		if (!_isMature(book, state.finalAfter, book.securityPoolTimestamp) || state.units == 0) return 0;
-		frozenBookId = _reserveClaim(bookId, book, ClaimUnits.wrap(state.units), true);
+		frozenBookId = _reserveClaim(bookId, book, SettlementMath.release(_backing(bookId, book), ClaimUnits.wrap(state.units)), DustPolicy.CreditToFees);
 		_storeQuestion(bookId, questionId, state, frozenBookId);
 	}
 
-	function _freezeMatured(uint64 bookId, Book storage book, uint48 securityPoolTimestamp, bool carryDust) private returns (uint64 frozenBookId) {
+	function _freezeMatured(uint64 bookId, Book storage book, uint48 securityPoolTimestamp, DustPolicy policy) private returns (uint64 frozenBookId) {
 		_accrueFees(bookId, book, securityPoolTimestamp);
 		ClaimUnits units = _takeMaturedWeight(book, securityPoolTimestamp);
 		if (ClaimUnits.unwrap(units) == 0) return 0;
-		frozenBookId = _reserveClaim(bookId, book, units, carryDust);
+		frozenBookId = _reserveClaim(bookId, book, SettlementMath.release(_backing(bookId, book), units), policy);
 		_recordBulkFreeze(book, securityPoolTimestamp, frozenBookId);
 	}
 
-	function _reserveClaim(uint64 bookId, Book storage book, ClaimUnits units, bool carryDust) private returns (uint64 frozenBookId) {
-		uint256 rawCash = _releaseUnits(bookId, book, units, carryDust);
+	function _reserveClaim(uint64 bookId, Book storage book, SettlementMath.Release memory amount, DustPolicy policy) private returns (uint64 frozenBookId) {
+		_applyRelease(bookId, book, amount, policy);
+		uint256 rawCash = amount.cash;
+		ClaimUnits units = amount.weight;
 		frozenBookId = ++lastFrozenBookId;
 		frozenBooks[frozenBookId] = FrozenBook(rawCash, ClaimUnits.unwrap(units), bookId);
 		_syncFeeMode(bookId, book);
@@ -587,15 +604,14 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 
 	/// @dev Remove active units for a redemption or a finality reservation at the floored net index.
 	/// Only the final removal takes every remaining raw unit. A partial removal from a funded book carries
-	/// its sub-unit rounding dust into the fee remainder when `carryDust` is set, so neither redemptions
+	/// its sub-unit rounding dust into the fee remainder under CreditToFees, so neither redemptions
 	/// nor repeated finality can raise the remaining units' cash index above their target. In runoff the
 	/// dust stays as backing for the underfunded units; mints are closed there.
-	function _releaseUnits(uint64 bookId, Book storage book, ClaimUnits weight, bool carryDust) private returns (uint256 rawCash) {
-		uint256 units = ClaimUnits.unwrap(weight);
-		uint256 dust;
-		(rawCash, dust) = SettlementMath.release(_backing(bookId, book), weight);
-		if (units != book.units && carryDust && isCashFunded(bookId)) _carryDust(bookId, book, dust);
-		book.rawCash -= rawCash;
+	function _applyRelease(uint64 bookId, Book storage book, SettlementMath.Release memory amount, DustPolicy policy) private {
+		uint256 units = ClaimUnits.unwrap(amount.weight);
+		if (units != book.units && policy == DustPolicy.CreditToFees && isCashFunded(bookId))
+			_carryDust(bookId, book, amount.dust);
+		book.rawCash -= amount.cash;
 		book.units -= units;
 		_clearEmptyBook(bookId, book);
 	}

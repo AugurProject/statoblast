@@ -2,7 +2,6 @@
 pragma solidity 0.8.39;
 
 import { SecurityPoolSettlementState, ClaimUnits } from './SecurityPoolSettlementState.sol';
-import { SecurityPoolSettlementMath as SettlementMath } from './SecurityPoolSettlementMath.sol';
 import { SecurityPoolQuestionMap } from '../commitments/SecurityPoolQuestionMap.sol';
 import { SecurityPoolMaturityMap } from '../commitments/SecurityPoolMaturityMap.sol';
 import { SecurityPoolFrozenHistory } from '../commitments/SecurityPoolFrozenHistory.sol';
@@ -76,20 +75,24 @@ abstract contract SecurityPoolFinality is SecurityPoolSettlementState {
 		book.questionRoot = questionMap.set(book.questionRoot, questionId, stateId);
 	}
 
-	function _quoteFrozen(uint64 bookId, uint64 frozenBookId, WeightedQuestion memory state, uint256 outcomeShares) internal view returns (uint256 cash, uint256 unitsBurned) {
-		uint256 burned = ClaimUnits.unwrap(SettlementMath.redemptionUnits(state, outcomeShares));
-		FrozenBook storage frozen = frozenBooks[frozenBookId];
-		if (frozen.sourceBookId != bookId) return (0, 0);
-		cash = SettlementMath.cashForUnits(frozen.rawCash, frozen.units, 0, burned);
-		unitsBurned = SettlementMath.wholeUnits(burned);
+	enum ClaimSource {
+		Active,
+		Mature,
+		LocalReserve,
+		AncestorReserve,
+		Sealed
 	}
 
-	function _redeemFrozen(uint64 bookId, uint64 frozenBookId, ClaimUnits burned) internal returns (uint256 cash) {
-		uint256 unitsBurned = ClaimUnits.unwrap(burned);
-		FrozenBook storage frozen = frozenBooks[frozenBookId];
-		require(frozen.sourceBookId == bookId, 'Use source final claim');
-		cash = SettlementMath.cashForUnits(frozen.rawCash, frozen.units, 0, unitsBurned);
-		frozen.rawCash -= cash;
-		frozen.units -= unitsBurned;
+	/// @dev Resolve ownership before pricing. A seal closes only active claims.
+	/// A zero-weight mature question has no reserve but still loses fork recovery.
+	function _resolveClaim(uint64 bookId, Book storage book, uint64 frozenBookId, uint48 deadline, uint48 timestamp) internal view returns (ClaimSource) {
+		if (frozenBookId != 0)
+			return
+				frozenBooks[frozenBookId].sourceBookId == bookId
+					? ClaimSource.LocalReserve
+					: ClaimSource.AncestorReserve;
+		if (_isMature(book, deadline, book.isSealed ? book.securityPoolTimestamp : timestamp))
+			return ClaimSource.Mature;
+		return book.isSealed ? ClaimSource.Sealed : ClaimSource.Active;
 	}
 }

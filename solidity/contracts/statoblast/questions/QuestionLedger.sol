@@ -200,7 +200,7 @@ contract QuestionLedger {
 	function initializeSettlement() external {
 		require(msg.sender == address(securityPool()), 'Only security pool');
 		uint256 previousTime = lastSettlementSecurityPoolTime;
-		_synchronizeSettlement(true);
+		_synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
 		if (
 			settlementCollateralAttoEth != 0 ||
 			shareTokenSupplyAttoShares != 0 ||
@@ -216,7 +216,7 @@ contract QuestionLedger {
 	/// @dev Mirrors the central book after accruing fees and reserving any matured claim for this question.
 	function updateSettlementCollateral() public {
 		uint256 previousTimestamp = lastSettlementSecurityPoolTime;
-		_synchronizeSettlement(false);
+		_synchronizeSettlement(SecurityPoolSettlement.StreamAction.Checkpoint);
 		if (lastSettlementSecurityPoolTime != previousTimestamp) _emitAccountingCheckpoint(AccountingReason.Accrual);
 	}
 
@@ -225,7 +225,7 @@ contract QuestionLedger {
 		uint256 previousCollateral = settlementCollateralAttoEth;
 		uint256 previousSupply = shareTokenSupplyAttoShares;
 		uint256 previousTime = lastSettlementSecurityPoolTime;
-		_synchronizeSettlement(true);
+		_synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
 		if (
 			settlementCollateralAttoEth != previousCollateral ||
 			shareTokenSupplyAttoShares != previousSupply ||
@@ -233,9 +233,9 @@ contract QuestionLedger {
 		) _emitAccountingCheckpoint(AccountingReason.Accrual);
 	}
 
-	function _synchronizeSettlement(bool refresh) private {
+	function _synchronizeSettlement(SecurityPoolSettlement.StreamAction action) private {
 		uint48 securityPoolTime;
-		(shareTokenSupplyAttoShares, settlementCollateralAttoEth, securityPoolTime) = securityPool().settlement().checkpointQuestionSettlement(refresh);
+		(shareTokenSupplyAttoShares, settlementCollateralAttoEth, securityPoolTime) = securityPool().settlement().checkpointQuestionSettlement(action);
 		lastSettlementSecurityPoolTime = securityPoolTime;
 	}
 
@@ -325,7 +325,7 @@ contract QuestionLedger {
 			(paidCashAttoEth, shareTokenSupplyAttoShares, settlementCollateralAttoEth) = securityPool().settlement().redeemQuestionSettlement(recipient, burnedShares);
 		}
 		require(paidCashAttoEth >= minimumCash, 'Redemption below minimum');
-		_synchronizeSettlement(true);
+		_synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
 	}
 
 	/// @notice Withdraws winning deposits this fork continuation carries from ancestor games after the question

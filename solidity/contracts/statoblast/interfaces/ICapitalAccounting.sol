@@ -29,7 +29,7 @@ struct HoldingFeeCheckpoint {
 interface ICapitalSettlementAccounting {
 	/// @dev Reserve holding fees through price expiry. The ledger applies the
 	/// returned credit and demand before changing underwriting weights.
-	function checkpointCapitalFees(uint248 universeId, uint48 through) external returns (HoldingFeeCheckpoint memory);
+	function checkpointCapitalFees(uint248 universeId) external returns (HoldingFeeCheckpoint memory);
 	/// @dev Enable fee accrual, once the universe is ready, after its capital accepted a price.
 	function activateFees(uint248 universeId) external;
 }

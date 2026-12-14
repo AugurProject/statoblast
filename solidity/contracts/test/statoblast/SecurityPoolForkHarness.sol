@@ -138,7 +138,7 @@ contract SecurityPoolForkHarness {
 	receive() external payable {}
 	/// @dev Settlement keeps the collected fees, owed to the universe's capital ledger.
 	function _creditFees(uint248 u, uint256 amount) private {
-		capitalLedger[u].creditDeferredTimedFees(amount);
+		capitalLedger[u].applySettlement(amount, capitalLedger[u].demandAttoEth());
 	}
 
 	function initialize(SecurityPoolSettlement engine, SecurityPoolSettlementBook book, SecurityPoolReporterLedger reporter, address coordinator) external {
@@ -189,7 +189,7 @@ contract SecurityPoolForkHarness {
 	}
 	/// @dev Settlement activation stub; tests enable accrual explicitly with `setQuestionFee`.
 	function activateFees(uint248) external {}
-	function checkpointCapitalFees(uint248 u, uint48) external returns (HoldingFeeCheckpoint memory result) {
+	function checkpointCapitalFees(uint248 u) external returns (HoldingFeeCheckpoint memory result) {
 		require(msg.sender == address(capitalLedger[u]), 'Only capital');
 		uint64 book = settlement.bookIds(u);
 		if (book == 0) return result;

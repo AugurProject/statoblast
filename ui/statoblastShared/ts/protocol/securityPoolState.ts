@@ -22,7 +22,7 @@ const abi = parseAbi([
 	'function capitalLedger(uint248 universeId) view returns (address)',
 	'function additionalMintCapacityAttoEth() view returns (uint256)',
 	'function totals() view returns (uint256 rep,uint256 commitment,uint256 healthy)',
-	'function snapshotQuestion(address pool) view returns ((uint256 outcomeSupplyAttoShares,uint256 questionCash,uint256 activeDemand,uint256 earnedFees,uint48 poolTime) snapshot)',
+	'function snapshotQuestion(address pool) view returns ((uint256 outcomeSupplyAttoShares,uint256 questionCash,uint48 poolTime) snapshot)',
 ])
 
 /** Bound native fields are caches. Read the central economic supply, including inherited outcomes. */

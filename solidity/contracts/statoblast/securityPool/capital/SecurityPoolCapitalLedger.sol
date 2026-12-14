@@ -285,8 +285,8 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction {
 		demandAttoEth = demand;
 	}
 
-	/// @dev Reconcile book cash after a settlement operation. Only setDemand can reserve more.
-	function synchronizeDemand(uint256 demand) external onlyDemandAccounting {
+	/// @dev Release demand when the fork authority seals the source book.
+	function synchronizeDemand(uint256 demand) external onlyForkAuthority {
 		_releaseDemand(demand);
 	}
 
@@ -336,12 +336,8 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction {
 	/// @dev The only checkpoint call into settlement. A sealed book leaves
 	/// demand alone. An empty active book explicitly releases it to zero.
 	function _checkpointHoldingFees() private {
-		uint48 through = uint48(Math.min(effectiveTime(), priceValidUntil));
-		HoldingFeeCheckpoint memory result = ICapitalSettlementAccounting(settlement()).checkpointCapitalFees(universeId(), through);
-		if (!result.active) return;
-		_requireInitialized();
-		_creditEarnings(result.earnedFees);
-		_releaseDemand(result.demand);
+		HoldingFeeCheckpoint memory result = ICapitalSettlementAccounting(settlement()).checkpointCapitalFees(universeId());
+		if (result.active) _applySettlement(result.earnedFees, result.demand);
 	}
 
 	/// @dev Queue unassignable income (unhealthy backing or no accepted price) for burning, never for future providers.
@@ -364,8 +360,15 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction {
 	}
 
 	/// @dev Settlement keeps the earned cash, owed to this ledger, until an earnings or burn payout needs it.
-	function creditDeferredTimedFees(uint256 cash) external onlySettlement {
-		_creditEarnings(cash);
+	function applySettlement(uint256 earnedFees, uint256 activeCash) external onlySettlement {
+		_applySettlement(earnedFees, activeCash);
+	}
+
+	/// @dev Always credit the old weights before releasing demand, even on a full exit.
+	function _applySettlement(uint256 earnedFees, uint256 activeCash) private {
+		_requireInitialized();
+		_creditEarnings(earnedFees);
+		_releaseDemand(activeCash);
 	}
 
 	/// @notice Vest a purchase fee over the purchase-fee period.

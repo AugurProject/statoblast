@@ -26,14 +26,15 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const calls = traceCalls(trace)
 		const expected = [
 			[capital, 'checkpoint()'],
-			[settlement, 'checkpointCapitalFees(uint248,uint48)'],
+			[settlement, 'checkpointCapitalFees(uint248)'],
 			[capital, 'setDemand(uint256)'],
-			[settlement, 'checkpointCapitalFees(uint248,uint48)'],
+			[settlement, 'checkpointCapitalFees(uint248)'],
 			[book, 'mint(uint64,uint256,uint256,uint48)'],
-			[capital, 'synchronizeDemand(uint256)'],
+			[capital, 'applySettlement(uint256,uint256)'],
 			[capital, 'checkpoint()'],
-			[settlement, 'checkpointCapitalFees(uint248,uint48)'],
+			[settlement, 'checkpointCapitalFees(uint248)'],
 			[book, 'replaceFeeStream(uint64,uint256,uint128,uint48,uint48)'],
+			[capital, 'applySettlement(uint256,uint256)'],
 			[ledger, 'applyCompleteSetMint(uint256,uint256,uint256,uint256,uint48)'],
 			[capital, 'fundVestedFees(uint256)'],
 			[ledger, 'mintCompleteSetShares(address,uint256)'],
@@ -60,25 +61,25 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const hash = await redeemCompleteSet(client, question, 4n * unit)
 		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
 		const calls = traceCalls(trace)
-		expectCheckpointedBurn(calls, fixture.capitalLedger, token, settlement, 'burnCompleteSets(uint248,address,uint256)')
+		await expectCheckpointedBurn(client, calls, fixture.capitalLedger, token, settlement, 'burnCompleteSets(uint248,address,uint256)')
 		const capital = fixture.capitalLedger
 		const expected = [
-			[settlement, 'checkpointQuestionSettlement(bool)'],
+			[settlement, 'checkpointQuestionSettlement(uint8)'],
 			[capital, 'checkpoint()'],
-			[settlement, 'checkpointCapitalFees(uint248,uint48)'],
+			[settlement, 'checkpointCapitalFees(uint248)'],
 			[book, 'collectFees(uint64,uint256)'],
 			[book, 'finalizeQuestion(uint64,uint256,uint48)'],
-			[capital, 'synchronizeDemand(uint256)'],
+			[capital, 'applySettlement(uint256,uint256)'],
 			[token, 'burnCompleteSets(uint248,address,uint256)'],
 			[settlement, 'redeemQuestionSettlement(address,uint256)'],
 			[book, 'redeem(uint64,uint256,uint256,uint48)'],
 			[collateral, 'transfer(address,uint256)'],
-			[capital, 'synchronizeDemand(uint256)'],
-			[settlement, 'checkpointQuestionSettlement(bool)'],
+			[capital, 'applySettlement(uint256,uint256)'],
+			[settlement, 'checkpointQuestionSettlement(uint8)'],
 			[capital, 'checkpoint()'],
-			[settlement, 'checkpointCapitalFees(uint248,uint48)'],
+			[settlement, 'checkpointCapitalFees(uint248)'],
 			[book, 'replaceFeeStream(uint64,uint256,uint128,uint48,uint48)'],
-			[capital, 'synchronizeDemand(uint256)'],
+			[capital, 'applySettlement(uint256,uint256)'],
 		] as const
 		// Compare all occurrences, including repeats. An extra callback between
 		// burning shares and paying their owner would otherwise go unnoticed.
@@ -101,7 +102,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const call = (address: string, signature: string) => address.toLowerCase() + keccak256(signature).slice(0, 10)
 		const pause = call(book.address, 'setFeeAccrualEnabled(uint64,bool,uint48)')
 		const accrue = call(book.address, 'checkpointFees(uint64,uint48)')
-		const credit = call(capital.address, 'creditDeferredTimedFees(uint256)')
+		const credit = call(capital.address, 'applySettlement(uint256,uint256)')
 		const sync = call(capital.address, 'synchronizeDemand(uint256)')
 		const index = await client.readContract({ ...capital, functionName: 'commitmentIndex' })
 		const allocate = call(index, 'creditProportionalFees(uint256,uint256)')

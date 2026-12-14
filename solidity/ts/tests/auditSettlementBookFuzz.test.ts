@@ -656,9 +656,12 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 					const wantCash = frozen === undefined ? cashFor(expected.cash, expected.units, want.units, expected.remainder) : frozenCash(frozen)
 					const wantUnits = frozen !== undefined && frozen.source !== bookId ? 0n : want.units
 					if (quoteCash !== wantCash || quoteUnits !== ceilDiv(wantUnits, UNIT_SCALE)) return `${label}: redemptionValueAtCheckpoint (${quoteCash}, ${quoteUnits}) != model (${wantCash}, ${wantUnits})`
+					const [localSupply, localCash] = await client.readContract({ ...target, functionName: 'questionClaim', args: [BigInt(bookId), BigInt(id)] })
+					const wantLocalSupply = frozen !== undefined && frozen.source !== bookId ? 0n : want.supply
+					if (localSupply !== wantLocalSupply || localCash !== wantCash) return `${label}: local question claim (${localSupply}, ${localCash}) != model (${wantLocalSupply}, ${wantCash})`
 					// At the checkpoint the quotes agree except for sealed active claims.
 					// Frozen reserves belonging to this source remain payable after sealing.
-					const [payableCash, payableUnits] = await client.readContract({ ...target, functionName: 'previewRedemptionAt', args: [BigInt(bookId), BigInt(id), want.supply, expected.ts] })
+					const [payableCash, payableUnits] = await client.readContract({ ...target, functionName: 'previewRedemptionWithFeeCutoff', args: [BigInt(bookId), BigInt(id), want.supply, expected.ts, expected.ts] })
 					const blocked = expected.isSealed && frozen === undefined
 					if (payableCash !== (blocked ? 0n : wantCash) || payableUnits !== (blocked ? 0n : ceilDiv(wantUnits, UNIT_SCALE))) return `${label}: payable quote (${payableCash}, ${payableUnits}) disagrees with source reserve ownership`
 				}
@@ -718,7 +721,7 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 			// Compare the projected fee and finality clocks with the actual redeem path
 			// before the transaction changes the book. A failed preview must never count
 			// as an expected redemption revert.
-			const preview = outcome.ok && op.k === 'redeem' ? await client.readContract({ ...target, functionName: 'previewRedemptionAt', args: [BigInt(op.b), BigInt(op.q), op.shares, op.ts] }) : undefined
+			const preview = outcome.ok && op.k === 'redeem' ? await client.readContract({ ...target, functionName: 'previewRedemptionWithFeeCutoff', args: [BigInt(op.b), BigInt(op.q), op.shares, op.ts, op.ts] }) : undefined
 			// A stale price stops fees partway through the interval. Independently
 			// simulate pausing there and then burning at the original finality time.
 			if (outcome.ok && op.k === 'redeem' && book !== undefined && !book.isSealed && op.ts > book.ts) {

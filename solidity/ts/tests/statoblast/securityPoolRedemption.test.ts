@@ -387,7 +387,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		await fixture.base.mockWindow.anvilRevert(beforeRedemption)
 		const hash = await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...pool(), functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
-		expectCheckpointedBurn(traceCalls(trace), fixture.capitalLedger, fixture.poolFor(fixture.base.questionId).shareToken, before.engine, 'burnTokenId(uint256,address)')
+		await expectCheckpointedBurn(fixture.other(), traceCalls(trace), fixture.capitalLedger, fixture.poolFor(fixture.base.questionId).shareToken, before.engine, 'burnTokenId(uint256,address)')
 		const receipt = await fixture.other().waitForTransactionReceipt({ hash })
 		expect((await fixture.other().getBlock({ blockNumber: receipt.blockNumber })).timestamp).toBe(redemptionTime)
 		if (receipt.effectiveGasPrice === undefined) throw new Error('Redemption receipt must include its effective gas price')

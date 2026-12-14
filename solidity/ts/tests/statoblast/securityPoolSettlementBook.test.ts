@@ -102,14 +102,14 @@ describe('Statoblast: central internal settlement units', () => {
 		const execution = await client.simulateContract(request)
 		const preview = await client.readContract({
 			...target(),
-			functionName: 'previewRedemptionAt',
-			args: [1n, 1n, 1000n, 50],
+			functionName: 'previewRedemptionWithFeeCutoff',
+			args: [1n, 1n, 1000n, 50, 50],
 		})
 		expect(preview[0]).toBe(execution.result[0])
 		expect(preview[0]).toBe(950n)
 		const stalePreview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, 1000n, 50, 25] })
 		expect(stalePreview[0]).toBe(975n)
-		const zeroFeeControl = await client.readContract({ ...target(), functionName: 'previewRedemptionAt', args: [1n, 2n, 1000n, 50] })
+		const zeroFeeControl = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 2n, 1000n, 50, 50] })
 		expect(zeroFeeControl[0]).toBe(1000n)
 	})
 
@@ -140,7 +140,7 @@ describe('Statoblast: central internal settlement units', () => {
 		await mint(1n, 1n, 100n)
 		await seal(1n)
 		expect(await quote(1n, 1n, 100n)).toEqual([100n, 100n])
-		const [rawCash, wholeUnitsBurned] = await client.readContract({ ...target(), functionName: 'previewRedemptionAt', args: [1n, 1n, 100n, 0] })
+		const [rawCash, wholeUnitsBurned] = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, 100n, 0, 0] })
 		expect(rawCash).toBe(0n)
 		expect(wholeUnitsBurned).toBe(0n)
 	})
@@ -790,7 +790,7 @@ describe('Statoblast: central internal settlement units', () => {
 		for (const timestamp of [cutoff - 1, cutoff]) {
 			await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [2n, timestamp] }))
 			for (const shares of [1n, 2n, 3n]) {
-				const preview = await client.readContract({ ...target(), functionName: 'previewRedemptionAt', args: [2n, 1n, shares, timestamp] })
+				const preview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [2n, 1n, shares, timestamp, timestamp] })
 				const { result } = await client.simulateContract({ ...target(), functionName: 'redeem', args: [2n, 1n, shares, timestamp] })
 				expect([...preview]).toEqual(result.slice(0, 2))
 				if (shares === 2n) expect(preview[0]).toBe(timestamp < cutoff ? 1n : 0n)

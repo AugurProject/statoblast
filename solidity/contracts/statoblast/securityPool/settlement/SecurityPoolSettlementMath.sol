@@ -71,13 +71,22 @@ library SecurityPoolSettlementMath {
 		remaining.cash = beforeFees.cash - escrowCash;
 	}
 
-	/// @dev Full removal drains all cash. On a partial removal, round once
-	/// in scaled cash and split the result into payout and sub-unit dust.
-	function release(Backing memory backing, ClaimUnits units) internal pure returns (uint256 cash, uint256 dust) {
+	struct Release {
+		ClaimUnits weight;
+		uint256 cash;
+		uint256 dust;
+	}
+
+	/// @dev Full removal drains all cash. A partial removal rounds once in
+	/// scaled cash, splitting the result into payout and sub-unit dust.
+	function release(Backing memory backing, ClaimUnits units) internal pure returns (Release memory result) {
+		result.weight = units;
 		uint256 weight = ClaimUnits.unwrap(units);
-		if (weight == backing.units) return (backing.cash, 0);
+		if (weight == 0) return result;
+		if (weight == backing.units) return Release(units, backing.cash, 0);
 		uint256 value = scaledValue(weight, netCash(backing.cash, backing.remainder), backing.units);
-		return (value / SCALE, value % SCALE);
+		result.cash = value / SCALE;
+		result.dust = value % SCALE;
 	}
 
 	/// @dev Newly minted principal-unit weight, not total principal or raw cash.
@@ -142,19 +151,6 @@ library SecurityPoolSettlementMath {
 		result.feePrincipalCash = rawValue(ClaimUnits.unwrap(weights.principalUnits), scaledNetCash, totalWeight, Math.Rounding.Ceil);
 		// The displayed rate retains SCALE precision and rounds down.
 		result.scaledFeeCashPerSecond = scaledValue(weights.unitsPerSecond, scaledNetCash, totalWeight);
-	}
-
-	/// @dev At maturity the whole question moves to a frozen basket before
-	/// pricing an individual burn. Preserve both floors even for a partial burn.
-	function quoteRedemption(Backing memory backing, State.WeightedQuestion memory state, uint256 shares, bool mature) internal pure returns (uint256 cash, uint256 unitsBurned) {
-		ClaimUnits weight = redemptionUnits(state, shares);
-		uint256 burned = ClaimUnits.unwrap(weight);
-		if (burned == 0) return (0, 0);
-		if (mature) {
-			(uint256 reserved, ) = release(backing, ClaimUnits.wrap(state.units));
-			cash = cashForUnits(reserved, state.units, 0, burned);
-		} else (cash, ) = release(backing, weight);
-		unitsBurned = wholeUnits(burned);
 	}
 
 	function redemptionUnits(State.WeightedQuestion memory state, uint256 outcomeShares) internal pure returns (ClaimUnits) {

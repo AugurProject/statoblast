@@ -117,7 +117,7 @@ export function centralSecurityPoolRead(name: string, mode: CentralSecurityPoolM
 		case 'availableMintCapacity':
 			return 20n
 		case 'snapshotQuestion':
-			return { outcomeSupplyAttoShares: 100n, questionCash: 60n, activeDemand: 100n, earnedFees: 0n, poolTime: 123n }
+			return { outcomeSupplyAttoShares: 100n, questionCash: 60n, poolTime: 123n }
 		default:
 			throw new Error(`Unexpected ${name}`)
 	}

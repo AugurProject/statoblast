@@ -101,7 +101,7 @@ contract CapitalLedgerHarness {
 	function mint(address owner, uint256 amount) external {
 		zoltar.mint(owner, amount);
 	}
-	function checkpointCapitalFees(uint248, uint48) external pure returns (HoldingFeeCheckpoint memory) {
+	function checkpointCapitalFees(uint248) external pure returns (HoldingFeeCheckpoint memory) {
 		return HoldingFeeCheckpoint(false, 0, 0);
 	}
 	/// @dev Settlement activation stub: this harness has no fee book.
