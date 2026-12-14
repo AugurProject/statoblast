@@ -14,6 +14,11 @@ import { SecurityPoolMaturityMap } from '../commitments/SecurityPoolMaturityMap.
 /// while paused. A stale price or insufficient backing stops funded seconds,
 /// but the calendar keeps advancing. Expired streams cannot charge on resume.
 ///
+/// Example with an initial offset of zero. Prices lapse at 110 and resume at
+/// 120. A fork seals at pool time 130. The child resumes with fee time 200
+/// at pool time 130. A stream running from 100 to 205 earns 10 + 10 + 5 seconds
+/// through pool time 135. A finality deadline of 135 still waits until 136.
+///
 /// Checkpoint before changing any rate or funding mode. That leaves exactly
 /// one mode and one schedule to integrate between the old and new checkpoints.
 abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
@@ -32,7 +37,6 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 		require(endGranularity != 0 && endGranularity <= FEE_END_LIMIT >> 1, 'Invalid fee end granularity');
 		feeEndGranularity = endGranularity;
 	}
-
 
 	struct FeeWindow {
 		uint48 nativeStart;

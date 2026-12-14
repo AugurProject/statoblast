@@ -63,7 +63,8 @@ library SecurityPoolSettlementMath {
 
 	/// @dev Full removal drains all cash. On a partial removal, round once
 	/// in scaled cash and split the result into payout and sub-unit dust.
-	function release(Backing memory backing, uint256 weight) internal pure returns (uint256 cash, uint256 dust) {
+	function release(Backing memory backing, ClaimUnits units) internal pure returns (uint256 cash, uint256 dust) {
+		uint256 weight = ClaimUnits.unwrap(units);
 		if (weight == backing.units) return (backing.cash, 0);
 		uint256 value = scaledValue(weight, netCash(backing.cash, backing.remainder), backing.units);
 		return (value / SCALE, value % SCALE);
@@ -79,18 +80,18 @@ library SecurityPoolSettlementMath {
 	}
 
 	/// @dev Mutate the in-memory claim only. The book carries dust after recording the deposit.
-	function applyMint(State.WeightedQuestion memory state, uint256 outcomeShares, uint256 creditedUnits) internal pure {
-		ClaimUnits added = _principalIncrement(state.principalUnits, state.outcomeSupplyAttoShares, outcomeShares, ClaimUnits.wrap(creditedUnits));
+	function applyMint(State.WeightedQuestion memory state, uint256 outcomeShares, ClaimUnits creditedUnits) internal pure {
+		ClaimUnits added = _principalIncrement(state.principalUnits, state.outcomeSupplyAttoShares, outcomeShares, creditedUnits);
 		uint256 principal = ClaimUnits.unwrap(state.principalUnits) + ClaimUnits.unwrap(added);
 		require(principal < LIMIT, 'Principal above precision bound');
 		state.principalUnits = ClaimUnits.wrap(principal);
-		state.units += creditedUnits;
+		state.units += ClaimUnits.unwrap(creditedUnits);
 		state.outcomeSupplyAttoShares += outcomeShares;
 	}
 
 	/// @dev Both ratios use the original supply. Principal rounds up and the fee rate rounds down.
-	function applyRedemption(State.WeightedQuestion memory state, uint256 outcomeShares, uint256 unitsBurned) internal pure {
-		state.units -= unitsBurned;
+	function applyRedemption(State.WeightedQuestion memory state, uint256 outcomeShares, ClaimUnits unitsBurned) internal pure {
+		state.units -= ClaimUnits.unwrap(unitsBurned);
 		uint256 supply = state.outcomeSupplyAttoShares;
 		uint256 remainingShares = supply - outcomeShares;
 		state.principalUnits = ClaimUnits.wrap(Math.mulDiv(ClaimUnits.unwrap(state.principalUnits), remainingShares, supply, Math.Rounding.Ceil));
@@ -136,20 +137,21 @@ library SecurityPoolSettlementMath {
 	/// @dev At maturity the whole question moves to a frozen basket before
 	/// pricing an individual burn. Preserve both floors even for a partial burn.
 	function quoteRedemption(Backing memory backing, State.WeightedQuestion memory state, uint256 shares, bool mature) internal pure returns (uint256 cash, uint256 unitsBurned) {
-		uint256 burned = redemptionUnits(state, shares);
+		ClaimUnits weight = redemptionUnits(state, shares);
+		uint256 burned = ClaimUnits.unwrap(weight);
 		if (burned == 0) return (0, 0);
 		if (mature) {
-			(uint256 reserved, ) = release(backing, state.units);
+			(uint256 reserved, ) = release(backing, ClaimUnits.wrap(state.units));
 			cash = cashForUnits(reserved, state.units, 0, burned);
-		} else (cash, ) = release(backing, burned);
+		} else (cash, ) = release(backing, weight);
 		unitsBurned = wholeUnits(burned);
 	}
 
-	function redemptionUnits(State.WeightedQuestion memory state, uint256 outcomeShares) internal pure returns (uint256) {
+	function redemptionUnits(State.WeightedQuestion memory state, uint256 outcomeShares) internal pure returns (ClaimUnits) {
 		// Losing outcome tokens may remain after every payable claim is burned.
-		if (state.outcomeSupplyAttoShares == 0) return 0;
+		if (state.outcomeSupplyAttoShares == 0) return ClaimUnits.wrap(0);
 		require(outcomeShares <= state.outcomeSupplyAttoShares, 'Invalid outcome burn');
-		return unitsForRedeemedShares(state.units, state.outcomeSupplyAttoShares, outcomeShares);
+		return ClaimUnits.wrap(unitsForRedeemedShares(state.units, state.outcomeSupplyAttoShares, outcomeShares));
 	}
 
 	/// @dev Check the cash bound before scaling and the unit bound after pricing.
@@ -169,8 +171,8 @@ library SecurityPoolSettlementMath {
 
 	/// @dev An empty book starts at par. Otherwise price the added weight
 	/// at the existing net cash index, rounded up to raw collateral units.
-	function quoteMintPrincipal(State.WeightedQuestion memory state, uint256 shares, uint256 creditedUnits, uint256 cash, Backing memory backing) internal pure returns (uint256) {
-		ClaimUnits added = _principalIncrement(state.principalUnits, state.outcomeSupplyAttoShares, shares, ClaimUnits.wrap(creditedUnits));
+	function quoteMintPrincipal(State.WeightedQuestion memory state, uint256 shares, ClaimUnits creditedUnits, uint256 cash, Backing memory backing) internal pure returns (uint256) {
+		ClaimUnits added = _principalIncrement(state.principalUnits, state.outcomeSupplyAttoShares, shares, creditedUnits);
 		uint256 increment = ClaimUnits.unwrap(added);
 		require(ClaimUnits.unwrap(state.principalUnits) + increment < LIMIT, 'Settlement principal too large');
 		if (backing.units == 0) return cash;
@@ -179,10 +181,10 @@ library SecurityPoolSettlementMath {
 
 	/// @dev Price the uncredited fraction at the pre-mint index. It belongs to
 	/// fee carry, so incumbent units cannot profit from share rounding.
-	function mintDust(uint256 cash, uint256 creditedUnits, Backing memory backing) internal pure returns (uint256) {
+	function mintDust(uint256 cash, ClaimUnits creditedUnits, Backing memory backing) internal pure returns (uint256) {
 		if (backing.units == 0) return 0;
 		return
 			cash * SCALE -
-			Math.mulDiv(creditedUnits, ScaledNetCash.unwrap(netCash(backing.cash, backing.remainder)), backing.units, Math.Rounding.Ceil);
+			Math.mulDiv(ClaimUnits.unwrap(creditedUnits), ScaledNetCash.unwrap(netCash(backing.cash, backing.remainder)), backing.units, Math.Rounding.Ceil);
 	}
 }

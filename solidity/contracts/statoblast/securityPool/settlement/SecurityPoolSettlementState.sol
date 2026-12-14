@@ -14,7 +14,6 @@ type ScaledNetCash is uint256;
 
 /// @dev Shared settlement types and storage; accounting behavior remains in the book.
 abstract contract SecurityPoolSettlementState {
-	using SecurityPoolFrozenHistory for SecurityPoolFrozenHistory.Store;
 	uint64 public lastBookId;
 	uint64 public lastFrozenBookId;
 	uint64 internal lastQuestionStateId;
@@ -98,10 +97,4 @@ abstract contract SecurityPoolSettlementState {
 	mapping(uint64 => FeeMode) internal feeModes;
 	mapping(uint64 => uint256) internal feeRemainders;
 	mapping(uint64 => FundingTarget) internal fundingTargets;
-
-	function _frozenBookId(Book storage book, StoredQuestionState storage stored) internal view returns (uint64) {
-		uint64 frozenBookId = stored.frozenBookId;
-		if (frozenBookId != 0 || stored.question.finalAfter == 0) return frozenBookId;
-		return uint64(frozenHistory.ceiling(book.frozenRoot, stored.question.finalAfter));
-	}
 }

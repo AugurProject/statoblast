@@ -680,6 +680,41 @@ describe('Statoblast: central internal settlement units', () => {
 		expect(await quote(1n, 1n, 100n)).toEqual([0n, 0n])
 	})
 
+	test('bulk freezes carry their watermark through burns and sibling forks without reserving prior claims again', async () => {
+		for (const id of [1n, 2n, 3n]) {
+			await mint(1n, id, 100n)
+			await schedule(1n, id, Number(id) * 100)
+		}
+		const reserve = (id: bigint) => client.readContract({ ...target(), functionName: 'frozenBooks', args: [id] })
+		await freeze(1n, 101)
+		const [, first] = await question(1n, 1n)
+		await redeem(1n, 1n, 40n, 150)
+		await seal(1n, 200)
+		expect(await reserve(first)).toEqual([60n, 60_000_000_000n, 1n])
+		expect((await book(1n)).slice(0, 2)).toEqual([200n, 200n])
+
+		// The second deadline equals the fork time. Both children inherit it live.
+		await child(1n, 200n)
+		await child(1n, 100n)
+		for (const [id, payout] of [
+			[2n, 100n],
+			[3n, 50n],
+		] as const) {
+			await freeze(id, 201)
+			const [, second] = await question(id, 2n)
+			expect(await reserve(second)).toEqual([payout, 100_000_000_000n, id])
+			await redeem(id, 2n, 100n, 250)
+			await freeze(id, 301)
+			const [, third] = await question(id, 3n)
+			expect(await reserve(third)).toEqual([payout, 100_000_000_000n, id])
+			expect((await book(id)).slice(0, 2)).toEqual([0n, 0n])
+			expect(await quote(id, 1n, 60n)).toEqual([0n, 0n])
+		}
+		expect(await reserve(first)).toEqual([60n, 60_000_000_000n, 1n])
+		await redeem(1n, 1n, 60n, 200)
+		expect(await reserve(first)).toEqual([0n, 0n, 1n])
+	})
+
 	test('frozen-claim and child-book events report units in the same descaled measure as totals and redemptions', async () => {
 		const settlementEvents = async (hash: Hash) => (await client.getTransactionReceipt({ hash })).logs.map(log => decodeEventLog({ abi: artifact.abi, data: log.data, topics: log.topics }))
 		const frozenClaims = async (hash: Hash) => {
@@ -978,6 +1013,29 @@ describe('Statoblast: central internal settlement units', () => {
 		await redeem(1n, 1n, 1_000n, 90)
 		await freeze(1n, 1_000)
 		expect((await book(1n)).slice(0, 3)).toEqual([0n, 0n, 500n])
+	})
+
+	test('fee clock example counts only funded seconds while finality waits for pool time', async () => {
+		const enabled = (id: bigint, on: boolean, time: number) => writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [id, on, time] }))
+		await mint(1n, 1n, 1_000n, 100)
+		await mint(1n, 2n, 100n, 100)
+		await schedule(1n, 2n, 135, 100)
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 1_000_000_000n, 205, 100] }))
+		await enabled(1n, false, 110)
+		await enabled(1n, true, 120)
+		await seal(1n, 130)
+		expect((await book(1n)).slice(0, 3)).toEqual([1_080n, 1_080n, 20n])
+
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildBook', args: [1n, 1_080n] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeClock', args: [2n, 200] }))
+		await enabled(2n, true, 130)
+		await freeze(2n, 135)
+		expect((await book(2n)).slice(0, 3)).toEqual([1_075n, 1_075n, 5n])
+		expect((await question(2n, 1n))[0].units).toBe(975n)
+		expect((await question(2n, 2n))[1]).toBe(0n)
+		await freeze(2n, 136)
+		expect((await book(2n)).slice(0, 3)).toEqual([975n, 975n, 5n])
+		expect((await question(2n, 2n))[1]).not.toBe(0n)
 	})
 
 	test('native fee deadlines expire during fork pauses and never back-charge across two forks or runoff', async () => {
