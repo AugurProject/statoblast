@@ -3,7 +3,7 @@ import { errorMessage } from '@zoltar/core-shared/errors/errorMessage'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, readFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { dlopen } from 'bun:ffi'
+import { tryNativeFileLock } from './native-file-lock.ts'
 import { signerLockRootEnvironment } from '../config/environment.ts'
 import { getAddress, type Address } from '../ethereum.ts'
 
@@ -22,36 +22,6 @@ export type ProcessLockFilesystem = {
 	open: (path: string, flags: number, mode: number) => Promise<ProcessLockFileHandle>
 	readFile: (path: string, encoding: 'utf8') => Promise<string>
 	tryLock: (fileDescriptor: number) => boolean
-}
-
-function platformFlockCandidates() {
-	if (process.platform === 'darwin') return ['/usr/lib/libSystem.B.dylib']
-	if (process.platform !== 'linux') return []
-	let architectureLibraries: string[] = []
-	if (process.arch === 'x64') architectureLibraries = ['/lib/libc.musl-x86_64.so.1', '/lib/ld-musl-x86_64.so.1']
-	else if (process.arch === 'arm64') architectureLibraries = ['/lib/libc.musl-aarch64.so.1', '/lib/ld-musl-aarch64.so.1']
-	return ['libc.so.6', ...architectureLibraries]
-}
-
-const nativeFlockCandidates = platformFlockCandidates()
-
-let nativeFlock: ((fileDescriptor: number) => number) | undefined
-
-function tryNativeFileLock(fileDescriptor: number) {
-	if (nativeFlock === undefined) {
-		const failures: unknown[] = []
-		for (const candidate of nativeFlockCandidates) {
-			try {
-				const library = dlopen(candidate, { flock: { args: ['i32', 'i32'], returns: 'i32' } })
-				nativeFlock = descriptor => library.symbols.flock(descriptor, 6)
-				break
-			} catch (error) {
-				failures.push(error)
-			}
-		}
-		if (nativeFlock === undefined) throw new AggregateError(failures, 'Native process locking is unavailable on this platform')
-	}
-	return nativeFlock(fileDescriptor) === 0
 }
 
 export type ExclusiveProcessLock = {

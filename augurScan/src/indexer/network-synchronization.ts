@@ -5,6 +5,7 @@ import { type ContractDeploymentObservation, DatabaseConsistencyError, type Inde
 import { errorChainIncludes } from '../error-chain.ts'
 import type { Address, Hash, Log } from '../ethereum.ts'
 import {
+	ChainConfigurationError,
 	ChainContinuityError,
 	commitSparseCanonicalBatch,
 	contractDeploymentCandidateFrom,
@@ -216,14 +217,16 @@ async function pollWithReport(state: NetworkIndexerState, operations: PollOperat
 	scanReport.update({ observedHead })
 	if (!state.stateBoundary.discovered && observedHead >= state.network.startBlock) await discoverStateStartBlock(state, observedHead)
 	const checkpoint = await state.database.checkpoint(state.network.chainId, requireLease(state))
+	// Reconciliation can rewind a proven reorg. A surviving higher checkpoint means this provider cannot verify our tip.
+	if (checkpoint !== undefined && checkpoint.number > observedHead) throw new ChainConfigurationError(`RPC head #${observedHead} is behind indexed checkpoint #${checkpoint.number} by ${checkpoint.number - observedHead} blocks`)
 	const nextBlock = checkpoint === undefined ? state.network.startBlock : checkpoint.number + 1n
 	if (nextBlock > observedHead) {
-		if (checkpoint !== undefined && checkpoint.number <= observedHead) await operations.refreshStateSamples(state, checkpoint.number, checkpoint.hash)
+		if (checkpoint !== undefined) await operations.refreshStateSamples(state, checkpoint.number, checkpoint.hash)
 		await assertLease(state)
 		await state.database.updateObservedHead(state.network.chainId, observedHead, 'live', requireLease(state))
 		if (checkpoint === undefined) reportWaitingForStart(state, observedHead)
 		scanReport.update({ block: checkpoint?.number, status: 'waiting', details: { blocksScanned: 0, logsAdded: 0 } })
-		if (checkpoint !== undefined && checkpoint.number <= observedHead) await operations.refreshContractDeployment(state, checkpoint.number)
+		if (checkpoint !== undefined) await operations.refreshContractDeployment(state, checkpoint.number)
 		return true
 	}
 

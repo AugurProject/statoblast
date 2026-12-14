@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { privateKeyToAccount } from '../src/ethereum.ts'
 import { acquireBotProcessLocks, createBotShutdownController, runBotMain, throwLockAcquisitionCause, withBotProcessLocks, type BotProcessLockOptions } from '../src/execution/bot-process-locks.ts'
+import { tryNativeFileLock } from '../src/execution/native-file-lock.ts'
 import { acquireExecutionSignerLock } from '../src/execution/process-lock.ts'
 
 const directories: string[] = []
@@ -482,4 +483,8 @@ describe('bot process locks', () => {
 			process.exitCode = previousExitCode ?? 0
 		}
 	})
+})
+
+test('an invalid descriptor is a native lock error, not contention', () => {
+	expect(() => tryNativeFileLock(-1)).toThrow('EBADF')
 })

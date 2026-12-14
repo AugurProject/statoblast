@@ -28,8 +28,8 @@ export function expectCheckpointedBurn(calls: string[], capital: Address, token:
 
 const burnAddress = addressString(BURN_ADDRESS)
 
-const unassignedBurnEvent = parseAbi(['event UnassignedFeesBurned(uint256 ethAmount, uint256 repAmount)'])[0]
-if (unassignedBurnEvent === undefined) throw new Error('Burn event ABI missing')
+const unassignedBurnEvent = capitalArtifact.abi.find(item => item.type === 'event' && item.name === 'UnassignedFeesBurned')
+if (unassignedBurnEvent === undefined) throw new Error('UnassignedFeesBurned event missing from capital ledger ABI')
 const unassignedBurnSelector = toEventSelector(unassignedBurnEvent).toLowerCase()
 
 const collateralAbi = parseAbi(['function collateralToken() view returns (address)', 'function balanceOf(address owner) view returns (uint256)'])
