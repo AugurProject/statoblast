@@ -10,6 +10,7 @@ import {
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
 } from '../types/contractArtifact'
+import { auditFuzzSeeds, seededBelow } from './auditFuzzBudget'
 import { collateralBalance } from './statoblast/burnEvidence'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 import { settlementOf } from '../testSupport/securityPoolModules'
@@ -38,6 +39,62 @@ describe('Security pool cross-question conservation model', () => {
 		await fixture.mint(1n, fixture.base.questionId)
 		expect(await capacity()).toBe(0n)
 	})
+	// The payer, share holder and eventual redeemer need not be the same account.
+	for (const seed of auditFuzzSeeds([31, 73, 127])) {
+		test(`two wallets conserve collateral through cross-funded purchases and partial exits (seed ${seed})`, async () => {
+			await fixture.prepare()
+			const below = seededBelow(seed)
+			const wallets = [fixture.owner(), fixture.other()] as const
+			const questions = [fixture.base.questionId, fixture.secondQuestionId] as const
+			const actors = await Promise.all(
+				wallets.map(async client => ({
+					client,
+					cash: await collateralBalance(client, fixture.securityPool, client.account.address),
+					holdings: new Map(questions.map(id => [id, 0n])),
+				})),
+			)
+			const settlement = await settlementOf(fixture.owner(), fixture.securityPool)
+			const verify = async (step: number) => {
+				let outstanding = 0n
+				for (const { client, cash, holdings } of actors) {
+					const address = client.account.address
+					const context = `seed ${seed}, step ${step}, wallet ${address}`
+					expect(await collateralBalance(client, fixture.securityPool, address), context).toBe(cash)
+					for (const [id, amount] of holdings) {
+						expect(await balanceOfShares(client, fixture.poolFor(id).shareToken, fixture.base.genesisUniverse, address), context).toEqual([amount, amount, amount])
+						outstanding += amount
+					}
+				}
+				expect(await collateralBalance(fixture.owner(), fixture.securityPool, settlement.address)).toBe(outstanding)
+				expect(await fixture.owner().readContract({ ...settlement, functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })).toBe(200n * unit - outstanding)
+			}
+			const redeem = async (actor: (typeof actors)[number], id: bigint, amount: bigint) => {
+				const client = actor.client
+				await writeContractAndWait(client, () => client.writeContract({ abi: poolArtifact.abi, address: fixture.poolFor(id).questionLedger, functionName: 'redeemCompleteSet', args: [amount, 0n, MAX_UINT256] }))
+				actor.holdings.set(id, (actor.holdings.get(id) ?? 0n) - amount)
+				actor.cash += amount
+			}
+			for (let step = 0; step < 16; step++) {
+				await fixture.base.mockWindow.setTime((await fixture.base.mockWindow.getTime()) + 1n + below(30n))
+				const id = questions[below(2n) === 0n ? 0 : 1]
+				const actor = actors[Number(below(2n))]
+				const recipient = actors[Number(below(2n))]
+				if (actor === undefined || recipient === undefined) throw new Error('Missing model wallet')
+				const available = actor.holdings.get(id) ?? 0n
+				if (available > 0n && below(2n) === 0n) await redeem(actor, id, 1n + below(available))
+				else {
+					const amount = 1n + below(3n * unit)
+					await fixture.mint(amount, id, { sender: actor.client, recipient: recipient.client.account.address })
+					actor.cash -= amount
+					recipient.holdings.set(id, (recipient.holdings.get(id) ?? 0n) + amount)
+				}
+				await verify(step)
+			}
+			for (const actor of actors) for (const [id, amount] of actor.holdings) if (amount > 0n) await redeem(actor, id, amount)
+			await verify(16)
+		})
+	}
+
 	const seeds = [0x51a2e5n, 0x1164n, 0xc0ffeen]
 	for (const initialSeed of seeds) {
 		test(`mint, partial return, and final exit preserve cash and isolate donations (seed ${initialSeed})`, async () => {
