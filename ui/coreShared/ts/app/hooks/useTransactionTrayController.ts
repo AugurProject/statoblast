@@ -5,6 +5,7 @@ import type { TransactionRequestPreview, TransactionSubmissionStatus } from '../
 import {
 	canRequestTransaction,
 	createInitialTransactionTrayState,
+	finishedTransactionOutcome,
 	getPreparingTransactionEntry,
 	getTransactionRequestKey,
 	markTransactionCanceled,
@@ -19,7 +20,7 @@ import {
 	type TransactionTrayState,
 } from '../../transactions/transactionTray.js'
 import { getTransactionLifecycleHash } from '../../transactions/transactionLifecycle.js'
-import { recordTransactionSettled, recordTransactionSubmitted, releaseTransactionActivityWatch } from '../../transactions/transactionActivityStore.js'
+import { recordBroadcastFailure, recordTransactionSettled, recordTransactionSubmitted, releaseTransactionActivityWatch } from '../../transactions/transactionActivityStore.js'
 import { subscribeTransactionTrackingStopped } from '../../transactions/transactionTrackingStop.js'
 import { humanizeTransactionAction } from '../../transactions/transactionPreviewRows.js'
 import type { GlobalTransactionPresentation, TransactionIntent } from '../../types/components.js'
@@ -73,22 +74,16 @@ export function useTransactionTrayController({ onFinished }: TransactionTrayCont
 			const entry = resolveTransactionTrayEntry(previous, details.requestKey)
 			transactionState.value = markTransactionFailed(previous, { kind: details.kind ?? 'error', message }, entry?.key)
 			const hash = entry === undefined ? undefined : getTransactionLifecycleHash(entry.lifecycle)
-			// Only a reverted or replaced broadcast is known to have failed on chain; other failures (such as a check after a
-			// confirmed approval) leave the receipt to the activity watcher.
-			if (hash !== undefined && (details.kind === 'reverted' || details.kind === 'replaced')) recordTransactionSettled(hash, { status: 'failed', failureKind: details.kind })
-			else if (hash !== undefined) releaseTransactionActivityWatch(hash)
+			if (hash !== undefined) recordBroadcastFailure(hash, details.kind ?? 'error')
 		},
 		onTransactionFinished: (requestKey?: TransactionRequestKey) => {
 			if (!isCurrentGeneration()) return
 			const previous = transactionState.value
 			const entry = resolveTransactionTrayEntry(previous, requestKey)
 			if (entry?.lifecycle.phase === 'pending') {
-				// Only a presented success confirms the row; otherwise the activity watcher settles it from the receipt.
-				const hash = entry.lifecycle.hash
-				const outcome = entry.presentation
-				const succeeded = outcome?.hash === hash && (outcome.tone === 'success' || outcome.tone === 'warning')
-				if (succeeded) recordTransactionSettled(hash, { status: 'confirmed', ...(typeof outcome.title === 'string' ? { title: outcome.title } : {}) })
-				else releaseTransactionActivityWatch(hash)
+				const outcome = finishedTransactionOutcome(entry)
+				if (outcome === undefined) releaseTransactionActivityWatch(entry.lifecycle.hash)
+				else recordTransactionSettled(entry.lifecycle.hash, outcome)
 			}
 			transactionState.value = markTransactionFinished(previous, entry?.key)
 			void onFinished?.()

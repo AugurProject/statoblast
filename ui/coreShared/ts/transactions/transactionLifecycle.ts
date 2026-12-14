@@ -1,4 +1,4 @@
-import type { Hash } from '@zoltar/core-shared/evm/ethereum'
+import type { Hash, ReplacementReason } from '@zoltar/core-shared/evm/ethereum'
 import { isWalletRejection } from '../lib/errors.js'
 
 /**
@@ -16,7 +16,15 @@ export type TransactionLifecycle = Readonly<{ phase: 'review' }> | Readonly<{ ph
 
 export type TransactionLifecycleEvent = Readonly<{ type: 'review-confirmed' }> | Readonly<{ type: 'submitted'; hash: Hash }> | Readonly<{ type: 'receipt'; hash: Hash; status: 'success' | 'reverted' }> | Readonly<{ type: 'failed'; failure: TransactionFailure }>
 
-const revertedMessage = 'Transaction reverted.'
+/** A cancellation or changed call settles the original intent as replaced, even if the new call succeeded. */
+export function transactionReceiptOutcome(status: 'success' | 'reverted', reason?: ReplacementReason) {
+	if (reason === 'cancelled' || reason === 'replaced') {
+		const message = reason === 'cancelled' ? 'Transaction was canceled in the wallet before confirmation.' : 'Transaction was replaced in the wallet before confirmation.'
+		return { status: 'failed', failureKind: 'replaced', message } as const
+	}
+	if (status === 'reverted') return { status: 'failed', failureKind: 'reverted', message: 'Transaction reverted.' } as const
+	return { status: 'confirmed' } as const
+}
 
 export function startTransactionLifecycle(reviewInApp: boolean): TransactionLifecycle {
 	return reviewInApp ? { phase: 'review' } : { phase: 'wallet' }
@@ -30,7 +38,8 @@ export function transitionTransactionLifecycle(state: TransactionLifecycle, even
 	if (event.type === 'receipt') {
 		if (state.phase !== 'wallet' && state.phase !== 'pending') return state
 		if (state.phase === 'pending' && state.hash !== event.hash) return state
-		return event.status === 'success' ? { phase: 'confirmed', hash: event.hash } : { phase: 'failed', failure: { kind: 'reverted', message: revertedMessage }, hash: event.hash }
+		const outcome = transactionReceiptOutcome(event.status)
+		return outcome.status === 'confirmed' ? { phase: 'confirmed', hash: event.hash } : { phase: 'failed', failure: { kind: outcome.failureKind, message: outcome.message }, hash: event.hash }
 	}
 	if (state.phase === 'confirmed') return state
 	// A later diagnosis refines the message of an already failed transaction but never its cause.
