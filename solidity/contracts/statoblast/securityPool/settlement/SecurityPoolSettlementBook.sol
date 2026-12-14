@@ -176,8 +176,8 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 
 	/// @dev Commit the balances calculated by the same transition used for quotes.
 	function _chargeFees(uint64 bookId, Book storage book, ClaimUnits units) private returns (uint256 cash) {
-		SettlementMath.Backing memory backing = _backing(bookId, book);
-		cash = SettlementMath.deductFees(backing, units);
+		SettlementMath.Backing memory backing;
+		(backing, cash) = SettlementMath.backingAfterFees(_backing(bookId, book), units);
 		book.units = backing.units;
 		feeRemainders[bookId] = backing.remainder;
 		if (cash != 0) {
@@ -524,19 +524,16 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 			if (book.isSealed) return (0, 0);
 			PoolTime finality = _validateClock(book, clock.finalityTime);
 			PoolTime cutoff = _feeCutoff(book, finality, clock.feeThrough);
-			_projectFees(book, backing, state, cutoff);
+			// scaledQuestion already applied the history through the checkpoint.
+			// Project only the additional funded interval on both sides.
+			FeeWindow memory window = _feeWindow(book, cutoff);
+			if (window.funded) {
+				(backing, ) = SettlementMath.backingAfterFees(backing, window.aggregateCharge);
+				_materializeFees(book, state, window.nativeEnd);
+			}
 		}
 		bool mature = !book.isSealed && _isMature(book, state.finalAfter, clock.finalityTime);
 		return SettlementMath.quoteRedemption(backing, state, shares, mature);
-	}
-
-	/// @dev Project only the interval after the last checkpoint. The historical
-	/// portion of this question's stream was already applied by scaledQuestion.
-	function _projectFees(Book storage book, SettlementMath.Backing memory backing, WeightedQuestion memory state, PoolTime feeCutoff) private view {
-		FeeWindow memory window = _feeWindow(book, feeCutoff);
-		if (!window.funded) return;
-		SettlementMath.deductFees(backing, window.aggregateCharge);
-		_materializeFees(book, state, window.nativeEnd);
 	}
 
 	/// @dev Price expiry can cap the fee interval but cannot rewind the book

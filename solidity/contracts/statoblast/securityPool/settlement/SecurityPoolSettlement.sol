@@ -67,12 +67,12 @@ contract SecurityPoolSettlement {
 
 	mapping(address => QuestionSource) public questions;
 
-	/// @dev `owedCapitalFeesAttoEth` is earned fee cash, including resolution fees, collected from the
+	/// @dev `owedCapitalFees` is earned fee cash, including resolution fees, collected from the
 	/// universe's book and not yet withdrawn by that universe's capital ledger.
 	struct UniverseSettlement {
 		uint64 bookId;
-		uint256 availableForkCashAttoEth;
-		uint256 owedCapitalFeesAttoEth;
+		uint256 availableForkCash;
+		uint256 owedCapitalFees;
 	}
 
 	mapping(uint248 => UniverseSettlement) public universes;
@@ -439,7 +439,7 @@ contract SecurityPoolSettlement {
 		poolTime = status.poolTime;
 		if (fees != 0) {
 			ledger.collectFees(bookId, fees);
-			universes[universeId].owedCapitalFeesAttoEth += fees;
+			universes[universeId].owedCapitalFees += fees;
 		}
 	}
 
@@ -454,14 +454,14 @@ contract SecurityPoolSettlement {
 	/// ledger calls this only when a payout needs cash. Nothing owed is a no-op.
 	/// @dev Fees owed to a universe that later forks stay owed to that universe's frozen ledger.
 	function withdrawCapitalFees(uint248 universeId) external {
-		uint256 amount = universes[universeId].owedCapitalFeesAttoEth;
+		uint256 amount = universes[universeId].owedCapitalFees;
 		if (amount == 0) return;
 		require(msg.sender == address(securityPool().capitalLedger(universeId)), 'Only universe capital ledger');
 		_payCapitalFees(universeId, amount);
 	}
 
 	function _payCapitalFees(uint248 universeId, uint256 amount) private custodyLock {
-		universes[universeId].owedCapitalFeesAttoEth = 0;
+		universes[universeId].owedCapitalFees = 0;
 		Collateral.send(collateralToken(), msg.sender, amount);
 	}
 
@@ -517,7 +517,7 @@ contract SecurityPoolSettlement {
 		(uncollectedFees, rawCash, ) = _reserveCapitalFees(universeId, bookId);
 		require(uncollectedFees == 0, 'Uncollected settlement fees');
 		units = ledger.scaledUnits(bookId);
-		universes[universeId].availableForkCashAttoEth = rawCash;
+		universes[universeId].availableForkCash = rawCash;
 	}
 
 	/// @dev The parent supplies existing collateral. The auction adds new
@@ -538,8 +538,8 @@ contract SecurityPoolSettlement {
 		UniverseSettlement storage destination = universes[child.childUniverseId];
 		require(destination.bookId == 0, 'Settlement universe registered');
 		UniverseSettlement storage source = universes[child.sourceUniverseId];
-		require(child.parentCash <= source.availableForkCashAttoEth, 'Fork settlement cash insufficient');
-		source.availableForkCashAttoEth -= child.parentCash;
+		require(child.parentCash <= source.availableForkCash, 'Fork settlement cash insufficient');
+		source.availableForkCash -= child.parentCash;
 		Collateral.pull(collateralToken(), msg.sender, address(this), child.auctionCash);
 		bookId = ledger.createChildBook(_bookId(child.sourceUniverseId), child.parentCash + child.auctionCash);
 		destination.bookId = bookId;
@@ -559,8 +559,8 @@ contract SecurityPoolSettlement {
 
 	/// @notice Transfer an explicit part of unassigned source cash to the security pool's recovery book.
 	function withdrawForkRecoveryCash(uint248 universeId, uint256 rawCash) external onlyForkAuthority custodyLock {
-		require(rawCash <= universes[universeId].availableForkCashAttoEth, 'Fork settlement cash insufficient');
-		universes[universeId].availableForkCashAttoEth -= rawCash;
+		require(rawCash <= universes[universeId].availableForkCash, 'Fork settlement cash insufficient');
+		universes[universeId].availableForkCash -= rawCash;
 		Collateral.send(collateralToken(), msg.sender, rawCash);
 	}
 

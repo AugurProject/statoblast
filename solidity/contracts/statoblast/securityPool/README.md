@@ -66,8 +66,8 @@ At a transaction boundary, read the settlement clone's collateral balance. For a
 | Add once | Where to read it |
 | --- | --- |
 | Active cash for each open universe | `books.rawCash` |
-| Unassigned collateral for each sealed universe | `universes.availableForkCashAttoEth` |
-| Fee escrow and debt for every universe | `books.escrowedFees` plus `universes.owedCapitalFeesAttoEth` |
+| Unassigned collateral for each sealed universe | `universes.availableForkCash` |
+| Fee escrow and debt for every universe | `books.escrowedFees` plus `universes.owedCapitalFees` |
 | Every frozen reserve's residual balance | `frozenBooks.rawCash` by reserve ID, even if several descendants reference it |
 
 A sealed book retains a historical cash value. Counting that value alongside the cash assigned to children would double count collateral. For example, after sealing with 100 available, a child funded with 60 from the parent and 15 from auction proceeds leaves 40 available and holds 75 active. Custody grew by just 15. A second child can draw at most 40 from this parent.

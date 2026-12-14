@@ -59,16 +59,16 @@ library SecurityPoolSettlementMath {
 		return burned == units ? cash : rawValue(burned, netCash(cash, remainder), units, Math.Rounding.Floor);
 	}
 
-	/// @dev Apply the same fee transition to previews and writes. The caller
-	/// moves the returned whole cash into escrow only when committing the result.
-	function deductFees(Backing memory backing, ClaimUnits feeUnits) internal pure returns (uint256 cash) {
+	/// @dev Compute a new basket without modifying the input. Execution moves
+	/// the whole cash to escrow. Previews only need the remaining backing.
+	function backingAfterFees(Backing memory beforeFees, ClaimUnits feeUnits) internal pure returns (Backing memory remaining, uint256 escrowCash) {
 		uint256 weight = ClaimUnits.unwrap(feeUnits);
-		ScaledNetCash net = netCash(backing.cash, backing.remainder);
-		uint256 earned = scaledValue(weight, net, backing.units) + backing.remainder;
-		cash = earned / SCALE;
-		backing.units -= weight;
-		backing.remainder = earned % SCALE;
-		backing.cash -= cash;
+		ScaledNetCash net = netCash(beforeFees.cash, beforeFees.remainder);
+		uint256 earned = scaledValue(weight, net, beforeFees.units) + beforeFees.remainder;
+		escrowCash = earned / SCALE;
+		remaining.units = beforeFees.units - weight;
+		remaining.remainder = earned % SCALE;
+		remaining.cash = beforeFees.cash - escrowCash;
 	}
 
 	/// @dev Full removal drains all cash. On a partial removal, round once
