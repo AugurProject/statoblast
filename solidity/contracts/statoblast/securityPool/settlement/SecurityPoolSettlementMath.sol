@@ -56,10 +56,10 @@ library SecurityPoolSettlementMath {
 
 	/// @dev Mutate the in-memory claim only. The book carries dust after recording the deposit.
 	function applyMint(State.WeightedQuestion memory state, uint256 outcomeShares, uint256 creditedUnits) internal pure {
-		ClaimUnits added = _principalIncrement(state.principal, state.outcomeSupplyAttoShares, outcomeShares, ClaimUnits.wrap(creditedUnits));
-		uint256 principal = ClaimUnits.unwrap(state.principal) + ClaimUnits.unwrap(added);
+		ClaimUnits added = _principalIncrement(state.principalUnits, state.outcomeSupplyAttoShares, outcomeShares, ClaimUnits.wrap(creditedUnits));
+		uint256 principal = ClaimUnits.unwrap(state.principalUnits) + ClaimUnits.unwrap(added);
 		require(principal < LIMIT, 'Principal above precision bound');
-		state.principal = ClaimUnits.wrap(principal);
+		state.principalUnits = ClaimUnits.wrap(principal);
 		state.units += creditedUnits;
 		state.outcomeSupplyAttoShares += outcomeShares;
 	}
@@ -69,7 +69,7 @@ library SecurityPoolSettlementMath {
 		state.units -= unitsBurned;
 		uint256 supply = state.outcomeSupplyAttoShares;
 		uint256 remainingShares = supply - outcomeShares;
-		state.principal = ClaimUnits.wrap(Math.mulDiv(ClaimUnits.unwrap(state.principal), remainingShares, supply, Math.Rounding.Ceil));
+		state.principalUnits = ClaimUnits.wrap(Math.mulDiv(ClaimUnits.unwrap(state.principalUnits), remainingShares, supply, Math.Rounding.Ceil));
 		if (state.unitsPerSecond != 0)
 			state.unitsPerSecond = Math.mulDiv(state.unitsPerSecond, remainingShares, supply);
 		state.outcomeSupplyAttoShares = remainingShares;
@@ -97,23 +97,14 @@ library SecurityPoolSettlementMath {
 		return Math.ceilDiv(units, SCALE);
 	}
 
-	/// @dev Build a detached result. Only these two projections know the ABI
-	/// names for principal and rate. The book never consumes either projection.
-	function weightView(State.WeightedQuestion memory weights) internal pure returns (State.Question memory result) {
-		result.units = weights.units;
+	function cashView(State.WeightedQuestion memory weights, ScaledNetCash scaledNetCash, uint256 totalWeight) internal pure returns (State.Question memory result) {
 		result.outcomeSupplyAttoShares = weights.outcomeSupplyAttoShares;
 		result.finalAfter = weights.finalAfter;
 		result.resolutionFeeCharged = weights.resolutionFeeCharged;
-		result.feeRateAttoEthPerSecond = weights.unitsPerSecond;
 		result.feeStart = weights.feeStart;
 		result.feeEnd = weights.feeEnd;
-		result.feePrincipalAttoEth = ClaimUnits.unwrap(weights.principal);
-	}
-
-	function cashView(State.WeightedQuestion memory weights, ScaledNetCash scaledNetCash, uint256 totalWeight) internal pure returns (State.Question memory result) {
-		result = weightView(weights);
 		result.units = wholeUnits(weights.units);
-		result.feePrincipalAttoEth = rawValue(ClaimUnits.unwrap(weights.principal), scaledNetCash, totalWeight, Math.Rounding.Ceil);
+		result.feePrincipalAttoEth = rawValue(ClaimUnits.unwrap(weights.principalUnits), scaledNetCash, totalWeight, Math.Rounding.Ceil);
 		// The displayed rate retains SCALE precision and rounds down.
 		result.feeRateAttoEthPerSecond = scaledValue(weights.unitsPerSecond, scaledNetCash, totalWeight);
 	}
@@ -158,9 +149,9 @@ library SecurityPoolSettlementMath {
 	/// @dev An empty book starts at par. Otherwise price the added weight
 	/// at the existing net cash index, rounded up to raw collateral units.
 	function quoteMintPrincipal(State.WeightedQuestion memory state, uint256 shares, uint256 creditedUnits, uint256 cash, uint256 bookCash, uint256 bookUnits, uint256 remainder) internal pure returns (uint256) {
-		ClaimUnits added = _principalIncrement(state.principal, state.outcomeSupplyAttoShares, shares, ClaimUnits.wrap(creditedUnits));
+		ClaimUnits added = _principalIncrement(state.principalUnits, state.outcomeSupplyAttoShares, shares, ClaimUnits.wrap(creditedUnits));
 		uint256 increment = ClaimUnits.unwrap(added);
-		require(ClaimUnits.unwrap(state.principal) + increment < LIMIT, 'Settlement principal too large');
+		require(ClaimUnits.unwrap(state.principalUnits) + increment < LIMIT, 'Settlement principal too large');
 		if (bookUnits == 0) return cash;
 		return rawValue(increment, netCash(bookCash, remainder), bookUnits, Math.Rounding.Ceil);
 	}

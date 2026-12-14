@@ -45,8 +45,8 @@ abstract contract SecurityPoolSettlementState {
 		uint256 finalizedUnitsPrefix;
 	}
 
-	// Only this record can enter book mutations. Both principal and rate are
-	// claim weights. No collateral conversion takes place on a storage write.
+	// scaledQuestion() and all book mutations use full-precision weights.
+	// In both views feeStart and feeEnd use native time and finalAfter uses pool time.
 	struct WeightedQuestion {
 		uint256 units;
 		uint256 outcomeSupplyAttoShares;
@@ -55,16 +55,11 @@ abstract contract SecurityPoolSettlementState {
 		uint256 unitsPerSecond;
 		uint48 feeStart;
 		uint48 feeEnd;
-		ClaimUnits principal;
+		ClaimUnits principalUnits;
 	}
 
-	// Read-only ABI tuple. Neither view can be written back as a WeightedQuestion.
-	// Field                    Storage / scaledQuestion     question() via cashView
-	// units                    claim weight                ceil(weight / 1e9)
-	// feePrincipalAttoEth      principal weight            raw collateral, rounded up
-	// feeRateAttoEthPerSecond  weight per second           raw collateral * 1e9/s, rounded down
-	// Supply stays in attoShares in both views. feeStart and feeEnd use native time.
-	// finalAfter uses pool time. Children inherit the one-time resolution fee flag.
+	// question() rounds weight up to whole units. Principal is raw collateral
+	// rounded up, while the rate is raw collateral * 1e9 per second rounded down.
 	struct Question {
 		uint256 units;
 		uint256 outcomeSupplyAttoShares;

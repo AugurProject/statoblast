@@ -58,7 +58,7 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 			await redeem(previous, (await question(previous)).outcomeSupplyAttoShares)
 			const remaining = await question(questionId)
 			expect(remaining.outcomeSupplyAttoShares).toBe(1n)
-			expect(remaining.feePrincipalAttoEth).toBeGreaterThan(0n)
+			expect(remaining.principalUnits).toBeGreaterThan(0n)
 			previous = questionId
 		}
 		// The book holds one dust share. Its cash per unit stays at the one-to-one start, within one carried raw cash unit.
@@ -144,9 +144,9 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 		const childQuestion = async () => (await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [child, 2n] }))[0]
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'mint', args: [child, 2n, 1_000n, hour] }))
 		const before = await childQuestion()
-		expect(before.feePrincipalAttoEth % before.outcomeSupplyAttoShares).not.toBe(0n)
+		expect(before.principalUnits % before.outcomeSupplyAttoShares).not.toBe(0n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'redeem', args: [child, 2n, before.outcomeSupplyAttoShares - 1n, hour] }))
 		const after = await childQuestion()
-		expect(after.feePrincipalAttoEth).toBe((before.feePrincipalAttoEth + before.outcomeSupplyAttoShares - 1n) / before.outcomeSupplyAttoShares)
+		expect(after.principalUnits).toBe((before.principalUnits + before.outcomeSupplyAttoShares - 1n) / before.outcomeSupplyAttoShares)
 	})
 })

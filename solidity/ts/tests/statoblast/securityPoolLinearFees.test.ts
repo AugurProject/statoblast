@@ -53,9 +53,9 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		const [state] = await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'scaledQuestion', args: [bookId, fixture.base.questionId] })
 		const annualFeeBps = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'annualFeeBps' })
 		const denominator = 10_000n * 365n * 86_400n
-		const numerator = state.feePrincipalAttoEth * annualFeeBps
+		const numerator = state.principalUnits * annualFeeBps
 		expect(numerator % denominator).not.toBe(0n)
-		expect(state.feeRateAttoEthPerSecond).toBe(numerator / denominator + 1n)
+		expect(state.unitsPerSecond).toBe(numerator / denominator + 1n)
 	})
 
 	test('#1246 purchase fee quotes use the minting principal, capped by the cash on a decayed question', async () => {
@@ -70,7 +70,7 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		const [state] = await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'scaledQuestion', args: [bookId, fixture.base.questionId] })
 		const cash = 10n ** 24n
 		const shares = (cash * 1_000_000_000n * state.outcomeSupplyAttoShares) / state.units
-		const principalUnits = (state.feePrincipalAttoEth * shares + state.outcomeSupplyAttoShares - 1n) / state.outcomeSupplyAttoShares
+		const principalUnits = (state.principalUnits * shares + state.outcomeSupplyAttoShares - 1n) / state.outcomeSupplyAttoShares
 		const principal = (principalUnits + 1_000_000_000n - 1n) / 1_000_000_000n
 		const denominator = 10_000n * 365n * 86_400n
 		const purchaseFeePeriod = BigInt(await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'purchaseFeePeriod' }))

@@ -1006,7 +1006,7 @@ describe('Statoblast: central internal settlement units', () => {
 		await mint(1n, 1n, 1_000n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 5n * 1_000_000_000n, 100, 0] }))
 		await schedule(1n, 1n, 80, 40)
-		expect((await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [1n, 1n] }))[0].feeRateAttoEthPerSecond).toBe(0n)
+		expect((await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [1n, 1n] }))[0].unitsPerSecond).toBe(0n)
 		await freeze(1n, 81)
 		expect((await book(1n)).slice(0, 3)).toEqual([0n, 0n, 200n])
 		expect(await quote(1n, 1n, 1_000n)).toEqual([800n, 800n])

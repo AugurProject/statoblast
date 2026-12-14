@@ -532,7 +532,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		SecurityPoolUtils.checkDeadline(deadline);
 		_freeze(source);
 		_afterChoice(source);
-		SecurityPoolSettlementBook.Question memory question = _recoveryQuestion(source, questionId);
+		SecurityPoolSettlementBook.WeightedQuestion memory question = _recoveryQuestion(source, questionId);
 		IQuestionLedger questionLedger = securityPool().getQuestionLedger(questionId, source);
 		ISecurityPoolRecoveryShares(address(questionLedger.shareToken())).consumeSecurityPoolRecoveryCompleteSets(source, msg.sender, shares);
 		cash = _recordRecovery(source, questionId, question, shares);
@@ -541,7 +541,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		emit NeutralCashRecovered(source, questionId, msg.sender, shares, cash);
 	}
 
-	function _recoveryQuestion(uint248 source, uint256 questionId) private returns (SecurityPoolSettlementBook.Question memory question) {
+	function _recoveryQuestion(uint248 source, uint256 questionId) private returns (SecurityPoolSettlementBook.WeightedQuestion memory question) {
 		Fork storage fork = forks[source];
 		SecurityPoolSettlement settlement = securityPool().settlement();
 		if (!fork.recoveryFunded) {
@@ -555,7 +555,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		require(ledger.hasLiveForkRecoveryRight(bookId, questionId, 0), 'No live source recovery right');
 	}
 
-	function _recordRecovery(uint248 source, uint256 questionId, SecurityPoolSettlementBook.Question memory question, uint256 shares) private returns (uint256 cash) {
+	function _recordRecovery(uint248 source, uint256 questionId, SecurityPoolSettlementBook.WeightedQuestion memory question, uint256 shares) private returns (uint256 cash) {
 		Fork storage fork = forks[source];
 		uint256 beforeShares = recoveredQuestionShares[source][questionId];
 		uint256 afterShares = beforeShares + shares;

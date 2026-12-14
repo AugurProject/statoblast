@@ -63,7 +63,7 @@ type Op =
 	| { k: 'child'; b: number; cash: bigint }
 const show = (value: unknown) => JSON.stringify(value, (_key, item) => (typeof item === 'bigint' ? `${item}n` : item))
 
-// principal mirrors feePrincipalAttoEth: claim weights at mint, scaled down by redemptions, untouched by fees.
+// principal mirrors principalUnits: claim weights at mint, scaled down by redemptions, untouched by fees.
 type ModelQuestion = { units: bigint; supply: bigint; principal: bigint; finalAfter: number; rate: bigint; feeEnd: number; frozen: number }
 type ModelBook = {
 	remainder: bigint
@@ -623,9 +623,9 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 				const label = `${where} q${id}`
 				if (state.units !== want.units) return `${label}: units ${state.units} != model ${want.units} (book units ${chain.units})`
 				if (state.outcomeSupplyAttoShares !== want.supply) return `${label}: supply ${state.outcomeSupplyAttoShares} != model ${want.supply}`
-				if (state.feePrincipalAttoEth !== want.principal) return `${label}: principal ${state.feePrincipalAttoEth} != model ${want.principal}`
+				if (state.principalUnits !== want.principal) return `${label}: principal ${state.principalUnits} != model ${want.principal}`
 				if (Number(state.finalAfter) !== want.finalAfter) return `${label}: finalAfter ${state.finalAfter} != model ${want.finalAfter}`
-				if (state.feeRateAttoEthPerSecond !== want.rate) return `${label}: rate ${state.feeRateAttoEthPerSecond} != model ${want.rate}`
+				if (state.unitsPerSecond !== want.rate) return `${label}: rate ${state.unitsPerSecond} != model ${want.rate}`
 				if (want.rate !== 0n && Number(state.feeEnd) !== want.feeEnd) return `${label}: feeEnd ${state.feeEnd} != model ${want.feeEnd}`
 				if (Number(frozenBookId) !== want.frozen) return `${label}: frozen book ${frozenBookId} != model ${want.frozen}`
 				// Claim weights are compared exactly above; their cash value changes with redemption dust.

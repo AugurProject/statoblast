@@ -161,11 +161,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint96 batch = source.batch;
 		_detach(source.batch, source.node);
 		_debitSource(leaf, rep, commitment, remainingMaxPrice);
-		uint256 remaining = _transferRemaining(leaf, leaf.commitment);
+		uint256 receiverTarget = _takeExcessTarget(leaf);
 		// A residual target below the economic minimum becomes a full exit (#1563).
-		if (remaining < minimumCommitment) remaining = 0;
+		if (receiverTarget < minimumCommitment) receiverTarget = 0;
 		_reinsert(source);
-		receiverId = _create(receiver, batch, rep, commitment, receiverMaxPrice, remaining, 0);
+		receiverId = _create(receiver, batch, rep, commitment, receiverMaxPrice, receiverTarget, 0);
 	}
 
 	/// @notice Move an exact active auction-cohort share into a new or existing owner position; the controller handles custody and past fees.
@@ -242,20 +242,15 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		require(commitment != from.commitment || rep == from.rep, 'Residual REP has no commitment');
 		_detach(source.batch, source.node);
 		_detach(receiver.batch, receiver.node);
-		// Adding commitment to an existing queued receiver creates a new request
-		// at the tail. Added backing alone never changes request priority.
-		if (receiver.batch != ACTIVE_BATCH) {
-			_syncReservation(receiverId, 0);
-			_assignRetirementOrder(receiverId);
-		}
+		if (receiver.batch != ACTIVE_BATCH) _requeueRetirement(receiverId);
 		_debitSource(from, rep, commitment, sourceMaxPrice);
 		to.rep += rep;
 		to.commitment += commitment;
 		to.price = receiverMaxPrice;
-		uint256 transferredRemaining = _transferRemaining(from, from.commitment);
+		uint256 inheritedTarget = _takeExcessTarget(from);
 		// Never leave the receiver a residual target below the economic minimum (#1563).
-		if (receiver.batch != ACTIVE_BATCH && to.retainedCommitment + transferredRemaining >= minimumCommitment)
-			to.retainedCommitment += transferredRemaining;
+		if (receiver.batch != ACTIVE_BATCH && to.retainedCommitment + inheritedTarget >= minimumCommitment)
+			to.retainedCommitment += inheritedTarget;
 		_reinsert(source);
 		_reinsert(receiver);
 	}
@@ -569,6 +564,14 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 	}
 
+	/// @dev A transfer into a queued receiver moves its request to the tail.
+	/// Remove the old reservation before changing the key. _reinsert records
+	/// the new reduction after the receiver has inherited its share of the target.
+	function _requeueRetirement(uint96 id) private {
+		_syncReservation(id, 0);
+		_assignRetirementOrder(id);
+	}
+
 	function _assignRetirementOrder(uint96 id) private {
 		require(lastRetirementOrder != type(uint64).max, 'Retirement order exhausted');
 		retirementOrder[id] = ++lastRetirementOrder;
@@ -648,13 +651,14 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		source.price = remainingMaxPrice;
 	}
 
-	/// @dev Takeovers transfer requested exits first. Only commitment beyond the
-	/// source's queued reduction carries residual intent to the receiver, keeping
-	/// the closed cohort's aggregate requested reduction unchanged.
-	function _transferRemaining(Node storage source, uint256 commitment) private returns (uint256 transferred) {
-		if (source.retainedCommitment > commitment) {
-			transferred = source.retainedCommitment - commitment;
-			source.retainedCommitment = commitment;
+	/// @dev After a debit the source keeps as much of its retirement target as
+	/// it can still cover. Only the excess can follow the commitment to the receiver.
+	/// For example, transferring 60 from 100 with a target of 70 leaves a target
+	/// of 40 here and passes 30 to the receiver before the minimum-size check.
+	function _takeExcessTarget(Node storage source) private returns (uint256 excess) {
+		if (source.retainedCommitment > source.commitment) {
+			excess = source.retainedCommitment - source.commitment;
+			source.retainedCommitment = source.commitment;
 		}
 	}
 

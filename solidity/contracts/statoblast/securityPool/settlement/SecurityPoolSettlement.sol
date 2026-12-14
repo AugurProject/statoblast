@@ -298,17 +298,16 @@ contract SecurityPoolSettlement {
 		SecurityPoolSettlementBook book = ledger;
 		uint64 bookId = _bookId(universeId);
 		uint48 feeTime = book.feeTimestamp(bookId);
-		(SecurityPoolSettlementBook.Question memory question, ) = book.scaledQuestion(bookId, questionId);
+		(SecurityPoolSettlementBook.WeightedQuestion memory question, ) = book.scaledQuestion(bookId, questionId);
 		if (question.finalAfter != 0) return (0, 0);
-		ClaimUnits principal = ClaimUnits.wrap(question.feePrincipalAttoEth);
-		(uint128 perSecond, uint256 spendable) = SecurityPoolFeePolicy.stream(principal, poolRoot.annualFeeBps(), poolRoot.resolutionFeePeriod(), ClaimUnits.wrap(book.scaledAvailableFeeBudget(bookId, questionId)));
+		(uint128 perSecond, uint256 spendable) = SecurityPoolFeePolicy.stream(question.principalUnits, poolRoot.annualFeeBps(), poolRoot.resolutionFeePeriod(), ClaimUnits.wrap(book.scaledAvailableFeeBudget(bookId, questionId)));
 		return book.normalizeFeeStream(perSecond, type(uint48).max, feeTime, spendable);
 	}
 
 	/// @notice Scheduled claims have already stopped their holding-fee stream.
 	function isQuestionScheduled(address pool) public view returns (bool) {
 		(QuestionSource memory source, uint64 bookId) = _question(pool);
-		(SecurityPoolSettlementBook.Question memory state, ) = ledger.scaledQuestion(bookId, source.questionId);
+		(SecurityPoolSettlementBook.WeightedQuestion memory state, ) = ledger.scaledQuestion(bookId, source.questionId);
 		return state.finalAfter != 0;
 	}
 
@@ -335,8 +334,8 @@ contract SecurityPoolSettlement {
 	/// @param resolutionFeeNumerator The annual fee in basis points times the resolution-fee period in seconds.
 	function _scheduleFinality(address questionLedger, uint48 finalAfter, uint48 timestamp, uint256 resolutionFeeNumerator) internal custodyLock returns (Snapshot memory snapshot, uint256 resolutionFeeCash) {
 		(QuestionSource memory source, uint64 bookId) = _question(questionLedger);
-		(SecurityPoolSettlementBook.Question memory state, ) = ledger.scaledQuestion(bookId, source.questionId);
-		ClaimUnits units = SecurityPoolFeePolicy.resolution(ClaimUnits.wrap(state.feePrincipalAttoEth), resolutionFeeNumerator);
+		(SecurityPoolSettlementBook.WeightedQuestion memory state, ) = ledger.scaledQuestion(bookId, source.questionId);
+		ClaimUnits units = SecurityPoolFeePolicy.resolution(state.principalUnits, resolutionFeeNumerator);
 		resolutionFeeCash = ledger.scheduleFinality(bookId, source.questionId, finalAfter, timestamp, ClaimUnits.unwrap(units));
 		snapshot = _collectQuestionSnapshot(source, bookId);
 	}
@@ -424,7 +423,7 @@ contract SecurityPoolSettlement {
 
 	/// @dev Completes `snapshot`, which already holds the book's fees, cash and clock, with the question's claim.
 	function _includeQuestionClaim(QuestionSource memory source, uint64 bookId, Snapshot memory snapshot) private view returns (Snapshot memory) {
-		(SecurityPoolSettlementBook.Question memory state, uint64 frozenBookId) = ledger.scaledQuestion(bookId, source.questionId);
+		(SecurityPoolSettlementBook.WeightedQuestion memory state, uint64 frozenBookId) = ledger.scaledQuestion(bookId, source.questionId);
 		if (frozenBookId != 0) {
 			(, , uint64 sourceBookId) = ledger.frozenBooks(frozenBookId);
 			if (sourceBookId != bookId) return snapshot;

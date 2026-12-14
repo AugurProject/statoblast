@@ -197,7 +197,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		for (const id of streams) {
 			const [state] = await owner.readContract({ ...ledger, functionName: 'scaledQuestion', args: [parentBook, id] })
 			expect(BigInt(state.feeEnd)).toBeGreaterThan(forkAt)
-			expect(state.feeRateAttoEthPerSecond).toBeGreaterThan(0n)
+			expect(state.unitsPerSecond).toBeGreaterThan(0n)
 			feeEnds.add(BigInt(state.feeEnd))
 		}
 		expect(feeEnds.size).toBe(streams.length)

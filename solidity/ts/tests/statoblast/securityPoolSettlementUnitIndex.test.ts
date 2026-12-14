@@ -55,7 +55,7 @@ describe('Statoblast: settlement cash per claim unit', () => {
 		const [weighted] = await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [1n, 100n] })
 		const duration = 30n * 86_400n
 		const denominator = 10_000n * 365n * 86_400n
-		const unitRate = (weighted.feePrincipalAttoEth * 1_000n) / denominator
+		const unitRate = (weighted.principalUnits * 1_000n) / denominator
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 100n, unitRate, Number(duration + 1n), 1] }))
 		const [publicQuestion] = await client.readContract({ ...target(), functionName: 'question', args: [1n, 100n] })
 		expect(publicQuestion.feePrincipalAttoEth).toBe(cash)
@@ -73,6 +73,25 @@ describe('Statoblast: settlement cash per claim unit', () => {
 		// An old share is worth a tenth of a raw unit and rounds down.
 		expect((await client.simulateContract({ ...target(), functionName: 'redeem', args: [1n, 1n, 1n, Number(duration + 1n)] })).result[0]).toBe(0n)
 	})
+	test('a half-funded child inherits claim weights while its cash quote reflects the haircut', async () => {
+		// The fixture starts with two raw units of backing. Add eight, then fork with five.
+		await mint(100n, 8n)
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 100n, 2n * scale, 4, 1] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealForFork', args: [1n, 1] }))
+		await createChildBookWithSourceFees(client, address, 1n, 5n)
+
+		const [source] = await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [1n, 100n] })
+		const [child] = await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [2n, 100n] })
+		const [quote] = await client.readContract({ ...target(), functionName: 'question', args: [2n, 100n] })
+		expect(child).toEqual(source)
+		expect(child.principalUnits).toBe(8n * scale)
+		expect(child.unitsPerSecond).toBe(2n * scale)
+		expect(quote.feePrincipalAttoEth).toBe(4n)
+		expect(quote.feeRateAttoEthPerSecond).toBe(scale)
+		expect(quote.units).toBe(8n)
+		expect(quote.outcomeSupplyAttoShares).toBe(child.outcomeSupplyAttoShares)
+	})
+
 	test('fork cash targets preserve the source value and an earlier impairment', async () => {
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealForFork', args: [1n, 1] }))
 		await createChildBookWithSourceFees(client, address, 1n, 2n)
