@@ -105,7 +105,7 @@ export function centralSecurityPoolRead(name: string, mode: CentralSecurityPoolM
 		case 'feeTimestamp':
 			return 1000n
 		case 'question':
-			return [{ units: 60n, outcomeSupplyAttoShares: 100n, finalAfter: 0n, resolutionFeeCharged: false, scaledFeeCashPerSecond: 2_000_000_000n, feeStart: 1000n, feeEnd: 2000n, feePrincipalCash: 100n }, mode === 'frozen' ? 1n : 0n]
+			return [{ wholeUnits: 60n, outcomeSupplyAttoShares: 100n, finalAfter: 0n, resolutionFeeCharged: false, scaledFeeCashPerSecond: 2_000_000_000n, feeStart: 1000n, feeEnd: 2000n, feePrincipalCash: 100n }, mode === 'frozen' ? 1n : 0n]
 		case 'isCashFunded':
 			return mode !== 'runoff'
 		case 'books':

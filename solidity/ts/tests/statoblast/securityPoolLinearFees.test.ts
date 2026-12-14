@@ -89,7 +89,7 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		await fixture.base.mockWindow.advanceTime(300n)
 		await checkpoint()
 		const after = await question()
-		const paid = before.units - after.units
+		const paid = before.wholeUnits - after.wholeUnits
 		expect(paid).toBeGreaterThanOrEqual(280n)
 		expect(paid).toBeLessThanOrEqual(300n)
 	})

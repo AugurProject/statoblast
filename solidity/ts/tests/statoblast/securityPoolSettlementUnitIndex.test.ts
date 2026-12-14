@@ -88,7 +88,7 @@ describe('Statoblast: settlement cash per claim unit', () => {
 		expect(child.unitsPerSecond).toBe(2n * scale)
 		expect(quote.feePrincipalCash).toBe(4n)
 		expect(quote.scaledFeeCashPerSecond).toBe(scale)
-		expect(quote.units).toBe(8n)
+		expect(quote.wholeUnits).toBe(8n)
 		expect(quote.outcomeSupplyAttoShares).toBe(child.outcomeSupplyAttoShares)
 	})
 

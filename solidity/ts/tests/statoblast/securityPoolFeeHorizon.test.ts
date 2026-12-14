@@ -20,7 +20,7 @@ describe('Statoblast: funded security pool time-fee horizon', () => {
 		const reserve = (question.outcomeSupplyAttoShares * securityPoolEconomics.minimumOutcomeRate + unit - 1n) / unit
 		// The holding fee leaves the question's resolution fee in reserve.
 		const resolutionFee = (question.feePrincipalCash * 10_000n * securityPoolEconomics.resolutionFeePeriod) / (10_000n * 365n * 86_400n)
-		const budget = question.units - reserve - resolutionFee
+		const budget = question.wholeUnits - reserve - resolutionFee
 		expect(question.scaledFeeCashPerSecond).toBeGreaterThan(0n)
 		// The budget-limited end rounds down to the book's fee-end granularity.
 		const granularity = await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'feeEndGranularity' })

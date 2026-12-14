@@ -65,7 +65,7 @@ abstract contract SecurityPoolSettlementState {
 	// question() rounds weight up to whole units. Principal is raw collateral
 	// rounded up, while the rate is raw collateral * 1e9 per second rounded down.
 	struct Question {
-		uint256 units;
+		uint256 wholeUnits;
 		uint256 outcomeSupplyAttoShares;
 		uint48 finalAfter;
 		bool resolutionFeeCharged;

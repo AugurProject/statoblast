@@ -27,7 +27,7 @@ const bookAbi = [
 			{
 				type: 'tuple',
 				components: [
-					{ type: 'uint256', name: 'units' },
+					{ type: 'uint256', name: 'wholeUnits' },
 					{ type: 'uint256', name: 'outcomeSupplyAttoShares' },
 					{ type: 'uint48', name: 'finalAfter' },
 					{ type: 'bool', name: 'resolutionFeeCharged' },
@@ -74,7 +74,7 @@ export async function settlementFinalizationCandidate(client: Reader, securityPo
 	if (bookId === 0n) return undefined
 	const book = { abi: bookAbi, address: ledger, blockNumber }
 	const [state, frozenBookId] = await client.readContract({ ...book, functionName: 'question', args: [bookId, questionId] })
-	if (frozenBookId !== 0n || state.units === 0n || BigInt(state.finalAfter) === 0n || state.finalAfter >= cutoff) return undefined
+	if (frozenBookId !== 0n || state.wholeUnits === 0n || BigInt(state.finalAfter) === 0n || state.finalAfter >= cutoff) return undefined
 	// This predicate also applies the child book's minimum finality time.
 	if (await client.readContract({ ...book, functionName: 'hasLiveForkRecoveryRight', args: [bookId, questionId, cutoff] })) return undefined
 	const [cash] = await client.readContract({ ...book, functionName: 'previewRedemptionAt', args: [bookId, questionId, state.outcomeSupplyAttoShares, cutoff] })

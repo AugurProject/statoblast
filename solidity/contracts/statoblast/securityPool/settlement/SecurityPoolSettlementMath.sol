@@ -138,7 +138,7 @@ library SecurityPoolSettlementMath {
 		result.resolutionFeeCharged = weights.resolutionFeeCharged;
 		result.feeStart = weights.feeStart;
 		result.feeEnd = weights.feeEnd;
-		result.units = wholeUnits(weights.units);
+		result.wholeUnits = wholeUnits(weights.units);
 		result.feePrincipalCash = rawValue(ClaimUnits.unwrap(weights.principalUnits), scaledNetCash, totalWeight, Math.Rounding.Ceil);
 		// The displayed rate retains SCALE precision and rounds down.
 		result.scaledFeeCashPerSecond = scaledValue(weights.unitsPerSecond, scaledNetCash, totalWeight);

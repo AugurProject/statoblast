@@ -221,7 +221,7 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 				} else if (choice < 38) problem = await redeem(universe, question, supply === 0n ? 1n : random.pick([supply, random.big(supply - 1n) + 1n, random.big(supply - 1n) + 1n, 1n]), random.int(3) === 0 ? book.ts : ts)
 				else if (choice < 54) {
 					const floor = (supply * minimum + SCALE - 1n) / SCALE
-					const budget = state.units > floor ? state.units - floor : 0n
+					const budget = state.wholeUnits > floor ? state.wholeUnits - floor : 0n
 					let rate = random.pick([0n, 1n, budget / BigInt(random.pick([1, 3, 50, 1_000, 100_000])) + 1n, random.big(budget)])
 					if (rate >= 1n << 96n) rate = (1n << 96n) - 1n
 					problem = await attempt(`replaceFeeStream u${universe.id} q${question} rate ${rate} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'replaceFeeStream', args: [poolAddress, rate, clock + random.pick([1, 5, 60, 5_000, 300_000]), ts] }))

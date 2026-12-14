@@ -41,7 +41,7 @@ For each source separately, sum initial funding, mint deposits and top-ups. Subt
 | --- | --- |
 | Cash | Raw collateral token units, including fields ending in `AttoEth` |
 | Net backing | Raw cash × 10⁹ less carry. Carry is already inside active cash. |
-| Claim weight | Full precision in `scaledQuestion`. The public `question` view rounds weight up after division by 10⁹. |
+| Claim weight | `scaledQuestion` returns full-precision `units`. The `question` view returns `wholeUnits = ceil(units / 10⁹)`. Sum weights before rounding. |
 | Principal and rate | Weight and weight per native second in `scaledQuestion`. The cash view rounds principal up to raw cash and rate down to raw cash × 10⁹ per second. |
 | Stream replacement event | `claimUnitsPerSecond` gives the weight consumed each second. Its cash value depends on the book’s backing. |
 
@@ -89,4 +89,4 @@ From the repository root with contract artifacts built, run
 bun ./tooling/testing/bun-test.mts solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts solidity/ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts solidity/ts/tests/auditSettlementBookFuzz.test.ts
 ```
 
-The [book cases](../../../ts/tests/statoblast/securityPoolSettlementBook.test.ts) exercise sibling forks and overlapping freeze paths. The [snapshot cases](../../../ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts) check token custody and checkpoint ordering. The [eager model](../../../ts/tests/auditSettlementBookFuzz.test.ts) recomputes each question without persistent indexes and compares projected and executed burns. Use its seed settings to reproduce a failing sequence.
+The [book cases](../../../ts/tests/statoblast/securityPoolSettlementBook.test.ts) exercise sibling forks and overlapping freeze paths. The [snapshot cases](../../../ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts) check token custody and checkpoint ordering. The [eager model](../../../ts/tests/auditSettlementBookFuzz.test.ts) recomputes each question without persistent indexes. It checks both public views against the same backing and compares projected and executed burns. Use its seed settings to reproduce a failing sequence.

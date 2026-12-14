@@ -8,7 +8,7 @@ import { createWriteClient, type WriteClient } from '../testSupport/simulator/ut
 import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 
-// Stateful fuzz of SecurityPoolSettlementBook ETH accounting against an eager, per-question
+// Stateful fuzz of SecurityPoolSettlementBook collateral accounting against an eager, per-question
 // reference model (no trees, no lazy fees, no prefix sums). The model predicts for EVERY
 // operation whether it must succeed and the exact resulting state; any difference fails.
 // Long run: AUDIT_FUZZ_SEEDS=40 AUDIT_FUZZ_FIRST_SEED=1 AUDIT_FUZZ_STEPS=150 AUDIT_FUZZ_SHRINK_MS=60000 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditSettlementBookFuzz.test.ts
@@ -88,6 +88,19 @@ type ModelBook = {
 	empties: number
 }
 type ModelFrozen = { cash: bigint; units: bigint; source: number }
+
+// Price the public view directly from the eager model. An inherited reserve
+// still determines the displayed principal even when only its source can pay.
+const cashProjection = (question: ModelQuestion, active: ModelBook, reserve: ModelFrozen | undefined) => {
+	const basket = reserve ?? active
+	const net = basket.cash * UNIT_SCALE - (reserve === undefined ? active.remainder : 0n)
+	return {
+		wholeUnits: ceilDiv(question.units, UNIT_SCALE),
+		principalCash: basket.units === 0n ? 0n : ceilDiv(question.principal * net, basket.units * UNIT_SCALE),
+		scaledRate: basket.units === 0n ? 0n : (question.rate * net) / basket.units,
+	}
+}
+
 // granularity mirrors the book's feeEndGranularity: stream ends round down to a multiple of it.
 type Model = { books: Map<number, ModelBook>; frozen: Map<number, ModelFrozen>; minimum: bigint; granularity: bigint }
 const FEE_END_LIMIT = 1n << 33n
@@ -633,6 +646,12 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 				if (quotes && want.supply !== 0n) {
 					const [quoteCash, quoteUnits] = await client.readContract({ ...target, functionName: 'redemptionValueAtCheckpoint', args: [BigInt(bookId), BigInt(id), want.supply] })
 					const frozen = want.frozen === 0 ? undefined : model.frozen.get(want.frozen)
+					const [view, reserveId] = await client.readContract({ ...target, functionName: 'question', args: [BigInt(bookId), BigInt(id)] })
+					const projection = cashProjection(want, expected, frozen)
+					if (reserveId !== frozenBookId || view.outcomeSupplyAttoShares !== want.supply) return `${label}: cash and weight views disagree on reserve or supply`
+					if (view.wholeUnits !== projection.wholeUnits || view.feePrincipalCash !== projection.principalCash || view.scaledFeeCashPerSecond !== projection.scaledRate) {
+						return `${label}: cash view ${show(view)} != model ${show(projection)}`
+					}
 					const frozenCash = (book: ModelFrozen) => (book.source === bookId ? cashFor(book.cash, book.units, want.units) : 0n)
 					const wantCash = frozen === undefined ? cashFor(expected.cash, expected.units, want.units, expected.remainder) : frozenCash(frozen)
 					const wantUnits = frozen !== undefined && frozen.source !== bookId ? 0n : want.units
