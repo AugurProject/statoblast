@@ -6,6 +6,7 @@ import { getERC20Balance } from '../testSupport/simulator/utils/utilities'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import {
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
+	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
@@ -102,6 +103,8 @@ describe('Security pool cross-question conservation model', () => {
 			const owner = fixture.owner()
 			const trader = fixture.other()
 			const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+			const book = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
+			const bookId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [fixture.base.genesisUniverse] })
 			const questions = [fixture.base.questionId, fixture.secondQuestionId].map(id => ({ id, ...fixture.poolFor(id), cash: 0n }))
 			const forcedSurplus = 17n * unit + 3n
 			await fixture.base.mockWindow.setBalance(settlement, (await owner.getBalance({ address: settlement })) + forcedSurplus)
@@ -115,17 +118,17 @@ describe('Security pool cross-question conservation model', () => {
 				let cash = 0n
 				for (const question of questions) {
 					const snapshot = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'snapshotQuestion', args: [question.questionLedger] })
-					expect(snapshot.questionCashAttoEth).toBe(question.cash)
+					expect(snapshot.questionCash).toBe(question.cash)
 					expect(snapshot.outcomeSupplyAttoShares).toBe(question.cash)
 					const supplies = await Promise.all([0, 1, 2].map(outcome => outcomeShareSupply(owner, question.shareToken, fixture.base.genesisUniverse, outcome)))
 					expect(supplies).toEqual([question.cash, question.cash, question.cash])
-					expect(snapshot.demandAttoEth).toBe(questions.reduce((sum, item) => sum + item.cash, 0n))
 					expect(await balanceOfShares(owner, question.shareToken, fixture.base.genesisUniverse, trader.account.address)).toEqual([question.cash, question.cash, question.cash])
 					expect(await owner.getBalance({ address: question.questionLedger })).toBe(forcedSurplus)
 					expect(await getERC20Balance(owner, getRepTokenAddress(fixture.base.genesisUniverse), question.questionLedger)).toBe(0n)
 					cash += question.cash
 				}
 				expect(await owner.getBalance({ address: settlement })).toBe(forcedSurplus)
+				expect((await owner.readContract({ abi: bookArtifact.abi, address: book, functionName: 'totals', args: [bookId] }))[0]).toBe(cash)
 				expect(await collateralBalance(owner, fixture.securityPool, settlement)).toBe(cash)
 				expect(await owner.readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'demandAttoEth' })).toBe(cash)
 				expect(await owner.readContract({ ...(await settlementOf(owner, fixture.securityPool)), functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })).toBe(200n * unit - cash)

@@ -6,7 +6,13 @@ import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
-import { statoblast_questions_QuestionLedger_QuestionLedger as ledger, statoblast_tokens_ShareToken_ShareToken as shares } from '../../types/contractArtifact'
+import {
+	statoblast_questions_QuestionLedger_QuestionLedger as ledger,
+	statoblast_securityPool_SecurityPool_SecurityPool as root,
+	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as books,
+	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as custody,
+	statoblast_tokens_ShareToken_ShareToken as shares,
+} from '../../types/contractArtifact'
 import { createE2E, YES } from '../auditE2EHarness'
 import { collateralBalance } from './burnEvidence'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
@@ -34,6 +40,21 @@ describe('Security pool fork and exit gas', () => {
 		const gas = async (hash: Promise<Hash>) => (await owner.getTransactionReceipt({ hash: await hash })).gasUsed
 		const samples = []
 		let source = base.genesisUniverse
+		// In this zero-fee, single-child path the entire active balance moves
+		// to the next book. Every ancestor retains its historical quote but
+		// has no assignable funds. Check actual token custody outside gas samples.
+		const settlement = { abi: custody.abi, address: await owner.readContract({ abi: root.abi, address: securityPool, functionName: 'settlement' }) }
+		const book = { abi: books.abi, address: await owner.readContract({ ...settlement, functionName: 'ledger' }) }
+		const assertBacking = async (active: bigint, expected: bigint) => {
+			const [id, available, owed] = await owner.readContract({ ...settlement, functionName: 'universes', args: [active] })
+			const [cash, , escrow, , sealed] = await owner.readContract({ ...book, functionName: 'totals', args: [id] })
+			expect(sealed).toBe(false)
+			expect(available + owed + escrow).toBe(0n)
+			expect(cash).toBe(expected)
+			expect(await collateralBalance(owner, securityPool, settlement.address)).toBe(expected)
+		}
+		let remaining = BigInt(questions + 2) * unit
+		await assertBacking(source, remaining)
 		let pool = parent.questionLedger
 		// A separate wallet supplies the next two native forks, leaving all
 		// pool backing and the trader's claim intact.
@@ -49,6 +70,12 @@ describe('Security pool fork and exit gas', () => {
 			const start = await gas(writeContractAndWait(owner, () => owner.writeContract({ ...controller, functionName: 'startBranch', args: [source, BigInt(YES)], gas: 650_000n })))
 			await base.mockWindow.setTime(schedule.activationDeadline)
 			const activate = await gas(writeContractAndWait(owner, () => owner.writeContract({ ...controller, functionName: 'finalizeBranch', args: [child], gas: 2_000_000n })))
+			const [sourceBook, available, owed] = await owner.readContract({ ...settlement, functionName: 'universes', args: [source] })
+			const [historicalCash, , , , sealed] = await owner.readContract({ ...book, functionName: 'totals', args: [sourceBook] })
+			expect(sealed).toBe(true)
+			expect(historicalCash).toBe(remaining)
+			expect(available + owed).toBe(0n)
+			await assertBacking(child, remaining)
 			const materialize = await gas(writeContractAndWait(trader, () => trader.writeContract({ ...chain.forker(), functionName: 'materialize', args: [pool, child, true], gas: 3_000_000n })))
 			pool = await chain.poolOf(base.questionId, child)
 			let migrate = 0n
@@ -60,6 +87,8 @@ describe('Security pool fork and exit gas', () => {
 			const before = await cash()
 			const redeem = await gas(writeContractAndWait(trader, () => trader.writeContract({ abi: ledger.abi, address: pool, functionName: 'redeemCompleteSet', args: [unit, 0n, MAX_UINT256], gas: 3_000_000n })))
 			expect((await cash()) - before).toBe(unit)
+			remaining -= unit
+			await assertBacking(child, remaining)
 			samples.push({ choose, start, activate, materialize, migrate, redeem })
 			source = child
 		}

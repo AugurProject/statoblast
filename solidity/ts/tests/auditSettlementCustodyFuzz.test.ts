@@ -148,7 +148,7 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 		}
 
 		const redeem = async (universe: Universe, question: number, shares: bigint, ts: number): Promise<string | undefined> => {
-			const before = await Promise.all([balance(collateral, RECIPIENT), client.readContract({ ...custodyTarget, functionName: 'quoteRedemption', args: [pool(universe.id, question), shares] }).catch(() => undefined), readBook(universe.bookId)])
+			const before = await Promise.all([balance(collateral, RECIPIENT), client.readContract({ ...custodyTarget, functionName: 'redemptionValueAtCheckpoint', args: [pool(universe.id, question), shares] }).catch(() => undefined), readBook(universe.bookId)])
 			const data = encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'redeem', args: [pool(universe.id, question), RECIPIENT, shares, ts] })
 			const simulated = await client.simulateContract({ ...custodyTarget, functionName: 'redeem', args: [pool(universe.id, question), RECIPIENT, shares, ts] }).then(
 				value => value.result[0],
@@ -158,7 +158,7 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 				const paidCash = (await balance(collateral, RECIPIENT)) - before[0]
 				if (simulated !== undefined && paidCash !== simulated) return `redeem paid ${paidCash} but returned ${simulated}`
 				// Without a clock advance the public quotes must equal the executed payout.
-				if (ts === before[2].ts && before[1] !== undefined && before[1] !== paidCash) return `quoteRedemption ${before[1]} != paid ${paidCash}`
+				if (ts === before[2].ts && before[1] !== undefined && before[1] !== paidCash) return `redemptionValueAtCheckpoint ${before[1]} != paid ${paidCash}`
 				return undefined
 			})
 		}
@@ -188,7 +188,7 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 					const finalAfter = random.int(2) === 0 ? book.ts + RESPONSE : 0
 					problem = await attempt(
 						`createChildUniverse u${universe.id} -> u${childId} contribution ${contribution} auction ${auction} clock ${nativeClock} fixes q${question} at ${finalAfter}`,
-						encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'createChildUniverse', args: [universe.id, childId, contribution, auction, nativeClock, BigInt(question), finalAfter] }),
+						encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'createChildUniverse', args: [{ sourceUniverseId: universe.id, childUniverseId: childId, parentCash: contribution, auctionCash: auction, nativeFeeStart: nativeClock, fixedQuestionId: BigInt(question), finalAfter }] }),
 						async () => {
 							const bookId = await client.readContract({ ...custodyTarget, functionName: 'bookIds', args: [childId] })
 							universes.push({ id: childId, bookId, isSealed: false, depth: universe.depth + 1, children: 0 })
@@ -221,7 +221,7 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 				} else if (choice < 38) problem = await redeem(universe, question, supply === 0n ? 1n : random.pick([supply, random.big(supply - 1n) + 1n, random.big(supply - 1n) + 1n, 1n]), random.int(3) === 0 ? book.ts : ts)
 				else if (choice < 54) {
 					const floor = (supply * minimum + SCALE - 1n) / SCALE
-					const budget = state.units > floor ? state.units - floor : 0n
+					const budget = state.wholeUnits > floor ? state.wholeUnits - floor : 0n
 					let rate = random.pick([0n, 1n, budget / BigInt(random.pick([1, 3, 50, 1_000, 100_000])) + 1n, random.big(budget)])
 					if (rate >= 1n << 96n) rate = (1n << 96n) - 1n
 					problem = await attempt(`replaceFeeStream u${universe.id} q${question} rate ${rate} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'replaceFeeStream', args: [poolAddress, rate, clock + random.pick([1, 5, 60, 5_000, 300_000]), ts] }))

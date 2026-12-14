@@ -28,18 +28,19 @@ const readTargets: Readonly<Record<string, readonly string[]>> = {
 	commitmentIndex: [capital],
 	feeStreams: [capital],
 	originUniverseId: [securityPool],
-	securityPool: [controller, capital, settlement, book, reporters],
+	securityPool: [controller, capital, settlement, reporters],
+	settlementAuthority: [book],
 	capitalLedger: [securityPool, index, streams],
 }
 const reader =
 	(overrides: Readonly<Record<string, unknown>> = {}): StateRead =>
 	async (address, abi, name, args = []) => {
 		encodeFunctionData({ abi, functionName: name, args })
-		const values: Readonly<Record<string, unknown>> = { securityPoolOf: securityPool, factory, forkController: controller, settlement, reporters, ledger: book, commitmentIndex: index, feeStreams: streams, universeId: 0n, ...overrides }
+		const values: Readonly<Record<string, unknown>> = { securityPoolOf: securityPool, factory, forkController: controller, settlement, reporters, settlementAuthority: settlement, ledger: book, commitmentIndex: index, feeStreams: streams, universeId: 0n, ...overrides }
 		if (name === 'securityPoolOf') expect(args).toEqual([pool])
 		expect(readTargets[name]).toContain(address)
 		// The settlement book's authority is the settlement contract; every other back-reference is the security pool.
-		if (name === 'securityPool') return overrides['securityPool'] ?? overrides[`securityPool:${address}`] ?? (address === book ? settlement : securityPool)
+		if (name === 'securityPool') return overrides['securityPool'] ?? overrides[`securityPool:${address}`] ?? securityPool
 		if (name === 'capitalLedger') return address === securityPool ? (overrides['capitalLedger'] ?? capital) : (overrides[`capitalLedger:${address}`] ?? capital)
 		if (!(name in values)) throw new Error(`Unexpected discovery read ${name}`)
 		return values[name]
@@ -65,7 +66,7 @@ for (const [override, value, error] of [
 	['settlement', zeroAddress, 'settlement binding'],
 	[`securityPool:${settlement}`, pool, 'settlement binding'],
 	['ledger', zeroAddress, 'settlement book binding'],
-	[`securityPool:${book}`, securityPool, 'settlement book binding'],
+	['settlementAuthority', securityPool, 'settlement book binding'],
 	['reporters', zeroAddress, 'reporter ledger binding'],
 	[`securityPool:${reporters}`, pool, 'reporter ledger binding'],
 	['commitmentIndex', zeroAddress, 'commitment index binding'],

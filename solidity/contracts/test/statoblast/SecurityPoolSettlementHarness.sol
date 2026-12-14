@@ -20,10 +20,12 @@ contract SecurityPoolSettlementHarness is SecurityPoolSettlement {
 	function scheduleFinality(address pool, uint48 finalAfter, uint48 timestamp, uint256 resolutionFeeNumerator) external onlySecurityPool returns (Snapshot memory snapshot, uint256 resolutionFeeAttoEth) {
 		return _scheduleFinality(pool, finalAfter, timestamp, resolutionFeeNumerator);
 	}
-	function checkpointUniverse(uint248 universeId, uint48 timestamp) external onlySecurityPool returns (uint256 earnedFeesAttoEth, uint256 demandAttoEth) {
-		return _checkpointUniverse(universeId, timestamp);
+	function checkpointUniverse(uint248 universeId, uint48 timestamp) external onlySecurityPool custodyLock returns (uint256 earnedFeesAttoEth, uint256 demandAttoEth) {
+		uint64 bookId = _bookId(universeId);
+		ledger.checkpointFees(bookId, timestamp);
+		(earnedFeesAttoEth, demandAttoEth, ) = _reserveCapitalFees(universeId, bookId);
 	}
 	function setFeesEnabled(uint248 universeId, bool enabled, uint48 timestamp) external onlySecurityPool returns (uint256 earnedFeesAttoEth, uint256 demandAttoEth) {
-		return _setFeesEnabled(universeId, enabled, timestamp);
+		return _setFeeMode(universeId, enabled, timestamp);
 	}
 }

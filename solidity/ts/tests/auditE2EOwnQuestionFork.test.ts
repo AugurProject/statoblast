@@ -187,7 +187,7 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 		let cashOut = 0n
 		for (const { outcome, child, pool } of children) {
 			for (const held of OUTCOMES) expect(await e2e.shareBalance(trader.account.address, child, held)).toBe(10n * unit)
-			const quoteCash = await owner.readContract({ ...(await settlementOf(owner, e2e.securityPool().address)), functionName: 'quoteRedemptionAt', args: [pool, 10n * unit] })
+			const quoteCash = await owner.readContract({ ...(await settlementOf(owner, e2e.securityPool().address)), functionName: 'previewRedemptionNow', args: [pool, 10n * unit] })
 			// Claims are collateral only: settlement never holds or pays REP.
 			expect(await e2e.rep(child, engine)).toBe(0n)
 			const got = await e2e.redeemShares(trader, pool)

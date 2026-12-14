@@ -199,7 +199,7 @@ contract QuestionLedger {
 	/// `DeployQuestionLedger`, so indexers that start from that log see the state change.
 	function initializeSettlement() external {
 		require(msg.sender == address(securityPool()), 'Only security pool');
-		(bool timeChanged, ) = _synchronizeSettlement(true);
+		(bool timeChanged, ) = _synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
 		if (settlementCollateralAttoEth != 0 || shareTokenSupplyAttoShares != 0 || timeChanged)
 			_emitAccountingCheckpoint(AccountingReason.CollateralReconciliation);
 		if (systemState == SystemState.ForkMigration && zoltar.getForkTime(universeId()) != 0) {
@@ -211,18 +211,18 @@ contract QuestionLedger {
 	/// @notice Checkpoints the security pool settlement book; callable by anyone.
 	/// @dev Mirrors the central book after accruing fees and reserving any matured claim for this question.
 	function updateSettlementCollateral() public {
-		(bool timeChanged, ) = _synchronizeSettlement(false);
+		(bool timeChanged, ) = _synchronizeSettlement(SecurityPoolSettlement.StreamAction.Checkpoint);
 		if (timeChanged) _emitAccountingCheckpoint(AccountingReason.Accrual);
 	}
 
 	/// @notice Refreshes the security pool's linear fee stream after a reporting change.
 	function refreshSecurityPoolFees() public {
-		(bool timeChanged, bool balancesChanged) = _synchronizeSettlement(true);
+		(bool timeChanged, bool balancesChanged) = _synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
 		if (timeChanged || balancesChanged) _emitAccountingCheckpoint(AccountingReason.Accrual);
 	}
 
-	function _synchronizeSettlement(bool refresh) private returns (bool timeChanged, bool balancesChanged) {
-		(uint256 supply, uint256 collateral, uint48 poolTime) = securityPool().settlement().checkpointQuestionSettlement(refresh);
+	function _synchronizeSettlement(SecurityPoolSettlement.StreamAction action) private returns (bool timeChanged, bool balancesChanged) {
+		(uint256 supply, uint256 collateral, uint48 poolTime) = securityPool().settlement().checkpointQuestionSettlement(action);
 		timeChanged = poolTime != lastSettlementSecurityPoolTime;
 		balancesChanged = supply != shareTokenSupplyAttoShares || collateral != settlementCollateralAttoEth;
 		shareTokenSupplyAttoShares = supply;
@@ -247,7 +247,7 @@ contract QuestionLedger {
 
 	/// @notice Converts shares to settlement collateral at the current rate, rounding down.
 	function attoSharesToAttoEth(uint256 amountAttoShares) public view returns (uint256) {
-		return securityPool().settlement().quoteRedemptionAt(address(this), amountAttoShares);
+		return securityPool().settlement().previewRedemptionNow(address(this), amountAttoShares);
 	}
 
 	/// @notice Quotes shares for raw collateral units from the security pool's central settlement book.
@@ -316,7 +316,7 @@ contract QuestionLedger {
 			(paidCashAttoEth, shareTokenSupplyAttoShares, settlementCollateralAttoEth) = securityPool().settlement().redeemQuestionSettlement(recipient, burnedShares);
 		}
 		require(paidCashAttoEth >= minimumCash, 'Redemption below minimum');
-		_synchronizeSettlement(true);
+		_synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
 	}
 
 	/// @notice Withdraws winning deposits this fork continuation carries from ancestor games after the question

@@ -8,7 +8,7 @@ import { createWriteClient, type WriteClient } from '../testSupport/simulator/ut
 import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 
-// Stateful fuzz of SecurityPoolSettlementBook ETH accounting against an eager, per-question
+// Stateful fuzz of SecurityPoolSettlementBook collateral accounting against an eager, per-question
 // reference model (no trees, no lazy fees, no prefix sums). The model predicts for EVERY
 // operation whether it must succeed and the exact resulting state; any difference fails.
 // Long run: AUDIT_FUZZ_SEEDS=40 AUDIT_FUZZ_FIRST_SEED=1 AUDIT_FUZZ_STEPS=150 AUDIT_FUZZ_SHRINK_MS=60000 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditSettlementBookFuzz.test.ts
@@ -63,7 +63,7 @@ type Op =
 	| { k: 'child'; b: number; cash: bigint }
 const show = (value: unknown) => JSON.stringify(value, (_key, item) => (typeof item === 'bigint' ? `${item}n` : item))
 
-// principal mirrors feePrincipalAttoEth: claim weights at mint, scaled down by redemptions, untouched by fees.
+// principal mirrors principalUnits: claim weights at mint, scaled down by redemptions, untouched by fees.
 type ModelQuestion = { units: bigint; supply: bigint; principal: bigint; finalAfter: number; rate: bigint; feeEnd: number; frozen: number }
 type ModelBook = {
 	remainder: bigint
@@ -88,6 +88,19 @@ type ModelBook = {
 	empties: number
 }
 type ModelFrozen = { cash: bigint; units: bigint; source: number }
+
+// Price the public view directly from the eager model. An inherited reserve
+// still determines the displayed principal even when only its source can pay.
+const cashProjection = (question: ModelQuestion, active: ModelBook, reserve: ModelFrozen | undefined) => {
+	const basket = reserve ?? active
+	const net = basket.cash * UNIT_SCALE - (reserve === undefined ? active.remainder : 0n)
+	return {
+		wholeUnits: ceilDiv(question.units, UNIT_SCALE),
+		principalCash: basket.units === 0n ? 0n : ceilDiv(question.principal * net, basket.units * UNIT_SCALE),
+		scaledRate: basket.units === 0n ? 0n : (question.rate * net) / basket.units,
+	}
+}
+
 // granularity mirrors the book's feeEndGranularity: stream ends round down to a multiple of it.
 type Model = { books: Map<number, ModelBook>; frozen: Map<number, ModelFrozen>; minimum: bigint; granularity: bigint }
 const FEE_END_LIMIT = 1n << 33n
@@ -163,7 +176,7 @@ const cloneModel = (model: Model): Model => ({
 	books: new Map([...model.books].map(([id, value]) => [id, { ...value, questions: new Map([...value.questions].map(([questionId, state]) => [questionId, { ...state }])) }])),
 })
 
-type Outcome = { ok: true; touched: number[]; frozenTouched: number[]; paid?: bigint; created?: number } | { ok: false; why: string }
+type Outcome = { ok: true; touched: number[]; frozenTouched: number[]; paid?: bigint; wholeUnitsBurned?: bigint; created?: number } | { ok: false; why: string }
 const reject = (why: string): Outcome => ({ ok: false, why })
 
 const isMature = (book: ModelBook, state: ModelQuestion) => book.ts > book.minimumFinalAfter && state.finalAfter !== 0 && state.finalAfter < book.ts
@@ -282,7 +295,7 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 			state.rate = (state.rate * (state.supply - op.shares)) / state.supply
 			state.supply -= op.shares
 			book.cashPaid += cash
-			return { ok: true, touched, frozenTouched, paid: cash }
+			return { ok: true, touched, frozenTouched, paid: cash, wholeUnitsBurned: ceilDiv(burned, UNIT_SCALE) }
 		}
 		case 'fee': {
 			const problem = active() ?? advance(model, op.b, book, op.ts, frozenTouched)
@@ -556,9 +569,9 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 						return { reverted: undefined, returned: [minted.result, 0n] }
 					}
 					case 'redeem': {
-						const quote = await client.simulateContract({ ...target, functionName: 'redeem', args: [b, BigInt(op.q), op.shares, op.ts] })
+						const execution = await client.simulateContract({ ...target, functionName: 'redeem', args: [b, BigInt(op.q), op.shares, op.ts] })
 						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'redeem', args: [b, BigInt(op.q), op.shares, op.ts] }))
-						return { reverted: undefined, returned: [quote.result[0], quote.result[1]] }
+						return { reverted: undefined, returned: execution.result }
 					}
 					case 'fee':
 						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'replaceFeeStream', args: [b, BigInt(op.q), op.rate, op.end, op.ts] }))
@@ -623,20 +636,34 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 				const label = `${where} q${id}`
 				if (state.units !== want.units) return `${label}: units ${state.units} != model ${want.units} (book units ${chain.units})`
 				if (state.outcomeSupplyAttoShares !== want.supply) return `${label}: supply ${state.outcomeSupplyAttoShares} != model ${want.supply}`
-				if (state.feePrincipalAttoEth !== want.principal) return `${label}: principal ${state.feePrincipalAttoEth} != model ${want.principal}`
+				if (state.principalUnits !== want.principal) return `${label}: principal ${state.principalUnits} != model ${want.principal}`
 				if (Number(state.finalAfter) !== want.finalAfter) return `${label}: finalAfter ${state.finalAfter} != model ${want.finalAfter}`
-				if (state.feeRateAttoEthPerSecond !== want.rate) return `${label}: rate ${state.feeRateAttoEthPerSecond} != model ${want.rate}`
+				if (state.unitsPerSecond !== want.rate) return `${label}: rate ${state.unitsPerSecond} != model ${want.rate}`
 				if (want.rate !== 0n && Number(state.feeEnd) !== want.feeEnd) return `${label}: feeEnd ${state.feeEnd} != model ${want.feeEnd}`
 				if (Number(frozenBookId) !== want.frozen) return `${label}: frozen book ${frozenBookId} != model ${want.frozen}`
 				// Claim weights are compared exactly above; their cash value changes with redemption dust.
 				if (frozenBookId === 0n) liveUnits += state.units
 				if (quotes && want.supply !== 0n) {
-					const [quoteCash, quoteUnits] = await client.readContract({ ...target, functionName: 'quoteRedemption', args: [BigInt(bookId), BigInt(id), want.supply] })
+					const [quoteCash, quoteUnits] = await client.readContract({ ...target, functionName: 'redemptionValueAtCheckpoint', args: [BigInt(bookId), BigInt(id), want.supply] })
 					const frozen = want.frozen === 0 ? undefined : model.frozen.get(want.frozen)
+					const [view, reserveId] = await client.readContract({ ...target, functionName: 'question', args: [BigInt(bookId), BigInt(id)] })
+					const projection = cashProjection(want, expected, frozen)
+					if (reserveId !== frozenBookId || view.outcomeSupplyAttoShares !== want.supply) return `${label}: cash and weight views disagree on reserve or supply`
+					if (view.wholeUnits !== projection.wholeUnits || view.feePrincipalCash !== projection.principalCash || view.scaledFeeCashPerSecond !== projection.scaledRate) {
+						return `${label}: cash view ${show(view)} != model ${show(projection)}`
+					}
 					const frozenCash = (book: ModelFrozen) => (book.source === bookId ? cashFor(book.cash, book.units, want.units) : 0n)
 					const wantCash = frozen === undefined ? cashFor(expected.cash, expected.units, want.units, expected.remainder) : frozenCash(frozen)
 					const wantUnits = frozen !== undefined && frozen.source !== bookId ? 0n : want.units
-					if (quoteCash !== wantCash || quoteUnits !== ceilDiv(wantUnits, UNIT_SCALE)) return `${label}: quoteRedemption (${quoteCash}, ${quoteUnits}) != model (${wantCash}, ${wantUnits})`
+					if (quoteCash !== wantCash || quoteUnits !== ceilDiv(wantUnits, UNIT_SCALE)) return `${label}: redemptionValueAtCheckpoint (${quoteCash}, ${quoteUnits}) != model (${wantCash}, ${wantUnits})`
+					const [localSupply, localCash] = await client.readContract({ ...target, functionName: 'questionClaim', args: [BigInt(bookId), BigInt(id)] })
+					const wantLocalSupply = frozen !== undefined && frozen.source !== bookId ? 0n : want.supply
+					if (localSupply !== wantLocalSupply || localCash !== wantCash) return `${label}: local question claim (${localSupply}, ${localCash}) != model (${wantLocalSupply}, ${wantCash})`
+					// At the checkpoint the quotes agree except for sealed active claims.
+					// Frozen reserves belonging to this source remain payable after sealing.
+					const [payableCash, payableUnits] = await client.readContract({ ...target, functionName: 'previewRedemptionWithFeeCutoff', args: [BigInt(bookId), BigInt(id), want.supply, expected.ts, expected.ts] })
+					const blocked = expected.isSealed && frozen === undefined
+					if (payableCash !== (blocked ? 0n : wantCash) || payableUnits !== (blocked ? 0n : ceilDiv(wantUnits, UNIT_SCALE))) return `${label}: payable quote (${payableCash}, ${payableUnits}) disagrees with source reserve ownership`
 				}
 				if (quotes) {
 					// Would sealing at `cutoff` copy this question to children as a live liability?
@@ -693,6 +720,22 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 			} catch (error) {
 				return `${String(error instanceof Error ? error.message : error)} at ${show(op)}${context()}`
 			}
+			// Compare the projected fee and finality clocks with the actual redeem path
+			// before the transaction changes the book. A failed preview must never count
+			// as an expected redemption revert.
+			const preview = outcome.ok && op.k === 'redeem' ? await client.readContract({ ...target, functionName: 'previewRedemptionWithFeeCutoff', args: [BigInt(op.b), BigInt(op.q), op.shares, op.ts, op.ts] }) : undefined
+			// A stale price stops fees partway through the interval. Independently
+			// simulate pausing there and then burning at the original finality time.
+			if (outcome.ok && op.k === 'redeem' && book !== undefined && !book.isSealed && op.ts > book.ts) {
+				const cutoff = book.ts + Math.floor((op.ts - book.ts) / 2)
+				const paused = cloneModel(model)
+				const pause = apply(paused, { k: 'enable', b: op.b, on: false, ts: cutoff }, blockTime)
+				if (!pause.ok) return `unexpected model pause failure: ${pause.why}${context()}`
+				const burn = apply(paused, op, blockTime)
+				if (!burn.ok) return `unexpected paused model burn failure: ${burn.why}${context()}`
+				const [cash, units] = await client.readContract({ ...target, functionName: 'previewRedemptionWithFeeCutoff', args: [BigInt(op.b), BigInt(op.q), op.shares, op.ts, cutoff] })
+				if (cash !== burn.paid || units !== burn.wholeUnitsBurned) return `capped quote (${cash}, ${units}) != paused model (${burn.paid}, ${burn.wholeUnitsBurned}) at ${cutoff}${context()}`
+			}
 			const result = await send(op)
 			if (outcome.ok && result.reverted !== undefined) return `UNEXPECTED REVERT (model: must succeed) at ${show(op)}: ${result.reverted}${context()}`
 			if (!outcome.ok && result.reverted === undefined) return `UNEXPECTED SUCCESS (model: must revert, ${outcome.why}) at ${show(op)}${context()}`
@@ -708,8 +751,12 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 				if (growth >= (keepsDust ? UNIT_SCALE + 4n : 4n) * book.units) return `INDEX GROWTH book ${op.b}: net cash per unit rose by ${growth}/${book.units * after.units} at ${show(op)}${context()}`
 			}
 			model = next
-			if (op.k === 'redeem' && result.returned !== undefined) {
-				const [cash] = result.returned
+			if (op.k === 'redeem') {
+				if (preview === undefined || result.returned === undefined) return `missing redemption result at ${show(op)}${context()}`
+				const [cash, burned] = result.returned
+				if (preview[0] !== cash || preview[1] !== burned) return `preview (${preview}) != redeem (${cash},${burned}) at ${show(op)}${context()}`
+				// Preview and execution share rounding code. Check both against independent full-precision weights.
+				if (burned !== outcome.wholeUnitsBurned) return `redeem reported ${burned} units != model ${outcome.wholeUnitsBurned} at ${show(op)}${context()}`
 				if (cash !== outcome.paid) return `redeem returned cash ${cash} != model ${outcome.paid} at ${show(op)}${context()}`
 			}
 			for (const id of outcome.touched) {

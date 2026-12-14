@@ -58,7 +58,7 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 			await redeem(previous, (await question(previous)).outcomeSupplyAttoShares)
 			const remaining = await question(questionId)
 			expect(remaining.outcomeSupplyAttoShares).toBe(1n)
-			expect(remaining.feePrincipalAttoEth).toBeGreaterThan(0n)
+			expect(remaining.principalUnits).toBeGreaterThan(0n)
 			previous = questionId
 		}
 		// The book holds one dust share. Its cash per unit stays at the one-to-one start, within one carried raw cash unit.
@@ -102,10 +102,10 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 		await mint(2n, 1_000_000n)
 		const shares = (await question(2n)).outcomeSupplyAttoShares
 		const [, , feesBefore] = await totals()
-		const [quotedBefore] = await client.readContract({ ...target(), functionName: 'quoteRedemption', args: [book, 2n, shares] })
+		const [quotedBefore] = await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [book, 2n, shares] })
 		let paid = 0n
 		for (let burn = 0; burn < 20; burn++) paid += await redeem(1n, 7n)
-		const [quotedAfter] = await client.readContract({ ...target(), functionName: 'quoteRedemption', args: [book, 2n, shares] })
+		const [quotedAfter] = await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [book, 2n, shares] })
 		expect(quotedAfter).toBe(quotedBefore)
 		const [, , feesAfter] = await totals()
 		// Each 7-share burn is worth just under 7 raw units; the dropped fractions become fee escrow.
@@ -125,7 +125,7 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 				if (event.eventName !== 'AggregateFeesAccrued') continue
 				expect(event.args.bookId).toBe(book)
 				expect(BigInt(event.args.securityPoolTimestamp)).toBe(BigInt(hour))
-				reported += event.args.cashAttoEth
+				reported += event.args.rawCash
 			}
 		}
 		const [, , feesAfter] = await totals()
@@ -144,9 +144,9 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 		const childQuestion = async () => (await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [child, 2n] }))[0]
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'mint', args: [child, 2n, 1_000n, hour] }))
 		const before = await childQuestion()
-		expect(before.feePrincipalAttoEth % before.outcomeSupplyAttoShares).not.toBe(0n)
+		expect(before.principalUnits % before.outcomeSupplyAttoShares).not.toBe(0n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'redeem', args: [child, 2n, before.outcomeSupplyAttoShares - 1n, hour] }))
 		const after = await childQuestion()
-		expect(after.feePrincipalAttoEth).toBe((before.feePrincipalAttoEth + before.outcomeSupplyAttoShares - 1n) / before.outcomeSupplyAttoShares)
+		expect(after.principalUnits).toBe((before.principalUnits + before.outcomeSupplyAttoShares - 1n) / before.outcomeSupplyAttoShares)
 	})
 })

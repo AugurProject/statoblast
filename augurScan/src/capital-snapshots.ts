@@ -166,8 +166,8 @@ const universeFees = async (ledger: Address, state: LedgerState, read: StateRead
 				...(bookState === undefined
 					? {}
 					: {
-							bookCashAttoEth: quantity(bookState[0], 'books.cashAttoEth').toString(),
-							bookFeeCashAttoEth: quantity(bookState[2], 'books.feeCashAttoEth').toString(),
+							bookCashAttoEth: quantity(bookState[0], 'books.rawCash').toString(),
+							bookFeeCashAttoEth: quantity(bookState[2], 'books.escrowedFees').toString(),
 							bookFeesEnabled: flag(bookState[10], 'books.feesEnabled'),
 						}),
 			},

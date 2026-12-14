@@ -39,14 +39,14 @@ describe('#1560 sealing after capital freeze collects no remaining fees', () => 
 		const bookId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [fixture.base.genesisUniverse] })
 		const snapshot = () => owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'snapshotQuestion', args: [fixture.poolFor(fixture.base.questionId).questionLedger] })
 		const balance = (holder: Address) => owner.readContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'balanceOf', args: [holder] })
-		const cashBeforeFreeze = (await snapshot()).questionCashAttoEth
+		const cashBeforeFreeze = (await snapshot()).questionCash
 		const securityPoolBalanceBefore = await balance(fixture.securityPool)
 		const settlementBalanceBefore = await balance(settlement)
 		// The coordinator freezes capital, which checkpoints every earned fee, and then seals settlement in
 		// one transaction. Sealing reverts with 'Uncollected settlement fees' if any earned fee remained uncredited.
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'freeze', args: [fixture.base.genesisUniverse] }))
 		expect(await owner.readContract({ ...capital, functionName: 'frozen' })).toBe(true)
-		expect((await snapshot()).questionCashAttoEth).toBeLessThan(cashBeforeFreeze)
+		expect((await snapshot()).questionCash).toBeLessThan(cashBeforeFreeze)
 		const [, , feeCash, , isSealed] = await owner.readContract({ ...book, functionName: 'totals', args: [bookId] })
 		expect(isSealed).toBe(true)
 		expect(feeCash).toBe(0n)

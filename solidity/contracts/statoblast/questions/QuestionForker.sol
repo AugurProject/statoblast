@@ -139,7 +139,7 @@ contract QuestionForker {
 		SecurityPoolSettlement settlement = securityPool.settlement();
 		SecurityPoolSettlementBook ledger = settlement.ledger();
 		uint64 bookId = settlement.bookIds(universe);
-		(SecurityPoolSettlementBook.Question memory question, uint64 frozenBookId) = ledger.scaledQuestion(bookId, questionId);
+		(SecurityPoolSettlementBook.WeightedQuestion memory question, uint64 frozenBookId) = ledger.scaledQuestion(bookId, questionId);
 		if (frozenBookId == 0 || question.outcomeSupplyAttoShares == 0) return false;
 		(, , uint64 sourceBookId) = ledger.frozenBooks(frozenBookId);
 		return sourceBookId == bookId;

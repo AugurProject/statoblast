@@ -85,7 +85,7 @@ describe('Statoblast: production security pool module deployment', () => {
 		const streams = { abi: streamsArtifact.abi, address: await client.readContract({ ...capital, functionName: 'feeStreams' }) }
 
 		// Only settlement writes the book. The other securityPool getters identify the root.
-		expect(await client.readContract({ ...book, functionName: 'securityPool' })).toBe(settlement.address)
+		expect(await client.readContract({ ...book, functionName: 'settlementAuthority' })).toBe(settlement.address)
 		expect(await client.readContract({ ...settlement, functionName: 'securityPool' })).toBe(root.address)
 		expect(await client.readContract({ ...reporters, functionName: 'securityPool' })).toBe(root.address)
 		expect(await client.readContract({ ...forks, functionName: 'securityPool' })).toBe(root.address)

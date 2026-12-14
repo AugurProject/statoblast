@@ -1,6 +1,6 @@
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { getActivationTime } from '../../testSupport/simulator/utils/contracts/escalationGame'
-import { collateralBalance } from './burnEvidence'
+import { collateralBalance, expectCheckpointedBurn, traceCalls } from './burnEvidence'
 import { describe, expect, test } from 'bun:test'
 import { parseAbi, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -55,11 +55,11 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 	}
 	// Earned fees settlement has collected and still owes the origin universe's capital ledger.
 	const owedCapitalFees = async (engine: Address) => (await fixture.owner().readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [fixture.base.genesisUniverse] }))[2]
-	const secondCash = async () => fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'quoteRedemptionAt', args: [fixture.poolFor(fixture.secondQuestionId).questionLedger, 20n * unit] })
+	const secondCash = async () => fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'previewRedemptionNow', args: [fixture.poolFor(fixture.secondQuestionId).questionLedger, 20n * unit] })
 	const questionCash = async (questionId: bigint) => {
 		const state = await settlementState()
 		const [question] = await fixture.owner().readContract({ abi: bookArtifact.abi, address: state.book, functionName: 'question', args: [state.bookId, questionId] })
-		return fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'quoteRedemptionAt', args: [fixture.poolFor(questionId).questionLedger, question.outcomeSupplyAttoShares] })
+		return fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'previewRedemptionNow', args: [fixture.poolFor(questionId).questionLedger, question.outcomeSupplyAttoShares] })
 	}
 
 	test.each([false, true])('a question finalized before another question forks cannot detach recovery rights (checkpointed: %s)', async checkpointed => {
@@ -197,7 +197,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		for (const id of streams) {
 			const [state] = await owner.readContract({ ...ledger, functionName: 'scaledQuestion', args: [parentBook, id] })
 			expect(BigInt(state.feeEnd)).toBeGreaterThan(forkAt)
-			expect(state.feeRateAttoEthPerSecond).toBeGreaterThan(0n)
+			expect(state.unitsPerSecond).toBeGreaterThan(0n)
 			feeEnds.add(BigInt(state.feeEnd))
 		}
 		expect(feeEnds.size).toBe(streams.length)
@@ -373,7 +373,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const beforeRedemption = await fixture.base.mockWindow.anvilSnapshot()
 		await fixture.base.mockWindow.setTime(redemptionTime)
 		const beforeShares = await shares()
-		const expectedCash = await fixture.other().readContract({ ...(await settlementOf(fixture.other(), securityPool().address)), functionName: 'quoteRedemptionAt', args: [pool().address, beforeShares[1]] })
+		const expectedCash = await fixture.other().readContract({ ...(await settlementOf(fixture.other(), securityPool().address)), functionName: 'previewRedemptionNow', args: [pool().address, beforeShares[1]] })
 		const otherCash = await secondCash()
 		const before = await settlementState()
 		const custodyBefore = await collateralBalance(fixture.other(), fixture.securityPool, before.engine)
@@ -386,6 +386,8 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		// Back to the previous block, so redemption mines at the quoted second.
 		await fixture.base.mockWindow.anvilRevert(beforeRedemption)
 		const hash = await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...pool(), functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
+		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
+		await expectCheckpointedBurn(fixture.other(), traceCalls(trace), fixture.capitalLedger, fixture.poolFor(fixture.base.questionId).shareToken, before.engine, 'burnTokenId(uint256,address)')
 		const receipt = await fixture.other().waitForTransactionReceipt({ hash })
 		expect((await fixture.other().getBlock({ blockNumber: receipt.blockNumber })).timestamp).toBe(redemptionTime)
 		if (receipt.effectiveGasPrice === undefined) throw new Error('Redemption receipt must include its effective gas price')
@@ -394,7 +396,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const state = await settlementState()
 		expect(state.frozenBookId).not.toBe(0n)
 		expect(state.question.outcomeSupplyAttoShares).toBe(0n)
-		expect(state.question.feeRateAttoEthPerSecond).toBe(0n)
+		expect(state.question.scaledFeeCashPerSecond).toBe(0n)
 		// Removing the finalized question can move a whole raw unit of fractional fee carry
 		// into fee escrow. The surviving question and fee escrow together receive the residual.
 		const settledOtherCash = await secondCash()
@@ -478,14 +480,14 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const beforeShares = await shares()
 		const otherCash = await secondCash()
 		const amount = beforeShares[0] / 3n
-		const expectedCash = await fixture.other().readContract({ ...(await settlementOf(fixture.other(), securityPool().address)), functionName: 'quoteRedemptionAt', args: [pool().address, amount] })
+		const expectedCash = await fixture.other().readContract({ ...(await settlementOf(fixture.other(), securityPool().address)), functionName: 'previewRedemptionNow', args: [pool().address, amount] })
 		const balance = await collateralBalance(fixture.owner(), fixture.securityPool, before.engine)
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...pool(), functionName: 'redeemCompleteSet', args: [amount, 0n, MAX_UINT256] }))
 		expect(await shares()).toEqual([beforeShares[0] - amount, beforeShares[1] - amount, beforeShares[2] - amount])
 		expect(await collateralBalance(fixture.owner(), fixture.securityPool, before.engine)).toBe(balance - expectedCash)
 		const after = await settlementState()
 		expect(after.frozenBookId).toBe(before.frozenBookId)
-		expect(after.question.feeRateAttoEthPerSecond).toBe(0n)
+		expect(after.question.scaledFeeCashPerSecond).toBe(0n)
 		expect(after.question.outcomeSupplyAttoShares).toBe(before.question.outcomeSupplyAttoShares - amount)
 		await fixture.base.mockWindow.advanceTime(86_400n)
 		await refresh()
@@ -513,7 +515,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		await refresh()
 		const state = await settlementState()
 		const beforeShares = await shares()
-		const expectedCash = await owner.readContract({ ...(await settlementOf(owner, securityPool().address)), functionName: 'quoteRedemptionAt', args: [pool().address, beforeShares[1]] })
+		const expectedCash = await owner.readContract({ ...(await settlementOf(owner, securityPool().address)), functionName: 'previewRedemptionNow', args: [pool().address, beforeShares[1]] })
 		expect(expectedCash).toBeGreaterThan(0n)
 		const balance = await collateralBalance(owner, fixture.securityPool, state.engine)
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...pool(), functionName: 'redeemShares', args: [0n, MAX_UINT256] }))

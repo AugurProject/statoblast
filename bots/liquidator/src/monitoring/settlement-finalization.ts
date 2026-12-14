@@ -17,7 +17,7 @@ const settlementAbi = [
 	},
 ] as const
 const bookAbi = [
-	{ type: 'function', stateMutability: 'view', name: 'quoteRedemptionAt', inputs: [{ type: 'uint64' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint48' }], outputs: [{ type: 'uint256' }, { type: 'uint256' }] },
+	{ type: 'function', stateMutability: 'view', name: 'previewRedemptionWithFeeCutoff', inputs: [{ type: 'uint64' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint48' }, { type: 'uint48' }], outputs: [{ type: 'uint256' }, { type: 'uint256' }] },
 	{
 		type: 'function',
 		stateMutability: 'view',
@@ -27,14 +27,14 @@ const bookAbi = [
 			{
 				type: 'tuple',
 				components: [
-					{ type: 'uint256', name: 'units' },
+					{ type: 'uint256', name: 'wholeUnits' },
 					{ type: 'uint256', name: 'outcomeSupplyAttoShares' },
 					{ type: 'uint48', name: 'finalAfter' },
 					{ type: 'bool', name: 'resolutionFeeCharged' },
-					{ type: 'uint256', name: 'feeRateAttoEthPerSecond' },
+					{ type: 'uint256', name: 'scaledFeeCashPerSecond' },
 					{ type: 'uint48', name: 'feeStart' },
 					{ type: 'uint48', name: 'feeEnd' },
-					{ type: 'uint256', name: 'feePrincipalAttoEth' },
+					{ type: 'uint256', name: 'feePrincipalCash' },
 				],
 			},
 			{ type: 'uint64' },
@@ -74,10 +74,10 @@ export async function settlementFinalizationCandidate(client: Reader, securityPo
 	if (bookId === 0n) return undefined
 	const book = { abi: bookAbi, address: ledger, blockNumber }
 	const [state, frozenBookId] = await client.readContract({ ...book, functionName: 'question', args: [bookId, questionId] })
-	if (frozenBookId !== 0n || state.units === 0n || BigInt(state.finalAfter) === 0n || state.finalAfter >= cutoff) return undefined
+	if (frozenBookId !== 0n || state.wholeUnits === 0n || BigInt(state.finalAfter) === 0n || state.finalAfter >= cutoff) return undefined
 	// This predicate also applies the child book's minimum finality time.
 	if (await client.readContract({ ...book, functionName: 'hasLiveForkRecoveryRight', args: [bookId, questionId, cutoff] })) return undefined
-	const [cash] = await client.readContract({ ...book, functionName: 'quoteRedemptionAt', args: [bookId, questionId, state.outcomeSupplyAttoShares, cutoff] })
+	const [cash] = await client.readContract({ ...book, functionName: 'previewRedemptionWithFeeCutoff', args: [bookId, questionId, state.outcomeSupplyAttoShares, cutoff, cutoff] })
 	if (cash < minimumCash) return undefined
 	return { settlement, universeId, questionId, cash }
 }
