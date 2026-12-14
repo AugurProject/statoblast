@@ -2,6 +2,10 @@
 
 Start at [Settlement](settlement/SecurityPoolSettlement.sol) for token transfers and [SettlementBook](settlement/SecurityPoolSettlementBook.sol) for the corresponding liability. The book's `settlementAuthority()` binding is the settlement clone. Only this clone writes the book. The clone’s `securityPool()` binding points to the pool root.
 
+## Trace a purchase
+
+The pool locks purchases, checks that settlement is idle, prepares the branch and admits the question. Settlement looks up the registered ledger’s universe and question. It checkpoints income at the old weights, collects cash and fees, reserves capacity, records the mint and refreshes the stream. The [policy](settlement/SecurityPoolSettlementPolicy.sol) supplies read-only calculations. Only settlement can reserve demand. Delivery comes last so a receiver sees the final question snapshot and funded fees.
+
 ## Trace a redemption
 
 For a partial [complete-set](../../../../docs/reference/glossary.html#complete-set) redemption, the question ledger calls settlement three times. Brackets mark the custody lock. The operation lock covers the middle call through demand synchronization. The [transaction trace test](../../../ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts) checks this order against the deployed contracts.
@@ -9,19 +13,18 @@ For a partial [complete-set](../../../../docs/reference/glossary.html#complete-s
 ```text
 QuestionLedger.redeemCompleteSet
 ├─ Settlement.checkpointQuestionSettlement(Checkpoint)
-│  ├─ Capital.checkpoint
-│  │  ├─ [Settlement.checkpointCapitalFees → book accrues → settlement records debt]
-│  │  └─ Capital credits old weights → releases demand
+│  ├─ [Book accrues → settlement records debt]
+│  ├─ Capital.checkpointFromSettlement → credit old weights → release demand
 │  └─ [Finalize if mature] → sync demand
 ├─ ShareToken.burnCompleteSets
 ├─ Settlement.redeemQuestionSettlement
 │  ├─ [Book redeems → settlement snapshots → collateral transfer]
 │  └─ Capital credits remaining fees → synchronizes demand
 └─ Settlement.checkpointQuestionSettlement(Refresh)
-   └─ Capital checkpoint → [refresh stream or finalize] → sync demand
+   └─ [Accrue] → credit capital → [refresh stream or finalize] → sync demand
 ```
 
-1. Capital checkpoints the **old** underwriting weights, which determine how eligible [commitments](../../../../docs/reference/glossary.html#underwriting-commitment) share fee income. Settlement’s `checkpointCapitalFees` collects fee escrow into the [universe](../../../../docs/reference/glossary.html#universe)’s deferred debt under the custody lock. It returns a single result. Capital credits fees before reducing demand. A stale price stops accrual at expiry, then advances the book clock with fees paused. A sealed book returns an inactive result and leaves demand alone.
+1. Capital checkpoints the **old** underwriting weights, which determine how eligible [commitments](../../../../docs/reference/glossary.html#underwriting-commitment) share fee income. Settlement’s `_checkpointBook` collects fee escrow into the [universe](../../../../docs/reference/glossary.html#universe)’s deferred debt under the custody lock. After unlocking, settlement passes the result to capital. Capital credits fees before reducing demand. A stale price stops accrual at expiry, then advances the book clock with fees paused. A sealed book returns an inactive result and leaves demand alone.
 2. The first call also freezes the claim if mature. Both redemption paths then burn shares without a receiver hook. The winning-outcome lookup is read-only. This lets settlement reuse the pre-burn checkpoint until payment.
 3. Under the custody lock, `_redeem` calls the book, records a snapshot and sends collateral. The book charges any remaining eligible interval, identifies the paying basket below and reduces the question's supply, principal and rate. A failed transfer reverts the entire transaction, including the original burn.
 4. Outside the custody lock, settlement credits any fees from this step and synchronizes demand even if the credit is zero. The ledger receives the remaining supply and question cash.
@@ -82,7 +85,7 @@ Start at [CapitalLedger](capital/SecurityPoolCapitalLedger.sol). For a position 
 
 | Boundary | Caller and permitted effect |
 | --- | --- |
-| Ledger checkpoint | Capital calls `checkpointCapitalFees`. Settlement may hold the operation lock already. The custody lock guards book writes and debt reservation. Capital applies the returned credit and demand locally after the call returns. |
+| Ledger checkpoint | Capital calls `checkpointCapitalFees`. Settlement-initiated operations use the same book calculation locally and pass the result to `checkpointFromSettlement`. The custody lock guards book writes and debt reservation. Capital applies the returned credit and demand locally after the call returns. |
 | Reserve or release demand | A purchase calls `setDemand` before minting. Only a fresh price and sufficient healthy capacity allow an increase. `applySettlement` credits fees before reducing or preserving the reservation. The fork authority uses `synchronizeDemand` at sealing. |
 | Repair | Settlement pulls the exact deficit, tops up backing and calls `recordSettlementRepair` under the custody lock. The capital checkpoint after repair runs outside that lock. |
 | Payout | Settlement keeps deferred fees until the authorized capital ledger withdraws them. The book has already released that escrow. |

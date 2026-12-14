@@ -22,7 +22,7 @@
 				<h2 id="interactions">State-changing interactions</h2>
 				<p>The <a href="../contracts.html#table-columns">contract index</a> defines the columns. See the <a href="../contract-inventory.html#security-pool-boundary">security pool module boundaries</a> for capital, settlement, and reporter custody.</p>
 				<!-- Validated read ABI fingerprint: 5b61f26412293ca62047c21184970f93a5dd367815596708d46c10a2eec0a981 -->
-				<!-- Validated complete compiled ABI fingerprint: c69a65779b87f41a217ebd0c0550536b5361ce968d2b228bdccc730fd21ffa50 -->
+				<!-- Validated complete compiled ABI fingerprint: b666f7e8c11d2aecd8e7cf682730d2a6018273f4fb693e42ef8b83366ab488e7 -->
 				<table>
 					<thead>
 						<tr>
@@ -63,10 +63,10 @@
 							<td>Relevant share, reporting or central accounting events; no standalone vault accounting.</td>
 						</tr>
 						<tr>
-							<td><code>applyCompleteSetMint(cash, minted, supply, collateral, timestamp)</code><wbr /></td>
+							<td><code>applyCompleteSetMint(cash, minted, snapshot)</code><wbr /></td>
 							<td>The bound settlement module</td>
 							<td>Operational unforked universe, reporting not started, question not ended and no inherited fork outcome. Settlement has updated backing and refreshed holding fees.</td>
-							<td>Applies the funded complete-set mint’s final supply, collateral and settlement-time snapshot and emits the complete-set mint accounting events.</td>
+							<td>Records the funded mint’s final <code>outcomeSupplyAttoShares</code>, <code>questionCash</code> and <code>poolTime</code> from the <code>QuestionSnapshot</code> tuple.</td>
 							<td>CompleteSetCreated and QuestionAccountingCheckpoint.</td>
 						</tr>
 						<tr>

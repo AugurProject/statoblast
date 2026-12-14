@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
+import { SecurityPoolCapitalMigration } from './SecurityPoolCapitalMigration.sol';
 import { SecurityPoolCapitalAuction } from './SecurityPoolCapitalAuction.sol';
 import { SecurityPoolCapitalBindings } from '../../libraries/bindings/SecurityPoolCapitalBindings.sol';
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
@@ -28,7 +29,7 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 /// @dev One live position contains all an owner's deposited principal and
 /// commitment. Retirement never leaves a sibling position with stale health.
 /// Index paths, not the number of owners or questions, bound work.
-contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction {
+contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction, SecurityPoolCapitalMigration {
 	using SafeERC20Ops for IERC20;
 	/// @notice Shared stateless reader, deployed once with this implementation.
 	SecurityPoolCapitalLens public immutable lens = new SecurityPoolCapitalLens();
@@ -50,19 +51,13 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction {
 		return DelegateCall.invoke(address(lifecycleDelegate()), operation);
 	}
 
-	function _requireInitialized() private view {
+	function _requireInitialized() internal view override {
 		require(address(commitmentIndex) != address(0), 'Capital not initialized');
 	}
 
 	modifier onlyDemandAccounting() {
 		_requireInitialized();
-		require(msg.sender == securityPool() || msg.sender == settlement() || msg.sender == forkAuthority(), 'Only demand accounting');
-		_;
-	}
-
-	modifier onlyForkAuthority() {
-		_requireInitialized();
-		require(msg.sender == securityPool() || msg.sender == forkAuthority(), 'Only fork authority');
+		require(msg.sender == settlement(), 'Only demand accounting');
 		_;
 	}
 
@@ -277,7 +272,8 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction {
 	/// @dev A purchase reserves its full cash before the book mints. Only an
 	/// increase consumes active capacity and requires a fresh price.
 	function setDemand(uint256 demand) external onlyDemandAccounting {
-		_prepareOpenOperation();
+		// Settlement already checkpointed the book and vested both schedules.
+		_requireOpen();
 		if (demand > demandAttoEth) {
 			_requireFresh();
 			require(demand <= commitmentIndex.eligibleActiveCommitment(conservativePrice), 'Healthy commitment insufficient');
@@ -319,25 +315,25 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction {
 		_checkpointAccounting();
 	}
 
-	/// @dev Settlement reserves cash and returns. Apply that income and release
-	/// demand here, then vest the two independent streams at the same old weights.
-	/// Imports have no live weights yet.
+	/// @dev The bound settlement has already reserved the book income. Apply
+	/// it at the same weights and in the same order as an owner checkpoint.
+	function checkpointFromSettlement(HoldingFeeCheckpoint calldata result) external onlySettlement nonReentrant {
+		require(!importing, 'Capital imports are not complete');
+		_applyCheckpoint(result);
+	}
+
 	function _checkpointAccounting() private {
 		if (importing || checkpointing) return;
 		checkpointing = true;
-		_checkpointHoldingFees();
-		// Purchase and resolution streams keep vesting through forks and price
-		// lapses. Current commitments earn at the last accepted price. Without
-		// an accepted price, all vested income goes to the burn queue.
-		_creditEarnings(feeStreams.checkpoint());
+		_applyCheckpoint(ICapitalSettlementAccounting(settlement()).checkpointCapitalFees(universeId()));
 		checkpointing = false;
 	}
 
-	/// @dev The only checkpoint call into settlement. A sealed book leaves
-	/// demand alone. An empty active book explicitly releases it to zero.
-	function _checkpointHoldingFees() private {
-		HoldingFeeCheckpoint memory result = ICapitalSettlementAccounting(settlement()).checkpointCapitalFees(universeId());
+	/// @dev Sealing stops holding fees and preserves demand. Both independent
+	/// schedules still vest through forks and price lapses at the old weights.
+	function _applyCheckpoint(HoldingFeeCheckpoint memory result) private {
 		if (result.active) _applySettlement(result.earnedFees, result.demand);
+		_creditEarnings(feeStreams.checkpoint());
 	}
 
 	/// @dev Queue unassignable income (unhealthy backing or no accepted price) for burning, never for future providers.
@@ -385,7 +381,9 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction {
 
 	function _fundFees(uint8 kind, uint256 cash) private {
 		require(!importing, 'Capital imports are not complete');
-		_checkpointAccounting();
+		// Settlement has applied the book snapshot. Only the two independent
+		// vesting schedules must be current before starting a new stream.
+		_creditEarnings(feeStreams.checkpoint());
 		feeStreams.addStream(kind, cash);
 	}
 
@@ -494,24 +492,6 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction {
 		_checkpointAccounting();
 		(backingAttoRep, commitmentAttoEth) = commitmentIndex.totals();
 		frozen = true;
-	}
-
-	/// @notice Fork choices preserve exact owner principal and retirement intent.
-	function exportChoice(address owner) external onlyForkAuthority returns (ChoicePosition memory choice, uint256 target) {
-		return
-			abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.exportChoice, (owner))), (ChoicePosition, uint256));
-	}
-
-	function beginForkImport() external onlyForkAuthority {
-		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.beginForkImport, ()));
-	}
-
-	function importChoice(address owner, ChoicePosition calldata position, uint256 target) external onlyForkAuthority {
-		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.importChoice, (owner, position, target)));
-	}
-
-	function finishForkImport(uint256 fundedDemand) external onlyForkAuthority {
-		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.finishForkImport, (fundedDemand)));
 	}
 
 	/// @notice Send the frozen pledged backing to the fork coordinator, which migrates it once.

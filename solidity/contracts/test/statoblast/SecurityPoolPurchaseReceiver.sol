@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { QuestionSnapshot } from '../../statoblast/interfaces/IQuestionLedger.sol';
+
 import { IERC1155Receiver } from '../../statoblast/interfaces/IERC1155Receiver.sol';
 import { QuestionLedger } from '../../statoblast/questions/QuestionLedger.sol';
 import { SecurityPoolSettlement } from '../../statoblast/securityPool/settlement/SecurityPoolSettlement.sol';
@@ -31,7 +33,7 @@ contract SecurityPoolPurchaseReceiver is IERC1155Receiver {
 		observedFeeBudget = streams.outstandingEth(0);
 		QuestionLedger pool = QuestionLedger(payable(operator));
 		SecurityPoolSettlement settlement = pool.securityPool().settlement();
-		SecurityPoolSettlement.QuestionSnapshot memory snapshot = settlement.snapshotQuestion(operator);
+		QuestionSnapshot memory snapshot = settlement.snapshotQuestion(operator);
 		(uint256 activeCash, , , , , ) = settlement.ledger().totals(settlement.bookIds(pool.universeId()));
 		require(pool.shareTokenSupplyAttoShares() == snapshot.outcomeSupplyAttoShares, 'Purchase supply incomplete');
 		require(pool.settlementCollateralAttoEth() == snapshot.questionCash, 'Purchase collateral incomplete');

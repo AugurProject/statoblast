@@ -50,7 +50,8 @@ function runtimeWithImmutables(artifact: { evm: { deployedBytecode: { object: st
 function moduleRuntimeCode(module: (typeof securityPoolModuleDeployments)[number], addresses: ReturnType<typeof getInfraContractAddresses>) {
 	const address = addresses[module.id]
 	switch (module.id) {
-		// The capital implementation creates the shared stateless lens at its first CREATE.
+		// Each implementation creates its shared read-only contract at nonce one.
+		case 'securityPoolSettlementImplementation':
 		case 'securityPoolCapitalLedgerImplementation':
 			return runtimeWithImmutables(module.artifact, [getCreateAddress({ from: address, nonce: 1n })])
 		// Capital delegates pin their own address to reject direct (non-delegate) calls.

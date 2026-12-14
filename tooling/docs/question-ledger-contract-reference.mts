@@ -1,6 +1,6 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const questionLedgerContractReference: ContractReference = {
-	compiledAbiFingerprint: 'c69a65779b87f41a217ebd0c0550536b5361ce968d2b228bdccc730fd21ffa50',
+	compiledAbiFingerprint: 'b666f7e8c11d2aecd8e7cf682730d2a6018273f4fb693e42ef8b83366ab488e7',
 	name: 'QuestionLedger',
 	interactionNotes: 'See the [security pool module boundaries](./contract-inventory.html#security-pool-boundary) for capital, settlement, and reporter custody.',
 	purpose: 'Question ledger for one shared security pool, question and universe. Shares and reporting are question-specific; provider capital, settlement cash and fees are accounted centrally.',
@@ -147,9 +147,9 @@ export const questionLedgerContractReference: ContractReference = {
 			signals: 'Relevant share, reporting or central accounting events; no standalone vault accounting.',
 		},
 		{
-			call: '`applyCompleteSetMint(cash, minted, supply, collateral, timestamp)`',
+			call: '`applyCompleteSetMint(cash, minted, snapshot)`',
 			caller: 'The bound settlement module',
-			effect: 'Applies the funded complete-set mint’s final supply, collateral and settlement-time snapshot and emits the complete-set mint accounting events.',
+			effect: 'Records the funded mint’s final `outcomeSupplyAttoShares`, `questionCash` and `poolTime` from the `QuestionSnapshot` tuple.',
 			declarations: [{ name: 'applyCompleteSetMint' }],
 			preconditions: 'Operational unforked universe, reporting not started, question not ended and no inherited fork outcome. Settlement has updated backing and refreshed holding fees.',
 			signals: 'CompleteSetCreated and QuestionAccountingCheckpoint.',

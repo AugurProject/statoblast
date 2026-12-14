@@ -35,7 +35,7 @@ interface ISecurityPoolReporterIdentity {
 /// @dev Transaction map. The root admits questions and binds modules. A "pool"
 /// parameter of type IQuestionLedger identifies one question in one universe.
 ///
-/// Purchase: createCompleteSet -> Settlement.mintCompleteSets -> prepareCompleteSetMint.
+/// Purchase: createCompleteSet -> admission -> Settlement.mintCompleteSets.
 /// Settlement collects cash, sends the purchase fee to capital, reserves demand,
 /// books the claim and refreshes the fee stream. The question ledger updates its
 /// local supply before mintCompleteSetShares can invoke a receiver.
@@ -108,7 +108,7 @@ contract SecurityPool is ISecurityPool {
 	ISecurityPoolForkCoordinator public forkController;
 	mapping(uint248 => SecurityPoolCapitalLedger) public capitalLedger;
 	uint256[] private questions;
-	bool private entered;
+	bool public purchaseActive;
 
 	event QuestionRegistered(uint256 indexed questionId, IQuestionLedger indexed pool);
 	event CompleteSetsFunded(uint248 indexed universeId, uint256 indexed questionId, address indexed recipient, uint256 cashAttoEth, uint256 shares, uint256 purchaseFeeAttoEth);
@@ -245,15 +245,10 @@ contract SecurityPool is ISecurityPool {
 	}
 
 	modifier nonReentrant() {
-		require(!entered, 'Security pool operation active');
-		entered = true;
+		require(!purchaseActive, 'Security pool operation active');
+		purchaseActive = true;
 		_;
-		entered = false;
-	}
-
-	modifier onlySettlement() {
-		require(msg.sender == address(settlement), 'Only security pool settlement');
-		_;
+		purchaseActive = false;
 	}
 
 	modifier onlyForkController() {
@@ -347,16 +342,18 @@ contract SecurityPool is ISecurityPool {
 	}
 
 	/// @notice Spend `mintAttoEth` raw collateral units plus at most `maximumFee`.
-	/// @dev Settlement calls prepareCompleteSetMint back under this entry's lock.
-	/// It collects funds and updates the book and capital before delivering shares.
+	/// @dev Hold the purchase lock across admission, registration and delivery.
+	/// A redemption cannot enter during preparation, or vice versa.
 	function createCompleteSet(uint248 universeId, uint256 questionId, uint256 mintAttoEth, address recipient, uint256 minimumShares, uint256 maximumFee) external nonReentrant returns (uint256) {
-		(uint256 minted, uint256 fee) = settlement.mintCompleteSets(msg.sender, universeId, questionId, mintAttoEth, recipient, minimumShares, maximumFee);
+		require(!settlement.operationEntered(), 'Settlement operation active');
+		require(mintAttoEth != 0, 'Purchase amount zero');
+		IQuestionLedger ledger = _prepareCompleteSetMint(universeId, questionId);
+		(uint256 minted, uint256 fee) = settlement.mintCompleteSets(msg.sender, ledger, mintAttoEth, recipient, minimumShares, maximumFee);
 		emit CompleteSetsFunded(universeId, questionId, recipient, mintAttoEth, minted, fee);
 		return minted;
 	}
 
-	/// @dev The settlement-only callback admits the question before any funds move.
-	function prepareCompleteSetMint(uint248 universeId, uint256 questionId) external onlySettlement returns (IQuestionLedger pool) {
+	function _prepareCompleteSetMint(uint248 universeId, uint256 questionId) private returns (IQuestionLedger pool) {
 		forkController.ensureReady(universeId);
 		bool origin = universeId == originUniverseId();
 		if (!origin) _requireAdmitted(questionId);
