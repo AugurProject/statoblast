@@ -14,6 +14,19 @@ SPEC.loader.exec_module(MODULE)
 
 
 class CurrentGeneratedAuditTests(unittest.TestCase):
+    def test_public_success_trace_audit(self):
+        names = {'rounded', 'maximum', 'suffix', 'appendRun', 'pop', 'publicEight',
+                 'recorded', 'zeroImmutable', 'publicTraces'}
+        self.assertEqual(MODULE.ROOTS.get('Inv48Success'), names)
+        output = '\n'.join(
+            f"'Inv48.Success.{name}' depends on axioms: [propext, Classical.choice, Quot.sound]"
+            for name in sorted(names))
+        MODULE.audit('Inv48Success', output)
+        for invalid in [output.replace('Quot.sound', 'Lean.ofReduceBool'), output + '\n' + output,
+                        output.replace('Success.publicTraces', 'Success.other')]:
+            with self.assertRaises(ValueError):
+                MODULE.audit('Inv48Success', invalid)
+
     def test_public_checkpoint_environments(self):
         names = {'observe', 'echo', 'afterCode', 'collateral', 'repSeed',
                  'finalCode', 'middleCode', 'pair', 'rollback'}
