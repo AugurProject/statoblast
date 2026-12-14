@@ -418,11 +418,17 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		// A cut that alone repairs the position leaves nothing to take over.
 		if (cured.removed != 0 && (source.commitment == 0 || source.maxHealthyPrice >= repairPrice))
 			return (cured, source, 0, 0, 0);
-		uint256 vestedPenalty = Math.mulDiv(source.rep + penaltyPaid, Math.min(elapsed, LIQUIDATION_AUCTION_DURATION), LIQUIDATION_AUCTION_DURATION);
-		uint256 availableTakeoverReward = vestedPenalty > penaltyPaid ? vestedPenalty - penaltyPaid : 0;
+		uint256 availableTakeoverReward = _unpaidPenalty(source.rep, penaltyPaid, elapsed);
 		TakeoverTerms memory terms = TakeoverTerms({minimumCommitment: minimumCommitment, multiplier: multiplier, liquidationPrice: price, repairPrice: repairPrice});
 		(commitment, takeoverReward, debit) = quoteTakeover(source.rep, source.commitment, requested, availableTakeoverReward, terms);
 		liquidationPenalties[id] = LiquidationPenalty(observationTimes[observation], penaltyPaid + takeoverReward);
+	}
+
+	/// @dev Restore earlier payouts to the penalty basis before applying elapsed
+	/// time. Repeated takeovers can collect only the unpaid part of that total.
+	function _unpaidPenalty(uint256 remainingRep, uint256 paid, uint256 elapsed) private pure returns (uint256) {
+		uint256 vested = Math.mulDiv(remainingRep + paid, Math.min(elapsed, LIQUIDATION_AUCTION_DURATION), LIQUIDATION_AUCTION_DURATION);
+		return vested > paid ? vested - paid : 0;
 	}
 
 	/// @notice Returns required backing in attoREP for a commitment in raw collateral token units.
@@ -579,8 +585,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			releasedRep = leaf.rep;
 			position.retiredRepClaimed = true;
 		}
-		ethFees = leaf.ethFees;
-		leaf.ethFees = 0;
+		ethFees = leaf.collateralFees;
+		leaf.collateralFees = 0;
 		if (!leaf.retired) commitment = leaf.commitment;
 	}
 
@@ -592,8 +598,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		account.batch = position.batch;
 		account.maxHealthyPrice = leaf.price;
 		account.remainingCommitment = leaf.retainedCommitment;
-		(bool retired, uint256 ethFees) = _preview(position.node);
-		account.ethFees = ethFees;
+		(bool retired, uint256 collateralFees) = _preview(position.node);
+		account.ethFees = collateralFees;
 		if (retired) {
 			if (!position.retiredRepClaimed) account.releasedRep = leaf.rep;
 		} else {
@@ -609,7 +615,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		require(lastPositionId != type(uint96).max, 'Commitment IDs exhausted');
 		id = ++lastPositionId;
 		uint256 node = ++lastNode;
-		nodes[node] = Node({parent: 0, left: 0, right: 0, rep: rep, commitment: commitment, ethFees: 0, price: price, maximumPrice: price, positionId: id, height: 0, retired: false, healthEpoch: 0, retainedCommitment: remainingCommitment});
+		nodes[node] = Node({parent: 0, left: 0, right: 0, rep: rep, commitment: commitment, collateralFees: 0, price: price, maximumPrice: price, positionId: id, height: 0, retired: false, healthEpoch: 0, retainedCommitment: remainingCommitment});
 		positions[id] = Position({owner: owner, batch: batch, node: node, retiredRepClaimed: false, healthyMutationEpoch: healthObservationEpoch});
 		_insert(batch, node);
 		if (batch != 0) {

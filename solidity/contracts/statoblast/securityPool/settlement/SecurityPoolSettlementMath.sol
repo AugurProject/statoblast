@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { SecurityPoolSettlementState as State } from './SecurityPoolSettlementState.sol';
+import { SecurityPoolSettlementState as State, ClaimUnits } from './SecurityPoolSettlementState.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
 /// @dev Claim weights trade at the book's net cash per unit; rounding dust joins the fee carry.
@@ -47,26 +47,31 @@ library SecurityPoolSettlementMath {
 
 	/// @dev Newly minted principal-unit weight, not total principal or raw cash.
 	/// Existing questions round the proportional increment up; the first mint uses addedUnits.
-	function principal(uint256 previous, uint256 supply, uint256 shares, uint256 addedUnits) internal pure returns (uint256) {
-		return supply == 0 ? addedUnits : Math.mulDiv(previous, shares, supply, Math.Rounding.Ceil);
+	function _principalIncrement(ClaimUnits previous, uint256 supply, uint256 shares, ClaimUnits added) private pure returns (ClaimUnits) {
+		return
+			supply == 0
+				? added
+				: ClaimUnits.wrap(Math.mulDiv(ClaimUnits.unwrap(previous), shares, supply, Math.Rounding.Ceil));
 	}
 
 	/// @dev Mutate the in-memory claim only. The book carries dust after recording the deposit.
-	function applyMint(State.Question memory state, uint256 outcomeShares, uint256 creditedUnits) internal pure {
-		state.feePrincipalAttoEth += principal(state.feePrincipalAttoEth, state.outcomeSupplyAttoShares, outcomeShares, creditedUnits);
-		require(state.feePrincipalAttoEth < LIMIT, 'Principal above precision bound');
+	function applyMint(State.WeightedQuestion memory state, uint256 outcomeShares, uint256 creditedUnits) internal pure {
+		ClaimUnits added = _principalIncrement(state.principal, state.outcomeSupplyAttoShares, outcomeShares, ClaimUnits.wrap(creditedUnits));
+		uint256 principal = ClaimUnits.unwrap(state.principal) + ClaimUnits.unwrap(added);
+		require(principal < LIMIT, 'Principal above precision bound');
+		state.principal = ClaimUnits.wrap(principal);
 		state.units += creditedUnits;
 		state.outcomeSupplyAttoShares += outcomeShares;
 	}
 
 	/// @dev Both ratios use the original supply. Principal rounds up and the fee rate rounds down.
-	function applyRedemption(State.Question memory state, uint256 outcomeShares, uint256 unitsBurned) internal pure {
+	function applyRedemption(State.WeightedQuestion memory state, uint256 outcomeShares, uint256 unitsBurned) internal pure {
 		state.units -= unitsBurned;
 		uint256 supply = state.outcomeSupplyAttoShares;
 		uint256 remainingShares = supply - outcomeShares;
-		state.feePrincipalAttoEth = Math.mulDiv(state.feePrincipalAttoEth, remainingShares, supply, Math.Rounding.Ceil);
-		if (state.feeRateAttoEthPerSecond != 0)
-			state.feeRateAttoEthPerSecond = Math.mulDiv(state.feeRateAttoEthPerSecond, remainingShares, supply);
+		state.principal = ClaimUnits.wrap(Math.mulDiv(ClaimUnits.unwrap(state.principal), remainingShares, supply, Math.Rounding.Ceil));
+		if (state.unitsPerSecond != 0)
+			state.unitsPerSecond = Math.mulDiv(state.unitsPerSecond, remainingShares, supply);
 		state.outcomeSupplyAttoShares = remainingShares;
 	}
 
@@ -92,35 +97,34 @@ library SecurityPoolSettlementMath {
 		return Math.ceilDiv(units, SCALE);
 	}
 
-	// Only these three fields change dimensions at the public question() boundary.
-	struct ClaimWeights {
-		uint256 units;
-		uint256 principal;
-		uint256 ratePerSecond;
+	/// @dev Build a detached result. Only these two projections know the ABI
+	/// names for principal and rate. The book never consumes either projection.
+	function weightView(State.WeightedQuestion memory weights) internal pure returns (State.Question memory result) {
+		result.units = weights.units;
+		result.outcomeSupplyAttoShares = weights.outcomeSupplyAttoShares;
+		result.finalAfter = weights.finalAfter;
+		result.resolutionFeeCharged = weights.resolutionFeeCharged;
+		result.feeRateAttoEthPerSecond = weights.unitsPerSecond;
+		result.feeStart = weights.feeStart;
+		result.feeEnd = weights.feeEnd;
+		result.feePrincipalAttoEth = ClaimUnits.unwrap(weights.principal);
 	}
 
-	/// @dev Construct a fresh ABI result. The book keeps the original scaled
-	/// weights even when the caller holds another reference to the same question.
-	function cashView(State.Question memory stored, uint256 scaledNetCash, uint256 totalWeight) internal pure returns (State.Question memory result) {
-		ClaimWeights memory weights = ClaimWeights(stored.units, stored.feePrincipalAttoEth, stored.feeRateAttoEthPerSecond);
+	function cashView(State.WeightedQuestion memory weights, uint256 scaledNetCash, uint256 totalWeight) internal pure returns (State.Question memory result) {
+		result = weightView(weights);
 		result.units = wholeUnits(weights.units);
-		result.feePrincipalAttoEth = rawValue(weights.principal, scaledNetCash, totalWeight, Math.Rounding.Ceil);
+		result.feePrincipalAttoEth = rawValue(ClaimUnits.unwrap(weights.principal), scaledNetCash, totalWeight, Math.Rounding.Ceil);
 		// The displayed rate retains SCALE precision and rounds down.
-		result.feeRateAttoEthPerSecond = scaledValue(weights.ratePerSecond, scaledNetCash, totalWeight);
-		result.outcomeSupplyAttoShares = stored.outcomeSupplyAttoShares;
-		result.finalAfter = stored.finalAfter;
-		result.resolutionFeeCharged = stored.resolutionFeeCharged;
-		result.feeStart = stored.feeStart;
-		result.feeEnd = stored.feeEnd;
+		result.feeRateAttoEthPerSecond = scaledValue(weights.unitsPerSecond, scaledNetCash, totalWeight);
 	}
 
-	function quoteRedemption(uint256 cash, uint256 units, uint256 remainder, State.Question memory state, uint256 outcomeShares, bool mature) internal pure returns (uint256 cashAttoEth, uint256 unitsBurned) {
+	function quoteRedemption(uint256 cash, uint256 units, uint256 remainder, State.WeightedQuestion memory state, uint256 outcomeShares, bool mature) internal pure returns (uint256 payout, uint256 unitsBurned) {
 		uint256 burned = redemptionUnits(state, outcomeShares);
 		if (burned == 0) return (0, 0);
 		return (_redemptionCash(cash, units, remainder, state.units, burned, mature), wholeUnits(burned));
 	}
 
-	function redemptionUnits(State.Question memory state, uint256 outcomeShares) internal pure returns (uint256) {
+	function redemptionUnits(State.WeightedQuestion memory state, uint256 outcomeShares) internal pure returns (uint256) {
 		// Losing outcome tokens may remain after every payable claim is burned.
 		if (state.outcomeSupplyAttoShares == 0) return 0;
 		require(outcomeShares <= state.outcomeSupplyAttoShares, 'Invalid outcome burn');
@@ -153,9 +157,10 @@ library SecurityPoolSettlementMath {
 
 	/// @dev An empty book starts at par. Otherwise price the added weight
 	/// at the existing net cash index, rounded up to raw collateral units.
-	function quoteMintPrincipal(State.Question memory state, uint256 shares, uint256 creditedUnits, uint256 cash, uint256 bookCash, uint256 bookUnits, uint256 remainder) internal pure returns (uint256) {
-		uint256 increment = principal(state.feePrincipalAttoEth, state.outcomeSupplyAttoShares, shares, creditedUnits);
-		require(state.feePrincipalAttoEth + increment < LIMIT, 'Settlement principal too large');
+	function quoteMintPrincipal(State.WeightedQuestion memory state, uint256 shares, uint256 creditedUnits, uint256 cash, uint256 bookCash, uint256 bookUnits, uint256 remainder) internal pure returns (uint256) {
+		ClaimUnits added = _principalIncrement(state.principal, state.outcomeSupplyAttoShares, shares, ClaimUnits.wrap(creditedUnits));
+		uint256 increment = ClaimUnits.unwrap(added);
+		require(ClaimUnits.unwrap(state.principal) + increment < LIMIT, 'Settlement principal too large');
 		if (bookUnits == 0) return cash;
 		return rawValue(increment, netCash(bookCash, remainder), bookUnits, Math.Rounding.Ceil);
 	}

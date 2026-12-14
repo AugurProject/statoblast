@@ -6,6 +6,9 @@ import { SecurityPoolPersistentMap } from '../commitments/SecurityPoolPersistent
 import { SecurityPoolMaturityMap } from '../commitments/SecurityPoolMaturityMap.sol';
 import { SecurityPoolFrozenHistory } from '../commitments/SecurityPoolFrozenHistory.sol';
 
+/// @dev A weight in the book's claim basket. Its cash value depends on the book index.
+type ClaimUnits is uint256;
+
 /// @dev Shared settlement types and storage; accounting behavior remains in the book.
 abstract contract SecurityPoolSettlementState {
 	using SecurityPoolFrozenHistory for SecurityPoolFrozenHistory.Store;
@@ -39,10 +42,26 @@ abstract contract SecurityPoolSettlementState {
 		uint256 finalizedUnitsPrefix;
 	}
 
-	// units are cash-allocation weights, not outcome shares; feeStart/feeEnd are native time.
-	// Principal and rates are claim-unit weights internally; question() converts them to cash.
-	// finalAfter is security pool time and remains independent of the native fee deadline.
-	// resolutionFeeCharged records the one resolution fee; child books inherit it with the question.
+	// Only this record can enter book mutations. Both principal and rate are
+	// claim weights. No collateral conversion takes place on a storage write.
+	struct WeightedQuestion {
+		uint256 units;
+		uint256 outcomeSupplyAttoShares;
+		uint48 finalAfter;
+		bool resolutionFeeCharged;
+		uint256 unitsPerSecond;
+		uint48 feeStart;
+		uint48 feeEnd;
+		ClaimUnits principal;
+	}
+
+	// Read-only ABI tuple. Neither view can be written back as a WeightedQuestion.
+	// Field                    Storage / scaledQuestion     question() via cashView
+	// units                    claim weight                ceil(weight / 1e9)
+	// feePrincipalAttoEth      principal weight            raw collateral, rounded up
+	// feeRateAttoEthPerSecond  weight per second           raw collateral * 1e9/s, rounded down
+	// Supply stays in attoShares in both views. feeStart and feeEnd use native time.
+	// finalAfter uses pool time. Children inherit the one-time resolution fee flag.
 	struct Question {
 		uint256 units;
 		uint256 outcomeSupplyAttoShares;
@@ -74,7 +93,7 @@ abstract contract SecurityPoolSettlementState {
 	mapping(uint64 => Book) public books;
 	mapping(uint64 => FrozenBook) public frozenBooks;
 	struct StoredQuestionState {
-		Question question;
+		WeightedQuestion question;
 		uint64 frozenBookId;
 	}
 	mapping(uint64 => StoredQuestionState) internal questionStates;

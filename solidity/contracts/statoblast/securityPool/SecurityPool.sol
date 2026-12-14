@@ -32,10 +32,34 @@ interface ISecurityPoolReporterIdentity {
 }
 
 /// @notice Coordinates question admission, pricing and the pool's per-universe modules.
-/// @dev Capital holds underwriting REP and the index tracks each owner's commitment.
-/// Settlement holds collateral and its book prices question claims. Reporter REP stays
-/// in a separate ledger. The fork coordinator freezes these ledgers before migration
-/// and uses a repair auction when a child needs additional collateral.
+/// @dev Transaction map. The root admits questions and binds modules. A "pool"
+/// parameter of type IQuestionLedger identifies one question in one universe.
+///
+/// Purchase: createCompleteSet -> Settlement.mintCompleteSets -> prepareCompleteSetMint.
+/// Settlement collects cash, sends the purchase fee to capital, reserves demand,
+/// books the claim and refreshes the fee stream. The question ledger updates its
+/// local supply before mintCompleteSetShares can invoke a receiver.
+///
+/// Redemption: QuestionLedger burns sets or winners -> Settlement.redeemQuestionSettlement
+/// -> Book.redeem. Settlement pays the holder and reconciles demand. The question
+/// ledger checks minimum cash and refreshes the stream. Failure rolls back the burn.
+///
+/// Checkpoint: CapitalLedger -> Settlement.checkpointCapitalFees -> Book.
+/// Settlement reserves fee cash under custodyLock. After unlocking it credits
+/// capital at the old weights, then syncs demand. Capital vests its two schedules
+/// before changing positions. Only withdrawCapitalFees moves reserved cash to capital.
+///
+/// Takeover: CapitalLedger checkpoints -> LifecycleDelegate runs in ledger storage
+/// -> CommitmentIndex cures the source. If risk remains, the delegate checks bounds,
+/// moves commitment and reconciles REP. The index never has token custody.
+///
+/// Fork: ForkCoordinator freezes capital, settlement and reporters. A choice imports
+/// a position, not tokens. Starting a child splits REP and auctions or burns excess.
+/// Activation funds the child book and finishes capital imports before marking it ready.
+///
+/// Cash, demand and commitments are raw token amounts even where ABI names say
+/// AttoEth. Priority fees use attoETH per gas. REP uses attoREP and share supply uses attoShares.
+/// For the difference between cash and claim weights see SecurityPoolSettlementState.
 contract SecurityPool is ISecurityPool {
 	using SafeERC20Ops for IERC20;
 	using SecurityPoolBindings for SecurityPoolBindings.Field;
@@ -289,7 +313,7 @@ contract SecurityPool is ISecurityPool {
 		require(zoltar.getForkTime(origin) == 0, 'Origin universe forked');
 		pool = factory.deploySecurityPoolQuestionLedger(origin, questionId);
 		questions.push(questionId);
-		_registerPool(pool, origin, questionId);
+		_registerQuestionLedger(pool, origin, questionId);
 		emit QuestionRegistered(questionId, pool);
 	}
 
@@ -297,11 +321,11 @@ contract SecurityPool is ISecurityPool {
 		require(questionAdmissionPolicy().isQuestionAllowed(address(this), originUniverseId(), questionId), 'Question rejected by admission policy');
 	}
 
-	/// @dev `pool` is the unregistered canonical ledger of `questionId` in `universeId`, created in this
+	/// @dev `questionLedger` is the unregistered canonical ledger of `questionId` in `universeId`, created in this
 	/// transaction. Settlement registers it before its first synchronization.
-	function _registerPool(IQuestionLedger pool, uint248 universeId, uint256 questionId) private {
-		settlement.registerQuestion(address(pool), universeId, questionId);
-		pool.initializeSettlement();
+	function _registerQuestionLedger(IQuestionLedger questionLedger, uint248 universeId, uint256 questionId) private {
+		settlement.registerQuestion(address(questionLedger), universeId, questionId);
+		questionLedger.initializeSettlement();
 	}
 
 	function registerChildQuestionLedger(IQuestionLedger pool) external {
@@ -309,25 +333,29 @@ contract SecurityPool is ISecurityPool {
 		forkController.ensureReady(universeId);
 		uint256 questionId = pool.questionId();
 		require(address(getQuestionLedger(questionId, universeId)) == address(pool), 'Pool is not canonical');
-		if (!_isRegistered(address(pool))) _registerPool(pool, universeId, questionId);
+		if (!_isRegistered(address(pool))) _registerQuestionLedger(pool, universeId, questionId);
 	}
 
-	/// @dev Settlement's question registry holds exactly the ledgers `_registerPool` registered.
-	function _isRegistered(address pool) private view returns (bool registered) {
-		(, , registered) = settlement.questions(pool);
+	/// @dev Settlement's question registry holds exactly the ledgers `_registerQuestionLedger` registered.
+	function _isRegistered(address questionLedger) private view returns (bool registered) {
+		(, , registered) = settlement.questions(questionLedger);
 	}
 
-	function _pool(address caller) private view returns (IQuestionLedger pool) {
+	function _registeredQuestionLedger(address caller) private view returns (IQuestionLedger) {
 		require(_isRegistered(caller), 'Unknown question callback');
 		return IQuestionLedger(payable(caller));
 	}
 
+	/// @notice Spend `mintAttoEth` raw collateral units plus at most `maximumFee`.
+	/// @dev Settlement calls prepareCompleteSetMint back under this entry's lock.
+	/// It collects funds and updates the book and capital before delivering shares.
 	function createCompleteSet(uint248 universeId, uint256 questionId, uint256 mintAttoEth, address recipient, uint256 minimumShares, uint256 maximumFee) external nonReentrant returns (uint256) {
 		(uint256 minted, uint256 fee) = settlement.mintCompleteSets(msg.sender, universeId, questionId, mintAttoEth, recipient, minimumShares, maximumFee);
 		emit CompleteSetsFunded(universeId, questionId, recipient, mintAttoEth, minted, fee);
 		return minted;
 	}
 
+	/// @dev The settlement-only callback admits the question before any funds move.
 	function prepareCompleteSetMint(uint248 universeId, uint256 questionId) external onlySettlement returns (IQuestionLedger pool) {
 		forkController.ensureReady(universeId);
 		bool origin = universeId == originUniverseId();
@@ -338,27 +366,27 @@ contract SecurityPool is ISecurityPool {
 
 	function registerReporterGame(address game) external {
 		ISecurityPoolReporterIdentity identity = ISecurityPoolReporterIdentity(game);
-		IQuestionLedger pool = identity.questionLedger();
-		_pool(address(pool));
-		require(address(pool.escalationGame()) == game, 'Reporter game is not canonical');
-		reporters.registerGame(pool.universeId(), pool.questionId(), game);
+		IQuestionLedger questionLedger = identity.questionLedger();
+		_registeredQuestionLedger(address(questionLedger));
+		require(address(questionLedger.escalationGame()) == game, 'Reporter game is not canonical');
+		reporters.registerGame(questionLedger.universeId(), questionLedger.questionId(), game);
 	}
 
 	function onQuestionFinalityChanged(uint48 finalAfter) external {
-		IQuestionLedger pool = ISecurityPoolReporterIdentity(msg.sender).questionLedger();
-		_pool(address(pool));
-		require(address(pool.escalationGame()) == msg.sender, 'Finality caller is not canonical');
-		settlement.onQuestionFinalityChanged(pool, finalAfter);
+		IQuestionLedger questionLedger = ISecurityPoolReporterIdentity(msg.sender).questionLedger();
+		_registeredQuestionLedger(address(questionLedger));
+		require(address(questionLedger.escalationGame()) == msg.sender, 'Finality caller is not canonical');
+		settlement.onQuestionFinalityChanged(questionLedger, finalAfter);
 	}
 
 	function freezeForFork() external {
-		IQuestionLedger pool = _pool(msg.sender);
-		forkController.freeze(pool.universeId());
+		IQuestionLedger questionLedger = _registeredQuestionLedger(msg.sender);
+		forkController.freeze(questionLedger.universeId());
 	}
 
 	/// @dev `payer` funds any fork admission shortfall; only the canonical forker supplies it, as its own caller.
 	function forkWithReporterQuestion(IQuestionLedger pool, address payer) external {
-		_pool(address(pool));
+		_registeredQuestionLedger(address(pool));
 		require(msg.sender == pool.questionForker(), 'Only canonical native forker');
 		require(pool.escalationGame().canTriggerOwnFork(), 'Reporter game cannot fork');
 		uint248 universeId = pool.universeId();
@@ -380,7 +408,9 @@ contract SecurityPool is ISecurityPool {
 		config.settlement = address(settlement);
 		config.forkAuthority = address(forkController);
 		capital = SecurityPoolCapitalLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(config)));
-		capital.initialize(SecurityPoolCommitmentIndex(SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(address(capital)))), ICapitalFeeStreams(SecurityPoolBoundClones.create(feeStreamsImplementation, abi.encode(address(capital), purchaseFeePeriod(), resolutionFeePeriod()))));
+		SecurityPoolCommitmentIndex index = SecurityPoolCommitmentIndex(SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(address(capital))));
+		ICapitalFeeStreams streams = ICapitalFeeStreams(SecurityPoolBoundClones.create(feeStreamsImplementation, abi.encode(address(capital), purchaseFeePeriod(), resolutionFeePeriod())));
+		capital.initialize(index, streams);
 		capitalLedger[universeId] = capital;
 		emit UniversePrepared(universeId, address(capital));
 	}

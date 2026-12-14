@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import { encodeAbiParameters, parseAbiParameters, keccak256, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
+	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
+	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
+	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
+	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streamsArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as questionArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
@@ -69,6 +73,34 @@ describe('Statoblast: production security pool module deployment', () => {
 		expect(await Promise.all(getters.map(functionName => client.readContract({ abi: questionArtifact.abi, address: questionLedger, functionName })))).toEqual([...expected])
 	})
 
+	test('each accounting module resolves its own authority and economic bindings', async () => {
+		const client = fixture.owner()
+		const root = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
+		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
+		const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ ...root, functionName: 'settlement' }) }
+		const book = { abi: bookArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'ledger' }) }
+		const reporters = { abi: reporterArtifact.abi, address: await client.readContract({ ...root, functionName: 'reporters' }) }
+		const forks = { abi: forkArtifact.abi, address: await client.readContract({ ...root, functionName: 'forkController' }) }
+		const index = { abi: indexArtifact.abi, address: await client.readContract({ ...capital, functionName: 'commitmentIndex' }) }
+		const streams = { abi: streamsArtifact.abi, address: await client.readContract({ ...capital, functionName: 'feeStreams' }) }
+
+		// Only settlement writes the book. The other securityPool getters identify the root.
+		expect(await client.readContract({ ...book, functionName: 'securityPool' })).toBe(settlement.address)
+		expect(await client.readContract({ ...settlement, functionName: 'securityPool' })).toBe(root.address)
+		expect(await client.readContract({ ...reporters, functionName: 'securityPool' })).toBe(root.address)
+		expect(await client.readContract({ ...forks, functionName: 'securityPool' })).toBe(root.address)
+		expect(await client.readContract({ ...index, functionName: 'capitalLedger' })).toBe(capital.address)
+		expect(await client.readContract({ ...streams, functionName: 'capitalLedger' })).toBe(capital.address)
+
+		expect(await client.readContract({ ...reporters, functionName: 'zoltar' })).toBe(getZoltarAddress())
+		expect(await client.readContract({ ...forks, functionName: 'zoltar' })).toBe(getZoltarAddress())
+		expect(await client.readContract({ ...forks, functionName: 'originUniverseId' })).toBe(fixture.base.genesisUniverse)
+		expect(await client.readContract({ ...settlement, functionName: 'collateralToken' })).toBe(await client.readContract({ ...root, functionName: 'collateralToken' }))
+		expect(await client.readContract({ ...book, functionName: 'minimumOutcomeExchangeRate' })).toBe(await client.readContract({ ...root, functionName: 'minimumOutcomeRate' }))
+		expect(await client.readContract({ ...streams, functionName: 'rewardDuration', args: [0] })).toBe(await client.readContract({ ...root, functionName: 'purchaseFeePeriod' }))
+		expect(await client.readContract({ ...streams, functionName: 'rewardDuration', args: [1] })).toBe(await client.readContract({ ...root, functionName: 'resolutionFeePeriod' }))
+	})
+
 	test('capital clone bindings retain the exact nine-word wire layout and getters', async () => {
 		const client = fixture.owner()
 		const infrastructure = getInfraContractAddresses()
@@ -78,9 +110,6 @@ describe('Statoblast: production security pool module deployment', () => {
 		const multiplier = await client.readContract({ ...pool, functionName: 'statoblastSecurityMultiplierBps' })
 		const minimum = await client.readContract({ ...pool, functionName: 'minimumCommitmentAttoEth' })
 		const settlement = await client.readContract({ ...pool, functionName: 'settlement' })
-		const book = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
-		expect(await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'securityPool' })).toBe(settlement)
-		expect(await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'securityPool' })).toBe(fixture.securityPool)
 		const forks = await client.readContract({ ...pool, functionName: 'forkController' })
 		const expected = [fixture.base.genesisUniverse, rep, fixture.securityPool, getZoltarAddress(), multiplier, minimum, infrastructure.securityPoolCapitalLifecycleDelegate, settlement, forks] as const
 		const code = await client.getCode({ address: fixture.capitalLedger })

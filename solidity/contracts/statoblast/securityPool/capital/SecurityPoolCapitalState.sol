@@ -177,11 +177,11 @@ abstract contract SecurityPoolCapitalState {
 		Owner storage account = owners[owner].account;
 		uint96 id = account.positionId;
 		if (id == 0) return;
-		(uint256 rep, uint256 ethFees, uint256 commitment) = commitmentIndex.claim(id);
+		(uint256 rep, uint256 collateralFees, uint256 commitment) = commitmentIndex.claim(id);
 		account.freeAttoRep += rep;
 		totalFreeAttoRep += rep;
 		retirementCashAttoRep -= rep;
-		account.feesAttoEth += ethFees;
+		account.feesAttoEth += collateralFees;
 		if (commitment == 0) account.positionId = 0;
 	}
 

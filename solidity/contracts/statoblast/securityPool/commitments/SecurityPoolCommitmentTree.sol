@@ -19,7 +19,7 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 right;
 		uint256 rep;
 		uint256 commitment;
-		uint128 ethFees;
+		uint128 collateralFees;
 		uint256 price;
 		uint256 maximumPrice;
 		uint96 positionId;
@@ -194,20 +194,20 @@ abstract contract SecurityPoolCommitmentTree {
 		}
 	}
 
-	function _credit(uint256 cursor, uint256 price, uint256 eligible, uint256 ethAmount) internal {
+	function _credit(uint256 cursor, uint256 price, uint256 eligible, uint256 fees) internal {
 		while (cursor != 0) {
 			Node storage node = nodes[cursor];
 			if (node.price >= price) {
-				_addFees(node, ethAmount);
+				_addFees(node, fees);
 				return;
 			}
 			if (nodes[node.right].price < price) cursor = node.right;
 			else {
 				Node storage right = nodes[node.right];
-				uint256 ethPart = Math.mulDiv(ethAmount, right.commitment, eligible);
-				_addFees(right, ethPart);
+				uint256 rightFees = Math.mulDiv(fees, right.commitment, eligible);
+				_addFees(right, rightFees);
 				eligible -= right.commitment;
-				ethAmount -= ethPart;
+				fees -= rightFees;
 				if (eligible == 0) return;
 				cursor = node.left;
 			}
@@ -226,18 +226,18 @@ abstract contract SecurityPoolCommitmentTree {
 			if (right.healthEpoch < node.healthEpoch) right.healthEpoch = node.healthEpoch;
 			node.healthEpoch = 0;
 		}
-		if (node.ethFees != 0) {
-			uint256 ethAmount = Math.mulDiv(node.ethFees, left.commitment, node.commitment);
-			_addFees(left, ethAmount);
-			_addFees(right, node.ethFees - ethAmount);
-			node.ethFees = 0;
+		if (node.collateralFees != 0) {
+			uint256 fees = Math.mulDiv(node.collateralFees, left.commitment, node.commitment);
+			_addFees(left, fees);
+			_addFees(right, node.collateralFees - fees);
+			node.collateralFees = 0;
 		}
 	}
 
-	function _addFees(Node storage node, uint256 ethAmount) private {
-		uint256 ethTotal = uint256(node.ethFees) + ethAmount;
-		require(ethTotal <= type(uint128).max, 'Fee budget exceeds token domain');
-		node.ethFees = uint128(ethTotal);
+	function _addFees(Node storage node, uint256 fees) private {
+		uint256 totalFees = uint256(node.collateralFees) + fees;
+		require(totalFees <= type(uint128).max, 'Fee budget exceeds token domain');
+		node.collateralFees = uint128(totalFees);
 	}
 
 	/// @notice The latest healthy observation recorded on the position's tree path.
@@ -263,7 +263,7 @@ abstract contract SecurityPoolCommitmentTree {
 		while (depth != 0) _push(path[--depth]);
 	}
 
-	function _preview(uint256 leafId) internal view returns (bool retired, uint256 ethFees) {
+	function _preview(uint256 leafId) internal view returns (bool retired, uint256 collateralFees) {
 		retired = nodes[leafId].retired;
 		uint256[MAX_DEPTH] memory path;
 		uint256 depth;
@@ -274,11 +274,11 @@ abstract contract SecurityPoolCommitmentTree {
 		}
 		while (true) {
 			Node storage node = nodes[cursor];
-			ethFees += node.ethFees;
+			collateralFees += node.collateralFees;
 			if (depth == 0) break;
 			uint256 child = path[--depth];
-			uint256 leftEth = Math.mulDiv(ethFees, nodes[node.left].commitment, node.commitment);
-			ethFees = child == node.left ? leftEth : ethFees - leftEth;
+			uint256 leftFees = Math.mulDiv(collateralFees, nodes[node.left].commitment, node.commitment);
+			collateralFees = child == node.left ? leftFees : collateralFees - leftFees;
 			cursor = child;
 		}
 	}
