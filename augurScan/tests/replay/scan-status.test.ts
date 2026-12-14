@@ -1,10 +1,11 @@
 import { expect, spyOn, test } from 'bun:test'
 import { ScannerDatabase, type IndexedBlock } from '../../src/database.ts'
+import { isLocalIndexerFailure, withVerifiedProvider } from '../../src/indexer-runtime.ts'
 import { createNetworkIndexer } from '../../src/indexer/network-state.ts'
 import { type PollOperations, poll } from '../../src/indexer/network-synchronization.ts'
 import { toHex, zeroAddress, zeroHash } from '../../src/ethereum.ts'
 
-for (const mode of ['committed', 'empty', 'failed', 'reorg', 'wide', 'partial-failure', 'partial-reorg', 'block-failure', 'heartbeat'] as const) {
+for (const mode of ['committed', 'empty', 'failed', 'reorg', 'wide', 'partial-failure', 'partial-reorg', 'block-failure', 'heartbeat', 'stale-provider'] as const) {
 	test(`scan summary reflects ${mode} ingestion and only counts committed logs`, async () => {
 		const database = new ScannerDatabase('postgres://unused')
 		const signal = new AbortController().signal
@@ -34,7 +35,9 @@ for (const mode of ['committed', 'empty', 'failed', 'reorg', 'wide', 'partial-fa
 		}
 		let committed = false
 		const lines: string[] = []
+		const updateHead = spyOn(database, 'updateObservedHead').mockResolvedValue()
 		const mocks = [
+			updateHead,
 			spyOn(console, 'info').mockImplementation(line => {
 				if (typeof line === 'string' && line.includes('ProcessedMs=')) {
 					if (line.includes('logsAdded=')) expect(committed).toBe(true)
@@ -42,7 +45,7 @@ for (const mode of ['committed', 'empty', 'failed', 'reorg', 'wide', 'partial-fa
 				}
 			}),
 			spyOn(database, 'recordIndexerOwnership').mockResolvedValue(),
-			spyOn(database, 'checkpoint').mockResolvedValue(undefined),
+			spyOn(database, 'checkpoint').mockResolvedValue(mode === 'stale-provider' ? { number: 510n, hash } : undefined),
 			spyOn(database, 'contracts').mockResolvedValue(contracts),
 			spyOn(database, 'tokenMetadata').mockResolvedValue(new Map()),
 			spyOn(database, 'logScanCursors').mockResolvedValue(new Map()),
@@ -102,6 +105,25 @@ for (const mode of ['committed', 'empty', 'failed', 'reorg', 'wide', 'partial-fa
 			},
 		}
 		try {
+			if (mode === 'stale-provider') {
+				await expect(poll(indexer, operations)).rejects.toThrow('RPC head #10 is behind indexed checkpoint #510')
+				expect(updateHead).not.toHaveBeenCalled()
+				expect(lines[0]).toContain('status=failed')
+				const providers = [10n, 510n].map(head => ({ head, getChainId: async () => indexer.network.chainId }))
+				const caughtUp = await withVerifiedProvider(
+					providers,
+					indexer.network.chainId,
+					async provider => {
+						spyOn(indexer.providers.client, 'getBlockNumber').mockResolvedValue(provider.head)
+						return await poll(indexer, operations)
+					},
+					isLocalIndexerFailure,
+				)
+				expect(caughtUp).toBeTrue()
+				expect(updateHead).toHaveBeenCalledTimes(1)
+				expect(updateHead.mock.calls[0]?.[1]).toBe(510n)
+				return
+			}
 			if (mode === 'failed' || mode === 'partial-failure') await expect(poll(indexer, operations)).rejects.toThrow('Commit failed')
 			else if (mode === 'block-failure') await expect(poll(indexer, operations)).rejects.toThrow('Block failed')
 			else expect(await poll(indexer, operations)).toBe(mode !== 'reorg' && !largeRange)
