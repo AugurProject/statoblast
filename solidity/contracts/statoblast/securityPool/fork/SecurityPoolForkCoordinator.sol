@@ -499,15 +499,19 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		SecurityPoolSettlement settlement = securityPool().settlement();
 		securityPool().collateralToken().safeApprove(address(settlement), raisedCollateral);
 		uint256 nativeForkTime = zoltar().getForkTime(child);
-		uint256 forkQuestion;
-		uint48 finalAfter;
+		SecurityPoolSettlement.ChildSettlement memory terms;
 		if (!_inheritsFixedAnswer(branch)) {
-			(, forkQuestion, , , ) = zoltar().universes(branch.parent);
+			(, terms.fixedQuestionId, , , ) = zoltar().universes(branch.parent);
 			// The fork decided this question here; activation starts the clock past this deadline.
-			finalAfter = clocks[child].inheritedTime;
+			terms.finalAfter = clocks[child].inheritedTime;
 		}
+		terms.sourceUniverseId = branch.parent;
+		terms.childUniverseId = child;
+		terms.parentCash = branch.parentCash;
+		terms.auctionCash = raisedCollateral;
 		// The fee clock follows the security pool clock, which reads `inheritedTime + 1` at activation.
-		settlement.createChildUniverse({sourceUniverseId: branch.parent, childUniverseId: child, parentContributionAttoEth: branch.parentCash, repairAuctionCash: raisedCollateral, nativeTimestamp: CheckedCast.toUint48(nativeForkTime == 0 ? block.timestamp - 1 : nativeForkTime), fixedQuestionId: forkQuestion, finalAfter: finalAfter});
+		terms.nativeFeeStart = CheckedCast.toUint48(nativeForkTime == 0 ? block.timestamp - 1 : nativeForkTime);
+		settlement.createChildUniverse(terms);
 	}
 
 	/// @notice Resolve only this actual fork, never recursively walk ancestors.

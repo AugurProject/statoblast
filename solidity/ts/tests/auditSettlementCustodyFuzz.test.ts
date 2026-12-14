@@ -188,7 +188,7 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 					const finalAfter = random.int(2) === 0 ? book.ts + RESPONSE : 0
 					problem = await attempt(
 						`createChildUniverse u${universe.id} -> u${childId} contribution ${contribution} auction ${auction} clock ${nativeClock} fixes q${question} at ${finalAfter}`,
-						encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'createChildUniverse', args: [universe.id, childId, contribution, auction, nativeClock, BigInt(question), finalAfter] }),
+						encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'createChildUniverse', args: [{ sourceUniverseId: universe.id, childUniverseId: childId, parentCash: contribution, auctionCash: auction, nativeFeeStart: nativeClock, fixedQuestionId: BigInt(question), finalAfter }] }),
 						async () => {
 							const bookId = await client.readContract({ ...custodyTarget, functionName: 'bookIds', args: [childId] })
 							universes.push({ id: childId, bookId, isSealed: false, depth: universe.depth + 1, children: 0 })

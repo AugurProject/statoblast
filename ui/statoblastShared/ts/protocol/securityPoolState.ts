@@ -22,7 +22,7 @@ const abi = parseAbi([
 	'function capitalLedger(uint248 universeId) view returns (address)',
 	'function additionalMintCapacityAttoEth() view returns (uint256)',
 	'function totals() view returns (uint256 rep,uint256 commitment,uint256 healthy)',
-	'function snapshotQuestion(address pool) view returns ((uint256 outcomeSupplyAttoShares,uint256 questionCashAttoEth,uint256 demandAttoEth,uint256 earnedFeesAttoEth,uint48 timestamp) snapshot)',
+	'function snapshotQuestion(address pool) view returns ((uint256 outcomeSupplyAttoShares,uint256 questionCash,uint256 activeDemand,uint256 earnedFees,uint48 poolTime) snapshot)',
 ])
 
 /** Bound native fields are caches. Read the central economic supply, including inherited outcomes. */
@@ -94,7 +94,7 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 		feeTime < feeEnd
 	const linearFee = { rateAttoEthPerSecond: feesActive ? requireBigintValue(Reflect.get(stream, 'scaledFeeCashPerSecond'), 'question fee rate') : 0n, rateScale: 1_000_000_000n, endTime: feeEnd }
 	const snapshot = requireObjectValue(snapshotValue, 'question payout details')
-	const cash = requireBigintValue(Reflect.get(snapshot, 'questionCashAttoEth'), 'question cash')
+	const cash = requireBigintValue(Reflect.get(snapshot, 'questionCash'), 'question cash')
 	return {
 		securityPoolAddress: securityPool,
 		settlementAddress: requireAddressValue(settlementValue, 'settlement contract'),

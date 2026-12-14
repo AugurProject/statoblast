@@ -220,7 +220,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		const expected = (before.feePrincipalCash * securityPoolEconomics.annualFeeBps * securityPoolEconomics.resolutionFeePeriod) / yearBps
 		expect(charged).toBeGreaterThanOrEqual(expected - 2n)
 		expect(charged).toBeLessThanOrEqual(expected + 2n)
-		expect(charges.map(log => log.args)).toEqual([{ universeId: fixture.base.genesisUniverse, questionId: fixture.base.questionId, amountAttoEth: charged }])
+		expect(charges.map(log => log.args)).toEqual([{ universeId: fixture.base.genesisUniverse, questionId: fixture.base.questionId, rawCash: charged }])
 		expect(BigInt(await fixture.owner().readContract({ ...(await streams()), functionName: 'rewardDuration', args: [schedules.resolution] }))).toBe(securityPoolEconomics.resolutionFeePeriod)
 		// Later finality changes neither recharge the question nor restart its stream.
 		await report(fixture.other(), 2, 200n * unit)

@@ -32,9 +32,9 @@ contract SecurityPoolPurchaseReceiver is IERC1155Receiver {
 		QuestionLedger pool = QuestionLedger(payable(operator));
 		SecurityPoolSettlement.Snapshot memory snapshot = pool.securityPool().settlement().snapshotQuestion(operator);
 		require(pool.shareTokenSupplyAttoShares() == snapshot.outcomeSupplyAttoShares, 'Purchase supply incomplete');
-		require(pool.settlementCollateralAttoEth() == snapshot.questionCashAttoEth, 'Purchase collateral incomplete');
-		require(pool.lastSettlementSecurityPoolTime() == snapshot.timestamp, 'Purchase timestamp incomplete');
-		require(pool.securityPool().capitalLedger(pool.universeId()).demandAttoEth() == snapshot.demandAttoEth, 'Purchase demand incomplete');
+		require(pool.settlementCollateralAttoEth() == snapshot.questionCash, 'Purchase collateral incomplete');
+		require(pool.lastSettlementSecurityPoolTime() == snapshot.poolTime, 'Purchase timestamp incomplete');
+		require(pool.securityPool().capitalLedger(pool.universeId()).demandAttoEth() == snapshot.activeDemand, 'Purchase demand incomplete');
 		for (uint256 i = 0; i < ids.length; ++i) {
 			require(IERC1155(address(pool.shareToken())).balanceOf(address(this), ids[i]) >= values[i], 'Purchase shares incomplete');
 		}

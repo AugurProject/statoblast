@@ -368,7 +368,7 @@ describe('state projections', () => {
 			['FinalClaimsFrozen', { bookId: '1', frozenBookId: '1', securityPoolTimestamp: '100', wholeUnits: '5', rawCash: atomic(5n) }, 'risk', 'settlement-book', `${emitter}:1`],
 			['FeeStreamReplaced', { bookId: '1', questionId: '42', claimUnitsPerSecond: atomic(3n), end: '200' }, 'risk', 'settlement-book', `${emitter}:1`],
 			['AggregateFeesAccrued', { bookId: '1', securityPoolTimestamp: '150', rawCash: atomic(9n) }, 'risk', 'settlement-book', `${emitter}:1`],
-			['ResolutionFeeCharged', { universeId: '3', questionId: '42', amountAttoEth: atomic(1n) }, 'risk', 'security-pool-settlement', `${emitter}:3`],
+			['ResolutionFeeCharged', { universeId: '3', questionId: '42', rawCash: atomic(1n) }, 'risk', 'security-pool-settlement', `${emitter}:3`],
 			['ReporterBalanceChanged', { universeId: '3', questionId: '42', balanceAttoRep: atomic(7n) }, 'risk', 'reporter-ledger', `${emitter}:3`],
 			// The reporter ledger names the game, so both events belong to that game rather than to the ledger.
 			['GameRegistered', { universeId: '3', questionId: '42', game: vault }, 'escalation', 'escalation', game],
@@ -384,9 +384,9 @@ describe('state projections', () => {
 		const emitter = pool.toLowerCase()
 		const rawCash = atomic(5n)
 		const bookRepair = { ...log('SettlementBookRepaired', { bookId: '7', rawCash }), contractKind: 'securityPoolSettlementBook' as const }
-		const custodyRepair = { ...log('SettlementRepaired', { universeId: '3', sponsor: vault, cashAttoEth: rawCash }), contractKind: 'securityPoolSettlement' as const }
+		const custodyRepair = { ...log('SettlementRepaired', { universeId: '3', sponsor: vault, rawCash }), contractKind: 'securityPoolSettlement' as const }
 		expect(projectionsFrom(bookRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'settlement-book', entityIdentity: `${emitter}:7`, data: { bookId: '7', rawCash } })
-		expect(projectionsFrom(custodyRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'security-pool-settlement', entityIdentity: `${emitter}:3`, data: { universeId: '3', sponsor: vault, cashAttoEth: rawCash } })
+		expect(projectionsFrom(custodyRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'security-pool-settlement', entityIdentity: `${emitter}:3`, data: { universeId: '3', sponsor: vault, rawCash } })
 	})
 
 	test('records standalone health changes in owner activity (#1418)', () => {
