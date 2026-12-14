@@ -1,3 +1,6 @@
+import Qst01CreationAppend
+import Qst01ClassifierHistoryProved
+import Qst01RegistryHistory
 import Qst01CategoricalNameProved
 import Qst01ScalarNameProved
 import Qst01CompleteProved

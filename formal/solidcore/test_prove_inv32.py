@@ -63,7 +63,9 @@ class OptionalModels(unittest.TestCase):
     def test_fork_guards_require_current_model_and_counterexamples(self):
         compiled = self.compile_group(['contracts/Zoltar.sol/Zoltar.lean'], with_fork_guards=True)
         self.assertLessEqual({'Uni02Proved', 'Uni02GuardExecution', 'Uni02Shape',
-                              'Uni02Counterexample', 'Inv40Generated'}, compiled)
+                              'Uni02Counterexample', 'Uni01PublicHistory', 'Uni01ConstructorSource',
+                              'Uni01ConstructorGuards', 'Uni01ConstructorPublic',
+                              'Uni01GenesisStorage', 'Inv40Generated'}, compiled)
         for unrelated in ('Uni04Proved', 'Inv40MainProved', 'Inv40UtilsGenerated',
                           'Inv08Generated', 'Inv01Generated', 'Inv27Generated'):
             self.assertNotIn(unrelated, compiled)
@@ -101,7 +103,8 @@ class OptionalModels(unittest.TestCase):
             'contracts/ZoltarQuestionData.sol/ZoltarQuestionData.lean',
         ], with_labels=True)
         self.assertLessEqual({'Inv45MainScalarSelector', 'Inv45MainGetterRun',
-                              'Inv45MainClassifierCall', 'Inv45MainScalarProved', 'Inv45MainFormatterProved'}, compiled)
+                              'Inv45MainClassifierCall', 'Inv45MainScalarProved', 'Inv45MainFormatterProved',
+                              'Qst01RegistryHistory', 'Qst01ClassifierHistoryProved', 'Qst01CreationAppend'}, compiled)
         for historical in ('Inv45ScalarShape', 'Inv45FormatterShape', 'Inv45PublicShape', 'Inv45Split'):
             self.assertNotIn(historical, compiled)
 

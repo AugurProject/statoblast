@@ -31,3 +31,11 @@ The additive root imports `Uni03ForkAccountingProved`, which recursively permits
 Seventeen generated-execution observations cover both counter branches, zero and maximum words, exact exhaustion, overflow/underflow rollback, temporary-scope restoration, four mixed successful/rejected histories, and actual subsequent public fork calls with values zero and one. They execute the internal post-transfer fragment; zero-amount fragment cases do not assert that the public `burnRep` zero-amount guard is bypassed.
 
 This component does not execute or authenticate the preceding REP transfer, project complete public burn/fork transactions onto the fragment history, close the child-token burn path, or establish the initial successful fork. A normal fragment is not sufficient for a normal public burn: later getter checks or an enclosing revert can still roll back the transaction. Complete UNI-01/03/08 correspondence remains open and coverage remains 52/74. Exact pins, earlier statements and counterexamples are unchanged.
+
+`Uni03EventHistory.lean` independently proves an exact event-count/frame result
+for arbitrary accepted `UniverseForked` payloads in the real interpreter emitter.
+Every finite history of these emissions, with varying contexts, adds exactly its
+length to the event count and preserves the entire physical storage map. Its
+recursive audit permits only standard Lean axioms. This lower-layer history does
+not derive the emissions from complete successful public fork transactions;
+that correspondence and the catalogue-wide lifecycle claim remain open.

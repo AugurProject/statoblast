@@ -24,6 +24,7 @@ PERMIT_WF_ENTRY = 'Rep039PermitWfProved'
 PERMIT_HISTORY_ENTRY = 'Rep039PermitHistoryProved'
 CANCELLATION_HISTORY_ENTRY = 'Rep039CancellationHistoryProved'
 SIGNED_HISTORY_ENTRY = 'Rep039SignedHistoryProved'
+OWNER_ENTRY = 'Rep039OwnerProved'
 SOLIDCORE_REVISION = 'e35dfa436c3855f16a9ed15d251ec5c640dd4399'
 # Namespace-normalized outputs from pinned main 4e35331bcc, solc0.8.39 and Core e35dfa436c.
 MODEL_INPUTS = {
@@ -122,11 +123,14 @@ def main(argv=None):
     parser.add_argument('--with-permit-history', action='store_true', help='Also replay current six-method histories with derived physical/transient prefix invariants')
     parser.add_argument('--with-cancellation-history', action='store_true', help='Also replay current cancellation framing and seven-method token histories')
     parser.add_argument('--with-signed-history', action='store_true', help='Also replay current ERC-3009 signed transfers and nine-method token histories')
+    parser.add_argument('--with-owner-caller', action='store_true', help='Also replay current mint/burn/initializer caller authority derived from full source execution')
     args = parser.parse_args(argv)
     if not args.dry_run and args.solidcore is None:
         parser.error('solidcore is required unless --dry-run is set')
     entry = ENTRY
-    if args.with_signed_history:
+    if args.with_owner_caller:
+        entry = OWNER_ENTRY
+    elif args.with_signed_history:
         entry = SIGNED_HISTORY_ENTRY
     elif args.with_cancellation_history:
         entry = CANCELLATION_HISTORY_ENTRY

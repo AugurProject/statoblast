@@ -107,7 +107,9 @@ class ReplayTests(unittest.TestCase):
                                 (['--with-cancellation-history'], 'Rep039CancellationHistoryProved'),
                                 (['--with-permit-history', '--with-cancellation-history'], 'Rep039CancellationHistoryProved'),
                                 (['--with-signed-history'], 'Rep039SignedHistoryProved'),
-                                (['--with-cancellation-history', '--with-signed-history'], 'Rep039SignedHistoryProved')]:
+                                (['--with-cancellation-history', '--with-signed-history'], 'Rep039SignedHistoryProved'),
+                                (['--with-owner-caller'], 'Rep039OwnerProved'),
+                                (['--with-signed-history', '--with-owner-caller'], 'Rep039OwnerProved')]:
             with self.subTest(flags=flags), patch.object(replay, 'replay') as run:
                 replay.main(['models', 'core', *flags])
                 self.assertEqual(run.call_args.kwargs['entry'], expected)
@@ -187,6 +189,13 @@ class ReplayTests(unittest.TestCase):
         self.write('Rep039SignedHistoryProved', 'import Rep039CancellationHistoryProved\n', current=True)
         order = replay.stage(self.models, self.work, self.proofs, self.current, entry='Rep039SignedHistoryProved')
         self.assertEqual(order, ['Inv39Generated', 'Inv39Base', 'Rep039CancellationHistoryProved', 'Rep039SignedHistoryProved'])
+        self.assertFalse((self.work / 'Rep039BurnProved.lean').exists())
+
+    def test_optional_owner_root_selects_combined_closure(self):
+        self.write('Rep039SignedHistoryProved', 'import Inv39Base\n', current=True)
+        self.write('Rep039OwnerProved', 'import Rep039SignedHistoryProved\n', current=True)
+        order = replay.stage(self.models, self.work, self.proofs, self.current, entry='Rep039OwnerProved')
+        self.assertEqual(order, ['Inv39Generated', 'Inv39Base', 'Rep039SignedHistoryProved', 'Rep039OwnerProved'])
         self.assertFalse((self.work / 'Rep039BurnProved.lean').exists())
 
     def test_mutated_model_rejected_before_staging(self):

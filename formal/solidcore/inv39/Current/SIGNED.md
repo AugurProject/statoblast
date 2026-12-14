@@ -56,7 +56,9 @@ One initial physical ledger, solvent word-sized cap and well-formed physical
 and transient maps derive every prefix's ledger/map invariants, both maps'
 word-read bounds, the exact accounting fold and the original mint budget.
 Per-call mint/burn authorization and the fixed allowance/nonce/flag separation
-footprints remain explicit. No arbitrary hash injectivity is asserted.
+footprints remain explicit. The later [owner-guard refinement](OWNER_CALLER.md)
+derives caller equality from complete source success with a bounded stored
+owner; it does not remove those premises from this history. No arbitrary hash injectivity is asserted.
 
 The recorder executes actual calls before checking only the stated decoded
 ABI, compatible context and finite-footprint domain. Reverted calls enter

@@ -224,3 +224,15 @@ and three mixed traces preserve every earlier case, including valid-signature
 failures after flag storage/event emission. General cryptographic arguments,
 initialization and canonical lifecycle/world correspondence remain open;
 coverage stays **52/74**.
+
+Current REP [owner guards from source success](../inv39/Current/OWNER_CALLER.md)
+now derive caller/owner equality for complete normal mint, burn and initializer
+calls, retaining the historical caller-word, owner-word and initializer-key
+bounds. Wrong callers revert before movement/cap or metadata execution.
+Initializer uint256 cleanup retains arbitrary raw cap/number inputs without
+new range premises. Fifteen named-call boundary observations preserve every
+earlier case, including non-word normalization and a raw authorized-owner
+reset/mint trace outside the canonical factory/lifetime domain.
+Existing history authorization premises and constructor/factory/world
+provenance remain explicit/open; no one-time initialization claim is added.
+Coverage stays **52/74**.

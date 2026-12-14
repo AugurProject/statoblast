@@ -5,6 +5,17 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd -- "$here/../../../.." && pwd)
 lean=${LEAN:-lean}
 solc=${SOLC_039:-solc}
+if (( $# != 0 && $# != 3 )); then
+    printf '%s\n' 'Usage: replay.sh [--main-generated MODEL SOLIDCORE]' >&2
+    exit 1
+fi
+if (( $# == 3 )) && [[ $1 != --main-generated ]]; then
+    printf '%s\n' 'Expected --main-generated MODEL SOLIDCORE' >&2
+    exit 1
+fi
+if (( $# == 3 )); then
+    set -- "$1" "$(realpath -- "$2")" "$(realpath -- "$3")"
+fi
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
@@ -34,3 +45,7 @@ for name, axioms in re.findall(r"'Inv48.CurrentFunding.(\w+)' depends on axioms:
 if names:
     raise SystemExit(f'Missing theorem dependency report: {sorted(names)}')
 PY
+
+if (( $# == 3 )); then
+    python3 "$here/replay_generated.py" --model "$2" --solidcore "$3"
+fi

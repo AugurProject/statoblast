@@ -1,4 +1,5 @@
 import Uni02PublicForkDenied
+import Uni01PublicHistory
 
 private def nativeDecideAxiom (env : Lean.Environment) (name : Lean.Name) : Bool :=
   name.components.contains `_native &&
