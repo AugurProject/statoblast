@@ -734,14 +734,14 @@ describe('Statoblast: central internal settlement units', () => {
 		await schedule(1n, 1n, 100)
 		const frozen = await frozenClaims(await freeze(1n, 101))
 		expect((await book(1n))[1]).toBe(300n)
-		expect(frozen.units).toBe(100n)
+		expect(frozen.wholeUnits).toBe(100n)
 		expect(frozen.rawCash).toBe(100n)
 		const redeemed = await redemption(await redeem(1n, 1n, 100n, 101))
-		expect(redeemed.units).toBe(frozen.units)
+		expect(redeemed.wholeUnits).toBe(frozen.wholeUnits)
 		await seal(1n, 101)
 		const created = await createdBook(await child(1n, 300n))
-		expect(created.units).toBe((await book(2n))[1])
-		expect(created.units).toBe(300n)
+		expect(created.wholeUnits).toBe((await book(2n))[1])
+		expect(created.wholeUnits).toBe(300n)
 	})
 
 	test('strict finality cutoff preserves finalized parent money and interrupts equal-deadline claims', async () => {

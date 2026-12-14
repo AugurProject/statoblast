@@ -39,11 +39,11 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 
 	event AggregateFeesAccrued(uint64 indexed bookId, uint48 securityPoolTimestamp, uint256 rawCash);
 	event SettlementBookRepaired(uint64 indexed bookId, uint256 rawCash);
-	event BookCreated(uint64 indexed bookId, uint64 indexed sourceBookId, uint256 rawCash, uint256 units);
+	event BookCreated(uint64 indexed bookId, uint64 indexed sourceBookId, uint256 rawCash, uint256 wholeUnits);
 	event SettlementMinted(uint64 indexed bookId, uint256 indexed questionId, uint256 rawCash, uint256 outcomeShares);
-	event SettlementRedeemed(uint64 indexed bookId, uint256 indexed questionId, uint256 outcomeShares, uint256 units, uint256 rawCash);
+	event SettlementRedeemed(uint64 indexed bookId, uint256 indexed questionId, uint256 outcomeShares, uint256 wholeUnits, uint256 rawCash);
 	event FinalityScheduled(uint64 indexed bookId, uint256 indexed questionId, uint48 finalAfter);
-	event FinalClaimsFrozen(uint64 indexed bookId, uint64 indexed frozenBookId, uint48 securityPoolTimestamp, uint256 units, uint256 rawCash);
+	event FinalClaimsFrozen(uint64 indexed bookId, uint64 indexed frozenBookId, uint48 securityPoolTimestamp, uint256 wholeUnits, uint256 rawCash);
 	/// @dev The stream consumes claim weight even when fork backing is below par.
 	event FeeStreamReplaced(uint64 indexed bookId, uint256 indexed questionId, uint128 claimUnitsPerSecond, uint48 end);
 
@@ -285,12 +285,14 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		_setFeeMode(book, false);
 	}
 
+	/// @notice Display totals round claim weight up once across the active book.
+	/// Use scaledUnits for exact accounting and never sum rounded question values.
 	function totals(uint64 bookId)
 		external
 		view
 		returns (
 			uint256 rawCash,
-			uint256 units,
+			uint256 wholeUnits,
 			uint256 escrowedFees,
 			uint48 securityPoolTimestamp,
 			bool isSealed,
@@ -336,7 +338,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	}
 
 	/// @notice Burn authenticated complete sets or winning outcomes and return their funded cash.
-	function redeem(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) public onlySettlement returns (uint256 rawCash, uint256 unitsBurned) {
+	function redeem(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) public onlySettlement returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		Book storage book = _book(bookId);
 		if (!book.isSealed) _accrueFees(bookId, book, securityPoolTimestamp);
 		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
@@ -347,8 +349,8 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		_reduceQuestionAndFeeRate(bookId, state, outcomeShares, burnedWeight);
 		_storeQuestion(bookId, questionId, state, 0);
 		_syncFeeMode(bookId, book);
-		unitsBurned = SettlementMath.wholeUnits(ClaimUnits.unwrap(burnedWeight));
-		emit SettlementRedeemed(bookId, questionId, outcomeShares, unitsBurned, rawCash);
+		wholeUnitsBurned = SettlementMath.wholeUnits(ClaimUnits.unwrap(burnedWeight));
+		emit SettlementRedeemed(bookId, questionId, outcomeShares, wholeUnitsBurned, rawCash);
 	}
 
 	/// @dev A sealed parent can pay only claims frozen in its own book.
@@ -404,9 +406,11 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		uint48 nextEnd = unitsPerSecond == 0 ? 0 : end;
 		uint256 previousRate = state.unitsPerSecond;
 		// An unchanged end receives one net write; only a moved stream is removed and re-added.
-		if (state.feeEnd == nextEnd)
-			_changeFeeRate(bookId, nextEnd, unitsPerSecond > previousRate ? unitsPerSecond - previousRate : previousRate - unitsPerSecond, unitsPerSecond > previousRate);
-		else {
+		if (state.feeEnd == nextEnd) {
+			bool increasing = unitsPerSecond > previousRate;
+			uint256 delta = increasing ? unitsPerSecond - previousRate : previousRate - unitsPerSecond;
+			_changeFeeRate(bookId, nextEnd, delta, increasing);
+		} else {
 			_changeFeeRate(bookId, state.feeEnd, previousRate, DECREASE_BALANCE);
 			_changeFeeRate(bookId, nextEnd, unitsPerSecond, INCREASE_BALANCE);
 		}
@@ -490,20 +494,20 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	}
 
 	/// @notice Value at the last checkpoint, including active claims in sealed sources.
-	function redemptionValueAtCheckpoint(uint64 bookId, uint256 questionId, uint256 outcomeShares) public view returns (uint256 rawCash, uint256 unitsBurned) {
+	function redemptionValueAtCheckpoint(uint64 bookId, uint256 questionId, uint256 outcomeShares) public view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		uint48 checkpoint = _book(bookId).securityPoolTimestamp;
 		return
 			_quoteRedemption(bookId, questionId, outcomeShares, RedemptionClock(QuoteMode.CheckpointValue, checkpoint, checkpoint));
 	}
 
 	/// @notice Payable proceeds assuming fees run through the redemption time.
-	function previewRedemptionAt(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) external view returns (uint256, uint256) {
+	function previewRedemptionAt(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		return
 			previewRedemptionWithFeeCutoff(bookId, questionId, outcomeShares, securityPoolTimestamp, securityPoolTimestamp);
 	}
 
 	/// @notice Payable proceeds with fees capped by price validity. Both inputs use pool time.
-	function previewRedemptionWithFeeCutoff(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp, uint48 feeThrough) public view returns (uint256, uint256) {
+	function previewRedemptionWithFeeCutoff(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp, uint48 feeThrough) public view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		return
 			_quoteRedemption(bookId, questionId, outcomeShares, RedemptionClock(QuoteMode.PayableProceeds, securityPoolTimestamp, feeThrough));
 	}

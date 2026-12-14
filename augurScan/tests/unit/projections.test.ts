@@ -361,11 +361,11 @@ describe('state projections', () => {
 		const emitter = pool.toLowerCase()
 		const game = vault.toLowerCase()
 		const cases = [
-			['BookCreated', { bookId: '2', sourceBookId: '1', rawCash: atomic(5n), units: '5' }, 'risk', 'settlement-book', `${emitter}:2`],
+			['BookCreated', { bookId: '2', sourceBookId: '1', rawCash: atomic(5n), wholeUnits: '5' }, 'risk', 'settlement-book', `${emitter}:2`],
 			['SettlementMinted', { bookId: '1', questionId: '42', rawCash: atomic(5n), outcomeShares: '5' }, 'risk', 'settlement-book', `${emitter}:1`],
-			['SettlementRedeemed', { bookId: '1', questionId: '42', outcomeShares: '5', units: '5', rawCash: atomic(5n) }, 'risk', 'settlement-book', `${emitter}:1`],
+			['SettlementRedeemed', { bookId: '1', questionId: '42', outcomeShares: '5', wholeUnits: '5', rawCash: atomic(5n) }, 'risk', 'settlement-book', `${emitter}:1`],
 			['FinalityScheduled', { bookId: '1', questionId: '42', finalAfter: '100' }, 'risk', 'settlement-book', `${emitter}:1`],
-			['FinalClaimsFrozen', { bookId: '1', frozenBookId: '1', securityPoolTimestamp: '100', units: '5', rawCash: atomic(5n) }, 'risk', 'settlement-book', `${emitter}:1`],
+			['FinalClaimsFrozen', { bookId: '1', frozenBookId: '1', securityPoolTimestamp: '100', wholeUnits: '5', rawCash: atomic(5n) }, 'risk', 'settlement-book', `${emitter}:1`],
 			['FeeStreamReplaced', { bookId: '1', questionId: '42', claimUnitsPerSecond: atomic(3n), end: '200' }, 'risk', 'settlement-book', `${emitter}:1`],
 			['AggregateFeesAccrued', { bookId: '1', securityPoolTimestamp: '150', rawCash: atomic(9n) }, 'risk', 'settlement-book', `${emitter}:1`],
 			['ResolutionFeeCharged', { universeId: '3', questionId: '42', amountAttoEth: atomic(1n) }, 'risk', 'security-pool-settlement', `${emitter}:3`],
