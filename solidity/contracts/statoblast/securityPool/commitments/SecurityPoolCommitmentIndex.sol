@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { CheckedCast } from '../../../CheckedCast.sol';
-
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
-import { SecurityPoolCommitmentTree } from './SecurityPoolCommitmentTree.sol';
-import { SecurityPoolCapitalModule } from '../capital/SecurityPoolCapitalModule.sol';
+import { SecurityPoolCommitmentHistory } from './SecurityPoolCommitmentHistory.sol';
 import {
 	repBackedAmount,
 	requiredRepOf,
@@ -21,31 +18,14 @@ import {
 /// Batch zero holds active positions. The current retirement cohort is closed to
 /// new requests, which enter the next cohort. A reservation tracks the reduction
 /// requested when a position retires to its remaining commitment target.
-contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPoolCapitalModule {
+contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentHistory {
 	// The same position has three independent orderings:
 	// - Price trees route fees and measure capacity across active, current and next batches.
 	// - Queue order reserves reductions across both retirement batches, even after a price rekey.
 	// - Health epochs date distress from the first observation after the last recovery.
 	// Detach before changing a leaf. _reinsert reconciles its batch and queue reservation.
-	uint96 private constant ACTIVE_BATCH = 0;
 	bool private constant FULL_COMMITMENT = false;
 	bool private constant RETAINED_ONLY = true;
-	uint256 private constant RETIREMENT_TREE_ROOT = uint256(1) << 64;
-
-	uint96 public lastPositionId;
-	uint96 public currentBatch;
-	uint96 public nextBatch;
-	uint64 private lastRetirementOrder;
-	mapping(uint96 => uint64) public retirementOrder;
-	mapping(uint96 positionId => uint256 reduction) private reservedReduction;
-	mapping(uint256 order => uint256 total) private reservedByOrderTree;
-	bool public importsOpen;
-	uint64 public healthObservationEpoch;
-	uint48 private distressRestart;
-	uint256 private observedPrice;
-	mapping(uint64 epoch => uint48 timestamp) private observationTimes;
-	/// Merge time of a receiver a repair-auction merge made distressed; its auction cannot start before it.
-	mapping(uint96 positionId => uint48 timestamp) private auctionStartFloors;
 	struct Account {
 		address owner;
 		uint96 batch;
@@ -97,11 +77,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	function initialize() external onlyCapitalLedger {
 		require(nextBatch == 0, 'Commitment index initialized');
 		nextBatch = 1;
-	}
-
-	modifier operational() {
-		require(!importsOpen, 'Commitment imports are open');
-		_;
 	}
 
 	/// @dev Only a newly created child ledger can initialize imported cohorts.
@@ -208,14 +183,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		Position storage receiver = positions[receiverId];
 		Node storage to = nodes[receiver.node];
 		require(!to.retired && to.commitment != 0, 'Position is not live');
-		lastHealthy = uint64(Math.max(to.healthEpoch, receiver.healthyMutationEpoch));
-		if (lastHealthy == healthObservationEpoch && receiverMaxPrice < observedPrice) {
-			// The merge caused distress. Treat the latest observation as the
-			// first adverse one, with no penalty earned before this transaction.
-			lastHealthy = healthObservationEpoch - 1;
-			auctionStartFloors[receiverId] = CheckedCast.toUint48(block.timestamp);
-			delete liquidationPenalties[receiverId];
-		}
+		lastHealthy = _mergeHealthBoundary(receiverId, receiverMaxPrice);
 		_detach(receiver.batch, receiver.node);
 		to.rep += rep;
 		to.commitment += commitment;
@@ -270,67 +238,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		_syncReservation(id, leaf.commitment - remainingCommitment);
 	}
 
-	/// @notice Record a fresh-price lower bound for the reported liquidation start.
-	/// @dev Compensation elapsed time retains the original adverse observation.
-	function restartLiquidationClock() external onlyCapitalLedger {
-		distressRestart = CheckedCast.toUint48(block.timestamp);
-	}
-
-	/// @notice Record which existing live positions are healthy at a fresh price.
-	/// @dev Epochs distinguish recovery and relapse even within the same block.
-	function observeHealthy(uint256 price) external onlyCapitalLedger operational {
-		require(block.timestamp <= type(uint48).max, 'Commitment clock exhausted');
-		uint64 epoch = ++healthObservationEpoch;
-		observationTimes[epoch] = uint48(block.timestamp);
-		observedPrice = price;
-		_observeHealthy(roots[ACTIVE_BATCH], price, epoch);
-		_observeHealthy(_currentRoot(), price, epoch);
-		_observeHealthy(roots[nextBatch], price, epoch);
-	}
-
-	/// @dev The closed retirement cohort's root, or zero when no cohort is current.
-	function _currentRoot() private view returns (uint256) {
-		return currentBatch == 0 ? 0 : roots[currentBatch];
-	}
-
-	/// @notice Distress begins at the first adverse oracle observation after the
-	/// position's latest recovery. No keeper transaction starts or resets a clock;
-	/// only a repair-auction merge can move the auction start later (`_auctionStart`).
-	/// One tree path combines lazy healthy observations; retirement marks only the detached leaf.
-	function _distressObservation(uint96 id) private view returns (uint64) {
-		uint256 cursor = positions[id].node;
-		Node storage leaf = nodes[cursor];
-		if (cursor == 0 || leaf.commitment == 0 || leaf.retired || leaf.price >= observedPrice) return 0;
-		uint64 lastHealthyEpoch = uint64(Math.max(healthEpoch(id), positions[id].healthyMutationEpoch));
-		if (lastHealthyEpoch == healthObservationEpoch) return 0;
-		return lastHealthyEpoch + 1;
-	}
-
-	/// @dev The auction starts at the adverse observation, or later when an
-	/// auction merge made a healthy receiver distressed. A merge floor never outlives
-	/// its liquidation: any later observation is newer than the merge.
-	function _auctionStart(uint96 id, uint64 observation) private view returns (uint48) {
-		return uint48(Math.max(observationTimes[observation], auctionStartFloors[id]));
-	}
-
-	/// @notice A restart delays the reported start but preserves accrued auction compensation.
-	function liquidationStarted(uint96 id) public view returns (uint48) {
-		uint64 observation = _distressObservation(id);
-		return observation == 0 ? 0 : uint48(Math.max(_auctionStart(id, observation), distressRestart));
-	}
-
-	/// @notice Wall-clock time advances compensation; an existing auction survives price expiry.
-	function liquidationElapsed(uint96 id) public view returns (uint256) {
-		uint64 observation = _distressObservation(id);
-		return observation == 0 ? 0 : block.timestamp - _auctionStart(id, observation);
-	}
-
-	/// @dev The controller calls only after an actual healthy mutation at a fresh
-	/// price, or full retirement. A stale-price deposit must not reset distress.
-	function clearLiquidation(uint96 id) external onlyCapitalLedger {
-		positions[id].healthyMutationEpoch = healthObservationEpoch;
-	}
-
 	/// @dev Remove unbacked nominal K, down to `target`, under exactly the ordinary
 	/// collateral floor. Custody remains with the controller. The cut uses only
 	/// unhealthy K, so it never consumes the healthy spare that retirements wait
@@ -371,25 +278,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		if (priceValid && remaining <= supported) positions[id].healthyMutationEpoch = healthObservationEpoch;
 	}
 
-	struct LiquidationPenalty {
-		uint48 started;
-		uint256 paidAttoRep;
-	}
-
-	mapping(uint96 => LiquidationPenalty) private liquidationPenalties;
-	uint256 public constant LIQUIDATION_AUCTION_DURATION = 1 hours;
-
-	function liquidationPenaltyPaid(uint96 id) public view returns (uint256) {
-		return _penaltyPaid(id, _distressObservation(id));
-	}
-
-	function _penaltyPaid(uint96 id, uint64 observation) private view returns (uint256) {
-		return
-			liquidationPenalties[id].started == observationTimes[observation]
-				? liquidationPenalties[id].paidAttoRep
-				: 0;
-	}
-
 	/// @notice Cure at the conservative price, then quote a repair funded by the takeover reward.
 	/// The pre-cure observation retains liquidation auction age even if a spare-limited cure
 	/// temporarily brings the source between the liquidation and repair prices.
@@ -420,7 +308,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 availableTakeoverReward = _unpaidPenalty(source.rep, penaltyPaid, elapsed);
 		TakeoverTerms memory terms = TakeoverTerms({minimumCommitment: minimumCommitment, multiplier: multiplier, liquidationPrice: price, repairPrice: repairPrice});
 		(commitment, takeoverReward, debit) = quoteTakeover(source.rep, source.commitment, requested, availableTakeoverReward, terms);
-		liquidationPenalties[id] = LiquidationPenalty(observationTimes[observation], penaltyPaid + takeoverReward);
+		_recordPenalty(id, observation, penaltyPaid + takeoverReward);
 	}
 
 	/// @dev Restore earlier payouts to the penalty basis before applying elapsed
@@ -550,46 +438,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return RetirementStatus.Ready;
 	}
 
-	/// @dev A uint64 Fenwick tree bounds both updates and reads to 65 slots,
-	/// independent of queue length, health rekeys, and the number of earlier owners.
-	/// Reserve every earlier requested reduction conservatively, even if unhealthy.
-	function _queuedAhead(uint96 id) private view returns (uint256 ahead) {
-		uint256 cursor = retirementOrder[id];
-		if (cursor == 0) return 0;
-		// Query the strict prefix, excluding this position’s own reduction.
-		--cursor;
-		while (cursor != 0) {
-			ahead += reservedByOrderTree[cursor];
-			cursor &= cursor - 1;
-		}
-	}
-
-	/// @dev A transfer into a queued receiver moves its request to the tail.
-	/// Remove the old reservation before changing the key. _reinsert records
-	/// the new reduction after the receiver has inherited its share of the target.
-	function _requeueRetirement(uint96 id) private {
-		_syncReservation(id, 0);
-		_assignRetirementOrder(id);
-	}
-
-	function _assignRetirementOrder(uint96 id) private {
-		require(lastRetirementOrder != type(uint64).max, 'Retirement order exhausted');
-		retirementOrder[id] = ++lastRetirementOrder;
-	}
-
-	function _syncReservation(uint96 id, uint256 newReduction) private {
-		uint256 previousReduction = reservedReduction[id];
-		if (previousReduction == newReduction) return;
-		uint256 cursor = retirementOrder[id];
-		require(cursor != 0, 'Retirement order missing');
-		reservedReduction[id] = newReduction;
-		while (cursor <= RETIREMENT_TREE_ROOT) {
-			if (newReduction > previousReduction) reservedByOrderTree[cursor] += newReduction - previousReduction;
-			else reservedByOrderTree[cursor] -= previousReduction - newReduction;
-			cursor += cursor & (~cursor + 1);
-		}
-	}
-
 	/// @dev Also returns the live commitment after settling lazy retirement, so the
 	/// caller can tell a retired position apart without a second fee preview.
 	function claim(uint96 id) external onlyCapitalLedger operational returns (uint256 releasedRep, uint256 ethFees, uint256 commitment) {
@@ -633,14 +481,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		nodes[node] = Node({parent: 0, left: 0, right: 0, rep: rep, commitment: commitment, collateralFees: 0, price: price, maximumPrice: price, positionId: id, height: 0, retired: false, healthEpoch: 0, retainedCommitment: remainingCommitment});
 		positions[id] = Position({owner: owner, batch: batch, node: node, retiredRepClaimed: false, healthyMutationEpoch: healthObservationEpoch});
 		_insert(batch, node);
-		if (batch != ACTIVE_BATCH) {
-			if (order == 0) _assignRetirementOrder(id);
-			else {
-				retirementOrder[id] = order;
-				if (lastRetirementOrder < order) lastRetirementOrder = order;
-			}
-			_syncReservation(id, commitment - remainingCommitment);
-		}
+		if (batch != ACTIVE_BATCH) _registerRetirement(id, order, commitment - remainingCommitment);
 	}
 
 	/// @dev Split and merge both debit a detached source at its post-transfer price.
@@ -672,14 +513,5 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 		if (leaf.commitment != 0) _insert(position.batch, position.node);
 		_syncReservation(leaf.positionId, position.batch == ACTIVE_BATCH || leaf.commitment == 0 ? 0 : leaf.commitment - leaf.retainedCommitment);
-	}
-
-	function _promote() private {
-		if (_currentRoot() != 0) return;
-		currentBatch = 0;
-		if (roots[nextBatch] == 0) return;
-		currentBatch = nextBatch;
-		require(nextBatch != type(uint96).max, 'Retirement batch IDs exhausted');
-		++nextBatch;
 	}
 }

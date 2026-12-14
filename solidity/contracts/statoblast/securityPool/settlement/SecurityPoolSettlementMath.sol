@@ -9,6 +9,15 @@ library SecurityPoolSettlementMath {
 	uint256 internal constant SCALE = 1e9;
 	uint256 internal constant LIMIT = 1 << 128;
 
+	/// @dev One pricing instant. Cash is raw collateral, units are full-precision
+	/// claim weights, remainder is sub-unit cash already earned by the fee escrow.
+	/// Net backing per unit = (cash * SCALE - remainder) / units.
+	struct Backing {
+		uint256 cash;
+		uint256 units;
+		uint256 remainder;
+	}
+
 	function netCash(uint256 cash, uint256 remainder) internal pure returns (ScaledNetCash) {
 		require(cash < LIMIT, 'Settlement cash too large');
 		return ScaledNetCash.wrap(cash * SCALE - remainder);
@@ -40,9 +49,24 @@ library SecurityPoolSettlementMath {
 		return burned == units ? cash : rawValue(burned, netCash(cash, remainder), units, Math.Rounding.Floor);
 	}
 
-	function feeCash(uint256 fees, ScaledNetCash net, uint256 units, uint256 remainder) internal pure returns (uint256 cash, uint256 nextRemainder) {
-		uint256 earned = scaledValue(fees, net, units) + remainder;
-		return (earned / SCALE, earned % SCALE);
+	/// @dev Apply the same fee transition to previews and writes. The caller
+	/// moves the returned whole cash into escrow only when committing the result.
+	function deductFees(Backing memory backing, ClaimUnits feeUnits) internal pure returns (uint256 cash) {
+		uint256 weight = ClaimUnits.unwrap(feeUnits);
+		ScaledNetCash net = netCash(backing.cash, backing.remainder);
+		uint256 earned = scaledValue(weight, net, backing.units) + backing.remainder;
+		cash = earned / SCALE;
+		backing.units -= weight;
+		backing.remainder = earned % SCALE;
+		backing.cash -= cash;
+	}
+
+	/// @dev Full removal drains all cash. On a partial removal, round once
+	/// in scaled cash and split the result into payout and sub-unit dust.
+	function release(Backing memory backing, uint256 weight) internal pure returns (uint256 cash, uint256 dust) {
+		if (weight == backing.units) return (backing.cash, 0);
+		uint256 value = scaledValue(weight, netCash(backing.cash, backing.remainder), backing.units);
+		return (value / SCALE, value % SCALE);
 	}
 
 	/// @dev Newly minted principal-unit weight, not total principal or raw cash.
@@ -109,10 +133,16 @@ library SecurityPoolSettlementMath {
 		result.feeRateAttoEthPerSecond = scaledValue(weights.unitsPerSecond, scaledNetCash, totalWeight);
 	}
 
-	function quoteRedemption(uint256 cash, uint256 units, uint256 remainder, State.WeightedQuestion memory state, uint256 outcomeShares, bool mature) internal pure returns (uint256 payout, uint256 unitsBurned) {
-		uint256 burned = redemptionUnits(state, outcomeShares);
+	/// @dev At maturity the whole question moves to a frozen basket before
+	/// pricing an individual burn. Preserve both floors even for a partial burn.
+	function quoteRedemption(Backing memory backing, State.WeightedQuestion memory state, uint256 shares, bool mature) internal pure returns (uint256 cash, uint256 unitsBurned) {
+		uint256 burned = redemptionUnits(state, shares);
 		if (burned == 0) return (0, 0);
-		return (_redemptionCash(cash, units, remainder, state.units, burned, mature), wholeUnits(burned));
+		if (mature) {
+			(uint256 reserved, ) = release(backing, state.units);
+			cash = cashForUnits(reserved, state.units, 0, burned);
+		} else (cash, ) = release(backing, burned);
+		unitsBurned = wholeUnits(burned);
 	}
 
 	function redemptionUnits(State.WeightedQuestion memory state, uint256 outcomeShares) internal pure returns (uint256) {
@@ -122,20 +152,11 @@ library SecurityPoolSettlementMath {
 		return unitsForRedeemedShares(state.units, state.outcomeSupplyAttoShares, outcomeShares);
 	}
 
-	/// @dev Mature questions reserve their backing before an individual burn is priced.
-	function _redemptionCash(uint256 cash, uint256 units, uint256 remainder, uint256 questionUnits, uint256 burned, bool mature) private pure returns (uint256) {
-		if (mature) {
-			uint256 reserved = cashForUnits(cash, units, remainder, questionUnits);
-			return cashForUnits(reserved, questionUnits, 0, burned);
-		}
-		return cashForUnits(cash, units, remainder, burned);
-	}
-
 	/// @dev Check the cash bound before scaling and the unit bound after pricing.
-	function checkedMintUnits(uint256 cash, uint256 bookCash, uint256 bookUnits, uint256 remainder) internal pure returns (uint256 added) {
-		require(cash < LIMIT - bookCash, 'Settlement cash too large');
-		added = mintUnits(cash, bookUnits, netCash(bookCash, remainder));
-		require(added < LIMIT - bookUnits, 'Settlement units too large');
+	function checkedMintUnits(uint256 cash, Backing memory backing) internal pure returns (uint256 added) {
+		require(cash < LIMIT - backing.cash, 'Settlement cash too large');
+		added = mintUnits(cash, backing.units, netCash(backing.cash, backing.remainder));
+		require(added < LIMIT - backing.units, 'Settlement units too large');
 	}
 
 	function normalizeFeeStream(uint128 rate, uint48 end, uint48 clock, uint256 budget, uint48 granularity, uint48 limit) internal pure returns (uint128, uint48) {
@@ -148,20 +169,20 @@ library SecurityPoolSettlementMath {
 
 	/// @dev An empty book starts at par. Otherwise price the added weight
 	/// at the existing net cash index, rounded up to raw collateral units.
-	function quoteMintPrincipal(State.WeightedQuestion memory state, uint256 shares, uint256 creditedUnits, uint256 cash, uint256 bookCash, uint256 bookUnits, uint256 remainder) internal pure returns (uint256) {
+	function quoteMintPrincipal(State.WeightedQuestion memory state, uint256 shares, uint256 creditedUnits, uint256 cash, Backing memory backing) internal pure returns (uint256) {
 		ClaimUnits added = _principalIncrement(state.principalUnits, state.outcomeSupplyAttoShares, shares, ClaimUnits.wrap(creditedUnits));
 		uint256 increment = ClaimUnits.unwrap(added);
 		require(ClaimUnits.unwrap(state.principalUnits) + increment < LIMIT, 'Settlement principal too large');
-		if (bookUnits == 0) return cash;
-		return rawValue(increment, netCash(bookCash, remainder), bookUnits, Math.Rounding.Ceil);
+		if (backing.units == 0) return cash;
+		return rawValue(increment, netCash(backing.cash, backing.remainder), backing.units, Math.Rounding.Ceil);
 	}
 
 	/// @dev Price the uncredited fraction at the pre-mint index. It belongs to
 	/// fee carry, so incumbent units cannot profit from share rounding.
-	function mintDust(uint256 cash, uint256 creditedUnits, uint256 bookCash, uint256 bookUnits, uint256 remainder) internal pure returns (uint256) {
-		if (bookUnits == 0) return 0;
+	function mintDust(uint256 cash, uint256 creditedUnits, Backing memory backing) internal pure returns (uint256) {
+		if (backing.units == 0) return 0;
 		return
 			cash * SCALE -
-			Math.mulDiv(creditedUnits, ScaledNetCash.unwrap(netCash(bookCash, remainder)), bookUnits, Math.Rounding.Ceil);
+			Math.mulDiv(creditedUnits, ScaledNetCash.unwrap(netCash(backing.cash, backing.remainder)), backing.units, Math.Rounding.Ceil);
 	}
 }

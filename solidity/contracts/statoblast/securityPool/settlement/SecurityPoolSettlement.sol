@@ -197,7 +197,7 @@ contract SecurityPoolSettlement {
 		Snapshot memory snapshot;
 		uint48 poolTime = _clock().securityPoolTime(universeId);
 		(minted, snapshot) = _mint(address(questionLedger), cash, poolTime);
-		_creditSnapshotFeesAndSyncDemand(universeId, snapshot);
+		_creditFeesAndSyncDemand(capital, snapshot.earnedFeesAttoEth, snapshot.demandAttoEth);
 		require(minted > 0 && minted >= minimumShares, 'Minimum shares not met');
 		// Settle the updated book before replacing the question's holding fee stream.
 		capital.checkpoint();
@@ -222,9 +222,10 @@ contract SecurityPoolSettlement {
 	/// @notice Pay `recipient` for `shares` the calling question ledger has already burned.
 	function redeemQuestionSettlement(address recipient, uint256 shares) external operationLock returns (uint256, uint256, uint256) {
 		uint248 universeId = _registeredLedger();
-		securityPool().capitalLedger(universeId).checkpoint();
+		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(universeId);
+		capital.checkpoint();
 		(uint256 paid, Snapshot memory snapshot) = _redeem(msg.sender, recipient, shares, _clock().securityPoolTime(universeId));
-		_creditSnapshotFeesAndSyncDemand(universeId, snapshot);
+		_creditFeesAndSyncDemand(capital, snapshot.earnedFeesAttoEth, snapshot.demandAttoEth);
 		return (paid, snapshot.outcomeSupplyAttoShares, snapshot.questionCashAttoEth);
 	}
 
@@ -273,7 +274,7 @@ contract SecurityPoolSettlement {
 			(uint128 rate, uint48 end) = feeStream(IQuestionLedger(payable(questionLedger)));
 			snapshot = _replaceFeeStream(questionLedger, rate, end, timestamp);
 		}
-		_creditSnapshotFeesAndSyncDemand(universeId, snapshot);
+		_creditFeesAndSyncDemand(capital, snapshot.earnedFeesAttoEth, snapshot.demandAttoEth);
 	}
 
 	function _checkpointQuestion(address questionLedger, uint48 timestamp) internal custodyLock returns (Snapshot memory snapshot) {
@@ -322,7 +323,7 @@ contract SecurityPoolSettlement {
 		capital.checkpoint();
 		(Snapshot memory snapshot, uint256 resolutionFee) = _scheduleFinality(address(pool), finalAfter, _clock().securityPoolTime(universeId), securityPool().annualFeeBps() * securityPool().resolutionFeePeriod());
 		uint256 holdingFees = snapshot.earnedFeesAttoEth - resolutionFee;
-		_creditFeesAndSyncDemand(universeId, holdingFees, snapshot.demandAttoEth);
+		_creditFeesAndSyncDemand(capital, holdingFees, snapshot.demandAttoEth);
 		if (resolutionFee == 0) return;
 		emit ResolutionFeeCharged(universeId, pool.questionId(), resolutionFee);
 		capital.fundDeferredResolutionFees(resolutionFee);
@@ -349,7 +350,14 @@ contract SecurityPoolSettlement {
 		capital.checkpoint();
 	}
 
-	// Capital checkpoints and fee activation
+	// Each checkpoint is two phases. Reserve under custodyLock, then credit the
+	// same capital ledger outside it. A price lapse can require two checkpoints:
+	// settle the old rate at expiry before advancing finality with fees paused.
+	enum FeeAction {
+		Accrue,
+		Pause,
+		Resume
+	}
 
 	/// @dev Capital owns checkpoint recursion and calls settlement before changing weights.
 	/// `through` is native price-valid time. Convert it before comparing with the
@@ -367,16 +375,9 @@ contract SecurityPoolSettlement {
 		// A second checkpoint below still advances finality to current pool time.
 		if (through < capital.effectiveTime() && previous.feesEnabled) {
 			uint48 pauseAt = uint48(Math.max(previous.poolTime, eligiblePoolTime));
-			_setFeeAccrualAndCredit(universeId, false, pauseAt);
+			_checkpointAndCredit(universeId, capital, pauseAt, FeeAction.Pause);
 		}
-		(uint256 fees, uint256 demand) = _checkpointUniverse(universeId, poolTime);
-		_creditFeesAndSyncDemand(universeId, fees, demand);
-	}
-
-	function _checkpointUniverse(uint248 universeId, uint48 poolTime) internal custodyLock returns (uint256 fees, uint256 demand) {
-		uint64 bookId = _bookId(universeId);
-		ledger.checkpointFees(bookId, poolTime);
-		(fees, demand, ) = _reserveCapitalFees(universeId, bookId);
+		_checkpointAndCredit(universeId, capital, poolTime, FeeAction.Accrue);
 	}
 
 	/// @dev The security pool activates a fork child once it is ready; the universe's capital
@@ -384,18 +385,20 @@ contract SecurityPoolSettlement {
 	function activateFees(uint248 universeId) external {
 		require(msg.sender == address(securityPool()) || msg.sender == address(securityPool().capitalLedger(universeId)), 'Only security pool or universe capital');
 		if (!_clock().isReady(universeId)) return;
-		_setFeeAccrualAndCredit(universeId, true, _clock().securityPoolTime(universeId));
+		_checkpointAndCredit(universeId, securityPool().capitalLedger(universeId), _clock().securityPoolTime(universeId), FeeAction.Resume);
 	}
 
-	/// @dev Distribute the old stream's earnings after leaving the custody lock.
-	function _setFeeAccrualAndCredit(uint248 universeId, bool enabled, uint48 poolTime) private {
-		(uint256 fees, uint256 demand) = _setFeesEnabled(universeId, enabled, poolTime);
-		_creditFeesAndSyncDemand(universeId, fees, demand);
+	function _checkpointAndCredit(uint248 universeId, SecurityPoolCapitalLedger capital, uint48 poolTime, FeeAction action) private {
+		(uint256 fees, uint256 demand) = _checkpointBook(universeId, poolTime, action);
+		_creditFeesAndSyncDemand(capital, fees, demand);
 	}
 
-	function _setFeesEnabled(uint248 universeId, bool enabled, uint48 poolTime) internal custodyLock returns (uint256 fees, uint256 demand) {
+	/// @dev All three book actions accrue at the old rate before changing mode.
+	/// No call into capital is allowed while these book balances are in flight.
+	function _checkpointBook(uint248 universeId, uint48 poolTime, FeeAction action) internal custodyLock returns (uint256 fees, uint256 demand) {
 		uint64 bookId = _bookId(universeId);
-		ledger.setFeeAccrualEnabled(bookId, enabled, poolTime);
+		if (action == FeeAction.Accrue) ledger.checkpointFees(bookId, poolTime);
+		else ledger.setFeeAccrualEnabled(bookId, action == FeeAction.Resume, poolTime);
 		(fees, demand, ) = _reserveCapitalFees(universeId, bookId);
 	}
 
@@ -448,14 +451,9 @@ contract SecurityPoolSettlement {
 		}
 	}
 
-	function _creditSnapshotFeesAndSyncDemand(uint248 universeId, Snapshot memory snapshot) private {
-		_creditFeesAndSyncDemand(universeId, snapshot.earnedFeesAttoEth, snapshot.demandAttoEth);
-	}
-
 	/// @dev First credit income to the old weights, then release any excess
 	/// demand. Synchronize even when the fee is zero (for example after a redemption).
-	function _creditFeesAndSyncDemand(uint248 universeId, uint256 fees, uint256 demand) private {
-		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(universeId);
+	function _creditFeesAndSyncDemand(SecurityPoolCapitalLedger capital, uint256 fees, uint256 demand) private {
 		if (fees != 0) capital.creditDeferredTimedFees(fees);
 		capital.synchronizeDemand(demand);
 	}

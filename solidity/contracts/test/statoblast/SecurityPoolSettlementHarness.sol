@@ -21,9 +21,9 @@ contract SecurityPoolSettlementHarness is SecurityPoolSettlement {
 		return _scheduleFinality(pool, finalAfter, timestamp, resolutionFeeNumerator);
 	}
 	function checkpointUniverse(uint248 universeId, uint48 timestamp) external onlySecurityPool returns (uint256 earnedFeesAttoEth, uint256 demandAttoEth) {
-		return _checkpointUniverse(universeId, timestamp);
+		return _checkpointBook(universeId, timestamp, FeeAction.Accrue);
 	}
 	function setFeesEnabled(uint248 universeId, bool enabled, uint48 timestamp) external onlySecurityPool returns (uint256 earnedFeesAttoEth, uint256 demandAttoEth) {
-		return _setFeesEnabled(universeId, enabled, timestamp);
+		return _checkpointBook(universeId, timestamp, enabled ? FeeAction.Resume : FeeAction.Pause);
 	}
 }

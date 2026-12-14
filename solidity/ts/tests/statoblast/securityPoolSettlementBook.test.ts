@@ -113,6 +113,29 @@ describe('Statoblast: central internal settlement units', () => {
 		expect(zeroFeeControl[0]).toBe(1000n)
 	})
 
+	test.each([{ expiry: 3 }, { expiry: 7 }, { expiry: 12 }])('redemption preview agrees with an explicit price pause at $expiry through maturity', async ({ expiry }) => {
+		await mint(1n, 1n, 101n)
+		await mint(1n, 2n, 73n)
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 333_333_333n, 7, 0] }))
+		await schedule(1n, 2n, 10)
+		const preview = (id: bigint, shares: bigint) => client.readContract({ ...target(), functionName: 'quoteRedemptionThrough', args: [1n, id, shares, 15, expiry] })
+		const execute = (id: bigint, shares: bigint) => client.simulateContract({ ...target(), functionName: 'redeem', args: [1n, id, shares, 15] })
+		const before = await book(1n)
+		const active = await preview(1n, 47n)
+		const mature = await preview(2n, 31n)
+		expect(await book(1n)).toEqual(before)
+
+		// Expiry caps fee accrual only. The second question matures at pool time 11
+		// even when the price expired before the deadline.
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [1n, false, expiry] }))
+		expect((await execute(1n, 47n)).result).toEqual(active)
+		expect((await execute(2n, 31n)).result).toEqual(mature)
+		await redeem(1n, 2n, 31n, 15)
+		const [, frozenId] = await question(1n, 2n)
+		expect(frozenId).toBeGreaterThan(0n)
+		expect(await preview(2n, 42n)).toEqual((await execute(2n, 42n)).result)
+	})
+
 	test('#1739 sealed active quotes distinguish payable proceeds from historical cash', async () => {
 		await mint(1n, 1n, 100n)
 		await seal(1n)
