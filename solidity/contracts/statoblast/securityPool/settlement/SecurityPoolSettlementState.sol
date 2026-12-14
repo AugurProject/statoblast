@@ -42,7 +42,20 @@ abstract contract SecurityPoolSettlementState {
 		uint256 finalizedUnitsPrefix;
 	}
 
-	// The same ABI tuple exposes two views. Only scaledQuestion feeds book mutations.
+	// Only this record can enter book mutations. Both principal and rate are
+	// claim weights. No collateral conversion takes place on a storage write.
+	struct WeightedQuestion {
+		uint256 units;
+		uint256 outcomeSupplyAttoShares;
+		uint48 finalAfter;
+		bool resolutionFeeCharged;
+		uint256 unitsPerSecond;
+		uint48 feeStart;
+		uint48 feeEnd;
+		ClaimUnits principal;
+	}
+
+	// Read-only ABI tuple. Neither view can be written back as a WeightedQuestion.
 	// Field                    Storage / scaledQuestion     question() via cashView
 	// units                    claim weight                ceil(weight / 1e9)
 	// feePrincipalAttoEth      principal weight            raw collateral, rounded up
@@ -80,7 +93,7 @@ abstract contract SecurityPoolSettlementState {
 	mapping(uint64 => Book) public books;
 	mapping(uint64 => FrozenBook) public frozenBooks;
 	struct StoredQuestionState {
-		Question question;
+		WeightedQuestion question;
 		uint64 frozenBookId;
 	}
 	mapping(uint64 => StoredQuestionState) internal questionStates;

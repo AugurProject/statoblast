@@ -433,15 +433,24 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	}
 
 	/// @dev The coordinator supplies REP and receives proceeds. The child capital
-	/// ledger records winning positions. Read the static layout in three groups:
-	///   0–3   coordinator, pool root, child universe and native close time
-	///   4–7   REP inventory, raw collateral deficit, child ledger and collateral token
-	///   8–10  minimum raw collateral per lot, multiplier in bps and REP grid
+	/// ledger records winning positions.
 	function _createRepairAuction(uint248 child, uint256 closesAt, uint256 inventoryAttoRep, uint256 collateralShortfall) private returns (SecurityPoolRepairAuction) {
 		ISecurityPool poolRoot = securityPool();
 		SecurityPoolCapitalLedger capital = poolRoot.capitalLedger(child);
 		uint256 multiplier = capital.securityMultiplierBps();
-		bytes memory bindings = abi.encode(RepairAuctionBindings.Config({forkAuthority: address(this), securityPool: address(poolRoot), universeId: child, closesAt: closesAt, inventoryAttoRep: inventoryAttoRep, shortfallAttoEth: collateralShortfall, capital: address(capital), collateralToken: address(poolRoot.collateralToken()), minimumLotAttoEth: poolRoot.minimumCommitmentAttoEth(), securityMultiplierBps: multiplier, repGrid: SecurityPoolUtils.repairRepGrid(multiplier)}));
+		RepairAuctionBindings.Config memory config;
+		config.forkAuthority = address(this);
+		config.securityPool = address(poolRoot);
+		config.universeId = child;
+		config.closesAt = closesAt;
+		config.inventoryAttoRep = inventoryAttoRep;
+		config.shortfallAttoEth = collateralShortfall;
+		config.capital = address(capital);
+		config.collateralToken = address(poolRoot.collateralToken());
+		config.minimumLotAttoEth = poolRoot.minimumCommitmentAttoEth();
+		config.securityMultiplierBps = multiplier;
+		config.repGrid = SecurityPoolUtils.repairRepGrid(multiplier);
+		bytes memory bindings = abi.encode(config);
 		return
 			SecurityPoolRepairAuction(SecurityPoolBoundClones.create(poolRoot.repairAuctionImplementation(), bindings));
 	}
