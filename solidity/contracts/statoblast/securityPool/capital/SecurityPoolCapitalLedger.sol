@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
-import { SecurityPoolCapitalMigration } from './SecurityPoolCapitalMigration.sol';
 import { SecurityPoolCapitalAuction } from './SecurityPoolCapitalAuction.sol';
+import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 import { SecurityPoolCapitalBindings } from '../../libraries/bindings/SecurityPoolCapitalBindings.sol';
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
@@ -29,7 +29,7 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 /// @dev One live position contains all an owner's deposited principal and
 /// commitment. Retirement never leaves a sibling position with stale health.
 /// Index paths, not the number of owners or questions, bound work.
-contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction, SecurityPoolCapitalMigration {
+contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction {
 	using SafeERC20Ops for IERC20;
 	/// @notice Shared stateless reader, deployed once with this implementation.
 	SecurityPoolCapitalLens public immutable lens = new SecurityPoolCapitalLens();
@@ -51,8 +51,14 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction, SecurityPoolCa
 		return DelegateCall.invoke(address(lifecycleDelegate()), operation);
 	}
 
-	function _requireInitialized() internal view override {
+	function _requireInitialized() private view {
 		require(address(commitmentIndex) != address(0), 'Capital not initialized');
+	}
+
+	modifier onlyForkAuthority() {
+		_requireInitialized();
+		require(msg.sender == securityPool() || msg.sender == forkAuthority(), 'Only fork authority');
+		_;
 	}
 
 	modifier onlyDemandAccounting() {
@@ -484,6 +490,8 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction, SecurityPoolCa
 		return abi.decode(_invokeLifecycle(operation), (uint96));
 	}
 
+	// Fork freeze, position migration and backing release
+
 	/// @notice Freeze weights at the fork once. Returns the pledged backing and commitment that
 	/// owners then divide among the branches; the fork coordinator keeps them.
 	function freeze() external onlyForkAuthority returns (uint256 backingAttoRep, uint256 commitmentAttoEth) {
@@ -492,6 +500,49 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction, SecurityPoolCa
 		_checkpointAccounting();
 		(backingAttoRep, commitmentAttoEth) = commitmentIndex.totals();
 		frozen = true;
+	}
+
+	/// @notice Export one owner's active backing and retirement intent exactly once.
+	function exportChoice(address owner) external onlyForkAuthority returns (ChoicePosition memory choice, uint256 target) {
+		require(frozen && !owners[owner].exported, 'Fork choice unavailable');
+		require(owners[owner].unclaimedRepairAuctionBids == 0, 'Claim repair auction bids before choosing');
+		_settleOwner(owner);
+		Owner storage account = owners[owner].account;
+		uint96 id = account.positionId;
+		if (id != 0) {
+			SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
+			uint96 batch;
+			if (position.batch != 0) batch = position.batch == commitmentIndex.currentBatch() ? 1 : 2;
+			choice = ChoicePosition({rep: position.rep, commitment: position.commitment, batch: batch, remainingCommitment: position.remainingCommitment, retirementOrder: commitmentIndex.retirementOrder(id)});
+		}
+		owners[owner].exported = true;
+		target = _target(account);
+	}
+
+	/// @dev The index accepts imports only on a fresh index, before any position
+	/// or earlier import, and opens and seals them together with `importing`.
+	function beginForkImport() external onlyForkAuthority {
+		importing = true;
+		commitmentIndex.initCohorts(1, 2);
+	}
+
+	function importChoice(address owner, ChoicePosition calldata position, uint256 target) external onlyForkAuthority {
+		require(importing && target >= SecurityPoolUtils.BPS_DENOMINATOR, 'Fork import unavailable');
+		Owner storage account = owners[owner].account;
+		require(account.positionId == 0 && account.freeAttoRep == 0, 'Owner already imported');
+		account.targetHealthFactorBps = target;
+		require(position.commitment != 0 && position.rep != 0, 'Empty fork choice');
+		uint96 id = commitmentIndex.importPosition(owner, position.rep, position.commitment, maximumHealthyPriceOf(position.rep, position.commitment, securityMultiplierBps()), position.batch, position.remainingCommitment, position.retirementOrder);
+		account.positionId = id;
+	}
+
+	function finishForkImport(uint256 fundedDemand) external onlyForkAuthority {
+		(uint256 pledged, ) = commitmentIndex.totals();
+		require(repToken().balanceOf(address(this)) >= pledged + totalFreeAttoRep + retirementCashAttoRep, 'Fork principal unfunded');
+		commitmentIndex.sealImports();
+		importing = false;
+		demandAttoEth = fundedDemand;
+		if (isPriceValid()) commitmentIndex.observeHealthy(liquidationPrice);
 	}
 
 	/// @notice Send the frozen pledged backing to the fork coordinator, which migrates it once.

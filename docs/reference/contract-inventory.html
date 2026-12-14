@@ -54,7 +54,7 @@
 								<td>The ledger authenticates callers and checkpoints income before changing underwriting weights. Principal and earnings stay in the ledger.</td>
 							</tr>
 							<tr>
-								<td><code>SecurityPoolCapitalMigration</code></td>
+								<td><code>SecurityPoolCapitalLedger</code> fork migration</td>
 								<td>Each capital ledger runs fork exports and imports directly. Only the bound pool or fork coordinator can call these entrypoints.</td>
 								<td>Export preserves the owner’s retirement intent. <code>finishForkImport</code> verifies REP funding and seals imports. It records a health observation only if the cached price is still valid.</td>
 							</tr>
@@ -258,11 +258,9 @@
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalLens.sol"><code>SecurityPoolCapitalLens.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalLifecycleDelegate.sol"><code>SecurityPoolCapitalLifecycleDelegate.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalMath.sol"><code>SecurityPoolCapitalMath.sol</code></a
-									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalMigration.sol"><code>SecurityPoolCapitalMigration.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalModule.sol"><code>SecurityPoolCapitalModule.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalState.sol"><code>SecurityPoolCapitalState.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/RepairAuctionFees.sol"><code>RepairAuctionFees.sol</code></a
-									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentHistory.sol"><code>SecurityPoolCommitmentHistory.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol"><code>SecurityPoolCommitmentIndex.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentTree.sol"><code>SecurityPoolCommitmentTree.sol</code></a
 									>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/admission/SecurityPoolFixedAdmissionPolicy.sol"><code>SecurityPoolFixedAdmissionPolicy.sol</code></a

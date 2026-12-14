@@ -4,7 +4,7 @@ pragma solidity 0.8.39;
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 import { OraclePriceMath } from '../../oracle/OraclePriceMath.sol';
 
-import { SecurityPoolCapitalDelegate } from './SecurityPoolCapitalState.sol';
+import { SecurityPoolCapitalState } from './SecurityPoolCapitalState.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
 import { maximumHealthyPriceOf, requiredRepOf } from './SecurityPoolCapitalMath.sol';
 import { ICapitalPriceExposure } from '../../interfaces/ICapitalAccounting.sol';
@@ -15,8 +15,15 @@ import { SafeERC20Ops } from '../../../SafeERC20Ops.sol';
 
 /// @notice Capital owner operations, price acceptance and settlement repair in the custody ledger's context.
 /// @dev Direct mutations are rejected; ledger wrappers authorize owners and authenticate accounting callers.
-contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
+contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalState {
 	using SafeERC20Ops for IERC20;
+
+	address public immutable implementation = address(this);
+	modifier onlyDelegateCall() {
+		require(address(this) != implementation, 'Only capital delegatecall');
+		_;
+	}
+
 	struct TakeoverPlan {
 		uint256 commitment;
 		uint256 debit;

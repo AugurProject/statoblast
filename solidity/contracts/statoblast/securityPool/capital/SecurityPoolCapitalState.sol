@@ -197,12 +197,3 @@ abstract contract SecurityPoolCapitalState {
 		Collateral.send(pool.collateralToken(), recipient, amount);
 	}
 }
-
-/// @dev A ledger delegate: callable only through the ledger's delegatecall.
-abstract contract SecurityPoolCapitalDelegate is SecurityPoolCapitalState {
-	address public immutable implementation = address(this);
-	modifier onlyDelegateCall() {
-		require(address(this) != implementation, 'Only capital delegatecall');
-		_;
-	}
-}

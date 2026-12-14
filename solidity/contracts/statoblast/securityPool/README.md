@@ -90,7 +90,7 @@ Start at [CapitalLedger](capital/SecurityPoolCapitalLedger.sol). For a position 
 | Repair | Settlement pulls the exact deficit, tops up backing and calls `recordSettlementRepair` under the custody lock. The capital checkpoint after repair runs outside that lock. |
 | Payout | Settlement keeps deferred fees until the authorized capital ledger withdraws them. The book has already released that escrow. |
 
-[CommitmentIndex](commitments/SecurityPoolCommitmentIndex.sol) orders positions by health. [CommitmentHistory](commitments/SecurityPoolCommitmentHistory.sol) separately tracks retirement reservations and distress. In `transferTo`, check that both owners' existing fee entitlements survive, the source keeps its queue priority and a queued receiver is requeued. Repricing alone must never reset retirement priority. Compare the [position tests](../../../ts/tests/statoblast/securityPoolCommitmentIndex.test.ts) and [capital model](../../../ts/tests/auditCapitalLedgerModel.test.ts).
+[CommitmentIndex](commitments/SecurityPoolCommitmentIndex.sol) orders positions by health and tracks retirement reservations and distress independently of that order. In `transferTo`, check that both owners' existing fee entitlements survive, the source keeps its queue priority and a queued receiver is requeued. Repricing alone must never reset retirement priority. Compare the [position tests](../../../ts/tests/statoblast/securityPoolCommitmentIndex.test.ts) and [capital model](../../../ts/tests/auditCapitalLedgerModel.test.ts).
 
 ## Reproduce the checks
 
