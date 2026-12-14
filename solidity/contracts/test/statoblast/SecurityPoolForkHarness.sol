@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { HoldingFeeCheckpoint } from '../../statoblast/interfaces/ICapitalAccounting.sol';
+
 interface ITestForkInitializer {
 	function activateOrigin() external;
 	function securityPoolTime(uint248 universeId) external view returns (uint48);
@@ -187,15 +189,14 @@ contract SecurityPoolForkHarness {
 	}
 	/// @dev Settlement activation stub; tests enable accrual explicitly with `setQuestionFee`.
 	function activateFees(uint248) external {}
-	function checkpointCapitalFees(uint248 u, uint48) external {
+	function checkpointCapitalFees(uint248 u, uint48) external returns (HoldingFeeCheckpoint memory result) {
 		require(msg.sender == address(capitalLedger[u]), 'Only capital');
 		uint64 book = settlement.bookIds(u);
-		if (book == 0) return;
+		if (book == 0) return result;
 		(, , , , bool isSealed, ) = settlement.ledger().totals(book);
-		if (isSealed) return;
-		(uint256 fees, uint256 demand) = settlement.checkpointUniverse(u, securityPoolTime(u));
-		if (fees != 0) _creditFees(u, fees);
-		capitalLedger[u].synchronizeDemand(demand);
+		if (isSealed) return result;
+		result.active = true;
+		(result.earnedFees, result.demand) = settlement.checkpointUniverse(u, securityPoolTime(u));
 	}
 	function registerQuestion(uint248 u, uint256 q, IQuestionLedger pool) external {
 		pools[u][q] = pool;

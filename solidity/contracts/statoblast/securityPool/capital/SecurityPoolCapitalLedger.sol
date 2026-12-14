@@ -10,6 +10,7 @@ import {
 	RESOLUTION_FEE_SCHEDULE,
 	ICapitalFeeStreams,
 	ICapitalPriceExposure,
+	HoldingFeeCheckpoint,
 	ICapitalSettlementAccounting
 } from '../../interfaces/ICapitalAccounting.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
@@ -284,9 +285,12 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction {
 		demandAttoEth = demand;
 	}
 
-	/// @dev Settlement calls back during a checkpoint with the book's actual
-	/// cash. This can only release demand and must leave underwriting weights intact.
+	/// @dev Reconcile book cash after a settlement operation. Only setDemand can reserve more.
 	function synchronizeDemand(uint256 demand) external onlyDemandAccounting {
+		_releaseDemand(demand);
+	}
+
+	function _releaseDemand(uint256 demand) private {
 		require(demand <= demandAttoEth, 'Sync cannot add demand');
 		demandAttoEth = demand;
 	}
@@ -315,12 +319,9 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction {
 		_checkpointAccounting();
 	}
 
-	/// @dev Complete this sequence before changing underwriting weights.
-	/// 1. Capital sets checkpointing and asks settlement to accrue through price expiry.
-	/// 2. Settlement collects under its custody lock, releases it, then calls
-	///    creditDeferredTimedFees for nonzero income and synchronizeDemand for book cash.
-	/// 3. Back here, vest purchase and resolution streams at the old weights exactly once.
-	/// The recursion flag spans all three steps. Imports have no live weights yet.
+	/// @dev Settlement reserves cash and returns. Apply that income and release
+	/// demand here, then vest the two independent streams at the same old weights.
+	/// Imports have no live weights yet.
 	function _checkpointAccounting() private {
 		if (importing || checkpointing) return;
 		checkpointing = true;
@@ -332,11 +333,15 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalAuction {
 		checkpointing = false;
 	}
 
-	/// @dev Only holding fees pause at price expiry. Settlement calls back into
-	/// this ledger to credit them and reduce demand before we vest other fees.
+	/// @dev The only checkpoint call into settlement. A sealed book leaves
+	/// demand alone. An empty active book explicitly releases it to zero.
 	function _checkpointHoldingFees() private {
 		uint48 through = uint48(Math.min(effectiveTime(), priceValidUntil));
-		ICapitalSettlementAccounting(settlement()).checkpointCapitalFees(universeId(), through);
+		HoldingFeeCheckpoint memory result = ICapitalSettlementAccounting(settlement()).checkpointCapitalFees(universeId(), through);
+		if (!result.active) return;
+		_requireInitialized();
+		_creditEarnings(result.earnedFees);
+		_releaseDemand(result.demand);
 	}
 
 	/// @dev Queue unassignable income (unhealthy backing or no accepted price) for burning, never for future providers.

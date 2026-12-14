@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { HoldingFeeCheckpoint } from '../../statoblast/interfaces/ICapitalAccounting.sol';
+
 import { SecurityPoolCapitalLedger } from '../../statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol';
 import { SecurityPoolCapitalState } from '../../statoblast/securityPool/capital/SecurityPoolCapitalState.sol';
 import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
@@ -99,7 +101,9 @@ contract CapitalLedgerHarness {
 	function mint(address owner, uint256 amount) external {
 		zoltar.mint(owner, amount);
 	}
-	function checkpointCapitalFees(uint248, uint48) external {}
+	function checkpointCapitalFees(uint248, uint48) external pure returns (HoldingFeeCheckpoint memory) {
+		return HoldingFeeCheckpoint(false, 0, 0);
+	}
 	/// @dev Settlement activation stub: this harness has no fee book.
 	function activateFees(uint248) external {}
 	function priceFeed(uint248) external view returns (address) {

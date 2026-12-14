@@ -45,8 +45,8 @@ interface ISecurityPoolReporterIdentity {
 /// ledger checks minimum cash and refreshes the stream. Failure rolls back the burn.
 ///
 /// Checkpoint: CapitalLedger -> Settlement.checkpointCapitalFees -> Book.
-/// Settlement reserves fee cash under custodyLock. After unlocking it credits
-/// capital at the old weights, then syncs demand. Capital vests its two schedules
+/// Settlement reserves fee cash under custodyLock and returns the credit and
+/// demand. Capital credits old weights, releases demand and vests both schedules
 /// before changing positions. Only withdrawCapitalFees moves reserved cash to capital.
 ///
 /// Takeover: CapitalLedger checkpoints -> LifecycleDelegate runs in ledger storage

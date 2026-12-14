@@ -71,7 +71,8 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	function scaledQuestion(uint64 bookId, uint256 questionId) public view returns (WeightedQuestion memory state, uint64 frozenBookId) {
 		Book storage book = _book(bookId);
 		StoredQuestionState storage stored = _snapshot(book, questionId);
-		state = _materializeFees(book, stored.question, _feeTimestamp(book));
+		state = stored.question;
+		_materializeFees(book, state, _feeTimestamp(book));
 		frozenBookId = _frozenBookId(book, stored);
 	}
 

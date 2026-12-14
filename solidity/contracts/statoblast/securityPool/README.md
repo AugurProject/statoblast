@@ -10,15 +10,14 @@ The indentation shows nested calls. Brackets show where settlement takes the cus
 Question ledger burns shares
 └─ Settlement.redeemQuestionSettlement
    ├─ Capital.checkpoint
-   │  └─ Settlement.checkpointCapitalFees
-   │     ├─ [Book accrues fees → settlement records debt]
-   │     └─ Capital credits old weights → synchronizes demand
+   │  ├─ [Settlement.checkpointCapitalFees → book accrues → settlement records debt]
+   │  └─ Capital credits old weights → releases demand
    ├─ [Book redeems → settlement snapshots → collateral transfer]
    └─ Capital credits remaining fees → synchronizes demand
 ```
 
 1. The registered question ledger burns shares and calls `redeemQuestionSettlement`. Settlement holds the operation lock through payment and demand synchronization.
-2. Capital checkpoints the **old** underwriting weights. Its `checkpointCapitalFees` callback can enter settlement here. Under the custody lock, `_checkpointBook` collects fee escrow into the universe's deferred debt. After releasing that lock, settlement credits fees before reducing demand. A stale price splits the checkpoint at expiry.
+2. Capital checkpoints the **old** underwriting weights. Settlement’s `checkpointCapitalFees` collects fee escrow into the universe’s deferred debt under the custody lock. It returns a single result. Capital credits fees before reducing demand. A stale price stops accrual at expiry, then advances the book clock with fees paused. A sealed book returns an inactive result and leaves demand alone.
 3. Under the custody lock, `_redeem` calls the book, records a snapshot and sends collateral. The book charges any remaining eligible interval, identifies the paying basket below and reduces the question's supply, principal and rate. A failed transfer reverts the entire transaction, including the original burn.
 4. Outside the custody lock, settlement credits any fees from this step and synchronizes demand even if the credit is zero. The ledger receives the remaining supply and question cash.
 

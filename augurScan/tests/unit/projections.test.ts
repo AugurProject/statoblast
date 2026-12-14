@@ -382,11 +382,11 @@ describe('state projections', () => {
 
 	test('repair funding evidence keeps custody universes separate from settlement book IDs', () => {
 		const emitter = pool.toLowerCase()
-		const cashAttoEth = atomic(5n)
+		const rawCash = atomic(5n)
 		const bookRepair = { ...log('SettlementBookRepaired', { bookId: '7', rawCash }), contractKind: 'securityPoolSettlementBook' as const }
-		const custodyRepair = { ...log('SettlementRepaired', { universeId: '3', sponsor: vault, cashAttoEth }), contractKind: 'securityPoolSettlement' as const }
-		expect(projectionsFrom(bookRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'settlement-book', entityIdentity: `${emitter}:7`, data: { bookId: '7', cashAttoEth } })
-		expect(projectionsFrom(custodyRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'security-pool-settlement', entityIdentity: `${emitter}:3`, data: { universeId: '3', sponsor: vault, cashAttoEth } })
+		const custodyRepair = { ...log('SettlementRepaired', { universeId: '3', sponsor: vault, cashAttoEth: rawCash }), contractKind: 'securityPoolSettlement' as const }
+		expect(projectionsFrom(bookRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'settlement-book', entityIdentity: `${emitter}:7`, data: { bookId: '7', rawCash } })
+		expect(projectionsFrom(custodyRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'security-pool-settlement', entityIdentity: `${emitter}:3`, data: { universeId: '3', sponsor: vault, cashAttoEth: rawCash } })
 	})
 
 	test('records standalone health changes in owner activity (#1418)', () => {

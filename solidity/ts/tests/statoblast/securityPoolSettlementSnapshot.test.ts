@@ -57,7 +57,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		}
 	})
 
-	test('a stale checkpoint credits the expiring stream once before advancing finality with fees paused', async () => {
+	test('a stale checkpoint advances finality with fees paused and credits the expiring stream once without callbacks', async () => {
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
 		const client = fixture.owner()
@@ -74,8 +74,19 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const accrue = call(book.address, 'checkpointFees(uint64,uint48)')
 		const credit = call(capital.address, 'creditDeferredTimedFees(uint256)')
 		const sync = call(capital.address, 'synchronizeDemand(uint256)')
-		const expected = [pause, credit, sync, accrue, sync]
-		expect(traceCalls(trace).filter(entry => expected.includes(entry))).toEqual(expected)
+		const index = await client.readContract({ ...capital, functionName: 'commitmentIndex' })
+		const allocate = call(index, 'creditProportionalFees(uint256,uint256)')
+		const collect = call(book.address, 'collectFees(uint64,uint256)')
+		const observed = [pause, accrue, collect, credit, sync, allocate]
+		// The ledger receives one result and applies the credit locally. Neither
+		// external credit nor external demand synchronization may reenter it.
+		expect(
+			traceCalls(trace)
+				.filter(entry => observed.includes(entry))
+				.slice(0, 4),
+		).toEqual([pause, accrue, collect, allocate])
+		expect(traceCalls(trace)).not.toContain(credit)
+		expect(traceCalls(trace)).not.toContain(sync)
 
 		const balances = () => client.readContract({ ...settlement, functionName: 'universes', args: [fixture.base.genesisUniverse] })
 		const [bookId, , owed] = await balances()

@@ -2,6 +2,7 @@
 pragma solidity 0.8.39;
 
 import { SecurityPoolReporterLedger } from '../reporting/SecurityPoolReporterLedger.sol';
+import { HoldingFeeCheckpoint } from '../../interfaces/ICapitalAccounting.sol';
 import { ClaimUnits } from './SecurityPoolSettlementState.sol';
 import { SecurityPoolFeePolicy } from './SecurityPoolFeePolicy.sol';
 import { IQuestionLedger } from '../../interfaces/IQuestionLedger.sol';
@@ -350,34 +351,29 @@ contract SecurityPoolSettlement {
 		capital.checkpoint();
 	}
 
-	// Each checkpoint is two phases. Reserve under custodyLock, then credit the
-	// same capital ledger outside it. A price lapse can require two checkpoints:
-	// settle the old rate at expiry before advancing finality with fees paused.
-	enum FeeAction {
-		Accrue,
-		Pause,
-		Resume
-	}
-
 	/// @dev Capital owns checkpoint recursion and calls settlement before changing weights.
 	/// `through` is native price-valid time. Convert it before comparing with the
 	/// book's previous pool time. Only holding fees pause, finality keeps advancing.
-	function checkpointCapitalFees(uint248 universeId, uint48 through) external {
+	function checkpointCapitalFees(uint248 universeId, uint48 through) external custodyLock returns (HoldingFeeCheckpoint memory result) {
 		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(universeId);
 		require(msg.sender == address(capital), 'Only universe capital ledger');
-		BookStatus memory previous = _bookStatus(_bookId(universeId));
+		uint64 bookId = _bookId(universeId);
+		BookStatus memory previous = _bookStatus(bookId);
 		ISecurityPoolForkCoordinator clock = _clock();
 		uint48 poolTime = clock.securityPoolTime(universeId);
 		uint48 eligiblePoolTime = uint48(Math.min(poolTime, clock.securityPoolTimeForNative(universeId, through)));
-		if (previous.isSealed) return;
+		if (previous.isSealed) return result;
 
-		// Pause holding fees at expiry without rewinding a later checkpoint.
-		// A second checkpoint below still advances finality to current pool time.
+		// Pause at expiry, then advance to the current pool time. The paused
+		// interval cannot earn fees or change active cash. Collect once, after
+		// both steps, and let the caller apply the result without reentering it.
 		if (through < capital.effectiveTime() && previous.feesEnabled) {
 			uint48 pauseAt = uint48(Math.max(previous.poolTime, eligiblePoolTime));
-			_checkpointAndCredit(universeId, capital, pauseAt, FeeAction.Pause);
+			ledger.setFeeAccrualEnabled(bookId, false, pauseAt);
 		}
-		_checkpointAndCredit(universeId, capital, poolTime, FeeAction.Accrue);
+		ledger.checkpointFees(bookId, poolTime);
+		result.active = true;
+		(result.earnedFees, result.demand, ) = _reserveCapitalFees(universeId, bookId);
 	}
 
 	/// @dev The security pool activates a fork child once it is ready; the universe's capital
@@ -385,20 +381,13 @@ contract SecurityPoolSettlement {
 	function activateFees(uint248 universeId) external {
 		require(msg.sender == address(securityPool()) || msg.sender == address(securityPool().capitalLedger(universeId)), 'Only security pool or universe capital');
 		if (!_clock().isReady(universeId)) return;
-		_checkpointAndCredit(universeId, securityPool().capitalLedger(universeId), _clock().securityPoolTime(universeId), FeeAction.Resume);
+		(uint256 fees, uint256 demand) = _setFeeMode(universeId, true, _clock().securityPoolTime(universeId));
+		_creditFeesAndSyncDemand(securityPool().capitalLedger(universeId), fees, demand);
 	}
 
-	function _checkpointAndCredit(uint248 universeId, SecurityPoolCapitalLedger capital, uint48 poolTime, FeeAction action) private {
-		(uint256 fees, uint256 demand) = _checkpointBook(universeId, poolTime, action);
-		_creditFeesAndSyncDemand(capital, fees, demand);
-	}
-
-	/// @dev All three book actions accrue at the old rate before changing mode.
-	/// No call into capital is allowed while these book balances are in flight.
-	function _checkpointBook(uint248 universeId, uint48 poolTime, FeeAction action) internal custodyLock returns (uint256 fees, uint256 demand) {
+	function _setFeeMode(uint248 universeId, bool enabled, uint48 poolTime) internal custodyLock returns (uint256 fees, uint256 demand) {
 		uint64 bookId = _bookId(universeId);
-		if (action == FeeAction.Accrue) ledger.checkpointFees(bookId, poolTime);
-		else ledger.setFeeAccrualEnabled(bookId, action == FeeAction.Resume, poolTime);
+		ledger.setFeeAccrualEnabled(bookId, enabled, poolTime);
 		(fees, demand, ) = _reserveCapitalFees(universeId, bookId);
 	}
 
@@ -440,7 +429,7 @@ contract SecurityPoolSettlement {
 	/// @dev Only active cash counts as demand. Escrow becomes a separate debt to capital.
 	/// Record the debt under custodyLock. Cash stays here until capital
 	/// withdraws it. Only after unlocking may _creditFeesAndSyncDemand call back.
-	function _reserveCapitalFees(uint248 universeId, uint64 bookId) private returns (uint256 fees, uint256 demand, uint48 poolTime) {
+	function _reserveCapitalFees(uint248 universeId, uint64 bookId) internal returns (uint256 fees, uint256 demand, uint48 poolTime) {
 		BookStatus memory status = _bookStatus(bookId);
 		demand = status.activeCash;
 		fees = status.escrowedFees;
@@ -584,7 +573,7 @@ contract SecurityPoolSettlement {
 		bookId = universes[source.universeId].bookId;
 	}
 
-	function _bookId(uint248 universeId) private view returns (uint64 bookId) {
+	function _bookId(uint248 universeId) internal view returns (uint64 bookId) {
 		bookId = universes[universeId].bookId;
 		require(bookId != 0, 'Unknown settlement universe');
 	}
