@@ -540,6 +540,26 @@ describe('Statoblast: exact shared commitment and retirement index', () => {
 		expect(await totals()).toEqual([300n, 30n])
 	})
 
+	test('a queued transfer moves only the excess target and requeues the receiver behind intervening requests', async () => {
+		const source = await create(1_000n, 100n, 20n)
+		const receiver = await create(500n, 50n, 20n, owner(2))
+		const waiting = await create(100n, 10n, 20n, owner(3))
+		await requestPartial(source, 70n)
+		await requestPartial(receiver, 20n)
+		await request(waiting)
+		const preview = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'previewRetirement', args: [id, 20n, 0n] })
+		expect((await preview(waiting)).queuedAheadCommitment).toBe(60n)
+
+		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'transferTo', args: [source, receiver, 600n, 60n, 20n, 20n] }))
+
+		// The source keeps all 40 remaining. Its other 30 retained units follow the transfer.
+		expect(await account(source)).toMatchObject({ batch: 0n, commitment: 40n })
+		expect(await account(receiver)).toMatchObject({ commitment: 110n, remainingCommitment: 50n })
+		expect((await preview(waiting)).queuedAheadCommitment).toBe(0n)
+		expect(await preview(receiver)).toMatchObject({ commitmentReduction: 60n, queuedAheadCommitment: 10n })
+		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'eligibleActiveCommitment', args: [20n] })).toBe(90n)
+	})
+
 	test('existing takeover recipients retain cohort and each original fee entitlement', async () => {
 		await create(100n, 10n, 20n)
 		await create(200n, 20n, 20n, owner(2))
