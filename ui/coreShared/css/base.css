@@ -191,6 +191,8 @@ body::before {
 	}
 
 	.header-toolbar .transaction-activity-menu {
+		/* The toolbar is the containing block and can wrap to several rows. */
+		max-height: min(28rem, calc(100dvh - 100% - var(--bottom-nav-height) - 5rem));
 		left: 0;
 		right: 0;
 		z-index: var(--z-dropdown);
