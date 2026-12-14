@@ -133,7 +133,7 @@ try {
 			console.log(`# ${currentSection}`)
 		}
 		const line = `${result.label.padEnd(labelWidth)}  ${numberFormatter.format(result.gas).padStart(10)} gas  ${ethFormatter.format(gasCostInEth(result.gas)).padStart(10)} ETH  $${usdFormatter.format(gasCostInUsd(result.gas)).padStart(8)}`
-		console.log(line)
+		console.log(process.argv.includes('--report-gas') ? `gas:${result.label}=${result.gas}` : line)
 	}
 } finally {
 	await anvilNode.dispose()

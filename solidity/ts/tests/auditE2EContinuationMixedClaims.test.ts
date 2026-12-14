@@ -4,6 +4,7 @@ import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact } fr
 import type { WriteClient } from '../testSupport/simulator/utils/clients'
 import { DAY } from '../testSupport/simulator/utils/constants'
 import { createE2E, expectedWinningClaim, INVALID, median, NO, NONE, OUTCOMES, YES, type CarryLeaf } from './auditE2EHarness'
+import { auditFuzzSeeds, seededBelow } from './auditFuzzBudget'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 const K = 1_000n * unit
@@ -72,8 +73,8 @@ describe('auditE2E: continuation games mix inherited and local claims across gen
 		return { owner, U0, q, source, game0, A, childA, ledger, engine, sealedCash, inheritedBacking, reporters: { r2, r3, r4, r5, r6 } }
 	}
 
-	const orders = ['local-first', 'inherited-first', 'interleaved'] as const
-	test.each(orders)('the child settles inherited and local claims on the winning outcome (%s)', async order => {
+	const orders = ['local-first', 'inherited-first', 'interleaved', ...auditFuzzSeeds([17, 91, 304])] as const
+	const exerciseClaims = async (order: (typeof orders)[number]) => {
 		const { owner, source, game0, A, childA, ledger, inheritedBacking, reporters } = await continueInChild()
 		const { r3, r5, r6 } = reporters
 		const { base } = fixture
@@ -108,7 +109,10 @@ describe('auditE2E: continuation games mix inherited and local claims across gen
 		const inheritedClaims: Claim[] = inherited[YES].map(leaf => ({ kind: 'inherited', leaf }))
 		const localClaims: Claim[] = local[YES].map(leaf => ({ kind: 'local', leaf }))
 		const sequence: Claim[] = []
-		if (order === 'local-first') sequence.push(...localClaims, ...inheritedClaims)
+		if (typeof order === 'number') {
+			const below = seededBelow(order)
+			for (const claim of [...localClaims, ...inheritedClaims]) sequence.splice(Number(below(BigInt(sequence.length + 1))), 0, claim)
+		} else if (order === 'local-first') sequence.push(...localClaims, ...inheritedClaims)
 		else if (order === 'inherited-first') sequence.push(...inheritedClaims, ...localClaims)
 		else for (let index = 0; index < 3; index++) for (const claim of [localClaims[2 - index], inheritedClaims[1 - index]]) if (claim !== undefined) sequence.push(claim)
 		expect(sequence.length).toBe(5)
@@ -159,7 +163,8 @@ describe('auditE2E: continuation games mix inherited and local claims across gen
 		expect(await e2e.rep(A, ledger)).toBe(0n)
 		expect(await e2e.rep(A, childA.pool)).toBe(0n)
 		expect(await owner.readContract({ ...gA, functionName: 'getDisputeBackingAttoRep' })).toBe(0n)
-	})
+	}
+	for (const order of orders) test(`the child settles inherited and local claims on the winning outcome (${order})`, () => exerciseClaims(order))
 
 	test('the child forks again before finality: grandchildren pay claims from the origin, the child and themselves', async () => {
 		const { owner, U0, game0, A, childA, ledger, engine, sealedCash, inheritedBacking, reporters } = await continueInChild()
