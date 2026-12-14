@@ -129,9 +129,9 @@ library SecurityPoolSettlementMath {
 		result.feeStart = weights.feeStart;
 		result.feeEnd = weights.feeEnd;
 		result.units = wholeUnits(weights.units);
-		result.feePrincipalAttoEth = rawValue(ClaimUnits.unwrap(weights.principalUnits), scaledNetCash, totalWeight, Math.Rounding.Ceil);
+		result.feePrincipalCash = rawValue(ClaimUnits.unwrap(weights.principalUnits), scaledNetCash, totalWeight, Math.Rounding.Ceil);
 		// The displayed rate retains SCALE precision and rounds down.
-		result.feeRateAttoEthPerSecond = scaledValue(weights.unitsPerSecond, scaledNetCash, totalWeight);
+		result.scaledFeeCashPerSecond = scaledValue(weights.unitsPerSecond, scaledNetCash, totalWeight);
 	}
 
 	/// @dev At maturity the whole question moves to a frozen basket before

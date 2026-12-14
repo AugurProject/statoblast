@@ -631,15 +631,15 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 				// Claim weights are compared exactly above; their cash value changes with redemption dust.
 				if (frozenBookId === 0n) liveUnits += state.units
 				if (quotes && want.supply !== 0n) {
-					const [quoteCash, quoteUnits] = await client.readContract({ ...target, functionName: 'quoteRedemption', args: [BigInt(bookId), BigInt(id), want.supply] })
+					const [quoteCash, quoteUnits] = await client.readContract({ ...target, functionName: 'redemptionValueAtCheckpoint', args: [BigInt(bookId), BigInt(id), want.supply] })
 					const frozen = want.frozen === 0 ? undefined : model.frozen.get(want.frozen)
 					const frozenCash = (book: ModelFrozen) => (book.source === bookId ? cashFor(book.cash, book.units, want.units) : 0n)
 					const wantCash = frozen === undefined ? cashFor(expected.cash, expected.units, want.units, expected.remainder) : frozenCash(frozen)
 					const wantUnits = frozen !== undefined && frozen.source !== bookId ? 0n : want.units
-					if (quoteCash !== wantCash || quoteUnits !== ceilDiv(wantUnits, UNIT_SCALE)) return `${label}: quoteRedemption (${quoteCash}, ${quoteUnits}) != model (${wantCash}, ${wantUnits})`
+					if (quoteCash !== wantCash || quoteUnits !== ceilDiv(wantUnits, UNIT_SCALE)) return `${label}: redemptionValueAtCheckpoint (${quoteCash}, ${quoteUnits}) != model (${wantCash}, ${wantUnits})`
 					// At the checkpoint the quotes agree except for sealed active claims.
 					// Frozen reserves belonging to this source remain payable after sealing.
-					const [payableCash, payableUnits] = await client.readContract({ ...target, functionName: 'quoteRedemptionAt', args: [BigInt(bookId), BigInt(id), want.supply, expected.ts] })
+					const [payableCash, payableUnits] = await client.readContract({ ...target, functionName: 'previewRedemptionAt', args: [BigInt(bookId), BigInt(id), want.supply, expected.ts] })
 					const blocked = expected.isSealed && frozen === undefined
 					if (payableCash !== (blocked ? 0n : wantCash) || payableUnits !== (blocked ? 0n : ceilDiv(wantUnits, UNIT_SCALE))) return `${label}: payable quote (${payableCash}, ${payableUnits}) disagrees with source reserve ownership`
 				}
@@ -699,7 +699,7 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 			// Compare the projected fee and finality clocks with the actual redeem path
 			// before the transaction changes the book. A failed preview must never count
 			// as an expected redemption revert.
-			const preview = outcome.ok && op.k === 'redeem' ? await client.readContract({ ...target, functionName: 'quoteRedemptionAt', args: [BigInt(op.b), BigInt(op.q), op.shares, op.ts] }) : undefined
+			const preview = outcome.ok && op.k === 'redeem' ? await client.readContract({ ...target, functionName: 'previewRedemptionAt', args: [BigInt(op.b), BigInt(op.q), op.shares, op.ts] }) : undefined
 			// A stale price stops fees partway through the interval. Independently
 			// simulate pausing there and then burning at the original finality time.
 			if (outcome.ok && op.k === 'redeem' && book !== undefined && !book.isSealed && op.ts > book.ts) {
@@ -709,7 +709,7 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 				if (!pause.ok) return `unexpected model pause failure: ${pause.why}${context()}`
 				const burn = apply(paused, op, blockTime)
 				if (!burn.ok) return `unexpected paused model burn failure: ${burn.why}${context()}`
-				const [cash, units] = await client.readContract({ ...target, functionName: 'quoteRedemptionThrough', args: [BigInt(op.b), BigInt(op.q), op.shares, op.ts, cutoff] })
+				const [cash, units] = await client.readContract({ ...target, functionName: 'previewRedemptionWithFeeCutoff', args: [BigInt(op.b), BigInt(op.q), op.shares, op.ts, cutoff] })
 				if (cash !== burn.paid || units !== burn.wholeUnitsBurned) return `capped quote (${cash}, ${units}) != paused model (${burn.paid}, ${burn.wholeUnitsBurned}) at ${cutoff}${context()}`
 			}
 			const result = await send(op)

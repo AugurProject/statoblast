@@ -366,7 +366,7 @@ describe('state projections', () => {
 			['SettlementRedeemed', { bookId: '1', questionId: '42', outcomeShares: '5', units: '5', cashAttoEth: atomic(5n) }, 'risk', 'settlement-book', `${emitter}:1`],
 			['FinalityScheduled', { bookId: '1', questionId: '42', finalAfter: '100' }, 'risk', 'settlement-book', `${emitter}:1`],
 			['FinalClaimsFrozen', { bookId: '1', frozenBookId: '1', securityPoolTimestamp: '100', units: '5', cashAttoEth: atomic(5n) }, 'risk', 'settlement-book', `${emitter}:1`],
-			['FeeStreamReplaced', { bookId: '1', questionId: '42', rateAttoEthPerSecond: atomic(3n), end: '200' }, 'risk', 'settlement-book', `${emitter}:1`],
+			['FeeStreamReplaced', { bookId: '1', questionId: '42', claimUnitsPerSecond: atomic(3n), end: '200' }, 'risk', 'settlement-book', `${emitter}:1`],
 			['AggregateFeesAccrued', { bookId: '1', securityPoolTimestamp: '150', cashAttoEth: atomic(9n) }, 'risk', 'settlement-book', `${emitter}:1`],
 			['ResolutionFeeCharged', { universeId: '3', questionId: '42', amountAttoEth: atomic(1n) }, 'risk', 'security-pool-settlement', `${emitter}:3`],
 			['ReporterBalanceChanged', { universeId: '3', questionId: '42', balanceAttoRep: atomic(7n) }, 'risk', 'reporter-ledger', `${emitter}:3`],

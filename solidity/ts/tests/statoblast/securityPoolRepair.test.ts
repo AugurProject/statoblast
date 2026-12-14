@@ -194,7 +194,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		const bookId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [child] })
 		const book = { abi: bookArtifact.abi, address: ledger }
 		const finalState = () => owner.readContract({ ...book, functionName: 'question', args: [bookId, fixture.base.questionId] })
-		const quote = (question: bigint) => owner.readContract({ ...book, functionName: 'quoteRedemption', args: [bookId, question, 10n * unit] })
+		const quote = (question: bigint) => owner.readContract({ ...book, functionName: 'redemptionValueAtCheckpoint', args: [bookId, question, 10n * unit] })
 		const [priorCash] = await owner.readContract({ ...book, functionName: 'totals', args: [bookId] })
 		const priorDeficit = (await owner.readContract({ ...book, functionName: 'requiredCash', args: [bookId] })) - priorCash
 		const [finalPayout] = await quote(fixture.base.questionId)

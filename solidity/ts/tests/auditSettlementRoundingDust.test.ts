@@ -102,10 +102,10 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 		await mint(2n, 1_000_000n)
 		const shares = (await question(2n)).outcomeSupplyAttoShares
 		const [, , feesBefore] = await totals()
-		const [quotedBefore] = await client.readContract({ ...target(), functionName: 'quoteRedemption', args: [book, 2n, shares] })
+		const [quotedBefore] = await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [book, 2n, shares] })
 		let paid = 0n
 		for (let burn = 0; burn < 20; burn++) paid += await redeem(1n, 7n)
-		const [quotedAfter] = await client.readContract({ ...target(), functionName: 'quoteRedemption', args: [book, 2n, shares] })
+		const [quotedAfter] = await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [book, 2n, shares] })
 		expect(quotedAfter).toBe(quotedBefore)
 		const [, , feesAfter] = await totals()
 		// Each 7-share burn is worth just under 7 raw units; the dropped fractions become fee escrow.

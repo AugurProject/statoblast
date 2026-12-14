@@ -13,7 +13,7 @@ const abi = parseAbi([
 	'function feeTimestamp(uint248 universeId) view returns(uint48)',
 	'function priceValidUntil() view returns(uint48)',
 	'function isPriceValid() view returns(bool)',
-	'function question(uint64 bookId,uint256 questionId) view returns((uint256 units,uint256 outcomeSupplyAttoShares,uint48 finalAfter,bool resolutionFeeCharged,uint256 feeRateAttoEthPerSecond,uint48 feeStart,uint48 feeEnd,uint256 feePrincipalAttoEth) state,uint64 frozenBookId)',
+	'function question(uint64 bookId,uint256 questionId) view returns((uint256 units,uint256 outcomeSupplyAttoShares,uint48 finalAfter,bool resolutionFeeCharged,uint256 scaledFeeCashPerSecond,uint48 feeStart,uint48 feeEnd,uint256 feePrincipalCash) state,uint64 frozenBookId)',
 	'function isCashFunded(uint64 bookId) view returns(bool)',
 	'function books(uint64 bookId) view returns(uint256 cash,uint256 units,uint256 fees,uint64 questionRoot,uint64 finalityRoot,uint64 frozenRoot,uint48 timestamp,bool isSealed,uint64 feeRateRoot,uint64 feeModeRoot,bool feesEnabled,uint48 minimumFinalAfter,uint48 feeTimeOffset,uint256 finalizedUnitsPrefix)',
 	'function securityPool() view returns (address)',
@@ -92,13 +92,13 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 		requireBooleanValue(fundedValue, 'collateral funding status') &&
 		requireBigintValue(question[1], 'frozen payout record ID') === 0n &&
 		feeTime < feeEnd
-	const linearFee = { rateAttoEthPerSecond: feesActive ? requireBigintValue(Reflect.get(stream, 'feeRateAttoEthPerSecond'), 'question fee rate') : 0n, rateScale: 1_000_000_000n, endTime: feeEnd }
+	const linearFee = { rateAttoEthPerSecond: feesActive ? requireBigintValue(Reflect.get(stream, 'scaledFeeCashPerSecond'), 'question fee rate') : 0n, rateScale: 1_000_000_000n, endTime: feeEnd }
 	const snapshot = requireObjectValue(snapshotValue, 'question payout details')
 	const cash = requireBigintValue(Reflect.get(snapshot, 'questionCashAttoEth'), 'question cash')
 	return {
 		securityPoolAddress: securityPool,
 		settlementAddress: requireAddressValue(settlementValue, 'settlement contract'),
-		feePrincipalAttoEth: requireBigintValue(Reflect.get(stream, 'feePrincipalAttoEth'), 'holding fee base amount'),
+		feePrincipalAttoEth: requireBigintValue(Reflect.get(stream, 'feePrincipalCash'), 'holding fee base amount'),
 		centralSettlement: true as const,
 		priceValidUntil: requireBigintValue(validUntilValue, 'accepted price expiry'),
 		centralCheckpointTimestamp: requireBigintValue(checkpointValue, 'time of the payout read'),

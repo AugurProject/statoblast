@@ -60,7 +60,7 @@ describe('Statoblast: central internal settlement units', () => {
 	}
 	const book = (id: bigint) => client.readContract({ ...target(), functionName: 'totals', args: [id] })
 	const question = (bookId: bigint, id: bigint) => client.readContract({ ...target(), functionName: 'question', args: [bookId, id] })
-	const quote = async (bookId: bigint, id: bigint, shares: bigint) => [...(await client.readContract({ ...target(), functionName: 'quoteRedemption', args: [bookId, id, shares] }))]
+	const quote = async (bookId: bigint, id: bigint, shares: bigint) => [...(await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [bookId, id, shares] }))]
 
 	const deployBook = async (minimumRate: bigint) => {
 		address = await deploySettlementBook(client, client.account.address, minimumRate, 1)
@@ -102,14 +102,14 @@ describe('Statoblast: central internal settlement units', () => {
 		const execution = await client.simulateContract(request)
 		const preview = await client.readContract({
 			...target(),
-			functionName: 'quoteRedemptionAt',
+			functionName: 'previewRedemptionAt',
 			args: [1n, 1n, 1000n, 50],
 		})
 		expect(preview[0]).toBe(execution.result[0])
 		expect(preview[0]).toBe(950n)
-		const stalePreview = await client.readContract({ ...target(), functionName: 'quoteRedemptionThrough', args: [1n, 1n, 1000n, 50, 25] })
+		const stalePreview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, 1000n, 50, 25] })
 		expect(stalePreview[0]).toBe(975n)
-		const zeroFeeControl = await client.readContract({ ...target(), functionName: 'quoteRedemptionAt', args: [1n, 2n, 1000n, 50] })
+		const zeroFeeControl = await client.readContract({ ...target(), functionName: 'previewRedemptionAt', args: [1n, 2n, 1000n, 50] })
 		expect(zeroFeeControl[0]).toBe(1000n)
 	})
 
@@ -118,7 +118,7 @@ describe('Statoblast: central internal settlement units', () => {
 		await mint(1n, 2n, 73n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 333_333_333n, 7, 0] }))
 		await schedule(1n, 2n, 10)
-		const preview = (id: bigint, shares: bigint) => client.readContract({ ...target(), functionName: 'quoteRedemptionThrough', args: [1n, id, shares, 15, expiry] })
+		const preview = (id: bigint, shares: bigint) => client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, id, shares, 15, expiry] })
 		const execute = (id: bigint, shares: bigint) => client.simulateContract({ ...target(), functionName: 'redeem', args: [1n, id, shares, 15] })
 		const before = await book(1n)
 		const active = await preview(1n, 47n)
@@ -143,7 +143,7 @@ describe('Statoblast: central internal settlement units', () => {
 		expect(
 			await client.readContract({
 				...target(),
-				functionName: 'quoteRedemptionAt',
+				functionName: 'previewRedemptionAt',
 				args: [1n, 1n, 100n, 0],
 			}),
 		).toEqual([0n, 0n])
@@ -460,11 +460,11 @@ describe('Statoblast: central internal settlement units', () => {
 		const timestamp = (await book(1n))[3]
 		for (const shares of [0n, 1n, 50n, 101n]) {
 			const current = await quote(1n, 1n, shares)
-			const projected = [...(await client.readContract({ ...target(), functionName: 'quoteRedemptionThrough', args: [1n, 1n, shares, timestamp, timestamp] }))]
+			const projected = [...(await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, shares, timestamp, timestamp] }))]
 			expect(projected).toEqual(current)
 		}
 		await expect(quote(1n, 1n, 102n)).rejects.toThrow('Invalid outcome burn')
-		await expect(client.readContract({ ...target(), functionName: 'quoteRedemptionThrough', args: [1n, 1n, 102n, timestamp, timestamp] })).rejects.toThrow('Invalid outcome burn')
+		await expect(client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, 102n, timestamp, timestamp] })).rejects.toThrow('Invalid outcome burn')
 	})
 
 	test('exhausted questions quote zero without making invalid burns payable', async () => {
@@ -627,7 +627,7 @@ describe('Statoblast: central internal settlement units', () => {
 		expect((await book(1n)).slice(0, 3)).toEqual([rate, rate, supply - rate])
 		expect((await question(1n, 1n))[0].units).toBe(rate)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, rate * 1_000_000_000n, 1_000_001, 1_000_000] }))
-		expect((await question(1n, 1n))[0].feeRateAttoEthPerSecond).toBe(0n)
+		expect((await question(1n, 1n))[0].scaledFeeCashPerSecond).toBe(0n)
 	})
 
 	test('rounded backing floors survive partial burns, replacement and later finality', async () => {
@@ -794,16 +794,16 @@ describe('Statoblast: central internal settlement units', () => {
 		for (const timestamp of [cutoff - 1, cutoff]) {
 			await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [2n, timestamp] }))
 			for (const shares of [1n, 2n, 3n]) {
-				const preview = await client.readContract({ ...target(), functionName: 'quoteRedemptionAt', args: [2n, 1n, shares, timestamp] })
+				const preview = await client.readContract({ ...target(), functionName: 'previewRedemptionAt', args: [2n, 1n, shares, timestamp] })
 				const { result } = await client.simulateContract({ ...target(), functionName: 'redeem', args: [2n, 1n, shares, timestamp] })
 				expect([...preview]).toEqual(result.slice(0, 2))
 				if (shares === 2n) expect(preview[0]).toBe(timestamp < cutoff ? 1n : 0n)
 			}
 		}
-		const [cash] = await client.readContract({ ...target(), functionName: 'quoteRedemption', args: [2n, 1n, 2n] })
+		const [cash] = await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [2n, 1n, 2n] })
 		expect(cash).toBe(0n)
 		await redeem(2n, 1n, 2n, cutoff)
-		const [residual] = await client.readContract({ ...target(), functionName: 'quoteRedemption', args: [2n, 1n, 1n] })
+		const [residual] = await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [2n, 1n, 1n] })
 		const [remainingCash] = await book(2n)
 		expect(cash + residual + remainingCash).toBe(2n)
 	})

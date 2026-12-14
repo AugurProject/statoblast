@@ -125,7 +125,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		const pool1C = (await e2e.materialize(fixture.poolFor(q1).questionLedger, C)).pool
 		await base.mockWindow.setTime(context.deadline + 3n * DAY + 1n)
 		for (const outcome of OUTCOMES) await e2e.migrateShares(trader, U0, outcome, [YES], q1)
-		const q1Quote = await owner.readContract({ ...(await settlementOf(owner, e2e.securityPool().address)), functionName: 'quoteRedemptionAt', args: [pool1C, 10n * unit] })
+		const q1Quote = await owner.readContract({ ...(await settlementOf(owner, e2e.securityPool().address)), functionName: 'previewRedemptionNow', args: [pool1C, 10n * unit] })
 
 		// ---- the repaired child forks on an unrelated question ----
 		await e2e.migrateWalletRep(forker, U0, 700_000n * unit, [YES])
@@ -209,7 +209,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 			['G2 (No)', G2, pools.G2],
 		] as const) {
 			for (const outcome of OUTCOMES) expect(await e2e.shareBalance(trader.account.address, universe, outcome, q2)).toBe(10n * unit)
-			const quoteCash = await owner.readContract({ ...(await settlementOf(owner, e2e.securityPool().address)), functionName: 'quoteRedemptionAt', args: [pool, 10n * unit] })
+			const quoteCash = await owner.readContract({ ...(await settlementOf(owner, e2e.securityPool().address)), functionName: 'previewRedemptionNow', args: [pool, 10n * unit] })
 			const before = { cash: await e2e.cash(trader.account.address), rep: await e2e.rep(universe, trader.account.address) }
 			await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'redeemCompleteSet', args: [10n * unit, 0n, MAX_UINT256], gas: BRANCH_GAS }))
 			const got = { cash: (await e2e.cash(trader.account.address)) - before.cash, rep: (await e2e.rep(universe, trader.account.address)) - before.rep }

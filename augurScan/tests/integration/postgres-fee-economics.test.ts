@@ -56,7 +56,7 @@ test.skipIf(url === undefined)('fee economics sum each universe own book, purcha
 
 		const events: readonly StoredLog[] = [
 			event(1, 0, securityPool, 'CompleteSetsFunded', { universeId: '0', questionId: '42', recipient: owner, cashAttoEth: '1000', shares: '1000', purchaseFeeAttoEth: '30' }),
-			event(1, 2, book, 'FeeStreamReplaced', { bookId: '1', questionId: '42', rateAttoEthPerSecond: '2', end: '1800000000' }),
+			event(1, 2, book, 'FeeStreamReplaced', { bookId: '1', questionId: '42', claimUnitsPerSecond: '2', end: '1800000000' }),
 			event(2, 0, book, 'AggregateFeesAccrued', { bookId: '1', securityPoolTimestamp: '100', cashAttoEth: '11' }),
 			event(2, 1, book, 'AggregateFeesAccrued', { bookId: '1', securityPoolTimestamp: '200', cashAttoEth: '9' }),
 			event(2, 2, ledger, 'EarningsClaimed', { owner, ethAmount: '15' }),
@@ -66,8 +66,8 @@ test.skipIf(url === undefined)('fee economics sum each universe own book, purcha
 			event(2, 5, book, 'AggregateFeesAccrued', { bookId: '2', securityPoolTimestamp: '200', cashAttoEth: '77' }),
 			event(2, 6, childLedger, 'EarningsClaimed', { owner, ethAmount: '55' }),
 			// A later replacement is the question's current stream; another question has ended its stream.
-			event(3, 0, book, 'FeeStreamReplaced', { bookId: '1', questionId: '42', rateAttoEthPerSecond: '3', end: '1900000000' }),
-			event(3, 1, book, 'FeeStreamReplaced', { bookId: '1', questionId: '43', rateAttoEthPerSecond: '0', end: '0' }),
+			event(3, 0, book, 'FeeStreamReplaced', { bookId: '1', questionId: '42', claimUnitsPerSecond: '3', end: '1900000000' }),
+			event(3, 1, book, 'FeeStreamReplaced', { bookId: '1', questionId: '43', claimUnitsPerSecond: '0', end: '0' }),
 			event(3, 2, book, 'AggregateFeesAccrued', { bookId: '1', securityPoolTimestamp: '300', cashAttoEth: '5' }),
 		]
 		for (const item of events) await storeLogProjections(connection, chainId, item)

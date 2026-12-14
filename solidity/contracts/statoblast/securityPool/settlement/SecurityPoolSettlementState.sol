@@ -64,10 +64,10 @@ abstract contract SecurityPoolSettlementState {
 		uint256 outcomeSupplyAttoShares;
 		uint48 finalAfter;
 		bool resolutionFeeCharged;
-		uint256 feeRateAttoEthPerSecond;
+		uint256 scaledFeeCashPerSecond;
 		uint48 feeStart;
 		uint48 feeEnd;
-		uint256 feePrincipalAttoEth;
+		uint256 feePrincipalCash;
 	}
 
 	struct FundingTarget {

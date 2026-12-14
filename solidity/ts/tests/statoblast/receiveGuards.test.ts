@@ -18,7 +18,7 @@ describe('Security pool question ETH custody boundaries', () => {
 		const coordinator = await owner.readContract({ ...target, functionName: 'forkController' })
 		const supply = await owner.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'shareTokenSupplyAttoShares' })
 		const settlement = await settlementOf(owner, fixture.securityPool)
-		const quote = () => owner.readContract({ ...settlement, functionName: 'quoteRedemptionAt', args: [pool, supply] })
+		const quote = () => owner.readContract({ ...settlement, functionName: 'previewRedemptionNow', args: [pool, supply] })
 		const before = await quote()
 		for (const to of [pool, coordinator, services, fixture.securityPool]) {
 			await expect(owner.sendTransaction({ to, value: unit })).rejects.toThrow()

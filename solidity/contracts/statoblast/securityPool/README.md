@@ -1,6 +1,6 @@
 # Reviewing a security pool settlement
 
-Start at [Settlement](settlement/SecurityPoolSettlement.sol) for token transfers and [SettlementBook](settlement/SecurityPoolSettlementBook.sol) for the corresponding liability. The book's `securityPool()` binding is the settlement clone. Only this clone writes the book. Its own `securityPool()` binding points to the pool root.
+Start at [Settlement](settlement/SecurityPoolSettlement.sol) for token transfers and [SettlementBook](settlement/SecurityPoolSettlementBook.sol) for the corresponding liability. The book's `settlementAuthority()` binding is the settlement clone. Only this clone writes the book. The clone’s `securityPool()` binding points to the pool root.
 
 ## Trace a redemption
 
@@ -30,7 +30,7 @@ Question ledger burns shares
 | Frozen in an ancestor | Ancestor only | Child quotes return zero and child execution reverts. |
 | Active in a sealed source | Child only | The source's historical quote can still show value. Execution there reverts. |
 
-Use `quoteRedemption` for the last checkpoint. For execution, `quoteRedemptionAt` on **settlement** selects the eligible fee cutoff. It calls the book's `quoteRedemptionThrough`, which uses current pool time for maturity even when fees stopped earlier. The **book's** `quoteRedemptionAt` assumes fees can run through the supplied pool time.
+Use `redemptionValueAtCheckpoint` for the last checkpoint. For execution, `previewRedemptionNow` on **settlement** selects the eligible fee cutoff. It calls the book's `previewRedemptionWithFeeCutoff`, which uses current pool time for maturity even when fees stopped earlier. The **book's** `previewRedemptionAt` assumes fees can run through the supplied pool time.
 
 ## Reconcile a book
 
@@ -44,7 +44,7 @@ For each source separately, sum initial funding, mint deposits and top-ups. Subt
 | Net backing | Raw cash × 10⁹ less carry. Carry is already inside active cash. |
 | Claim weight | Full precision in `scaledQuestion`. The public `question` view rounds weight up after division by 10⁹. |
 | Principal and rate | Weight and weight per native second in `scaledQuestion`. The cash view rounds principal up to raw cash and rate down to raw cash × 10⁹ per second. |
-| Stream replacement event | `rateAttoEthPerSecond` contains weight per second. AugurScan reads this field by name. |
+| Stream replacement event | `claimUnitsPerSecond` gives the weight consumed each second. Its cash value depends on the book’s backing. |
 
 For example, a child with 50 raw cash backing 100 × 10⁹ weight and zero carry pays 15 for 30 × 10⁹ weight. A sibling with 100 cash pays 30 for the same weight. Neither payout changes the other child's claims.
 

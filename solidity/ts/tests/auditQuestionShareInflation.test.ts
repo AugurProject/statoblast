@@ -27,7 +27,7 @@ describe('Statoblast: question share value inflation (#1832)', () => {
 	const redeem = async (book: bigint, question: bigint, shares: bigint) => await write({ ...target(), functionName: 'redeem', args: [book, question, shares, hour] })
 	const question = async (book: bigint, questionId: bigint) => (await client.readContract({ ...target(), functionName: 'question', args: [book, questionId] }))[0]
 	const quoteMint = async (book: bigint, questionId: bigint, cash: bigint) => await client.readContract({ ...target(), functionName: 'quoteMint', args: [book, questionId, cash] })
-	const redemptionValue = async (book: bigint, questionId: bigint, shares: bigint) => (await client.readContract({ ...target(), functionName: 'quoteRedemption', args: [book, questionId, shares] }))[0]
+	const redemptionValue = async (book: bigint, questionId: bigint, shares: bigint) => (await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [book, questionId, shares] }))[0]
 	const totals = async (book: bigint) => await client.readContract({ ...target(), functionName: 'totals', args: [book] })
 	const forkChild = async (cash: bigint) => await forkChildFromSeededRoot(client, address, node.getAnvilWindowEthereum(), root, cash)
 	// The issue's bootstrap: the first buyer keeps a single share, which holds the rounded-up units.
@@ -72,7 +72,7 @@ describe('Statoblast: question share value inflation (#1832)', () => {
 		const deposit = 10n ** 18n
 		await mint(child, 2n, deposit)
 		// Unfixed, the pumped question carried a tiny principal for a full ether of open interest.
-		expect((await question(child, 2n)).feePrincipalAttoEth).toBeGreaterThanOrEqual((deposit * 99n) / 100n)
+		expect((await question(child, 2n)).feePrincipalCash).toBeGreaterThanOrEqual((deposit * 99n) / 100n)
 	})
 
 	test('the paid-for fraction of an attoshare that is not minted goes to fee escrow, not the incumbent holder', async () => {

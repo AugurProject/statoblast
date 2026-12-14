@@ -113,7 +113,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		await writeContractAndWait(trader, () => trader.writeContract({ ...forker, functionName: 'materialize', args: [source2, A1, true] }))
 		const balanceA1 = await trader.readContract({ ...shares2, functionName: 'balanceOfShares', args: [A1, trader.account.address] })
 		expect(balanceA1[0]).toBe(10n * unit)
-		const quoteA1 = await owner.readContract({ ...(await settlementOf(owner, p.address)), functionName: 'quoteRedemptionAt', args: [pool2A1, 10n * unit] })
+		const quoteA1 = await owner.readContract({ ...(await settlementOf(owner, p.address)), functionName: 'previewRedemptionNow', args: [pool2A1, 10n * unit] })
 		let before = await cash(trader.account.address)
 		await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: pool2A1, functionName: 'redeemCompleteSet', args: [10n * unit, 0n, MAX_UINT256] }))
 		const q2FromA1 = (await cash(trader.account.address)) - before

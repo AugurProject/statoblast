@@ -76,7 +76,7 @@ describe('Statoblast: a rounded-up purchase fee leads the holding accrual by les
 		const fee = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), fixture.securityPool)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] })
 		expect(fee).toBe(258n)
 		await fixture.mint(cash, fixture.base.questionId, { sender: fixture.owner() })
-		expect((await useQuestionState(fixture)()).feePrincipalAttoEth).toBe(cash)
+		expect((await useQuestionState(fixture)()).feePrincipalCash).toBe(cash)
 		const purchaseStreams = await streams()
 		const start = await fixture.base.mockWindow.getTime()
 		const released = async (elapsed: bigint) => fixture.owner().readContract({ ...purchaseStreams, functionName: 'preview', args: [Number(start + elapsed)] })
@@ -115,7 +115,7 @@ describe('Statoblast: the holding stream reserves the resolution fee', () => {
 		await approveToken(fixture.owner(), getRepTokenAddress(fixture.base.genesisUniverse), pool)
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [1, 100n * unit] }))
 		const charged = await fixture.owner().readContract({ ...(await streams()), functionName: 'outstandingEth', args: [RESOLUTION_FEES] })
-		const expected = (before.feePrincipalAttoEth * securityPoolEconomics.annualFeeBps * securityPoolEconomics.resolutionFeePeriod) / yearBps
+		const expected = (before.feePrincipalCash * securityPoolEconomics.annualFeeBps * securityPoolEconomics.resolutionFeePeriod) / yearBps
 		expect(charged).toBeGreaterThanOrEqual(expected - 2n)
 		expect(charged).toBeLessThanOrEqual(expected + 2n)
 		// The charge never takes cash below the backing floor.

@@ -95,9 +95,9 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		const question = await questionState()
 		expect(BigInt(question.feeEnd)).toBeGreaterThan(fixture.base.questionData.endTime)
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
-		expect((await questionState()).feeRateAttoEthPerSecond).toBeGreaterThan(0n)
+		expect((await questionState()).scaledFeeCashPerSecond).toBeGreaterThan(0n)
 		await report(fixture.other(), 1)
-		expect((await questionState()).feeRateAttoEthPerSecond).toBe(0n)
+		expect((await questionState()).scaledFeeCashPerSecond).toBe(0n)
 	})
 	test('purchases above healthy capacity fail atomically', async () => {
 		await fixture.prepare()
@@ -213,11 +213,11 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		const after = await questionState()
 		const services = await service()
 		const charges = (await fixture.owner().getLogs({ address: services.address, fromBlock: reportBlock })).map(log => decodeEventLog({ abi: servicesArtifact.abi, topics: log.topics, data: log.data })).filter(event => event.eventName === 'ResolutionFeeCharged')
-		expect(after.feeRateAttoEthPerSecond).toBe(0n)
+		expect(after.scaledFeeCashPerSecond).toBe(0n)
 		expect(after.resolutionFeeCharged).toBe(true)
 		const charged = await outstanding('resolution')
 		// The resolution-fee period of holding fee on the question's principal, within rounding.
-		const expected = (before.feePrincipalAttoEth * securityPoolEconomics.annualFeeBps * securityPoolEconomics.resolutionFeePeriod) / yearBps
+		const expected = (before.feePrincipalCash * securityPoolEconomics.annualFeeBps * securityPoolEconomics.resolutionFeePeriod) / yearBps
 		expect(charged).toBeGreaterThanOrEqual(expected - 2n)
 		expect(charged).toBeLessThanOrEqual(expected + 2n)
 		expect(charges.map(log => log.args)).toEqual([{ universeId: fixture.base.genesisUniverse, questionId: fixture.base.questionId, amountAttoEth: charged }])

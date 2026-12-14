@@ -44,19 +44,14 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	event SettlementRedeemed(uint64 indexed bookId, uint256 indexed questionId, uint256 outcomeShares, uint256 units, uint256 cashAttoEth);
 	event FinalityScheduled(uint64 indexed bookId, uint256 indexed questionId, uint48 finalAfter);
 	event FinalClaimsFrozen(uint64 indexed bookId, uint64 indexed frozenBookId, uint48 securityPoolTimestamp, uint256 units, uint256 cashAttoEth);
-	/// @dev AugurScan indexes the original field name rateAttoEthPerSecond. Its
-	/// value is claim units per second, including when fork backing is below par.
-	event FeeStreamReplaced(uint64 indexed bookId, uint256 indexed questionId, uint128 rateAttoEthPerSecond, uint48 end);
+	/// @dev The stream consumes claim weight even when fork backing is below par.
+	event FeeStreamReplaced(uint64 indexed bookId, uint256 indexed questionId, uint128 claimUnitsPerSecond, uint48 end);
 
 	constructor(uint48 endGranularity) SecurityPoolFeeClock(endGranularity) {}
 
 	/// @notice The settlement contract that holds collateral and authorizes book mutations.
 	/// @dev The pool root binds its settlement clone here, so only that clone can write.
-	function securityPool() public view returns (address) {
-		return _settlementAuthority();
-	}
-
-	function _settlementAuthority() private view returns (address) {
+	function settlementAuthority() public view returns (address) {
 		return SecurityPoolBoundClones.boundAddress(SETTLEMENT_BINDING_INDEX, BINDING_WORDS);
 	}
 
@@ -66,7 +61,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	}
 
 	modifier onlySettlement() {
-		require(msg.sender == _settlementAuthority(), 'Only security pool');
+		require(msg.sender == settlementAuthority(), 'Only security pool');
 		_;
 	}
 
@@ -493,19 +488,22 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	}
 
 	/// @notice Value at the last checkpoint, including active claims in sealed sources.
-	function quoteRedemption(uint64 bookId, uint256 questionId, uint256 outcomeShares) public view returns (uint256 cashAttoEth, uint256 unitsBurned) {
+	function redemptionValueAtCheckpoint(uint64 bookId, uint256 questionId, uint256 outcomeShares) public view returns (uint256 cashAttoEth, uint256 unitsBurned) {
 		uint48 checkpoint = _book(bookId).securityPoolTimestamp;
-		return _quoteRedemption(bookId, questionId, outcomeShares, RedemptionClock(QuoteMode.CheckpointValue, checkpoint, checkpoint));
+		return
+			_quoteRedemption(bookId, questionId, outcomeShares, RedemptionClock(QuoteMode.CheckpointValue, checkpoint, checkpoint));
 	}
 
 	/// @notice Payable proceeds assuming fees run through the redemption time.
-	function quoteRedemptionAt(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) external view returns (uint256, uint256) {
-		return quoteRedemptionThrough(bookId, questionId, outcomeShares, securityPoolTimestamp, securityPoolTimestamp);
+	function previewRedemptionAt(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) external view returns (uint256, uint256) {
+		return
+			previewRedemptionWithFeeCutoff(bookId, questionId, outcomeShares, securityPoolTimestamp, securityPoolTimestamp);
 	}
 
 	/// @notice Payable proceeds with fees capped by price validity. Both inputs use pool time.
-	function quoteRedemptionThrough(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp, uint48 feeThrough) public view returns (uint256, uint256) {
-		return _quoteRedemption(bookId, questionId, outcomeShares, RedemptionClock(QuoteMode.PayableProceeds, securityPoolTimestamp, feeThrough));
+	function previewRedemptionWithFeeCutoff(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp, uint48 feeThrough) public view returns (uint256, uint256) {
+		return
+			_quoteRedemption(bookId, questionId, outcomeShares, RedemptionClock(QuoteMode.PayableProceeds, securityPoolTimestamp, feeThrough));
 	}
 
 	/// @dev Frozen claims use their own reserve regardless of clock or seal.

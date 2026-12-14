@@ -237,14 +237,14 @@ contract SecurityPoolSettlement {
 	}
 
 	/// @notice Quote at the last book checkpoint, without projecting later fees.
-	function quoteRedemption(address pool, uint256 shares) external view returns (uint256 cashAttoEth) {
-		(QuestionSource memory source, uint64 bookId) = _question(pool);
-		(cashAttoEth, ) = ledger.quoteRedemption(bookId, source.questionId, shares);
+	function redemptionValueAtCheckpoint(address questionLedger, uint256 shares) external view returns (uint256 cashAttoEth) {
+		(QuestionSource memory source, uint64 bookId) = _question(questionLedger);
+		(cashAttoEth, ) = ledger.redemptionValueAtCheckpoint(bookId, source.questionId, shares);
 	}
 
 	/// @notice Quote now on the pool clock, restricting projected fees to the eligible price window.
-	function quoteRedemptionAt(address pool, uint256 shares) external view returns (uint256 cashAttoEth) {
-		(QuestionSource memory source, uint64 bookId) = _question(pool);
+	function previewRedemptionNow(address questionLedger, uint256 shares) external view returns (uint256 cashAttoEth) {
+		(QuestionSource memory source, uint64 bookId) = _question(questionLedger);
 		ISecurityPoolForkCoordinator clock = securityPool().forkController();
 		uint48 securityPoolTimestamp = clock.securityPoolTime(source.universeId);
 		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(source.universeId);
@@ -252,7 +252,7 @@ contract SecurityPoolSettlement {
 			capital.importing()
 				? securityPoolTimestamp
 				: clock.securityPoolTimeForNative(source.universeId, uint48(Math.min(capital.effectiveTime(), capital.priceValidUntil())));
-		(cashAttoEth, ) = ledger.quoteRedemptionThrough(bookId, source.questionId, shares, securityPoolTimestamp, through);
+		(cashAttoEth, ) = ledger.previewRedemptionWithFeeCutoff(bookId, source.questionId, shares, securityPoolTimestamp, through);
 	}
 
 	// Question checkpoints and reporting
@@ -433,7 +433,7 @@ contract SecurityPoolSettlement {
 		}
 		snapshot.outcomeSupplyAttoShares = state.outcomeSupplyAttoShares;
 		if (state.outcomeSupplyAttoShares != 0)
-			(snapshot.questionCashAttoEth, ) = ledger.quoteRedemption(bookId, source.questionId, state.outcomeSupplyAttoShares);
+			(snapshot.questionCashAttoEth, ) = ledger.redemptionValueAtCheckpoint(bookId, source.questionId, state.outcomeSupplyAttoShares);
 		return snapshot;
 	}
 

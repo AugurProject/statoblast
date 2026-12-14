@@ -248,7 +248,7 @@ contract QuestionLedger {
 
 	/// @notice Converts shares to settlement collateral at the current rate, rounding down.
 	function attoSharesToAttoEth(uint256 amountAttoShares) public view returns (uint256) {
-		return securityPool().settlement().quoteRedemptionAt(address(this), amountAttoShares);
+		return securityPool().settlement().previewRedemptionNow(address(this), amountAttoShares);
 	}
 
 	/// @notice Quotes shares for raw collateral units from the security pool's central settlement book.

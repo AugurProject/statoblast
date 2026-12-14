@@ -74,7 +74,7 @@ describe('audit: a holding fee does not restart in a fork child for a question u
 		const bookId = await owner.readContract({ ...engine, functionName: 'bookIds', args: [child] })
 		const [question] = await owner.readContract({ ...book, functionName: 'question', args: [bookId, base.questionId] })
 		expect(question.finalAfter).toBe(0n)
-		expect(question.feePrincipalAttoEth).toBeGreaterThan(0n)
+		expect(question.feePrincipalCash).toBeGreaterThan(0n)
 		expect(await owner.readContract({ ...securityPool, functionName: 'annualFeeBps' })).toBeGreaterThan(0n)
 
 		// Reporting began in the parent, so the child charges no holding fee.

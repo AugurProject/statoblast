@@ -148,7 +148,7 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 		}
 
 		const redeem = async (universe: Universe, question: number, shares: bigint, ts: number): Promise<string | undefined> => {
-			const before = await Promise.all([balance(collateral, RECIPIENT), client.readContract({ ...custodyTarget, functionName: 'quoteRedemption', args: [pool(universe.id, question), shares] }).catch(() => undefined), readBook(universe.bookId)])
+			const before = await Promise.all([balance(collateral, RECIPIENT), client.readContract({ ...custodyTarget, functionName: 'redemptionValueAtCheckpoint', args: [pool(universe.id, question), shares] }).catch(() => undefined), readBook(universe.bookId)])
 			const data = encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'redeem', args: [pool(universe.id, question), RECIPIENT, shares, ts] })
 			const simulated = await client.simulateContract({ ...custodyTarget, functionName: 'redeem', args: [pool(universe.id, question), RECIPIENT, shares, ts] }).then(
 				value => value.result[0],
@@ -158,7 +158,7 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 				const paidCash = (await balance(collateral, RECIPIENT)) - before[0]
 				if (simulated !== undefined && paidCash !== simulated) return `redeem paid ${paidCash} but returned ${simulated}`
 				// Without a clock advance the public quotes must equal the executed payout.
-				if (ts === before[2].ts && before[1] !== undefined && before[1] !== paidCash) return `quoteRedemption ${before[1]} != paid ${paidCash}`
+				if (ts === before[2].ts && before[1] !== undefined && before[1] !== paidCash) return `redemptionValueAtCheckpoint ${before[1]} != paid ${paidCash}`
 				return undefined
 			})
 		}
