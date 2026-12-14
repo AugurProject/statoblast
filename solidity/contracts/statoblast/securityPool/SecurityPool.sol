@@ -216,18 +216,7 @@ contract SecurityPool is ISecurityPool {
 	}
 
 	function _validateModules() private view {
-		require(
-			capitalImplementation.code.length != 0 &&
-			capitalLifecycleDelegate.code.length != 0 &&
-			commitmentIndexImplementation.code.length != 0 &&
-			feeStreamsImplementation.code.length != 0 &&
-			settlementBookImplementation.code.length != 0 &&
-			settlementImplementation.code.length != 0 &&
-			reporterLedgerImplementation.code.length != 0 &&
-			forkCoordinatorImplementation.code.length != 0 &&
-			repairAuctionImplementation.code.length != 0,
-			'Security pool module has no code'
-		);
+		require(capitalImplementation.code.length != 0 && capitalLifecycleDelegate.code.length != 0 && commitmentIndexImplementation.code.length != 0 && feeStreamsImplementation.code.length != 0 && settlementBookImplementation.code.length != 0 && settlementImplementation.code.length != 0 && reporterLedgerImplementation.code.length != 0 && forkCoordinatorImplementation.code.length != 0 && repairAuctionImplementation.code.length != 0, 'Security pool module has no code');
 	}
 
 	function _validateOrigin(SecurityPoolBindings.OriginConfig memory origin) private view {
