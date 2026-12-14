@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 import { SecurityPoolCapitalMigration } from './SecurityPoolCapitalMigration.sol';
-import { SecurityPoolCapitalAuction } from './SecurityPoolCapitalAuction.sol';
 import { SecurityPoolCapitalBindings } from '../../libraries/bindings/SecurityPoolCapitalBindings.sol';
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
@@ -520,7 +519,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalMigration {
 	}
 
 	function installRepairAuctionCohort(address adapter, uint256 lots, uint256 repPerLot, uint256 commitmentPerLot) external onlyForkAuthority nonReentrant {
-		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalAuction.installRepairAuctionCohort, (adapter, lots, repPerLot, commitmentPerLot)));
+		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.installRepairAuctionCohort, (adapter, lots, repPerLot, commitmentPerLot)));
 	}
 
 	/// @notice Count one more unclaimed bid for `bidder`. Only this universe's auction calls.
@@ -543,12 +542,12 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalMigration {
 	/// @dev Both takeover paths have already checkpointed the open ledger.
 	function _claimRepairAuctionBid(uint256 bidId) private returns (uint96) {
 		return
-			abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalAuction.claimRepairAuctionBid, (bidId))), (uint96));
+			abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.claimRepairAuctionBid, (bidId))), (uint96));
 	}
 
 	function _claimRepairAuctionBids(uint256[] memory bidIds) private returns (uint96[] memory positionIds) {
 		_checkpointAccounting();
 		return
-			abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalAuction.claimRepairAuctionBids, (bidIds))), (uint96[]));
+			abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.claimRepairAuctionBids, (bidIds))), (uint96[]));
 	}
 }
