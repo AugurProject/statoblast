@@ -157,9 +157,26 @@ Changes to global, unowned, CI, or repository-tooling paths make `check:affected
 CI and local validation share the component registry in `tooling/repo/projects.ts`. Reproduce contract-size and delegate-layout failures with `bun run check:contract-safety` and source-size failures with `bun run check:source-size`.
 
 - `bun run tsc` prepares missing or stale contract artifacts and shared build outputs, then runs the registered project typechecks. `bun run tsc:app` refreshes Trading vendor inputs and then typechecks the UI apps. Both commands can write generated files.
-- `bun run test:launch-invariants` runs the launch-focused fork, auction, and exit invariant gate.
+- `bun run test:launch-invariants` runs the [economic invariant gate](#economic-invariant-gate).
 - `bun run coverage` runs every canonically discovered TypeScript test, reports weighted coverage for UI, shared, and tooling source, counts statically identified executable lines and functions in unloaded source as zero-hit coverage, and checks product TypeScript from the `origin/main` merge base through committed, staged, unstaged, and untracked task changes. Set `COVERAGE_BASE_REF` or pass `--base-ref` to the reporter to use another comparison ref. Use `bun run coverage:full` to enforce the same policy with the slower Solidity bytecode trace phase.
 - `bun run lint:fix` and `bun run knip:fix` apply automatic lint and dead-code fixes.
+
+### Economic invariant gate
+
+Run `bun run test:launch-invariants` for the six properties below. The [executable inventory](./tooling/testing/launch-invariants.mts) maps each property to its test files. The [protocol catalog](./docs/reference/invariants.html) and [Trading catalog](./docs/reference/trading/invariants.html) explain the underlying rules.
+
+- **REP migration** checks each child’s issuance against migrated balances and its theoretical supply cap across successive forks.
+- **Security pools** reconcile wallet cash, complete sets, collateral custody and available capacity across questions, actors and fee checkpoints.
+- **Settlement** checks that claim order preserves individual payouts, burns and residual custody for ordinary and inherited claims.
+- **Repair auctions** reconcile partial fills, refunds and unsold REP with the sale inventory and deposits.
+- **Escalation** checks that settlement and carry preserve winner reserves and prevent repeated withdrawals.
+- **Trading** checks asset conservation, zero Invalid shares in the pair and rounding bounds for exact-input and exact-output quotes.
+
+Run `bun run release:report > /tmp/launch-report.json` from a Git checkout. Check the exit code before publishing the report. The command emits JSON only after all listed suites pass without skips, both benchmarks produce measurements, and the contract size and delegate layout checks pass.
+
+The report records the Git revision, working tree status, Bun version, passing test counts by file, gas units per operation and remaining bytecode budgets. Initcode sizes include the minimum constructor encoding. Actual deployment arguments can require more space. Gas measurements exclude fixture setup and do not predict live fees.
+
+Replay one seed with `AUDIT_FUZZ_SEED_START=31 AUDIT_FUZZ_SEEDS=1 bun run test:launch-invariants`. Release reports use the pinned seeds and isolated Anvil nodes regardless of replay overrides and `GAS_COST_ANVIL_RPC`.
 
 ### Gas costs
 

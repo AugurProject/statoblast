@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { auditFuzzSeeds, positiveFuzzInteger } from './auditFuzzBudget'
+import { auditFuzzSeeds, positiveFuzzInteger, seededBelow } from './auditFuzzBudget'
 
 const names = ['AUDIT_FUZZ_SEEDS', 'AUDIT_FUZZ_SEED_START', 'AUDIT_FUZZ_STEPS'] as const
 const original = Object.fromEntries(names.map(name => [name, process.env[name]]))
@@ -26,4 +26,19 @@ test('#1513: extending the corpus preserves pinned regressions and exact replay 
 	expect(auditFuzzSeeds([1, 8, 37])).toEqual([1, 8, 37, 38, 39])
 	process.env['AUDIT_FUZZ_SEEDS'] = '1'
 	expect(auditFuzzSeeds([1, 8, 37])).toEqual([37])
+})
+
+test('seeded choices replay across changing bounds and reach both wallets', () => {
+	const draw = seededBelow(31)
+	const replay = seededBelow(31)
+	const wallets = new Set<bigint>()
+	for (const limit of [2n, 2n, 1n, 7n, 2n, 2n, 3n * 10n ** 18n]) {
+		const choice = draw(limit)
+		expect(choice).toBe(replay(limit))
+		expect(choice).toBeGreaterThanOrEqual(0n)
+		expect(choice).toBeLessThan(limit)
+		if (limit === 2n) wallets.add(choice)
+	}
+	expect(wallets.size).toBe(2)
+	expect(() => draw(0n)).toThrow('positive')
 })
