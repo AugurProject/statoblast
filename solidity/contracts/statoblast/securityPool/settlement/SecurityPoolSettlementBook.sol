@@ -54,6 +54,10 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	/// @notice The settlement contract that holds collateral and authorizes book mutations.
 	/// @dev The pool root binds its settlement clone here, so only that clone can write.
 	function securityPool() public view returns (address) {
+		return _settlementAuthority();
+	}
+
+	function _settlementAuthority() private view returns (address) {
 		return SecurityPoolBoundClones.boundAddress(SETTLEMENT_BINDING_INDEX, BINDING_WORDS);
 	}
 
@@ -63,7 +67,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	}
 
 	modifier onlySettlement() {
-		require(msg.sender == securityPool(), 'Only security pool');
+		require(msg.sender == _settlementAuthority(), 'Only security pool');
 		_;
 	}
 
@@ -114,16 +118,16 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	/// An existing question credits only the units its whole minted shares are worth, rounded up for the
 	/// incumbents. The purchased fraction of a share is not a gift to them: if it were, a sole holder could
 	/// ratchet one share's value without bound by buying just under two shares and redeeming one (#1832).
-	function _quoteMint(uint64 bookId, uint256 questionId, uint256 cashAttoEth) internal view returns (uint256 outcomeShares, Question memory state, uint256 creditedUnits) {
+	function _quoteMint(uint64 bookId, uint256 questionId, uint256 cash) internal view returns (uint256 outcomeShares, Question memory state, uint256 creditedUnits) {
 		Book storage book = _activeBook(bookId);
 		require(isCashFunded(bookId), 'Settlement in runoff');
 		uint64 frozenBookId;
 		(state, frozenBookId) = scaledQuestion(bookId, questionId);
 		require(frozenBookId == 0 && state.finalAfter == 0, 'Settlement mint closed');
-		uint256 addedUnits = SettlementMath.checkedMintUnits(cashAttoEth, book.cashAttoEth, book.units, feeRemainders[bookId]);
+		uint256 addedUnits = SettlementMath.checkedMintUnits(cash, book.cashAttoEth, book.units, feeRemainders[bookId]);
 		if (state.outcomeSupplyAttoShares == 0) {
 			// Only mints increase question units, and the final share redemption consumes all remaining units.
-			return (cashAttoEth, state, addedUnits);
+			return (cash, state, addedUnits);
 		}
 		uint256 value = SettlementMath.scaledValue(state.units, _netCash(bookId, book), book.units);
 		require(Math.mulDiv(value, EXCHANGE_RATE_SCALE / UNIT_SCALE, state.outcomeSupplyAttoShares) >= minimumOutcomeExchangeRate(), 'Outcome exchange below minimum');
@@ -185,11 +189,11 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	}
 
 	/// @dev Move raw cash from the book to fee escrow and report it at the book clock.
-	function _escrowFees(uint64 bookId, Book storage book, uint256 cashAttoEth) internal {
-		if (cashAttoEth == 0) return;
-		book.cashAttoEth -= cashAttoEth;
-		book.feeCashAttoEth += cashAttoEth;
-		emit AggregateFeesAccrued(bookId, book.securityPoolTimestamp, cashAttoEth);
+	function _escrowFees(uint64 bookId, Book storage book, uint256 cash) internal {
+		if (cash == 0) return;
+		book.cashAttoEth -= cash;
+		book.feeCashAttoEth += cash;
+		emit AggregateFeesAccrued(bookId, book.securityPoolTimestamp, cash);
 	}
 
 	/// @notice New books start with fee accrual disabled; the security pool enables it once prices are valid.
@@ -345,15 +349,15 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	}
 
 	/// @dev A sealed parent can pay only claims frozen in its own book.
-	function _releaseClaim(uint64 bookId, Book storage book, uint64 frozenBookId, uint256 unitsBurned) private returns (uint256 cashAttoEth) {
+	function _releaseClaim(uint64 bookId, Book storage book, uint64 frozenBookId, uint256 unitsBurned) private returns (uint256 cash) {
 		if (frozenBookId == 0) {
 			require(!book.isSealed, 'Use child settlement book');
 			return _releaseUnits(bookId, book, unitsBurned, true);
 		}
 		FrozenBook storage frozen = frozenBooks[frozenBookId];
 		require(frozen.sourceBookId == bookId, 'Use source final claim');
-		cashAttoEth = SettlementMath.cashForUnits(frozen.cashAttoEth, frozen.units, 0, unitsBurned);
-		frozen.cashAttoEth -= cashAttoEth;
+		cash = SettlementMath.cashForUnits(frozen.cashAttoEth, frozen.units, 0, unitsBurned);
+		frozen.cashAttoEth -= cash;
 		frozen.units -= unitsBurned;
 	}
 
@@ -394,23 +398,23 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	}
 
 	/// @dev Install the normalized stream in `state` and the aggregate fee-rate index; the caller writes `state`.
-	function _replaceFeeStream(uint64 bookId, Book storage book, uint256 questionId, Question memory state, uint128 rateAttoEthPerSecond, uint48 end) private {
+	function _replaceFeeStream(uint64 bookId, Book storage book, uint256 questionId, Question memory state, uint128 unitsPerSecond, uint48 end) private {
 		uint48 feeClockTimestamp = _feeTimestamp(book);
-		require(rateAttoEthPerSecond == 0 || (state.finalAfter == 0 && end > feeClockTimestamp), 'Invalid question fee interval');
-		(rateAttoEthPerSecond, end) = normalizeFeeStream(rateAttoEthPerSecond, end, feeClockTimestamp, _feeBudget(bookId, book, state));
-		uint48 nextEnd = rateAttoEthPerSecond == 0 ? 0 : end;
+		require(unitsPerSecond == 0 || (state.finalAfter == 0 && end > feeClockTimestamp), 'Invalid question fee interval');
+		(unitsPerSecond, end) = normalizeFeeStream(unitsPerSecond, end, feeClockTimestamp, _feeBudget(bookId, book, state));
+		uint48 nextEnd = unitsPerSecond == 0 ? 0 : end;
 		uint256 previousRate = state.feeRateAttoEthPerSecond;
 		// An unchanged end receives one net write; only a moved stream is removed and re-added.
 		if (state.feeEnd == nextEnd)
-			_changeFeeRate(bookId, nextEnd, rateAttoEthPerSecond > previousRate ? rateAttoEthPerSecond - previousRate : previousRate - rateAttoEthPerSecond, rateAttoEthPerSecond > previousRate);
+			_changeFeeRate(bookId, nextEnd, unitsPerSecond > previousRate ? unitsPerSecond - previousRate : previousRate - unitsPerSecond, unitsPerSecond > previousRate);
 		else {
 			_changeFeeRate(bookId, state.feeEnd, previousRate, DECREASE_BALANCE);
-			_changeFeeRate(bookId, nextEnd, rateAttoEthPerSecond, INCREASE_BALANCE);
+			_changeFeeRate(bookId, nextEnd, unitsPerSecond, INCREASE_BALANCE);
 		}
-		state.feeRateAttoEthPerSecond = rateAttoEthPerSecond;
+		state.feeRateAttoEthPerSecond = unitsPerSecond;
 		state.feeStart = feeClockTimestamp;
 		state.feeEnd = nextEnd;
-		emit FeeStreamReplaced(bookId, questionId, rateAttoEthPerSecond, nextEnd);
+		emit FeeStreamReplaced(bookId, questionId, unitsPerSecond, nextEnd);
 	}
 
 	function collectFees(uint64 bookId, uint256 cashAttoEth) external onlySettlement {
@@ -516,14 +520,14 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 			SettlementMath.quoteRedemption(cash, units, remainder, state, outcomeShares, _isMature(book, state.finalAfter, securityPoolTimestamp));
 	}
 
-	function _quoteRedemption(uint64 bookId, Book storage book, Question memory state, uint64 frozenBookId, uint256 outcomeShares, uint48 securityPoolTimestamp) private view returns (uint256 cashAttoEth, uint256 unitsBurned) {
+	function _quoteRedemption(uint64 bookId, Book storage book, Question memory state, uint64 frozenBookId, uint256 outcomeShares, uint48 securityPoolTimestamp) private view returns (uint256 cash, uint256 unitsBurned) {
 		if (frozenBookId == 0)
 			return
 				SettlementMath.quoteRedemption(book.cashAttoEth, book.units, feeRemainders[bookId], state, outcomeShares, !book.isSealed && _isMature(book, state.finalAfter, securityPoolTimestamp));
 		uint256 burned = SettlementMath.redemptionUnits(state, outcomeShares);
 		FrozenBook storage frozen = frozenBooks[frozenBookId];
 		if (frozen.sourceBookId != bookId) return (0, 0);
-		cashAttoEth = SettlementMath.cashForUnits(frozen.cashAttoEth, frozen.units, 0, burned);
+		cash = SettlementMath.cashForUnits(frozen.cashAttoEth, frozen.units, 0, burned);
 		unitsBurned = SettlementMath.wholeUnits(burned);
 	}
 

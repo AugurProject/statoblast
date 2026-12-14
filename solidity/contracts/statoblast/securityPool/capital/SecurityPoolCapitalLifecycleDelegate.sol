@@ -23,7 +23,7 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 		uint256 reward;
 		uint256 freePrincipal;
 		uint256 receiverPrincipalAttoRep;
-		uint256 receiverCommitmentAttoEth;
+		uint256 receiverCommitment;
 		uint256 receiverMaxPrice;
 		uint256 remainingMaxPrice;
 	}
@@ -127,10 +127,10 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 		require(recipient != address(0) && recipient != address(this), 'Invalid earnings recipient');
 		_settleOwner(ownerAddress);
 		Owner storage owner = owners[ownerAddress].account;
-		uint256 ethAmount = owner.feesAttoEth;
+		uint256 collateralFees = owner.feesAttoEth;
 		owner.feesAttoEth = 0;
-		_sendCollateral(recipient, ethAmount);
-		emit EarningsClaimed(ownerAddress, ethAmount);
+		_sendCollateral(recipient, collateralFees);
+		emit EarningsClaimed(ownerAddress, collateralFees);
 	}
 
 	function cure(uint96 id, uint256 target, bool ownerExit) external onlyDelegateCall returns (uint256 removed) {
@@ -180,15 +180,15 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 	/// that moves commitment. A receiver pledges all idle REP plus the reward.
 	function _checkAndPriceTransfer(TakeoverPlan memory plan, SecurityPoolCommitmentIndex.Account memory source, address receiverOwner, SecurityPoolCommitmentIndex.Account memory existing, uint256 maximumOwnRep, uint256 multiplier, uint256 minimumCommitment, TakeoverBounds calldata bounds) private view {
 		require(plan.freePrincipal <= maximumOwnRep, 'Receiver consent exceeded');
-		plan.receiverCommitmentAttoEth = existing.commitment + plan.commitment;
-		uint256 required = _requiredRep(receiverOwner, plan.receiverCommitmentAttoEth, _target(owners[receiverOwner].account), multiplier);
+		plan.receiverCommitment = existing.commitment + plan.commitment;
+		uint256 required = _requiredRep(receiverOwner, plan.receiverCommitment, _target(owners[receiverOwner].account), multiplier);
 		plan.receiverPrincipalAttoRep = existing.rep + plan.freePrincipal + plan.reward;
 		require(plan.receiverPrincipalAttoRep >= required, 'Receiver collateral insufficient');
-		require(plan.receiverCommitmentAttoEth >= minimumCommitment, 'Receiver commitment below minimum');
+		require(plan.receiverCommitment >= minimumCommitment, 'Receiver commitment below minimum');
 		plan.remainingMaxPrice = maximumHealthyPriceOf(source.rep - plan.debit, source.commitment - plan.commitment, multiplier);
 		require(plan.receiverPrincipalAttoRep <= bounds.maximumOwnerPrincipal, 'Takeover owner principal exceeds limit');
-		require(plan.receiverCommitmentAttoEth <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit');
-		plan.receiverMaxPrice = maximumHealthyPriceOf(plan.receiverPrincipalAttoRep, plan.receiverCommitmentAttoEth, multiplier);
+		require(plan.receiverCommitment <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit');
+		plan.receiverMaxPrice = maximumHealthyPriceOf(plan.receiverPrincipalAttoRep, plan.receiverCommitment, multiplier);
 	}
 
 	/// @dev The source debit funds the reward. A full exit returns the excess
@@ -226,7 +226,7 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalDelegate {
 			commitmentIndex.transferTo(id, receiverId, plan.debit, plan.commitment, plan.remainingMaxPrice, plan.receiverMaxPrice, minimumCommitment);
 		// Balanced transfer preserved a closed cohort's commitment. This replacement only
 		// adjusts collateral and therefore cannot refill that cohort.
-		_replaceAndClear(receiverId, plan.receiverPrincipalAttoRep, plan.receiverCommitmentAttoEth, plan.receiverMaxPrice);
+		_replaceAndClear(receiverId, plan.receiverPrincipalAttoRep, plan.receiverCommitment, plan.receiverMaxPrice);
 	}
 
 	function exportChoice(address owner) external onlyDelegateCall returns (ChoicePosition memory choice, uint256 target) {

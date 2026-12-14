@@ -579,8 +579,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			releasedRep = leaf.rep;
 			position.retiredRepClaimed = true;
 		}
-		ethFees = leaf.ethFees;
-		leaf.ethFees = 0;
+		ethFees = leaf.collateralFees;
+		leaf.collateralFees = 0;
 		if (!leaf.retired) commitment = leaf.commitment;
 	}
 
@@ -592,8 +592,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		account.batch = position.batch;
 		account.maxHealthyPrice = leaf.price;
 		account.remainingCommitment = leaf.retainedCommitment;
-		(bool retired, uint256 ethFees) = _preview(position.node);
-		account.ethFees = ethFees;
+		(bool retired, uint256 collateralFees) = _preview(position.node);
+		account.ethFees = collateralFees;
 		if (retired) {
 			if (!position.retiredRepClaimed) account.releasedRep = leaf.rep;
 		} else {
@@ -609,7 +609,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		require(lastPositionId != type(uint96).max, 'Commitment IDs exhausted');
 		id = ++lastPositionId;
 		uint256 node = ++lastNode;
-		nodes[node] = Node({parent: 0, left: 0, right: 0, rep: rep, commitment: commitment, ethFees: 0, price: price, maximumPrice: price, positionId: id, height: 0, retired: false, healthEpoch: 0, retainedCommitment: remainingCommitment});
+		nodes[node] = Node({parent: 0, left: 0, right: 0, rep: rep, commitment: commitment, collateralFees: 0, price: price, maximumPrice: price, positionId: id, height: 0, retired: false, healthEpoch: 0, retainedCommitment: remainingCommitment});
 		positions[id] = Position({owner: owner, batch: batch, node: node, retiredRepClaimed: false, healthyMutationEpoch: healthObservationEpoch});
 		_insert(batch, node);
 		if (batch != 0) {

@@ -39,10 +39,13 @@ abstract contract SecurityPoolSettlementState {
 		uint256 finalizedUnitsPrefix;
 	}
 
-	// units are cash-allocation weights, not outcome shares; feeStart/feeEnd are native time.
-	// Principal and rates are claim-unit weights internally; question() converts them to cash.
-	// finalAfter is security pool time and remains independent of the native fee deadline.
-	// resolutionFeeCharged records the one resolution fee; child books inherit it with the question.
+	// The same ABI tuple exposes two views. Only scaledQuestion feeds book mutations.
+	// Field                    Storage / scaledQuestion     question() via cashView
+	// units                    claim weight                ceil(weight / 1e9)
+	// feePrincipalAttoEth      principal weight            raw collateral, rounded up
+	// feeRateAttoEthPerSecond  weight per second           raw collateral * 1e9/s, rounded down
+	// Supply stays in attoShares in both views. feeStart and feeEnd use native time.
+	// finalAfter uses pool time. Children inherit the one-time resolution fee flag.
 	struct Question {
 		uint256 units;
 		uint256 outcomeSupplyAttoShares;

@@ -20,16 +20,20 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 	uint256 private constant MAX_OUTSTANDING = type(uint128).max;
 	uint48 public releasedThrough;
 
+	// Each entry sums all deposits expiring at or before end. At time t,
+	// expired deposits contribute amount * end and live ones amount * t.
+	// Subtract accountedIntegral (starts plus prior payouts * duration)
+	// before dividing by duration so fractional earnings survive checkpoints.
 	struct Expiry {
 		uint48 end;
-		uint256 ethRateNumerator;
-		uint256 ethIntegralNumerator;
+		uint256 cumulativeFees;
+		uint256 cumulativeFeesTimesEnd;
 	}
 	struct Schedule {
 		uint48 lastExpiryId;
 		uint48 releasedExpiryId;
-		uint256 outstandingEth;
-		uint256 lastEthIntegralNumerator;
+		uint256 outstandingCollateral;
+		uint256 accountedIntegral;
 		mapping(uint48 => Expiry) expiries;
 	}
 	Schedule[2] private schedules;
@@ -52,8 +56,10 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 	function rewardDuration(uint8 kind) public view returns (uint48) {
 		return uint48(SecurityPoolBoundClones.word(FEE_PERIODS_BINDING_INDEX + kind, BINDING_WORDS));
 	}
+
+	/// @notice Unvested and unclaimed raw collateral in this schedule.
 	function outstandingEth(uint8 kind) external view returns (uint256) {
-		return schedules[kind].outstandingEth;
+		return schedules[kind].outstandingCollateral;
 	}
 
 	/// @dev The caller must allocate all older income before it funds a new stream.
@@ -65,13 +71,13 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 		require(releasedThrough == block.timestamp, 'Checkpoint fees before funding');
 		require(uint256(releasedThrough) + duration <= MAX_TIMESTAMP, 'Invalid fee duration');
 		require(ethAmount != 0, 'Empty fee stream');
-		schedule.outstandingEth += ethAmount;
-		require(schedule.outstandingEth <= MAX_OUTSTANDING, 'Fee budget exceeds token domain');
+		schedule.outstandingCollateral += ethAmount;
+		require(schedule.outstandingCollateral <= MAX_OUTSTANDING, 'Fee budget exceeds token domain');
 		uint48 end = releasedThrough + duration;
 		Expiry memory previous = schedule.expiries[schedule.lastExpiryId];
 		if (previous.end != end) ++schedule.lastExpiryId;
-		schedule.expiries[schedule.lastExpiryId] = Expiry({end: end, ethRateNumerator: previous.ethRateNumerator + ethAmount, ethIntegralNumerator: previous.ethIntegralNumerator + ethAmount * end});
-		schedule.lastEthIntegralNumerator += ethAmount * releasedThrough;
+		schedule.expiries[schedule.lastExpiryId] = Expiry({end: end, cumulativeFees: previous.cumulativeFees + ethAmount, cumulativeFeesTimesEnd: previous.cumulativeFeesTimesEnd + ethAmount * end});
+		schedule.accountedIntegral += ethAmount * releasedThrough;
 	}
 
 	/// @notice Return income both schedules earned since the previous checkpoint.
@@ -94,21 +100,21 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 		return purchase + resolution;
 	}
 
-	function _release(uint8 kind, uint48 until) private returns (uint256 ethAmount) {
+	function _release(uint8 kind, uint48 until) private returns (uint256 releasedFees) {
 		Schedule storage schedule = schedules[kind];
 		uint48 duration = rewardDuration(kind);
 		uint48 expiredId;
-		(ethAmount, expiredId) = _preview(kind, duration, until);
-		schedule.lastEthIntegralNumerator += ethAmount * duration;
-		schedule.outstandingEth -= ethAmount;
+		(releasedFees, expiredId) = _preview(kind, duration, until);
+		schedule.accountedIntegral += releasedFees * duration;
+		schedule.outstandingCollateral -= releasedFees;
 		schedule.releasedExpiryId = expiredId;
 	}
 
-	function _preview(uint8 kind, uint48 duration, uint48 until) private view returns (uint256 ethAmount, uint48 expiredId) {
+	function _preview(uint8 kind, uint48 duration, uint48 until) private view returns (uint256 releasedFees, uint48 expiredId) {
 		Schedule storage schedule = schedules[kind];
 		require(until >= releasedThrough, 'Fee time moved backwards');
 		expiredId = _expired(schedule, until);
-		return ((_integral(schedule, until, expiredId) - schedule.lastEthIntegralNumerator) / duration, expiredId);
+		return ((_integral(schedule, until, expiredId) - schedule.accountedIntegral) / duration, expiredId);
 	}
 
 	/// @dev The uint128 outstanding domain and minimum one-second duration bound
@@ -118,8 +124,8 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 	function _integral(Schedule storage schedule, uint48 timestamp, uint48 expiredId) private view returns (uint256) {
 		Expiry storage expired = schedule.expiries[expiredId];
 		return
-			(schedule.expiries[schedule.lastExpiryId].ethRateNumerator - expired.ethRateNumerator) * timestamp +
-			expired.ethIntegralNumerator;
+			(schedule.expiries[schedule.lastExpiryId].cumulativeFees - expired.cumulativeFees) * timestamp +
+			expired.cumulativeFeesTimesEnd;
 	}
 
 	/// @dev Fixed durations order expiry checkpoints; strictly increasing nonzero uint48 ends

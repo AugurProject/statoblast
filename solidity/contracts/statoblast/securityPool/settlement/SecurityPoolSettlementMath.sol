@@ -114,7 +114,7 @@ library SecurityPoolSettlementMath {
 		result.feeEnd = stored.feeEnd;
 	}
 
-	function quoteRedemption(uint256 cash, uint256 units, uint256 remainder, State.Question memory state, uint256 outcomeShares, bool mature) internal pure returns (uint256 cashAttoEth, uint256 unitsBurned) {
+	function quoteRedemption(uint256 cash, uint256 units, uint256 remainder, State.Question memory state, uint256 outcomeShares, bool mature) internal pure returns (uint256 payout, uint256 unitsBurned) {
 		uint256 burned = redemptionUnits(state, outcomeShares);
 		if (burned == 0) return (0, 0);
 		return (_redemptionCash(cash, units, remainder, state.units, burned, mature), wholeUnits(burned));

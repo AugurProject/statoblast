@@ -429,11 +429,11 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 
 	/// @dev Binds the auction's configuration using the shared static layout.
 	function _createRepairAuction(uint248 child, uint256 closesAt, uint256 inventoryAttoRep, uint256 collateralShortfall) private returns (SecurityPoolRepairAuction) {
-		ISecurityPool pool = securityPool();
-		SecurityPoolCapitalLedger capital = pool.capitalLedger(child);
+		ISecurityPool poolRoot = securityPool();
+		SecurityPoolCapitalLedger capital = poolRoot.capitalLedger(child);
 		uint256 multiplier = capital.securityMultiplierBps();
-		bytes memory bindings = abi.encode(RepairAuctionBindings.Config({forkAuthority: address(this), securityPool: address(pool), universeId: child, closesAt: closesAt, inventoryAttoRep: inventoryAttoRep, shortfallAttoEth: collateralShortfall, capital: address(capital), collateralToken: address(pool.collateralToken()), minimumLotAttoEth: pool.minimumCommitmentAttoEth(), securityMultiplierBps: multiplier, repGrid: SecurityPoolUtils.repairRepGrid(multiplier)}));
-		return SecurityPoolRepairAuction(SecurityPoolBoundClones.create(pool.repairAuctionImplementation(), bindings));
+		bytes memory bindings = abi.encode(RepairAuctionBindings.Config({forkAuthority: address(this), securityPool: address(poolRoot), universeId: child, closesAt: closesAt, inventoryAttoRep: inventoryAttoRep, shortfallAttoEth: collateralShortfall, capital: address(capital), collateralToken: address(poolRoot.collateralToken()), minimumLotAttoEth: poolRoot.minimumCommitmentAttoEth(), securityMultiplierBps: multiplier, repGrid: SecurityPoolUtils.repairRepGrid(multiplier)}));
+		return SecurityPoolRepairAuction(SecurityPoolBoundClones.create(poolRoot.repairAuctionImplementation(), bindings));
 	}
 
 	function finalizeBranch(uint248 child) external nonReentrant {
@@ -514,8 +514,8 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		_freeze(source);
 		_afterChoice(source);
 		SecurityPoolSettlementBook.Question memory question = _recoveryQuestion(source, questionId);
-		IQuestionLedger pool = securityPool().getQuestionLedger(questionId, source);
-		ISecurityPoolRecoveryShares(address(pool.shareToken())).consumeSecurityPoolRecoveryCompleteSets(source, msg.sender, shares);
+		IQuestionLedger questionLedger = securityPool().getQuestionLedger(questionId, source);
+		ISecurityPoolRecoveryShares(address(questionLedger.shareToken())).consumeSecurityPoolRecoveryCompleteSets(source, msg.sender, shares);
 		cash = _recordRecovery(source, questionId, question, shares);
 		require(cash >= minimumCash, 'Recovery below minimum');
 		Collateral.send(securityPool().collateralToken(), msg.sender, cash);
