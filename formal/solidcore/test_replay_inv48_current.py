@@ -14,6 +14,19 @@ SPEC.loader.exec_module(MODULE)
 
 
 class CurrentGeneratedAuditTests(unittest.TestCase):
+    def test_public_checkpoint_environments(self):
+        names = {'observe', 'echo', 'afterCode', 'collateral', 'repSeed',
+                 'finalCode', 'middleCode', 'pair', 'rollback'}
+        self.assertEqual(MODULE.ROOTS.get('Inv48Checkpoint'), names)
+        output = '\n'.join(
+            f"'Inv48.Checkpoint.{name}' depends on axioms: [propext, Classical.choice, Quot.sound]"
+            for name in sorted(names))
+        MODULE.audit('Inv48Checkpoint', output)
+        for invalid in [output.replace('Quot.sound', 'sorryAx'), output + '\n' + output,
+                        output.replace('Checkpoint.pair', 'Checkpoint.other')]:
+            with self.assertRaises(ValueError):
+                MODULE.audit('Inv48Checkpoint', invalid)
+
     def test_escrow_bindings_are_mandatory(self):
         module = 'Inv48EscrowBindings'
         roots = {'scalar_entry', 'arguments', 'creation'}
@@ -665,7 +678,7 @@ class CurrentGeneratedAuditTests(unittest.TestCase):
                 MODULE.audit_liquidation_site(invalid)
 
     def test_derived_scalar_roots_are_exact_and_fail_closed(self):
-        expected = {'Inv48RequestFields': ('Inv48.RequestFields', ['quote_field', 'gas_read', 'cleanup32_local', 'public_prefix_words', 'escrow_prefix_words', 'prefix_call', 'public_block_arguments', 'escrow_block_arguments', 'public_source', 'escrow_source', 'public_numeric', 'escrow_numeric']), 'Inv48RequestNumeric': ('Inv48.RequestNumeric', ['quote_declarations', 'quote_block_arguments', 'request_quote_numeric', 'quote_block_source']), 'Inv48MinimumJoined': ('Inv48.MinimumJoined', ['assign_drop_other', 'wrapper_output', 'guard_frame', 'prelude_frame', 'outer_frame', 'whole_return', 'caller_writeback']), 'Inv48LiquidationWrapper': ('Inv48.CurrentLiquidation', ['never_normal', 'observed_call', 'wrapper_call', 'wrapper_frame', 'wrapper_source']), 'Inv48ReportMinimum': ('Inv48.CurrentReportMinimum', ['prefixRun', 'calldata', 'bodyRun', 'body_sound']), 'Inv48ScalarTransport': ('Inv48.ScalarTransport', ['minimum_arithmetic_return', 'hoistRun', 'hoist_observed', 'helper_pair']), 'Inv48CollateralObserved': ('Inv48.CollateralObserved', ['bodyRun', 'observed_result', 'bodyRunFramed', 'report_frame', 'aggregate_frame', 'checkpoint_result']), 'Inv48RequestArguments': ('Inv48.RequestArguments', ['argument_site_sound', 'argument_readback', 'words3', 'words4', 'words6', 'observed_arguments']), 'Inv48MinimumDerived': ('Inv48.MinimumDerived', ['pair_result', 'collateral_fits', 'pair_arithmetic_return', 'whole_checkpoints'])}
+        expected = {'Inv48RequestFields': ('Inv48.RequestFields', ['quote_field', 'gas_read', 'cleanup32_local', 'public_prefix_words', 'escrow_prefix_words', 'prefix_call', 'public_block_arguments', 'escrow_block_arguments', 'public_source', 'escrow_source', 'public_numeric', 'escrow_numeric']), 'Inv48RequestNumeric': ('Inv48.RequestNumeric', ['quote_declarations', 'quote_block_arguments', 'request_quote_numeric', 'quote_block_source']), 'Inv48MinimumJoined': ('Inv48.MinimumJoined', ['assign_drop_other', 'wrapper_output', 'guard_frame', 'prelude_frame', 'outer_frame', 'whole_return', 'caller_writeback']), 'Inv48LiquidationWrapper': ('Inv48.CurrentLiquidation', ['never_normal', 'observed_call', 'wrapper_call', 'wrapper_frame', 'wrapper_source']), 'Inv48ReportMinimum': ('Inv48.CurrentReportMinimum', ['prefixRun', 'calldata', 'bodyRun', 'body_sound']), 'Inv48ScalarTransport': ('Inv48.ScalarTransport', ['minimum_arithmetic_return', 'hoistRun', 'hoist_observed', 'helper_pair']), 'Inv48CollateralObserved': ('Inv48.CollateralObserved', ['bodyRun', 'bodyRunState', 'observed_result', 'bodyRunFramed', 'report_frame', 'aggregate_frame', 'checkpoint_result']), 'Inv48RequestArguments': ('Inv48.RequestArguments', ['argument_site_sound', 'argument_readback', 'words3', 'words4', 'words6', 'observed_arguments']), 'Inv48MinimumDerived': ('Inv48.MinimumDerived', ['pair_result', 'collateral_fits', 'pair_arithmetic_return', 'whole_checkpoints'])}
         for module, (namespace, roots) in expected.items():
             with self.subTest(module=module):
                 self.assertEqual(MODULE.ROOTS.get(module), set(roots))

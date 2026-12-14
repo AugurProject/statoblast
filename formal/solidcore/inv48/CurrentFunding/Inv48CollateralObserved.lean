@@ -65,7 +65,7 @@ theorem bodyRunFramed (t : FunctionTable)
     (frame : Inv48.QuoteFrontier.Preserves r aggregateCallee) :
     ∃ final, (Stmt.eval (n+66) t c (entry r) body).runWith rows=
       .ok (.returned final [.word (collateral+Inv03.ceilQuot exposure 100)]) ∧
-      Inv48.QuoteFrontier.Preserves r final := by
+      Inv48.QuoteFrontier.Preserves r final ∧ final.state=aggregateCallee.state := by
   let first := afterCollateral r collateralCallee collateral
   let second := afterAggregate r collateralCallee aggregateCallee collateral exposure
   let third := afterCeiling r collateralCallee aggregateCallee collateral exposure
@@ -138,7 +138,7 @@ theorem bodyRunFramed (t : FunctionTable)
       .ok (.returned done.popScope.popScope [.word total]) := by
     apply blockRun (n+64) t c (entry r).pushScope rows _ (.returned done.popScope [.word total])
     rw [Stmt.evalList,runWithBind,inner];rfl
-  refine ⟨done.popScope.popScope.popScope,?_,⟨frame.frontier,frame.byteFrontier,frame.cells⟩⟩
+  refine ⟨done.popScope.popScope.popScope,?_,⟨frame.frontier,frame.byteFrontier,frame.cells⟩,rfl⟩
   apply blockRun (n+65) t c (entry r) rows _ (.returned done.popScope.popScope [.word total])
   apply seqRun _ _ _ _ _ _ _ _ _ (by rw [Stmt.eval];rfl)
   rw [Stmt.evalList,runWithBind,middle];rfl
@@ -175,6 +175,51 @@ theorem aggregate_frame (c : Context) (r report : Runtime) (collateral : Nat) (o
 /-- Both helper observations are executed at the callers constructed by the
 collateral body itself. The aggregate snapshot includes the report response's
 adopted world. Neither helper-body result is an assumption. -/
+theorem bodyRunState (t : FunctionTable) (linked : Inv48.CurrentAggregateBody.Links t)
+    (ceilLinked : Inv32Library.LinkAt t Inv48.CurrentCeilDiv.ceilKey
+      [.word "a",.word "b"] [.word "_ret0"] Inv48.CurrentCeilDiv.ceilShape.value)
+    (uintLinked : Inv32Library.LinkAt t Inv32Bodies.ToUint.key
+      [.flag "b"] [.word "u"] Inv32Bodies.ToUint.body)
+    (reportFn aggregateFn : InternalFunction) (n : Nat) (c : Context) (r : Runtime)
+    (rows : ScriptedResponder)
+    (reportFound : t.lookup? Inv48.CurrentReportMinimum.key=some reportFn)
+    (reportChecked : Inv48.CurrentReportMinimum.bodyCheck reportFn=true)
+    (aggregateFound : t.lookup? Inv48.CurrentAggregateBody.key=some aggregateFn)
+    (aggregateParams : aggregateFn.params=[])
+    (aggregateReturns : aggregateFn.returns=[⟨"_ret0",.uint256,false⟩])
+    (aggregateSource : aggregateFn.body=Inv48.CurrentAggregateBody.body)
+    (reportSize : (Inv48.CurrentClone.bytes {c with checked:=true} (reportBase r)).length=141)
+    (report : WordObservation {c with checked:=true} (reportBase r) rows
+      (reportTarget {c with checked:=true} r) Inv48.CurrentReportMinimum.wire)
+    (aggregateSize : (Inv48.CurrentClone.bytes {c with checked:=true}
+      (aggregateBase r (reportFinal {c with checked:=true} r report.response) report.value)).length=141)
+    (aggregate : WordObservation {c with checked:=true}
+      (aggregateBase r (reportFinal {c with checked:=true} r report.response) report.value) rows
+      (aggregateTarget {c with checked:=true} r (reportFinal {c with checked:=true} r report.response) report.value)
+      (aggregateData {c with checked:=true} r (reportFinal {c with checked:=true} r report.response) report.value))
+    (sum : Nat) (addition : checkedAdd true report.value (Inv03.ceilQuot aggregate.value 100)=.ok sum) :
+    ∃ final, (Stmt.eval (n+66) t c (Inv48.CurrentGetters.entry r) Inv48.CurrentCollateralMinimum.body).runWith rows=
+      .ok (.returned final [.word (report.value+Inv03.ceilQuot aggregate.value 100)]) ∧
+      Inv48.QuoteFrontier.Preserves r final ∧
+      final.state=(aggregateFinal {c with checked:=true} r
+        (reportFinal {c with checked:=true} r report.response) report.value aggregate.response).state := by
+  obtain ⟨rp,rr,rb⟩ := Inv48.CurrentReportMinimum.body_sound reportFn reportChecked
+  have reportRun := Inv48.CurrentReportMinimum.bodyRun t linked n {c with checked:=true}
+    (reportBase r) reportSize report.value rows report.response report.fit report.away report.ok report.answer report.decoded
+  have aggregateRun := Inv48.CurrentOracleInputs.bodyRun t linked n {c with checked:=true}
+    (aggregateBase r (reportFinal {c with checked:=true} r report.response) report.value)
+    aggregateSize aggregate.value rows aggregate.response aggregate.fit aggregate.away aggregate.ok aggregate.answer aggregate.decoded
+  apply bodyRunFramed t ceilLinked uintLinked reportFn aggregateFn n c r
+    (reportFinal {c with checked:=true} r report.response)
+    (aggregateFinal {c with checked:=true} r (reportFinal {c with checked:=true} r report.response) report.value aggregate.response)
+    rows report.value aggregate.value sum report.fit aggregate.fit reportFound rp rr aggregateFound aggregateParams aggregateReturns
+  · rw [rb]
+    exact reportRun
+  · rw [aggregateSource]
+    exact aggregateRun
+  · exact addition
+  · exact Inv48.QuoteFrontier.trans _ _ _ (report_frame _ _ _) (aggregate_frame _ _ _ _ _)
+
 theorem bodyRun (t : FunctionTable) (linked : Inv48.CurrentAggregateBody.Links t)
     (ceilLinked : Inv32Library.LinkAt t Inv48.CurrentCeilDiv.ceilKey
       [.word "a",.word "b"] [.word "_ret0"] Inv48.CurrentCeilDiv.ceilShape.value)
@@ -201,22 +246,10 @@ theorem bodyRun (t : FunctionTable) (linked : Inv48.CurrentAggregateBody.Links t
     ∃ final, (Stmt.eval (n+66) t c (Inv48.CurrentGetters.entry r) Inv48.CurrentCollateralMinimum.body).runWith rows=
       .ok (.returned final [.word (report.value+Inv03.ceilQuot aggregate.value 100)]) ∧
       Inv48.QuoteFrontier.Preserves r final := by
-  obtain ⟨rp,rr,rb⟩ := Inv48.CurrentReportMinimum.body_sound reportFn reportChecked
-  have reportRun := Inv48.CurrentReportMinimum.bodyRun t linked n {c with checked:=true}
-    (reportBase r) reportSize report.value rows report.response report.fit report.away report.ok report.answer report.decoded
-  have aggregateRun := Inv48.CurrentOracleInputs.bodyRun t linked n {c with checked:=true}
-    (aggregateBase r (reportFinal {c with checked:=true} r report.response) report.value)
-    aggregateSize aggregate.value rows aggregate.response aggregate.fit aggregate.away aggregate.ok aggregate.answer aggregate.decoded
-  apply bodyRunFramed t ceilLinked uintLinked reportFn aggregateFn n c r
-    (reportFinal {c with checked:=true} r report.response)
-    (aggregateFinal {c with checked:=true} r (reportFinal {c with checked:=true} r report.response) report.value aggregate.response)
-    rows report.value aggregate.value sum report.fit aggregate.fit reportFound rp rr aggregateFound aggregateParams aggregateReturns
-  · rw [rb]
-    exact reportRun
-  · rw [aggregateSource]
-    exact aggregateRun
-  · exact addition
-  · exact Inv48.QuoteFrontier.trans _ _ _ (report_frame _ _ _) (aggregate_frame _ _ _ _ _)
+  obtain ⟨final,run,frame,_⟩ := bodyRunState t linked ceilLinked uintLinked reportFn aggregateFn n c r
+    rows reportFound reportChecked aggregateFound aggregateParams aggregateReturns aggregateSource
+    reportSize report aggregateSize aggregate sum addition
+  exact ⟨final,run,frame⟩
 
 /-- Apply the derived collateral execution to the actual no-argument entered
 runtime. Compatibility refers to the observed outer transcript only; all
@@ -306,3 +339,5 @@ end Inv48.CollateralObserved
 #print axioms Inv48.CollateralObserved.aggregate_frame
 
 #print axioms Inv48.CollateralObserved.checkpoint_result
+
+#print axioms Inv48.CollateralObserved.bodyRunState

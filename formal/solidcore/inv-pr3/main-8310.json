@@ -56,14 +56,16 @@
 		"command": "python3 -B formal/solidcore/inv-pr3/replay_8310.py \"$SOLIDCORE\"",
 		"environment": "Use the clean pinned SolidCore checkout with built dependencies. Put Forge and the locked Lean/Lake wrappers on PATH, set LEAN to the wrapper and SOLC_039 to native solc. Each --group can be run separately.",
 		"claimsPromoted": 0,
-		"auditedRoots": 32,
-		"rootBreakdown": "9 feed (including 3 reused arithmetic roots), 1 question, 20 auction and fees, 2 events. The question root retains its own two audited native evaluator facts. All others use standard axioms or none.",
+		"auditedRoots": 40,
+		"rootBreakdown": "9 feed (including 3 reused arithmetic roots), 1 question, 20 auction and fees, 5 clock, 3 fork admission, 2 events. The question root retains its own two audited native evaluator facts. All others use standard axioms or none.",
 		"executableExamples": "4 feed selector calls, 5 Zoltar calls, 2 question creation histories. The two histories occur inside the question root. Arithmetic examples are excluded from this count."
 	},
 	"coverageLimits": {
+		"INV-15": "SecurityPoolForkCoordinator.sol:244-287 and _securityPoolTimeAt, EscalationGame.sol:206-239. Clock8310 models the two conversion directions for known active children with inherited time below activation, the preparation plateau and a positive fork at or before now. The game uses securityPoolTime for cost and finality. The reverse conversion is display-only. The runner pins both whole files. The correspondence is manual. Establishing the anchor inequality over histories and identifying all consumers intended by ‘the correct clock’ remain open.",
 		"INV-61": "ParentPath8310 derives both root-first lists and checked preview from physical offsets for a represented path of depth at most 192. The base function is supplied. Reachable tree representation, destructive push and claim writes, and full public call correspondence remain open.",
 		"INV-53": "Canonical8310 proves removal of arbitrarily interleaved orphans before deterministic downstream reduction and isolation of emitter-keyed updates. The pinned eventReplayModel.ts reducer and Solidity emitters still require per-event correspondence.",
 		"QST-01": "ZoltarQuestionData.sol:38-63. The creation timestamp is both the zero freshness sentinel and the recorded block timestamp. The public creation replay appends twice at zero and rejects the second call at one. Deployment clock admissibility and arbitrary registry and classifier histories remain open.",
+		"UNI-03/08": "Zoltar.sol:94-98,115-138,164-171,187-189. Admission8310 proves threshold minimality and zero equivalence, the 20% haircut bound, cap equality to remaining supply plus credit and genesis baseline accounting. The model digest pins the source projection. Public-call correspondence, actual token retirement, storage and child initialization histories remain open.",
 		"UNI-01/02/06/07": "Fork8310 exercises registration and refork guards and physical migration credit reads for two existing siblings, repeated outcomes and rollback. Mint replies are scripted. This does not establish a canonical deployment or arbitrary histories.",
 		"INV-22/50/59": "Decision witnesses use source-bound arithmetic and guard projections. No claim about deployment reachability or complete custody histories is made."
 	}

@@ -54,6 +54,14 @@ def generate(core, work, solc, groups):
     if 'fork' in groups:
         render(core, root, solc, 'contracts/Zoltar.sol', 'Zoltar', 'Inv40Generated', 'Inv40Generated',
                '398987fb9f0af9a3057335478f67c2bdf16df3dc2c74e28fe2dea533d60b76e1')
+    if 'clock' in groups:
+        for path, digest in [
+            ('escalation/EscalationGame.sol', 'ccfd5e4a30daf4303ffead138e807ae47a8a0b42ec13f09cfddfce4bfa795136'),
+            ('securityPool/fork/SecurityPoolForkCoordinator.sol',
+             'c4628e90077daad145465657580ffacd6292bacb6b03391bc172a8f3084542e5'),
+        ]:
+            require(hashlib.sha256((root / 'contracts/statoblast' / path).read_bytes()).hexdigest() == digest,
+                    f'Clock source drift: {path}')
     if 'auction' in groups:
         import auction_8310
         auction_8310.check(root, solc)
@@ -135,10 +143,11 @@ def check_routes(ast, source):
 
 STANDARD = frozenset({'propext', 'Classical.choice', 'Quot.sound'})
 GROUPS = {
+    'clock': ['inv15/Clock8310'],
     'events': ['inv53/Canonical8310'],
     'feed': ['inv03/Inv03Budget', 'inv48/Inv48Minimum', 'inv48/Main8310/Bounds', 'Feed', 'inv48/Main8310/Public'],
     'question': ['Inv45Generated', 'inv45/Inv45Model', 'inv45/Qst01CreationBoundary'],
-    'fork': ['Inv40Generated', 'inv40/Fork8310'],
+    'fork': ['Inv40Generated', 'inv40/Fork8310', 'inv40/Inv40Thresholds', 'inv40/Admission8310'],
     'auction': ['inv22/Current/Accumulator', 'inv22/Current/Cohort', 'inv61/Current/Award',
                 'inv61/Current/IndexFees', 'inv61/Current/ParentPath8310',
                 'inv50/Current/PeriodFee', 'inv-pr3/FeeBoundaries8310'],
@@ -146,9 +155,14 @@ GROUPS = {
 PROP = frozenset({'propext'})
 QUOT = PROP | {'Quot.sound'}
 ROOTS = {
+    'Clock8310': {'Inv15.Main8310.running': QUOT, 'Inv15.Main8310.native_roundtrip': STANDARD,
+                  'Inv15.Main8310.logical_roundtrip': STANDARD, 'Inv15.Main8310.preparation': PROP,
+                  'Inv15.Main8310.reporting': PROP},
     'Canonical8310': {'Inv53.replacement': PROP, 'Inv53.emitter_frame': QUOT},
     'Inv40Generated': {},
     'Fork8310': {},
+    'Inv40Thresholds': {},
+    'Admission8310': {'Inv40.Admission8310.' + name: STANDARD for name in ('threshold', 'admission', 'genesis')},
     'PeriodFee': {},
     'FeeBoundaries8310': {'Inv50.Current.carried_release': frozenset(),
                           'Inv59.payout_trigger': PROP, 'Inv59.exceeds_shortfall': PROP},
