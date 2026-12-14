@@ -57,6 +57,47 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		}
 	})
 
+	test('complete-set redemption checkpoints before burning, pays before demand sync and refreshes the surviving stream', async () => {
+		await fixture.prepare()
+		await fixture.mint(10n * unit)
+		await fixture.base.mockWindow.advanceTime(60n)
+		const client = fixture.other()
+		const root = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
+		const question = fixture.poolFor(fixture.base.questionId).questionLedger
+		const token = await client.readContract({ abi: poolArtifact.abi, address: question, functionName: 'shareToken' })
+		const collateral = await client.readContract({ ...root, functionName: 'collateralToken' })
+		const settlement = await client.readContract({ ...root, functionName: 'settlement' })
+		const book = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
+		const hash = await redeemCompleteSet(client, question, 4n * unit)
+		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
+		const calls = traceCalls(trace)
+		const capital = fixture.capitalLedger
+		const expected = [
+			[settlement, 'checkpointQuestionSettlement(bool)'],
+			[capital, 'checkpoint()'],
+			[settlement, 'checkpointCapitalFees(uint248,uint48)'],
+			[book, 'collectFees(uint64,uint256)'],
+			[book, 'finalizeQuestion(uint64,uint256,uint48)'],
+			[capital, 'synchronizeDemand(uint256)'],
+			[token, 'burnCompleteSets(uint248,address,uint256)'],
+			[settlement, 'redeemQuestionSettlement(address,uint256)'],
+			[capital, 'checkpoint()'],
+			[settlement, 'checkpointCapitalFees(uint248,uint48)'],
+			[book, 'redeem(uint64,uint256,uint256,uint48)'],
+			[collateral, 'transfer(address,uint256)'],
+			[capital, 'synchronizeDemand(uint256)'],
+			[settlement, 'checkpointQuestionSettlement(bool)'],
+			[capital, 'checkpoint()'],
+			[settlement, 'checkpointCapitalFees(uint248,uint48)'],
+			[book, 'replaceFeeStream(uint64,uint256,uint128,uint48,uint48)'],
+			[capital, 'synchronizeDemand(uint256)'],
+		] as const
+		// Compare all occurrences, including repeats. An extra callback between
+		// burning shares and paying their owner would otherwise go unnoticed.
+		const signatures = new Map(expected.map(([address, signature]) => [address.toLowerCase() + keccak256(signature).slice(0, 10), signature]))
+		expect(calls.flatMap(call => signatures.get(call) ?? [])).toEqual(expected.map(([, signature]) => signature))
+	})
+
 	test('a stale checkpoint advances finality with fees paused and credits the expiring stream once without callbacks', async () => {
 		await fixture.prepare()
 		await fixture.mint(10n * unit)

@@ -4,22 +4,28 @@ Start at [Settlement](settlement/SecurityPoolSettlement.sol) for token transfers
 
 ## Trace a redemption
 
-The indentation shows nested calls. Brackets show where settlement takes the custody lock. The outer operation lock spans the entire sequence.
+For a partial complete-set redemption, the question ledger calls settlement three times. Brackets mark the custody lock. The operation lock covers the middle call through demand synchronization. The [transaction trace test](../../../ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts) checks this order against the deployed contracts.
 
 ```text
-Question ledger burns shares
-└─ Settlement.redeemQuestionSettlement
-   ├─ Capital.checkpoint
-   │  ├─ [Settlement.checkpointCapitalFees → book accrues → settlement records debt]
-   │  └─ Capital credits old weights → releases demand
-   ├─ [Book redeems → settlement snapshots → collateral transfer]
-   └─ Capital credits remaining fees → synchronizes demand
+QuestionLedger.redeemCompleteSet
+├─ Settlement.checkpointQuestionSettlement(false)
+│  └─ Capital checkpoint → [finalize if mature] → sync demand
+├─ ShareToken.burnCompleteSets
+├─ Settlement.redeemQuestionSettlement
+│  ├─ Capital.checkpoint
+│  │  ├─ [Settlement.checkpointCapitalFees → book accrues → settlement records debt]
+│  │  └─ Capital credits old weights → releases demand
+│  ├─ [Book redeems → settlement snapshots → collateral transfer]
+│  └─ Capital credits remaining fees → synchronizes demand
+└─ Settlement.checkpointQuestionSettlement(true)
+   └─ Capital checkpoint → [refresh stream or finalize] → sync demand
 ```
 
-1. The registered question ledger burns shares and calls `redeemQuestionSettlement`. Settlement holds the operation lock through payment and demand synchronization.
+1. The first call updates the question before shares burn. A mature claim may already be frozen by the time the ledger requests payment.
 2. Capital checkpoints the **old** underwriting weights. Settlement’s `checkpointCapitalFees` collects fee escrow into the universe’s deferred debt under the custody lock. It returns a single result. Capital credits fees before reducing demand. A stale price stops accrual at expiry, then advances the book clock with fees paused. A sealed book returns an inactive result and leaves demand alone.
 3. Under the custody lock, `_redeem` calls the book, records a snapshot and sends collateral. The book charges any remaining eligible interval, identifies the paying basket below and reduces the question's supply, principal and rate. A failed transfer reverts the entire transaction, including the original burn.
 4. Outside the custody lock, settlement credits any fees from this step and synchronizes demand even if the credit is zero. The ledger receives the remaining supply and question cash.
+5. The ledger checks the minimum payout before the last call refreshes fees on the remaining shares. Forked universes and scheduled questions skip stream replacement. A failed minimum check also rolls back the payment and burn.
 
 | Claim at redemption | Paying basket | What to check |
 | --- | --- | --- |
