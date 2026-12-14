@@ -52,9 +52,9 @@ describe('Shared security pool child fee clock', () => {
 		const forkTime = (await getUniverseData(owner, base.genesisUniverse)).forkTime
 		const child = getChildUniverseId(base.genesisUniverse, 1n)
 		const sourceSettlement = await owner.readContract({ ...securityPool, functionName: 'settlement' })
-		const frozenCash = await owner.readContract({ abi: settlementArtifact.abi, address: sourceSettlement, functionName: 'quoteRedemption', args: [parent, 10n * unit] })
+		const frozenCash = await owner.readContract({ abi: settlementArtifact.abi, address: sourceSettlement, functionName: 'redemptionValueAtCheckpoint', args: [parent, 10n * unit] })
 		expect(frozenCash).toBeGreaterThan(0n)
-		expect(await owner.readContract({ ...(await settlementOf(owner, securityPool.address)), functionName: 'quoteRedemptionAt', args: [parent, 10n * unit] })).toBe(0n)
+		expect(await owner.readContract({ ...(await settlementOf(owner, securityPool.address)), functionName: 'previewRedemptionNow', args: [parent, 10n * unit] })).toBe(0n)
 		await base.mockWindow.setTime(forkTime + 63n * DAY + delay)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...fork, functionName: 'startBranch', args: [base.genesisUniverse, 1n] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...fork, functionName: 'finalizeBranch', args: [child] }))
@@ -70,12 +70,12 @@ describe('Shared security pool child fee clock', () => {
 		expect(await feeTimestamp()).toBe(activatedAt - 1n)
 		const book = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' })
 		const bookId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [child] })
-		const feeRate = async () => (await owner.readContract({ abi: bookArtifact.abi, address: book, functionName: 'question', args: [bookId, base.questionId] }))[0].feeRateAttoEthPerSecond
+		const feeRate = async () => (await owner.readContract({ abi: bookArtifact.abi, address: book, functionName: 'question', args: [bookId, base.questionId] }))[0].scaledFeeCashPerSecond
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'materialize', args: [parent, child, true] }))
 		const poolAddress = await owner.readContract({ ...securityPool, functionName: 'getQuestionLedger', args: [base.questionId, child] })
 		const pool = { abi: poolArtifact.abi, address: poolAddress }
 		const refresh = () => writeContractAndWait(owner, () => owner.writeContract({ ...pool, functionName: 'refreshSecurityPoolFees' }))
-		const cash = async () => owner.readContract({ ...(await settlementOf(owner, securityPool.address)), functionName: 'quoteRedemptionAt', args: [poolAddress, 10n * unit] })
+		const cash = async () => owner.readContract({ ...(await settlementOf(owner, securityPool.address)), functionName: 'previewRedemptionNow', args: [poolAddress, 10n * unit] })
 		await refresh()
 		// Once the book catches up, its fee clock equals native time.
 		expect(await feeTimestamp()).toBe((await owner.getBlock()).timestamp)

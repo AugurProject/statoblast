@@ -60,7 +60,7 @@ describe('Statoblast: central internal settlement units', () => {
 	}
 	const book = (id: bigint) => client.readContract({ ...target(), functionName: 'totals', args: [id] })
 	const question = (bookId: bigint, id: bigint) => client.readContract({ ...target(), functionName: 'question', args: [bookId, id] })
-	const quote = async (bookId: bigint, id: bigint, shares: bigint) => [...(await client.readContract({ ...target(), functionName: 'quoteRedemption', args: [bookId, id, shares] }))]
+	const quote = async (bookId: bigint, id: bigint, shares: bigint) => [...(await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [bookId, id, shares] }))]
 
 	const deployBook = async (minimumRate: bigint) => {
 		address = await deploySettlementBook(client, client.account.address, minimumRate, 1)
@@ -102,28 +102,47 @@ describe('Statoblast: central internal settlement units', () => {
 		const execution = await client.simulateContract(request)
 		const preview = await client.readContract({
 			...target(),
-			functionName: 'quoteRedemptionAt',
-			args: [1n, 1n, 1000n, 50],
+			functionName: 'previewRedemptionWithFeeCutoff',
+			args: [1n, 1n, 1000n, 50, 50],
 		})
 		expect(preview[0]).toBe(execution.result[0])
 		expect(preview[0]).toBe(950n)
-		const stalePreview = await client.readContract({ ...target(), functionName: 'quoteRedemptionThrough', args: [1n, 1n, 1000n, 50, 25] })
+		const stalePreview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, 1000n, 50, 25] })
 		expect(stalePreview[0]).toBe(975n)
-		const zeroFeeControl = await client.readContract({ ...target(), functionName: 'quoteRedemptionAt', args: [1n, 2n, 1000n, 50] })
+		const zeroFeeControl = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 2n, 1000n, 50, 50] })
 		expect(zeroFeeControl[0]).toBe(1000n)
+	})
+
+	test.each([{ expiry: 3 }, { expiry: 7 }, { expiry: 12 }])('redemption preview agrees with an explicit price pause at $expiry through maturity', async ({ expiry }) => {
+		await mint(1n, 1n, 101n)
+		await mint(1n, 2n, 73n)
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 333_333_333n, 7, 0] }))
+		await schedule(1n, 2n, 10)
+		const preview = (id: bigint, shares: bigint) => client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, id, shares, 15, expiry] })
+		const execute = (id: bigint, shares: bigint) => client.simulateContract({ ...target(), functionName: 'redeem', args: [1n, id, shares, 15] })
+		const before = await book(1n)
+		const active = await preview(1n, 47n)
+		const mature = await preview(2n, 31n)
+		expect(await book(1n)).toEqual(before)
+
+		// Expiry caps fee accrual only. The second question matures at pool time 11
+		// even when the price expired before the deadline.
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [1n, false, expiry] }))
+		expect([...(await execute(1n, 47n)).result]).toEqual([...active])
+		expect([...(await execute(2n, 31n)).result]).toEqual([...mature])
+		await redeem(1n, 2n, 31n, 15)
+		const [, frozenId] = await question(1n, 2n)
+		expect(frozenId).toBeGreaterThan(0n)
+		expect(await preview(2n, 42n)).toEqual((await execute(2n, 42n)).result)
 	})
 
 	test('#1739 sealed active quotes distinguish payable proceeds from historical cash', async () => {
 		await mint(1n, 1n, 100n)
 		await seal(1n)
 		expect(await quote(1n, 1n, 100n)).toEqual([100n, 100n])
-		expect(
-			await client.readContract({
-				...target(),
-				functionName: 'quoteRedemptionAt',
-				args: [1n, 1n, 100n, 0],
-			}),
-		).toEqual([0n, 0n])
+		const [rawCash, wholeUnitsBurned] = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, 100n, 0, 0] })
+		expect(rawCash).toBe(0n)
+		expect(wholeUnitsBurned).toBe(0n)
 	})
 
 	test('#1257 crafted question IDs cannot inflate settlement read or update gas', async () => {
@@ -190,9 +209,9 @@ describe('Statoblast: central internal settlement units', () => {
 		await mint(1n, 2n, 200n)
 		await fee(1n, 1n, 20n)
 		expect((await book(1n)).slice(0, 3)).toEqual([280n, 280n, 20n])
-		expect((await question(1n, 1n))[0]).toMatchObject({ units: 80n, outcomeSupplyAttoShares: 100n, finalAfter: 0n })
+		expect((await question(1n, 1n))[0]).toMatchObject({ wholeUnits: 80n, outcomeSupplyAttoShares: 100n, finalAfter: 0n })
 		await mint(1n, 1n, 40n)
-		expect((await question(1n, 1n))[0]).toMatchObject({ units: 120n, outcomeSupplyAttoShares: 150n, finalAfter: 0n })
+		expect((await question(1n, 1n))[0]).toMatchObject({ wholeUnits: 120n, outcomeSupplyAttoShares: 150n, finalAfter: 0n })
 		expect(await quote(1n, 1n, 50n)).toEqual([40n, 40n])
 		await redeem(1n, 1n, 50n)
 		expect(await quote(1n, 1n, 100n)).toEqual([80n, 80n])
@@ -218,13 +237,13 @@ describe('Statoblast: central internal settlement units', () => {
 		const charged = (await book(2n))[2]
 		expect(charged).toBe(shares / 10n)
 		expect((await book(2n))[0]).toBe(cashBefore - charged)
-		expect((await question(2n, 1n))[0]).toMatchObject({ units: (shares * 9n) / 10n, outcomeSupplyAttoShares: shares, resolutionFeeCharged: true })
-		expect((await question(2n, 2n))[0]).toMatchObject({ units: shares, resolutionFeeCharged: false })
+		expect((await question(2n, 1n))[0]).toMatchObject({ wholeUnits: (shares * 9n) / 10n, outcomeSupplyAttoShares: shares, resolutionFeeCharged: true })
+		expect((await question(2n, 2n))[0]).toMatchObject({ wholeUnits: shares, resolutionFeeCharged: false })
 		// A later schedule of the same question never charges again.
 		const deadline = 3 * 86_400 + 10
 		await scheduleWithFee(2n, 1n, deadline, (shares * 1_000_000_000n) / 10n)
 		expect((await book(2n))[2]).toBe(charged)
-		expect((await question(2n, 1n))[0].units).toBe((shares * 9n) / 10n)
+		expect((await question(2n, 1n))[0].wholeUnits).toBe((shares * 9n) / 10n)
 		// The charged question still finalizes with its remaining cash.
 		await freeze(2n, deadline + 1)
 		expect(await quote(2n, 1n, shares)).toEqual([(shares * 9n) / 10n, (shares * 9n) / 10n])
@@ -246,12 +265,12 @@ describe('Statoblast: central internal settlement units', () => {
 		await child(1n, await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [1n] }))
 		const later = start + 300
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [2n, later] }))
-		const unitsBefore = (await question(2n, 1n))[0].units
-		const otherBefore = (await question(2n, 2n))[0].units
+		const unitsBefore = (await question(2n, 1n))[0].wholeUnits
+		const otherBefore = (await question(2n, 2n))[0].wholeUnits
 		const bookUnitsBefore = (await book(2n))[1]
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'scheduleFinality', args: [2n, 1n, 0, later, (shares * 1_000_000_000n) / 10n] }))
-		expect((await question(2n, 1n))[0].units).toBe(unitsBefore - shares / 10n)
-		expect((await question(2n, 2n))[0].units).toBe(otherBefore)
+		expect((await question(2n, 1n))[0].wholeUnits).toBe(unitsBefore - shares / 10n)
+		expect((await question(2n, 2n))[0].wholeUnits).toBe(otherBefore)
 		expect((await book(2n))[1]).toBe(bookUnitsBefore - shares / 10n)
 	})
 
@@ -262,7 +281,7 @@ describe('Statoblast: central internal settlement units', () => {
 		await mint(1n, 1n, supply)
 		await mint(1n, 2n, supply)
 		await scheduleWithFee(1n, 1n, 0, 10n ** 40n)
-		expect((await question(1n, 1n))[0]).toMatchObject({ units: reserve, resolutionFeeCharged: true })
+		expect((await question(1n, 1n))[0]).toMatchObject({ wholeUnits: reserve, resolutionFeeCharged: true })
 		expect((await book(1n))[2]).toBe(supply - reserve)
 		expect(await quote(1n, 1n, supply)).toEqual([reserve, reserve])
 		await seal(1n)
@@ -270,14 +289,14 @@ describe('Statoblast: central internal settlement units', () => {
 		expect(await client.readContract({ ...target(), functionName: 'isCashFunded', args: [2n] })).toBe(false)
 		await scheduleWithFee(2n, 2n, 0, supply * 1_000_000_000n)
 		// A skipped charge is not recorded, so a schedule after recapitalization still collects it (#1877).
-		expect((await question(2n, 2n))[0]).toMatchObject({ units: supply, resolutionFeeCharged: false })
+		expect((await question(2n, 2n))[0]).toMatchObject({ wholeUnits: supply, resolutionFeeCharged: false })
 		expect((await book(2n))[2]).toBe(0n)
 		await repair(2n, (await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [1n] })) - supply)
 		expect(await client.readContract({ ...target(), functionName: 'isCashFunded', args: [2n] })).toBe(true)
 		await scheduleWithFee(2n, 2n, 0, supply * 1_000_000_000n)
 		const charged = (await book(2n))[2]
 		expect(charged).toBeGreaterThan(0n)
-		expect((await question(2n, 2n))[0]).toMatchObject({ units: supply - charged, resolutionFeeCharged: true })
+		expect((await question(2n, 2n))[0]).toMatchObject({ wholeUnits: supply - charged, resolutionFeeCharged: true })
 		// The recorded charge is never repeated.
 		await scheduleWithFee(2n, 2n, 0, supply * 1_000_000_000n)
 		expect((await book(2n))[2]).toBe(charged)
@@ -330,7 +349,7 @@ describe('Statoblast: central internal settlement units', () => {
 		await schedule(2n, 2n, deadline)
 		expect((await question(2n, 2n))[0]).toMatchObject({ resolutionFeeCharged: false, finalAfter: BigInt(deadline) })
 		await scheduleWithFee(2n, 2n, deadline + 5, (shares * 1_000_000_000n) / 10n)
-		expect((await question(2n, 2n))[0]).toMatchObject({ units: (shares * 9n) / 10n, resolutionFeeCharged: true, finalAfter: BigInt(deadline + 5) })
+		expect((await question(2n, 2n))[0]).toMatchObject({ wholeUnits: (shares * 9n) / 10n, resolutionFeeCharged: true, finalAfter: BigInt(deadline + 5) })
 		expect((await book(2n))[2]).toBe(shares / 10n)
 		// The moved deadline carries the charged units: nothing matures at the old deadline.
 		await freeze(2n, deadline + 1)
@@ -437,11 +456,11 @@ describe('Statoblast: central internal settlement units', () => {
 		const timestamp = (await book(1n))[3]
 		for (const shares of [0n, 1n, 50n, 101n]) {
 			const current = await quote(1n, 1n, shares)
-			const projected = [...(await client.readContract({ ...target(), functionName: 'quoteRedemptionThrough', args: [1n, 1n, shares, timestamp, timestamp] }))]
+			const projected = [...(await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, shares, timestamp, timestamp] }))]
 			expect(projected).toEqual(current)
 		}
 		await expect(quote(1n, 1n, 102n)).rejects.toThrow('Invalid outcome burn')
-		await expect(client.readContract({ ...target(), functionName: 'quoteRedemptionThrough', args: [1n, 1n, 102n, timestamp, timestamp] })).rejects.toThrow('Invalid outcome burn')
+		await expect(client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, 102n, timestamp, timestamp] })).rejects.toThrow('Invalid outcome burn')
 	})
 
 	test('exhausted questions quote zero without making invalid burns payable', async () => {
@@ -581,14 +600,14 @@ describe('Statoblast: central internal settlement units', () => {
 		const reserve = 10n ** 12n
 		await mint(1n, 1n, supply)
 		await fee(1n, 1n, supply - reserve + 1n)
-		expect((await question(1n, 1n))[0].units).toBe(supply)
+		expect((await question(1n, 1n))[0].wholeUnits).toBe(supply)
 		await fee(1n, 1n, supply - reserve)
 		expect(await quote(1n, 1n, supply)).toEqual([reserve, reserve])
 		await mint(1n, 1n, reserve)
-		expect((await question(1n, 1n))[0]).toMatchObject({ units: 2n * reserve, outcomeSupplyAttoShares: 2n * supply })
+		expect((await question(1n, 1n))[0]).toMatchObject({ wholeUnits: 2n * reserve, outcomeSupplyAttoShares: 2n * supply })
 		await redeem(1n, 1n, supply)
 		await fee(1n, 1n, 1n)
-		expect((await question(1n, 1n))[0].units).toBe(reserve)
+		expect((await question(1n, 1n))[0].wholeUnits).toBe(reserve)
 		await redeem(1n, 1n, supply)
 		await mint(1n, 1n, 10n)
 		expect((await question(1n, 1n))[0].outcomeSupplyAttoShares).toBe(10n)
@@ -602,9 +621,9 @@ describe('Statoblast: central internal settlement units', () => {
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, rate * 1_000_000_000n, 1_000_000, 0] }))
 		await freeze(1n, 1_000_000)
 		expect((await book(1n)).slice(0, 3)).toEqual([rate, rate, supply - rate])
-		expect((await question(1n, 1n))[0].units).toBe(rate)
+		expect((await question(1n, 1n))[0].wholeUnits).toBe(rate)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, rate * 1_000_000_000n, 1_000_001, 1_000_000] }))
-		expect((await question(1n, 1n))[0].feeRateAttoEthPerSecond).toBe(0n)
+		expect((await question(1n, 1n))[0].scaledFeeCashPerSecond).toBe(0n)
 	})
 
 	test('rounded backing floors survive partial burns, replacement and later finality', async () => {
@@ -616,11 +635,11 @@ describe('Statoblast: central internal settlement units', () => {
 		await freeze(1n, 100)
 		const state = (await question(1n, 1n))[0]
 		const reserve = (state.outcomeSupplyAttoShares * minimum + 10n ** 18n - 1n) / 10n ** 18n
-		expect(state.units).toBeGreaterThanOrEqual(reserve)
-		expect((await book(1n))[0]).toBe(state.units)
+		expect(state.wholeUnits).toBeGreaterThanOrEqual(reserve)
+		expect((await book(1n))[0]).toBe(state.wholeUnits)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 1n * 1_000_000_000n, 200, 100] }))
 		await freeze(1n, 200)
-		const finalBacking = (await question(1n, 1n))[0].units
+		const finalBacking = (await question(1n, 1n))[0].wholeUnits
 		// Whole-second streams may leave less than one raw unit above the floor.
 		expect(finalBacking).toBeGreaterThanOrEqual(reserve)
 		expect(finalBacking).toBeLessThanOrEqual(reserve + 1n)
@@ -657,6 +676,41 @@ describe('Statoblast: central internal settlement units', () => {
 		expect(await quote(1n, 1n, 100n)).toEqual([0n, 0n])
 	})
 
+	test('bulk freezes carry their watermark through burns and sibling forks without reserving prior claims again', async () => {
+		for (const id of [1n, 2n, 3n]) {
+			await mint(1n, id, 100n)
+			await schedule(1n, id, Number(id) * 100)
+		}
+		const reserve = (id: bigint) => client.readContract({ ...target(), functionName: 'frozenBooks', args: [id] })
+		await freeze(1n, 101)
+		const [, first] = await question(1n, 1n)
+		await redeem(1n, 1n, 40n, 150)
+		await seal(1n, 200)
+		expect([...(await reserve(first))]).toEqual([60n, 60_000_000_000n, 1n])
+		expect((await book(1n)).slice(0, 2)).toEqual([200n, 200n])
+
+		// The second deadline equals the fork time. Both children inherit it live.
+		await child(1n, 200n)
+		await child(1n, 100n)
+		for (const [id, payout] of [
+			[2n, 100n],
+			[3n, 50n],
+		] as const) {
+			await freeze(id, 201)
+			const [, second] = await question(id, 2n)
+			expect([...(await reserve(second))]).toEqual([payout, 100_000_000_000n, id])
+			await redeem(id, 2n, 100n, 250)
+			await freeze(id, 301)
+			const [, third] = await question(id, 3n)
+			expect([...(await reserve(third))]).toEqual([payout, 100_000_000_000n, id])
+			expect((await book(id)).slice(0, 2)).toEqual([0n, 0n])
+			expect(await quote(id, 1n, 60n)).toEqual([0n, 0n])
+		}
+		expect([...(await reserve(first))]).toEqual([60n, 60_000_000_000n, 1n])
+		await redeem(1n, 1n, 60n, 200)
+		expect([...(await reserve(first))]).toEqual([0n, 0n, 1n])
+	})
+
 	test('frozen-claim and child-book events report units in the same descaled measure as totals and redemptions', async () => {
 		const settlementEvents = async (hash: Hash) => (await client.getTransactionReceipt({ hash })).logs.map(log => decodeEventLog({ abi: artifact.abi, data: log.data, topics: log.topics }))
 		const frozenClaims = async (hash: Hash) => {
@@ -676,14 +730,14 @@ describe('Statoblast: central internal settlement units', () => {
 		await schedule(1n, 1n, 100)
 		const frozen = await frozenClaims(await freeze(1n, 101))
 		expect((await book(1n))[1]).toBe(300n)
-		expect(frozen.units).toBe(100n)
-		expect(frozen.cashAttoEth).toBe(100n)
+		expect(frozen.wholeUnits).toBe(100n)
+		expect(frozen.rawCash).toBe(100n)
 		const redeemed = await redemption(await redeem(1n, 1n, 100n, 101))
-		expect(redeemed.units).toBe(frozen.units)
+		expect(redeemed.wholeUnits).toBe(frozen.wholeUnits)
 		await seal(1n, 101)
 		const created = await createdBook(await child(1n, 300n))
-		expect(created.units).toBe((await book(2n))[1])
-		expect(created.units).toBe(300n)
+		expect(created.wholeUnits).toBe((await book(2n))[1])
+		expect(created.wholeUnits).toBe(300n)
 	})
 
 	test('strict finality cutoff preserves finalized parent money and interrupts equal-deadline claims', async () => {
@@ -736,16 +790,16 @@ describe('Statoblast: central internal settlement units', () => {
 		for (const timestamp of [cutoff - 1, cutoff]) {
 			await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [2n, timestamp] }))
 			for (const shares of [1n, 2n, 3n]) {
-				const preview = await client.readContract({ ...target(), functionName: 'quoteRedemptionAt', args: [2n, 1n, shares, timestamp] })
+				const preview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [2n, 1n, shares, timestamp, timestamp] })
 				const { result } = await client.simulateContract({ ...target(), functionName: 'redeem', args: [2n, 1n, shares, timestamp] })
 				expect([...preview]).toEqual(result.slice(0, 2))
 				if (shares === 2n) expect(preview[0]).toBe(timestamp < cutoff ? 1n : 0n)
 			}
 		}
-		const [cash] = await client.readContract({ ...target(), functionName: 'quoteRedemption', args: [2n, 1n, 2n] })
+		const [cash] = await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [2n, 1n, 2n] })
 		expect(cash).toBe(0n)
 		await redeem(2n, 1n, 2n, cutoff)
-		const [residual] = await client.readContract({ ...target(), functionName: 'quoteRedemption', args: [2n, 1n, 1n] })
+		const [residual] = await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [2n, 1n, 1n] })
 		const [remainingCash] = await book(2n)
 		expect(cash + residual + remainingCash).toBe(2n)
 	})
@@ -903,8 +957,8 @@ describe('Statoblast: central internal settlement units', () => {
 
 	test('unauthorized callers cannot create virtual funding or consume claims', async () => {
 		const outsider = createWriteClient(getAnvilWindowEthereum(), TEST_ADDRESSES[1])
-		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ ...target(), functionName: 'mint', args: [1n, 1n, 100n, 0] }))).rejects.toThrow('Only security pool')
-		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ ...target(), functionName: 'createChildBook', args: [1n, 0n] }))).rejects.toThrow('Only security pool')
+		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ ...target(), functionName: 'mint', args: [1n, 1n, 100n, 0] }))).rejects.toThrow('Only settlement authority')
+		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ ...target(), functionName: 'createChildBook', args: [1n, 0n] }))).rejects.toThrow('Only settlement authority')
 	})
 
 	test('aggregate time fees materialize question units once and preserve replacement boundaries', async () => {
@@ -912,17 +966,17 @@ describe('Statoblast: central internal settlement units', () => {
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 7n * 1_000_000_000n, 100, 0] }))
 		await freeze(1n, 40)
 		expect((await book(1n)).slice(0, 3)).toEqual([720n, 720n, 280n])
-		expect((await question(1n, 1n))[0].units).toBe(720n)
+		expect((await question(1n, 1n))[0].wholeUnits).toBe(720n)
 		await mint(1n, 2n, 200n, 40)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 2n, 2n * 1_000_000_000n, 100, 40] }))
 		await freeze(1n, 80)
-		expect((await question(1n, 1n))[0].units).toBe(440n)
-		expect((await question(1n, 2n))[0].units).toBe(120n)
+		expect((await question(1n, 1n))[0].wholeUnits).toBe(440n)
+		expect((await question(1n, 2n))[0].wholeUnits).toBe(120n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 3n * 1_000_000_000n, 140, 80] }))
 		await freeze(1n, 140)
 		expect((await book(1n)).slice(0, 3)).toEqual([340n, 340n, 860n])
-		expect((await question(1n, 1n))[0].units).toBe(260n)
-		expect((await question(1n, 2n))[0].units).toBe(80n)
+		expect((await question(1n, 1n))[0].wholeUnits).toBe(260n)
+		expect((await question(1n, 2n))[0].wholeUnits).toBe(80n)
 		await redeem(1n, 1n, 1_000n, 140)
 		await redeem(1n, 2n, 200n, 140)
 		expect((await book(1n)).slice(0, 3)).toEqual([0n, 0n, 860n])
@@ -934,12 +988,12 @@ describe('Statoblast: central internal settlement units', () => {
 		await seal(1n, 20)
 		await child(1n, 400n)
 		await freeze(2n, 60)
-		expect((await question(2n, 1n))[0].units).toBe(800n)
+		expect((await question(2n, 1n))[0].wholeUnits).toBe(800n)
 		await freeze(2n, 1_000)
 		expect((await book(2n)).slice(0, 3)).toEqual([400n, 800n, 0n])
 		await child(1n, 0n)
 		await freeze(3n, 1_000)
-		expect((await question(3n, 1n))[0].units).toBe(800n)
+		expect((await question(3n, 1n))[0].wholeUnits).toBe(800n)
 		expect((await book(3n)).slice(0, 3)).toEqual([0n, 800n, 0n])
 	})
 
@@ -950,11 +1004,34 @@ describe('Statoblast: central internal settlement units', () => {
 		await freeze(1n, 70)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [1n, true, 70] }))
 		await freeze(1n, 90)
-		expect((await question(1n, 1n))[0].units).toBe(500n)
+		expect((await question(1n, 1n))[0].wholeUnits).toBe(500n)
 		expect((await book(1n)).slice(0, 3)).toEqual([500n, 500n, 500n])
 		await redeem(1n, 1n, 1_000n, 90)
 		await freeze(1n, 1_000)
 		expect((await book(1n)).slice(0, 3)).toEqual([0n, 0n, 500n])
+	})
+
+	test('fee clock example counts only funded seconds while finality waits for pool time', async () => {
+		const enabled = (id: bigint, on: boolean, time: number) => writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [id, on, time] }))
+		await mint(1n, 1n, 1_000n, 100)
+		await mint(1n, 2n, 100n, 100)
+		await schedule(1n, 2n, 135, 100)
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 1_000_000_000n, 205, 100] }))
+		await enabled(1n, false, 110)
+		await enabled(1n, true, 120)
+		await seal(1n, 130)
+		expect((await book(1n)).slice(0, 3)).toEqual([1_080n, 1_080n, 20n])
+
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildBook', args: [1n, 1_080n] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeClock', args: [2n, 200] }))
+		await enabled(2n, true, 130)
+		await freeze(2n, 135)
+		expect((await book(2n)).slice(0, 3)).toEqual([1_075n, 1_075n, 5n])
+		expect((await question(2n, 1n))[0].wholeUnits).toBe(975n)
+		expect((await question(2n, 2n))[1]).toBe(0n)
+		await freeze(2n, 136)
+		expect((await book(2n)).slice(0, 3)).toEqual([975n, 975n, 5n])
+		expect((await question(2n, 2n))[1]).not.toBe(0n)
 	})
 
 	test('native fee deadlines expire during fork pauses and never back-charge across two forks or runoff', async () => {
@@ -971,8 +1048,8 @@ describe('Statoblast: central internal settlement units', () => {
 		await clock(2n, 400)
 		await enabled(2n, true, 100)
 		await freeze(2n, 150)
-		expect((await question(2n, 1n))[0].units).toBe(900n)
-		expect((await question(2n, 2n))[0].units).toBe(700n)
+		expect((await question(2n, 1n))[0].wholeUnits).toBe(900n)
+		expect((await question(2n, 2n))[0].wholeUnits).toBe(700n)
 		await expect(clock(2n, 500)).rejects.toThrow('Pause fees before clock change')
 		await seal(2n, 150)
 		await child(2n, 1_000n)
@@ -980,11 +1057,11 @@ describe('Statoblast: central internal settlement units', () => {
 		await clock(3n, 475)
 		await enabled(3n, true, 150)
 		await freeze(3n, 160)
-		expect((await question(3n, 2n))[0].units).toBe(700n)
+		expect((await question(3n, 2n))[0].wholeUnits).toBe(700n)
 		await freeze(3n, 200)
 		expect(await client.readContract({ address, abi: clockAbi, functionName: 'feeTimestamp', args: [3n] })).toBe(525n)
-		expect((await question(3n, 1n))[0].units).toBe(900n)
-		expect((await question(3n, 2n))[0].units).toBe(700n)
+		expect((await question(3n, 1n))[0].wholeUnits).toBe(900n)
+		expect((await question(3n, 2n))[0].wholeUnits).toBe(700n)
 		expect((await book(3n)).slice(0, 3)).toEqual([1_000n, 1_600n, 0n])
 		await schedule(3n, 2n, 300, 200)
 		await enabled(3n, false, 200)
@@ -1006,7 +1083,7 @@ describe('Statoblast: central internal settlement units', () => {
 		await mint(1n, 1n, 1_000n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 5n * 1_000_000_000n, 100, 0] }))
 		await schedule(1n, 1n, 80, 40)
-		expect((await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [1n, 1n] }))[0].feeRateAttoEthPerSecond).toBe(0n)
+		expect((await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [1n, 1n] }))[0].unitsPerSecond).toBe(0n)
 		await freeze(1n, 81)
 		expect((await book(1n)).slice(0, 3)).toEqual([0n, 0n, 200n])
 		expect(await quote(1n, 1n, 1_000n)).toEqual([800n, 800n])

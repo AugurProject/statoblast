@@ -1,4 +1,4 @@
-import { collateralBalance } from './burnEvidence'
+import { collateralBalance, expectCheckpointedBurn, traceCalls } from './burnEvidence'
 import { redeemCompleteSet } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { keccak256 } from '@zoltar/core-shared/evm/ethereum'
 import { describe, expect, test } from 'bun:test'
@@ -11,17 +11,6 @@ import {
 } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { useSecurityPoolFixture, unit } from './securityPoolFixture'
-
-// Follow external calls in execution order, skipping the delegatecall that repeats each clone's calldata.
-function traceCalls(frame: unknown): string[] {
-	if (typeof frame !== 'object' || frame === null) return []
-	const calls: unknown = Reflect.get(frame, 'calls')
-	const input: unknown = Reflect.get(frame, 'input')
-	const to: unknown = Reflect.get(frame, 'to')
-	const result = Reflect.get(frame, 'type') === 'CALL' && typeof input === 'string' && typeof to === 'string' ? [to.toLowerCase() + input.slice(0, 10)] : []
-	if (Array.isArray(calls)) result.push(...calls.flatMap(traceCalls))
-	return result
-}
 
 describe('#1507 question settlement checkpoint semantics', () => {
 	const fixture = useSecurityPoolFixture()
@@ -37,14 +26,15 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const calls = traceCalls(trace)
 		const expected = [
 			[capital, 'checkpoint()'],
-			[settlement, 'checkpointCapitalFees(uint248,uint48)'],
+			[settlement, 'checkpointCapitalFees(uint248)'],
 			[capital, 'setDemand(uint256)'],
-			[settlement, 'checkpointCapitalFees(uint248,uint48)'],
+			[settlement, 'checkpointCapitalFees(uint248)'],
 			[book, 'mint(uint64,uint256,uint256,uint48)'],
-			[capital, 'synchronizeDemand(uint256)'],
+			[capital, 'applySettlement(uint256,uint256)'],
 			[capital, 'checkpoint()'],
-			[settlement, 'checkpointCapitalFees(uint248,uint48)'],
+			[settlement, 'checkpointCapitalFees(uint248)'],
 			[book, 'replaceFeeStream(uint64,uint256,uint128,uint48,uint48)'],
+			[capital, 'applySettlement(uint256,uint256)'],
 			[ledger, 'applyCompleteSetMint(uint256,uint256,uint256,uint256,uint48)'],
 			[capital, 'fundVestedFees(uint256)'],
 			[ledger, 'mintCompleteSetShares(address,uint256)'],
@@ -55,6 +45,91 @@ describe('#1507 question settlement checkpoint semantics', () => {
 			expect(index, signature).toBeGreaterThanOrEqual(cursor)
 			cursor = index + 1
 		}
+	})
+
+	test('complete-set redemption checkpoints before burning, pays before demand sync and refreshes the surviving stream', async () => {
+		await fixture.prepare()
+		await fixture.mint(10n * unit)
+		await fixture.base.mockWindow.advanceTime(60n)
+		const client = fixture.other()
+		const root = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
+		const question = fixture.poolFor(fixture.base.questionId).questionLedger
+		const token = await client.readContract({ abi: poolArtifact.abi, address: question, functionName: 'shareToken' })
+		const collateral = await client.readContract({ ...root, functionName: 'collateralToken' })
+		const settlement = await client.readContract({ ...root, functionName: 'settlement' })
+		const book = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
+		const hash = await redeemCompleteSet(client, question, 4n * unit)
+		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
+		const calls = traceCalls(trace)
+		await expectCheckpointedBurn(client, calls, fixture.capitalLedger, token, settlement, 'burnCompleteSets(uint248,address,uint256)')
+		const capital = fixture.capitalLedger
+		const expected = [
+			[settlement, 'checkpointQuestionSettlement(uint8)'],
+			[capital, 'checkpoint()'],
+			[settlement, 'checkpointCapitalFees(uint248)'],
+			[book, 'collectFees(uint64,uint256)'],
+			[book, 'finalizeQuestion(uint64,uint256,uint48)'],
+			[capital, 'applySettlement(uint256,uint256)'],
+			[token, 'burnCompleteSets(uint248,address,uint256)'],
+			[settlement, 'redeemQuestionSettlement(address,uint256)'],
+			[book, 'redeem(uint64,uint256,uint256,uint48)'],
+			[collateral, 'transfer(address,uint256)'],
+			[capital, 'applySettlement(uint256,uint256)'],
+			[settlement, 'checkpointQuestionSettlement(uint8)'],
+			[capital, 'checkpoint()'],
+			[settlement, 'checkpointCapitalFees(uint248)'],
+			[book, 'replaceFeeStream(uint64,uint256,uint128,uint48,uint48)'],
+			[capital, 'applySettlement(uint256,uint256)'],
+		] as const
+		// Compare all occurrences, including repeats. An extra callback between
+		// burning shares and paying their owner would otherwise go unnoticed.
+		const signatures = new Map(expected.map(([address, signature]) => [address.toLowerCase() + keccak256(signature).slice(0, 10), signature]))
+		expect(calls.flatMap(call => signatures.get(call) ?? [])).toEqual(expected.map(([, signature]) => signature))
+	})
+
+	test('a stale checkpoint advances finality with fees paused and credits the expiring stream once without callbacks', async () => {
+		await fixture.prepare()
+		await fixture.mint(10n * unit)
+		const client = fixture.owner()
+		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
+		const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }) }
+		const book = { abi: bookArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'ledger' }) }
+		const expiry = BigInt(await client.readContract({ ...capital, functionName: 'priceValidUntil' }))
+		await fixture.base.mockWindow.setTime(expiry + 60n)
+		const checkpoint = () => writeContractAndWait(client, () => client.writeContract({ ...capital, functionName: 'checkpoint' }))
+		const hash = await checkpoint()
+		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
+		const call = (address: string, signature: string) => address.toLowerCase() + keccak256(signature).slice(0, 10)
+		const pause = call(book.address, 'setFeeAccrualEnabled(uint64,bool,uint48)')
+		const accrue = call(book.address, 'checkpointFees(uint64,uint48)')
+		const credit = call(capital.address, 'applySettlement(uint256,uint256)')
+		const sync = call(capital.address, 'synchronizeDemand(uint256)')
+		const index = await client.readContract({ ...capital, functionName: 'commitmentIndex' })
+		const allocate = call(index, 'creditProportionalFees(uint256,uint256)')
+		const collect = call(book.address, 'collectFees(uint64,uint256)')
+		const observed = [pause, accrue, collect, credit, sync, allocate]
+		// The ledger receives one result and applies the credit locally. Neither
+		// external credit nor external demand synchronization may reenter it.
+		expect(
+			traceCalls(trace)
+				.filter(entry => observed.includes(entry))
+				.slice(0, 4),
+		).toEqual([pause, accrue, collect, allocate])
+		expect(traceCalls(trace)).not.toContain(credit)
+		expect(traceCalls(trace)).not.toContain(sync)
+
+		const balances = () => client.readContract({ ...settlement, functionName: 'universes', args: [fixture.base.genesisUniverse] })
+		const [bookId, , owed] = await balances()
+		const [cash, , escrow, clock, , enabled] = await client.readContract({ ...book, functionName: 'totals', args: [bookId] })
+		expect(enabled).toBe(false)
+		expect(BigInt(clock)).toBeGreaterThan(expiry)
+		expect(escrow).toBe(0n)
+		expect(owed).toBeGreaterThan(0n)
+		expect(cash + owed).toBe(10n * unit)
+		await fixture.base.mockWindow.advanceTime(60n)
+		await checkpoint()
+		expect((await balances())[2]).toBe(owed)
+		expect(await client.readContract({ ...capital, functionName: 'demandAttoEth' })).toBe(cash)
 	})
 
 	test.each([{ siblingShares: 0n }, { siblingShares: 7n * unit }])('reconciles custody, demand and claim weights through the last burn with $siblingShares sibling shares', async ({ siblingShares }) => {
@@ -113,11 +188,11 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		await fixture.base.mockWindow.advanceTime(60n)
 		await writeContractAndWait(client, () => client.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'checkpoint' }))
 		const current = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'snapshotQuestion', args: [pool.address] })
-		expect(current.timestamp).toBeGreaterThan(before[2] ?? 0n)
+		expect(current.poolTime).toBeGreaterThan(before[2] ?? 0n)
 		expect(await evidence()).toEqual(before)
 		await writeContractAndWait(client, () => client.writeContract({ ...pool, functionName: 'updateSettlementCollateral' }))
 		const after = await evidence()
 		const synchronized = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'snapshotQuestion', args: [pool.address] })
-		expect(after).toEqual([synchronized.outcomeSupplyAttoShares, synchronized.questionCashAttoEth, synchronized.timestamp])
+		expect(after).toEqual([synchronized.outcomeSupplyAttoShares, synchronized.questionCash, synchronized.poolTime])
 	})
 })

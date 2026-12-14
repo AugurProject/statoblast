@@ -499,15 +499,19 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		SecurityPoolSettlement settlement = securityPool().settlement();
 		securityPool().collateralToken().safeApprove(address(settlement), raisedCollateral);
 		uint256 nativeForkTime = zoltar().getForkTime(child);
-		uint256 forkQuestion;
-		uint48 finalAfter;
+		SecurityPoolSettlement.ChildSettlement memory terms;
 		if (!_inheritsFixedAnswer(branch)) {
-			(, forkQuestion, , , ) = zoltar().universes(branch.parent);
+			(, terms.fixedQuestionId, , , ) = zoltar().universes(branch.parent);
 			// The fork decided this question here; activation starts the clock past this deadline.
-			finalAfter = clocks[child].inheritedTime;
+			terms.finalAfter = clocks[child].inheritedTime;
 		}
+		terms.sourceUniverseId = branch.parent;
+		terms.childUniverseId = child;
+		terms.parentCash = branch.parentCash;
+		terms.auctionCash = raisedCollateral;
 		// The fee clock follows the security pool clock, which reads `inheritedTime + 1` at activation.
-		settlement.createChildUniverse({sourceUniverseId: branch.parent, childUniverseId: child, parentContributionAttoEth: branch.parentCash, repairAuctionCash: raisedCollateral, nativeTimestamp: CheckedCast.toUint48(nativeForkTime == 0 ? block.timestamp - 1 : nativeForkTime), fixedQuestionId: forkQuestion, finalAfter: finalAfter});
+		terms.nativeFeeStart = CheckedCast.toUint48(nativeForkTime == 0 ? block.timestamp - 1 : nativeForkTime);
+		settlement.createChildUniverse(terms);
 	}
 
 	/// @notice Resolve only this actual fork, never recursively walk ancestors.
@@ -532,7 +536,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		SecurityPoolUtils.checkDeadline(deadline);
 		_freeze(source);
 		_afterChoice(source);
-		SecurityPoolSettlementBook.Question memory question = _recoveryQuestion(source, questionId);
+		SecurityPoolSettlementBook.WeightedQuestion memory question = _recoveryQuestion(source, questionId);
 		IQuestionLedger questionLedger = securityPool().getQuestionLedger(questionId, source);
 		ISecurityPoolRecoveryShares(address(questionLedger.shareToken())).consumeSecurityPoolRecoveryCompleteSets(source, msg.sender, shares);
 		cash = _recordRecovery(source, questionId, question, shares);
@@ -541,7 +545,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		emit NeutralCashRecovered(source, questionId, msg.sender, shares, cash);
 	}
 
-	function _recoveryQuestion(uint248 source, uint256 questionId) private returns (SecurityPoolSettlementBook.Question memory question) {
+	function _recoveryQuestion(uint248 source, uint256 questionId) private returns (SecurityPoolSettlementBook.WeightedQuestion memory question) {
 		Fork storage fork = forks[source];
 		SecurityPoolSettlement settlement = securityPool().settlement();
 		if (!fork.recoveryFunded) {
@@ -555,7 +559,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		require(ledger.hasLiveForkRecoveryRight(bookId, questionId, 0), 'No live source recovery right');
 	}
 
-	function _recordRecovery(uint248 source, uint256 questionId, SecurityPoolSettlementBook.Question memory question, uint256 shares) private returns (uint256 cash) {
+	function _recordRecovery(uint248 source, uint256 questionId, SecurityPoolSettlementBook.WeightedQuestion memory question, uint256 shares) private returns (uint256 cash) {
 		Fork storage fork = forks[source];
 		uint256 beforeShares = recoveredQuestionShares[source][questionId];
 		uint256 afterShares = beforeShares + shares;

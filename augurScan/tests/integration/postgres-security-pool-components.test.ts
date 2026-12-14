@@ -69,7 +69,7 @@ test.skipIf(url === undefined)('events of security pool components reach the esc
 			projected(9, coordinator, 'UniverseForked', { universeId: '1', questionId: '42', forkTime: '10', forker: coordinator, forkThresholdAttoRep: 1n.toString(), migrationRepBalanceAttoRep: 1n.toString(), universeTheoreticalSupplyAttoRep: 1n.toString() }),
 			projected(10, reporters, 'ReporterForkFrozen', { universeId: '1', migrationAttoRep: 60n.toString(), protectedParentAttoRep: 10n.toString() }),
 			projected(11, reporters, 'ReporterChildCreated', { sourceUniverseId: '1', childUniverseId: '2', escrowAttoRep: 60n.toString() }),
-			projected(12, book, 'AggregateFeesAccrued', { bookId: '1', securityPoolTimestamp: '150', cashAttoEth: 9n.toString() }),
+			projected(12, book, 'AggregateFeesAccrued', { bookId: '1', securityPoolTimestamp: '150', rawCash: 9n.toString() }),
 		]
 		for (const event of events) await store(connection, event)
 		// Reaching non-decision schedules reporter finality in the same transaction, at a higher log index.

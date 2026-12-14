@@ -120,9 +120,9 @@ describe('Trading: security-pool-funded complete sets', () => {
 			],
 			blockNumber,
 		)
-		expect(expected.questionCashAttoEth).toBeLessThan(before.questionCashAttoEth)
+		expect(expected.questionCash).toBeLessThan(before.questionCash)
 		const loaded = await loadCentralSecurityPoolQuestion(owner, pool, blockNumber)
-		expect(loaded.settlementCollateralAttoEth).toBe(expected.questionCashAttoEth)
+		expect(loaded.settlementCollateralAttoEth).toBe(expected.questionCash)
 		const projection = estimateMintCheckpoint({ ...loaded, currentTimestamp: loaded.centralCheckpointTimestamp + 30n * 86_400n })
 		if (projection === undefined) throw new Error('Expected central fee projection')
 		expect(projection.estimatedRetentionFeeAttoEth).toBeGreaterThan(0n)

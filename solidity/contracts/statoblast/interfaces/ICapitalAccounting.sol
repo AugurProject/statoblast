@@ -17,10 +17,19 @@ interface ICapitalPriceExposure {
 	function reportAuthorization(uint256 reportId, uint256 newExposure) external view returns (uint256 conservativeReportPrice, uint256 epoch);
 }
 
+/// @dev Raw collateral reserved by settlement for the calling ledger.
+/// A sealed book has no live demand update. Zero demand on an active book
+/// must still release the last reservation.
+struct HoldingFeeCheckpoint {
+	bool active;
+	uint256 earnedFees;
+	uint256 demand;
+}
+
 interface ICapitalSettlementAccounting {
-	/// @dev Deliver collateral-funded fees earned before this deadline, before any
-	/// change to eligibility. The accounting contract must not advance past it.
-	function checkpointCapitalFees(uint248 universeId, uint48 through) external;
+	/// @dev Reserve holding fees through price expiry. The ledger applies the
+	/// returned credit and demand before changing underwriting weights.
+	function checkpointCapitalFees(uint248 universeId) external returns (HoldingFeeCheckpoint memory);
 	/// @dev Enable fee accrual, once the universe is ready, after its capital accepted a price.
 	function activateFees(uint248 universeId) external;
 }

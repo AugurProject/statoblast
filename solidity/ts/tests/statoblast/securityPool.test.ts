@@ -242,6 +242,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		expect(await fixture.owner().readContract({ ...capital(), functionName: 'totalFreeAttoRep' })).toBe(0n)
 		await expect(fixture.other().writeContract({ ...capital(), functionName: 'acceptPrice', args: [unit, 1, 1n, 0n] })).rejects.toThrow('Only canonical shared feed')
 		await expect(fixture.other().writeContract({ ...capital(), functionName: 'setDemand', args: [0n] })).rejects.toThrow('Only demand accounting')
+		await expect(fixture.other().writeContract({ ...capital(), functionName: 'applySettlement', args: [1n, 0n] })).rejects.toThrow('Only capital settlement')
 	})
 
 	test('Services question settlement callbacks reject every caller that settlement has not registered as a question ledger', async () => {
@@ -258,7 +259,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		}
 		for (const caller of callers) {
 			await expect(caller.writeContract({ ...target, functionName: 'redeemQuestionSettlement', args: [caller.account.address, 1n] })).rejects.toThrow('Unknown question callback')
-			for (const refresh of [false, true]) await expect(caller.writeContract({ ...target, functionName: 'checkpointQuestionSettlement', args: [refresh] })).rejects.toThrow('Unknown question callback')
+			for (const action of [0, 1]) await expect(caller.writeContract({ ...target, functionName: 'checkpointQuestionSettlement', args: [action] })).rejects.toThrow('Unknown question callback')
 		}
 	})
 

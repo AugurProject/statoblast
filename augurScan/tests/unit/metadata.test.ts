@@ -60,6 +60,17 @@ describe('ABI metadata', () => {
 		expect(decoded.displayArguments?.['value']).toBe('1.5 REP')
 	})
 
+	test('formats settlement cash and shares with pool decimals while keeping whole claim units unscaled', () => {
+		const abi = parseAbi(['event SettlementRedeemed(uint64 indexed bookId,uint256 indexed questionId,uint256 outcomeShares,uint256 wholeUnits,uint256 rawCash)'])
+		const topics = requireTopics(encodeEventTopics({ abi, eventName: 'SettlementRedeemed', args: { bookId: 1n, questionId: 42n } }))
+		const data = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [2_500_000n, 123n, 1_500_001n])
+		const context = { nativeSymbol: 'ETH', collateral: { symbol: 'USDC', decimals: 6 } }
+		const decoded = decodeLogRecord('securityPoolSettlementBook', topics, data, new Map(), new Map(), account, new Map(), context)
+		expect(decoded.displayArguments).toMatchObject({ rawCash: '1.500001 USDC', outcomeShares: '2.5 shares', wholeUnits: '123' })
+		const unknown = decodeLogRecord('securityPoolSettlementBook', topics, data, new Map())
+		expect(unknown.displayArguments).toMatchObject({ rawCash: '1500001 collateral units', outcomeShares: '2500000 share units' })
+	})
+
 	test('keeps unknown pool collateral in base units while native action values use the network currency', () => {
 		const eventAbi = parseAbi(['event CompleteSetCreated(address indexed creator,uint256 settlementCollateralProvidedAttoEth,uint256 completeSetsMintedAttoShares,uint256 resultingShareTokenSupplyAttoShares,uint256 resultingSettlementCollateralAttoEth)'])
 		const topics = requireTopics(encodeEventTopics({ abi: eventAbi, eventName: 'CompleteSetCreated', args: { creator: account } }))

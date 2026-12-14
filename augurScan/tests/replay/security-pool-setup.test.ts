@@ -21,7 +21,8 @@ test('a security pool deployment indexes the origin BookCreated its setup transa
 	// Every module back-reference names the pool, except the book (its settlement) and the capital custody (its ledger).
 	const values: Readonly<Record<string, Address | bigint | undefined>> = { factory, services, forkController: controller, settlement, reporters, ledger: book, originUniverseId: 0n, universeId: 0n, commitmentIndex: index, feeStreams: streams }
 	const read = (target: Address, functionName: string): Address | bigint | undefined => {
-		if (functionName === 'securityPool') return target === book ? settlement : pool
+		if (target === book) return functionName === 'settlementAuthority' ? settlement : undefined
+		if (functionName === 'securityPool') return pool
 		if (functionName === 'capitalLedger') return capital
 		return values[functionName]
 	}
