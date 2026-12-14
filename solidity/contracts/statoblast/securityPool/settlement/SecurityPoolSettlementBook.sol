@@ -179,7 +179,8 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 	/// @dev Both the redemption preview and the actual fee charge must price
 	/// the same claim weight against pre-charge cash and carry the same fraction.
 	function _quoteFeeCharge(uint64 bookId, Book storage book, ClaimUnits feeUnits) private view returns (uint256 cash, uint256 remainder) {
-		return SettlementMath.feeCash(ClaimUnits.unwrap(feeUnits), _netCash(bookId, book), book.units, feeRemainders[bookId]);
+		return
+			SettlementMath.feeCash(ClaimUnits.unwrap(feeUnits), _netCash(bookId, book), book.units, feeRemainders[bookId]);
 	}
 
 	/// @dev Convert claim weight to raw collateral at the same net index used by redemption previews.
@@ -379,7 +380,8 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 
 	/// @notice Effective stream after applying the shared horizon, budget and end grid.
 	function normalizeFeeStream(uint128 unitsPerSecond, uint48 end, uint48 clock, uint256 budgetUnits) public view returns (uint128, uint48) {
-		return SettlementMath.normalizeFeeStream(unitsPerSecond, end, clock, budgetUnits, feeEndGranularity, FEE_END_LIMIT);
+		return
+			SettlementMath.normalizeFeeStream(unitsPerSecond, end, clock, budgetUnits, feeEndGranularity, FEE_END_LIMIT);
 	}
 
 	/// @notice Set the claim units charged per second after checkpointing the old streams.
