@@ -9,6 +9,9 @@ import { SecurityPoolFrozenHistory } from '../commitments/SecurityPoolFrozenHist
 /// @dev A weight in the book's claim basket. Its cash value depends on the book index.
 type ClaimUnits is uint256;
 
+/// @dev Raw collateral multiplied by 1e9, net of any fractional fees owed by the book.
+type ScaledNetCash is uint256;
+
 /// @dev Shared settlement types and storage; accounting behavior remains in the book.
 abstract contract SecurityPoolSettlementState {
 	using SecurityPoolFrozenHistory for SecurityPoolFrozenHistory.Store;

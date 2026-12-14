@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { SecurityPoolSettlementState } from './SecurityPoolSettlementState.sol';
+import { SecurityPoolSettlementState, ScaledNetCash } from './SecurityPoolSettlementState.sol';
 import { SecurityPoolSettlementMath as SettlementMath } from './SecurityPoolSettlementMath.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { SecurityPoolQuestionMap } from '../commitments/SecurityPoolQuestionMap.sol';
@@ -78,8 +78,10 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 		(weights, frozenBookId) = _weightedQuestion(bookId, questionId);
 		Book storage book = _book(bookId);
 		uint256 totalWeight = frozenBookId == 0 ? book.units : frozenBooks[frozenBookId].units;
-		uint256 scaledNetCash =
-			frozenBookId == 0 ? _netCash(bookId, book) : frozenBooks[frozenBookId].cashAttoEth * UNIT_SCALE;
+		ScaledNetCash scaledNetCash =
+			frozenBookId == 0
+				? _netCash(bookId, book)
+				: ScaledNetCash.wrap(frozenBooks[frozenBookId].cashAttoEth * UNIT_SCALE);
 		state = SettlementMath.cashView(weights, scaledNetCash, totalWeight);
 	}
 
@@ -143,7 +145,7 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 			SettlementMath.quoteMintPrincipal(state, shares, creditedUnits, cashAttoEth, book.cashAttoEth, book.units, feeRemainders[bookId]);
 	}
 
-	function _netCash(uint64 bookId, Book storage book) internal view returns (uint256) {
+	function _netCash(uint64 bookId, Book storage book) internal view returns (ScaledNetCash) {
 		return SettlementMath.netCash(book.cashAttoEth, feeRemainders[bookId]);
 	}
 
@@ -596,6 +598,8 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 		return _feeBudget(bookId, book, state);
 	}
 
+	/// @dev Project the question’s share of aggregate fees. Only funded seconds consume weight.
+	/// The book already accounts for those fees, so this projection never debits it again.
 	function _materializeFees(Book storage book, WeightedQuestion memory state) private view returns (WeightedQuestion memory) {
 		if (state.unitsPerSecond == 0) return state;
 		uint48 feeClockTimestamp = _feeTimestamp(book);
@@ -606,6 +610,8 @@ contract SecurityPoolSettlementBook is SecurityPoolSettlementState {
 		return state;
 	}
 
+	/// @dev Sum rate * min(timestamp, end) over scheduled streams. Subtract two readings
+	/// on the same schedule to obtain the weight accrued between checkpoints.
 	function _feeIntegral(Book storage book, uint48 nativeTimestamp) private view returns (uint256) {
 		(uint256 endedRate, uint256 weightedEnds) = maturities.prefix(book.feeRateRoot, nativeTimestamp / feeEndGranularity);
 		return (maturities.total(book.feeRateRoot) - endedRate) * nativeTimestamp + weightedEnds;

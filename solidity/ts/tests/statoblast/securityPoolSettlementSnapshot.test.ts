@@ -57,7 +57,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		}
 	})
 
-	test('one live book reconciles token custody, demand and claim weights through the last burn', async () => {
+	test.each([{ siblingShares: 0n }, { siblingShares: 7n * unit }])('reconciles custody, demand and claim weights through the last burn with $siblingShares sibling shares', async ({ siblingShares }) => {
 		await fixture.prepare()
 		const client = fixture.owner()
 		const { genesisUniverse, questionId } = fixture.base
@@ -65,23 +65,28 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }) }
 		const book = { abi: bookArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'ledger' }) }
 		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
-		const reconcile = async (shares: bigint) => {
+		const reconcile = async (shares: bigint, remainingSiblingShares = siblingShares) => {
 			const [bookId, unassigned, owed] = await client.readContract({ ...settlement, functionName: 'universes', args: [genesisUniverse] })
 			const [cash, , escrow] = await client.readContract({ ...book, functionName: 'totals', args: [bookId] })
 			const [weights] = await client.readContract({ ...book, functionName: 'scaledQuestion', args: [bookId, questionId] })
+			const [sibling] = await client.readContract({ ...book, functionName: 'scaledQuestion', args: [bookId, fixture.secondQuestionId] })
 			const demand = await client.readContract({ ...capital, functionName: 'demandAttoEth' })
 			expect(unassigned).toBe(0n)
 			expect(escrow).toBe(0n)
 			expect(demand).toBe(cash)
 			expect(await collateralBalance(client, fixture.securityPool, settlement.address)).toBe(cash + owed)
 			expect(weights.outcomeSupplyAttoShares).toBe(shares)
-			expect(weights.units).toBe(await client.readContract({ ...book, functionName: 'scaledUnits', args: [bookId] }))
+			expect(sibling.outcomeSupplyAttoShares).toBe(remainingSiblingShares)
+			expect(weights.units + sibling.units).toBe(await client.readContract({ ...book, functionName: 'scaledUnits', args: [bookId] }))
 			return { cash, owed }
 		}
 
 		await fixture.mint(10n * unit)
+		const initial = await reconcile(10n * unit, 0n)
+		expect(initial.cash).toBe(10n * unit)
+		if (siblingShares > 0n) await fixture.mint(siblingShares, fixture.secondQuestionId)
 		const funded = await reconcile(10n * unit)
-		expect(funded.cash).toBe(10n * unit)
+		expect(funded.cash + funded.owed).toBe(initial.cash + initial.owed + siblingShares)
 		await fixture.base.mockWindow.advanceTime(60n)
 		await writeContractAndWait(client, () => client.writeContract({ ...capital, functionName: 'checkpoint' }))
 		const accrued = await reconcile(10n * unit)
@@ -90,7 +95,11 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		await redeemCompleteSet(fixture.other(), question, 4n * unit)
 		await reconcile(6n * unit)
 		await redeemCompleteSet(fixture.other(), question, 6n * unit)
-		expect((await reconcile(0n)).cash).toBe(0n)
+		if (siblingShares > 0n) {
+			expect((await reconcile(0n)).cash).toBeGreaterThan(0n)
+			await redeemCompleteSet(fixture.other(), fixture.poolFor(fixture.secondQuestionId).questionLedger, siblingShares)
+		}
+		expect((await reconcile(0n, 0n)).cash).toBe(0n)
 	})
 
 	test('keeps checkpoint evidence stable between writes while quotes use current central accounting', async () => {
