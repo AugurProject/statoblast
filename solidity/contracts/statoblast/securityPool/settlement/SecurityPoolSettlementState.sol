@@ -25,12 +25,12 @@ abstract contract SecurityPoolSettlementState {
 
 	bool internal constant INCREASE_BALANCE = true;
 	bool internal constant DECREASE_BALANCE = false;
-	// cashAttoEth is a liability backed by settlement custody; units allocate that cash.
+	// rawCash is a liability backed by settlement custody; units allocate that cash.
 	// Only a fully cash-backed book accrues fees. Finality uses security pool time.
 	struct Book {
-		uint256 cashAttoEth;
+		uint256 rawCash;
 		uint256 units;
-		uint256 feeCashAttoEth;
+		uint256 escrowedFees;
 		uint64 questionRoot;
 		uint64 finalityRoot;
 		uint64 frozenRoot;
@@ -76,7 +76,7 @@ abstract contract SecurityPoolSettlementState {
 	}
 
 	struct FrozenBook {
-		uint256 cashAttoEth;
+		uint256 rawCash;
 		uint256 units;
 		uint64 sourceBookId;
 	}

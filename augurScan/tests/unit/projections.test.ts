@@ -361,13 +361,13 @@ describe('state projections', () => {
 		const emitter = pool.toLowerCase()
 		const game = vault.toLowerCase()
 		const cases = [
-			['BookCreated', { bookId: '2', sourceBookId: '1', cashAttoEth: atomic(5n), units: '5' }, 'risk', 'settlement-book', `${emitter}:2`],
-			['SettlementMinted', { bookId: '1', questionId: '42', cashAttoEth: atomic(5n), outcomeShares: '5' }, 'risk', 'settlement-book', `${emitter}:1`],
-			['SettlementRedeemed', { bookId: '1', questionId: '42', outcomeShares: '5', units: '5', cashAttoEth: atomic(5n) }, 'risk', 'settlement-book', `${emitter}:1`],
+			['BookCreated', { bookId: '2', sourceBookId: '1', rawCash: atomic(5n), units: '5' }, 'risk', 'settlement-book', `${emitter}:2`],
+			['SettlementMinted', { bookId: '1', questionId: '42', rawCash: atomic(5n), outcomeShares: '5' }, 'risk', 'settlement-book', `${emitter}:1`],
+			['SettlementRedeemed', { bookId: '1', questionId: '42', outcomeShares: '5', units: '5', rawCash: atomic(5n) }, 'risk', 'settlement-book', `${emitter}:1`],
 			['FinalityScheduled', { bookId: '1', questionId: '42', finalAfter: '100' }, 'risk', 'settlement-book', `${emitter}:1`],
-			['FinalClaimsFrozen', { bookId: '1', frozenBookId: '1', securityPoolTimestamp: '100', units: '5', cashAttoEth: atomic(5n) }, 'risk', 'settlement-book', `${emitter}:1`],
+			['FinalClaimsFrozen', { bookId: '1', frozenBookId: '1', securityPoolTimestamp: '100', units: '5', rawCash: atomic(5n) }, 'risk', 'settlement-book', `${emitter}:1`],
 			['FeeStreamReplaced', { bookId: '1', questionId: '42', claimUnitsPerSecond: atomic(3n), end: '200' }, 'risk', 'settlement-book', `${emitter}:1`],
-			['AggregateFeesAccrued', { bookId: '1', securityPoolTimestamp: '150', cashAttoEth: atomic(9n) }, 'risk', 'settlement-book', `${emitter}:1`],
+			['AggregateFeesAccrued', { bookId: '1', securityPoolTimestamp: '150', rawCash: atomic(9n) }, 'risk', 'settlement-book', `${emitter}:1`],
 			['ResolutionFeeCharged', { universeId: '3', questionId: '42', amountAttoEth: atomic(1n) }, 'risk', 'security-pool-settlement', `${emitter}:3`],
 			['ReporterBalanceChanged', { universeId: '3', questionId: '42', balanceAttoRep: atomic(7n) }, 'risk', 'reporter-ledger', `${emitter}:3`],
 			// The reporter ledger names the game, so both events belong to that game rather than to the ledger.
@@ -383,7 +383,7 @@ describe('state projections', () => {
 	test('repair funding evidence keeps custody universes separate from settlement book IDs', () => {
 		const emitter = pool.toLowerCase()
 		const cashAttoEth = atomic(5n)
-		const bookRepair = { ...log('SettlementBookRepaired', { bookId: '7', cashAttoEth }), contractKind: 'securityPoolSettlementBook' as const }
+		const bookRepair = { ...log('SettlementBookRepaired', { bookId: '7', rawCash }), contractKind: 'securityPoolSettlementBook' as const }
 		const custodyRepair = { ...log('SettlementRepaired', { universeId: '3', sponsor: vault, cashAttoEth }), contractKind: 'securityPoolSettlement' as const }
 		expect(projectionsFrom(bookRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'settlement-book', entityIdentity: `${emitter}:7`, data: { bookId: '7', cashAttoEth } })
 		expect(projectionsFrom(custodyRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'security-pool-settlement', entityIdentity: `${emitter}:3`, data: { universeId: '3', sponsor: vault, cashAttoEth } })

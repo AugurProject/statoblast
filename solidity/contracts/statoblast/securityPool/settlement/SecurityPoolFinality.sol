@@ -10,7 +10,8 @@ import { SecurityPoolFrozenHistory } from '../commitments/SecurityPoolFrozenHist
 /// @dev Owns question snapshots and the mapping from a deadline to a reserve.
 /// The book moves backing. This index determines which claims it must move.
 ///
-/// At a bulk cutoff T, newly mature weight = prefix(T) - finalizedUnitsPrefix.
+/// At pool time T past the child floor, newly mature weight equals
+/// prefix(T - 1) minus finalizedUnitsPrefix. Equality is still pending.
 /// An individual freeze removes its entry. A bulk freeze advances the watermark
 /// and records the reserve covering that deadline range. Frozen burns leave
 /// both indexes alone. Fork children inherit the roots and watermark together.
@@ -79,7 +80,7 @@ abstract contract SecurityPoolFinality is SecurityPoolSettlementState {
 		uint256 burned = ClaimUnits.unwrap(SettlementMath.redemptionUnits(state, outcomeShares));
 		FrozenBook storage frozen = frozenBooks[frozenBookId];
 		if (frozen.sourceBookId != bookId) return (0, 0);
-		cash = SettlementMath.cashForUnits(frozen.cashAttoEth, frozen.units, 0, burned);
+		cash = SettlementMath.cashForUnits(frozen.rawCash, frozen.units, 0, burned);
 		unitsBurned = SettlementMath.wholeUnits(burned);
 	}
 
@@ -87,8 +88,8 @@ abstract contract SecurityPoolFinality is SecurityPoolSettlementState {
 		uint256 unitsBurned = ClaimUnits.unwrap(burned);
 		FrozenBook storage frozen = frozenBooks[frozenBookId];
 		require(frozen.sourceBookId == bookId, 'Use source final claim');
-		cash = SettlementMath.cashForUnits(frozen.cashAttoEth, frozen.units, 0, unitsBurned);
-		frozen.cashAttoEth -= cash;
+		cash = SettlementMath.cashForUnits(frozen.rawCash, frozen.units, 0, unitsBurned);
+		frozen.rawCash -= cash;
 		frozen.units -= unitsBurned;
 	}
 }

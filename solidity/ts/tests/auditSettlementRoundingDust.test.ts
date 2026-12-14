@@ -125,7 +125,7 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 				if (event.eventName !== 'AggregateFeesAccrued') continue
 				expect(event.args.bookId).toBe(book)
 				expect(BigInt(event.args.securityPoolTimestamp)).toBe(BigInt(hour))
-				reported += event.args.cashAttoEth
+				reported += event.args.rawCash
 			}
 		}
 		const [, , feesAfter] = await totals()

@@ -55,11 +55,11 @@ export const feeEconomicsRows = async (sql: SQL, chainId: number, snapshotBlock:
 		${latestLedgerAttempt(sql, chainId, snapshotBlock, 'ledger.ledger_address')}
 		${feeIdentity(sql, chainId, snapshotBlock)}
 		CROSS JOIN LATERAL (
-			SELECT COALESCE(sum((entry.summary_data->>'cashAttoEth')::numeric), 0)::text AS total, count(*)::integer AS events
+			SELECT COALESCE(sum((entry.summary_data->>'rawCash')::numeric), 0)::text AS total, count(*)::integer AS events
 			FROM protocol_timeline_entries entry
 			WHERE entry.chain_id = ${chainId} AND entry.canonical AND entry.block_number <= ${snapshotBlock} AND entry.entity_type = 'settlement-book'
 				AND entry.entity_identity = identity.settlement_book || ':' || identity.book_id
-				AND entry.semantic_event_kind = 'AggregateFeesAccrued' AND entry.summary_data->>'cashAttoEth' ~ '^[0-9]+$'
+				AND entry.semantic_event_kind = 'AggregateFeesAccrued' AND entry.summary_data->>'rawCash' ~ '^[0-9]+$'
 		) accrued
 		CROSS JOIN LATERAL (
 			SELECT COALESCE(sum((entry.summary_data->>'purchaseFeeAttoEth')::numeric), 0)::text AS fees,

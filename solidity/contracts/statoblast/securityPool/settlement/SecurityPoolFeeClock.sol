@@ -58,10 +58,10 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 	}
 
 	/// @dev Project the question’s share of aggregate fees. Only funded seconds consume weight.
-	/// The book already accounts for those fees, so this projection never debits it again.
-	function _materializeFees(Book storage book, WeightedQuestion memory state) internal view returns (WeightedQuestion memory) {
+	/// Reads and previews both update a memory copy through the requested native time.
+	/// Aggregate fees belong to the book, so this never debits backing again.
+	function _materializeFees(Book storage book, WeightedQuestion memory state, uint48 feeClockTimestamp) internal view returns (WeightedQuestion memory) {
 		if (state.unitsPerSecond == 0) return state;
-		uint48 feeClockTimestamp = _feeTimestamp(book);
 		uint48 end = feeClockTimestamp < state.feeEnd ? feeClockTimestamp : state.feeEnd;
 		if (end > state.feeStart)
 			state.units -= state.unitsPerSecond * (_fundedSeconds(book, end) - _fundedSeconds(book, state.feeStart));

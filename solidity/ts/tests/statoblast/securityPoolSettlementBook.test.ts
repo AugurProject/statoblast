@@ -735,7 +735,7 @@ describe('Statoblast: central internal settlement units', () => {
 		const frozen = await frozenClaims(await freeze(1n, 101))
 		expect((await book(1n))[1]).toBe(300n)
 		expect(frozen.units).toBe(100n)
-		expect(frozen.cashAttoEth).toBe(100n)
+		expect(frozen.rawCash).toBe(100n)
 		const redeemed = await redemption(await redeem(1n, 1n, 100n, 101))
 		expect(redeemed.units).toBe(frozen.units)
 		await seal(1n, 101)
@@ -961,8 +961,8 @@ describe('Statoblast: central internal settlement units', () => {
 
 	test('unauthorized callers cannot create virtual funding or consume claims', async () => {
 		const outsider = createWriteClient(getAnvilWindowEthereum(), TEST_ADDRESSES[1])
-		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ ...target(), functionName: 'mint', args: [1n, 1n, 100n, 0] }))).rejects.toThrow('Only security pool')
-		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ ...target(), functionName: 'createChildBook', args: [1n, 0n] }))).rejects.toThrow('Only security pool')
+		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ ...target(), functionName: 'mint', args: [1n, 1n, 100n, 0] }))).rejects.toThrow('Only settlement authority')
+		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ ...target(), functionName: 'createChildBook', args: [1n, 0n] }))).rejects.toThrow('Only settlement authority')
 	})
 
 	test('aggregate time fees materialize question units once and preserve replacement boundaries', async () => {
