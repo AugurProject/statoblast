@@ -12,9 +12,9 @@ const abi = parseAbi([
 	'function bookIds(uint248 universeId) view returns(uint64)',
 	'function feeTimestamp(uint248 universeId) view returns(uint48)',
 	'function priceValidUntil() view returns(uint48)',
-	'function question(uint64 bookId,uint256 questionId) view returns((uint256 wholeUnits,uint256 outcomeSupplyAttoShares,uint48 finalAfter,bool resolutionFeeCharged,uint256 scaledFeeCashPerSecond,uint48 feeStart,uint48 feeEnd,uint256 feePrincipalCash) state,uint64 frozenBookId)',
-	'function isCashFunded(uint64 bookId) view returns(bool)',
-	'function books(uint64 bookId) view returns(uint256 cash,uint256 units,uint256 fees,uint64 questionRoot,uint64 finalityRoot,uint64 frozenRoot,uint48 timestamp,bool isSealed,uint64 feeRateRoot,uint64 feeModeRoot,bool feesEnabled,uint48 minimumFinalAfter,uint48 feeTimeOffset,uint256 finalizedUnitsPrefix)',
+	'function question(uint64 settlementId,uint256 questionId) view returns((uint256 wholeUnits,uint256 outcomeSupplyAttoShares,uint48 finalAfter,bool resolutionFeeCharged,uint256 scaledFeeCashPerSecond,uint48 feeStart,uint48 feeEnd,uint256 feePrincipalCash) state,uint64 frozenBookId)',
+	'function isCashFunded(uint64 settlementId) view returns(bool)',
+	'function books(uint64 settlementId) view returns(uint256 cash,uint256 units,uint256 fees,uint64 questionRoot,uint64 finalityRoot,uint64 frozenRoot,uint48 timestamp,bool isSealed,uint64 feeRateRoot,uint64 feeModeRoot,bool feesEnabled,uint48 minimumFinalAfter,uint48 feeTimeOffset,uint256 finalizedUnitsPrefix)',
 	'function securityPool() view returns (address)',
 	'function universeId() view returns (uint248)',
 	'function settlement() view returns (address)',
@@ -47,7 +47,7 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 	)
 	const settlement = requireAddressValue(settlementValue, 'payout contract')
 	const capital = requireAddressValue(capitalValue, 'security pool capital')
-	const [bookValue, bookIdValue] = await readRequiredMulticall(
+	const [settlementLedgerValue, settlementIdValue] = await readRequiredMulticall(
 		client,
 		[
 			{ address: settlement, abi, functionName: 'ledger', args: [] },
@@ -55,8 +55,8 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 		],
 		blockNumber,
 	)
-	const book = requireAddressValue(bookValue, 'payout records')
-	const bookId = requireBigintValue(bookIdValue, 'payout record ID')
+	const settlementLedger = requireAddressValue(settlementLedgerValue, 'payout records')
+	const settlementId = requireBigintValue(settlementIdValue, 'payout record ID')
 	const questionId = requireBigintValue(questionIdValue, 'question ID')
 	const [, snapshotValue, feeTimestampValue, totalsValue, remainingValue, checkpointValue, questionValue, bookStateValue, fundedValue, validUntilValue] = await readRequiredMulticall(
 		client,
@@ -69,9 +69,9 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 			{ address: capital, abi, functionName: 'totals', args: [] },
 			{ address: pool, abi, functionName: 'additionalMintCapacityAttoEth', args: [] },
 			{ address: getMulticall3Address(), abi, functionName: 'getCurrentBlockTimestamp', args: [] },
-			{ address: book, abi, functionName: 'question', args: [bookId, questionId] },
-			{ address: book, abi, functionName: 'books', args: [bookId] },
-			{ address: book, abi, functionName: 'isCashFunded', args: [bookId] },
+			{ address: settlementLedger, abi, functionName: 'question', args: [settlementId, questionId] },
+			{ address: settlementLedger, abi, functionName: 'books', args: [settlementId] },
+			{ address: settlementLedger, abi, functionName: 'isCashFunded', args: [settlementId] },
 			{ address: capital, abi, functionName: 'priceValidUntil', args: [] },
 		],
 		blockNumber,
@@ -99,7 +99,7 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 		mintingCapacityAttoEth: cash + remainingCapacity,
 		totalPoolHeldAttoRep: requireBigintValue(totals[0], 'total REP'),
 		totalUnderwritingLimitAttoEth: requireBigintValue(totals[1], 'total commitment'),
-		feeEligibleUnderwritingLimitAttoEth: requireBigintValue(totals[2], 'commitment backed by REP'),
+		healthyUnderwritingLimitAttoEth: requireBigintValue(totals[2], 'commitment backed by REP'),
 		lastFeeCheckpointNativeTime: feeTime,
 		linearFee,
 		feeEndTimestamp: feeEnd,

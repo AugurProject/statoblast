@@ -70,14 +70,14 @@ export async function settlementFinalizationCandidate(client: Reader, securityPo
 		client.readContract({ ...root, functionName: 'forkController' }).then(async forkController => await client.readContract({ address: forkController, abi: securityPoolForkCoordinatorAbi, functionName: 'securityPoolTime', args: [universeId], blockNumber })),
 	])
 	if ((await client.readContract({ address: zoltar, abi: zoltarAbi, functionName: 'getForkTime', args: [universeId], blockNumber })) !== 0n) return undefined
-	const [ledger, bookId] = await Promise.all([client.readContract({ address: settlement, abi: settlementAbi, functionName: 'ledger', blockNumber }), client.readContract({ address: settlement, abi: settlementAbi, functionName: 'bookIds', args: [universeId], blockNumber })])
-	if (bookId === 0n) return undefined
-	const book = { abi: bookAbi, address: ledger, blockNumber }
-	const [state, frozenBookId] = await client.readContract({ ...book, functionName: 'question', args: [bookId, questionId] })
+	const [ledger, settlementId] = await Promise.all([client.readContract({ address: settlement, abi: settlementAbi, functionName: 'ledger', blockNumber }), client.readContract({ address: settlement, abi: settlementAbi, functionName: 'bookIds', args: [universeId], blockNumber })])
+	if (settlementId === 0n) return undefined
+	const settlementLedger = { abi: bookAbi, address: ledger, blockNumber }
+	const [state, frozenBookId] = await client.readContract({ ...settlementLedger, functionName: 'question', args: [settlementId, questionId] })
 	if (frozenBookId !== 0n || state.wholeUnits === 0n || BigInt(state.finalAfter) === 0n || state.finalAfter >= cutoff) return undefined
 	// This predicate also applies the child book's minimum finality time.
-	if (await client.readContract({ ...book, functionName: 'hasLiveForkRecoveryRight', args: [bookId, questionId, cutoff] })) return undefined
-	const [cash] = await client.readContract({ ...book, functionName: 'previewRedemptionWithFeeCutoff', args: [bookId, questionId, state.outcomeSupplyAttoShares, cutoff, cutoff] })
+	if (await client.readContract({ ...settlementLedger, functionName: 'hasLiveForkRecoveryRight', args: [settlementId, questionId, cutoff] })) return undefined
+	const [cash] = await client.readContract({ ...settlementLedger, functionName: 'previewRedemptionWithFeeCutoff', args: [settlementId, questionId, state.outcomeSupplyAttoShares, cutoff, cutoff] })
 	if (cash < minimumCash) return undefined
 	return { settlement, universeId, questionId, cash }
 }

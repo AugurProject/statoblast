@@ -37,10 +37,10 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 	const settlementState = async () => {
 		const client = fixture.owner()
 		const engine = await client.readContract({ ...securityPool(), functionName: 'settlement' })
-		const book = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' })
-		const bookId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [fixture.base.genesisUniverse] })
-		const [question, frozenBookId] = await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'question', args: [bookId, fixture.base.questionId] })
-		return { engine, book, bookId, question, frozenBookId }
+		const settlementLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' })
+		const settlementId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [fixture.base.genesisUniverse] })
+		const [question, frozenBookId] = await client.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'question', args: [settlementId, fixture.base.questionId] })
+		return { engine, settlementLedger, settlementId, question, frozenBookId }
 	}
 	const prepareReportedQuestion = async (additional: readonly bigint[] = []) => {
 		await fixture.prepare()
@@ -58,7 +58,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 	const secondCash = async () => fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'previewRedemptionNow', args: [fixture.poolFor(fixture.secondQuestionId).questionLedger, 20n * unit] })
 	const questionCash = async (questionId: bigint) => {
 		const state = await settlementState()
-		const [question] = await fixture.owner().readContract({ abi: bookArtifact.abi, address: state.book, functionName: 'question', args: [state.bookId, questionId] })
+		const [question] = await fixture.owner().readContract({ abi: bookArtifact.abi, address: state.settlementLedger, functionName: 'question', args: [state.settlementId, questionId] })
 		return fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'previewRedemptionNow', args: [fixture.poolFor(questionId).questionLedger, question.outcomeSupplyAttoShares] })
 	}
 
@@ -124,7 +124,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		await fixture.base.mockWindow.setTime(cutoff)
 
 		const state = await settlementState()
-		const secondFrozenId = async () => (await owner.readContract({ abi: bookArtifact.abi, address: state.book, functionName: 'question', args: [state.bookId, fixture.secondQuestionId] }))[1]
+		const secondFrozenId = async () => (await owner.readContract({ abi: bookArtifact.abi, address: state.settlementLedger, functionName: 'question', args: [state.settlementId, fixture.secondQuestionId] }))[1]
 		expect(state.frozenBookId).toBe(0n)
 		expect(await secondFrozenId()).toBe(0n)
 		const keeper = fixture.other()
@@ -148,7 +148,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		expect(forkFreezeGas).toBeLessThan(1_200_000n)
 		expect((await secondFrozenId()) === 0n).toBe(additionalCount !== 0)
 		for (const { id } of additional) {
-			const [, frozenBookId] = await owner.readContract({ abi: bookArtifact.abi, address: state.book, functionName: 'question', args: [state.bookId, id] })
+			const [, frozenBookId] = await owner.readContract({ abi: bookArtifact.abi, address: state.settlementLedger, functionName: 'question', args: [state.settlementId, id] })
 			expect(frozenBookId).not.toBe(0n)
 		}
 	})
@@ -164,8 +164,8 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const reporters = { abi: reporterArtifact.abi, address: await owner.readContract({ ...securityPool(), functionName: 'reporters' }) }
 		const forks = { abi: coordinatorArtifact.abi, address: await owner.readContract({ ...securityPool(), functionName: 'forkController' }) }
 		const rep = getRepTokenAddress(genesisUniverse)
-		const bookId = (universeId: bigint) => owner.readContract({ address: engine, abi: settlementArtifact.abi, functionName: 'bookIds', args: [universeId] })
-		const parentBook = await bookId(genesisUniverse)
+		const settlementId = (universeId: bigint) => owner.readContract({ address: engine, abi: settlementArtifact.abi, functionName: 'bookIds', args: [universeId] })
+		const parentBook = await settlementId(genesisUniverse)
 		const register = async (title: string, end: bigint) => {
 			const data = makeQuestion(title, end)
 			const id = getQuestionId(data, outcomes)
@@ -307,7 +307,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const priceFeedHash = await writeContractAndWait(owner, () => owner.writeContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, child], gas: 200_000n }))
 		await mockWindow.setTime(forkTime + 63n * DAY)
 		const activateHash = await writeContractAndWait(owner, () => owner.writeContract({ ...forks, functionName: 'finalizeBranch', args: [child], gas: 4_000_000n }))
-		const childBook = await bookId(child)
+		const childBook = await settlementId(child)
 		const reportTarget = streams[0]
 		if (reportTarget === undefined) throw new Error('Missing child report target')
 		await addRepToMigrationBalance(owner, genesisUniverse, 1_000n * unit)

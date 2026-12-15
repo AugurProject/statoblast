@@ -13,7 +13,7 @@ export type FeeAccounting = Readonly<{
 	centralSettlement?: boolean
 	settlementCollateralAttoEth: bigint
 	totalUnderwritingLimitAttoEth: bigint
-	feeEligibleUnderwritingLimitAttoEth: bigint
+	healthyUnderwritingLimitAttoEth: bigint
 	lastFeeCheckpointNativeTime: bigint
 }>
 
@@ -37,7 +37,7 @@ export function projectTransactionFeeMarket(market: LiveMarket, central: Awaited
 		...market,
 		shareTokenSupplyAttoShares: central.shareTokenSupplyAttoShares,
 		settlementCollateralAttoEth: checkpoint.settlementCollateralAfterFeesAttoEth,
-		feeEligibleUnderwritingLimitAttoEth: feeAccounting.feeEligibleUnderwritingLimitAttoEth,
+		healthyUnderwritingLimitAttoEth: feeAccounting.healthyUnderwritingLimitAttoEth,
 		totalUnderwritingLimitAttoEth: feeAccounting.totalUnderwritingLimitAttoEth,
 		valuation: { timestamp, feeEndTime, projectedCollateralAttoEth: checkpoint.settlementCollateralAfterFeesAttoEth, feeAccounting },
 	}

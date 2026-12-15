@@ -48,7 +48,6 @@ describe('Statoblast: replayable mixed retirement reference model', () => {
 			let price = 5n
 			let principal = 0n
 			let fundedEth = 0n
-			let serviceEth = 0n
 			const live = () => entries.filter(entry => entry.commitment !== 0n)
 			const healthy = () => live().filter(entry => entry.price >= price)
 			const queued = () =>
@@ -104,8 +103,8 @@ describe('Statoblast: replayable mixed retirement reference model', () => {
 				const retained = sum(healthy(), entry => (entry.batch === 0n ? entry.commitment : entry.remaining))
 				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'eligibleActiveCommitment', args: [price] })).toBe(retained)
 				expect(sum(entries, entry => entry.rep + entry.released + entry.paid)).toBe(principal)
-				expect(sum(entries, entry => entry.eth + entry.paidEth) + serviceEth).toBe(fundedEth)
-				expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedEth' })).toBe(serviceEth)
+				expect(sum(entries, entry => entry.eth + entry.paidEth)).toBe(fundedEth)
+				expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedEth' })).toBe(0n)
 				await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'validateAll' })
 			}
 			try {
@@ -173,13 +172,10 @@ describe('Statoblast: replayable mixed retirement reference model', () => {
 					} else if (operation === 7) {
 						const ethRate = random(5n) + 1n
 						const total = sum(live(), entry => entry.commitment)
-						trace.push(`${step}:fees(${price},${total * ethRate})`)
-						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'creditProportional', args: [price, total * ethRate] }))
+						trace.push(`${step}:fees(${total * ethRate})`)
+						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'credit', args: [total * ethRate] }))
 						fundedEth += total * ethRate
-						for (const entry of live()) {
-							if (entry.price >= price) entry.eth += entry.commitment * ethRate
-							else serviceEth += entry.commitment * ethRate
-						}
+						for (const entry of live()) entry.eth += entry.commitment * ethRate
 					} else if (operation === 8) {
 						const entry = pick(live())
 						if (entry === undefined) throw new Error('Live rekey absent')

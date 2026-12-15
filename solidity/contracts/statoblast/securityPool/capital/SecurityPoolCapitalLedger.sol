@@ -316,12 +316,10 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	/// @notice Adopt the canonical feed's newly accepted price. The feed calls only after it
 	/// has required open reporting, a fresh report and a nonzero liquidation price, outside any
 	/// report operation, and passes its new acceptance epoch and dispute uncertainty.
-	/// @dev Checkpoints all income at the cached old price before adopting the new one, then
-	/// lets settlement enable fee accrual. All acceptance changes are atomic.
+	/// @dev Checkpoint outstanding demand before updating the price and liquidation state.
 	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty) external onlyPriceFeed {
 		_checkpointAccounting();
 		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.acceptPrice, (price, validUntil, epoch, uncertainty)));
-		ICapitalSettlementAccounting(settlement()).activateFees(universeId());
 	}
 
 	// Settlement checkpoints and fees
@@ -350,10 +348,10 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		_creditEarnings(feeStreams.checkpoint());
 	}
 
-	/// @dev Queue unassignable income (unhealthy backing or no accepted price) for burning, never for future providers.
+	/// @dev Income earned with no outstanding underwriting cannot be claimed by future providers.
 	function _creditEarnings(uint256 collateralFees) private {
 		if (collateralFees == 0) return;
-		pendingBurnCash += commitmentIndex.creditProportionalFees(conservativePrice, collateralFees);
+		pendingBurnCash += commitmentIndex.creditProportionalFees(collateralFees);
 	}
 
 	/// @notice Flush quarantined collateral independently of REP operations.

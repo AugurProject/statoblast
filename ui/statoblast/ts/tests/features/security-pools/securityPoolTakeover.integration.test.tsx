@@ -17,7 +17,7 @@ import { ReputationToken_ReputationToken as token } from '../../../../../../soli
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
 describe('manual takeover against native security pool contracts', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
-	for (const scenario of ['success', 'changed-price', 'rejected-bounds'] as const)
+	for (const scenario of ['expired', 'success', 'changed-price', 'rejected-bounds'] as const)
 		test(`manual takeover applies pledged takeover rewards atomically through ${scenario}`, async () => {
 			await fixture.prepare()
 			await fixture.mint(200n * unit)
@@ -32,14 +32,16 @@ describe('manual takeover against native security pool contracts', () => {
 			expect(initialSource.liquidationStarted).toBeGreaterThan(0n)
 			// Let the triggering quote expire without renewal while the auction reaches full terms.
 			await fixture.base.mockWindow.advanceTime(3601n)
+			if (scenario !== 'expired') await fixture.refreshPrice(fixture.base.questionId, 3n * unit)
 			const snapshot = { ...(await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: keeper.account.address, securityPool: fixture.securityPool })), collateral: { symbol: 'WETH', decimals: 18 } }
 			const original = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: owner.account.address, securityPool: fixture.securityPool })
 			const source = original.positions[0]
 			if (source === undefined) throw new Error('Missing distressed position')
-			expect(source.liquidationStarted).toBe(initialSource.liquidationStarted)
-			expect(snapshot.timestamp - source.liquidationStarted).toBeGreaterThanOrEqual(3600n)
-			expect(snapshot.priceValid).toBe(false)
-			expect(snapshot.timestamp).toBeGreaterThanOrEqual(snapshot.priceValidUntil)
+			if (scenario === 'expired') expect(source.liquidationStarted).toBe(initialSource.liquidationStarted)
+			else expect(source.liquidationStarted).toBeGreaterThan(initialSource.liquidationStarted)
+			expect(source.liquidationElapsed).toBeGreaterThanOrEqual(3600n)
+			expect(snapshot.priceValid).toBe(scenario !== 'expired')
+			expect(snapshot.timestamp >= snapshot.priceValidUntil).toBe(scenario === 'expired')
 			const backend = { ...createFakeBackend({ accountAddress: keeper.account.address }), createReadClient: () => keeper }
 			installActiveEnvironmentForTesting(backend)
 			let submitted = false
@@ -73,7 +75,10 @@ describe('manual takeover against native security pool contracts', () => {
 			}
 			const button = [...view.container.querySelectorAll('button')].find(candidate => candidate.textContent === 'Take over position')
 			if (button === undefined) throw new Error('Missing takeover action')
-			if (scenario === 'rejected-bounds') {
+			if (scenario === 'expired') {
+				await waitFor(() => expect(view.container.textContent).toContain('A new accepted REP price is required.'))
+				expect(button.disabled).toBe(true)
+			} else if (scenario === 'rejected-bounds') {
 				await waitFor(() => expect(view.container.textContent).toContain('The resulting pledged REP exceeds your limit.'))
 				expect(button.disabled).toBe(true)
 			} else await waitFor(() => expect(button.disabled).toBe(false))

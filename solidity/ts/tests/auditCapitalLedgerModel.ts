@@ -208,25 +208,20 @@ const release = (m: Model, until: bigint) => {
 }
 const creditEarnings = (m: Model, eth: bigint) => {
 	if (eth === 0n) return
-	const price = m.accepted === 0n ? 0n : m.cons
 	const total = totalCommitment(m)
-	const recipients = price === 0n ? [] : live(m).filter(p => p.price >= price)
-	const share = recipients.reduce((sum, p) => sum + p.k, 0n)
-	const assignedEth = total === 0n ? 0n : (eth * share) / total
-	if (share !== 0n) {
-		requireModel(!m.importing, 'Commitment imports are open')
-		m.creditEvents++
-		for (const p of recipients) {
-			p.ethFees += (assignedEth * p.k * SCALE) / share
-			p.dust += DUST_PER_CREDIT
-		}
+	if (total === 0n) {
+		m.unassignedEth += eth
+		return
 	}
-	m.unassignedEth += eth - assignedEth
+	requireModel(!m.importing, 'Commitment imports are open')
+	m.creditEvents++
+	for (const p of live(m)) {
+		p.ethFees += (eth * p.k * SCALE) / total
+		p.dust += DUST_PER_CREDIT
+	}
 }
 export const checkpoint = (m: Model) => {
 	if (m.importing) return
-	// Prepaid fees belong to the commitments at the last accepted price through stale
-	// live time and after a fork. Without an accepted price, all of them are unassigned.
 	if (m.now > m.releasedThrough) {
 		creditEarnings(m, release(m, m.now))
 	}

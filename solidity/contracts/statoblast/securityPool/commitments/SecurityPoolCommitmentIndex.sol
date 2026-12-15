@@ -420,7 +420,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return CapitalMath.requiredRepOf(commitment, price, multiplier, health);
 	}
 
-	/// @notice Existing demand and fee allocation count all healthy commitment until exit.
+	/// @notice Existing demand counts all healthy commitment until exit.
 	function eligibleCommitment(uint256 acceptedPrice) public view returns (uint256) {
 		return _eligibleAmount(roots[ACTIVE_BATCH], acceptedPrice, FULL_COMMITMENT) + _eligibleAmount(_currentRoot(), acceptedPrice, FULL_COMMITMENT) + _eligibleAmount(roots[nextBatch], acceptedPrice, FULL_COMMITMENT);
 	}
@@ -437,32 +437,25 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return (active.rep + current.rep + next.rep, active.commitment + current.commitment + next.commitment);
 	}
 
-	/// @dev Each batch takes a floored share of the remaining fees. The last
-	/// eligible batch gets the balance. Root order affects rounding.
-	function _creditFees(uint256 acceptedPrice, uint256 remainingCommitment, uint256 remainingFees) internal {
+	/// @notice Every outstanding commitment earns its share until it leaves the index.
+	/// @dev Credit each batch root before lazy propagation to its owners. Each batch
+	/// takes a floored share of the remaining fees, so the last nonempty batch
+	/// receives the balance. Only an empty index leaves fees unassigned.
+	function creditProportionalFees(uint256 ethAmount) external onlyCapitalLedger returns (uint256 unassignedEth) {
+		(, uint256 remainingCommitment) = totals();
+		if (remainingCommitment == 0) return ethAmount;
+		require(!importsOpen, 'Commitment imports are open');
 		uint256[3] memory batchRoots = [roots[ACTIVE_BATCH], _currentRoot(), roots[nextBatch]];
 		for (uint256 i; i < 3; i++) {
-			uint256 root = batchRoots[i];
-			uint256 eligible = _eligibleAmount(root, acceptedPrice, FULL_COMMITMENT);
-			if (eligible == 0) continue;
-			uint256 batchFees = Math.mulDiv(remainingFees, eligible, remainingCommitment);
-			_credit(root, acceptedPrice, eligible, batchFees);
-			remainingCommitment -= eligible;
-			remainingFees -= batchFees;
+			Node storage root = nodes[batchRoots[i]];
+			uint256 commitment = root.commitment;
+			if (commitment == 0) continue;
+			uint256 batchFees = Math.mulDiv(ethAmount, commitment, remainingCommitment);
+			_addFees(root, batchFees);
+			remainingCommitment -= commitment;
+			ethAmount -= batchFees;
 		}
-	}
-
-	/// @notice Unhealthy commitment remains in the earnings denominator. The
-	/// controller handles the unassigned funds without scanning their owners.
-	function creditProportionalFees(uint256 acceptedPrice, uint256 ethAmount) external onlyCapitalLedger returns (uint256 unassignedEth) {
-		(, uint256 total) = totals();
-		uint256 eligible = acceptedPrice == 0 ? 0 : eligibleCommitment(acceptedPrice);
-		uint256 assignedFees = total == 0 ? 0 : Math.mulDiv(ethAmount, eligible, total);
-		if (eligible != 0) {
-			require(!importsOpen, 'Commitment imports are open');
-			_creditFees(acceptedPrice, eligible, assignedFees);
-		}
-		return ethAmount - assignedFees;
+		return 0;
 	}
 
 	// Retirement requests and service

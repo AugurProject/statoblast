@@ -18,7 +18,7 @@ export const questionLedgerContractReference: ContractReference = {
 			paragraphs: [
 				'A fully funded book reserves a mature question’s payout before redemption. Below the inherited funding target, purchases and ordinary holding fees stop. Redeeming shares pays only the burned portion at the impaired rate. Unpaid winning shares remain eligible for repair even after maturity. A fork seals mature claims at the source’s current rate.',
 				'Anyone may call `SecurityPoolSettlement.topUp(universeId, maximumCash)` to donate the entire active cash deficit after checkpointing. The sponsor sets `maximumCash` in raw collateral units. Redemption can reduce the deficit before inclusion. Maturity alone does not.',
-				'The donation restores unpaid claims before the book reserves mature payouts. Existing reserves and completed payouts stay unchanged. The call reverts if the deficit is zero, exceeds the sponsor’s maximum, or requires an increase in live demand beyond total underwriting commitment. The sponsor receives no assets or commitments. Fully funded books regain fee eligibility and can mint subject to available capacity.',
+				'The donation restores unpaid claims before the book reserves mature payouts. Existing reserves and completed payouts stay unchanged. The call reverts if the deficit is zero, exceeds the sponsor’s maximum, or requires an increase in live demand beyond total underwriting commitment. The sponsor receives no assets or commitments. Fully funded books resume holding fees and can mint subject to available capacity.',
 			],
 		},
 		{
@@ -26,7 +26,7 @@ export const questionLedgerContractReference: ContractReference = {
 			paragraphs: [
 				'The purchase fee goes directly to the universe’s capital ledger. Only settlement can fund the purchase schedule. The first funded reporting schedule with a positive fee request charges the resolution fee once, including across child universes. Runoff defers that charge until a funded schedule. Settlement holds the charged collateral for the capital ledger. A question fixed by a fork without its own report pays no resolution fee.',
 				'`feeStreams()` exposes purchase schedule 0 and resolution schedule 1. `rewardDuration(kind)` gives the vesting period and `outstandingEth(kind)` the unreleased balance. `checkpoint()` releases both schedules. Funding in the same second shares an endpoint. Later additions retain their own expiry. Existing schedules stay with the source universe after a fork.',
-				'After price acceptance, holding fees accrue and prepaid streams vest at the last accepted price through stale intervals. Each weight change checkpoints prior income first. Income with no eligible backing enters `pendingBurnCash` and cannot accrue to future providers.',
+				'Holding fees and vested purchase and resolution fees accrue in proportion to outstanding underwriting commitment, regardless of REP price or vault health. Each commitment change checkpoints prior income first. When total commitment is zero, income enters `pendingBurnCash` and cannot accrue to future providers.',
 			],
 		},
 	],

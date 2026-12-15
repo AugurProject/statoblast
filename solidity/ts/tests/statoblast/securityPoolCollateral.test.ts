@@ -155,7 +155,7 @@ describe('ERC20 security pool collateral', () => {
 		expect((await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'universes', args: [fixture.base.genesisUniverse] }))[2]).toBeGreaterThan(0n)
 		// Schedule 1 vests resolution fees.
 		expect(await owner.readContract({ abi: streamsArtifact.abi, address: streams, functionName: 'outstandingEth', args: [1] })).toBeGreaterThan(0n)
-		if (mode === 'burn-blocked') expect(await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'pendingBurnCash' })).toBeGreaterThan(0n)
+		expect(await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'pendingBurnCash' })).toBe(0n)
 		const claim = () => writeContractAndWait(owner, () => owner.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimEarnings', args: [owner.account.address] }))
 		if (mode === 'paused') await expect(claim()).rejects.toThrow('SafeERC20Ops token call reverted')
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'setPaused', args: [false] }))

@@ -12,7 +12,7 @@ import { latestLedgerAttempt, latestLedgers } from './capital.ts'
  */
 const feeIdentity = (sql: SQL, chainId: number, snapshotBlock: string) => sql`
 	LEFT JOIN LATERAL (
-		SELECT state.read_result->'fees'->>'settlementBook' AS settlement_book, state.read_result->'fees'->>'bookId' AS book_id
+		SELECT state.read_result->'fees'->>'settlementBook' AS settlement_book, state.read_result->'fees'->>'settlementId' AS settlement_id
 		FROM entity_state_snapshots state
 		JOIN blocks block ON block.chain_id = state.chain_id AND block.hash = state.block_hash AND block.canonical
 		WHERE state.chain_id = ${chainId} AND state.entity_type = 'capital-ledger' AND state.entity_identity = ledger.ledger_address
@@ -45,7 +45,7 @@ export const feeEconomicsRows = async (sql: SQL, chainId: number, snapshotBlock:
 			ledger.read_result->'collateral' AS collateral,
 			ledger.block_number::text AS block_number, ledger.block_hash, ledger.block_timestamp,
 			attempt.read_status AS latest_read_status, attempt.block_number::text AS latest_read_block_number, attempt.read_failure_reason AS latest_read_failure_reason,
-			-- Without a known book these totals have no source and are left out.
+			-- Without a known settlement ledger these totals have no source and are left out.
 			CASE WHEN identity.settlement_book IS NULL THEN NULL ELSE accrued.total END AS accrued_atto_eth,
 			CASE WHEN identity.settlement_book IS NULL THEN NULL ELSE accrued.events END AS accrual_count,
 			purchases.fees AS purchase_fees_atto_eth, purchases.cash AS purchase_cash_atto_eth, purchases.events AS purchase_count,
@@ -58,7 +58,7 @@ export const feeEconomicsRows = async (sql: SQL, chainId: number, snapshotBlock:
 			SELECT COALESCE(sum((entry.summary_data->>'rawCash')::numeric), 0)::text AS total, count(*)::integer AS events
 			FROM protocol_timeline_entries entry
 			WHERE entry.chain_id = ${chainId} AND entry.canonical AND entry.block_number <= ${snapshotBlock} AND entry.entity_type = 'settlement-book'
-				AND entry.entity_identity = identity.settlement_book || ':' || identity.book_id
+				AND entry.entity_identity = identity.settlement_book || ':' || identity.settlement_id
 				AND entry.semantic_event_kind = 'AggregateFeesAccrued' AND entry.summary_data->>'rawCash' ~ '^[0-9]+$'
 		) accrued
 		CROSS JOIN LATERAL (
@@ -97,7 +97,7 @@ export const questionFeeStreamRows = async (sql: SQL, chainId: number, snapshotB
 			${feeIdentity(sql, chainId, snapshotBlock)}
 			JOIN protocol_timeline_entries entry ON entry.chain_id = ${chainId} AND entry.canonical AND entry.block_number <= ${snapshotBlock}
 				AND entry.entity_type = 'settlement-book'
-				AND entry.entity_identity = identity.settlement_book || ':' || identity.book_id
+				AND entry.entity_identity = identity.settlement_book || ':' || identity.settlement_id
 				AND entry.semantic_event_kind = 'FeeStreamReplaced'
 			ORDER BY ledger.ledger_address, entry.summary_data->>'questionId', entry.block_number DESC, entry.log_index DESC
 		) stream

@@ -28,10 +28,10 @@ describe('Statoblast contract liveness', () => {
 		const [, activatedAt] = await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'clocks', args: [child] })
 		const settlement = { abi: settlementArtifact.abi, address: await owner.readContract({ ...root, functionName: 'settlement' }) }
 		const ledger = { abi: bookArtifact.abi, address: await owner.readContract({ ...settlement, functionName: 'ledger' }) }
-		const bookId = await owner.readContract({ ...settlement, functionName: 'bookIds', args: [child] })
+		const settlementId = await owner.readContract({ ...settlement, functionName: 'bookIds', args: [child] })
 		const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...root, functionName: 'capitalLedger', args: [child] }) }
 		const demand = () => caller.readContract({ ...capital, functionName: 'demandAttoEth' })
-		const question = () => caller.readContract({ ...ledger, functionName: 'question', args: [bookId, questionId] })
+		const question = () => caller.readContract({ ...ledger, functionName: 'question', args: [settlementId, questionId] })
 		const finalize = { ...settlement, functionName: 'finalizeQuestion' as const, args: [child, questionId] as const }
 		const before = await demand()
 		expect((await question())[1]).toBe(0n)

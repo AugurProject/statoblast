@@ -193,8 +193,8 @@ contract SecurityPool is ISecurityPool {
 		settlement = SecurityPoolSettlement(SecurityPoolBoundClones.create(settlementImplementation, abi.encode(address(this), origin.collateralToken)));
 		reporters = SecurityPoolReporterLedger(SecurityPoolBoundClones.create(reporterLedgerImplementation, abi.encode(address(this), zoltar)));
 		forkController = ISecurityPoolForkCoordinator(SecurityPoolBoundClones.create(forkCoordinatorImplementation, abi.encode(address(this), zoltar, origin.universeId)));
-		SecurityPoolSettlementBook book = SecurityPoolSettlementBook(SecurityPoolBoundClones.create(settlementBookImplementation, abi.encode(address(settlement), config.minimumOutcomeRate)));
-		settlement.initialize(book, origin.universeId, CheckedCast.toUint48(block.timestamp));
+		SecurityPoolSettlementBook settlementLedger = SecurityPoolSettlementBook(SecurityPoolBoundClones.create(settlementBookImplementation, abi.encode(address(settlement), config.minimumOutcomeRate)));
+		settlement.initialize(settlementLedger, origin.universeId, CheckedCast.toUint48(block.timestamp));
 		reporters.initialize(origin.universeId);
 		_createCapital(origin.universeId);
 		factory.ensurePriceFeed(address(this), origin.universeId);
@@ -297,7 +297,7 @@ contract SecurityPool is ISecurityPool {
 
 	function activateForkChild(uint248 child) external onlyForkController {
 		factory.ensurePriceFeed(address(this), child);
-		if (zoltar.getForkTime(child) == 0 && capitalLedger[child].acceptedPrice() != 0) settlement.activateFees(child);
+		if (zoltar.getForkTime(child) == 0) settlement.activateFees(child);
 	}
 
 	function addQuestion(uint256 questionId) public returns (IQuestionLedger pool) {

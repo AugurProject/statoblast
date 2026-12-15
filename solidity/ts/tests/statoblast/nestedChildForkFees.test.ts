@@ -57,12 +57,12 @@ describe('nested child fork with holding fees', () => {
 		expect(childCash).toBe(sealedCash)
 		// Sealing advances the child's one second of security pool time, and its fee clock with it.
 		expect(await feeTimestamp(A)).toBe(forkA + 1n)
-		// ---- the grandchild starts its fee clock one second before activation, with all of the sealed cash ----
+		// ---- the grandchild enables fees at activation, with all of the sealed cash ----
 		await e2e.migrateWalletRep(owner, A, 1_000n * unit, [NO])
 		const G = await e2e.activateBranch(A, NO)
 		const activationG = await e2e.activationTime(G)
 		expect(activationG).toBeGreaterThanOrEqual(activationA + 9n * WEEK)
-		expect(await feeTimestamp(G)).toBe(activationG - 1n)
+		expect(await feeTimestamp(G)).toBe(activationG)
 		expect(await bookCash(G)).toBe(sealedCash)
 		const { pool } = await e2e.materialize(source, G)
 		const ledger = { abi: poolArtifact.abi, address: pool }
@@ -71,11 +71,12 @@ describe('nested child fork with holding fees', () => {
 		await refresh()
 		// Once the book catches up, its fee clock is native time again: the paused weeks were skipped, not charged.
 		expect(await feeTimestamp(G)).toBe(await now())
-		expect(await bookCash(G)).toBe(sealedCash)
+		const initial = await bookCash(G)
+		expect(initial).toBeLessThanOrEqual(sealedCash)
 		await base.mockWindow.advanceTime(DAY)
 		await refresh()
-		// Without an accepted price in the grandchild the fee stays paused.
-		expect(await bookCash(G)).toBe(sealedCash)
+		// Fees accrue even before the first accepted price.
+		expect(await bookCash(G)).toBeLessThan(initial)
 		await manipulatePriceOracle(owner, base.mockWindow, await owner.readContract({ ...ledger, functionName: 'priceFeed' }), unit, 100n * unit)
 		await refresh()
 		const live = await bookCash(G)

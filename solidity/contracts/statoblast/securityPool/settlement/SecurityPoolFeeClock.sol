@@ -44,78 +44,78 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 		ClaimUnits aggregateCharge;
 	}
 
-	function _feeWindow(Book storage book, PoolTime throughPoolTime) internal view returns (FeeWindow memory window) {
-		FeeTime start = _feeTimestamp(book);
-		window.nativeEnd = _feeTimeAt(book, throughPoolTime);
-		if (FeeTime.unwrap(window.nativeEnd) <= FeeTime.unwrap(start) || !_fundedAt(book, start)) return window;
+	function _feeWindow(Book storage settlementLedger, PoolTime throughPoolTime) internal view returns (FeeWindow memory window) {
+		FeeTime start = _feeTimestamp(settlementLedger);
+		window.nativeEnd = _feeTimeAt(settlementLedger, throughPoolTime);
+		if (FeeTime.unwrap(window.nativeEnd) <= FeeTime.unwrap(start) || !_fundedAt(settlementLedger, start)) return window;
 		window.funded = true;
-		window.aggregateCharge = ClaimUnits.wrap(_feeIntegral(book, window.nativeEnd) - _feeIntegral(book, start));
+		window.aggregateCharge = ClaimUnits.wrap(_feeIntegral(settlementLedger, window.nativeEnd) - _feeIntegral(settlementLedger, start));
 	}
 
-	function _fundedAt(Book storage book, FeeTime nativeTime) internal view returns (bool) {
-		return feeModes[uint64(tree.floor(book.feeModeRoot, FeeTime.unwrap(nativeTime)))].funded;
+	function _fundedAt(Book storage settlementLedger, FeeTime nativeTime) internal view returns (bool) {
+		return feeModes[uint64(tree.floor(settlementLedger.feeModeRoot, FeeTime.unwrap(nativeTime)))].funded;
 	}
 
 	/// @dev Project the question’s share of aggregate fees. Only funded seconds consume weight.
 	/// Reads and previews both update a memory copy through the requested native time.
 	/// Aggregate fees belong to the book, so this never debits backing again.
-	function _materializeFees(Book storage book, WeightedQuestion memory state, FeeTime through) internal view {
+	function _materializeFees(Book storage settlementLedger, WeightedQuestion memory state, FeeTime through) internal view {
 		if (state.unitsPerSecond == 0) return;
 		uint48 feeClockTimestamp = FeeTime.unwrap(through);
 		uint48 end = feeClockTimestamp < state.feeEnd ? feeClockTimestamp : state.feeEnd;
-		if (end > state.feeStart) state.units -= state.unitsPerSecond * (_fundedSeconds(book, FeeTime.wrap(end)) - _fundedSeconds(book, FeeTime.wrap(state.feeStart)));
+		if (end > state.feeStart) state.units -= state.unitsPerSecond * (_fundedSeconds(settlementLedger, FeeTime.wrap(end)) - _fundedSeconds(settlementLedger, FeeTime.wrap(state.feeStart)));
 		state.feeStart = feeClockTimestamp;
 	}
 
 	/// @dev Sum rate * min(timestamp, end) over scheduled streams. Subtract two readings
 	/// on the same schedule to obtain the weight accrued between checkpoints.
-	function _feeIntegral(Book storage book, FeeTime timestamp) private view returns (uint256) {
+	function _feeIntegral(Book storage settlementLedger, FeeTime timestamp) private view returns (uint256) {
 		uint48 nativeTimestamp = FeeTime.unwrap(timestamp);
-		(uint256 endedRate, uint256 weightedEnds) = maturities.prefix(book.feeRateRoot, nativeTimestamp / feeEndGranularity);
-		return (maturities.total(book.feeRateRoot) - endedRate) * nativeTimestamp + weightedEnds;
+		(uint256 endedRate, uint256 weightedEnds) = maturities.prefix(settlementLedger.feeRateRoot, nativeTimestamp / feeEndGranularity);
+		return (maturities.total(settlementLedger.feeRateRoot) - endedRate) * nativeTimestamp + weightedEnds;
 	}
 
 	/// @dev Keys are bucket numbers; units are rates and corrections are rate * end in native seconds.
 	/// Normalized ends are positive multiples of feeEndGranularity, so every key is nonzero and every
 	/// stream in a bucket shares its end. Residues cannot wrap: each bucket rate and the rate total stay
 	/// at most uint208.max, and every end is below 2^33, so the end-weighted total stays below 2^241.
-	function _changeFeeRate(uint64 bookId, uint48 end, uint256 rate, bool increase) internal {
+	function _changeFeeRate(uint64 settlementId, uint48 end, uint256 rate, bool increase) internal {
 		if (rate == 0) return;
 		uint256 weighted = rate * end;
 		unchecked {
-			_addFeeRate(bookId, end / feeEndGranularity, increase ? rate : 0 - rate, increase ? weighted : 0 - weighted);
+			_addFeeRate(settlementId, end / feeEndGranularity, increase ? rate : 0 - rate, increase ? weighted : 0 - weighted);
 		}
 	}
 
-	function _addFeeRate(uint64 bookId, uint48 key, uint256 units, uint256 correction) private {
-		Book storage book = books[bookId];
-		uint64 root = maturities.add(book.feeRateRoot, key, units, correction);
+	function _addFeeRate(uint64 settlementId, uint48 key, uint256 units, uint256 correction) private {
+		Book storage settlementLedger = books[settlementId];
+		uint64 root = maturities.add(settlementLedger.feeRateRoot, key, units, correction);
 		(uint256 bucketRate, ) = maturities.get(root, key);
 		require(bucketRate <= type(uint208).max && maturities.total(root) <= type(uint208).max, 'Aggregate fee rate overflow');
-		book.feeRateRoot = root;
+		settlementLedger.feeRateRoot = root;
 	}
 
-	function _fundedSeconds(Book storage book, FeeTime timestamp) private view returns (uint256) {
+	function _fundedSeconds(Book storage settlementLedger, FeeTime timestamp) private view returns (uint256) {
 		uint48 nativeTimestamp = FeeTime.unwrap(timestamp);
-		uint64 modeId = uint64(tree.floor(book.feeModeRoot, nativeTimestamp));
+		uint64 modeId = uint64(tree.floor(settlementLedger.feeModeRoot, nativeTimestamp));
 		// Creation seeds the history; inherited histories and monotonic clocks keep both callers within it.
 		FeeMode storage mode = feeModes[modeId];
 		return mode.fundedSeconds + (mode.funded ? nativeTimestamp - mode.nativeTimestamp : 0);
 	}
 
-	function _setFeeMode(Book storage book, bool funded) internal {
-		FeeTime nowFeeTime = _feeTimestamp(book);
+	function _setFeeMode(Book storage settlementLedger, bool funded) internal {
+		FeeTime nowFeeTime = _feeTimestamp(settlementLedger);
 		uint48 feeClockTimestamp = FeeTime.unwrap(nowFeeTime);
-		uint256 elapsed = book.feeModeRoot == 0 ? 0 : _fundedSeconds(book, nowFeeTime);
+		uint256 elapsed = settlementLedger.feeModeRoot == 0 ? 0 : _fundedSeconds(settlementLedger, nowFeeTime);
 		feeModes[++lastFeeModeId] = FeeMode(elapsed, feeClockTimestamp, funded);
-		book.feeModeRoot = tree.set(book.feeModeRoot, feeClockTimestamp, lastFeeModeId);
+		settlementLedger.feeModeRoot = tree.set(settlementLedger.feeModeRoot, feeClockTimestamp, lastFeeModeId);
 	}
 
-	function _feeTimestamp(Book storage book) internal view returns (FeeTime) {
-		return _feeTimeAt(book, PoolTime.wrap(book.securityPoolTimestamp));
+	function _feeTimestamp(Book storage settlementLedger) internal view returns (FeeTime) {
+		return _feeTimeAt(settlementLedger, PoolTime.wrap(settlementLedger.securityPoolTimestamp));
 	}
 
-	function _feeTimeAt(Book storage book, PoolTime timestamp) private view returns (FeeTime) {
-		return FeeTime.wrap(PoolTime.unwrap(timestamp) + book.feeTimeOffset);
+	function _feeTimeAt(Book storage settlementLedger, PoolTime timestamp) private view returns (FeeTime) {
+		return FeeTime.wrap(PoolTime.unwrap(timestamp) + settlementLedger.feeTimeOffset);
 	}
 }

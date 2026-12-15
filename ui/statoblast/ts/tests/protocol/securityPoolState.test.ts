@@ -27,7 +27,7 @@ test.each<CentralSecurityPoolMode>(['active', 'stale', 'runoff', 'sealed', 'disa
 		mintingCapacityAttoEth: 80n,
 		totalPoolHeldAttoRep: 300n,
 		totalUnderwritingLimitAttoEth: 200n,
-		feeEligibleUnderwritingLimitAttoEth: 120n,
+		healthyUnderwritingLimitAttoEth: 120n,
 		lastFeeCheckpointNativeTime: 1000n,
 		linearFee: { rateAttoEthPerSecond: mode === 'active' || mode === 'stale' ? 2_000_000_000n : 0n, rateScale: 1_000_000_000n, endTime: 2000n },
 		feeEndTimestamp: 2000n,

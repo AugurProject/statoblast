@@ -86,10 +86,10 @@ export function createE2E(fixture: Fixture) {
 	const capital = (universe: bigint) => owner().readContract({ ...securityPool(), functionName: 'capitalLedger', args: [universe] })
 	const settlement = () => owner().readContract({ ...securityPool(), functionName: 'settlement' })
 	const collateral = () => owner().readContract({ ...securityPool(), functionName: 'collateralToken' })
-	const book = async () => ({ abi: bookArtifact.abi, address: await owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'ledger' }) })
-	const bookId = async (universe: bigint) => owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'bookIds', args: [universe] })
-	const bookQuestion = async (universe: bigint, questionId: bigint) => owner().readContract({ ...(await book()), functionName: 'question', args: [await bookId(universe), questionId] })
-	const bookTotals = async (universe: bigint) => owner().readContract({ ...(await book()), functionName: 'totals', args: [await bookId(universe)] })
+	const settlementLedger = async () => ({ abi: bookArtifact.abi, address: await owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'ledger' }) })
+	const settlementId = async (universe: bigint) => owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'bookIds', args: [universe] })
+	const bookQuestion = async (universe: bigint, questionId: bigint) => owner().readContract({ ...(await settlementLedger()), functionName: 'question', args: [await settlementId(universe), questionId] })
+	const bookTotals = async (universe: bigint) => owner().readContract({ ...(await settlementLedger()), functionName: 'totals', args: [await settlementId(universe)] })
 	const rep = (universe: bigint, holder: Address) => getERC20Balance(owner(), getRepTokenAddress(universe), holder)
 	const cash = async (holder: Address) => getERC20Balance(owner(), await collateral(), holder)
 	const supply = (universe: bigint) => owner().readContract({ ...zoltar(), functionName: 'getUniverseTheoreticalSupplyAttoRep', args: [universe] })
@@ -263,8 +263,8 @@ export function createE2E(fixture: Fixture) {
 		capital,
 		settlement,
 		collateral,
-		book,
-		bookId,
+		settlementLedger,
+		settlementId,
 		bookQuestion,
 		bookTotals,
 		rep,

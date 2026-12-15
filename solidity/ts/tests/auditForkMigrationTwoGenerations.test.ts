@@ -49,13 +49,13 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		await fixture.mint(10n * unit, q2)
 		const collateral = await owner.readContract({ ...p, functionName: 'collateralToken' })
 		const engine = await owner.readContract({ ...p, functionName: 'settlement' })
-		const book = { abi: bookArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' }) }
+		const settlementLedger = { abi: bookArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' }) }
 		const coordinator = { abi: coordinatorArtifact.abi, address: await owner.readContract({ ...p, functionName: 'forkController' }) }
 		const forker = { abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker }
 		const cash = (holder: Address) => getERC20Balance(owner, collateral, holder)
-		const bookId = (universe: bigint) => owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [universe] })
-		const totals = async (universe: bigint) => owner.readContract({ ...book, functionName: 'totals', args: [await bookId(universe)] })
-		const question = async (universe: bigint, id: bigint) => owner.readContract({ ...book, functionName: 'question', args: [await bookId(universe), id] })
+		const settlementId = (universe: bigint) => owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [universe] })
+		const totals = async (universe: bigint) => owner.readContract({ ...settlementLedger, functionName: 'totals', args: [await settlementId(universe)] })
+		const question = async (universe: bigint, id: bigint) => owner.readContract({ ...settlementLedger, functionName: 'question', args: [await settlementId(universe), id] })
 		const source1 = fixture.poolFor(q1).questionLedger
 		const source2 = fixture.poolFor(q2).questionLedger
 		const shares1 = { abi: shareArtifact.abi, address: fixture.poolFor(q1).shareToken }

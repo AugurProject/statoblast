@@ -37,7 +37,7 @@ type QuestionLedgerMintCapacity = {
 	feeEndTimestamp?: bigint
 	lastFeeCheckpointNativeTime?: bigint
 	settlementCollateralAttoEth: bigint
-	feeEligibleUnderwritingLimitAttoEth: bigint
+	healthyUnderwritingLimitAttoEth: bigint
 	mintingCapacityAttoEth: bigint
 	shareTokenSupplyAttoShares: bigint
 	totalPoolHeldAttoRep: bigint

@@ -70,9 +70,9 @@ describe('audit: a holding fee does not restart in a fork child for a question u
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'sourceGame' })).toBe(parentGame)
 		// The inherited question has no finality time.
 		const engine = { abi: settlementArtifact.abi, address: await owner.readContract({ ...securityPool, functionName: 'settlement' }) }
-		const book = { abi: bookArtifact.abi, address: await owner.readContract({ ...engine, functionName: 'ledger' }) }
-		const bookId = await owner.readContract({ ...engine, functionName: 'bookIds', args: [child] })
-		const [question] = await owner.readContract({ ...book, functionName: 'question', args: [bookId, base.questionId] })
+		const settlementLedger = { abi: bookArtifact.abi, address: await owner.readContract({ ...engine, functionName: 'ledger' }) }
+		const settlementId = await owner.readContract({ ...engine, functionName: 'bookIds', args: [child] })
+		const [question] = await owner.readContract({ ...settlementLedger, functionName: 'question', args: [settlementId, base.questionId] })
 		expect(question.finalAfter).toBe(0n)
 		expect(question.feePrincipalCash).toBeGreaterThan(0n)
 		expect(await owner.readContract({ ...securityPool, functionName: 'annualFeeBps' })).toBeGreaterThan(0n)

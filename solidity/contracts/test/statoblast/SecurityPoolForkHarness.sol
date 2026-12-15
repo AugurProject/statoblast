@@ -141,12 +141,12 @@ contract SecurityPoolForkHarness {
 		capitalLedger[u].applySettlement(amount, capitalLedger[u].demandAttoEth());
 	}
 
-	function initialize(SecurityPoolSettlement engine, SecurityPoolSettlementBook book, SecurityPoolReporterLedger reporter, address coordinator) external {
+	function initialize(SecurityPoolSettlement engine, SecurityPoolSettlementBook settlementLedger, SecurityPoolReporterLedger reporter, address coordinator) external {
 		require(forkController == address(0), 'Already initialized');
 		settlement = engine;
 		reporters = reporter;
 		forkController = coordinator;
-		settlement.initialize(book, 0, uint48(block.timestamp));
+		settlement.initialize(settlementLedger, 0, uint48(block.timestamp));
 		reporters.initialize(0);
 		_createCapital(0);
 		ITestForkInitializer(coordinator).activateOrigin();
@@ -188,12 +188,11 @@ contract SecurityPoolForkHarness {
 		settlement.replaceFeeStream(address(pools[u][q]), rate, end, securityPoolTime(u));
 	}
 	/// @dev Settlement activation stub; tests enable accrual explicitly with `setQuestionFee`.
-	function activateFees(uint248) external {}
 	function checkpointCapitalFees(uint248 u) external returns (HoldingFeeCheckpoint memory result) {
 		require(msg.sender == address(capitalLedger[u]), 'Only capital');
-		uint64 book = settlement.bookIds(u);
-		if (book == 0) return result;
-		(, , , , bool isSealed, ) = settlement.ledger().totals(book);
+		uint64 settlementId = settlement.bookIds(u);
+		if (settlementId == 0) return result;
+		(, , , , bool isSealed, ) = settlement.ledger().totals(settlementId);
 		if (isSealed) return result;
 		result.active = true;
 		(result.earnedFees, result.demand) = settlement.checkpointUniverse(u, securityPoolTime(u));

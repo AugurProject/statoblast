@@ -143,11 +143,11 @@ const universeFees = async (ledger: Address, state: LedgerState, read: StateRead
 		])
 		const streams = address(rawStreams, 'feeStreams')
 		const settlement = address(rawSettlement, 'settlement')
-		const [purchaseVesting, resolutionVesting, rawBook, rawBookId] = await Promise.all([vesting(streams, purchaseSchedule), vesting(streams, resolutionSchedule), call(settlement, 'securityPoolSettlement', 'ledger'), call(settlement, 'securityPoolSettlement', 'bookIds', [state.universeId])])
-		const book = address(rawBook, 'settlement.ledger')
-		const bookId = quantity(rawBookId, 'bookIds')
+		const [purchaseVesting, resolutionVesting, rawSettlementLedger, rawSettlementId] = await Promise.all([vesting(streams, purchaseSchedule), vesting(streams, resolutionSchedule), call(settlement, 'securityPoolSettlement', 'ledger'), call(settlement, 'securityPoolSettlement', 'bookIds', [state.universeId])])
+		const settlementLedger = address(rawSettlementLedger, 'settlement.ledger')
+		const settlementId = quantity(rawSettlementId, 'bookIds')
 		// A universe without a registered book has id 0, which the book contract rejects.
-		const bookState = bookId === 0n ? undefined : tuple(await call(book, 'securityPoolSettlementBook', 'books', [bookId]), 14, 'books')
+		const bookState = settlementId === 0n ? undefined : tuple(await call(settlementLedger, 'securityPoolSettlementBook', 'books', [settlementId]), 14, 'books')
 		return {
 			fees: {
 				annualFeeBps: quantity(annualFeeBps, 'annualFeeBps').toString(),
@@ -161,8 +161,8 @@ const universeFees = async (ledger: Address, state: LedgerState, read: StateRead
 				resolutionVestingOutstandingAttoEth: resolutionVesting.outstandingAttoEth,
 				resolutionVestingReleasedThrough: resolutionVesting.releasedThrough,
 				resolutionVestingDurationSeconds: resolutionVesting.durationSeconds,
-				settlementBook: book.toLowerCase(),
-				bookId: bookId.toString(),
+				settlementBook: settlementLedger.toLowerCase(),
+				settlementId: settlementId.toString(),
 				...(bookState === undefined
 					? {}
 					: {

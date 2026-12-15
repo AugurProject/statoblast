@@ -70,14 +70,14 @@ describe("audit: a carried game's resumed curve keeps game, settlement book and 
 	const schedules = async (game: Address, universe: bigint) => {
 		const owner = fixture.owner()
 		const engine = await owner.readContract({ ...securityPool(), functionName: 'settlement' })
-		const book = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' })
-		const bookId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [universe] })
-		const [question, frozen] = await owner.readContract({ abi: bookArtifact.abi, address: book, functionName: 'question', args: [bookId, fixture.base.questionId] })
+		const settlementLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' })
+		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [universe] })
+		const [question, frozen] = await owner.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'question', args: [settlementId, fixture.base.questionId] })
 		const reporterLedger = await owner.readContract({ ...securityPool(), functionName: 'reporters' })
 		const [reporter, reporterFinal] = await owner.readContract({ abi: reporterArtifact.abi, address: reporterLedger, functionName: 'question', args: [universe, fixture.base.questionId] })
 		const gameEnd = await readGame(game, 'getEscalationGameEndDate')
 		const native = async (value: bigint | number) => (BigInt(value) === 0n ? 0n : owner.readContract({ ...(await forkCoordinatorOf(owner, securityPool().address)), functionName: 'nativeTimeForSecurityPoolTime', args: [universe, Number(value)] }))
-		const liveAt = (timestamp: number) => owner.readContract({ abi: bookArtifact.abi, address: book, functionName: 'hasLiveForkRecoveryRight', args: [bookId, fixture.base.questionId, timestamp] })
+		const liveAt = (timestamp: number) => owner.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'hasLiveForkRecoveryRight', args: [settlementId, fixture.base.questionId, timestamp] })
 		return { liveAt, deadline: Number(question.finalAfter), gameEnd, bookEnd: BigInt(await native(question.finalAfter)), reporterEnd: BigInt(await native(reporter.finalAfter)), frozen, reporterFinal, supply: question.outcomeSupplyAttoShares }
 	}
 

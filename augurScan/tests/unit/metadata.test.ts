@@ -61,8 +61,8 @@ describe('ABI metadata', () => {
 	})
 
 	test('formats settlement cash and shares with pool decimals while keeping whole claim units unscaled', () => {
-		const abi = parseAbi(['event SettlementRedeemed(uint64 indexed bookId,uint256 indexed questionId,uint256 outcomeShares,uint256 wholeUnits,uint256 rawCash)'])
-		const topics = requireTopics(encodeEventTopics({ abi, eventName: 'SettlementRedeemed', args: { bookId: 1n, questionId: 42n } }))
+		const abi = parseAbi(['event SettlementRedeemed(uint64 indexed settlementId,uint256 indexed questionId,uint256 outcomeShares,uint256 wholeUnits,uint256 rawCash)'])
+		const topics = requireTopics(encodeEventTopics({ abi, eventName: 'SettlementRedeemed', args: { settlementId: 1n, questionId: 42n } }))
 		const data = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [2_500_000n, 123n, 1_500_001n])
 		const context = { nativeSymbol: 'ETH', collateral: { symbol: 'USDC', decimals: 6 } }
 		const decoded = decodeLogRecord('securityPoolSettlementBook', topics, data, new Map(), new Map(), account, new Map(), context)

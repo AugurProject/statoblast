@@ -200,7 +200,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		expect(isFixed).toBe(true)
 		expect(fixedOutcome).toBe(BigInt(YES))
 		expect((await e2e.ledgerQuestion(yes, q))[0].finalAfter).toBe(0n)
-		expect(await e2e.bookId(yes)).toBe(0n)
+		expect(await e2e.settlementId(yes)).toBe(0n)
 		// Canonical ledgers cannot exist before activation, but getQuestionOutcome accepts any pool.
 		// One contract answers as an operational pool without a game and as its own factory.
 		const spoof: Address = '0x5e1f00000000000000000000000000000000f0c1'

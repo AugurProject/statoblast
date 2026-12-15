@@ -3,7 +3,7 @@ import { liquidityHoldingFeeBlocker, sellHoldingFeeBlocker } from '../../protoco
 import { liveMarketFixture } from '../support/liveMarketFixture.js'
 
 const unit = 10n ** 18n
-const accountingWithoutStream = { settlementCollateralAttoEth: unit, totalUnderwritingLimitAttoEth: unit, feeEligibleUnderwritingLimitAttoEth: unit, lastFeeCheckpointNativeTime: 1n }
+const accountingWithoutStream = { settlementCollateralAttoEth: unit, totalUnderwritingLimitAttoEth: unit, healthyUnderwritingLimitAttoEth: unit, lastFeeCheckpointNativeTime: 1n }
 const accounting = { ...accountingWithoutStream, linearFee: { rateAttoEthPerSecond: unit / 10n, endTime: 2n } }
 const market = liveMarketFixture({ valuation: { timestamp: 1n, feeEndTime: 2n, projectedCollateralAttoEth: (unit * 9n) / 10n, feeAccounting: accounting } })
 
@@ -26,7 +26,7 @@ test('uses the simulated deposit mix instead of cached reserves and covers its d
 		...market,
 		shareTokenSupplyAttoShares: 3n,
 		settlementCollateralAttoEth: 3n,
-		valuation: { timestamp: 1n, feeEndTime: 2n, projectedCollateralAttoEth: 2n, feeAccounting: { ...accounting, settlementCollateralAttoEth: 3n, totalUnderwritingLimitAttoEth: 3n, feeEligibleUnderwritingLimitAttoEth: 3n, linearFee: { rateAttoEthPerSecond: 1n, endTime: 2n } } },
+		valuation: { timestamp: 1n, feeEndTime: 2n, projectedCollateralAttoEth: 2n, feeAccounting: { ...accounting, settlementCollateralAttoEth: 3n, totalUnderwritingLimitAttoEth: 3n, healthyUnderwritingLimitAttoEth: 3n, linearFee: { rateAttoEthPerSecond: 1n, endTime: 2n } } },
 	}
 	expect(liquidityHoldingFeeBlocker(small, 3n, 1n, 20n, 2n, { completeSetShares: 3n, yesUsed: 1n, noUsed: 3n })).toContain('Holding fees')
 })

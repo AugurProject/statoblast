@@ -24,7 +24,7 @@ QuestionLedger.redeemCompleteSet
    └─ [Accrue] → credit capital → [refresh stream or finalize] → sync demand
 ```
 
-1. Capital checkpoints the **old** underwriting weights, which determine how eligible [commitments](../../../../docs/reference/glossary.html#underwriting-commitment) share fee income. Settlement’s `_checkpointBook` collects fee escrow into the [universe](../../../../docs/reference/glossary.html#universe)’s deferred debt under the custody lock. After unlocking, settlement passes the result to capital. Capital credits fees before reducing demand. After expiry the last accepted conservative price continues to determine fee eligibility. A sealed book returns an inactive result and leaves demand alone.
+1. Capital checkpoints the **old** underwriting weights, which determine how outstanding [commitments](../../../../docs/reference/glossary.html#underwriting-commitment) share fee income. Settlement’s `_checkpointBook` collects fee escrow into the [universe](../../../../docs/reference/glossary.html#universe)’s deferred debt under the custody lock. After unlocking, settlement passes the result to capital. Capital credits fees before reducing demand. A sealed book returns an inactive result and leaves demand alone.
 2. The first call freezes a mature claim only when the book is fully funded. Both redemption paths then burn shares without a receiver hook. The winning-outcome lookup is read-only. This lets settlement reuse the pre-burn checkpoint until payment.
 3. Under the custody lock, `_redeem` calls the book, records a snapshot and sends collateral. The book charges any remaining eligible interval, identifies the paying basket below and reduces the question's supply, principal and rate. A failed transfer reverts the entire transaction, including the original burn.
 4. Outside the custody lock, settlement credits any fees from this step and synchronizes demand even if the credit is zero. The ledger receives the remaining supply and question cash.
@@ -90,7 +90,7 @@ Follow `sealUniverse`, `createChildUniverse` and `withdrawForkRecoveryCash` in s
 
 ## Trace a capital change
 
-Start at [CapitalLedger](capital/SecurityPoolCapitalLedger.sol). For a position change, identify the last checkpoint before any change in eligible commitment. The old weights receive holding income before purchase and resolution streams vest. Unassigned earnings enter `pendingBurnCash`. A later entrant cannot claim them.
+Start at [CapitalLedger](capital/SecurityPoolCapitalLedger.sol). For a position change, identify the last checkpoint before any change in outstanding commitment. Capital credits holding income and vested purchase and resolution fees in proportion to commitment, regardless of price or vault health. Only income earned with zero total commitment enters `pendingBurnCash`. A later entrant cannot claim them.
 
 | Boundary | Caller and permitted effect |
 | --- | --- |

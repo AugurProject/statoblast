@@ -49,7 +49,7 @@ function createSelectedPool(overrides: Partial<ListedQuestionLedger> = {}): List
 	const selectedPool: ListedQuestionLedger = {
 		securityPoolAddress: zeroAddress,
 		settlementCollateralAttoEth: 0n,
-		feeEligibleUnderwritingLimitAttoEth: overrides.totalUnderwritingLimitAttoEth ?? 5n * 10n ** 18n,
+		healthyUnderwritingLimitAttoEth: overrides.totalUnderwritingLimitAttoEth ?? 5n * 10n ** 18n,
 		marketDetails: createMarketDetails(),
 		questionOutcome: 'none',
 		questionId: '0x01',
@@ -535,13 +535,13 @@ void describe('TradingSection', () => {
 		expect(form.getByRole('button', { name: 'Mint complete sets' })).not.toBeNull()
 	})
 
-	void test('shows the minting disabled reason when total underwriting commitments remain unclaimed and none is fee eligible', async () => {
+	void test('shows the minting disabled reason when outstanding underwriting exists but none is healthy', async () => {
 		const renderedComponent = await renderIntoDocument(
 			<TradingSection
 				{...createTradingSectionProps({
 					selectedPool: createSelectedPool({
 						settlementCollateralAttoEth: 0n,
-						feeEligibleUnderwritingLimitAttoEth: 0n,
+						healthyUnderwritingLimitAttoEth: 0n,
 						totalPoolHeldAttoRep: 20n * 10n ** 18n,
 						totalUnderwritingLimitAttoEth: 0n,
 						universeHasForked: false,
@@ -611,7 +611,7 @@ void describe('TradingSection', () => {
 	})
 
 	void test('shows zero mint capacity without waiting for an unavailable price', async () => {
-		const rendered = await renderIntoDocument(<TradingSection {...createTradingSectionProps({ selectedPool: createSelectedPool({ totalUnderwritingLimitAttoEth: 0n, feeEligibleUnderwritingLimitAttoEth: 0n }) })} />)
+		const rendered = await renderIntoDocument(<TradingSection {...createTradingSectionProps({ selectedPool: createSelectedPool({ totalUnderwritingLimitAttoEth: 0n, healthyUnderwritingLimitAttoEth: 0n }) })} />)
 		cleanupRenderedComponent = rendered.cleanup
 		expect(document.body.textContent).toContain('No mint capacity remaining.')
 		expect(document.body.textContent).not.toContain('Loading mint capacity…')

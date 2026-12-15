@@ -87,7 +87,7 @@ export const liveCopy = {
 	outcome,
 	securityMultiplier: 'Security multiplier',
 	initialReportPriorityFee,
-	commitmentLimits: 'Total / fee-eligible commitment limit',
+	commitmentLimits: 'Total / healthy commitment limit',
 	mintingCapacity: 'Minting capacity',
 	unknownDiscovery,
 	loadingQuestionLedgerDetails: 'Loading question details…',

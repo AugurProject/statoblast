@@ -102,7 +102,6 @@ contract CapitalLedgerHarness {
 		return HoldingFeeCheckpoint(false, 0, 0);
 	}
 	/// @dev Settlement activation stub: this harness has no fee book.
-	function activateFees(uint248) external {}
 	function priceFeed(uint248) external view returns (address) {
 		return address(this);
 	}
