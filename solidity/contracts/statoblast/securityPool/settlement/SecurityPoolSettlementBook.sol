@@ -87,7 +87,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		state = SettlementMath.cashView(weights, scaledNetCash, totalWeight);
 	}
 
-	/// @dev INV-04: target allocation is at most (SettlementMath.LIMIT - 1) * UNIT_SCALE.
+	/// @dev I-MIN-CASH: target allocation is at most (SettlementMath.LIMIT - 1) * UNIT_SCALE.
 	/// Targets start at 1:1 or snapshot funded cash/units. Underfunded forks inherit them.
 	/// Funded mints round units down and cap cash; all other unit changes decrease units.
 	/// Fee remainders stay below UNIT_SCALE, so the helper's scaled intermediate fits.

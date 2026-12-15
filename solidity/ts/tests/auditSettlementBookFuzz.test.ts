@@ -253,7 +253,7 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 			if (principal >= UNIT_BOUND) return reject('principal precision bound')
 			if (book.units + added >= UNIT_BOUND || book.cash + op.cash >= UNIT_BOUND) return reject('precision bound')
 			const dust = book.units === 0n ? 0n : op.cash * UNIT_SCALE - ceilDiv(credited * netCash(book), book.units)
-			// INV-66: the mint raises the question's units per share by under one scaled unit.
+			// I-SHARE-ROUNDING: the mint raises the question's units per share by under one scaled unit.
 			if ((state.units + credited) * state.supply - state.units * (state.supply + shares) >= (state.supply === 0n ? 1n : state.supply)) throw new Error('MODEL: mint raised units per share')
 			state.units += credited
 			state.supply += shares

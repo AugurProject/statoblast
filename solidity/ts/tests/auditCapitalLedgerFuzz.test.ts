@@ -1008,7 +1008,7 @@ const principalOf = (a: Snapshot, o: number) => a.collaterals[o]?.[0] ?? 0n
 const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: number, result: TakeoverResult | undefined, unmaterialized: (o: number) => boolean, queueOrder: ReadonlyMap<bigint, bigint>, claimed: { owner: number; principal: bigint; cohortId: bigint } | undefined) => {
 	const issues: string[] = []
 	if (op.c === 'beginImport' || op.c === 'installRepairAuction' || op.c === 'setBid' || op.c === 'importChoice' || op.c === 'finishImport') return issues
-	// INV-10 permits a winning-bid merge to make the combined position distressed.
+	// I-DISTRESS-AGE permits a winning-bid merge to make the combined position distressed.
 	// Demand is unchanged; only the bidder and auction cohort explain the backing delta.
 	if (claimed !== undefined) {
 		if (after.demand !== before.demand) issues.push(`SOLVENCY.claimDemand: ${op.c} changed demand`)

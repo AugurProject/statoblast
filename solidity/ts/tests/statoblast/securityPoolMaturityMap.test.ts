@@ -59,7 +59,7 @@ describe('Statoblast maturity index', () => {
 		expect(await prefix(3n, maximumTime)).toEqual([0n, 5n])
 	})
 
-	test('INV-42 nonzero deltas at the zero sentinel preserve every query and historical root', async () => {
+	test('I-MATURITY-ORDER nonzero deltas at the zero sentinel preserve every query and historical root', async () => {
 		await add(0n, 5, 100n, 77n)
 		await add(1n, 9, 30n, 10n)
 		await add(2n, 0, 12n, 34n)
