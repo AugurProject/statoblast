@@ -2,7 +2,7 @@ import type { Configuration } from '#config/configuration'
 import { openOracleArbitrageExecutorAbi } from '#contracts/abi'
 import type { Pool, ReadClient, WriteClient } from '#core/operator-types'
 import { expectedWithdrawalToken2, hasTrackedReportPosition, hedgedProfitBeforeGasToken1 } from '#core/position-accounting'
-import { plannedGasPriceAttoEth, positionRiskLimitMismatch, projectedLifecycleGasReserveAttoWeth } from '#core/safety-controls'
+import { independentSettlementMismatch, lifecycleProfitReserveAttoWeth, plannedGasPriceAttoEth, positionRiskLimitMismatch, projectedLifecycleGasReserveAttoWeth } from '#core/safety-controls'
 import {
 	calculateFee,
 	chargesFees,
@@ -14,7 +14,6 @@ import {
 	evaluateSellRep,
 	executorFunding,
 	executableDexPriceRepPerEth,
-	fundedCapitalAtRiskAttoWeth,
 	hasFreshSubmissionWindow,
 	hedgeReferenceToken1,
 	hedgeWethLimitAttoEth,
@@ -50,7 +49,7 @@ import { confirmedGasExpenditures, currentBlockNumberWithQuorum, dateFromBlockTi
 import { prepareSignedTransaction, simulateSignedBundleEveryRelay, SubmissionFailure, submitConfiguredSignedBundle, type SubmissionTargetResult } from '#execution/transaction-submission'
 import { receiptGasCost, submitContractTransaction, trackedActivity, waitForTrackedTransaction, type TrackTransaction } from '#execution/transaction-tracker'
 import { formatTokenAmount } from '#monitoring/market-monitor'
-import { executionReadQuorum, safetyAdjustedQuote } from '#monitoring/opportunity-evaluation'
+import { disputeCapitalAtRisk, executionReadQuorum, safetyAdjustedQuote } from '#monitoring/opportunity-evaluation'
 import { decimalSignedEth, decimalWeth } from '#state/operator-state'
 import type { PositionRecord } from '#state/position-store'
 import { formatPositionCollateralAmount, type PositionCollateral } from '#state/position-collateral'
@@ -102,6 +101,8 @@ export async function executeDispute(
 	if (router === undefined) throw new Error('Execution requires an authenticated Uniswap router')
 	if (hedgePool === zeroAddress) throw new Error('Execution requires a discovered or configured Uniswap pool')
 	const game = report.game
+	const settlementMismatch = independentSettlementMismatch(game.callbackGasLimit, config.operatorSettings.runtime.allowIndependentSettlement)
+	if (settlementMismatch !== undefined) throw new Error(settlementMismatch)
 	if (hasTrackedReportPosition(positions, account.address, report.helper.reportId)) throw new Error('Report already has a tracked position; recover it before another entry')
 	const wethCollateral = game.token1.toLowerCase() === config.network.weth.toLowerCase()
 	if (!wethCollateral && collateralMetadata === undefined) throw new Error('Non-WETH collateral execution requires collateral token metadata')
@@ -127,13 +128,14 @@ export async function executeDispute(
 		gasPrice,
 		submissionMode: config.submission.mode,
 	})
+	const profitReserve = lifecycleProfitReserveAttoWeth(game.callbackGasLimit, gasPrice, game.settlerRewardAttoEth, config.riskLimits.lifecycleGasReserveAttoWeth)
 	const entryGasCostAttoWeth = gasPrice * 1_200_000n
 	const newAmount2 = executionSnapshot.replacementAmount2
 	const tokenToSwap = deriveTokenToSwap(game, newAmount1, newAmount2)
 	const refreshedQuote = selectBestExecution(
 		[
-			safetyAdjustedQuote(evaluateSellRep(game, executionSnapshot.sellHedgeQuote, 0n, executionSnapshot.valuation), entryGasCostAttoWeth, lifecycleGasReserveAttoWeth, config),
-			safetyAdjustedQuote(evaluateBuyRep(game, executionSnapshot.buyHedgeQuote, 0n, executionSnapshot.valuation), entryGasCostAttoWeth, lifecycleGasReserveAttoWeth, config),
+			...(executionSnapshot.sellHedgeQuote === undefined ? [] : [safetyAdjustedQuote(evaluateSellRep(game, executionSnapshot.sellHedgeQuote, 0n, executionSnapshot.valuation, executionSnapshot.sellAmount), entryGasCostAttoWeth, profitReserve, config)]),
+			...(executionSnapshot.buyHedgeQuote === undefined ? [] : [safetyAdjustedQuote(evaluateBuyRep(game, executionSnapshot.buyHedgeQuote, 0n, executionSnapshot.valuation), entryGasCostAttoWeth, profitReserve, config)]),
 		].filter(candidate => candidate.tokenToSwap.toLowerCase() === tokenToSwap.toLowerCase()),
 		candidate => candidate.netProfitAttoWeth,
 	)
@@ -161,7 +163,7 @@ export async function executeDispute(
 	if (tokenToSwap.toLowerCase() !== refreshedQuote.tokenToSwap.toLowerCase()) throw new Error('Final replacement ratio does not derive the selected arbitrage direction')
 	const hedgeLimitQuote = hedgeReferenceToken1(refreshedQuote)
 	const hedgeLimit = hedgeWethLimitAttoEth(refreshedQuote.direction, hedgeLimitQuote, config.maxHedgeSlippageBps)
-	const funding = executorFunding(game, newAmount1, newAmount2, refreshedQuote.direction === 'buy-rep' ? hedgeLimit : 0n)
+	const funding = executorFunding(game, newAmount1, newAmount2, refreshedQuote.direction === 'buy-rep' ? hedgeLimit : 0n, refreshedQuote.partialSell)
 	const collateral: PositionCollateral | undefined =
 		collateralMetadata === undefined || wethCollateral ? undefined : { decimals: collateralMetadata.decimals, symbol: collateralMetadata.symbol, token: game.token1, valuationAttoWeth: executionSnapshot.valuation.attoWeth.toString(), valuationUnits: executionSnapshot.valuation.units.toString() }
 	const collateralPosition = { collateral }
@@ -201,6 +203,7 @@ export async function executeDispute(
 		},
 		hedgePool,
 		hedgeWethLimitAttoEth: hedgeLimit,
+		partialSell: refreshedQuote.partialSell ?? false,
 		newAmount1,
 		newAmount2,
 		openOracle: config.openOracle,
@@ -230,7 +233,7 @@ export async function executeDispute(
 		to: executor,
 	})
 	const signedTransactions = [{ kind: 'dispute' as const, signed: executionSigned, token: undefined, tokenSymbol: undefined }]
-	const capitalAtRiskAttoWeth = fundedCapitalAtRiskAttoWeth(funding, refreshedQuote.hedgeAmountAttoRep, hedgeLimitQuote, hedgeLimit, refreshedQuote.valuation)
+	const capitalAtRiskAttoWeth = disputeCapitalAtRisk(funding, refreshedQuote, hedgeLimit, newAmount1, config.maxPriceImpactBps ?? 100n, config.maxHedgeSlippageBps)
 	let stagedPosition = {
 		account: account.address,
 		actualEntryGasCostEth: '0',
@@ -407,7 +410,7 @@ export async function executeDispute(
 			},
 		)
 		const totalGasUsed = relaySimulations.successful.reduce((maximum, result) => (result.simulation.totalGasUsed > maximum ? result.simulation.totalGasUsed : maximum), 0n)
-		const simulatedQuote = safetyAdjustedQuote(refreshedQuote, totalGasUsed * gasPrice, lifecycleGasReserveAttoWeth, config)
+		const simulatedQuote = safetyAdjustedQuote(refreshedQuote, totalGasUsed * gasPrice, profitReserve, config)
 		const simulatedNetProfit = simulatedQuote.netProfitAttoWeth
 		if (!meetsProfitThreshold(simulatedQuote, config.minimumProfitAttoWeth, config.minimumProfitBps)) {
 			const error = new Error('Simulated bundle no longer meets the profit threshold')

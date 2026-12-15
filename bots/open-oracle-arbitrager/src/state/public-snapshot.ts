@@ -92,6 +92,7 @@ export function publicOperatorSnapshot(snapshot: OperatorSnapshot): PublicOperat
 			totalEthWeth: snapshot.gameCapital.totalEthWeth,
 			weth: snapshot.gameCapital.weth,
 		},
+		overdueSettlementReports: snapshot.overdueSettlementReports,
 		marketAvailability: snapshot.marketAvailability,
 		lastError: publicLastError(snapshot),
 		lastPollAt: snapshot.lastPollAt,

@@ -124,6 +124,7 @@ describe('funded execution orchestration', () => {
 				tokenSymbol: 'REP',
 			},
 			hedgePool: address,
+			partialSell: true,
 			hedgeWethLimitAttoEth: 13n,
 			newAmount1: 17n,
 			newAmount2: 19n,
@@ -169,6 +170,7 @@ describe('funded execution orchestration', () => {
 		const decodedRequest = decoded.args[0]
 		expect(plan.sell.poolKey.fee).toBe(selectedV4Fee)
 		expect(plan.buy.poolKey.fee).toBe(selectedV4Fee)
+		expect(decodedRequest.partialSell).toBeTrue()
 		expect(decodedRequest.poolFee).toBe(BigInt(selectedV4Fee))
 		expect(decodedRequest.venue).toBe(2n)
 		expect(payload.executionIntent.poolFee).not.toBe(v3AnchorFee)

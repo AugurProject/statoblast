@@ -23,6 +23,7 @@ export function buildHedgeExecutionPayload(parameters: {
 	expectedParentBlockHash: Hex
 	executionIntent: Omit<ExecutionIntent, 'pool' | 'poolFee'>
 	hedgePool: Address
+	partialSell: boolean
 	hedgeWethLimitAttoEth: bigint
 	newAmount1: bigint
 	newAmount2: bigint
@@ -42,6 +43,7 @@ export function buildHedgeExecutionPayload(parameters: {
 		hedgeRequest: {
 			expectedParentBlockHash: parameters.expectedParentBlockHash,
 			hedgeWethLimitAttoEth: parameters.hedgeWethLimitAttoEth,
+			partialSell: parameters.partialSell,
 			newAmount1: parameters.newAmount1,
 			newAmount2: parameters.newAmount2,
 			openOracle: parameters.openOracle,

@@ -1,6 +1,7 @@
 import type { Configuration } from '#config/configuration'
 import { openOracleArbitrageExecutorAbi } from '#contracts/abi'
 import type { ReadClient, WriteClient } from '#core/operator-types'
+import { requiresIndependentSettlement, SETTLEMENT_AND_WITHDRAWAL_GAS } from '#core/safety-controls'
 import { classifyPositionReport, replacementCredit } from '#core/position-accounting'
 import {
 	attemptHasFinality,
@@ -47,6 +48,7 @@ export async function processPositionLifecycle(
 	persistPosition: (position: PositionRecord) => Promise<void>,
 	track: TrackTransaction,
 	isPaused: () => boolean = () => false,
+	onSettlementStatus?: (overdue: boolean) => void,
 ) {
 	const account = wallet.account
 	const executor = config.executor
@@ -134,10 +136,12 @@ export async function processPositionLifecycle(
 	}
 	const currentReporter = reportStatus === 'current'
 	const currentTime = (game.flags & OPEN_ORACLE_FLAG_TIME_TYPE) === 0n ? blockNumber : storedSnapshot.blockTimestamp
-	const settlementEligible = currentReporter && game.settlementTimestamp === 0n && currentTime >= game.reportTimestamp + game.settlementTime
-	if (currentReporter && game.settlementTimestamp === 0n && !settlementEligible) {
-		return 'waiting' as const
-	}
+	const unsettled = currentReporter && game.settlementTimestamp === 0n
+	const due = currentTime >= game.reportTimestamp + game.settlementTime
+	const external = requiresIndependentSettlement(game.callbackGasLimit)
+	// Publish the confirmed status before withdrawal, which can fail independently of settlement.
+	onSettlementStatus?.(unsettled && due && external)
+	if (unsettled && (!due || external)) return 'waiting' as const
 	const tokenDecimals = tokenDecimalsFromSnapshot(balancesBefore, activePosition.reportId)
 	const expectedToken1 = parsePositionCollateralAmount(activePosition, activePosition.lockedWeth)
 	const expectedToken = parseUnits(activePosition.lockedToken, tokenDecimals)
@@ -242,7 +246,7 @@ export async function processPositionLifecycle(
 					getOpenOracleHelperTuple(report.helper),
 				],
 			}),
-			gas: BigInt(game.callbackGasLimit) + 900_000n,
+			gas: SETTLEMENT_AND_WITHDRAWAL_GAS + (willSettle ? game.callbackGasLimit : 0n),
 			kind: 'settle',
 			to: executor,
 		}
