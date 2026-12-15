@@ -64,10 +64,10 @@ const settlementClaim = (value: unknown): SettledTradingClaim | undefined => {
 	const amount = (key: string) => optionalBigint(value[key])
 	const supply = amount('supply')
 	const questionUnits = amount('questionUnits')
-	const bookUnits = amount('bookUnits')
-	const bookCash = amount('bookCash')
-	if (supply === undefined || supply < 0n || questionUnits === undefined || questionUnits < 0n || bookUnits === undefined || bookUnits < 0n || bookCash === undefined || bookCash < 0n) return undefined
-	return { outcome, supply, questionUnits, bookUnits, bookCash }
+	const collateralUnits = amount('collateralUnits')
+	const collateralCash = amount('collateralCash')
+	if (supply === undefined || supply < 0n || questionUnits === undefined || questionUnits < 0n || collateralUnits === undefined || collateralUnits < 0n || collateralCash === undefined || collateralCash < 0n) return undefined
+	return { outcome, supply, questionUnits, collateralUnits, collateralCash }
 }
 
 const holdingsValuation = (holdings: TradingHoldings, exitOpen: boolean, redeemCompleteSets: boolean, market: TradingMarketState, claim: SettledTradingClaim | undefined) => {

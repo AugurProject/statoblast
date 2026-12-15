@@ -4,7 +4,7 @@ import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
 } from '../types/contractArtifact'
@@ -49,8 +49,8 @@ describe('audit: a higher closing price no longer cancels the collateral repair 
 		// The branch is fully repaired.
 		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
 		const collateralLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
-		const collateralLedgerId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [context.child] })
-		const totals = await context.owner.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralLedgerId] })
+		const collateralStateId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
+		const totals = await context.owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralStateId] })
 		expect(totals[0]).toBe(10n * unit)
 		expect(totals[1]).toBe(10n * unit)
 	})

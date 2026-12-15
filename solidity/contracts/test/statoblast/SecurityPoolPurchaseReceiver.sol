@@ -34,7 +34,7 @@ contract SecurityPoolPurchaseReceiver is IERC1155Receiver {
 		QuestionLedger pool = QuestionLedger(payable(operator));
 		SecurityPoolSettlement settlement = pool.securityPool().settlement();
 		QuestionSnapshot memory snapshot = settlement.snapshotQuestion(operator);
-		(uint256 activeCash, , , , , ) = settlement.collateralLedger().totals(settlement.collateralLedgerIds(pool.universeId()));
+		(uint256 activeCash, , , , , ) = settlement.collateralLedger().totals(settlement.collateralStateIds(pool.universeId()));
 		require(pool.shareTokenSupplyAttoShares() == snapshot.outcomeSupplyAttoShares, 'Purchase supply incomplete');
 		require(pool.settlementCollateralAttoEth() == snapshot.questionCash, 'Purchase collateral incomplete');
 		require(pool.lastSettlementSecurityPoolTime() == snapshot.poolTime, 'Purchase timestamp incomplete');

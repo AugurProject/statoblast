@@ -11,7 +11,7 @@ import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 	statoblast_openOracle_OpenOracle_OpenOracle as oracleArtifact,
 } from '../../types/contractArtifact'
@@ -666,7 +666,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		await fixture.refreshPrice(fixture.base.questionId, unit + 127n)
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
 		const collateralLedger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
-		const collateralLedgerId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [universe] })
+		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [universe] })
 		const now = (await owner.getBlock()).timestamp
 		const root = createWriteClient(mock, BigInt(fixture.securityPool))
 		// Privileged setup creates a funded imported state through production APIs.
@@ -696,7 +696,7 @@ describe('Statoblast: central capital shared price feed', () => {
 			backing += rep
 		}
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(universe), functionName: 'transfer', args: [fixture.capitalLedger, backing] }))
-		const bookAuthority = createWriteClient(mock, BigInt(settlement))
+		const collateralLedgerAuthority = createWriteClient(mock, BigInt(settlement))
 		await mock.impersonateAccount(settlement)
 		await mock.setBalance(settlement, unit)
 		for (let i = 0; i < 128; i++) {
@@ -709,11 +709,13 @@ describe('Statoblast: central capital shared price feed', () => {
 			await writeContractAndWait(root, () => root.writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'registerQuestion', args: [pool, universe, questionId] }))
 			// Services funds custody before minting; the authority mirrors that order here.
 			await writeContractAndWait(root, () => root.writeContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'transfer', args: [settlement, unit] }))
-			await writeContractAndWait(bookAuthority, () => bookAuthority.writeContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'mint', args: [collateralLedgerId, questionId, unit, now] }))
+			await writeContractAndWait(collateralLedgerAuthority, () => collateralLedgerAuthority.writeContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'mint', args: [collateralStateId, questionId, unit, now] }))
 			if (i % 3 === 0) {
-				await writeContractAndWait(bookAuthority, () => bookAuthority.writeContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'scheduleFinality', args: [collateralLedgerId, questionId, now + 500n + (1n << BigInt(i % 47)), now, 0n] }))
+				await writeContractAndWait(collateralLedgerAuthority, () => collateralLedgerAuthority.writeContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'scheduleFinality', args: [collateralStateId, questionId, now + 500n + (1n << BigInt(i % 47)), now, 0n] }))
 			} else {
-				await writeContractAndWait(bookAuthority, () => bookAuthority.writeContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'replaceFeeStream', args: [collateralLedgerId, questionId, (1_000n + BigInt(i)) * 1_000_000_000n, now + 500n + (1n << BigInt(i % 47)), now] }))
+				await writeContractAndWait(collateralLedgerAuthority, () =>
+					collateralLedgerAuthority.writeContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'replaceFeeStream', args: [collateralStateId, questionId, (1_000n + BigInt(i)) * 1_000_000_000n, now + 500n + (1n << BigInt(i % 47)), now] }),
+				)
 			}
 		}
 		await writeContractAndWait(root, () => root.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'finishForkImport', args: [128n * unit] }))
@@ -735,7 +737,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		const servicesClient = createWriteClient(mock, BigInt(services))
 		await writeContractAndWait(servicesClient, () => servicesClient.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'fundVestedFees', args: [unit], value: 0n }))
 		expect((await owner.readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'totals' }))[1]).toBe(768n * unit)
-		expect((await owner.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralLedgerId] }))[0]).toBeGreaterThan(0n)
+		expect((await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralStateId] }))[0]).toBeGreaterThan(0n)
 		// A sparse new expiry previously forced expensive cold expiry-tree writes.
 		// The append-only schedule must preserve cheap shared recovery at this boundary.
 		const sparseExpiry = (1n << 24n) + 1n
@@ -760,7 +762,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		const claimHash = await writeContractAndWait(owner, () => owner.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'claimEarnings', args: [owner.account.address] }))
 		const taggedOwnerClaimGas = (await owner.waitForTransactionReceipt({ hash: claimHash })).gasUsed
 		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ composedOracleSettlementGas: receipt.gasUsed, callbackGasBudget: budget, positionSetupGas, resumeGas, taggedOwnerClaimGas })
-		// This full claim also checkpoints the live settlement book and fee clocks.
+		// This full claim also checkpoints the live collateral ledger and fee clocks.
 		// Each owner has one position, irrespective of the global owner and question count.
 		expect(taggedOwnerClaimGas).toBeLessThan(1_600_000n)
 	})

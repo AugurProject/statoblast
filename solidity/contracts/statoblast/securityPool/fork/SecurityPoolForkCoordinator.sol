@@ -429,7 +429,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	function _allocateBranchInventory(uint248 child, Branch storage branch, Fork storage fork, uint256 inventoryAttoRep) private {
 		if (inventoryAttoRep == 0) return;
 		SecurityPoolSettlement settlement = securityPool().settlement();
-		uint256 targetCash = settlement.collateralLedger().requiredForkCash(settlement.collateralLedgerIds(branch.parent));
+		uint256 targetCash = settlement.collateralLedger().requiredForkCash(settlement.collateralStateIds(branch.parent));
 		uint256 collateralShortfall = targetCash - branch.parentCash;
 		if (fork.units == 0 || collateralShortfall < securityPool().minimumCommitmentAttoEth()) {
 			zoltar().burnRep(child, inventoryAttoRep);
@@ -545,7 +545,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		_afterChoice(source);
 		SecurityPoolSettlement settlement = securityPool().settlement();
 		_fundRecoveryIfNeeded(source, settlement);
-		(uint256 supply, uint256 units) = settlement.collateralLedger().forkRecoveryTerms(settlement.collateralLedgerIds(source), questionId, 0);
+		(uint256 supply, uint256 units) = settlement.collateralLedger().forkRecoveryTerms(settlement.collateralStateIds(source), questionId, 0);
 		require(supply != 0, 'No live source recovery right');
 		IQuestionLedger questionLedger = securityPool().getQuestionLedger(questionId, source);
 		ISecurityPoolRecoveryShares(address(questionLedger.shareToken())).consumeSecurityPoolRecoveryCompleteSets(source, msg.sender, shares);

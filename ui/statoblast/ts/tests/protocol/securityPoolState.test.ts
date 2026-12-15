@@ -43,9 +43,9 @@ test('cash funding is read from the ledger predicate independently of its intern
 		},
 		multicall: async request =>
 			request.contracts.map(call => {
-				if (call.functionName !== 'books') return centralSecurityPoolRead(call.functionName, 'active')
-				const state = centralSecurityPoolRead('books', 'active')
-				if (!Array.isArray(state)) throw new Error('Missing book fixture')
+				if (call.functionName !== 'collateralStates') return centralSecurityPoolRead(call.functionName, 'active')
+				const state = centralSecurityPoolRead('collateralStates', 'active')
+				if (!Array.isArray(state)) throw new Error('Missing collateralLedger fixture')
 				const indexed = [...state]
 				indexed[0] = 1n
 				indexed[1] = 10n ** 30n

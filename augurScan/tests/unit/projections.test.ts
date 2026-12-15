@@ -361,13 +361,13 @@ describe('state projections', () => {
 		const emitter = pool.toLowerCase()
 		const game = vault.toLowerCase()
 		const cases = [
-			['BookCreated', { collateralLedgerId: '2', sourceBookId: '1', rawCash: atomic(5n), wholeUnits: '5' }, 'risk', 'settlement-book', `${emitter}:2`],
-			['SettlementMinted', { collateralLedgerId: '1', questionId: '42', rawCash: atomic(5n), outcomeShares: '5' }, 'risk', 'settlement-book', `${emitter}:1`],
-			['SettlementRedeemed', { collateralLedgerId: '1', questionId: '42', outcomeShares: '5', wholeUnits: '5', rawCash: atomic(5n) }, 'risk', 'settlement-book', `${emitter}:1`],
-			['FinalityScheduled', { collateralLedgerId: '1', questionId: '42', finalAfter: '100' }, 'risk', 'settlement-book', `${emitter}:1`],
-			['FinalClaimsFrozen', { collateralLedgerId: '1', frozenBookId: '1', securityPoolTimestamp: '100', wholeUnits: '5', rawCash: atomic(5n) }, 'risk', 'settlement-book', `${emitter}:1`],
-			['FeeStreamReplaced', { collateralLedgerId: '1', questionId: '42', claimUnitsPerSecond: atomic(3n), end: '200' }, 'risk', 'settlement-book', `${emitter}:1`],
-			['AggregateFeesAccrued', { collateralLedgerId: '1', securityPoolTimestamp: '150', rawCash: atomic(9n) }, 'risk', 'settlement-book', `${emitter}:1`],
+			['CollateralStateCreated', { collateralStateId: '2', sourceStateId: '1', rawCash: atomic(5n), wholeUnits: '5' }, 'risk', 'collateral-state', `${emitter}:2`],
+			['SettlementMinted', { collateralStateId: '1', questionId: '42', rawCash: atomic(5n), outcomeShares: '5' }, 'risk', 'collateral-state', `${emitter}:1`],
+			['SettlementRedeemed', { collateralStateId: '1', questionId: '42', outcomeShares: '5', wholeUnits: '5', rawCash: atomic(5n) }, 'risk', 'collateral-state', `${emitter}:1`],
+			['FinalityScheduled', { collateralStateId: '1', questionId: '42', finalAfter: '100' }, 'risk', 'collateral-state', `${emitter}:1`],
+			['FinalClaimsFrozen', { collateralStateId: '1', frozenStateId: '1', securityPoolTimestamp: '100', wholeUnits: '5', rawCash: atomic(5n) }, 'risk', 'collateral-state', `${emitter}:1`],
+			['FeeStreamReplaced', { collateralStateId: '1', questionId: '42', claimUnitsPerSecond: atomic(3n), end: '200' }, 'risk', 'collateral-state', `${emitter}:1`],
+			['AggregateFeesAccrued', { collateralStateId: '1', securityPoolTimestamp: '150', rawCash: atomic(9n) }, 'risk', 'collateral-state', `${emitter}:1`],
 			['ResolutionFeeCharged', { universeId: '3', questionId: '42', rawCash: atomic(1n) }, 'risk', 'security-pool-settlement', `${emitter}:3`],
 			['ReporterBalanceChanged', { universeId: '3', questionId: '42', balanceAttoRep: atomic(7n) }, 'risk', 'reporter-ledger', `${emitter}:3`],
 			// The reporter ledger names the game, so both events belong to that game rather than to the ledger.
@@ -380,12 +380,12 @@ describe('state projections', () => {
 		for (const [name, data, domain, entityType, entityIdentity] of cases) expect(projectionsFrom(log(name, data)).at(-1)).toMatchObject({ type: 'domainEvent', domain, entityType, entityIdentity, semanticEventKind: name })
 	})
 
-	test('repair funding evidence keeps custody universes separate from settlement book IDs', () => {
+	test('repair funding evidence keeps custody universes separate from collateral state IDs', () => {
 		const emitter = pool.toLowerCase()
 		const rawCash = atomic(5n)
-		const bookRepair = { ...log('SettlementBookRepaired', { collateralLedgerId: '7', rawCash }), contractKind: 'securityPoolCollateralLedger' as const }
+		const stateRepair = { ...log('CollateralStateRepaired', { collateralStateId: '7', rawCash }), contractKind: 'securityPoolCollateralLedger' as const }
 		const custodyRepair = { ...log('SettlementRepaired', { universeId: '3', sponsor: vault, rawCash }), contractKind: 'securityPoolSettlement' as const }
-		expect(projectionsFrom(bookRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'settlement-book', entityIdentity: `${emitter}:7`, data: { collateralLedgerId: '7', rawCash } })
+		expect(projectionsFrom(stateRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'collateral-state', entityIdentity: `${emitter}:7`, data: { collateralStateId: '7', rawCash } })
 		expect(projectionsFrom(custodyRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'security-pool-settlement', entityIdentity: `${emitter}:3`, data: { universeId: '3', sponsor: vault, rawCash } })
 	})
 

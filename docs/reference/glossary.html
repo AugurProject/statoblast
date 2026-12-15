@@ -64,7 +64,7 @@
 					<dt id="vault">Vault</dt>
 					<dd>An owner’s capital account: its own REP principal, commitment and fee claims in the shared capital ledger. Claiming a winning repair-auction bid moves its lots into the bidder’s own vault.</dd>
 					<dt id="underwriting-commitment">Underwriting commitment</dt>
-					<dd>An owner’s authorized amount of collateral obligations. Every outstanding commitment earns a proportional share of fees. Only healthy commitment contributes to purchase capacity. Losses from a distressed position stay with its owner.</dd>
+					<dd>An owner’s authorized amount of collateral obligations. Every outstanding commitment earns a proportional share of fees. Only active commitment backed at the <a href="../explanation/statoblast.html#rep-price-validity">last accepted conservative price</a> contributes to purchase capacity, even after that price expires. Losses from a distressed position stay with its owner.</dd>
 					<dt id="security-multiplier">Security multiplier</dt>
 					<dd>The security pool’s fixed protocol backing multiplier, expressed in basis points. Owners can select an additional personal health target; the two settings have different purposes.</dd>
 					<dt id="vault-health">Vault health</dt>

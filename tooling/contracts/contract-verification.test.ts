@@ -686,14 +686,14 @@ test('settlement verification selects the isolated profile and excludes unrelate
 	expect('contracts/statoblast/securityPool/settlement/SecurityPoolSettlementState.sol' in input.sources).toBe(true)
 	const manifest = await loadRealManifest('sepolia')
 	const plan = buildVerificationPlan(manifest, await loadRealArtifactLookup())
-	const book = plan.jobs.find(job => job.id === 'securityPoolCollateralLedgerImplementation')
-	if (book === undefined) throw new Error('Missing settlement verification job')
-	expect(book.compilerProfile).toBe('collateralLedger')
+	const collateralLedger = plan.jobs.find(job => job.id === 'securityPoolCollateralLedgerImplementation')
+	if (collateralLedger === undefined) throw new Error('Missing settlement verification job')
+	expect(collateralLedger.compilerProfile).toBe('collateralLedger')
 	const { calls, fetchFn } = createExplorerFetchStub(action => {
 		if (action === 'getsourcecode') return { result: [{ SourceCode: '' }], status: '1' }
 		return { result: action === 'verifysourcecode' ? 'test-guid' : 'Pass - Verified', status: '1' }
 	})
-	const outcomes = await verifyContractsWithExplorer({ fetchFn, inputs, jobs: [book], log: () => {}, sleep: immediateSleep, target: testTarget })
+	const outcomes = await verifyContractsWithExplorer({ fetchFn, inputs, jobs: [collateralLedger], log: () => {}, sleep: immediateSleep, target: testTarget })
 	expect(outcomes[0]?.status).toBe('verified')
 	const submission = calls.find(call => call.type === 'POST')
 	expect(submission?.bodyParameters.get('sourceCode')).toBe(inputs.collateralLedger.inputJson)

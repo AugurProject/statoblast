@@ -30,9 +30,10 @@ test('summarizes a position with REP principal and commitment in the ledger coll
 
 test('summarizes a ledger and says whether its price is fresh', () => {
 	const state = { pledgedAttoRep: (1_470n * 10n ** 18n).toString(), commitmentAttoEth: '150000000', healthyCommitmentAttoEth: '100000000', acceptedPrice: (200n * 10n ** 30n).toString(), priceValid: false, collateral: usdc }
-	expect(capitalLedgerSummary(state, 4)).toBe('1,470 REP pledged · 150 USDC committed · 100 USDC healthy · 200 REP/USDC · price expired · 4 owners')
+	expect(capitalLedgerSummary({ ...state, acceptedPrice: '0', healthyCommitmentAttoEth: '0' }, 4)).toBe('1,470 REP pledged · 150 USDC committed · 0 USDC healthy · No accepted price · 4 owners')
+	expect(capitalLedgerSummary(state, 4)).toBe('1,470 REP pledged · 150 USDC committed · 100 USDC healthy at the last accepted conservative price · 200 REP/USDC accepted · price expired · 4 owners')
 	expect(capitalLedgerSummary({ ...state, acceptedPrice: '1', collateral: { symbol: 'TKN', decimals: 38 } }, 4)).toContain('100 REP/TKN')
-	expect(capitalLedgerSummary({ ...state, priceValid: true }, '1')).toBe('1,470 REP pledged · 150 USDC committed · 100 USDC healthy · 200 REP/USDC · price fresh · 1 owner')
+	expect(capitalLedgerSummary({ ...state, priceValid: true }, '1')).toBe('1,470 REP pledged · 150 USDC committed · 100 USDC healthy at the last accepted conservative price · 200 REP/USDC accepted · price fresh · 1 owner')
 })
 
 test('attributes take-overs, cures and report operations to owners and a universe', () => {
@@ -86,7 +87,7 @@ test('summarizes cash fee economics and question stream status', () => {
 	// Totals that have no source are stated as unavailable, never as zero.
 	expect(feeEconomicsSummary({ ...universe, accrued_atto_eth: null, purchase_fees_atto_eth: undefined }).flows).toBe('Unavailable holding and resolution fees accrued · Unavailable purchase fees to owners · 1,100 USDC claimed · 25 USDC burned by the capital ledger')
 	const stream = { collateral: usdc, rate_claim_units_per_second: '203', rate_claim_units_per_year: '6401808000', end_timestamp: '1893456000' }
-	expect(questionFeeStreamSummary({ ...stream, book_fees_enabled: false }, 1_800_000_000n)).toBe('Scheduled fee stream · ends 2030-01-01 00:00:00 UTC')
+	expect(questionFeeStreamSummary({ ...stream, fees_enabled: false }, 1_800_000_000n)).toBe('Scheduled fee stream · ends 2030-01-01 00:00:00 UTC')
 	// At or after its end the stream no longer accrues, although its last rate is non-zero.
 	expect(questionFeeStreamSummary(stream, 1_893_456_000n)).toBe('Ended 2030-01-01 00:00:00 UTC')
 	expect(questionFeeStreamSummary(stream, undefined)).toBe('Scheduled fee stream · ends 2030-01-01 00:00:00 UTC')
@@ -96,7 +97,7 @@ test('summarizes cash fee economics and question stream status', () => {
 })
 
 test('question streams do not invent cash rates from indexed claim units', () => {
-	// A book can have ten raw collateral units per claim unit. The event alone lacks that index.
+	// A collateral state can have ten raw collateral units per claim unit. The event alone lacks that index.
 	const stream = { collateral: usdc, claim_unit_scale: '1000000000', rate_claim_units_per_second: '1000000000000', rate_claim_units_per_year: '31536000000000000000', end_timestamp: '1893456000' }
 	expect(questionFeeStreamSummary(stream, 1_800_000_000n)).toBe('Scheduled fee stream · ends 2030-01-01 00:00:00 UTC')
 })

@@ -51,7 +51,7 @@ contract ShareTokenRecoveryTestPool {
 	function questionId() external pure returns (uint256) {
 		return 1;
 	}
-	function collateralLedgerIds(uint248) external pure returns (uint64) {
+	function collateralStateIds(uint248) external pure returns (uint64) {
 		return 1;
 	}
 	function forkSecurityPoolTime(uint248) external pure returns (uint48) {

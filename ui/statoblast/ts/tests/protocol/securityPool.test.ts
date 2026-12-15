@@ -30,7 +30,7 @@ test('each module must be the canonical clone of its shared implementation with 
 	for (const [address, label, code] of [
 		[capital, 'capital contract', boundCloneRuntimeCode(infrastructure.securityPoolCapitalLedgerImplementation, '0x')],
 		[modules.engine, 'payout contract', boundCloneRuntimeCode(infrastructure.securityPoolReporterLedgerImplementation, '0x')],
-		[modules.book, 'payout records', boundCloneRuntimeCode(infrastructure.securityPoolCollateralLedgerImplementation, '0x')],
+		[modules.collateralLedger, 'payout records', boundCloneRuntimeCode(infrastructure.securityPoolCollateralLedgerImplementation, '0x')],
 		[modules.reporters, 'reporting contract', '0x6000'],
 		[modules.fork, 'fork contract', '0x6000'],
 	] as const) {
@@ -77,7 +77,7 @@ test('a genuine capital ledger cannot nominate an unrelated fork authority', asy
 })
 test('capital accounting must use the pool operations contract', async () => {
 	const fixture = capitalClient()
-	fixture.setRead('settlement', modules.book, capital)
+	fixture.setRead('settlement', modules.collateralLedger, capital)
 	await expect(loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)).rejects.toThrow('The capital contract is linked to a different pool operations contract')
 })
 

@@ -291,8 +291,8 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 	}
 	const readOutcomeRate = async () => {
 		const settlement = decodeAddress(await read(securityPool, 'settlement'), 'Settlement contract')
-		const book = decodeAddress(await read(settlement, 'collateralLedger'), 'Payout records')
-		return read(book, 'minimumOutcomeExchangeRate')
+		const collateralLedger = decodeAddress(await read(settlement, 'collateralLedger'), 'Payout records')
+		return read(collateralLedger, 'minimumOutcomeExchangeRate')
 	}
 	const readOracle = async () => {
 		const feedValue = await read(securityPool, 'priceFeed', [await universe])

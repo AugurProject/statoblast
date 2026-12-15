@@ -6,7 +6,7 @@ import {
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
 } from '../../types/contractArtifact'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -14,7 +14,7 @@ import { useSecurityPoolFixture, unit } from './securityPoolFixture'
 
 describe('#1507 question settlement checkpoint semantics', () => {
 	const fixture = useSecurityPoolFixture()
-	test('mint settles old weights, reserves demand, updates the book and funds fees before delivering shares', async () => {
+	test('mint settles old weights, reserves demand, updates the collateral state and funds fees before delivering shares', async () => {
 		await fixture.prepare()
 		const client = fixture.owner()
 		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
@@ -108,7 +108,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const client = fixture.owner()
 		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
 		const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }) }
-		const collateralLedger = { abi: bookArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'collateralLedger' }) }
+		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'collateralLedger' }) }
 		const expiry = BigInt(await client.readContract({ ...capital, functionName: 'priceValidUntil' }))
 		await fixture.base.mockWindow.setTime(expiry + 60n)
 		const checkpoint = () => writeContractAndWait(client, () => client.writeContract({ ...capital, functionName: 'checkpoint' }))
@@ -135,8 +135,8 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		expect(traceCalls(trace)).not.toContain(sync)
 
 		const balances = () => client.readContract({ ...settlement, functionName: 'universes', args: [fixture.base.genesisUniverse] })
-		const [collateralLedgerId, , owed] = await balances()
-		const [cash, , escrow, clock, , enabled] = await client.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralLedgerId] })
+		const [collateralStateId, , owed] = await balances()
+		const [cash, , escrow, clock, , enabled] = await client.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
 		expect(enabled).toBe(true)
 		expect(BigInt(clock)).toBeGreaterThan(expiry)
 		expect(escrow).toBe(0n)
@@ -155,13 +155,13 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const { genesisUniverse, questionId } = fixture.base
 		const question = fixture.poolFor(questionId).questionLedger
 		const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }) }
-		const collateralLedger = { abi: bookArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'collateralLedger' }) }
+		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'collateralLedger' }) }
 		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
 		const reconcile = async (shares: bigint, remainingSiblingShares = siblingShares) => {
-			const [collateralLedgerId, unassigned, owed] = await client.readContract({ ...settlement, functionName: 'universes', args: [genesisUniverse] })
-			const [cash, , escrow] = await client.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralLedgerId] })
-			const [weights] = await client.readContract({ ...collateralLedger, functionName: 'scaledQuestion', args: [collateralLedgerId, questionId] })
-			const [sibling] = await client.readContract({ ...collateralLedger, functionName: 'scaledQuestion', args: [collateralLedgerId, fixture.secondQuestionId] })
+			const [collateralStateId, unassigned, owed] = await client.readContract({ ...settlement, functionName: 'universes', args: [genesisUniverse] })
+			const [cash, , escrow] = await client.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
+			const [weights] = await client.readContract({ ...collateralLedger, functionName: 'scaledQuestion', args: [collateralStateId, questionId] })
+			const [sibling] = await client.readContract({ ...collateralLedger, functionName: 'scaledQuestion', args: [collateralStateId, fixture.secondQuestionId] })
 			const demand = await client.readContract({ ...capital, functionName: 'demandAttoEth' })
 			expect(unassigned).toBe(0n)
 			expect(escrow).toBe(0n)
@@ -169,7 +169,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 			expect(await collateralBalance(client, fixture.securityPool, settlement.address)).toBe(cash + owed)
 			expect(weights.outcomeSupplyAttoShares).toBe(shares)
 			expect(sibling.outcomeSupplyAttoShares).toBe(remainingSiblingShares)
-			expect(weights.units + sibling.units).toBe(await client.readContract({ ...collateralLedger, functionName: 'scaledUnits', args: [collateralLedgerId] }))
+			expect(weights.units + sibling.units).toBe(await client.readContract({ ...collateralLedger, functionName: 'scaledUnits', args: [collateralStateId] }))
 			return { cash, owed }
 		}
 

@@ -8,12 +8,12 @@ import { SecurityPoolSettlementMath as SettlementMath } from './SecurityPoolSett
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones.sol';
 /// @notice Records claims on the ERC-20 held by the settlement authority.
-/// @dev Per source book, reconcile raw collateral after each transaction:
+/// @dev Per source collateral state, reconcile raw collateral after each transaction:
 ///   mints + initial funding + top-ups - payouts - collections
 ///     = active cash + fee escrow + cash left in this source's frozen reserves.
 /// Fractional fee carry is still inside active cash. Never add it a second time.
 ///
-/// Follow one claim through the book:
+/// Follow one claim through the collateral state:
 /// 1. Mint increases active cash and weight. SettlementMath prices the shares.
 /// 2. SecurityPoolFeeClock measures funded time. Accrual burns active weight
 ///    and moves earned cash to escrow. A question catches up on its next read.
@@ -32,24 +32,24 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 	uint256 internal constant EXCHANGE_RATE_SCALE = 1e18;
 	uint256 internal constant UNIT_SCALE = SettlementMath.SCALE;
 
-	/// @dev Each book clone binds its authority and its minimum outcome exchange rate as ABI words.
+	/// @dev Each collateral ledger clone binds its authority and its minimum outcome exchange rate as ABI words.
 	uint256 private constant BINDING_WORDS = 2;
 	uint256 private constant SETTLEMENT_BINDING_INDEX = 0;
 	uint256 private constant MINIMUM_OUTCOME_EXCHANGE_RATE_BINDING_INDEX = 1;
 
-	event AggregateFeesAccrued(uint64 indexed collateralLedgerId, uint48 securityPoolTimestamp, uint256 rawCash);
-	event SettlementBookRepaired(uint64 indexed collateralLedgerId, uint256 rawCash);
-	event BookCreated(uint64 indexed collateralLedgerId, uint64 indexed sourceBookId, uint256 rawCash, uint256 wholeUnits);
-	event SettlementMinted(uint64 indexed collateralLedgerId, uint256 indexed questionId, uint256 rawCash, uint256 outcomeShares);
-	event SettlementRedeemed(uint64 indexed collateralLedgerId, uint256 indexed questionId, uint256 outcomeShares, uint256 wholeUnits, uint256 rawCash);
-	event FinalityScheduled(uint64 indexed collateralLedgerId, uint256 indexed questionId, uint48 finalAfter);
-	event FinalClaimsFrozen(uint64 indexed collateralLedgerId, uint64 indexed frozenBookId, uint48 securityPoolTimestamp, uint256 wholeUnits, uint256 rawCash);
+	event AggregateFeesAccrued(uint64 indexed collateralStateId, uint48 securityPoolTimestamp, uint256 rawCash);
+	event CollateralStateRepaired(uint64 indexed collateralStateId, uint256 rawCash);
+	event CollateralStateCreated(uint64 indexed collateralStateId, uint64 indexed sourceStateId, uint256 rawCash, uint256 wholeUnits);
+	event SettlementMinted(uint64 indexed collateralStateId, uint256 indexed questionId, uint256 rawCash, uint256 outcomeShares);
+	event SettlementRedeemed(uint64 indexed collateralStateId, uint256 indexed questionId, uint256 outcomeShares, uint256 wholeUnits, uint256 rawCash);
+	event FinalityScheduled(uint64 indexed collateralStateId, uint256 indexed questionId, uint48 finalAfter);
+	event FinalClaimsFrozen(uint64 indexed collateralStateId, uint64 indexed frozenStateId, uint48 securityPoolTimestamp, uint256 wholeUnits, uint256 rawCash);
 	/// @dev The stream consumes claim weight even when fork backing is below par.
-	event FeeStreamReplaced(uint64 indexed collateralLedgerId, uint256 indexed questionId, uint128 claimUnitsPerSecond, uint48 end);
+	event FeeStreamReplaced(uint64 indexed collateralStateId, uint256 indexed questionId, uint128 claimUnitsPerSecond, uint48 end);
 
 	constructor(uint48 endGranularity) SecurityPoolFeeClock(endGranularity) {}
 
-	/// @notice The settlement contract that holds collateral and authorizes book mutations.
+	/// @notice The settlement contract that holds collateral and authorizes collateral state mutations.
 	/// @dev The pool root binds its settlement clone here, so only that clone can write.
 	function settlementAuthority() public view returns (address) {
 		return SecurityPoolBoundClones.boundAddress(SETTLEMENT_BINDING_INDEX, BINDING_WORDS);
@@ -66,24 +66,24 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 	}
 
 	/// @notice Full-precision claim weights. Principal and rate stay in the same
-	/// units as the book, even when a fork changes the collateral backing each unit.
-	/// @dev Return a memory copy with fees accrued through the book checkpoint.
-	function scaledQuestion(uint64 collateralLedgerId, uint256 questionId) public view returns (WeightedQuestion memory state, uint64 frozenBookId) {
-		Book storage collateralLedger = _book(collateralLedgerId);
-		StoredQuestionState storage stored = _snapshot(collateralLedger, questionId);
+	/// units as the collateral state, even when a fork changes the collateral backing each unit.
+	/// @dev Return a memory copy with fees accrued through the collateral state checkpoint.
+	function scaledQuestion(uint64 collateralStateId, uint256 questionId) public view returns (WeightedQuestion memory state, uint64 frozenStateId) {
+		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
+		StoredQuestionState storage stored = _snapshot(collateralState, questionId);
 		state = stored.question;
-		_materializeFees(collateralLedger, state, _feeTimestamp(collateralLedger));
-		frozenBookId = _frozenBookId(collateralLedger, stored);
+		_materializeFees(collateralState, state, _feeTimestamp(collateralState));
+		frozenStateId = _frozenStateId(collateralState, stored);
 	}
 
 	/// @notice Cash-facing view. Only this copy converts principal and rate from
 	/// claim weights to cash equivalents. All mutations use scaledQuestion.
-	function question(uint64 collateralLedgerId, uint256 questionId) external view returns (Question memory state, uint64 frozenBookId) {
+	function question(uint64 collateralStateId, uint256 questionId) external view returns (Question memory state, uint64 frozenStateId) {
 		WeightedQuestion memory weights;
-		(weights, frozenBookId) = scaledQuestion(collateralLedgerId, questionId);
-		Book storage collateralLedger = _book(collateralLedgerId);
-		uint256 totalWeight = frozenBookId == 0 ? collateralLedger.units : frozenBooks[frozenBookId].units;
-		ScaledNetCash scaledNetCash = frozenBookId == 0 ? _netCash(collateralLedgerId, collateralLedger) : ScaledNetCash.wrap(frozenBooks[frozenBookId].rawCash * UNIT_SCALE);
+		(weights, frozenStateId) = scaledQuestion(collateralStateId, questionId);
+		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
+		uint256 totalWeight = frozenStateId == 0 ? collateralState.units : frozenStates[frozenStateId].units;
+		ScaledNetCash scaledNetCash = frozenStateId == 0 ? _netCash(collateralStateId, collateralState) : ScaledNetCash.wrap(frozenStates[frozenStateId].rawCash * UNIT_SCALE);
 		state = SettlementMath.cashView(weights, scaledNetCash, totalWeight);
 	}
 
@@ -91,153 +91,153 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 	/// Targets start at 1:1 or snapshot funded cash/units. Underfunded forks inherit them.
 	/// Funded mints round units down and cap cash; all other unit changes decrease units.
 	/// Fee remainders stay below UNIT_SCALE, so the helper's scaled intermediate fits.
-	function requiredCash(uint64 collateralLedgerId) public view returns (uint256) {
-		Book storage collateralLedger = _book(collateralLedgerId);
-		FundingTarget storage target = fundingTargets[collateralLedgerId];
-		return SettlementMath.requiredCash(collateralLedger.units, target.numerator, target.denominator, feeRemainders[collateralLedgerId]);
+	function requiredCash(uint64 collateralStateId) public view returns (uint256) {
+		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
+		FundingTarget storage target = fundingTargets[collateralStateId];
+		return SettlementMath.requiredCash(collateralState.units, target.numerator, target.denominator, feeRemainders[collateralStateId]);
 	}
 
-	function isCashFunded(uint64 collateralLedgerId) public view returns (bool) {
-		return _book(collateralLedgerId).rawCash >= requiredCash(collateralLedgerId);
+	function isCashFunded(uint64 collateralStateId) public view returns (bool) {
+		return _collateralState(collateralStateId).rawCash >= requiredCash(collateralStateId);
 	}
 
-	/// @notice Raw collateral that fits the active book's cash and claim-unit bounds.
+	/// @notice Raw collateral that fits the active collateral state's cash and claim-unit bounds.
 	/// Individual questions can impose tighter share and fee-principal limits.
-	function mintCapacity(uint64 collateralLedgerId) external view returns (uint256) {
-		Book storage collateralLedger = _book(collateralLedgerId);
-		if (collateralLedger.isSealed || !isCashFunded(collateralLedgerId)) return 0;
-		return SettlementMath.mintCapacity(_backing(collateralLedgerId, collateralLedger));
+	function mintCapacity(uint64 collateralStateId) external view returns (uint256) {
+		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
+		if (collateralState.isSealed || !isCashFunded(collateralStateId)) return 0;
+		return SettlementMath.mintCapacity(_backing(collateralStateId, collateralState));
 	}
 
-	function requiredForkCash(uint64 collateralLedgerId) public view returns (uint256) {
-		Book storage collateralLedger = _book(collateralLedgerId);
-		FundingTarget memory target = _childTarget(collateralLedgerId, collateralLedger);
-		return SettlementMath.requiredCash(collateralLedger.units, target.numerator, target.denominator, 0);
+	function requiredForkCash(uint64 collateralStateId) public view returns (uint256) {
+		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
+		FundingTarget memory target = _childTarget(collateralStateId, collateralState);
+		return SettlementMath.requiredCash(collateralState.units, target.numerator, target.denominator, 0);
 	}
 
-	function _childTarget(uint64 collateralLedgerId, Book storage collateralLedger) internal view returns (FundingTarget memory) {
-		return collateralLedger.units != 0 && isCashFunded(collateralLedgerId) ? FundingTarget(collateralLedger.rawCash * UNIT_SCALE, collateralLedger.units) : fundingTargets[collateralLedgerId];
+	function _childTarget(uint64 collateralStateId, UniverseCollateralState storage collateralState) internal view returns (FundingTarget memory) {
+		return collateralState.units != 0 && isCashFunded(collateralStateId) ? FundingTarget(collateralState.rawCash * UNIT_SCALE, collateralState.units) : fundingTargets[collateralStateId];
 	}
 
-	function quoteMint(uint64 collateralLedgerId, uint256 questionId, uint256 rawCash) public view returns (uint256 outcomeShares) {
-		return _quoteMint(collateralLedgerId, questionId, rawCash).shares;
+	function quoteMint(uint64 collateralStateId, uint256 questionId, uint256 rawCash) public view returns (uint256 outcomeShares) {
+		return _quoteMint(collateralStateId, questionId, rawCash).shares;
 	}
 
 	/// @dev The minted shares with the question state and the claim units the mint credits.
 	/// An existing question credits only the units its whole minted shares are worth, rounded up for the
 	/// incumbents. The purchased fraction of a share is not a gift to them: if it were, a sole holder could
 	/// ratchet one share's value without bound by buying just under two shares and redeeming one (#1832).
-	function _quoteMint(uint64 collateralLedgerId, uint256 questionId, uint256 cash) private view returns (SettlementMath.MintQuote memory quote) {
-		Book storage collateralLedger = _activeBook(collateralLedgerId);
-		require(isCashFunded(collateralLedgerId), 'Settlement in runoff');
-		uint64 frozenBookId;
-		(quote.question, frozenBookId) = scaledQuestion(collateralLedgerId, questionId);
+	function _quoteMint(uint64 collateralStateId, uint256 questionId, uint256 cash) private view returns (SettlementMath.MintQuote memory quote) {
+		UniverseCollateralState storage collateralState = _activeCollateralState(collateralStateId);
+		require(isCashFunded(collateralStateId), 'Settlement in runoff');
+		uint64 frozenStateId;
+		(quote.question, frozenStateId) = scaledQuestion(collateralStateId, questionId);
 		WeightedQuestion memory state = quote.question;
-		require(frozenBookId == 0 && state.finalAfter == 0, 'Settlement mint closed');
+		require(frozenStateId == 0 && state.finalAfter == 0, 'Settlement mint closed');
 		quote.rawCash = cash;
-		quote.backing = _backing(collateralLedgerId, collateralLedger);
+		quote.backing = _backing(collateralStateId, collateralState);
 		uint256 addedUnits = SettlementMath.checkedMintUnits(cash, quote.backing);
 		if (state.outcomeSupplyAttoShares == 0) {
 			quote.shares = cash;
 			quote.creditedUnits = ClaimUnits.wrap(addedUnits);
 			return quote;
 		}
-		uint256 value = SettlementMath.scaledValue(state.units, _netCash(collateralLedgerId, collateralLedger), collateralLedger.units);
+		uint256 value = SettlementMath.scaledValue(state.units, _netCash(collateralStateId, collateralState), collateralState.units);
 		require(Math.mulDiv(value, EXCHANGE_RATE_SCALE / UNIT_SCALE, state.outcomeSupplyAttoShares) >= minimumOutcomeExchangeRate(), 'Outcome exchange below minimum');
 		quote.shares = Math.mulDiv(addedUnits, state.outcomeSupplyAttoShares, state.units);
 		// shares * units / supply <= addedUnits, so the ceiling never exceeds the purchased units.
 		quote.creditedUnits = ClaimUnits.wrap(Math.mulDiv(quote.shares, state.units, state.outcomeSupplyAttoShares, Math.Rounding.Ceil));
 	}
 
-	function quoteMintPrincipal(uint64 collateralLedgerId, uint256 questionId, uint256 rawCash) external view returns (uint256) {
-		return SettlementMath.quoteMintPrincipal(_quoteMint(collateralLedgerId, questionId, rawCash));
+	function quoteMintPrincipal(uint64 collateralStateId, uint256 questionId, uint256 rawCash) external view returns (uint256) {
+		return SettlementMath.quoteMintPrincipal(_quoteMint(collateralStateId, questionId, rawCash));
 	}
 
-	function _netCash(uint64 collateralLedgerId, Book storage collateralLedger) internal view returns (ScaledNetCash) {
-		return SettlementMath.netCash(collateralLedger.rawCash, feeRemainders[collateralLedgerId]);
+	function _netCash(uint64 collateralStateId, UniverseCollateralState storage collateralState) internal view returns (ScaledNetCash) {
+		return SettlementMath.netCash(collateralState.rawCash, feeRemainders[collateralStateId]);
 	}
 
-	function _feeBudget(uint64 collateralLedgerId, Book storage collateralLedger, WeightedQuestion memory state) internal view returns (uint256) {
-		return SettlementMath.feeBudget(state.units, state.outcomeSupplyAttoShares, minimumOutcomeExchangeRate(), _netCash(collateralLedgerId, collateralLedger), collateralLedger.units);
+	function _feeBudget(uint64 collateralStateId, UniverseCollateralState storage collateralState, WeightedQuestion memory state) internal view returns (uint256) {
+		return SettlementMath.feeBudget(state.units, state.outcomeSupplyAttoShares, minimumOutcomeExchangeRate(), _netCash(collateralStateId, collateralState), collateralState.units);
 	}
 
-	function _book(uint64 collateralLedgerId) internal view returns (Book storage collateralLedger) {
-		require(collateralLedgerId != 0 && collateralLedgerId <= lastBookId, 'Unknown settlement book');
-		return books[collateralLedgerId];
+	function _collateralState(uint64 collateralStateId) internal view returns (UniverseCollateralState storage collateralState) {
+		require(collateralStateId != 0 && collateralStateId <= lastCollateralStateId, 'Unknown collateral state');
+		return collateralStates[collateralStateId];
 	}
 
-	function _activeBook(uint64 collateralLedgerId) internal view returns (Book storage collateralLedger) {
-		collateralLedger = _book(collateralLedgerId);
-		require(!collateralLedger.isSealed, 'Settlement book sealed');
+	function _activeCollateralState(uint64 collateralStateId) internal view returns (UniverseCollateralState storage collateralState) {
+		collateralState = _collateralState(collateralStateId);
+		require(!collateralState.isSealed, 'Collateral state sealed');
 	}
 
-	function _backing(uint64 collateralLedgerId, Book storage collateralLedger) private view returns (SettlementMath.Backing memory) {
-		return SettlementMath.Backing({ cash: collateralLedger.rawCash, units: collateralLedger.units, remainder: feeRemainders[collateralLedgerId] });
+	function _backing(uint64 collateralStateId, UniverseCollateralState storage collateralState) private view returns (SettlementMath.Backing memory) {
+		return SettlementMath.Backing({ cash: collateralState.rawCash, units: collateralState.units, remainder: feeRemainders[collateralStateId] });
 	}
 
 	/// @dev Commit the balances calculated by the same transition used for quotes.
-	function _chargeFees(uint64 collateralLedgerId, Book storage collateralLedger, ClaimUnits units) private returns (uint256 cash) {
+	function _chargeFees(uint64 collateralStateId, UniverseCollateralState storage collateralState, ClaimUnits units) private returns (uint256 cash) {
 		SettlementMath.Backing memory backing;
-		(backing, cash) = SettlementMath.backingAfterFees(_backing(collateralLedgerId, collateralLedger), units);
-		collateralLedger.units = backing.units;
-		feeRemainders[collateralLedgerId] = backing.remainder;
+		(backing, cash) = SettlementMath.backingAfterFees(_backing(collateralStateId, collateralState), units);
+		collateralState.units = backing.units;
+		feeRemainders[collateralStateId] = backing.remainder;
 		if (cash != 0) {
-			collateralLedger.rawCash = backing.cash;
-			_creditEscrow(collateralLedgerId, collateralLedger, cash);
+			collateralState.rawCash = backing.cash;
+			_creditEscrow(collateralStateId, collateralState, cash);
 		}
 	}
 
 	/// @dev Unallocated scaled cash joins fee carry, which moves each whole raw unit to escrow. Otherwise repeated dust
-	/// could compound a dust-only book's index until purchases lose precision. A mint's purchased share fraction can exceed one raw unit.
+	/// could compound a dust-only collateral state's index until purchases lose precision. A mint's purchased share fraction can exceed one raw unit.
 	/// Escrow also arises while accrual is disabled. The settlement authority must collect it in the same transaction
-	/// for every funded-book caller, or the next fork seal reverts on uncollected fees.
-	function _carryDust(uint64 collateralLedgerId, Book storage collateralLedger, uint256 dust) internal {
-		uint256 carry = feeRemainders[collateralLedgerId] + dust;
-		// Every caller accrues fees first, so the book clock is the current one.
+	/// for every caller operating on a funded collateral state, or the next fork seal reverts on uncollected fees.
+	function _carryDust(uint64 collateralStateId, UniverseCollateralState storage collateralState, uint256 dust) internal {
+		uint256 carry = feeRemainders[collateralStateId] + dust;
+		// Every caller accrues fees first, so the collateral state clock is the current one.
 		uint256 cash = carry / UNIT_SCALE;
 		if (cash != 0) {
-			collateralLedger.rawCash -= cash;
-			_creditEscrow(collateralLedgerId, collateralLedger, cash);
+			collateralState.rawCash -= cash;
+			_creditEscrow(collateralStateId, collateralState, cash);
 		}
-		feeRemainders[collateralLedgerId] = carry % UNIT_SCALE;
+		feeRemainders[collateralStateId] = carry % UNIT_SCALE;
 	}
 
 	/// @dev The caller has already debited this cash from active backing.
-	function _creditEscrow(uint64 collateralLedgerId, Book storage collateralLedger, uint256 cash) private {
-		collateralLedger.escrowedFees += cash;
-		emit AggregateFeesAccrued(collateralLedgerId, collateralLedger.securityPoolTimestamp, cash);
+	function _creditEscrow(uint64 collateralStateId, UniverseCollateralState storage collateralState, uint256 cash) private {
+		collateralState.escrowedFees += cash;
+		emit AggregateFeesAccrued(collateralStateId, collateralState.securityPoolTimestamp, cash);
 	}
 
 	/// @notice Settlement enables accrual after setting the initial clock for the origin or a live fork child.
-	function createBook(uint48 securityPoolTimestamp) external onlySettlement returns (uint64 collateralLedgerId) {
-		collateralLedgerId = ++lastBookId;
-		fundingTargets[collateralLedgerId] = FundingTarget(1, 1);
-		books[collateralLedgerId].securityPoolTimestamp = securityPoolTimestamp;
-		_setFeeMode({ collateralLedger: books[collateralLedgerId], funded: false });
-		emit BookCreated(collateralLedgerId, 0, 0, 0);
+	function createCollateralState(uint48 securityPoolTimestamp) external onlySettlement returns (uint64 collateralStateId) {
+		collateralStateId = ++lastCollateralStateId;
+		fundingTargets[collateralStateId] = FundingTarget(1, 1);
+		collateralStates[collateralStateId].securityPoolTimestamp = securityPoolTimestamp;
+		_setFeeMode({ collateralState: collateralStates[collateralStateId], funded: false });
+		emit CollateralStateCreated(collateralStateId, 0, 0, 0);
 	}
 
 	/// @notice Seal a source at fork time after protecting claims already final strictly before it.
 	/// @dev Sealed sources allow frozen claims and fee collection, but no active-unit redemptions.
-	function sealForFork(uint64 collateralLedgerId, uint48 securityPoolTimestamp) external onlySettlement {
-		Book storage collateralLedger = _activeBook(collateralLedgerId);
+	function sealForFork(uint64 collateralStateId, uint48 securityPoolTimestamp) external onlySettlement {
+		UniverseCollateralState storage collateralState = _activeCollateralState(collateralStateId);
 		// Keep finality dust with live units: fork-time fee collection bypasses the
 		// ordinary settlement path, so sealing must not create fee escrow.
-		_freezeMatured(collateralLedgerId, collateralLedger, securityPoolTimestamp, DustPolicy.RetainAsBacking);
-		collateralLedger.isSealed = true;
+		_freezeMatured(collateralStateId, collateralState, securityPoolTimestamp, DustPolicy.RetainAsBacking);
+		collateralState.isSealed = true;
 	}
 
 	/// @notice Create a child with independently supplied collateral and every source outcome liability.
 	/// @dev Source fee escrow and finalized claims remain source obligations and are not duplicated.
-	/// Inherit claim weights and snapshot roots from the sealed source book.
+	/// Inherit claim weights and snapshot roots from the sealed source collateral state.
 	/// The child starts with fee accrual disabled.
-	function createChildBook(uint64 sourceBookId, uint256 fundedCash) external onlySettlement returns (uint64 collateralLedgerId) {
-		Book storage source = _book(sourceBookId);
+	function createChildCollateralState(uint64 sourceStateId, uint256 fundedCash) external onlySettlement returns (uint64 collateralStateId) {
+		UniverseCollateralState storage source = _collateralState(sourceStateId);
 		require(source.isSealed, 'Settlement source not sealed');
-		require(fundedCash <= requiredForkCash(sourceBookId), 'Child cash exceeds liabilities');
-		collateralLedgerId = ++lastBookId;
-		Book storage child = books[collateralLedgerId];
-		fundingTargets[collateralLedgerId] = _childTarget(sourceBookId, source);
+		require(fundedCash <= requiredForkCash(sourceStateId), 'Child cash exceeds liabilities');
+		collateralStateId = ++lastCollateralStateId;
+		UniverseCollateralState storage child = collateralStates[collateralStateId];
+		fundingTargets[collateralStateId] = _childTarget(sourceStateId, source);
 		child.rawCash = fundedCash;
 		child.units = source.units;
 		child.questionRoot = source.questionRoot;
@@ -249,77 +249,77 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 		child.minimumFinalAfter = source.securityPoolTimestamp;
 		child.feeTimeOffset = source.feeTimeOffset;
 		child.finalizedUnitsPrefix = source.finalizedUnitsPrefix;
-		_setFeeMode({ collateralLedger: child, funded: false });
-		emit BookCreated(collateralLedgerId, sourceBookId, fundedCash, SettlementMath.wholeUnits(source.units));
+		_setFeeMode({ collateralState: child, funded: false });
+		emit CollateralStateCreated(collateralStateId, sourceStateId, fundedCash, SettlementMath.wholeUnits(source.units));
 	}
 
 	/// @notice Full-precision claim weights for fork recovery and conservation checks.
-	function scaledUnits(uint64 collateralLedgerId) external view returns (uint256) {
-		return _book(collateralLedgerId).units;
+	function scaledUnits(uint64 collateralStateId) external view returns (uint256) {
+		return _collateralState(collateralStateId).units;
 	}
 
 	/// @notice Whether sealing at the fork clock preserves this question as a live source liability.
-	function hasLiveForkRecoveryRight(uint64 collateralLedgerId, uint256 questionId, uint48 forkTimestamp) external view returns (bool) {
-		(uint256 supply, ) = forkRecoveryTerms(collateralLedgerId, questionId, forkTimestamp);
+	function hasLiveForkRecoveryRight(uint64 collateralStateId, uint256 questionId, uint48 forkTimestamp) external view returns (bool) {
+		(uint256 supply, ) = forkRecoveryTerms(collateralStateId, questionId, forkTimestamp);
 		return supply != 0;
 	}
 
 	/// @dev Only live source shares participate. Their units can be zero, so supply determines eligibility.
-	function forkRecoveryTerms(uint64 collateralLedgerId, uint256 questionId, uint48 forkTimestamp) public view returns (uint256 supply, uint256 units) {
-		Book storage collateralLedger = _book(collateralLedgerId);
-		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(collateralLedgerId, questionId);
-		ClaimSource source = _resolveClaim(collateralLedgerId, collateralLedger, frozenBookId, state.finalAfter, forkTimestamp);
+	function forkRecoveryTerms(uint64 collateralStateId, uint256 questionId, uint48 forkTimestamp) public view returns (uint256 supply, uint256 units) {
+		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
+		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
+		ClaimSource source = _resolveClaim(collateralStateId, collateralState, frozenStateId, state.finalAfter, forkTimestamp);
 		if (state.outcomeSupplyAttoShares == 0 || (source != ClaimSource.Active && source != ClaimSource.Sealed)) return (0, 0);
 		return (state.outcomeSupplyAttoShares, state.units);
 	}
 
-	function feeTimestamp(uint64 collateralLedgerId) external view returns (uint48) {
-		return FeeTime.unwrap(_feeTimestamp(_book(collateralLedgerId)));
+	function feeTimestamp(uint64 collateralStateId) external view returns (uint48) {
+		return FeeTime.unwrap(_feeTimestamp(_collateralState(collateralStateId)));
 	}
 
 	/// @notice Skip an inactive fork window without extending any question's calendar deadline.
 	/// @dev The child is prepared before its activation date, so this clock may be in the future
 	/// while fees are disabled. Its security pool finality clock and inherited claims do not advance.
-	function setFeeClock(uint64 collateralLedgerId, uint48 nativeTimestamp) external onlySettlement {
-		Book storage collateralLedger = _activeBook(collateralLedgerId);
-		require(!collateralLedger.feesEnabled, 'Pause fees before clock change');
-		require(nativeTimestamp >= FeeTime.unwrap(_feeTimestamp(collateralLedger)), 'Fee clock cannot go backwards');
-		collateralLedger.feeTimeOffset = nativeTimestamp - collateralLedger.securityPoolTimestamp;
-		_setFeeMode({ collateralLedger: collateralLedger, funded: false });
+	function setFeeClock(uint64 collateralStateId, uint48 nativeTimestamp) external onlySettlement {
+		UniverseCollateralState storage collateralState = _activeCollateralState(collateralStateId);
+		require(!collateralState.feesEnabled, 'Pause fees before clock change');
+		require(nativeTimestamp >= FeeTime.unwrap(_feeTimestamp(collateralState)), 'Fee clock cannot go backwards');
+		collateralState.feeTimeOffset = nativeTimestamp - collateralState.securityPoolTimestamp;
+		_setFeeMode({ collateralState: collateralState, funded: false });
 	}
 
-	/// @notice Display totals round claim weight up once across the active book.
+	/// @notice Display totals round claim weight up once across the active collateral state.
 	/// Use scaledUnits for exact accounting and never sum rounded question values.
-	function totals(uint64 collateralLedgerId) external view returns (uint256 rawCash, uint256 wholeUnits, uint256 escrowedFees, uint48 securityPoolTimestamp, bool isSealed, bool feesEnabled) {
-		Book storage collateralLedger = _book(collateralLedgerId);
-		return (collateralLedger.rawCash, SettlementMath.wholeUnits(collateralLedger.units), collateralLedger.escrowedFees, collateralLedger.securityPoolTimestamp, collateralLedger.isSealed, collateralLedger.feesEnabled);
+	function totals(uint64 collateralStateId) external view returns (uint256 rawCash, uint256 wholeUnits, uint256 escrowedFees, uint48 securityPoolTimestamp, bool isSealed, bool feesEnabled) {
+		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
+		return (collateralState.rawCash, SettlementMath.wholeUnits(collateralState.units), collateralState.escrowedFees, collateralState.securityPoolTimestamp, collateralState.isSealed, collateralState.feesEnabled);
 	}
 
 	/// @notice Donate the active cash deficit.
-	/// @dev Settlement passes the book's whole nonzero deficit, computed in the same call.
-	function topUp(uint64 collateralLedgerId, uint256 rawCash) external onlySettlement {
-		Book storage collateralLedger = _activeBook(collateralLedgerId);
-		collateralLedger.rawCash += rawCash;
-		_syncFeeMode(collateralLedgerId, collateralLedger);
-		emit SettlementBookRepaired(collateralLedgerId, rawCash);
+	/// @dev Settlement passes the collateral state's whole nonzero deficit, computed in the same call.
+	function topUp(uint64 collateralStateId, uint256 rawCash) external onlySettlement {
+		UniverseCollateralState storage collateralState = _activeCollateralState(collateralStateId);
+		collateralState.rawCash += rawCash;
+		_syncFeeMode(collateralStateId, collateralState);
+		emit CollateralStateRepaired(collateralStateId, rawCash);
 	}
 
 	/// @notice Mint outcome shares for funded cash.
-	function mint(uint64 collateralLedgerId, uint256 questionId, uint256 rawCash, uint48 securityPoolTimestamp) external onlySettlement returns (uint256 outcomeShares) {
-		Book storage collateralLedger = _activeBook(collateralLedgerId);
-		_accrueFees(collateralLedgerId, collateralLedger, securityPoolTimestamp);
+	function mint(uint64 collateralStateId, uint256 questionId, uint256 rawCash, uint48 securityPoolTimestamp) external onlySettlement returns (uint256 outcomeShares) {
+		UniverseCollateralState storage collateralState = _activeCollateralState(collateralStateId);
+		_accrueFees(collateralStateId, collateralState, securityPoolTimestamp);
 		require(rawCash > 0, 'Zero settlement funding');
-		SettlementMath.MintQuote memory quote = _quoteMint(collateralLedgerId, questionId, rawCash);
+		SettlementMath.MintQuote memory quote = _quoteMint(collateralStateId, questionId, rawCash);
 		outcomeShares = quote.shares;
 		require(outcomeShares > 0, 'Insufficient outcome shares');
 		uint256 dust = SettlementMath.mintDust(quote);
 		SettlementMath.applyMint(quote);
-		collateralLedger.rawCash += rawCash;
-		collateralLedger.units += ClaimUnits.unwrap(quote.creditedUnits);
-		// Carry after booking the deposit. Dust can exceed the old book's entire cash balance.
-		_carryDust(collateralLedgerId, collateralLedger, dust);
-		_storeQuestion(collateralLedgerId, questionId, quote.question, 0);
-		emit SettlementMinted(collateralLedgerId, questionId, rawCash, outcomeShares);
+		collateralState.rawCash += rawCash;
+		collateralState.units += ClaimUnits.unwrap(quote.creditedUnits);
+		// Carry after recording the deposit. Dust can exceed the old collateral state's entire cash balance.
+		_carryDust(collateralStateId, collateralState, dust);
+		_storeQuestion(collateralStateId, questionId, quote.question, 0);
+		emit SettlementMinted(collateralStateId, questionId, rawCash, outcomeShares);
 	}
 
 	enum DustPolicy {
@@ -335,19 +335,19 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 
 	/// @dev During runoff, pay only the shares actually burned. Keep the rest eligible
 	/// for repair until the donation or a fork seal reserves all mature claims.
-	function _redemptionSource(uint64 collateralLedgerId, Book storage collateralLedger, uint64 frozenBookId, uint48 deadline, uint48 timestamp) private view returns (ClaimSource) {
-		ClaimSource source = _resolveClaim(collateralLedgerId, collateralLedger, frozenBookId, deadline, timestamp);
-		if (source == ClaimSource.Mature && !collateralLedger.isSealed && !isCashFunded(collateralLedgerId)) return ClaimSource.Active;
+	function _redemptionSource(uint64 collateralStateId, UniverseCollateralState storage collateralState, uint64 frozenStateId, uint48 deadline, uint48 timestamp) private view returns (ClaimSource) {
+		ClaimSource source = _resolveClaim(collateralStateId, collateralState, frozenStateId, deadline, timestamp);
+		if (source == ClaimSource.Mature && !collateralState.isSealed && !isCashFunded(collateralStateId)) return ClaimSource.Active;
 		return source;
 	}
 
 	/// @dev Both reads and writes price the same burn. Funded maturity first reserves
 	/// the whole question, then prices the partial burn against that rounded cash.
-	function _priceRedemption(ClaimSource source, uint64 frozenBookId, WeightedQuestion memory state, uint256 shares, SettlementMath.Backing memory backing) private view returns (Redemption memory result) {
+	function _priceRedemption(ClaimSource source, uint64 frozenStateId, WeightedQuestion memory state, uint256 shares, SettlementMath.Backing memory backing) private view returns (Redemption memory result) {
 		result.burned = SettlementMath.redemptionUnits(state, shares);
 		uint256 burned = ClaimUnits.unwrap(result.burned);
 		if (source == ClaimSource.LocalReserve) {
-			FrozenBook storage frozen = frozenBooks[frozenBookId];
+			FrozenCollateralState storage frozen = frozenStates[frozenStateId];
 			result.payout = SettlementMath.cashForUnits(frozen.rawCash, frozen.units, 0, burned);
 		} else if (source == ClaimSource.Mature) {
 			result.activeRelease = SettlementMath.release(backing, ClaimUnits.wrap(state.units));
@@ -359,41 +359,41 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 	}
 
 	/// @notice Burn authenticated complete sets or winning outcomes and return their funded cash.
-	function redeem(uint64 collateralLedgerId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) external onlySettlement returns (uint256 rawCash, uint256 wholeUnitsBurned) {
-		Book storage collateralLedger = _book(collateralLedgerId);
-		if (!collateralLedger.isSealed) _accrueFees(collateralLedgerId, collateralLedger, securityPoolTimestamp);
-		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(collateralLedgerId, questionId);
+	function redeem(uint64 collateralStateId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) external onlySettlement returns (uint256 rawCash, uint256 wholeUnitsBurned) {
+		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
+		if (!collateralState.isSealed) _accrueFees(collateralStateId, collateralState, securityPoolTimestamp);
+		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
 		require(outcomeShares > 0 && state.outcomeSupplyAttoShares != 0, 'Invalid outcome burn');
-		ClaimSource source = _redemptionSource(collateralLedgerId, collateralLedger, frozenBookId, state.finalAfter, securityPoolTimestamp);
+		ClaimSource source = _redemptionSource(collateralStateId, collateralState, frozenStateId, state.finalAfter, securityPoolTimestamp);
 		require(source != ClaimSource.AncestorReserve, 'Use source final claim');
-		require(frozenBookId != 0 || !collateralLedger.isSealed, 'Use child settlement book');
-		Redemption memory result = _priceRedemption(source, frozenBookId, state, outcomeShares, _backing(collateralLedgerId, collateralLedger));
+		require(frozenStateId != 0 || !collateralState.isSealed, 'Use child collateral state');
+		Redemption memory result = _priceRedemption(source, frozenStateId, state, outcomeShares, _backing(collateralStateId, collateralState));
 		if (source == ClaimSource.Mature && state.units != 0) {
-			frozenBookId = _reserveClaim(collateralLedgerId, collateralLedger, result.activeRelease, DustPolicy.CreditToFees);
-			_storeQuestion(collateralLedgerId, questionId, state, frozenBookId);
+			frozenStateId = _reserveClaim(collateralStateId, collateralState, result.activeRelease, DustPolicy.CreditToFees);
+			_storeQuestion(collateralStateId, questionId, state, frozenStateId);
 		}
-		if (frozenBookId == 0) {
-			_applyRelease(collateralLedgerId, collateralLedger, result.activeRelease, DustPolicy.CreditToFees);
+		if (frozenStateId == 0) {
+			_applyRelease(collateralStateId, collateralState, result.activeRelease, DustPolicy.CreditToFees);
 		} else {
-			FrozenBook storage frozen = frozenBooks[frozenBookId];
+			FrozenCollateralState storage frozen = frozenStates[frozenStateId];
 			frozen.rawCash -= result.payout;
 			frozen.units -= ClaimUnits.unwrap(result.burned);
 		}
-		_reduceQuestionAndFeeRate(collateralLedgerId, state, outcomeShares, result.burned);
-		_storeQuestion(collateralLedgerId, questionId, state, 0);
-		_syncFeeMode(collateralLedgerId, collateralLedger);
+		_reduceQuestionAndFeeRate(collateralStateId, state, outcomeShares, result.burned);
+		_storeQuestion(collateralStateId, questionId, state, 0);
+		_syncFeeMode(collateralStateId, collateralState);
 		rawCash = result.payout;
 		wholeUnitsBurned = SettlementMath.wholeUnits(ClaimUnits.unwrap(result.burned));
-		emit SettlementRedeemed(collateralLedgerId, questionId, outcomeShares, wholeUnitsBurned, rawCash);
+		emit SettlementRedeemed(collateralStateId, questionId, outcomeShares, wholeUnitsBurned, rawCash);
 	}
 
 	/// @dev Update the aggregate fee-rate tree in storage and reduce the question
 	/// in memory. The caller persists that question after the tree update.
-	function _reduceQuestionAndFeeRate(uint64 collateralLedgerId, WeightedQuestion memory state, uint256 outcomeShares, ClaimUnits unitsBurned) private {
+	function _reduceQuestionAndFeeRate(uint64 collateralStateId, WeightedQuestion memory state, uint256 outcomeShares, ClaimUnits unitsBurned) private {
 		uint256 oldRate = state.unitsPerSecond;
 		SettlementMath.applyRedemption(state, outcomeShares, unitsBurned);
 		// The end stays fixed, so the aggregate tree needs just one net decrease.
-		if (oldRate != 0) _changeFeeRate(collateralLedgerId, state.feeEnd, oldRate - state.unitsPerSecond, DECREASE_BALANCE);
+		if (oldRate != 0) _changeFeeRate(collateralStateId, state.feeEnd, oldRate - state.unitsPerSecond, DECREASE_BALANCE);
 	}
 
 	/// @notice Effective stream after applying the shared horizon, budget and end grid.
@@ -407,220 +407,220 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 	/// are never charged after recap. The budget bound counts from the current fee clock, so a
 	/// replacement after a pause can end later than the stream it replaces, at the same rate; its
 	/// charges stay within the fee budget above the backing floor.
-	function replaceFeeStream(uint64 collateralLedgerId, uint256 questionId, uint128 unitsPerSecond, uint48 end, uint48 securityPoolTimestamp) external onlySettlement {
-		(Book storage collateralLedger, WeightedQuestion memory state) = _liveQuestion(collateralLedgerId, questionId, securityPoolTimestamp);
-		_replaceFeeStream(collateralLedgerId, collateralLedger, questionId, state, unitsPerSecond, end);
-		_storeQuestion(collateralLedgerId, questionId, state, 0);
+	function replaceFeeStream(uint64 collateralStateId, uint256 questionId, uint128 unitsPerSecond, uint48 end, uint48 securityPoolTimestamp) external onlySettlement {
+		(UniverseCollateralState storage collateralState, WeightedQuestion memory state) = _liveQuestion(collateralStateId, questionId, securityPoolTimestamp);
+		_replaceFeeStream(collateralStateId, collateralState, questionId, state, unitsPerSecond, end);
+		_storeQuestion(collateralStateId, questionId, state, 0);
 	}
 
 	/// @dev Checkpoint fees, then load a question whose claim is not yet frozen.
-	function _liveQuestion(uint64 collateralLedgerId, uint256 questionId, uint48 securityPoolTimestamp) private returns (Book storage collateralLedger, WeightedQuestion memory state) {
-		collateralLedger = _activeBook(collateralLedgerId);
-		_accrueFees(collateralLedgerId, collateralLedger, securityPoolTimestamp);
-		uint64 frozenBookId;
-		(state, frozenBookId) = scaledQuestion(collateralLedgerId, questionId);
-		require(frozenBookId == 0, 'Final claim fees closed');
+	function _liveQuestion(uint64 collateralStateId, uint256 questionId, uint48 securityPoolTimestamp) private returns (UniverseCollateralState storage collateralState, WeightedQuestion memory state) {
+		collateralState = _activeCollateralState(collateralStateId);
+		_accrueFees(collateralStateId, collateralState, securityPoolTimestamp);
+		uint64 frozenStateId;
+		(state, frozenStateId) = scaledQuestion(collateralStateId, questionId);
+		require(frozenStateId == 0, 'Final claim fees closed');
 	}
 
 	/// @dev Install the normalized stream in `state` and the aggregate fee-rate index; the caller writes `state`.
-	function _replaceFeeStream(uint64 collateralLedgerId, Book storage collateralLedger, uint256 questionId, WeightedQuestion memory state, uint128 unitsPerSecond, uint48 end) private {
-		uint48 feeClockTimestamp = FeeTime.unwrap(_feeTimestamp(collateralLedger));
+	function _replaceFeeStream(uint64 collateralStateId, UniverseCollateralState storage collateralState, uint256 questionId, WeightedQuestion memory state, uint128 unitsPerSecond, uint48 end) private {
+		uint48 feeClockTimestamp = FeeTime.unwrap(_feeTimestamp(collateralState));
 		require(unitsPerSecond == 0 || (state.finalAfter == 0 && end > feeClockTimestamp), 'Invalid question fee interval');
-		(unitsPerSecond, end) = normalizeFeeStream(unitsPerSecond, end, feeClockTimestamp, _feeBudget(collateralLedgerId, collateralLedger, state));
+		(unitsPerSecond, end) = normalizeFeeStream(unitsPerSecond, end, feeClockTimestamp, _feeBudget(collateralStateId, collateralState, state));
 		uint48 nextEnd = unitsPerSecond == 0 ? 0 : end;
 		uint256 previousRate = state.unitsPerSecond;
 		// An unchanged end receives one net write; only a moved stream is removed and re-added.
 		if (state.feeEnd == nextEnd) {
 			bool increasing = unitsPerSecond > previousRate;
 			uint256 delta = increasing ? unitsPerSecond - previousRate : previousRate - unitsPerSecond;
-			_changeFeeRate(collateralLedgerId, nextEnd, delta, increasing);
+			_changeFeeRate(collateralStateId, nextEnd, delta, increasing);
 		} else {
-			_changeFeeRate(collateralLedgerId, state.feeEnd, previousRate, DECREASE_BALANCE);
-			_changeFeeRate(collateralLedgerId, nextEnd, unitsPerSecond, INCREASE_BALANCE);
+			_changeFeeRate(collateralStateId, state.feeEnd, previousRate, DECREASE_BALANCE);
+			_changeFeeRate(collateralStateId, nextEnd, unitsPerSecond, INCREASE_BALANCE);
 		}
 		state.unitsPerSecond = unitsPerSecond;
 		state.feeStart = feeClockTimestamp;
 		state.feeEnd = nextEnd;
-		emit FeeStreamReplaced(collateralLedgerId, questionId, unitsPerSecond, nextEnd);
+		emit FeeStreamReplaced(collateralStateId, questionId, unitsPerSecond, nextEnd);
 	}
 
-	function collectFees(uint64 collateralLedgerId, uint256 rawCash) external onlySettlement {
-		Book storage collateralLedger = _book(collateralLedgerId);
-		require(rawCash <= collateralLedger.escrowedFees, 'Fee escrow insufficient');
-		collateralLedger.escrowedFees -= rawCash;
+	function collectFees(uint64 collateralStateId, uint256 rawCash) external onlySettlement {
+		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
+		require(rawCash <= collateralState.escrowedFees, 'Fee escrow insufficient');
+		collateralState.escrowedFees -= rawCash;
 	}
 
 	/// @notice Checkpoint the old fee mode before switching at the supplied pool time.
-	function setFeeAccrualEnabled(uint64 collateralLedgerId, bool enabled, uint48 securityPoolTimestamp) external onlySettlement {
-		Book storage collateralLedger = _activeBook(collateralLedgerId);
-		_accrueFees(collateralLedgerId, collateralLedger, securityPoolTimestamp);
-		require(!enabled || FeeTime.unwrap(_feeTimestamp(collateralLedger)) <= block.timestamp, 'Fee activation is in the future');
-		collateralLedger.feesEnabled = enabled;
-		_syncFeeMode(collateralLedgerId, collateralLedger);
+	function setFeeAccrualEnabled(uint64 collateralStateId, bool enabled, uint48 securityPoolTimestamp) external onlySettlement {
+		UniverseCollateralState storage collateralState = _activeCollateralState(collateralStateId);
+		_accrueFees(collateralStateId, collateralState, securityPoolTimestamp);
+		require(!enabled || FeeTime.unwrap(_feeTimestamp(collateralState)) <= block.timestamp, 'Fee activation is in the future');
+		collateralState.feesEnabled = enabled;
+		_syncFeeMode(collateralStateId, collateralState);
 	}
 
 	/// @notice Stop holding fees and set or cancel finality. A deadline becomes immutable only after maturity.
 	/// @dev The authority must replace/cancel this schedule atomically whenever reporting changes it.
 	/// Nonzero `resolutionFeeUnits` charge the question's one resolution fee the first time reporting
-	/// schedules it while the book is funded, at most the fee budget above the backing floor; a book in
+	/// schedules it while the collateral state is funded, at most the fee budget above the backing floor; a collateral state in
 	/// runoff skips the charge and leaves the question uncharged.
 	/// The fee joins the fee escrow and is returned so the authority can vest it instead of crediting
 	/// it as time-weighted income.
-	function scheduleFinality(uint64 collateralLedgerId, uint256 questionId, uint48 finalAfter, uint48 securityPoolTimestamp, ClaimUnits resolutionFeeUnits) external onlySettlement returns (uint256 resolutionFeeCash) {
-		(Book storage collateralLedger, WeightedQuestion memory state) = _liveQuestion(collateralLedgerId, questionId, securityPoolTimestamp);
-		_replaceFeeStream(collateralLedgerId, collateralLedger, questionId, state, 0, 0);
-		require(!_isMature(collateralLedger, state.finalAfter, collateralLedger.securityPoolTimestamp), 'Final claim immutable');
+	function scheduleFinality(uint64 collateralStateId, uint256 questionId, uint48 finalAfter, uint48 securityPoolTimestamp, ClaimUnits resolutionFeeUnits) external onlySettlement returns (uint256 resolutionFeeCash) {
+		(UniverseCollateralState storage collateralState, WeightedQuestion memory state) = _liveQuestion(collateralStateId, questionId, securityPoolTimestamp);
+		_replaceFeeStream(collateralStateId, collateralState, questionId, state, 0, 0);
+		require(!_isMature(collateralState, state.finalAfter, collateralState.securityPoolTimestamp), 'Final claim immutable');
 		require(finalAfter == 0 || finalAfter >= securityPoolTimestamp, 'Finality already elapsed');
 		state.finalAfter = finalAfter;
-		// A book in runoff skips the charge without recording it, so a schedule after recapitalization collects it.
-		if (ClaimUnits.unwrap(resolutionFeeUnits) != 0 && !state.resolutionFeeCharged && isCashFunded(collateralLedgerId)) {
+		// A collateral state in runoff skips the charge without recording it, so a schedule after recapitalization collects it.
+		if (ClaimUnits.unwrap(resolutionFeeUnits) != 0 && !state.resolutionFeeCharged && isCashFunded(collateralStateId)) {
 			state.resolutionFeeCharged = true;
-			resolutionFeeUnits = ClaimUnits.wrap(Math.min(ClaimUnits.unwrap(resolutionFeeUnits), _feeBudget(collateralLedgerId, collateralLedger, state)));
-			resolutionFeeCash = _chargeFees(collateralLedgerId, collateralLedger, resolutionFeeUnits);
+			resolutionFeeUnits = ClaimUnits.wrap(Math.min(ClaimUnits.unwrap(resolutionFeeUnits), _feeBudget(collateralStateId, collateralState, state)));
+			resolutionFeeCash = _chargeFees(collateralStateId, collateralState, resolutionFeeUnits);
 			state.units -= ClaimUnits.unwrap(resolutionFeeUnits);
 		}
-		_storeQuestion(collateralLedgerId, questionId, state, 0);
-		emit FinalityScheduled(collateralLedgerId, questionId, finalAfter);
+		_storeQuestion(collateralStateId, questionId, state, 0);
+		emit FinalityScheduled(collateralStateId, questionId, finalAfter);
 	}
 
-	/// @notice Checkpoint time fees only. Unrelated maturities stay pending. A sealed book is left unchanged.
-	function checkpointFees(uint64 collateralLedgerId, uint48 securityPoolTimestamp) external onlySettlement {
-		Book storage collateralLedger = _book(collateralLedgerId);
-		if (!collateralLedger.isSealed) _accrueFees(collateralLedgerId, collateralLedger, securityPoolTimestamp);
+	/// @notice Checkpoint time fees only. Unrelated maturities stay pending. A sealed collateral state is left unchanged.
+	function checkpointFees(uint64 collateralStateId, uint48 securityPoolTimestamp) external onlySettlement {
+		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
+		if (!collateralState.isSealed) _accrueFees(collateralStateId, collateralState, securityPoolTimestamp);
 	}
 
-	/// @notice Checkpoint fees and reserve a mature claim only if the book is fully funded.
-	/// Impaired books keep unpaid shares eligible for repair. Sealed books stay unchanged.
-	function finalizeQuestion(uint64 collateralLedgerId, uint256 questionId, uint48 securityPoolTimestamp) external onlySettlement {
-		Book storage collateralLedger = _book(collateralLedgerId);
-		if (collateralLedger.isSealed) return;
-		_accrueFees(collateralLedgerId, collateralLedger, securityPoolTimestamp);
-		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(collateralLedgerId, questionId);
-		if (frozenBookId == 0 && isCashFunded(collateralLedgerId)) _finalizeQuestion(collateralLedgerId, collateralLedger, questionId, state);
+	/// @notice Checkpoint fees and reserve a mature claim only if the collateral state is fully funded.
+	/// Impaired collateral states keep unpaid shares eligible for repair. Sealed collateral states stay unchanged.
+	function finalizeQuestion(uint64 collateralStateId, uint256 questionId, uint48 securityPoolTimestamp) external onlySettlement {
+		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
+		if (collateralState.isSealed) return;
+		_accrueFees(collateralStateId, collateralState, securityPoolTimestamp);
+		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
+		if (frozenStateId == 0 && isCashFunded(collateralStateId)) _finalizeQuestion(collateralStateId, collateralState, questionId, state);
 	}
 
-	function freezeMatured(uint64 collateralLedgerId, uint48 securityPoolTimestamp) external onlySettlement returns (uint64 frozenBookId) {
-		Book storage collateralLedger = _activeBook(collateralLedgerId);
-		return _freezeMatured(collateralLedgerId, collateralLedger, securityPoolTimestamp, DustPolicy.CreditToFees);
+	function freezeMatured(uint64 collateralStateId, uint48 securityPoolTimestamp) external onlySettlement returns (uint64 frozenStateId) {
+		UniverseCollateralState storage collateralState = _activeCollateralState(collateralStateId);
+		return _freezeMatured(collateralStateId, collateralState, securityPoolTimestamp, DustPolicy.CreditToFees);
 	}
 
 	/// @notice Value at the checkpoint, including active claims in sealed sources.
-	function redemptionValueAtCheckpoint(uint64 collateralLedgerId, uint256 questionId, uint256 shares) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
-		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(collateralLedgerId, questionId);
-		Book storage collateralLedger = books[collateralLedgerId];
-		ClaimSource source = _redemptionSource(collateralLedgerId, collateralLedger, frozenBookId, state.finalAfter, collateralLedger.securityPoolTimestamp);
-		return _quote(source, frozenBookId, state, shares, _backing(collateralLedgerId, collateralLedger));
+	function redemptionValueAtCheckpoint(uint64 collateralStateId, uint256 questionId, uint256 shares) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
+		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
+		UniverseCollateralState storage collateralState = collateralStates[collateralStateId];
+		ClaimSource source = _redemptionSource(collateralStateId, collateralState, frozenStateId, state.finalAfter, collateralState.securityPoolTimestamp);
+		return _quote(source, frozenStateId, state, shares, _backing(collateralStateId, collateralState));
 	}
 
 	/// @notice A child carries no local supply or cash for an ancestor's reserve.
-	function questionClaim(uint64 collateralLedgerId, uint256 questionId) external view returns (uint256 supply, uint256 cash) {
-		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(collateralLedgerId, questionId);
-		Book storage collateralLedger = books[collateralLedgerId];
-		ClaimSource source = _redemptionSource(collateralLedgerId, collateralLedger, frozenBookId, state.finalAfter, collateralLedger.securityPoolTimestamp);
+	function questionClaim(uint64 collateralStateId, uint256 questionId) external view returns (uint256 supply, uint256 cash) {
+		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
+		UniverseCollateralState storage collateralState = collateralStates[collateralStateId];
+		ClaimSource source = _redemptionSource(collateralStateId, collateralState, frozenStateId, state.finalAfter, collateralState.securityPoolTimestamp);
 		if (source == ClaimSource.AncestorReserve) return (0, 0);
 		supply = state.outcomeSupplyAttoShares;
-		(cash, ) = _quote(source, frozenBookId, state, supply, _backing(collateralLedgerId, collateralLedger));
+		(cash, ) = _quote(source, frozenStateId, state, supply, _backing(collateralStateId, collateralState));
 	}
 
-	function _quote(ClaimSource source, uint64 frozenBookId, WeightedQuestion memory state, uint256 shares, SettlementMath.Backing memory backing) private view returns (uint256 cash, uint256 wholeUnitsBurned) {
+	function _quote(ClaimSource source, uint64 frozenStateId, WeightedQuestion memory state, uint256 shares, SettlementMath.Backing memory backing) private view returns (uint256 cash, uint256 wholeUnitsBurned) {
 		if (source == ClaimSource.AncestorReserve) {
 			SettlementMath.redemptionUnits(state, shares);
 			return (0, 0);
 		}
-		Redemption memory result = _priceRedemption(source, frozenBookId, state, shares, backing);
+		Redemption memory result = _priceRedemption(source, frozenStateId, state, shares, backing);
 		return (result.payout, SettlementMath.wholeUnits(ClaimUnits.unwrap(result.burned)));
 	}
 
 	/// @notice Payable proceeds with an explicit fee cutoff. Both inputs use pool time.
-	function previewRedemptionWithFeeCutoff(uint64 collateralLedgerId, uint256 questionId, uint256 shares, uint48 securityPoolTimestamp, uint48 feeThrough) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
-		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(collateralLedgerId, questionId);
-		Book storage collateralLedger = books[collateralLedgerId];
-		ClaimSource source = _redemptionSource(collateralLedgerId, collateralLedger, frozenBookId, state.finalAfter, securityPoolTimestamp);
-		SettlementMath.Backing memory backing = _backing(collateralLedgerId, collateralLedger);
-		if (frozenBookId == 0) {
-			if (collateralLedger.isSealed) return (0, 0);
-			PoolTime finality = _validateClock(collateralLedger, securityPoolTimestamp);
-			FeeWindow memory window = _feeWindow(collateralLedger, _feeCutoff(collateralLedger, finality, feeThrough));
+	function previewRedemptionWithFeeCutoff(uint64 collateralStateId, uint256 questionId, uint256 shares, uint48 securityPoolTimestamp, uint48 feeThrough) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
+		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
+		UniverseCollateralState storage collateralState = collateralStates[collateralStateId];
+		ClaimSource source = _redemptionSource(collateralStateId, collateralState, frozenStateId, state.finalAfter, securityPoolTimestamp);
+		SettlementMath.Backing memory backing = _backing(collateralStateId, collateralState);
+		if (frozenStateId == 0) {
+			if (collateralState.isSealed) return (0, 0);
+			PoolTime finality = _validateClock(collateralState, securityPoolTimestamp);
+			FeeWindow memory window = _feeWindow(collateralState, _feeCutoff(collateralState, finality, feeThrough));
 			if (window.funded) {
 				(backing, ) = SettlementMath.backingAfterFees(backing, window.aggregateCharge);
-				_materializeFees(collateralLedger, state, window.nativeEnd);
+				_materializeFees(collateralState, state, window.nativeEnd);
 			}
 		}
-		return _quote(source, frozenBookId, state, shares, backing);
+		return _quote(source, frozenStateId, state, shares, backing);
 	}
 
-	/// @dev A simulated pause can cap the fee interval but cannot rewind the book
+	/// @dev A simulated pause can cap the fee interval but cannot rewind the collateral state
 	/// or push accrual beyond the validated redemption time.
-	function _feeCutoff(Book storage collateralLedger, PoolTime finality, uint48 feeThrough) private view returns (PoolTime) {
+	function _feeCutoff(UniverseCollateralState storage collateralState, PoolTime finality, uint48 feeThrough) private view returns (PoolTime) {
 		uint256 end = Math.min(PoolTime.unwrap(finality), feeThrough);
-		return PoolTime.wrap(uint48(Math.max(collateralLedger.securityPoolTimestamp, end)));
+		return PoolTime.wrap(uint48(Math.max(collateralState.securityPoolTimestamp, end)));
 	}
 
-	function _validateClock(Book storage collateralLedger, uint48 timestamp) private view returns (PoolTime) {
-		require(timestamp >= collateralLedger.securityPoolTimestamp && timestamp <= block.timestamp, 'Invalid settlement clock');
+	function _validateClock(UniverseCollateralState storage collateralState, uint48 timestamp) private view returns (PoolTime) {
+		require(timestamp >= collateralState.securityPoolTimestamp && timestamp <= block.timestamp, 'Invalid settlement clock');
 		return PoolTime.wrap(timestamp);
 	}
 
-	function _accrueFees(uint64 collateralLedgerId, Book storage collateralLedger, uint48 securityPoolTimestamp) private {
-		PoolTime through = _validateClock(collateralLedger, securityPoolTimestamp);
-		FeeWindow memory window = _feeWindow(collateralLedger, through);
-		// The escrow reports at the book clock, so advance it before charging.
-		collateralLedger.securityPoolTimestamp = securityPoolTimestamp;
-		if (window.funded) _chargeFees(collateralLedgerId, collateralLedger, window.aggregateCharge);
+	function _accrueFees(uint64 collateralStateId, UniverseCollateralState storage collateralState, uint48 securityPoolTimestamp) private {
+		PoolTime through = _validateClock(collateralState, securityPoolTimestamp);
+		FeeWindow memory window = _feeWindow(collateralState, through);
+		// The escrow reports at the collateral state clock, so advance it before charging.
+		collateralState.securityPoolTimestamp = securityPoolTimestamp;
+		if (window.funded) _chargeFees(collateralStateId, collateralState, window.aggregateCharge);
 	}
 
-	function _finalizeQuestion(uint64 collateralLedgerId, Book storage collateralLedger, uint256 questionId, WeightedQuestion memory state) private returns (uint64 frozenBookId) {
-		if (!_isMature(collateralLedger, state.finalAfter, collateralLedger.securityPoolTimestamp) || state.units == 0) return 0;
-		frozenBookId = _reserveClaim(collateralLedgerId, collateralLedger, SettlementMath.release(_backing(collateralLedgerId, collateralLedger), ClaimUnits.wrap(state.units)), DustPolicy.CreditToFees);
-		_storeQuestion(collateralLedgerId, questionId, state, frozenBookId);
+	function _finalizeQuestion(uint64 collateralStateId, UniverseCollateralState storage collateralState, uint256 questionId, WeightedQuestion memory state) private returns (uint64 frozenStateId) {
+		if (!_isMature(collateralState, state.finalAfter, collateralState.securityPoolTimestamp) || state.units == 0) return 0;
+		frozenStateId = _reserveClaim(collateralStateId, collateralState, SettlementMath.release(_backing(collateralStateId, collateralState), ClaimUnits.wrap(state.units)), DustPolicy.CreditToFees);
+		_storeQuestion(collateralStateId, questionId, state, frozenStateId);
 	}
 
-	function _freezeMatured(uint64 collateralLedgerId, Book storage collateralLedger, uint48 securityPoolTimestamp, DustPolicy policy) private returns (uint64 frozenBookId) {
-		_accrueFees(collateralLedgerId, collateralLedger, securityPoolTimestamp);
-		ClaimUnits units = _takeMaturedWeight(collateralLedger, securityPoolTimestamp);
+	function _freezeMatured(uint64 collateralStateId, UniverseCollateralState storage collateralState, uint48 securityPoolTimestamp, DustPolicy policy) private returns (uint64 frozenStateId) {
+		_accrueFees(collateralStateId, collateralState, securityPoolTimestamp);
+		ClaimUnits units = _takeMaturedWeight(collateralState, securityPoolTimestamp);
 		if (ClaimUnits.unwrap(units) == 0) return 0;
-		frozenBookId = _reserveClaim(collateralLedgerId, collateralLedger, SettlementMath.release(_backing(collateralLedgerId, collateralLedger), units), policy);
-		_recordBulkFreeze(collateralLedger, securityPoolTimestamp, frozenBookId);
+		frozenStateId = _reserveClaim(collateralStateId, collateralState, SettlementMath.release(_backing(collateralStateId, collateralState), units), policy);
+		_recordBulkFreeze(collateralState, securityPoolTimestamp, frozenStateId);
 	}
 
-	function _reserveClaim(uint64 collateralLedgerId, Book storage collateralLedger, SettlementMath.Release memory amount, DustPolicy policy) private returns (uint64 frozenBookId) {
-		_applyRelease(collateralLedgerId, collateralLedger, amount, policy);
+	function _reserveClaim(uint64 collateralStateId, UniverseCollateralState storage collateralState, SettlementMath.Release memory amount, DustPolicy policy) private returns (uint64 frozenStateId) {
+		_applyRelease(collateralStateId, collateralState, amount, policy);
 		uint256 rawCash = amount.cash;
 		ClaimUnits units = amount.weight;
-		frozenBookId = ++lastFrozenBookId;
-		frozenBooks[frozenBookId] = FrozenBook(rawCash, ClaimUnits.unwrap(units), collateralLedgerId);
-		_syncFeeMode(collateralLedgerId, collateralLedger);
-		emit FinalClaimsFrozen(collateralLedgerId, frozenBookId, collateralLedger.securityPoolTimestamp, SettlementMath.wholeUnits(ClaimUnits.unwrap(units)), rawCash);
+		frozenStateId = ++lastFrozenStateId;
+		frozenStates[frozenStateId] = FrozenCollateralState(rawCash, ClaimUnits.unwrap(units), collateralStateId);
+		_syncFeeMode(collateralStateId, collateralState);
+		emit FinalClaimsFrozen(collateralStateId, frozenStateId, collateralState.securityPoolTimestamp, SettlementMath.wholeUnits(ClaimUnits.unwrap(units)), rawCash);
 	}
 
 	/// @notice Claim units available to pay fees after reserving the rounded-up backing floor.
-	function scaledAvailableFeeBudget(uint64 collateralLedgerId, uint256 questionId) public view returns (ClaimUnits) {
-		Book storage collateralLedger = _book(collateralLedgerId);
-		(WeightedQuestion memory state, ) = scaledQuestion(collateralLedgerId, questionId);
-		return ClaimUnits.wrap(_feeBudget(collateralLedgerId, collateralLedger, state));
+	function scaledAvailableFeeBudget(uint64 collateralStateId, uint256 questionId) public view returns (ClaimUnits) {
+		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
+		(WeightedQuestion memory state, ) = scaledQuestion(collateralStateId, questionId);
+		return ClaimUnits.wrap(_feeBudget(collateralStateId, collateralState, state));
 	}
 
 	/// @dev Remove active units for a redemption or a finality reservation at the floored net index.
-	/// Only the final removal takes every remaining raw unit. A partial removal from a funded book carries
+	/// Only the final removal takes every remaining raw unit. A partial removal from a funded collateral state carries
 	/// its sub-unit rounding dust into the fee remainder under CreditToFees, so neither redemptions
 	/// nor repeated finality can raise the remaining units' cash index above their target. In runoff the
 	/// dust stays as backing for the underfunded units; mints are closed there.
-	function _applyRelease(uint64 collateralLedgerId, Book storage collateralLedger, SettlementMath.Release memory amount, DustPolicy policy) private {
+	function _applyRelease(uint64 collateralStateId, UniverseCollateralState storage collateralState, SettlementMath.Release memory amount, DustPolicy policy) private {
 		uint256 units = ClaimUnits.unwrap(amount.weight);
-		if (units != collateralLedger.units && policy == DustPolicy.CreditToFees && isCashFunded(collateralLedgerId)) _carryDust(collateralLedgerId, collateralLedger, amount.dust);
-		collateralLedger.rawCash -= amount.cash;
-		collateralLedger.units -= units;
-		_clearEmptyBook(collateralLedgerId, collateralLedger);
+		if (units != collateralState.units && policy == DustPolicy.CreditToFees && isCashFunded(collateralStateId)) _carryDust(collateralStateId, collateralState, amount.dust);
+		collateralState.rawCash -= amount.cash;
+		collateralState.units -= units;
+		_clearEmptyCollateralState(collateralStateId, collateralState);
 	}
 
-	function _clearEmptyBook(uint64 collateralLedgerId, Book storage collateralLedger) private {
-		if (collateralLedger.units != 0) return;
-		feeRemainders[collateralLedgerId] = 0;
-		fundingTargets[collateralLedgerId] = FundingTarget(1, 1);
+	function _clearEmptyCollateralState(uint64 collateralStateId, UniverseCollateralState storage collateralState) private {
+		if (collateralState.units != 0) return;
+		feeRemainders[collateralStateId] = 0;
+		fundingTargets[collateralStateId] = FundingTarget(1, 1);
 	}
 
-	function _syncFeeMode(uint64 collateralLedgerId, Book storage collateralLedger) private {
-		bool funded = isCashFunded(collateralLedgerId) && collateralLedger.feesEnabled;
-		if (_fundedAt(collateralLedger, _feeTimestamp(collateralLedger)) != funded) _setFeeMode(collateralLedger, funded);
+	function _syncFeeMode(uint64 collateralStateId, UniverseCollateralState storage collateralState) private {
+		bool funded = isCashFunded(collateralStateId) && collateralState.feesEnabled;
+		if (_fundedAt(collateralState, _feeTimestamp(collateralState)) != funded) _setFeeMode(collateralState, funded);
 	}
 }

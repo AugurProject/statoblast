@@ -6,7 +6,7 @@ import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnv
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
-import { createBookWithFees, createChildBookWithSourceFees } from './collateralLedgerFees'
+import { createCollateralStateWithFees, createChildCollateralStateWithSourceFees } from './collateralLedgerFees'
 
 describe('Statoblast: central internal settlement units', () => {
 	const { getAnvilWindowEthereum, setBaselineSnapshot } = useIsolatedAnvilNode()
@@ -19,37 +19,37 @@ describe('Statoblast: central internal settlement units', () => {
 		const deployImplementation = (granularity: number) => client.sendTransaction({ data: encodeDeployData({ abi: artifact.abi, bytecode: `0x${artifact.evm.bytecode.object}`, args: [granularity] }), gas: 16_777_216n })
 		for (const granularity of [0, 2 ** 32 + 1]) await expect(deployImplementation(granularity)).rejects.toThrow('Invalid fee end granularity')
 		const implementation = (await client.waitForTransactionReceipt({ hash: await deployImplementation(2 ** 32) })).contractAddress
-		if (implementation == null) throw new Error('Settlement book implementation missing')
-		// The shared implementation has no bound authority, so it cannot act as a book itself.
-		await expect(client.simulateContract({ abi: artifact.abi, address: implementation, functionName: 'createBook', args: [0] })).rejects.toThrow('Module requires a clone')
+		if (implementation == null) throw new Error('Collateral ledger implementation missing')
+		// The shared implementation has no bound authority, so it cannot act as a collateral state itself.
+		await expect(client.simulateContract({ abi: artifact.abi, address: implementation, functionName: 'createCollateralState', args: [0] })).rejects.toThrow('Module requires a clone')
 	})
 
 	const target = () => ({ abi: artifact.abi, address })
-	const mint = async (collateralLedgerId: bigint, question: bigint, cash: bigint, timestamp?: number) => {
-		const nowTime = timestamp ?? Number((await client.readContract({ ...target(), functionName: 'totals', args: [collateralLedgerId] }))[3])
-		return writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'mint', args: [collateralLedgerId, question, cash, nowTime] }))
+	const mint = async (collateralStateId: bigint, question: bigint, cash: bigint, timestamp?: number) => {
+		const nowTime = timestamp ?? Number((await client.readContract({ ...target(), functionName: 'totals', args: [collateralStateId] }))[3])
+		return writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'mint', args: [collateralStateId, question, cash, nowTime] }))
 	}
-	const redeem = async (collateralLedgerId: bigint, question: bigint, shares: bigint, timestamp?: number) => {
-		const nowTime = timestamp ?? Number((await client.readContract({ ...target(), functionName: 'totals', args: [collateralLedgerId] }))[3])
-		return writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'redeem', args: [collateralLedgerId, question, shares, nowTime] }))
+	const redeem = async (collateralStateId: bigint, question: bigint, shares: bigint, timestamp?: number) => {
+		const nowTime = timestamp ?? Number((await client.readContract({ ...target(), functionName: 'totals', args: [collateralStateId] }))[3])
+		return writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'redeem', args: [collateralStateId, question, shares, nowTime] }))
 	}
-	const fee = async (collateralLedgerId: bigint, questionId: bigint, cash: bigint, timestamp?: number) => {
-		const nowTime = timestamp ?? Number((await client.readContract({ ...target(), functionName: 'totals', args: [collateralLedgerId] }))[3])
-		const nativeTime = Number(await client.readContract({ ...target(), functionName: 'feeTimestamp', args: [collateralLedgerId] }))
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [collateralLedgerId, questionId, cash * 1_000_000_000n, nativeTime + 1, nowTime] }))
-		await freeze(collateralLedgerId, nowTime + 1)
+	const fee = async (collateralStateId: bigint, questionId: bigint, cash: bigint, timestamp?: number) => {
+		const nowTime = timestamp ?? Number((await client.readContract({ ...target(), functionName: 'totals', args: [collateralStateId] }))[3])
+		const nativeTime = Number(await client.readContract({ ...target(), functionName: 'feeTimestamp', args: [collateralStateId] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [collateralStateId, questionId, cash * 1_000_000_000n, nativeTime + 1, nowTime] }))
+		await freeze(collateralStateId, nowTime + 1)
 	}
-	const seal = async (collateralLedgerId: bigint, timestamp?: number) => {
-		const nowTime = timestamp ?? Number((await client.readContract({ ...target(), functionName: 'totals', args: [collateralLedgerId] }))[3])
-		return writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealForFork', args: [collateralLedgerId, nowTime] }))
+	const seal = async (collateralStateId: bigint, timestamp?: number) => {
+		const nowTime = timestamp ?? Number((await client.readContract({ ...target(), functionName: 'totals', args: [collateralStateId] }))[3])
+		return writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealForFork', args: [collateralStateId, nowTime] }))
 	}
-	const child = (source: bigint, cash: bigint) => createChildBookWithSourceFees(client, address, source, cash)
-	const schedule = async (collateralLedgerId: bigint, question: bigint, finalAfter: number, timestamp?: number) => {
-		const nowTime = timestamp ?? Number((await client.readContract({ ...target(), functionName: 'totals', args: [collateralLedgerId] }))[3])
-		return writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'scheduleFinality', args: [collateralLedgerId, question, finalAfter, nowTime, 0n] }))
+	const child = (source: bigint, cash: bigint) => createChildCollateralStateWithSourceFees(client, address, source, cash)
+	const schedule = async (collateralStateId: bigint, question: bigint, finalAfter: number, timestamp?: number) => {
+		const nowTime = timestamp ?? Number((await client.readContract({ ...target(), functionName: 'totals', args: [collateralStateId] }))[3])
+		return writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'scheduleFinality', args: [collateralStateId, question, finalAfter, nowTime, 0n] }))
 	}
-	const freeze = (collateralLedgerId: bigint, timestamp: number) => writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'freezeMatured', args: [collateralLedgerId, timestamp] }))
-	/** Mints `shares` into questions 1 and 2 of book 1, charges each all but one unit as fees, then forks book 1 into unfunded child book 2. */
+	const freeze = (collateralStateId: bigint, timestamp: number) => writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'freezeMatured', args: [collateralStateId, timestamp] }))
+	/** Mints `shares` into questions 1 and 2 of collateral state 1, charges each all but one unit as fees, then forks collateral state 1 into unfunded child collateral state 2. */
 	const forkTwoFeeBearingQuestions = async (shares: bigint) => {
 		for (const q of [1n, 2n]) {
 			await mint(1n, q, shares)
@@ -58,13 +58,13 @@ describe('Statoblast: central internal settlement units', () => {
 		await seal(1n)
 		await child(1n, 0n)
 	}
-	const collateralLedger = (id: bigint) => client.readContract({ ...target(), functionName: 'totals', args: [id] })
-	const question = (collateralLedgerId: bigint, id: bigint) => client.readContract({ ...target(), functionName: 'question', args: [collateralLedgerId, id] })
-	const quote = async (collateralLedgerId: bigint, id: bigint, shares: bigint) => [...(await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [collateralLedgerId, id, shares] }))]
+	const collateralState = (id: bigint) => client.readContract({ ...target(), functionName: 'totals', args: [id] })
+	const question = (collateralStateId: bigint, id: bigint) => client.readContract({ ...target(), functionName: 'question', args: [collateralStateId, id] })
+	const quote = async (collateralStateId: bigint, id: bigint, shares: bigint) => [...(await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [collateralStateId, id, shares] }))]
 
-	const deployBook = async (minimumRate: bigint) => {
+	const deployLedgerWithFees = async (minimumRate: bigint) => {
 		address = await deployCollateralLedger(client, client.account.address, minimumRate, 1)
-		await createBookWithFees(client, address, 0)
+		await createCollateralStateWithFees(client, address, 0)
 	}
 
 	beforeAll(async () => {
@@ -73,7 +73,7 @@ describe('Statoblast: central internal settlement units', () => {
 		await ethereum.advanceTime(1_000_000n)
 		client = createWriteClient(ethereum, TEST_ADDRESSES[0])
 		// The smallest supported floor keeps fractional rounding regressions meaningful.
-		await deployBook(1n)
+		await deployLedgerWithFees(1n)
 		baselineAddress = address
 		await setBaselineSnapshot()
 	})
@@ -82,7 +82,7 @@ describe('Statoblast: central internal settlement units', () => {
 		address = baselineAddress
 	})
 
-	const repair = (collateralLedgerId: bigint, cash: bigint) => writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'topUp', args: [collateralLedgerId, cash] }))
+	const repair = (collateralStateId: bigint, cash: bigint) => writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'topUp', args: [collateralStateId, cash] }))
 
 	test('#1689 executable cash quote includes fees through the redemption checkpoint', async () => {
 		await mint(1n, 1n, 1000n)
@@ -120,10 +120,10 @@ describe('Statoblast: central internal settlement units', () => {
 		await schedule(1n, 2n, 10)
 		const preview = (id: bigint, shares: bigint) => client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, id, shares, 15, expiry] })
 		const execute = (id: bigint, shares: bigint) => client.simulateContract({ ...target(), functionName: 'redeem', args: [1n, id, shares, 15] })
-		const before = await collateralLedger(1n)
+		const before = await collateralState(1n)
 		const active = await preview(1n, 47n)
 		const mature = await preview(2n, 31n)
-		expect(await collateralLedger(1n)).toEqual(before)
+		expect(await collateralState(1n)).toEqual(before)
 
 		// Expiry caps fee accrual only. The second question matures at pool time 11
 		// even when the price expired before the deadline.
@@ -147,7 +147,7 @@ describe('Statoblast: central internal settlement units', () => {
 
 	test('#1257 crafted question IDs cannot inflate settlement read or update gas', async () => {
 		const measure = async (crafted: boolean) => {
-			await deployBook(1n)
+			await deployLedgerWithFees(1n)
 			await mint(1n, 0n, 1000n)
 			for (let index = 0; index < 24; index++) {
 				const id = crafted ? 1n << BigInt(index * 10) : BigInt(index + 1)
@@ -198,17 +198,17 @@ describe('Statoblast: central internal settlement units', () => {
 		await repair(2n, 1n)
 		await mint(2n, 2n, 100n)
 		await fee(2n, 1n, 1n)
-		expect((await collateralLedger(2n))[2]).toBe(1n)
+		expect((await collateralState(2n))[2]).toBe(1n)
 		await redeem(2n, 1n, 1000n)
 		await redeem(2n, 2n, 100n)
-		expect((await collateralLedger(2n)).slice(0, 2)).toEqual([0n, 0n])
+		expect((await collateralState(2n)).slice(0, 2)).toEqual([0n, 0n])
 	})
 
 	test('fees burn internal units without burning outcomes, and entry preserves existing entitlements', async () => {
 		await mint(1n, 1n, 100n)
 		await mint(1n, 2n, 200n)
 		await fee(1n, 1n, 20n)
-		expect((await collateralLedger(1n)).slice(0, 3)).toEqual([280n, 280n, 20n])
+		expect((await collateralState(1n)).slice(0, 3)).toEqual([280n, 280n, 20n])
 		expect((await question(1n, 1n))[0]).toMatchObject({ wholeUnits: 80n, outcomeSupplyAttoShares: 100n, finalAfter: 0n })
 		await mint(1n, 1n, 40n)
 		expect((await question(1n, 1n))[0]).toMatchObject({ wholeUnits: 120n, outcomeSupplyAttoShares: 150n, finalAfter: 0n })
@@ -217,12 +217,12 @@ describe('Statoblast: central internal settlement units', () => {
 		expect(await quote(1n, 1n, 100n)).toEqual([80n, 80n])
 		expect(await quote(1n, 2n, 200n)).toEqual([200n, 200n])
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'collectFees', args: [1n, 20n] }))
-		expect((await collateralLedger(1n)).slice(0, 3)).toEqual([280n, 280n, 0n])
+		expect((await collateralState(1n)).slice(0, 3)).toEqual([280n, 280n, 0n])
 	})
 
-	const scheduleWithFee = async (collateralLedgerId: bigint, questionId: bigint, finalAfter: number, units: bigint) => {
-		const nowTime = Number((await collateralLedger(collateralLedgerId))[3])
-		return writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'scheduleFinality', args: [collateralLedgerId, questionId, finalAfter, nowTime, units] }))
+	const scheduleWithFee = async (collateralStateId: bigint, questionId: bigint, finalAfter: number, units: bigint) => {
+		const nowTime = Number((await collateralState(collateralStateId))[3])
+		return writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'scheduleFinality', args: [collateralStateId, questionId, finalAfter, nowTime, units] }))
 	}
 
 	test('the resolution fee charges a fork child question once and conserves its cash and units', async () => {
@@ -231,34 +231,34 @@ describe('Statoblast: central internal settlement units', () => {
 		await mint(1n, 2n, shares)
 		await seal(1n)
 		await child(1n, 2n * shares)
-		const cashBefore = (await collateralLedger(2n))[0]
+		const cashBefore = (await collateralState(2n))[0]
 		// Ten percent of the question's claim weight, in full-precision units.
 		await scheduleWithFee(2n, 1n, 0, (shares * 1_000_000_000n) / 10n)
-		const charged = (await collateralLedger(2n))[2]
+		const charged = (await collateralState(2n))[2]
 		expect(charged).toBe(shares / 10n)
-		expect((await collateralLedger(2n))[0]).toBe(cashBefore - charged)
+		expect((await collateralState(2n))[0]).toBe(cashBefore - charged)
 		expect((await question(2n, 1n))[0]).toMatchObject({ wholeUnits: (shares * 9n) / 10n, outcomeSupplyAttoShares: shares, resolutionFeeCharged: true })
 		expect((await question(2n, 2n))[0]).toMatchObject({ wholeUnits: shares, resolutionFeeCharged: false })
 		// A later schedule of the same question never charges again.
 		const deadline = 3 * 86_400 + 10
 		await scheduleWithFee(2n, 1n, deadline, (shares * 1_000_000_000n) / 10n)
-		expect((await collateralLedger(2n))[2]).toBe(charged)
+		expect((await collateralState(2n))[2]).toBe(charged)
 		expect((await question(2n, 1n))[0].wholeUnits).toBe((shares * 9n) / 10n)
 		// The charged question still finalizes with its remaining cash.
 		await freeze(2n, deadline + 1)
 		expect(await quote(2n, 1n, shares)).toEqual([(shares * 9n) / 10n, (shares * 9n) / 10n])
 		await redeem(2n, 1n, shares, deadline + 1)
 		await redeem(2n, 2n, shares, deadline + 1)
-		expect((await collateralLedger(2n)).slice(0, 2)).toEqual([0n, 0n])
+		expect((await collateralState(2n)).slice(0, 2)).toEqual([0n, 0n])
 	})
 
 	test('a resolution fee charged over lazy holding fees inherited across a fork takes exactly its units', async () => {
 		const shares = 10n ** 18n
 		await mint(1n, 1n, shares)
 		await mint(1n, 2n, shares)
-		const start = Number((await collateralLedger(1n))[3])
+		const start = Number((await collateralState(1n))[3])
 		const nativeTime = Number(await client.readContract({ ...target(), functionName: 'feeTimestamp', args: [1n] }))
-		// A slow holding stream leaves lazily charged units on question 1 when the book forks.
+		// A slow holding stream leaves lazily charged units on question 1 when the collateral state forks.
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 1_000n * 1_000_000_000n, nativeTime + 100_000, start] }))
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [1n, start + 50] }))
 		await seal(1n, start + 100)
@@ -267,22 +267,22 @@ describe('Statoblast: central internal settlement units', () => {
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [2n, later] }))
 		const unitsBefore = (await question(2n, 1n))[0].wholeUnits
 		const otherBefore = (await question(2n, 2n))[0].wholeUnits
-		const bookUnitsBefore = (await collateralLedger(2n))[1]
+		const collateralStateUnitsBefore = (await collateralState(2n))[1]
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'scheduleFinality', args: [2n, 1n, 0, later, (shares * 1_000_000_000n) / 10n] }))
 		expect((await question(2n, 1n))[0].wholeUnits).toBe(unitsBefore - shares / 10n)
 		expect((await question(2n, 2n))[0].wholeUnits).toBe(otherBefore)
-		expect((await collateralLedger(2n))[1]).toBe(bookUnitsBefore - shares / 10n)
+		expect((await collateralState(2n))[1]).toBe(collateralStateUnitsBefore - shares / 10n)
 	})
 
-	test('the resolution fee stops at the backing floor and a book in runoff leaves the question uncharged until it is funded', async () => {
-		await deployBook(10n ** 12n)
+	test('the resolution fee stops at the backing floor and a collateral state in runoff leaves the question uncharged until it is funded', async () => {
+		await deployLedgerWithFees(10n ** 12n)
 		const supply = 10n ** 18n
 		const reserve = 10n ** 12n
 		await mint(1n, 1n, supply)
 		await mint(1n, 2n, supply)
 		await scheduleWithFee(1n, 1n, 0, 10n ** 40n)
 		expect((await question(1n, 1n))[0]).toMatchObject({ wholeUnits: reserve, resolutionFeeCharged: true })
-		expect((await collateralLedger(1n))[2]).toBe(supply - reserve)
+		expect((await collateralState(1n))[2]).toBe(supply - reserve)
 		expect(await quote(1n, 1n, supply)).toEqual([reserve, reserve])
 		await seal(1n)
 		await child(1n, supply)
@@ -290,16 +290,16 @@ describe('Statoblast: central internal settlement units', () => {
 		await scheduleWithFee(2n, 2n, 0, supply * 1_000_000_000n)
 		// A skipped charge is not recorded, so a schedule after recapitalization still collects it (#1877).
 		expect((await question(2n, 2n))[0]).toMatchObject({ wholeUnits: supply, resolutionFeeCharged: false })
-		expect((await collateralLedger(2n))[2]).toBe(0n)
+		expect((await collateralState(2n))[2]).toBe(0n)
 		await repair(2n, (await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [1n] })) - supply)
 		expect(await client.readContract({ ...target(), functionName: 'isCashFunded', args: [2n] })).toBe(true)
 		await scheduleWithFee(2n, 2n, 0, supply * 1_000_000_000n)
-		const charged = (await collateralLedger(2n))[2]
+		const charged = (await collateralState(2n))[2]
 		expect(charged).toBeGreaterThan(0n)
 		expect((await question(2n, 2n))[0]).toMatchObject({ wholeUnits: supply - charged, resolutionFeeCharged: true })
 		// The recorded charge is never repeated.
 		await scheduleWithFee(2n, 2n, 0, supply * 1_000_000_000n)
-		expect((await collateralLedger(2n))[2]).toBe(charged)
+		expect((await collateralState(2n))[2]).toBe(charged)
 	})
 
 	test('I-RESOLUTION-FEE the resolution charge escrows only whole raw cash and a later holding charge releases its fractional carry (#1872)', async () => {
@@ -307,16 +307,16 @@ describe('Statoblast: central internal settlement units', () => {
 		const half = 500_000_000n
 		await mint(1n, 1n, shares)
 		await mint(1n, 2n, shares)
-		const start = Number((await collateralLedger(1n))[3])
-		// Half a raw unit above a tenth of question 1's weight; the book prices one unit at one scaled unit.
+		const start = Number((await collateralState(1n))[3])
+		// Half a raw unit above a tenth of question 1's weight; the collateral state prices one unit at one scaled unit.
 		await scheduleWithFee(1n, 1n, 0, (shares * 1_000_000_000n) / 10n + half)
 		expect((await question(1n, 1n))[0]).toMatchObject({ resolutionFeeCharged: true })
-		expect((await collateralLedger(1n)).slice(0, 3)).toEqual([2n * shares - shares / 10n, 2n * shares - shares / 10n, shares / 10n])
+		expect((await collateralState(1n)).slice(0, 3)).toEqual([2n * shares - shares / 10n, 2n * shares - shares / 10n, shares / 10n])
 		// Another question's holding stream earns the other half a raw unit, and that collection escrows the whole unit.
 		const nativeTime = Number(await client.readContract({ ...target(), functionName: 'feeTimestamp', args: [1n] }))
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 2n, half, nativeTime + 100, start] }))
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [1n, start + 1] }))
-		expect((await collateralLedger(1n))[2]).toBe(shares / 10n + 1n)
+		expect((await collateralState(1n))[2]).toBe(shares / 10n + 1n)
 	})
 
 	test('I-RESOLUTION-FEE the carried fraction of one resolution charge is released by another question’s resolution charge (#1872)', async () => {
@@ -325,11 +325,11 @@ describe('Statoblast: central internal settlement units', () => {
 		await mint(1n, 1n, shares)
 		await mint(1n, 2n, shares)
 		await scheduleWithFee(1n, 1n, 0, (shares * 1_000_000_000n) / 10n + half)
-		expect((await collateralLedger(1n))[2]).toBe(shares / 10n)
+		expect((await collateralState(1n))[2]).toBe(shares / 10n)
 		// Half a raw unit of question 2's own fee completes the carried half, so its charge escrows one whole unit.
 		await scheduleWithFee(1n, 2n, 0, half)
 		expect((await question(1n, 2n))[0]).toMatchObject({ resolutionFeeCharged: true })
-		expect((await collateralLedger(1n))[2]).toBe(shares / 10n + 1n)
+		expect((await collateralState(1n))[2]).toBe(shares / 10n + 1n)
 	})
 
 	test('a child inherits a charged question and charges only questions its parent never charged, after an inherited deadline too', async () => {
@@ -337,27 +337,27 @@ describe('Statoblast: central internal settlement units', () => {
 		await mint(1n, 1n, shares)
 		await mint(1n, 2n, shares)
 		await scheduleWithFee(1n, 1n, 0, (shares * 1_000_000_000n) / 10n)
-		expect((await collateralLedger(1n))[2]).toBe(shares / 10n)
+		expect((await collateralState(1n))[2]).toBe(shares / 10n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'collectFees', args: [1n, shares / 10n] }))
 		await seal(1n)
 		await child(1n, shares + (shares * 9n) / 10n)
 		expect((await question(2n, 1n))[0].resolutionFeeCharged).toBe(true)
 		await scheduleWithFee(2n, 1n, 0, (shares * 1_000_000_000n) / 10n)
-		expect((await collateralLedger(2n))[2]).toBe(0n)
+		expect((await collateralState(2n))[2]).toBe(0n)
 		// An inherited fixed deadline schedules question 2 without a charge; its first report charges it.
 		const deadline = 3 * 86_400 + 10
 		await schedule(2n, 2n, deadline)
 		expect((await question(2n, 2n))[0]).toMatchObject({ resolutionFeeCharged: false, finalAfter: BigInt(deadline) })
 		await scheduleWithFee(2n, 2n, deadline + 5, (shares * 1_000_000_000n) / 10n)
 		expect((await question(2n, 2n))[0]).toMatchObject({ wholeUnits: (shares * 9n) / 10n, resolutionFeeCharged: true, finalAfter: BigInt(deadline + 5) })
-		expect((await collateralLedger(2n))[2]).toBe(shares / 10n)
+		expect((await collateralState(2n))[2]).toBe(shares / 10n)
 		// The moved deadline carries the charged units: nothing matures at the old deadline.
 		await freeze(2n, deadline + 1)
 		expect(await quote(2n, 2n, shares)).toEqual([(shares * 9n) / 10n, (shares * 9n) / 10n])
 		await freeze(2n, deadline + 6)
 		await redeem(2n, 2n, shares, deadline + 6)
 		await redeem(2n, 1n, shares, deadline + 6)
-		expect((await collateralLedger(2n)).slice(0, 2)).toEqual([0n, 0n])
+		expect((await collateralState(2n)).slice(0, 2)).toEqual([0n, 0n])
 	})
 
 	test('underfunded forks preserve all inherited supply before migration and pause entry and fees', async () => {
@@ -369,12 +369,12 @@ describe('Statoblast: central internal settlement units', () => {
 		expect(await quote(2n, 1n, 40n)).toEqual([20n, 40n])
 		await expect(mint(2n, 1n, 10n)).rejects.toThrow('Settlement in runoff')
 		await fee(2n, 1n, 1n)
-		expect((await collateralLedger(2n))[2]).toBe(0n)
-		await expect(redeem(1n, 1n, 1n)).rejects.toThrow('Use child settlement book')
+		expect((await collateralState(2n))[2]).toBe(0n)
+		await expect(redeem(1n, 1n, 1n)).rejects.toThrow('Use child collateral state')
 		await redeem(2n, 1n, 40n)
-		expect((await collateralLedger(2n)).slice(0, 2)).toEqual([130n, 260n])
+		expect((await collateralState(2n)).slice(0, 2)).toEqual([130n, 260n])
 		await expect(mint(2n, 2n, 20n)).rejects.toThrow('Settlement in runoff')
-		expect((await collateralLedger(2n)).slice(0, 2)).toEqual([130n, 260n])
+		expect((await collateralState(2n)).slice(0, 2)).toEqual([130n, 260n])
 		expect((await question(1n, 1n))[0].outcomeSupplyAttoShares).toBe(100n)
 	})
 
@@ -421,7 +421,7 @@ describe('Statoblast: central internal settlement units', () => {
 		expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [1n] })).toBe(199n)
 		expect(await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [1n] })).toBe(199n)
 		// #2013 The parent still prices at par after deducting the fractional fee carry.
-		const capacity = (collateralLedgerId: bigint) => client.readContract({ ...target(), functionName: 'mintCapacity', args: [collateralLedgerId] })
+		const capacity = (collateralStateId: bigint) => client.readContract({ ...target(), functionName: 'mintCapacity', args: [collateralStateId] })
 		const unitsLeft = (1n << 128n) - 198_800_000_000n
 		expect(await capacity(1n)).toBe((unitsLeft - 1n) / 1_000_000_000n)
 		await seal(1n, 1)
@@ -454,18 +454,18 @@ describe('Statoblast: central internal settlement units', () => {
 		await redeem(2n, 2n, 4n)
 		expect(await quote(2n, 1n, 4n)).toEqual([2n, 4n])
 		await redeem(2n, 1n, 4n)
-		expect((await collateralLedger(2n)).slice(0, 2)).toEqual([0n, 0n])
+		expect((await collateralState(2n)).slice(0, 2)).toEqual([0n, 0n])
 		await child(1n, 0n)
 		await redeem(3n, 1n, 7n)
 		await redeem(3n, 2n, 4n)
-		expect((await collateralLedger(3n)).slice(0, 2)).toEqual([0n, 0n])
+		expect((await collateralState(3n)).slice(0, 2)).toEqual([0n, 0n])
 	})
 
 	test('current and projected live redemption quotes agree on rounding, zero burns and invalid burns', async () => {
 		await mint(1n, 1n, 101n)
 		await mint(1n, 2n, 57n)
 		await fee(1n, 1n, 7n)
-		const timestamp = (await collateralLedger(1n))[3]
+		const timestamp = (await collateralState(1n))[3]
 		for (const shares of [0n, 1n, 50n, 101n]) {
 			const current = await quote(1n, 1n, shares)
 			const projected = [...(await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, shares, timestamp, timestamp] }))]
@@ -492,7 +492,7 @@ describe('Statoblast: central internal settlement units', () => {
 		expect(await quote(1n, 2n, 200n)).toEqual([200n, 200n])
 	})
 
-	test('partial burns of nearly exhausted ETH units round down and the last burn clears the book', async () => {
+	test('partial burns of nearly exhausted ETH units round down and the last burn clears the collateral state', async () => {
 		const shares = 10n ** 18n
 		await mint(1n, 1n, shares)
 		await fee(1n, 1n, shares - 1n)
@@ -502,7 +502,7 @@ describe('Statoblast: central internal settlement units', () => {
 		await redeem(2n, 1n, shares / 2n)
 		await redeem(2n, 1n, shares / 4n)
 		await redeem(2n, 1n, shares / 4n)
-		expect((await collateralLedger(2n)).slice(0, 2)).toEqual([0n, 0n])
+		expect((await collateralState(2n)).slice(0, 2)).toEqual([0n, 0n])
 	})
 
 	test.each([false, true])('partial claims and moved deadlines keep shared finality consistent (named: %s)', async named => {
@@ -519,10 +519,10 @@ describe('Statoblast: central internal settlement units', () => {
 		await freeze(2n, deadline + 101)
 		await redeem(2n, 1n, shares / 2n, deadline + 101)
 		await redeem(2n, 2n, (3n * shares) / 4n, deadline + 101)
-		expect((await collateralLedger(2n)).slice(0, 2)).toEqual([0n, 0n])
+		expect((await collateralState(2n)).slice(0, 2)).toEqual([0n, 0n])
 	})
 
-	test('precision bounds reject oversized books before modular accounting', async () => {
+	test('precision bounds reject oversized collateral states before modular accounting', async () => {
 		const scale = 1n << 128n
 		await expect(mint(1n, 1n, scale)).rejects.toThrow('Settlement cash too large')
 		const maximumRaw = (scale - 1n) / 1_000_000_000n
@@ -533,14 +533,14 @@ describe('Statoblast: central internal settlement units', () => {
 		expect((await question(2n, 1n))[0].outcomeSupplyAttoShares).toBe(maximumRaw)
 	})
 
-	test('cash-funded child books mint old and fresh questions for collateral alone', async () => {
+	test('cash-funded child collateral states mint old and fresh questions for collateral alone', async () => {
 		await mint(1n, 1n, 100n)
 		await seal(1n)
 		await child(1n, 100n)
 		expect((await client.simulateContract({ ...target(), functionName: 'mint', args: [2n, 1n, 100n, 0] })).result).toBe(100n)
 		await mint(2n, 2n, 100n)
 		await fee(2n, 1n, 1n)
-		expect((await collateralLedger(2n)).slice(0, 3)).toEqual([199n, 199n, 1n])
+		expect((await collateralState(2n)).slice(0, 3)).toEqual([199n, 199n, 1n])
 	})
 
 	test('a finalized claim stays in its source tranche across another fork', async () => {
@@ -565,7 +565,7 @@ describe('Statoblast: central internal settlement units', () => {
 		await child(1n, 50n)
 		expect(await quote(2n, 1n, 100n)).toEqual([50n, 100n])
 		await redeem(2n, 1n, 100n)
-		expect((await collateralLedger(2n)).slice(0, 2)).toEqual([0n, 0n])
+		expect((await collateralState(2n)).slice(0, 2)).toEqual([0n, 0n])
 	})
 	test('a fully chosen child preserves cash after a fractional redemption carries its dust to fees', async () => {
 		await mint(1n, 1n, 100n)
@@ -573,16 +573,16 @@ describe('Statoblast: central internal settlement units', () => {
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 600_000_000n, 100, 0] }))
 		await freeze(1n, 1)
 		await redeem(1n, 1n, 1n, 1)
-		const cash = (await collateralLedger(1n))[0]
+		const cash = (await collateralState(1n))[0]
 		// #1827: the dropped fraction joins the fee carry instead of raising the remaining units' value.
-		expect(cash).toBe((await collateralLedger(1n))[1])
+		expect(cash).toBe((await collateralState(1n))[1])
 		await seal(1n, 1)
 		await child(1n, cash)
-		expect((await collateralLedger(2n))[0]).toBe(cash)
+		expect((await collateralState(2n))[0]).toBe(cash)
 		expect(await client.readContract({ ...target(), functionName: 'scaledUnits', args: [2n] })).toBe(await client.readContract({ ...target(), functionName: 'scaledUnits', args: [1n] }))
 		await redeem(2n, 1n, 99n, 1)
 		await redeem(2n, 2n, 100n, 1)
-		expect((await collateralLedger(2n)).slice(0, 2)).toEqual([0n, 0n])
+		expect((await collateralState(2n)).slice(0, 2)).toEqual([0n, 0n])
 	})
 
 	test('fractional streams preserve exact aggregate claim units and carry cash dust across checkpoints', async () => {
@@ -594,20 +594,20 @@ describe('Statoblast: central internal settlement units', () => {
 			const [a] = await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [1n, 1n] })
 			const [b] = await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [1n, 2n] })
 			expect(a.units + b.units).toBe(await client.readContract({ ...target(), functionName: 'scaledUnits', args: [1n] }))
-			expect((await collateralLedger(1n))[2]).toBe((BigInt(timestamp) * 12n) / 10n)
+			expect((await collateralState(1n))[2]).toBe((BigInt(timestamp) * 12n) / 10n)
 			// The 1:1 target plus fractional fee carry still requires the remaining raw cash.
-			expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [1n] })).toBe((await collateralLedger(1n))[0])
+			expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [1n] })).toBe((await collateralState(1n))[0])
 		}
 		const first = (await client.simulateContract({ ...target(), functionName: 'redeem', args: [1n, 1n, 100n, 3] })).result[0]
 		await redeem(1n, 1n, 100n, 3)
 		const second = (await client.simulateContract({ ...target(), functionName: 'redeem', args: [1n, 2n, 100n, 3] })).result[0]
 		await redeem(1n, 2n, 100n, 3)
-		expect(first + second + (await collateralLedger(1n))[2]).toBe(200n)
+		expect(first + second + (await collateralState(1n))[2]).toBe(200n)
 		expect(await client.readContract({ ...target(), functionName: 'scaledUnits', args: [1n] })).toBe(0n)
 	})
 
 	test('minimum backing floor prevents fee exhaustion and keeps proportional entry available', async () => {
-		await deployBook(10n ** 12n)
+		await deployLedgerWithFees(10n ** 12n)
 		const supply = 10n ** 18n
 		const reserve = 10n ** 12n
 		await mint(1n, 1n, supply)
@@ -626,13 +626,13 @@ describe('Statoblast: central internal settlement units', () => {
 	})
 
 	test('lazy fee streams stop above the backing floor without a question checkpoint', async () => {
-		await deployBook(10n ** 12n)
+		await deployLedgerWithFees(10n ** 12n)
 		const supply = 10n ** 18n
 		const rate = 10n ** 12n
 		await mint(1n, 1n, supply)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, rate * 1_000_000_000n, 1_000_000, 0] }))
 		await freeze(1n, 1_000_000)
-		expect((await collateralLedger(1n)).slice(0, 3)).toEqual([rate, rate, supply - rate])
+		expect((await collateralState(1n)).slice(0, 3)).toEqual([rate, rate, supply - rate])
 		expect((await question(1n, 1n))[0].wholeUnits).toBe(rate)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, rate * 1_000_000_000n, 1_000_001, 1_000_000] }))
 		expect((await question(1n, 1n))[0].scaledFeeCashPerSecond).toBe(0n)
@@ -640,7 +640,7 @@ describe('Statoblast: central internal settlement units', () => {
 
 	test('rounded backing floors survive partial burns, replacement and later finality', async () => {
 		const minimum = 37n * 10n ** 16n
-		await deployBook(minimum)
+		await deployLedgerWithFees(minimum)
 		await mint(1n, 1n, 101n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 9n * 1_000_000_000n, 100, 0] }))
 		await redeem(1n, 1n, 13n, 3)
@@ -648,7 +648,7 @@ describe('Statoblast: central internal settlement units', () => {
 		const state = (await question(1n, 1n))[0]
 		const reserve = (state.outcomeSupplyAttoShares * minimum + 10n ** 18n - 1n) / 10n ** 18n
 		expect(state.wholeUnits).toBeGreaterThanOrEqual(reserve)
-		expect((await collateralLedger(1n))[0]).toBe(state.wholeUnits)
+		expect((await collateralState(1n))[0]).toBe(state.wholeUnits)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 1n * 1_000_000_000n, 200, 100] }))
 		await freeze(1n, 200)
 		const finalBacking = (await question(1n, 1n))[0].wholeUnits
@@ -674,9 +674,9 @@ describe('Statoblast: central internal settlement units', () => {
 		const frozen = (await question(1n, 1n))[1]
 		expect(frozen).not.toBe(0n)
 		expect((await question(1n, 2n))[1]).toBe(0n)
-		expect((await collateralLedger(1n)).slice(0, 2)).toEqual([500n, 500n])
+		expect((await collateralState(1n)).slice(0, 2)).toEqual([500n, 500n])
 		await seal(1n, 101)
-		expect((await collateralLedger(1n)).slice(0, 2)).toEqual([300n, 300n])
+		expect((await collateralState(1n)).slice(0, 2)).toEqual([300n, 300n])
 		expect((await question(1n, 1n))[1]).toBe(frozen)
 		expect((await question(1n, 2n))[1]).not.toBe(0n)
 		await child(1n, 300n)
@@ -693,13 +693,13 @@ describe('Statoblast: central internal settlement units', () => {
 			await mint(1n, id, 100n)
 			await schedule(1n, id, Number(id) * 100)
 		}
-		const reserve = (id: bigint) => client.readContract({ ...target(), functionName: 'frozenBooks', args: [id] })
+		const reserve = (id: bigint) => client.readContract({ ...target(), functionName: 'frozenStates', args: [id] })
 		await freeze(1n, 101)
 		const [, first] = await question(1n, 1n)
 		await redeem(1n, 1n, 40n, 150)
 		await seal(1n, 200)
 		expect([...(await reserve(first))]).toEqual([60n, 60_000_000_000n, 1n])
-		expect((await collateralLedger(1n)).slice(0, 2)).toEqual([200n, 200n])
+		expect((await collateralState(1n)).slice(0, 2)).toEqual([200n, 200n])
 
 		// The second deadline equals the fork time. Both children inherit it live.
 		await child(1n, 200n)
@@ -715,7 +715,7 @@ describe('Statoblast: central internal settlement units', () => {
 			await freeze(id, 301)
 			const [, third] = await question(id, 3n)
 			expect([...(await reserve(third))]).toEqual([payout, 100_000_000_000n, id])
-			expect((await collateralLedger(id)).slice(0, 2)).toEqual([0n, 0n])
+			expect((await collateralState(id)).slice(0, 2)).toEqual([0n, 0n])
 			expect(await quote(id, 1n, 60n)).toEqual([0n, 0n])
 		}
 		expect([...(await reserve(first))]).toEqual([60n, 60_000_000_000n, 1n])
@@ -723,7 +723,7 @@ describe('Statoblast: central internal settlement units', () => {
 		expect([...(await reserve(first))]).toEqual([0n, 0n, 1n])
 	})
 
-	test('frozen-claim and child-book events report units in the same descaled measure as totals and redemptions', async () => {
+	test('frozen-claim and child-collateral state events report units in the same descaled measure as totals and redemptions', async () => {
 		const settlementEvents = async (hash: Hash) => (await client.getTransactionReceipt({ hash })).logs.map(log => decodeEventLog({ abi: artifact.abi, data: log.data, topics: log.topics }))
 		const frozenClaims = async (hash: Hash) => {
 			for (const event of await settlementEvents(hash)) if (event.eventName === 'FinalClaimsFrozen') return event.args
@@ -733,22 +733,26 @@ describe('Statoblast: central internal settlement units', () => {
 			for (const event of await settlementEvents(hash)) if (event.eventName === 'SettlementRedeemed') return event.args
 			throw new Error('Missing SettlementRedeemed event')
 		}
-		const createdBook = async (hash: Hash) => {
-			for (const event of await settlementEvents(hash)) if (event.eventName === 'BookCreated') return event.args
-			throw new Error('Missing BookCreated event')
+		const createdCollateralState = async (hash: Hash) => {
+			for (const event of await settlementEvents(hash)) if (event.eventName === 'CollateralStateCreated') return event.args
+			throw new Error('Missing CollateralStateCreated event')
 		}
 		await mint(1n, 1n, 100n)
 		await mint(1n, 2n, 300n)
 		await schedule(1n, 1n, 100)
 		const frozen = await frozenClaims(await freeze(1n, 101))
-		expect((await collateralLedger(1n))[1]).toBe(300n)
+		expect((await collateralState(1n))[1]).toBe(300n)
+		expect(frozen.collateralStateId).toBe(1n)
+		expect(frozen.frozenStateId).toBe(1n)
 		expect(frozen.wholeUnits).toBe(100n)
 		expect(frozen.rawCash).toBe(100n)
 		const redeemed = await redemption(await redeem(1n, 1n, 100n, 101))
 		expect(redeemed.wholeUnits).toBe(frozen.wholeUnits)
 		await seal(1n, 101)
-		const created = await createdBook(await child(1n, 300n))
-		expect(created.wholeUnits).toBe((await collateralLedger(2n))[1])
+		const created = await createdCollateralState(await child(1n, 300n))
+		expect(created.collateralStateId).toBe(2n)
+		expect(created.sourceStateId).toBe(1n)
+		expect(created.wholeUnits).toBe((await collateralState(2n))[1])
 		expect(created.wholeUnits).toBe(300n)
 	})
 
@@ -759,20 +763,20 @@ describe('Statoblast: central internal settlement units', () => {
 		await schedule(1n, 1n, 99)
 		await schedule(1n, 2n, 100)
 		await seal(1n, 100)
-		expect((await collateralLedger(1n)).slice(0, 2)).toEqual([500n, 500n])
+		expect((await collateralState(1n)).slice(0, 2)).toEqual([500n, 500n])
 		expect((await question(1n, 1n))[1]).toBe(1n)
 		expect((await question(1n, 2n))[1]).toBe(0n)
 		await child(1n, 250n)
 		await expect(redeem(2n, 1n, 100n, 100)).rejects.toThrow('Use source final claim')
 		await redeem(1n, 1n, 100n, 100)
 		expect(await quote(2n, 1n, 100n)).toEqual([0n, 0n])
-		expect([...(await client.readContract({ ...target(), functionName: 'frozenBooks', args: [1n] }))]).toEqual([0n, 0n, 1n])
-		expect((await collateralLedger(2n)).slice(0, 2)).toEqual([250n, 500n])
+		expect([...(await client.readContract({ ...target(), functionName: 'frozenStates', args: [1n] }))]).toEqual([0n, 0n, 1n])
+		expect((await collateralState(2n)).slice(0, 2)).toEqual([250n, 500n])
 		await freeze(2n, 100)
-		expect((await collateralLedger(2n)).slice(0, 2)).toEqual([250n, 500n])
+		expect((await collateralState(2n)).slice(0, 2)).toEqual([250n, 500n])
 		expect((await question(2n, 2n))[1]).toBe(0n)
 		await freeze(2n, 101)
-		expect((await collateralLedger(2n)).slice(0, 2)).toEqual([150n, 300n])
+		expect((await collateralState(2n)).slice(0, 2)).toEqual([150n, 300n])
 		expect((await question(2n, 2n))[1]).toBe(2n)
 		expect(await quote(2n, 2n, 200n)).toEqual([100n, 200n])
 	})
@@ -787,7 +791,7 @@ describe('Statoblast: central internal settlement units', () => {
 		const gas = (await client.waitForTransactionReceipt({ hash })).gasUsed
 		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ partialTimestampMaturityGas: gas })
 		expect(gas).toBeLessThan(600_000n)
-		expect((await collateralLedger(1n)).slice(0, 2)).toEqual([47n, 47n])
+		expect((await collateralState(1n)).slice(0, 2)).toEqual([47n, 47n])
 		expect(await quote(1n, 1n, 1n)).toEqual([1n, 1n])
 		expect((await question(1n, 2n))[1]).toBe(0n)
 	})
@@ -799,12 +803,12 @@ describe('Statoblast: central internal settlement units', () => {
 		const cutoff = 3 * 86_400 + 2
 		await schedule(2n, 1n, cutoff - 1)
 		await redeem(2n, 1n, 20n, cutoff)
-		expect((await collateralLedger(2n))[0]).toBe(40n)
+		expect((await collateralState(2n))[0]).toBe(40n)
 		expect((await question(2n, 1n))[1]).toBe(0n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'topUp', args: [2n, 40n] }))
 		await freeze(2n, cutoff)
 		expect(await quote(2n, 1n, 80n)).toEqual([80n, 80n])
-		expect((await collateralLedger(2n))[0]).toBe(0n)
+		expect((await collateralState(2n))[0]).toBe(0n)
 	})
 
 	test('runoff redemptions round once across maturity and conserve the residual', async () => {
@@ -827,7 +831,7 @@ describe('Statoblast: central internal settlement units', () => {
 		expect(cash).toBe(1n)
 		await redeem(2n, 1n, 2n, cutoff)
 		const [residual] = await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [2n, 1n, 1n] })
-		const [remainingCash] = await collateralLedger(2n)
+		const [remainingCash] = await collateralState(2n)
 		expect(residual).toBe(0n)
 		expect(cash + remainingCash).toBe(2n)
 	})
@@ -851,8 +855,8 @@ describe('Statoblast: central internal settlement units', () => {
 			const frozenIds = await Promise.all([1n, 2n, 3n, 4n].map(async id => (await question(2n, id))[1]))
 			expect(frozenIds.slice(0, 2).every(id => id !== 0n)).toBe(true)
 			expect(frozenIds.slice(2)).toEqual([0n, 0n])
-			const frozen = await Promise.all([...new Set(frozenIds.slice(0, 2))].map(id => client.readContract({ ...target(), functionName: 'frozenBooks', args: [id] })))
-			const [liveCash] = await collateralLedger(2n)
+			const frozen = await Promise.all([...new Set(frozenIds.slice(0, 2))].map(id => client.readContract({ ...target(), functionName: 'frozenStates', args: [id] })))
+			const [liveCash] = await collateralState(2n)
 			expect(frozen.reduce((sum, [cash]) => sum + cash, liveCash)).toBe(2_002n)
 			return { liveCash }
 		}
@@ -893,15 +897,15 @@ describe('Statoblast: central internal settlement units', () => {
 		await schedule(1n, 1n, 10)
 		await freeze(1n, 11)
 		await redeem(1n, 1n, maximum, 11)
-		expect((await collateralLedger(1n)).slice(0, 2)).toEqual([0n, 0n])
+		expect((await collateralState(1n)).slice(0, 2)).toEqual([0n, 0n])
 		await mint(1n, 2n, maximum, 12)
 		await schedule(1n, 2n, 20, 12)
 		await schedule(1n, 2n, 0, 12)
 		await freeze(1n, 21)
-		expect((await collateralLedger(1n)).slice(0, 2)).toEqual([maximum, maximum])
+		expect((await collateralState(1n)).slice(0, 2)).toEqual([maximum, maximum])
 		await schedule(1n, 2n, 30, 21)
 		await freeze(1n, 31)
-		expect((await collateralLedger(1n)).slice(0, 2)).toEqual([0n, 0n])
+		expect((await collateralState(1n)).slice(0, 2)).toEqual([0n, 0n])
 		expect(await quote(1n, 2n, maximum)).toEqual([maximum, maximum])
 		await freeze(1n, 31)
 		await seal(1n, 31)
@@ -910,7 +914,7 @@ describe('Statoblast: central internal settlement units', () => {
 		const deadline = 31 + 3 * 86_400 + 1
 		await schedule(2n, 3n, deadline, 31)
 		await freeze(2n, deadline + 1)
-		expect((await collateralLedger(2n)).slice(0, 2)).toEqual([0n, 0n])
+		expect((await collateralState(2n)).slice(0, 2)).toEqual([0n, 0n])
 		expect(await quote(2n, 3n, maximum)).toEqual([maximum, maximum])
 		expect(await quote(2n, 2n, maximum)).toEqual([0n, 0n])
 		expect(await quote(1n, 2n, maximum)).toEqual([maximum, maximum])
@@ -927,8 +931,8 @@ describe('Statoblast: central internal settlement units', () => {
 	})
 
 	test('fork recovery eligibility preserves exact cutoffs without adding a child response floor', async () => {
-		const live = (collateralLedgerId: bigint, questionId: bigint, timestamp: number) =>
-			client.readContract({ address, abi: parseAbi(['function hasLiveForkRecoveryRight(uint64 collateralLedgerId,uint256 questionId,uint48 forkTimestamp) view returns(bool)']), functionName: 'hasLiveForkRecoveryRight', args: [collateralLedgerId, questionId, timestamp] })
+		const live = (collateralStateId: bigint, questionId: bigint, timestamp: number) =>
+			client.readContract({ address, abi: parseAbi(['function hasLiveForkRecoveryRight(uint64 collateralStateId,uint256 questionId,uint48 forkTimestamp) view returns(bool)']), functionName: 'hasLiveForkRecoveryRight', args: [collateralStateId, questionId, timestamp] })
 		await mint(1n, 1n, 100n)
 		await mint(1n, 2n, 200n)
 		await mint(1n, 3n, 300n)
@@ -959,13 +963,13 @@ describe('Statoblast: central internal settlement units', () => {
 		await redeem(1n, 1n, 10n)
 		await schedule(1n, 2n, 0)
 		await freeze(1n, 50)
-		expect((await collateralLedger(1n)).slice(0, 3)).toEqual([270n, 270n, 20n])
+		expect((await collateralState(1n)).slice(0, 3)).toEqual([270n, 270n, 20n])
 		await freeze(1n, 51)
-		expect((await collateralLedger(1n)).slice(0, 3)).toEqual([180n, 180n, 20n])
+		expect((await collateralState(1n)).slice(0, 3)).toEqual([180n, 180n, 20n])
 		await expect(schedule(1n, 1n, 100, 51)).rejects.toThrow('Final claim fees closed')
 		await expect(fee(1n, 1n, 1n, 51)).rejects.toThrow('Final claim fees closed')
 		await redeem(1n, 1n, 90n, 51)
-		expect((await collateralLedger(1n)).slice(0, 3)).toEqual([180n, 180n, 20n])
+		expect((await collateralState(1n)).slice(0, 3)).toEqual([180n, 180n, 20n])
 	})
 
 	test('nested branches isolate current state without replaying ancestors', async () => {
@@ -988,14 +992,14 @@ describe('Statoblast: central internal settlement units', () => {
 	test('unauthorized callers cannot create virtual funding or consume claims', async () => {
 		const outsider = createWriteClient(getAnvilWindowEthereum(), TEST_ADDRESSES[1])
 		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ ...target(), functionName: 'mint', args: [1n, 1n, 100n, 0] }))).rejects.toThrow('Only settlement authority')
-		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ ...target(), functionName: 'createChildBook', args: [1n, 0n] }))).rejects.toThrow('Only settlement authority')
+		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ ...target(), functionName: 'createChildCollateralState', args: [1n, 0n] }))).rejects.toThrow('Only settlement authority')
 	})
 
 	test('aggregate time fees materialize question units once and preserve replacement boundaries', async () => {
 		await mint(1n, 1n, 1_000n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 7n * 1_000_000_000n, 100, 0] }))
 		await freeze(1n, 40)
-		expect((await collateralLedger(1n)).slice(0, 3)).toEqual([720n, 720n, 280n])
+		expect((await collateralState(1n)).slice(0, 3)).toEqual([720n, 720n, 280n])
 		expect((await question(1n, 1n))[0].wholeUnits).toBe(720n)
 		await mint(1n, 2n, 200n, 40)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 2n, 2n * 1_000_000_000n, 100, 40] }))
@@ -1004,12 +1008,12 @@ describe('Statoblast: central internal settlement units', () => {
 		expect((await question(1n, 2n))[0].wholeUnits).toBe(120n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 3n * 1_000_000_000n, 140, 80] }))
 		await freeze(1n, 140)
-		expect((await collateralLedger(1n)).slice(0, 3)).toEqual([340n, 340n, 860n])
+		expect((await collateralState(1n)).slice(0, 3)).toEqual([340n, 340n, 860n])
 		expect((await question(1n, 1n))[0].wholeUnits).toBe(260n)
 		expect((await question(1n, 2n))[0].wholeUnits).toBe(80n)
 		await redeem(1n, 1n, 1_000n, 140)
 		await redeem(1n, 2n, 200n, 140)
-		expect((await collateralLedger(1n)).slice(0, 3)).toEqual([0n, 0n, 860n])
+		expect((await collateralState(1n)).slice(0, 3)).toEqual([0n, 0n, 860n])
 	})
 
 	test('runoff never charges paused fees even after the old stream expires', async () => {
@@ -1020,11 +1024,11 @@ describe('Statoblast: central internal settlement units', () => {
 		await freeze(2n, 60)
 		expect((await question(2n, 1n))[0].wholeUnits).toBe(800n)
 		await freeze(2n, 1_000)
-		expect((await collateralLedger(2n)).slice(0, 3)).toEqual([400n, 800n, 0n])
+		expect((await collateralState(2n)).slice(0, 3)).toEqual([400n, 800n, 0n])
 		await child(1n, 0n)
 		await freeze(3n, 1_000)
 		expect((await question(3n, 1n))[0].wholeUnits).toBe(800n)
-		expect((await collateralLedger(3n)).slice(0, 3)).toEqual([0n, 800n, 0n])
+		expect((await collateralState(3n)).slice(0, 3)).toEqual([0n, 800n, 0n])
 	})
 
 	test('an explicit pause skips future fees and a full burn removes future stream liability', async () => {
@@ -1035,10 +1039,10 @@ describe('Statoblast: central internal settlement units', () => {
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [1n, true, 70] }))
 		await freeze(1n, 90)
 		expect((await question(1n, 1n))[0].wholeUnits).toBe(500n)
-		expect((await collateralLedger(1n)).slice(0, 3)).toEqual([500n, 500n, 500n])
+		expect((await collateralState(1n)).slice(0, 3)).toEqual([500n, 500n, 500n])
 		await redeem(1n, 1n, 1_000n, 90)
 		await freeze(1n, 1_000)
-		expect((await collateralLedger(1n)).slice(0, 3)).toEqual([0n, 0n, 500n])
+		expect((await collateralState(1n)).slice(0, 3)).toEqual([0n, 0n, 500n])
 	})
 
 	test('fee clock example counts only funded seconds while finality waits for pool time', async () => {
@@ -1050,26 +1054,26 @@ describe('Statoblast: central internal settlement units', () => {
 		await enabled(1n, false, 110)
 		await enabled(1n, true, 120)
 		await seal(1n, 130)
-		expect((await collateralLedger(1n)).slice(0, 3)).toEqual([1_080n, 1_080n, 20n])
+		expect((await collateralState(1n)).slice(0, 3)).toEqual([1_080n, 1_080n, 20n])
 
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildBook', args: [1n, 1_080n] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildCollateralState', args: [1n, 1_080n] }))
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeClock', args: [2n, 200] }))
 		await enabled(2n, true, 130)
 		await freeze(2n, 135)
-		expect((await collateralLedger(2n)).slice(0, 3)).toEqual([1_075n, 1_075n, 5n])
+		expect((await collateralState(2n)).slice(0, 3)).toEqual([1_075n, 1_075n, 5n])
 		expect((await question(2n, 1n))[0].wholeUnits).toBe(975n)
 		expect((await question(2n, 2n))[1]).toBe(0n)
 		await freeze(2n, 136)
-		expect((await collateralLedger(2n)).slice(0, 3)).toEqual([975n, 975n, 5n])
+		expect((await collateralState(2n)).slice(0, 3)).toEqual([975n, 975n, 5n])
 		expect((await question(2n, 2n))[1]).not.toBe(0n)
 	})
 
 	test('native fee deadlines expire during fork pauses and never back-charge across two forks or runoff', async () => {
-		const clockAbi = parseAbi(['function setFeeClock(uint64 collateralLedgerId,uint48 nativeTimestamp)', 'function feeTimestamp(uint64 collateralLedgerId) view returns(uint48)'])
-		const enabled = (collateralLedgerId: bigint, on: boolean, time: number) => writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [collateralLedgerId, on, time] }))
-		const clock = (collateralLedgerId: bigint, time: number) => writeContractAndWait(client, () => client.writeContract({ address, abi: clockAbi, functionName: 'setFeeClock', args: [collateralLedgerId, time] }))
-		const checkProjectedRedemption = async (collateralLedgerId: bigint, timestamp: number, expectedCash: bigint) => {
-			const args = [collateralLedgerId, 2n, 1_000n, timestamp] as const
+		const clockAbi = parseAbi(['function setFeeClock(uint64 collateralStateId,uint48 nativeTimestamp)', 'function feeTimestamp(uint64 collateralStateId) view returns(uint48)'])
+		const enabled = (collateralStateId: bigint, on: boolean, time: number) => writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [collateralStateId, on, time] }))
+		const clock = (collateralStateId: bigint, time: number) => writeContractAndWait(client, () => client.writeContract({ address, abi: clockAbi, functionName: 'setFeeClock', args: [collateralStateId, time] }))
+		const checkProjectedRedemption = async (collateralStateId: bigint, timestamp: number, expectedCash: bigint) => {
+			const args = [collateralStateId, 2n, 1_000n, timestamp] as const
 			const preview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [...args, timestamp] })
 			const execution = await client.simulateContract({ ...target(), functionName: 'redeem', args })
 			expect(preview[0]).toBe(expectedCash)
@@ -1101,14 +1105,14 @@ describe('Statoblast: central internal settlement units', () => {
 		expect(await client.readContract({ address, abi: clockAbi, functionName: 'feeTimestamp', args: [3n] })).toBe(525n)
 		expect((await question(3n, 1n))[0].wholeUnits).toBe(900n)
 		expect((await question(3n, 2n))[0].wholeUnits).toBe(700n)
-		expect((await collateralLedger(3n)).slice(0, 3)).toEqual([1_000n, 1_600n, 0n])
+		expect((await collateralState(3n)).slice(0, 3)).toEqual([1_000n, 1_600n, 0n])
 		await schedule(3n, 2n, 300, 200)
 		await enabled(3n, false, 200)
 		await expect(clock(3n, 524)).rejects.toThrow('Fee clock cannot go backwards')
 	})
 
 	test('a prepared child may hold a future native fee anchor while accrual stays disabled', async () => {
-		const clockAbi = parseAbi(['function setFeeClock(uint64 collateralLedgerId,uint48 nativeTimestamp)', 'function feeTimestamp(uint64 collateralLedgerId) view returns(uint48)'])
+		const clockAbi = parseAbi(['function setFeeClock(uint64 collateralStateId,uint48 nativeTimestamp)', 'function feeTimestamp(uint64 collateralStateId) view returns(uint48)'])
 		await seal(1n)
 		await child(1n, 0n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [2n, false, 0] }))
@@ -1124,7 +1128,7 @@ describe('Statoblast: central internal settlement units', () => {
 		await schedule(1n, 1n, 80, 40)
 		expect((await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [1n, 1n] }))[0].unitsPerSecond).toBe(0n)
 		await freeze(1n, 81)
-		expect((await collateralLedger(1n)).slice(0, 3)).toEqual([0n, 0n, 200n])
+		expect((await collateralState(1n)).slice(0, 3)).toEqual([0n, 0n, 200n])
 		expect(await quote(1n, 1n, 1_000n)).toEqual([800n, 800n])
 	})
 })

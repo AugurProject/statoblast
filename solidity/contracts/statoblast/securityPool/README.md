@@ -1,6 +1,6 @@
 # Reviewing a security pool settlement
 
-Start at [Settlement](settlement/SecurityPoolSettlement.sol) for token transfers and [SecurityPoolCollateralLedger](settlement/SecurityPoolCollateralLedger.sol) for the corresponding liability. The ledger's `settlementAuthority()` binding is the settlement clone. Only this clone writes to the ledger. Each universe has a separate record (a book) in that ledger. The clone’s `securityPool()` binding points to the pool root.
+Start at [Settlement](settlement/SecurityPoolSettlement.sol) for token transfers and [SecurityPoolCollateralLedger](settlement/SecurityPoolCollateralLedger.sol) for the corresponding liability. The ledger's `settlementAuthority()` binding is the settlement clone. Only this clone writes to the ledger. Each universe has a separate `UniverseCollateralState` record in that ledger. Read `collateralStateIds(universeId)` on settlement to find its `collateralStateId`. The clone’s `securityPool()` binding points to the pool root.
 
 ## Trace a purchase
 
@@ -13,20 +13,20 @@ For a partial [complete-set](../../../../docs/reference/glossary.html#complete-s
 ```text
 QuestionLedger.redeemCompleteSet
 ├─ Settlement.checkpointQuestionSettlement(Checkpoint)
-│  ├─ [Book accrues → settlement records debt]
+│  ├─ [Collateral ledger accrues → settlement records debt]
 │  ├─ Capital.checkpointFromSettlement → credit old weights → release demand
 │  └─ [Reserve if mature and funded] → sync demand
 ├─ ShareToken.burnCompleteSets
 ├─ Settlement.redeemQuestionSettlement
-│  ├─ [Book redeems → settlement snapshots → collateral transfer]
+│  ├─ [Collateral ledger redeems → settlement snapshots → collateral transfer]
 │  └─ Capital credits remaining fees → synchronizes demand
 └─ Settlement.checkpointQuestionSettlement(Refresh)
    └─ [Accrue] → credit capital → [refresh stream or finalize] → sync demand
 ```
 
-1. Capital checkpoints the **old** underwriting weights, which determine how outstanding [commitments](../../../../docs/reference/glossary.html#underwriting-commitment) share fee income. Settlement’s `_checkpointBook` collects fee escrow into the [universe](../../../../docs/reference/glossary.html#universe)’s deferred debt under the custody lock. After unlocking, settlement passes the result to capital. Capital credits fees before reducing demand. A sealed book returns an inactive result and leaves demand alone.
-2. The first call freezes a mature claim only when the book is fully funded. Both redemption paths then burn shares without a receiver hook. The winning-outcome lookup is read-only. This lets settlement reuse the pre-burn checkpoint until payment.
-3. Under the custody lock, `_redeem` calls the book, records a snapshot and sends collateral. The book charges any remaining eligible interval, identifies the paying basket below and reduces the question's supply, principal and rate. A failed transfer reverts the entire transaction, including the original burn.
+1. Capital checkpoints the **old** underwriting weights, which determine how outstanding [commitments](../../../../docs/reference/glossary.html#underwriting-commitment) share fee income. Settlement’s `_checkpointCollateralState` collects fee escrow into the [universe](../../../../docs/reference/glossary.html#universe)’s deferred debt under the custody lock. After unlocking, settlement passes the result to capital. Capital credits fees before reducing demand. A sealed collateral state returns an inactive result and leaves demand alone.
+2. The first call freezes a mature claim only when the universe is fully funded. Both redemption paths then burn shares without a receiver hook. The winning-outcome lookup is read-only. This lets settlement reuse the pre-burn checkpoint until payment.
+3. Under the custody lock, `_redeem` calls the collateral ledger, records a snapshot and sends collateral. The collateral ledger charges any remaining eligible interval, identifies the paying basket below and reduces the question's supply, principal and rate. A failed transfer reverts the entire transaction, including the original burn.
 4. Outside the custody lock, settlement credits any fees from this step and synchronizes demand even if the credit is zero. The ledger receives the remaining supply and question cash.
 5. The ledger checks the minimum payout before the last call refreshes fees on the remaining shares. Forked universes and scheduled questions skip stream replacement. A failed minimum check also rolls back the payment and burn.
 
@@ -39,19 +39,19 @@ QuestionLedger.redeemCompleteSet
 | Frozen in an ancestor | Ancestor only | Child quotes return zero and child execution reverts. |
 | Active in a sealed source | Child only | The source's historical quote can still show value. Execution there reverts. |
 
-Use `redemptionValueAtCheckpoint` for the last checkpoint. For execution, `previewRedemptionNow` on **settlement** selects the eligible fee cutoff. It calls the book's `previewRedemptionWithFeeCutoff`, which uses current pool time for maturity even when fees stopped earlier. Pass the same pool time for both arguments when fees run through redemption.
+Use `redemptionValueAtCheckpoint` for the last checkpoint. For execution, `previewRedemptionNow` on **settlement** selects the eligible fee cutoff. It calls the collateral ledger's `previewRedemptionWithFeeCutoff`, which uses current pool time for maturity even when fees stopped earlier. Pass the same pool time for both arguments when fees run through redemption.
 
 ## Trace a repair
 
-A child book is created in the same activation transaction that finishes capital import. On an active branch, the opening checkpoint in `topUp` synchronizes capital demand with the book’s active cash. The sponsor pays the full remaining deficit, including unpaid mature shares. A redemption can reduce that amount before inclusion. Maturity alone cannot.
+A child collateral state is created in the same activation transaction that finishes capital import. On an active branch, the opening checkpoint in `topUp` synchronizes capital demand with the collateral state’s active cash. The sponsor pays the full remaining deficit, including unpaid mature shares. A redemption can reduce that amount before inclusion. Maturity alone cannot.
 
-The book restores backing before reserving mature claims. A completed payout or an existing reserve stays unchanged. If a fork seals the book first, mature claims stay with the source at the rate available at sealing.
+The collateral ledger restores backing before reserving mature claims. A completed payout or an existing reserve stays unchanged. If a fork seals the source collateral state first, mature claims stay with the source at the rate available at sealing.
 
 Compare active cash after reservation with demand at the opening checkpoint. An increase needs underwriting approval through `recordSettlementRepair`. The closing checkpoint releases any decrease. If all claims have matured, the entire restored balance is reserved and demand falls to zero.
 
-## Reconcile a book
+## Reconcile one universe’s collateral
 
-For each source separately, sum initial funding, mint deposits and top-ups. Subtract payouts and collected fees. The result must equal **active cash + escrow + remaining cash in reserves owned by this source**. Inherited reserve references contribute zero. Collection into deferred capital debt reduces book escrow while the tokens stay in settlement until payment. Purchase fees go directly to capital.
+For each source separately, sum initial funding, mint deposits and top-ups. Subtract payouts and collected fees. The result must equal **active cash + escrow + remaining cash in reserves owned by this source**. Inherited reserve references contribute zero. Collection into deferred capital debt reduces collateral ledger escrow while the tokens stay in settlement until payment. Purchase fees go directly to capital.
 
 [SettlementMath](settlement/SecurityPoolSettlementMath.sol) prices one basket at a time. For a partial burn of `s` shares from a question with supply `S` and weight `W`, the burned weight is `floor(W × s / S)`. For basket cash `C`, total weight `U` and fractional fee carry `R`, its payout is `floor((C × 10⁹ − R) × burnedWeight / (U × 10⁹))`. The last share takes the remaining question weight. Only the last weight in the basket takes all remaining cash.
 
@@ -61,13 +61,13 @@ For each source separately, sum initial funding, mint deposits and top-ups. Subt
 | Net backing | Raw cash × 10⁹ less carry. Carry is already inside active cash. |
 | Claim weight | `scaledQuestion` returns full-precision `units`. The `question` view returns `wholeUnits = ceil(units / 10⁹)`. Sum weights before rounding. |
 | Principal and rate | Weight and weight per native second in `scaledQuestion`. The cash view rounds principal up to raw cash and rate down to raw cash × 10⁹ per second. |
-| Stream replacement event | `claimUnitsPerSecond` gives the weight consumed each second. Its cash value depends on the book’s backing. |
+| Stream replacement event | `claimUnitsPerSecond` gives the weight consumed each second. Its cash value depends on the collateral state’s backing. |
 
 For example, a child with 50 raw cash backing 100 × 10⁹ weight and zero carry pays 15 for 30 × 10⁹ weight. A sibling with 100 cash pays 30 for the same weight. Neither payout changes the other child's claims.
 
 ## Check the time boundaries
 
-Pool time orders checkpoints and finality. Add the book’s `feeTimeOffset` to get native time, which determines when fee streams end. During a fork, a child can resume at the parent’s pool time with a larger offset. The pause earns no fees and does not extend the streams.
+Pool time orders checkpoints and finality. Add the collateral state’s `feeTimeOffset` to get native time, which determines when fee streams end. During a fork, a child can resume at the parent’s pool time with a larger offset. The pause earns no fees and does not extend the streams.
 
 [FeeClock](settlement/SecurityPoolFeeClock.sol) integrates scheduled rates in native time. Only funded, enabled seconds count. Each question catches up lazily against the same history. Changing a rate or mode must first settle the old interval. The test **fee clock example** reproduces the timeline in the contract.
 
@@ -79,12 +79,12 @@ At a transaction boundary, read the settlement clone's collateral balance. For a
 
 | Add once | Where to read it |
 | --- | --- |
-| Active cash for each open universe | `books.rawCash` |
+| Active cash for each open universe | `collateralStates.rawCash` |
 | Unassigned collateral for each sealed universe | `universes.availableForkCash` |
-| Fee escrow and debt for every universe | `books.escrowedFees` plus `universes.owedCapitalFees` |
-| Every frozen reserve's residual balance | `frozenBooks.rawCash` by reserve ID, even if several descendants reference it |
+| Fee escrow and debt for every universe | `collateralStates.escrowedFees` plus `universes.owedCapitalFees` |
+| Every frozen reserve's residual balance | `frozenStates.rawCash` by reserve ID, even if several descendants reference it |
 
-A sealed book retains a historical cash value. Counting that value alongside the cash assigned to children would double count collateral. For example, after sealing with 100 available, a child funded with 60 from the parent and 15 from auction proceeds leaves 40 available and holds 75 active. Custody grew by just 15. A second child can draw at most 40 from this parent.
+A sealed collateral state retains a historical cash value. Counting that value alongside the cash assigned to children would double count collateral. For example, after sealing with 100 available, a child funded with 60 from the parent and 15 from auction proceeds leaves 40 available and holds 75 active. Custody grew by just 15. A second child can draw at most 40 from this parent.
 
 Follow `sealUniverse`, `createChildUniverse` and `withdrawForkRecoveryCash` in settlement. Then compare the [custody model](../../../ts/tests/auditSettlementCustodyFuzz.test.ts) with the [three-generation fork test](../../../ts/tests/statoblast/securityPoolForkGas.test.ts). The latter checks real token balances before and after each exit with up to 128 funded questions.
 
@@ -94,10 +94,10 @@ Start at [CapitalLedger](capital/SecurityPoolCapitalLedger.sol). For a position 
 
 | Boundary | Caller and permitted effect |
 | --- | --- |
-| Ledger checkpoint | Capital calls `checkpointCapitalFees`. Settlement-initiated operations use the same book calculation locally and pass the result to `checkpointFromSettlement`. The custody lock guards book writes and debt reservation. Capital applies the returned credit and demand locally after the call returns. |
+| Ledger checkpoint | Capital calls `checkpointCapitalFees`. Settlement-initiated operations use the same collateral ledger calculation locally and pass the result to `checkpointFromSettlement`. The custody lock guards collateral ledger writes and debt reservation. Capital applies the returned credit and demand locally after the call returns. |
 | Reserve or release demand | A purchase calls `setDemand` before minting. An increase needs enough active capacity at the last accepted conservative price, even after expiry. `applySettlement` credits fees before reducing or preserving the reservation. The fork authority uses `synchronizeDemand` at sealing. |
 | Repair | Under the custody lock, settlement pulls the deficit, reserves mature claims and records any increase in live demand. The capital checkpoint after repair runs outside that lock. |
-| Payout | Settlement keeps deferred fees until the authorized capital ledger withdraws them. The book has already released that escrow. |
+| Payout | Settlement keeps deferred fees until the authorized capital ledger withdraws them. The collateral ledger has already released that escrow. |
 
 [CommitmentIndex](commitments/SecurityPoolCommitmentIndex.sol) orders positions by health and tracks retirement reservations and distress independently of that order. In `transferTo`, check that both owners' existing fee entitlements survive, the source keeps its queue priority and a queued receiver is requeued. Repricing alone must never reset retirement priority. Compare the [position tests](../../../ts/tests/statoblast/securityPoolCommitmentIndex.test.ts) and [capital model](../../../ts/tests/auditCapitalLedgerModel.test.ts).
 
@@ -109,4 +109,4 @@ From the repository root with contract artifacts built, run
 bun ./tooling/testing/bun-test.mts solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts solidity/ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts solidity/ts/tests/auditCollateralLedgerFuzz.test.ts
 ```
 
-The [book cases](../../../ts/tests/statoblast/securityPoolCollateralLedger.test.ts) exercise sibling forks and overlapping freeze paths. The [snapshot cases](../../../ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts) check token custody and checkpoint ordering. The [eager model](../../../ts/tests/auditCollateralLedgerFuzz.test.ts) recomputes each question without persistent indexes. It checks both public views against the same backing and compares projected and executed burns. Use its seed settings to reproduce a failing sequence.
+The [collateral ledger cases](../../../ts/tests/statoblast/securityPoolCollateralLedger.test.ts) exercise sibling forks and overlapping freeze paths. The [snapshot cases](../../../ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts) check token custody and checkpoint ordering. The [eager model](../../../ts/tests/auditCollateralLedgerFuzz.test.ts) recomputes each question without persistent indexes. It checks both public views against the same backing and compares projected and executed burns. Use its seed settings to reproduce a failing sequence.

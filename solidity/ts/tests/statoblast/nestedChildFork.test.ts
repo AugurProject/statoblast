@@ -120,7 +120,7 @@ describe('nested child fork during the parent fork phases', () => {
 		await base.mockWindow.setTime(fork0 + DAY)
 		await e2e.forkOn(reporter, C, await e2e.unrelatedQuestion('nested child fork: child fork before activation'))
 		await e2e.finalizeBranch(U0, YES)
-		// The game, the reporter ledger and the settlement book agree that the question is final in C.
+		// The game, the reporter ledger and the collateral ledger agree that the question is final in C.
 		const child = await e2e.materialize(source, C)
 		expect(await owner.readContract({ ...e2e.game(child.game), functionName: 'getFinalQuestionResolution' })).toBe(BigInt(YES))
 		expect(await owner.readContract({ ...e2e.forker(), functionName: 'getQuestionOutcome', args: [child.pool] })).toBe(BigInt(YES))

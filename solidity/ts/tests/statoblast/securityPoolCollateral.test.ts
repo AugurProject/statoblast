@@ -226,7 +226,7 @@ describe('ERC20 security pool collateral', () => {
 		await approveToken(owner, token, feed)
 		await approveToken(owner, getRepTokenAddress(fixture.base.genesisUniverse), feed)
 		const bounty = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'getRequestPriceCostAttoEth' })
-		// One REP backs 1e12 collateral tokens, so underwriting exceeds the book limit.
+		// One REP backs 1e12 collateral tokens, so underwriting exceeds the collateral state limit.
 		const price = 10n ** 6n
 		const minimum = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumToken1ReportAttoEthForPrice', args: [price] })
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [price, minimum + 10n ** 31n, bounty], value: bounty }))
@@ -272,7 +272,7 @@ describe('ERC20 security pool collateral', () => {
 		expect(await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumToken1ReportAttoEth' })).toBe(floor + 1_000_000n)
 		const cash = 10_000_000n
 		const quote = await buyer.readContract({ ...(await settlementOf(buyer, securityPool)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] })
-		// Nothing has been minted in this settlement book: the principal basis equals cash.
+		// Nothing has been minted in this collateral ledger: the principal basis equals cash.
 		const denominator = 10_000n * 365n * 86_400n
 		const linearFee = (cash * securityPoolEconomics.annualFeeBps * securityPoolEconomics.purchaseFeePeriod + denominator - 1n) / denominator
 		expect(quote).toBe(linearFee > 100n ? linearFee : 100n)

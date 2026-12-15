@@ -9,7 +9,7 @@ import {
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_tokens_ShareToken_ShareToken as shareArtifact,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 } from '../types/contractArtifact'
@@ -49,13 +49,13 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		await fixture.mint(10n * unit, q2)
 		const collateral = await owner.readContract({ ...p, functionName: 'collateralToken' })
 		const engine = await owner.readContract({ ...p, functionName: 'settlement' })
-		const collateralLedger = { abi: bookArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' }) }
+		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' }) }
 		const coordinator = { abi: coordinatorArtifact.abi, address: await owner.readContract({ ...p, functionName: 'forkController' }) }
 		const forker = { abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker }
 		const cash = (holder: Address) => getERC20Balance(owner, collateral, holder)
-		const collateralLedgerId = (universe: bigint) => owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [universe] })
-		const totals = async (universe: bigint) => owner.readContract({ ...collateralLedger, functionName: 'totals', args: [await collateralLedgerId(universe)] })
-		const question = async (universe: bigint, id: bigint) => owner.readContract({ ...collateralLedger, functionName: 'question', args: [await collateralLedgerId(universe), id] })
+		const collateralStateId = (universe: bigint) => owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [universe] })
+		const totals = async (universe: bigint) => owner.readContract({ ...collateralLedger, functionName: 'totals', args: [await collateralStateId(universe)] })
+		const question = async (universe: bigint, id: bigint) => owner.readContract({ ...collateralLedger, functionName: 'question', args: [await collateralStateId(universe), id] })
 		const source1 = fixture.poolFor(q1).questionLedger
 		const source2 = fixture.poolFor(q2).questionLedger
 		const shares1 = { abi: shareArtifact.abi, address: fixture.poolFor(q1).shareToken }

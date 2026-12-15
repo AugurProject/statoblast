@@ -18,7 +18,7 @@ interface ICapitalPriceExposure {
 }
 
 /// @dev Raw collateral reserved by settlement for the calling ledger.
-/// A sealed book has no live demand update. Zero demand on an active book
+/// A sealed collateral state has no live demand update. Zero demand on an active collateral state
 /// must still release the last reservation.
 struct HoldingFeeCheckpoint {
 	bool active;

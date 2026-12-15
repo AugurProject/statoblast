@@ -91,6 +91,24 @@ test('price must cover deposit inclusion, finality and rescan before the signed 
 	expect(evaluate(observation).plan?.ownFunding).toBeGreaterThan(0n)
 })
 
+test('a growing full repair can require an approval only after projecting the deposit delay', () => {
+	const observation = securityPoolObservation()
+	const position = observation.positions[0]
+	if (position === undefined) throw new Error('Fixture target missing')
+	position.rep = (945n * unit) / 10n
+	position.liquidationStarted = observation.snapshot.timestamp - 900n
+	// After 300 seconds the 31.50 REP deficit fits the allowance. After the deposit
+	// wait it reaches 33.705 REP, so include approval and project again to 35.91 REP.
+	const plan = (allowance: bigint) => securityPoolTakeoverPlan(observation, position, securityPoolSettings(), 0n, true, undefined, allowance).plan
+	const depositFunding = (33705n * unit) / 1000n
+	expect(plan(depositFunding)?.ownFunding).toBe(depositFunding)
+	const horizon = (DEFAULT_TRANSACTION_VALIDITY_BLOCKS + 2n * (PRIVATE_INTENT_FINALITY_BLOCKS + 2n)) * SIGNED_TRANSACTION_SLOT_SECONDS
+	observation.snapshot.priceValidUntil = observation.snapshot.timestamp + horizon
+	expect(plan(32n * unit)).toBeUndefined()
+	observation.snapshot.priceValidUntil++
+	expect(plan(32n * unit)?.ownFunding).toBe((3591n * unit) / 100n)
+})
+
 test('receiver cohort and exact health consent are required; dust spare capacity cannot block takeover', () => {
 	const observation = securityPoolObservation()
 	observation.snapshot.ownerAccount.targetHealthFactorBps = 10_000n

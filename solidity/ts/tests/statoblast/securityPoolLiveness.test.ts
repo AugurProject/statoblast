@@ -4,7 +4,7 @@ import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
@@ -27,11 +27,11 @@ describe('Statoblast contract liveness', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'finalizeBranch', args: [child] }))
 		const [, activatedAt] = await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'clocks', args: [child] })
 		const settlement = { abi: settlementArtifact.abi, address: await owner.readContract({ ...root, functionName: 'settlement' }) }
-		const ledger = { abi: bookArtifact.abi, address: await owner.readContract({ ...settlement, functionName: 'collateralLedger' }) }
-		const collateralLedgerId = await owner.readContract({ ...settlement, functionName: 'collateralLedgerIds', args: [child] })
+		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await owner.readContract({ ...settlement, functionName: 'collateralLedger' }) }
+		const collateralStateId = await owner.readContract({ ...settlement, functionName: 'collateralStateIds', args: [child] })
 		const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...root, functionName: 'capitalLedger', args: [child] }) }
 		const demand = () => caller.readContract({ ...capital, functionName: 'demandAttoEth' })
-		const question = () => caller.readContract({ ...ledger, functionName: 'question', args: [collateralLedgerId, questionId] })
+		const question = () => caller.readContract({ ...collateralLedger, functionName: 'question', args: [collateralStateId, questionId] })
 		const finalize = { ...settlement, functionName: 'finalizeQuestion' as const, args: [child, questionId] as const }
 		const before = await demand()
 		expect((await question())[1]).toBe(0n)

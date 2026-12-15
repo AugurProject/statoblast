@@ -114,7 +114,7 @@ for (const annualBps of [1n, 375n, 2300n, 10000n])
 				const verifyCash = async () => {
 					const expected = model.custody()
 					expect(await owner.readContract({ abi: streams.abi, address: streamAddress, functionName: 'outstandingEth', args: [0] })).toBe(model.unvested((await owner.getBlock()).timestamp))
-					expect((await chain.bookTotals(root))[0]).toBe(model.cash(root))
+					expect((await chain.collateralStateTotals(root))[0]).toBe(model.cash(root))
 					expect(await owner.readContract({ ...host, functionName: 'demandAttoEth' })).toBe(model.cash(root))
 					expect((await owner.readContract({ abi: settlement.abi, address: engine, functionName: 'universes', args: [root] }))[2]).toBe(model.holdingFees())
 					expect(await chain.cash(engine)).toBe(expected.settlement)
@@ -168,7 +168,7 @@ for (const annualBps of [1n, 375n, 2300n, 10000n])
 					await mint(actor, 40n * unit)
 					await mockWindow.advanceTime(31n)
 				}
-				// A second independent fee stream shares the same cash book and fractional carry.
+				// A second independent fee stream shares the same cash collateral state and fractional carry.
 				await fixture.mint(7n * unit + 11n, otherQuestion)
 				await sync()
 				model.mint(otherQuestion, 7n * unit + 11n, (await owner.getBlock()).timestamp)

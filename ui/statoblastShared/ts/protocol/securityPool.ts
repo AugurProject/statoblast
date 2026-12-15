@@ -202,7 +202,7 @@ export async function loadSecurityPoolAccount(client: ReadClient, securityPool: 
 		owner === undefined ? 0n : client.readContract({ address: collateralToken, abi: ABIS.mainnet.erc20, functionName: 'balanceOf', args: [owner], blockNumber }),
 		owner === undefined ? 0n : client.readContract({ address: collateralToken, abi: ABIS.mainnet.erc20, functionName: 'allowance', args: [owner, settlement], blockNumber }),
 	])
-	const [questions, admission, walletAttoRep, allowanceAttoRep, walletAttoEth, bookValue, minimumOutcomeRate] = await Promise.all([
+	const [questions, admission, walletAttoRep, allowanceAttoRep, walletAttoEth, collateralLedgerValue, minimumOutcomeRate] = await Promise.all([
 		includeQuestions ? client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'getQuestions', args: [start, 64n], blockNumber }) : [],
 		loadSecurityPoolAdmission(client, admissionAddress, originUniverseId, blockNumber, admissionStart),
 		owner === undefined ? 0n : client.readContract({ address: snapshot.repToken, abi: ABIS.mainnet.erc20, functionName: 'balanceOf', args: [owner], blockNumber }),
@@ -211,13 +211,13 @@ export async function loadSecurityPoolAccount(client: ReadClient, securityPool: 
 		client.readContract({ address: settlement, abi: linksAbi, functionName: 'collateralLedger', blockNumber }),
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'minimumOutcomeRate', blockNumber }),
 	])
-	const book = requireAddressValue(bookValue, 'payout records')
+	const collateralLedger = requireAddressValue(collateralLedgerValue, 'payout records')
 	await Promise.all([
 		verifyCapitalLedgerClone(client, securityPool, snapshot.capitalLedger, universeId, snapshot.repToken, blockNumber),
 		verifyCapitalModuleClone(client, snapshot.commitmentIndex, infrastructure.securityPoolCommitmentIndexImplementation, snapshot.capitalLedger, 'pool capacity contract', blockNumber),
 		verifyFeeStreamsClone(client, securityPool, feeStreams, snapshot.capitalLedger, blockNumber),
 		verifyModuleClone(client, settlement, infrastructure.securityPoolSettlementImplementation, encodeAbiParameters(parseAbiParameters('address, address'), [securityPool, collateralToken]), 'payout contract', blockNumber),
-		verifyModuleClone(client, book, infrastructure.securityPoolCollateralLedgerImplementation, encodeAbiParameters(parseAbiParameters('address, uint256'), [settlement, minimumOutcomeRate]), 'payout records', blockNumber),
+		verifyModuleClone(client, collateralLedger, infrastructure.securityPoolCollateralLedgerImplementation, encodeAbiParameters(parseAbiParameters('address, uint256'), [settlement, minimumOutcomeRate]), 'payout records', blockNumber),
 		verifyModuleClone(client, reporters, infrastructure.securityPoolReporterLedgerImplementation, encodeAbiParameters(parseAbiParameters('address, address'), [securityPool, zoltar]), 'reporting contract', blockNumber),
 		verifyModuleClone(client, forkController, infrastructure.securityPoolForkCoordinatorImplementation, encodeAbiParameters(parseAbiParameters('address, address, uint248'), [securityPool, zoltar, originUniverseId]), 'fork contract', blockNumber),
 	])

@@ -267,7 +267,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		Clearing memory gross = sale.gross;
 		clearing = gross;
 		emit RepairAuctionFinalized(gross.attoRepPerLot, gross.filledLots, gross.raisedAttoEth, gross.soldAttoRep);
-		// Equal lots round up. The child book accepts only the deficit, so burn the excess.
+		// Equal lots round up. The child collateral state accepts only the deficit, so burn the excess.
 		if (sale.surplusAttoEth != 0) Collateral.send(collateralToken(), Constants.BURN_ADDRESS, sale.surplusAttoEth);
 		result = Clearing({ attoRepPerLot: gross.attoRepPerLot, filledLots: gross.filledLots, raisedAttoEth: sale.netAttoEth, soldAttoRep: gross.soldAttoRep, raiseLimitReached: gross.raiseLimitReached });
 		Collateral.send(collateralToken(), authority, sale.netAttoEth);

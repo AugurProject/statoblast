@@ -7,7 +7,7 @@ import {
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streamsArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as questionArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLifecycleDelegate_SecurityPoolCapitalLifecycleDelegate as lifecycleArtifact,
@@ -78,7 +78,7 @@ describe('Statoblast: production security pool module deployment', () => {
 		const root = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
 		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
 		const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ ...root, functionName: 'settlement' }) }
-		const collateralLedger = { abi: bookArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'collateralLedger' }) }
+		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'collateralLedger' }) }
 		const reporters = { abi: reporterArtifact.abi, address: await client.readContract({ ...root, functionName: 'reporters' }) }
 		const forks = { abi: forkArtifact.abi, address: await client.readContract({ ...root, functionName: 'forkController' }) }
 		const index = { abi: indexArtifact.abi, address: await client.readContract({ ...capital, functionName: 'commitmentIndex' }) }
@@ -86,8 +86,8 @@ describe('Statoblast: production security pool module deployment', () => {
 
 		// All universes share the collateral ledger, but only registered universes have a record.
 		const origin = fixture.base.genesisUniverse
-		expect(await client.readContract({ ...settlement, functionName: 'collateralLedgerIds', args: [origin] })).toBeGreaterThan(0n)
-		expect(await client.readContract({ ...settlement, functionName: 'collateralLedgerIds', args: [origin + 1n] })).toBe(0n)
+		expect(await client.readContract({ ...settlement, functionName: 'collateralStateIds', args: [origin] })).toBeGreaterThan(0n)
+		expect(await client.readContract({ ...settlement, functionName: 'collateralStateIds', args: [origin + 1n] })).toBe(0n)
 		expect(await client.readContract({ ...collateralLedger, functionName: 'settlementAuthority' })).toBe(settlement.address)
 		expect(await client.readContract({ ...settlement, functionName: 'securityPool' })).toBe(root.address)
 		expect(await client.readContract({ ...reporters, functionName: 'securityPool' })).toBe(root.address)
@@ -170,7 +170,7 @@ describe('Statoblast: production security pool module deployment', () => {
 			['settlement clone', settlement],
 			['settlement policy', getCreateAddress({ from: getInfraContractAddresses().securityPoolSettlementImplementation, nonce: 1n })],
 			['settlement implementation', getInfraContractAddresses().securityPoolSettlementImplementation],
-			['settlement book implementation', getInfraContractAddresses().securityPoolCollateralLedgerImplementation],
+			['collateral ledger implementation', getInfraContractAddresses().securityPoolCollateralLedgerImplementation],
 			['lifecycle', lifecycle],
 		] as const) {
 			const code = await client.getCode({ address })

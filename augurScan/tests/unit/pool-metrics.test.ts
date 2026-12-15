@@ -88,7 +88,7 @@ for (const supply of [0n, 1n]) {
 	})
 }
 
-test('samples source-owned frozen book cash and the authoritative winning outcome for settlement', async () => {
+test('samples source-owned frozen collateral cash and the authoritative winning outcome for settlement', async () => {
 	const pool = getAddress('0x1111111111111111111111111111111111111111')
 	const sample = (frozen: bigint, source: bigint, clock: bigint) =>
 		sampleEntityStateWithRead({ entityType: 'pool', entityIdentity: pool, address: pool }, async (_address, abi, name) => {
@@ -106,16 +106,16 @@ test('samples source-owned frozen book cash and the authoritative winning outcom
 				getQuestionOutcome: 2n,
 				universeId: 0n,
 				questionId: 4n,
-				collateralLedgerIds: 1n,
+				collateralStateIds: 1n,
 				scaledQuestion: [{ units: 52n, outcomeSupplyAttoShares: 100n, finalAfter: 7n }, frozen],
-				frozenBooks: [500n, 600n, source],
+				frozenStates: [500n, 600n, source],
 				securityPoolTime: clock,
-				books: [0n, 0n, 0n, 0n, 0n, 0n, 0n, false, 0n, 0n, false, 5n, 0n, 0n],
+				collateralStates: [0n, 0n, 0n, 0n, 0n, 0n, 0n, false, 0n, 0n, false, 5n, 0n, 0n],
 			}
 			return values[name]
 		})
-	expect((await sample(3n, 1n, 8n)).readResult?.['settlementClaim']).toEqual({ outcome: '2', supply: '100', questionUnits: '52', bookUnits: '600', bookCash: '500' })
+	expect((await sample(3n, 1n, 8n)).readResult?.['settlementClaim']).toEqual({ outcome: '2', supply: '100', questionUnits: '52', collateralUnits: '600', collateralCash: '500' })
 	expect((await sample(3n, 2n, 8n)).readResult?.['settlementClaim']).toBeUndefined()
-	expect((await sample(0n, 0n, 8n)).readResult?.['settlementClaim']).toEqual({ outcome: '2', supply: '100', questionUnits: '52', bookUnits: '52', bookCash: '43' })
+	expect((await sample(0n, 0n, 8n)).readResult?.['settlementClaim']).toEqual({ outcome: '2', supply: '100', questionUnits: '52', collateralUnits: '52', collateralCash: '43' })
 	expect((await sample(0n, 0n, 7n)).readResult?.['settlementClaim']).toBeUndefined()
 })

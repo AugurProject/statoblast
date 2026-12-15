@@ -510,7 +510,7 @@ function mergeCompileResults(mainResult: funtypes.Static<typeof CompileResult>, 
 function mergeCollateralLedgerResult(baseResult: funtypes.Static<typeof CompileResult>, settlementResult: funtypes.Static<typeof CompileResult>) {
 	const offset = getNextCompilerSourceId(baseResult.sources)
 	const contracts = { ...baseResult.contracts }
-	// The book creates its writer in its constructor. Publish both from this same
+	// The collateral ledger creates its writer in its constructor. Publish both from this same
 	// unit so the standalone writer artifact matches the constructor's bytecode.
 	for (const sourcePath of [collateralLedgerSourcePath, settlementStateSourcePath]) {
 		const file = settlementResult.contracts?.[sourcePath]

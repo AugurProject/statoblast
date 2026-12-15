@@ -7,7 +7,7 @@ import {
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streamsArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 } from '../types/contractArtifact'
 import { DAY } from '../testSupport/simulator/utils/constants'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
@@ -32,7 +32,7 @@ describe('audit: fee conservation at the fork instant', () => {
 		const collateral = await owner.readContract({ ...p, functionName: 'collateralToken' })
 		const engine = await owner.readContract({ ...p, functionName: 'settlement' })
 		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
-		const collateralLedger = { abi: bookArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' }) }
+		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' }) }
 		const coordinator = { abi: coordinatorArtifact.abi, address: await owner.readContract({ ...p, functionName: 'forkController' }) }
 		const cash = (holder: Address) => getERC20Balance(owner, collateral, holder)
 		const validUntil = BigInt(await owner.readContract({ ...capital, functionName: 'priceValidUntil' }))
@@ -46,15 +46,15 @@ describe('audit: fee conservation at the fork instant', () => {
 		await forkUniverse(owner, base.genesisUniverse, getQuestionId(data, base.outcomes))
 		await base.mockWindow.advanceTime(3n * DAY)
 		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'freeze', args: [base.genesisUniverse] }))
-		const collateralLedgerId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [base.genesisUniverse] })
-		const totals = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralLedgerId] })
+		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [base.genesisUniverse] })
+		const totals = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
 		const fork = await owner.readContract({ ...coordinator, functionName: 'forks', args: [base.genesisUniverse] })
 		const after = { engine: await cash(engine), securityPool: await cash(fixture.securityPool), coordinator: await cash(coordinator.address) }
 		const streams = { abi: streamsArtifact.abi, address: await owner.readContract({ ...capital, functionName: 'feeStreams' }) }
 		// Sealing strands nothing in the security pool or the coordinator.
 		expect(after.securityPool).toBe(0n)
 		expect(after.coordinator).toBe(0n)
-		// The sealed book holds no uncollected fee escrow.
+		// The sealed collateral state holds no uncollected fee escrow.
 		expect(totals[2]).toBe(0n)
 		// Settlement also retains collected fees, owed to the frozen source universe's capital
 		// ledger, until a payout needs cash.

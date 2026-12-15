@@ -5,7 +5,7 @@ import { parseAbi, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as coordinatorArtifact,
 	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
@@ -70,9 +70,9 @@ describe('audit: a holding fee does not restart in a fork child for a question u
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'sourceGame' })).toBe(parentGame)
 		// The inherited question has no finality time.
 		const engine = { abi: settlementArtifact.abi, address: await owner.readContract({ ...securityPool, functionName: 'settlement' }) }
-		const collateralLedger = { abi: bookArtifact.abi, address: await owner.readContract({ ...engine, functionName: 'collateralLedger' }) }
-		const collateralLedgerId = await owner.readContract({ ...engine, functionName: 'collateralLedgerIds', args: [child] })
-		const [question] = await owner.readContract({ ...collateralLedger, functionName: 'question', args: [collateralLedgerId, base.questionId] })
+		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await owner.readContract({ ...engine, functionName: 'collateralLedger' }) }
+		const collateralStateId = await owner.readContract({ ...engine, functionName: 'collateralStateIds', args: [child] })
+		const [question] = await owner.readContract({ ...collateralLedger, functionName: 'question', args: [collateralStateId, base.questionId] })
 		expect(question.finalAfter).toBe(0n)
 		expect(question.feePrincipalCash).toBeGreaterThan(0n)
 		expect(await owner.readContract({ ...securityPool, functionName: 'annualFeeBps' })).toBeGreaterThan(0n)

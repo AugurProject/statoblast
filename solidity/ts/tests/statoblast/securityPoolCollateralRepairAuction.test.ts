@@ -12,7 +12,7 @@ import {
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
@@ -235,9 +235,9 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		expect(await collateralBalance(context.owner, fixture.securityPool, refundRecipient)).toBe(ethBefore + unit)
 		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
 		const collateralLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
-		const collateralLedgerId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [context.child] })
-		expect((await context.owner.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralLedgerId] }))[0]).toBe(10n * unit)
-		expect(await context.owner.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'isCashFunded', args: [collateralLedgerId] })).toBe(true)
+		const collateralStateId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
+		expect((await context.owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralStateId] }))[0]).toBe(10n * unit)
+		expect(await context.owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'isCashFunded', args: [collateralStateId] })).toBe(true)
 		expect(await context.owner.readContract({ ...(await settlementOf(context.owner, fixture.securityPool)), functionName: 'availableMintCapacity', args: [context.child] })).toBe(195n * unit)
 		await approveToken(context.owner, context.token, context.capital)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'depositAndSetHealthTarget', args: [unit, 12_000n] }))
@@ -430,12 +430,12 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
 		for (const holder of [context.forks, context.auction, settlement]) expect(await context.balance(holder)).toBe(0n)
 		const collateralLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
-		const collateralLedgerId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [context.child] })
-		const totals = () => context.owner.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralLedgerId] })
+		const collateralStateId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
+		const totals = () => context.owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralStateId] })
 		const [cash, units] = await totals()
 		expect(cash).toBe(10n * unit - shortfall + 2n * lot)
 		expect(cash).toBeLessThan(units)
-		// Anyone repairs the remaining deficit with collateral; the book holds no REP to sell or attach.
+		// Anyone repairs the remaining deficit with collateral; the collateral state holds no REP to sell or attach.
 		const collateral = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
 		await approveToken(context.owner, collateral, settlement)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: parseAbi(['function topUp(uint248 universeId,uint256 maximumCashAttoEth) returns (uint256)']), address: settlement, functionName: 'topUp', args: [context.child, units - cash] }))

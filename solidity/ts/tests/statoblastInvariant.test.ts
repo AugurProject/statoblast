@@ -6,7 +6,7 @@ import { getERC20Balance } from '../testSupport/simulator/utils/utilities'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import {
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
@@ -18,7 +18,7 @@ import { settlementOf } from '../testSupport/securityPoolModules'
 
 // Fee-stream, liquidation, retirement-tree, fork, and auction invariants have their
 // own model/consumer suites. This flat cash/share model exercises their common
-// question boundary without reproducing the implementation's settlement book.
+// question boundary without reproducing the implementation's collateral ledger.
 describe('Security pool cross-question conservation model', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeAttoEth: 0n })
 	test('two questions share the last unit of underwriting capacity', async () => {
@@ -104,7 +104,7 @@ describe('Security pool cross-question conservation model', () => {
 			const trader = fixture.other()
 			const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
 			const collateralLedger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
-			const collateralLedgerId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
+			const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
 			const questions = [fixture.base.questionId, fixture.secondQuestionId].map(id => ({ id, ...fixture.poolFor(id), cash: 0n }))
 			const forcedSurplus = 17n * unit + 3n
 			await fixture.base.mockWindow.setBalance(settlement, (await owner.getBalance({ address: settlement })) + forcedSurplus)
@@ -128,7 +128,7 @@ describe('Security pool cross-question conservation model', () => {
 					cash += question.cash
 				}
 				expect(await owner.getBalance({ address: settlement })).toBe(forcedSurplus)
-				expect((await owner.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralLedgerId] }))[0]).toBe(cash)
+				expect((await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralStateId] }))[0]).toBe(cash)
 				expect(await collateralBalance(owner, fixture.securityPool, settlement)).toBe(cash)
 				expect(await owner.readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'demandAttoEth' })).toBe(cash)
 				expect(await owner.readContract({ ...(await settlementOf(owner, fixture.securityPool)), functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })).toBe(200n * unit - cash)

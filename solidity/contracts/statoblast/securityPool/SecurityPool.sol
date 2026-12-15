@@ -37,14 +37,14 @@ interface ISecurityPoolReporterIdentity {
 ///
 /// Purchase: createCompleteSet -> admission -> Settlement.mintCompleteSets.
 /// Settlement collects cash, sends the purchase fee to capital, reserves demand,
-/// books the claim and refreshes the fee stream. The question ledger updates its
+/// records the claim and refreshes the fee stream. The question ledger updates its
 /// local supply before mintCompleteSetShares can invoke a receiver.
 ///
 /// Redemption: QuestionLedger burns sets or winners -> Settlement.redeemQuestionSettlement
-/// -> Book.redeem. Settlement pays the holder and reconciles demand. The question
+/// -> CollateralLedger.redeem. Settlement pays the holder and reconciles demand. The question
 /// ledger checks minimum cash and refreshes the stream. Failure rolls back the burn.
 ///
-/// Checkpoint: CapitalLedger -> Settlement.checkpointCapitalFees -> Book.
+/// Checkpoint: CapitalLedger -> Settlement.checkpointCapitalFees -> CollateralLedger.
 /// Settlement reserves fee cash under custodyLock and returns the credit and
 /// demand. Capital credits old weights, releases demand and vests both schedules
 /// before changing positions. Only withdrawCapitalFees moves reserved cash to capital.
@@ -55,7 +55,7 @@ interface ISecurityPoolReporterIdentity {
 ///
 /// Fork: ForkCoordinator freezes capital, settlement and reporters. A choice imports
 /// a position, not tokens. Starting a child splits REP and auctions or burns excess.
-/// Activation funds the child book and finishes capital imports before marking it ready.
+/// Activation funds the child collateral state and finishes capital imports before marking it ready.
 ///
 /// Cash, demand and commitments are raw token amounts even where ABI names say
 /// AttoEth. Priority fees use attoETH per gas. REP uses attoREP and share supply uses attoShares.
@@ -70,7 +70,7 @@ contract SecurityPool is ISecurityPool {
 		address capitalLifecycle;
 		address commitments;
 		address fees;
-		address books;
+		address collateralLedger;
 		address settlement;
 		address reporters;
 		address forks;
@@ -91,7 +91,7 @@ contract SecurityPool is ISecurityPool {
 	uint256 private constant MAXIMUM_COLLATERAL_DECIMALS = 18;
 	/// @dev Fees can lower a question's value per share only to the minimum outcome rate, so
 	/// principal per unit of new cash grows by at most 1e18 / rate. Flooring the rate at 0.001
-	/// keeps the principal bound at least 1e-3 of its fresh-book size.
+	/// keeps the principal bound at least 1e-3 of its initial size.
 	uint256 private constant MINIMUM_OUTCOME_RATE = 1e15;
 	address public immutable repairAuctionImplementation;
 	// Shared implementations every pool clones its modules from, in `Modules` order.
@@ -124,7 +124,7 @@ contract SecurityPool is ISecurityPool {
 		capitalLifecycleDelegate = deployment.capitalLifecycle;
 		commitmentIndexImplementation = deployment.commitments;
 		feeStreamsImplementation = deployment.fees;
-		collateralLedgerImplementation = deployment.books;
+		collateralLedgerImplementation = deployment.collateralLedger;
 		settlementImplementation = deployment.settlement;
 		reporterLedgerImplementation = deployment.reporters;
 		forkCoordinatorImplementation = deployment.forks;

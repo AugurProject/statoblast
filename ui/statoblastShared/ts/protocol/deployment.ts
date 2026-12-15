@@ -57,7 +57,7 @@ function moduleRuntimeCode(module: (typeof securityPoolModuleDeployments)[number
 		// Capital delegates pin their own address to reject direct (non-delegate) calls.
 		case 'securityPoolCapitalLifecycleDelegate':
 			return runtimeWithImmutables(module.artifact, [address])
-		// The book implementation stores the fee-end granularity it was deployed with.
+		// The collateral ledger implementation stores the fee-end granularity it was deployed with.
 		case 'securityPoolCollateralLedgerImplementation':
 			return runtimeWithImmutables(module.artifact, [SETTLEMENT_FEE_END_GRANULARITY_SECONDS])
 		default:

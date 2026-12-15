@@ -88,7 +88,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		const child = await e2e.activateBranch(base.genesisUniverse, YES)
 		// Activation is the child's first second of security pool time, so the fork question's deadline is the second before it.
 		const fixedEnd = (await e2e.activationTime(child)) - 1n
-		const [settlementClaim] = await e2e.bookQuestion(child, base.questionId)
+		const [settlementClaim] = await e2e.collateralStateQuestion(child, base.questionId)
 		expect(await owner.readContract({ ...(await forkCoordinatorOf(owner, root.address)), functionName: 'nativeTimeForSecurityPoolTime', args: [child, settlementClaim.finalAfter] })).toBe(fixedEnd)
 		if (reports) {
 			const [reporterClaim] = await e2e.ledgerQuestion(child, base.questionId)
@@ -109,8 +109,8 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		await e2e.choose(owner, child, YES)
 		const grandchild = await e2e.activateBranch(child, YES)
 		// Freezing the child sealed the fork question as a final claim owned by the child, in both ledgers.
-		const [, childFrozen] = await e2e.bookQuestion(child, base.questionId)
-		const [, grandchildFrozen] = await e2e.bookQuestion(grandchild, base.questionId)
+		const [, childFrozen] = await e2e.collateralStateQuestion(child, base.questionId)
+		const [, grandchildFrozen] = await e2e.collateralStateQuestion(grandchild, base.questionId)
 		expect(childFrozen).not.toBe(0n)
 		expect(grandchildFrozen).toBe(childFrozen)
 		if (reports) {
@@ -130,7 +130,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		expect(paid.cash).toBe(10n * unit)
 		expect(await e2e.shareBalance(trader.account.address, child, YES)).toBe(0n)
 		expect(await e2e.shareBalance(trader.account.address, grandchild, YES)).toBe(0n)
-		const [settled] = await e2e.bookQuestion(child, base.questionId)
+		const [settled] = await e2e.collateralStateQuestion(child, base.questionId)
 		expect(settled.outcomeSupplyAttoShares).toBe(0n)
 		if (originGame === undefined || balances === undefined) return
 		// Every winning reporter is paid exactly once in the fixed child.

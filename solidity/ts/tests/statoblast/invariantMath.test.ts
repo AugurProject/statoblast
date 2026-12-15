@@ -19,7 +19,7 @@ beforeAll(async () => {
 	await node.setBaselineSnapshot()
 })
 const unitScale = 10n ** 9n
-test('the first settlement mint redeems the full deposit from an empty book', async () => {
+test('the first settlement mint redeems the full deposit from an empty collateral state', async () => {
 	for (const deposit of [0n, 1n, 11n, ((1n << 128n) - 1n) / unitScale]) {
 		const added = await client.readContract({ abi: artifact.abi, address, functionName: 'mintUnits', args: [deposit, 0n, 0n] })
 		expect(added).toBe(deposit * unitScale)
@@ -28,7 +28,7 @@ test('the first settlement mint redeems the full deposit from an empty book', as
 	}
 })
 
-test('mint capacity is the last deposit inside both strict book bounds', async () => {
+test('mint capacity is the last deposit inside both strict collateral state bounds', async () => {
 	const limit = 1n << 128n
 	const check = async (cash: bigint, units: bigint, remainder: bigint) => {
 		const capacity = await client.readContract({ abi: artifact.abi, address, functionName: 'mintCapacity', args: [cash, units, remainder] })
@@ -49,7 +49,7 @@ test('mint capacity is the last deposit inside both strict book bounds', async (
 		await check((limit - 1n + remainder + unitScale - 1n) / unitScale, limit - 1n, remainder)
 	}
 
-	// Generate funded books with at least one claim unit per raw cash unit.
+	// Generate funded collateral states with at least one claim unit per raw cash unit.
 	// This keeps the separate minimum purchase precision check out of the way.
 	const below = seededBelow(2013)
 	for (let i = 0; i < 128; i++) {

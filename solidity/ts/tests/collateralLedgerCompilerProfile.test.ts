@@ -18,7 +18,7 @@ test('settlement compilation excludes unrelated sources and is stable across Zol
 test('settlement source collection follows aliased and cyclic imports, ignoring import text in comments', () => {
 	const directory = 'contracts/statoblast/securityPool/settlement/'
 	const sources = new Map([
-		[collateralLedgerSourcePath, `pragma solidity 0.8.39; import {Dependency as Alias} from './Dependency.sol'; /* import './Missing.sol'; */ contract Book {}`],
+		[collateralLedgerSourcePath, `pragma solidity 0.8.39; import {Dependency as Alias} from './Dependency.sol'; /* import './Missing.sol'; */ contract SecurityPoolCollateralLedger {}`],
 		[`${directory}Dependency.sol`, `pragma solidity 0.8.39; import './SecurityPoolCollateralLedger.sol'; contract Dependency {}`],
 		['unrelated.sol', 'invalid unrelated source'],
 	])
@@ -28,7 +28,7 @@ test('settlement source collection follows aliased and cyclic imports, ignoring 
 	expect(() => createCollateralLedgerCompilerSources(new Map())).toThrow(`Missing ${collateralLedgerSourcePath}`)
 })
 
-test('isolated book reproduces the published artifacts', async () => {
+test('isolated collateral state reproduces the published artifacts', async () => {
 	const sources = createCollateralLedgerCompilerSources(await loadContractSources())
 	const output: unknown = JSON.parse(solc.compile(JSON.stringify({ language: 'Solidity', settings: mainCompilerSettings, sources: Object.fromEntries([...sources].map(([sourcePath, content]) => [sourcePath, { content }])) })))
 	const artifact: unknown = JSON.parse(await fs.readFile('solidity/artifacts/Contracts.json', 'utf8'))

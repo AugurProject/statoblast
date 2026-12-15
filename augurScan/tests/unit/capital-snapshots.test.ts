@@ -75,8 +75,8 @@ const ledgerOutputs: Outputs = {
 	releasedThrough: [1_700_000_100],
 	rewardDuration: args => [args[0] === 0n ? 86_400 : 259_200],
 	collateralLedger: [collateralLedger],
-	collateralLedgerIds: [4n],
-	books: [5_000n, 4_900n, 60n, 0n, 0n, 0n, 1_700_000_000, false, 0n, 0n, true, 0, 0, 0n],
+	collateralStateIds: [4n],
+	collateralStates: [5_000n, 4_900n, 60n, 0n, 0n, 0n, 1_700_000_000, false, 0n, 0n, true, 0, 0, 0n],
 	liquidationStarted: [1_700_000_000],
 	requiredRep: [400n],
 	accountOf: args => [{ owner: args[0] === 7n ? owner : other, batch: 0n, rep: 500n, commitment: 10n, maxHealthyPrice: 180n * 10n ** 18n, releasedRep: 0n, ethFees: 1n, remainingCommitment: 0n }],
@@ -189,27 +189,27 @@ test('a capital ledger snapshot reads its price, totals, feed and last position 
 			resolutionVestingOutstandingAttoEth: '50',
 			resolutionVestingReleasedThrough: '1700000100',
 			resolutionVestingDurationSeconds: '259200',
-			settlementBook: collateralLedger.toLowerCase(),
-			collateralLedgerId: '4',
-			bookCashAttoEth: '5000',
-			bookFeeCashAttoEth: '60',
-			bookFeesEnabled: true,
+			collateralLedger: collateralLedger.toLowerCase(),
+			collateralStateId: '4',
+			collateralCashAttoEth: '5000',
+			escrowedFeesAttoEth: '60',
+			feesEnabled: true,
 		},
 		collateral: { address: token.toLowerCase(), symbol: 'USDC', decimals: 6 },
 	})
 })
 
-test('fee reads are optional beside the ledger state and skip an unregistered book', async () => {
+test('fee reads are optional beside the ledger state and skip an unregistered collateral state', async () => {
 	const sample = async (overrides: Outputs) => (await sampleEntityStateWithRead({ entityType: 'capital-ledger', entityIdentity: ledger.toLowerCase(), address: ledger }, reader(overrides))).readResult
-	// A universe without a registered settlement book has id 0. Its public getter returns zeros; skip that absent book.
+	// ID zero means the universe has no collateral state, even though its ledger exists.
 	const unregistered = await sample({
-		collateralLedgerIds: [0n],
-		books: () => {
-			throw new Error('Unregistered book must not be read')
+		collateralStateIds: [0n],
+		collateralStates: () => {
+			throw new Error('Unregistered collateral state must not be read')
 		},
 	})
-	expect(unregistered?.['fees']).toMatchObject({ collateralLedgerId: '0', annualFeeBps: '200' })
-	expect(unregistered?.['fees']).not.toHaveProperty('bookCashAttoEth')
+	expect(unregistered?.['fees']).toMatchObject({ collateralStateId: '0', annualFeeBps: '200' })
+	expect(unregistered?.['fees']).not.toHaveProperty('collateralCashAttoEth')
 	// A failed fee read leaves the ledger's price and totals in place and records the reason.
 	const failed = await sample({
 		outstandingEth: () => {

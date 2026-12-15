@@ -11,7 +11,7 @@ import {
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as servicesArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { deploySecurityPoolForkHarness } from './securityPoolForkHarnessFixture'
@@ -159,15 +159,15 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await start(2n)
 		const first = await childId(1n)
 		const second = await childId(2n)
-		for (const child of [first, second]) expect(await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [child] })).toBe(0n)
+		for (const child of [first, second]) expect(await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [child] })).toBe(0n)
 		expect((await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [0n] }))[1]).toBe(200n * E)
 		await moveTo(forkTime + 9n * week)
 		await finalize(first)
 		await finalize(second)
-		const bookAddress = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const collateralLedgerAddress = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
 		for (const child of [first, second]) {
-			const collateralLedgerId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [child] })
-			expect((await owner.readContract({ abi: bookArtifact.abi, address: bookAddress, functionName: 'totals', args: [collateralLedgerId] })).slice(0, 2)).toEqual([100n * E, 200n * E])
+			const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [child] })
+			expect((await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedgerAddress, functionName: 'totals', args: [collateralStateId] })).slice(0, 2)).toEqual([100n * E, 200n * E])
 		}
 		expect((await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [0n] }))[1]).toBe(0n)
 		expect(await collateralBalance(owner, root, engine)).toBe(200n * E)
@@ -235,12 +235,12 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await finalize(child)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'registerQuestion', args: [child, 1n, buyer.account.address] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [child, 1n, 200n * E - 1n, buyer.account.address] }))
-		const bookAddress = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
-		const collateralLedgerId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [child] })
-		expect((await owner.readContract({ abi: bookArtifact.abi, address: bookAddress, functionName: 'totals', args: [collateralLedgerId] })).slice(0, 2)).toEqual([1n, 1n])
+		const collateralLedgerAddress = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [child] })
+		expect((await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedgerAddress, functionName: 'totals', args: [collateralStateId] })).slice(0, 2)).toEqual([1n, 1n])
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'setPrice', args: [child, E, Number(forkTime + 10n * week)] }))
-		expect(await owner.readContract({ abi: bookArtifact.abi, address: bookAddress, functionName: 'isCashFunded', args: [collateralLedgerId] })).toBe(true)
-		expect(await owner.readContract({ abi: bookArtifact.abi, address: bookAddress, functionName: 'quoteMint', args: [collateralLedgerId, 1n, E] })).toBe(E)
+		expect(await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedgerAddress, functionName: 'isCashFunded', args: [collateralStateId] })).toBe(true)
+		expect(await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedgerAddress, functionName: 'quoteMint', args: [collateralStateId, 1n, E] })).toBe(E)
 		expect(await owner.readContract({ abi: servicesArtifact.abi, address: engine, functionName: 'availableMintCapacity', args: [child] })).toBeGreaterThan(0n)
 	})
 

@@ -5,7 +5,7 @@ import {
 	ReputationToken_ReputationToken as tokenArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
@@ -69,15 +69,15 @@ describe('Shared security pool child fee clock', () => {
 		const feeTimestamp = () => owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'feeTimestamp', args: [child] })
 		expect(await feeTimestamp()).toBe(activatedAt)
 		const collateralLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
-		const collateralLedgerId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [child] })
-		const feeRate = async () => (await owner.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralLedgerId, base.questionId] }))[0].scaledFeeCashPerSecond
+		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [child] })
+		const feeRate = async () => (await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralStateId, base.questionId] }))[0].scaledFeeCashPerSecond
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'materialize', args: [parent, child, true] }))
 		const poolAddress = await owner.readContract({ ...securityPool, functionName: 'getQuestionLedger', args: [base.questionId, child] })
 		const pool = { abi: poolArtifact.abi, address: poolAddress }
 		const refresh = () => writeContractAndWait(owner, () => owner.writeContract({ ...pool, functionName: 'refreshSecurityPoolFees' }))
 		const cash = async () => owner.readContract({ ...(await settlementOf(owner, securityPool.address)), functionName: 'previewRedemptionNow', args: [poolAddress, 10n * unit] })
 		await refresh()
-		// Once the book catches up, its fee clock equals native time.
+		// Once the collateral state catches up, its fee clock equals native time.
 		expect(await feeTimestamp()).toBe((await owner.getBlock()).timestamp)
 		const beforePrice = await cash()
 		expect(beforePrice).toBeLessThanOrEqual(frozenCash)

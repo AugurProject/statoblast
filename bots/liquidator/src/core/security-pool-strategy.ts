@@ -23,6 +23,52 @@ function takeoverWindowBlocks(afterCure: boolean, funding: bigint, allowance: bi
 	return blocks
 }
 
+function requiredPrincipal(snapshot: SecurityPoolObservation['snapshot'], commitment: bigint) {
+	const backing = ceilDiv((snapshot.ownerCommitmentAttoEth + commitment) * snapshot.ownerConservativePrice, UNIT)
+	const secured = ceilDiv(backing * snapshot.securityMultiplierBps, BPS)
+	return ceilDiv(secured * snapshot.ownerAccount.targetHealthFactorBps, BPS)
+}
+
+type FundingProjectionInput = {
+	snapshot: SecurityPoolObservation['snapshot']
+	position: SecurityPoolPosition
+	fill: ReturnType<typeof securityPoolTakeoverFill>
+	maximumTakeoverCommitment: bigint
+	afterCure: boolean
+	allowance: bigint | undefined
+}
+
+type FundingProjection = {
+	ownFunding: bigint
+	reservedCommitment: bigint
+	reservedReward: bigint
+}
+
+/**
+ * Partial fills stay fixed. For full repairs, retain the largest deficit seen as the reward vests.
+ * Each repeat must add a deposit or approval to the window. The cure is fixed and funding never
+ * decreases, so neither step can disappear and at most three projections are needed.
+ */
+function projectTakeoverFunding({ snapshot, position, fill, maximumTakeoverCommitment, afterCure, allowance }: FundingProjectionInput): FundingProjection {
+	const deficit = (amount: bigint, reward: bigint) => requiredPrincipal(snapshot, amount) - snapshot.ownerPrincipalAttoRep - reward
+	const initial = deficit(fill.commitment, fill.takeoverReward)
+	let ownFunding = initial > 0n ? initial : 0n
+	if (fill.commitment !== maximumTakeoverCommitment) return { ownFunding, reservedCommitment: fill.commitment, reservedReward: fill.takeoverReward }
+
+	const elapsed = position.liquidationElapsed ?? (snapshot.timestamp > position.liquidationStarted ? snapshot.timestamp - position.liquidationStarted : 0n)
+	let blocks = takeoverWindowBlocks(afterCure, 0n, allowance)
+	for (;;) {
+		const horizon = blocks * SIGNED_TRANSACTION_SLOT_SECONDS
+		const future = securityPoolTakeoverSource({ ...snapshot, timestamp: snapshot.timestamp + horizon }, { ...position, liquidationElapsed: elapsed + horizon })
+		const { maximumTakeoverCommitment: reservedCommitment, maximumTakeoverReward: reservedReward } = future
+		const projectedDeficit = deficit(reservedCommitment, reservedReward)
+		if (projectedDeficit > ownFunding) ownFunding = projectedDeficit
+		const requiredBlocks = takeoverWindowBlocks(afterCure, ownFunding, allowance)
+		if (requiredBlocks <= blocks) return { ownFunding, reservedCommitment, reservedReward }
+		blocks = requiredBlocks
+	}
+}
+
 export type SecurityPoolTakeover = {
 	positionId: bigint
 	commitment: bigint
@@ -96,8 +142,7 @@ function paidTakeoverPlan(
 	marketAllowed: boolean,
 	{ afterCure, requestedCommitment, allowance }: { afterCure: boolean; requestedCommitment?: bigint | undefined; allowance: bigint | undefined },
 ): { reason: string; plan?: SecurityPoolTakeover; healingCure?: bigint } {
-	const windowBlocks = (funding: bigint) => takeoverWindowBlocks(afterCure, funding, allowance)
-	const priceCovers = (funding: bigint) => snapshot.timestamp + windowBlocks(funding) * SIGNED_TRANSACTION_SLOT_SECONDS < snapshot.priceValidUntil
+	const priceCovers = (funding: bigint) => snapshot.timestamp + takeoverWindowBlocks(afterCure, funding, allowance) * SIGNED_TRANSACTION_SLOT_SECONDS < snapshot.priceValidUntil
 	const { snapshot } = observation
 	const policy = settings.securityPoolPolicy
 	const reject = (reason: string) => ({ reason })
@@ -113,7 +158,6 @@ function paidTakeoverPlan(
 	// A new position inherits the source cohort. An active receiver can merge a retiring source.
 	if (receiver === undefined && source.batch !== 0n) return reject('A retiring target requires an existing receiver position')
 	if (receiver !== undefined && receiver.batch !== 0n && receiver.batch !== source.batch) return reject('Receiver and target retirement cohorts differ')
-	const requiredFor = (commitment: bigint) => ceilDiv(ceilDiv(ceilDiv((snapshot.ownerCommitmentAttoEth + commitment) * snapshot.ownerConservativePrice, UNIT) * snapshot.securityMultiplierBps, BPS) * policy.targetHealthFactorBps, BPS)
 	const quote = (commitment: bigint) => {
 		const allowed = securityPoolTakeoverTransfer(source, commitment)
 		return securityPoolTakeoverFill(source, allowed ?? source.maximumPartialCommitment, snapshot.economics.minimumCommitmentAttoEth)
@@ -128,13 +172,13 @@ function paidTakeoverPlan(
 	let fill = quote(requestedCommitment ?? source.maximumTakeoverCommitment)
 	// After funding, accept the part this capital supports instead of chasing
 	// an ever-growing full-repair quote through repeated approval/deposit cycles.
-	if (requestedCommitment === undefined && snapshot.ownerPrincipalAttoRep > 0n && snapshot.ownerPrincipalAttoRep + fill.takeoverReward < requiredFor(fill.commitment)) {
+	if (requestedCommitment === undefined && snapshot.ownerPrincipalAttoRep > 0n && snapshot.ownerPrincipalAttoRep + fill.takeoverReward < requiredPrincipal(snapshot, fill.commitment)) {
 		let low = 0n
 		let high = fill.commitment
 		while (low < high) {
 			const middle = (low + high + 1n) / 2n
 			const candidate = quote(middle)
-			if (snapshot.ownerPrincipalAttoRep + candidate.takeoverReward >= requiredFor(candidate.commitment)) low = middle
+			if (snapshot.ownerPrincipalAttoRep + candidate.takeoverReward >= requiredPrincipal(snapshot, candidate.commitment)) low = middle
 			else high = middle - 1n
 		}
 		const funded = quote(low)
@@ -145,33 +189,8 @@ function paidTakeoverPlan(
 	if (snapshot.ownerCommitmentAttoEth + commitment < snapshot.economics.minimumCommitmentAttoEth) return reject('Receiver commitment would be below the economic minimum')
 	const maximumOwnerCommitment = policy.maximumCommitmentAttoEth - (observation.managedCommitmentAttoEth ?? snapshot.ownerCommitmentAttoEth) + snapshot.ownerCommitmentAttoEth
 	if (policy.takeoverIncomeHorizonSeconds === 0 && takeoverReward === 0n) return reject('Repair earns future income; configure an income horizon before automation')
-	const deficit = (amount: bigint, reward: bigint) => requiredFor(amount) - snapshot.ownerPrincipalAttoRep - reward
-	let funding = deficit(commitment, takeoverReward)
-	let reservedCommitment = commitment
-	let reservedReward = takeoverReward
-	if (commitment === source.maximumTakeoverCommitment) {
-		const elapsed = position.liquidationElapsed ?? (snapshot.timestamp > position.liquidationStarted ? snapshot.timestamp - position.liquidationStarted : 0n)
-		const project = (blocks: bigint) => {
-			const horizon = blocks * SIGNED_TRANSACTION_SLOT_SECONDS
-			return securityPoolTakeoverSource({ ...snapshot, timestamp: snapshot.timestamp + horizon }, { ...position, liquidationElapsed: elapsed + horizon })
-		}
-		// A growing repair may make a deposit necessary or exceed the current allowance.
-		// Extend the projection only when that adds a prerequisite transaction.
-		let blocks = windowBlocks(0n)
-		let future = project(blocks)
-		for (;;) {
-			const projectedDeficit = deficit(future.maximumTakeoverCommitment, future.maximumTakeoverReward)
-			if (projectedDeficit > funding) funding = projectedDeficit
-			const requiredBlocks = windowBlocks(funding)
-			if (requiredBlocks <= blocks) break
-			blocks = requiredBlocks
-			future = project(blocks)
-		}
-		reservedCommitment = future.maximumTakeoverCommitment
-		reservedReward = future.maximumTakeoverReward
-	}
+	const { ownFunding, reservedCommitment, reservedReward } = projectTakeoverFunding({ snapshot, position, fill, maximumTakeoverCommitment: source.maximumTakeoverCommitment, afterCure, allowance })
 	if (snapshot.ownerCommitmentAttoEth + reservedCommitment > maximumOwnerCommitment) return reject('Owner commitment limit would be exceeded')
-	const ownFunding = funding > 0n ? funding : 0n
 	if (ownFunding > 0n && !priceCovers(ownFunding)) return reject('A current REP price is required through funding and the signed takeover window')
 	if (ownFunding > 0n && receiver !== undefined && receiver.maxHealthyPrice < snapshot.liquidationPrice) return reject('Receiver position is liquidating; principal top-ups are unavailable')
 	const poolPrincipalHeadroom = policy.maximumPrincipalAttoRep - (observation.managedPrincipalAttoRep ?? snapshot.ownerPrincipalAttoRep) + snapshot.ownerPrincipalAttoRep
@@ -183,7 +202,8 @@ function paidTakeoverPlan(
 	if (ownFunding > policy.maximumOwnFundingAttoRep) return reject('Own REP funding limit would be exceeded')
 	if (observation.walletRep < ownFunding + settings.strategy.walletAttoRepReserve) return reject('Wallet REP reserve would be consumed')
 	const possibleCommitment = source.commitment < maximumOwnerCommitment - snapshot.ownerCommitmentAttoEth ? source.commitment : maximumOwnerCommitment - snapshot.ownerCommitmentAttoEth
-	const fullFunding = requiredFor(possibleCommitment) > snapshot.ownerPrincipalAttoRep ? requiredFor(possibleCommitment) - snapshot.ownerPrincipalAttoRep : 0n
+	const fullPrincipal = requiredPrincipal(snapshot, possibleCommitment)
+	const fullFunding = fullPrincipal > snapshot.ownerPrincipalAttoRep ? fullPrincipal - snapshot.ownerPrincipalAttoRep : 0n
 	const approvalRep = [fullFunding, policy.maximumOwnFundingAttoRep, maximumOwnerPrincipal - snapshot.ownerPrincipalAttoRep, observation.walletRep - settings.strategy.walletAttoRepReserve].reduce((a, b) => (a < b ? a : b))
 	if (observation.walletAttoEth < gasBudget + policy.walletReserveAttoEth) return reject('Wallet ETH gas reserve would be consumed')
 	const netRewardAttoEth = netReward(fill)

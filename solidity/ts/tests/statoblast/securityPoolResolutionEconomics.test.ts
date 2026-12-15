@@ -3,7 +3,7 @@ import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_tokens_ShareToken_ShareToken as sharesArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as servicesArtifact,
@@ -37,8 +37,8 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		const client = fixture.owner()
 		const engine = await client.readContract({ ...securityPool(), functionName: 'settlement' })
 		const collateralLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
-		const collateralLedgerId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
-		return (await client.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralLedgerId, fixture.base.questionId] }))[0]
+		const collateralStateId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
+		return (await client.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] }))[0]
 	}
 	const report = async (sender: WriteClient, outcome: number, amount = 100n * unit) => {
 		await approveToken(sender, getRepTokenAddress(fixture.base.genesisUniverse), pool().address)
@@ -78,7 +78,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 				const quote = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] })
 				expect(quote).toBe(expected > minimum ? expected : minimum)
 			}
-			// These read-only quotes leave the settlement book empty, so basis equals cash.
+			// These read-only quotes leave the collateral ledger empty, so basis equals cash.
 			const quoteCash = async (cash: bigint) => fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] })
 			for (const [a, b] of [
 				[1n, 1n],
@@ -143,7 +143,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		expect(observed).toBe(await outstanding('purchase'))
 		expect(await fixture.owner().readContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'observedCompleteAccounting' })).toBe(true)
 	})
-	test('recipient rejection rolls back purchase books, local accounting, fees and buyer funds', async () => {
+	test('recipient rejection rolls back purchase collateral states, local accounting, fees and buyer funds', async () => {
 		await fixture.prepare()
 		const owner = fixture.owner()
 		const receiver = await deployContract(owner, encodeDeployData({ abi: receiverArtifact.abi, bytecode: `0x${receiverArtifact.evm.bytecode.object}`, args: [(await streams()).address] }))

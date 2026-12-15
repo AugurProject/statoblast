@@ -189,9 +189,9 @@ contract SecurityPoolForkHarness {
 	}
 	function checkpointCapitalFees(uint248 u) external returns (HoldingFeeCheckpoint memory result) {
 		require(msg.sender == address(capitalLedger[u]), 'Only capital');
-		uint64 collateralLedgerId = settlement.collateralLedgerIds(u);
-		if (collateralLedgerId == 0) return result;
-		(, , , , bool isSealed, ) = settlement.collateralLedger().totals(collateralLedgerId);
+		uint64 collateralStateId = settlement.collateralStateIds(u);
+		if (collateralStateId == 0) return result;
+		(, , , , bool isSealed, ) = settlement.collateralLedger().totals(collateralStateId);
 		if (isSealed) return result;
 		result.active = true;
 		(result.earnedFees, result.demand) = settlement.checkpointUniverse(u, securityPoolTime(u));

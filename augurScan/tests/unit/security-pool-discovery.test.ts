@@ -9,7 +9,7 @@ const securityPool = getAddress('0x3333333333333333333333333333333333333333')
 const controller = getAddress('0x4444444444444444444444444444444444444444')
 const capital = getAddress('0x7777777777777777777777777777777777777777')
 const settlement = getAddress('0x9999999999999999999999999999999999999999')
-const book = getAddress('0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa')
+const collateralLedger = getAddress('0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa')
 const reporters = getAddress('0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB')
 const index = getAddress('0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC')
 const streams = getAddress('0xDDdDddDdDdddDDddDDddDDDDdDdDDdDDdDDDDDDd')
@@ -29,14 +29,14 @@ const readTargets: Readonly<Record<string, readonly string[]>> = {
 	feeStreams: [capital],
 	originUniverseId: [securityPool],
 	securityPool: [controller, capital, settlement, reporters],
-	settlementAuthority: [book],
+	settlementAuthority: [collateralLedger],
 	capitalLedger: [securityPool, index, streams],
 }
 const reader =
 	(overrides: Readonly<Record<string, unknown>> = {}): StateRead =>
 	async (address, abi, name, args = []) => {
 		encodeFunctionData({ abi, functionName: name, args })
-		const values: Readonly<Record<string, unknown>> = { securityPoolOf: securityPool, factory, forkController: controller, settlement, reporters, settlementAuthority: settlement, collateralLedger: book, commitmentIndex: index, feeStreams: streams, universeId: 0n, ...overrides }
+		const values: Readonly<Record<string, unknown>> = { securityPoolOf: securityPool, factory, forkController: controller, settlement, reporters, settlementAuthority: settlement, collateralLedger, commitmentIndex: index, feeStreams: streams, universeId: 0n, ...overrides }
 		if (name === 'securityPoolOf') expect(args).toEqual([pool])
 		expect(readTargets[name]).toContain(address)
 		// The collateral ledger's authority is the settlement contract; every other back-reference is the security pool.
@@ -56,7 +56,7 @@ test('question factory deployment discovers authenticated security pool and shar
 		{ address: securityPool, kind: 'securityPool', label: 'Security Pool' },
 		{ address: controller, kind: 'securityPoolForkCoordinator', label: 'Security Pool Fork Coordinator' },
 		{ address: settlement, kind: 'securityPoolSettlement', label: 'Security Pool Settlement' },
-		{ address: book, kind: 'securityPoolCollateralLedger', label: 'Collateral Ledger' },
+		{ address: collateralLedger, kind: 'securityPoolCollateralLedger', label: 'Collateral Ledger' },
 		{ address: reporters, kind: 'securityPoolReporterLedger', label: 'Security Pool Reporter Ledger' },
 		...capitalComponents,
 	])
@@ -121,7 +121,7 @@ test('a questionless pool deployment discovers every component and the origin ca
 		{ address: securityPool, kind: 'securityPool', label: 'Security Pool' },
 		{ address: controller, kind: 'securityPoolForkCoordinator', label: 'Security Pool Fork Coordinator' },
 		{ address: settlement, kind: 'securityPoolSettlement', label: 'Security Pool Settlement' },
-		{ address: book, kind: 'securityPoolCollateralLedger', label: 'Collateral Ledger' },
+		{ address: collateralLedger, kind: 'securityPoolCollateralLedger', label: 'Collateral Ledger' },
 		{ address: reporters, kind: 'securityPoolReporterLedger', label: 'Security Pool Reporter Ledger' },
 		...capitalComponents,
 	])

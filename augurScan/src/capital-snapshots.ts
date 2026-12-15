@@ -116,7 +116,7 @@ const ledgerFields = (state: LedgerState): Record<string, unknown> => ({
 
 /**
  * The fee state of one universe: the security pool's fee configuration, the ledger's fee streams with their two vesting
- * schedules (purchase fees and resolution fees), and the universe's book in the security pool collateral ledger. Fee reads are optional: a
+ * schedules (purchase fees and resolution fees), and the universe's collateral state in the security pool collateral ledger. Fee reads are optional: a
  * failure is recorded beside an otherwise valid ledger snapshot instead of failing it.
  */
 const universeFees = async (ledger: Address, state: LedgerState, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
@@ -143,16 +143,16 @@ const universeFees = async (ledger: Address, state: LedgerState, read: StateRead
 		])
 		const streams = address(rawStreams, 'feeStreams')
 		const settlement = address(rawSettlement, 'settlement')
-		const [purchaseVesting, resolutionVesting, rawCollateralLedger, rawCollateralLedgerId] = await Promise.all([
+		const [purchaseVesting, resolutionVesting, rawCollateralLedger, rawCollateralStateId] = await Promise.all([
 			vesting(streams, purchaseSchedule),
 			vesting(streams, resolutionSchedule),
 			call(settlement, 'securityPoolSettlement', 'collateralLedger'),
-			call(settlement, 'securityPoolSettlement', 'collateralLedgerIds', [state.universeId]),
+			call(settlement, 'securityPoolSettlement', 'collateralStateIds', [state.universeId]),
 		])
 		const collateralLedger = address(rawCollateralLedger, 'settlement.collateralLedger')
-		const collateralLedgerId = quantity(rawCollateralLedgerId, 'collateralLedgerIds')
-		// A universe without a registered book has id 0, which the book contract rejects.
-		const bookState = collateralLedgerId === 0n ? undefined : tuple(await call(collateralLedger, 'securityPoolCollateralLedger', 'books', [collateralLedgerId]), 14, 'books')
+		const collateralStateId = quantity(rawCollateralStateId, 'collateralStateIds')
+		// ID zero means this universe has no collateral state to read.
+		const collateralState = collateralStateId === 0n ? undefined : tuple(await call(collateralLedger, 'securityPoolCollateralLedger', 'collateralStates', [collateralStateId]), 14, 'collateralStates')
 		return {
 			fees: {
 				annualFeeBps: quantity(annualFeeBps, 'annualFeeBps').toString(),
@@ -166,14 +166,14 @@ const universeFees = async (ledger: Address, state: LedgerState, read: StateRead
 				resolutionVestingOutstandingAttoEth: resolutionVesting.outstandingAttoEth,
 				resolutionVestingReleasedThrough: resolutionVesting.releasedThrough,
 				resolutionVestingDurationSeconds: resolutionVesting.durationSeconds,
-				settlementBook: collateralLedger.toLowerCase(),
-				collateralLedgerId: collateralLedgerId.toString(),
-				...(bookState === undefined
+				collateralLedger: collateralLedger.toLowerCase(),
+				collateralStateId: collateralStateId.toString(),
+				...(collateralState === undefined
 					? {}
 					: {
-							bookCashAttoEth: quantity(bookState[0], 'books.rawCash').toString(),
-							bookFeeCashAttoEth: quantity(bookState[2], 'books.escrowedFees').toString(),
-							bookFeesEnabled: flag(bookState[10], 'books.feesEnabled'),
+							collateralCashAttoEth: quantity(collateralState[0], 'collateralStates.rawCash').toString(),
+							escrowedFeesAttoEth: quantity(collateralState[2], 'collateralStates.escrowedFees').toString(),
+							feesEnabled: flag(collateralState[10], 'collateralStates.feesEnabled'),
 						}),
 			},
 		}

@@ -42,7 +42,7 @@ contract QuestionLedger {
 
 	// The three settlement fields describe the last synchronized mutation, not live quotes.
 	// Accounting events expose that snapshot to indexers; keepers use its clock to decide
-	// whether another checkpoint is needed. Live pricing reads the central settlement book.
+	// whether another checkpoint is needed. Live pricing reads the central collateral ledger.
 	EscalationGame public escalationGame;
 	uint256 public settlementCollateralAttoEth;
 	uint256 public shareTokenSupplyAttoShares;
@@ -179,8 +179,8 @@ contract QuestionLedger {
 
 	/// @notice Security pool only: the first settlement synchronization after it registers this ledger.
 	/// @dev Registration follows deployment in the same transaction, so the sync normally reproduces the
-	/// `PoolInitialization` figures and emits nothing. A fork child whose universe's book already holds
-	/// this question's settlement, or whose book clock differs, gets one reconciliation checkpoint.
+	/// `PoolInitialization` figures and emits nothing. A fork child whose universe's collateral state already holds
+	/// this question's settlement, or whose collateral state clock differs, gets one reconciliation checkpoint.
 	/// A fork child whose universe has already forked then enters fork mode, after the factory's
 	/// `DeployQuestionLedger`, so indexers that start from that log see the state change.
 	function initializeSettlement() external {
@@ -192,8 +192,8 @@ contract QuestionLedger {
 		}
 	}
 
-	/// @notice Checkpoints the security pool settlement book; callable by anyone.
-	/// @dev Mirrors the central book after accruing fees and reserving any matured claim for this question.
+	/// @notice Checkpoints the security pool collateral ledger; callable by anyone.
+	/// @dev Mirrors the collateral ledger after accruing fees and reserving any matured claim for this question.
 	function updateSettlementCollateral() public {
 		if (_synchronizeSettlement(SecurityPoolSettlement.StreamAction.Checkpoint)) _emitAccountingCheckpoint(AccountingReason.Accrual);
 	}
@@ -209,7 +209,7 @@ contract QuestionLedger {
 		_recordSnapshot(snapshot);
 	}
 
-	/// @dev These fields are historical evidence. Live quotes always read the book.
+	/// @dev These fields are historical evidence. Live quotes always read the collateral state.
 	function _recordSnapshot(QuestionSnapshot memory snapshot) private {
 		shareTokenSupplyAttoShares = snapshot.outcomeSupplyAttoShares;
 		settlementCollateralAttoEth = snapshot.questionCash;
@@ -234,7 +234,7 @@ contract QuestionLedger {
 		return securityPool().settlement().previewRedemptionNow(address(this), amountAttoShares);
 	}
 
-	/// @notice Quotes shares for raw collateral units from the security pool's central settlement book.
+	/// @notice Quotes shares for raw collateral units from the security pool's central collateral ledger.
 	function attoEthToAttoShares(uint256 amountAttoEth) public view returns (uint256) {
 		return securityPool().settlement().quoteMint(address(this), amountAttoEth);
 	}

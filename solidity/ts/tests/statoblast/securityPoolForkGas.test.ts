@@ -9,7 +9,7 @@ import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import {
 	statoblast_questions_QuestionLedger_QuestionLedger as ledger,
 	statoblast_securityPool_SecurityPool_SecurityPool as root,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as books,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as custody,
 	statoblast_tokens_ShareToken_ShareToken as shares,
 } from '../../types/contractArtifact'
@@ -41,13 +41,13 @@ describe('Security pool fork and exit gas', () => {
 		const samples = []
 		let source = base.genesisUniverse
 		// In this zero-fee, single-child path the entire active balance moves
-		// to the next book. Every ancestor retains its historical quote but
+		// to the next collateral state. Every ancestor retains its historical quote but
 		// has no assignable funds. Check actual token custody outside gas samples.
 		const settlement = { abi: custody.abi, address: await owner.readContract({ abi: root.abi, address: securityPool, functionName: 'settlement' }) }
-		const book = { abi: books.abi, address: await owner.readContract({ ...settlement, functionName: 'collateralLedger' }) }
+		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await owner.readContract({ ...settlement, functionName: 'collateralLedger' }) }
 		const assertBacking = async (active: bigint, expected: bigint) => {
 			const [id, available, owed] = await owner.readContract({ ...settlement, functionName: 'universes', args: [active] })
-			const [cash, , escrow, , sealed] = await owner.readContract({ ...book, functionName: 'totals', args: [id] })
+			const [cash, , escrow, , sealed] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [id] })
 			expect(sealed).toBe(false)
 			expect(available + owed + escrow).toBe(0n)
 			expect(cash).toBe(expected)
@@ -70,8 +70,8 @@ describe('Security pool fork and exit gas', () => {
 			const start = await gas(writeContractAndWait(owner, () => owner.writeContract({ ...controller, functionName: 'startBranch', args: [source, BigInt(YES)], gas: 650_000n })))
 			await base.mockWindow.setTime(schedule.activationDeadline)
 			const activate = await gas(writeContractAndWait(owner, () => owner.writeContract({ ...controller, functionName: 'finalizeBranch', args: [child], gas: 2_000_000n })))
-			const [sourceBook, available, owed] = await owner.readContract({ ...settlement, functionName: 'universes', args: [source] })
-			const [historicalCash, , , , sealed] = await owner.readContract({ ...book, functionName: 'totals', args: [sourceBook] })
+			const [sourceCollateralStateId, available, owed] = await owner.readContract({ ...settlement, functionName: 'universes', args: [source] })
+			const [historicalCash, , , , sealed] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [sourceCollateralStateId] })
 			expect(sealed).toBe(true)
 			expect(historicalCash).toBe(remaining)
 			expect(available + owed).toBe(0n)
