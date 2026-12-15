@@ -74,3 +74,22 @@ import Statoblast
 #print axioms Statoblast.Register.aggregateValues
 #print axioms Statoblast.Register.aggregateChoice
 #print axioms Statoblast.Register.reversal
+
+namespace Statoblast.Forks.Examples
+
+/-- A synthetic application choice paired with a branch balance at activation.
+    The same minority allocation falls short without auction demand. -/
+theorem minorityRecovery :
+    let source := ten 10
+    let sale := window 1 10 (2 * 10 ^ 18)
+    let commitment := 4
+    let backing := 8
+    AResponse Network.application 0 .correct ∧ Serves Network.application true .correct ∧
+    2 * commitment < source.commitment ∧ 2 * backing < source.rep ∧
+    activationCash source sale commitment backing 6 (fun _ => 2) = source.target ∧
+    activationCash source sale commitment backing 0 (fun _ => 2) < source.target := by
+  refine ⟨Network.concreteService.2.2.2.1, ?_, by decide, by decide, by decide, by decide⟩
+  simp [Serves, Truthful, Network.application]
+
+#print axioms minorityRecovery
+end Statoblast.Forks.Examples

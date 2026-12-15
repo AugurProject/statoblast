@@ -70,6 +70,14 @@ These conditions apply to the **same** eligible task and caller. A progressing c
 
 A unique answer does not imply anybody observes it. Signal frequencies do not determine subjective beliefs. The integer-ticket definitions encode finite rational measures. A general stochastic model needs a justified approximation bound or a measure-theoretic extension. Evidence for a later audit can arrive after the customer’s decision.
 
+### Does the truthful universe need a majority?
+
+No majority of users, REP or underwriting commitments is assumed. The question terms determine the correct answer (A-REFERENCE). A service that promises a truthful answer must show that the application actually uses that answer by its deadline. A promise of payment also requires proof that the beneficiary receives the amount due. A lying universe can remain active and valuable.
+
+[Zoltar](../../solidity/contracts/Zoltar.sol) lets the same migration credit mint REP in several children. Those balances do not count exclusive votes. The [pool coordinator](../../solidity/contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol) allocates parent cash in proportion to each branch’s chosen commitment, rounded down. If an application follows a majority rule, that rule belongs in its own decision model.
+
+In the [Lean example `minorityRecovery`](Audit.lean), an application chooses only the truthful answer. That branch has 4 of 10 commitment units and 8 of 40 REP units. It reaches its target of 10 cash units with demand for six auction lots and falls short without bids. This example checks cash at activation. It does not establish that bidders will participate or that a user receives payment.
+
 ## Decision makers and feasible choices
 
 | ID | External fact and dependency | Failure case and narrower alternative |
