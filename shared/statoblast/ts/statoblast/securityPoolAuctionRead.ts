@@ -135,7 +135,7 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 	// Match _moveWinningLots at the snapshot block. Only the receiving position
 	// matters here, even if the unclaimed lots have their own liquidation clock.
 	async function winningClaimReason() {
-		const account = decodeFields(await read(capitalLedger, 'ownerAccount', [bidder]), ['freeAttoRep', 'feesAttoEth', 'targetHealthFactorBps', 'positionId'], 'Invalid bidder account.')
+		const account = decodeFields(await read(capitalLedger, 'ownerAccount', [bidder]), ['freeAttoRep', 'feesAttoEth', 'targetHealthFactorBps', 'positionId'], 'Invalid bidder position data.')
 		const id = decodeUint(account[3], 'Bidder position', 96)
 		if (id === 0n || decodeUint(await read(capitalLedger, 'liquidationStarted', [id]), 'Liquidation start', 48) === 0n) return undefined
 		return 'A fresh price is required to add winning lots to a position in liquidation.'
