@@ -33,6 +33,9 @@ contract SharedPoolPriceFeed {
 	/// @dev Upper bound on callback gas, including sponsor operations, so every
 	/// report this feed creates stays settleable within one transaction.
 	uint256 private constant MAXIMUM_REPORT_CALLBACK_GAS = 10_000_000;
+	/// @dev Disputes change prices directly in OpenOracle. Bound the live reads at admission
+	/// so purchases can check every candidate even when all slots are occupied.
+	uint256 private constant MAXIMUM_PENDING_REPORTS = 64;
 	/// @dev Every feed is a clone of one implementation, which holds the oracle configuration
 	/// shared by all security pools. Each clone binds, as ABI words, its security pool, universe
 	/// and that universe's REP. The security pool supplies its own report configuration. A feed
@@ -285,6 +288,8 @@ contract SharedPoolPriceFeed {
 		require(msg.value >= bountyAttoEth, 'Not enough ETH for oracle bounty');
 		ReportFundingQuote memory quote = _quoteReportFunding(proposedRepPerEthPrice, requestedInitialAttoWeth, bountyAttoEth);
 		reportId = _submitReport(msg.sender, quote.collateralAmount, quote.repAttoRep, quote.haltAttoEth, bountyAttoEth, callbackGasLimit);
+		// Check after external calls so nested requests cannot overfill the feed.
+		require(pendingGames.length < MAXIMUM_PENDING_REPORTS, 'Too many pending reports');
 		pendingReportId = reportId;
 		pendingIndex[reportId] = pendingGames.length;
 		pendingGames.push(reportId);
