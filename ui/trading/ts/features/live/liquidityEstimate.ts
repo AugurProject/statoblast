@@ -57,9 +57,12 @@ export function estimateLiquidity(market: PoolState, operation: LiquidityOperati
 		return { operation, amount, liquidity: scale - MINIMUM_LIQUIDITY, completeSets, yesUsed, noUsed, invalidReturned: completeSets, yesReturned: completeSets - yesUsed, noReturned: completeSets - noUsed }
 	}
 	if (market.yesReserve === 0n || market.noReserve === 0n || market.lpTotalSupply === 0n) return undefined
-	const { yesUsed, noUsed } = proportionalDeposit(market.yesReserve, market.noReserve, completeSets)
-	const liquidity = minimum((yesUsed * market.lpTotalSupply) / market.yesReserve, (noUsed * market.lpTotalSupply) / market.noReserve)
-	if (yesUsed === 0n || noUsed === 0n || liquidity === 0n) return undefined
+	const maximum = proportionalDeposit(market.yesReserve, market.noReserve, completeSets)
+	const supply = market.lpTotalSupply
+	const liquidity = minimum((maximum.yesUsed * supply) / market.yesReserve, (maximum.noUsed * supply) / market.noReserve)
+	if (liquidity === 0n) return undefined
+	const yesUsed = (liquidity * market.yesReserve + supply - 1n) / supply
+	const noUsed = (liquidity * market.noReserve + supply - 1n) / supply
 	return { operation, amount, liquidity, completeSets, yesUsed, noUsed, invalidReturned: completeSets, yesReturned: completeSets - yesUsed, noReturned: completeSets - noUsed }
 }
 

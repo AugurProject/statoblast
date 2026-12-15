@@ -21,7 +21,7 @@ import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients
 import { getActiveBackend, getActiveNetworkProfile } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { getErrorMessage } from '@zoltar/ui-core-shared/lib/errors.js'
 import { currentStateCheckFailed } from '@zoltar/ui-core-shared/copy/transaction.js'
-import { loadSecurityPoolBranchAuction, securityPoolAuctionCache } from '../../../protocol/securityPoolRepairAuction.js'
+import { validateAuctionClaimBatch, loadSecurityPoolBranchAuction, securityPoolAuctionCache } from '../../../protocol/securityPoolRepairAuction.js'
 import { withStatoblastRequestTimeout } from '../../../protocol/requestTimeout.js'
 import type { SecurityPoolTransaction } from '../../../protocol/securityPool.js'
 import type { SecurityPoolSharedForkParameters } from './useSecurityPoolSharedFork.js'
@@ -119,7 +119,9 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 	// Each bid is claimed on its own; the claim-all action covers every page in one transaction.
 	const bidClaimReason = (bid: SecurityPoolAuctionBid) => auctionReason ?? (snapshot === undefined ? copy.loading : securityPoolAuctionClaimReason(snapshot, bid.id))
 	const claimableBidIds = snapshot?.claimableBidIds ?? []
-	let claimAllReason = auctionReason ?? (auction?.unclaimedBidCount === 0n ? copy.allBidsClaimed : undefined) ?? (claimableBidIds.length === 0 ? copy.claimAfterClose : undefined)
+	const partialBatch = auction?.finalized === true && claimableBidIds.length > 0 && BigInt(claimableBidIds.length) < auction.unclaimedBidCount
+	const claimLabel = partialBatch ? copy.claimAvailableBids : copy.claimAllBids
+	let claimAllReason = auctionReason ?? (auction?.unclaimedBidCount === 0n ? copy.allBidsClaimed : undefined) ?? (claimableBidIds.length === 0 ? (snapshot?.auction?.mergeReason ?? copy.claimAfterClose) : undefined)
 	if (claimAllReason === undefined && snapshot !== undefined) {
 		try {
 			buildSecurityPoolAuctionClaimAllRequest(snapshot, claimableBidIds)
@@ -209,6 +211,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 		bidReason,
 		refundReason,
 		bidClaimReason,
+		claimLabel,
 		claimAllReason,
 		claimableBidIds,
 		refresh: () => {
@@ -268,12 +271,11 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 		claimAllBids: () =>
 			run(
 				'claimSecurityPoolAuctionBids',
-				copy.claimAllBids,
+				claimLabel,
 				claimAllReason,
-				selected => ({ ...buildSecurityPoolAuctionClaimAllRequest(selected, selected.claimableBidIds), reviewDescription: copy.claimAllReview(Math.min(selected.claimableBidIds.length, MAX_REPAIR_AUCTION_CLAIM_BATCH), selected.claimableBidIds.length) }),
+				selected => ({ ...buildSecurityPoolAuctionClaimAllRequest(selected, selected.claimableBidIds), reviewDescription: copy.claimAllReview(Math.min(selected.claimableBidIds.length, MAX_REPAIR_AUCTION_CLAIM_BATCH), selected.claimableBidIds.length, partialBatch) }),
 				latest => {
-					// Bids someone else claimed meanwhile are skipped on chain, so the reviewed list stays safe to send.
-					buildSecurityPoolAuctionClaimAllRequest(latest, latest.claimableBidIds)
+					validateAuctionClaimBatch(latest, claimableBidIds)
 				},
 			),
 	}

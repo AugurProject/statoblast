@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { getAddress, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { createMockReadClient } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
 import { loadSecurityPoolAccount } from '@zoltar/ui-statoblast-shared/protocol/securityPool.js'
-import { loadSecurityPoolBranchAuction } from '@zoltar/ui-statoblast-shared/protocol/securityPoolRepairAuction.js'
+import { loadSecurityPoolBranchAuction, validateAuctionClaimBatch } from '@zoltar/ui-statoblast-shared/protocol/securityPoolRepairAuction.js'
 import { auctionCloneCode, capitalClient, fixtureInfrastructure, modules } from './capitalClient.js'
 import { capital, capitalSnapshot, index, owner, securityPool, token, unit } from './capitalFixture.js'
 
@@ -50,6 +50,15 @@ function fixture() {
 	)
 	return { source, values, reads, client, set: (address: Address, name: string, value: unknown) => scoped.set(`${address}:${name}`, value) }
 }
+
+test('a remaining losing bid cannot authorize a previously reviewed mixed claim batch', async () => {
+	const source = fixture()
+	Object.assign(source.values, { bidderBidCount: 1n, bidderBidId: 3n, isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, 1n], liquidationStarted: 30n, previewBid: [owner, 0n, 0n, 0n, unit], repairAuctionPositions: [[owner, 0n, 0n, 0n, false, 0n]] })
+	const latest = await loadSecurityPoolBranchAuction(source.client, securityPool, owner, 42n)
+	expect(latest.claimableBidIds).toEqual([3n])
+	expect(() => validateAuctionClaimBatch(latest, [2n, 3n])).toThrow('fresh price')
+	expect(() => validateAuctionClaimBatch(latest, [3n])).not.toThrow()
+})
 
 test('branch auction loading authenticates the auction clone and custody modules before offering bids', async () => {
 	const source = fixture()

@@ -15,7 +15,7 @@ QuestionLedger.redeemCompleteSet
 ├─ Settlement.checkpointQuestionSettlement(Checkpoint)
 │  ├─ [Book accrues → settlement records debt]
 │  ├─ Capital.checkpointFromSettlement → credit old weights → release demand
-│  └─ [Finalize if mature] → sync demand
+│  └─ [Reserve if mature and funded] → sync demand
 ├─ ShareToken.burnCompleteSets
 ├─ Settlement.redeemQuestionSettlement
 │  ├─ [Book redeems → settlement snapshots → collateral transfer]
@@ -25,7 +25,7 @@ QuestionLedger.redeemCompleteSet
 ```
 
 1. Capital checkpoints the **old** underwriting weights, which determine how eligible [commitments](../../../../docs/reference/glossary.html#underwriting-commitment) share fee income. Settlement’s `_checkpointBook` collects fee escrow into the [universe](../../../../docs/reference/glossary.html#universe)’s deferred debt under the custody lock. After unlocking, settlement passes the result to capital. Capital credits fees before reducing demand. A stale price stops accrual at expiry, then advances the book clock with fees paused. A sealed book returns an inactive result and leaves demand alone.
-2. The first call also freezes the claim if mature. Both redemption paths then burn shares without a receiver hook. The winning-outcome lookup is read-only. This lets settlement reuse the pre-burn checkpoint until payment.
+2. The first call freezes a mature claim only when the book is fully funded. Both redemption paths then burn shares without a receiver hook. The winning-outcome lookup is read-only. This lets settlement reuse the pre-burn checkpoint until payment.
 3. Under the custody lock, `_redeem` calls the book, records a snapshot and sends collateral. The book charges any remaining eligible interval, identifies the paying basket below and reduces the question's supply, principal and rate. A failed transfer reverts the entire transaction, including the original burn.
 4. Outside the custody lock, settlement credits any fees from this step and synchronizes demand even if the credit is zero. The ledger receives the remaining supply and question cash.
 5. The ledger checks the minimum payout before the last call refreshes fees on the remaining shares. Forked universes and scheduled questions skip stream replacement. A failed minimum check also rolls back the payment and burn.
@@ -33,12 +33,21 @@ QuestionLedger.redeemCompleteSet
 | Claim at redemption | Paying basket | What to check |
 | --- | --- | --- |
 | Live | Active backing | Deduct earned fees before pricing the burn. |
-| Newly mature | New reserve | Price the entire question first, then price the burn against the rounded reserve. |
+| Mature, fully funded | New reserve | Price the entire question first, then price the burn against the rounded reserve. |
+| Mature, underfunded and unsealed | Active backing | Pay only the burned shares at the impaired rate. Unburned shares remain eligible for repair. |
 | Frozen here | Existing reserve | Use its remaining cash and weight. A bulk reserve can cover several questions. |
 | Frozen in an ancestor | Ancestor only | Child quotes return zero and child execution reverts. |
 | Active in a sealed source | Child only | The source's historical quote can still show value. Execution there reverts. |
 
 Use `redemptionValueAtCheckpoint` for the last checkpoint. For execution, `previewRedemptionNow` on **settlement** selects the eligible fee cutoff. It calls the book's `previewRedemptionWithFeeCutoff`, which uses current pool time for maturity even when fees stopped earlier. Pass the same pool time for both arguments when fees run through redemption.
+
+## Trace a repair
+
+A child book is created in the same activation transaction that finishes capital import. On an active branch, the opening checkpoint in `topUp` synchronizes capital demand with the book’s active cash. The sponsor pays the full remaining deficit, including unpaid mature shares. A redemption can reduce that amount before inclusion. Maturity alone cannot.
+
+The book restores backing before reserving mature claims. A completed payout or an existing reserve stays unchanged. If a fork seals the book first, mature claims stay with the source at the rate available at sealing.
+
+Compare active cash after reservation with demand at the opening checkpoint. An increase needs underwriting approval through `recordSettlementRepair`. The closing checkpoint releases any decrease. If all claims have matured, the entire restored balance is reserved and demand falls to zero.
 
 ## Reconcile a book
 
@@ -87,7 +96,7 @@ Start at [CapitalLedger](capital/SecurityPoolCapitalLedger.sol). For a position 
 | --- | --- |
 | Ledger checkpoint | Capital calls `checkpointCapitalFees`. Settlement-initiated operations use the same book calculation locally and pass the result to `checkpointFromSettlement`. The custody lock guards book writes and debt reservation. Capital applies the returned credit and demand locally after the call returns. |
 | Reserve or release demand | A purchase calls `setDemand` before minting. Only a fresh price and sufficient healthy capacity allow an increase. `applySettlement` credits fees before reducing or preserving the reservation. The fork authority uses `synchronizeDemand` at sealing. |
-| Repair | Settlement pulls the exact deficit, tops up backing and calls `recordSettlementRepair` under the custody lock. The capital checkpoint after repair runs outside that lock. |
+| Repair | Under the custody lock, settlement pulls the deficit, reserves mature claims and records any increase in live demand. The capital checkpoint after repair runs outside that lock. |
 | Payout | Settlement keeps deferred fees until the authorized capital ledger withdraws them. The book has already released that escrow. |
 
 [CommitmentIndex](commitments/SecurityPoolCommitmentIndex.sol) orders positions by health and tracks retirement reservations and distress independently of that order. In `transferTo`, check that both owners' existing fee entitlements survive, the source keeps its queue priority and a queued receiver is requeued. Repricing alone must never reset retirement priority. Compare the [position tests](../../../ts/tests/statoblast/securityPoolCommitmentIndex.test.ts) and [capital model](../../../ts/tests/auditCapitalLedgerModel.test.ts).

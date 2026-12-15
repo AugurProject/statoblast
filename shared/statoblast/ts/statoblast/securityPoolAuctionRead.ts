@@ -3,6 +3,9 @@ import type { SecurityPoolReadClient } from './securityPoolRead.js'
 import { decodeAddress, decodeBool, decodeFields, decodeUint } from './securityPoolDecoding.js'
 
 const abi = parseAbi([
+	'function isPriceValid() view returns (bool)',
+	'function ownerAccount(address owner) view returns ((uint256 freeAttoRep,uint256 feesAttoEth,uint256 targetHealthFactorBps,uint96 positionId) account)',
+	'function liquidationStarted(uint96 id) view returns (uint48)',
 	'function lens() view returns (address)',
 	'function collateralToken() view returns (address)',
 	'function minimumCommitmentAttoEth() view returns (uint256)',
@@ -60,7 +63,7 @@ export type SecurityPoolAuctionBid = {
 	minimumAttoRepPerLot: bigint
 	refundSettled: boolean
 	earlyRefundAttoEth: bigint
-	/** Claimable once the auction is finalized, or earlier once the bid was excluded and refunded. */
+	/** Finalized or excluded and refunded, with no stale-price merge restriction. */
 	claimable: boolean
 	/** Every bid must be claimed, winning or not, before its bidder can choose a branch in a later fork. A claimed bid's winning lots joined the bidder's own capital account, whose earnings then include theirs. */
 	claimed: boolean
@@ -128,6 +131,15 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 	const [finalBlock, finalChain] = await Promise.all([client.getBlock({ blockNumber }), client.getChainId()])
 	if (finalBlock.hash !== block.hash || finalChain !== chainId) throw new Error('Auction state changed. Refresh and retry.')
 	return { ...base, auction }
+
+	// Match _moveWinningLots at the snapshot block. Only the receiving position
+	// matters here, even if the unclaimed lots have their own liquidation clock.
+	async function winningClaimReason() {
+		const account = decodeFields(await read(capitalLedger, 'ownerAccount', [bidder]), ['freeAttoRep', 'feesAttoEth', 'targetHealthFactorBps', 'positionId'], 'Invalid bidder position data.')
+		const id = decodeUint(account[3], 'Bidder position', 96)
+		if (id === 0n || decodeUint(await read(capitalLedger, 'liquidationStarted', [id]), 'Liquidation start', 48) === 0n) return undefined
+		return 'A fresh price is required to add winning lots to a position in liquidation.'
+	}
 
 	async function readAuction(auctionAddress: Address) {
 		const [fork, root, capital, child, closes, inventory, shortfall, lot, target, grid, openingPrice, minimumCollateral, openedValue, finalizedValue, multiplier, capitalRoot, capitalProtocol, capitalChild, capitalToken, capitalFork, minimumLot, branchValue] = await Promise.all([
@@ -213,6 +225,8 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 			}
 		}
 		const totalBidCount = decodeUint(count, 'Bid count')
+		const stale = finalized && !terms.capitalImporting && terms.unclaimedBidCount > 0n && base.forkTime === 0n && !decodeBool(await read(capitalLedger, 'isPriceValid'), 'Invalid capital price state.')
+		const mergeReason = stale ? await winningClaimReason() : undefined
 		const start = bidStart > totalBidCount ? totalBidCount : bidStart
 		const remaining = totalBidCount - start
 		const size = Number(remaining < BigInt(pageSize) ? remaining : BigInt(pageSize))
@@ -227,7 +241,7 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 			if (current.bidder !== bidder || bid.claimed !== current.claimed) throw new Error('Auction capital position identity mismatch.')
 			if ((bid.fill?.filledLots ?? 0n) === 0n) return { ...bid, position: undefined }
 			const { principalAttoRep, commitmentAttoEth, liquidationStarted, earnedAttoEth } = current
-			return { ...bid, position: { principalAttoRep, commitmentAttoEth, liquidationStarted, earnedAttoEth } }
+			return { ...bid, claimable: mergeReason === undefined, position: { principalAttoRep, commitmentAttoEth, liquidationStarted, earnedAttoEth } }
 		})
 		let clearing: { attoRepPerLot: bigint; filledLots: bigint; raisedAttoEth: bigint; soldAttoRep: bigint; raiseLimitReached: boolean } | undefined
 		if (opened && finalized) {
@@ -240,7 +254,7 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 				raiseLimitReached: decodeBool(result[4], 'Invalid auction state.'),
 			}
 		}
-		return { ...terms, price, clearing, totalBidCount, bidStart: start, bids }
+		return { ...terms, stale, mergeReason, price, clearing, totalBidCount, bidStart: start, bids }
 
 		async function readBid(index: bigint): Promise<Omit<SecurityPoolAuctionBid, 'position'>> {
 			const id = decodeUint(await read(auctionAddress, 'bidderBidId', [bidder, index]), 'Bid ID')
@@ -286,19 +300,27 @@ function decodeRepairAuctionPositions(value: unknown, length: number) {
 	})
 }
 
-/** The page's bids that can be claimed now and are not yet claimed. */
-function claimableBidIdsOnPage(snapshot: SecurityPoolAuctionSnapshot) {
-	return (snapshot.auction?.bids ?? []).filter(bid => bid.claimable && !bid.claimed).map(bid => bid.id)
-}
-
 /**
- * Every bid of the snapshot's bidder, across all pages, that can be claimed now and is not yet claimed.
- * Reads at the snapshot block; uses the loaded page alone when it already holds all of the bidder's bids.
+ * Select bids that can be claimed together across all pages. With a stale price,
+ * one distressed win can start liquidation and block a second merge in this call.
+ * Re-read the receiving position after the first claim. Losers never merge.
  */
 export async function loadSecurityPoolAuctionClaimableBidIds(client: AuctionReadClient, snapshot: SecurityPoolAuctionSnapshot) {
 	const auction = snapshot.auction
 	if (auction === undefined || auction.unclaimedBidCount === 0n) return []
-	if (auction.bidStart === 0n && BigInt(auction.bids.length) === auction.totalBidCount) return claimableBidIdsOnPage(snapshot)
+	const unclaimed: bigint[] = []
+	let distressedWin = false
+	function include(id: bigint, principal: bigint, liquidationStarted: bigint) {
+		if (principal > 0n && auction?.stale) {
+			if (auction.mergeReason !== undefined || distressedWin) return
+			distressedWin = liquidationStarted !== 0n
+		}
+		unclaimed.push(id)
+	}
+	if (auction.bidStart === 0n && BigInt(auction.bids.length) === auction.totalBidCount) {
+		for (const bid of auction.bids) if (bid.claimable && !bid.claimed) include(bid.id, bid.position?.principalAttoRep ?? 0n, bid.position?.liquidationStarted ?? 0n)
+		return unclaimed
+	}
 	const { blockNumber } = snapshot
 	const read = (target: Address, functionName: string, args: readonly AbiValue[] = []) => client.readContract({ address: target, abi, functionName, args, blockNumber })
 	// Bounded concurrency: a bidder may hold any number of bids.
@@ -314,14 +336,13 @@ export async function loadSecurityPoolAuctionClaimableBidIds(client: AuctionRead
 			claimable.push(...(await Promise.all(ids.slice(start, start + 64).map(async id => (decodeBool(decodeFields(await read(auction.address, 'bids', [id]), ['bidder', 'settled', 'claimed', 'lots', 'minimumAttoRepPerLot'], 'Invalid auction response.')[1], 'Invalid auction state.') ? [id] : [])))).flat())
 	if (claimable.length === 0) return []
 	const lens = decodeAddress(await read(snapshot.capitalLedger, 'lens'), 'Capital lens')
-	const unclaimed: bigint[] = []
 	for (let start = 0; start < claimable.length; start += 64) {
 		const chunk = claimable.slice(start, start + 64)
 		const positions = decodeRepairAuctionPositions(await read(lens, 'repairAuctionPositions', [snapshot.capitalLedger, chunk]), chunk.length)
 		positions.forEach((position, index) => {
 			const id = chunk[index]
 			if (id === undefined || position.bidder !== snapshot.bidder) throw new Error('Auction capital position identity mismatch.')
-			if (!position.claimed) unclaimed.push(id)
+			if (!position.claimed) include(id, position.principalAttoRep, position.liquidationStarted)
 		})
 	}
 	return unclaimed

@@ -33,7 +33,7 @@ const abi = parseAbi([
 	'function refundBid(uint256 bidId,address recipient) returns (uint256)',
 	'function claimRepairAuctionBids(uint256[] bidIds) returns (uint96[] positionIds)',
 ])
-function fixture(overrides: Record<string, unknown> = {}, options: { timestamp?: bigint; walletAttoEth?: bigint; finalized?: boolean; opened?: boolean } = {}) {
+function fixture(overrides: Record<string, unknown> = {}, options: { timestamp?: bigint; walletAttoEth?: bigint; finalized?: boolean; opened?: boolean; losingBid?: bigint } = {}) {
 	const calls: { functionName: string; address: Address; blockNumber: bigint; args?: readonly unknown[] }[] = []
 	const opened = options.opened ?? true
 	const finalized = options.finalized ?? false
@@ -54,6 +54,7 @@ function fixture(overrides: Record<string, unknown> = {}, options: { timestamp?:
 		capital,
 		unclaimedRepairAuctionBids: 3n,
 		importing: false,
+		isPriceValid: true,
 		repToken: rep,
 		universeId: 42n,
 		closesAt: 100_000n,
@@ -97,8 +98,9 @@ function fixture(overrides: Record<string, unknown> = {}, options: { timestamp?:
 			const id = parameters.args?.[parameters.functionName === 'repairAuctionPositions' ? 1 : 0]
 			if (parameters.functionName === 'bidderBidId') return BigInt(String(parameters.args?.[1])) + 1n
 			if (parameters.functionName === 'bids' && typeof id === 'bigint') return [bidder, false, false, 2n, 5n * unit]
+			if (parameters.functionName === 'previewBid' && id === options.losingBid) return [bidder, 0n, 0n, 0n, 2n * unit]
 			if (parameters.functionName === 'previewBid' && typeof id === 'bigint') return [bidder, 1n, unit, 6n * unit, unit]
-			if (parameters.functionName === 'repairAuctionPositions' && Array.isArray(id)) return id.map(() => overrides['repairAuctionPosition'] ?? [bidder, 6n * unit, unit, 30n, false, 7n])
+			if (parameters.functionName === 'repairAuctionPositions' && Array.isArray(id)) return id.map(bid => (bid === options.losingBid ? [bidder, 0n, 0n, 0n, false, 0n] : (overrides['repairAuctionPosition'] ?? [bidder, 6n * unit, unit, 30n, false, 7n])))
 			if (!(parameters.functionName in values)) throw new Error(`Unexpected auction read ${parameters.functionName}`)
 			return values[parameters.functionName]
 		},
@@ -316,6 +318,34 @@ describe('security pool collateral repair auction SDK', () => {
 		source.client.getBlock = async parameters => ({ number: 10n, timestamp: 100n, hash: parameters?.blockNumber === undefined ? hash : `0x${'22'.repeat(32)}` })
 		await expect(load(source)).rejects.toThrow('state changed')
 		await expect(load(fixture({ previewBid: [bidder, 3n, unit, 2n * unit, unit] }, { finalized: true }))).rejects.toThrow('fill')
+	})
+	test('#1999 only winning merges into a liquidating account require a fresh price before a fork', async () => {
+		const stale = { isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, 9n], liquidationStarted: 30n }
+		const options = { finalized: true, losingBid: 2n }
+		const source = fixture(stale, options)
+		const snapshot = await load(source)
+		expect(securityPoolAuctionClaimReason(snapshot, 1n)).toContain('fresh price')
+		expect(() => buildSecurityPoolAuctionMaterializeRequest(snapshot, [1n, 2n])).toThrow('fresh price')
+		expect(securityPoolAuctionClaimReason(snapshot, 2n)).toBeUndefined()
+		expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, snapshot)).toEqual([2n])
+		expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, await load(source, 0n, 1))).toEqual([2n])
+		for (const change of [{ isPriceValid: true }, { getForkTime: 50n }]) {
+			const allowed = fixture({ ...stale, ...change }, options)
+			const fresh = await load(allowed)
+			expect(securityPoolAuctionClaimReason(fresh, 1n)).toBeUndefined()
+			expect(await loadSecurityPoolAuctionClaimableBidIds(allowed.client, fresh)).toEqual([1n, 2n, 3n])
+		}
+	})
+	test('a first distressed win can start liquidation before the next merge in the same stale batch', async () => {
+		for (const positionId of [0n, 9n]) {
+			const source = fixture({ isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, positionId], liquidationStarted: 0n }, { finalized: true, losingBid: 2n })
+			const snapshot = await load(source)
+			expect(securityPoolAuctionClaimReason(snapshot, 3n)).toBeUndefined()
+			expect(() => buildSecurityPoolAuctionMaterializeRequest(snapshot, [1n, 2n, 3n])).toThrow('one winning bid')
+			expect(() => buildSecurityPoolAuctionMaterializeRequest(snapshot, [1n, 2n])).not.toThrow()
+			expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, snapshot)).toEqual([1n, 2n])
+			expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, await load(source, 1n, 1))).toEqual([1n, 2n])
+		}
 	})
 	test('claims read every page bid in one ledger call and only bids that can be claimed now', async () => {
 		const open = fixture()

@@ -342,7 +342,8 @@ contract SecurityPoolSettlement {
 		snapshot = _collectQuestionSnapshot(source, bookId);
 	}
 
-	/// @notice Reserve a mature question claim even before its child question ledger has been deployed.
+	/// @notice Checkpoint a mature claim even before the child question ledger is deployed.
+	/// A funded book reserves the payout. An impaired book keeps unpaid shares eligible for repair.
 	function finalizeQuestion(uint248 universeId, uint256 questionId) external {
 		SecurityPoolCapitalLedger capital = _unforkedCapital(universeId);
 		uint64 bookId = _bookId(universeId);
@@ -446,7 +447,7 @@ contract SecurityPoolSettlement {
 
 	/// @notice Restore an impaired branch by replacing its entire active cash deficit.
 	/// This is a donation: no shares, commitments or REP are paid to the sponsor.
-	/// The deficit is read after the checkpoint, so redemptions and finality that
+	/// The deficit is read after the checkpoint, so redemptions that
 	/// move it before inclusion do not invalidate a donor's bounded transaction.
 	/// @param maximumCash Largest deficit the sponsor agrees to supply.
 	/// @return rawCash The live deficit pulled from the sponsor.
@@ -454,10 +455,6 @@ contract SecurityPoolSettlement {
 		SecurityPoolCapitalLedger capital = _unforkedCapital(universeId);
 		_checkpointCapital(universeId, capital);
 		uint64 bookId = _bookId(universeId);
-		uint48 timestamp = _bookStatus(bookId).poolTime;
-		// Protect already-final claims at the old exchange rate, then release
-		// their capital demand before the donation reprices the live basket.
-		if (ledger.freezeMatured(bookId, timestamp) != 0) _checkpointCapital(universeId, capital);
 		rawCash = _repair(universeId, bookId, capital, maximumCash);
 		// The custody lock is released before capital synchronizes the repaired
 		// cash demand from the repaired book.
@@ -465,6 +462,8 @@ contract SecurityPoolSettlement {
 	}
 
 	function _repair(uint248 universeId, uint64 bookId, SecurityPoolCapitalLedger capital, uint256 maximumCash) private custodyLock returns (uint256 cash) {
+		// topUp checkpointed demand to active cash. A child book becomes available
+		// in the same activation transaction that finishes capital import.
 		uint256 demand = _bookStatus(bookId).activeCash;
 		uint256 required = ledger.requiredCash(bookId);
 		require(required > demand, 'No settlement deficit');
@@ -472,7 +471,11 @@ contract SecurityPoolSettlement {
 		require(cash <= maximumCash, 'Settlement deficit exceeds maximum');
 		Collateral.pull(collateralToken(), msg.sender, address(this), cash);
 		ledger.topUp(bookId, cash);
-		capital.recordSettlementRepair(required);
+		// Restore unpaid winners too. Only the remaining live basket needs underwriting.
+		ledger.freezeMatured(bookId, _bookStatus(bookId).poolTime);
+		uint256 live = _bookStatus(bookId).activeCash;
+		// Record increases here. The closing checkpoint releases any decrease.
+		if (live > demand) capital.recordSettlementRepair(live);
 		emit SettlementRepaired(universeId, msg.sender, cash);
 	}
 

@@ -792,7 +792,22 @@ describe('Statoblast: central internal settlement units', () => {
 		expect((await question(1n, 2n))[1]).toBe(0n)
 	})
 
-	test('quotes the first partial final redemption after reservation rounding and conserves the residual', async () => {
+	test('#2003 a partial redemption leaves the unpaid winning shares eligible for repair', async () => {
+		await mint(1n, 1n, 100n)
+		await seal(1n, 0)
+		await child(1n, 50n)
+		const cutoff = 3 * 86_400 + 2
+		await schedule(2n, 1n, cutoff - 1)
+		await redeem(2n, 1n, 20n, cutoff)
+		expect((await book(2n))[0]).toBe(40n)
+		expect((await question(2n, 1n))[1]).toBe(0n)
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'topUp', args: [2n, 40n] }))
+		await freeze(2n, cutoff)
+		expect(await quote(2n, 1n, 80n)).toEqual([80n, 80n])
+		expect((await book(2n))[0]).toBe(0n)
+	})
+
+	test('runoff redemptions round once across maturity and conserve the residual', async () => {
 		await mint(1n, 1n, 3n)
 		await mint(1n, 2n, 1n)
 		await seal(1n, 0)
@@ -805,15 +820,16 @@ describe('Statoblast: central internal settlement units', () => {
 				const preview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [2n, 1n, shares, timestamp, timestamp] })
 				const { result } = await client.simulateContract({ ...target(), functionName: 'redeem', args: [2n, 1n, shares, timestamp] })
 				expect([...preview]).toEqual(result.slice(0, 2))
-				if (shares === 2n) expect(preview[0]).toBe(timestamp < cutoff ? 1n : 0n)
+				if (shares === 2n) expect(preview[0]).toBe(1n)
 			}
 		}
 		const [cash] = await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [2n, 1n, 2n] })
-		expect(cash).toBe(0n)
+		expect(cash).toBe(1n)
 		await redeem(2n, 1n, 2n, cutoff)
 		const [residual] = await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [2n, 1n, 1n] })
 		const [remainingCash] = await book(2n)
-		expect(cash + residual + remainingCash).toBe(2n)
+		expect(residual).toBe(0n)
+		expect(cash + remainingCash).toBe(2n)
 	})
 
 	test('named and fork-bulk finality preserve custody with bounded rounding dust', async () => {
@@ -843,8 +859,9 @@ describe('Statoblast: central internal settlement units', () => {
 		const named = await settle(true)
 		await ethereum.anvilRevert(prior)
 		const bulk = await settle(false)
-		// With two individually rounded reservations, the live basket can retain one extra raw unit of cash.
-		expect(named.liveCash - bulk.liveCash).toBe(1n)
+		// Named checkpoints cannot freeze impaired claims before the fork seal.
+		expect(named.liveCash).toBe(bulk.liveCash)
+		expect(bulk.liveCash).toBe(1_001n)
 	})
 
 	test('the first child finalization stays within budget on a full-depth shared deadline path', async () => {

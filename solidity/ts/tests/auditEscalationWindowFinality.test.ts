@@ -77,7 +77,8 @@ describe("audit: a carried game's resumed curve keeps game, settlement book and 
 		const [reporter, reporterFinal] = await owner.readContract({ abi: reporterArtifact.abi, address: reporterLedger, functionName: 'question', args: [universe, fixture.base.questionId] })
 		const gameEnd = await readGame(game, 'getEscalationGameEndDate')
 		const native = async (value: bigint | number) => (BigInt(value) === 0n ? 0n : owner.readContract({ ...(await forkCoordinatorOf(owner, securityPool().address)), functionName: 'nativeTimeForSecurityPoolTime', args: [universe, Number(value)] }))
-		return { gameEnd, bookEnd: BigInt(await native(question.finalAfter)), reporterEnd: BigInt(await native(reporter.finalAfter)), frozen, reporterFinal, supply: question.outcomeSupplyAttoShares }
+		const liveAt = (timestamp: number) => owner.readContract({ abi: bookArtifact.abi, address: book, functionName: 'hasLiveForkRecoveryRight', args: [bookId, fixture.base.questionId, timestamp] })
+		return { liveAt, deadline: Number(question.finalAfter), gameEnd, bookEnd: BigInt(await native(question.finalAfter)), reporterEnd: BigInt(await native(reporter.finalAfter)), frozen, reporterFinal, supply: question.outcomeSupplyAttoShares }
 	}
 
 	test('a last-second flip extends every schedule and the honest side can reply', async () => {
@@ -125,7 +126,10 @@ describe("audit: a carried game's resumed curve keeps game, settlement book and 
 		await writeContractAndWait(honest, () => honest.writeContract({ ...shares, functionName: 'migrate', args: [fixture.base.genesisUniverse * 256n + 1n, [1n]] }))
 		await writeContractAndWait(honest, () => honest.writeContract({ abi: poolArtifact.abi, address: child.pool, functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 		const final = await schedules(child.game, child.universe)
-		expect(final.frozen).not.toBe(0n)
+		// The impaired child pays only burned shares. Finality does not create a cash reserve.
+		expect(afterReply.supply).toBeGreaterThan(0n)
+		expect(final.supply).toBe(0n)
+		expect(final.frozen).toBe(0n)
 		await writeContractAndWait(honest, () => honest.writeContract({ abi: reporterArtifact.abi, address: reporterLedger, functionName: 'checkpoint', args: [child.universe] }))
 		expect((await schedules(child.game, child.universe)).reporterFinal).toBe(true)
 	})
@@ -150,7 +154,11 @@ describe("audit: a carried game's resumed curve keeps game, settlement book and 
 		expect(late.reporterEnd).toBe(late.gameEnd)
 		expect(late.gameEnd).toBeLessThan(await latestBlockTimestamp())
 		expect(await readGame(child.game, 'getFinalQuestionResolution')).toBe(BigInt(YES))
-		expect(late.frozen).not.toBe(0n)
+		// Unpaid shares remain repairable, but stop being live fork liabilities after the deadline.
+		expect(late.supply).toBeGreaterThan(0n)
+		expect(late.frozen).toBe(0n)
+		expect(await late.liveAt(late.deadline)).toBe(true)
+		expect(await late.liveAt(late.deadline + 1)).toBe(false)
 		expect(late.reporterFinal).toBe(true)
 	})
 })

@@ -572,6 +572,7 @@ const materialize = (m: Model, bidId: bigint) => {
 		id = existing.id
 		// The merged position keeps its own clock and never inherits the lots' age (#1810).
 		const openLiquidation = existing.auctionStart !== undefined
+		if (openLiquidation && m.forkTime === 0n) requireFresh(m)
 		existing.rep += principal
 		existing.k += k
 		existing.price = maxHealthyPrice(existing.rep, existing.k)

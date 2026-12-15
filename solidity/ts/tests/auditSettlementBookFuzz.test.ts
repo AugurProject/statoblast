@@ -206,7 +206,7 @@ const advance = (model: Model, bookId: number, book: ModelBook, ts: number, froz
 		book.feesAccrued += paid
 	}
 	book.ts = ts
-	if (maturity === undefined) return undefined
+	if (maturity === undefined || (maturity !== 'all' && !isCashFunded(book))) return undefined
 	const candidates = maturity === 'all' ? [...book.questions.values()] : [questionOf(book, maturity)]
 	const due = candidates.filter(state => state.frozen === 0 && isMature(book, state))
 	const matured = due.reduce((total, state) => total + state.units, 0n)

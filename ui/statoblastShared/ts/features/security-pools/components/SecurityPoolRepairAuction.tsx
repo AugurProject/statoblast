@@ -173,7 +173,7 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 						<MetricField label={copy.unclaimedBids}>{auction.unclaimedBidCount.toString()}</MetricField>
 					</MetricGrid>
 					<div className='actions'>
-						<SecurityPoolButton model={parameters.actions} action='claimSecurityPoolAuctionBids' label={copy.claimAllBids} pendingLabel={copy.claimingAllBids} reason={model.claimAllReason} hint={auction.unclaimedBidCount === 0n ? undefined : copy.claimHint} onClick={model.claimAllBids} />
+						<SecurityPoolButton model={parameters.actions} action='claimSecurityPoolAuctionBids' label={model.claimLabel} pendingLabel={copy.claimingAllBids} reason={model.claimAllReason} hint={auction.unclaimedBidCount === 0n ? undefined : copy.claimHint} onClick={model.claimAllBids} />
 					</div>
 				</>
 			)}
@@ -291,7 +291,7 @@ function AuctionBid({ auction, bid, model, parameters, collateral, isOpen }: { a
 							<SecurityPoolButton model={parameters.actions} action={`refundSecurityPoolAuction${bid.id}`} label={copy.refund} pendingLabel={copy.refunding} reason={model.refundReason(bid)} onClick={() => model.refund(bid)} />
 						</div>
 					)}
-					{bid.claimable && (
+					{(bid.claimable || winning) && (
 						<div className='actions'>
 							<SecurityPoolButton model={parameters.actions} action={`claimSecurityPoolAuctionBid${bid.id}`} label={copy.claimBid} pendingLabel={copy.claimingBid} reason={model.bidClaimReason(bid)} onClick={() => model.claimBid(bid)} />
 						</div>

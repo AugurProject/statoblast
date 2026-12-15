@@ -5,7 +5,6 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 import { SecurityPoolReporterLedger } from '../reporting/SecurityPoolReporterLedger.sol';
 import { SecurityPoolFeePolicy } from './SecurityPoolFeePolicy.sol';
 import { IQuestionLedger } from '../../interfaces/IQuestionLedger.sol';
-import { SecurityPoolCapitalLedger } from '../capital/SecurityPoolCapitalLedger.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 import { SecurityPoolSettlementBook } from './SecurityPoolSettlementBook.sol';
@@ -22,15 +21,10 @@ contract SecurityPoolSettlementPolicy {
 	function availableMintCapacity(ISecurityPool poolRoot, SecurityPoolSettlementBook book, uint64 bookId, uint248 universeId) external view returns (uint256) {
 		ISecurityPoolForkCoordinator coordinator = poolRoot.forkController();
 		if (address(coordinator) == address(0) || !coordinator.isReady(universeId)) return 0;
-		SecurityPoolCapitalLedger capital = poolRoot.capitalLedger(universeId);
-		if (capital.zoltar().getForkTime(universeId) != 0 || !capital.isPriceValid()) return 0;
+		uint256 capacity = poolRoot.capitalLedger(universeId).remainingActiveCapacity();
+		if (capacity == 0) return 0;
 		require(bookId != 0, 'Unknown settlement universe');
-		uint256 bookCapacity = book.mintCapacity(bookId);
-		if (bookCapacity == 0) return 0;
-		uint256 active = capital.commitmentIndex().eligibleActiveCommitment(capital.conservativePrice());
-		uint256 demand = capital.demandAttoEth();
-		if (active <= demand) return 0;
-		return Math.min(active - demand, bookCapacity);
+		return Math.min(capacity, book.mintCapacity(bookId));
 	}
 
 	function feeStream(ISecurityPool poolRoot, SecurityPoolSettlementBook book, uint248 universeId, uint64 bookId, IQuestionLedger pool) external view returns (uint128 rate, uint48 stop) {

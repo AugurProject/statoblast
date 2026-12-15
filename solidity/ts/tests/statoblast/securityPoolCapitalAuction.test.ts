@@ -441,6 +441,36 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect(await unclaimed(first.account.address)).toBe(0n)
 	})
 
+	test('#1999 only fresh evidence allows merging into an open liquidation', async () => {
+		await importChoice(first.account.address, active(REP, 2n * LOT))
+		await activate(5n * LOT)
+		const existing = (await owner(first.account.address)).positionId
+		const price = (5n * ATTO_ETH_PER_ETH) / 4n
+		await setPrice(price, 60n)
+		const start = await liquidationStarted(existing)
+		expect(start).not.toBe(0n)
+		await getAnvilWindowEthereum().advanceTime(61n)
+		await expect(materialize(1n)).rejects.toThrow('Capital price stale')
+		expect(await liquidationStarted(existing)).toBe(start)
+		expect((await bidPosition(1n)).claimed).toBe(false)
+		await setPrice(price)
+		await materialize(1n)
+		expect(await liquidationStarted(existing)).toBe(0n)
+	})
+
+	test('#1999 a fork still permits a stale bidder to claim and export after reporting closes', async () => {
+		await importChoice(first.account.address, active(REP, 2n * LOT))
+		await activate(5n * LOT)
+		await setPrice((5n * ATTO_ETH_PER_ETH) / 4n, 60n)
+		await getAnvilWindowEthereum().advanceTime(61n)
+		const forkTime = (await caller.getBlock()).timestamp
+		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [forkTime] }))
+		await materialize(1n)
+		expect(await unclaimed(first.account.address)).toBe(0n)
+		const { result } = await caller.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'exportChoice', args: [first.account.address], account: harness })
+		expect(result[0]).toMatchObject({ rep: 3n * REP, commitment: 4n * LOT })
+	})
+
 	test('a merge healthy at a fresh price ends the receiver’s liquidation, so the next adverse report starts a new auction (#1812)', async () => {
 		// The imported position is healthy up to price 1, the lots up to 2 and the merged position up to 1.5.
 		await importChoice(first.account.address, active(REP, 2n * LOT))
