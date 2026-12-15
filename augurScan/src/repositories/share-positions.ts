@@ -131,14 +131,9 @@ export const escalationPositions = async (sql: SQL, chainId: number, snapshotBlo
 
 export const escalationPayouts = async (sql: SQL, chainId: number, snapshotBlock: string, address: string) => {
 	const rows = await sql`
-  WITH candidate_games AS (
-   SELECT DISTINCT entity_identity FROM entity_state_snapshots
-   WHERE chain_id = ${chainId} AND canonical AND entity_type = 'escalation' AND block_number <= ${snapshotBlock}
-    AND read_result->'claimEvidence'->'positions' @> ${JSON.stringify([{ depositor: address }])}::text::jsonb
-  ), latest AS (
+  WITH latest AS (
    SELECT DISTINCT ON (entity_identity) entity_identity, block_number, block_hash, read_result
    FROM entity_state_snapshots WHERE chain_id = ${chainId} AND canonical AND entity_type = 'escalation' AND block_number <= ${snapshotBlock}
-    AND entity_identity IN (SELECT entity_identity FROM candidate_games)
    ORDER BY entity_identity, block_number DESC, observed_at DESC
   ), positions AS (
    SELECT latest.entity_identity AS game_address, latest.block_number::text AS snapshot_block, latest.block_hash AS snapshot_block_hash, position
