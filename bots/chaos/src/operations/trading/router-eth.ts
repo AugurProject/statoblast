@@ -1,3 +1,4 @@
+import { PAIR_SWAP_SIGNATURE } from './swap.ts'
 import { twoWayConstantProductRouterAbi } from '@zoltar/bot-shared/contracts/abi'
 import type { AbiValue, Address } from '@zoltar/bot-shared/ethereum'
 import { sameAddress } from '@zoltar/core-shared/evm/address'
@@ -94,7 +95,7 @@ function routerEthCall(
 	const expectedLong = minted + quoteExactInput(pair, longOutcome === 2, minted)
 	return {
 		args: [target, mint, longOutcome, inputInteger(options, 'minimumOutput', minimumAfterSlippage(expectedLong), 1n, expectedLong), snapshot.wallet.address, deadline, budget],
-		evidence: [eventEvidence(target, 'Swap(address,address,bool,bool,uint256,uint256,uint256,uint256,uint256)')],
+		evidence: [eventEvidence(target, PAIR_SWAP_SIGNATURE)],
 	}
 }
 

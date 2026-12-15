@@ -33,6 +33,7 @@
 	},
 	"paused": true,
 	"runtime": {
+		"allowIndependentSettlement": false,
 		"execute": false,
 		"historyFile": ".state/history-mainnet.jsonl",
 		"logLookbackBlocks": 256,

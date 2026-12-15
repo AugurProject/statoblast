@@ -14,6 +14,7 @@ export type ArbitrageQuote = {
 	direction: ArbitrageDirection
 	grossProceedsToken1: bigint
 	hedgeAmountAttoRep: bigint
+	partialSell?: boolean
 	hedgeCostToken1: bigint
 	netProfitAttoWeth: bigint
 	profitBeforeGasAttoWeth: bigint
@@ -81,11 +82,11 @@ export function spotTwapDeviationWithinLimit(spotTick: bigint, twapTick: bigint,
 	return deviation <= maximumDeviation
 }
 
-export function executorFunding(game: Pick<OpenOracleGame, 'currentAmount1' | 'currentAmount2' | 'feePercentage' | 'protocolFee' | 'flags' | 'escalationHalt' | 'token1' | 'token2'>, newAmount1: bigint, newAmount2: bigint, buyHedgeWethLimitAttoEth: bigint) {
+export function executorFunding(game: Pick<OpenOracleGame, 'currentAmount1' | 'currentAmount2' | 'feePercentage' | 'protocolFee' | 'flags' | 'escalationHalt' | 'token1' | 'token2'>, newAmount1: bigint, newAmount2: bigint, buyHedgeWethLimitAttoEth: bigint, partialSell = false) {
 	const tokenToSwap = deriveTokenToSwap(game, newAmount1, newAmount2)
 	const contribution = calculateContribution(game, tokenToSwap, game.token1, newAmount1, newAmount2)
 	if (tokenToSwap.toLowerCase() === game.token1.toLowerCase()) {
-		return { token1: contribution.token1, token2: contribution.token2 + game.currentAmount2 }
+		return { token1: contribution.token1, token2: contribution.token2 + (partialSell ? newAmount2 : game.currentAmount2) }
 	}
 	const hedgeToken2 = game.currentAmount2 + gameFee(game, game.currentAmount2, game.feePercentage) + gameFee(game, game.currentAmount2, game.protocolFee)
 	if (contribution.token2 < hedgeToken2) throw new Error('Buy hedge exceeds the token contribution')
@@ -118,13 +119,14 @@ export function executableDexPriceRepPerEth(quote: ArbitrageQuote) {
 	return referenceAttoWeth <= 0n ? 0n : (quote.hedgeAmountAttoRep * 10n ** 18n) / referenceAttoWeth
 }
 
-export function evaluateSellRep(game: Pick<OpenOracleGame, 'currentAmount1' | 'currentAmount2' | 'feePercentage' | 'protocolFee' | 'flags' | 'escalationHalt' | 'token1'>, quotedToken1Out: bigint, gasCostAttoWeth: bigint, valuation: CollateralValuation): ArbitrageQuote {
+export function evaluateSellRep(game: Pick<OpenOracleGame, 'currentAmount1' | 'currentAmount2' | 'feePercentage' | 'protocolFee' | 'flags' | 'escalationHalt' | 'token1'>, quotedToken1Out: bigint, gasCostAttoWeth: bigint, valuation: CollateralValuation, sellAmount = game.currentAmount2): ArbitrageQuote {
 	const token1Spend = game.currentAmount1 + gameFee(game, game.currentAmount1, game.feePercentage) + gameFee(game, game.currentAmount1, game.protocolFee)
 	const profitBeforeGasAttoWeth = attoWethValue(valuation, quotedToken1Out - token1Spend, 'down')
 	return {
 		direction: 'sell-rep',
 		grossProceedsToken1: quotedToken1Out,
-		hedgeAmountAttoRep: game.currentAmount2,
+		hedgeAmountAttoRep: sellAmount,
+		...(sellAmount < game.currentAmount2 ? { partialSell: true } : {}),
 		hedgeCostToken1: token1Spend,
 		netProfitAttoWeth: profitBeforeGasAttoWeth - gasCostAttoWeth,
 		profitBeforeGasAttoWeth,

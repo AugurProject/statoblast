@@ -35,7 +35,7 @@ export function settlementEligibilityMismatch(game: Pick<OpenOracleGame, 'curren
 	const timeType = (game.flags & OPEN_ORACLE_FLAG_TIME_TYPE) !== 0n
 	const currentTime = timeType ? blockTimestamp : blockNumber
 	if (currentTime < game.reportTimestamp + game.settlementTime) return 'Settlement window has not ended'
-	if (account !== undefined && game.currentReporter.toLowerCase() === account.toLowerCase()) return 'Own report settles through the position lifecycle'
+	if (account !== undefined && game.currentReporter.toLowerCase() === account.toLowerCase()) return 'Own report is excluded from third-party settlement'
 	return undefined
 }
 

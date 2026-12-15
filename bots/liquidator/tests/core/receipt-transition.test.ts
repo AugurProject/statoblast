@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 import { securityPoolCapitalLedgerAbi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
 import { encodeEventTopics } from '@zoltar/core-shared/evm/ethereum'
-import { encodeAbiParameters, getAddress, type Address, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
+import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
+import { RpcError, encodeAbiParameters, getAddress, toHex, type Address, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -311,4 +312,27 @@ test('#1473 a successful takeover that acquired the target consumes its funding 
 	const { saved } = await resolveConsumedTakeover((receipt, ledger) => [takenOverLog(receipt, ledger, 1n)])
 	expect(saved.securityPoolFunding).toEqual({})
 	expect(saved.activities[0]).toMatchObject({ status: 'confirmed', message: 'Take over security pool position 1: completed' })
+})
+
+test('#1911 only a newly stranded fill explains an otherwise unchanged receipt', async () => {
+	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
+	receipt.status = 'reverted'
+	receipt.blockNumber = 123n
+	const fixture = securityPoolClient({ acceptedPriceEpoch: 2n })
+	receipt.blockHash = fixture.observation.snapshot.blockHash
+	const explain = (reason: string, alreadyFailed = false) => {
+		const transport = custom({
+			request: async ({ method, params }) => {
+				if (method !== 'eth_call' || !Array.isArray(params) || params[0].from !== intent.sender) throw new Error('Unexpected replay')
+				if (!alreadyFailed && params[1] === toHex(intent.submissionBlock)) return toHex(1n, { size: 32 })
+				throw new RpcError('execution reverted', { cause: `0x08c379a0${encodeAbiParameters([{ type: 'string' }], [reason]).slice(2)}` })
+			},
+		})
+		const client = new Proxy(fixture.client, { get: (target, key) => (key === 'transport' ? transport : Reflect.get(target, key)) })
+		return explainTakeoverReceiptExpiry(intent, receipt, [{ client, endpoint: 'https://read.example' }], 1)
+	}
+	const stranded = 'Takeover would strand source between prices'
+	expect(await explain(stranded)).toBe(stranded)
+	expect(await explain(stranded, true)).toBeUndefined()
+	expect(await explain('Unexpected failure')).toBeUndefined()
 })

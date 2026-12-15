@@ -11,6 +11,7 @@ export function createDashboardElements() {
 		retryStatusBadge: element('retry-status-badge'),
 		notice: element('notice'),
 		launchNotice: element('launch-notice'),
+		settlementNotice: element('settlement-notice'),
 		pauseButton: element('pause-button', HTMLButtonElement),
 		cancelResume: element('cancel-resume'),
 		confirmResume: element('confirm-resume', HTMLButtonElement),

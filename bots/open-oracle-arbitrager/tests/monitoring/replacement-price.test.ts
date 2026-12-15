@@ -1,3 +1,4 @@
+import { replacementWithinTwap } from '#monitoring/replacement-reference'
 import { expect, test } from 'bun:test'
 import { createPublicClient, decodeFunctionData, encodeAbiParameters, getAddress } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
@@ -30,7 +31,8 @@ for (const [issue, reserves] of [
 		})
 		const quotes = await quoteVenue(client, config, { venue: 'uniswap-v2', address, quoteToken: network.weth, token, fee: 3000 }, amounts, 10n)
 		expect(quotes.replacement).toBe((amounts.replacementAmount1 * reserves[0]) / reserves[1])
-		expect(executableVenueQuotes(quotes)).toBeUndefined()
+		expect(executableVenueQuotes(quotes, 'sell-rep')).toBeUndefined()
+		expect(executableVenueQuotes(quotes, 'buy-rep')).toBeUndefined()
 	})
 
 test('#1483: fair spot and TWAP cannot admit a shaped V3 full-size replacement', async () => {
@@ -49,7 +51,8 @@ test('#1483: fair spot and TWAP cannot admit a shaped V3 full-size replacement',
 	})
 	const quotes = await quoteVenue(client, config, { venue: 'uniswap-v3', address, quoteToken: network.weth, token, fee: 100, spotTick: 0n, twapTick: 0n, liquidity: unit }, amounts, 10n)
 	expect(quotes.replacement).toBe(amounts.replacementAmount1 * 100n)
-	expect(executableVenueQuotes(quotes)).toBeUndefined()
+	expect(executableVenueQuotes(quotes, 'sell-rep')).toBeUndefined()
+	expect(executableVenueQuotes(quotes, 'buy-rep')).toBeUndefined()
 })
 
 test.each([-1n, 1001n])('venue quotes reject an out-of-range price-impact limit before RPC work (%s)', async maxPriceImpactBps => {
@@ -65,4 +68,15 @@ test.each([-1n, 1001n])('venue quotes reject an out-of-range price-impact limit 
 	})
 	await expect(quoteVenue(client, { ...config, maxPriceImpactBps }, { venue: 'uniswap-v2', address, quoteToken: network.weth, token, fee: 3000 }, amounts, 10n)).rejects.toThrow('Maximum price impact must be from 0 to 1000 bps')
 	expect(reads).toBe(0)
+})
+
+test('the TWAP bound follows token order and rejects missing liquidity and a drifting reference', () => {
+	const reference = { venue: 'uniswap-v3', address, quoteToken: network.weth, token, fee: 100, spotTick: -6932n, twapTick: -6932n, liquidity: unit } as const
+	expect(replacementWithinTwap(reference, unit, 2n * unit, 1n)).toBeTrue()
+	expect(replacementWithinTwap(reference, unit, (2n * unit * 108n) / 100n, 100n)).toBeFalse()
+	expect(replacementWithinTwap(reference, unit, (2n * unit * 92n) / 100n, 100n)).toBeFalse()
+	expect(replacementWithinTwap({ ...reference, token: network.weth, quoteToken: token }, 2n * unit, unit, 1n)).toBeTrue()
+	expect(replacementWithinTwap({ ...reference, liquidity: 0n }, unit, 2n * unit, 1n)).toBeFalse()
+	expect(replacementWithinTwap({ ...reference, spotTick: -6800n }, unit, 2n * unit, 100n)).toBeFalse()
+	expect(replacementWithinTwap({ ...reference, spotTick: 0n, twapTick: 0n }, unit, unit, 0n)).toBeTrue()
 })

@@ -23,6 +23,7 @@ export const isSnapshot = object<PublicOperatorSnapshot>({
 			}),
 		),
 	),
+	overdueSettlementReports: optional(array(stringValue)),
 	lastError: optional(stringValue),
 	lastPollAt: optional(stringValue),
 	lastPollFailureAt: optional(stringValue),
