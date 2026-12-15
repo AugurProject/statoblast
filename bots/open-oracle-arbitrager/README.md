@@ -121,7 +121,7 @@ Keep `runtime.execute` off until every step holds. The dashboard's **Execution m
 1. **Use a dedicated key.** Do not use a key that controls unrelated protocol or treasury funds. The execution key lives in the bot process and must be protected like any hot wallet. Start on Sepolia with small risk limits.
 2. **Connect.** Save the chain and its read and public RPC URLs. For a two-reader policy, also configure the quorum readers described under the [RPC agreement requirement](../README.md#rpc-agreement-requirement).
 3. **Approve universes.** Select the Zoltar universes whose pool reports this wallet may dispute; see [token and pool discovery](./MARKETS.md#token-and-pool-discovery).
-4. **Enable a venue.** At least one [Uniswap version](./MARKETS.md#uniswap-venue-execution) must be enabled and available on the selected network.
+4. **Enable Uniswap V3.** All [execution venues](./MARKETS.md#uniswap-venue-execution) need V3 price history for the report pair.
 5. **Deploy the executor** from the dashboard or with [`bun run deploy-executor`](./EXECUTION.md#deploy-the-executor), and verify the address independently.
 6. **Fund the wallet and grant allowances** as listed under [required ETH, WETH, and tokens](./EXECUTION.md#required-eth-weth-and-tokens).
 7. **Set the policy.** Review the [strategy thresholds, risk limits](./CONFIGURATION.md#adjust-the-strategy), and the [market guard](./MARKETS.md#independent-cex-and-dex-manipulation-guard).

@@ -3,13 +3,14 @@ import { erc20Abi, openOracleAbi } from '#contracts/abi'
 import type { BatchReader } from '#core/batch-read'
 import type { ExecutionCandidate, Pool, ReadClient } from '#core/operator-types'
 import { requiredBigint, requiredHash } from '#core/rpc-validation'
-import { adjustedNetProfitWeth, positionRiskLimitMismatch, projectedLifecycleGasReserveAttoWeth, type RiskLimits } from '#core/safety-controls'
-import { gameFee, calculateNextAmount1, deriveTokenToSwap, evaluateBuyRep, evaluateSellRep, hedgeReferenceToken1, hedgeSlippageReserveToken1, type ArbitrageQuote } from '#core/strategy'
+import { adjustedNetProfitWeth, positionRiskLimitMismatch, lifecycleProfitReserveAttoWeth, type RiskLimits } from '#core/safety-controls'
+import { gameFee, calculateNextAmount1, deriveTokenToSwap, evaluateBuyRep, evaluateSellRep, fundedCapitalAtRiskAttoWeth, hedgeReferenceToken1, hedgeSlippageReserveToken1, hedgeWethLimitAttoEth, type ArbitrageQuote } from '#core/strategy'
 import { attoWethValue, type CollateralValuation } from '#core/collateral-valuation'
 import { resolveCollateralValuation } from '#monitoring/collateral-valuation'
 import type { Venue } from '#core/venue-strategy'
 import { selectBestExecution, settledExecutionSnapshotWithQuorum } from '#execution/execution-orchestration'
 import { endpointLabel } from '@zoltar/bot-shared/monitoring/connectivity'
+import { replacementWithinTwap } from './replacement-reference.ts'
 import { loadV3Pool } from '#monitoring/execution-pools'
 import { executableVenueQuotes, quoteVenue } from '#monitoring/venue-quotes'
 import type { PositionRecord } from '#state/position-store'
@@ -19,6 +20,19 @@ import type { OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOra
 
 export function candidateRiskMismatch(candidate: ExecutionCandidate, positions: readonly PositionRecord[], limits: RiskLimits, now = new Date(), archivedDailyGasSpentAttoWeth = 0n) {
 	return positionRiskLimitMismatch({ archivedDailyGasSpentAttoWeth, capitalAtRiskAttoWeth: candidate.capitalAtRiskAttoWeth, positions, projectedGasCostAttoWeth: candidate.projectedGasCostAttoWeth }, limits, now)
+}
+
+/** A rounded-up one-wei buy limit cannot be extrapolated to a whole replacement stake.
+ * For sub-basis-point buys with less than one basis point of price precision, value the
+ * inventory at the replacement marginal price plus the full impact and slippage bounds.
+ * Funding still includes the exact signed maximum for the buy itself. */
+export function disputeCapitalAtRisk(funding: { token1: bigint; token2: bigint }, quote: ArbitrageQuote, hedgeLimit: bigint, replacementAmount1: bigint, maxImpactBps: bigint, maxSlippageBps: bigint) {
+	const price = hedgeReferenceToken1(quote)
+	if (quote.direction === 'buy-rep' && price < 10_000n && hedgeLimit * 10_000n < replacementAmount1) {
+		const inventoryCost = (replacementAmount1 * (10_000n + maxImpactBps) + 9_999n) / 10_000n
+		return attoWethValue(quote.valuation, funding.token1 + hedgeWethLimitAttoEth('buy-rep', inventoryCost, maxSlippageBps), 'up')
+	}
+	return fundedCapitalAtRiskAttoWeth(funding, quote.hedgeAmountAttoRep, price, hedgeLimit, quote.valuation)
 }
 
 export function safetyAdjustedQuote(quote: ArbitrageQuote, gasCost: bigint, lifecycleGasReserveAttoWeth: bigint, config: Pick<Configuration, 'maxHedgeSlippageBps'>) {
@@ -44,7 +58,7 @@ export type EvaluationConfiguration = Pick<Configuration, 'maxPriceImpactBps' | 
 export async function evaluate(client: BatchReader, config: EvaluationConfiguration, report: OpenOracleStatePreimage, pool: Pool, gasPrice: bigint, marketBlock: { hash: `0x${string}`; number: bigint; observedAt: number }, valuation: CollateralValuation) {
 	const game = report.game
 	const quotes = await quoteVenue(client, config, pool, { sellAmount: game.currentAmount2, buyAmount: game.currentAmount2 + gameFee(game, game.currentAmount2, game.feePercentage) + gameFee(game, game.currentAmount2, game.protocolFee), replacementAmount1: calculateNextAmount1(game) }, marketBlock.number)
-	const reserve = projectedLifecycleGasReserveAttoWeth({ callbackGasLimit: BigInt(game.callbackGasLimit), configuredReserveAttoWeth: config.riskLimits.lifecycleGasReserveAttoWeth, gasPrice, submissionMode: config.submission.mode })
+	const reserve = lifecycleProfitReserveAttoWeth(game.callbackGasLimit, gasPrice, game.settlerRewardAttoEth, config.riskLimits.lifecycleGasReserveAttoWeth)
 	const adjusted = (quote: ArbitrageQuote) => safetyAdjustedQuote(quote, gasPrice * 1_200_000n, reserve, config)
 	const sell = quotes.sell === undefined ? undefined : adjusted(evaluateSellRep(game, quotes.sell, 0n, valuation))
 	const buy = quotes.buy === undefined ? undefined : adjusted(evaluateBuyRep(game, quotes.buy, 0n, valuation))
@@ -69,7 +83,13 @@ export async function evaluate(client: BatchReader, config: EvaluationConfigurat
 		[...(sell === undefined ? [] : [sell]), ...(buy === undefined ? [] : [buy])].filter(candidate => candidate.tokenToSwap.toLowerCase() === replacementToken?.toLowerCase()),
 		candidate => candidate.netProfitAttoWeth,
 	)
-	return { candidate: quote === undefined || executableVenueQuotes(quotes) === undefined ? undefined : { hedgeFee: pool.fee, hedgePool: pool.address, quote, venue: pool.venue }, observations, replacementAmount2: quotes.replacement, replacementQuoteFailure: quotes.failure, quoteFailureSummary: quotes.failureSummary }
+	return {
+		candidate: quote === undefined || executableVenueQuotes(quotes, quote.direction) === undefined ? undefined : { hedgeFee: pool.fee, hedgePool: pool.address, quote, venue: pool.venue },
+		observations,
+		replacementAmount2: quotes.replacement,
+		replacementQuoteFailure: quotes.failure,
+		quoteFailureSummary: quotes.failureSummary,
+	}
 }
 
 export async function executionReadQuorum(
@@ -94,12 +114,15 @@ export async function executionReadQuorum(
 		const collateral = await resolveCollateralValuation(readClient, config, game.token1, blockNumber)
 		if (collateral.kind !== 'valued') throw new Error(`Report collateral cannot be valued: ${collateral.reason}`)
 		const quotes = await quoteVenue(readClient, config, pool, { sellAmount: game.currentAmount2, buyAmount: repWithFees, replacementAmount1: newAmount1 }, blockNumber)
-		const executable = executableVenueQuotes(quotes)
+		const buy = quotes.replacement !== undefined && deriveTokenToSwap(game, newAmount1, quotes.replacement) === game.token2
+		const executable = executableVenueQuotes(quotes, buy ? 'buy-rep' : 'sell-rep')
 		if (executable === undefined) throw new Error(`Selected venue quote failed: ${quotes.failure ?? 'missing quote'}`)
+		const reference = pool.venue === 'uniswap-v3' ? pool : pool.reference
+		if (reference === undefined) throw new Error('Missing V3 TWAP reference for replacement')
 		const [block, stateHash, v3State, nonce, eth, token1, token, allowance1, allowance2, internalAllowance1, internalAllowance2] = await Promise.all([
 			readClient.getBlock({ blockNumber }),
 			readContractAtBlock(readClient, { address: config.openOracle, abi: openOracleAbi, functionName: 'oracleGame', args: [report.helper.reportId] }, blockNumber),
-			pool.venue === 'uniswap-v3' ? loadV3Pool(readClient, pool.address, pool.token, pool.quoteToken, pool.fee, config.twapSeconds, blockNumber) : undefined,
+			loadV3Pool(readClient, reference.address, pool.token, pool.quoteToken, reference.fee, config.twapSeconds, blockNumber),
 			readClient.getTransactionCount({ address: account, blockNumber }),
 			readClient.getBalance({ address: account, blockNumber }),
 			readContractAtBlock(readClient, { address: game.token1, abi: erc20Abi, functionName: 'balanceOf', args: [account] }, blockNumber),
@@ -109,7 +132,8 @@ export async function executionReadQuorum(
 			readContractAtBlock(readClient, { address: config.openOracle, abi: openOracleAbi, functionName: 'internalAllowance', args: [account, executor, game.token1] }, blockNumber),
 			readContractAtBlock(readClient, { address: config.openOracle, abi: openOracleAbi, functionName: 'internalAllowance', args: [account, executor, game.token2] }, blockNumber),
 		])
-		if (block.hash == null || (pool.venue === 'uniswap-v3' && v3State === undefined)) throw new Error('RPC quorum snapshot is missing a canonical block or active pool')
+		if (block.hash == null || v3State === undefined) throw new Error('RPC quorum snapshot is missing a canonical block or active pool')
+		if (pool.venue !== 'uniswap-v3' && !replacementWithinTwap(v3State, newAmount1, executable.replacement, config.maxSpotTwapTicks)) throw new Error('Replacement exceeds the final V3 TWAP limit')
 		return {
 			endpoint: endpointLabel(endpoints[index] ?? ''),
 			value: {

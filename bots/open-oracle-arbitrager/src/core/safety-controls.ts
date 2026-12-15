@@ -28,10 +28,21 @@ export function plannedGasPriceAttoEth(baseFeePerGas: bigint) {
 	return baseFeePerGas * 2n + MAX_PRIORITY_FEE_PER_GAS
 }
 
+const SETTLEMENT_AND_WITHDRAWAL_GAS = 900_000n
+
 export function projectedLifecycleGasReserveAttoWeth(parameters: { callbackGasLimit: bigint; configuredReserveAttoWeth: bigint; gasPrice: bigint; submissionMode: 'private' | 'public' }) {
-	const transactionPlanGas = parameters.callbackGasLimit + 900_000n
+	const transactionPlanGas = parameters.callbackGasLimit + SETTLEMENT_AND_WITHDRAWAL_GAS
 	const projectedGasAttoWeth = parameters.gasPrice * transactionPlanGas
 	return projectedGasAttoWeth > parameters.configuredReserveAttoWeth ? projectedGasAttoWeth : parameters.configuredReserveAttoWeth
+}
+
+/** Only our own atomic settlement consumes callback gas and collects the reward. A third-party
+ * settlement or counter-dispute still leaves withdrawal costs. Always budget gross gas separately. */
+export function lifecycleProfitReserveAttoWeth(callbackGasLimit: bigint, gasPrice: bigint, reward: bigint, configuredFloor: bigint) {
+	const callbackCost = callbackGasLimit * gasPrice
+	const uncovered = callbackCost > reward ? callbackCost - reward : 0n
+	const reserve = SETTLEMENT_AND_WITHDRAWAL_GAS * gasPrice + uncovered
+	return reserve > configuredFloor ? reserve : configuredFloor
 }
 
 function riskLimitMismatch(

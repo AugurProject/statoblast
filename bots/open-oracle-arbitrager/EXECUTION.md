@@ -36,8 +36,7 @@ Under the two-reader policy, fewer than two available agreeing readers therefore
 - OpenOracle deployed at the address in the selected network manifest.
 - Approved Zoltar universes whose pool reports this wallet may dispute. Each scan authenticates the security pool feed through its canonical security-pool factory registration, then verifies that the feed created each report, bound its own settlement callback relay into it, and registered its report ID as a candidate, with the matching OpenOracle, at the selected block. Feed addresses are not configurable.
 - A deployed `OpenOracleArbitrageExecutor`. Deploy the stateless executor at a fixed CREATE2 address from the dashboard or with [`bun run deploy-executor`](#deploy-the-executor). The bot derives the address and checks that code exists there; the CREATE2 address commits to the bundled contract, so no executor address is entered manually.
-- At least one enabled Uniswap version available on the selected network.
-- `deployment.uniswapV3Enabled` (`true` in the example configuration) enables V3 with its spot/TWAP check.
+- Set `deployment.uniswapV3Enabled` to `true` (the example default). Every execution venue requires V3 price history for the pair.
 - Optionally, `deployment.uniswapV2Enabled` (`true` in the example configuration) adds authenticated direct WETH/token V2 hedges on mainnet. V2 is unavailable on Sepolia; switching networks does not discard the enabled preference.
 - Optionally, `deployment.uniswapV4Enabled` (`false` in the example configuration) enables the network-derived V4 PoolManager and Quoter together. V4 execution is limited to direct native-ETH/token pools at the standard fee/tick-spacing pairs with no hook. The executor converts ETH and WETH one-for-one inside the atomic entry.
 - Canonical deployment addresses bundled for the selected network. All venue and core addresses derive from that network; none are entered manually. The bot checks that the core and enabled venue contracts and the executor are deployed. Coordinators and REP tokens come from the canonical pool and universe registries, subject to universe approval.
@@ -128,8 +127,8 @@ Before each dispute, the bot:
 
 1. Authenticates `helper.creator` as an approved security pool feed that registered the report ID as one of its candidates, and checks the report against that feed’s OpenOracle, collateral, REP, callback, timing, fee, multiplier and flag template. Shared-feed callback gas may range from the template minimum up to 10,000,000; other template fields must match. Independent hard bounds reject callback gas above 10,000,000, timestamp settlement windows above seven days, block settlement windows above 50,400 blocks, and multipliers above 2x even when a discovered coordinator exposes them.
 2. Checks that the game pairs [allowed report collateral](./CONFIGURATION.md#collateral-tokens) with a usable token and is inside its dispute window. In execute mode, token 2 must be the REP of an explicitly approved Zoltar universe through the canonical universe registry. Other observed tokens are monitor-only.
-3. Finds candidates for each enabled Uniswap version. V3 candidates must pass the configured spot/TWAP check; V2 and V4 do not depend on V3 liquidity.
-4. Models both directions across configured venues: QuoterV2 for V3, exact constant-product reserve math for V2, and the authenticated V4 Quoter across every standard fee/tick-spacing pair. Each venue supplies its own replacement exact-input quote. Selection and final validation both require successful sell, buy, and replacement quotes; incomplete candidates cannot block other venues.
+3. Finds candidates for each enabled Uniswap version. V3 candidates must pass the configured spot/TWAP check. V2 and V4 execution requires a [matching V3 TWAP](./MARKETS.md#uniswap-venue-execution).
+4. Models both directions across configured venues: QuoterV2 for V3, exact constant-product reserve math for V2, and the authenticated V4 Quoter across every standard fee/tick-spacing pair. Each venue supplies its own replacement exact-input quote. Selection and final validation require the replacement quote and the full hedge quote for the direction the replacement implies.
 5. Derives the same replacement swap side as the OpenOracle contract.
 6. Calculates the exact report-collateral and token contributions and checks wallet inventory.
 7. Applies the absolute-profit and basis-point thresholds.
@@ -172,13 +171,13 @@ Maximum allowances avoid missing an opportunity after a finite allowance is cons
 
 OpenOracle rejects changing one nonzero internal allowance directly to another nonzero value. Set it to zero first when rotating or reducing an existing allowance. The bot checks both ERC-20 and both internal allowances through its configured read quorum before signing an entry, and checks the internal allowances again before lifecycle submission.
 
-Opportunity selection reserves 1,200,000 gas for entry plus the larger of the configured lifecycle reserve and the current fee estimate for callback gas plus settlement and withdrawals. This is not a wallet balance guarantee; keep additional ETH for approvals, adverse base-fee movement, and recovery work. Capital can remain locked through later dispute rounds.
+The daily gas budget reserves 1,200,000 gas for entry plus the larger of the configured lifecycle reserve and the current fee estimate for callback gas plus settlement and withdrawals. This is not a wallet balance guarantee; keep additional ETH for approvals, adverse base-fee movement, and recovery work. Capital can remain locked through later dispute rounds.
 
 “Modeled net profit” is the direction-specific hedge P&L before gas minus:
 
 - The entry reserve: initially `1,200,000 × (2 × base fee + 2 nanoETH)`. Public delivery retains that fixed reserve. Private delivery replaces it with the largest gas usage returned by the successful relay simulations at the same gas price.
 - The full adverse movement permitted by the signed hedge limit (`runtime.maxHedgeSlippageBps`).
-- The larger of `runtime.riskLimits.lifecycleGasReserveWeth` and `(callbackGasLimit + 900,000) × gas price`. Public and private delivery use the same single atomic lifecycle call.
+- The larger of `runtime.riskLimits.lifecycleGasReserveWeth` and `900,000 × gas price + max(0, callbackGasLimit × gas price − settler reward)`. Only the bot’s own atomic settlement pays for the callback and collects the reward. A third-party settlement leaves withdrawal costs. The reward never reduces the gross daily gas projection.
 
 The resulting fully reserved value must satisfy both the absolute minimum-profit floor and a direction-specific basis-point floor. The return basis is the current report's WETH plus WETH fees when selling token 2, and the exact-output quoted WETH input when buying token 2. The bot recomputes both thresholds from the canonical quote-block snapshot immediately before it signs.
 
