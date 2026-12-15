@@ -4,7 +4,8 @@ import path from 'node:path'
 import { repositoryRoot } from '../repo/root.mts'
 import { collectSolidityFiles } from './format-solidity.mts'
 
-const inlineStatements = new Set(['BreakStatement', 'ContinueStatement', 'ReturnStatement', 'RevertStatement', 'ExpressionStatement', 'EmitStatement'])
+const exits = new Set(['BreakStatement', 'ContinueStatement', 'ReturnStatement', 'RevertStatement'])
+const inlineStatements = new Set([...exits, 'ExpressionStatement', 'EmitStatement'])
 
 export function solidityStyleIssues(source: string): string[] {
 	const findings: string[] = []
@@ -42,9 +43,9 @@ export function solidityStyleIssues(source: string): string[] {
 			} else if (standalone && body.statements.length === 1 && body.range) {
 				const statement = body.statements[0]
 				// Leave room for comments inside the block and for statements that already span lines.
-				if (statement?.range && inlineStatements.has(statement.type)) {
+				if (statement?.range && exits.has(statement.type)) {
 					const contents = source.slice(body.range[0] + 1, body.range[1]).trim()
-					if (!contents.includes('\n') && contents === source.slice(statement.range[0], statement.range[1] + 1)) report(body, 'Inline the single statement after the if condition')
+					if (!contents.includes('\n') && contents === source.slice(statement.range[0], statement.range[1] + 1)) report(body, 'Inline the early exit after the if condition')
 				}
 			}
 			if (node.falseBody && node.falseBody.type !== 'Block' && node.falseBody.type !== 'IfStatement') report(node.falseBody, 'Use braces for the else branch')

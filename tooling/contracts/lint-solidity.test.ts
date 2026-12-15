@@ -59,9 +59,10 @@ test('keeps standalone statements compact and protects nested control flow', () 
   }
   if (term == 5) { /* Explain why this step is separate. */ _update(term); }
   if (term == 6) { _update(term); return; }
+  if (term > 0) { require(valid(term), 'Invalid term'); }
  }
 }`),
 	).toEqual([])
-	expect(solidityStyleIssues('contract C { function f() external { while (true) { if (term == 0) { break; } } } }')).toEqual(['1: Inline the single statement after the if condition'])
+	expect(solidityStyleIssues('contract C { function f() external { while (true) { if (term == 0) { break; } } } }')).toEqual(['1: Inline the early exit after the if condition'])
 	expect(solidityStyleIssues('contract C { function f() external { if (a) if (b) return; } }')).toEqual(['1: Use braces for nested control flow and if/else branches'])
 })
