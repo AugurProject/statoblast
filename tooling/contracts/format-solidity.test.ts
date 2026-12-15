@@ -2,56 +2,43 @@ import { execFileSync } from 'node:child_process'
 import { describe, expect, test } from 'bun:test'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { checkSolidityFiles, enforceSolidityOneLineForms, writeSolidityFiles } from './format-solidity-one-line.mts'
+import { join, relative } from 'node:path'
+import { checkSolidityFiles, collectSolidityFiles, writeSolidityFiles } from './format-solidity.mts'
 
-describe('Solidity one-line formatter', () => {
-	test('collapses events, function parameters, emits, and nested calls', () => {
-		const source = `contract Example {
-	event Changed(
-		uint256 value,
-		address account
-	);
-
-	function update(
-		uint256 value,
-		address account
-	) external {
-		emit Changed(
-			value,
-			account
-		);
-		store(
-			value,
-			convert(
-				account
+describe('Solidity formatter', () => {
+	test('formats project contracts and harnesses while preserving upstream sources', async () => {
+		const root = join(import.meta.dir, '../../solidity/contracts')
+		const files = (await collectSolidityFiles()).map(file => relative(root, file).replaceAll('\\', '/'))
+		expect(files).toContain('Zoltar.sol')
+		expect(files).toContain('trading/test/TradingProtocolMocks.sol')
+		for (const file of ['ERC20.sol', 'statoblast/tokens/ERC1155.sol', 'statoblast/Multicall3.sol', 'statoblast/WETH9.sol']) expect(files).not.toContain(file)
+		expect(files.some(file => file.startsWith('vendor/') || file.startsWith('statoblast/openOracle/'))).toBe(false)
+	})
+	test('wraps long declarations and calls and preserves argument comments', async () => {
+		const directory = await mkdtemp(join(tmpdir(), 'solidity-wrap-'))
+		try {
+			const file = join(directory, 'Example.sol')
+			const names = ['initialPrincipalAttoRep', 'remainingCommitment', 'minimumRewardAttoRep', 'maximumPrincipalAttoRep', 'maximumCommitment']
+			const params = names.map(name => 'uint256 ' + name).join(', ')
+			await writeFile(
+				file,
+				`contract Example {
+ event Updated(${params});
+ function update(${params}) external {
+ emit Updated(${names.join(', // amount\n')});
+ }
+ }`,
 			)
-		);
-	}
-}`
-
-		expect(enforceSolidityOneLineForms(source)).toBe(`contract Example {
-	event Changed(uint256 value, address account);
-
-	function update(uint256 value, address account) external {
-		emit Changed(value, account);
-		store(value, convert(account));
-	}
-}`)
+			await writeSolidityFiles([file])
+			const formatted = await readFile(file, 'utf8')
+			for (const prefix of ['event Updated(', 'function update(', 'emit Updated(']) expect(formatted).toContain(prefix + '\n')
+			expect(formatted).toContain('// amount')
+			expect(await checkSolidityFiles([file])).toEqual([])
+		} finally {
+			await rm(directory, { recursive: true, force: true })
+		}
 	})
-
-	test('converts line comments inside a collapsed argument list without commenting out code', () => {
-		const source = `contract Example {
-	function update(
-		uint256 value, // exact amount
-		address account
-	) external {}
-}`
-
-		expect(enforceSolidityOneLineForms(source)).toContain('function update(uint256 value, /* exact amount */ address account) external {}')
-	})
-
-	test('check detects Prettier differences outside one-line ranges and write fixes them', async () => {
+	test('check detects Prettier differences and write fixes them', async () => {
 		const temporaryDirectory = await mkdtemp(join(tmpdir(), 'zoltar-solidity-format-'))
 		const filePath = join(temporaryDirectory, 'Example.sol')
 		try {
@@ -93,7 +80,7 @@ uint256 value=1;
 			const files = [join(directory, 'First.sol'), join(directory, 'Second.sol')]
 			const source = 'contract Example { function update(uint256 x, address y) external { emit Changed(x,y); } event Changed(uint256 x,address y); }'
 			for (const file of files) await writeFile(file, source)
-			const expected = files.map(file => enforceSolidityOneLineForms(execFileSync('node', [join(import.meta.dir, '../../node_modules/prettier/bin/prettier.cjs'), '--config', join(import.meta.dir, '../../.prettierrc.json'), '--stdin-filepath', file], { input: source, encoding: 'utf8' })))
+			const expected = files.map(file => execFileSync('node', [join(import.meta.dir, '../../node_modules/prettier/bin/prettier.cjs'), '--config', join(import.meta.dir, '../../.prettierrc.json'), '--stdin-filepath', file], { input: source, encoding: 'utf8' }))
 			expect(await checkSolidityFiles(files)).toHaveLength(2)
 			for (const file of files) expect(await readFile(file, 'utf8')).toBe(source)
 			expect(await writeSolidityFiles(files)).toHaveLength(2)

@@ -63,10 +63,11 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 		if (state.unitsPerSecond == 0) return;
 		uint48 feeClockTimestamp = FeeTime.unwrap(through);
 		uint48 end = feeClockTimestamp < state.feeEnd ? feeClockTimestamp : state.feeEnd;
-		if (end > state.feeStart)
+		if (end > state.feeStart) {
 			state.units -=
 				state.unitsPerSecond *
 				(_fundedSeconds(book, FeeTime.wrap(end)) - _fundedSeconds(book, FeeTime.wrap(state.feeStart)));
+		}
 		state.feeStart = feeClockTimestamp;
 	}
 
@@ -74,7 +75,10 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 	/// on the same schedule to obtain the weight accrued between checkpoints.
 	function _feeIntegral(Book storage book, FeeTime timestamp) private view returns (uint256) {
 		uint48 nativeTimestamp = FeeTime.unwrap(timestamp);
-		(uint256 endedRate, uint256 weightedEnds) = maturities.prefix(book.feeRateRoot, nativeTimestamp / feeEndGranularity);
+		(uint256 endedRate, uint256 weightedEnds) = maturities.prefix(
+			book.feeRateRoot,
+			nativeTimestamp / feeEndGranularity
+		);
 		return (maturities.total(book.feeRateRoot) - endedRate) * nativeTimestamp + weightedEnds;
 	}
 
@@ -86,7 +90,12 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 		if (rate == 0) return;
 		uint256 weighted = rate * end;
 		unchecked {
-			_addFeeRate(bookId, end / feeEndGranularity, increase ? rate : 0 - rate, increase ? weighted : 0 - weighted);
+			_addFeeRate(
+				bookId,
+				end / feeEndGranularity,
+				increase ? rate : 0 - rate,
+				increase ? weighted : 0 - weighted
+			);
 		}
 	}
 
@@ -94,7 +103,10 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 		Book storage book = books[bookId];
 		uint64 root = maturities.add(book.feeRateRoot, key, units, correction);
 		(uint256 bucketRate, ) = maturities.get(root, key);
-		require(bucketRate <= type(uint208).max && maturities.total(root) <= type(uint208).max, 'Aggregate fee rate overflow');
+		require(
+			bucketRate <= type(uint208).max && maturities.total(root) <= type(uint208).max,
+			'Aggregate fee rate overflow'
+		);
 		book.feeRateRoot = root;
 	}
 

@@ -13,10 +13,19 @@ contract EscalationGameSecurityPoolClockHarness is EscalationGameProofTestQuesti
 	uint48 public immutable inheritedTime;
 	SecurityPoolReporterLedger public immutable reporterLedger;
 
-	constructor(Zoltar protocol, uint48 activation, uint48 inherited) EscalationGameProofTestQuestionLedger(protocol, 0) {
+	constructor(
+		Zoltar protocol,
+		uint48 activation,
+		uint48 inherited
+	) EscalationGameProofTestQuestionLedger(protocol, 0) {
 		activatedAt = activation;
 		inheritedTime = inherited;
-		reporterLedger = SecurityPoolReporterLedger(SecurityPoolBoundClones.create(address(new SecurityPoolReporterLedger()), abi.encode(address(this), protocol)));
+		reporterLedger = SecurityPoolReporterLedger(
+			SecurityPoolBoundClones.create(
+				address(new SecurityPoolReporterLedger()),
+				abi.encode(address(this), protocol)
+			)
+		);
 		reporterLedger.initialize(0);
 	}
 

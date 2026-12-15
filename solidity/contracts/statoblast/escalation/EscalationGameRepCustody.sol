@@ -36,7 +36,12 @@ library EscalationGameRepCustody {
 	}
 
 	/// @dev `authority` is the game's security pool and `finalAfter` is the game's deadline in security pool time.
-	function receiveDeposit(address authority, address tokenAddress, uint256 amountAttoRep, uint48 finalAfter) internal {
+	function receiveDeposit(
+		address authority,
+		address tokenAddress,
+		uint256 amountAttoRep,
+		uint48 finalAfter
+	) internal {
 		ISecurityPoolReporterLedger custody = _ledgerOf(authority);
 		IERC20(tokenAddress).safeTransfer(address(custody), amountAttoRep);
 		custody.depositAndScheduleFinality(address(this), amountAttoRep, finalAfter);
@@ -63,6 +68,8 @@ library EscalationGameRepCustody {
 	/// @notice The current security pool time of `questionLedger`'s universe, the clock every game time uses.
 	function securityPoolTime(address questionLedger) internal view returns (uint48) {
 		return
-			ISecurityPool(securityPool(questionLedger)).forkController().securityPoolTime(IQuestionLedger(payable(questionLedger)).universeId());
+			ISecurityPool(securityPool(questionLedger)).forkController().securityPoolTime(
+				IQuestionLedger(payable(questionLedger)).universeId()
+			);
 	}
 }

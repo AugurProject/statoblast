@@ -20,34 +20,62 @@ contract EscalationGameFactory {
 		escalationGameImplementation = new EscalationGame();
 	}
 
-	function deployEscalationGame(uint256 startBondAttoRep, uint256 _nonDecisionThresholdAttoRep) external returns (EscalationGame game) {
+	function deployEscalationGame(
+		uint256 startBondAttoRep,
+		uint256 _nonDecisionThresholdAttoRep
+	) external returns (EscalationGame game) {
 		// Rejects a caller without a security pool.
 		EscalationGameRepCustody.securityPool(msg.sender);
 		require(_nonDecisionThresholdAttoRep > 1, 'Escalation threshold too low');
-		if (startBondAttoRep >= _nonDecisionThresholdAttoRep) startBondAttoRep = _nonDecisionThresholdAttoRep - 1;
+		if (startBondAttoRep >= _nonDecisionThresholdAttoRep) {
+			startBondAttoRep = _nonDecisionThresholdAttoRep - 1;
+		}
 		game = _deployEscalationGame(IQuestionLedger(payable(msg.sender)));
 		game.start(startBondAttoRep, _nonDecisionThresholdAttoRep);
 	}
 
 	/// @notice Deploys the calling ledger's fork continuation of `sourceGame` and starts it with that game's carry.
-	function deployEscalationGameFromFork(uint256 startBondAttoRep, uint256 nonDecisionThresholdAttoRep, BinaryOutcomes.BinaryOutcome fixedQuestionOutcome, address sourceGame) external returns (EscalationGame game) {
+	function deployEscalationGameFromFork(
+		uint256 startBondAttoRep,
+		uint256 nonDecisionThresholdAttoRep,
+		BinaryOutcomes.BinaryOutcome fixedQuestionOutcome,
+		address sourceGame
+	) external returns (EscalationGame game) {
 		IQuestionLedger child = IQuestionLedger(payable(msg.sender));
 		address securityPool = EscalationGameRepCustody.securityPool(address(child));
-		(SecurityPoolReporterLedger.Question memory state, ) = ISecurityPool(securityPool).reporters().question(child.universeId(), child.questionId());
+		(SecurityPoolReporterLedger.Question memory state, ) = ISecurityPool(securityPool).reporters().question(
+			child.universeId(),
+			child.questionId()
+		);
 		game = _deployEscalationGame(child);
-		game.startFromFork(startBondAttoRep, nonDecisionThresholdAttoRep, fixedQuestionOutcome, state.winnerHaircutPaidByFork, sourceGame);
+		game.startFromFork(
+			startBondAttoRep,
+			nonDecisionThresholdAttoRep,
+			fixedQuestionOutcome,
+			state.winnerHaircutPaidByFork,
+			sourceGame
+		);
 	}
 
 	/// @notice The address at which `questionLedger`'s Escalation Game is or will be deployed.
 	function escalationGameAddress(IQuestionLedger questionLedger) external view returns (EscalationGame) {
-		bytes memory initCode = SecurityPoolBoundClones.initCode(address(escalationGameImplementation), _bindings(questionLedger));
+		bytes memory initCode = SecurityPoolBoundClones.initCode(
+			address(escalationGameImplementation),
+			_bindings(questionLedger)
+		);
 		return EscalationGame(Create2Address.predict(address(this), bytes32(0), keccak256(initCode)));
 	}
 
 	/// @dev The ledger fixes the clone's address, so each ledger gets at most one game.
 	function _deployEscalationGame(IQuestionLedger questionLedger) private returns (EscalationGame) {
 		return
-			EscalationGame(SecurityPoolBoundClones.create2(address(escalationGameImplementation), _bindings(questionLedger), bytes32(0)));
+			EscalationGame(
+				SecurityPoolBoundClones.create2(
+					address(escalationGameImplementation),
+					_bindings(questionLedger),
+					bytes32(0)
+				)
+			);
 	}
 
 	/// @dev The clone binds its question ledger and REP token, in `EscalationGame`'s binding order.

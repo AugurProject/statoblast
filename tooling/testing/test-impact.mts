@@ -99,7 +99,7 @@ const TEST_IMPACT_RULES: readonly TestImpactRule[] = [
 	{ command: 'bun ./tooling/testing/bun-test.mts tooling/testing/testnetwork.test.ts', reason: 'testnetwork launch and configuration', matches: filePath => filePath.startsWith('testnetwork/') },
 	...SCREENSHOT_RULES,
 	{
-		command: 'bun ./tooling/testing/bun-test.mts tooling/contracts/format-solidity-one-line.test.ts',
+		command: 'bun ./tooling/testing/bun-test.mts tooling/contracts/format-solidity.test.ts',
 		reason: 'Solidity formatter subprocess engine changed',
 		matches: filePath => filePath === 'tooling/contracts/prettier-solidity-batch.mjs',
 	},

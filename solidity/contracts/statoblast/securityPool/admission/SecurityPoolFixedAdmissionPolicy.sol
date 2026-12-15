@@ -27,8 +27,11 @@ contract SecurityPoolFixedAdmissionPolicy is ISecurityPoolQuestionAdmissionPolic
 			uint256 middle = low + (high - low) / 2;
 			uint256 candidate = questions[middle];
 			if (candidate == questionId) return true;
-			if (candidate < questionId) low = middle + 1;
-			else high = middle;
+			if (candidate < questionId) {
+				low = middle + 1;
+			} else {
+				high = middle;
+			}
 		}
 		return false;
 	}

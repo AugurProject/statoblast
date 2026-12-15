@@ -28,7 +28,13 @@ contract SecurityPoolPurchaseReceiver is IERC1155Receiver {
 	function onERC1155Received(address, address, uint256, uint256, bytes calldata) external pure returns (bytes4) {
 		return IERC1155Receiver.onERC1155Received.selector;
 	}
-	function onERC1155BatchReceived(address operator, address, uint256[] calldata ids, uint256[] calldata values, bytes calldata) external returns (bytes4) {
+	function onERC1155BatchReceived(
+		address operator,
+		address,
+		uint256[] calldata ids,
+		uint256[] calldata values,
+		bytes calldata
+	) external returns (bytes4) {
 		// Schedule 0 holds purchase fees.
 		observedFeeBudget = streams.outstandingEth(0);
 		QuestionLedger pool = QuestionLedger(payable(operator));
@@ -38,9 +44,15 @@ contract SecurityPoolPurchaseReceiver is IERC1155Receiver {
 		require(pool.shareTokenSupplyAttoShares() == snapshot.outcomeSupplyAttoShares, 'Purchase supply incomplete');
 		require(pool.settlementCollateralAttoEth() == snapshot.questionCash, 'Purchase collateral incomplete');
 		require(pool.lastSettlementSecurityPoolTime() == snapshot.poolTime, 'Purchase timestamp incomplete');
-		require(pool.securityPool().capitalLedger(pool.universeId()).demandAttoEth() == activeCash, 'Purchase demand incomplete');
+		require(
+			pool.securityPool().capitalLedger(pool.universeId()).demandAttoEth() == activeCash,
+			'Purchase demand incomplete'
+		);
 		for (uint256 i = 0; i < ids.length; ++i) {
-			require(IERC1155(address(pool.shareToken())).balanceOf(address(this), ids[i]) >= values[i], 'Purchase shares incomplete');
+			require(
+				IERC1155(address(pool.shareToken())).balanceOf(address(this), ids[i]) >= values[i],
+				'Purchase shares incomplete'
+			);
 		}
 		observedCompleteAccounting = true;
 		require(!rejectPurchase, 'Purchase recipient rejected');

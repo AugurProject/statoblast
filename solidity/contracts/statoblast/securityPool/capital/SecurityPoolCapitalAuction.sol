@@ -7,29 +7,67 @@ import { SecurityPoolCapitalState } from './SecurityPoolCapitalState.sol';
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 import { ISecurityPoolRepairAuctionCapital } from '../../interfaces/ISecurityPoolRepairAuctionCapital.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
-import { maximumHealthyPriceOf } from './SecurityPoolCapitalMath.sol';
+import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
 
 /// @dev Repair-auction accounting runs inside the capital ledger and adds no storage.
 /// The ledger enforces fork authority on installation and checkpoints income
 /// before claiming a bid, including claims made as part of a takeover.
 abstract contract SecurityPoolCapitalAuction is SecurityPoolCapitalState {
-	event RepairAuctionCohortInstalled(address indexed adapter, uint96 indexed positionId, uint256 lots, uint256 repPerLot, uint256 commitmentPerLot);
-	event RepairAuctionBidClaimed(uint256 indexed bidId, address indexed bidder, uint96 indexed positionId, uint256 principal, uint256 commitment);
+	event RepairAuctionCohortInstalled(
+		address indexed adapter,
+		uint96 indexed positionId,
+		uint256 lots,
+		uint256 repPerLot,
+		uint256 commitmentPerLot
+	);
+	event RepairAuctionBidClaimed(
+		uint256 indexed bidId,
+		address indexed bidder,
+		uint96 indexed positionId,
+		uint256 principal,
+		uint256 commitment
+	);
 
-	function _installRepairAuctionCohort(address adapter, uint256 lots, uint256 repPerLot, uint256 commitmentPerLot) internal {
-		require(importing && address(repairAuctionCohort.adapter) == address(0), 'Auction cohort installation unavailable');
-		require(adapter.code.length != 0 && lots != 0 && repPerLot != 0 && commitmentPerLot >= minimumCommitmentAttoEth(), 'Invalid auction cohort');
+	function _installRepairAuctionCohort(
+		address adapter,
+		uint256 lots,
+		uint256 repPerLot,
+		uint256 commitmentPerLot
+	) internal {
+		require(
+			importing && address(repairAuctionCohort.adapter) == address(0),
+			'Auction cohort installation unavailable'
+		);
+		require(
+			adapter.code.length != 0 && lots != 0 && repPerLot != 0 && commitmentPerLot >= minimumCommitmentAttoEth(),
+			'Invalid auction cohort'
+		);
 		// The ordinary index floors REP before dividing by K. This congruence
 		// makes that first division exact per lot, including a one-lot winner.
 		uint256 multiplier = securityMultiplierBps();
-		require(mulmod(repPerLot, SecurityPoolUtils.BPS_DENOMINATOR, multiplier) == 0, 'Auction collateral ratio rounds per vault');
+		require(
+			mulmod(repPerLot, SecurityPoolUtils.BPS_DENOMINATOR, multiplier) == 0,
+			'Auction collateral ratio rounds per vault'
+		);
 		uint256 principal = lots * repPerLot;
 		uint256 commitment = lots * commitmentPerLot;
 		(uint256 existing, ) = commitmentIndex.totals();
-		require(repToken().balanceOf(address(this)) >= existing + principal + totalFreeAttoRep + retirementCashAttoRep, 'Auction principal unfunded');
-		uint256 threshold = maximumHealthyPriceOf(repPerLot, commitmentPerLot, multiplier);
+		require(
+			repToken().balanceOf(address(this)) >= existing + principal + totalFreeAttoRep + retirementCashAttoRep,
+			'Auction principal unfunded'
+		);
+		uint256 threshold = CapitalMath.maximumHealthyPriceOf(repPerLot, commitmentPerLot, multiplier);
 		uint96 id = commitmentIndex.importPosition(adapter, principal, commitment, threshold, 0, 0, 0);
-		repairAuctionCohort = RepairAuctionCohort({adapter: ISecurityPoolRepairAuctionCapital(adapter), positionId: id, remainingLots: lots, repPerLot: repPerLot, commitmentPerLot: commitmentPerLot, unallocatedFeesAttoEth: 0, feesPerLot: 0, feesPerLotRemainder: 0});
+		repairAuctionCohort = RepairAuctionCohort({
+			adapter: ISecurityPoolRepairAuctionCapital(adapter),
+			positionId: id,
+			remainingLots: lots,
+			repPerLot: repPerLot,
+			commitmentPerLot: commitmentPerLot,
+			unallocatedFeesAttoEth: 0,
+			feesPerLot: 0,
+			feesPerLotRemainder: 0
+		});
 		emit RepairAuctionCohortInstalled(adapter, id, lots, repPerLot, commitmentPerLot);
 	}
 
@@ -65,22 +103,45 @@ abstract contract SecurityPoolCapitalAuction is SecurityPoolCapitalState {
 
 	/// @dev New positions inherit the cohort health key. A merge must reprice
 	/// the receiver's combined backing and can end its existing liquidation.
-	function _moveWinningLots(uint96 cohortId, address bidder, uint96 existingId, uint256 principal, uint256 commitment) private returns (uint96 resultingId) {
+	function _moveWinningLots(
+		uint96 cohortId,
+		address bidder,
+		uint96 existingId,
+		uint256 principal,
+		uint256 commitment
+	) private returns (uint96 resultingId) {
 		uint256 maxPrice;
 		if (existingId != 0) {
 			SecurityPoolCommitmentIndex.Account memory current = commitmentIndex.accountOf(existingId);
-			maxPrice = maximumHealthyPriceOf(current.rep + principal, current.commitment + commitment, securityMultiplierBps());
+			maxPrice = CapitalMath.maximumHealthyPriceOf(
+				current.rep + principal,
+				current.commitment + commitment,
+				securityMultiplierBps()
+			);
 		}
-		resultingId = commitmentIndex.moveRepairAuctionShare(cohortId, bidder, existingId, principal, commitment, maxPrice);
-		if (existingId != 0 && maxPrice >= liquidationPrice && isPriceValid())
+		resultingId = commitmentIndex.moveRepairAuctionShare(
+			cohortId,
+			bidder,
+			existingId,
+			principal,
+			commitment,
+			maxPrice
+		);
+		if (existingId != 0 && maxPrice >= liquidationPrice && isPriceValid()) {
 			commitmentIndex.clearLiquidation(resultingId);
+		}
 	}
 
 	/// @dev Accrue against the pre-claim lot count, then debit only this bid's share.
 	function _claimCohortFees(RepairAuctionCohort storage cohort, uint256 filledLots) private returns (uint256 fees) {
 		(, uint256 newFees, ) = commitmentIndex.claim(cohort.positionId);
 		if (newFees != 0) {
-			(cohort.feesPerLot, cohort.feesPerLotRemainder) = RepairAuctionFees.accrue(cohort.feesPerLot, cohort.feesPerLotRemainder, newFees, cohort.remainingLots);
+			(cohort.feesPerLot, cohort.feesPerLotRemainder) = RepairAuctionFees.accrue(
+				cohort.feesPerLot,
+				cohort.feesPerLotRemainder,
+				newFees,
+				cohort.remainingLots
+			);
 			cohort.unallocatedFeesAttoEth += newFees;
 		}
 		// remainingLots * feesPerLot + remainder never exceeds scaled unallocated fees, so this floor is funded.
@@ -91,7 +152,10 @@ abstract contract SecurityPoolCapitalAuction is SecurityPoolCapitalState {
 		cohort.unallocatedFeesAttoEth -= fees;
 	}
 
-	function _repairAuction(address authority, uint248 universe) private view returns (ISecurityPoolRepairAuctionCapital auction) {
+	function _repairAuction(
+		address authority,
+		uint248 universe
+	) private view returns (ISecurityPoolRepairAuctionCapital auction) {
 		auction = ISecurityPoolForkCoordinator(authority).repairAuctions(universe);
 		require(address(auction) != address(0), 'Auction capital unavailable');
 	}

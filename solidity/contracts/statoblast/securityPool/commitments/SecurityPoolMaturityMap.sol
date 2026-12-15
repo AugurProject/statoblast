@@ -27,7 +27,11 @@ library SecurityPoolMaturityMap {
 		return self.nodes[uint48(root)].units;
 	}
 
-	function get(Store storage self, uint64 root, uint48 key) internal view returns (uint256 units, uint256 correction) {
+	function get(
+		Store storage self,
+		uint64 root,
+		uint48 key
+	) internal view returns (uint256 units, uint256 correction) {
 		while (root != 0) {
 			Node storage node = self.nodes[uint48(root)];
 			uint256 path = node.path;
@@ -43,7 +47,11 @@ library SecurityPoolMaturityMap {
 	}
 
 	/// @notice Inclusive prefix through cutoff; both returned sums are modular residues.
-	function prefix(Store storage self, uint64 root, uint48 cutoff) internal view returns (uint256 units, uint256 correction) {
+	function prefix(
+		Store storage self,
+		uint64 root,
+		uint48 cutoff
+	) internal view returns (uint256 units, uint256 correction) {
 		while (root != 0) {
 			Node storage node = self.nodes[uint48(root)];
 			uint256 path = node.path;
@@ -71,12 +79,24 @@ library SecurityPoolMaturityMap {
 	}
 
 	/// @dev Zero keys and all-zero deltas preserve the original root.
-	function add(Store storage self, uint64 root, uint48 key, uint256 units, uint256 correction) internal returns (uint64) {
+	function add(
+		Store storage self,
+		uint64 root,
+		uint48 key,
+		uint256 units,
+		uint256 correction
+	) internal returns (uint64) {
 		if (key == 0 || (units == 0 && correction == 0)) return root;
 		return _add(self, uint48(root), key, units, correction);
 	}
 
-	function _add(Store storage self, uint48 root, uint48 key, uint256 units, uint256 correction) private returns (uint48) {
+	function _add(
+		Store storage self,
+		uint48 root,
+		uint48 key,
+		uint256 units,
+		uint256 correction
+	) private returns (uint48) {
 		if (root == 0) return _leaf(self, key, units, correction);
 		Node storage node = self.nodes[root];
 		uint256 path = node.path;
@@ -107,7 +127,7 @@ library SecurityPoolMaturityMap {
 	function _leaf(Store storage self, uint48 key, uint256 units, uint256 correction) private returns (uint48 id) {
 		if (units == 0 && correction == 0) return 0;
 		id = ++self.lastId;
-		self.nodes[id] = Node({path: uint256(key) << 200, units: units, correction: correction});
+		self.nodes[id] = Node({ path: uint256(key) << 200, units: units, correction: correction });
 	}
 
 	function _branch(Store storage self, uint256 level, uint256 children) private returns (uint48 id) {
@@ -117,8 +137,12 @@ library SecurityPoolMaturityMap {
 		uint256 correction;
 		for (uint256 digit = 0; digit < 4; ++digit) {
 			uint48 child = _child(children, digit);
-			if (child == 0) continue;
-			if (first == 0) first = child;
+			if (child == 0) {
+				continue;
+			}
+			if (first == 0) {
+				first = child;
+			}
 			++count;
 			Node storage node = self.nodes[child];
 			unchecked {
@@ -128,7 +152,11 @@ library SecurityPoolMaturityMap {
 		}
 		if (count < 2) return first;
 		id = ++self.lastId;
-		self.nodes[id] = Node({path: children | (level << 192) | (uint256(_key(self.nodes[first].path)) << 200), units: units, correction: correction});
+		self.nodes[id] = Node({
+			path: children | (level << 192) | (uint256(_key(self.nodes[first].path)) << 200),
+			units: units,
+			correction: correction
+		});
 	}
 
 	function _key(uint256 path) private pure returns (uint48) {

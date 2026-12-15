@@ -40,7 +40,14 @@ interface ISecurityPool {
 
 	/// @dev The factory only, once, in the transaction that clones the pool: a clone has no constructor.
 	function initialize() external;
-	function createCompleteSet(uint248 universeId, uint256 questionId, uint256 mintAttoEth, address recipient, uint256 minimumShares, uint256 maximumFee) external returns (uint256);
+	function createCompleteSet(
+		uint248 universeId,
+		uint256 questionId,
+		uint256 mintAttoEth,
+		address recipient,
+		uint256 minimumShares,
+		uint256 maximumFee
+	) external returns (uint256);
 	function registerChildQuestionLedger(IQuestionLedger pool) external;
 
 	/// @dev Fork coordinator only.

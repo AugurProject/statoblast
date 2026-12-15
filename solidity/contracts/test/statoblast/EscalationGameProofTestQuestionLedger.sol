@@ -174,14 +174,31 @@ contract EscalationGameProofTestQuestionLedger {
 		require(msg.sender == address(escalationGame), 'Only game');
 	}
 
-	function depositOnOutcome(address depositor, BinaryOutcomes.BinaryOutcome outcome, uint256 amount) external returns (uint256, uint256) {
-		(uint256 acceptedAmount, uint256 resultingCumulativeAmount) = escalationGame.previewDepositOnOutcome(outcome, amount);
+	function depositOnOutcome(
+		address depositor,
+		BinaryOutcomes.BinaryOutcome outcome,
+		uint256 amount
+	) external returns (uint256, uint256) {
+		(uint256 acceptedAmount, uint256 resultingCumulativeAmount) = escalationGame.previewDepositOnOutcome(
+			outcome,
+			amount
+		);
 		require(repToken().transferFrom(msg.sender, address(escalationGame), acceptedAmount), 'Transfer failed');
-		uint256 depositId = escalationGame.recordDepositFromQuestionLedger(depositor, outcome, acceptedAmount, resultingCumulativeAmount);
+		uint256 depositId = escalationGame.recordDepositFromQuestionLedger(
+			depositor,
+			outcome,
+			acceptedAmount,
+			resultingCumulativeAmount
+		);
 		return (acceptedAmount, depositId);
 	}
 
-	function recordDeposit(address depositor, BinaryOutcomes.BinaryOutcome outcome, uint256 amount, uint256 expectedCumulativeAmount) external returns (uint256 depositId) {
+	function recordDeposit(
+		address depositor,
+		BinaryOutcomes.BinaryOutcome outcome,
+		uint256 amount,
+		uint256 expectedCumulativeAmount
+	) external returns (uint256 depositId) {
 		return escalationGame.recordDepositFromQuestionLedger(depositor, outcome, amount, expectedCumulativeAmount);
 	}
 
@@ -208,7 +225,10 @@ contract EscalationGameProofTestQuestionLedger {
 		stubDeposits[outcome] = deposit;
 	}
 
-	function getDeposit(BinaryOutcomes.BinaryOutcome outcome, uint256 depositIndex) external view returns (Deposit memory) {
+	function getDeposit(
+		BinaryOutcomes.BinaryOutcome outcome,
+		uint256 depositIndex
+	) external view returns (Deposit memory) {
 		require(depositIndex == 0, 'Bad deposit index');
 		return stubDeposits[outcome];
 	}
@@ -227,11 +247,18 @@ contract EscalationGameProofTestQuestionLedger {
 		fundReporterBalance(carryTotals[0] + carryTotals[1] + carryTotals[2]);
 	}
 
-	function claimCarriedDeposit(address originGame, BinaryOutcomes.BinaryOutcome outcome, uint256 depositIndex) external returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
+	function claimCarriedDeposit(
+		address originGame,
+		BinaryOutcomes.BinaryOutcome outcome,
+		uint256 depositIndex
+	) external returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
 		return escalationGame.claimCarriedDeposit(originGame, outcome, depositIndex);
 	}
 
-	function claimLocalDeposit(uint256 depositIndex, BinaryOutcomes.BinaryOutcome outcome) external returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
+	function claimLocalDeposit(
+		uint256 depositIndex,
+		BinaryOutcomes.BinaryOutcome outcome
+	) external returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
 		return escalationGame.claimLocalDeposit(depositIndex, outcome);
 	}
 

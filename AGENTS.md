@@ -166,6 +166,16 @@ Automated formatters and linters enforce only part of this policy. Review the re
 - Prefer functions, plain data, pure transformations, and composition over classes.
 - Do not use Solidity custom errors. Use understandable revert strings.
 
+### Solidity style
+
+- Run `bun run format:solidity` for Prettier wrapping at 120 columns and `bun run lint:solidity` for production style rules. Keep short calls compact and let long declarations, calls, events and struct literals wrap. Preserve upstream conventions in imported and standard implementations.
+- Use the exact project compiler pragma, named imports, explicit integer widths, PascalCase types, camelCase functions and variables, and UPPER_SNAKE_CASE constants. Preserve public getter names required by consumers. Prefix private and internal contract functions with `_`. Keep library operations readable at the call site.
+- Use braces for branches, including both arms of an if/else. A lone early return or revert may omit braces. Avoid nested ternaries for accounting decisions. Use named arguments, descriptive constants or enums for boolean modes. The linter rejects positional boolean literals in direct calls to underscore-prefixed helpers.
+- Name quantities by their actual unit at storage and API boundaries. Use `AttoRep`, `AttoEth`, `Bps` and `Seconds` where applicable, and `rawCollateral` for generic token base units. Distinguish timestamps from durations. Document price scales and rounding direction. Short local names are fine when the unit is obvious. Prefer distinct value types when mixing equal-width quantities such as fee and pool time would be easy.
+- Begin substantial contracts with NatSpec explaining their responsibility, custody, authority and key invariants. Document non-obvious preconditions, rounding, sentinels and ordering at the relevant operation. Avoid restating the code.
+- Group declarations, initialization and operations by responsibility. Use short section headings in large contracts and place one-use helpers near their callers. Preserve storage layout and existing consumer contracts when reorganizing.
+- Prefer named internal libraries for families of independent calculations. File-level helpers are appropriate for small operations closely tied to a type.
+
 ### Solidity inheritance
 
 - Keep logic that shares state and invariants together in clearly labeled sections. Prefer composition or internal libraries with explicit inputs when a calculation or data structure can be reviewed independently.

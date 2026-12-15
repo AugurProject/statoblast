@@ -29,6 +29,7 @@ test('scoped checking includes custom rules for source and dependency changes', 
 	const { getStaticCheckCommands } = await import('./static-checks.mts')
 	const full = getStaticCheckCommands()
 	expect(full).toContainEqual(['bun', 'tooling/contracts/check-trading-number-casts.mts'])
+	expect(full).toContainEqual(['bun', 'tooling/contracts/lint-solidity.mts'])
 	for (const paths of [['ui/statoblastShared/ts/components/Example.tsx'], ['package.json'], ['tooling/repo/static-checks.mts']]) {
 		expect(getStaticCheckCommands(paths)).toEqual(full)
 	}

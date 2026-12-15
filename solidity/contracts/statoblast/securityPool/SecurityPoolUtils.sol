@@ -13,7 +13,9 @@ library SecurityPoolUtils {
 		require(block.timestamp <= deadline, 'Execution deadline passed');
 	}
 
-	function calculateInitialEscalationDepositAttoRep(uint256 theoreticalSupplyAttoRep) internal pure returns (uint256) {
+	function calculateInitialEscalationDepositAttoRep(
+		uint256 theoreticalSupplyAttoRep
+	) internal pure returns (uint256) {
 		uint256 supplyBasedDepositAttoRep = theoreticalSupplyAttoRep / 10_000_000;
 		return supplyBasedDepositAttoRep < 1e18 ? 1e18 : supplyBasedDepositAttoRep;
 	}
@@ -35,7 +37,12 @@ library SecurityPoolUtils {
 	/// @dev `amount`'s share of a cumulative position moving from `fromPosition` to `toPosition` out of `total`.
 	/// Differences of cumulative floors conserve every unit across partial claims;
 	/// flooring each claim independently would leave rounding dust unallocated.
-	function cumulativeShare(uint256 amount, uint256 fromPosition, uint256 toPosition, uint256 total) internal pure returns (uint256) {
+	function cumulativeShare(
+		uint256 amount,
+		uint256 fromPosition,
+		uint256 toPosition,
+		uint256 total
+	) internal pure returns (uint256) {
 		return Math.mulDiv(amount, toPosition, total) - Math.mulDiv(amount, fromPosition, total);
 	}
 }

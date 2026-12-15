@@ -5,13 +5,21 @@ import { DecimalStrings } from './DecimalStrings.sol';
 import { ERC20 } from './ERC20.sol';
 import { ERC20Authorization } from './vendor/authorization/ERC20Authorization.sol';
 
+/// @notice Represents REP in a child universe.
+/// @dev Only Zoltar initializes supply and authorizes mints and burns. Burning reduces theoretical supply.
 contract ReputationToken is ERC20Authorization {
 	uint256 private totalTheoreticalSupplyAttoRep;
 	address public immutable zoltar;
 	uint248 public universeId;
 	uint256 public repNumber;
 	event Burn(address indexed account, uint256 valueAttoRep, uint256 totalTheoreticalSupplyAttoRep);
-	event ReputationTokenInitialized(uint248 indexed universeId, uint256 indexed repNumber, string name, string symbol, uint256 totalTheoreticalSupplyAttoRep);
+	event ReputationTokenInitialized(
+		uint248 indexed universeId,
+		uint256 indexed repNumber,
+		string name,
+		string symbol,
+		uint256 totalTheoreticalSupplyAttoRep
+	);
 
 	modifier isZoltar() {
 		require(msg.sender == zoltar, 'ReputationToken caller must be the Zoltar contract');
@@ -23,7 +31,11 @@ contract ReputationToken is ERC20Authorization {
 		zoltar = _zoltar;
 	}
 
-	function initialize(uint248 universeId_, uint256 totalTheoreticalSupplyAttoRep_, uint256 repNumber_) external isZoltar {
+	function initialize(
+		uint248 universeId_,
+		uint256 totalTheoreticalSupplyAttoRep_,
+		uint256 repNumber_
+	) external isZoltar {
 		// Zoltar.ensureChild initializes each token immediately after deployment.
 		// Once-only initialization relies on that call path; this function has no separate guard.
 		universeId = universeId_;

@@ -3,6 +3,7 @@ pragma solidity 0.8.39;
 import { ShareToken } from '../tokens/ShareToken.sol';
 import { Zoltar } from '../../Zoltar.sol';
 
+/// @notice Deploys a question's share token with the calling factory as its registration authority.
 contract ShareTokenFactory {
 	Zoltar immutable zoltar;
 
@@ -14,6 +15,6 @@ contract ShareTokenFactory {
 	/// constructor argument and so part of its init code hash: another caller's token never lands at the address a
 	/// security pool factory derives for its question.
 	function deployShareToken(bytes32 salt, uint256 questionId) external returns (ShareToken) {
-		return new ShareToken{salt: salt}(msg.sender, zoltar, questionId);
+		return new ShareToken{ salt: salt }(msg.sender, zoltar, questionId);
 	}
 }

@@ -6,19 +6,37 @@ import { Math } from '../../statoblast/openOracle/openzeppelin/contracts/utils/m
 import { Panic } from '../../statoblast/openOracle/openzeppelin/contracts/utils/Panic.sol';
 
 contract TwoWayConstantProductMathHarness {
-	function quoteExactInput(uint256 reserveIn, uint256 reserveOut, uint256 amountIn, uint256 feeBps) external pure returns (uint256 amountOut) {
+	function quoteExactInput(
+		uint256 reserveIn,
+		uint256 reserveOut,
+		uint256 amountIn,
+		uint256 feeBps
+	) external pure returns (uint256 amountOut) {
 		return TwoWayConstantProductMath.quoteExactInput(reserveIn, reserveOut, amountIn, feeBps);
 	}
 
-	function quoteExactOutput(uint256 reserveIn, uint256 reserveOut, uint256 amountOut, uint256 feeBps) external pure returns (uint256 amountIn) {
+	function quoteExactOutput(
+		uint256 reserveIn,
+		uint256 reserveOut,
+		uint256 amountOut,
+		uint256 feeBps
+	) external pure returns (uint256 amountIn) {
 		return TwoWayConstantProductMath.quoteExactOutput(reserveIn, reserveOut, amountOut, feeBps);
 	}
 
-	function initialLiquidityAmounts(uint256 completeSets, uint256 conditionalYesBpsValue) external pure returns (uint256 yesAmount, uint256 noAmount) {
+	function initialLiquidityAmounts(
+		uint256 completeSets,
+		uint256 conditionalYesBpsValue
+	) external pure returns (uint256 yesAmount, uint256 noAmount) {
 		return TwoWayConstantProductMath.initialLiquidityAmounts(completeSets, conditionalYesBpsValue);
 	}
 
-	function proportionalDeposit(uint256 yesReserve, uint256 noReserve, uint256 maxYes, uint256 maxNo) external pure returns (uint256 yesUsed, uint256 noUsed) {
+	function proportionalDeposit(
+		uint256 yesReserve,
+		uint256 noReserve,
+		uint256 maxYes,
+		uint256 maxNo
+	) external pure returns (uint256 yesUsed, uint256 noUsed) {
 		return TwoWayConstantProductMath.proportionalDeposit(yesReserve, noReserve, maxYes, maxNo);
 	}
 

@@ -1,0 +1,47 @@
+import { test, expect } from 'bun:test'
+import { solidityStyleIssues } from './lint-solidity.mts'
+
+test('reports production style violations at their source lines', () => {
+	expect(
+		solidityStyleIssues(`import './Other.sol';
+contract Example {
+ error Bad();
+ function mutate(uint amount) internal {
+ if (amount > 0) _update(true);
+ else return;
+ }
+}`),
+	).toEqual([
+		'1: Import named symbols explicitly',
+		'3: Use understandable revert strings instead of custom errors',
+		'4: Prefix internal and private contract functions with _',
+		'4: Specify the integer width',
+		'5: Use braces unless the only branch returns or reverts',
+		'6: Use braces for the else branch',
+		'5: Use named arguments or a descriptive constant for a boolean mode',
+	])
+})
+
+test('permits guard clauses, named modes, library operations and braced branches', () => {
+	expect(
+		solidityStyleIssues(`import { Other } from './Other.sol';
+library Math { function double(uint256 x) internal pure returns (uint256) { return x * 2; } }
+contract Example {
+ function _apply(uint256 x) private {
+ if(x == 0) return;
+ if(x == 1) revert('Invalid amount');
+ if(x == 2) { _update({enabled: true}); } else if (x == 3) { return; } else { _update(DEFAULT_MODE); }
+ }
+}`),
+	).toEqual([])
+})
+
+test('requires a pinned pragma and uppercase internal constants while preserving public getters', () => {
+	expect(
+		solidityStyleIssues(`pragma solidity ^0.8.39;
+contract Example {
+	uint256 private constant feeBps = 10;
+	uint256 public constant feeRate = 10;
+}`),
+	).toEqual(['1: Pin the exact Solidity version', '3: Use UPPER_SNAKE_CASE for internal constants'])
+})

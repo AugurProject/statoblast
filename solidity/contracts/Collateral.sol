@@ -12,13 +12,19 @@ library Collateral {
 		uint256 beforeBalance = token.balanceOf(to);
 		uint256 beforeSender = token.balanceOf(from);
 		token.safeTransferFrom(from, to, amount);
-		require(token.balanceOf(to) == beforeBalance + amount && token.balanceOf(from) + amount == beforeSender, 'Collateral transfer amount mismatch');
+		require(
+			token.balanceOf(to) == beforeBalance + amount && token.balanceOf(from) + amount == beforeSender,
+			'Collateral transfer amount mismatch'
+		);
 	}
 	function send(IERC20 token, address to, uint256 amount) internal {
 		if (amount == 0) return;
 		uint256 beforeBalance = token.balanceOf(to);
 		uint256 beforeSender = token.balanceOf(address(this));
 		token.safeTransfer(to, amount);
-		require(token.balanceOf(to) == beforeBalance + amount && token.balanceOf(address(this)) + amount == beforeSender, 'Collateral transfer amount mismatch');
+		require(
+			token.balanceOf(to) == beforeBalance + amount && token.balanceOf(address(this)) + amount == beforeSender,
+			'Collateral transfer amount mismatch'
+		);
 	}
 }

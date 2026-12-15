@@ -8,7 +8,13 @@ library ScalarOutcomes {
 	uint256 internal constant DECIMALS = 18;
 
 	/// @param payout The answer's second payout numerator, which positions it on the scalar range.
-	function getScalarOutcomeName(uint256 payout, string memory unit, uint256 numTicks, int256 minValue, int256 maxValue) internal pure returns (string memory) {
+	function getScalarOutcomeName(
+		uint256 payout,
+		string memory unit,
+		uint256 numTicks,
+		int256 minValue,
+		int256 maxValue
+	) internal pure returns (string memory) {
 		// Callers pass a stored scalar question (`numTicks > 0`, `maxValue > minValue`) and a
 		// well-formed payout (`payout <= numTicks`), so `minValue + scalarValueU` stays within
 		// `[minValue, maxValue]` and two's-complement addition is exact.
@@ -23,12 +29,21 @@ library ScalarOutcomes {
 			scalarValue = int256(uint256(minValue) + scalarValueU);
 		}
 		string memory label = intToDecimalString(scalarValue, DECIMALS);
-		if (bytes(unit).length != 0) label = string.concat(label, ' ', unit);
+		if (bytes(unit).length != 0) {
+			label = string.concat(label, ' ', unit);
+		}
 		// Ticks closer together than one 18-decimal unit can floor to the same
 		// displayed value. Name every such inexact tick by its index so distinct
 		// answers never share a label; exact values are already unique.
 		if (diffU < numTicks && mulmod(diffU, payout, numTicks) != 0) {
-			label = string.concat(label, ' (tick ', DecimalStrings.toString(payout), ' of ', DecimalStrings.toString(numTicks), ')');
+			label = string.concat(
+				label,
+				' (tick ',
+				DecimalStrings.toString(payout),
+				' of ',
+				DecimalStrings.toString(numTicks),
+				')'
+			);
 		}
 		return label;
 	}
@@ -54,7 +69,11 @@ library ScalarOutcomes {
 			fractionalPart /= 10;
 			width--;
 		}
-		string memory result = string.concat(integerString, '.', zeroPadLeft(DecimalStrings.toString(fractionalPart), width));
+		string memory result = string.concat(
+			integerString,
+			'.',
+			zeroPadLeft(DecimalStrings.toString(fractionalPart), width)
+		);
 		return isNegative ? string.concat('-', result) : result;
 	}
 

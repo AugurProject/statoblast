@@ -72,20 +72,35 @@ contract EscalationGameFactoryCoverageQuestionLedger {
 		return address(0);
 	}
 
-	function deployStartedGame(EscalationGameFactory factory, uint256 startBondAttoRep, uint256 nonDecisionThresholdAttoRep) external returns (EscalationGame) {
+	function deployStartedGame(
+		EscalationGameFactory factory,
+		uint256 startBondAttoRep,
+		uint256 nonDecisionThresholdAttoRep
+	) external returns (EscalationGame) {
 		return factory.deployEscalationGame(startBondAttoRep, nonDecisionThresholdAttoRep);
 	}
 
-	function deployForkedGame(EscalationGameFactory factory, uint256 startBondAttoRep, uint256 nonDecisionThresholdAttoRep) external returns (EscalationGame) {
+	function deployForkedGame(
+		EscalationGameFactory factory,
+		uint256 startBondAttoRep,
+		uint256 nonDecisionThresholdAttoRep
+	) external returns (EscalationGame) {
 		return
-			factory.deployEscalationGameFromFork(startBondAttoRep, nonDecisionThresholdAttoRep, BinaryOutcomes.BinaryOutcome.None, address(this));
+			factory.deployEscalationGameFromFork(
+				startBondAttoRep,
+				nonDecisionThresholdAttoRep,
+				BinaryOutcomes.BinaryOutcome.None,
+				address(this)
+			);
 	}
 }
 
 contract CoverageHelpersHarness {
 	using SafeERC20Ops for IERC20;
 
-	function deployDeploymentStatusOracle(address[] memory deploymentAddresses) external returns (DeploymentStatusOracle) {
+	function deployDeploymentStatusOracle(
+		address[] memory deploymentAddresses
+	) external returns (DeploymentStatusOracle) {
 		return new DeploymentStatusOracle(deploymentAddresses);
 	}
 
@@ -113,7 +128,13 @@ contract CoverageHelpersHarness {
 		return TokenId.getChildId(tokenId, childUniverseId);
 	}
 
-	function getScalarOutcomeName(uint256 payout, string memory unit, uint256 numTicks, int256 minValue, int256 maxValue) external pure returns (string memory) {
+	function getScalarOutcomeName(
+		uint256 payout,
+		string memory unit,
+		uint256 numTicks,
+		int256 minValue,
+		int256 maxValue
+	) external pure returns (string memory) {
 		return ScalarOutcomes.getScalarOutcomeName(payout, unit, numTicks, minValue, maxValue);
 	}
 

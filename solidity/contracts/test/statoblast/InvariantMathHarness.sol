@@ -15,16 +15,38 @@ contract InvariantMathHarness {
 		return SecurityPoolSettlementMath.mintUnits(deposit, units, ScaledNetCash.wrap(netCash));
 	}
 
-	function cashForUnits(uint256 cash, uint256 units, uint256 remainder, uint256 burned) external pure returns (uint256) {
+	function cashForUnits(
+		uint256 cash,
+		uint256 units,
+		uint256 remainder,
+		uint256 burned
+	) external pure returns (uint256) {
 		return SecurityPoolSettlementMath.cashForUnits(cash, units, remainder, burned);
 	}
 
-	function feeBudget(uint256 questionUnits, uint256 supply, uint256 minimumRate, uint256 netCash, uint256 units) external pure returns (uint256) {
+	function feeBudget(
+		uint256 questionUnits,
+		uint256 supply,
+		uint256 minimumRate,
+		uint256 netCash,
+		uint256 units
+	) external pure returns (uint256) {
 		return
-			SecurityPoolSettlementMath.feeBudget(questionUnits, supply, minimumRate, ScaledNetCash.wrap(netCash), units);
+			SecurityPoolSettlementMath.feeBudget(
+				questionUnits,
+				supply,
+				minimumRate,
+				ScaledNetCash.wrap(netCash),
+				units
+			);
 	}
 
-	function requiredCash(uint256 units, uint256 numerator, uint256 denominator, uint256 remainder) external pure returns (uint256) {
+	function requiredCash(
+		uint256 units,
+		uint256 numerator,
+		uint256 denominator,
+		uint256 remainder
+	) external pure returns (uint256) {
 		return SecurityPoolSettlementMath.requiredCash(units, numerator, denominator, remainder);
 	}
 

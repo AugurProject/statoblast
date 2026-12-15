@@ -98,7 +98,11 @@ contract SecurityPoolForkRecoverySharesMock {
 	function setHolding(uint248 u, address owner, uint256 amount) external {
 		holdings[u][owner] = amount;
 	}
-	function consumeSecurityPoolRecoveryCompleteSets(uint248 u, address owner, uint256 amount) external returns (uint256 total) {
+	function consumeSecurityPoolRecoveryCompleteSets(
+		uint248 u,
+		address owner,
+		uint256 amount
+	) external returns (uint256 total) {
 		require(amount != 0, 'Recovery amount is zero');
 		total = claimed[u][owner] + amount;
 		require(total <= holdings[u][owner], 'Recovery exceeds holdings');
@@ -128,7 +132,11 @@ contract SecurityPoolForkHarness {
 	mapping(uint248 => SecurityPoolCapitalLedger) public capitalLedger;
 	mapping(uint248 => mapping(uint256 => IQuestionLedger)) private pools;
 
-	constructor(SecurityPoolForkZoltarMock protocol, CapitalLedgerTestComponents capitalComponents, address repairAuction) {
+	constructor(
+		SecurityPoolForkZoltarMock protocol,
+		CapitalLedgerTestComponents capitalComponents,
+		address repairAuction
+	) {
 		collateralToken = new WETH9();
 		zoltar = protocol;
 		components = capitalComponents;
@@ -141,7 +149,12 @@ contract SecurityPoolForkHarness {
 		capitalLedger[u].applySettlement(amount, capitalLedger[u].demandAttoEth());
 	}
 
-	function initialize(SecurityPoolSettlement engine, SecurityPoolSettlementBook book, SecurityPoolReporterLedger reporter, address coordinator) external {
+	function initialize(
+		SecurityPoolSettlement engine,
+		SecurityPoolSettlementBook book,
+		SecurityPoolReporterLedger reporter,
+		address coordinator
+	) external {
 		require(forkController == address(0), 'Already initialized');
 		settlement = engine;
 		reporters = reporter;
@@ -159,7 +172,14 @@ contract SecurityPoolForkHarness {
 		return ITestForkInitializer(forkController).forkSecurityPoolTime(u);
 	}
 	function _createCapital(uint248 u) private returns (SecurityPoolCapitalLedger capital) {
-		capital = components.createCapital(address(this), Zoltar(address(zoltar)), u, 10_500, minimumCommitmentAttoEth, forkController);
+		capital = components.createCapital(
+			address(this),
+			Zoltar(address(zoltar)),
+			u,
+			10_500,
+			minimumCommitmentAttoEth,
+			forkController
+		);
 		capital.initialize(components.createIndex(address(capital)), components.createStreams(address(capital)));
 		capitalLedger[u] = capital;
 	}
@@ -208,7 +228,7 @@ contract SecurityPoolForkHarness {
 	function mintQuestion(uint256 q) external payable {
 		capitalLedger[0].checkpoint();
 		capitalLedger[0].setDemand(capitalLedger[0].demandAttoEth() + msg.value);
-		collateralToken.deposit{value: msg.value}();
+		collateralToken.deposit{ value: msg.value }();
 		require(collateralToken.transfer(address(settlement), msg.value), 'Settlement funding failed');
 		settlement.mint(address(pools[0][q]), msg.value, securityPoolTime(0));
 	}

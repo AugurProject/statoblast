@@ -13,12 +13,29 @@ import { SecurityPoolSettlementBook } from './SecurityPoolSettlementBook.sol';
 /// @dev Settlement supplies its own bindings and book ID on every call. No caller
 /// can submit a computed quote or capacity to a settlement write.
 contract SecurityPoolSettlementPolicy {
-	function purchaseQuote(ISecurityPool poolRoot, SecurityPoolSettlementBook ledger, uint64 bookId, uint256 questionId, uint256 cash) external view returns (uint256 fee) {
+	function purchaseQuote(
+		ISecurityPool poolRoot,
+		SecurityPoolSettlementBook ledger,
+		uint64 bookId,
+		uint256 questionId,
+		uint256 cash
+	) external view returns (uint256 fee) {
 		uint256 principalCash = ledger.quoteMintPrincipal(bookId, questionId, cash);
-		fee = SecurityPoolFeePolicy.purchase(cash, principalCash, poolRoot.annualFeeBps(), poolRoot.purchaseFeePeriod(), poolRoot.minimumPurchaseFeeAttoEth());
+		fee = SecurityPoolFeePolicy.purchase(
+			cash,
+			principalCash,
+			poolRoot.annualFeeBps(),
+			poolRoot.purchaseFeePeriod(),
+			poolRoot.minimumPurchaseFeeAttoEth()
+		);
 	}
 
-	function availableMintCapacity(ISecurityPool poolRoot, SecurityPoolSettlementBook book, uint64 bookId, uint248 universeId) external view returns (uint256) {
+	function availableMintCapacity(
+		ISecurityPool poolRoot,
+		SecurityPoolSettlementBook book,
+		uint64 bookId,
+		uint248 universeId
+	) external view returns (uint256) {
 		ISecurityPoolForkCoordinator coordinator = poolRoot.forkController();
 		if (address(coordinator) == address(0) || !coordinator.isReady(universeId)) return 0;
 		SecurityPoolCapitalLedger capital = poolRoot.capitalLedger(universeId);
@@ -30,7 +47,13 @@ contract SecurityPoolSettlementPolicy {
 		return active > demand ? active - demand : 0;
 	}
 
-	function feeStream(ISecurityPool poolRoot, SecurityPoolSettlementBook book, uint248 universeId, uint64 bookId, IQuestionLedger pool) external view returns (uint128 rate, uint48 stop) {
+	function feeStream(
+		ISecurityPool poolRoot,
+		SecurityPoolSettlementBook book,
+		uint248 universeId,
+		uint64 bookId,
+		IQuestionLedger pool
+	) external view returns (uint128 rate, uint48 stop) {
 		uint256 questionId = pool.questionId();
 		if (address(pool.escalationGame()) != address(0)) return (0, 0);
 		(SecurityPoolReporterLedger.Question memory reporter, ) = poolRoot.reporters().question(universeId, questionId);
@@ -39,7 +62,12 @@ contract SecurityPoolSettlementPolicy {
 		uint48 feeTime = book.feeTimestamp(bookId);
 		(SecurityPoolSettlementBook.WeightedQuestion memory question, ) = book.scaledQuestion(bookId, questionId);
 		if (question.finalAfter != 0) return (0, 0);
-		(uint128 perSecond, uint256 spendable) = SecurityPoolFeePolicy.stream(question.principalUnits, poolRoot.annualFeeBps(), poolRoot.resolutionFeePeriod(), book.scaledAvailableFeeBudget(bookId, questionId));
+		(uint128 perSecond, uint256 spendable) = SecurityPoolFeePolicy.stream(
+			question.principalUnits,
+			poolRoot.annualFeeBps(),
+			poolRoot.resolutionFeePeriod(),
+			book.scaledAvailableFeeBudget(bookId, questionId)
+		);
 		return book.normalizeFeeStream(perSecond, type(uint48).max, feeTime, spendable);
 	}
 }

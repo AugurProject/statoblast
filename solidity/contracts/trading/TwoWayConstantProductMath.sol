@@ -6,7 +6,12 @@ import { Math } from '../statoblast/openOracle/openzeppelin/contracts/utils/math
 library TwoWayConstantProductMath {
 	uint256 internal constant BPS_DENOMINATOR = 10_000;
 
-	function quoteExactInput(uint256 reserveIn, uint256 reserveOut, uint256 amountIn, uint256 feeBps) internal pure returns (uint256 amountOut) {
+	function quoteExactInput(
+		uint256 reserveIn,
+		uint256 reserveOut,
+		uint256 amountIn,
+		uint256 feeBps
+	) internal pure returns (uint256 amountOut) {
 		require(reserveIn > 0 && reserveOut > 0, 'Empty reserves');
 		require(amountIn > 0, 'Input is zero');
 		require(feeBps < BPS_DENOMINATOR, 'Invalid fee');
@@ -25,14 +30,22 @@ library TwoWayConstantProductMath {
 		uint256 high = reserveOut - 1;
 		while (low < high) {
 			uint256 midpoint = low + (high - low) / 2 + 1;
-			if (_canBuy(reserveIn, reserveOut, amountIn, midpoint, factor)) low = midpoint;
-			else high = midpoint - 1;
+			if (_canBuy(reserveIn, reserveOut, amountIn, midpoint, factor)) {
+				low = midpoint;
+			} else {
+				high = midpoint - 1;
+			}
 		}
 		require(low > 0, 'Insufficient output');
 		return low;
 	}
 
-	function quoteExactOutput(uint256 reserveIn, uint256 reserveOut, uint256 amountOut, uint256 feeBps) internal pure returns (uint256 amountIn) {
+	function quoteExactOutput(
+		uint256 reserveIn,
+		uint256 reserveOut,
+		uint256 amountOut,
+		uint256 feeBps
+	) internal pure returns (uint256 amountIn) {
 		require(reserveIn > 0 && reserveOut > 0, 'Empty reserves');
 		require(amountOut > 0 && amountOut < reserveOut, 'Invalid output');
 		require(feeBps < BPS_DENOMINATOR, 'Invalid fee');
@@ -46,8 +59,11 @@ library TwoWayConstantProductMath {
 		uint256 high = maximum;
 		while (low < high) {
 			uint256 midpoint = low + (high - low) / 2;
-			if (_canBuy(reserveIn, reserveOut, midpoint, amountOut, factor)) high = midpoint;
-			else low = midpoint + 1;
+			if (_canBuy(reserveIn, reserveOut, midpoint, amountOut, factor)) {
+				high = midpoint;
+			} else {
+				low = midpoint + 1;
+			}
 		}
 		return low;
 	}
@@ -62,18 +78,29 @@ library TwoWayConstantProductMath {
 	}
 
 	/// @dev A 512-bit product times a factor <= 10,000 needs at most 526 bits.
-	function _scaledProduct(uint256 a, uint256 b, uint256 factor) private pure returns (uint256 top, uint256 high, uint256 low) {
+	function _scaledProduct(
+		uint256 a,
+		uint256 b,
+		uint256 factor
+	) private pure returns (uint256 top, uint256 high, uint256 low) {
 		(uint256 productHigh, uint256 productLow) = Math.mul512(a, b);
 		(uint256 carry, uint256 bottom) = Math.mul512(productLow, factor);
 		(top, high) = Math.mul512(productHigh, factor);
 		unchecked {
 			uint256 sum = high + carry;
-			if (sum < high) top++;
+			if (sum < high) {
+				top++;
+			}
 			return (top, sum, bottom);
 		}
 	}
 
-	function proportionalDeposit(uint256 yesReserve, uint256 noReserve, uint256 maxYes, uint256 maxNo) internal pure returns (uint256 yesUsed, uint256 noUsed) {
+	function proportionalDeposit(
+		uint256 yesReserve,
+		uint256 noReserve,
+		uint256 maxYes,
+		uint256 maxNo
+	) internal pure returns (uint256 yesUsed, uint256 noUsed) {
 		require(yesReserve > 0 && noReserve > 0, 'Empty reserves');
 		if (_productAtMost(maxYes, noReserve, maxNo, yesReserve)) {
 			noUsed = Math.mulDiv(maxYes, noReserve, yesReserve);
@@ -88,7 +115,10 @@ library TwoWayConstantProductMath {
 		return _ratioOfSum(BPS_DENOMINATOR, noReserve, yesReserve);
 	}
 
-	function initialLiquidityAmounts(uint256 completeSets, uint256 conditionalYesBpsValue) internal pure returns (uint256 yesAmount, uint256 noAmount) {
+	function initialLiquidityAmounts(
+		uint256 completeSets,
+		uint256 conditionalYesBpsValue
+	) internal pure returns (uint256 yesAmount, uint256 noAmount) {
 		require(conditionalYesBpsValue > 0 && conditionalYesBpsValue < BPS_DENOMINATOR, 'Invalid initial price');
 		if (conditionalYesBpsValue >= 5_000) {
 			noAmount = completeSets;
@@ -110,13 +140,22 @@ library TwoWayConstantProductMath {
 		uint256 high = scale;
 		while (low < high) {
 			uint256 midpoint = low + (high - low) / 2 + 1;
-			if (_productOfSumAtMost(midpoint, otherPart, numeratorPart, scale, numeratorPart)) low = midpoint;
-			else high = midpoint - 1;
+			if (_productOfSumAtMost(midpoint, otherPart, numeratorPart, scale, numeratorPart)) {
+				low = midpoint;
+			} else {
+				high = midpoint - 1;
+			}
 		}
 		return low;
 	}
 
-	function _productOfSumAtMost(uint256 multiplier, uint256 first, uint256 second, uint256 rightMultiplier, uint256 rightValue) private pure returns (bool) {
+	function _productOfSumAtMost(
+		uint256 multiplier,
+		uint256 first,
+		uint256 second,
+		uint256 rightMultiplier,
+		uint256 rightValue
+	) private pure returns (bool) {
 		(uint256 firstHigh, uint256 firstLow) = Math.mul512(multiplier, first);
 		(uint256 secondHigh, uint256 secondLow) = Math.mul512(multiplier, second);
 		(uint256 rightHigh, uint256 rightLow) = Math.mul512(rightMultiplier, rightValue);

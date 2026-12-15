@@ -14,6 +14,17 @@ const allowances = (reason: string, entries: readonly (readonly [path: string, m
  * Solidity line counts exclude comment-only lines (NatSpec and plain comments) so documentation never counts toward a contract's allowance.
  */
 export const sourceSizeAllowances = new Map<string, SourceSizeAllowance>([
+	...allowances('Prettier wrapping and explicit branches expanded these existing contracts. Keep related accounting and authorization together when reducing their size.', [
+		['solidity/contracts/statoblast/escalation/EscalationGame.sol', 799],
+		['solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol', 727],
+		['solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol', 659],
+		['solidity/contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol', 797],
+		['solidity/contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol', 647],
+		['solidity/contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol', 606],
+		['solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlement.sol', 612],
+		['solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlementBook.sol', 706],
+		['solidity/contracts/trading/TwoWayConstantProductRouter.sol', 629],
+	]),
 	...allowances('The arbitrage executor consolidates its V4 hedge and callback authentication so the shared execution guard and native settlement remain in one contract.', [['bots/open-oracle-arbitrager/contracts/OpenOracleArbitrageExecutor.sol', 650]]),
 	...allowances('Bot QA and documentation capture scripts grew with every dashboard surface they exercise.', [['bots/chaos/scripts/capture-dashboard-qa.mts', 884]]),
 	...allowances('Documentation runtime bundles and Solidity-side TypeScript utilities still need responsibility extraction.', [

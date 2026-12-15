@@ -105,7 +105,10 @@ contract SecurityPoolSettlement {
 	}
 
 	modifier onlyForkAuthority() {
-		require(msg.sender == address(securityPool()) || msg.sender == address(securityPool().forkController()), 'Only security pool fork authority');
+		require(
+			msg.sender == address(securityPool()) || msg.sender == address(securityPool().forkController()),
+			'Only security pool fork authority'
+		);
 		_;
 	}
 
@@ -135,7 +138,7 @@ contract SecurityPoolSettlement {
 	function registerQuestion(address pool, uint248 universeId, uint256 questionId) external onlySecurityPool {
 		require(pool != address(0) && !questions[pool].registered, 'Settlement question registered');
 		_bookId(universeId);
-		questions[pool] = QuestionSource({universeId: universeId, questionId: questionId, registered: true});
+		questions[pool] = QuestionSource({ universeId: universeId, questionId: questionId, registered: true });
 	}
 
 	// Purchase
@@ -143,7 +146,14 @@ contract SecurityPoolSettlement {
 	/// @notice Collect collateral and the purchase fee before issuing complete sets.
 	/// @dev Checkpoint the old underwriting weights before pricing. Reserve the full
 	/// purchase against healthy capacity, then reconcile demand to actual book cash.
-	function mintCompleteSets(address trader, IQuestionLedger questionLedger, uint256 cash, address recipient, uint256 minimumShares, uint256 maximumFee) external onlySecurityPool operationLock returns (uint256 minted, uint256 fee) {
+	function mintCompleteSets(
+		address trader,
+		IQuestionLedger questionLedger,
+		uint256 cash,
+		address recipient,
+		uint256 minimumShares,
+		uint256 maximumFee
+	) external onlySecurityPool operationLock returns (uint256 minted, uint256 fee) {
 		(QuestionSource memory source, ) = _question(address(questionLedger));
 		uint248 universeId = source.universeId;
 		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(universeId);
@@ -151,12 +161,21 @@ contract SecurityPoolSettlement {
 		fee = _collectPurchase(trader, universeId, source.questionId, capital, cash, maximumFee);
 		_reserveCapacity(universeId, capital, cash, recipient);
 		minted = _recordPurchase(questionLedger, universeId, capital, cash, minimumShares);
-		if (fee != 0) capital.fundVestedFees(fee);
+		if (fee != 0) {
+			capital.fundVestedFees(fee);
+		}
 		// Every book, local snapshot and fee allocation is complete before recipient callbacks.
 		questionLedger.mintCompleteSetShares(recipient, minted);
 	}
 
-	function _collectPurchase(address trader, uint248 universeId, uint256 questionId, SecurityPoolCapitalLedger capital, uint256 cash, uint256 maximumFee) private returns (uint256 fee) {
+	function _collectPurchase(
+		address trader,
+		uint248 universeId,
+		uint256 questionId,
+		SecurityPoolCapitalLedger capital,
+		uint256 cash,
+		uint256 maximumFee
+	) private returns (uint256 fee) {
 		fee = purchaseQuote(universeId, questionId, cash);
 		require(fee <= maximumFee, 'Purchase fee exceeds budget');
 		IERC20 collateral = collateralToken();
@@ -174,7 +193,12 @@ contract SecurityPoolSettlement {
 		return policy.purchaseQuote(securityPool(), ledger, _bookId(universeId), questionId, cash);
 	}
 
-	function _reserveCapacity(uint248 universeId, SecurityPoolCapitalLedger capital, uint256 cash, address recipient) private {
+	function _reserveCapacity(
+		uint248 universeId,
+		SecurityPoolCapitalLedger capital,
+		uint256 cash,
+		address recipient
+	) private {
 		require(cash <= availableMintCapacity(universeId), 'Purchase exceeds healthy capacity');
 		require(recipient != address(0) && recipient != address(this), 'Invalid share recipient');
 		// Reserve capacity before minting because applySettlement cannot increase demand.
@@ -187,7 +211,13 @@ contract SecurityPoolSettlement {
 
 	/// @dev Use one pool time for both snapshots. The first credits the mint;
 	/// after releasing demand, the second includes the new holding-fee stream.
-	function _recordPurchase(IQuestionLedger questionLedger, uint248 universeId, SecurityPoolCapitalLedger capital, uint256 cash, uint256 minimumShares) private returns (uint256 minted) {
+	function _recordPurchase(
+		IQuestionLedger questionLedger,
+		uint248 universeId,
+		SecurityPoolCapitalLedger capital,
+		uint256 cash,
+		uint256 minimumShares
+	) private returns (uint256 minted) {
 		Snapshot memory snapshot;
 		uint48 poolTime = _clock().securityPoolTime(universeId);
 		(minted, snapshot) = _mint(address(questionLedger), cash, poolTime);
@@ -195,12 +225,22 @@ contract SecurityPoolSettlement {
 		require(minted > 0 && minted >= minimumShares, 'Minimum shares not met');
 		// The mint already collected the book at poolTime. No time has elapsed
 		// and applying its result cannot change underwriting weights.
-		snapshot = _refreshQuestionSettlement(address(questionLedger), universeId, capital, poolTime, StreamAction.Refresh);
+		snapshot = _refreshQuestionSettlement(
+			address(questionLedger),
+			universeId,
+			capital,
+			poolTime,
+			StreamAction.Refresh
+		);
 		questionLedger.applyCompleteSetMint(cash, minted, snapshot.question);
 	}
 
 	/// @dev Adds funded complete-set mint cash to the central book; the mint coordinator enforces share slippage before delivery.
-	function _mint(address questionLedger, uint256 cash, uint48 timestamp) internal custodyLock returns (uint256 shares, Snapshot memory snapshot) {
+	function _mint(
+		address questionLedger,
+		uint256 cash,
+		uint48 timestamp
+	) internal custodyLock returns (uint256 shares, Snapshot memory snapshot) {
 		(QuestionSource memory source, uint64 bookId) = _question(questionLedger);
 		shares = ledger.mint(bookId, source.questionId, cash, timestamp);
 		snapshot = _collectQuestionSnapshot(source, bookId);
@@ -214,7 +254,10 @@ contract SecurityPoolSettlement {
 	// Redemption
 
 	/// @notice Pay `recipient` for `shares` the calling question ledger has already burned.
-	function redeemQuestionSettlement(address recipient, uint256 shares) external operationLock returns (uint256 paidCash, QuestionSnapshot memory remaining) {
+	function redeemQuestionSettlement(
+		address recipient,
+		uint256 shares
+	) external operationLock returns (uint256 paidCash, QuestionSnapshot memory remaining) {
 		uint248 universeId = _registeredLedger();
 		require(!securityPool().purchaseActive(), 'Settlement operation active');
 		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(universeId);
@@ -222,12 +265,22 @@ contract SecurityPoolSettlement {
 		// checkpoint and this call, the outcome lookup is read-only and the
 		// share burn has no receiver hook. Reuse the settled weights here.
 		// The ledger checkpoints again after the external collateral transfer.
-		(uint256 paid, Snapshot memory snapshot) = _redeem(msg.sender, recipient, shares, _clock().securityPoolTime(universeId));
+		(uint256 paid, Snapshot memory snapshot) = _redeem(
+			msg.sender,
+			recipient,
+			shares,
+			_clock().securityPoolTime(universeId)
+		);
 		capital.applySettlement(snapshot.capital.earnedFees, snapshot.capital.activeCash);
 		return (paid, snapshot.question);
 	}
 
-	function _redeem(address questionLedger, address recipient, uint256 shares, uint48 timestamp) internal custodyLock returns (uint256 cash, Snapshot memory snapshot) {
+	function _redeem(
+		address questionLedger,
+		address recipient,
+		uint256 shares,
+		uint48 timestamp
+	) internal custodyLock returns (uint256 cash, Snapshot memory snapshot) {
 		(QuestionSource memory source, uint64 bookId) = _question(questionLedger);
 		(cash, ) = ledger.redeem(bookId, source.questionId, shares, timestamp);
 		snapshot = _collectQuestionSnapshot(source, bookId);
@@ -235,7 +288,10 @@ contract SecurityPoolSettlement {
 	}
 
 	/// @notice Quote at the last book checkpoint, without projecting later fees.
-	function redemptionValueAtCheckpoint(address questionLedger, uint256 shares) external view returns (uint256 rawCash) {
+	function redemptionValueAtCheckpoint(
+		address questionLedger,
+		uint256 shares
+	) external view returns (uint256 rawCash) {
 		(QuestionSource memory source, uint64 bookId) = _question(questionLedger);
 		(rawCash, ) = ledger.redemptionValueAtCheckpoint(bookId, source.questionId, shares);
 	}
@@ -243,8 +299,17 @@ contract SecurityPoolSettlement {
 	/// @notice Quote now on the pool clock, restricting projected fees to the eligible price window.
 	function previewRedemptionNow(address questionLedger, uint256 shares) external view returns (uint256 rawCash) {
 		(QuestionSource memory source, uint64 bookId) = _question(questionLedger);
-		SettlementTime memory time = _settlementTime(source.universeId, securityPool().capitalLedger(source.universeId));
-		(rawCash, ) = ledger.previewRedemptionWithFeeCutoff(bookId, source.questionId, shares, time.current, time.feeThrough);
+		SettlementTime memory time = _settlementTime(
+			source.universeId,
+			securityPool().capitalLedger(source.universeId)
+		);
+		(rawCash, ) = ledger.previewRedemptionWithFeeCutoff(
+			bookId,
+			source.questionId,
+			shares,
+			time.current,
+			time.feeThrough
+		);
 	}
 
 	struct SettlementTime {
@@ -255,7 +320,10 @@ contract SecurityPoolSettlement {
 
 	/// @dev Both projections and checkpoints use pool time for finality.
 	/// A stale price limits only the fee interval. Imports have no live price yet.
-	function _settlementTime(uint248 universeId, SecurityPoolCapitalLedger capital) private view returns (SettlementTime memory time) {
+	function _settlementTime(
+		uint248 universeId,
+		SecurityPoolCapitalLedger capital
+	) private view returns (SettlementTime memory time) {
 		ISecurityPoolForkCoordinator clock = _clock();
 		time.current = clock.securityPoolTime(universeId);
 		time.feeThrough = time.current;
@@ -263,7 +331,9 @@ contract SecurityPoolSettlement {
 		uint48 effective = capital.effectiveTime();
 		uint48 expiry = capital.priceValidUntil();
 		time.expired = expiry < effective;
-		time.feeThrough = uint48(Math.min(time.current, clock.securityPoolTimeForNative(universeId, time.expired ? expiry : effective)));
+		time.feeThrough = uint48(
+			Math.min(time.current, clock.securityPoolTimeForNative(universeId, time.expired ? expiry : effective))
+		);
 	}
 
 	// Question checkpoints and reporting
@@ -273,12 +343,24 @@ contract SecurityPoolSettlement {
 		uint248 universeId = _registeredLedger();
 		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(universeId);
 		_checkpointCapital(universeId, capital);
-		Snapshot memory snapshot = _refreshQuestionSettlement(msg.sender, universeId, capital, _clock().securityPoolTime(universeId), action);
+		Snapshot memory snapshot = _refreshQuestionSettlement(
+			msg.sender,
+			universeId,
+			capital,
+			_clock().securityPoolTime(universeId),
+			action
+		);
 		return snapshot.question;
 	}
 
 	/// @dev Callers checkpoint capital first; complete-set mints reuse their clock within the same transaction.
-	function _refreshQuestionSettlement(address questionLedger, uint248 universeId, SecurityPoolCapitalLedger capital, uint48 timestamp, StreamAction action) private returns (Snapshot memory snapshot) {
+	function _refreshQuestionSettlement(
+		address questionLedger,
+		uint248 universeId,
+		SecurityPoolCapitalLedger capital,
+		uint48 timestamp,
+		StreamAction action
+	) private returns (Snapshot memory snapshot) {
 		if (
 			action == StreamAction.Checkpoint ||
 			capital.zoltar().getForkTime(universeId) != 0 ||
@@ -292,13 +374,21 @@ contract SecurityPoolSettlement {
 		capital.applySettlement(snapshot.capital.earnedFees, snapshot.capital.activeCash);
 	}
 
-	function _checkpointQuestion(address questionLedger, uint48 timestamp) internal custodyLock returns (Snapshot memory snapshot) {
+	function _checkpointQuestion(
+		address questionLedger,
+		uint48 timestamp
+	) internal custodyLock returns (Snapshot memory snapshot) {
 		(QuestionSource memory source, uint64 bookId) = _question(questionLedger);
 		ledger.finalizeQuestion(bookId, source.questionId, timestamp);
 		return _collectQuestionSnapshot(source, bookId);
 	}
 
-	function _replaceFeeStream(address questionLedger, uint128 unitsPerSecond, uint48 end, uint48 timestamp) internal custodyLock returns (Snapshot memory snapshot) {
+	function _replaceFeeStream(
+		address questionLedger,
+		uint128 unitsPerSecond,
+		uint48 end,
+		uint48 timestamp
+	) internal custodyLock returns (Snapshot memory snapshot) {
 		(QuestionSource memory source, uint64 bookId) = _question(questionLedger);
 		ledger.replaceFeeStream(bookId, source.questionId, unitsPerSecond, end, timestamp);
 		return _collectQuestionSnapshot(source, bookId);
@@ -325,7 +415,12 @@ contract SecurityPoolSettlement {
 		uint248 universeId = pool.universeId();
 		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(universeId);
 		_checkpointCapital(universeId, capital);
-		(Snapshot memory snapshot, uint256 resolutionFee) = _scheduleFinality(address(pool), finalAfter, _clock().securityPoolTime(universeId), securityPool().annualFeeBps() * securityPool().resolutionFeePeriod());
+		(Snapshot memory snapshot, uint256 resolutionFee) = _scheduleFinality(
+			address(pool),
+			finalAfter,
+			_clock().securityPoolTime(universeId),
+			securityPool().annualFeeBps() * securityPool().resolutionFeePeriod()
+		);
 		uint256 holdingFees = snapshot.capital.earnedFees - resolutionFee;
 		capital.applySettlement(holdingFees, snapshot.capital.activeCash);
 		if (resolutionFee == 0) return;
@@ -337,7 +432,12 @@ contract SecurityPoolSettlement {
 	/// @dev Reporting may replace the deadline or cancel it with zero until the claim matures.
 	/// @return snapshot Its earned fees include `resolutionFeeCash`.
 	/// @param resolutionFeeNumerator The annual fee in basis points times the resolution-fee period in seconds.
-	function _scheduleFinality(address questionLedger, uint48 finalAfter, uint48 timestamp, uint256 resolutionFeeNumerator) internal custodyLock returns (Snapshot memory snapshot, uint256 resolutionFeeCash) {
+	function _scheduleFinality(
+		address questionLedger,
+		uint48 finalAfter,
+		uint48 timestamp,
+		uint256 resolutionFeeNumerator
+	) internal custodyLock returns (Snapshot memory snapshot, uint256 resolutionFeeCash) {
 		(QuestionSource memory source, uint64 bookId) = _question(questionLedger);
 		(SecurityPoolSettlementBook.WeightedQuestion memory state, ) = ledger.scaledQuestion(bookId, source.questionId);
 		ClaimUnits units = SecurityPoolFeePolicy.resolution(state.principalUnits, resolutionFeeNumerator);
@@ -369,7 +469,10 @@ contract SecurityPoolSettlement {
 		capital.checkpointFromSettlement(result);
 	}
 
-	function _checkpointBook(uint248 universeId, SecurityPoolCapitalLedger capital) private custodyLock returns (HoldingFeeCheckpoint memory result) {
+	function _checkpointBook(
+		uint248 universeId,
+		SecurityPoolCapitalLedger capital
+	) private custodyLock returns (HoldingFeeCheckpoint memory result) {
 		uint64 bookId = _bookId(universeId);
 		BookStatus memory previous = _bookStatus(bookId);
 		if (previous.isSealed) return result;
@@ -386,13 +489,24 @@ contract SecurityPoolSettlement {
 	/// @dev The security pool activates a fork child once it is ready; the universe's capital
 	/// ledger asks each time it accepts a price, which counts only once the universe is ready.
 	function activateFees(uint248 universeId) external {
-		require(msg.sender == address(securityPool()) || msg.sender == address(securityPool().capitalLedger(universeId)), 'Only security pool or universe capital');
+		require(
+			msg.sender == address(securityPool()) || msg.sender == address(securityPool().capitalLedger(universeId)),
+			'Only security pool or universe capital'
+		);
 		if (!_clock().isReady(universeId)) return;
-		(uint256 fees, uint256 demand) = _setFeeMode(universeId, true, _clock().securityPoolTime(universeId));
+		(uint256 fees, uint256 demand) = _setFeeMode({
+			universeId: universeId,
+			enabled: true,
+			poolTime: _clock().securityPoolTime(universeId)
+		});
 		securityPool().capitalLedger(universeId).applySettlement(fees, demand);
 	}
 
-	function _setFeeMode(uint248 universeId, bool enabled, uint48 poolTime) internal custodyLock returns (uint256 fees, uint256 demand) {
+	function _setFeeMode(
+		uint248 universeId,
+		bool enabled,
+		uint48 poolTime
+	) internal custodyLock returns (uint256 fees, uint256 demand) {
 		uint64 bookId = _bookId(universeId);
 		ledger.setFeeAccrualEnabled(bookId, enabled, poolTime);
 		(fees, demand, ) = _reserveCapitalFees(universeId, bookId);
@@ -405,9 +519,18 @@ contract SecurityPoolSettlement {
 	// Convert book fees into a debt to capital, then pay on demand.
 
 	/// @dev Reserve the aggregate fees once, then read the question at that checkpoint.
-	function _collectQuestionSnapshot(QuestionSource memory source, uint64 bookId) private returns (Snapshot memory snapshot) {
-		(snapshot.capital.earnedFees, snapshot.capital.activeCash, snapshot.question.poolTime) = _reserveCapitalFees(source.universeId, bookId);
-		(snapshot.question.outcomeSupplyAttoShares, snapshot.question.questionCash) = ledger.questionClaim(bookId, source.questionId);
+	function _collectQuestionSnapshot(
+		QuestionSource memory source,
+		uint64 bookId
+	) private returns (Snapshot memory snapshot) {
+		(snapshot.capital.earnedFees, snapshot.capital.activeCash, snapshot.question.poolTime) = _reserveCapitalFees(
+			source.universeId,
+			bookId
+		);
+		(snapshot.question.outcomeSupplyAttoShares, snapshot.question.questionCash) = ledger.questionClaim(
+			bookId,
+			source.questionId
+		);
 	}
 
 	function snapshotQuestion(address pool) external view returns (QuestionSnapshot memory snapshot) {
@@ -419,7 +542,10 @@ contract SecurityPoolSettlement {
 	/// @dev Only active cash counts as demand. Escrow becomes a separate debt to capital.
 	/// Record the debt under custodyLock. Cash stays here until capital
 	/// withdraws it. Only after unlocking may capital apply the result.
-	function _reserveCapitalFees(uint248 universeId, uint64 bookId) internal returns (uint256 fees, uint256 demand, uint48 poolTime) {
+	function _reserveCapitalFees(
+		uint248 universeId,
+		uint64 bookId
+	) internal returns (uint256 fees, uint256 demand, uint48 poolTime) {
 		BookStatus memory status = _bookStatus(bookId);
 		demand = status.activeCash;
 		fees = status.escrowedFees;
@@ -460,14 +586,21 @@ contract SecurityPoolSettlement {
 		uint48 timestamp = _bookStatus(bookId).poolTime;
 		// Protect already-final claims at the old exchange rate, then release
 		// their capital demand before the donation reprices the live basket.
-		if (ledger.freezeMatured(bookId, timestamp) != 0) _checkpointCapital(universeId, capital);
+		if (ledger.freezeMatured(bookId, timestamp) != 0) {
+			_checkpointCapital(universeId, capital);
+		}
 		rawCash = _repair(universeId, bookId, capital, maximumCash);
 		// The custody lock is released before capital synchronizes the repaired
 		// cash demand from the repaired book.
 		_checkpointCapital(universeId, capital);
 	}
 
-	function _repair(uint248 universeId, uint64 bookId, SecurityPoolCapitalLedger capital, uint256 maximumCash) private custodyLock returns (uint256 cash) {
+	function _repair(
+		uint248 universeId,
+		uint64 bookId,
+		SecurityPoolCapitalLedger capital,
+		uint256 maximumCash
+	) private custodyLock returns (uint256 cash) {
 		uint256 demand = _bookStatus(bookId).activeCash;
 		uint256 required = ledger.requiredCash(bookId);
 		require(required > demand, 'No settlement deficit');
@@ -487,7 +620,10 @@ contract SecurityPoolSettlement {
 	}
 
 	/// @dev Capital.freeze checkpoints every fee through the fork time before sealing, so none remain.
-	function sealUniverse(uint248 universeId, uint48 timestamp) external onlyForkAuthority custodyLock returns (uint256 rawCash, uint256 units) {
+	function sealUniverse(
+		uint248 universeId,
+		uint48 timestamp
+	) external onlyForkAuthority custodyLock returns (uint256 rawCash, uint256 units) {
 		uint64 bookId = _bookId(universeId);
 		ledger.sealForFork(bookId, timestamp);
 		// Collecting fees changes only the fee escrow, never the book's cash.
@@ -512,7 +648,9 @@ contract SecurityPoolSettlement {
 
 	/// @notice Fund the child book and optionally fix the triggering question.
 	/// A zero finalAfter leaves inherited questions unchanged.
-	function createChildUniverse(ChildSettlement calldata child) external onlyForkAuthority custodyLock returns (uint64 bookId) {
+	function createChildUniverse(
+		ChildSettlement calldata child
+	) external onlyForkAuthority custodyLock returns (uint64 bookId) {
 		UniverseSettlement storage destination = universes[child.childUniverseId];
 		require(destination.bookId == 0, 'Settlement universe registered');
 		UniverseSettlement storage source = universes[child.sourceUniverseId];
@@ -544,7 +682,8 @@ contract SecurityPoolSettlement {
 
 	// Decode the book's public tuple once for every settlement path.
 	function _bookStatus(uint64 bookId) private view returns (BookStatus memory status) {
-		(status.activeCash, , status.escrowedFees, status.poolTime, status.isSealed, status.feesEnabled) = ledger.totals(bookId);
+		(status.activeCash, , status.escrowedFees, status.poolTime, status.isSealed, status.feesEnabled) = ledger
+			.totals(bookId);
 	}
 
 	// Question identity and universe lookup

@@ -81,17 +81,24 @@ abstract contract SecurityPoolCommitmentTree {
 		}
 		uint256 parent = nodes[cursor].parent;
 		uint256 branch = ++lastNode;
-		if (_before(leaf, nodes[cursor])) _branch(branch, leafId, cursor);
-		else _branch(branch, cursor, leafId);
+		if (_before(leaf, nodes[cursor])) {
+			_branch(branch, leafId, cursor);
+		} else {
+			_branch(branch, cursor, leafId);
+		}
 		_attach(batch, parent, cursor, branch);
 		_repair(batch, parent);
 	}
 
 	function _attach(uint96 batch, uint256 parent, uint256 oldChild, uint256 newChild) private {
 		nodes[newChild].parent = parent;
-		if (parent == 0) roots[batch] = newChild;
-		else if (nodes[parent].left == oldChild) nodes[parent].left = newChild;
-		else nodes[parent].right = newChild;
+		if (parent == 0) {
+			roots[batch] = newChild;
+		} else if (nodes[parent].left == oldChild) {
+			nodes[parent].left = newChild;
+		} else {
+			nodes[parent].right = newChild;
+		}
 	}
 
 	/// @dev The caller pushes the leaf path before removing its membership.
@@ -123,12 +130,16 @@ abstract contract SecurityPoolCommitmentTree {
 		if (nodes[node.left].height > nodes[node.right].height + 1) {
 			uint256 left = node.left;
 			// Each child's parent is `id`, so the rotation keeps that parent.
-			if (nodes[nodes[left].right].height > nodes[nodes[left].left].height) node.left = _rotateLeft(left);
+			if (nodes[nodes[left].right].height > nodes[nodes[left].left].height) {
+				node.left = _rotateLeft(left);
+			}
 			return _rotateRight(id);
 		}
 		if (nodes[node.right].height > nodes[node.left].height + 1) {
 			uint256 right = node.right;
-			if (nodes[nodes[right].left].height > nodes[nodes[right].right].height) node.right = _rotateRight(right);
+			if (nodes[nodes[right].left].height > nodes[nodes[right].right].height) {
+				node.right = _rotateRight(right);
+			}
 			return _rotateLeft(id);
 		}
 		return id;
@@ -168,8 +179,9 @@ abstract contract SecurityPoolCommitmentTree {
 			if (retained && node.retainedCommitment == 0) return amount;
 			if (node.price >= price) return amount + (retained ? node.retainedCommitment : node.commitment);
 			if (node.maximumPrice < price) return amount;
-			if (nodes[node.right].price < price) cursor = node.right;
-			else {
+			if (nodes[node.right].price < price) {
+				cursor = node.right;
+			} else {
 				amount += retained ? nodes[node.right].retainedCommitment : nodes[node.right].commitment;
 				cursor = node.left;
 			}
@@ -186,8 +198,9 @@ abstract contract SecurityPoolCommitmentTree {
 				return;
 			}
 			if (node.maximumPrice < price) return;
-			if (nodes[node.right].price < price) cursor = node.right;
-			else {
+			if (nodes[node.right].price < price) {
+				cursor = node.right;
+			} else {
 				nodes[node.right].healthEpoch = epoch;
 				cursor = node.left;
 			}
@@ -201,8 +214,9 @@ abstract contract SecurityPoolCommitmentTree {
 				_addFees(node, fees);
 				return;
 			}
-			if (nodes[node.right].price < price) cursor = node.right;
-			else {
+			if (nodes[node.right].price < price) {
+				cursor = node.right;
+			} else {
 				Node storage right = nodes[node.right];
 				uint256 rightFees = Math.mulDiv(fees, right.commitment, eligible);
 				_addFees(right, rightFees);
@@ -222,8 +236,12 @@ abstract contract SecurityPoolCommitmentTree {
 		Node storage left = nodes[node.left];
 		Node storage right = nodes[node.right];
 		if (node.healthEpoch != 0) {
-			if (left.healthEpoch < node.healthEpoch) left.healthEpoch = node.healthEpoch;
-			if (right.healthEpoch < node.healthEpoch) right.healthEpoch = node.healthEpoch;
+			if (left.healthEpoch < node.healthEpoch) {
+				left.healthEpoch = node.healthEpoch;
+			}
+			if (right.healthEpoch < node.healthEpoch) {
+				right.healthEpoch = node.healthEpoch;
+			}
 			node.healthEpoch = 0;
 		}
 		if (node.collateralFees != 0) {
@@ -245,7 +263,9 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 cursor = positions[id].node;
 		while (cursor != 0) {
 			Node storage node = nodes[cursor];
-			if (epoch < node.healthEpoch) epoch = node.healthEpoch;
+			if (epoch < node.healthEpoch) {
+				epoch = node.healthEpoch;
+			}
 			cursor = node.parent;
 		}
 	}
@@ -275,7 +295,9 @@ abstract contract SecurityPoolCommitmentTree {
 		while (true) {
 			Node storage node = nodes[cursor];
 			collateralFees += node.collateralFees;
-			if (depth == 0) break;
+			if (depth == 0) {
+				break;
+			}
 			uint256 child = path[--depth];
 			uint256 leftFees = Math.mulDiv(collateralFees, nodes[node.left].commitment, node.commitment);
 			collateralFees = child == node.left ? leftFees : collateralFees - leftFees;

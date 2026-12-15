@@ -23,7 +23,14 @@ contract SharedPoolReportCallback {
 		openOracle = _openOracle;
 	}
 
-	function openOracleCallback(uint256 reportId, uint256 amount1, uint256 amount2, uint256, address, address) external {
+	function openOracleCallback(
+		uint256 reportId,
+		uint256 amount1,
+		uint256 amount2,
+		uint256,
+		address,
+		address
+	) external {
 		uint256 entryGas = gasleft();
 		require(msg.sender == address(openOracle), 'Callback not from OpenOracle');
 		(, , , , , , , , , , , , , , , , , uint32 callbackGasLimit, , ) = openOracle.storedGame(reportId);

@@ -5,13 +5,7 @@ import { CheckedCast } from '../../../CheckedCast.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { SecurityPoolCommitmentTree } from './SecurityPoolCommitmentTree.sol';
 import { SecurityPoolCapitalModule } from '../capital/SecurityPoolCapitalModule.sol';
-import {
-	repBackedAmount,
-	requiredRepOf,
-	curableCommitment,
-	quoteTakeover,
-	TakeoverTerms
-} from '../capital/SecurityPoolCapitalMath.sol';
+import { SecurityPoolCapitalMath as CapitalMath } from '../capital/SecurityPoolCapitalMath.sol';
 
 /// @notice Security pool-owned collateral, commitment, fee and retirement accounting.
 /// @dev The controller settles time and prices before mutations and owns token
@@ -123,10 +117,21 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		importsOpen = true;
 	}
 
-	function importPosition(address owner, uint256 rep, uint256 commitment, uint256 maxHealthyPrice, uint96 batch, uint256 remainingCommitment, uint64 order) external onlyCapitalLedger returns (uint96) {
+	function importPosition(
+		address owner,
+		uint256 rep,
+		uint256 commitment,
+		uint256 maxHealthyPrice,
+		uint96 batch,
+		uint256 remainingCommitment,
+		uint64 order
+	) external onlyCapitalLedger returns (uint96) {
 		require(importsOpen, 'Commitment imports are sealed');
 		require(batch == ACTIVE_BATCH || batch == currentBatch || batch == nextBatch, 'Unknown imported cohort');
-		require(remainingCommitment < commitment && (batch != ACTIVE_BATCH || remainingCommitment == 0), 'Invalid imported retirement target');
+		require(
+			remainingCommitment < commitment && (batch != ACTIVE_BATCH || remainingCommitment == 0),
+			'Invalid imported retirement target'
+		);
 		return _create(owner, batch, rep, commitment, maxHealthyPrice, remainingCommitment, order);
 	}
 
@@ -137,23 +142,36 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @dev New commitments always start active. The controller limits the live
 	/// slots per owner and checks collateral and desired health.
-	function create(address owner, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) external onlyCapitalLedger operational returns (uint96) {
+	function create(
+		address owner,
+		uint256 rep,
+		uint256 commitment,
+		uint256 maxHealthyPrice
+	) external onlyCapitalLedger operational returns (uint96) {
 		return _create(owner, ACTIVE_BATCH, rep, commitment, maxHealthyPrice, 0, 0);
 	}
 
 	/// @dev A closed retirement cohort may shrink or gain collateral, never gain commitment, preserving retirement priority.
-	function replace(uint96 id, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) public onlyCapitalLedger operational {
+	function replace(
+		uint96 id,
+		uint256 rep,
+		uint256 commitment,
+		uint256 maxHealthyPrice
+	) public onlyCapitalLedger operational {
 		_touch(id);
 		Position storage position = positions[id];
 		Node storage leaf = nodes[position.node];
 		require(!leaf.retired && leaf.commitment != 0, 'Position is not live');
-		if (position.batch == currentBatch && currentBatch != 0)
+		if (position.batch == currentBatch && currentBatch != 0) {
 			require(commitment <= leaf.commitment, 'Closed retirement commitment cannot increase');
+		}
 		_detach(position.batch, position.node);
 		leaf.rep = rep;
 		leaf.commitment = commitment;
 		leaf.price = maxHealthyPrice;
-		if (commitment == 0) require(rep == 0, 'Uncommitted REP must leave index');
+		if (commitment == 0) {
+			require(rep == 0, 'Uncommitted REP must leave index');
+		}
 		_reinsert(position);
 	}
 
@@ -161,18 +179,31 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// in precisely the source cohort; its insertion is balanced by source removal.
 	/// Each position uses its supplied post-split health price. The receiver can inherit
 	/// the portion of the target above the source's new commitment, subject to the minimum.
-	function split(uint96 id, address receiver, uint256 rep, uint256 commitment, uint256 remainingMaxPrice, uint256 receiverMaxPrice, uint256 minimumCommitment) external onlyCapitalLedger operational returns (uint96 receiverId) {
+	function split(
+		uint96 id,
+		address receiver,
+		uint256 rep,
+		uint256 commitment,
+		uint256 remainingMaxPrice,
+		uint256 receiverMaxPrice,
+		uint256 minimumCommitment
+	) external onlyCapitalLedger operational returns (uint96 receiverId) {
 		_touch(id);
 		Position storage source = positions[id];
 		Node storage leaf = nodes[source.node];
-		require(!leaf.retired && commitment != 0 && commitment <= leaf.commitment && rep <= leaf.rep, 'Invalid commitment transfer');
+		require(
+			!leaf.retired && commitment != 0 && commitment <= leaf.commitment && rep <= leaf.rep,
+			'Invalid commitment transfer'
+		);
 		require(commitment != leaf.commitment || rep == leaf.rep, 'Residual REP has no commitment');
 		uint96 batch = source.batch;
 		_detach(source.batch, source.node);
 		_debitSource(leaf, rep, commitment, remainingMaxPrice);
 		uint256 receiverTarget = _takeExcessTarget(leaf);
 		// A residual target below the economic minimum becomes a full exit (#1563).
-		if (receiverTarget < minimumCommitment) receiverTarget = 0;
+		if (receiverTarget < minimumCommitment) {
+			receiverTarget = 0;
+		}
 		_reinsert(source);
 		receiverId = _create(receiver, batch, rep, commitment, receiverMaxPrice, receiverTarget, 0);
 	}
@@ -182,16 +213,33 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// permissionless bid claims must not create immediately vested takeovers of previously healthy principal.
 	/// If merged lots make a healthy receiver distressed, its auction starts at the merge; the controller clears healthy merges only at a fresh price.
 	/// A queued receiver retains its requested reduction, excluding the added commitment.
-	function moveRepairAuctionShare(uint96 id, address owner, uint96 receiverId, uint256 rep, uint256 commitment, uint256 receiverMaxPrice) external onlyCapitalLedger operational returns (uint96) {
+	function moveRepairAuctionShare(
+		uint96 id,
+		address owner,
+		uint96 receiverId,
+		uint256 rep,
+		uint256 commitment,
+		uint256 receiverMaxPrice
+	) external onlyCapitalLedger operational returns (uint96) {
 		require(id != receiverId, 'Same commitment position');
 		// Touch first: the latest healthy observation may exist only on an
 		// ancestor. Mutation epochs are independent and must also survive.
 		_touch(id);
 		Position storage source = positions[id];
 		Node storage from = nodes[source.node];
-		require(source.batch == ACTIVE_BATCH && !from.retired && from.commitment != 0, 'Auction position is not active');
-		require(rep != 0 && rep <= from.rep && commitment != 0 && commitment <= from.commitment, 'Invalid auction commitment split');
-		require(Math.mulDiv(from.rep, commitment, from.commitment) == rep && mulmod(from.rep, commitment, from.commitment) == 0, 'Auction split must be proportional');
+		require(
+			source.batch == ACTIVE_BATCH && !from.retired && from.commitment != 0,
+			'Auction position is not active'
+		);
+		require(
+			rep != 0 && rep <= from.rep && commitment != 0 && commitment <= from.commitment,
+			'Invalid auction commitment split'
+		);
+		require(
+			Math.mulDiv(from.rep, commitment, from.commitment) == rep &&
+				mulmod(from.rep, commitment, from.commitment) == 0,
+			'Auction split must be proportional'
+		);
 		(uint64 observed, uint64 mutation) = (from.healthEpoch, source.healthyMutationEpoch);
 		_detach(ACTIVE_BATCH, source.node);
 		from.rep -= rep;
@@ -212,7 +260,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @dev A merge keeps the receiver's history, independent of the cohort.
 	/// A queued receiver keeps the same reduction by retaining all new lots.
-	function _mergeAuctionShare(uint96 receiverId, uint256 rep, uint256 commitment, uint256 receiverMaxPrice) private returns (uint64 lastHealthy) {
+	function _mergeAuctionShare(
+		uint96 receiverId,
+		uint256 rep,
+		uint256 commitment,
+		uint256 receiverMaxPrice
+	) private returns (uint64 lastHealthy) {
 		_touch(receiverId);
 		Position storage receiver = positions[receiverId];
 		Node storage to = nodes[receiver.node];
@@ -222,7 +275,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		to.rep += rep;
 		to.commitment += commitment;
 		to.price = receiverMaxPrice;
-		if (receiver.batch != ACTIVE_BATCH) to.retainedCommitment += commitment;
+		if (receiver.batch != ACTIVE_BATCH) {
+			to.retainedCommitment += commitment;
+		}
 		_reinsert(receiver);
 	}
 
@@ -230,7 +285,15 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// priority for the source. Both old fee entitlements stay with their respective
 	/// owners. The positions use post-transfer health prices. A queued receiver can
 	/// inherit the portion of the target above the source's new commitment.
-	function transferTo(uint96 sourceId, uint96 receiverId, uint256 rep, uint256 commitment, uint256 sourceMaxPrice, uint256 receiverMaxPrice, uint256 minimumCommitment) external onlyCapitalLedger operational {
+	function transferTo(
+		uint96 sourceId,
+		uint96 receiverId,
+		uint256 rep,
+		uint256 commitment,
+		uint256 sourceMaxPrice,
+		uint256 receiverMaxPrice,
+		uint256 minimumCommitment
+	) external onlyCapitalLedger operational {
 		require(sourceId != receiverId, 'Same commitment position');
 		_touch(sourceId);
 		_touch(receiverId);
@@ -244,15 +307,18 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		require(commitment != from.commitment || rep == from.rep, 'Residual REP has no commitment');
 		_detach(source.batch, source.node);
 		_detach(receiver.batch, receiver.node);
-		if (receiver.batch != ACTIVE_BATCH) _requeueRetirement(receiverId);
+		if (receiver.batch != ACTIVE_BATCH) {
+			_requeueRetirement(receiverId);
+		}
 		_debitSource(from, rep, commitment, sourceMaxPrice);
 		to.rep += rep;
 		to.commitment += commitment;
 		to.price = receiverMaxPrice;
 		uint256 inheritedTarget = _takeExcessTarget(from);
 		// Never leave the receiver a residual target below the economic minimum (#1563).
-		if (receiver.batch != ACTIVE_BATCH && to.retainedCommitment + inheritedTarget >= minimumCommitment)
+		if (receiver.batch != ACTIVE_BATCH && to.retainedCommitment + inheritedTarget >= minimumCommitment) {
 			to.retainedCommitment += inheritedTarget;
+		}
 		_reinsert(source);
 		_reinsert(receiver);
 	}
@@ -355,24 +421,61 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// leaving entirely, whose rest is queued for retirement whatever its size.
 	/// An owner's own reduction (`ownerExit` or a nonzero target) whose deficit is
 	/// below the minimum cuts nothing and queues instead; only a takeover cures it.
-	function cure(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) public onlyCapitalLedger operational returns (Cure memory result) {
-		return _cure(id, price, multiplier, minimumCommitment, demand, target, ownerExit, true);
+	function cure(
+		uint96 id,
+		uint256 price,
+		uint256 multiplier,
+		uint256 minimumCommitment,
+		uint256 demand,
+		uint256 target,
+		bool ownerExit
+	) public onlyCapitalLedger operational returns (Cure memory result) {
+		return
+			_cure({
+				id: id,
+				price: price,
+				multiplier: multiplier,
+				minimumCommitment: minimumCommitment,
+				demand: demand,
+				target: target,
+				ownerExit: ownerExit,
+				priceValid: true
+			});
 	}
 
 	// Owner cures require a fresh price at the ledger. Takeovers may use an expired
 	// price to reduce commitment, but cannot certify a recovery from that price.
-	function _cure(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit, bool priceValid) private returns (Cure memory result) {
+	function _cure(
+		uint96 id,
+		uint256 price,
+		uint256 multiplier,
+		uint256 minimumCommitment,
+		uint256 demand,
+		uint256 target,
+		bool ownerExit,
+		bool priceValid
+	) private returns (Cure memory result) {
 		Account memory account = accountOf(id);
 		require(account.owner != address(0) && account.commitment > target, 'Position is not live');
-		uint256 supported = repBackedAmount(account.rep, multiplier, price);
+		uint256 supported = CapitalMath.repBackedAmount(account.rep, multiplier, price);
 		result.owner = account.owner;
 		if (supported >= account.commitment) {
-			if (priceValid) positions[id].healthyMutationEpoch = healthObservationEpoch;
+			if (priceValid) {
+				positions[id].healthyMutationEpoch = healthObservationEpoch;
+			}
 			return result;
 		}
 		(, uint256 totalCommitment) = totals();
 		uint256 spare = totalCommitment > demand ? totalCommitment - demand : 0;
-		uint256 removed = curableCommitment(account.commitment, account.rep, supported, target, minimumCommitment, spare, ownerExit);
+		uint256 removed = CapitalMath.curableCommitment(
+			account.commitment,
+			account.rep,
+			supported,
+			target,
+			minimumCommitment,
+			spare,
+			ownerExit
+		);
 		uint256 remaining = account.commitment - removed;
 		result.removed = removed;
 		if (removed != 0) {
@@ -380,16 +483,29 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 				replace(id, 0, 0, 0);
 				result.freedRep = account.rep;
 			} else {
-				replace(id, account.rep, remaining, repBackedAmount(account.rep, multiplier, remaining));
+				replace(id, account.rep, remaining, CapitalMath.repBackedAmount(account.rep, multiplier, remaining));
 			}
 		}
-		if (priceValid && remaining <= supported) positions[id].healthyMutationEpoch = healthObservationEpoch;
+		if (priceValid && remaining <= supported) {
+			positions[id].healthyMutationEpoch = healthObservationEpoch;
+		}
 	}
 
 	/// @notice Cure at the conservative price, then quote a repair funded by the takeover reward.
 	/// The pre-cure observation retains liquidation auction age even if a spare-limited cure
 	/// temporarily brings the source between the liquidation and repair prices.
-	function takeover(uint96 id, uint96 cohort, address receiver, uint256 requested, uint256 minimumCommitment, uint256 demand, uint256 price, uint256 repairPrice, uint256 multiplier, bool priceValid)
+	function takeover(
+		uint96 id,
+		uint96 cohort,
+		address receiver,
+		uint256 requested,
+		uint256 minimumCommitment,
+		uint256 demand,
+		uint256 price,
+		uint256 repairPrice,
+		uint256 multiplier,
+		bool priceValid
+	)
 		external
 		onlyCapitalLedger
 		operational
@@ -406,7 +522,16 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			require(requested > 0 && requested <= leaf.commitment, 'Invalid takeover commitment');
 		}
 		require(id != cohort, 'Claim an individual repair auction bid');
-		cured = _cure(id, repairPrice, multiplier, minimumCommitment, demand, 0, false, priceValid);
+		cured = _cure({
+			id: id,
+			price: repairPrice,
+			multiplier: multiplier,
+			minimumCommitment: minimumCommitment,
+			demand: demand,
+			target: 0,
+			ownerExit: false,
+			priceValid: priceValid
+		});
 		source = accountOf(id);
 		// Minimum-size commitments can be replaced: REP not paid as a takeover reward returns to
 		// the source owner's free principal rather than transferred to the receiver.
@@ -414,15 +539,30 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		if (cured.removed != 0 && (source.commitment == 0 || source.maxHealthyPrice >= repairPrice))
 			return (cured, source, 0, 0, 0);
 		uint256 availableTakeoverReward = _unpaidPenalty(source.rep, penaltyPaid, elapsed);
-		TakeoverTerms memory terms = TakeoverTerms({minimumCommitment: minimumCommitment, multiplier: multiplier, liquidationPrice: price, repairPrice: repairPrice});
-		(commitment, takeoverReward, debit) = quoteTakeover(source.rep, source.commitment, requested, availableTakeoverReward, terms);
+		CapitalMath.TakeoverTerms memory terms = CapitalMath.TakeoverTerms({
+			minimumCommitment: minimumCommitment,
+			multiplierBps: multiplier,
+			liquidationPrice: price,
+			repairPrice: repairPrice
+		});
+		(commitment, takeoverReward, debit) = CapitalMath.quoteTakeover(
+			source.rep,
+			source.commitment,
+			requested,
+			availableTakeoverReward,
+			terms
+		);
 		_recordPenalty(id, observation, penaltyPaid + takeoverReward);
 	}
 
 	/// @dev Restore earlier payouts to the penalty basis before applying elapsed
 	/// time. Repeated takeovers can collect only the unpaid part of that total.
 	function _unpaidPenalty(uint256 remainingRep, uint256 paid, uint256 elapsed) private pure returns (uint256) {
-		uint256 vested = Math.mulDiv(remainingRep + paid, Math.min(elapsed, LIQUIDATION_AUCTION_DURATION), LIQUIDATION_AUCTION_DURATION);
+		uint256 vested = Math.mulDiv(
+			remainingRep + paid,
+			Math.min(elapsed, LIQUIDATION_AUCTION_DURATION),
+			LIQUIDATION_AUCTION_DURATION
+		);
 		return vested > paid ? vested - paid : 0;
 	}
 
@@ -434,8 +574,13 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @param multiplier Security multiplier in basis points.
 	/// @param health Target health factor in basis points; 10,000 is 100%.
 	/// @dev Each conversion rounds up separately to avoid understating required backing.
-	function requiredRep(uint256 commitment, uint256 price, uint256 multiplier, uint256 health) external pure returns (uint256) {
-		return requiredRepOf(commitment, price, multiplier, health);
+	function requiredRep(
+		uint256 commitment,
+		uint256 price,
+		uint256 multiplier,
+		uint256 health
+	) external pure returns (uint256) {
+		return CapitalMath.requiredRepOf(commitment, price, multiplier, health);
 	}
 
 	/// @notice Existing demand and fee allocation count all healthy commitment until exit.
@@ -468,7 +613,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		for (uint256 i; i < 3; i++) {
 			uint256 root = batchRoots[i];
 			uint256 eligible = _eligibleAmount(root, acceptedPrice, FULL_COMMITMENT);
-			if (eligible == 0) continue;
+			if (eligible == 0) {
+				continue;
+			}
 			uint256 batchFees = Math.mulDiv(remainingFees, eligible, remainingCommitment);
 			_credit(root, acceptedPrice, eligible, batchFees);
 			remainingCommitment -= eligible;
@@ -478,7 +625,10 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @notice Unhealthy commitment remains in the earnings denominator. The
 	/// controller handles the unassigned funds without scanning their owners.
-	function creditProportionalFees(uint256 acceptedPrice, uint256 ethAmount) external onlyCapitalLedger returns (uint256 unassignedEth) {
+	function creditProportionalFees(
+		uint256 acceptedPrice,
+		uint256 ethAmount
+	) external onlyCapitalLedger returns (uint256 unassignedEth) {
 		(, uint256 total) = totals();
 		uint256 eligible = acceptedPrice == 0 ? 0 : eligibleCommitment(acceptedPrice);
 		uint256 assignedFees = total == 0 ? 0 : Math.mulDiv(ethAmount, eligible, total);
@@ -491,13 +641,22 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	// Retirement requests and service
 
-	function requestRetirement(uint96 id, uint256 remainingCommitment, uint256 minimumCommitment) external onlyCapitalLedger operational {
+	function requestRetirement(
+		uint96 id,
+		uint256 remainingCommitment,
+		uint256 minimumCommitment
+	) external onlyCapitalLedger operational {
 		_touch(id);
 		Position storage position = positions[id];
 		Node storage leaf = nodes[position.node];
 		require(position.batch == ACTIVE_BATCH && leaf.commitment != 0, 'Position is not active');
 		require(remainingCommitment < leaf.commitment, 'Retirement must reduce commitment');
-		require(remainingCommitment == 0 || (remainingCommitment >= minimumCommitment && leaf.commitment - remainingCommitment >= minimumCommitment), 'Retirement below economic minimum');
+		require(
+			remainingCommitment == 0 ||
+				(remainingCommitment >= minimumCommitment &&
+					leaf.commitment - remainingCommitment >= minimumCommitment),
+			'Retirement below economic minimum'
+		);
 		_detach(ACTIVE_BATCH, position.node);
 		position.batch = nextBatch;
 		_assignRetirementOrder(id);
@@ -512,7 +671,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// provided their queued reductions remain fully reserved. Targeted
 	/// service is all-or-nothing: partial rekeying could otherwise jump the same
 	/// earlier requests on a subsequent call without adding any collateral.
-	function retire(uint256 acceptedPrice, uint256 demand, uint96 id) external onlyCapitalLedger operational returns (Retirement memory result) {
+	function retire(
+		uint256 acceptedPrice,
+		uint256 demand,
+		uint96 id
+	) external onlyCapitalLedger operational returns (Retirement memory result) {
 		RetirementPreview memory preview = previewRetirement(id, acceptedPrice, demand);
 		if (preview.status == RetirementStatus.NotRetiring) return result;
 		_touch(id);
@@ -541,13 +704,21 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// freshness and ledger freeze/import authorization remain its responsibility.
 	/// Requested amounts are populated even when readiness is blocked. A served
 	/// retirement is read from the position's own leaf without mutating claims.
-	function previewRetirement(uint96 id, uint256 acceptedPrice, uint256 demand) public view returns (RetirementPreview memory result) {
+	function previewRetirement(
+		uint96 id,
+		uint256 acceptedPrice,
+		uint256 demand
+	) public view returns (RetirementPreview memory result) {
 		result.effectiveCurrentBatch = currentBatch;
-		if (_currentRoot() == 0) result.effectiveCurrentBatch = roots[nextBatch] == 0 ? 0 : nextBatch;
+		if (_currentRoot() == 0) {
+			result.effectiveCurrentBatch = roots[nextBatch] == 0 ? 0 : nextBatch;
+		}
 		Account memory account = accountOf(id);
 		if (account.batch == ACTIVE_BATCH || account.commitment == 0) return result;
 		result.commitmentReduction = account.commitment - account.remainingCommitment;
-		if (account.remainingCommitment == 0) result.releasedRep = account.rep;
+		if (account.remainingCommitment == 0) {
+			result.releasedRep = account.rep;
+		}
 		result.healthyCommitment = eligibleCommitment(acceptedPrice);
 		result.spareCommitment = result.healthyCommitment > demand ? result.healthyCommitment - demand : 0;
 		result.queuedAheadCommitment = _queuedAhead(id);
@@ -556,7 +727,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @dev Earlier requests reserve spare first. Removing unhealthy commitment
 	/// costs no healthy capacity, but still respects that queue.
-	function _retirementStatus(RetirementPreview memory preview, uint256 demand, bool healthy) private view returns (RetirementStatus) {
+	function _retirementStatus(
+		RetirementPreview memory preview,
+		uint256 demand,
+		bool healthy
+	) private view returns (RetirementStatus) {
 		if (importsOpen) return RetirementStatus.ImportsOpen;
 		if (preview.healthyCommitment < demand) return RetirementStatus.DemandExceedsHealthy;
 		if (preview.spareCommitment < preview.queuedAheadCommitment) return RetirementStatus.EarlierRequests;
@@ -584,10 +759,13 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @dev Imports preserve the source order. Fresh requests follow every
 	/// imported order, even when imports arrive out of sequence.
 	function _registerRetirement(uint96 id, uint64 order, uint256 reduction) private {
-		if (order == 0) _assignRetirementOrder(id);
-		else {
+		if (order == 0) {
+			_assignRetirementOrder(id);
+		} else {
 			retirementOrder[id] = order;
-			if (lastRetirementOrder < order) lastRetirementOrder = order;
+			if (lastRetirementOrder < order) {
+				lastRetirementOrder = order;
+			}
 		}
 		_syncReservation(id, reduction);
 	}
@@ -626,8 +804,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		require(cursor != 0, 'Retirement order missing');
 		reservedReduction[id] = newReduction;
 		while (cursor <= RETIREMENT_TREE_ROOT) {
-			if (newReduction > previousReduction) reservedByOrderTree[cursor] += newReduction - previousReduction;
-			else reservedByOrderTree[cursor] -= previousReduction - newReduction;
+			if (newReduction > previousReduction) {
+				reservedByOrderTree[cursor] += newReduction - previousReduction;
+			} else {
+				reservedByOrderTree[cursor] -= previousReduction - newReduction;
+			}
 			cursor += cursor & (~cursor + 1);
 		}
 	}
@@ -636,7 +817,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @dev Also returns the live commitment after settling lazy retirement, so the
 	/// caller can tell a retired position apart without a second fee preview.
-	function claim(uint96 id) external onlyCapitalLedger operational returns (uint256 releasedRep, uint256 ethFees, uint256 commitment) {
+	function claim(
+		uint96 id
+	) external onlyCapitalLedger operational returns (uint256 releasedRep, uint256 ethFees, uint256 commitment) {
 		_touch(id);
 		Position storage position = positions[id];
 		Node storage leaf = nodes[position.node];
@@ -646,7 +829,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 		ethFees = leaf.collateralFees;
 		leaf.collateralFees = 0;
-		if (!leaf.retired) commitment = leaf.commitment;
+		if (!leaf.retired) {
+			commitment = leaf.commitment;
+		}
 	}
 
 	function accountOf(uint96 id) public view returns (Account memory account) {
@@ -660,7 +845,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		(bool retired, uint256 collateralFees) = _preview(position.node);
 		account.ethFees = collateralFees;
 		if (retired) {
-			if (!position.retiredRepClaimed) account.releasedRep = leaf.rep;
+			if (!position.retiredRepClaimed) {
+				account.releasedRep = leaf.rep;
+			}
 		} else {
 			account.rep = leaf.rep;
 			account.commitment = leaf.commitment;
@@ -669,15 +856,45 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @dev A retiring position takes `order` when it is nonzero, which keeps an imported
 	/// position's place in the retirement queue, and the next order otherwise.
-	function _create(address owner, uint96 batch, uint256 rep, uint256 commitment, uint256 price, uint256 remainingCommitment, uint64 order) private returns (uint96 id) {
+	function _create(
+		address owner,
+		uint96 batch,
+		uint256 rep,
+		uint256 commitment,
+		uint256 price,
+		uint256 remainingCommitment,
+		uint64 order
+	) private returns (uint96 id) {
 		require(owner != address(0) && commitment != 0, 'Invalid commitment position');
 		require(lastPositionId != type(uint96).max, 'Commitment IDs exhausted');
 		id = ++lastPositionId;
 		uint256 node = ++lastNode;
-		nodes[node] = Node({parent: 0, left: 0, right: 0, rep: rep, commitment: commitment, collateralFees: 0, price: price, maximumPrice: price, positionId: id, height: 0, retired: false, healthEpoch: 0, retainedCommitment: remainingCommitment});
-		positions[id] = Position({owner: owner, batch: batch, node: node, retiredRepClaimed: false, healthyMutationEpoch: healthObservationEpoch});
+		nodes[node] = Node({
+			parent: 0,
+			left: 0,
+			right: 0,
+			rep: rep,
+			commitment: commitment,
+			collateralFees: 0,
+			price: price,
+			maximumPrice: price,
+			positionId: id,
+			height: 0,
+			retired: false,
+			healthEpoch: 0,
+			retainedCommitment: remainingCommitment
+		});
+		positions[id] = Position({
+			owner: owner,
+			batch: batch,
+			node: node,
+			retiredRepClaimed: false,
+			healthyMutationEpoch: healthObservationEpoch
+		});
 		_insert(batch, node);
-		if (batch != ACTIVE_BATCH) _registerRetirement(id, order, commitment - remainingCommitment);
+		if (batch != ACTIVE_BATCH) {
+			_registerRetirement(id, order, commitment - remainingCommitment);
+		}
 	}
 
 	/// @dev Split and merge both debit a detached source at its post-transfer price.
@@ -707,7 +924,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			leaf.retainedCommitment = 0;
 			position.batch = ACTIVE_BATCH;
 		}
-		if (leaf.commitment != 0) _insert(position.batch, position.node);
-		_syncReservation(leaf.positionId, position.batch == ACTIVE_BATCH || leaf.commitment == 0 ? 0 : leaf.commitment - leaf.retainedCommitment);
+		if (leaf.commitment != 0) {
+			_insert(position.batch, position.node);
+		}
+		_syncReservation(
+			leaf.positionId,
+			position.batch == ACTIVE_BATCH || leaf.commitment == 0 ? 0 : leaf.commitment - leaf.retainedCommitment
+		);
 	}
 }

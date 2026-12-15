@@ -53,16 +53,20 @@ library SecurityPoolPersistentMap {
 		while (root != 0) {
 			Node storage node = self.nodes[root];
 			uint256 different = node.key ^ key;
-			if (node.bit == 0 || (different != 0 && Math.log2(different) >= node.bit)) break;
+			if (node.bit == 0 || (different != 0 && Math.log2(different) >= node.bit)) {
+				break;
+			}
 			path[depth++] = root;
 			root = (key & (uint256(1) << (node.bit - 1))) == 0 ? node.left : node.right;
 		}
 		uint64 changed;
-		if (value == 0) changed = root == 0 || self.nodes[root].key == key ? 0 : root;
-		else {
+		if (value == 0) {
+			changed = root == 0 || self.nodes[root].key == key ? 0 : root;
+		} else {
 			changed = _leaf(self, key, value);
-			if (root != 0 && self.nodes[root].key != key)
+			if (root != 0 && self.nodes[root].key != key) {
 				changed = key < self.nodes[root].key ? _join(self, changed, root) : _join(self, root, changed);
+			}
 		}
 		while (depth != 0) {
 			Node storage parent = self.nodes[path[--depth]];
@@ -81,7 +85,7 @@ library SecurityPoolPersistentMap {
 
 	function _leaf(Store storage self, uint256 key, uint256 value) private returns (uint64 id) {
 		id = ++self.lastId;
-		self.nodes[id] = Node({key: key, value: value, left: 0, right: 0, bit: 0});
+		self.nodes[id] = Node({ key: key, value: value, left: 0, right: 0, bit: 0 });
 	}
 
 	function _join(Store storage self, uint64 left, uint64 right) private returns (uint64 id) {
@@ -89,6 +93,12 @@ library SecurityPoolPersistentMap {
 		if (right == 0) return left;
 		uint256 firstKey = self.nodes[left].key;
 		id = ++self.lastId;
-		self.nodes[id] = Node({key: firstKey, value: 0, left: left, right: right, bit: uint16(Math.log2(firstKey ^ self.nodes[right].key) + 1)});
+		self.nodes[id] = Node({
+			key: firstKey,
+			value: 0,
+			left: left,
+			right: right,
+			bit: uint16(Math.log2(firstKey ^ self.nodes[right].key) + 1)
+		});
 	}
 }

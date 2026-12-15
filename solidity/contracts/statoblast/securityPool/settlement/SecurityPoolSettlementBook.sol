@@ -41,9 +41,21 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	event SettlementBookRepaired(uint64 indexed bookId, uint256 rawCash);
 	event BookCreated(uint64 indexed bookId, uint64 indexed sourceBookId, uint256 rawCash, uint256 wholeUnits);
 	event SettlementMinted(uint64 indexed bookId, uint256 indexed questionId, uint256 rawCash, uint256 outcomeShares);
-	event SettlementRedeemed(uint64 indexed bookId, uint256 indexed questionId, uint256 outcomeShares, uint256 wholeUnits, uint256 rawCash);
+	event SettlementRedeemed(
+		uint64 indexed bookId,
+		uint256 indexed questionId,
+		uint256 outcomeShares,
+		uint256 wholeUnits,
+		uint256 rawCash
+	);
 	event FinalityScheduled(uint64 indexed bookId, uint256 indexed questionId, uint48 finalAfter);
-	event FinalClaimsFrozen(uint64 indexed bookId, uint64 indexed frozenBookId, uint48 securityPoolTimestamp, uint256 wholeUnits, uint256 rawCash);
+	event FinalClaimsFrozen(
+		uint64 indexed bookId,
+		uint64 indexed frozenBookId,
+		uint48 securityPoolTimestamp,
+		uint256 wholeUnits,
+		uint256 rawCash
+	);
 	/// @dev The stream consumes claim weight even when fork backing is below par.
 	event FeeStreamReplaced(uint64 indexed bookId, uint256 indexed questionId, uint128 claimUnitsPerSecond, uint48 end);
 
@@ -68,7 +80,10 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	/// @notice Full-precision claim weights. Principal and rate stay in the same
 	/// units as the book, even when a fork changes the collateral backing each unit.
 	/// @dev Return a memory copy with fees accrued through the book checkpoint.
-	function scaledQuestion(uint64 bookId, uint256 questionId) public view returns (WeightedQuestion memory state, uint64 frozenBookId) {
+	function scaledQuestion(
+		uint64 bookId,
+		uint256 questionId
+	) public view returns (WeightedQuestion memory state, uint64 frozenBookId) {
 		Book storage book = _book(bookId);
 		StoredQuestionState storage stored = _snapshot(book, questionId);
 		state = stored.question;
@@ -78,7 +93,10 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 
 	/// @notice Cash-facing view. Only this copy converts principal and rate from
 	/// claim weights to cash equivalents. All mutations use scaledQuestion.
-	function question(uint64 bookId, uint256 questionId) external view returns (Question memory state, uint64 frozenBookId) {
+	function question(
+		uint64 bookId,
+		uint256 questionId
+	) external view returns (Question memory state, uint64 frozenBookId) {
 		WeightedQuestion memory weights;
 		(weights, frozenBookId) = scaledQuestion(bookId, questionId);
 		Book storage book = _book(bookId);
@@ -125,7 +143,11 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	/// An existing question credits only the units its whole minted shares are worth, rounded up for the
 	/// incumbents. The purchased fraction of a share is not a gift to them: if it were, a sole holder could
 	/// ratchet one share's value without bound by buying just under two shares and redeeming one (#1832).
-	function _quoteMint(uint64 bookId, uint256 questionId, uint256 cash) private view returns (SettlementMath.MintQuote memory quote) {
+	function _quoteMint(
+		uint64 bookId,
+		uint256 questionId,
+		uint256 cash
+	) private view returns (SettlementMath.MintQuote memory quote) {
 		Book storage book = _activeBook(bookId);
 		require(isCashFunded(bookId), 'Settlement in runoff');
 		uint64 frozenBookId;
@@ -141,10 +163,16 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 			return quote;
 		}
 		uint256 value = SettlementMath.scaledValue(state.units, _netCash(bookId, book), book.units);
-		require(Math.mulDiv(value, EXCHANGE_RATE_SCALE / UNIT_SCALE, state.outcomeSupplyAttoShares) >= minimumOutcomeExchangeRate(), 'Outcome exchange below minimum');
+		require(
+			Math.mulDiv(value, EXCHANGE_RATE_SCALE / UNIT_SCALE, state.outcomeSupplyAttoShares) >=
+				minimumOutcomeExchangeRate(),
+			'Outcome exchange below minimum'
+		);
 		quote.shares = Math.mulDiv(addedUnits, state.outcomeSupplyAttoShares, state.units);
 		// shares * units / supply <= addedUnits, so the ceiling never exceeds the purchased units.
-		quote.creditedUnits = ClaimUnits.wrap(Math.mulDiv(quote.shares, state.units, state.outcomeSupplyAttoShares, Math.Rounding.Ceil));
+		quote.creditedUnits = ClaimUnits.wrap(
+			Math.mulDiv(quote.shares, state.units, state.outcomeSupplyAttoShares, Math.Rounding.Ceil)
+		);
 	}
 
 	function quoteMintPrincipal(uint64 bookId, uint256 questionId, uint256 rawCash) external view returns (uint256) {
@@ -155,9 +183,19 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		return SettlementMath.netCash(book.rawCash, feeRemainders[bookId]);
 	}
 
-	function _feeBudget(uint64 bookId, Book storage book, WeightedQuestion memory state) internal view returns (uint256) {
+	function _feeBudget(
+		uint64 bookId,
+		Book storage book,
+		WeightedQuestion memory state
+	) internal view returns (uint256) {
 		return
-			SettlementMath.feeBudget(state.units, state.outcomeSupplyAttoShares, minimumOutcomeExchangeRate(), _netCash(bookId, book), book.units);
+			SettlementMath.feeBudget(
+				state.units,
+				state.outcomeSupplyAttoShares,
+				minimumOutcomeExchangeRate(),
+				_netCash(bookId, book),
+				book.units
+			);
 	}
 
 	function _book(uint64 bookId) internal view returns (Book storage book) {
@@ -171,7 +209,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	}
 
 	function _backing(uint64 bookId, Book storage book) private view returns (SettlementMath.Backing memory) {
-		return SettlementMath.Backing({cash: book.rawCash, units: book.units, remainder: feeRemainders[bookId]});
+		return SettlementMath.Backing({ cash: book.rawCash, units: book.units, remainder: feeRemainders[bookId] });
 	}
 
 	/// @dev Commit the balances calculated by the same transition used for quotes.
@@ -212,7 +250,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		bookId = ++lastBookId;
 		fundingTargets[bookId] = FundingTarget(1, 1);
 		books[bookId].securityPoolTimestamp = securityPoolTimestamp;
-		_setFeeMode(books[bookId], false);
+		_setFeeMode({ book: books[bookId], funded: false });
 		emit BookCreated(bookId, 0, 0, 0);
 	}
 
@@ -248,7 +286,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		child.minimumFinalAfter = source.securityPoolTimestamp;
 		child.feeTimeOffset = source.feeTimeOffset;
 		child.finalizedUnitsPrefix = source.finalizedUnitsPrefix;
-		_setFeeMode(child, false);
+		_setFeeMode({ book: child, funded: false });
 		emit BookCreated(bookId, sourceBookId, fundedCash, SettlementMath.wholeUnits(source.units));
 	}
 
@@ -258,13 +296,21 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	}
 
 	/// @notice Whether sealing at the fork clock preserves this question as a live source liability.
-	function hasLiveForkRecoveryRight(uint64 bookId, uint256 questionId, uint48 forkTimestamp) external view returns (bool) {
+	function hasLiveForkRecoveryRight(
+		uint64 bookId,
+		uint256 questionId,
+		uint48 forkTimestamp
+	) external view returns (bool) {
 		(uint256 supply, ) = forkRecoveryTerms(bookId, questionId, forkTimestamp);
 		return supply != 0;
 	}
 
 	/// @dev Only live source shares participate. Their units can be zero, so supply determines eligibility.
-	function forkRecoveryTerms(uint64 bookId, uint256 questionId, uint48 forkTimestamp) public view returns (uint256 supply, uint256 units) {
+	function forkRecoveryTerms(
+		uint64 bookId,
+		uint256 questionId,
+		uint48 forkTimestamp
+	) public view returns (uint256 supply, uint256 units) {
 		Book storage book = _book(bookId);
 		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
 		ClaimSource source = _resolveClaim(bookId, book, frozenBookId, state.finalAfter, forkTimestamp);
@@ -285,12 +331,14 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		require(!book.feesEnabled, 'Pause fees before clock change');
 		require(nativeTimestamp >= FeeTime.unwrap(_feeTimestamp(book)), 'Fee clock cannot go backwards');
 		book.feeTimeOffset = nativeTimestamp - book.securityPoolTimestamp;
-		_setFeeMode(book, false);
+		_setFeeMode({ book: book, funded: false });
 	}
 
 	/// @notice Display totals round claim weight up once across the active book.
 	/// Use scaledUnits for exact accounting and never sum rounded question values.
-	function totals(uint64 bookId)
+	function totals(
+		uint64 bookId
+	)
 		external
 		view
 		returns (
@@ -323,7 +371,12 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	}
 
 	/// @notice Mint outcome shares for funded cash.
-	function mint(uint64 bookId, uint256 questionId, uint256 rawCash, uint48 securityPoolTimestamp) external onlySettlement returns (uint256 outcomeShares) {
+	function mint(
+		uint64 bookId,
+		uint256 questionId,
+		uint256 rawCash,
+		uint48 securityPoolTimestamp
+	) external onlySettlement returns (uint256 outcomeShares) {
 		Book storage book = _activeBook(bookId);
 		_accrueFees(bookId, book, securityPoolTimestamp);
 		require(rawCash > 0, 'Zero settlement funding');
@@ -353,7 +406,13 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 
 	/// @dev Both reads and writes price the same burn. Maturity first reserves
 	/// the whole question, then prices the partial burn against that rounded cash.
-	function _priceRedemption(ClaimSource source, uint64 frozenBookId, WeightedQuestion memory state, uint256 shares, SettlementMath.Backing memory backing) private view returns (Redemption memory result) {
+	function _priceRedemption(
+		ClaimSource source,
+		uint64 frozenBookId,
+		WeightedQuestion memory state,
+		uint256 shares,
+		SettlementMath.Backing memory backing
+	) private view returns (Redemption memory result) {
 		result.burned = SettlementMath.redemptionUnits(state, shares);
 		uint256 burned = ClaimUnits.unwrap(result.burned);
 		if (source == ClaimSource.LocalReserve) {
@@ -369,9 +428,16 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	}
 
 	/// @notice Burn authenticated complete sets or winning outcomes and return their funded cash.
-	function redeem(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) external onlySettlement returns (uint256 rawCash, uint256 wholeUnitsBurned) {
+	function redeem(
+		uint64 bookId,
+		uint256 questionId,
+		uint256 outcomeShares,
+		uint48 securityPoolTimestamp
+	) external onlySettlement returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		Book storage book = _book(bookId);
-		if (!book.isSealed) _accrueFees(bookId, book, securityPoolTimestamp);
+		if (!book.isSealed) {
+			_accrueFees(bookId, book, securityPoolTimestamp);
+		}
 		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
 		require(outcomeShares > 0 && state.outcomeSupplyAttoShares != 0, 'Invalid outcome burn');
 		ClaimSource source = _resolveClaim(bookId, book, frozenBookId, state.finalAfter, securityPoolTimestamp);
@@ -382,8 +448,9 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 			frozenBookId = _reserveClaim(bookId, book, result.activeRelease, DustPolicy.CreditToFees);
 			_storeQuestion(bookId, questionId, state, frozenBookId);
 		}
-		if (frozenBookId == 0) _applyRelease(bookId, book, result.activeRelease, DustPolicy.CreditToFees);
-		else {
+		if (frozenBookId == 0) {
+			_applyRelease(bookId, book, result.activeRelease, DustPolicy.CreditToFees);
+		} else {
 			FrozenBook storage frozen = frozenBooks[frozenBookId];
 			frozen.rawCash -= result.payout;
 			frozen.units -= ClaimUnits.unwrap(result.burned);
@@ -398,17 +465,36 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 
 	/// @dev Update the aggregate fee-rate tree in storage and reduce the question
 	/// in memory. The caller persists that question after the tree update.
-	function _reduceQuestionAndFeeRate(uint64 bookId, WeightedQuestion memory state, uint256 outcomeShares, ClaimUnits unitsBurned) private {
+	function _reduceQuestionAndFeeRate(
+		uint64 bookId,
+		WeightedQuestion memory state,
+		uint256 outcomeShares,
+		ClaimUnits unitsBurned
+	) private {
 		uint256 oldRate = state.unitsPerSecond;
 		SettlementMath.applyRedemption(state, outcomeShares, unitsBurned);
 		// The end stays fixed, so the aggregate tree needs just one net decrease.
-		if (oldRate != 0) _changeFeeRate(bookId, state.feeEnd, oldRate - state.unitsPerSecond, DECREASE_BALANCE);
+		if (oldRate != 0) {
+			_changeFeeRate(bookId, state.feeEnd, oldRate - state.unitsPerSecond, DECREASE_BALANCE);
+		}
 	}
 
 	/// @notice Effective stream after applying the shared horizon, budget and end grid.
-	function normalizeFeeStream(uint128 unitsPerSecond, uint48 end, uint48 clock, uint256 budgetUnits) public view returns (uint128, uint48) {
+	function normalizeFeeStream(
+		uint128 unitsPerSecond,
+		uint48 end,
+		uint48 clock,
+		uint256 budgetUnits
+	) public view returns (uint128, uint48) {
 		return
-			SettlementMath.normalizeFeeStream(unitsPerSecond, end, clock, budgetUnits, feeEndGranularity, FEE_END_LIMIT);
+			SettlementMath.normalizeFeeStream(
+				unitsPerSecond,
+				end,
+				clock,
+				budgetUnits,
+				feeEndGranularity,
+				FEE_END_LIMIT
+			);
 	}
 
 	/// @notice Set the claim units charged per second after checkpointing the old streams.
@@ -417,14 +503,24 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	/// are never charged after recap. The budget bound counts from the current fee clock, so a
 	/// replacement after a pause can end later than the stream it replaces, at the same rate; its
 	/// charges stay within the fee budget above the backing floor.
-	function replaceFeeStream(uint64 bookId, uint256 questionId, uint128 unitsPerSecond, uint48 end, uint48 securityPoolTimestamp) external onlySettlement {
+	function replaceFeeStream(
+		uint64 bookId,
+		uint256 questionId,
+		uint128 unitsPerSecond,
+		uint48 end,
+		uint48 securityPoolTimestamp
+	) external onlySettlement {
 		(Book storage book, WeightedQuestion memory state) = _liveQuestion(bookId, questionId, securityPoolTimestamp);
 		_replaceFeeStream(bookId, book, questionId, state, unitsPerSecond, end);
 		_storeQuestion(bookId, questionId, state, 0);
 	}
 
 	/// @dev Checkpoint fees, then load a question whose claim is not yet frozen.
-	function _liveQuestion(uint64 bookId, uint256 questionId, uint48 securityPoolTimestamp) private returns (Book storage book, WeightedQuestion memory state) {
+	function _liveQuestion(
+		uint64 bookId,
+		uint256 questionId,
+		uint48 securityPoolTimestamp
+	) private returns (Book storage book, WeightedQuestion memory state) {
 		book = _activeBook(bookId);
 		_accrueFees(bookId, book, securityPoolTimestamp);
 		uint64 frozenBookId;
@@ -433,10 +529,25 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	}
 
 	/// @dev Install the normalized stream in `state` and the aggregate fee-rate index; the caller writes `state`.
-	function _replaceFeeStream(uint64 bookId, Book storage book, uint256 questionId, WeightedQuestion memory state, uint128 unitsPerSecond, uint48 end) private {
+	function _replaceFeeStream(
+		uint64 bookId,
+		Book storage book,
+		uint256 questionId,
+		WeightedQuestion memory state,
+		uint128 unitsPerSecond,
+		uint48 end
+	) private {
 		uint48 feeClockTimestamp = FeeTime.unwrap(_feeTimestamp(book));
-		require(unitsPerSecond == 0 || (state.finalAfter == 0 && end > feeClockTimestamp), 'Invalid question fee interval');
-		(unitsPerSecond, end) = normalizeFeeStream(unitsPerSecond, end, feeClockTimestamp, _feeBudget(bookId, book, state));
+		require(
+			unitsPerSecond == 0 || (state.finalAfter == 0 && end > feeClockTimestamp),
+			'Invalid question fee interval'
+		);
+		(unitsPerSecond, end) = normalizeFeeStream(
+			unitsPerSecond,
+			end,
+			feeClockTimestamp,
+			_feeBudget(bookId, book, state)
+		);
 		uint48 nextEnd = unitsPerSecond == 0 ? 0 : end;
 		uint256 previousRate = state.unitsPerSecond;
 		// An unchanged end receives one net write; only a moved stream is removed and re-added.
@@ -476,7 +587,13 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	/// runoff skips the charge and leaves the question uncharged.
 	/// The fee joins the fee escrow and is returned so the authority can vest it instead of crediting
 	/// it as time-weighted income.
-	function scheduleFinality(uint64 bookId, uint256 questionId, uint48 finalAfter, uint48 securityPoolTimestamp, ClaimUnits resolutionFeeUnits) external onlySettlement returns (uint256 resolutionFeeCash) {
+	function scheduleFinality(
+		uint64 bookId,
+		uint256 questionId,
+		uint48 finalAfter,
+		uint48 securityPoolTimestamp,
+		ClaimUnits resolutionFeeUnits
+	) external onlySettlement returns (uint256 resolutionFeeCash) {
 		(Book storage book, WeightedQuestion memory state) = _liveQuestion(bookId, questionId, securityPoolTimestamp);
 		_replaceFeeStream(bookId, book, questionId, state, 0, 0);
 		require(!_isMature(book, state.finalAfter, book.securityPoolTimestamp), 'Final claim immutable');
@@ -485,7 +602,9 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		// A book in runoff skips the charge without recording it, so a schedule after recapitalization collects it.
 		if (ClaimUnits.unwrap(resolutionFeeUnits) != 0 && !state.resolutionFeeCharged && isCashFunded(bookId)) {
 			state.resolutionFeeCharged = true;
-			resolutionFeeUnits = ClaimUnits.wrap(Math.min(ClaimUnits.unwrap(resolutionFeeUnits), _feeBudget(bookId, book, state)));
+			resolutionFeeUnits = ClaimUnits.wrap(
+				Math.min(ClaimUnits.unwrap(resolutionFeeUnits), _feeBudget(bookId, book, state))
+			);
 			resolutionFeeCash = _chargeFees(bookId, book, resolutionFeeUnits);
 			state.units -= ClaimUnits.unwrap(resolutionFeeUnits);
 		}
@@ -496,7 +615,9 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	/// @notice Checkpoint time fees only. Unrelated maturities stay pending. A sealed book is left unchanged.
 	function checkpointFees(uint64 bookId, uint48 securityPoolTimestamp) external onlySettlement {
 		Book storage book = _book(bookId);
-		if (!book.isSealed) _accrueFees(bookId, book, securityPoolTimestamp);
+		if (!book.isSealed) {
+			_accrueFees(bookId, book, securityPoolTimestamp);
+		}
 	}
 
 	/// @notice Reserve one question's finalized claim without waiting for a redemption.
@@ -506,16 +627,25 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		if (book.isSealed) return;
 		_accrueFees(bookId, book, securityPoolTimestamp);
 		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
-		if (frozenBookId == 0) _finalizeQuestion(bookId, book, questionId, state);
+		if (frozenBookId == 0) {
+			_finalizeQuestion(bookId, book, questionId, state);
+		}
 	}
 
-	function freezeMatured(uint64 bookId, uint48 securityPoolTimestamp) external onlySettlement returns (uint64 frozenBookId) {
+	function freezeMatured(
+		uint64 bookId,
+		uint48 securityPoolTimestamp
+	) external onlySettlement returns (uint64 frozenBookId) {
 		Book storage book = _activeBook(bookId);
 		return _freezeMatured(bookId, book, securityPoolTimestamp, DustPolicy.CreditToFees);
 	}
 
 	/// @notice Value at the checkpoint, including active claims in sealed sources.
-	function redemptionValueAtCheckpoint(uint64 bookId, uint256 questionId, uint256 shares) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
+	function redemptionValueAtCheckpoint(
+		uint64 bookId,
+		uint256 questionId,
+		uint256 shares
+	) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
 		Book storage book = books[bookId];
 		ClaimSource source = _resolveClaim(bookId, book, frozenBookId, state.finalAfter, book.securityPoolTimestamp);
@@ -532,7 +662,13 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		(cash, ) = _quote(source, frozenBookId, state, supply, _backing(bookId, book));
 	}
 
-	function _quote(ClaimSource source, uint64 frozenBookId, WeightedQuestion memory state, uint256 shares, SettlementMath.Backing memory backing) private view returns (uint256 cash, uint256 wholeUnitsBurned) {
+	function _quote(
+		ClaimSource source,
+		uint64 frozenBookId,
+		WeightedQuestion memory state,
+		uint256 shares,
+		SettlementMath.Backing memory backing
+	) private view returns (uint256 cash, uint256 wholeUnitsBurned) {
 		if (source == ClaimSource.AncestorReserve) {
 			SettlementMath.redemptionUnits(state, shares);
 			return (0, 0);
@@ -542,7 +678,13 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	}
 
 	/// @notice Payable proceeds with fees capped by price validity. Both inputs use pool time.
-	function previewRedemptionWithFeeCutoff(uint64 bookId, uint256 questionId, uint256 shares, uint48 securityPoolTimestamp, uint48 feeThrough) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
+	function previewRedemptionWithFeeCutoff(
+		uint64 bookId,
+		uint256 questionId,
+		uint256 shares,
+		uint48 securityPoolTimestamp,
+		uint48 feeThrough
+	) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
 		Book storage book = books[bookId];
 		ClaimSource source = _resolveClaim(bookId, book, frozenBookId, state.finalAfter, securityPoolTimestamp);
@@ -576,16 +718,33 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		FeeWindow memory window = _feeWindow(book, through);
 		// The escrow reports at the book clock, so advance it before charging.
 		book.securityPoolTimestamp = securityPoolTimestamp;
-		if (window.funded) _chargeFees(bookId, book, window.aggregateCharge);
+		if (window.funded) {
+			_chargeFees(bookId, book, window.aggregateCharge);
+		}
 	}
 
-	function _finalizeQuestion(uint64 bookId, Book storage book, uint256 questionId, WeightedQuestion memory state) private returns (uint64 frozenBookId) {
+	function _finalizeQuestion(
+		uint64 bookId,
+		Book storage book,
+		uint256 questionId,
+		WeightedQuestion memory state
+	) private returns (uint64 frozenBookId) {
 		if (!_isMature(book, state.finalAfter, book.securityPoolTimestamp) || state.units == 0) return 0;
-		frozenBookId = _reserveClaim(bookId, book, SettlementMath.release(_backing(bookId, book), ClaimUnits.wrap(state.units)), DustPolicy.CreditToFees);
+		frozenBookId = _reserveClaim(
+			bookId,
+			book,
+			SettlementMath.release(_backing(bookId, book), ClaimUnits.wrap(state.units)),
+			DustPolicy.CreditToFees
+		);
 		_storeQuestion(bookId, questionId, state, frozenBookId);
 	}
 
-	function _freezeMatured(uint64 bookId, Book storage book, uint48 securityPoolTimestamp, DustPolicy policy) private returns (uint64 frozenBookId) {
+	function _freezeMatured(
+		uint64 bookId,
+		Book storage book,
+		uint48 securityPoolTimestamp,
+		DustPolicy policy
+	) private returns (uint64 frozenBookId) {
 		_accrueFees(bookId, book, securityPoolTimestamp);
 		ClaimUnits units = _takeMaturedWeight(book, securityPoolTimestamp);
 		if (ClaimUnits.unwrap(units) == 0) return 0;
@@ -593,14 +752,25 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		_recordBulkFreeze(book, securityPoolTimestamp, frozenBookId);
 	}
 
-	function _reserveClaim(uint64 bookId, Book storage book, SettlementMath.Release memory amount, DustPolicy policy) private returns (uint64 frozenBookId) {
+	function _reserveClaim(
+		uint64 bookId,
+		Book storage book,
+		SettlementMath.Release memory amount,
+		DustPolicy policy
+	) private returns (uint64 frozenBookId) {
 		_applyRelease(bookId, book, amount, policy);
 		uint256 rawCash = amount.cash;
 		ClaimUnits units = amount.weight;
 		frozenBookId = ++lastFrozenBookId;
 		frozenBooks[frozenBookId] = FrozenBook(rawCash, ClaimUnits.unwrap(units), bookId);
 		_syncFeeMode(bookId, book);
-		emit FinalClaimsFrozen(bookId, frozenBookId, book.securityPoolTimestamp, SettlementMath.wholeUnits(ClaimUnits.unwrap(units)), rawCash);
+		emit FinalClaimsFrozen(
+			bookId,
+			frozenBookId,
+			book.securityPoolTimestamp,
+			SettlementMath.wholeUnits(ClaimUnits.unwrap(units)),
+			rawCash
+		);
 	}
 
 	/// @notice Claim units available to pay fees after reserving the rounded-up backing floor.
@@ -615,10 +785,16 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	/// its sub-unit rounding dust into the fee remainder under CreditToFees, so neither redemptions
 	/// nor repeated finality can raise the remaining units' cash index above their target. In runoff the
 	/// dust stays as backing for the underfunded units; mints are closed there.
-	function _applyRelease(uint64 bookId, Book storage book, SettlementMath.Release memory amount, DustPolicy policy) private {
+	function _applyRelease(
+		uint64 bookId,
+		Book storage book,
+		SettlementMath.Release memory amount,
+		DustPolicy policy
+	) private {
 		uint256 units = ClaimUnits.unwrap(amount.weight);
-		if (units != book.units && policy == DustPolicy.CreditToFees && isCashFunded(bookId))
+		if (units != book.units && policy == DustPolicy.CreditToFees && isCashFunded(bookId)) {
 			_carryDust(bookId, book, amount.dust);
+		}
 		book.rawCash -= amount.cash;
 		book.units -= units;
 		_clearEmptyBook(bookId, book);
@@ -632,6 +808,8 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 
 	function _syncFeeMode(uint64 bookId, Book storage book) private {
 		bool funded = isCashFunded(bookId) && book.feesEnabled;
-		if (_fundedAt(book, _feeTimestamp(book)) != funded) _setFeeMode(book, funded);
+		if (_fundedAt(book, _feeTimestamp(book)) != funded) {
+			_setFeeMode(book, funded);
+		}
 	}
 }
