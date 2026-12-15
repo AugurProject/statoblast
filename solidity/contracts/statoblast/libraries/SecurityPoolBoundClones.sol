@@ -15,6 +15,16 @@ library SecurityPoolBoundClones {
 		}
 	}
 
+	/// @dev Copy two adjacent bindings together into the 64-byte scratch space.
+	function wordPair(uint256 index, uint256 count) internal view returns (uint256 first, uint256 second) {
+		require(index + 1 < count && address(this).code.length == FORWARDER_LENGTH + count * 32, 'Module requires a clone');
+		assembly ('memory-safe') {
+			extcodecopy(address(), 0, add(FORWARDER_LENGTH, mul(index, 32)), 64)
+			first := mload(0)
+			second := mload(32)
+		}
+	}
+
 	function boundAddress(uint256 index, uint256 count) internal view returns (address) {
 		return address(uint160(word(index, count)));
 	}

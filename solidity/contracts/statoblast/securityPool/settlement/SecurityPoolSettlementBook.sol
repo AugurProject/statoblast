@@ -101,6 +101,14 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		return _book(bookId).rawCash >= requiredCash(bookId);
 	}
 
+	/// @notice Raw collateral that fits the active book's cash and claim-unit bounds.
+	/// Individual questions can impose tighter share and fee-principal limits.
+	function mintCapacity(uint64 bookId) external view returns (uint256) {
+		Book storage book = _book(bookId);
+		if (book.isSealed || !isCashFunded(bookId)) return 0;
+		return SettlementMath.mintCapacity(_backing(bookId, book));
+	}
+
 	function requiredForkCash(uint64 bookId) public view returns (uint256) {
 		Book storage book = _book(bookId);
 		FundingTarget memory target = _childTarget(bookId, book);

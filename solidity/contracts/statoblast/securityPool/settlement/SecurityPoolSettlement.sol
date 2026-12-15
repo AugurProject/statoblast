@@ -218,11 +218,12 @@ contract SecurityPoolSettlement {
 		uint248 universeId = _registeredLedger();
 		require(!securityPool().purchaseActive(), 'Settlement operation active');
 		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(universeId);
-		// Both ledger entry points checkpoint before burning. Between that
-		// checkpoint and this call, the outcome lookup is read-only and the
-		// share burn has no receiver hook. Reuse the settled weights here.
-		// The ledger checkpoints again after the external collateral transfer.
-		(uint256 paid, Snapshot memory snapshot) = _redeem(msg.sender, recipient, shares, _clock().securityPoolTime(universeId));
+		// Reuse the pre-burn checkpoint only while it covers this redemption.
+		// Sealed books pay frozen reserves without accruing any more fees.
+		uint48 timestamp = _clock().securityPoolTime(universeId);
+		BookStatus memory status = _bookStatus(_bookId(universeId));
+		if (!status.isSealed) require(status.poolTime == timestamp && (!status.feesEnabled || capital.priceValidUntil() >= capital.effectiveTime()), 'Checkpoint before redemption');
+		(uint256 paid, Snapshot memory snapshot) = _redeem(msg.sender, recipient, shares, timestamp);
 		capital.applySettlement(snapshot.capital.earnedFees, snapshot.capital.activeCash);
 		return (paid, snapshot.question);
 	}

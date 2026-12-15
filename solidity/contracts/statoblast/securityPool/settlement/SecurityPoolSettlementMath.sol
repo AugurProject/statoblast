@@ -159,6 +159,15 @@ library SecurityPoolSettlementMath {
 		return ClaimUnits.wrap(unitsForRedeemedShares(state.units, state.outcomeSupplyAttoShares, outcomeShares));
 	}
 
+	/// @dev Invert checkedMintUnits at a funded checkpoint. Minting rounds down,
+	/// so the first rejected deposit is the ceiling of the remaining units' value.
+	function mintCapacity(Backing memory backing) internal pure returns (uint256) {
+		uint256 cashRoom = LIMIT - 1 - backing.cash;
+		if (backing.units == 0) return Math.min(cashRoom, (LIMIT - 1) / SCALE);
+		uint256 firstRejected = rawValue(LIMIT - backing.units, netCash(backing.cash, backing.remainder), backing.units, Math.Rounding.Ceil);
+		return Math.min(cashRoom, firstRejected - 1);
+	}
+
 	/// @dev Check the cash bound before scaling and the unit bound after pricing.
 	function checkedMintUnits(uint256 cash, Backing memory backing) internal pure returns (uint256 added) {
 		require(cash < LIMIT - backing.cash, 'Settlement cash too large');

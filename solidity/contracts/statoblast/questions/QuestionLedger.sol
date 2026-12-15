@@ -49,8 +49,8 @@ contract QuestionLedger {
 	/// @dev Security pool time returned by central settlement, not an accumulated fee amount.
 	uint256 public lastSettlementSecurityPoolTime;
 	SystemState public systemState;
-	/// @dev Set at initialization for a fork child whose question carries a fixed fork outcome.
-	bool private hasInheritedForkOutcome;
+	/// @notice True when a fork fixed the outcome of this question, closing reporting even before activation.
+	bool public hasInheritedForkOutcome;
 	bool private initialized;
 	// Set when the forker activates this prepared child. An origin ledger starts operational and is never activated.
 	bool private activated;
@@ -59,6 +59,9 @@ contract QuestionLedger {
 	event SystemStateSet(SystemState systemState);
 	event QuestionAccountingCheckpoint(AccountingReason reason, uint256 settlementCollateralAttoEth, uint256 shareTokenSupplyAttoShares, uint256 lastSettlementSecurityPoolTime);
 	event EscalationGameSet(EscalationGame escalationGame);
+	/// @notice Records the funded mint. The creator is the settlement module that applied the accounting.
+	/// @dev The security pool's CompleteSetsFunded identifies the share recipient. The payer is the caller
+	/// of SecurityPool.createCompleteSet and may differ from the recipient.
 	event CompleteSetCreated(address indexed creator, uint256 settlementCollateralProvidedAttoEth, uint256 completeSetsMintedAttoShares, uint256 resultingShareTokenSupplyAttoShares, uint256 resultingSettlementCollateralAttoEth);
 	event CompleteSetRedeemed(address indexed redeemer, uint256 completeSetsBurnedAttoShares, uint256 settlementCollateralRedeemedAttoEth, uint256 resultingShareTokenSupplyAttoShares, uint256 resultingSettlementCollateralAttoEth);
 	event SharesRedeemed(address indexed redeemer, uint256 winningSharesBurnedAttoShares, uint256 settlementCollateralRedeemedAttoEth, uint256 resultingShareTokenSupplyAttoShares, uint256 resultingSettlementCollateralAttoEth);
@@ -159,11 +162,11 @@ contract QuestionLedger {
 		require(systemState == SystemState.Operational, 'Pool inactive');
 	}
 
-	/// @notice Returns true when the pool inherited a fixed fork outcome or its escalation game has a final question outcome.
-	/// @dev A child with an inherited fixed outcome stays operational for settlement and redemption,
-	/// but its finalized question must still freeze collateralized operations.
+	/// @notice True once this operational ledger has a final outcome under the same rules as share redemption.
+	/// @dev Use hasInheritedForkOutcome to check whether a fork closed reporting before activation.
 	function isEscalationResolved() public view returns (bool) {
-		return hasInheritedForkOutcome || (address(escalationGame) != address(0x0) && systemState == SystemState.Operational && escalationGame.getFinalQuestionResolution() != BinaryOutcomes.BinaryOutcome.None);
+		if (!hasInheritedForkOutcome && address(escalationGame) == address(0)) return false;
+		return IQuestionForker(questionForker).getQuestionOutcome(IQuestionLedger(address(this))) != BinaryOutcomes.BinaryOutcome.None;
 	}
 
 	/// @notice Escalation game only: burns REP the game already transferred here for settlement.
@@ -182,8 +185,7 @@ contract QuestionLedger {
 	/// `DeployQuestionLedger`, so indexers that start from that log see the state change.
 	function initializeSettlement() external {
 		require(msg.sender == address(securityPool()), 'Only security pool');
-		(bool timeChanged, ) = _synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
-		if (settlementCollateralAttoEth != 0 || shareTokenSupplyAttoShares != 0 || timeChanged) _emitAccountingCheckpoint(AccountingReason.CollateralReconciliation);
+		if (_synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh)) _emitAccountingCheckpoint(AccountingReason.CollateralReconciliation);
 		if (systemState == SystemState.ForkMigration && zoltar.getForkTime(universeId()) != 0) {
 			systemState = SystemState.PoolForked;
 			emit SystemStateSet(systemState);
@@ -193,20 +195,17 @@ contract QuestionLedger {
 	/// @notice Checkpoints the security pool settlement book; callable by anyone.
 	/// @dev Mirrors the central book after accruing fees and reserving any matured claim for this question.
 	function updateSettlementCollateral() public {
-		(bool timeChanged, ) = _synchronizeSettlement(SecurityPoolSettlement.StreamAction.Checkpoint);
-		if (timeChanged) _emitAccountingCheckpoint(AccountingReason.Accrual);
+		if (_synchronizeSettlement(SecurityPoolSettlement.StreamAction.Checkpoint)) _emitAccountingCheckpoint(AccountingReason.Accrual);
 	}
 
 	/// @notice Refreshes the security pool's linear fee stream after a reporting change.
 	function refreshSecurityPoolFees() public {
-		(bool timeChanged, bool balancesChanged) = _synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
-		if (timeChanged || balancesChanged) _emitAccountingCheckpoint(AccountingReason.Accrual);
+		if (_synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh)) _emitAccountingCheckpoint(AccountingReason.Accrual);
 	}
 
-	function _synchronizeSettlement(SecurityPoolSettlement.StreamAction action) private returns (bool timeChanged, bool balancesChanged) {
+	function _synchronizeSettlement(SecurityPoolSettlement.StreamAction action) private returns (bool changed) {
 		QuestionSnapshot memory snapshot = securityPool().settlement().checkpointQuestionSettlement(action);
-		timeChanged = snapshot.poolTime != lastSettlementSecurityPoolTime;
-		balancesChanged = snapshot.outcomeSupplyAttoShares != shareTokenSupplyAttoShares || snapshot.questionCash != settlementCollateralAttoEth;
+		changed = snapshot.poolTime != lastSettlementSecurityPoolTime || snapshot.outcomeSupplyAttoShares != shareTokenSupplyAttoShares || snapshot.questionCash != settlementCollateralAttoEth;
 		_recordSnapshot(snapshot);
 	}
 

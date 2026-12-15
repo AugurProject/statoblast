@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { SecurityPoolReporterLedger } from '../reporting/SecurityPoolReporterLedger.sol';
 import { SecurityPoolFeePolicy } from './SecurityPoolFeePolicy.sol';
 import { IQuestionLedger } from '../../interfaces/IQuestionLedger.sol';
@@ -24,10 +25,12 @@ contract SecurityPoolSettlementPolicy {
 		SecurityPoolCapitalLedger capital = poolRoot.capitalLedger(universeId);
 		if (capital.zoltar().getForkTime(universeId) != 0 || !capital.isPriceValid()) return 0;
 		require(bookId != 0, 'Unknown settlement universe');
-		if (!book.isCashFunded(bookId)) return 0;
+		uint256 bookCapacity = book.mintCapacity(bookId);
+		if (bookCapacity == 0) return 0;
 		uint256 active = capital.commitmentIndex().eligibleActiveCommitment(capital.conservativePrice());
 		uint256 demand = capital.demandAttoEth();
-		return active > demand ? active - demand : 0;
+		if (active <= demand) return 0;
+		return Math.min(active - demand, bookCapacity);
 	}
 
 	function feeStream(ISecurityPool poolRoot, SecurityPoolSettlementBook book, uint248 universeId, uint64 bookId, IQuestionLedger pool) external view returns (uint128 rate, uint48 stop) {

@@ -420,13 +420,25 @@ describe('Statoblast: central internal settlement units', () => {
 		expect(await client.readContract({ ...target(), functionName: 'scaledUnits', args: [1n] })).toBe(198_800_000_000n)
 		expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [1n] })).toBe(199n)
 		expect(await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [1n] })).toBe(199n)
+		// #2013 The parent still prices at par after deducting the fractional fee carry.
+		const capacity = (bookId: bigint) => client.readContract({ ...target(), functionName: 'mintCapacity', args: [bookId] })
+		const unitsLeft = (1n << 128n) - 198_800_000_000n
+		expect(await capacity(1n)).toBe((unitsLeft - 1n) / 1_000_000_000n)
 		await seal(1n, 1)
+		expect(await capacity(1n)).toBe(0n)
 		await child(1n, 198n)
 		expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [2n] })).toBe(199n)
+		expect(await capacity(2n)).toBe(0n)
 		await seal(2n, 1)
 		await child(2n, 0n)
 		expect(await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [3n] })).toBe(199n)
 		await repair(3n, 199n)
+		// Dropping the parent's carry leaves 199 raw units backing 198.8 billion units.
+		const maximum = (unitsLeft * 199n - 1n) / 198_800_000_000n
+		expect(await capacity(3n)).toBe(maximum)
+		const quoteMint = (cash: bigint) => client.readContract({ ...target(), functionName: 'quoteMint', args: [3n, 3n, cash] })
+		expect(await quoteMint(maximum)).toBe(maximum)
+		await expect(quoteMint(maximum + 1n)).rejects.toThrow('Settlement units too large')
 		await mint(3n, 3n, 5n)
 		expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [3n] })).toBe(204n)
 		expect(await client.readContract({ ...target(), functionName: 'isCashFunded', args: [3n] })).toBe(true)

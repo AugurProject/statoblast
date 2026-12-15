@@ -48,13 +48,19 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 	/// that creates it. Fees accrue from creation.
 	function initialize() external onlyCapitalLedger {
 		require(releasedThrough == 0, 'Fee streams initialized');
-		require(rewardDuration(PURCHASE_FEES) != 0 && rewardDuration(RESOLUTION_FEES) != 0, 'Invalid fee duration');
+		(uint48 purchase, uint48 resolution) = _durations();
+		require(purchase != 0 && resolution != 0, 'Invalid fee duration');
 		releasedThrough = CheckedCast.toUint48(block.timestamp);
 	}
 
 	/// @notice The period over which every stream of schedule `kind` vests.
 	function rewardDuration(uint8 kind) public view returns (uint48) {
 		return uint48(SecurityPoolBoundClones.word(FEE_PERIODS_BINDING_INDEX + kind, BINDING_WORDS));
+	}
+
+	function _durations() private view returns (uint48, uint48) {
+		(uint256 purchase, uint256 resolution) = SecurityPoolBoundClones.wordPair(FEE_PERIODS_BINDING_INDEX, BINDING_WORDS);
+		return (uint48(purchase), uint48(resolution));
 	}
 
 	/// @notice Unvested and unclaimed raw collateral in this schedule.
@@ -83,7 +89,8 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 	/// @notice Return income both schedules earned since the previous checkpoint.
 	function release(uint48 until) public onlyCapitalLedger returns (uint256 ethAmount) {
 		require(until <= block.timestamp, 'Future fee checkpoint');
-		ethAmount = _release(PURCHASE_FEES, until) + _release(RESOLUTION_FEES, until);
+		(uint48 purchaseDuration, uint48 resolutionDuration) = _durations();
+		ethAmount = _release(PURCHASE_FEES, purchaseDuration, until) + _release(RESOLUTION_FEES, resolutionDuration, until);
 		releasedThrough = until;
 	}
 
@@ -95,14 +102,14 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 
 	/// @dev Future quote times are permitted. They do not release any assets.
 	function preview(uint48 until) external view returns (uint256 ethAmount) {
-		(uint256 purchase, ) = _preview(PURCHASE_FEES, rewardDuration(PURCHASE_FEES), until);
-		(uint256 resolution, ) = _preview(RESOLUTION_FEES, rewardDuration(RESOLUTION_FEES), until);
+		(uint48 purchaseDuration, uint48 resolutionDuration) = _durations();
+		(uint256 purchase, ) = _preview(PURCHASE_FEES, purchaseDuration, until);
+		(uint256 resolution, ) = _preview(RESOLUTION_FEES, resolutionDuration, until);
 		return purchase + resolution;
 	}
 
-	function _release(uint8 kind, uint48 until) private returns (uint256 releasedFees) {
+	function _release(uint8 kind, uint48 duration, uint48 until) private returns (uint256 releasedFees) {
 		Schedule storage schedule = schedules[kind];
-		uint48 duration = rewardDuration(kind);
 		uint48 expiredId;
 		(releasedFees, expiredId) = _preview(kind, duration, until);
 		schedule.accountedIntegral += releasedFees * duration;

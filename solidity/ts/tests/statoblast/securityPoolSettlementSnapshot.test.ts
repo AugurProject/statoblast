@@ -9,7 +9,7 @@ import {
 	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
 } from '../../types/contractArtifact'
-import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
+import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { useSecurityPoolFixture, unit } from './securityPoolFixture'
 
 describe('#1507 question settlement checkpoint semantics', () => {
@@ -86,6 +86,20 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		// burning shares and paying their owner would otherwise go unnoticed.
 		const signatures = new Map(expected.map(([address, signature]) => [address.toLowerCase() + keccak256(signature).slice(0, 10), signature]))
 		expect(calls.flatMap(call => signatures.get(call) ?? [])).toEqual(expected.map(([, signature]) => signature))
+	})
+
+	test('#2015 a registered ledger cannot redeem without checkpointing through price expiry', async () => {
+		await fixture.prepare()
+		await fixture.mint(10n * unit)
+		const mock = fixture.base.mockWindow
+		const client = fixture.owner()
+		const ledger = fixture.poolFor(fixture.base.questionId).questionLedger
+		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const expiry = await client.readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'priceValidUntil' })
+		await mock.setTime(BigInt(expiry) + 30n * 86_400n)
+		const caller = createWriteClient(mock, BigInt(ledger))
+		await expect(caller.simulateContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'redeemQuestionSettlement', args: [client.account.address, unit] })).rejects.toThrow('Checkpoint before redemption')
+		await redeemCompleteSet(fixture.other(), ledger, unit)
 	})
 
 	test('a stale checkpoint advances finality with fees paused and credits the expiring stream once without callbacks', async () => {

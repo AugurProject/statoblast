@@ -105,7 +105,7 @@ contract SecurityPoolFactory is ISecurityPoolFactory {
 		return _deployQuestionLedger(_getOrCreateSharedPriceFeed(securityPool, universeId), parent.shareToken(), parent, universeId, parent.questionId(), securityPool);
 	}
 
-	/// @notice Collateral limit imposed by OpenOracle's uint128 amount and halt-multiplier bounds.
+	/// @notice Maximum report deposit in raw collateral units under OpenOracle's uint128 amount and halt-multiplier bounds.
 	function maximumReportCollateral() external view override returns (uint256) {
 		uint256 haltMultiplier = sharedPriceFeedImplementation.escalationHaltMultiplierBps();
 		// The report uses floor(deposit * haltMultiplier / BPS).

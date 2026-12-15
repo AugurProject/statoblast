@@ -117,6 +117,8 @@ contract SecurityPoolCapitalLens {
 			result.liquidationPenaltyPaid = index.liquidationPenaltyPaid(result.account.positionId);
 		}
 	}
+	/// @notice Account principal and withdrawable REP in attoREP, and commitment in raw collateral.
+	/// Unclaimed winning lots remain in the cohort. Read them separately with repairAuctionPositions.
 	function ownerCollateral(SecurityPoolCapitalLedger host, address holder) external view returns (uint256 principal, uint256 commitment, uint256 withdrawable) {
 		SecurityPoolCapitalState.Owner memory owner = host.ownerAccount(holder);
 		SecurityPoolCommitmentIndex index = host.commitmentIndex();
@@ -135,9 +137,9 @@ contract SecurityPoolCapitalLens {
 		uint256 required = CapitalMath.requiredRepOf(withdrawalCommitment, ownerPrice, host.securityMultiplierBps(), target);
 		if (position.rep > required) withdrawable += position.rep - required;
 	}
-	/// @notice Each bid's winning lots. Once claimed, they are part of the bidder's
-	/// account, whose own position (`ownerAccount(bidder).positionId`) and
-	/// earnings it reports instead.
+	/// @notice Original principal and commitment per winning bid. Claimed bids retain
+	/// that allocation and report zero earnedAttoEth and liquidationStarted.
+	/// Use ownerState for the bidder's current merged position and accrued earnings.
 	function repairAuctionPositions(SecurityPoolCapitalLedger host, uint256[] calldata bidIds) external view returns (RepairAuctionPosition[] memory results) {
 		ISecurityPoolRepairAuctionCapital auction = _repairAuction(host.forkAuthority(), host.universeId());
 		(ISecurityPoolRepairAuctionCapital adapter, uint96 cohortId, uint256 remainingLots, uint256 repPerLot, uint256 commitmentPerLot, , uint256 feesPerLot, uint256 feesPerLotRemainder) = host.repairAuctionCohort();

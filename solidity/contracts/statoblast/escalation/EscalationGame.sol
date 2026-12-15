@@ -245,9 +245,10 @@ contract EscalationGame is IEscalationGameEvents {
 		return EscalationGameMath.hasReachedNonDecision(getOutcomeBalancesAttoRep(), nonDecisionThresholdAttoRep);
 	}
 
+	/// @notice Whether the game permits its own fork in a universe that has yet to fork.
 	function canTriggerOwnFork() public view returns (bool) {
-		if (nonDecisionState == NonDecisionState.Local) return true;
-		return nonDecisionState == NonDecisionState.InheritedThresholdTie && fixedQuestionOutcome == BinaryOutcomes.BinaryOutcome.None;
+		bool eligible = nonDecisionState == NonDecisionState.Local || (nonDecisionState == NonDecisionState.InheritedThresholdTie && fixedQuestionOutcome == BinaryOutcomes.BinaryOutcome.None);
+		return eligible && _getUniverseForkTime() == 0;
 	}
 
 	function getBindingCapitalAttoRep() public view returns (uint256) {
