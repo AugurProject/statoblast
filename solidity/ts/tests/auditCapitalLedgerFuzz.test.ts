@@ -914,7 +914,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	check('FROZEN', a.frozen, m.frozen)
 	check('INDEX.rep', a.indexTotals[0], totalRep(m))
 	check('INDEX.commitment', a.indexTotals[1], totalCommitment(m))
-	check('TOTALS.healthy', a.totals[2], priceValid(m) ? eligible(m, m.cons) : 0n)
+	check('TOTALS.healthy', a.totals[2], m.accepted === 0n ? 0n : eligible(m, m.cons))
 	check('ELIGIBLE', a.eligibleCommitment, eligible(m, m.cons))
 	check('ELIGIBLE.active', a.eligibleActiveCommitment, eligibleActive(m, m.cons))
 	check('POSITIONS.count', a.lastPositionId, BigInt(m.positions.length))
