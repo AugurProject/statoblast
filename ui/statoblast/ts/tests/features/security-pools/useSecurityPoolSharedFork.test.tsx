@@ -653,7 +653,7 @@ test('received recovery sets can be redeemed independently of source balances an
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.()).toEqual([
 		{ label: 'Expected collateral', value: '2 WETH' },
-		{ label: 'Available recovery sets', value: '3 → 0' },
+		{ label: 'Complete sets available to redeem', value: '3 → 0' },
 		{ label: 'New transfer locks', value: 'None' },
 	])
 	source.setRead('balanceOfSecurityPoolRecoveryRights', [2n * unit, 5n * unit, 4n * unit])

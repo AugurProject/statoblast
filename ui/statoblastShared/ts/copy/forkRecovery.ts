@@ -39,7 +39,8 @@ export const recoveryOpens = 'Opens'
 export const recoveryOpen = 'Recovery open'
 export const repaymentWarning = 'Collateral repayment may be partial.'
 export const recoveryDisclosure = 'How recovery works'
-export const recoveryExplanation = 'After activation, a branch pays complete sets and winning shares from its collateral. After the choice deadline, each share gives one recovery right. A complete set of rights recovers collateral left in this universe.'
+export const recoveryExplanation =
+	'If the question was final before the fork, redeem winning shares directly. Otherwise, each share gives one recovery right. If some people who pledged REP choose no branch, some collateral stays in the parent universe. After the choice deadline, claim your share with one Yes, one No and one Invalid right for the same question. Other holders can send you missing rights.'
 export const yourRecoveryRights = 'Your recovery rights'
 export const recoverySetsAvailable = (amount: string) => `${amount} ${amount === '1' ? 'set' : 'sets'} available`
 export const transferRightsDisclosure = 'Send recovery rights to another address'
@@ -72,7 +73,7 @@ export const reviewRecoveryClaim = (sets: string, question: string) =>
 export const formatMoveCommitment = (rep: string, collateral: string) => `Move ${rep} and ${collateral} to the selected branch. This is irreversible.`
 
 export const emptyRecovery = 'No unassigned collateral remains in this universe.'
-export const roundedRecovery = 'The payout rounds to zero. Try more recovery sets.'
+export const roundedRecovery = 'The payout rounds to zero. Try more complete sets.'
 export const expectedCollateral = 'Expected collateral'
 export const newLocks = 'New transfer locks'
 export const noLocks = 'None'
