@@ -37,23 +37,13 @@ enum PriceReportRejectionReason {
 }
 
 interface IStoredOpenOracleGame {
-	function storedGame(uint256 reportId)
-		external
-		view
-		returns (
-			uint128 currentAmount1,
-			uint128 currentAmount2,
-			address currentReporter,
-			uint48 reportTimestamp,
-			uint48 settlementTimestamp
-		);
+	function storedGame(uint256 reportId) external view returns (uint128 currentAmount1, uint128 currentAmount2, address currentReporter, uint48 reportTimestamp, uint48 settlementTimestamp);
 }
 
 /// @dev Gas units a public settlement reward pays for: the callback, its EIP-150 slack,
 /// the base settlement allowance with a buffer, and collecting the reward.
 function settlementGasUnits(uint256 callbackGas) pure returns (uint256) {
-	return
-		Math.ceilDiv((callbackGas + callbackGas / 63 + BASE_SETTLEMENT_GAS_ALLOWANCE) * SETTLEMENT_GAS_BUFFER_BPS, 10_000) + REWARD_COLLECTION_GAS_ALLOWANCE;
+	return Math.ceilDiv((callbackGas + callbackGas / 63 + BASE_SETTLEMENT_GAS_ALLOWANCE) * SETTLEMENT_GAS_BUFFER_BPS, 10_000) + REWARD_COLLECTION_GAS_ALLOWANCE;
 }
 
 /// @dev Sponsor-funded settlement reward at `feeAllowance` raw collateral units per gas.

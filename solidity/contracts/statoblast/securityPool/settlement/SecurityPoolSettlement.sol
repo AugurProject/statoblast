@@ -135,7 +135,7 @@ contract SecurityPoolSettlement {
 	function registerQuestion(address pool, uint248 universeId, uint256 questionId) external onlySecurityPool {
 		require(pool != address(0) && !questions[pool].registered, 'Settlement question registered');
 		_bookId(universeId);
-		questions[pool] = QuestionSource({universeId: universeId, questionId: questionId, registered: true});
+		questions[pool] = QuestionSource({ universeId: universeId, questionId: questionId, registered: true });
 	}
 
 	// Purchase
@@ -279,11 +279,7 @@ contract SecurityPoolSettlement {
 
 	/// @dev Callers checkpoint capital first; complete-set mints reuse their clock within the same transaction.
 	function _refreshQuestionSettlement(address questionLedger, uint248 universeId, SecurityPoolCapitalLedger capital, uint48 timestamp, StreamAction action) private returns (Snapshot memory snapshot) {
-		if (
-			action == StreamAction.Checkpoint ||
-			capital.zoltar().getForkTime(universeId) != 0 ||
-			isQuestionScheduled(questionLedger)
-		) {
+		if (action == StreamAction.Checkpoint || capital.zoltar().getForkTime(universeId) != 0 || isQuestionScheduled(questionLedger)) {
 			snapshot = _checkpointQuestion(questionLedger, timestamp);
 		} else {
 			(uint128 rate, uint48 end) = feeStream(IQuestionLedger(payable(questionLedger)));
@@ -388,7 +384,7 @@ contract SecurityPoolSettlement {
 	function activateFees(uint248 universeId) external {
 		require(msg.sender == address(securityPool()) || msg.sender == address(securityPool().capitalLedger(universeId)), 'Only security pool or universe capital');
 		if (!_clock().isReady(universeId)) return;
-		(uint256 fees, uint256 demand) = _setFeeMode(universeId, true, _clock().securityPoolTime(universeId));
+		(uint256 fees, uint256 demand) = _setFeeMode({ universeId: universeId, enabled: true, poolTime: _clock().securityPoolTime(universeId) });
 		securityPool().capitalLedger(universeId).applySettlement(fees, demand);
 	}
 

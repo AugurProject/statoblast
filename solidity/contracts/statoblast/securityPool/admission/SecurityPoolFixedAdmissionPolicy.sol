@@ -14,8 +14,7 @@ contract SecurityPoolFixedAdmissionPolicy is ISecurityPoolQuestionAdmissionPolic
 	constructor(uint248 _universeId, uint256[] memory questionIds) {
 		require(questionIds.length > 0, 'Question list empty');
 		universeId = _universeId;
-		for (uint256 index = 1; index < questionIds.length; index++)
-			require(questionIds[index] > questionIds[index - 1], 'Choose increasing unique questions');
+		for (uint256 index = 1; index < questionIds.length; index++) require(questionIds[index] > questionIds[index - 1], 'Choose increasing unique questions');
 		questions = questionIds;
 	}
 
@@ -27,8 +26,11 @@ contract SecurityPoolFixedAdmissionPolicy is ISecurityPoolQuestionAdmissionPolic
 			uint256 middle = low + (high - low) / 2;
 			uint256 candidate = questions[middle];
 			if (candidate == questionId) return true;
-			if (candidate < questionId) low = middle + 1;
-			else high = middle;
+			if (candidate < questionId) {
+				low = middle + 1;
+			} else {
+				high = middle;
+			}
 		}
 		return false;
 	}

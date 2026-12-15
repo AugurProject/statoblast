@@ -3,12 +3,7 @@ pragma solidity 0.8.39;
 
 import { Math } from '../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { SecurityPoolUtils } from '../securityPool/SecurityPoolUtils.sol';
-import {
-	OPEN_ORACLE_PERCENTAGE_PRECISION,
-	FEED_SETTLEMENT_CALLBACK_GAS,
-	REQUEST_BOUNTY_OFFSET_ATTO_ETH,
-	settlementGasUnits
-} from './OraclePriceTypes.sol';
+import { OPEN_ORACLE_PERCENTAGE_PRECISION, FEED_SETTLEMENT_CALLBACK_GAS, REQUEST_BOUNTY_OFFSET_ATTO_ETH, settlementGasUnits } from './OraclePriceTypes.sol';
 
 library OraclePriceMath {
 	uint256 internal constant DISPUTE_GAS_UNITS = 300_000;
@@ -20,8 +15,7 @@ library OraclePriceMath {
 		require(uncertainty < OPEN_ORACLE_PERCENTAGE_PRECISION, 'Invalid oracle uncertainty');
 		uint256 maximumPrice = Math.mulDiv(type(uint256).max, OPEN_ORACLE_PERCENTAGE_PRECISION - uncertainty, OPEN_ORACLE_PERCENTAGE_PRECISION);
 		require(price <= maximumPrice, 'Conservative oracle price exceeds uint256');
-		return
-			Math.mulDiv(price, OPEN_ORACLE_PERCENTAGE_PRECISION, OPEN_ORACLE_PERCENTAGE_PRECISION - uncertainty, Math.Rounding.Ceil);
+		return Math.mulDiv(price, OPEN_ORACLE_PERCENTAGE_PRECISION, OPEN_ORACLE_PERCENTAGE_PRECISION - uncertainty, Math.Rounding.Ceil);
 	}
 	/// @dev Exact floor bound for every uint256 price and uncertainty below D.
 	function liquidationPrice(uint256 price, uint256 uncertainty) internal pure returns (uint256) {
@@ -38,11 +32,8 @@ library OraclePriceMath {
 		uint256 numerator = REPORT_SECURITY_MULTIPLIER_BPS * (OPEN_ORACLE_PERCENTAGE_PRECISION + uncertainty);
 		uint256 reportMaximum = Math.mulDiv(maximumReport, denominator, numerator) / DISPUTE_GAS_UNITS;
 		require(settlementFeeMultiplierBps >= SecurityPoolUtils.BPS_DENOMINATOR, 'Max settlement base fee multiplier must be at least one hundred percent');
-		uint256 maximumAllowance =
-			(uint256(type(uint96).max) - REQUEST_BOUNTY_OFFSET_ATTO_ETH) /
-				settlementGasUnits(FEED_SETTLEMENT_CALLBACK_GAS);
-		uint256 bountyMaximum =
-			Math.mulDiv(maximumAllowance + 1, 10_000, settlementFeeMultiplierBps, Math.Rounding.Ceil) - 1;
+		uint256 maximumAllowance = (uint256(type(uint96).max) - REQUEST_BOUNTY_OFFSET_ATTO_ETH) / settlementGasUnits(FEED_SETTLEMENT_CALLBACK_GAS);
+		uint256 bountyMaximum = Math.mulDiv(maximumAllowance + 1, 10_000, settlementFeeMultiplierBps, Math.Rounding.Ceil) - 1;
 		return Math.min(reportMaximum, bountyMaximum);
 	}
 }

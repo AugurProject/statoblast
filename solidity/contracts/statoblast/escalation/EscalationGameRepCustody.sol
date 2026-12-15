@@ -62,7 +62,6 @@ library EscalationGameRepCustody {
 
 	/// @notice The current security pool time of `questionLedger`'s universe, the clock every game time uses.
 	function securityPoolTime(address questionLedger) internal view returns (uint48) {
-		return
-			ISecurityPool(securityPool(questionLedger)).forkController().securityPoolTime(IQuestionLedger(payable(questionLedger)).universeId());
+		return ISecurityPool(securityPool(questionLedger)).forkController().securityPoolTime(IQuestionLedger(payable(questionLedger)).universeId());
 	}
 }

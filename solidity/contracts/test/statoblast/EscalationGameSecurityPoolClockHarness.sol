@@ -27,8 +27,7 @@ contract EscalationGameSecurityPoolClockHarness is EscalationGameProofTestQuesti
 		return address(reporterLedger);
 	}
 	function securityPoolTime(uint248) public view override returns (uint48) {
-		return
-			block.timestamp < activatedAt ? inheritedTime : uint48(inheritedTime + 1 + block.timestamp - activatedAt);
+		return block.timestamp < activatedAt ? inheritedTime : uint48(inheritedTime + 1 + block.timestamp - activatedAt);
 	}
 	function nativeTimeForSecurityPoolTime(uint248, uint48 timestamp) external view override returns (uint48) {
 		return timestamp <= inheritedTime ? activatedAt - 1 : activatedAt - 1 + timestamp - inheritedTime;

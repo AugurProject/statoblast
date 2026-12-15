@@ -41,19 +41,22 @@ library SecurityPoolFrozenHistory {
 			}
 		}
 		id = ++self.lastId;
-		self.nodes[id] = Node({timestamp: timestamp, size: size, left: left, right: right, next: next, value: value});
+		self.nodes[id] = Node({ timestamp: timestamp, size: size, left: left, right: right, next: next, value: value });
 	}
 
 	/// @notice The earliest checkpoint at or after a question's finality deadline.
 	function ceiling(Store storage self, uint64 head, uint48 timestamp) internal view returns (uint256 value) {
 		if (head == 0 || self.nodes[head].timestamp < timestamp) return 0;
-		while (self.nodes[head].next != 0 && self.nodes[self.nodes[head].next].timestamp >= timestamp)
-			head = self.nodes[head].next;
+		while (self.nodes[head].next != 0 && self.nodes[self.nodes[head].next].timestamp >= timestamp) head = self.nodes[head].next;
 		while (true) {
 			Node storage node = self.nodes[head];
-			if (node.right != 0 && self.nodes[node.right].timestamp >= timestamp) head = node.right;
-			else if (node.left != 0 && self.nodes[node.left].timestamp >= timestamp) head = node.left;
-			else return node.value;
+			if (node.right != 0 && self.nodes[node.right].timestamp >= timestamp) {
+				head = node.right;
+			} else if (node.left != 0 && self.nodes[node.left].timestamp >= timestamp) {
+				head = node.left;
+			} else {
+				return node.value;
+			}
 		}
 	}
 }

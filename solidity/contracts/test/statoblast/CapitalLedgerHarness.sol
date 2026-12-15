@@ -51,17 +51,14 @@ contract CapitalLedgerTestComponents {
 	/// @dev `pool` initializes the ledger atomically and also stands in for settlement; `forkAuthority` supplies the fork coordinator.
 	function createCapital(address pool, Zoltar zoltar, uint248 universeId, uint256 multiplier, uint256 minimumCommitment, address forkAuthority) external returns (SecurityPoolCapitalLedger) {
 		address rep = address(zoltar.getRepToken(universeId));
-		return
-			SecurityPoolCapitalLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(universeId, rep, pool, zoltar, multiplier, minimumCommitment, lifecycleDelegate, pool, forkAuthority)));
+		return SecurityPoolCapitalLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(universeId, rep, pool, zoltar, multiplier, minimumCommitment, lifecycleDelegate, pool, forkAuthority)));
 	}
 	function createIndex(address authority) external returns (SecurityPoolCommitmentIndex) {
-		return
-			SecurityPoolCommitmentIndex(SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(authority)));
+		return SecurityPoolCommitmentIndex(SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(authority)));
 	}
 	/// @dev Purchase fees vest over one day and resolution fees over three.
 	function createStreams(address authority) external returns (ICapitalFeeStreams) {
-		return
-			ICapitalFeeStreams(SecurityPoolBoundClones.create(feeStreamsImplementation, abi.encode(authority, uint48(1 days), uint48(3 days))));
+		return ICapitalFeeStreams(SecurityPoolBoundClones.create(feeStreamsImplementation, abi.encode(authority, uint48(1 days), uint48(3 days))));
 	}
 }
 
@@ -140,12 +137,12 @@ contract CapitalLedgerHarness {
 		ledger.setDemand(demand);
 	}
 	function fundFees() external payable {
-		collateralToken.deposit{value: msg.value}();
+		collateralToken.deposit{ value: msg.value }();
 		require(collateralToken.transfer(address(ledger), msg.value), 'Purchase fee transfer failed');
 		ledger.fundVestedFees(msg.value);
 	}
 	function fundResolutionFees() external payable {
-		collateralToken.deposit{value: msg.value}();
+		collateralToken.deposit{ value: msg.value }();
 		owedCapitalFees += msg.value;
 		ledger.fundDeferredResolutionFees(msg.value);
 	}

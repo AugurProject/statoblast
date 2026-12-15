@@ -32,10 +32,7 @@ contract SharedPoolReportCallback {
 		// this call. A callback that merely reverted would hand its unused gas back
 		// and let an under-funded settlement stand without accepting the price.
 		// Consuming everything forwarded makes OpenOracle revert that settlement.
-		if (
-			callbackGasLimit > CALLBACK_ENTRY_GAS_MARGIN &&
-			entryGas < uint256(callbackGasLimit) - CALLBACK_ENTRY_GAS_MARGIN
-		) {
+		if (callbackGasLimit > CALLBACK_ENTRY_GAS_MARGIN && entryGas < uint256(callbackGasLimit) - CALLBACK_ENTRY_GAS_MARGIN) {
 			assembly ('memory-safe') {
 				invalid()
 			}
