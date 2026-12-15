@@ -8,7 +8,7 @@ import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
 	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'

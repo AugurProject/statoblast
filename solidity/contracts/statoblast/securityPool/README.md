@@ -1,6 +1,6 @@
 # Reviewing a security pool settlement
 
-Start at [Settlement](settlement/SecurityPoolSettlement.sol) for token transfers and [SettlementBook](settlement/SecurityPoolSettlementBook.sol) for the corresponding liability. The book's `settlementAuthority()` binding is the settlement clone. Only this clone writes the book. The clone’s `securityPool()` binding points to the pool root.
+Start at [Settlement](settlement/SecurityPoolSettlement.sol) for token transfers and [SecurityPoolCollateralLedger](settlement/SecurityPoolCollateralLedger.sol) for the corresponding liability. The ledger's `settlementAuthority()` binding is the settlement clone. Only this clone writes to the ledger. Each universe has a separate record (a book) in that ledger. The clone’s `securityPool()` binding points to the pool root.
 
 ## Trace a purchase
 
@@ -106,7 +106,7 @@ Start at [CapitalLedger](capital/SecurityPoolCapitalLedger.sol). For a position 
 From the repository root with contract artifacts built, run
 
 ```sh
-bun ./tooling/testing/bun-test.mts solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts solidity/ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts solidity/ts/tests/auditSettlementBookFuzz.test.ts
+bun ./tooling/testing/bun-test.mts solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts solidity/ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts solidity/ts/tests/auditCollateralLedgerFuzz.test.ts
 ```
 
-The [book cases](../../../ts/tests/statoblast/securityPoolSettlementBook.test.ts) exercise sibling forks and overlapping freeze paths. The [snapshot cases](../../../ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts) check token custody and checkpoint ordering. The [eager model](../../../ts/tests/auditSettlementBookFuzz.test.ts) recomputes each question without persistent indexes. It checks both public views against the same backing and compares projected and executed burns. Use its seed settings to reproduce a failing sequence.
+The [book cases](../../../ts/tests/statoblast/securityPoolCollateralLedger.test.ts) exercise sibling forks and overlapping freeze paths. The [snapshot cases](../../../ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts) check token custody and checkpoint ordering. The [eager model](../../../ts/tests/auditCollateralLedgerFuzz.test.ts) recomputes each question without persistent indexes. It checks both public views against the same backing and compares projected and executed burns. Use its seed settings to reproduce a failing sequence.

@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as artifact } from '../types/contractArtifact'
-import { deploySettlementBook } from '../testSupport/boundClones'
+import { statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as artifact } from '../types/contractArtifact'
+import { deployCollateralLedger } from '../testSupport/boundClones'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
-import { createBookWithFees, forkChildFromSeededRoot, largestSingleShareCash as sharedLargestSingleShareCash } from './statoblast/settlementBookFees'
+import { createBookWithFees, forkChildFromSeededRoot, largestSingleShareCash as sharedLargestSingleShareCash } from './statoblast/collateralLedgerFees'
 
 const root = 1n
 const child = 2n
@@ -48,7 +48,7 @@ describe('Statoblast: question share value inflation (#1832)', () => {
 	beforeAll(async () => {
 		await setupTestAccounts(node.getAnvilWindowEthereum())
 		client = createWriteClient(node.getAnvilWindowEthereum(), TEST_ADDRESSES[0])
-		address = await deploySettlementBook(client, client.account.address, 1n, 1)
+		address = await deployCollateralLedger(client, client.account.address, 1n, 1)
 		await createBookWithFees(client, address, 0)
 		await node.setBaselineSnapshot()
 	})

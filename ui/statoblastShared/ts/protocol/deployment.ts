@@ -28,7 +28,7 @@ export { loadErc20Balance } from '@zoltar/ui-zoltar-shared/protocol/deployment.j
 
 export const EXPECTED_SEPOLIA_STATOBLAST_DEPLOYMENT_RUNTIME_CODE_HASHES = deploymentRuntimeCodeHashes.sepolia.yes.statoblast
 
-/** Fee-stream end granularity the settlement book implementation is deployed with; see `getSecurityPoolModuleByteCode`. */
+/** Fee-stream end granularity the collateral ledger implementation is deployed with; see `getSecurityPoolModuleByteCode`. */
 const SETTLEMENT_FEE_END_GRANULARITY_SECONDS = 86_400n
 
 /** Fills each immutable group, in AST-id (declaration) order, with one 32-byte word: an address or an unsigned integer. */
@@ -58,7 +58,7 @@ function moduleRuntimeCode(module: (typeof securityPoolModuleDeployments)[number
 		case 'securityPoolCapitalLifecycleDelegate':
 			return runtimeWithImmutables(module.artifact, [address])
 		// The book implementation stores the fee-end granularity it was deployed with.
-		case 'securityPoolSettlementBookImplementation':
+		case 'securityPoolCollateralLedgerImplementation':
 			return runtimeWithImmutables(module.artifact, [SETTLEMENT_FEE_END_GRANULARITY_SECONDS])
 		default:
 			return runtimeWithImmutables(module.artifact, [])

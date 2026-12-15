@@ -26,9 +26,9 @@ import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones
 ///    escrow stay payable only at the source, even through nested forks.
 ///
 /// The authority authenticates burns and funds all cash changes atomically.
-/// See securityPoolSettlementBook.test.ts for mixed freezes and fork rounding,
+/// See securityPoolCollateralLedger.test.ts for mixed freezes and fork rounding,
 /// and securityPoolSettlementSnapshot.test.ts for token custody reconciliation.
-contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinality {
+contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 	uint256 internal constant EXCHANGE_RATE_SCALE = 1e18;
 	uint256 internal constant UNIT_SCALE = SettlementMath.SCALE;
 

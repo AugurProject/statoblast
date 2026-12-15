@@ -1,6 +1,10 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeAbiParameters, encodeDeployData, encodeFunctionData, getAddress, parseAbiParameters, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact, test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as custodyArtifact, test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact } from '../types/contractArtifact'
+import {
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
+	test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as custodyArtifact,
+	test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact,
+} from '../types/contractArtifact'
 import { boundCloneInitCode } from '../testSupport/boundClones'
 import type { AnvilWindowEthereum } from '../testSupport/simulator/AnvilWindowEthereum'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
@@ -12,7 +16,7 @@ import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 // collateral. No reference model: after every accepted call the collateral held by the custody
 // contract must equal the ledger's liabilities (book cash or unassigned fork cash, fees owed to capital, frozen books),
 // payouts must equal the ledger's figures, and no call may fail for lack of tokens or with a panic.
-// The book's own arithmetic is checked by auditSettlementBookFuzz.test.ts.
+// The book's own arithmetic is checked by auditCollateralLedgerFuzz.test.ts.
 // Long run: AUDIT_FUZZ_SEEDS=60 AUDIT_FUZZ_FIRST_SEED=1 AUDIT_FUZZ_STEPS=160 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditSettlementCustodyFuzz.test.ts
 
 const SEEDS = Number(process.env['AUDIT_FUZZ_SEEDS'] ?? '5')

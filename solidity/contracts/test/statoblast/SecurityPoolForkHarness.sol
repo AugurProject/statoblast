@@ -17,7 +17,7 @@ import { IQuestionLedger } from '../../statoblast/interfaces/IQuestionLedger.sol
 import { SecurityPoolCapitalLedger } from '../../statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol';
 import { ICapitalFeeStreams } from '../../statoblast/interfaces/ICapitalAccounting.sol';
 import { SecurityPoolSettlementHarness as SecurityPoolSettlement } from './SecurityPoolSettlementHarness.sol';
-import { SecurityPoolSettlementBook } from '../../statoblast/securityPool/settlement/SecurityPoolSettlementBook.sol';
+import { SecurityPoolCollateralLedger } from '../../statoblast/securityPool/settlement/SecurityPoolCollateralLedger.sol';
 import { SecurityPoolReporterLedger } from '../../statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol';
 import { CapitalLedgerTestComponents } from './CapitalLedgerHarness.sol';
 
@@ -141,7 +141,7 @@ contract SecurityPoolForkHarness {
 		capitalLedger[u].applySettlement(amount, capitalLedger[u].demandAttoEth());
 	}
 
-	function initialize(SecurityPoolSettlement engine, SecurityPoolSettlementBook collateralLedger, SecurityPoolReporterLedger reporter, address coordinator) external {
+	function initialize(SecurityPoolSettlement engine, SecurityPoolCollateralLedger collateralLedger, SecurityPoolReporterLedger reporter, address coordinator) external {
 		require(forkController == address(0), 'Already initialized');
 		settlement = engine;
 		reporters = reporter;
@@ -187,7 +187,6 @@ contract SecurityPoolForkHarness {
 		settlement.setFeesEnabled(u, true, securityPoolTime(u));
 		settlement.replaceFeeStream(address(pools[u][q]), rate, end, securityPoolTime(u));
 	}
-	/// @dev Settlement activation stub; tests enable accrual explicitly with `setQuestionFee`.
 	function checkpointCapitalFees(uint248 u) external returns (HoldingFeeCheckpoint memory result) {
 		require(msg.sender == address(capitalLedger[u]), 'Only capital');
 		uint64 collateralLedgerId = settlement.collateralLedgerIds(u);

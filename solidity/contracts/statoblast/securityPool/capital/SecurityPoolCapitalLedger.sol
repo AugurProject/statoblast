@@ -99,9 +99,10 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		return uint48(timestamp);
 	}
 
+	/// @notice Healthy commitment uses the last accepted conservative price. Check isPriceValid() separately for operations requiring a fresh price.
 	function totals() external view returns (uint256 rep, uint256 commitment, uint256 healthy) {
 		(rep, commitment) = commitmentIndex.totals();
-		healthy = isPriceValid() ? commitmentIndex.eligibleCommitment(conservativePrice) : 0;
+		healthy = acceptedPrice == 0 ? 0 : commitmentIndex.eligibleCommitment(conservativePrice);
 	}
 
 	/// @notice Unused active commitment at the last accepted conservative price.

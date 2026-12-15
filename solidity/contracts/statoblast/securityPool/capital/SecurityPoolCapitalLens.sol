@@ -69,7 +69,7 @@ contract SecurityPoolCapitalLens {
 		SecurityPoolCommitmentIndex.RetirementPreview retirement;
 	}
 	/// @notice Canonical current pool state, including usable capacity and the coordinator's fork windows.
-	/// @dev No checkpoint is simulated. A stale price makes healthy commitment zero, as in ledger.totals().
+	/// @dev No checkpoint is simulated. Healthy commitment uses the last accepted price even when priceValid is false.
 	function poolState(SecurityPoolCapitalLedger host) external view returns (PoolState memory result) {
 		result.securityPool = host.securityPool();
 		result.universeId = host.universeId();

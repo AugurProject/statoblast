@@ -113,8 +113,8 @@ describe('statoblast deployment steps', () => {
 				expect(module.dependencies).toEqual(['proxyDeployer'])
 				expect(await captureDeploymentInitCode(module.deploy)).toMatch(/^0x[0-9a-f]+$/)
 				expect(module.expectedRuntimeCodeHash).toMatch(/^0x[0-9a-f]{64}$/)
-				// Only the settlement book implementation takes a constructor argument: its one-day fee-end granularity.
-				expect(constructorArguments[id]).toBe(id === 'securityPoolSettlementBookImplementation' ? encodeAbiParameters([{ type: 'uint48' }], [86_400]).slice(2) : '')
+				// Only the collateral ledger implementation takes a constructor argument: its one-day fee-end granularity.
+				expect(constructorArguments[id]).toBe(id === 'securityPoolCollateralLedgerImplementation' ? encodeAbiParameters([{ type: 'uint48' }], [86_400]).slice(2) : '')
 			}
 		}
 	})

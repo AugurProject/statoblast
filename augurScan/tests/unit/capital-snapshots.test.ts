@@ -29,7 +29,7 @@ const kinds: Readonly<Record<string, string>> = {
 	[controller]: 'securityPoolForkCoordinator',
 	[settlement]: 'securityPoolSettlement',
 	[other]: 'securityPoolRepairAuction',
-	[collateralLedger]: 'securityPoolSettlementBook',
+	[collateralLedger]: 'securityPoolCollateralLedger',
 }
 
 type Outputs = Readonly<Record<string, readonly unknown[] | ((args: readonly unknown[]) => readonly unknown[])>>

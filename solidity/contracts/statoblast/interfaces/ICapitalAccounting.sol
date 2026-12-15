@@ -27,7 +27,7 @@ struct HoldingFeeCheckpoint {
 }
 
 interface ICapitalSettlementAccounting {
-	/// @dev Reserve holding fees through price expiry. The ledger applies the
+	/// @dev Reserve holding fees through fork-aware pool time. The ledger applies the
 	/// returned credit and demand before changing underwriting weights.
 	function checkpointCapitalFees(uint248 universeId) external returns (HoldingFeeCheckpoint memory);
 }

@@ -1,12 +1,12 @@
 import { beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { decodeEventLog, encodeDeployData, parseAbi, type Address, type Hash } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as artifact, test_statoblast_SettlementPersistentMapHarness_SettlementPersistentMapHarness as mapArtifact } from '../../types/contractArtifact'
-import { deploySettlementBook } from '../../testSupport/boundClones'
+import { statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as artifact, test_statoblast_SettlementPersistentMapHarness_SettlementPersistentMapHarness as mapArtifact } from '../../types/contractArtifact'
+import { deployCollateralLedger } from '../../testSupport/boundClones'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
-import { createBookWithFees, createChildBookWithSourceFees } from './settlementBookFees'
+import { createBookWithFees, createChildBookWithSourceFees } from './collateralLedgerFees'
 
 describe('Statoblast: central internal settlement units', () => {
 	const { getAnvilWindowEthereum, setBaselineSnapshot } = useIsolatedAnvilNode()
@@ -63,7 +63,7 @@ describe('Statoblast: central internal settlement units', () => {
 	const quote = async (collateralLedgerId: bigint, id: bigint, shares: bigint) => [...(await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [collateralLedgerId, id, shares] }))]
 
 	const deployBook = async (minimumRate: bigint) => {
-		address = await deploySettlementBook(client, client.account.address, minimumRate, 1)
+		address = await deployCollateralLedger(client, client.account.address, minimumRate, 1)
 		await createBookWithFees(client, address, 0)
 	}
 

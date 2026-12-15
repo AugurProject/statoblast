@@ -49,7 +49,7 @@ test.skipIf(url === undefined)('fee economics sum each universe own book, purcha
 		const snapshot = async (identity: string, blockNumber: number, readResult: Record<string, unknown>) =>
 			await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, block_timestamp, source_method, read_status, read_result, canonical)
 				VALUES (${chainId}, 'capital-ledger', ${identity}, ${blockNumber}, ${blockHash(blockNumber)}, now(), 'augurscan.capital-ledger-state.v1', 'success', ${JSON.stringify(readResult)}::text::jsonb, true)`
-		// Both universes share one security pool and one settlement book contract; each owns a numbered book.
+		// Both universes share one security pool and one collateral ledger contract; each owns a numbered book.
 		await snapshot(lower(ledger), 1, { securityPool: lower(securityPool), universeId: '0', collateral: usdc, fees: fees('1') })
 		await snapshot(lower(ledger), 3, { securityPool: lower(securityPool), universeId: '0', collateral: usdc, fees: fees('1') })
 		await snapshot(lower(childLedger), 3, { securityPool: lower(securityPool), universeId: '7', collateral: usdc, feeReadError: 'execution reverted' })

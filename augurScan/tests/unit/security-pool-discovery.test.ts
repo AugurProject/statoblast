@@ -39,7 +39,7 @@ const reader =
 		const values: Readonly<Record<string, unknown>> = { securityPoolOf: securityPool, factory, forkController: controller, settlement, reporters, settlementAuthority: settlement, collateralLedger: book, commitmentIndex: index, feeStreams: streams, universeId: 0n, ...overrides }
 		if (name === 'securityPoolOf') expect(args).toEqual([pool])
 		expect(readTargets[name]).toContain(address)
-		// The settlement book's authority is the settlement contract; every other back-reference is the security pool.
+		// The collateral ledger's authority is the settlement contract; every other back-reference is the security pool.
 		if (name === 'securityPool') return overrides['securityPool'] ?? overrides[`securityPool:${address}`] ?? securityPool
 		if (name === 'capitalLedger') return address === securityPool ? (overrides['capitalLedger'] ?? capital) : (overrides[`capitalLedger:${address}`] ?? capital)
 		if (!(name in values)) throw new Error(`Unexpected discovery read ${name}`)
@@ -56,7 +56,7 @@ test('question factory deployment discovers authenticated security pool and shar
 		{ address: securityPool, kind: 'securityPool', label: 'Security Pool' },
 		{ address: controller, kind: 'securityPoolForkCoordinator', label: 'Security Pool Fork Coordinator' },
 		{ address: settlement, kind: 'securityPoolSettlement', label: 'Security Pool Settlement' },
-		{ address: book, kind: 'securityPoolSettlementBook', label: 'Security Pool Settlement Book' },
+		{ address: book, kind: 'securityPoolCollateralLedger', label: 'Collateral Ledger' },
 		{ address: reporters, kind: 'securityPoolReporterLedger', label: 'Security Pool Reporter Ledger' },
 		...capitalComponents,
 	])
@@ -65,8 +65,8 @@ test('question factory deployment discovers authenticated security pool and shar
 for (const [override, value, error] of [
 	['settlement', zeroAddress, 'settlement binding'],
 	[`securityPool:${settlement}`, pool, 'settlement binding'],
-	['collateralLedger', zeroAddress, 'settlement book binding'],
-	['settlementAuthority', securityPool, 'settlement book binding'],
+	['collateralLedger', zeroAddress, 'collateral ledger binding'],
+	['settlementAuthority', securityPool, 'collateral ledger binding'],
 	['reporters', zeroAddress, 'reporter ledger binding'],
 	[`securityPool:${reporters}`, pool, 'reporter ledger binding'],
 	['commitmentIndex', zeroAddress, 'commitment index binding'],
@@ -121,7 +121,7 @@ test('a questionless pool deployment discovers every component and the origin ca
 		{ address: securityPool, kind: 'securityPool', label: 'Security Pool' },
 		{ address: controller, kind: 'securityPoolForkCoordinator', label: 'Security Pool Fork Coordinator' },
 		{ address: settlement, kind: 'securityPoolSettlement', label: 'Security Pool Settlement' },
-		{ address: book, kind: 'securityPoolSettlementBook', label: 'Security Pool Settlement Book' },
+		{ address: book, kind: 'securityPoolCollateralLedger', label: 'Collateral Ledger' },
 		{ address: reporters, kind: 'securityPoolReporterLedger', label: 'Security Pool Reporter Ledger' },
 		...capitalComponents,
 	])

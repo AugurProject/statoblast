@@ -6,7 +6,7 @@ import { getERC20Balance } from '../testSupport/simulator/utils/utilities'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import {
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,

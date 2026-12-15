@@ -116,7 +116,7 @@ const ledgerFields = (state: LedgerState): Record<string, unknown> => ({
 
 /**
  * The fee state of one universe: the security pool's fee configuration, the ledger's fee streams with their two vesting
- * schedules (purchase fees and resolution fees), and the universe's book in the security pool settlement book. Fee reads are optional: a
+ * schedules (purchase fees and resolution fees), and the universe's book in the security pool collateral ledger. Fee reads are optional: a
  * failure is recorded beside an otherwise valid ledger snapshot instead of failing it.
  */
 const universeFees = async (ledger: Address, state: LedgerState, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
@@ -152,7 +152,7 @@ const universeFees = async (ledger: Address, state: LedgerState, read: StateRead
 		const collateralLedger = address(rawCollateralLedger, 'settlement.collateralLedger')
 		const collateralLedgerId = quantity(rawCollateralLedgerId, 'collateralLedgerIds')
 		// A universe without a registered book has id 0, which the book contract rejects.
-		const bookState = collateralLedgerId === 0n ? undefined : tuple(await call(collateralLedger, 'securityPoolSettlementBook', 'books', [collateralLedgerId]), 14, 'books')
+		const bookState = collateralLedgerId === 0n ? undefined : tuple(await call(collateralLedger, 'securityPoolCollateralLedger', 'books', [collateralLedgerId]), 14, 'books')
 		return {
 			fees: {
 				annualFeeBps: quantity(annualFeeBps, 'annualFeeBps').toString(),

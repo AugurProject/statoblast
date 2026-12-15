@@ -3,7 +3,7 @@ import { useSecurityPoolFixture, unit, securityPoolEconomics } from './securityP
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as engineArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
 } from '../../types/contractArtifact'
 
 describe('Statoblast: funded security pool time-fee horizon', () => {

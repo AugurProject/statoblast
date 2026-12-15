@@ -9,7 +9,7 @@ import { EscalationGame } from '../escalation/EscalationGame.sol';
 import { ISecurityPoolForkCoordinator } from '../interfaces/ISecurityPoolForkCoordinator.sol';
 import { BinaryOutcomes } from '../libraries/BinaryOutcomes.sol';
 import { SecurityPoolSettlement } from '../securityPool/settlement/SecurityPoolSettlement.sol';
-import { SecurityPoolSettlementBook } from '../securityPool/settlement/SecurityPoolSettlementBook.sol';
+import { SecurityPoolCollateralLedger } from '../securityPool/settlement/SecurityPoolCollateralLedger.sol';
 
 /// @notice Materialize one question directly from its last live source game.
 /// @dev Security pool assets already migrated at branch level. No per-question collateral
@@ -131,9 +131,9 @@ contract QuestionForker {
 
 	function _hasProtectedQuestionCash(ISecurityPool securityPool, uint248 universe, uint256 questionId) private view returns (bool) {
 		SecurityPoolSettlement settlement = securityPool.settlement();
-		SecurityPoolSettlementBook ledger = settlement.collateralLedger();
+		SecurityPoolCollateralLedger ledger = settlement.collateralLedger();
 		uint64 collateralLedgerId = settlement.collateralLedgerIds(universe);
-		(SecurityPoolSettlementBook.WeightedQuestion memory question, uint64 frozenBookId) = ledger.scaledQuestion(collateralLedgerId, questionId);
+		(SecurityPoolCollateralLedger.WeightedQuestion memory question, uint64 frozenBookId) = ledger.scaledQuestion(collateralLedgerId, questionId);
 		if (frozenBookId == 0 || question.outcomeSupplyAttoShares == 0) return false;
 		(, , uint64 sourceBookId) = ledger.frozenBooks(frozenBookId);
 		return sourceBookId == collateralLedgerId;

@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import {
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
 	test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as artifact,
 	test_statoblast_CollateralTestToken_CollateralTestToken as collateralArtifact,
 	test_statoblast_SettlementSecurityPoolStub_SettlementSecurityPoolStub as poolStubArtifact,
 } from '../../types/contractArtifact'
-import { deploySettlement, deploySettlementBook } from '../../testSupport/boundClones'
+import { deploySettlement, deployCollateralLedger } from '../../testSupport/boundClones'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
@@ -71,7 +71,7 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 
 		address = await deploySettlement(client, client.account.address, collateral)
 		await writeContractAndWait(client, () => client.writeContract({ abi: collateralArtifact.abi, address: collateral, functionName: 'approve', args: [address, 2n ** 256n - 1n] }))
-		book = await deploySettlementBook(client, address, 1n, 1)
+		book = await deployCollateralLedger(client, address, 1n, 1)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'initialize', args: [book, 0n, 0] }))
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeesEnabled', args: [0n, true, 0] }))
 		await register(nativePool, 0n, 1n)

@@ -189,7 +189,7 @@ const testJob: VerificationJob = {
 
 const testInputs: StandardJsonInputs = {
 	main: { compilerVersion: 'v0.8.39+commit.ce47f2c8', inputJson: '{"language":"Solidity"}' },
-	settlementBook: { compilerVersion: 'v0.8.39', inputJson: '{"language":"Solidity"}' },
+	collateralLedger: { compilerVersion: 'v0.8.39', inputJson: '{"language":"Solidity"}' },
 	openOracle: { compilerVersion: 'v0.8.28+commit.7893614a', inputJson: '{"language":"Solidity"}' },
 }
 
@@ -680,15 +680,15 @@ test('sourcify verification classifies undeployed contracts and bytecode mismatc
 
 test('settlement verification selects the isolated profile and excludes unrelated sources', async () => {
 	const inputs = await buildStandardJsonInputs()
-	const input: unknown = JSON.parse(inputs.settlementBook.inputJson)
+	const input: unknown = JSON.parse(inputs.collateralLedger.inputJson)
 	if (typeof input !== 'object' || input === null || !('sources' in input) || typeof input.sources !== 'object' || input.sources === null) throw new Error('Missing verification sources')
 	expect('contracts/Zoltar.sol' in input.sources).toBe(false)
 	expect('contracts/statoblast/securityPool/settlement/SecurityPoolSettlementState.sol' in input.sources).toBe(true)
 	const manifest = await loadRealManifest('sepolia')
 	const plan = buildVerificationPlan(manifest, await loadRealArtifactLookup())
-	const book = plan.jobs.find(job => job.id === 'securityPoolSettlementBookImplementation')
+	const book = plan.jobs.find(job => job.id === 'securityPoolCollateralLedgerImplementation')
 	if (book === undefined) throw new Error('Missing settlement verification job')
-	expect(book.compilerProfile).toBe('settlementBook')
+	expect(book.compilerProfile).toBe('collateralLedger')
 	const { calls, fetchFn } = createExplorerFetchStub(action => {
 		if (action === 'getsourcecode') return { result: [{ SourceCode: '' }], status: '1' }
 		return { result: action === 'verifysourcecode' ? 'test-guid' : 'Pass - Verified', status: '1' }
@@ -696,6 +696,6 @@ test('settlement verification selects the isolated profile and excludes unrelate
 	const outcomes = await verifyContractsWithExplorer({ fetchFn, inputs, jobs: [book], log: () => {}, sleep: immediateSleep, target: testTarget })
 	expect(outcomes[0]?.status).toBe('verified')
 	const submission = calls.find(call => call.type === 'POST')
-	expect(submission?.bodyParameters.get('sourceCode')).toBe(inputs.settlementBook.inputJson)
-	expect(submission?.bodyParameters.get('compilerversion')).toBe(inputs.settlementBook.compilerVersion)
+	expect(submission?.bodyParameters.get('sourceCode')).toBe(inputs.collateralLedger.inputJson)
+	expect(submission?.bodyParameters.get('compilerversion')).toBe(inputs.collateralLedger.compilerVersion)
 })

@@ -85,7 +85,7 @@ export async function verifySecurityPoolCustody(client: ReadClient, snapshot: Se
 		verifyClone(snapshot.commitmentIndex, 'SecurityPoolCommitmentIndex', ledgerBindings),
 		verifyClone(fees, 'SecurityPoolCapitalFeeStreams', feeStreamsCloneBindings({ capitalLedger: snapshot.capitalLedger, purchaseFeePeriod, resolutionFeePeriod })),
 		verifyClone(settlement, 'SecurityPoolSettlement', encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [pool, collateralToken])),
-		verifyClone(book, 'SecurityPoolSettlementBook', encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [settlement, minimumOutcomeRate])),
+		verifyClone(book, 'SecurityPoolCollateralLedger', encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [settlement, minimumOutcomeRate])),
 		verifyClone(reporters, 'SecurityPoolReporterLedger', encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [pool, protocol])),
 		verifyClone(fork, 'SecurityPoolForkCoordinator', encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'uint248' }], [pool, protocol, originUniverseId])),
 		verifyDelegate(lifecycleDelegate, 'SecurityPoolCapitalLifecycleDelegate'),

@@ -9,7 +9,7 @@ import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import {
 	statoblast_questions_QuestionLedger_QuestionLedger as ledger,
 	statoblast_securityPool_SecurityPool_SecurityPool as root,
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as books,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as books,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as custody,
 	statoblast_tokens_ShareToken_ShareToken as shares,
 } from '../../types/contractArtifact'

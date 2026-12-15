@@ -65,10 +65,10 @@ describe('ABI metadata', () => {
 		const topics = requireTopics(encodeEventTopics({ abi, eventName: 'SettlementRedeemed', args: { collateralLedgerId: 1n, questionId: 42n } }))
 		const data = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [2_500_000n, 123n, 1_500_001n])
 		const context = { nativeSymbol: 'ETH', collateral: { symbol: 'USDC', decimals: 6 } }
-		const decoded = decodeLogRecord('securityPoolSettlementBook', topics, data, new Map(), new Map(), account, new Map(), context)
+		const decoded = decodeLogRecord('securityPoolCollateralLedger', topics, data, new Map(), new Map(), account, new Map(), context)
 		expect(decoded.arguments?.['collateralLedgerId']).toBe('1')
 		expect(decoded.displayArguments).toMatchObject({ rawCash: '1.500001 USDC', outcomeShares: '2.5 shares', wholeUnits: '123' })
-		const unknown = decodeLogRecord('securityPoolSettlementBook', topics, data, new Map())
+		const unknown = decodeLogRecord('securityPoolCollateralLedger', topics, data, new Map())
 		expect(unknown.displayArguments).toMatchObject({ rawCash: '1500001 collateral units', outcomeShares: '2500000 share units' })
 	})
 

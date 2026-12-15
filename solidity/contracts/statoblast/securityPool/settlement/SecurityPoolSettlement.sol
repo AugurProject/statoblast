@@ -10,7 +10,7 @@ import { Collateral } from '../../../Collateral.sol';
 import { SecurityPoolCapitalLedger } from '../capital/SecurityPoolCapitalLedger.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
-import { SecurityPoolSettlementBook } from './SecurityPoolSettlementBook.sol';
+import { SecurityPoolCollateralLedger } from './SecurityPoolCollateralLedger.sol';
 import { IERC20 } from '../../../IERC20.sol';
 import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones.sol';
 
@@ -37,7 +37,7 @@ contract SecurityPoolSettlement {
 	// book mutation and debt reservation until its result can be handed to capital.
 	bool public operationEntered;
 	/// @notice Tracks the collateral backing shares, accrued fees and redemption claims across universes.
-	SecurityPoolSettlementBook public collateralLedger;
+	SecurityPoolCollateralLedger public collateralLedger;
 	bool private custodyEntered;
 
 	/// @dev Only the values custody consumes. The book's second return value
@@ -125,7 +125,7 @@ contract SecurityPoolSettlement {
 
 	/// @notice Start the origin fee clock when the ledger is installed.
 	/// @dev The security pool creates `initialLedger` with this settlement as its authority.
-	function initialize(SecurityPoolSettlementBook initialLedger, uint248 originUniverseId, uint48 timestamp) external {
+	function initialize(SecurityPoolCollateralLedger initialLedger, uint248 originUniverseId, uint48 timestamp) external {
 		require(msg.sender == address(securityPool()), 'Only security pool');
 		require(address(collateralLedger) == address(0) && address(initialLedger) != address(0), 'Settlement ledger initialized');
 		collateralLedger = initialLedger;
@@ -292,7 +292,7 @@ contract SecurityPoolSettlement {
 	/// @notice Scheduled claims have already stopped their holding-fee stream.
 	function isQuestionScheduled(address pool) public view returns (bool) {
 		(QuestionSource memory source, uint64 collateralLedgerId) = _question(pool);
-		(SecurityPoolSettlementBook.WeightedQuestion memory state, ) = collateralLedger.scaledQuestion(collateralLedgerId, source.questionId);
+		(SecurityPoolCollateralLedger.WeightedQuestion memory state, ) = collateralLedger.scaledQuestion(collateralLedgerId, source.questionId);
 		return state.finalAfter != 0;
 	}
 
@@ -319,7 +319,7 @@ contract SecurityPoolSettlement {
 	/// @param resolutionFeeNumerator The annual fee in basis points times the resolution-fee period in seconds.
 	function _scheduleFinality(address questionLedger, uint48 finalAfter, uint48 timestamp, uint256 resolutionFeeNumerator) internal custodyLock returns (Snapshot memory snapshot, uint256 resolutionFeeCash) {
 		(QuestionSource memory source, uint64 collateralLedgerId) = _question(questionLedger);
-		(SecurityPoolSettlementBook.WeightedQuestion memory state, ) = collateralLedger.scaledQuestion(collateralLedgerId, source.questionId);
+		(SecurityPoolCollateralLedger.WeightedQuestion memory state, ) = collateralLedger.scaledQuestion(collateralLedgerId, source.questionId);
 		ClaimUnits units = SecurityPoolFeePolicy.resolution(state.principalUnits, resolutionFeeNumerator);
 		resolutionFeeCash = collateralLedger.scheduleFinality(collateralLedgerId, source.questionId, finalAfter, timestamp, units);
 		snapshot = _collectQuestionSnapshot(source, collateralLedgerId);

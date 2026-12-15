@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as artifact } from '../../types/contractArtifact'
-import { deploySettlementBook } from '../../testSupport/boundClones'
+import { statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as artifact } from '../../types/contractArtifact'
+import { deployCollateralLedger } from '../../testSupport/boundClones'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
-import { createBookWithFees } from './settlementBookFees'
+import { createBookWithFees } from './collateralLedgerFees'
 
 // Daily bucket numbers fit in 17 bits before the absolute fee-end ceiling.
 const GRANULARITY = 86_400n
@@ -31,7 +31,7 @@ describe('Statoblast: fee-stream end keys have a bounded depth', () => {
 	const redeem = (questionId: bigint, shares: bigint) => gasOf(() => client.writeContract({ ...target(), functionName: 'redeem', args: [1n, questionId, shares, 0] }))
 	const stream = (questionId: bigint, rateAttoEthPerSecond: bigint, end: bigint) => gasOf(() => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, questionId, rateAttoEthPerSecond * UNIT_SCALE, Number(end), 0] }))
 	const deployBook = async (granularity: bigint) => {
-		address = await deploySettlementBook(client, client.account.address, 1n, Number(granularity))
+		address = await deployCollateralLedger(client, client.account.address, 1n, Number(granularity))
 		await createBookWithFees(client, address, 0)
 	}
 	const question = async (questionId: bigint) => (await client.readContract({ abi: artifact.abi, address, functionName: 'question', args: [1n, questionId] }))[0]

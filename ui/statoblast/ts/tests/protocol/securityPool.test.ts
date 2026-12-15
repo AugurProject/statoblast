@@ -30,7 +30,7 @@ test('each module must be the canonical clone of its shared implementation with 
 	for (const [address, label, code] of [
 		[capital, 'capital contract', boundCloneRuntimeCode(infrastructure.securityPoolCapitalLedgerImplementation, '0x')],
 		[modules.engine, 'payout contract', boundCloneRuntimeCode(infrastructure.securityPoolReporterLedgerImplementation, '0x')],
-		[modules.book, 'payout records', boundCloneRuntimeCode(infrastructure.securityPoolSettlementBookImplementation, '0x')],
+		[modules.book, 'payout records', boundCloneRuntimeCode(infrastructure.securityPoolCollateralLedgerImplementation, '0x')],
 		[modules.reporters, 'reporting contract', '0x6000'],
 		[modules.fork, 'fork contract', '0x6000'],
 	] as const) {

@@ -1057,7 +1057,7 @@
 						<summary><code>I-POOL-CUSTODY</code><span class="invariant-title">Separate capital, settlement and reporter custody</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
-							<div class="invariant-property">Provider REP and commitments belong to the capital ledger; question cash and outcome supply belong to the settlement book; reporter REP belongs to the reporter ledger. A reporting deposit does not acquire underwriting rights, and a trader purchase does not create a provider position.</div>
+							<div class="invariant-property">Provider REP and commitments belong to the capital ledger; question cash and outcome supply belong to the collateral ledger; reporter REP belongs to the reporter ledger. A reporting deposit does not acquire underwriting rights, and a trader purchase does not create a provider position.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1105,7 +1105,7 @@
 						<summary><code>I-CAPITAL-EXIT</code><span class="invariant-title">Retirement and withdrawal accounting</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
-							<div class="invariant-property">An owner cannot withdraw principal needed by its live commitment or pending risk. Retirement immediately removes capacity available to new purchases while the settlement book tracks when the old demand becomes releasable. Owners do not claim separately for every question.</div>
+							<div class="invariant-property">An owner cannot withdraw principal needed by its live commitment or pending risk. Retirement immediately removes capacity available to new purchases while the collateral ledger tracks when the old demand becomes releasable. Owners do not claim separately for every question.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1142,8 +1142,8 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlementBook.sol"><code>SecurityPoolSettlementBook.sol</code></a>
-										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/settlement/SecurityPoolCollateralLedger.sol"><code>SecurityPoolCollateralLedger.sol</code></a>
+										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1679,7 +1679,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1896,7 +1896,7 @@
 									<dt>Primary evidence</dt>
 									<dd>
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolResolutionEconomics.test.ts"><code>securityPoolResolutionEconomics.test.ts</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolFeePeriods.test.ts"><code>securityPoolFeePeriods.test.ts</code></a> and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a>
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolFeePeriods.test.ts"><code>securityPoolFeePeriods.test.ts</code></a> and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -2452,7 +2452,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -2545,7 +2545,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -2735,18 +2735,18 @@
 					</dd>
 					<dt>Backing floor</dt>
 					<dd>
-						Fees stop before consuming protected backing. Partial burns, replacement and finality preserve the rounded backing floor. <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a
+						Fees stop before consuming protected backing. Partial burns, replacement and finality preserve the rounded backing floor. <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a
 						>.
 					</dd>
 					<dt>Settlement finality</dt>
 					<dd>
-						Finalized question entitlements survive subsequent settlement activity and forks. Redeeming shares consumes the corresponding entitlement once. <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a
+						Finalized question entitlements survive subsequent settlement activity and forks. Redeeming shares consumes the corresponding entitlement once. <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/ordinarySettlementRecovery.test.ts"><code>ordinarySettlementRecovery.test.ts</code></a
 						>.
 					</dd>
 					<dt>Rounding</dt>
 					<dd>
-						Partial redemptions remain within the settlement budget. The final eligible burn receives the residual, including a fractional cash or REP remainder. <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a
+						Partial redemptions remain within the settlement budget. The final eligible burn receives the residual, including a fractional cash or REP remainder. <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditSettlementRecoveryFuzz.test.ts"><code>auditSettlementRecoveryFuzz.test.ts</code></a
 						>.
 					</dd>
@@ -2797,7 +2797,7 @@
 					<dt>Frozen snapshots</dt>
 					<dd>
 						Sibling and repeated forks preserve the recorded question state and isolate subsequent changes. A frozen parent history remains usable after a child forks again. <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts"><code>securityPoolSettlementSnapshot.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/claimCheckpointFreeze.test.ts"><code>claimCheckpointFreeze.test.ts</code></a
 						>.
 					</dd>
@@ -2867,7 +2867,7 @@
 					<dd>
 						Commitment and maturity queries and settlement aggregates agree with independent expectations across updates. Frozen snapshots remain readable after later writes. <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCapitalIndexFuzz.test.ts"><code>auditCapitalIndexFuzz.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolMaturityMap.test.ts"><code>securityPoolMaturityMap.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditSettlementBookFuzz.test.ts"><code>auditSettlementBookFuzz.test.ts</code></a
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCollateralLedgerFuzz.test.ts"><code>auditCollateralLedgerFuzz.test.ts</code></a
 						>.
 					</dd>
 					<dt>Numeric boundaries</dt>

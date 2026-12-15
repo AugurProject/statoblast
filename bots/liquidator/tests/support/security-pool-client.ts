@@ -12,7 +12,7 @@ const contractSourcePaths: Readonly<Record<string, string>> = {
 	SecurityPoolCommitmentIndex: 'contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol',
 	SecurityPoolCapitalFeeStreams: 'contracts/statoblast/securityPool/capital/SecurityPoolCapitalFeeStreams.sol',
 	SecurityPoolSettlement: 'contracts/statoblast/securityPool/settlement/SecurityPoolSettlement.sol',
-	SecurityPoolSettlementBook: 'contracts/statoblast/securityPool/settlement/SecurityPoolSettlementBook.sol',
+	SecurityPoolCollateralLedger: 'contracts/statoblast/securityPool/settlement/SecurityPoolCollateralLedger.sol',
 	SecurityPoolReporterLedger: 'contracts/statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol',
 	SecurityPoolForkCoordinator: 'contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol',
 	SecurityPoolCapitalLifecycleDelegate: 'contracts/statoblast/securityPool/capital/SecurityPoolCapitalLifecycleDelegate.sol',
@@ -24,7 +24,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 	const settings = securityPoolSettings()
 	const observation = securityPoolObservation()
 	const snapshot = observation.snapshot
-	const names = ['SecurityPool', 'SecurityPoolCapitalLedger', 'SecurityPoolCommitmentIndex', 'SecurityPoolCapitalFeeStreams', 'SecurityPoolSettlement', 'SecurityPoolSettlementBook', 'SecurityPoolReporterLedger', 'SecurityPoolForkCoordinator', 'SecurityPoolCapitalLifecycleDelegate', 'SecurityPoolRepairAuction']
+	const names = ['SecurityPool', 'SecurityPoolCapitalLedger', 'SecurityPoolCommitmentIndex', 'SecurityPoolCapitalFeeStreams', 'SecurityPoolSettlement', 'SecurityPoolCollateralLedger', 'SecurityPoolReporterLedger', 'SecurityPoolForkCoordinator', 'SecurityPoolCapitalLifecycleDelegate', 'SecurityPoolRepairAuction']
 	const modules = new Map(names.map((name, index) => [name, index === 0 ? snapshot.securityPool : getAddress(`0x${(256 + index).toString(16).padStart(40, '0')}`)]))
 	const module = (name: string) => {
 		const address = modules.get(name)
@@ -83,7 +83,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 	setClone(pool, implementation(20), `0x${'00'.repeat(SECURITY_POOL_BINDING_WORDS * 32)}`)
 	setClone(module('SecurityPoolCapitalFeeStreams'), implementation(2), feeStreamsCloneBindings({ capitalLedger: snapshot.capitalLedger, purchaseFeePeriod: snapshot.economics.purchaseFeePeriod, resolutionFeePeriod: snapshot.economics.resolutionFeePeriod }))
 	setClone(module('SecurityPoolSettlement'), implementation(3), `0x${word('address', pool)}${word('address', settings.deployment.weth)}`)
-	setClone(module('SecurityPoolSettlementBook'), implementation(4), `0x${word('address', module('SecurityPoolSettlement'))}${word('uint256', snapshot.economics.minimumOutcomeRate)}`)
+	setClone(module('SecurityPoolCollateralLedger'), implementation(4), `0x${word('address', module('SecurityPoolSettlement'))}${word('uint256', snapshot.economics.minimumOutcomeRate)}`)
 	setClone(module('SecurityPoolReporterLedger'), implementation(5), `0x${word('address', pool)}${word('address', protocol)}`)
 	setClone(module('SecurityPoolForkCoordinator'), implementation(7), `0x${word('address', pool)}${word('address', protocol)}${word('uint248', 0n)}`)
 	const auctionTerms = { closesAt: 1_000n, inventoryAttoRep: 2_000n, shortfallAttoEth: 30n }
@@ -113,7 +113,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		capitalLedger: snapshot.capitalLedger,
 		statoblastSecurityMultiplierBps: securityMultiplierBps,
 		settlement: module('SecurityPoolSettlement'),
-		collateralLedger: module('SecurityPoolSettlementBook'),
+		collateralLedger: module('SecurityPoolCollateralLedger'),
 		reporters: module('SecurityPoolReporterLedger'),
 		forkController: module('SecurityPoolForkCoordinator'),
 		forkAuthority: module('SecurityPoolForkCoordinator'),
@@ -200,7 +200,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 					reads.push(parameters)
 					if (parameters.functionName === 'capitalLedger' && [snapshot.commitmentIndex, module('SecurityPoolCapitalFeeStreams')].includes(getAddress(parameters.address))) return snapshot.capitalLedger
 					if (parameters.functionName === 'securityPool') {
-						if (getAddress(parameters.address) === module('SecurityPoolSettlementBook')) return module('SecurityPoolSettlement')
+						if (getAddress(parameters.address) === module('SecurityPoolCollateralLedger')) return module('SecurityPoolSettlement')
 					}
 					if (parameters.functionName === 'implementation') return getAddress(parameters.address)
 					if (parameters.functionName === 'poolState') return values['poolState'] ?? capitalPoolStateFixture(values)

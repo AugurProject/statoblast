@@ -82,7 +82,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 			case modules.engine:
 				return boundCloneRuntimeCode(infra.securityPoolSettlementImplementation, words('address, address', [securityPool, snapshot.collateralToken]))
 			case modules.book:
-				return boundCloneRuntimeCode(infra.securityPoolSettlementBookImplementation, words('address, uint256', [modules.engine, snapshot.economics.minimumOutcomeRate]))
+				return boundCloneRuntimeCode(infra.securityPoolCollateralLedgerImplementation, words('address, uint256', [modules.engine, snapshot.economics.minimumOutcomeRate]))
 			case modules.reporters:
 				return boundCloneRuntimeCode(infra.securityPoolReporterLedgerImplementation, words('address, address', [securityPool, infra.zoltar]))
 			case modules.fork:

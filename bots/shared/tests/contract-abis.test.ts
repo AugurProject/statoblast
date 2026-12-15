@@ -124,7 +124,7 @@ const contractSourcePaths: Readonly<Record<string, string>> = {
 	SecurityPoolCommitmentIndex: 'contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol',
 	SecurityPoolCapitalFeeStreams: 'contracts/statoblast/securityPool/capital/SecurityPoolCapitalFeeStreams.sol',
 	SecurityPoolSettlement: 'contracts/statoblast/securityPool/settlement/SecurityPoolSettlement.sol',
-	SecurityPoolSettlementBook: 'contracts/statoblast/securityPool/settlement/SecurityPoolSettlementBook.sol',
+	SecurityPoolCollateralLedger: 'contracts/statoblast/securityPool/settlement/SecurityPoolCollateralLedger.sol',
 	SecurityPoolReporterLedger: 'contracts/statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol',
 	SecurityPoolForkCoordinator: 'contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol',
 	SecurityPoolCapitalLifecycleDelegate: 'contracts/statoblast/securityPool/capital/SecurityPoolCapitalLifecycleDelegate.sol',

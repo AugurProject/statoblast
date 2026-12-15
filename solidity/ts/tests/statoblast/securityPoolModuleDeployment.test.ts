@@ -7,7 +7,7 @@ import {
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streamsArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as questionArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLifecycleDelegate_SecurityPoolCapitalLifecycleDelegate as lifecycleArtifact,
@@ -170,7 +170,7 @@ describe('Statoblast: production security pool module deployment', () => {
 			['settlement clone', settlement],
 			['settlement policy', getCreateAddress({ from: getInfraContractAddresses().securityPoolSettlementImplementation, nonce: 1n })],
 			['settlement implementation', getInfraContractAddresses().securityPoolSettlementImplementation],
-			['settlement book implementation', getInfraContractAddresses().securityPoolSettlementBookImplementation],
+			['settlement book implementation', getInfraContractAddresses().securityPoolCollateralLedgerImplementation],
 			['lifecycle', lifecycle],
 		] as const) {
 			const code = await client.getCode({ address })

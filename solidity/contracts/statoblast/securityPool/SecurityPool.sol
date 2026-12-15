@@ -21,7 +21,7 @@ import { SecurityPoolCapitalLedger } from './capital/SecurityPoolCapitalLedger.s
 import { ICapitalFeeStreams } from '../interfaces/ICapitalAccounting.sol';
 import { SecurityPoolCommitmentIndex } from './commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolSettlement } from './settlement/SecurityPoolSettlement.sol';
-import { SecurityPoolSettlementBook } from './settlement/SecurityPoolSettlementBook.sol';
+import { SecurityPoolCollateralLedger } from './settlement/SecurityPoolCollateralLedger.sol';
 import { SecurityPoolReporterLedger } from './reporting/SecurityPoolReporterLedger.sol';
 import { SecurityPoolBoundClones } from '../libraries/SecurityPoolBoundClones.sol';
 import { Math } from '../openOracle/openzeppelin/contracts/utils/math/Math.sol';
@@ -99,7 +99,7 @@ contract SecurityPool is ISecurityPool {
 	address private immutable capitalLifecycleDelegate;
 	address private immutable commitmentIndexImplementation;
 	address private immutable feeStreamsImplementation;
-	address private immutable settlementBookImplementation;
+	address private immutable collateralLedgerImplementation;
 	address private immutable settlementImplementation;
 	address private immutable reporterLedgerImplementation;
 	address private immutable forkCoordinatorImplementation;
@@ -124,7 +124,7 @@ contract SecurityPool is ISecurityPool {
 		capitalLifecycleDelegate = deployment.capitalLifecycle;
 		commitmentIndexImplementation = deployment.commitments;
 		feeStreamsImplementation = deployment.fees;
-		settlementBookImplementation = deployment.books;
+		collateralLedgerImplementation = deployment.books;
 		settlementImplementation = deployment.settlement;
 		reporterLedgerImplementation = deployment.reporters;
 		forkCoordinatorImplementation = deployment.forks;
@@ -193,7 +193,7 @@ contract SecurityPool is ISecurityPool {
 		settlement = SecurityPoolSettlement(SecurityPoolBoundClones.create(settlementImplementation, abi.encode(address(this), origin.collateralToken)));
 		reporters = SecurityPoolReporterLedger(SecurityPoolBoundClones.create(reporterLedgerImplementation, abi.encode(address(this), zoltar)));
 		forkController = ISecurityPoolForkCoordinator(SecurityPoolBoundClones.create(forkCoordinatorImplementation, abi.encode(address(this), zoltar, origin.universeId)));
-		SecurityPoolSettlementBook collateralLedger = SecurityPoolSettlementBook(SecurityPoolBoundClones.create(settlementBookImplementation, abi.encode(address(settlement), config.minimumOutcomeRate)));
+		SecurityPoolCollateralLedger collateralLedger = SecurityPoolCollateralLedger(SecurityPoolBoundClones.create(collateralLedgerImplementation, abi.encode(address(settlement), config.minimumOutcomeRate)));
 		settlement.initialize(collateralLedger, origin.universeId, CheckedCast.toUint48(block.timestamp));
 		reporters.initialize(origin.universeId);
 		_createCapital(origin.universeId);
@@ -216,7 +216,7 @@ contract SecurityPool is ISecurityPool {
 	}
 
 	function _validateModules() private view {
-		require(capitalImplementation.code.length != 0 && capitalLifecycleDelegate.code.length != 0 && commitmentIndexImplementation.code.length != 0 && feeStreamsImplementation.code.length != 0 && settlementBookImplementation.code.length != 0 && settlementImplementation.code.length != 0 && reporterLedgerImplementation.code.length != 0 && forkCoordinatorImplementation.code.length != 0 && repairAuctionImplementation.code.length != 0, 'Security pool module has no code');
+		require(capitalImplementation.code.length != 0 && capitalLifecycleDelegate.code.length != 0 && commitmentIndexImplementation.code.length != 0 && feeStreamsImplementation.code.length != 0 && collateralLedgerImplementation.code.length != 0 && settlementImplementation.code.length != 0 && reporterLedgerImplementation.code.length != 0 && forkCoordinatorImplementation.code.length != 0 && repairAuctionImplementation.code.length != 0, 'Security pool module has no code');
 	}
 
 	function _validateOrigin(SecurityPoolBindings.OriginConfig memory origin) private view {

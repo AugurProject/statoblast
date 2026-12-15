@@ -1,14 +1,14 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Address, Hex } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as artifact } from '../types/contractArtifact'
-import { deploySettlementBook } from '../testSupport/boundClones'
+import { statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as artifact } from '../types/contractArtifact'
+import { deployCollateralLedger } from '../testSupport/boundClones'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
-import { createBookWithFees, createChildBookWithSourceFees } from './statoblast/settlementBookFees'
+import { createBookWithFees, createChildBookWithSourceFees } from './statoblast/collateralLedgerFees'
 
-// Property test: SecurityPoolSettlementBook lifecycles over mint/fee/finality/freeze/redeem and two
+// Property test: SecurityPoolCollateralLedger lifecycles over mint/fee/finality/freeze/redeem and two
 // fork levels. Every valid redemption succeeds, and draining leaves no live or frozen cash or units.
 // The default run is short. To cover more seeds, for example:
 //   RECOVERY_FUZZ_FIRST_SEED=1 RECOVERY_FUZZ_SEEDS=24 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditSettlementRecoveryFuzz.test.ts
@@ -44,7 +44,7 @@ describe('audit: settlement book fork lifecycle property test', () => {
 	const send = (request: () => Promise<Hex>) => writeContractAndWait(client, request)
 
 	const deployBook = async () => {
-		address = await deploySettlementBook(client, client.account.address, 1n, 1)
+		address = await deployCollateralLedger(client, client.account.address, 1n, 1)
 		await createBookWithFees(client, address, 0)
 	}
 

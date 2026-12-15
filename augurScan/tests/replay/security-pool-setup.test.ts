@@ -51,7 +51,7 @@ test('a security pool deployment indexes the origin BookCreated its setup transa
 		)
 		expect(result.contracts.get(pool.toLowerCase())).toMatchObject({ kind: 'securityPool', discoveryBlock: 10n })
 		expect(result.contracts.get(capital.toLowerCase())).toMatchObject({ kind: 'securityPoolCapitalLedger', discoveryBlock: 10n })
-		expect(result.contracts.get(book.toLowerCase())).toMatchObject({ kind: 'securityPoolSettlementBook', discoveryBlock: 10n })
+		expect(result.contracts.get(book.toLowerCase())).toMatchObject({ kind: 'securityPoolCollateralLedger', discoveryBlock: 10n })
 		expect(result.block.logs.find(log => log.address === book)?.decoded.name).toBe('BookCreated')
 	} finally {
 		for (const mock of mocks) mock.mockRestore()

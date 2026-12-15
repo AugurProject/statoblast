@@ -8,7 +8,7 @@ import {
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 	test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as bookArtifact,
 } from '../types/contractArtifact'
 import { deployContract } from './deployContract'
 import type { WriteClient } from './simulator/utils/clients'
@@ -25,7 +25,7 @@ function deployBoundClone(client: WriteClient, implementation: Address, bindings
 }
 
 /** A settlement book clone bound to `authority`, over a fresh implementation with `feeEndGranularity`. */
-export async function deploySettlementBook(client: WriteClient, authority: Address, minimumOutcomeRate: bigint, feeEndGranularity: number) {
+export async function deployCollateralLedger(client: WriteClient, authority: Address, minimumOutcomeRate: bigint, feeEndGranularity: number) {
 	const implementation = await deployContract(client, encodeDeployData({ abi: bookArtifact.abi, bytecode: `0x${bookArtifact.evm.bytecode.object}`, args: [feeEndGranularity] }))
 	return deployBoundClone(client, implementation, encodeAbiParameters(parseAbiParameters('address, uint256'), [authority, minimumOutcomeRate]))
 }
