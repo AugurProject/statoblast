@@ -294,9 +294,7 @@ contract SharedPoolPriceFeed {
 		quote.repAttoRep = Math.mulDiv(quote.collateralAmount, proposedRepPerEthPrice, SecurityPoolUtils.PRICE_PRECISION, Math.Rounding.Ceil);
 		quote.haltAttoEth = Math.mulDiv(quote.collateralAmount, escalationHaltMultiplierBps, SecurityPoolUtils.BPS_DENOMINATOR);
 		uint256 exposureEscalationHaltAttoEth = Math.ceilDiv(aggregateExposureAttoEth(), OPEN_INTEREST_DIVIDER);
-		if (exposureEscalationHaltAttoEth > quote.haltAttoEth) {
-			quote.haltAttoEth = exposureEscalationHaltAttoEth;
-		}
+		if (exposureEscalationHaltAttoEth > quote.haltAttoEth) quote.haltAttoEth = exposureEscalationHaltAttoEth;
 		require(quote.collateralAmount <= type(uint128).max, 'WETH report exceeds uint128');
 		require(quote.repAttoRep <= type(uint128).max, 'REP report exceeds uint128');
 		require(quote.haltAttoEth <= type(uint128).max, 'Oracle escalation halt amount exceeds uint128 maximum');
@@ -388,9 +386,7 @@ contract SharedPoolPriceFeed {
 		_recordReport(reportId, amount1, amount2, decision);
 		// Rejection grants no price authority. Independently secured canonical
 		// prices can still satisfy the sponsor's signed operation bounds.
-		if (runOperations) {
-			_executeReportOperations(reportId, candidate.sponsor);
-		}
+		if (runOperations) _executeReportOperations(reportId, candidate.sponsor);
 		processingReport = false;
 		return true;
 	}
@@ -401,17 +397,13 @@ contract SharedPoolPriceFeed {
 	function _recordReport(uint256 reportId, uint256 collateral, uint256 rep, ReportDecision memory decision) private {
 		bool accepted = decision.action == ReportAction.AdvancePrice || decision.action == ReportAction.AcceptEqualTime;
 		reports[reportId].outcome = accepted ? REPORT_ACCEPTED : REPORT_REJECTED;
-		if (reportId == pendingReportId) {
-			pendingReportId = 0;
-		}
+		if (reportId == pendingReportId) pendingReportId = 0;
 		if (!accepted) {
 			emit PriceReportRejected(reportId, decision.reason, pendingReportId, _pendingReportMaxSettlementBaseFee(), lastPrice, lastSettlementTimestamp);
 			return;
 		}
 		bool advance = decision.action == ReportAction.AdvancePrice;
-		if (advance) {
-			_advanceCanonicalPrice(collateral, rep, decision.timestamp, decision.price);
-		}
+		if (advance) _advanceCanonicalPrice(collateral, rep, decision.timestamp, decision.price);
 		emit PriceReported(reportId, lastPrice, lastSettlementTimestamp);
 		emit PriceCandidateAccepted(reportId, decision.price, lastPrice, decision.timestamp, advance);
 	}

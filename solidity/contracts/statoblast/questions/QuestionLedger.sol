@@ -170,9 +170,7 @@ contract QuestionLedger {
 	function burnEscalationWinnerHaircut(uint256 amountAttoRep) external {
 		require(msg.sender == address(escalationGame), 'Only escalation game');
 		ReputationToken rep = repToken();
-		if (address(rep) == address(zoltar.genesisReputationToken())) {
-			IERC20(address(rep)).safeApprove(address(zoltar), amountAttoRep);
-		}
+		if (address(rep) == address(zoltar.genesisReputationToken())) IERC20(address(rep)).safeApprove(address(zoltar), amountAttoRep);
 		zoltar.burnRep(universeId(), amountAttoRep);
 	}
 
@@ -185,9 +183,7 @@ contract QuestionLedger {
 	function initializeSettlement() external {
 		require(msg.sender == address(securityPool()), 'Only security pool');
 		(bool timeChanged, ) = _synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
-		if (settlementCollateralAttoEth != 0 || shareTokenSupplyAttoShares != 0 || timeChanged) {
-			_emitAccountingCheckpoint(AccountingReason.CollateralReconciliation);
-		}
+		if (settlementCollateralAttoEth != 0 || shareTokenSupplyAttoShares != 0 || timeChanged) _emitAccountingCheckpoint(AccountingReason.CollateralReconciliation);
 		if (systemState == SystemState.ForkMigration && zoltar.getForkTime(universeId()) != 0) {
 			systemState = SystemState.PoolForked;
 			emit SystemStateSet(systemState);
@@ -198,17 +194,13 @@ contract QuestionLedger {
 	/// @dev Mirrors the central book after accruing fees and reserving any matured claim for this question.
 	function updateSettlementCollateral() public {
 		(bool timeChanged, ) = _synchronizeSettlement(SecurityPoolSettlement.StreamAction.Checkpoint);
-		if (timeChanged) {
-			_emitAccountingCheckpoint(AccountingReason.Accrual);
-		}
+		if (timeChanged) _emitAccountingCheckpoint(AccountingReason.Accrual);
 	}
 
 	/// @notice Refreshes the security pool's linear fee stream after a reporting change.
 	function refreshSecurityPoolFees() public {
 		(bool timeChanged, bool balancesChanged) = _synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
-		if (timeChanged || balancesChanged) {
-			_emitAccountingCheckpoint(AccountingReason.Accrual);
-		}
+		if (timeChanged || balancesChanged) _emitAccountingCheckpoint(AccountingReason.Accrual);
 	}
 
 	function _synchronizeSettlement(SecurityPoolSettlement.StreamAction action) private returns (bool timeChanged, bool balancesChanged) {
@@ -395,9 +387,7 @@ contract QuestionLedger {
 		activated = true;
 		systemState = SystemState.Operational;
 		emit SystemStateSet(systemState);
-		if (address(escalationGame) != address(0x0)) {
-			escalationGame.resumeFromFork();
-		}
+		if (address(escalationGame) != address(0x0)) escalationGame.resumeFromFork();
 		refreshSecurityPoolFees();
 	}
 }

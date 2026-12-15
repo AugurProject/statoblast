@@ -20,8 +20,6 @@ library SafeERC20Ops {
 		require(address(token).code.length > 0, 'SafeERC20Ops token address must contain contract code');
 		(bool success, bytes memory returnData) = address(token).call(callData);
 		require(success, 'SafeERC20Ops token call reverted');
-		if (returnData.length > 0) {
-			require(abi.decode(returnData, (bool)), 'SafeERC20Ops token returned false from ERC20 call');
-		}
+		if (returnData.length > 0) require(abi.decode(returnData, (bool)), 'SafeERC20Ops token returned false from ERC20 call');
 	}
 }

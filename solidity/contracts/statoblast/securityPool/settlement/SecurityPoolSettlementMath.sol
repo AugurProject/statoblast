@@ -114,9 +114,7 @@ library SecurityPoolSettlementMath {
 		uint256 supply = state.outcomeSupplyAttoShares;
 		uint256 remainingShares = supply - outcomeShares;
 		state.principalUnits = ClaimUnits.wrap(Math.mulDiv(ClaimUnits.unwrap(state.principalUnits), remainingShares, supply, Math.Rounding.Ceil));
-		if (state.unitsPerSecond != 0) {
-			state.unitsPerSecond = Math.mulDiv(state.unitsPerSecond, remainingShares, supply);
-		}
+		if (state.unitsPerSecond != 0) state.unitsPerSecond = Math.mulDiv(state.unitsPerSecond, remainingShares, supply);
 		state.outcomeSupplyAttoShares = remainingShares;
 	}
 

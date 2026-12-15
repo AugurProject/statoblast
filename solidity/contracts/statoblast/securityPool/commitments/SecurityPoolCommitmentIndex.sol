@@ -141,16 +141,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		Position storage position = positions[id];
 		Node storage leaf = nodes[position.node];
 		require(!leaf.retired && leaf.commitment != 0, 'Position is not live');
-		if (position.batch == currentBatch && currentBatch != 0) {
-			require(commitment <= leaf.commitment, 'Closed retirement commitment cannot increase');
-		}
+		if (position.batch == currentBatch && currentBatch != 0) require(commitment <= leaf.commitment, 'Closed retirement commitment cannot increase');
 		_detach(position.batch, position.node);
 		leaf.rep = rep;
 		leaf.commitment = commitment;
 		leaf.price = maxHealthyPrice;
-		if (commitment == 0) {
-			require(rep == 0, 'Uncommitted REP must leave index');
-		}
+		if (commitment == 0) require(rep == 0, 'Uncommitted REP must leave index');
 		_reinsert(position);
 	}
 
@@ -169,9 +165,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		_debitSource(leaf, rep, commitment, remainingMaxPrice);
 		uint256 receiverTarget = _takeExcessTarget(leaf);
 		// A residual target below the economic minimum becomes a full exit (#1563).
-		if (receiverTarget < minimumCommitment) {
-			receiverTarget = 0;
-		}
+		if (receiverTarget < minimumCommitment) receiverTarget = 0;
 		_reinsert(source);
 		receiverId = _create(receiver, batch, rep, commitment, receiverMaxPrice, receiverTarget, 0);
 	}
@@ -221,9 +215,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		to.rep += rep;
 		to.commitment += commitment;
 		to.price = receiverMaxPrice;
-		if (receiver.batch != ACTIVE_BATCH) {
-			to.retainedCommitment += commitment;
-		}
+		if (receiver.batch != ACTIVE_BATCH) to.retainedCommitment += commitment;
 		_reinsert(receiver);
 	}
 
@@ -245,18 +237,14 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		require(commitment != from.commitment || rep == from.rep, 'Residual REP has no commitment');
 		_detach(source.batch, source.node);
 		_detach(receiver.batch, receiver.node);
-		if (receiver.batch != ACTIVE_BATCH) {
-			_requeueRetirement(receiverId);
-		}
+		if (receiver.batch != ACTIVE_BATCH) _requeueRetirement(receiverId);
 		_debitSource(from, rep, commitment, sourceMaxPrice);
 		to.rep += rep;
 		to.commitment += commitment;
 		to.price = receiverMaxPrice;
 		uint256 inheritedTarget = _takeExcessTarget(from);
 		// Never leave the receiver a residual target below the economic minimum (#1563).
-		if (receiver.batch != ACTIVE_BATCH && to.retainedCommitment + inheritedTarget >= minimumCommitment) {
-			to.retainedCommitment += inheritedTarget;
-		}
+		if (receiver.batch != ACTIVE_BATCH && to.retainedCommitment + inheritedTarget >= minimumCommitment) to.retainedCommitment += inheritedTarget;
 		_reinsert(source);
 		_reinsert(receiver);
 	}
@@ -368,9 +356,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 supported = CapitalMath.repBackedAmount(account.rep, multiplier, price);
 		result.owner = account.owner;
 		if (supported >= account.commitment) {
-			if (priceValid) {
-				positions[id].healthyMutationEpoch = healthObservationEpoch;
-			}
+			if (priceValid) positions[id].healthyMutationEpoch = healthObservationEpoch;
 			return result;
 		}
 		(, uint256 totalCommitment) = totals();
@@ -386,9 +372,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 				replace(id, account.rep, remaining, CapitalMath.repBackedAmount(account.rep, multiplier, remaining));
 			}
 		}
-		if (priceValid && remaining <= supported) {
-			positions[id].healthyMutationEpoch = healthObservationEpoch;
-		}
+		if (priceValid && remaining <= supported) positions[id].healthyMutationEpoch = healthObservationEpoch;
 	}
 
 	/// @notice Cure at the conservative price, then quote a repair funded by the takeover reward.
@@ -461,9 +445,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		for (uint256 i; i < 3; i++) {
 			uint256 root = batchRoots[i];
 			uint256 eligible = _eligibleAmount(root, acceptedPrice, FULL_COMMITMENT);
-			if (eligible == 0) {
-				continue;
-			}
+			if (eligible == 0) continue;
 			uint256 batchFees = Math.mulDiv(remainingFees, eligible, remainingCommitment);
 			_credit(root, acceptedPrice, eligible, batchFees);
 			remainingCommitment -= eligible;
@@ -538,15 +520,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// retirement is read from the position's own leaf without mutating claims.
 	function previewRetirement(uint96 id, uint256 acceptedPrice, uint256 demand) public view returns (RetirementPreview memory result) {
 		result.effectiveCurrentBatch = currentBatch;
-		if (_currentRoot() == 0) {
-			result.effectiveCurrentBatch = roots[nextBatch] == 0 ? 0 : nextBatch;
-		}
+		if (_currentRoot() == 0) result.effectiveCurrentBatch = roots[nextBatch] == 0 ? 0 : nextBatch;
 		Account memory account = accountOf(id);
 		if (account.batch == ACTIVE_BATCH || account.commitment == 0) return result;
 		result.commitmentReduction = account.commitment - account.remainingCommitment;
-		if (account.remainingCommitment == 0) {
-			result.releasedRep = account.rep;
-		}
+		if (account.remainingCommitment == 0) result.releasedRep = account.rep;
 		result.healthyCommitment = eligibleCommitment(acceptedPrice);
 		result.spareCommitment = result.healthyCommitment > demand ? result.healthyCommitment - demand : 0;
 		result.queuedAheadCommitment = _queuedAhead(id);
@@ -587,9 +565,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			_assignRetirementOrder(id);
 		} else {
 			retirementOrder[id] = order;
-			if (lastRetirementOrder < order) {
-				lastRetirementOrder = order;
-			}
+			if (lastRetirementOrder < order) lastRetirementOrder = order;
 		}
 		_syncReservation(id, reduction);
 	}
@@ -651,9 +627,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 		ethFees = leaf.collateralFees;
 		leaf.collateralFees = 0;
-		if (!leaf.retired) {
-			commitment = leaf.commitment;
-		}
+		if (!leaf.retired) commitment = leaf.commitment;
 	}
 
 	function accountOf(uint96 id) public view returns (Account memory account) {
@@ -667,9 +641,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		(bool retired, uint256 collateralFees) = _preview(position.node);
 		account.ethFees = collateralFees;
 		if (retired) {
-			if (!position.retiredRepClaimed) {
-				account.releasedRep = leaf.rep;
-			}
+			if (!position.retiredRepClaimed) account.releasedRep = leaf.rep;
 		} else {
 			account.rep = leaf.rep;
 			account.commitment = leaf.commitment;
@@ -686,9 +658,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		nodes[node] = Node({ parent: 0, left: 0, right: 0, rep: rep, commitment: commitment, collateralFees: 0, price: price, maximumPrice: price, positionId: id, height: 0, retired: false, healthEpoch: 0, retainedCommitment: remainingCommitment });
 		positions[id] = Position({ owner: owner, batch: batch, node: node, retiredRepClaimed: false, healthyMutationEpoch: healthObservationEpoch });
 		_insert(batch, node);
-		if (batch != ACTIVE_BATCH) {
-			_registerRetirement(id, order, commitment - remainingCommitment);
-		}
+		if (batch != ACTIVE_BATCH) _registerRetirement(id, order, commitment - remainingCommitment);
 	}
 
 	/// @dev Split and merge both debit a detached source at its post-transfer price.
@@ -718,9 +688,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			leaf.retainedCommitment = 0;
 			position.batch = ACTIVE_BATCH;
 		}
-		if (leaf.commitment != 0) {
-			_insert(position.batch, position.node);
-		}
+		if (leaf.commitment != 0) _insert(position.batch, position.node);
 		_syncReservation(leaf.positionId, position.batch == ACTIVE_BATCH || leaf.commitment == 0 ? 0 : leaf.commitment - leaf.retainedCommitment);
 	}
 }

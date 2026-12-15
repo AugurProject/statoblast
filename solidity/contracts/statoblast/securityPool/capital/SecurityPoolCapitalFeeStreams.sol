@@ -75,9 +75,7 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 		require(schedule.outstandingCollateral <= MAX_OUTSTANDING, 'Fee budget exceeds token domain');
 		uint48 end = releasedThrough + duration;
 		Expiry memory previous = schedule.expiries[schedule.lastExpiryId];
-		if (previous.end != end) {
-			++schedule.lastExpiryId;
-		}
+		if (previous.end != end) ++schedule.lastExpiryId;
 		schedule.expiries[schedule.lastExpiryId] = Expiry({ end: end, cumulativeFees: previous.cumulativeFees + ethAmount, cumulativeFeesTimesEnd: previous.cumulativeFeesTimesEnd + ethAmount * end });
 		schedule.accountedIntegral += ethAmount * releasedThrough;
 	}

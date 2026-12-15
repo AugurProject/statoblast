@@ -206,9 +206,7 @@ contract SecurityPoolFactory is ISecurityPoolFactory {
 	/// The feed's address and bindings depend only on the pool and universe, so who creates it changes nothing.
 	function ensurePriceFeed(address securityPool, uint248 universeId) external returns (address) {
 		require(isSecurityPool[securityPool], 'Security pool is not canonical');
-		if (msg.sender != securityPool) {
-			ISecurityPool(securityPool).forkController().securityPoolTime(universeId);
-		}
+		if (msg.sender != securityPool) ISecurityPool(securityPool).forkController().securityPoolTime(universeId);
 		return address(_getOrCreateSharedPriceFeed(securityPool, universeId));
 	}
 

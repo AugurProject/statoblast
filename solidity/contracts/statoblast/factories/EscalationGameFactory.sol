@@ -24,9 +24,7 @@ contract EscalationGameFactory {
 		// Rejects a caller without a security pool.
 		EscalationGameRepCustody.securityPool(msg.sender);
 		require(_nonDecisionThresholdAttoRep > 1, 'Escalation threshold too low');
-		if (startBondAttoRep >= _nonDecisionThresholdAttoRep) {
-			startBondAttoRep = _nonDecisionThresholdAttoRep - 1;
-		}
+		if (startBondAttoRep >= _nonDecisionThresholdAttoRep) startBondAttoRep = _nonDecisionThresholdAttoRep - 1;
 		game = _deployEscalationGame(IQuestionLedger(payable(msg.sender)));
 		game.start(startBondAttoRep, _nonDecisionThresholdAttoRep);
 	}

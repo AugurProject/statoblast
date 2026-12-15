@@ -254,9 +254,7 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 	}
 
 	function _requireLifecycleOpen(bool requireInitialized) private view {
-		if (requireInitialized) {
-			require(totalSupply() > 0, 'Uninitialized');
-		}
+		if (requireInitialized) require(totalSupply() > 0, 'Uninitialized');
 		ITwoWayConstantProductPair.TradingStatus status = _lifecycleStatus();
 		require(status != ITwoWayConstantProductPair.TradingStatus.QuestionEnded, 'Question ended');
 		require(status != ITwoWayConstantProductPair.TradingStatus.UniverseForked, 'Universe forked');

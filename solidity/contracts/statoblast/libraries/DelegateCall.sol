@@ -8,9 +8,7 @@ library DelegateCall {
 	function invoke(address target, bytes memory callData) internal returns (bytes memory returnData) {
 		bool success;
 		(success, returnData) = target.delegatecall(callData);
-		if (!success) {
-			bubbleRevert(returnData);
-		}
+		if (!success) bubbleRevert(returnData);
 	}
 
 	/// @notice Reverts with `revertData` as the complete revert payload.

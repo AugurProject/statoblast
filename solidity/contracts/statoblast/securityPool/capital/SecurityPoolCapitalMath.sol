@@ -39,13 +39,9 @@ library SecurityPoolCapitalMath {
 		// a residual that the remaining REP fully backs.
 		uint256 reduction = commitment - supported;
 		// Preserve supported commitment when an owner's reduction queues for retirement (#1364, #1449).
-		if ((ownerExit || target != 0) && reduction < minimumCommitment) {
-			return 0;
-		}
+		if ((ownerExit || target != 0) && reduction < minimumCommitment) return 0;
 		removed = Math.min(requested, Math.min(Math.max(reduction, minimumCommitment), spare));
-		if (removed < minimumCommitment && removed != commitment) {
-			removed = 0;
-		}
+		if (removed < minimumCommitment && removed != commitment) removed = 0;
 		// A rest above the target must be at least the minimum: it is either queued
 		// as a partial retirement request or, on a takeover with a zero target, left
 		// as the owner's live commitment. An owner's full exit may queue any rest.
@@ -62,9 +58,7 @@ library SecurityPoolCapitalMath {
 		}
 		// A minimum-size cut must not turn removal of unsupported commitment
 		// into an immediate withdrawal of REP that still backs a live position.
-		if (amountAttoRep != 0 && removed == commitment) {
-			removed = 0;
-		}
+		if (amountAttoRep != 0 && removed == commitment) removed = 0;
 	}
 
 	struct TakeoverTerms {
@@ -80,15 +74,11 @@ library SecurityPoolCapitalMath {
 	function quoteTakeover(uint256 principalAttoRep, uint256 outstanding, uint256 requested, uint256 availableTakeoverReward, TakeoverTerms memory terms) internal pure returns (uint256 commitment, uint256 takeoverReward, uint256 debit) {
 		uint256 supported = repBackedAmount(principalAttoRep - availableTakeoverReward, terms.multiplierBps, terms.repairPrice);
 		uint256 fullCommitment = outstanding - Math.min(outstanding, supported);
-		if (outstanding - fullCommitment < terms.minimumCommitment) {
-			fullCommitment = outstanding;
-		}
+		if (outstanding - fullCommitment < terms.minimumCommitment) fullCommitment = outstanding;
 		require(fullCommitment != 0, 'Position does not need takeover');
 
 		commitment = Math.min(requested, fullCommitment);
-		if (outstanding - commitment != 0 && outstanding - commitment < terms.minimumCommitment) {
-			commitment = outstanding - Math.min(outstanding, terms.minimumCommitment);
-		}
+		if (outstanding - commitment != 0 && outstanding - commitment < terms.minimumCommitment) commitment = outstanding - Math.min(outstanding, terms.minimumCommitment);
 		require(commitment != 0, 'Takeover commitment below minimum');
 		takeoverReward = Math.mulDiv(availableTakeoverReward, commitment, fullCommitment);
 

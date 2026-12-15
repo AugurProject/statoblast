@@ -16,7 +16,7 @@ contract Example {
 		'3: Use understandable revert strings instead of custom errors',
 		'4: Prefix internal and private contract functions with _',
 		'4: Specify the integer width',
-		'5: Use braces unless the only branch returns or reverts',
+		'5: Use braces for nested control flow and if/else branches',
 		'6: Use braces for the else branch',
 		'5: Use named arguments or a descriptive constant for a boolean mode',
 	])
@@ -44,4 +44,24 @@ contract Example {
 	uint256 public constant feeRate = 10;
 }`),
 	).toEqual(['1: Pin the exact Solidity version', '3: Use UPPER_SNAKE_CASE for internal constants'])
+})
+
+test('keeps standalone statements compact and protects nested control flow', () => {
+	expect(
+		solidityStyleIssues(`contract Example {
+ function _run(uint256 term) private {
+  while (true) {
+   if (term == 0) break;
+   if (term == 1) continue;
+   if (term > 2) term -= 1;
+   if (term > 3) _update(term);
+   if (term == 4) emit Updated(term);
+  }
+  if (term == 5) { /* Explain why this step is separate. */ _update(term); }
+  if (term == 6) { _update(term); return; }
+ }
+}`),
+	).toEqual([])
+	expect(solidityStyleIssues('contract C { function f() external { while (true) { if (term == 0) { break; } } } }')).toEqual(['1: Inline the single statement after the if condition'])
+	expect(solidityStyleIssues('contract C { function f() external { if (a) if (b) return; } }')).toEqual(['1: Use braces for nested control flow and if/else branches'])
 })

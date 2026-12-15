@@ -236,14 +236,10 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		} else if (opened) {
 			ICollateralRepairAuctionPriceFeed feed = _priceFeed();
 			sale.quoteEligible = _closingQuoteEligible(feed, closesAt());
-			if (sale.quoteEligible) {
-				sale.conservativePrice = feed.conservativePrice();
-			}
+			if (sale.quoteEligible) sale.conservativePrice = feed.conservativePrice();
 		}
 		// A higher closing floor can reduce the winning prefix without cancelling all bids.
-		if (sale.quoteEligible) {
-			(, sale.floorAttoRepPerLot) = _lotFloor(sale.conservativePrice);
-		}
+		if (sale.quoteEligible) (, sale.floorAttoRepPerLot) = _lotFloor(sale.conservativePrice);
 		if (finalized) {
 			sale.gross = clearing;
 		} else if (sale.quoteEligible) {
@@ -272,9 +268,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		clearing = gross;
 		emit RepairAuctionFinalized(gross.attoRepPerLot, gross.filledLots, gross.raisedAttoEth, gross.soldAttoRep);
 		// Equal lots round up. The child book accepts only the deficit, so burn the excess.
-		if (sale.surplusAttoEth != 0) {
-			Collateral.send(collateralToken(), Constants.BURN_ADDRESS, sale.surplusAttoEth);
-		}
+		if (sale.surplusAttoEth != 0) Collateral.send(collateralToken(), Constants.BURN_ADDRESS, sale.surplusAttoEth);
 		result = Clearing({ attoRepPerLot: gross.attoRepPerLot, filledLots: gross.filledLots, raisedAttoEth: sale.netAttoEth, soldAttoRep: gross.soldAttoRep, raiseLimitReached: gross.raiseLimitReached });
 		Collateral.send(collateralToken(), authority, sale.netAttoEth);
 	}
@@ -579,15 +573,11 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		}
 		_refresh(id);
 		if (nodes[node.left].height > nodes[node.right].height + 1) {
-			if (!_before(added, node.left)) {
-				node.left = _rotateLeft(node.left);
-			}
+			if (!_before(added, node.left)) node.left = _rotateLeft(node.left);
 			return _rotateRight(id);
 		}
 		if (nodes[node.right].height > nodes[node.left].height + 1) {
-			if (_before(added, node.right)) {
-				node.right = _rotateRight(node.right);
-			}
+			if (_before(added, node.right)) node.right = _rotateRight(node.right);
 			return _rotateLeft(id);
 		}
 		return id;

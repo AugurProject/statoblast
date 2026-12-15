@@ -53,9 +53,7 @@ library SecurityPoolPersistentMap {
 		while (root != 0) {
 			Node storage node = self.nodes[root];
 			uint256 different = node.key ^ key;
-			if (node.bit == 0 || (different != 0 && Math.log2(different) >= node.bit)) {
-				break;
-			}
+			if (node.bit == 0 || (different != 0 && Math.log2(different) >= node.bit)) break;
 			path[depth++] = root;
 			root = (key & (uint256(1) << (node.bit - 1))) == 0 ? node.left : node.right;
 		}
@@ -64,9 +62,7 @@ library SecurityPoolPersistentMap {
 			changed = root == 0 || self.nodes[root].key == key ? 0 : root;
 		} else {
 			changed = _leaf(self, key, value);
-			if (root != 0 && self.nodes[root].key != key) {
-				changed = key < self.nodes[root].key ? _join(self, changed, root) : _join(self, root, changed);
-			}
+			if (root != 0 && self.nodes[root].key != key) changed = key < self.nodes[root].key ? _join(self, changed, root) : _join(self, root, changed);
 		}
 		while (depth != 0) {
 			Node storage parent = self.nodes[path[--depth]];

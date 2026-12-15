@@ -345,9 +345,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	/// @notice Burn authenticated complete sets or winning outcomes and return their funded cash.
 	function redeem(uint64 bookId, uint256 questionId, uint256 outcomeShares, uint48 securityPoolTimestamp) external onlySettlement returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		Book storage book = _book(bookId);
-		if (!book.isSealed) {
-			_accrueFees(bookId, book, securityPoolTimestamp);
-		}
+		if (!book.isSealed) _accrueFees(bookId, book, securityPoolTimestamp);
 		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
 		require(outcomeShares > 0 && state.outcomeSupplyAttoShares != 0, 'Invalid outcome burn');
 		ClaimSource source = _resolveClaim(bookId, book, frozenBookId, state.finalAfter, securityPoolTimestamp);
@@ -379,9 +377,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		uint256 oldRate = state.unitsPerSecond;
 		SettlementMath.applyRedemption(state, outcomeShares, unitsBurned);
 		// The end stays fixed, so the aggregate tree needs just one net decrease.
-		if (oldRate != 0) {
-			_changeFeeRate(bookId, state.feeEnd, oldRate - state.unitsPerSecond, DECREASE_BALANCE);
-		}
+		if (oldRate != 0) _changeFeeRate(bookId, state.feeEnd, oldRate - state.unitsPerSecond, DECREASE_BALANCE);
 	}
 
 	/// @notice Effective stream after applying the shared horizon, budget and end grid.
@@ -474,9 +470,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	/// @notice Checkpoint time fees only. Unrelated maturities stay pending. A sealed book is left unchanged.
 	function checkpointFees(uint64 bookId, uint48 securityPoolTimestamp) external onlySettlement {
 		Book storage book = _book(bookId);
-		if (!book.isSealed) {
-			_accrueFees(bookId, book, securityPoolTimestamp);
-		}
+		if (!book.isSealed) _accrueFees(bookId, book, securityPoolTimestamp);
 	}
 
 	/// @notice Reserve one question's finalized claim without waiting for a redemption.
@@ -486,9 +480,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		if (book.isSealed) return;
 		_accrueFees(bookId, book, securityPoolTimestamp);
 		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
-		if (frozenBookId == 0) {
-			_finalizeQuestion(bookId, book, questionId, state);
-		}
+		if (frozenBookId == 0) _finalizeQuestion(bookId, book, questionId, state);
 	}
 
 	function freezeMatured(uint64 bookId, uint48 securityPoolTimestamp) external onlySettlement returns (uint64 frozenBookId) {
@@ -558,9 +550,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		FeeWindow memory window = _feeWindow(book, through);
 		// The escrow reports at the book clock, so advance it before charging.
 		book.securityPoolTimestamp = securityPoolTimestamp;
-		if (window.funded) {
-			_chargeFees(bookId, book, window.aggregateCharge);
-		}
+		if (window.funded) _chargeFees(bookId, book, window.aggregateCharge);
 	}
 
 	function _finalizeQuestion(uint64 bookId, Book storage book, uint256 questionId, WeightedQuestion memory state) private returns (uint64 frozenBookId) {
@@ -601,9 +591,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 	/// dust stays as backing for the underfunded units; mints are closed there.
 	function _applyRelease(uint64 bookId, Book storage book, SettlementMath.Release memory amount, DustPolicy policy) private {
 		uint256 units = ClaimUnits.unwrap(amount.weight);
-		if (units != book.units && policy == DustPolicy.CreditToFees && isCashFunded(bookId)) {
-			_carryDust(bookId, book, amount.dust);
-		}
+		if (units != book.units && policy == DustPolicy.CreditToFees && isCashFunded(bookId)) _carryDust(bookId, book, amount.dust);
 		book.rawCash -= amount.cash;
 		book.units -= units;
 		_clearEmptyBook(bookId, book);
@@ -617,8 +605,6 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 
 	function _syncFeeMode(uint64 bookId, Book storage book) private {
 		bool funded = isCashFunded(bookId) && book.feesEnabled;
-		if (_fundedAt(book, _feeTimestamp(book)) != funded) {
-			_setFeeMode(book, funded);
-		}
+		if (_fundedAt(book, _feeTimestamp(book)) != funded) _setFeeMode(book, funded);
 	}
 }

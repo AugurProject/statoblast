@@ -64,15 +64,11 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalState {
 		acceptedPrice = price;
 		conservativePrice = OraclePriceMath.conservativePrice(price, uncertainty);
 		liquidationPrice = OraclePriceMath.liquidationPrice(price, uncertainty);
-		if (!importing && block.timestamp >= priceValidUntil) {
-			commitmentIndex.restartLiquidationClock();
-		}
+		if (!importing && block.timestamp >= priceValidUntil) commitmentIndex.restartLiquidationClock();
 		priceValidUntil = validUntil;
 		// Child reports can fund the fork auction before capital activation.
 		// Imported positions have no operating health history until imports seal.
-		if (!importing) {
-			commitmentIndex.observeHealthy(liquidationPrice);
-		}
+		if (!importing) commitmentIndex.observeHealthy(liquidationPrice);
 		emit CapitalPriceAccepted(price, validUntil);
 	}
 
@@ -103,9 +99,7 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalState {
 			_replaceAndClear(id, rep, commitment, maxPrice);
 		}
 		// Keeping the commitment adds no exposure.
-		if (!useReport && commitment > oldCommitment) {
-			feed.validateExposure();
-		}
+		if (!useReport && commitment > oldCommitment) feed.validateExposure();
 		emit CommitmentAuthorized(ownerAddress, id, rep, commitment, health);
 	}
 
@@ -178,9 +172,7 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalState {
 		_checkAndPriceTransfer(plan, source, receiverOwner, existing, maximumOwnRep, multiplier, minimumCommitment, bounds);
 		receiverId = _transferTakeoverPosition(id, receiver, plan, receiverOwner, minimumCommitment);
 		// A fully transferred source has the maximum sentinel price.
-		if (isPriceValid() && plan.remainingMaxPrice >= liquidationPrice) {
-			commitmentIndex.clearLiquidation(id);
-		}
+		if (isPriceValid() && plan.remainingMaxPrice >= liquidationPrice) commitmentIndex.clearLiquidation(id);
 		_reconcilePrincipal(receiver, source.owner, plan);
 		emit CommitmentTakenOver(id, receiverId, plan.commitment, plan.reward);
 	}

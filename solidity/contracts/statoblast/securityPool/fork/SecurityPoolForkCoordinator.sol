@@ -359,9 +359,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		(, uint256 questionId, , , ) = zoltar().universes(parent);
 		// A later fork cannot overwrite a question outcome already fixed in an ancestor. The map records the
 		// branch that fixed it, whose outcome and anchor are the question's outcome and deadline everywhere below.
-		if (fixedTree.get(root, questionId) == 0) {
-			root = fixedTree.set(root, questionId, uint256(child) + 1);
-		}
+		if (fixedTree.get(root, questionId) == 0) root = fixedTree.set(root, questionId, uint256(child) + 1);
 		branch.fixedRoot = root;
 	}
 
@@ -407,9 +405,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 			zoltar().splitMigrationRep(branch.parent, migratingPrincipalAttoRep, outcomes, 0);
 		}
 		IERC20 token = IERC20(address(zoltar().getRepToken(child)));
-		if (branch.chosenBacking != 0) {
-			token.safeTransfer(address(childCapital), branch.chosenBacking);
-		}
+		if (branch.chosenBacking != 0) token.safeTransfer(address(childCapital), branch.chosenBacking);
 		(, uint256 forkQuestionId, , , ) = zoltar().universes(branch.parent);
 		securityPool().reporters().createChild(branch.parent, branch.outcome, forkQuestionId, _inheritsFixedAnswer(branch));
 		_allocateBranchInventory(child, branch, fork, migratingPrincipalAttoRep - branch.chosenBacking);
@@ -424,9 +420,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		securityPool().capitalLedger(source).releaseForkBacking(backing);
 		if (backing == 0) return 0;
 		IERC20 sourceToken = IERC20(address(zoltar().getRepToken(source)));
-		if (address(sourceToken) == address(zoltar().genesisReputationToken())) {
-			sourceToken.safeApprove(address(zoltar()), backing);
-		}
+		if (address(sourceToken) == address(zoltar().genesisReputationToken())) sourceToken.safeApprove(address(zoltar()), backing);
 		zoltar().addRepToMigrationBalance(source, backing);
 	}
 
@@ -500,9 +494,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		// collateral only: REP that found no buyer, including any indivisible remainder,
 		// is burned whether or not the sale raised the whole shortfall.
 		uint256 unsoldAttoRep = repairAuction.inventoryAttoRep() - result.soldAttoRep;
-		if (unsoldAttoRep != 0) {
-			zoltar().burnRep(child, unsoldAttoRep);
-		}
+		if (unsoldAttoRep != 0) zoltar().burnRep(child, unsoldAttoRep);
 		if (result.filledLots != 0) {
 			SecurityPoolCapitalLedger capital = securityPool().capitalLedger(child);
 			IERC20(address(zoltar().getRepToken(child))).safeTransfer(address(capital), result.soldAttoRep);
@@ -568,9 +560,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		if (fork.recoveryFunded) return;
 		fork.recoveryFunded = true;
 		fork.neutralCash = fork.cash - fork.assignedCash;
-		if (fork.neutralCash != 0) {
-			settlement.withdrawForkRecoveryCash(source, fork.neutralCash);
-		}
+		if (fork.neutralCash != 0) settlement.withdrawForkRecoveryCash(source, fork.neutralCash);
 	}
 
 	function _recordRecovery(uint248 source, uint256 questionId, uint256 shares, uint256 supply, uint256 questionUnits) private returns (uint256 cash) {
@@ -581,9 +571,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		recoveredQuestionShares[source][questionId] = afterShares;
 		uint256 units = SecurityPoolUtils.cumulativeShare(questionUnits, beforeShares, afterShares, supply);
 		// Apply the same cumulative allocation to the fixed neutral cash basket.
-		if (fork.units != 0) {
-			cash = SecurityPoolUtils.cumulativeShare(fork.neutralCash, fork.recoveredUnits, fork.recoveredUnits + units, fork.units);
-		}
+		if (fork.units != 0) cash = SecurityPoolUtils.cumulativeShare(fork.neutralCash, fork.recoveredUnits, fork.recoveredUnits + units, fork.units);
 		fork.recoveredUnits += units;
 	}
 }

@@ -297,9 +297,7 @@ contract SecurityPool is ISecurityPool {
 
 	function activateForkChild(uint248 child) external onlyForkController {
 		factory.ensurePriceFeed(address(this), child);
-		if (zoltar.getForkTime(child) == 0 && capitalLedger[child].isPriceValid()) {
-			settlement.activateFees(child);
-		}
+		if (zoltar.getForkTime(child) == 0 && capitalLedger[child].isPriceValid()) settlement.activateFees(child);
 	}
 
 	function addQuestion(uint256 questionId) public returns (IQuestionLedger pool) {
@@ -330,9 +328,7 @@ contract SecurityPool is ISecurityPool {
 		forkController.ensureReady(universeId);
 		uint256 questionId = pool.questionId();
 		require(address(getQuestionLedger(questionId, universeId)) == address(pool), 'Pool is not canonical');
-		if (!_isRegistered(address(pool))) {
-			_registerQuestionLedger(pool, universeId, questionId);
-		}
+		if (!_isRegistered(address(pool))) _registerQuestionLedger(pool, universeId, questionId);
 	}
 
 	/// @dev Settlement's question registry holds exactly the ledgers `_registerQuestionLedger` registered.
@@ -360,9 +356,7 @@ contract SecurityPool is ISecurityPool {
 	function _prepareCompleteSetMint(uint248 universeId, uint256 questionId) private returns (IQuestionLedger pool) {
 		forkController.ensureReady(universeId);
 		bool origin = universeId == originUniverseId();
-		if (!origin) {
-			_requireAdmitted(questionId);
-		}
+		if (!origin) _requireAdmitted(questionId);
 		pool = origin ? addQuestion(questionId) : getQuestionLedger(questionId, universeId);
 		pool.requireCompleteSetMintOpen();
 	}

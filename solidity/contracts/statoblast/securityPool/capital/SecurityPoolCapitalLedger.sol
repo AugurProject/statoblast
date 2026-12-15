@@ -84,9 +84,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		streams.initialize();
 		commitmentIndex = index;
 		feeStreams = streams;
-		if (universeId() == 0) {
-			repToken().safeApprove(address(zoltar()), type(uint256).max);
-		}
+		if (universeId() == 0) repToken().safeApprove(address(zoltar()), type(uint256).max);
 	}
 
 	function ownerAccount(address owner) external view returns (Owner memory) {
@@ -96,9 +94,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	function effectiveTime() public view returns (uint48) {
 		uint256 timestamp = block.timestamp;
 		uint256 forkTimestamp = zoltar().getForkTime(universeId());
-		if (forkTimestamp != 0) {
-			timestamp = Math.min(timestamp, forkTimestamp);
-		}
+		if (forkTimestamp != 0) timestamp = Math.min(timestamp, forkTimestamp);
 		require(timestamp <= type(uint48).max, 'Capital clock exhausted');
 		return uint48(timestamp);
 	}
@@ -160,9 +156,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 
 	function _withdrawPrincipal(address owner, uint256 amount, address recipient) private {
 		_checkpointAccounting();
-		if (zoltar().getForkTime(universeId()) == 0) {
-			_serveRetirement(owners[owner].account.positionId);
-		}
+		if (zoltar().getForkTime(universeId()) == 0) _serveRetirement(owners[owner].account.positionId);
 		_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.withdrawPrincipal, (owner, amount, recipient)));
 	}
 
@@ -227,12 +221,8 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	/// and preserve an existing request's place when its owner retries.
 	function _reduceCommitment(uint96 id, uint256 current, uint256 target, bool pending) private {
 		require(target == 0 || target >= minimumCommitmentAttoEth(), 'Commitment below minimum');
-		if (isPriceValid()) {
-			current -= _cure(id, target, target == 0);
-		}
-		if (current > target && !pending) {
-			commitmentIndex.requestRetirement(id, target, minimumCommitmentAttoEth());
-		}
+		if (isPriceValid()) current -= _cure(id, target, target == 0);
+		if (current > target && !pending) commitmentIndex.requestRetirement(id, target, minimumCommitmentAttoEth());
 		_serveRetirement(id);
 	}
 
@@ -269,12 +259,8 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		SecurityPoolCommitmentIndex.Retirement memory result = commitmentIndex.retire(conservativePrice, demandAttoEth, id);
 		retirementCashAttoRep += result.rep;
 		// Partial retirement retains all REP. Reprice the smaller commitment immediately.
-		if (result.boundaryPositionId != 0) {
-			_repriceAfterRetirement(id);
-		}
-		if (result.commitment != 0) {
-			emit RetirementServed(result.rep, result.commitment);
-		}
+		if (result.boundaryPositionId != 0) _repriceAfterRetirement(id);
+		if (result.commitment != 0) emit RetirementServed(result.rep, result.commitment);
 	}
 
 	/// @dev The index changed this leaf's commitment without its health key.
@@ -348,9 +334,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	/// @dev Sealing stops holding fees and preserves demand. Both independent
 	/// schedules still vest through forks and price lapses at the old weights.
 	function _applyCheckpoint(HoldingFeeCheckpoint memory result) private {
-		if (result.active) {
-			_applySettlement(result.earnedFees, result.demand);
-		}
+		if (result.active) _applySettlement(result.earnedFees, result.demand);
 		_creditEarnings(feeStreams.checkpoint());
 	}
 
@@ -365,9 +349,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		uint256 amount = pendingBurnCash;
 		pendingBurnCash = 0;
 		_sendCollateral(Constants.BURN_ADDRESS, amount);
-		if (amount != 0) {
-			emit UnassignedFeesBurned(amount);
-		}
+		if (amount != 0) emit UnassignedFeesBurned(amount);
 	}
 
 	modifier onlySettlement() {
@@ -524,9 +506,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		if (id != 0) {
 			SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
 			uint96 batch;
-			if (position.batch != 0) {
-				batch = position.batch == commitmentIndex.currentBatch() ? 1 : 2;
-			}
+			if (position.batch != 0) batch = position.batch == commitmentIndex.currentBatch() ? 1 : 2;
 			choice = ChoicePosition({ rep: position.rep, commitment: position.commitment, batch: batch, remainingCommitment: position.remainingCommitment, retirementOrder: commitmentIndex.retirementOrder(id) });
 		}
 		owners[owner].exported = true;
@@ -556,17 +536,13 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		commitmentIndex.sealImports();
 		importing = false;
 		demandAttoEth = fundedDemand;
-		if (isPriceValid()) {
-			commitmentIndex.observeHealthy(liquidationPrice);
-		}
+		if (isPriceValid()) commitmentIndex.observeHealthy(liquidationPrice);
 	}
 
 	/// @notice Send the frozen pledged backing to the fork coordinator, which migrates it once.
 	function releaseForkBacking(uint256 backingAttoRep) external onlyForkAuthority {
 		require(frozen, 'Fork backing release unavailable');
-		if (backingAttoRep != 0) {
-			repToken().safeTransfer(msg.sender, backingAttoRep);
-		}
+		if (backingAttoRep != 0) repToken().safeTransfer(msg.sender, backingAttoRep);
 	}
 
 	/// @notice Recovery invalidates the old interval immediately, before a keeper
@@ -675,9 +651,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 			maxPrice = CapitalMath.maximumHealthyPriceOf(current.rep + principal, current.commitment + commitment, securityMultiplierBps());
 		}
 		resultingId = commitmentIndex.moveRepairAuctionShare(cohortId, bidder, existingId, principal, commitment, maxPrice);
-		if (existingId != 0 && maxPrice >= liquidationPrice && isPriceValid()) {
-			commitmentIndex.clearLiquidation(resultingId);
-		}
+		if (existingId != 0 && maxPrice >= liquidationPrice && isPriceValid()) commitmentIndex.clearLiquidation(resultingId);
 	}
 
 	/// @dev Accrue against the pre-claim lot count, then debit only this bid's share.

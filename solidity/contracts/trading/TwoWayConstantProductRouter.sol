@@ -128,9 +128,7 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 	/// `conditionalYesBpsValue` only adds liquidity. `budget` is funded as in `enterPosition`.
 	function provideLiquidity(IQuestionLedger pool, uint256 mintAttoEth, uint256 conditionalYesBpsValue, uint256 maxYesUsed, uint256 maxNoUsed, uint256 minYesUsed, uint256 minNoUsed, uint256 minLiquidity, address recipient, uint256 deadline, uint256 budget) external payable nonReentrant returns (LiquidityResult memory) {
 		ITwoWayConstantProductPair pair = factory.getPair(pool);
-		if (address(pair) == address(0)) {
-			pair = factory.createPair(pool);
-		}
+		if (address(pair) == address(0)) pair = factory.createPair(pool);
 		return _provideLiquidity(pair, LiquidityRequest({ cash: mintAttoEth, conditionalYesBps: conditionalYesBpsValue, maxYes: maxYesUsed, maxNo: maxNoUsed, minYes: minYesUsed, minNo: minNoUsed, minimumLiquidity: minLiquidity, recipient: recipient, deadline: deadline }), _validatedBudget(budget));
 	}
 
@@ -227,9 +225,7 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		shareCallbackMode = ShareCallbackMode.Disabled;
 		_redeemReceivedShares(context);
 		uint256 refund = context.request.maxLongSharesIn - totalLong;
-		if (refund > 0) {
-			callbackShareToken.safeTransferFrom(address(this), context.request.refundRecipient, longTokenId, refund, '');
-		}
+		if (refund > 0) callbackShareToken.safeTransferFrom(address(this), context.request.refundRecipient, longTokenId, refund, '');
 		emit PositionExitedByTransfer(owner, address(context.request.pair), context.request.completeSetShares, totalLong, refund, context.request.payoutRecipient);
 	}
 
@@ -417,9 +413,7 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 	}
 
 	function _approvePair(ITwoWayConstantProductPair pair) private {
-		if (!callbackShareToken.isApprovedForAll(address(this), address(pair))) {
-			callbackShareToken.setApprovalForAll(address(pair), true);
-		}
+		if (!callbackShareToken.isApprovedForAll(address(this), address(pair))) callbackShareToken.setApprovalForAll(address(pair), true);
 	}
 
 	function _transferPosition(address recipient, bool longYes, uint256 invalidAmount, uint256 longAmount) private {

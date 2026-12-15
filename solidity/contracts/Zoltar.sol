@@ -117,9 +117,7 @@ contract Zoltar {
 		_requireForkable(universe, questionId);
 		uint256 supplyAttoRep = getUniverseTheoreticalSupplyAttoRep(universeId);
 		// Capture the external baseline before fork time switches supply reads.
-		if (universeId == 0) {
-			grossGenesisAtForkAttoRep = supplyAttoRep + burnedGenesisAttoRep;
-		}
+		if (universeId == 0) grossGenesisAtForkAttoRep = supplyAttoRep + burnedGenesisAttoRep;
 		universe.forkTime = block.timestamp;
 		universe.forkQuestionId = questionId;
 		// A zero threshold means a zero theoretical supply.
@@ -225,9 +223,7 @@ contract Zoltar {
 
 	/// @notice First burns `preparationAttoRep` of the caller's REP into the migration balance (when positive), then mints `amountAttoRep` of child REP to the caller in each selected outcome universe, capped per child by the caller's migration balance.
 	function splitMigrationRep(uint248 universeId, uint256 amountAttoRep, uint256[] memory outcomeIndexes, uint256 preparationAttoRep) external {
-		if (preparationAttoRep > 0) {
-			addRepToMigrationBalance(universeId, preparationAttoRep);
-		}
+		if (preparationAttoRep > 0) addRepToMigrationBalance(universeId, preparationAttoRep);
 		require(universes[universeId].forkTime != 0, 'Universe has not forked, so migration REP cannot be split');
 		require(amountAttoRep > 0, 'Split amount must be greater than zero');
 		require(outcomeIndexes.length > 0, 'Select at least one outcome universe');

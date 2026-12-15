@@ -67,9 +67,7 @@ abstract contract SecurityPoolFinality is SecurityPoolSettlementState {
 		StoredQuestionState storage stored = _snapshot(book, questionId);
 		// Individual freezes remove the weight here. Bulk freezes leave it in
 		// the tree and advance finalizedUnitsPrefix. Neither changes on later burns.
-		if (_frozenBookId(book, stored) == 0) {
-			book.finalityRoot = _updateDeadline(book.finalityRoot, stored.question, state, frozenBookId != 0);
-		}
+		if (_frozenBookId(book, stored) == 0) book.finalityRoot = _updateDeadline(book.finalityRoot, stored.question, state, frozenBookId != 0);
 		uint64 stateId = ++lastQuestionStateId;
 		questionStates[stateId] = StoredQuestionState({ question: state, frozenBookId: frozenBookId == 0 ? stored.frozenBookId : frozenBookId });
 		book.questionRoot = questionMap.set(book.questionRoot, questionId, stateId);

@@ -151,9 +151,7 @@ contract SecurityPoolSettlement {
 		fee = _collectPurchase(trader, universeId, source.questionId, capital, cash, maximumFee);
 		_reserveCapacity(universeId, capital, cash, recipient);
 		minted = _recordPurchase(questionLedger, universeId, capital, cash, minimumShares);
-		if (fee != 0) {
-			capital.fundVestedFees(fee);
-		}
+		if (fee != 0) capital.fundVestedFees(fee);
 		// Every book, local snapshot and fee allocation is complete before recipient callbacks.
 		questionLedger.mintCompleteSetShares(recipient, minted);
 	}
@@ -458,9 +456,7 @@ contract SecurityPoolSettlement {
 		uint48 timestamp = _bookStatus(bookId).poolTime;
 		// Protect already-final claims at the old exchange rate, then release
 		// their capital demand before the donation reprices the live basket.
-		if (ledger.freezeMatured(bookId, timestamp) != 0) {
-			_checkpointCapital(universeId, capital);
-		}
+		if (ledger.freezeMatured(bookId, timestamp) != 0) _checkpointCapital(universeId, capital);
 		rawCash = _repair(universeId, bookId, capital, maximumCash);
 		// The custody lock is released before capital synchronizes the repaired
 		// cash demand from the repaired book.

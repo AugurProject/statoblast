@@ -157,9 +157,7 @@ contract EscalationGame is IEscalationGameEvents {
 			if (!forkResumed) return type(uint256).max;
 			// The fork coordinator keeps the fork question's deadline; materialization must never restart it.
 			if (fixedQuestionOutcome != BinaryOutcomes.BinaryOutcome.None) {
-				if (address(clock) == address(0)) {
-					(clock, universe) = _clock();
-				}
+				if (address(clock) == address(0)) (clock, universe) = _clock();
 				return clock.fixedQuestionFinalAfter(universe, questionLedger().questionId());
 			}
 		}
@@ -286,9 +284,7 @@ contract EscalationGame is IEscalationGameEvents {
 	function getCarryTotalsAttoRep() public view returns (uint256[3] memory carryTotalsAttoRep) {
 		BinaryOutcomes.BinaryOutcome finalResolution = getFinalQuestionResolution();
 		for (uint8 outcomeIndex = 0; outcomeIndex < 3; outcomeIndex++) {
-			if (_isRetiredOrdinaryOutcome(outcomeIndex)) {
-				continue;
-			}
+			if (_isRetiredOrdinaryOutcome(outcomeIndex)) continue;
 			carryTotalsAttoRep[outcomeIndex] = _getEffectiveInheritedUnresolvedTotalAttoRep(outcomeIndex, finalResolution) + outcomeState[outcomeIndex].localUnresolvedTotalAttoRep;
 		}
 	}
@@ -426,9 +422,7 @@ contract EscalationGame is IEscalationGameEvents {
 		// An accepted deposit leaves the question open, so the curve has not passed the median: its crossing, the new
 		// deadline, is never before now. The reporter ledger still rejects an elapsed deadline.
 		uint48 reporterFinalAfter = _reporterFinalAfter(finalAfter());
-		if (firstOrdinaryDeposit) {
-			ISecurityPool(authority).registerReporterGame(address(this));
-		}
+		if (firstOrdinaryDeposit) ISecurityPool(authority).registerReporterGame(address(this));
 		EscalationGameRepCustody.receiveDeposit(authority, address(repToken()), amountAttoRep, reporterFinalAfter);
 		// No token transfer or surplus burn runs until the new principal is credited.
 		_accrueOrdinarySurplus(ledger, minimumBefore);
@@ -483,12 +477,8 @@ contract EscalationGame is IEscalationGameEvents {
 
 	function _minimumOutcomeBalance() private view returns (uint256 minimumBalance) {
 		minimumBalance = outcomeState[0].balanceAttoRep;
-		if (outcomeState[1].balanceAttoRep < minimumBalance) {
-			minimumBalance = outcomeState[1].balanceAttoRep;
-		}
-		if (outcomeState[2].balanceAttoRep < minimumBalance) {
-			minimumBalance = outcomeState[2].balanceAttoRep;
-		}
+		if (outcomeState[1].balanceAttoRep < minimumBalance) minimumBalance = outcomeState[1].balanceAttoRep;
+		if (outcomeState[2].balanceAttoRep < minimumBalance) minimumBalance = outcomeState[2].balanceAttoRep;
 	}
 
 	/// @dev The forker installs carry and resumes the continuation atomically, so inherited backing remains in custody.
@@ -504,9 +494,7 @@ contract EscalationGame is IEscalationGameEvents {
 		// live universe schedules an open deadline.
 		if (_getUniverseForkTime() == 0) {
 			uint256 deadline = _finalAfter(clock, universe);
-			if (deadline >= current) {
-				EscalationGameRepCustody.scheduleFinality(ledger, _reporterFinalAfter(deadline));
-			}
+			if (deadline >= current) EscalationGameRepCustody.scheduleFinality(ledger, _reporterFinalAfter(deadline));
 		}
 		IQuestionLedger(ledger).refreshSecurityPoolFees();
 		emit ForkContinuationResumed(current);
@@ -516,9 +504,7 @@ contract EscalationGame is IEscalationGameEvents {
 	/// fixed outcome or a strict local leader can win; otherwise none is scheduled.
 	function _reporterFinalAfter(uint256 gameFinalAfter) private view returns (uint48) {
 		uint256 deadline;
-		if (fixedQuestionOutcome != BinaryOutcomes.BinaryOutcome.None || (nonDecisionState == NonDecisionState.None && _strictStakeLeader() != BinaryOutcomes.BinaryOutcome.None)) {
-			deadline = gameFinalAfter;
-		}
+		if (fixedQuestionOutcome != BinaryOutcomes.BinaryOutcome.None || (nonDecisionState == NonDecisionState.None && _strictStakeLeader() != BinaryOutcomes.BinaryOutcome.None)) deadline = gameFinalAfter;
 		require(deadline <= type(uint48).max, 'Reporter finality time too high');
 		return uint48(deadline);
 	}
@@ -554,9 +540,7 @@ contract EscalationGame is IEscalationGameEvents {
 		require(nonDecisionState == NonDecisionState.None, 'Non-decision done');
 		BinaryOutcomes.BinaryOutcome questionResolution = getFinalQuestionResolution();
 		require(questionResolution != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
-		if (!forkContinuation) {
-			_settleOrdinaryGame({ releaseSurplus: false });
-		}
+		if (!forkContinuation) _settleOrdinaryGame({ releaseSurplus: false });
 		if (outcome == questionResolution) return _claimDepositForWinning(depositIndex, outcome);
 		return _settleLosingDeposit(depositIndex, outcome);
 	}
@@ -605,9 +589,7 @@ contract EscalationGame is IEscalationGameEvents {
 		originalDepositAmountAttoRep = deposit.amountAttoRep;
 		uint256 burnAmountAttoRep;
 		(amountToWithdrawAttoRep, burnAmountAttoRep) = _computeWinningWithdrawal(uint8(outcome), deposit.amountAttoRep, deposit.cumulativeAmountAttoRep);
-		if (ordinarySettlementInitialized) {
-			ordinaryWinningReserveAttoRep -= amountToWithdrawAttoRep + burnAmountAttoRep;
-		}
+		if (ordinarySettlementInitialized) ordinaryWinningReserveAttoRep -= amountToWithdrawAttoRep + burnAmountAttoRep;
 		_emitVaultEscrowUpdated(depositor);
 		_burnRep(burnAmountAttoRep);
 		emit ClaimDeposit(depositor, outcome, depositId, originalDepositAmountAttoRep, amountToWithdrawAttoRep, burnAmountAttoRep, true);

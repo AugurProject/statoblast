@@ -23,9 +23,7 @@ library EscalationGameMath {
 		expScaled += term;
 		for (uint256 k = 2; k < MAX_EXP_ITERATIONS; ) {
 			term = (term * exponentRemainder) / (k * SCALE);
-			if (term == 0) {
-				break;
-			}
+			if (term == 0) break;
 			expScaled += term;
 			unchecked {
 				++k;
@@ -76,12 +74,8 @@ library EscalationGameMath {
 	}
 
 	function resolveQuestion(uint256[3] memory balancesAttoRep, uint256 currentTotalCostAttoRep) internal pure returns (BinaryOutcomes.BinaryOutcome) {
-		if (medianBalanceAttoRep(balancesAttoRep) >= currentTotalCostAttoRep) {
-			return BinaryOutcomes.BinaryOutcome.None;
-		}
-		if (balancesAttoRep[0] == 0 && balancesAttoRep[1] == 0 && balancesAttoRep[2] == 0) {
-			return BinaryOutcomes.BinaryOutcome.Invalid;
-		}
+		if (medianBalanceAttoRep(balancesAttoRep) >= currentTotalCostAttoRep) return BinaryOutcomes.BinaryOutcome.None;
+		if (balancesAttoRep[0] == 0 && balancesAttoRep[1] == 0 && balancesAttoRep[2] == 0) return BinaryOutcomes.BinaryOutcome.Invalid;
 		return strictLeader(balancesAttoRep[0], balancesAttoRep[1], balancesAttoRep[2]);
 	}
 
@@ -91,12 +85,8 @@ library EscalationGameMath {
 
 	function medianBalanceAttoRep(uint256[3] memory balancesAttoRep) internal pure returns (uint256 medianAttoRep) {
 		(uint256 low, uint256 middle, uint256 high) = (balancesAttoRep[0], balancesAttoRep[1], balancesAttoRep[2]);
-		if (low > middle) {
-			(low, middle) = (middle, low);
-		}
-		if (middle > high) {
-			(middle, high) = (high, middle);
-		}
+		if (low > middle) (low, middle) = (middle, low);
+		if (middle > high) (middle, high) = (high, middle);
 		return low > middle ? low : middle;
 	}
 
@@ -132,9 +122,7 @@ library EscalationGameMath {
 
 		for (uint256 k = 1; k < MAX_ATANH_ITERATIONS; ) {
 			term = (term * z2 * (2 * k - 1)) / ((2 * k + 1) * SCALE);
-			if (term == 0) {
-				break;
-			}
+			if (term == 0) break;
 			atanhScaled += term;
 			unchecked {
 				++k;

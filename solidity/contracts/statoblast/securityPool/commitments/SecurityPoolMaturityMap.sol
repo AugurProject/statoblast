@@ -114,12 +114,8 @@ library SecurityPoolMaturityMap {
 		uint256 correction;
 		for (uint256 digit = 0; digit < 4; ++digit) {
 			uint48 child = _child(children, digit);
-			if (child == 0) {
-				continue;
-			}
-			if (first == 0) {
-				first = child;
-			}
+			if (child == 0) continue;
+			if (first == 0) first = child;
 			++count;
 			Node storage node = self.nodes[child];
 			unchecked {

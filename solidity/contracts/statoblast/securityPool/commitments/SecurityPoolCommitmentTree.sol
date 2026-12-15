@@ -130,16 +130,12 @@ abstract contract SecurityPoolCommitmentTree {
 		if (nodes[node.left].height > nodes[node.right].height + 1) {
 			uint256 left = node.left;
 			// Each child's parent is `id`, so the rotation keeps that parent.
-			if (nodes[nodes[left].right].height > nodes[nodes[left].left].height) {
-				node.left = _rotateLeft(left);
-			}
+			if (nodes[nodes[left].right].height > nodes[nodes[left].left].height) node.left = _rotateLeft(left);
 			return _rotateRight(id);
 		}
 		if (nodes[node.right].height > nodes[node.left].height + 1) {
 			uint256 right = node.right;
-			if (nodes[nodes[right].left].height > nodes[nodes[right].right].height) {
-				node.right = _rotateRight(right);
-			}
+			if (nodes[nodes[right].left].height > nodes[nodes[right].right].height) node.right = _rotateRight(right);
 			return _rotateLeft(id);
 		}
 		return id;
@@ -236,12 +232,8 @@ abstract contract SecurityPoolCommitmentTree {
 		Node storage left = nodes[node.left];
 		Node storage right = nodes[node.right];
 		if (node.healthEpoch != 0) {
-			if (left.healthEpoch < node.healthEpoch) {
-				left.healthEpoch = node.healthEpoch;
-			}
-			if (right.healthEpoch < node.healthEpoch) {
-				right.healthEpoch = node.healthEpoch;
-			}
+			if (left.healthEpoch < node.healthEpoch) left.healthEpoch = node.healthEpoch;
+			if (right.healthEpoch < node.healthEpoch) right.healthEpoch = node.healthEpoch;
 			node.healthEpoch = 0;
 		}
 		if (node.collateralFees != 0) {
@@ -263,9 +255,7 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 cursor = positions[id].node;
 		while (cursor != 0) {
 			Node storage node = nodes[cursor];
-			if (epoch < node.healthEpoch) {
-				epoch = node.healthEpoch;
-			}
+			if (epoch < node.healthEpoch) epoch = node.healthEpoch;
 			cursor = node.parent;
 		}
 	}
@@ -295,9 +285,7 @@ abstract contract SecurityPoolCommitmentTree {
 		while (true) {
 			Node storage node = nodes[cursor];
 			collateralFees += node.collateralFees;
-			if (depth == 0) {
-				break;
-			}
+			if (depth == 0) break;
 			uint256 child = path[--depth];
 			uint256 leftFees = Math.mulDiv(collateralFees, nodes[node.left].commitment, node.commitment);
 			collateralFees = child == node.left ? leftFees : collateralFees - leftFees;

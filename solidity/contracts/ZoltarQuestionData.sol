@@ -74,12 +74,8 @@ contract ZoltarQuestionData {
 			uint8 character = uint8(label[i]);
 			require(character >= 0x20 && character <= 0x7e && (character != 0x20 || (i != 0 && i + 1 < label.length && label[i - 1] != 0x20)), 'Outcome label must use 1-64 printable ASCII characters with single interior spaces');
 			// Printable ASCII only. Uppercase A–Z fold to lowercase by adding 0x20.
-			if (character >= 0x41 && character <= 0x5a) {
-				label[i] = bytes1(character + 0x20);
-			}
-			if (character != 0x20) {
-				withoutSpaces[withoutSpacesLength++] = label[i];
-			}
+			if (character >= 0x41 && character <= 0x5a) label[i] = bytes1(character + 0x20);
+			if (character != 0x20) withoutSpaces[withoutSpacesLength++] = label[i];
 		}
 		assembly ('memory-safe') {
 			mstore(withoutSpaces, withoutSpacesLength)

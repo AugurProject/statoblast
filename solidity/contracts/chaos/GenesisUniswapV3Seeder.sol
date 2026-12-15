@@ -31,12 +31,8 @@ contract GenesisUniswapV3Seeder {
 		seeding = true;
 		uint256 balance0 = IERC20(token0).balanceOf(address(this));
 		uint256 balance1 = IERC20(token1).balanceOf(address(this));
-		if (maximumAmount0 > 0) {
-			IERC20(token0).safeTransferFrom(msg.sender, address(this), maximumAmount0);
-		}
-		if (maximumAmount1 > 0) {
-			IERC20(token1).safeTransferFrom(msg.sender, address(this), maximumAmount1);
-		}
+		if (maximumAmount0 > 0) IERC20(token0).safeTransferFrom(msg.sender, address(this), maximumAmount0);
+		if (maximumAmount1 > 0) IERC20(token1).safeTransferFrom(msg.sender, address(this), maximumAmount1);
 		bytes memory callbackData = abi.encode(CallbackData({ pool: pool, token0: token0, token1: token1, maximumAmount0: maximumAmount0, maximumAmount1: maximumAmount1 }));
 		mintCallbackHash = keccak256(callbackData);
 		(amount0, amount1) = IGenesisSeederUniswapV3Pool(pool).mint(recipient, tickLower, tickUpper, liquidity, callbackData);
@@ -53,18 +49,12 @@ contract GenesisUniswapV3Seeder {
 		require(msg.sender == callback.pool, 'Unexpected pool');
 		require(amount0Owed <= callback.maximumAmount0 && amount1Owed <= callback.maximumAmount1, 'Seed maximum');
 		delete mintCallbackHash;
-		if (amount0Owed > 0) {
-			IERC20(callback.token0).safeTransfer(msg.sender, amount0Owed);
-		}
-		if (amount1Owed > 0) {
-			IERC20(callback.token1).safeTransfer(msg.sender, amount1Owed);
-		}
+		if (amount0Owed > 0) IERC20(callback.token0).safeTransfer(msg.sender, amount0Owed);
+		if (amount1Owed > 0) IERC20(callback.token1).safeTransfer(msg.sender, amount1Owed);
 	}
 
 	function _refund(address token, address recipient, uint256 startingBalance) private {
 		uint256 balance = IERC20(token).balanceOf(address(this)) - startingBalance;
-		if (balance > 0) {
-			IERC20(token).safeTransfer(recipient, balance);
-		}
+		if (balance > 0) IERC20(token).safeTransfer(recipient, balance);
 	}
 }

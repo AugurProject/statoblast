@@ -159,9 +159,7 @@ abstract contract SecurityPoolCapitalState {
 	/// and partial exits. Only an empty position or fresh proof of health resets it.
 	function _replaceAndClear(uint96 id, uint256 rep, uint256 commitment, uint256 maxPrice) internal {
 		commitmentIndex.replace(id, rep, commitment, maxPrice);
-		if (commitment == 0 || (isPriceValid() && maxPrice >= liquidationPrice)) {
-			commitmentIndex.clearLiquidation(id);
-		}
+		if (commitment == 0 || (isPriceValid() && maxPrice >= liquidationPrice)) commitmentIndex.clearLiquidation(id);
 	}
 
 	function _settleOwner(address owner) internal {
@@ -174,9 +172,7 @@ abstract contract SecurityPoolCapitalState {
 		totalFreeAttoRep += rep;
 		retirementCashAttoRep -= rep;
 		account.feesAttoEth += collateralFees;
-		if (commitment == 0) {
-			account.positionId = 0;
-		}
+		if (commitment == 0) account.positionId = 0;
 	}
 
 	function _target(Owner storage owner) internal view returns (uint256) {

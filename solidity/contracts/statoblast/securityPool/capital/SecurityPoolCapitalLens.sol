@@ -123,9 +123,7 @@ contract SecurityPoolCapitalLens {
 		(principal, commitment, withdrawable, ) = _collateral(host, holder, index, owner, index.accountOf(owner.positionId), host.ownerConservativePrice(holder));
 	}
 	function _collateral(SecurityPoolCapitalLedger host, address holder, SecurityPoolCommitmentIndex index, SecurityPoolCapitalState.Owner memory owner, SecurityPoolCommitmentIndex.Account memory position, uint256 ownerPrice) private view returns (uint256 principal, uint256 commitment, uint256 withdrawable, SecurityPoolCommitmentIndex.RetirementPreview memory retirement) {
-		if (position.batch != 0 && position.commitment != 0) {
-			retirement = index.previewRetirement(owner.positionId, host.conservativePrice(), host.demandAttoEth());
-		}
+		if (position.batch != 0 && position.commitment != 0) retirement = index.previewRetirement(owner.positionId, host.conservativePrice(), host.demandAttoEth());
 		withdrawable = owner.freeAttoRep + position.releasedRep;
 		principal = withdrawable + position.rep;
 		commitment = position.commitment;
@@ -133,13 +131,9 @@ contract SecurityPoolCapitalLens {
 		if (host.importing() || host.exported(holder) || host.zoltar().getForkTime(host.universeId()) != 0 || !host.isPriceValid() || index.eligibleCommitment(host.conservativePrice()) < host.demandAttoEth()) return (principal, commitment, withdrawable, retirement);
 		uint256 target = owner.targetHealthFactorBps == 0 ? SecurityPoolUtils.BPS_DENOMINATOR : owner.targetHealthFactorBps;
 		uint256 withdrawalCommitment = commitment;
-		if (position.batch != 0 && retirement.status == SecurityPoolCommitmentIndex.RetirementStatus.Ready) {
-			withdrawalCommitment -= position.commitment - position.remainingCommitment;
-		}
+		if (position.batch != 0 && retirement.status == SecurityPoolCommitmentIndex.RetirementStatus.Ready) withdrawalCommitment -= position.commitment - position.remainingCommitment;
 		uint256 required = CapitalMath.requiredRepOf(withdrawalCommitment, ownerPrice, host.securityMultiplierBps(), target);
-		if (position.rep > required) {
-			withdrawable += position.rep - required;
-		}
+		if (position.rep > required) withdrawable += position.rep - required;
 	}
 	/// @notice Each bid's winning lots. Once claimed, they are part of the bidder's
 	/// account, whose own position (`ownerAccount(bidder).positionId`) and
@@ -158,14 +152,10 @@ contract SecurityPoolCapitalLens {
 			result.bidder = bid.bidder;
 			result.claimed = bid.claimed;
 			// Without an installed cohort no bid won any lot.
-			if (address(adapter) != address(auction) || bid.filledLots == 0) {
-				continue;
-			}
+			if (address(adapter) != address(auction) || bid.filledLots == 0) continue;
 			result.principal = bid.filledLots * repPerLot;
 			result.commitment = bid.filledLots * commitmentPerLot;
-			if (result.claimed) {
-				continue;
-			}
+			if (result.claimed) continue;
 			if (!cohortLoaded) {
 				aggregate = index.accountOf(cohortId);
 				liquidationStarted = index.liquidationStarted(cohortId);

@@ -133,9 +133,7 @@ contract ShareToken is ERC1155, IShareToken {
 		for (uint256 i = 0; i < targetOutcomeIndexes.length; i++) {
 			uint256 outcomeIndex = targetOutcomeIndexes[i];
 			require(!zoltar.zoltarQuestionData().isMalformedAnswerOption(questionId, outcomeIndex), 'ShareToken target outcome is malformed for the fork question');
-			if (i > 0) {
-				require(outcomeIndex > previousOutcomeIndex, 'ShareToken target outcomes must be provided in strictly increasing order');
-			}
+			if (i > 0) require(outcomeIndex > previousOutcomeIndex, 'ShareToken target outcomes must be provided in strictly increasing order');
 			previousOutcomeIndex = outcomeIndex;
 		}
 	}
@@ -150,9 +148,7 @@ contract ShareToken is ERC1155, IShareToken {
 		forker = IQuestionForker(sourcePool.questionForker());
 		// A source ledger that was prepared but never activated before its universe
 		// forked enters fork mode the same way an operational one does.
-		if (sourcePool.systemState() != SystemState.PoolForked) {
-			forker.initiateQuestionLedgerFork(sourcePool);
-		}
+		if (sourcePool.systemState() != SystemState.PoolForked) forker.initiateQuestionLedgerFork(sourcePool);
 		require(sourcePool.systemState() == SystemState.PoolForked, 'ShareToken source pool cannot migrate');
 	}
 
@@ -187,9 +183,7 @@ contract ShareToken is ERC1155, IShareToken {
 			uint256 alreadyMigratedAttoShares = migratedShareAmountAttoShares[fromId][targetUniverseId][msg.sender];
 			require(alreadyMigratedAttoShares <= fromIdBalanceAttoShares, 'ShareToken migrated amount exceeds source balance');
 			uint256 amountAttoShares = fromIdBalanceAttoShares - alreadyMigratedAttoShares;
-			if (amountAttoShares == 0) {
-				continue;
-			}
+			if (amountAttoShares == 0) continue;
 			migratedShareAmountAttoShares[fromId][targetUniverseId][msg.sender] = fromIdBalanceAttoShares;
 			sourceAccounts[fromId][msg.sender].balanceLocked = true;
 			migratedAnyShares = true;
@@ -220,9 +214,7 @@ contract ShareToken is ERC1155, IShareToken {
 		if (address(source) == address(0) || zoltar.getForkTime(sourceUniverse) == 0) return securityPool;
 		securityPool = source.securityPool();
 		SecurityPoolSettlement settlement = securityPool.settlement();
-		if (!settlement.ledger().hasLiveForkRecoveryRight(settlement.bookIds(sourceUniverse), source.questionId(), securityPool.forkController().forkSecurityPoolTime(sourceUniverse))) {
-			securityPool = ISecurityPool(address(0));
-		}
+		if (!settlement.ledger().hasLiveForkRecoveryRight(settlement.bookIds(sourceUniverse), source.questionId(), securityPool.forkController().forkSecurityPoolTime(sourceUniverse))) securityPool = ISecurityPool(address(0));
 	}
 
 	/// @notice Transfer only the caller's recovery rights; all source and child share balances stay intact.
@@ -232,9 +224,7 @@ contract ShareToken is ERC1155, IShareToken {
 		bool transferred;
 		for (uint8 outcome; outcome < Constants.NUM_OUTCOMES; outcome++) {
 			uint256 amount = amountsAttoShares[outcome];
-			if (amount == 0) {
-				continue;
-			}
+			if (amount == 0) continue;
 			transferred = true;
 			uint256 id = TokenId.getTokenId(sourceUniverse, BinaryOutcomes.BinaryOutcome(outcome));
 			_spendSecurityPoolRecoveryRights(id, msg.sender, amount, 'Insufficient recovery rights');
@@ -289,9 +279,7 @@ contract ShareToken is ERC1155, IShareToken {
 
 	function _requireUnseparatedBurn(address account, uint256 id, uint256 value) private view {
 		uint256 spent = sourceAccounts[id][account].recoverySourceSpent;
-		if (spent != 0) {
-			require(value <= balanceOf(account, id) - spent, 'ShareToken source recovery rights already separated');
-		}
+		if (spent != 0) require(value <= balanceOf(account, id) - spent, 'ShareToken source recovery rights already separated');
 	}
 
 	/// @dev Migration and recovery both lock transfers. Burns have a separate

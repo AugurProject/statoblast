@@ -102,9 +102,7 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 		address existing = registeredGames[universeId][questionId];
 		require(existing == address(0) || existing == game, 'Reporter game already bound');
 		if (existing == game) return;
-		if (!book.isSealed) {
-			_freezeMatured(universeId, book, _securityPoolTime(universeId));
-		}
+		if (!book.isSealed) _freezeMatured(universeId, book, _securityPoolTime(universeId));
 		(Question memory state, bool finalClaim) = _question(universeId, questionId);
 		require(!finalClaim || state.balanceAttoRep != 0, 'Use source reporter claim');
 		// A final claim reaching here holds REP, so only live claims need an unsealed, unforked universe.
@@ -194,9 +192,7 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 	/// @notice Finalize elapsed reporter deadlines without starting any migration work.
 	function checkpoint(uint248 universeId) external {
 		Book storage book = _book(universeId);
-		if (!book.isSealed) {
-			_freezeMatured(universeId, book, _securityPoolTime(universeId));
-		}
+		if (!book.isSealed) _freezeMatured(universeId, book, _securityPoolTime(universeId));
 	}
 
 	function freezeFork(uint248 universeId) external onlyForkAuthority {
@@ -305,9 +301,7 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 		state = questions[uint64(questionMap.get(books[universeId].questionRoot, questionId))];
 		uint256 finalizingUniversePlusOne = state.finalAfter == 0 ? 0 : frozenHistory.ceiling(books[universeId].frozenRoot, state.finalAfter);
 		finalClaim = finalizingUniversePlusOne != 0;
-		if (finalClaim && finalizingUniversePlusOne - 1 != universeId) {
-			state.balanceAttoRep = 0;
-		}
+		if (finalClaim && finalizingUniversePlusOne - 1 != universeId) state.balanceAttoRep = 0;
 	}
 
 	function _securityPoolTime(uint248 universeId) private view returns (uint48) {

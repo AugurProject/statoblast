@@ -73,9 +73,7 @@ library TwoWayConstantProductMath {
 		(top, high) = Math.mul512(productHigh, factor);
 		unchecked {
 			uint256 sum = high + carry;
-			if (sum < high) {
-				top++;
-			}
+			if (sum < high) top++;
 			return (top, sum, bottom);
 		}
 	}

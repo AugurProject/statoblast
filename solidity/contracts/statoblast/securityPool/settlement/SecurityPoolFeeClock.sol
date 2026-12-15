@@ -63,9 +63,7 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 		if (state.unitsPerSecond == 0) return;
 		uint48 feeClockTimestamp = FeeTime.unwrap(through);
 		uint48 end = feeClockTimestamp < state.feeEnd ? feeClockTimestamp : state.feeEnd;
-		if (end > state.feeStart) {
-			state.units -= state.unitsPerSecond * (_fundedSeconds(book, FeeTime.wrap(end)) - _fundedSeconds(book, FeeTime.wrap(state.feeStart)));
-		}
+		if (end > state.feeStart) state.units -= state.unitsPerSecond * (_fundedSeconds(book, FeeTime.wrap(end)) - _fundedSeconds(book, FeeTime.wrap(state.feeStart)));
 		state.feeStart = feeClockTimestamp;
 	}
 
