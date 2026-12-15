@@ -8,6 +8,7 @@ import { PredeploymentShareSink } from './PredeploymentShareSink.sol';
 import { ITwoWayConstantProductPair } from './interfaces/ITwoWayConstantProductPair.sol';
 import { TwoWayConstantProductMath } from './TwoWayConstantProductMath.sol';
 
+/// @notice Creates at most one pair per registered question ledger, using the factory-wide fee in basis points.
 contract TwoWayConstantProductFactory {
 	ISecurityPoolFactory public immutable securityPoolFactory;
 	uint256 public immutable feeBps;
@@ -30,7 +31,7 @@ contract TwoWayConstantProductFactory {
 		pair = getPair[pool];
 		if (address(pair) != address(0)) return pair;
 		bytes32 salt = keccak256(abi.encode(pool));
-		pair = ITwoWayConstantProductPair(address(new TwoWayConstantProductPair{salt: salt}(pool, feeBps, predeploymentShareSink)));
+		pair = ITwoWayConstantProductPair(address(new TwoWayConstantProductPair{ salt: salt }(pool, feeBps, predeploymentShareSink)));
 		getPair[pool] = pair;
 		isPair[address(pair)] = true;
 		emit PairCreated(pool, shareToken, universeId, pair, feeBps);

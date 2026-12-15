@@ -14,6 +14,9 @@ import { AuthorizationSignatures } from '../vendor/authorization/AuthorizationSi
 import { TwoWayConstantProductMath } from './TwoWayConstantProductMath.sol';
 import { TokenId } from '../statoblast/tokens/TokenId.sol';
 
+/// @notice Exchanges YES and NO shares and issues LP tokens against both reserves.
+/// @dev Reserves are the pair's share balances. Construction quarantines predeployment shares.
+/// Receiver hooks reject INVALID. Lifecycle checks gate new liquidity and swaps.
 contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 	string private constant NAME = 'Zoltar Two-Way LP';
 	bytes32 private constant NAME_HASH = keccak256(bytes(NAME));
@@ -109,24 +112,20 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 
 	/// @dev The trading status of an initialized pair; `tradingStatus` and `_requireLifecycleOpen` share it.
 	function _lifecycleStatus() private view returns (ITwoWayConstantProductPair.TradingStatus) {
-		if (block.timestamp >= questionLedger.questionData().getQuestionEndDate(questionId))
-			return ITwoWayConstantProductPair.TradingStatus.QuestionEnded;
-		if (questionLedger.zoltar().getForkTime(universeId) != 0)
-			return ITwoWayConstantProductPair.TradingStatus.UniverseForked;
+		if (block.timestamp >= questionLedger.questionData().getQuestionEndDate(questionId)) return ITwoWayConstantProductPair.TradingStatus.QuestionEnded;
+		if (questionLedger.zoltar().getForkTime(universeId) != 0) return ITwoWayConstantProductPair.TradingStatus.UniverseForked;
 		// The forker installs a fork child's continuation game in the transaction that activates it,
 		// so an inactive ledger in an unforked universe is never mid-continuation.
-		if (questionLedger.systemState() != SystemState.Operational)
-			return ITwoWayConstantProductPair.TradingStatus.PoolInactive;
-		if (
-			IQuestionForker(questionLedger.questionForker()).getQuestionOutcome(questionLedger) !=
-			BinaryOutcomes.BinaryOutcome.None
-		) return ITwoWayConstantProductPair.TradingStatus.QuestionResolved;
+		if (questionLedger.systemState() != SystemState.Operational) return ITwoWayConstantProductPair.TradingStatus.PoolInactive;
+		if (IQuestionForker(questionLedger.questionForker()).getQuestionOutcome(questionLedger) != BinaryOutcomes.BinaryOutcome.None) return ITwoWayConstantProductPair.TradingStatus.QuestionResolved;
 		return ITwoWayConstantProductPair.TradingStatus.Open;
 	}
 
+	// Liquidity
+
 	function initialize(uint256 yesAmount, uint256 noAmount, uint256 minLiquidity, address recipient, uint256 deadline) external nonReentrant beforeDeadline(deadline) returns (uint256 liquidity) {
 		require(totalSupply() == 0, 'Already initialized');
-		_requireLifecycleOpen(false);
+		_requireLifecycleOpen({ requireInitialized: false });
 		uint256 scale = yesAmount < noAmount ? yesAmount : noAmount;
 		require(scale > MINIMUM_LIQUIDITY, 'Initial liquidity too small');
 		shareToken.safeTransferFrom(msg.sender, address(this), yesTokenId, yesAmount, '');
@@ -140,7 +139,7 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 	}
 
 	function addLiquidity(uint256 maxYes, uint256 maxNo, uint256 minLiquidity, address recipient, uint256 deadline) external nonReentrant beforeDeadline(deadline) returns (uint256 yesUsed, uint256 noUsed, uint256 liquidity) {
-		_requireLifecycleOpen(true);
+		_requireLifecycleOpen({ requireInitialized: true });
 		(uint256 yesReserve, uint256 noReserve) = getReserves();
 		(yesUsed, noUsed) = TwoWayConstantProductMath.proportionalDeposit(yesReserve, noReserve, maxYes, maxNo);
 		require(yesUsed > 0 && noUsed > 0, 'Liquidity rounds to zero');
@@ -173,26 +172,31 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 			amounts[0] = yesOut;
 			amounts[1] = noOut;
 			shareToken.safeBatchTransferFrom(address(this), recipient, ids, amounts, '');
-		} else if (yesOut != 0) shareToken.safeTransferFrom(address(this), recipient, yesTokenId, yesOut, '');
-		else shareToken.safeTransferFrom(address(this), recipient, noTokenId, noOut, '');
+		} else if (yesOut != 0) {
+			shareToken.safeTransferFrom(address(this), recipient, yesTokenId, yesOut, '');
+		} else {
+			shareToken.safeTransferFrom(address(this), recipient, noTokenId, noOut, '');
+		}
 		_checkReserves(yesReserve - yesOut, noReserve - noOut);
 		emit LiquidityRemoved(msg.sender, recipient, yesOut, noOut, liquidity);
 	}
 
+	// Swaps and reserve accounting
+
 	function swapExactInput(bool yesForNo, uint256 amountIn, uint256 minAmountOut, address recipient, uint256 deadline) external nonReentrant beforeDeadline(deadline) returns (uint256 amountOut) {
-		amountOut = _swap(yesForNo, false, amountIn, recipient);
+		amountOut = _swap({ yesForNo: yesForNo, exactOutput: false, amount: amountIn, recipient: recipient });
 		require(amountOut >= minAmountOut, 'Swap slippage');
 	}
 
 	function swapExactOutput(bool yesForNo, uint256 amountOut, uint256 maxAmountIn, address recipient, uint256 deadline) external nonReentrant beforeDeadline(deadline) returns (uint256 amountIn) {
-		amountIn = _swap(yesForNo, true, amountOut, recipient);
+		amountIn = _swap({ yesForNo: yesForNo, exactOutput: true, amount: amountOut, recipient: recipient });
 		require(amountIn <= maxAmountIn, 'Swap slippage');
 	}
 
 	/// @dev Quotes `amount` as the exact input or output, then settles the swap and returns the quoted other side.
 	function _swap(bool yesForNo, bool exactOutput, uint256 amount, address recipient) private returns (uint256 quoted) {
 		require(recipient != address(this), 'Recipient is pair');
-		_requireLifecycleOpen(true);
+		_requireLifecycleOpen({ requireInitialized: true });
 		(uint256 yesReserve, uint256 noReserve) = getReserves();
 		quoted = _quote(yesReserve, noReserve, yesForNo, exactOutput, amount);
 		(uint256 amountIn, uint256 amountOut) = exactOutput ? (quoted, amount) : (amount, quoted);
@@ -201,7 +205,7 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 		shareToken.safeTransferFrom(msg.sender, address(this), tokenIn, amountIn, '');
 		shareToken.safeTransferFrom(address(this), recipient, tokenOut, amountOut, '');
 		(uint256 yesBalance, uint256 noBalance) = _checkReserves(yesForNo ? yesReserve + amountIn : yesReserve - amountOut, yesForNo ? noReserve - amountOut : noReserve + amountIn);
-		emit Swap({sender: msg.sender, recipient: recipient, yesForNo: yesForNo, exactOutput: exactOutput, amountIn: amountIn, amountOut: amountOut, feeBps: uint16(feeBps), resultingYesReserve: yesBalance, resultingNoReserve: noBalance});
+		emit Swap({ sender: msg.sender, recipient: recipient, yesForNo: yesForNo, exactOutput: exactOutput, amountIn: amountIn, amountOut: amountOut, feeBps: uint16(feeBps), resultingYesReserve: yesBalance, resultingNoReserve: noBalance });
 	}
 
 	function sync() external nonReentrant {
@@ -212,22 +216,21 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 
 	function quoteExactInput(bool yesForNo, uint256 amountIn) external view returns (uint256 amountOut) {
 		(uint256 yesReserve, uint256 noReserve) = getReserves();
-		return _quote(yesReserve, noReserve, yesForNo, false, amountIn);
+		return _quote({ yesReserve: yesReserve, noReserve: noReserve, yesForNo: yesForNo, exactOutput: false, amount: amountIn });
 	}
 
 	function quoteExactOutput(bool yesForNo, uint256 amountOut) external view returns (uint256 amountIn) {
 		(uint256 yesReserve, uint256 noReserve) = getReserves();
-		return _quote(yesReserve, noReserve, yesForNo, true, amountOut);
+		return _quote({ yesReserve: yesReserve, noReserve: noReserve, yesForNo: yesForNo, exactOutput: true, amount: amountOut });
 	}
 
 	/// @dev Quotes `amount` as the exact input or output of a swap in the `yesForNo` direction.
 	function _quote(uint256 yesReserve, uint256 noReserve, bool yesForNo, bool exactOutput, uint256 amount) private view returns (uint256 quoted) {
 		(uint256 reserveIn, uint256 reserveOut) = yesForNo ? (yesReserve, noReserve) : (noReserve, yesReserve);
-		return
-			exactOutput
-				? TwoWayConstantProductMath.quoteExactOutput(reserveIn, reserveOut, amount, feeBps)
-				: TwoWayConstantProductMath.quoteExactInput(reserveIn, reserveOut, amount, feeBps);
+		return exactOutput ? TwoWayConstantProductMath.quoteExactOutput(reserveIn, reserveOut, amount, feeBps) : TwoWayConstantProductMath.quoteExactInput(reserveIn, reserveOut, amount, feeBps);
 	}
+
+	// Share receipt checks
 
 	function onERC1155Received(address operator, address, uint256 id, uint256, bytes calldata) external view returns (bytes4) {
 		_validateReceivedShare(operator, id);

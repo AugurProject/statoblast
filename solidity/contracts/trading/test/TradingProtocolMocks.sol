@@ -15,7 +15,7 @@ contract TradingMockWeth is ERC20 {
 	}
 	function withdraw(uint256 amount) external {
 		_burn(msg.sender, amount);
-		(bool success, ) = payable(msg.sender).call{value: amount}('');
+		(bool success, ) = payable(msg.sender).call{ value: amount }('');
 		require(success, 'Wrapped native withdrawal failed');
 	}
 	receive() external payable {
@@ -96,8 +96,7 @@ contract TradingMockShareToken {
 			ids[0] = id;
 			values[0] = value;
 			require(IERC1155Receiver(to).onERC1155BatchReceived(msg.sender, from, ids, values, data) == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
-		} else
-			require(IERC1155Receiver(to).onERC1155Received(msg.sender, from, id, value, data) == IERC1155Receiver.onERC1155Received.selector, 'Receiver rejected');
+		} else require(IERC1155Receiver(to).onERC1155Received(msg.sender, from, id, value, data) == IERC1155Receiver.onERC1155Received.selector, 'Receiver rejected');
 	}
 
 	function setReportSingleTransfersAsBatches(bool value) external {
@@ -108,8 +107,7 @@ contract TradingMockShareToken {
 		require(msg.sender == from || approvals[from][msg.sender], 'ERC1155 approval');
 		require(ids.length == values.length, 'ERC1155 length');
 		for (uint256 index = 0; index < ids.length; index++) _transfer(from, to, ids[index], values[index]);
-		if (to.code.length > 0)
-			require(IERC1155Receiver(to).onERC1155BatchReceived(msg.sender, from, ids, values, data) == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
+		if (to.code.length > 0) require(IERC1155Receiver(to).onERC1155BatchReceived(msg.sender, from, ids, values, data) == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
 	}
 
 	function mintCompleteSets(uint248 universeId, address account, uint256 amount) external {
@@ -121,8 +119,7 @@ contract TradingMockShareToken {
 			balances[ids[index]][account] += amount;
 		}
 		emit TransferBatch(msg.sender, address(0), account, ids, values);
-		if (account.code.length > 0)
-			require(IERC1155Receiver(account).onERC1155BatchReceived(msg.sender, address(0), ids, values, '') == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
+		if (account.code.length > 0) require(IERC1155Receiver(account).onERC1155BatchReceived(msg.sender, address(0), ids, values, '') == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
 	}
 
 	function burnCompleteSets(uint248 universeId, address account, uint256 amount) external {
@@ -136,8 +133,7 @@ contract TradingMockShareToken {
 	function mint(address account, uint256 id, uint256 amount) external {
 		balances[id][account] += amount;
 		emit TransferSingle(msg.sender, address(0), account, id, amount);
-		if (account.code.length > 0)
-			require(IERC1155Receiver(account).onERC1155Received(msg.sender, address(0), id, amount, '') == IERC1155Receiver.onERC1155Received.selector, 'Receiver rejected');
+		if (account.code.length > 0) require(IERC1155Receiver(account).onERC1155Received(msg.sender, address(0), id, amount, '') == IERC1155Receiver.onERC1155Received.selector, 'Receiver rejected');
 	}
 
 	function forceMintWithoutCallback(address account, uint256 id, uint256 amount) external {
@@ -166,7 +162,7 @@ contract TradingMockCoreFactory {
 
 contract TradingMockSettlementSender {
 	function pay(address recipient) external payable {
-		(bool success, ) = recipient.call{value: msg.value}('');
+		(bool success, ) = recipient.call{ value: msg.value }('');
 		require(success, 'Settlement ETH transfer');
 	}
 }
@@ -250,7 +246,7 @@ contract TradingMockQuestionLedger {
 	}
 
 	function createCompleteSet() external payable {
-		collateralToken.deposit{value: msg.value}();
+		collateralToken.deposit{ value: msg.value }();
 		uint256 amount = attoEthToAttoShares(msg.value);
 		require(amount > 0, 'Mint is zero');
 		shareTokenSupplyAttoShares += amount;
@@ -321,13 +317,13 @@ contract TradingReentrantRecipient is IERC1155Receiver {
 
 contract TradingMockSafe is IERC1155Receiver {
 	function execute(address target, bytes calldata data) external payable returns (bytes memory result) {
-		(bool success, bytes memory returned) = target.call{value: msg.value}(data);
+		(bool success, bytes memory returned) = target.call{ value: msg.value }(data);
 		require(success, 'Safe execution failed');
 		return returned;
 	}
 
 	function createCompleteSet(IQuestionLedger pool) external payable {
-		TradingMockQuestionLedger(payable(address(pool))).createCompleteSet{value: msg.value}();
+		TradingMockQuestionLedger(payable(address(pool))).createCompleteSet{ value: msg.value }();
 	}
 
 	function transferBatch(address token, address from, address to, uint256[] calldata ids, uint256[] calldata values, bytes calldata data) external {

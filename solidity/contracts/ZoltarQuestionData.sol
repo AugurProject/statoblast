@@ -48,8 +48,7 @@ contract ZoltarQuestionData {
 			bytes32[] memory identityHashes = new bytes32[](outcomeOptions.length);
 			for (uint256 index = 0; index < outcomeOptions.length; index++) {
 				bytes32 identityHash = _validatedOutcomeLabelHash(bytes(outcomeOptions[index]));
-				for (uint256 previousIndex; previousIndex < index; previousIndex++)
-					require(identityHashes[previousIndex] != identityHash, 'Outcome labels must be unique ignoring case');
+				for (uint256 previousIndex; previousIndex < index; previousIndex++) require(identityHashes[previousIndex] != identityHash, 'Outcome labels must be unique ignoring case');
 				identityHashes[index] = identityHash;
 				uint256 orderingHash = uint256(keccak256(abi.encode(outcomeOptions[index])));
 				require(orderingHash < previousOrderingHash, 'Outcome option hashes must be provided in descending sorted order');
@@ -127,8 +126,7 @@ contract ZoltarQuestionData {
 		if (malformed) return 'Malformed';
 		if (invalid) return 'Invalid';
 		QuestionData storage question = questions[questionId];
-		return
-			ScalarOutcomes.getScalarOutcomeName(upperPayout, question.answerUnit, question.numTicks, question.displayValueMin, question.displayValueMax);
+		return ScalarOutcomes.getScalarOutcomeName(upperPayout, question.answerUnit, question.numTicks, question.displayValueMin, question.displayValueMax);
 	}
 
 	/// @dev Bit 255 is set for a non-invalid scalar answer; bits 240..254 are reserved and must be zero.

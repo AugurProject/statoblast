@@ -31,8 +31,7 @@ contract ShareToken is ERC1155, IShareToken {
 	// account materializes any branch, its source balance is locked so a transfer
 	// cannot let both sender and receiver reproduce the same claim.
 	// Source token ID -> target universe ID -> account -> shares already materialized, in attoShares.
-	mapping(uint256 sourceTokenId => mapping(uint248 targetUniverseId => mapping(address holder => uint256 shares)))
-		private migratedShareAmountAttoShares;
+	mapping(uint256 sourceTokenId => mapping(uint248 targetUniverseId => mapping(address holder => uint256 shares))) private migratedShareAmountAttoShares;
 	// Recovery credits are independently transferable. Spending a source-backed
 	// right locks its source token; incoming credits alone never lock a recipient.
 	struct SourceAccount {
@@ -134,8 +133,7 @@ contract ShareToken is ERC1155, IShareToken {
 		for (uint256 i = 0; i < targetOutcomeIndexes.length; i++) {
 			uint256 outcomeIndex = targetOutcomeIndexes[i];
 			require(!zoltar.zoltarQuestionData().isMalformedAnswerOption(questionId, outcomeIndex), 'ShareToken target outcome is malformed for the fork question');
-			if (i > 0)
-				require(outcomeIndex > previousOutcomeIndex, 'ShareToken target outcomes must be provided in strictly increasing order');
+			if (i > 0) require(outcomeIndex > previousOutcomeIndex, 'ShareToken target outcomes must be provided in strictly increasing order');
 			previousOutcomeIndex = outcomeIndex;
 		}
 	}
@@ -150,9 +148,7 @@ contract ShareToken is ERC1155, IShareToken {
 		forker = IQuestionForker(sourcePool.questionForker());
 		// A source ledger that was prepared but never activated before its universe
 		// forked enters fork mode the same way an operational one does.
-		if (sourcePool.systemState() != SystemState.PoolForked) {
-			forker.initiateQuestionLedgerFork(sourcePool);
-		}
+		if (sourcePool.systemState() != SystemState.PoolForked) forker.initiateQuestionLedgerFork(sourcePool);
 		require(sourcePool.systemState() == SystemState.PoolForked, 'ShareToken source pool cannot migrate');
 	}
 
@@ -203,10 +199,7 @@ contract ShareToken is ERC1155, IShareToken {
 		if (!isSecurityPoolRecoveryEligible(sourceUniverse)) return amountsAttoShares;
 		for (uint8 outcome; outcome < Constants.NUM_OUTCOMES; outcome++) {
 			uint256 id = TokenId.getTokenId(sourceUniverse, BinaryOutcomes.BinaryOutcome(outcome));
-			amountsAttoShares[outcome] =
-				balanceOf(holder, id) -
-				sourceAccounts[id][holder].recoverySourceSpent +
-				sourceAccounts[id][holder].recoveryCredits;
+			amountsAttoShares[outcome] = balanceOf(holder, id) - sourceAccounts[id][holder].recoverySourceSpent + sourceAccounts[id][holder].recoveryCredits;
 		}
 	}
 
@@ -221,9 +214,7 @@ contract ShareToken is ERC1155, IShareToken {
 		if (address(source) == address(0) || zoltar.getForkTime(sourceUniverse) == 0) return securityPool;
 		securityPool = source.securityPool();
 		SecurityPoolSettlement settlement = securityPool.settlement();
-		if (
-			!settlement.ledger().hasLiveForkRecoveryRight(settlement.bookIds(sourceUniverse), source.questionId(), securityPool.forkController().forkSecurityPoolTime(sourceUniverse))
-		) securityPool = ISecurityPool(address(0));
+		if (!settlement.ledger().hasLiveForkRecoveryRight(settlement.bookIds(sourceUniverse), source.questionId(), securityPool.forkController().forkSecurityPoolTime(sourceUniverse))) securityPool = ISecurityPool(address(0));
 	}
 
 	/// @notice Transfer only the caller's recovery rights; all source and child share balances stay intact.
@@ -288,8 +279,7 @@ contract ShareToken is ERC1155, IShareToken {
 
 	function _requireUnseparatedBurn(address account, uint256 id, uint256 value) private view {
 		uint256 spent = sourceAccounts[id][account].recoverySourceSpent;
-		if (spent != 0)
-			require(value <= balanceOf(account, id) - spent, 'ShareToken source recovery rights already separated');
+		if (spent != 0) require(value <= balanceOf(account, id) - spent, 'ShareToken source recovery rights already separated');
 	}
 
 	/// @dev Migration and recovery both lock transfers. Burns have a separate

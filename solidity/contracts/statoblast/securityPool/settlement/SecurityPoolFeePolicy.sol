@@ -10,8 +10,7 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 library SecurityPoolFeePolicy {
 	/// @dev Round once over the whole period. The reserve and final charge must agree.
 	function _charge(uint256 principal, uint256 annualBpsTimesSeconds) private pure returns (uint256) {
-		return
-			Math.mulDiv(principal, annualBpsTimesSeconds, SecurityPoolUtils.BPS_DENOMINATOR * 365 days, Math.Rounding.Ceil);
+		return Math.mulDiv(principal, annualBpsTimesSeconds, SecurityPoolUtils.BPS_DENOMINATOR * 365 days, Math.Rounding.Ceil);
 	}
 
 	function purchase(uint256 cash, uint256 principalCash, uint256 annualBps, uint48 period, uint256 minimum) internal pure returns (uint256) {

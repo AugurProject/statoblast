@@ -8,6 +8,7 @@ interface IGenesisSeederUniswapV3Pool {
 	function mint(address recipient, int24 tickLower, int24 tickUpper, uint128 liquidity, bytes calldata data) external returns (uint256 amount0, uint256 amount1);
 }
 
+/// @notice Funds a Uniswap V3 mint and refunds unused tokens after the pool callback.
 contract GenesisUniswapV3Seeder {
 	using SafeERC20Ops for IERC20;
 
@@ -32,7 +33,7 @@ contract GenesisUniswapV3Seeder {
 		uint256 balance1 = IERC20(token1).balanceOf(address(this));
 		if (maximumAmount0 > 0) IERC20(token0).safeTransferFrom(msg.sender, address(this), maximumAmount0);
 		if (maximumAmount1 > 0) IERC20(token1).safeTransferFrom(msg.sender, address(this), maximumAmount1);
-		bytes memory callbackData = abi.encode(CallbackData({pool: pool, token0: token0, token1: token1, maximumAmount0: maximumAmount0, maximumAmount1: maximumAmount1}));
+		bytes memory callbackData = abi.encode(CallbackData({ pool: pool, token0: token0, token1: token1, maximumAmount0: maximumAmount0, maximumAmount1: maximumAmount1 }));
 		mintCallbackHash = keccak256(callbackData);
 		(amount0, amount1) = IGenesisSeederUniswapV3Pool(pool).mint(recipient, tickLower, tickUpper, liquidity, callbackData);
 		require(mintCallbackHash == bytes32(0), 'Missing mint callback');

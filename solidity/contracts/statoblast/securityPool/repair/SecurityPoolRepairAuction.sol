@@ -9,7 +9,7 @@ import { Constants } from '../../../Constants.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { IERC20 } from '../../../IERC20.sol';
 import { SecurityPoolCapitalLedger } from '../capital/SecurityPoolCapitalLedger.sol';
-import { requiredRepOf } from '../capital/SecurityPoolCapitalMath.sol';
+import { SecurityPoolCapitalMath as CapitalMath } from '../capital/SecurityPoolCapitalMath.sol';
 import { ISecurityPoolRepairAuctionCapital } from '../../interfaces/ISecurityPoolRepairAuctionCapital.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
@@ -106,8 +106,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		return SecurityPoolBoundClones.boundAddress(RepairAuctionBindings.FORK_AUTHORITY, RepairAuctionBindings.WORDS);
 	}
 	function securityPool() public view returns (ISecurityPool) {
-		return
-			ISecurityPool(SecurityPoolBoundClones.boundAddress(RepairAuctionBindings.SECURITY_POOL, RepairAuctionBindings.WORDS));
+		return ISecurityPool(SecurityPoolBoundClones.boundAddress(RepairAuctionBindings.SECURITY_POOL, RepairAuctionBindings.WORDS));
 	}
 	function universeId() public view returns (uint248) {
 		return uint248(SecurityPoolBoundClones.word(RepairAuctionBindings.UNIVERSE_ID, RepairAuctionBindings.WORDS));
@@ -123,12 +122,10 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		return SecurityPoolBoundClones.word(RepairAuctionBindings.SHORTFALL_ATTO_ETH, RepairAuctionBindings.WORDS);
 	}
 	function capital() public view returns (SecurityPoolCapitalLedger) {
-		return
-			SecurityPoolCapitalLedger(SecurityPoolBoundClones.boundAddress(RepairAuctionBindings.CAPITAL, RepairAuctionBindings.WORDS));
+		return SecurityPoolCapitalLedger(SecurityPoolBoundClones.boundAddress(RepairAuctionBindings.CAPITAL, RepairAuctionBindings.WORDS));
 	}
 	function collateralToken() public view returns (IERC20) {
-		return
-			IERC20(SecurityPoolBoundClones.boundAddress(RepairAuctionBindings.COLLATERAL_TOKEN, RepairAuctionBindings.WORDS));
+		return IERC20(SecurityPoolBoundClones.boundAddress(RepairAuctionBindings.COLLATERAL_TOKEN, RepairAuctionBindings.WORDS));
 	}
 	function minimumLotAttoEth() public view returns (uint256) {
 		return SecurityPoolBoundClones.word(RepairAuctionBindings.MINIMUM_LOT_ATTO_ETH, RepairAuctionBindings.WORDS);
@@ -214,7 +211,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		require(bidCount < type(uint96).max, 'Auction bid identifiers exhausted');
 		depositedAttoEth += bidCash;
 		bidId = ++bidCount;
-		bids[bidId] = Bid({bidder: msg.sender, settled: false, claimed: false, lots: lots, minimumAttoRepPerLot: minimumAttoRepPerLot});
+		bids[bidId] = Bid({ bidder: msg.sender, settled: false, claimed: false, lots: lots, minimumAttoRepPerLot: minimumAttoRepPerLot });
 		nodes[bidId].height = 1;
 		nodes[bidId].subtreeLots = _amount128(lots);
 		root = _insert(root, uint96(bidId));
@@ -243,8 +240,11 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		}
 		// A higher closing floor can reduce the winning prefix without cancelling all bids.
 		if (sale.quoteEligible) (, sale.floorAttoRepPerLot) = _lotFloor(sale.conservativePrice);
-		if (finalized) sale.gross = clearing;
-		else if (sale.quoteEligible) sale.gross = _clear(targetLots, sale.floorAttoRepPerLot);
+		if (finalized) {
+			sale.gross = clearing;
+		} else if (sale.quoteEligible) {
+			sale.gross = _clear(targetLots, sale.floorAttoRepPerLot);
+		}
 		sale.burnedAttoRep = inventoryAttoRep() - sale.gross.soldAttoRep;
 		uint256 shortfall = shortfallAttoEth();
 		sale.netAttoEth = Math.min(sale.gross.raisedAttoEth, shortfall);
@@ -269,7 +269,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		emit RepairAuctionFinalized(gross.attoRepPerLot, gross.filledLots, gross.raisedAttoEth, gross.soldAttoRep);
 		// Equal lots round up. The child book accepts only the deficit, so burn the excess.
 		if (sale.surplusAttoEth != 0) Collateral.send(collateralToken(), Constants.BURN_ADDRESS, sale.surplusAttoEth);
-		result = Clearing({attoRepPerLot: gross.attoRepPerLot, filledLots: gross.filledLots, raisedAttoEth: sale.netAttoEth, soldAttoRep: gross.soldAttoRep, raiseLimitReached: gross.raiseLimitReached});
+		result = Clearing({ attoRepPerLot: gross.attoRepPerLot, filledLots: gross.filledLots, raisedAttoEth: sale.netAttoEth, soldAttoRep: gross.soldAttoRep, raiseLimitReached: gross.raiseLimitReached });
 		Collateral.send(collateralToken(), authority, sale.netAttoEth);
 	}
 
@@ -338,8 +338,11 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		uint256 high = maximumBidAttoRepPerLot / grid;
 		while (low < high) {
 			uint256 middle = low + (high - low + 1) / 2;
-			if (_isBidExcluded(middle * grid)) high = middle - 1;
-			else low = middle;
+			if (_isBidExcluded(middle * grid)) {
+				high = middle - 1;
+			} else {
+				low = middle;
+			}
 		}
 		return low * grid;
 	}
@@ -403,17 +406,12 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	}
 	function _fundedQuote(ICollateralRepairAuctionPriceFeed feed, uint256 atTime, bool requireFresh) private view returns (bool) {
 		uint256 settled = feed.lastSettlementTimestamp();
-		return
-			settled != 0 &&
-			settled <= atTime &&
-			(!requireFresh || feed.priceValidUntil() > atTime) &&
-			feed.acceptedExposureLimitAttoEth() >= securityPool().oracleExposure(universeId()) &&
-			feed.acceptedRepExposureLimitAttoRep() >= inventoryAttoRep();
+		return settled != 0 && settled <= atTime && (!requireFresh || feed.priceValidUntil() > atTime) && feed.acceptedExposureLimitAttoEth() >= securityPool().oracleExposure(universeId()) && feed.acceptedRepExposureLimitAttoRep() >= inventoryAttoRep();
 	}
 	/// @dev REP that backs one lot at the protocol floor at `price`, and that
 	/// amount rounded up to the REP grid.
 	function _lotFloor(uint256 price) private view returns (uint256 required, uint256 floor) {
-		required = requiredRepOf(lotAttoEth, price, securityMultiplierBps(), SecurityPoolUtils.BPS_DENOMINATOR);
+		required = CapitalMath.requiredRepOf(lotAttoEth, price, securityMultiplierBps(), SecurityPoolUtils.BPS_DENOMINATOR);
 		uint256 grid = repGrid();
 		floor = Math.ceilDiv(required, grid) * grid;
 	}
@@ -478,7 +476,9 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 			if (limit <= minimumRepPerLot) {
 				lots += nodes[node.left].subtreeLots + bids[id].lots;
 				id = node.right;
-			} else id = node.left;
+			} else {
+				id = node.left;
+			}
 		}
 	}
 
@@ -491,9 +491,11 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 			Node storage node = nodes[id];
 			uint256 before = lots + nodes[node.left].subtreeLots;
 			uint256 capacity = Math.min(maximumFilledLots, inventory / Math.max(bids[id].minimumAttoRepPerLot, floorAttoRepPerLot));
-			if (capacity < before) id = node.left;
-			else if (capacity <= before + bids[id].lots) return capacity;
-			else {
+			if (capacity < before) {
+				id = node.left;
+			} else if (capacity <= before + bids[id].lots) {
+				return capacity;
+			} else {
 				lots = before + bids[id].lots;
 				id = node.right;
 			}
@@ -504,8 +506,9 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		uint256 id = root;
 		while (id != target) {
 			Node storage node = nodes[id];
-			if (_before(target, id)) id = node.left;
-			else {
+			if (_before(target, id)) {
+				id = node.left;
+			} else {
 				lots += nodes[node.left].subtreeLots + bids[id].lots;
 				id = node.right;
 			}
@@ -519,9 +522,11 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 			require(id != 0, 'Auction demand does not cover its clearing limit');
 			Node storage node = nodes[id];
 			uint256 left = nodes[node.left].subtreeLots;
-			if (ordinal <= left) id = node.left;
-			else if (ordinal <= left + bids[id].lots) return id;
-			else {
+			if (ordinal <= left) {
+				id = node.left;
+			} else if (ordinal <= left + bids[id].lots) {
+				return id;
+			} else {
 				ordinal -= left + bids[id].lots;
 				id = node.right;
 			}
@@ -561,8 +566,11 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	function _insert(uint96 id, uint96 added) private returns (uint96) {
 		if (id == 0) return added;
 		Node storage node = nodes[id];
-		if (_before(added, id)) node.left = _insert(node.left, added);
-		else node.right = _insert(node.right, added);
+		if (_before(added, id)) {
+			node.left = _insert(node.left, added);
+		} else {
+			node.right = _insert(node.right, added);
+		}
 		_refresh(id);
 		if (nodes[node.left].height > nodes[node.right].height + 1) {
 			if (!_before(added, node.left)) node.left = _rotateLeft(node.left);

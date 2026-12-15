@@ -28,7 +28,7 @@ contract CompleteSetReentrantReceiver is IERC1155Receiver {
 		IERC20 collateral = securityPool.collateralToken();
 		uint256 nestedFee = securityPool.settlement().purchaseQuote(universeId, questionId, nestedValue);
 		uint256 total = initialValue + fee + nestedValue + nestedFee;
-		IWeth9(address(collateral)).deposit{value: total}();
+		IWeth9(address(collateral)).deposit{ value: total }();
 		collateral.safeApprove(address(securityPool.settlement()), total);
 		securityPool.createCompleteSet(universeId, questionId, initialValue, address(this), 0, fee);
 	}
@@ -45,9 +45,7 @@ contract CompleteSetReentrantReceiver is IERC1155Receiver {
 		if (reentryCount == 0 && reentrantValue > 0) {
 			reentryCount = 1;
 			uint256 fee = securityPool.settlement().purchaseQuote(universeId, questionId, reentrantValue);
-			try
-				securityPool.createCompleteSet(universeId, questionId, reentrantValue, address(this), 0, fee)
-			{} catch Error(string memory reason) {
+			try securityPool.createCompleteSet(universeId, questionId, reentrantValue, address(this), 0, fee) {} catch Error(string memory reason) {
 				reentryRevertReason = reason;
 			}
 		}

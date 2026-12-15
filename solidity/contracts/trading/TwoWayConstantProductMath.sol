@@ -25,8 +25,11 @@ library TwoWayConstantProductMath {
 		uint256 high = reserveOut - 1;
 		while (low < high) {
 			uint256 midpoint = low + (high - low) / 2 + 1;
-			if (_canBuy(reserveIn, reserveOut, amountIn, midpoint, factor)) low = midpoint;
-			else high = midpoint - 1;
+			if (_canBuy(reserveIn, reserveOut, amountIn, midpoint, factor)) {
+				low = midpoint;
+			} else {
+				high = midpoint - 1;
+			}
 		}
 		require(low > 0, 'Insufficient output');
 		return low;
@@ -40,14 +43,16 @@ library TwoWayConstantProductMath {
 		uint256 remaining = reserveOut - amountOut;
 		uint256 maximum = type(uint256).max;
 		require(_canBuy(reserveIn, reserveOut, maximum, amountOut, factor), 'Swap input exceeds uint256');
-		if (reserveIn <= maximum / BPS_DENOMINATOR && remaining <= maximum / factor)
-			return Math.mulDiv(reserveIn * BPS_DENOMINATOR, amountOut, remaining * factor, Math.Rounding.Ceil);
+		if (reserveIn <= maximum / BPS_DENOMINATOR && remaining <= maximum / factor) return Math.mulDiv(reserveIn * BPS_DENOMINATOR, amountOut, remaining * factor, Math.Rounding.Ceil);
 		uint256 low = 1;
 		uint256 high = maximum;
 		while (low < high) {
 			uint256 midpoint = low + (high - low) / 2;
-			if (_canBuy(reserveIn, reserveOut, midpoint, amountOut, factor)) high = midpoint;
-			else low = midpoint + 1;
+			if (_canBuy(reserveIn, reserveOut, midpoint, amountOut, factor)) {
+				high = midpoint;
+			} else {
+				low = midpoint + 1;
+			}
 		}
 		return low;
 	}
@@ -101,8 +106,7 @@ library TwoWayConstantProductMath {
 	}
 
 	function _ratioOfSum(uint256 scale, uint256 numeratorPart, uint256 otherPart) private pure returns (uint256) {
-		if (otherPart <= type(uint256).max - numeratorPart)
-			return Math.mulDiv(scale, numeratorPart, otherPart + numeratorPart);
+		if (otherPart <= type(uint256).max - numeratorPart) return Math.mulDiv(scale, numeratorPart, otherPart + numeratorPart);
 
 		// The denominator has 257 bits. The quotient is bounded by `scale`, so an exact
 		// binary search can compare 512-bit products without narrowing the denominator.
@@ -110,8 +114,11 @@ library TwoWayConstantProductMath {
 		uint256 high = scale;
 		while (low < high) {
 			uint256 midpoint = low + (high - low) / 2 + 1;
-			if (_productOfSumAtMost(midpoint, otherPart, numeratorPart, scale, numeratorPart)) low = midpoint;
-			else high = midpoint - 1;
+			if (_productOfSumAtMost(midpoint, otherPart, numeratorPart, scale, numeratorPart)) {
+				low = midpoint;
+			} else {
+				high = midpoint - 1;
+			}
 		}
 		return low;
 	}

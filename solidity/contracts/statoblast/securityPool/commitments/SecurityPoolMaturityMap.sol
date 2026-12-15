@@ -86,9 +86,7 @@ library SecurityPoolMaturityMap {
 		if (difference >> (2 * level) != 0) {
 			uint256 splitLevel = Math.log2(difference) / 2 + 1;
 			uint48 leaf = _leaf(self, key, units, correction);
-			uint256 children =
-				(uint256(root) << (48 * _digit(representative, splitLevel))) |
-					(uint256(leaf) << (48 * _digit(key, splitLevel)));
+			uint256 children = (uint256(root) << (48 * _digit(representative, splitLevel))) | (uint256(leaf) << (48 * _digit(key, splitLevel)));
 			return _branch(self, splitLevel, children);
 		}
 		if (level == 0) {
@@ -99,15 +97,14 @@ library SecurityPoolMaturityMap {
 		uint256 digit = _digit(key, level);
 		uint48 updated = _add(self, _child(path, digit), key, units, correction);
 		uint256 shift = 48 * digit;
-		uint256 replaced =
-			((path & type(uint192).max) & ~(uint256(type(uint48).max) << shift)) | (uint256(updated) << shift);
+		uint256 replaced = ((path & type(uint192).max) & ~(uint256(type(uint48).max) << shift)) | (uint256(updated) << shift);
 		return _branch(self, level, replaced);
 	}
 
 	function _leaf(Store storage self, uint48 key, uint256 units, uint256 correction) private returns (uint48 id) {
 		if (units == 0 && correction == 0) return 0;
 		id = ++self.lastId;
-		self.nodes[id] = Node({path: uint256(key) << 200, units: units, correction: correction});
+		self.nodes[id] = Node({ path: uint256(key) << 200, units: units, correction: correction });
 	}
 
 	function _branch(Store storage self, uint256 level, uint256 children) private returns (uint48 id) {
@@ -128,7 +125,7 @@ library SecurityPoolMaturityMap {
 		}
 		if (count < 2) return first;
 		id = ++self.lastId;
-		self.nodes[id] = Node({path: children | (level << 192) | (uint256(_key(self.nodes[first].path)) << 200), units: units, correction: correction});
+		self.nodes[id] = Node({ path: children | (level << 192) | (uint256(_key(self.nodes[first].path)) << 200), units: units, correction: correction });
 	}
 
 	function _key(uint256 path) private pure returns (uint48) {

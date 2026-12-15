@@ -49,7 +49,7 @@ contract CapitalRepairAuctionHarness is CapitalLedgerHarness {
 		ledger.installRepairAuctionCohort(adapter, lots, repPerLot, commitmentPerLot);
 	}
 	function creditFees() external payable {
-		collateralToken.deposit{value: msg.value}();
+		collateralToken.deposit{ value: msg.value }();
 		owedCapitalFees += msg.value;
 		ledger.applySettlement(msg.value, ledger.demandAttoEth());
 	}

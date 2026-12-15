@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+/// @notice Reports which deployment addresses currently contain code, one bit per constructor entry.
 contract DeploymentStatusOracle {
 	address[] private deploymentAddresses;
 
@@ -15,9 +16,7 @@ contract DeploymentStatusOracle {
 	function getDeploymentMask() external view returns (uint256 deployedMask) {
 		uint256 count = deploymentAddresses.length;
 		for (uint256 index = 0; index < count; ++index) {
-			if (deploymentAddresses[index].code.length > 0) {
-				deployedMask |= uint256(1) << index;
-			}
+			if (deploymentAddresses[index].code.length > 0) deployedMask |= uint256(1) << index;
 		}
 	}
 }

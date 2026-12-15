@@ -7,7 +7,7 @@ import { SecurityPoolCapitalState } from './SecurityPoolCapitalState.sol';
 import { SecurityPoolSettlement } from '../settlement/SecurityPoolSettlement.sol';
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
-import { requiredRepOf } from './SecurityPoolCapitalMath.sol';
+import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
 import { ISecurityPoolRepairAuctionCapital } from '../../interfaces/ISecurityPoolRepairAuctionCapital.sol';
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 
@@ -122,35 +122,17 @@ contract SecurityPoolCapitalLens {
 		SecurityPoolCommitmentIndex index = host.commitmentIndex();
 		(principal, commitment, withdrawable, ) = _collateral(host, holder, index, owner, index.accountOf(owner.positionId), host.ownerConservativePrice(holder));
 	}
-	function _collateral(SecurityPoolCapitalLedger host, address holder, SecurityPoolCommitmentIndex index, SecurityPoolCapitalState.Owner memory owner, SecurityPoolCommitmentIndex.Account memory position, uint256 ownerPrice)
-		private
-		view
-		returns (
-			uint256 principal,
-			uint256 commitment,
-			uint256 withdrawable,
-			SecurityPoolCommitmentIndex.RetirementPreview memory retirement
-		)
-	{
-		if (position.batch != 0 && position.commitment != 0)
-			retirement = index.previewRetirement(owner.positionId, host.conservativePrice(), host.demandAttoEth());
+	function _collateral(SecurityPoolCapitalLedger host, address holder, SecurityPoolCommitmentIndex index, SecurityPoolCapitalState.Owner memory owner, SecurityPoolCommitmentIndex.Account memory position, uint256 ownerPrice) private view returns (uint256 principal, uint256 commitment, uint256 withdrawable, SecurityPoolCommitmentIndex.RetirementPreview memory retirement) {
+		if (position.batch != 0 && position.commitment != 0) retirement = index.previewRetirement(owner.positionId, host.conservativePrice(), host.demandAttoEth());
 		withdrawable = owner.freeAttoRep + position.releasedRep;
 		principal = withdrawable + position.rep;
 		commitment = position.commitment;
 		if (commitment == 0) return (principal, 0, principal, retirement);
-		if (
-			host.importing() ||
-			host.exported(holder) ||
-			host.zoltar().getForkTime(host.universeId()) != 0 ||
-			!host.isPriceValid() ||
-			index.eligibleCommitment(host.conservativePrice()) < host.demandAttoEth()
-		) return (principal, commitment, withdrawable, retirement);
-		uint256 target =
-			owner.targetHealthFactorBps == 0 ? SecurityPoolUtils.BPS_DENOMINATOR : owner.targetHealthFactorBps;
+		if (host.importing() || host.exported(holder) || host.zoltar().getForkTime(host.universeId()) != 0 || !host.isPriceValid() || index.eligibleCommitment(host.conservativePrice()) < host.demandAttoEth()) return (principal, commitment, withdrawable, retirement);
+		uint256 target = owner.targetHealthFactorBps == 0 ? SecurityPoolUtils.BPS_DENOMINATOR : owner.targetHealthFactorBps;
 		uint256 withdrawalCommitment = commitment;
-		if (position.batch != 0 && retirement.status == SecurityPoolCommitmentIndex.RetirementStatus.Ready)
-			withdrawalCommitment -= position.commitment - position.remainingCommitment;
-		uint256 required = requiredRepOf(withdrawalCommitment, ownerPrice, host.securityMultiplierBps(), target);
+		if (position.batch != 0 && retirement.status == SecurityPoolCommitmentIndex.RetirementStatus.Ready) withdrawalCommitment -= position.commitment - position.remainingCommitment;
+		uint256 required = CapitalMath.requiredRepOf(withdrawalCommitment, ownerPrice, host.securityMultiplierBps(), target);
 		if (position.rep > required) withdrawable += position.rep - required;
 	}
 	/// @notice Each bid's winning lots. Once claimed, they are part of the bidder's
@@ -158,16 +140,7 @@ contract SecurityPoolCapitalLens {
 	/// earnings it reports instead.
 	function repairAuctionPositions(SecurityPoolCapitalLedger host, uint256[] calldata bidIds) external view returns (RepairAuctionPosition[] memory results) {
 		ISecurityPoolRepairAuctionCapital auction = _repairAuction(host.forkAuthority(), host.universeId());
-		(
-			ISecurityPoolRepairAuctionCapital adapter,
-			uint96 cohortId,
-			uint256 remainingLots,
-			uint256 repPerLot,
-			uint256 commitmentPerLot,
-			,
-			uint256 feesPerLot,
-			uint256 feesPerLotRemainder
-		) = host.repairAuctionCohort();
+		(ISecurityPoolRepairAuctionCapital adapter, uint96 cohortId, uint256 remainingLots, uint256 repPerLot, uint256 commitmentPerLot, , uint256 feesPerLot, uint256 feesPerLotRemainder) = host.repairAuctionCohort();
 		SecurityPoolCommitmentIndex index = host.commitmentIndex();
 		results = new RepairAuctionPosition[](bidIds.length);
 		SecurityPoolCommitmentIndex.Account memory aggregate;

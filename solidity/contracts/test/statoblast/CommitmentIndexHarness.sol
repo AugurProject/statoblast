@@ -2,7 +2,7 @@
 pragma solidity 0.8.39;
 
 import { SecurityPoolCommitmentIndex } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol';
-import { maximumHealthyPriceOf } from '../../statoblast/securityPool/capital/SecurityPoolCapitalMath.sol';
+import { SecurityPoolCapitalMath as CapitalMath } from '../../statoblast/securityPool/capital/SecurityPoolCapitalMath.sol';
 import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 
 contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
@@ -17,7 +17,7 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 	/// @notice The maximum backing price; a zero commitment returns the uint256 maximum sentinel and
 	/// overflow reverts rather than saturating.
 	function maximumHealthyPrice(uint256 rep, uint256 commitment, uint256 multiplier) external pure returns (uint256) {
-		return maximumHealthyPriceOf(rep, commitment, multiplier);
+		return CapitalMath.maximumHealthyPriceOf(rep, commitment, multiplier);
 	}
 	struct Checked {
 		uint256 rep;
@@ -44,8 +44,7 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 			Position storage position = positions[node.positionId];
 			bool leafPartial = node.retainedCommitment != 0;
 			require(!leafPartial || (position.batch != 0 && node.retainedCommitment < node.commitment), 'Invalid partial retirement goal');
-			return
-				Checked(node.rep, node.commitment, node.price, node.price, node.positionId, node.positionId, 0, 1, node.retainedCommitment);
+			return Checked(node.rep, node.commitment, node.price, node.price, node.positionId, node.positionId, 0, 1, node.retainedCommitment);
 		}
 		Checked memory left = _check(node.left, id);
 		Checked memory right = _check(node.right, id);
@@ -56,8 +55,7 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 		require(node.height == height && node.price == left.minimumPrice && node.maximumPrice == right.maximumPrice && node.positionId == left.firstId, 'Wrong commitment bounds');
 		uint256 retained = left.retainedCommitment + right.retainedCommitment;
 		require(node.retainedCommitment == retained, 'Wrong partial retirement aggregate');
-		return
-			Checked(node.rep, node.commitment, node.price, node.maximumPrice, left.firstId, right.lastId, height, left.leaves + right.leaves, retained);
+		return Checked(node.rep, node.commitment, node.price, node.maximumPrice, left.firstId, right.lastId, height, left.leaves + right.leaves, retained);
 	}
 }
 

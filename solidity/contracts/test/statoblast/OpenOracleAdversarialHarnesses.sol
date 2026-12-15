@@ -19,7 +19,7 @@ contract OpenOracleRejectingETHReceiver is IERC1155Receiver {
 	}
 
 	function execute(address target, bytes calldata data) external payable returns (bytes memory result) {
-		(bool success, bytes memory returnData) = target.call{value: msg.value}(data);
+		(bool success, bytes memory returnData) = target.call{ value: msg.value }(data);
 		if (!success) {
 			assembly {
 				revert(add(returnData, 32), mload(returnData))

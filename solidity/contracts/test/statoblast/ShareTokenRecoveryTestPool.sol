@@ -30,8 +30,7 @@ contract ShareTokenRecoveryTestPool {
 	}
 	function consumeSecurityPoolRecoveryCompleteSets(uint248 sourceUniverse, address holder, uint256 amountAttoShares) external returns (uint256) {
 		require(msg.sender == authority, 'Only test recovery authority');
-		return
-			IShareTokenRecovery(shareToken).consumeSecurityPoolRecoveryCompleteSets(sourceUniverse, holder, amountAttoShares);
+		return IShareTokenRecovery(shareToken).consumeSecurityPoolRecoveryCompleteSets(sourceUniverse, holder, amountAttoShares);
 	}
 	/// @dev Supply changes in this pool's universe, which only its share token's canonical ledger may make.
 	function mintCompleteSets(address account, uint256 amountAttoShares) external {

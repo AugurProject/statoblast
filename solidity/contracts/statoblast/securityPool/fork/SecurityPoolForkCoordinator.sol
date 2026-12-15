@@ -132,35 +132,11 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		return (clock.inheritedTime, clock.activatedAt, clock.stage == BranchStage.Active);
 	}
 
-	function branches(uint248 universeId)
-		external
-		view
-		returns (
-			uint248 parent,
-			uint256 outcome,
-			uint256 chosenBacking,
-			uint256 chosenCommitment,
-			uint256 parentCash,
-			bool prepared,
-			bool started,
-			SecurityPoolRepairAuction repairAuction,
-			uint64 fixedRoot
-		)
-	{
+	function branches(uint248 universeId) external view returns (uint248 parent, uint256 outcome, uint256 chosenBacking, uint256 chosenCommitment, uint256 parentCash, bool prepared, bool started, SecurityPoolRepairAuction repairAuction, uint64 fixedRoot) {
 		Branch storage branch = branchData[universeId];
 		BranchStage stage = universeClocks[universeId].stage;
 		bool incoming = universeId != originUniverseId();
-		return (
-			branch.parent,
-			branch.outcome,
-			branch.chosenBacking,
-			branch.chosenCommitment,
-			branch.parentCash,
-			incoming && stage >= BranchStage.Prepared,
-			incoming && stage >= BranchStage.Started,
-			branch.repairAuction,
-			branch.fixedRoot
-		);
+		return (branch.parent, branch.outcome, branch.chosenBacking, branch.chosenCommitment, branch.parentCash, incoming && stage >= BranchStage.Prepared, incoming && stage >= BranchStage.Started, branch.repairAuction, branch.fixedRoot);
 	}
 
 	function isReady(uint248 universeId) external view returns (bool) {
@@ -179,9 +155,13 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		}
 		schedule.choiceDeadline = Math.max(schedule.forkTime, clock.activatedAt) + FORK_CHOICE_TIME;
 		schedule.activationDeadline = schedule.choiceDeadline + FORK_RECAPITALIZATION_TIME;
-		if (block.timestamp < schedule.choiceDeadline) schedule.phase = ForkPhase.Choosing;
-		else if (block.timestamp < schedule.activationDeadline) schedule.phase = ForkPhase.Recapitalizing;
-		else schedule.phase = ForkPhase.Finalizable;
+		if (block.timestamp < schedule.choiceDeadline) {
+			schedule.phase = ForkPhase.Choosing;
+		} else if (block.timestamp < schedule.activationDeadline) {
+			schedule.phase = ForkPhase.Recapitalizing;
+		} else {
+			schedule.phase = ForkPhase.Finalizable;
+		}
 	}
 
 	/// @notice Incoming branch progress and custody, including branches started after the auction window.
@@ -221,9 +201,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	function isPriceReportingOpen(uint248 universeId) public view returns (bool) {
 		if (universeClocks[universeId].stage == BranchStage.Active) return zoltar().getForkTime(universeId) == 0;
 		Branch storage branch = branchData[universeId];
-		return
-			universeClocks[universeId].stage == BranchStage.Started &&
-			_scheduledFork(branch.parent).phase == ForkPhase.Recapitalizing;
+		return universeClocks[universeId].stage == BranchStage.Started && _scheduledFork(branch.parent).phase == ForkPhase.Recapitalizing;
 	}
 
 	/// @notice Reports reserve the maximum winning liability before bids begin.
@@ -233,10 +211,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		if (universeClocks[universeId].stage != BranchStage.Started) return (0, 0);
 		SecurityPoolRepairAuction repairAuction = branch.repairAuction;
 		if (address(repairAuction) == address(0)) return (branch.chosenCommitment, 0);
-		return (
-			branch.chosenCommitment + repairAuction.targetLots() * repairAuction.lotAttoEth(),
-			repairAuction.inventoryAttoRep()
-		);
+		return (branch.chosenCommitment + repairAuction.targetLots() * repairAuction.lotAttoEth(), repairAuction.inventoryAttoRep());
 	}
 
 	// Before activation a native deadline maps to inherited time. A fork that
@@ -247,8 +222,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	/// @notice The security pool clock used for settlement, reporting and finality.
 	function securityPoolTime(uint248 universeId) public view returns (uint48) {
 		uint256 forkTime = zoltar().getForkTime(universeId);
-		return
-			_securityPoolTimeAt(universeId, forkTime == 0 ? block.timestamp : Math.min(forkTime, block.timestamp), USE_FIRST_ACTIVE_SECOND);
+		return _securityPoolTimeAt(universeId, forkTime == 0 ? block.timestamp : Math.min(forkTime, block.timestamp), USE_FIRST_ACTIVE_SECOND);
 	}
 
 	/// @notice The clock's value at this universe's native fork, where it stops.
@@ -274,14 +248,8 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		if (universeId == originUniverseId()) return timestamp;
 		// An active branch's base, the native second before activation, is after its parent universe's fork, whose
 		// security pool time it inherited, so `base - inheritedTime` cannot underflow.
-		uint256 base =
-			clock.stage == BranchStage.Active
-				? clock.activatedAt - 1
-				: _scheduledFork(branchData[universeId].parent).activationDeadline;
-		uint256 wall =
-			clock.stage != BranchStage.Active && timestamp <= clock.inheritedTime
-				? base
-				: base - clock.inheritedTime + timestamp;
+		uint256 base = clock.stage == BranchStage.Active ? clock.activatedAt - 1 : _scheduledFork(branchData[universeId].parent).activationDeadline;
+		uint256 wall = clock.stage != BranchStage.Active && timestamp <= clock.inheritedTime ? base : base - clock.inheritedTime + timestamp;
 		require(wall <= type(uint48).max, 'Native clock exhausted');
 		return uint48(wall);
 	}
@@ -291,10 +259,13 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	function _securityPoolTimeAt(uint248 universeId, uint256 wall, bool useFirstActiveSecond) private view returns (uint48) {
 		UniverseClock memory clock = _knownClock(universeId);
 		uint256 time;
-		if (universeId == originUniverseId()) time = wall;
-		else if (clock.stage != BranchStage.Active || (wall < clock.activatedAt && !useFirstActiveSecond))
+		if (universeId == originUniverseId()) {
+			time = wall;
+		} else if (clock.stage != BranchStage.Active || (wall < clock.activatedAt && !useFirstActiveSecond)) {
 			time = clock.inheritedTime;
-		else time = clock.inheritedTime + 1 + (wall > clock.activatedAt ? wall - clock.activatedAt : 0);
+		} else {
+			time = clock.inheritedTime + 1 + (wall > clock.activatedAt ? wall - clock.activatedAt : 0);
+		}
 		require(time <= type(uint48).max, 'Security pool clock exhausted');
 		return uint48(time);
 	}
@@ -449,8 +420,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		securityPool().capitalLedger(source).releaseForkBacking(backing);
 		if (backing == 0) return 0;
 		IERC20 sourceToken = IERC20(address(zoltar().getRepToken(source)));
-		if (address(sourceToken) == address(zoltar().genesisReputationToken()))
-			sourceToken.safeApprove(address(zoltar()), backing);
+		if (address(sourceToken) == address(zoltar().genesisReputationToken())) sourceToken.safeApprove(address(zoltar()), backing);
 		zoltar().addRepToMigrationBalance(source, backing);
 	}
 
@@ -489,8 +459,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		config.securityMultiplierBps = multiplier;
 		config.repGrid = SecurityPoolUtils.repairRepGrid(multiplier);
 		bytes memory bindings = abi.encode(config);
-		return
-			SecurityPoolRepairAuction(SecurityPoolBoundClones.create(poolRoot.repairAuctionImplementation(), bindings));
+		return SecurityPoolRepairAuction(SecurityPoolBoundClones.create(poolRoot.repairAuctionImplementation(), bindings));
 	}
 
 	function finalizeBranch(uint248 child) external nonReentrant {
@@ -602,8 +571,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		recoveredQuestionShares[source][questionId] = afterShares;
 		uint256 units = SecurityPoolUtils.cumulativeShare(questionUnits, beforeShares, afterShares, supply);
 		// Apply the same cumulative allocation to the fixed neutral cash basket.
-		if (fork.units != 0)
-			cash = SecurityPoolUtils.cumulativeShare(fork.neutralCash, fork.recoveredUnits, fork.recoveredUnits + units, fork.units);
+		if (fork.units != 0) cash = SecurityPoolUtils.cumulativeShare(fork.neutralCash, fork.recoveredUnits, fork.recoveredUnits + units, fork.units);
 		fork.recoveredUnits += units;
 	}
 }
