@@ -125,19 +125,20 @@ function getContract(artifact: ContractArtifact, reference: ContractReference): 
 	return contract
 }
 
-function normalizeType(typeId: string, types: Record<string, unknown>, activeTypeIds = new Set<string>()): unknown {
-	if (activeTypeIds.has(typeId)) return { recursiveType: typeId }
+function normalizeType(typeId: string, types: Record<string, unknown>, ancestors: readonly string[] = []): unknown {
+	// A back-reference identifies an ancestor on this path. Its compiler ID can change between builds.
+	const ancestor = ancestors.indexOf(typeId)
+	if (ancestor !== -1) return { recursiveType: ancestor }
 	const rawType = types[typeId]
 	if (!isPlainRecord(rawType)) throw new Error(`Missing storage type ${typeId}`)
-	const nextActiveTypeIds = new Set(activeTypeIds)
-	nextActiveTypeIds.add(typeId)
+	const path = [...ancestors, typeId]
 	const normalized: Record<string, unknown> = {
 		encoding: getString(rawType['encoding'], `Storage type ${typeId} is missing encoding`),
 		label: getString(rawType['label'], `Storage type ${typeId} is missing label`),
 		numberOfBytes: getString(rawType['numberOfBytes'], `Storage type ${typeId} is missing byte width`),
 	}
 	for (const relation of ['key', 'value', 'base'] as const) {
-		if (typeof rawType[relation] === 'string') normalized[relation] = normalizeType(rawType[relation], types, nextActiveTypeIds)
+		if (typeof rawType[relation] === 'string') normalized[relation] = normalizeType(rawType[relation], types, path)
 	}
 	if (Array.isArray(rawType['members'])) {
 		normalized['members'] = rawType['members'].map((member, index) => {
@@ -146,18 +147,19 @@ function normalizeType(typeId: string, types: Record<string, unknown>, activeTyp
 				label: getString(member['label'], `Storage member ${index} of ${typeId} is missing a label`),
 				offset: getNumber(member['offset'], `Storage member ${index} of ${typeId} has an invalid offset`),
 				slot: getString(member['slot'], `Storage member ${index} of ${typeId} is missing a slot`),
-				type: normalizeType(getString(member['type'], `Storage member ${index} of ${typeId} is missing a type`), types, nextActiveTypeIds),
+				type: normalizeType(getString(member['type'], `Storage member ${index} of ${typeId} is missing a type`), types, path),
 			}
 		})
 	}
 	return normalized
 }
 
-function normalizeStorageLayout(contract: ArtifactContract): unknown[] {
-	const layout = contract.storageLayout
-	if (layout === undefined || !Array.isArray(layout.storage) || !isPlainRecord(layout.types)) throw new Error('Contract output is missing a complete storage layout')
-	const types = layout.types
-	return layout.storage.map((entry, index) => {
+export function normalizeStorageLayout(layout: unknown): unknown[] {
+	if (!isPlainRecord(layout) || !Array.isArray(layout['storage'])) throw new Error('Contract output is missing storage entries')
+	if (layout['storage'].length === 0 && layout['types'] === null) return []
+	if (!isPlainRecord(layout['types'])) throw new Error('Contract output is missing a complete storage layout')
+	const types = layout['types']
+	return layout['storage'].map((entry, index) => {
 		if (!isPlainRecord(entry)) throw new Error(`Invalid storage entry ${index}`)
 		return {
 			label: getString(entry['label'], `Storage entry ${index} is missing a label`),
@@ -204,8 +206,8 @@ export function checkContractSafety(artifact: ContractArtifact): ContractSafetyR
 
 	for (const pair of contractSafetyPolicy.exactLayoutPairs) {
 		try {
-			const hostLayout = normalizeStorageLayout(getContract(artifact, pair.host))
-			const delegateLayout = normalizeStorageLayout(getContract(artifact, pair.delegate))
+			const hostLayout = normalizeStorageLayout(getContract(artifact, pair.host).storageLayout)
+			const delegateLayout = normalizeStorageLayout(getContract(artifact, pair.delegate).storageLayout)
 			if (JSON.stringify(hostLayout) !== JSON.stringify(delegateLayout)) {
 				errors.push(`${contractId(pair.delegate)} storage layout differs from delegatecall host ${contractId(pair.host)} (${pair.reason})`)
 			}

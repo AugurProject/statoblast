@@ -67,6 +67,7 @@
 		"check:source-size": "bun ./tooling/repo/check-source-size.mts",
 		"test:preflight": "bun ./tooling/testing/bun-test.mts ./tooling/repo/projects.test.ts ./tooling/repo/project-registry.integration.test.ts ./tooling/repo/run-project-tasks.test.ts ./tooling/repo/run-affected-checks.test.ts ./tooling/repo/query-projects.test.ts ./tooling/ci/classify-ci-change.test.ts ./tooling/ci/run-component-ci.test.ts ./tooling/testing/testnetwork.test.ts",
 		"check:uniswap-deployment-artifact": "bun ./tooling/contracts/check-uniswap-deployment-artifact.mts",
+		"audit:diff": "bun ./tooling/contracts/audit-diff.mts",
 		"check:contract-safety": "bun run ensure-contract-artifacts && bun run check:contract-safety:current",
 		"check:contract-safety:current": "bun ./tooling/contracts/check-contract-safety.mts",
 		"check:contract-boundaries": "bun ./tooling/contracts/check-contract-boundaries.mts",
