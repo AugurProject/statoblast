@@ -82,10 +82,13 @@ describe('security pool operator production gas execution', () => {
 		const pool = createRpcEndpointPool([endpoint])
 		const wallet = createWalletClient({ account, chain: mainnet, transport: custom(ethereum) })
 		const state = initialRuntimeState(false, account.address, 1)
-		const sourceId = 33n
+		// The importer alternates backing and assigns every third position to the active cohort.
+		const retiringId = 33n
+		const activeId = 31n
 		// Only authenticated discovery is injected. Every changing quote field is
 		// reread from the deployed contracts before the real submission path runs.
-		const refresh: typeof refreshSecurityPoolExecution = async () => {
+		const refresh: typeof refreshSecurityPoolExecution = async (_wallet, _settings, _scopes, _pool, _target, sourceId) => {
+			if (typeof sourceId !== 'bigint') throw new Error('Expected a direct position')
 			const observation = securityPoolObservation()
 			const block = await sender.getBlock()
 			if (block.number === undefined || block.hash === undefined) throw new Error('Missing production fixture block')
@@ -103,7 +106,7 @@ describe('security pool operator production gas execution', () => {
 					...source,
 					id: sourceId,
 					liquidationStarted: await sender.readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [sourceId] }),
-					retirementStatus: 'Retiring',
+					retirementStatus: source.batch === 0n ? 'No pending reduction' : 'Retiring',
 					stalledRetirement: false,
 				},
 			]
@@ -135,6 +138,10 @@ describe('security pool operator production gas execution', () => {
 			return { observation, totalPrincipal: snapshot.ownerPrincipalAttoRep, allowance: await sender.readContract({ ...fixture.token, functionName: 'allowance', args: [account.address, fixture.capital.address] }) }
 		}
 		try {
+			const retiring = await refresh(wallet, settings, [], pool, securityPoolObservation(), retiringId)
+			await expect(executeSecurityPoolTakeover(wallet, settings, state, pool, retiring.observation, retiringId, async () => true, { refresh, submit: submitCall })).rejects.toThrow('A retiring target requires an existing receiver position')
+			expect(estimates).toHaveLength(0)
+			const sourceId = activeId
 			const target = await refresh(wallet, settings, [], pool, securityPoolObservation(), sourceId)
 			state.securityPoolScopes = [target.observation.nextScope]
 			const source = await fixture.position(sourceId)
