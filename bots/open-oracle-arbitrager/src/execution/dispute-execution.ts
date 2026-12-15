@@ -37,13 +37,15 @@ import {
 	lifecycleAllowanceMismatch,
 	openOracleDisputeTiming,
 	privateEntryRecoveryIsConfirmed,
+	publicDisputeSimulation,
 	selectBestExecution,
 	simulateTrackedPrivateBundle,
 	trackPrivateBundleReceiptStatuses,
 	transactionReceiptsWithQuorum,
 	waitForTargetBlock,
 } from '#execution/execution-orchestration'
-import { recoverPendingEntryWithQuorum } from '#execution/position-lifecycle'
+import { isReceiptNotFound } from '@zoltar/bot-shared/execution/receipt-quorum'
+import { expireEntryWithQuorum, recoverPendingEntryWithQuorum } from '#execution/position-lifecycle'
 import { confirmedGasExpenditures, currentBlockNumberWithQuorum, dateFromBlockTimestamp, durableTransactionIntent, hedgeExecutionFromLogs, pendingNonceWithQuorum, recoveredTransactionIntentMismatchWithQuorum } from '#execution/recovery-support'
 import { prepareSignedTransaction, simulateSignedBundleEveryRelay, SubmissionFailure, submitConfiguredSignedBundle, type SubmissionTargetResult } from '#execution/transaction-submission'
 import { receiptGasCost, submitContractTransaction, trackedActivity, waitForTrackedTransaction, type TrackTransaction } from '#execution/transaction-tracker'
@@ -279,7 +281,7 @@ export async function executeDispute(
 	let executionLogs: readonly { address: Address; data: Hex; topics: readonly Hex[] }[] = []
 	let quorumConfirmedPosition: PositionRecord | undefined
 	if (config.submission.mode === 'public') {
-		await wallet.simulateContract(request)
+		await wallet.simulateContract(publicDisputeSimulation(request))
 		if (!meetsProfitThreshold(refreshedQuote, config.minimumProfitAttoWeth, config.minimumProfitBps)) throw new Error('Arbitrage no longer meets the profit threshold at submission')
 		const submission = await submitContractTransaction(client, wallet, config, executionSigned, { estimatedNetProfitEth: decimalWeth(refreshedQuote.netProfitAttoWeth), kind: 'dispute', reportId }, isPaused, track, {
 			beforeSubmit: async () => {
@@ -477,6 +479,11 @@ export async function executeDispute(
 		} catch (error) {
 			for (const transaction of pending) track(trackedActivity(transaction, 'confirmation-unknown'))
 			if (operationalFailureDisposition(error) === 'connectivity-degraded') throw error
+			if (isReceiptNotFound(error)) {
+				const missed = await expireEntryWithQuorum(readClients, config, stagedPosition, targetBlockNumber, new Date().toISOString())
+				await persistPosition(missed)
+				return missed
+			}
 			throw new Error(`Atomic bundle receipt quorum failed: ${errorMessage(error)}`)
 		}
 		const confirmedReceipts = recoveredEntry.receipts

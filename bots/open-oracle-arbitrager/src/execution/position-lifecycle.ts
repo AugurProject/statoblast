@@ -90,14 +90,14 @@ export async function processPositionLifecycle(
 		} catch (error) {
 			if (operationalFailureDisposition(error) === 'connectivity-degraded') throw error
 			const targetBlockNumber = activePosition.entrySubmissionBlockNumber === undefined ? undefined : BigInt(activePosition.entrySubmissionBlockNumber) + 1n
-			if (activePosition.entrySubmissionMode !== undefined && targetBlockNumber !== undefined && attemptHasFinality(blockNumber, targetBlockNumber)) {
+			if (activePosition.entrySubmissionMode !== undefined && targetBlockNumber !== undefined && (attemptHasFinality(blockNumber, targetBlockNumber) || (activePosition.entrySubmissionMode === 'private' && blockNumber >= targetBlockNumber))) {
 				try {
 					activePosition = await expireEntryWithQuorum(readClients, config, activePosition, blockNumber, dateFromBlockTimestamp(storedSnapshot.blockTimestamp).toISOString())
 					await persistPosition(activePosition)
 					return 'processed' as const
 				} catch (expirationError) {
 					if (operationalFailureDisposition(expirationError) === 'connectivity-degraded') throw expirationError
-					throw new Error(`Pending position ${activePosition.reportId} could not prove non-inclusion after finality: ${errorMessage(expirationError)}`)
+					throw new Error(`Pending position ${activePosition.reportId} could not prove non-inclusion: ${errorMessage(expirationError)}`)
 				}
 			}
 			throw new Error(`Pending position ${activePosition.reportId} entry receipt could not be recovered: ${errorMessage(error)}`)

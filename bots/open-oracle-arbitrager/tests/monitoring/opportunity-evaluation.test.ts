@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test'
-import { createPublicClient, decodeFunctionData, encodeAbiParameters, getAddress, privateKeyToAccount, type Hex } from '@zoltar/bot-shared/ethereum'
+import { RpcError, createPublicClient, decodeFunctionData, encodeAbiParameters, getAddress, privateKeyToAccount, type Hex } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import type { OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { constantProductPairAbi, erc20Abi, openOracleAbi, poolAbi } from '#contracts/abi'
@@ -695,4 +695,33 @@ describe('#1274: reports collateralized in an allowlisted non-WETH token', () =>
 		expect(quotes.failure).toBe('Uniswap V4 hedges settle only against native ETH for WETH collateral')
 		expect(executableVenueQuotes(quotes)).toBeUndefined()
 	})
+})
+
+test('execution quorum tolerates a lagging or offline venue reader but rejects a revert', async () => {
+	const saved = parseOperatorSettings(await Bun.file(new URL('../../config/operator.example.json', import.meta.url)).json())
+	const execution = { ...config, connectivity: saved.connectivity, quorumRpcUrls: ['https://second.example', 'https://third.example'], rpcQuorum: 2 as const, executor: reporter, openOracle: oracle, twapSeconds: 60 }
+	const healthy = [independentClient('uniswap-v3').client, independentClient('uniswap-v3').client]
+	const snapshot = (error: Error) =>
+		executionReadQuorum(
+			[
+				...healthy,
+				createPublicClient({
+					chain: network.chain,
+					transport: custom({
+						request: async () => {
+							throw error
+						},
+					}),
+				}),
+			],
+			execution,
+			report,
+			pool,
+			'uniswap-v3',
+			3000,
+			100n,
+			reporter,
+		)
+	for (const error of [new RpcError('header not found', { code: -32000 }), new TypeError('fetch failed')]) expect((await snapshot(error)).replacementAmount2).toBe(marginalReplacement(replacement))
+	await expect(snapshot(new RpcError('execution reverted', { code: -32000 }))).rejects.toThrow('Selected venue quote failed')
 })

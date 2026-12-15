@@ -30,6 +30,7 @@ export async function quoteVenue(client: BatchReader, config: QuoteConfiguration
 	const maximumBps = config.maxPriceImpactBps ?? 100n
 	if (maximumBps < 0n || maximumBps > 1_000n) throw new Error('Maximum price impact must be from 0 to 1000 bps')
 	let failure: string | undefined
+	let failureCause: unknown
 	const settle = (read: () => bigint) => {
 		try {
 			const amount = read()
@@ -111,6 +112,7 @@ export async function quoteVenue(client: BatchReader, config: QuoteConfiguration
 		}
 	} catch (error) {
 		failure = errorMessage(error)
+		failureCause = error
 	}
 	if (ratio !== undefined && ratio.quoteUnits > 0n && ratio.tokenUnits > 0n) replacement = settle(() => (amounts.replacementAmount1 * ratio.tokenUnits) / ratio.quoteUnits)
 	const withinPriceImpact =
@@ -138,7 +140,7 @@ export async function quoteVenue(client: BatchReader, config: QuoteConfiguration
 			failure += `; pool token balance could not be checked: ${errorMessage(error)}`
 		}
 	}
-	return { sell, buy, replacement, failure, failureSummary, withinPriceImpact }
+	return { sell, buy, replacement, failure, failureCause, failureSummary, withinPriceImpact }
 }
 
 /** Selection and final validation require the same complete quote set; valuation may use partial quotes. */
