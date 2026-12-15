@@ -20,10 +20,10 @@ async function assertExplanationPagesDelegateToReference(): Promise<void> {
 	assert.match(escalationGameHtml, /href="\.\.\/reference\/contracts\/escalationgame\.html#winning-deposit-payout"/, 'escalation explanation must delegate the exact payout to the EscalationGame reference')
 	assert.match(escalationGameHtml, /href="\.\.\/reference\/contracts\/escalationgame\.html#required-support-threshold"/, 'escalation explanation must delegate the attrition curve to the EscalationGame reference')
 	assert.doesNotMatch(escalationGameHtml, /class="equation"/, 'escalation explanation must not repeat the attrition formula')
-	assert.match(feesHtml, /href="\.\.\/reference\/contract-inventory\.html#security-pool-underwriting"/, 'fees explanation must delegate fee configuration to the security pool reference')
+	assert.match(feesHtml, /href="\.\.\/reference\/contracts\/questionledger\.html#fee-custody-and-vesting"/, 'fees explanation must delegate fee vesting to the question ledger reference')
 	assert.doesNotMatch(feesHtml, /class="equation"/, 'fees explanation must not repeat the annualization formula')
-	assert.match(liquidationsHtml, /href="\.\.\/reference\/contract-inventory\.html#security-pool-liquidation"/, 'liquidation explanation must delegate liquidation details to the security pool reference')
-	assert.match(collateralRepairAuctionsHtml, /href="\.\.\/reference\/contract-inventory\.html#security-pool-collateral-repair-auction"/, 'collateral repair auction explanation must delegate lot pricing to the security pool auction reference')
+	assert.match(liquidationsHtml, /href="\.\.\/reference\/contracts\/securitypoolfactory\.html#liquidation-bounds"/, 'liquidation explanation must delegate liquidation details to the security pool reference')
+	assert.match(collateralRepairAuctionsHtml, /href="\.\.\/reference\/contracts\/questionforker\.html#repair-auctions"/, 'collateral repair auction explanation must delegate lot pricing to the security pool auction reference')
 	assert.doesNotMatch(collateralRepairAuctionsHtml, /class="equation"/, 'collateral repair auction explanation must not repeat the auction allocation formula')
 }
 

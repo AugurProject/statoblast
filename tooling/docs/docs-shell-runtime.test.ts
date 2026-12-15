@@ -200,18 +200,24 @@ test('documentation search loads on demand, normalizes Unicode, and links to the
 	}
 })
 
-test('documentation search resolves an invariant identifier to its own entry', async () => {
+test('documentation search resolves assumption and invariant identifiers to their own entries', async () => {
 	const shell = await loadShell('http://localhost/docs/explanation/open-oracle.html')
 	try {
 		document.querySelector<HTMLButtonElement>('.docs-search-button')?.click()
 		await finishSearchLoad()
 		const input = document.querySelector<HTMLInputElement>('.docs-search-input')
 		if (input === null) throw new Error('Search input is missing')
-		input.value = 'UNI-01'
-		input.dispatchEvent(new Event('input'))
-		const result = document.querySelector<HTMLAnchorElement>('.docs-search-results a')
-		expect(result?.href).toBe('http://localhost/docs/reference/invariants.html#uni-01')
-		expect(result?.querySelector('.docs-search-result-snippet')?.textContent).toStartWith('UNI-01 One fork per universe — ')
+		for (const [identifier, page, heading] of [
+			['I-ONE-FORK', 'invariants', 'One fork per universe'],
+			['I-MIN-INPUT', 'trading/invariants', 'Least sufficient input'],
+			['A-FUNDED-OBSERVER', 'security-model', 'A corrector detects the error and has uncommitted funds'],
+		] as const) {
+			input.value = identifier
+			input.dispatchEvent(new Event('input'))
+			const result = document.querySelector<HTMLAnchorElement>('.docs-search-results a')
+			expect(result?.href).toBe(`http://localhost/docs/reference/${page}.html#${identifier.toLowerCase()}`)
+			expect(result?.querySelector('.docs-search-result-snippet')?.textContent).toStartWith(`${identifier} ${heading} — `)
+		}
 	} finally {
 		shell.cleanup()
 	}
