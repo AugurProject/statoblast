@@ -154,7 +154,7 @@ window.statoblastDocsSearch = [
     "fragment": "security-assumptions",
     "heading": "Security assumptions",
     "path": "reference/contracts/zoltar.html",
-    "text": "Fork eligibility follows the onchain question and time checks. Interpreting an outcome requires A-UNIQUE-ANSWER . Assess threshold reachability with the configuration check ."
+    "text": "Fork eligibility follows the onchain question and time checks. Interpreting an outcome requires A-REFERENCE . Assess threshold reachability with the configuration check ."
   },
   {
     "fragment": "interactions",
@@ -244,7 +244,7 @@ window.statoblastDocsSearch = [
     "fragment": "security-assumptions",
     "heading": "Security assumptions",
     "path": "reference/contracts/questionledger.html",
-    "text": "Token accounting relies on A-EXACT-TRANSFERS . Timely progress requires A-SUBMISSION and A-INCLUSION . For economic safety, evaluate report accuracy and price movement ."
+    "text": "Checked token balances rely on A-DELTA . Successful transfers also need A-DELIVERY . Timely progress through a committed operator requires A-SUBMISSION and A-INCLUSION . For economic safety, evaluate report accuracy and price movement ."
   },
   {
     "fragment": "settlement-accounting",
@@ -376,7 +376,7 @@ window.statoblastDocsSearch = [
     "fragment": "security-assumptions",
     "heading": "Security assumptions",
     "path": "reference/contracts/sharedpoolpricefeed.html",
-    "text": "Timely settlement needs A-SUBMISSION , A-INCLUSION and a round without another dispute . Assess correction capability and price accuracy separately."
+    "text": "Timely settlement through a committed operator needs A-SUBMISSION , A-INCLUSION and a round without another dispute . Assess correction capability and price accuracy separately."
   },
   {
     "fragment": "interactions",
@@ -1006,361 +1006,481 @@ window.statoblastDocsSearch = [
     "fragment": "",
     "heading": "",
     "path": "reference/security-model.html",
-    "text": "Seven assumptions support an ordinary market in the model. Five more cover an application choosing a fork answer. One more covers simultaneous recovery in two auctions. Each guarantee also depends on the calculations and scope below. Ordinary market Fork selection Simultaneous recovery Why thirteen? Wider protocol dependencies Claims to evaluate Foundations Transaction progress Outcome resolution Oracle Forecasts and bounds Game theory Deterrence bound Guarantees deliberately not made"
+    "text": "The 63 entries below describe external facts used by different security claims. Only the inputs used by a particular argument apply. A successful transfer, a timely answer and a profitable trade each require different evidence. Chain and identity Assets and transfers Time and transaction progress Evidence and fork selection Decisions and resources Preferences and economic exposure Prices and correction Deterrence Limits"
   },
   {
-    "fragment": "ordinary-market",
-    "heading": "Ordinary purchase, resolution and payment",
+    "fragment": "scope",
+    "heading": "Which inputs apply?",
     "path": "reference/security-model.html",
-    "text": "The model starts with an admitted purchase already included onchain. It covers two funded public reporting turns and one positive claim by the original buyer, with no transfer of shares or intervening fork. The guarantee is that the purchase succeeds, the answer matches an independent reference, the buyer receives the net payout and the price estimate meets the stated tolerance for one trade. Calculated conditions. The quantity, fee, wallet balance, allowance and capacity after other commitments must permit the purchase. The net claim must fit the deposited principal. The absolute difference between the estimate and the benchmark must be within tolerance. For the specified strategies and payoffs, every pure subgame-perfect equilibrium must yield the reference answer. This means checking every deterministic strategy profile in which neither player can improve by deviating at any stage, including after moves that the profile would never produce. Predicting actual play also requires evidence that the game and this equilibrium concept describe the participants."
+    "text": "Statoblast uses REP to back markets in a Zoltar universe . After a fork , child universes can give different answers to the same question. A guarantee fixes the release, market, question, asset, beneficiary, allowed branches, amount and deadline before the outcome is known. The same history must support every step from purchase to redemption. Payment means the beneficiary receives the amount due, which may be less than the original principal. A stated bound needs independent evidence. Contract arithmetic, the amount a bidder can win and whether a deviation pays are results to establish. The Lean register defines each input. The research notes describe weaker alternatives and the Lean audit checks the definitions. These models do not establish a global minimum or prove equivalence to deployed code."
+  },
+  {
+    "fragment": "assumptions-technical",
+    "heading": "Chain and identity",
+    "path": "reference/security-model.html",
+    "text": "These inputs connect a contract model to a specific chain and deployment. The implementation must still enforce the protocol invariants for every allowed call, including calls from untrusted actors."
+  },
+  {
+    "fragment": "a-bindings",
+    "heading": "A-BINDINGS Deployment identity",
+    "path": "reference/security-model.html",
+    "text": "The chain, addresses, code, configuration and external versions match the specified release at every height used. Failure example — The token implementation changes after the version used in the analysis. Lean definition of A-BINDINGS"
   },
   {
     "fragment": "a-execution",
-    "heading": "A-EXECUTION The exercise runs as modeled",
+    "heading": "A-EXECUTION Transaction results",
     "path": "reference/security-model.html",
-    "text": "At inclusion, the actual result of exercising the claim matches the result computed for that state. Without it — A valid exercise records a failure even though the modeled call succeeds. Lean 4 definition def «A-EXECUTION» {R : Type} (included : Option Nat) (actual modeled : Nat → R) : Prop := ∀ t, included = some t → actual t = modeled t"
+    "text": "Each included transaction produces the EVM result for its actual starting state, including any revert. Failure example — An invalid state transition changes ownership. Lean definition of A-EXECUTION"
   },
   {
-    "fragment": "a-arrival",
-    "heading": "A-ARRIVAL The exercise reaches the chain in time",
+    "fragment": "a-finality",
+    "heading": "A-FINALITY Durable records",
     "path": "reference/security-model.html",
-    "text": "The specified exercise appears on the canonical chain between the first and last eligible times, inclusive. Inclusion says nothing about the return value. Without it — The buyer sends the exercise but it never appears onchain. Lean 4 definition def «A-ARRIVAL» (included : Option Nat) (first last : Nat) : Prop := ∃ t, included = some t ∧ first ≤ t ∧ t ≤ last"
+    "text": "Every record treated as irreversible agrees with the eventual canonical chain. Failure example — A recorded payment disappears. Lean definition of A-FINALITY"
+  },
+  {
+    "fragment": "a-names",
+    "heading": "A-NAMES Distinct identifiers",
+    "path": "reference/security-model.html",
+    "text": "Distinct names that must have separate state map to distinct keys. Failure example — Two different parent and outcome pairs map to the same child identifier. Lean definition of A-NAMES"
+  },
+  {
+    "fragment": "a-authority",
+    "heading": "A-AUTHORITY Valid authorization",
+    "path": "reference/security-model.html",
+    "text": "Each externally accepted authorization binds the real principal to the intended request, including domain, recipient, amount and expiry. Failure example — A verifier accepts an authorization for a different recipient. Lean definition of A-AUTHORITY"
+  },
+  {
+    "fragment": "a-nonce",
+    "heading": "A-NONCE Single use",
+    "path": "reference/security-model.html",
+    "text": "An external verifier accepts each single-use authorization at most once in its domain. Failure example — The same external permit is consumed twice. Lean definition of A-NONCE"
+  },
+  {
+    "fragment": "a-reads",
+    "heading": "A-READS Timely observations",
+    "path": "reference/security-model.html",
+    "text": "The decision maker receives the required canonical records by the cutoff. Failure example — A service consumes a stale view. Lean definition of A-READS"
+  },
+  {
+    "fragment": "assets",
+    "heading": "Assets and transfers",
+    "path": "reference/security-model.html",
+    "text": "The relevant properties depend on the operation, token and recipient. An ERC-20 interface alone cannot establish the amount received. Checked movements, unchecked credits and changes between calls have different requirements."
+  },
+  {
+    "fragment": "a-genesis",
+    "heading": "A-GENESIS REP supply",
+    "path": "reference/security-model.html",
+    "text": "The external gross REP supply used for a threshold matches the independently defined supply at that time. Failure example — The reported supply includes units excluded by the agreed supply definition. Lean definition of A-GENESIS"
+  },
+  {
+    "fragment": "a-retirement",
+    "heading": "A-RETIREMENT Retired REP",
+    "path": "reference/security-model.html",
+    "text": "Units counted as retired remain out of circulation for the stated period. Failure example — Tokens counted as permanently retired return to circulation during the forecast. Lean definition of A-RETIREMENT"
   },
   {
     "fragment": "a-delta",
-    "heading": "A-DELTA Reported balance changes match actual changes",
+    "heading": "A-DELTA Measured balance changes",
     "path": "reference/security-model.html",
-    "text": "For the principal, any nonzero fee and the payout, the observed debit and credit equal the actual changes on each side of the transfer. Without it — Eleven units arrive but the balance check sees ten and rejects the purchase. Lean 4 definition def «A-DELTA» (debit credit seenDebit seenCredit : Int) : Prop := debit = seenDebit ∧ credit = seenCredit"
+    "text": "For each checked transfer, the reported debit and credit equal the actual changes on both sides. Failure example — A token reports the requested change without delivering it. Lean definition of A-DELTA"
   },
   {
     "fragment": "a-delivery",
-    "heading": "A-DELIVERY The token moves the requested amount",
+    "heading": "A-DELIVERY Successful transfers",
     "path": "reference/security-model.html",
-    "text": "Each funded transfer of principal, nonzero fees or payout succeeds and debits and credits exactly the requested number of raw ERC-20 units. Without it — A paused token correctly reports no movement and the buyer receives nothing. Lean 4 definition def «A-DELIVERY» (ok : Bool) (debit credit : Int) (amount : Nat) : Prop := ok = true ∧ debit = amount ∧ credit = amount"
+    "text": "A supported, funded and authorized positive transfer succeeds with the specified debit and credit. Failure example — A frozen recipient blocks redemption. Lean definition of A-DELIVERY"
+  },
+  {
+    "fragment": "a-receipts",
+    "heading": "A-RECEIPTS Credits without a balance check",
+    "path": "reference/security-model.html",
+    "text": "Where the protocol credits a transfer without measuring both sides, the recipient receives the booked amount. Failure example — An external adapter credits ten and delivers nine. Lean definition of A-RECEIPTS"
   },
   {
     "fragment": "a-buffer",
-    "heading": "A-BUFFER Spare backing absorbs outside losses",
+    "heading": "A-BUFFER Backing between transactions",
     "path": "reference/security-model.html",
-    "text": "Spare backing plus the signed change in backing outside the ledger through exercise is nonnegative. This permits losses up to the available surplus. Without it — One unit disappears from a fully committed balance, leaving the full claim underfunded. Lean 4 definition def «A-BUFFER» (spare : Nat) (externalChange : Int) : Prop := 0 ≤ (spare : Int) + externalChange"
+    "text": "At every step, the increase in outside debt is at most the proven spare backing plus the signed change in outside assets. Failure example — An intervening rebase makes an otherwise valid claim unpayable. Lean definition of A-BUFFER"
+  },
+  {
+    "fragment": "a-effects",
+    "heading": "A-EFFECTS External call behavior",
+    "path": "reference/security-model.html",
+    "text": "External calls produce only the allowed return data, state changes and nested actions, including any callbacks. Failure example — An extra action changes rights between two observations. Lean definition of A-EFFECTS"
   },
   {
     "fragment": "a-receiver",
-    "heading": "A-RECEIVER The buyer accepts the batch mint",
+    "heading": "A-RECEIVER ERC-1155 acceptance",
     "path": "reference/security-model.html",
-    "text": "If the buyer has code, its ERC-1155 callback returns the batch acceptance selector for this purchase. A single-token migration uses a different callback. Without it — The buyer rejects the batch and the mint rolls back. Lean 4 definition def «A-RECEIVER» (hasCode acceptsBatch : Bool) : Prop := hasCode = true → acceptsBatch = true"
+    "text": "The recipient contract accepts the specific hook and payload for each required mint or transfer. Failure example — A buyer accepts a batch but rejects a later single migration. Lean definition of A-RECEIVER"
   },
   {
-    "fragment": "a-quote",
-    "heading": "A-QUOTE The benchmark trade is available",
+    "fragment": "a-refund",
+    "heading": "A-REFUND Excess native currency",
     "path": "reference/security-model.html",
-    "text": "An independent venue offers the benchmark amount at the time of use for the specified size and direction. Without it — The estimate agrees with a displayed price but no one offers the trade at that size. Lean 4 definition def «A-QUOTE» {Order : Type} (venue : Order → Nat → Option Nat) (lot : Order) (used amount : Nat) : Prop := venue lot used = some amount"
+    "text": "When a funded bounty requires a refund, the recipient can accept the excess native currency. Failure example — A recipient rejects excess funds. Lean definition of A-REFUND"
   },
   {
-    "fragment": "fork-selection",
-    "heading": "Voluntary fork selection",
+    "fragment": "a-admission",
+    "heading": "A-ADMISSION Permission to participate",
     "path": "reference/security-model.html",
-    "text": "One application processes a finalized snapshot and chooses between two answers. It can always choose the opposite of its signal. It cannot abstain or use both branches. The guarantee is a choice matching the independent answer by the deadline. Calculated condition. Following the signal earns a specified service premium. The guarantee holds across all allowed payoffs and choices exactly when premium > B + ε . At equality the opposite choice can be within ε of the best payoff. The model supplies no evidence that any application earns such a premium."
+    "text": "The external policy approves each required registration or purchase at the time of the check. Failure example — A permitted registration is followed by a denied purchase. Lean definition of A-ADMISSION"
   },
   {
-    "fragment": "a-decode",
-    "heading": "A-DECODE The signal identifies the answer",
+    "fragment": "assumptions-participation",
+    "heading": "Time and transaction progress",
     "path": "reference/security-model.html",
-    "text": "The application’s interpretation of the signal agrees with the independent reference for this snapshot. Without it — An application follows a misread signal and selects the wrong answer. Lean 4 definition def «A-DECODE» (signal reference : Bool) : Prop := signal = reference"
+    "text": "All deadlines apply to the same call. A committed operator can supply A-SUBMISSION directly. For a voluntary sender, a decision to act together with A-DISPATCH can establish it. Inclusion alone allows a revert."
   },
   {
-    "fragment": "a-access",
-    "heading": "A-ACCESS Following the signal is feasible",
+    "fragment": "a-clock",
+    "heading": "A-CLOCK Progress of chain time",
     "path": "reference/security-model.html",
-    "text": "The application can implement the indicated choice in time. Without it — Only the opposite branch is available. Lean 4 definition def «A-ACCESS» (feasible : Bool → Prop) (signal : Bool) : Prop := feasible signal"
+    "text": "Chain timestamps never decrease and reach the required threshold within the specified range of steps. Failure example — The chain stops advancing before the market opens. Lean definition of A-CLOCK"
   },
   {
-    "fragment": "a-values",
-    "heading": "A-VALUES Other incentives have a bounded effect",
+    "fragment": "a-skew",
+    "heading": "A-SKEW Chain time versus wall time",
     "path": "reference/security-model.html",
-    "text": "Excluding the premium, the opposite choice’s payoff minus the signal-following payoff is at most B. The bound includes costs, other positions and outside benefits in the same utility units. Without it — An outside benefit of two units outweighs a premium of one. Lean 4 definition def «A-VALUES» (side : Bool → Int) (signal : Bool) (B : Int) : Prop := side (!signal) - side signal ≤ B"
+    "text": "At the relevant opportunity, chain time stays within the stated early and late allowances relative to wall time. Failure example — The block timestamp is 30 seconds ahead when the allowed lead is 10 seconds. Lean definition of A-SKEW"
   },
   {
-    "fragment": "a-response",
-    "heading": "A-RESPONSE The choice is within ε of the best payoff",
+    "fragment": "a-confirm",
+    "heading": "A-CONFIRM Confirmation delay",
     "path": "reference/security-model.html",
-    "text": "The chosen action is feasible. No feasible alternative improves total utility, including the premium, by more than ε. Without it — The application ignores a better available choice even when the gain exceeds ε. Lean 4 definition def «A-RESPONSE» (feasible : Bool → Prop) (utility : Bool → Int) (ε : Nat) (chosen : Bool) : Prop := feasible chosen ∧ ∀ a, feasible a → utility a ≤ utility chosen + ε"
+    "text": "The included transaction reaches confirmation within the allowed delay after inclusion. Failure example — A payment receives confirmation after the application’s deadline. Lean definition of A-CONFIRM"
+  },
+  {
+    "fragment": "a-blockspace",
+    "heading": "A-BLOCKSPACE Gas and base fee",
+    "path": "reference/security-model.html",
+    "text": "The specified attempt has enough gas for all required work, including callbacks, and the block’s base fee fits its ceiling. Failure example — The block’s base fee exceeds the ceiling for settling a report. Lean definition of A-BLOCKSPACE"
+  },
+  {
+    "fragment": "a-submission",
+    "heading": "A-SUBMISSION Committed submission",
+    "path": "reference/security-model.html",
+    "text": "A committed operator sends the specified funded call during its submission window. Failure example — The designated operator waits until the submission window has closed. Lean definition of A-SUBMISSION"
+  },
+  {
+    "fragment": "a-dispatch",
+    "heading": "A-DISPATCH Acting on a decision",
+    "path": "reference/security-model.html",
+    "text": "If an actor decides to send the call, the corresponding payload is submitted during its window. Failure example — A decision is never transmitted. Lean definition of A-DISPATCH"
+  },
+  {
+    "fragment": "a-inclusion",
+    "heading": "A-INCLUSION Timely inclusion",
+    "path": "reference/security-model.html",
+    "text": "If the transaction is sent on time, the canonical chain includes it no earlier than submission and by the last eligible time. Failure example — A call is censored until expiry. Lean definition of A-INCLUSION"
   },
   {
     "fragment": "a-run",
-    "heading": "A-RUN The application processes the snapshot in time",
+    "heading": "A-RUN External processing",
     "path": "reference/security-model.html",
-    "text": "Processing occurs no later than the application’s deadline. This condition is independent of which answer it chooses. Without it — The application has the right signal but misses the deadline. Lean 4 definition def «A-RUN» (processed : Nat → Prop) (due : Nat) : Prop := ∃ t, t ≤ due ∧ processed t"
+    "text": "The external program processes the specified snapshot by its deadline, regardless of the answer. Failure example — The external process finishes reading the snapshot after the deadline. Lean definition of A-RUN"
   },
   {
-    "fragment": "joint-recovery",
-    "heading": "Simultaneous recovery",
+    "fragment": "a-traffic",
+    "heading": "A-TRAFFIC Competing actions",
     "path": "reference/security-model.html",
-    "text": "Two identical, eligible auctions close together. Two bidders have equal budgets and additive payoffs across auctions. Each can submit one order per auction. Every attempt locks one unit, even if later rejected. The guarantee requires a pure Nash equilibrium to exist and both auctions to fill in every such equilibrium. A separate account must also be able to pay its ordered obligations."
+    "text": "In each specified interval, the sum of the positive weights assigned to competing external actions stays within its budget. Failure example — A third dispute occurs in a window budgeted for two unit-weight disputes. Lean definition of A-TRAFFIC"
   },
   {
-    "fragment": "a-resources",
-    "heading": "A-RESOURCES Funding is available when obligations overlap",
+    "fragment": "assumptions-forks",
+    "heading": "Evidence and fork selection",
     "path": "reference/security-model.html",
-    "text": "For each account, asset and time, spendable funds cover the sum of simultaneous commitments. Refunds count only once released. Without it — With one unit each, the bidders can split the auctions. Neither can improve by changing its plan alone, yet each auction fills only half its target. Lean 4 definition def «A-RESOURCES» (free : Nat) (due : List Nat) : Prop := due.sum ≤ free Calculated requirements. In this example each bidder needs two units. For the separate account, start with zero required after the last payment and work backwards. At each step the required balance is amount due + max(0, next required balance − receipts after payment) . A later receipt cannot fund an earlier debit. Auction rules behind the two-unit result Each sale seeks two units of collateral against four units of inventory. Bidders can pass or request two or four units of inventory per unit of collateral. The second bidder’s request for four is excluded if the first bidder participates. Lower requests fill first, with ties going to the first bidder. The sale fills the largest quantity affordable at the last accepted request, paying that rate to all winners. Each winner values each inventory unit at one and pays one collateral unit. With two units per bidder, both can enter both auctions. The only equilibrium has both requesting two in each sale. With one unit each, each can instead request four in a different sale and earn three. This example does not predict recovery in arbitrary repair auctions ."
+    "text": "The question terms define truth independently of reports. Even when the answer is unique, a challenger needs evidence, access to REP and time to act. A forecast also depends on what participants believe."
   },
   {
-    "fragment": "minimum-scope",
-    "heading": "Why thirteen?",
+    "fragment": "fork-selection",
+    "heading": "Does the truthful universe need a majority?",
     "path": "reference/security-model.html",
-    "text": "The comparison covers all subsets of fifteen candidate conditions for these three guarantees. Removing any one condition from the set of thirteen leaves a case where the other twelve hold and a guarantee fails. The only substitute in this comparison is for A-ARRIVAL . A submission by a specified cutoff and guaranteed inclusion of that same timely submission by the deadline together suffice. A later submission can still arrive on time, so this fourteen-condition alternative is stronger. The count groups repeated uses of one condition and treats the calculations above separately. The cases fix canonical observations, identities, authorizations, admissible snapshots and available strategies. They need not all arise in one reachable history. A minimum for the full protocol and equivalence between Lean and Solidity remain unproved."
-  },
-  {
-    "fragment": "orientation",
-    "heading": "Wider protocol dependencies",
-    "path": "reference/security-model.html",
-    "text": "The remaining entries cover other operations, forecasts and stronger guarantees. They are alternatives or extensions for particular claims. For example, A-EXACT-TRANSFERS also covers burning and wrapping on paths that use them. The invariant catalog records what contracts enforce. The assets and state at stake are REP , ERC-20 settlement collateral , outcome shares , vault backing, Escalation Game deposits, child-universe accounting, and the integrity of event-derived state. Boundary Examples Protocol components in scope Zoltar , question ledgers , share tokens, shared price feeds , question forkers , their configured delegates and the integrated OpenOracle implementation. External dependencies External token behavior, Ethereum execution and finality, market data and participant actions. Untrusted actors Traders, vault owners, liquidators, disputers, bidders, settlers, keepers, and indexers. Failure outcomes Reverted calls, delayed transitions, underfunded child repair, stale prices, or incorrect external data."
-  },
-  {
-    "fragment": "orientation",
-    "heading": "How to read the assumptions",
-    "path": "reference/security-model.html",
-    "text": "A transfer depends on the execution, asset and authorization rules it uses. Progress also requires submission and inclusion . A deadline adds time bounds. Claims about a truthful outcome or an accurate price depend on the corresponding outcome or oracle conditions. Forecasts and game-theoretic arguments answer a different question. Given the choices and payoffs, what do we expect people to do? An auction can finalize with no bids. A paid keeper can submit a dispute even when trading alone would lose money. These claims concern the reviewed contracts and their configured dependencies. A wallet can show a stale balance while the contracts still account for every transfer correctly. Scope and units for the Lean 4 definitions Lean uses guillemets around names containing hyphens, as in «A-ACCURATE-EXECUTION» . Each Lean proposition describes one case. A general claim covers every applicable case, including concurrent obligations. When a claim requires someone to act, at least one participant must meet all the conditions for the same action. An empty set of cases cannot establish readiness. Natural numbers represent counts, timestamps and nonnegative amounts. Integers represent signed values such as net payoffs. Monetary comparisons use a common unit and valuation time, with bounds rounded conservatively. Time comparisons use the last eligible second. External bounds need evidence independent of the conclusion. Inputs of type Prop stand for facts to define or justify in the application model. Type-checking a definition establishes neither those facts nor the protocol’s security. Missing evidence leaves the assessment unknown."
-  },
-  {
-    "fragment": "security-review-orientation",
-    "heading": "Claims to evaluate",
-    "path": "reference/security-model.html",
-    "text": "Each claim needs a calculation for a particular action or scenario. A failed bound leaves the claim unestablished. It does not by itself show that the opposite outcome will occur. Would corruption pay? The deterrence margin accounts for protocol gains and losses, external gains and losses shifted to others for each feasible coalition and deviation. Does REP value cover exposure? Under discounted cash flow , coverage requires the present value of projected income to exceed open interest at the same time and scope. For one ledger, exposure is its settlement collateral. Shared backing counts once. Aggregate coverage alone says nothing about which coalition bears a loss. Which branch would a user choose? A user’s payoff depends on their preference for a truthful answer , value of retained access , fees, liquidity and migration costs. Alternatives can include using multiple branches or leaving. Under A-BEST-RESPONSE , only a strict advantage over every feasible alternative predicts a unique choice. Can a child repair its shortfall? The parent’s pre-fork REP and the child’s post-haircut inventory have separate valuations . For parent backing exactly at the admission minimum, the child matches the original secured value before costs when childValue × statoblastSecurityMultiplierBps ≥ parentValue × 10,000 . The auction rules , eligible bids and inventory determine proceeds. Full repair requires net proceeds at least equal to the shortfall. See EG02 . Can a local outcome be challenged? The resolution rule identifies the answer from the evidence. The game balances determine the deposits needed to take the lead and the deadline. A timely challenge requires evidence , REP delivery , submission and inclusion before the window closes. A timely deposit need not win. Can an incorrect price be challenged in time? The market quote supplies a benchmark for measuring error. A correction requires a funded observer who detects the error, submits a replacement and obtains inclusion and successful execution during the dispute window. The payoff comparison predicts voluntary participation. The dispute bound concerns settlement timing ( EG04 ). Is an accepted price still usable? The action’s payoff rules determine the loss from the original error and subsequent price movement . Cumulative loss across uses can exceed the budget even before expiry. Can a public transition complete? The timing bound combines eligibility time, submission delay and inclusion delay. Execution also depends on the phase, gas limits and other prerequisites at inclusion. An intervening call can change eligibility."
+    "text": "No majority of users, REP or underwriting commitments is assumed. Zoltar migration lets the same credit mint REP in multiple children. For a truthful service, the application must use the correct answer by its deadline even if another branch attracts more activity. A lying universe can retain value. In the minorityRecovery example , the application uses the truthful branch. With 4 of 10 commitment units and 8 of 40 REP units, that branch reaches its 10-unit cash target with demand for six lots in the Collateral Repair Auction . Without bids it falls short. Having enough cash when the branch becomes operational does not establish that the beneficiary receives it."
   },
   {
     "fragment": "configuration-check",
     "heading": "Configuration check",
     "path": "reference/security-model.html",
-    "text": "Threshold reachability depends on accessible REP after migration. Timely execution depends on the transaction window, delay bounds and gas budget. For example, if only 40 REP have been minted in a child with a 50 REP fork threshold, the threshold is unreachable until further migration ."
+    "text": "A fork threshold is a separate constraint. A child with only 40 minted REP cannot meet a 50 REP threshold until more REP migrates."
   },
   {
-    "fragment": "assumptions-technical",
-    "heading": "Foundational dependencies",
+    "fragment": "a-reference",
+    "heading": "A-REFERENCE Correct answer",
     "path": "reference/security-model.html",
-    "text": "Each operation depends only on the chain rules, assets and cryptographic primitives it uses."
+    "text": "For each covered question and possible state of the world, the independent question terms identify exactly one acceptable result. Failure example — Two interpretations require different payments. Lean definition of A-REFERENCE"
   },
   {
-    "fragment": "a-accurate-execution",
-    "heading": "A-ACCURATE-EXECUTION Ethereum preserves the execution environment the protocol relies on",
+    "fragment": "a-evidence",
+    "heading": "A-EVIDENCE Distinguishable outcomes",
     "path": "reference/security-model.html",
-    "text": "Ethereum supplies correct EVM execution, including atomic rollback, CREATE2 address derivation and EOA signature recovery. Claims about irreversible outcomes also require finality. Timing and cost claims depend on the assumed timestamp, base-fee and gas rules matching the chain’s actual rules. Required by — Preserving settled balances across calls and enforcing time windows on the canonical chain. Without it — A deep reorganization removes a previously accepted transaction. A gas repricing can strand a required call. Execution and finality · Foundation · Lean 4 def «A-ACCURATE-EXECUTION» (evmCorrect needsFinality finality usesClock clockMatches usesGasModel gasAndFeesMatch : Prop) : Prop := evmCorrect ∧ (needsFinality → finality) ∧ (usesClock → clockMatches) ∧ (usesGasModel → gasAndFeesMatch) Mechanics: contract interactions , atomic external effects and router deadlines , and Escalation Game lifecycle ."
+    "text": "By the last effective decision, any two worlds with identical available evidence require the same answer. Failure example — Two election results require different answers, but only the same preliminary count is available. Lean definition of A-EVIDENCE"
   },
   {
-    "fragment": "a-exact-transfers",
-    "heading": "A-EXACT-TRANSFERS External transfers preserve accounted balances",
+    "fragment": "a-compute",
+    "heading": "A-COMPUTE Processing evidence",
     "path": "reference/security-model.html",
-    "text": "For each external token in the operation, balances change only as specified and transfers deliver exact raw units without invoking external callbacks or recipient hooks. The shared feed excludes hook-invoking collateral from its recovery guarantees. Allowances, transfers to the burn address and native conversion need to work only on paths that use them. Genesis REP additionally needs accurate theoretical supply , 18-decimal units and an inaccessible burn address. Pool creation checks for token code, 6–18 decimals and separation from canonical REP. These checks cannot rule out fees, rebases, pauses, blacklisting or unauthorized minting. A native wrapper must convert one for one when wrapping or unwrapping. For OpenOracle credits created by depositFromPermit2 , the external Permit2 contract must enforce the signed witness, nonce and deadline and deliver the exact authorized amount before returning successfully. This condition covers every such credit in a backing claim, whoever initiated the deposit. Required by — Conserving accounted token amounts and delivering the specified units. Without it — A transfer fee leaves the recipient short. A token that blocks the burn address can prevent auction finalization. Asset accounting · Verification · Lean 4 def «A-EXACT-TRANSFERS» (stableBalances exactUnits noHooks usesAllowance allowanceWorks burns burnWorks usesGenesis genesisSound converts atParity viaPermit2 witnessValid replayPrevented timely delivered : Prop) : Prop := stableBalances ∧ exactUnits ∧ noHooks ∧ (usesAllowance → allowanceWorks) ∧ (burns → burnWorks) ∧ (usesGenesis → genesisSound) ∧ (converts → atParity) ∧ (viaPermit2 → witnessValid ∧ replayPrevented ∧ timely ∧ delivered) Mechanics: bounded lifecycle work and oracle token pair ."
+    "text": "The specified method can process every relevant input within its budget. Its accuracy needs a separate proof. Failure example — The proof can be assembled only after closing. Lean definition of A-COMPUTE"
   },
   {
-    "fragment": "a-cryptography",
-    "heading": "A-CRYPTOGRAPHY Hashes and signatures protect identities and authorizations",
+    "fragment": "a-infoset",
+    "heading": "A-INFOSET Available information",
     "path": "reference/security-model.html",
-    "text": "At the widths used for identifiers and CREATE2 addresses, finding Keccak-256 collisions or preimages is computationally infeasible. For uncompromised keys, forging secp256k1 signatures is computationally infeasible. Signature validity alone cannot establish what a signer intended. Required by — Binding each identifier, deployment or signed authorization to its intended subject. Without it — A forged signature could authorize a transfer the owner never approved. Identity and authorization · Foundation · Lean 4 def «A-CRYPTOGRAPHY» (usesHash hashSecure usesSignature signatureSound : Prop) : Prop := (usesHash → hashSecure) ∧ (usesSignature → signatureSound) See universe identity and Trading authorizations ."
+    "text": "An actor chooses the same action in histories they cannot distinguish, accounting for private messages and randomness. Failure example — The model lets a bidder change a sealed bid based on a later reveal. Lean definition of A-INFOSET"
   },
   {
-    "fragment": "assumptions-participation",
-    "heading": "Transaction progress",
+    "fragment": "a-signals",
+    "heading": "A-SIGNALS Joint observations",
     "path": "reference/security-model.html",
-    "text": "A participant submits a call, the network includes it and the state at inclusion determines whether it succeeds."
+    "text": "The joint pattern of signals, omissions, errors and shared failures falls within the specified distribution or set of possibilities. Failure example — Two sources fail together in a model that excludes simultaneous failures. Lean definition of A-SIGNALS"
   },
   {
-    "fragment": "a-submission",
-    "heading": "A-SUBMISSION A capable participant submits the required transaction",
+    "fragment": "a-beliefs",
+    "heading": "A-BELIEFS Subjective probabilities",
     "path": "reference/security-model.html",
-    "text": "Once a call becomes possible, at least one participant with the required authority, funds and inputs submits it. For a dispute, this participant must also have the evidence. Only a deadline claim needs a maximum delay from readiness to submission. Required by — Progress when a call such as auction finalization or settlement is required. Without it — An auction is ready to finalize, but every keeper is offline. The contract does not send its own transaction. Transaction submission · Behavior · Lean 4 def «A-SUBMISSION» (capable submitted : Prop) (ready sent : Nat) : Prop := capable ∧ submitted ∧ ready ≤ sent Mechanics: lifecycle liveness , shared branch migration , and price report lifecycle ."
+    "text": "Each actor’s beliefs after observing evidence fall within the stated bounds and assign weight only to compatible histories. Failure example — A participant assigns zero probability to an event for which the model requires positive weight. Lean definition of A-BELIEFS"
   },
   {
-    "fragment": "a-inclusion",
-    "heading": "A-INCLUSION Ethereum includes the submitted transaction",
+    "fragment": "decisions",
+    "heading": "Decisions and resources",
     "path": "reference/security-model.html",
-    "text": "The submitted transaction eventually appears on the canonical chain. A deadline claim also needs an upper bound on inclusion delay at the stated fee. A base-fee cap can still defer processing if the inclusion block’s base fee exceeds it. Required by — Executing a submitted action on the canonical chain. Without it — Validators omit the transaction. Even eventual inclusion can come too late for a dispute. Canonical inclusion · Network · Lean 4 def «A-INCLUSION» (canonical : Prop) (submitted included : Nat) : Prop := canonical ∧ submitted ≤ included def inclusionFeeBound (baseFee estimate : Nat) : Prop := baseFee ≤ estimate Mechanics: branch choice deadlines , auction windows , and oracle censorship model ."
+    "text": "A controller can act through several addresses. Feasible plans include waiting, leaving, using several branches and changing terms before entry. A claim about all feasible actions needs no prediction of which action someone chooses."
   },
   {
-    "fragment": "timing-proof",
-    "heading": "Submission and inclusion bound · Lean 4",
+    "fragment": "a-control",
+    "heading": "A-CONTROL Who controls each decision",
     "path": "reference/security-model.html",
-    "text": "For the same transaction, the sum of the two delay bounds gives the maximum time from readiness to inclusion. Successful execution still requires the call to be valid in the state at inclusion. theorem inclusionBound (capable submitted canonical : Prop) (ready sent included submitCap inclusionCap : Nat) (s : «A-SUBMISSION» capable submitted ready sent) (i : «A-INCLUSION» canonical sent included) (submitTime : sent ≤ ready + submitCap) (includeTime : included ≤ sent + inclusionCap) : ready ≤ included ∧ included ≤ ready + submitCap + inclusionCap := by unfold «A-SUBMISSION» at s; unfold «A-INCLUSION» at i; omega"
+    "text": "The modeled control of accounts, rights, positions and delegated decisions matches actual control. Failure example — Two nominal competitors answer to one controller. Lean definition of A-CONTROL"
   },
   {
-    "fragment": "assumptions-forks",
-    "heading": "Outcome resolution and challenges",
+    "fragment": "a-access",
+    "heading": "A-ACCESS Feasible alternatives",
     "path": "reference/security-model.html",
-    "text": "A clear resolution rule and available evidence make an answer knowable. A competing deposit also needs capital. None of these facts determines which outcome wins the contest."
+    "text": "Every guaranteed action is feasible, and every feasible action is included among the modeled possibilities. Failure example — A challenger cannot submit, or an unmodeled private alternative pays better. Lean definition of A-ACCESS"
   },
   {
-    "fragment": "a-unique-answer",
-    "heading": "A-UNIQUE-ANSWER The question determines one outcome for the evidence",
+    "fragment": "a-resources",
+    "heading": "A-RESOURCES Funding for simultaneous obligations",
     "path": "reference/security-model.html",
-    "text": "For each admissible evidence state at resolution, the terms identify exactly one allowed outcome. That outcome can be Invalid. A-TIMELY-EVIDENCE concerns when the evidence arrives. Required by — Determining a unique answer from the same evidence. The contracts can settle a contest even if the wording is ambiguous. Without it — The terms say “by midnight” without a time zone. Two readings give different answers for the same event. Resolution rule · Interpretation · Lean 4 def «A-UNIQUE-ANSWER» {Outcome : Type} (resolvesTo : Outcome → Prop) : Prop := ∃ o, resolvesTo o ∧ ∀ other, resolvesTo other → other = o Mechanics: I-FORK-QUESTION and question identity ."
+    "text": "At each payment time, each controller has enough spendable funds in each asset to meet all simultaneous obligations of the proposed plan. Failure example — Two simultaneous bids need 6 and 5 units, but the bidder has only 10 available. Lean definition of A-RESOURCES"
   },
   {
-    "fragment": "a-timely-evidence",
-    "heading": "A-TIMELY-EVIDENCE Reliable outcome evidence becomes available",
+    "fragment": "a-faults",
+    "heading": "A-FAULTS Unrestricted behavior",
     "path": "reference/security-model.html",
-    "text": "The named source publishes reliable, interpretable evidence by a stated time. The time needed to interpret it has a separate upper bound from financing and inclusion delays. The game supplies the last eligible second. Required by — An evidence-based challenge to an incorrect outcome. Without it — The designated source publishes the result after the game closes. A funded challenger cannot act on it in time. Timely challenges · Measurement · Lean 4 def «A-TIMELY-EVIDENCE» (reliable interpretable : Prop) (published latest interpretation delayCap : Nat) : Prop := reliable ∧ interpretable ∧ published ≤ latest ∧ interpretation ≤ delayCap Mechanics: question encoding , invalid outcomes , and local resolution ."
+    "text": "Across all jobs and times, the controllers free to ignore the behavioral model fit a single permitted pattern. Failure example — Two designated observers ignore incentives together when the model allows only one. Lean definition of A-FAULTS"
   },
   {
-    "fragment": "a-challenge-funds",
-    "heading": "A-CHALLENGE-FUNDS REP is available to fund the proposed challenge",
+    "fragment": "a-revision",
+    "heading": "A-REVISION Decision frequency",
     "path": "reference/security-model.html",
-    "text": "For each proposed deposit, a challenger has access to at least the stated amount of REP within the stated delay after evidence becomes available. Only accessible balances and firm financing count. The game balances determine the deposit needed to take the lead. A change of leader alone adds no time. Required by — Funding a competing local deposit before the game closes. Without it — The challenger has 8 REP available when a competing deposit needs 10. The remaining 2 arrive after closing. Local challenges · Measurement · Lean 4 def «A-CHALLENGE-FUNDS» (available floor delay delayCap : Nat) : Prop := floor ≤ available ∧ delay ≤ delayCap Mechanics: escalation resolution , escalation accounting , and report deposits ."
+    "text": "Each relevant controller updates within the specified interval and uses information no older than the allowed delay. Failure example — The next update occurs after the promised interval, too late to change the payment. Lean definition of A-REVISION"
   },
   {
-    "fragment": "assumptions-oracle",
-    "heading": "Oracle correction, price safety and settlement",
+    "fragment": "a-response",
+    "heading": "A-RESPONSE Choice quality",
     "path": "reference/security-model.html",
-    "text": "Correcting a report requires an observer with funds. Measuring error requires a benchmark. Bounding later losses and predicting settlement time each require separate inputs. The shared feed uses the fixed report flags ."
+    "text": "The chosen action is feasible and its perceived payoff falls within the stated tolerance of the best feasible payoff. Failure example — A participant chooses an action worth 5 fewer utility units by their own estimate when the tolerance is 2. Lean definition of A-RESPONSE"
   },
   {
-    "fragment": "a-funded-observer",
-    "heading": "A-FUNDED-OBSERVER A corrector detects the error and has uncommitted funds",
+    "fragment": "a-pact",
+    "heading": "A-PACT Feasible agreements",
     "path": "reference/security-model.html",
-    "text": "For each error that would exceed the chosen loss limit, at least one observer detects it within the specified number of seconds after the report. The observer’s REP, collateral and gas funds meet the stated minimums after other commitments. An actual dispute also needs submission and inclusion for the same observer. Required by — Detecting and funding a replacement report during its window. Without it — Two simultaneous disputes each need the same free collateral. The observer can fund only one. Correction capacity · Measurement · Lean 4 def «A-FUNDED-OBSERVER» (detected : Prop) (delay cap rep collateral gas repFloor collateralFloor gasFloor : Nat) : Prop := detected ∧ delay ≤ cap ∧ repFloor ≤ rep ∧ collateralFloor ≤ collateral ∧ gasFloor ≤ gas Mechanics: REP/collateral oracle , correction incentives , and attack model ."
+    "text": "Every guaranteed joint change, transfer or veto arrangement is enforceable, and all feasible arrangements are included in the model. Failure example — A side payment assumed available cannot be enforced, or an excluded arrangement is possible. Lean definition of A-PACT"
   },
   {
-    "fragment": "a-market-quote",
-    "heading": "A-MARKET-QUOTE Independent executable reference quotes are available",
+    "fragment": "a-bargain",
+    "heading": "A-BARGAIN Settled negotiations",
     "path": "reference/security-model.html",
-    "text": "An independent market supplies an executable quote for the same REP/collateral pair, direction and size at the observation time. A participant can dispute without this quote. The quote is needed to measure error against that market. Required by — Measuring report error against an executable market price. Without it — The only quote comes from the same observation being checked. Agreement provides no independent evidence of accuracy. Reference pricing · Measurement · Lean 4 def «A-MARKET-QUOTE» (independent executable samePair sameDirection sameSize contemporaneous : Prop) : Prop := independent ∧ executable ∧ samePair ∧ sameDirection ∧ sameSize ∧ contemporaneous Mechanics: report sizing , external-payoff model , and settlement limits ."
-  },
-  {
-    "fragment": "a-price-drift",
-    "heading": "A-PRICE-DRIFT The executable price moves by at most the stated amount before use",
-    "path": "reference/security-model.html",
-    "text": "From the final report through each permitted use, the executable price for the same size and direction differs from the initial price by at most maxMove collateral units per fixed amount of REP. The action’s payoff rules determine the corresponding loss. Required by — Bounding losses between reporting and execution. Without it — An initially accurate quote moves sharply before expiry. An operation can pass the freshness check and exceed its loss budget. Price movement · Measurement · Lean 4 def «A-PRICE-DRIFT» (initial current maxMove : Nat) : Prop := initial ≤ current + maxMove ∧ current ≤ initial + maxMove See shared price expiry ."
-  },
-  {
-    "fragment": "a-dispute-limit",
-    "heading": "A-DISPUTE-LIMIT One candidate has at most a specified number of further disputes",
-    "path": "reference/security-model.html",
-    "text": "For one shared-feed candidate, at most cap successful replacements follow the current report. The same bound holds for every finite prefix of the dispute sequence. Each entry in gaps is the number of seconds since the preceding report. Each replacement restarts the clock. Required by — Bounding when this candidate becomes eligible to settle. A different candidate can progress independently. Without it — A replacement arrives just before each round ends. The candidate can remain ineligible past any proposed deadline. Dispute activity · Conditional · Lean 4 def «A-DISPUTE-LIMIT» (gaps : List Nat) (cap : Nat) : Prop := gaps.length ≤ cap See report liveness ."
-  },
-  {
-    "fragment": "eligibility-proof",
-    "heading": "Time until settlement eligibility · Lean 4",
-    "path": "reference/security-model.html",
-    "text": "Let period be the shared feed’s settlementTime in seconds. Each gap from a report to its successful replacement is strictly shorter than that period. Starting at the current report timestamp, at most cap replacements therefore give an upper bound of (cap + 1) × period seconds until eligibility. theorem eligibilityBound (gaps : List Nat) (period cap : Nat) (a : «A-DISPUTE-LIMIT» gaps cap) (valid : ∀ d ∈ gaps, d < period) : gaps.sum + period ≤ cap * period + period := by have bound : gaps.sum ≤ gaps.length * period := by clear a induction gaps with | nil => simp | cons d ds ih => have h := ih (fun x hx => valid x (by simp [hx])) have hd := valid d (by simp) simp only [List.sum_cons, List.length_cons, Nat.add_mul, Nat.one_mul] omega exact Nat.add_le_add_right (Nat.le_trans bound (Nat.mul_le_mul_right period a)) period Settlement still needs a valid call. Feed acceptance separately checks funding, reporting state and freshness. A base fee above the candidate’s cap can defer processing until the price expires."
-  },
-  {
-    "fragment": "scenario-inputs",
-    "heading": "Inputs to forecasts and economic bounds",
-    "path": "reference/security-model.html",
-    "text": "Each input affects only the named estimate. For example, an auction can finalize with no bids. Forecasting how much it will raise needs a model of bids, while calculating proceeds after closing uses the actual book and eligible quote."
-  },
-  {
-    "fragment": "a-rep-liquidity",
-    "heading": "A-REP-LIQUIDITY External markets offer executable REP liquidity",
-    "path": "reference/security-model.html",
-    "text": "For the specified pair, direction and order size, the available quantity meets the stated minimum and the trade settles within the cost and time limits. Cost includes price impact and fees. A participant who already holds the required assets needs no trade. Model use — Acquiring or selling REP within a stated cost and time budget. Without it — A quote covers 1 REP but the required trade is 100 REP. The remaining size cannot execute before the cutoff. Trade size, cost and delay · Measurement · Lean 4 def «A-REP-LIQUIDITY» (depth depthFloor cost costCap delay delayCap : Nat) : Prop := depthFloor ≤ depth ∧ cost ≤ costCap ∧ delay ≤ delayCap Mechanics: economic roles , escalation , and oracle positions ."
-  },
-  {
-    "fragment": "a-migration",
-    "heading": "A-MIGRATION Selected balances become available for migration by the stated time",
-    "path": "reference/security-model.html",
-    "text": "For each balance in a forecast, the holder or custodian selects the destination among the branches it will use. A balance can be eligible for more than one child. The balance becomes available within the stated delay. The migration call still requires submission and inclusion . Underwriters have a branch-choice cutoff. Share holders need an active destination. Native REP migration has no protocol deadline. Model use — Counting a holder’s balance on the destination branch by a given time. Without it — A custodian skips the branch-choice window. Its customers’ expected backing is missing from that branch. Migration turnout · Behavior · Lean 4 def «A-MIGRATION» {Branch : Type} (selected : Branch → Prop) (destination : Branch) (delay cap : Nat) : Prop := selected destination ∧ delay ≤ cap Mechanics: REP splitting , security pool fork migration , and share migration ."
-  },
-  {
-    "fragment": "a-branch-prices",
-    "heading": "A-BRANCH-PRICES Branch REP prices stay within the modeled ranges",
-    "path": "reference/security-model.html",
-    "text": "At the specified time and trade size, the price of REP on each branch lies between its lower and upper bounds in collateral units. Without independent market evidence, these ranges describe hypothetical scenarios. Inventory, migration and fork haircuts enter the backing calculation separately. Model use — Valuing post-fork backing and REP gains or losses in collateral units. Without it — A child’s REP trades below the forecast range. The same inventory now covers less of the shortfall. Branch valuation · Estimate · Lean 4 def «A-BRANCH-PRICES» (price low high : Nat) : Prop := low ≤ price ∧ price ≤ high Mechanics: security pool fork migration . Rationale: REP backing and open interest ."
-  },
-  {
-    "fragment": "a-bid-demand",
-    "heading": "A-BID-DEMAND Bidders commit collateral at specified terms",
-    "path": "reference/security-model.html",
-    "text": "At each price and time in the forecast, bids backed by distinct funds commit at least the stated amount of collateral. After closing, the actual bid book and clearing rules determine proceeds. A child can activate with no bids once its other activation requirements are met. Model use — Forecasting repair proceeds before bids are final. Without it — No one bids. Any positive demand forecast fails, even though the auction can close. Bid demand · Estimate · Lean 4 def «A-BID-DEMAND» (committed forecastFloor : Nat) : Prop := forecastFloor ≤ committed Mechanics: shared security pool auctions , and repair accounting ."
-  },
-  {
-    "fragment": "a-outside-gains",
-    "heading": "A-OUTSIDE-GAINS External benefits from a false outcome have a defensible upper bound",
-    "path": "reference/security-model.html",
-    "text": "For each coalition and deviation, outside gains relative to honest behavior stay below or equal to the stated cap. These gains include external positions, outside payments and nonfinancial benefits in a common unit. They exclude protocol payouts and loss transfers counted in A-LOSS-RELIEF . Private positions may leave this bound unknown. Model use — The effect of outside gains on the deterrence margin . Without it — An undisclosed outside bet pays more than the modeled cap. The calculated deterrence margin is overstated. Outside gains · Estimate · Lean 4 def «A-OUTSIDE-GAINS» (externalGain externalCap : Int) : Prop := externalGain ≤ externalCap See aggregate coverage ."
-  },
-  {
-    "fragment": "a-loss-relief",
-    "heading": "A-LOSS-RELIEF Losses shifted to outsiders are bounded",
-    "path": "reference/security-model.html",
-    "text": "For the same coalition and deviation, the amount of gross loss absorbed by lenders, clients, hedges or other outsiders is nonnegative and at most the stated cap. Transfers within the coalition cancel. Loss relief here excludes any payment counted under A-OUTSIDE-GAINS . Model use — A deterrence calculation based on losses the coalition personally bears. Without it — A hedge reimburses the entire forfeiture. The coalition bears none of the loss attributed to it. Loss allocation · Estimate · Lean 4 def «A-LOSS-RELIEF» (relief reliefCap : Int) : Prop := 0 ≤ relief ∧ relief ≤ reliefCap See coalition incentives ."
+    "text": "At the prediction deadline, no offered agreement meets every member’s perceived minimum and strictly improves on at least one. Failure example — At the deadline an available offer still benefits both parties beyond their stated requirements. Lean definition of A-BARGAIN"
   },
   {
     "fragment": "economic-models",
-    "heading": "Game-theoretic arguments and optional valuation models",
+    "heading": "Preferences and economic exposure",
     "path": "reference/security-model.html",
-    "text": "These models explain why someone might act. Contract execution does not require participants to maximize profit, agree about a branch or compete for a bid."
+    "text": "These inputs support particular demand, valuation and incentive arguments. Each comparison uses the same information, time horizon and unit of value for all alternatives. Each consequence counts once."
   },
   {
-    "fragment": "outcome-incentives",
-    "heading": "Would a holder challenge a false outcome?",
+    "fragment": "uncertainty",
+    "heading": "Certain and uncertain payments",
     "path": "reference/security-model.html",
-    "text": "A holder can back the answer supported by the evidence, wait or back another answer. Each choice has an expected payoff that depends on the position protected, REP won or lost, execution costs and how other holders respond. A holder can know the answer and still prefer to wait if the deposit is likely to lose. Truthful play is a Nash equilibrium only if no participant can gain by changing their own strategy alone."
+    "text": "On the same wealth range, A-PAR implies A-MONEY. Neither determines how someone compares a guaranteed 5 with an equal chance of 0 or 12. The gamble has a mean of 6, but a participant who compares worst outcomes prefers 5. A-EXPECTATION supplies the extra link for a weighted comparison. Direct bounds on whole plans can supply A-VALUES instead."
+  },
+  {
+    "fragment": "a-population",
+    "heading": "A-POPULATION Potential customers",
+    "path": "reference/security-model.html",
+    "text": "The count of distinct potential customers of each specified type falls within the stated range in each period. Failure example — The forecast requires ten potential buyers, but only two independent buyers control the ten observed accounts. Lean definition of A-POPULATION"
+  },
+  {
+    "fragment": "a-needs",
+    "heading": "A-NEEDS Value of the underlying decision",
+    "path": "reference/security-model.html",
+    "text": "The effects of a correct, wrong or missing answer and the value of outside options fall within the stated ranges. Failure example — The model assigns a positive loss to a wrong answer that cannot affect the customer’s decision or payment. Lean definition of A-NEEDS"
+  },
+  {
+    "fragment": "a-costs",
+    "heading": "A-COSTS Cost of acting",
+    "path": "reference/security-model.html",
+    "text": "Effort, delay, financing, opportunity and failure costs for each plan fall within the stated bounds. Failure example — The model allows 3 units for evidence gathering, but obtaining the records costs 5. Lean definition of A-COSTS"
+  },
+  {
+    "fragment": "a-contracts",
+    "heading": "A-CONTRACTS Outside payments",
+    "path": "reference/security-model.html",
+    "text": "The net amounts each actor can collect under external agreements fall within the stated bounds after defaults and indemnities. Failure example — A provider defaults on an audit reward counted as guaranteed income. Lean definition of A-CONTRACTS"
+  },
+  {
+    "fragment": "a-link",
+    "heading": "A-LINK Reliance on a public record",
+    "path": "reference/security-model.html",
+    "text": "When an outside commitment is required, the actual action follows the agreed rule for the authenticated record, including missing or conflicting answers. Failure example — A payer privately corrects a payment despite a commitment to follow the public answer. Lean definition of A-LINK"
+  },
+  {
+    "fragment": "a-peers",
+    "heading": "A-PEERS Effects of other users",
+    "path": "reference/security-model.html",
+    "text": "The value of integration, switching, incompatible use or using both branches stays within bounds for each relevant combination of peer choices. Failure example — The model assumes a positive integration benefit even when every counterparty uses the other branch. Lean definition of A-PEERS"
+  },
+  {
+    "fragment": "a-values",
+    "heading": "A-VALUES Valuing alternatives",
+    "path": "reference/security-model.html",
+    "text": "For every pair of plans, the independently estimated payoff difference matches the actor’s actual utility difference within the allowed error. Failure example — An unpriced outside position reverses a preference by more than the error allowance. Lean definition of A-VALUES"
+  },
+  {
+    "fragment": "a-perception",
+    "heading": "A-PERCEPTION Errors in judgment",
+    "path": "reference/security-model.html",
+    "text": "The difference between perceived and actual utility gains stays within the specified error for every comparison. Failure example — A participant perceives a loss of 4 as a gain of 1 when the allowed error is 2. Lean definition of A-PERCEPTION"
+  },
+  {
+    "fragment": "a-money",
+    "heading": "A-MONEY Preference for more wealth",
+    "path": "reference/security-model.html",
+    "text": "With all other consequences fixed, the actor strictly prefers more spendable wealth within the supported range. Failure example — A monetary gain does not induce a strict preference. Lean definition of A-MONEY"
+  },
+  {
+    "fragment": "a-par",
+    "heading": "A-PAR Constant value per unit",
+    "path": "reference/security-model.html",
+    "text": "Each additional monetary unit adds one utility unit throughout the supported range and states, holding other consequences fixed. Failure example — The same monetary increment adds less utility at higher wealth. Lean definition of A-PAR"
+  },
+  {
+    "fragment": "a-expectation",
+    "heading": "A-EXPECTATION Choices under uncertainty",
+    "path": "reference/security-model.html",
+    "text": "Differences in plan scores match the probability-weighted differences in utility across states within the stated error. Failure example — With zero allowed error, a participant ranks the sure 5 above the gamble using its worst outcome. Lean definition of A-EXPECTATION"
+  },
+  {
+    "fragment": "a-recovery",
+    "heading": "A-RECOVERY Retained rights after a fork",
+    "path": "reference/security-model.html",
+    "text": "The joint value of retained rights and liabilities after each plan stays within bounds across all sibling branches, descendants and options. Failure example — A model assigns no value to a sibling branch where a retained claim can still be sold. Lean definition of A-RECOVERY"
+  },
+  {
+    "fragment": "a-exposure",
+    "heading": "A-EXPOSURE Combined outside gains and losses",
+    "path": "reference/security-model.html",
+    "text": "Net external gains and losses stay within bounds across simultaneous uses, hedges, recourse and losses shifted to others. Failure example — Two jointly collectible payouts of 5 and 7 exceed a combined cap of 10. Lean definition of A-EXPOSURE"
+  },
+  {
+    "fragment": "a-horizon",
+    "heading": "A-HORIZON Value beyond the forecast",
+    "path": "reference/security-model.html",
+    "text": "Discounted consequences after the valuation period fall within the stated residual range. Failure example — A later liability exceeds the allowance for costs beyond the forecast. Lean definition of A-HORIZON"
+  },
+  {
+    "fragment": "a-continuity",
+    "heading": "A-CONTINUITY Forecasts from past behavior",
+    "path": "reference/security-model.html",
+    "text": "Changes in operator quality, retention, recruitment and new evidence follow the stated range of conditional forecasts. Failure example — All experienced operators leave despite a forecast requiring half to stay. Lean definition of A-CONTINUITY"
+  },
+  {
+    "fragment": "assumptions-oracle",
+    "heading": "Prices and correction",
+    "path": "reference/security-model.html",
+    "text": "A quote describes one trade. A claim about selling an entire portfolio needs evidence that the orders can execute together. A claim about spendable proceeds also needs actual receipts."
+  },
+  {
+    "fragment": "correction-test",
+    "heading": "When can an inaccurate report be corrected?",
+    "path": "reference/security-model.html",
+    "text": "A funded observer needs available resources , an accurate signal, a reason or obligation to act and a timely opportunity for the same proposal. The transaction must also satisfy the feed rules . A quiet round alone establishes none of these conditions."
   },
   {
     "fragment": "incentive-analysis",
-    "heading": "Would an observer pay to correct a report?",
+    "heading": "Would the observer act?",
     "path": "reference/security-model.html",
-    "text": "An observer who can dispute in time faces a choice between acting now and the best feasible alternative, which may be waiting for another observer. Both payoffs depend on the same information and beliefs about other participants’ strategies. For a risk-neutral observer, gain is the expected extra trading proceeds and loss avoided by disputing. The advantage of acting equals this gain minus the additional costs and outside benefits forgone ( A-DISPUTE-COSTS ). Each payoff counts once. A positive difference favors disputing. A tie leaves the choice open. For example, suppose a correction protects 10 units of the observer’s own collateral, submitting costs 3 and there are no other payoffs. If nobody else will act and the dispute will succeed, acting gains 7. If another observer will certainly correct in time, acting still costs 3 and protects no additional collateral. The same observer now prefers to wait. This is the volunteer’s dilemma . If one observer would strictly gain by acting when everyone waits, unanimous waiting is not a Nash equilibrium in that one-round game. This does not identify who will act or guarantee timely correction. A coordinated group can also change several actions together. The coalition calculation covers these joint deviations."
+    "text": "Suppose a successful correction protects 10 units of the observer’s collateral and costs 3. If nobody else acts and there are no other payoffs, acting gains 7. If someone else will certainly correct in time, acting still costs 3 but protects no additional collateral. A forecast based on A-RESPONSE compares the perceived gain over the best alternative with the allowed decision error."
   },
   {
-    "fragment": "a-best-response",
-    "heading": "A-BEST-RESPONSE A participant chooses a best response",
+    "fragment": "eligibility-proof",
+    "heading": "Time until settlement eligibility",
     "path": "reference/security-model.html",
-    "text": "Given the participant’s information and beliefs about others, the chosen action maximizes expected utility among feasible actions. For the two-way comparison below, alternative is the best expected utility among all other choices, measured on the same scale. See MIT’s notes on best responses . Model use — Predicting an action from its private payoff. Without it — A keeper waits even though submitting now has higher expected utility than every feasible alternative. Best response · Behavior · Lean 4 def «A-BEST-RESPONSE» (act alternative : Int) (acts : Prop) : Prop := (acts → alternative ≤ act) ∧ (¬ acts → act ≤ alternative) Mechanics: Collateral Repair Auction lifecycle , oracle gas parameters , and Escalation Game lifecycle ."
+    "text": "Each successful replacement restarts the settlement clock. If A-TRAFFIC gives each replacement a weight of at least one and bounds their total by cap , eligibility occurs within (cap + 1) × settlementTime of the current report. Each replacement must arrive before the preceding period ends. Acceptance still depends on a valid call, funding, freshness and the base-fee cap ."
   },
   {
-    "fragment": "a-dispute-costs",
-    "heading": "A-DISPUTE-COSTS The cost of disputing and the benefit of waiting have upper bounds",
+    "fragment": "a-quote",
+    "heading": "A-QUOTE Executable benchmark",
     "path": "reference/security-model.html",
-    "text": "The observer’s expected extra cost of disputing is at most costCap , including oracle fees, gas, price impact and capital costs. The extra benefit of waiting, including side payments, is at most benefitCap . Both use the same collateral units as the gain. A funded service may still act at a loss. Model use — A lower bound on the observer’s expected advantage from disputing. Without it — A sponsor pays the observer more for silence than the modeled cap allows. A calculation using trading proceeds alone predicts the wrong incentive. Correction payoffs · Estimate · Lean 4 def «A-DISPUTE-COSTS» (cost costCap : Nat) (waitingBenefit benefitCap : Int) : Prop := cost ≤ costCap ∧ waitingBenefit ≤ benefitCap Mechanics: settlement validation scope , economic tradeoffs , and oracle invariants ."
+    "text": "An independent venue offers the specified trade in the given universe, asset, size and direction at the time in question. Failure example — A mark exists but there is no buyer for the lot. Lean definition of A-QUOTE"
   },
   {
-    "fragment": "a-competition",
-    "heading": "A-COMPETITION At least two independent participants compete for the specified trade",
+    "fragment": "a-drift",
+    "heading": "A-DRIFT Price movement",
     "path": "reference/security-model.html",
-    "text": "At least two independently controlled participants compete at the relevant size. A single bidder can fund a full repair if the terms, inventory and eligible demand permit it. Model use — Competition for an order or auction lot. Two bidders alone cannot establish a fair price. Without it — A lone bidder faces no competing bids, even if the auction raises enough collateral. Competitive pricing · Behavior · Lean 4 def «A-COMPETITION» {Actor : Type} (competes : Actor → Prop) (independent : Actor → Actor → Prop) : Prop := ∃ a b, a ≠ b ∧ competes a ∧ competes b ∧ independent a b Mechanics: economic roles , fork coordination , and auction participation ."
+    "text": "Executable values for the same lot at observation and use differ by at most the stated amount. Failure example — A lot quoted at 100 can fetch only 90 at use despite a movement bound of 5. Lean definition of A-DRIFT"
   },
   {
-    "fragment": "a-access-value",
-    "heading": "A-ACCESS-VALUE Access to the lineage has independently estimated value",
+    "fragment": "a-sensor",
+    "heading": "A-SENSOR Measurement error",
     "path": "reference/security-model.html",
-    "text": "Switching branches costs the group at least the stated value of lost services and integrations. Services retained on the other branch contribute no loss. The configured backing multiplier determines neither this value nor the benefits of switching. Model use — Estimating the cost of switching away from a lineage. Without it — A replacement integration preserves all the services a group was expected to lose. Lineage retention · Estimate · Lean 4 def «A-ACCESS-VALUE» (accessLoss lowerBound : Int) : Prop := lowerBound ≤ accessLoss Mechanics: fork security , fork migration , and Statoblast security boundary ."
+    "text": "The correction policy’s external signal stays within the stated error of the benchmark in every covered continuation. Failure example — A shared data error moves the observed price outside the allowed range. Lean definition of A-SENSOR"
   },
   {
-    "fragment": "a-truth-preference",
-    "heading": "A-TRUTH-PREFERENCE A user values a branch they judge truthful",
+    "fragment": "a-alert",
+    "heading": "A-ALERT Reaction to a discrepancy",
     "path": "reference/security-model.html",
-    "text": "Holding all other benefits and costs equal, the modeled user assigns greater value to a branch they judge truthful than to one they judge false. As in the Colored Coins analysis , this judgment belongs to the user. Different users can disagree. A preference alone cannot establish migration, market value or agreement. Model use — Attributing part of a user’s branch valuation to perceived truthfulness. Without it — A user values two otherwise identical branches equally despite judging only one truthful. Branch coordination · Behavior · Lean 4 def «A-TRUTH-PREFERENCE» (truthfulValue falseValue : Int) : Prop := falseValue < truthfulValue Mechanics: branch non-guarantees and security pool fork migration ."
+    "text": "The designated monitor initiates the proposed correction for each discrepancy that meets the specified trigger. Failure example — The monitor detects an error above its trigger and takes no action. Lean definition of A-ALERT"
   },
   {
-    "fragment": "a-rep-valuation",
-    "heading": "A-REP-VALUATION Future REP income and discount rates lie within stated ranges",
+    "fragment": "a-slot",
+    "heading": "A-SLOT Opportunity to correct",
     "path": "reference/security-model.html",
-    "text": "Over the specified horizon, each period’s net fee income attributable to REP and discount rate lie within their respective ranges. Income is in collateral units. The lower rate bound exceeds −10,000 basis points so the discount factor stays positive. Any terminal value is a separate input. A market-cap proxy needs independent evidence relating price and supply to that valuation. Model use — Estimating REP value by discounting expected fee income. Without it — Fee income collapses. A valuation based on the old income stream overstates coverage. REP valuation · Estimate · Lean 4 def «A-REP-VALUATION» (income incomeLow incomeHigh rateBps rateLow rateHigh : Int) : Prop := incomeLow ≤ income ∧ income ≤ incomeHigh ∧ -10000 < rateLow ∧ rateLow ≤ rateBps ∧ rateBps ≤ rateHigh Mechanics: security pool underwriting , liquidation backing , and oracle exposure analysis ."
+    "text": "The same observer and proposal have a possible inclusion time after preparation and before the dispute deadline. Failure example — The first possible block after preparation falls outside the dispute window. Lean definition of A-SLOT"
   },
   {
-    "fragment": "best-response-proof",
-    "heading": "When a dispute is the unique best response · Lean 4",
+    "fragment": "a-transport",
+    "heading": "A-TRANSPORT Delivery of a correction",
     "path": "reference/security-model.html",
-    "text": "Suppose the observer can dispute and the best alternative is worth zero after subtracting its payoff from both options. If the expected incremental gain exceeds both caps added together, A-BEST-RESPONSE rules out choosing the alternative. The conclusion concerns the observer’s choice. Submission and execution still need separate checks. theorem disputeChoice (acts : Prop) (gain benefit benefitCap : Int) (cost costCap : Nat) (bounds : «A-DISPUTE-COSTS» cost costCap benefit benefitCap) (best : «A-BEST-RESPONSE» (gain - cost - benefit) 0 acts) (strict : costCap + benefitCap < gain) : acts := by apply Classical.byContradiction; intro waits; have h := best.2 waits; unfold «A-DISPUTE-COSTS» at bounds; omega"
+    "text": "A launched correction reaches its assigned slot unless a verified earlier replacement preempts it. Failure example — The correction misses its slot and no earlier replacement took effect. Lean definition of A-TRANSPORT"
+  },
+  {
+    "fragment": "a-orders",
+    "heading": "A-ORDERS Simultaneous liquidity",
+    "path": "reference/security-model.html",
+    "text": "Guaranteed bundles of outside orders can execute together, and the model includes every possible fill given size, priority, financing, slippage and competing supply. Failure example — Two guaranteed sales compete for the same buyer, who can fund only one. Lean definition of A-ORDERS"
+  },
+  {
+    "fragment": "a-fill",
+    "heading": "A-FILL Settled trades",
+    "path": "reference/security-model.html",
+    "text": "Committed external trades counted as receipts settle on the agreed terms by their deadlines in the covered histories. Failure example — A promised sale fails to supply funds for the next action. Lean definition of A-FILL"
   },
   {
     "fragment": "deterrence",
-    "heading": "Deriving a deterrence bound",
+    "heading": "When is corruption unprofitable?",
     "path": "reference/security-model.html",
-    "text": "The margin compares a coalition’s expected payoff from a feasible deviation with its payoff from honest behavior over the same period. The model treats the coalition as a single decision maker whose members can share gains and losses. A positive joint gain alone does not establish that every member would participate. Contract rules determine incremental payouts, forfeitures and changes in REP holdings. The same branch prices and migration scenarios apply to both choices. Each gain and loss counts once, including execution costs. Transfers within the coalition cancel. For each scenario, gainMax bounds protocol gains from above and lossMin bounds gross losses from below. Neither the fork threshold nor total REP market value gives the coalition’s loss by itself. The caps on outside gains (A-OUTSIDE-GAINS) and loss relief (A-LOSS-RELIEF) need independent support. Lower bound on the margin = lossMin − gainMax − outsideMax − reliefMax . A positive result in every feasible case makes corruption strictly unprofitable within the model. Predicting how participants respond requires a separate behavioral hypothesis. For example, with a loss floor of 80, protocol gains capped at 50, external gains at 15 and relief at 10, the margin is 5. Raising the relief cap to 15 leaves zero and the strict test fails."
-  },
-  {
-    "fragment": "deterrence-proof",
-    "heading": "Conditional deterrence theorem · Lean 4",
-    "path": "reference/security-model.html",
-    "text": "Given A-OUTSIDE-GAINS and A-LOSS-RELIEF , the theorem derives a lower bound for one case without assuming it is positive. Its second conclusion shows when the bound rules out profit. Determining feasible cases, deriving protocol bounds and establishing a positive margin across them remain open obligations. theorem deterrenceFromBounds (gain loss outside relief gainMax lossMin outsideMax reliefMax : Int) (g : gain ≤ gainMax) (l : lossMin ≤ loss) (a : «A-OUTSIDE-GAINS» outside outsideMax) (b : «A-LOSS-RELIEF» relief reliefMax) : let bound := lossMin - gainMax - outsideMax - reliefMax; bound ≤ loss - relief - gain - outside ∧ (0 < bound → gain + outside < loss - relief) := by unfold «A-OUTSIDE-GAINS» at a; unfold «A-LOSS-RELIEF» at b; dsimp; omega"
+    "text": "Compare the coalition’s honest plan with each feasible joint deviation over the same period. Count a shared cost once, even if several markets benefit. Two collectible gains of 5 and 7 exceed one shared cost of 10. Either market considered alone would hide the gain. A lower bound on the loss from deviating equals the minimum gross loss minus the maximum protocol gain, outside gain and loss relief. Retained rights and outside exposures must cover all branches and simultaneous positions without double counting. Transfers within the coalition cancel when comparing total money. A strictly positive bound for every feasible deviation rules out a monetary profit under those bounds. A positive joint gain alone cannot establish that members agree, can transfer the proceeds or will act. A truthful equilibrium can coexist with an incorrect one."
   },
   {
     "fragment": "excluded-guarantees",
     "heading": "Guarantees deliberately not made",
     "path": "reference/security-model.html",
-    "text": "These outcomes remain possible without contradicting the security model. EG01. Zoltar creates valid branches but does not enforce that the fork question is relevant to a user, establish the objectively truthful branch, obtain user consent to a fork, or force users to coordinate on one branch. EG02. A Collateral Repair Auction may raise less than its repair target; the child then activates with migrated collateral plus accepted auction collateral. EG03. Shared security pools bound ordinary commitment growth by the accepted report’s exposure limit and require a separate funded proof for additional growth. Settlement does not prove external price correctness. EG04. Shared security pools keep concurrent reports’ funding separate, credited to each report’s sponsor, but cannot guarantee that any particular disputed report settles within a bounded time. A participant with enough capital can keep correcting one candidate without blocking other independently funded candidates. EG05. The immutable protocol has no administrator who can pause, upgrade, roll back, or rescue an unsafe deployment after launch. EG06. Reporter escrow is separate from saleable auction inventory. A losing escalation claim pays its committed depositor nothing, and reporting claims remain subject to the game and fork rules; segregation does not guarantee a successful report or a particular REP value."
+    "text": "These outcomes remain possible without contradicting the security model. EG01. Zoltar creates valid branches but does not enforce that the fork question is relevant to a user, establish the objectively truthful branch, obtain user consent to a fork, or force users to coordinate on one branch. EG02. A Collateral Repair Auction may raise less than its repair target. The child then activates with migrated collateral plus accepted auction collateral. EG03. Shared security pools bound ordinary commitment growth by the accepted report’s exposure limit and require a separate funded proof for additional growth. Settlement does not prove external price correctness. EG04. Shared security pools keep concurrent reports’ funding separate, credited to each report’s sponsor, but cannot guarantee that any particular disputed report settles within a bounded time. A participant with enough capital can keep correcting one candidate without blocking other independently funded candidates. EG05. The immutable protocol has no administrator who can pause, upgrade, roll back, or rescue an unsafe deployment after launch. EG06. Reporter escrow is separate from saleable auction inventory. A losing escalation claim pays its committed depositor nothing, and reporting claims remain subject to the game and fork rules. Segregation does not guarantee a successful report or a particular REP value."
   },
   {
     "fragment": "",
@@ -2356,7 +2476,7 @@ window.statoblastDocsSearch = [
     "fragment": "assumptions",
     "heading": "Assumptions",
     "path": "reference/trading/security-model.html",
-    "text": "These claims cover the matching Statoblast release and its configured SecurityPoolFactory , question ledger, ShareToken , question forker and universe state. Pair registration authenticates the ledger within that factory. All pools rely on ERC-20 transfer requirements (A-EXACT-TRANSFERS) . Only router paths that wrap ETH or unwrap WETH rely on conversion at parity. LP permits rely on signature security (A-CRYPTOGRAPHY) ."
+    "text": "These claims cover the matching Statoblast release and its configured SecurityPoolFactory , question ledger, ShareToken , question forker and universe state. Pair registration authenticates the ledger within that factory. All pools rely on ERC-20 transfer requirements . Only router paths that wrap ETH or unwrap WETH rely on conversion at parity. LP permits rely on valid signature authorization (A-AUTHORITY) ."
   },
   {
     "fragment": "known-risks",

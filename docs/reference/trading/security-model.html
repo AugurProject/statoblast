@@ -32,8 +32,8 @@
 				<h2>Assumptions</h2>
 				<p>These claims cover the matching Statoblast release and its configured <code>SecurityPoolFactory</code>, question ledger, <code>ShareToken</code>, <a href="../glossary.html#question-forker">question forker</a> and universe state. Pair registration authenticates the ledger within that factory.</p>
 				<ul>
-					<li>All pools rely on <a href="../security-model.html#a-exact-transfers">ERC-20 transfer requirements (A-EXACT-TRANSFERS)</a>. Only router paths that wrap ETH or unwrap WETH rely on conversion at parity.</li>
-					<li>LP permits rely on <a href="../security-model.html#a-cryptography">signature security (A-CRYPTOGRAPHY)</a>.</li>
+					<li>All pools rely on <a href="../security-model.html#assets">ERC-20 transfer requirements</a>. Only router paths that wrap ETH or unwrap WETH rely on conversion at parity.</li>
+					<li>LP permits rely on <a href="../security-model.html#a-authority">valid signature authorization (A-AUTHORITY)</a>.</li>
 				</ul>
 			</section>
 			<section id="known-risks">

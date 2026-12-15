@@ -207,16 +207,25 @@ test('documentation search resolves assumption and invariant identifiers to thei
 		await finishSearchLoad()
 		const input = document.querySelector<HTMLInputElement>('.docs-search-input')
 		if (input === null) throw new Error('Search input is missing')
-		for (const [identifier, page, heading] of [
-			['I-ONE-FORK', 'invariants', 'One fork per universe'],
-			['I-MIN-INPUT', 'trading/invariants', 'Least sufficient input'],
-			['A-FUNDED-OBSERVER', 'security-model', 'A corrector detects the error and has uncommitted funds'],
+		const entries: unknown = Reflect.get(shell.window, 'statoblastDocsSearch')
+		if (!Array.isArray(entries)) throw new Error('Documentation search entries are missing')
+		for (const [identifier, page] of [
+			['I-ONE-FORK', 'invariants'],
+			['I-MIN-INPUT', 'trading/invariants'],
+			['A-RESOURCES', 'security-model'],
 		] as const) {
+			const fragment = identifier.toLowerCase()
+			const path = `reference/${page}.html`
+			const entry = entries.find(item => Reflect.get(item, 'path') === path && Reflect.get(item, 'fragment') === fragment)
+			if (entry === undefined) throw new Error(`Missing search entry for ${identifier}`)
+			const heading: unknown = Reflect.get(entry, 'heading')
+			if (typeof heading !== 'string') throw new Error(`Missing search heading for ${identifier}`)
+			expect(heading).toStartWith(`${identifier} `)
 			input.value = identifier
 			input.dispatchEvent(new Event('input'))
 			const result = document.querySelector<HTMLAnchorElement>('.docs-search-results a')
-			expect(result?.href).toBe(`http://localhost/docs/reference/${page}.html#${identifier.toLowerCase()}`)
-			expect(result?.querySelector('.docs-search-result-snippet')?.textContent).toStartWith(`${identifier} ${heading} — `)
+			expect(result?.href).toBe(`http://localhost/docs/${path}#${fragment}`)
+			expect(result?.querySelector('.docs-search-result-snippet')?.textContent).toStartWith(`${heading} — `)
 		}
 	} finally {
 		shell.cleanup()
