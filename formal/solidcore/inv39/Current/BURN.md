@@ -35,7 +35,7 @@ python3 -B formal/solidcore/inv39/Current/replay_burn.py "$MODELS" "$SOLIDCORE"
 
 `MODELS` contains the namespace-normalized current solc 0.8.39 outputs from
 pinned main `4e35331bccf864d51559617cd82986ab517b20bc`. The entrypoint requires
-SolidCore revision `e35dfa436c3855f16a9ed15d251ec5c640dd4399` and authenticates
+SolidCore revision `b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95` and authenticates
 two generated input files before staging any proof:
 
 | Input | SHA-256 |

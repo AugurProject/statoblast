@@ -7,7 +7,7 @@ lean=$(realpath "$(command -v "${LEAN:-lean}")")
 solc=$(realpath "$(command -v "${SOLC_035:-solc-0.8.35}")")
 sc=$(realpath "${SOLIDCORE:?Set SOLIDCORE to the built pinned checkout}")
 [[ $("$lean" --version) == 'Lean (version 4.36.0,'* ]]
-[[ $(git -C "$sc" rev-parse HEAD) == e35dfa436c3855f16a9ed15d251ec5c640dd4399 ]]
+[[ $(git -C "$sc" rev-parse HEAD) == b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95 ]]
 
 scratch=$(realpath "${TMPDIR:-/tmp}")
 case "$scratch/" in

@@ -15,7 +15,7 @@ prefix=$("${LEAN:-lean}" --print-prefix)
 lean="$prefix/bin/lean"
 export PATH="$prefix/bin:$PATH"
 [[ $("$lean" --githash) == 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9 ]]
-[[ $(git -C "$sc" rev-parse HEAD) == e35dfa436c3855f16a9ed15d251ec5c640dd4399 ]]
+[[ $(git -C "$sc" rev-parse HEAD) == b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95 ]]
 unset LEAN_PATH LEAN_SRC_PATH
 core_path=$(cd "$sc" && "$prefix/bin/lake" env printenv LEAN_PATH)
 build=$(mktemp -d)

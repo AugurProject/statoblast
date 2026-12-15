@@ -142,7 +142,7 @@ question.
 
 ## Validation results
 
-With Lean 4.36.0, SolidCore `e35dfa436c3855f16a9ed15d251ec5c640dd4399` and
+With Lean 4.36.0, SolidCore `b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95` and
 solc 0.8.39, the replay with `--evm` on the main source bytes passed: four source
 hashes, two selector signatures, the scalar storage layout, the axiom allowlist,
 and all 20 Anvil fixture cases with 40 public calls.

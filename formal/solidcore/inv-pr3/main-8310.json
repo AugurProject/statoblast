@@ -20,7 +20,7 @@
 		"status": "partial",
 		"source": "solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol",
 		"replay": "formal/solidcore/inv-pr3/replay_8310.py",
-		"toolchain": "solc 0.8.39+commit.ce47f2c8, Lean 4.36.0, SolidCore e35dfa436c3855f16a9ed15d251ec5c640dd4399",
+		"toolchain": "solc 0.8.39+commit.ce47f2c8, Lean 4.36.0, SolidCore b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95",
 		"historicalBoundary": "OraclePriceMath.maximumPriorityFee requires protocolFee + reporterFee < uncertainty on both revisions. The old zero-uncertainty clone examples cannot arise from successful construction. Their kernel traces describe supplied worlds only. At positive uncertainty price 1 fails before any REP overflow.",
 		"historicalReplay": "830 registered generated replay roots on 4e35331bcc, including nine in Inv48Success. Under the historical selector, table links and immutable field metadata, publicTraces derives a retained return of 8 and a retained rollback with no execution assumptions. The two executable examples separately check the return and panic 17. The theorem leaves the rollback payload existential. Both public request proofs derive the named scalar slot from the checked return signature. CreateFrame shows that constructor argument evaluation leaves the runtime unchanged and a successful CREATE preserves locals. The REP rounding endpoints no longer assume post-getter addresses. Identifying the three addresses and proving a stronger constructor payload remain separate from this operand result.",
 		"historicalClauses": {

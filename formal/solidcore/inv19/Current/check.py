@@ -225,7 +225,7 @@ def lean_check(lean):
     require(run([lean, '--version'], text=True).startswith('Lean (version 4.36.0,'), 'Expected Lean 4.36.0')
     with tempfile.TemporaryDirectory(prefix='inv19-current-') as directory:
         work = Path(directory)
-        sc = Path(os.environ.get('SOLIDCORE', '/workspace/.t3/worktrees/solidity-lean/solc-039'))
+        sc = Path(os.environ.get('SOLIDCORE', '/workspace/.t3/worktrees/solidity-lean/main'))
         lean_path = [str(work), str(sc / '.lake/build/lib/lean'),
                      *map(str, sorted(sc.glob('.lake/packages/*/.lake/build/lib/lean')))]
         env = dict(os.environ, LEAN_PATH=os.pathsep.join(lean_path))

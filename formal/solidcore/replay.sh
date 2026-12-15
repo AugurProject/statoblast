@@ -30,7 +30,7 @@ HELP
 if [[ ${1:-} == --help ]]; then usage; exit 0; fi
 if [[ $# != 1 ]]; then usage >&2; exit 2; fi
 
-base=e35dfa436c3855f16a9ed15d251ec5c640dd4399
+base=b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(git -C "$here" rev-parse --show-toplevel)
 mkdir -p "$1"

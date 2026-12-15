@@ -30,7 +30,7 @@ else
   echo 'Use solc 0.8.39 for main or 0.8.35 for the historical snapshot' >&2
   exit 1
 fi
-test "$(git -C "$sc" rev-parse HEAD)" = e35dfa436c3855f16a9ed15d251ec5c640dd4399
+test "$(git -C "$sc" rev-parse HEAD)" = b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95
 (
   cd "$sc"
   sha256sum --check "$here/solidcore.sha256"

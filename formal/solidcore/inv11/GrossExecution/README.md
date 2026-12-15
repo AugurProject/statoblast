@@ -54,7 +54,7 @@ and Forge 1.5.1 on PATH. The checkout needs the proof baseline Git object. Lake 
 work=$(mktemp -d)
 core="$work/solidity-lean"
 git clone --no-checkout https://github.com/DarkFlorist/solidity-lean.git "$core"
-git -C "$core" checkout --detach e35dfa436c3855f16a9ed15d251ec5c640dd4399
+git -C "$core" checkout --detach b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95
 (cd "$core" && lake build SolidCore.Solidity.Checked SolidCore.Solidity.Interpreter Mathlib.Data.BitVec Mathlib.Tactic.Ring)
 python3 -B formal/solidcore/inv11/GrossExecution/replay.py \
   --lean "$(command -v lean)" --solc "$(command -v solc)" --solidcore "$core"

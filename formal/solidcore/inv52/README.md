@@ -44,7 +44,7 @@ SOLC=/path/to/solc-0.8.39 \
 bash formal/solidcore/inv52/replay.sh
 ```
 
-Use a previously built SolidCore checkout at `e35dfa436c3855f16a9ed15d251ec5c640dd4399` from DarkFlorist/solidity-lean. The replay verifies the Solidity digest, baseline byte identity, SolidCore source and importer digests, and Lake dependency revisions. It reuses the supplied checked `.olean` imports as build inputs. It generates and compiles only the INV-52 modules under a fresh directory in `${TMPDIR:-/tmp}`. The Lean proof audit allows only `propext`, `Classical.choice` and `Quot.sound`. Prior invariant proof replay is deferred.
+Use a previously built SolidCore checkout at `b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95` from DarkFlorist/solidity-lean. The replay verifies the Solidity digest, baseline byte identity, SolidCore source and importer digests, and Lake dependency revisions. It reuses the supplied checked `.olean` imports as build inputs. It generates and compiles only the INV-52 modules under a fresh directory in `${TMPDIR:-/tmp}`. The Lean proof audit allows only `propext`, `Classical.choice` and `Quot.sound`. Prior invariant proof replay is deferred.
 
 The focused Anvil check can be rerun using the repository dependencies and Anvil.
 

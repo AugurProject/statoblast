@@ -1,6 +1,6 @@
 # UNI-03/08 current accounting suffix
 
-The source baseline remains `4e35331bcc`, native solc `0.8.39+commit.ce47f2c8`, SolidCore `e35dfa436c3855f16a9ed15d251ec5c640dd4399` and Lean 4.36.0.
+The source baseline remains `4e35331bcc`, native solc `0.8.39+commit.ce47f2c8`, SolidCore `b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95` and Lean 4.36.0.
 
 `Uni03.source` binds the final five statements of the actual generated `forkUniverse` body, immediately after `_burnRep`. `Uni03.accountingSuffix` executes that exact list, including its event, from one initial runtime. Its premises are bounded supply and universe ID, threshold no greater than supply, a bounded immutable burn divisor at least five, actual storage/event layouts, an ABI-sized sender, and the initial local/immutable readbacks. It derives every intermediate assignment, declaration, checked arithmetic result, storage resolution and event encoding. It does not assume per-step execution readiness.
 

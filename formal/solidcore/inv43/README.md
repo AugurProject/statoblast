@@ -30,7 +30,7 @@ bash /path/to/inv43/replay.sh
   recorded pragma and the 0.8.39 analysis flag. A shallow checkout works with
   the same input bytes. Every generator reads the same verified source copy.
 - `SC` is a clean tracked checkout of DarkFlorist/solidity-lean at
-  `e35dfa436c3855f16a9ed15d251ec5c640dd4399`. Prepare the
+  `b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95`. Prepare the
   dependency artifacts with `lake build +SolidCore.Solidity.Checked:olean +EvmYul.SharedStateOps:olean`.
   The load proof uses the pinned EvmYul EXTCODECOPY implementation directly. The runner verifies the Lean tree, importer inputs and
   Lake manifest by digest and checks each Lake package's HEAD against the manifest.

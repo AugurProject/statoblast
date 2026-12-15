@@ -53,6 +53,6 @@ python3 formal/solidcore/prove_inv32.py "$MODELS" "$SOLIDCORE" --with-index
 ```
 
 Here `$MODELS` contains the checked main models from `check_contracts.py`, including
-`InspectableCommitmentIndex`, and `$SOLIDCORE` is the pinned e35dfa4 checkout. This
+`InspectableCommitmentIndex`, and `$SOLIDCORE` is the pinned b0bdbfa checkout. This
 adds the source-interpreter refinement; the source/Lean/Anvil replay above still
 checks the current production bindings and compiled arithmetic.

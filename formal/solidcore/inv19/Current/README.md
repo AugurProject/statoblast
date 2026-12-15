@@ -71,7 +71,7 @@ SOLC_039=/path/to/solc-0.8.39 python3 -B formal/solidcore/inv19/Current/test_che
 python3 -B formal/solidcore/inv19/Current/test_compiled.py /path/to/solc-0.8.39 /path/to/anvil /path/to/cast
 ```
 
-`SOLIDCORE` must point to a built DarkFlorist/solidity-lean checkout at `e35dfa4`, for the
+`SOLIDCORE` must point to a built DarkFlorist/solidity-lean checkout at `b0bdbfa`, for the
 `Interpreter` import. `test_compiled.py` deploys `ProceedsHarness.sol`. The harness is a
 test-only fork authority, pool, capital ledger and price feed around a real clone of main's
 auction. It checks six closes on Anvil.

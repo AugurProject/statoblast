@@ -35,7 +35,7 @@ verify_source() {
 }
 verify_source solidity/contracts/statoblast/CreationCodeStorage.sol generated/CreationCodeStorage.sol \
   ae7b39cc431cc819446236ba59196f39c91cd57528f6fa45d19e21e69cdd2abd
-test "$(git -C "$SC" rev-parse HEAD)" = e35dfa436c3855f16a9ed15d251ec5c640dd4399
+test "$(git -C "$SC" rev-parse HEAD)" = b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95
 git -C "$SC" diff --quiet HEAD --
 (
   cd "$SC"

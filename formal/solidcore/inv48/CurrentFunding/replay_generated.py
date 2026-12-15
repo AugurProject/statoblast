@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 
 MODEL_SHA256 = 'd3f6cd63e54fa66bcd9826f0a74016536138833fa566a0b97dae236aa8aa2763'
-CORE_REVISION = 'e35dfa436c3855f16a9ed15d251ec5c640dd4399'
+CORE_REVISION = 'b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95'
 ROOTS = {
     'Inv48MainSourceBoundary': {
         'helper_operands', 'transfer_operands', 'plain_external', 'operations_external',

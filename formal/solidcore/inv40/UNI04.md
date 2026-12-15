@@ -30,7 +30,7 @@ raw-value adapter fixtures do not establish calldata decoder behavior.
 
 The source baseline remains main `4e35331bcc`, native solc
 `0.8.39+commit.ce47f2c8`, SolidCore
-`e35dfa436c3855f16a9ed15d251ec5c640dd4399` and Lean 4.36.0.
+`b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95` and Lean 4.36.0.
 The existing [current source checker](Current/bind_source.py) pins the 19-file
 coordinator/utility import closure, including `Zoltar.sol` and `UniverseIds.sol`.
 The generated model is produced by `check_contracts.py` from those current

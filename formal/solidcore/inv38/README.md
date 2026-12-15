@@ -254,7 +254,7 @@ lift. No calldata-decoder, EVM bytecode or gas theorem is claimed.
 ## Source correspondence and replay
 
 The baseline remains main `4e35331bcc`, native solc `0.8.39+commit.ce47f2c8`,
-SolidCore `e35dfa436c3855f16a9ed15d251ec5c640dd4399` and Lean 4.36.0.
+SolidCore `b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95` and Lean 4.36.0.
 [Current/check.py](Current/check.py) compiles the canonical main profile, checks
 89 import-closure inputs (83 raw source pins plus vendor aliases), and verifies
 43 inherited function/modifier bodies and their 19 storage writes. Only

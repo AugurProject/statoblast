@@ -180,7 +180,7 @@ Use Linux Lean and Lake 4.36.0 and native solc 0.8.35
 work=$(mktemp -d)
 core="$work/core"
 git clone --no-checkout https://github.com/DarkFlorist/solidity-lean.git "$core"
-git -C "$core" checkout --detach e35dfa436c3855f16a9ed15d251ec5c640dd4399
+git -C "$core" checkout --detach b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95
 (cd "$core" && lake build SolidCore.Solidity.Checked SolidCore.Solidity.Interpreter)
 python3 -IB formal/solidcore/inv12/CommittedAllocation/replay.py \
   --lean "$(command -v lean)" --solc "$(command -v solc)" --solidcore "$core"

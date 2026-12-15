@@ -22,7 +22,7 @@ The sequence theorems compare query results. Positive updates can allocate diffe
 
 ## Replay
 
-Use Bash, Git, GNU sha256sum and Lean 4.36.0. Set `SC` to a checkout of [DarkFlorist/solidity-lean](https://github.com/DarkFlorist/solidity-lean) at revision `e35dfa436c3855f16a9ed15d251ec5c640dd4399`. Build the required module by running `lake build +SolidCore.Solidity.Checked:olean` in the SolidCore checkout with the same toolchain.
+Use Bash, Git, GNU sha256sum and Lean 4.36.0. Set `SC` to a checkout of [DarkFlorist/solidity-lean](https://github.com/DarkFlorist/solidity-lean) at revision `b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95`. Build the required module by running `lake build +SolidCore.Solidity.Checked:olean` in the SolidCore checkout with the same toolchain.
 
 ```sh
 SC=/path/to/solidcore LEAN=/path/to/lean-4.36.0/bin/lean bash formal/solidcore/inv42/check.sh

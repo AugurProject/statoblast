@@ -195,4 +195,4 @@ The proof is imported by `Uni02PublicProved`, hence by the existing
 unit test requires that dependency. Source/compiler/frontend pins are unchanged:
 main `4e35331bccf864d51559617cd82986ab517b20bc`, solc
 `0.8.39+commit.ce47f2c8`, SolidCore
-`e35dfa436c3855f16a9ed15d251ec5c640dd4399`, Lean 4.36.0.
+`b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95`, Lean 4.36.0.

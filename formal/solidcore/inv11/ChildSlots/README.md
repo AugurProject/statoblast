@@ -109,7 +109,7 @@ rounded down. The pair agrees with the published INV-11 allocation.
 Use Python 3.9+, Lean 4.36.0, native solc 0.8.35, Chromium and the built
 SolidCore checkout with its Lake dependencies. The paths can point to
 any installation. Use SolidCore commit
-`e35dfa436c3855f16a9ed15d251ec5c640dd4399` with its pinned EVMYul dependency.
+`b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95` with its pinned EVMYul dependency.
 
 ```sh
 python3 -IB formal/solidcore/inv11/ChildSlots/replay.py \

@@ -25,8 +25,8 @@ PERMIT_HISTORY_ENTRY = 'Rep039PermitHistoryProved'
 CANCELLATION_HISTORY_ENTRY = 'Rep039CancellationHistoryProved'
 SIGNED_HISTORY_ENTRY = 'Rep039SignedHistoryProved'
 OWNER_ENTRY = 'Rep039OwnerProved'
-SOLIDCORE_REVISION = 'e35dfa436c3855f16a9ed15d251ec5c640dd4399'
-# Namespace-normalized outputs from pinned main 4e35331bcc, solc0.8.39 and Core e35dfa436c.
+SOLIDCORE_REVISION = 'b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95'
+# Namespace-normalized outputs from pinned main 4e35331bcc, solc0.8.39 and Core b0bdbfa7e1.
 MODEL_INPUTS = {
     'Inv39Generated': ('contracts/ReputationToken.sol/ReputationToken.lean',
                        '4701ef0d29bed67abdadb0715d12306a90fb672bbec7bde538c0595c4b818a7b'),

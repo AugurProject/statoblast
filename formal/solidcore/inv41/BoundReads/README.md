@@ -70,7 +70,7 @@ compiler or bytecode refinement, and gas bounds are outside its scope.
 
 Use Bash, Python 3, GNU coreutils, Lean and Lake 4.36.0 on PATH, and native
 solc 0.8.35. Set `SC` to an absolute path to the shared SolidCore checkout
-from [DarkFlorist/solidity-lean](https://github.com/DarkFlorist/solidity-lean) at `e35dfa436c3855f16a9ed15d251ec5c640dd4399`. Build the two shared imports from
+from [DarkFlorist/solidity-lean](https://github.com/DarkFlorist/solidity-lean) at `b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95`. Build the two shared imports from
 that checkout with:
 
 ```bash

@@ -9,7 +9,7 @@ lean=${LEAN:-lean}
 solc=${SOLC_039:-solc-0.8.39}
 [[ $("$lean" --version) == 'Lean (version 4.36.0,'* ]]
 [[ $("$solc" --version) == *'Version: 0.8.39+commit.ce47f2c8.'* ]]
-test "$(git -C "$sc" rev-parse HEAD)" = e35dfa436c3855f16a9ed15d251ec5c640dd4399
+test "$(git -C "$sc" rev-parse HEAD)" = b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95
 solidcore_digest=$(
   cd "$sc"
   find SolidCore -type f -name '*.lean' -print0 |

@@ -65,7 +65,7 @@ All twenty earlier single-call fixtures remain unchanged.
 ## Replay and remaining correspondence
 
 Use the same two exact generated model hashes, pinned main `4e35331bcc`,
-SolidCore `e35dfa436c3855f16a9ed15d251ec5c640dd4399`, Lean 4.36.0 and locked
+SolidCore `b0bdbfa7e1fb70efd0de9fdc55f1550695b63a95`, Lean 4.36.0 and locked
 front end documented in [BURN.md](BURN.md):
 
 ```sh
