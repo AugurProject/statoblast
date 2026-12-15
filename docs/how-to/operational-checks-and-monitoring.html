@@ -4,7 +4,7 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="description" content="Check observable conditions before acting, monitor deadlines and stop when evidence is missing or a limit is exceeded." />
-		<title>Monitor security assumptions · Augur documentation</title>
+		<title>Operational checks and monitoring · Augur documentation</title>
 		<link rel="stylesheet" href="../assets/css/shared-docs.css" />
 		<link rel="stylesheet" href="../assets/css/docsShell.css" />
 	</head>
@@ -13,26 +13,26 @@
 			<article>
 				<header>
 					<p class="kicker">How-to guide</p>
-					<h1>Monitor security assumptions</h1>
-					<p>Before submitting a transaction, check the conditions you can observe and decide when to stop. These checks cover only part of the <a href="../reference/security-model.html">security model</a>. Public data cannot establish private incentives, hidden positions or cryptographic security.</p>
+					<h1>Operational checks and monitoring</h1>
+					<p>This guide helps operators interpret contract state, track deadlines and decide when to stop. The <a href="../reference/security-model.html">security model</a> explains which claims depend on those conditions. Public data cannot establish private incentives, hidden positions or cryptographic security.</p>
 				</header>
 				<section id="how-to-use">
 					<h2>Choose the checks for your action</h2>
 					<ol>
-						<li>Find the relevant operations in the <a href="#assumption-monitoring">table below</a>. The identifiers point to the assumptions each check informs.</li>
-						<li>Record the lineage, ledger, block number and hash for the decision. Use one block for current state. For A07, record the pre-fork parent and repair-time child snapshots separately. Compare values in one collateral unit.</li>
+						<li>Find the relevant operations in the <a href="#operational-checks">table below</a>. The identifiers refer to related entries in the security model.</li>
+						<li>Record the <a href="../reference/glossary.html#lineage">lineage</a>, <a href="../reference/glossary.html#question-ledger">question ledger</a>, block number and hash for the decision. Use one block for current state. For A07, record the pre-fork parent and repair-time child snapshots separately. Compare values in one collateral unit.</li>
 						<li>Label each result observed, estimated or unknown. If a read fails or the block hash changes, retry the complete snapshot while time permits. Use canonical block-hash reads where supported and recheck the hash for number-only reads. Discard a stale simulation. If evidence is still missing, apply the row’s response.</li>
 						<li>Repeat the reads on the row's cadence until the action's last deadline has passed.</li>
 					</ol>
 					<p>Most on-chain reads are also indexed by augurScan under <code>/operations/…</code> (see the <a href="https://github.com/AugurProject/statoblast/blob/main/augurScan/README.md">augurScan README</a>). The liquidator and OpenOracle arbitrager bots in <code>bots/</code> show live security pool, vault, and report state in their dashboards.</p>
 				</section>
-				<section id="assumption-monitoring">
+				<section id="operational-checks">
 					<h2>Operational checks and stop conditions</h2>
 
 					<table>
 						<thead>
 							<tr>
-								<th>Operation and related assumptions</th>
+								<th>Operation and related model entries</th>
 								<th>What to read</th>
 								<th>Review cadence</th>
 								<th>Response when the boundary is weak or unknown</th>

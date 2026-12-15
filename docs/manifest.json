@@ -164,12 +164,12 @@
 			"keywords": ["release", "launch", "checklist", "genesis REP", "manifest"]
 		},
 		{
-			"path": "how-to/monitor-security-assumptions.html",
-			"title": "Monitor security assumptions",
-			"summary": "Check the assumptions behind an action: what to read, how often, and how to respond when one is weak.",
+			"path": "how-to/operational-checks-and-monitoring.html",
+			"title": "Operational checks and monitoring",
+			"summary": "Read contract state, track deadlines and decide when to pause an operation.",
 			"section": "how-to",
 			"topic": "Operations",
-			"keywords": ["monitoring", "assumptions", "operators", "signals"]
+			"keywords": ["monitoring", "operations", "operators", "signals"]
 		},
 		{
 			"path": "reference/operator-guardrails.html",
