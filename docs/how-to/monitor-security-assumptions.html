@@ -119,7 +119,7 @@
 								<td>Raise transaction fees where rational, use independent submission paths, and disclose missed-deadline or stranded-transition risk</td>
 							</tr>
 							<tr id="check-correction">
-								<td>REP/collateral price correction — A06, A16, A17, A19</td>
+								<td>REP/collateral price correction — A06, A16, A17, A19. For incentives, add A18</td>
 								<td>
 									<ul>
 										<li>Read <code>PriceRequested</code> events from the shared feed returned by <code>SecurityPool.priceFeed(universeId)</code>, including a prepared branch with no question ledger yet, starting at feed deployment. For each report ID, read the feed’s <code>reportOutcome(reportId)</code>. For a requested ID, 1 means accepted, 2 means rejected, and 0 needs follow-up.</li>
@@ -127,11 +127,17 @@
 										<li>For your corrector (the account disputing the report), check the network, universe, token approvals and position limit. Deduct concurrent commitments from available REP, collateral and gas funds. Confirm execution is enabled. For a needed correction, track the actual submission and canonical receipt before the deadline.</li>
 										<li>Creation-time floor: security pool <code>minimumReportCollateral</code> and the selected collateral token’s units and current ETH value</li>
 										<li>Set the maximum tolerable loss in collateral units. Compare the report with an independent executable quote for the same pair, size and direction.</li>
-										<li>For errors above that limit, compare available correction gains with oracle fees, gas for approvals, dispute and recovery, price impact and capital costs. Convert costs to the same unit. This estimate cannot establish another participant’s incentives.</li>
+										<li>For errors above that limit, compare available correction gains with oracle fees, gas for approvals, dispute and recovery, price impact and capital costs. Convert costs to the same unit. Include outside benefits from waiting. If their upper bound is unknown, leave the incentive claim open.</li>
 									</ul>
 								</td>
 								<td>Continuously while a report is pending or a cached price can authorize operations</td>
 								<td>Defer new exposure if funding, quotes or net gains are insufficient or unknown. A higher report floor requires a new pool.</td>
+							</tr>
+							<tr id="check-renewal">
+								<td>Settlement eligibility for one candidate — <a href="../reference/security-model.html#assumption-a32">A32</a></td>
+								<td>Read <code>reportTimestamp</code> and <code>settlementTime</code> from <code>storedGame(reportId)</code>. Add them for the current eligibility time. Each successful dispute resets the timestamp. Record your independent basis for bounding further disputes. The count so far cannot establish that bound.</td>
+								<td>At each replacement and before relying on a deadline</td>
+								<td>Without a bound, leave the deadline unknown. Before relying on the price, check actual settlement, feed acceptance, the fee cap and freshness.</td>
 							</tr>
 							<tr id="check-drift">
 								<td>Price movement after reporting — A31</td>
@@ -146,13 +152,14 @@
 								<td>Defer if movement exceeds its bound, losses exceed the budget or either check is unknown. Seek a newer accepted price and repeat the checks.</td>
 							</tr>
 							<tr id="check-assets">
-								<td>Token behavior and recipient compatibility — A21, A22</td>
+								<td>Token behavior — A21. Check the <a href="../reference/operator-guardrails.html#recipient-checks">recipient</a> separately.</td>
 								<td>
 									<ul>
 										<li>Read <code>collateralToken()</code> on the pool. Check the token address, implementation and decimals against the intended asset and <a href="../reference/security-model.html#assumption-a21">A21</a>. Simulate approvals and transfers, including to the burn address. Verify exact balance changes and check the implementation for hooks, fees and rebases.</li>
 										<li>Sepolia genesis REP code: keccak-256 of <code>eth_getCode</code> against <code>reputationToken</code> in <code>EXPECTED_SEPOLIA_DEPLOYMENT_RUNTIME_CODE_HASHES</code> (<code>ui/zoltarShared/ts/protocol/deployment.ts</code>)</li>
 										<li>For mainnet genesis REP, compare the code hash with an independently verified reference for the selected Yes or No release.</li>
 										<li>Before the first genesis fork, monitor the external token’s gross <code>getTotalTheoreticalSupply()</code> separately from Zoltar’s net <code>getUniverseTheoreticalSupplyAttoRep(0)</code>. Compare the gross value with the <a href="../reference/contracts/zoltar.html#read-surface">pre-fork supply bounds</a>. For Sepolia, also compare it with <code>shared/zoltar/ts/deployment/sepoliaRepAllocations.ts</code></li>
+										<li>For OpenOracle deposits via Permit2, verify the external deployment and compare the authorized transfer and actual receipt with the credited amount.</li>
 										<li>Only for native conversions, simulate wrapping or unwrapping at parity. For those Trading router paths, confirm the collateral matches the configured WETH. Exercise the recipient’s ETH or ERC-1155 callback when the path requires it.</li>
 									</ul>
 								</td>
@@ -160,7 +167,7 @@
 								<td>Reject the deployment or incompatible recipient; do not rely on redirected recovery</td>
 							</tr>
 							<tr id="check-deployment">
-								<td>Deployments, clients, data and keys — A23, A24, A28</td>
+								<td><a href="../reference/operator-guardrails.html#client-checks">Operator checks</a> for deployments, clients and keys</td>
 								<td>
 									<ul>
 										<li>Select the intended chain and Yes or No genesis release. Compare its manifest and wiring with the selected deployment. Check manifest freshness with <code>bun run check:mainnet-deployment:current</code>.</li>
@@ -176,11 +183,11 @@
 								<td>Stop signing or operating, reject an unverifiable deployment, revoke compromised authority where possible, and re-establish canonical state from independent sources</td>
 							</tr>
 							<tr id="check-question">
-								<td>Question selection — A15</td>
+								<td>Question interpretation — A15</td>
 								<td>
 									<ul>
 										<li>Read the immutable title, description, dates and outcome labels from <code>QuestionCreated</code>. Compare the full terms with the intended question, or recompute its ID with <code>getQuestionId</code>.</li>
-										<li>Evidence plan and security pool relevance: off-chain review</li>
+										<li>Identify the evidence source. Check whether the terms assign exactly one outcome to the same evidence, including when Invalid applies. Assess relevance to your pool separately.</li>
 									</ul>
 								</td>
 								<td>Before security pool selection</td>

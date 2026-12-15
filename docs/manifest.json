@@ -142,7 +142,7 @@
 		{
 			"path": "reference/security-model.html",
 			"title": "Statoblast security model",
-			"summary": "Normative participant, market, deployment, client, and cryptographic assumptions.",
+			"summary": "Conditions for protocol guarantees, economic scenarios and optional forecasts.",
 			"section": "reference",
 			"topic": "Safety",
 			"keywords": ["assumptions", "security", "threats", "guarantees"]

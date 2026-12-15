@@ -11,7 +11,7 @@
 		<main>
 			<header>
 				<h1>Statoblast and Zoltar invariants</h1>
-				<p>Each entry identifies a property, where it must hold, and the strongest evidence for its enforcement. See the <a href="./security-model.html">Statoblast security model</a> for assumptions A01–A28.</p>
+				<p>Each entry identifies a property, where it must hold, and the strongest evidence for its enforcement. See the <a href="./security-model.html">Statoblast security model</a> for the conditions each claim requires.</p>
 				<figure class="diagram diagram-wide" id="fig-invariant-layers">
 					<div class="plot-chart" data-plot-chart="fig-invariant-layers" data-plot-width="920" data-plot-height="786" role="img" aria-label="Protocol invariant layers"><span class="plot-chart-fallback">Four connected layers run from local authority guards through cross-contract conservation and lifecycle liveness to economic security. A failure in an earlier layer invalidates the safety claims built above it.</span></div>
 					<p class="diagram-caption"><span class="figure-label">Invariant Dependency</span>Correct callers are necessary but insufficient. Their actions must conserve assets, every mandatory state transition must remain reachable, and the named participation and inclusion assumptions must hold where the protocol deliberately relies on economic incentives.</p>
@@ -808,9 +808,9 @@
 									</dd>
 								</div>
 								<div>
-									<dt>Related assumption</dt>
+									<dt>Related operator check</dt>
 									<dd>
-										<a href="./security-model.html#assumption-a15"><code>A15</code> intended question selection</a>
+										<a href="./operator-guardrails.html#client-checks">Intended question selection</a>
 									</dd>
 								</div>
 							</dl>
