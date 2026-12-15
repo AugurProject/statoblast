@@ -116,7 +116,7 @@ export async function executionReadQuorum(
 		const quotes = await quoteVenue(readClient, config, pool, { sellAmount: game.currentAmount2, buyAmount: repWithFees, replacementAmount1: newAmount1 }, blockNumber)
 		const buy = quotes.replacement !== undefined && deriveTokenToSwap(game, newAmount1, quotes.replacement) === game.token2
 		const executable = executableVenueQuotes(quotes, buy ? 'buy-rep' : 'sell-rep')
-		if (executable === undefined) throw new Error(`Selected venue quote failed: ${quotes.failure ?? 'missing quote'}`)
+		if (executable === undefined) throw new Error(`Selected venue quote failed: ${quotes.failure ?? 'missing quote'}`, { cause: quotes.failureCause })
 		const reference = pool.venue === 'uniswap-v3' ? pool : pool.reference
 		if (reference === undefined) throw new Error('Missing V3 TWAP reference for replacement')
 		const [block, stateHash, v3State, nonce, eth, token1, token, allowance1, allowance2, internalAllowance1, internalAllowance2] = await Promise.all([

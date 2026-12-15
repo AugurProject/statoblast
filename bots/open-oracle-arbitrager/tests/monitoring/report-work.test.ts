@@ -21,3 +21,14 @@ test('#1447: old settlement backlog is bounded and cannot starve current dispute
 	}
 	expect(seen.size).toBe(1001)
 })
+
+test('authenticated live reports stay visible through successive full discovery pages', () => {
+	let cursor: ReportWorkCursor | undefined
+	const live = { reportId: 1n, urgent: true, authenticated: true }
+	for (let poll = 0; poll < 4; poll++) {
+		const candidates = Array.from({ length: 128 }, (_, index) => ({ reportId: BigInt(2 + poll * 128 + index), urgent: true, authenticated: false }))
+		const work = scheduleReportWork([live, ...candidates], cursor)
+		expect(work.reports).toEqual([live, ...candidates])
+		cursor = work.cursor
+	}
+})
