@@ -109,7 +109,7 @@
 					>
 					<p class="equation-note">Amounts use raw collateral units, including accessors with legacy <code>AttoEth</code> names. The escalation halt remains the larger of one hundredth of aggregate exposure, rounded up, and the configured fraction of initial collateral funding.</p>
 				</div>
-				<p>The creator must size this floor to satisfy <a href="./security-model.html#assumption-a18">A18: independent, gas-economic correction</a> throughout the security pool’s use, including at low exposure. This is a system assumption, not an onchain gas-cost guarantee. No collateral/ETH feed is queried, and a higher floor requires a new security pool.</p>
+				<p>Evaluate the floor at low and zero exposure as well as under load. Use the <a href="./security-model.html#correction-test">correction payoff calculation</a> with the independent participant and cost inputs from <a href="./security-model.html#assumption-a18">A18</a>. The feed does not query a collateral/ETH price or guarantee profitability. A higher floor requires a new security pool.</p>
 
 				<p>The feed requires <code>requestedInitialAttoWeth</code> to meet <code>minimumToken1ReportAttoEthForPrice(proposedRepPerEthPrice)</code> at inclusion. It uses the signed collateral amount as OpenOracle's <code>currentAmount1</code> and derives <code>amount2 = ⌈currentAmount1 × proposedRepPerEthPrice / 1e18⌉</code>.</p>
 

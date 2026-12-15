@@ -56,7 +56,7 @@
 									<ul>
 										<li>Fork start: Zoltar <code>getForkTime(universeId)</code></li>
 										<li>Check native REP migration, each underwriter’s branch-choice deadline and each share holder’s ability to call migration into the active branch. Track the branches actually supported in <code>/operations/forks</code>.</li>
-										<li>Compare child and pre-fork parent REP inventories at their respective prices in the same collateral unit. Check the <a href="../reference/security-model.html#assumption-a07">A07 threshold</a> and record how much child REP is available for sale.</li>
+										<li>Record inventories after the applicable haircuts and compare independent REP prices with the <a href="../reference/security-model.html#assumption-a07">A07 ranges</a>. Calculate <a href="../reference/security-model.html#eq-fork-value-preservation">backing value</a> separately and record saleable child REP. Use the auction preview to assess actual repair.</li>
 									</ul>
 								</td>
 								<td>At the fork and through migration and repair</td>
@@ -138,12 +138,12 @@
 								<td>
 									<ul>
 										<li>Record the final report time, eligibility time, execution time, epoch and expiry. Check the actual observation the action uses. See <a href="../reference/open-oracle.html#integration-terms">price validity</a>.</li>
-										<li>Compare independent executable quotes at reporting and execution for the same size and direction. Estimate initial loss and additional loss from movement in the same collateral units. Include cumulative use of shared capacity.</li>
+										<li>Compare independent executable quotes at reporting and execution for the same size and direction. Check absolute movement against the A31 price bound. Compute initial loss and additional loss from movement in the same collateral units. Include cumulative use of shared capacity.</li>
 										<li>Compare their sum with the preselected loss budget. Stress the remaining usable window, including inclusion delay. Missing quotes leave the assessment unknown.</li>
 									</ul>
 								</td>
 								<td>Before each price-sensitive action and while an accepted observation can still authorize operations</td>
-								<td>Defer the action if the budget is exceeded or unknown. Seek a newer accepted price and repeat the check.</td>
+								<td>Defer if movement exceeds its bound, losses exceed the budget or either check is unknown. Seek a newer accepted price and repeat the checks.</td>
 							</tr>
 							<tr id="check-assets">
 								<td>Token behavior and recipient compatibility — A21, A22</td>
