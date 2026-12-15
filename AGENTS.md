@@ -166,6 +166,12 @@ Automated formatters and linters enforce only part of this policy. Review the re
 - Prefer functions, plain data, pure transformations, and composition over classes.
 - Do not use Solidity custom errors. Use understandable revert strings.
 
+### Solidity inheritance
+
+- Keep logic that shares state and invariants together in clearly labeled sections. Prefer composition or internal libraries with explicit inputs when a calculation or data structure can be reviewed independently.
+- Use implementation inheritance when it removes meaningful duplication, preserves a required shared storage layout, or isolates a standard implementation. Avoid adding an abstract contract solely to group functions, shorten a file, or satisfy a source-size limit.
+- Judge an extraction by how much code an auditor must read to verify an invariant. Keep the relevant state, authorization checks, and mutations easy to trace.
+
 ## Documentation
 
 - Documentation under `docs/` uses HTML as its canonical source format.
