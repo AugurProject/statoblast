@@ -33,6 +33,8 @@
 				<ul>
 					<li>The configured Statoblast <code>SecurityPoolFactory</code>, question ledger, <code>ShareToken</code>, <a href="../glossary.html#question-forker">question forker</a>, question data, and universe state are canonical and behave as implemented in the matching core release. Pair registration authenticates the ledger within that factory. Verify the intended network and Yes or No genesis deployment under <a href="../security-model.html#assumption-a23">A23</a>.</li>
 					<li>Wallets and RPC endpoints accurately report account, chain, balances, approvals, and receipts, as described in <a href="../security-model.html#assumption-a24">A24</a>.</li>
+					<li>Collateral transfers and WETH redemption follow <a href="../security-model.html#assumption-a21">A21</a>. Recipients can accept the required tokens, ETH and callbacks under <a href="../security-model.html#assumption-a22">A22</a>.</li>
+					<li>LP permits rely on <a href="../security-model.html#assumption-a27">A27 signature security</a>. Owners retain control of keys, approvals and delegated authority under <a href="../security-model.html#assumption-a28">A28</a>.</li>
 				</ul>
 			</section>
 			<section id="known-risks">
