@@ -161,6 +161,12 @@ CI and local validation share the component registry in `tooling/repo/projects.t
 - `bun run coverage` runs every canonically discovered TypeScript test, reports weighted coverage for UI, shared, and tooling source, counts statically identified executable lines and functions in unloaded source as zero-hit coverage, and checks product TypeScript from the `origin/main` merge base through committed, staged, unstaged, and untracked task changes. Set `COVERAGE_BASE_REF` or pass `--base-ref` to the reporter to use another comparison ref. Use `bun run coverage:full` to enforce the same policy with the slower Solidity bytecode trace phase.
 - `bun run lint:fix` and `bun run knip:fix` apply automatic lint and dead-code fixes.
 
+### Compare Solidity revisions
+
+Run `bun run audit:diff --base origin/main` after setup to compare that exact commit with the working tree, including untracked Solidity files. Add `--head HEAD` to compare committed sources only, or pass any two commit references. Use `--json` for machine-readable output. Differences exit successfully. Invalid revisions and compilation errors fail the command.
+
+Both sides use this checkout’s pinned compiler profiles in memory. The report lists added and removed contracts separately and compares matching source paths and contract names for ABI, events, storage, direct bases, immutable ranges, creation and runtime bytecode, and byte sizes. Function and modifier bodies are compared as source text after line-ending normalization, so formatting and comments count. A unique unmatched signature and identical body suggest a move. Review changed declarations and tests before concluding that behavior is equivalent.
+
 ### Economic invariant gate
 
 Run `bun run test:launch-invariants` for the six properties below. The [executable inventory](./tooling/testing/launch-invariants.mts) maps each property to its test files. The [protocol catalog](./docs/reference/invariants.html) and [Trading catalog](./docs/reference/trading/invariants.html) explain the underlying rules.

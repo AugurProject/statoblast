@@ -166,7 +166,7 @@ function isObjectRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null
 }
 
-function normalizeSoliditySourceLineEndings(source: string): string {
+export function normalizeSoliditySourceLineEndings(source: string): string {
 	return source.replace(/\r\n?/g, '\n')
 }
 
@@ -370,16 +370,16 @@ export function createOpenOracleCompilerSources(sourceFiles: Map<string, string>
 	return openOracleSources
 }
 
-function compileSourceMap(label: string, compiler: SolcCompiler, sources: Map<string, string>, settings: Record<string, unknown>) {
+function compileSourceMap(label: string, compiler: SolcCompiler, sources: Map<string, string>, settings: Record<string, unknown>, quiet: boolean) {
 	const input = {
 		language: 'Solidity',
 		sources: buildSourceObject(sources),
 		settings,
 	}
 
-	console.time(`${label} compilation`)
+	if (!quiet) console.time(`${label} compilation`)
 	const output = compiler.compile(JSON.stringify(input))
-	console.timeEnd(`${label} compilation`)
+	if (!quiet) console.timeEnd(`${label} compilation`)
 
 	const result = CompileResult.parse(JSON.parse(output))
 	const diagnostics = Array.isArray(result.errors) ? result.errors : []
@@ -534,13 +534,31 @@ function mergeSettlementBookResult(baseResult: funtypes.Static<typeof CompileRes
 	})
 }
 
+export function compileContractSources(sources: Map<string, string>, { includeAst = false } = {}) {
+	const openOracleCompiler = loadOpenOracleCompiler()
+	const mainSources = createMainCompilerSources(sources)
+	const settings = sources.has(OPEN_ORACLE_LOCAL_PATH)
+		? {
+				...mainCompilerSettings,
+				outputSelection: Object.fromEntries([...mainSources.keys()].filter(sourcePath => !isTemporaryCompilerSourcePath(sourcePath) && !isReplacedLocalOracleSourcePath(sourcePath)).map(sourcePath => [sourcePath, mainCompilerSettings.outputSelection['*']])),
+			}
+		: mainCompilerSettings
+	// The audit report needs source spans for all local declarations, including
+	// abstract bases. Leave the published artifact selection unchanged.
+	const mainSettings = includeAst ? { ...settings, outputSelection: { ...settings.outputSelection, '*': { ...settings.outputSelection['*'], '': ['ast'] } } } : settings
+	const mainCompiler = selectMainCompiler(solc)
+	if (!includeAst && mainCompiler !== solc) console.log(`Using native solc from ${NATIVE_SOLC_PATH_VARIABLE}.`)
+	const mainResult = compileSourceMap('main contracts', mainCompiler, mainSources, mainSettings, includeAst)
+	const oracleMergedResult = sources.has(OPEN_ORACLE_LOCAL_PATH) ? CompileResult.parse(mergeCompileResults(mainResult, compileSourceMap('OpenOracle', openOracleCompiler, createOpenOracleCompilerSources(sources), openOracleCompilerSettings, includeAst), openOracleCompiler)) : mainResult
+
+	return sources.has(settlementBookSourcePath) ? mergeSettlementBookResult(oracleMergedResult, compileSourceMap('settlement book', mainCompiler, createSettlementBookCompilerSources(sources), mainCompilerSettings, includeAst)) : oracleMergedResult
+}
+
 const compileContracts = async () => {
 	console.log('Computing contract hash...')
 
 	const sources = await loadContractSources(selectedProject)
-
-	const openOracleCompiler = loadOpenOracleCompiler()
-	const currentContractHash = await computeContractHash(sources, openOracleCompiler)
+	const currentContractHash = await computeContractHash(sources, loadOpenOracleCompiler())
 	const cache = await loadHashCache()
 	let needsRecompilation = !(cache.hash === currentContractHash && (await exists(ARTIFACTS_JSON)))
 
@@ -558,19 +576,7 @@ const compileContracts = async () => {
 
 	if (needsRecompilation) {
 		console.log('Changes detected or first run. Compiling Solidity contracts...')
-		const mainSources = createMainCompilerSources(sources)
-		const mainSettings = sources.has(OPEN_ORACLE_LOCAL_PATH)
-			? {
-					...mainCompilerSettings,
-					outputSelection: Object.fromEntries([...mainSources.keys()].filter(sourcePath => !isTemporaryCompilerSourcePath(sourcePath) && !isReplacedLocalOracleSourcePath(sourcePath)).map(sourcePath => [sourcePath, mainCompilerSettings.outputSelection['*']])),
-				}
-			: mainCompilerSettings
-		const mainCompiler = selectMainCompiler(solc)
-		if (mainCompiler !== solc) console.log(`Using native solc from ${NATIVE_SOLC_PATH_VARIABLE}.`)
-		const mainResult = compileSourceMap('main contracts', mainCompiler, mainSources, mainSettings)
-		const oracleMergedResult = sources.has(OPEN_ORACLE_LOCAL_PATH) ? CompileResult.parse(mergeCompileResults(mainResult, compileSourceMap('OpenOracle', openOracleCompiler, createOpenOracleCompilerSources(sources), openOracleCompilerSettings), openOracleCompiler)) : mainResult
-
-		const mergedResult = sources.has(settlementBookSourcePath) ? mergeSettlementBookResult(oracleMergedResult, compileSourceMap('settlement book', mainCompiler, createSettlementBookCompilerSources(sources), mainCompilerSettings)) : oracleMergedResult
+		const mergedResult = compileContractSources(sources)
 
 		if (!(await exists(ARTIFACTS_DIR))) await fs.mkdir(ARTIFACTS_DIR, { recursive: true })
 		await fs.writeFile(ARTIFACTS_JSON, JSON.stringify(mergedResult))
@@ -586,11 +592,7 @@ const compileContracts = async () => {
 
 if (import.meta.main) {
 	compileContracts().catch((error: unknown) => {
-		if (error instanceof CompilationError) {
-			console.error(error.toString())
-		} else {
-			console.error(error)
-		}
+		console.error(error instanceof CompilationError ? error.toString() : error)
 		process.exit(1)
 	})
 }
