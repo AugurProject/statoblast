@@ -8,6 +8,10 @@ import { poolForPair, poolLifecycleOpen, protocolQuestionDeadline } from './pool
 import { cappedTradingSpend, MAXIMUM_TRADING_SPEND, maximumAfterSlippage, minimumAfterSlippage, quoteExactInput, quoteExactOutput } from './pricing.ts'
 import { continuationShareApproval, shareApproval, shareApprovalCleanup } from './share-approvals.ts'
 
+const swapEvent = twoWayConstantProductPairAbi.find(item => item.type === 'event' && item.name === 'Swap')
+if (swapEvent === undefined) throw new Error('Pair ABI is missing the Swap event')
+export const PAIR_SWAP_SIGNATURE = `Swap(${swapEvent.inputs.map(input => input.type).join(',')})`
+
 type SwapMode = 'exact-input' | 'exact-output'
 
 const swapMethod = (mode: SwapMode) => (mode === 'exact-input' ? 'swapExactInput' : 'swapExactOutput')
@@ -38,7 +42,7 @@ function buildSwapPlan(snapshot: EcosystemSnapshot, options: PlanningOptions, pa
 		encodeStep({
 			abi: twoWayConstantProductPairAbi,
 			args: [yesForNo, principal, bound, snapshot.wallet.address, BigInt(deadline)],
-			evidence: [eventEvidence(pair.address, 'Swap(address,address,bool,bool,uint256,uint256,uint256,uint256,uint256)')],
+			evidence: [eventEvidence(pair.address, PAIR_SWAP_SIGNATURE)],
 			functionName: method,
 			id: method,
 			label: `Swap ${mode}`,
