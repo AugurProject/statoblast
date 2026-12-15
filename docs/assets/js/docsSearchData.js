@@ -1006,13 +1006,115 @@ window.statoblastDocsSearch = [
     "fragment": "",
     "heading": "",
     "path": "reference/security-model.html",
-    "text": "Statoblast and Zoltar enforce accounting, authorization, and lifecycle rules onchain. Their economic safety and practical liveness still depend on the external conditions specific to each claim. Each assumption states an external condition for a specific claim. Contract state supplies balances, parameters and deadlines. The invariant catalog covers properties enforced by the contracts. Claims to evaluate Foundations Transaction progress Outcome resolution Oracle Forecasts and bounds Game theory Deterrence bound Guarantees deliberately not made"
+    "text": "Seven assumptions support an ordinary market in the model. Five more cover an application choosing a fork answer. One more covers simultaneous recovery in two auctions. Each guarantee also depends on the calculations and scope below. Ordinary market Fork selection Simultaneous recovery Why thirteen? Wider protocol dependencies Claims to evaluate Foundations Transaction progress Outcome resolution Oracle Forecasts and bounds Game theory Deterrence bound Guarantees deliberately not made"
+  },
+  {
+    "fragment": "ordinary-market",
+    "heading": "Ordinary purchase, resolution and payment",
+    "path": "reference/security-model.html",
+    "text": "The model starts with an admitted purchase already included onchain. It covers two funded public reporting turns and one positive claim by the original buyer, with no transfer of shares or intervening fork. The guarantee is that the purchase succeeds, the answer matches an independent reference, the buyer receives the net payout and the price estimate meets the stated tolerance for one trade. Calculated conditions. The quantity, fee, wallet balance, allowance and capacity after other commitments must permit the purchase. The net claim must fit the deposited principal. The absolute difference between the estimate and the benchmark must be within tolerance. For the specified strategies and payoffs, every pure subgame-perfect equilibrium must yield the reference answer. This means checking every deterministic strategy profile in which neither player can improve by deviating at any stage, including after moves that the profile would never produce. Predicting actual play also requires evidence that the game and this equilibrium concept describe the participants."
+  },
+  {
+    "fragment": "a-execution",
+    "heading": "A-EXECUTION The exercise runs as modeled",
+    "path": "reference/security-model.html",
+    "text": "At inclusion, the actual result of exercising the claim matches the result computed for that state. Without it — A valid exercise records a failure even though the modeled call succeeds. Lean 4 definition def «A-EXECUTION» {R : Type} (included : Option Nat) (actual modeled : Nat → R) : Prop := ∀ t, included = some t → actual t = modeled t"
+  },
+  {
+    "fragment": "a-arrival",
+    "heading": "A-ARRIVAL The exercise reaches the chain in time",
+    "path": "reference/security-model.html",
+    "text": "The specified exercise appears on the canonical chain between the first and last eligible times, inclusive. Inclusion says nothing about the return value. Without it — The buyer sends the exercise but it never appears onchain. Lean 4 definition def «A-ARRIVAL» (included : Option Nat) (first last : Nat) : Prop := ∃ t, included = some t ∧ first ≤ t ∧ t ≤ last"
+  },
+  {
+    "fragment": "a-delta",
+    "heading": "A-DELTA Reported balance changes match actual changes",
+    "path": "reference/security-model.html",
+    "text": "For the principal, any nonzero fee and the payout, the observed debit and credit equal the actual changes on each side of the transfer. Without it — Eleven units arrive but the balance check sees ten and rejects the purchase. Lean 4 definition def «A-DELTA» (debit credit seenDebit seenCredit : Int) : Prop := debit = seenDebit ∧ credit = seenCredit"
+  },
+  {
+    "fragment": "a-delivery",
+    "heading": "A-DELIVERY The token moves the requested amount",
+    "path": "reference/security-model.html",
+    "text": "Each funded transfer of principal, nonzero fees or payout succeeds and debits and credits exactly the requested number of raw ERC-20 units. Without it — A paused token correctly reports no movement and the buyer receives nothing. Lean 4 definition def «A-DELIVERY» (ok : Bool) (debit credit : Int) (amount : Nat) : Prop := ok = true ∧ debit = amount ∧ credit = amount"
+  },
+  {
+    "fragment": "a-buffer",
+    "heading": "A-BUFFER Spare backing absorbs outside losses",
+    "path": "reference/security-model.html",
+    "text": "Spare backing plus the signed change in backing outside the ledger through exercise is nonnegative. This permits losses up to the available surplus. Without it — One unit disappears from a fully committed balance, leaving the full claim underfunded. Lean 4 definition def «A-BUFFER» (spare : Nat) (externalChange : Int) : Prop := 0 ≤ (spare : Int) + externalChange"
+  },
+  {
+    "fragment": "a-receiver",
+    "heading": "A-RECEIVER The buyer accepts the batch mint",
+    "path": "reference/security-model.html",
+    "text": "If the buyer has code, its ERC-1155 callback returns the batch acceptance selector for this purchase. A single-token migration uses a different callback. Without it — The buyer rejects the batch and the mint rolls back. Lean 4 definition def «A-RECEIVER» (hasCode acceptsBatch : Bool) : Prop := hasCode = true → acceptsBatch = true"
+  },
+  {
+    "fragment": "a-quote",
+    "heading": "A-QUOTE The benchmark trade is available",
+    "path": "reference/security-model.html",
+    "text": "An independent venue offers the benchmark amount at the time of use for the specified size and direction. Without it — The estimate agrees with a displayed price but no one offers the trade at that size. Lean 4 definition def «A-QUOTE» {Order : Type} (venue : Order → Nat → Option Nat) (lot : Order) (used amount : Nat) : Prop := venue lot used = some amount"
+  },
+  {
+    "fragment": "fork-selection",
+    "heading": "Voluntary fork selection",
+    "path": "reference/security-model.html",
+    "text": "One application processes a finalized snapshot and chooses between two answers. It can always choose the opposite of its signal. It cannot abstain or use both branches. The guarantee is a choice matching the independent answer by the deadline. Calculated condition. Following the signal earns a specified service premium. The guarantee holds across all allowed payoffs and choices exactly when premium > B + ε . At equality the opposite choice can be within ε of the best payoff. The model supplies no evidence that any application earns such a premium."
+  },
+  {
+    "fragment": "a-decode",
+    "heading": "A-DECODE The signal identifies the answer",
+    "path": "reference/security-model.html",
+    "text": "The application’s interpretation of the signal agrees with the independent reference for this snapshot. Without it — An application follows a misread signal and selects the wrong answer. Lean 4 definition def «A-DECODE» (signal reference : Bool) : Prop := signal = reference"
+  },
+  {
+    "fragment": "a-access",
+    "heading": "A-ACCESS Following the signal is feasible",
+    "path": "reference/security-model.html",
+    "text": "The application can implement the indicated choice in time. Without it — Only the opposite branch is available. Lean 4 definition def «A-ACCESS» (feasible : Bool → Prop) (signal : Bool) : Prop := feasible signal"
+  },
+  {
+    "fragment": "a-values",
+    "heading": "A-VALUES Other incentives have a bounded effect",
+    "path": "reference/security-model.html",
+    "text": "Excluding the premium, the opposite choice’s payoff minus the signal-following payoff is at most B. The bound includes costs, other positions and outside benefits in the same utility units. Without it — An outside benefit of two units outweighs a premium of one. Lean 4 definition def «A-VALUES» (side : Bool → Int) (signal : Bool) (B : Int) : Prop := side (!signal) - side signal ≤ B"
+  },
+  {
+    "fragment": "a-response",
+    "heading": "A-RESPONSE The choice is within ε of the best payoff",
+    "path": "reference/security-model.html",
+    "text": "The chosen action is feasible. No feasible alternative improves total utility, including the premium, by more than ε. Without it — The application ignores a better available choice even when the gain exceeds ε. Lean 4 definition def «A-RESPONSE» (feasible : Bool → Prop) (utility : Bool → Int) (ε : Nat) (chosen : Bool) : Prop := feasible chosen ∧ ∀ a, feasible a → utility a ≤ utility chosen + ε"
+  },
+  {
+    "fragment": "a-run",
+    "heading": "A-RUN The application processes the snapshot in time",
+    "path": "reference/security-model.html",
+    "text": "Processing occurs no later than the application’s deadline. This condition is independent of which answer it chooses. Without it — The application has the right signal but misses the deadline. Lean 4 definition def «A-RUN» (processed : Nat → Prop) (due : Nat) : Prop := ∃ t, t ≤ due ∧ processed t"
+  },
+  {
+    "fragment": "joint-recovery",
+    "heading": "Simultaneous recovery",
+    "path": "reference/security-model.html",
+    "text": "Two identical, eligible auctions close together. Two bidders have equal budgets and additive payoffs across auctions. Each can submit one order per auction. Every attempt locks one unit, even if later rejected. The guarantee requires a pure Nash equilibrium to exist and both auctions to fill in every such equilibrium. A separate account must also be able to pay its ordered obligations."
+  },
+  {
+    "fragment": "a-resources",
+    "heading": "A-RESOURCES Funding is available when obligations overlap",
+    "path": "reference/security-model.html",
+    "text": "For each account, asset and time, spendable funds cover the sum of simultaneous commitments. Refunds count only once released. Without it — With one unit each, the bidders can split the auctions. Neither can improve by changing its plan alone, yet each auction fills only half its target. Lean 4 definition def «A-RESOURCES» (free : Nat) (due : List Nat) : Prop := due.sum ≤ free Calculated requirements. In this example each bidder needs two units. For the separate account, start with zero required after the last payment and work backwards. At each step the required balance is amount due + max(0, next required balance − receipts after payment) . A later receipt cannot fund an earlier debit. Auction rules behind the two-unit result Each sale seeks two units of collateral against four units of inventory. Bidders can pass or request two or four units of inventory per unit of collateral. The second bidder’s request for four is excluded if the first bidder participates. Lower requests fill first, with ties going to the first bidder. The sale fills the largest quantity affordable at the last accepted request, paying that rate to all winners. Each winner values each inventory unit at one and pays one collateral unit. With two units per bidder, both can enter both auctions. The only equilibrium has both requesting two in each sale. With one unit each, each can instead request four in a different sale and earn three. This example does not predict recovery in arbitrary repair auctions ."
+  },
+  {
+    "fragment": "minimum-scope",
+    "heading": "Why thirteen?",
+    "path": "reference/security-model.html",
+    "text": "The comparison covers all subsets of fifteen candidate conditions for these three guarantees. Removing any one condition from the set of thirteen leaves a case where the other twelve hold and a guarantee fails. The only substitute in this comparison is for A-ARRIVAL . A submission by a specified cutoff and guaranteed inclusion of that same timely submission by the deadline together suffice. A later submission can still arrive on time, so this fourteen-condition alternative is stronger. The count groups repeated uses of one condition and treats the calculations above separately. The cases fix canonical observations, identities, authorizations, admissible snapshots and available strategies. They need not all arise in one reachable history. A minimum for the full protocol and equivalence between Lean and Solidity remain unproved."
   },
   {
     "fragment": "orientation",
-    "heading": "Security-model orientation",
+    "heading": "Wider protocol dependencies",
     "path": "reference/security-model.html",
-    "text": "The assets and state at stake are REP , ERC-20 settlement collateral , outcome shares , vault backing, Escalation Game deposits, child-universe accounting, and the integrity of event-derived state. Boundary Examples Protocol components in scope Zoltar, question ledgers , share tokens, shared price feeds , question forkers , their configured delegates and the integrated OpenOracle implementation. External dependencies External token behavior, Ethereum execution and finality, market data and participant actions. Untrusted actors Traders, vault owners, liquidators, disputers, bidders, settlers, keepers, and indexers. Failure outcomes Reverted calls, delayed transitions, underfunded child repair, stale prices, or incorrect external data."
+    "text": "The remaining entries cover other operations, forecasts and stronger guarantees. They are alternatives or extensions for particular claims. For example, A-EXACT-TRANSFERS also covers burning and wrapping on paths that use them. The invariant catalog records what contracts enforce. The assets and state at stake are REP , ERC-20 settlement collateral , outcome shares , vault backing, Escalation Game deposits, child-universe accounting, and the integrity of event-derived state. Boundary Examples Protocol components in scope Zoltar , question ledgers , share tokens, shared price feeds , question forkers , their configured delegates and the integrated OpenOracle implementation. External dependencies External token behavior, Ethereum execution and finality, market data and participant actions. Untrusted actors Traders, vault owners, liquidators, disputers, bidders, settlers, keepers, and indexers. Failure outcomes Reverted calls, delayed transitions, underfunded child repair, stale prices, or incorrect external data."
   },
   {
     "fragment": "orientation",
