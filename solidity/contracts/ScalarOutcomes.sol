@@ -27,9 +27,7 @@ library ScalarOutcomes {
 		// Ticks closer together than one 18-decimal unit can floor to the same
 		// displayed value. Name every such inexact tick by its index so distinct
 		// answers never share a label; exact values are already unique.
-		if (diffU < numTicks && mulmod(diffU, payout, numTicks) != 0) {
-			label = string.concat(label, ' (tick ', DecimalStrings.toString(payout), ' of ', DecimalStrings.toString(numTicks), ')');
-		}
+		if (diffU < numTicks && mulmod(diffU, payout, numTicks) != 0) label = string.concat(label, ' (tick ', DecimalStrings.toString(payout), ' of ', DecimalStrings.toString(numTicks), ')');
 		return label;
 	}
 

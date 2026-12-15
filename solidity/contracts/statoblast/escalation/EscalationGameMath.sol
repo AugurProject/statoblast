@@ -2,13 +2,7 @@
 pragma solidity 0.8.39;
 
 import { Math } from '../openOracle/openzeppelin/contracts/utils/math/Math.sol';
-import {
-	EXCESS_REWARD_WINDOW_DIVISOR,
-	LN2_SCALED,
-	MAX_ATANH_ITERATIONS,
-	MAX_EXP_ITERATIONS,
-	SCALE
-} from './EscalationGameTypes.sol';
+import { EXCESS_REWARD_WINDOW_DIVISOR, LN2_SCALED, MAX_ATANH_ITERATIONS, MAX_EXP_ITERATIONS, SCALE } from './EscalationGameTypes.sol';
 import { BinaryOutcomes } from '../libraries/BinaryOutcomes.sol';
 import { Constants } from '../../Constants.sol';
 
@@ -49,9 +43,7 @@ library EscalationGameMath {
 		// The caller requires the amount offered to meet the start bond, so a capped amount fills the
 		// outcome. The tie trim below may then leave a start-bond report one attoREP under the bond.
 		uint256 maximumOtherBalanceAttoRep = _maxOtherOutcomeBalance(outcomeIndex, balancesAttoRep);
-		if (
-			newBalanceAttoRep == maximumOtherBalanceAttoRep && maximumOtherBalanceAttoRep < nonDecisionThresholdAttoRep
-		) {
+		if (newBalanceAttoRep == maximumOtherBalanceAttoRep && maximumOtherBalanceAttoRep < nonDecisionThresholdAttoRep) {
 			acceptedAmountAttoRep -= 1;
 			newBalanceAttoRep = currentBalanceAttoRep + acceptedAmountAttoRep;
 		}
@@ -69,36 +61,21 @@ library EscalationGameMath {
 	function computeAllocatedWinningWithdrawal(uint256 depositAmountAttoRep, uint256 cumulativeAmountAttoRep, uint256 bindingCapitalAttoRep, uint256 winningOutcomeBalanceAttoRep) internal pure returns (uint256 amountToWithdrawAttoRep, uint256 burnAmountAttoRep) {
 		uint256 depositStartAttoRep = cumulativeAmountAttoRep - depositAmountAttoRep;
 		uint256 rewardEligibleCapAttoRep = bindingCapitalAttoRep + bindingCapitalAttoRep / EXCESS_REWARD_WINDOW_DIVISOR;
-		uint256 rewardEligiblePrincipalAttoRep =
-			winningOutcomeBalanceAttoRep < rewardEligibleCapAttoRep
-				? winningOutcomeBalanceAttoRep
-				: rewardEligibleCapAttoRep;
+		uint256 rewardEligiblePrincipalAttoRep = winningOutcomeBalanceAttoRep < rewardEligibleCapAttoRep ? winningOutcomeBalanceAttoRep : rewardEligibleCapAttoRep;
 		if (rewardEligiblePrincipalAttoRep == 0) {
 			amountToWithdrawAttoRep = depositAmountAttoRep;
 		} else {
-			uint256 eligibleEndAttoRep =
-				cumulativeAmountAttoRep < rewardEligibleCapAttoRep ? cumulativeAmountAttoRep : rewardEligibleCapAttoRep;
-			uint256 rewardEligibleDepositAttoRep =
-				eligibleEndAttoRep > depositStartAttoRep ? eligibleEndAttoRep - depositStartAttoRep : 0;
-			uint256 rewardAttoRep =
-				(rewardEligibleDepositAttoRep *
-					((bindingCapitalAttoRep * Constants.ESCALATION_REWARD_NUMERATOR) /
-						Constants.ESCALATION_PAYOUT_DENOMINATOR)) / rewardEligiblePrincipalAttoRep;
-			burnAmountAttoRep =
-				(rewardEligibleDepositAttoRep *
-					((bindingCapitalAttoRep * Constants.ESCALATION_BURN_NUMERATOR) /
-						Constants.ESCALATION_PAYOUT_DENOMINATOR)) / rewardEligiblePrincipalAttoRep;
+			uint256 eligibleEndAttoRep = cumulativeAmountAttoRep < rewardEligibleCapAttoRep ? cumulativeAmountAttoRep : rewardEligibleCapAttoRep;
+			uint256 rewardEligibleDepositAttoRep = eligibleEndAttoRep > depositStartAttoRep ? eligibleEndAttoRep - depositStartAttoRep : 0;
+			uint256 rewardAttoRep = (rewardEligibleDepositAttoRep * ((bindingCapitalAttoRep * Constants.ESCALATION_REWARD_NUMERATOR) / Constants.ESCALATION_PAYOUT_DENOMINATOR)) / rewardEligiblePrincipalAttoRep;
+			burnAmountAttoRep = (rewardEligibleDepositAttoRep * ((bindingCapitalAttoRep * Constants.ESCALATION_BURN_NUMERATOR) / Constants.ESCALATION_PAYOUT_DENOMINATOR)) / rewardEligiblePrincipalAttoRep;
 			amountToWithdrawAttoRep = depositAmountAttoRep + rewardAttoRep;
 		}
 	}
 
 	function resolveQuestion(uint256[3] memory balancesAttoRep, uint256 currentTotalCostAttoRep) internal pure returns (BinaryOutcomes.BinaryOutcome) {
-		if (medianBalanceAttoRep(balancesAttoRep) >= currentTotalCostAttoRep) {
-			return BinaryOutcomes.BinaryOutcome.None;
-		}
-		if (balancesAttoRep[0] == 0 && balancesAttoRep[1] == 0 && balancesAttoRep[2] == 0) {
-			return BinaryOutcomes.BinaryOutcome.Invalid;
-		}
+		if (medianBalanceAttoRep(balancesAttoRep) >= currentTotalCostAttoRep) return BinaryOutcomes.BinaryOutcome.None;
+		if (balancesAttoRep[0] == 0 && balancesAttoRep[1] == 0 && balancesAttoRep[2] == 0) return BinaryOutcomes.BinaryOutcome.Invalid;
 		return strictLeader(balancesAttoRep[0], balancesAttoRep[1], balancesAttoRep[2]);
 	}
 
@@ -130,7 +107,9 @@ library EscalationGameMath {
 			// Scale both sides before summing a full-width ratio.
 			diff /= 2;
 			sum = highValue / 2 + normalizedLow / 2;
-		} else sum = highValue + normalizedLow;
+		} else {
+			sum = highValue + normalizedLow;
+		}
 		uint256 z = Math.mulDiv(diff, SCALE, sum);
 		if (z == 0) return log2Count * LN2_SCALED;
 		return log2Count * LN2_SCALED + 2 * _computeAtanhScaled(z);
@@ -158,12 +137,9 @@ library EscalationGameMath {
 	}
 
 	function strictLeader(uint256 invalidBalanceAttoRep, uint256 yesBalanceAttoRep, uint256 noBalanceAttoRep) internal pure returns (BinaryOutcomes.BinaryOutcome) {
-		if (invalidBalanceAttoRep > yesBalanceAttoRep && invalidBalanceAttoRep > noBalanceAttoRep)
-			return BinaryOutcomes.BinaryOutcome.Invalid;
-		if (yesBalanceAttoRep > invalidBalanceAttoRep && yesBalanceAttoRep > noBalanceAttoRep)
-			return BinaryOutcomes.BinaryOutcome.Yes;
-		if (noBalanceAttoRep > invalidBalanceAttoRep && noBalanceAttoRep > yesBalanceAttoRep)
-			return BinaryOutcomes.BinaryOutcome.No;
+		if (invalidBalanceAttoRep > yesBalanceAttoRep && invalidBalanceAttoRep > noBalanceAttoRep) return BinaryOutcomes.BinaryOutcome.Invalid;
+		if (yesBalanceAttoRep > invalidBalanceAttoRep && yesBalanceAttoRep > noBalanceAttoRep) return BinaryOutcomes.BinaryOutcome.Yes;
+		if (noBalanceAttoRep > invalidBalanceAttoRep && noBalanceAttoRep > yesBalanceAttoRep) return BinaryOutcomes.BinaryOutcome.No;
 		return BinaryOutcomes.BinaryOutcome.None;
 	}
 }

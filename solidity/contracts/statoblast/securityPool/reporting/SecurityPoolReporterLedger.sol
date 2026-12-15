@@ -109,7 +109,7 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 		require(finalClaim || (!book.isSealed && zoltar().getForkTime(universeId) == 0), 'Reporter universe sealed');
 		state.sourceGame = game;
 		_writeQuestion(book, questionId, state);
-		games[game] = Game({universeId: universeId, questionId: questionId, registered: true});
+		games[game] = Game({ universeId: universeId, questionId: questionId, registered: true });
 		registeredGames[universeId][questionId] = game;
 		emit GameRegistered(universeId, questionId, game);
 	}
@@ -123,11 +123,8 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 		Game memory identity = games[game];
 		if (!identity.registered) {
 			IQuestionLedger pool = IReporterGameIdentity(game).questionLedger();
-			if (
-				ISecurityPool(securityPool()).factory().securityPoolOf(pool) != securityPool() ||
-				address(pool.escalationGame()) != game
-			) return 0;
-			identity = Game({universeId: pool.universeId(), questionId: pool.questionId(), registered: false});
+			if (ISecurityPool(securityPool()).factory().securityPoolOf(pool) != securityPool() || address(pool.escalationGame()) != game) return 0;
+			identity = Game({ universeId: pool.universeId(), questionId: pool.questionId(), registered: false });
 		}
 		(Question memory state, ) = _question(identity.universeId, identity.questionId);
 		return state.balanceAttoRep;
@@ -138,10 +135,11 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 		Game memory identity = _authorizedGame(game);
 		(Book storage book, Question memory state) = _liveQuestion(identity.universeId, identity.questionId, finalAfter);
 		require(IERC20(address(zoltar().getRepToken(identity.universeId))).balanceOf(address(this)) >= book.liveAttoRep + book.finalAttoRep + amountAttoRep, 'Reporter deposit is not funded');
-		if (state.finalAfter == finalAfter) _changeFinality(book, finalAfter, amountAttoRep, true);
-		else {
-			_changeFinality(book, state.finalAfter, state.balanceAttoRep, false);
-			_changeFinality(book, finalAfter, state.balanceAttoRep + amountAttoRep, true);
+		if (state.finalAfter == finalAfter) {
+			_changeFinality({ book: book, finalAfter: finalAfter, amountAttoRep: amountAttoRep, increase: true });
+		} else {
+			_changeFinality({ book: book, finalAfter: state.finalAfter, amountAttoRep: state.balanceAttoRep, increase: false });
+			_changeFinality({ book: book, finalAfter: finalAfter, amountAttoRep: state.balanceAttoRep + amountAttoRep, increase: true });
 		}
 		state.balanceAttoRep += amountAttoRep;
 		state.finalAfter = finalAfter;
@@ -156,18 +154,21 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 		require(recipient != address(0) && recipient != address(this), 'Invalid reporter recipient');
 		Book storage book = _book(identity.universeId);
 		if (!book.isSealed) {
-			if (zoltar().getForkTime(identity.universeId) == 0)
+			if (zoltar().getForkTime(identity.universeId) == 0) {
 				_freezeMatured(identity.universeId, book, _securityPoolTime(identity.universeId));
-			else _sealBook(identity.universeId, book);
+			} else {
+				_sealBook(identity.universeId, book);
+			}
 		}
 		(Question memory state, bool finalClaim) = _question(identity.universeId, identity.questionId);
 		require(!book.isSealed || finalClaim, 'Use child reporter escrow');
 		require(amountAttoRep <= state.balanceAttoRep, 'Reporter escrow is insufficient');
 		state.balanceAttoRep -= amountAttoRep;
-		if (finalClaim) book.finalAttoRep -= amountAttoRep;
-		else {
+		if (finalClaim) {
+			book.finalAttoRep -= amountAttoRep;
+		} else {
 			book.liveAttoRep -= amountAttoRep;
-			_changeFinality(book, state.finalAfter, amountAttoRep, false);
+			_changeFinality({ book: book, finalAfter: state.finalAfter, amountAttoRep: amountAttoRep, increase: false });
 		}
 		_writeQuestion(book, identity.questionId, state);
 		emit ReporterBalanceChanged(identity.universeId, identity.questionId, state.balanceAttoRep);
@@ -180,8 +181,8 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 		(Book storage book, Question memory state) = _liveQuestion(identity.universeId, identity.questionId, finalAfter);
 		// Deposits already credit new REP at the stored deadline.
 		if (state.finalAfter != finalAfter) {
-			_changeFinality(book, state.finalAfter, state.balanceAttoRep, false);
-			_changeFinality(book, finalAfter, state.balanceAttoRep, true);
+			_changeFinality({ book: book, finalAfter: state.finalAfter, amountAttoRep: state.balanceAttoRep, increase: false });
+			_changeFinality({ book: book, finalAfter: finalAfter, amountAttoRep: state.balanceAttoRep, increase: true });
 			state.finalAfter = finalAfter;
 			_writeQuestion(book, identity.questionId, state);
 		}
@@ -219,7 +220,7 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 		if (state.balanceAttoRep < threshold) {
 			uint256 shortfall = threshold - state.balanceAttoRep;
 			repToken.safeTransferFrom(payer, address(this), shortfall);
-			_changeFinality(book, state.finalAfter, shortfall, true);
+			_changeFinality({ book: book, finalAfter: state.finalAfter, amountAttoRep: shortfall, increase: true });
 			state.balanceAttoRep = threshold;
 			book.liveAttoRep += shortfall;
 		}
@@ -227,7 +228,7 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 		state.balanceAttoRep -= haircut;
 		state.winnerHaircutPaidByFork = true;
 		book.liveAttoRep -= haircut;
-		_changeFinality(book, state.finalAfter, haircut, false);
+		_changeFinality({ book: book, finalAfter: state.finalAfter, amountAttoRep: haircut, increase: false });
 		_writeQuestion(book, questionId, state);
 		emit ReporterBalanceChanged(universeId, questionId, state.balanceAttoRep);
 		// REP transfers leave the theoretical supply, and therefore the threshold, unchanged.
@@ -249,14 +250,14 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 			zoltar().splitMigrationRep(sourceUniverseId, source.liveAttoRep, outcomes, 0);
 		}
 		// The fork coordinator prepares the branch, which deploys the child REP token, before creating a child book.
-		books[childUniverseId] = Book({liveAttoRep: source.liveAttoRep, finalAttoRep: 0, questionRoot: source.questionRoot, finalityRoot: source.finalityRoot, frozenRoot: source.frozenRoot, timestamp: source.timestamp, exists: true, isSealed: false, minimumFinalAfter: source.timestamp, finalizedRepPrefix: source.finalizedRepPrefix});
+		books[childUniverseId] = Book({ liveAttoRep: source.liveAttoRep, finalAttoRep: 0, questionRoot: source.questionRoot, finalityRoot: source.finalityRoot, frozenRoot: source.frozenRoot, timestamp: source.timestamp, exists: true, isSealed: false, minimumFinalAfter: source.timestamp, finalizedRepPrefix: source.finalizedRepPrefix });
 		(Question memory fixedQuestion, bool alreadyFinal) = _question(childUniverseId, forkQuestionId);
 		if (!alreadyFinal && !preserveFixedDeadline && fixedQuestion.balanceAttoRep != 0) {
 			Book storage child = books[childUniverseId];
-			_changeFinality(child, fixedQuestion.finalAfter, fixedQuestion.balanceAttoRep, false);
+			_changeFinality({ book: child, finalAfter: fixedQuestion.finalAfter, amountAttoRep: fixedQuestion.balanceAttoRep, increase: false });
 			// The fork decided this question here, so it is final from the branch's first second.
 			fixedQuestion.finalAfter = child.minimumFinalAfter;
-			_changeFinality(child, fixedQuestion.finalAfter, fixedQuestion.balanceAttoRep, true);
+			_changeFinality({ book: child, finalAfter: fixedQuestion.finalAfter, amountAttoRep: fixedQuestion.balanceAttoRep, increase: true });
 			_writeQuestion(child, forkQuestionId, fixedQuestion);
 		}
 		emit ReporterChildCreated(sourceUniverseId, childUniverseId, source.liveAttoRep);
@@ -298,8 +299,7 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 
 	function _question(uint248 universeId, uint256 questionId) private view returns (Question memory state, bool finalClaim) {
 		state = questions[uint64(questionMap.get(books[universeId].questionRoot, questionId))];
-		uint256 finalizingUniversePlusOne =
-			state.finalAfter == 0 ? 0 : frozenHistory.ceiling(books[universeId].frozenRoot, state.finalAfter);
+		uint256 finalizingUniversePlusOne = state.finalAfter == 0 ? 0 : frozenHistory.ceiling(books[universeId].frozenRoot, state.finalAfter);
 		finalClaim = finalizingUniversePlusOne != 0;
 		if (finalClaim && finalizingUniversePlusOne - 1 != universeId) state.balanceAttoRep = 0;
 	}

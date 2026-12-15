@@ -46,8 +46,7 @@ contract EscalationGameFactory {
 
 	/// @dev The ledger fixes the clone's address, so each ledger gets at most one game.
 	function _deployEscalationGame(IQuestionLedger questionLedger) private returns (EscalationGame) {
-		return
-			EscalationGame(SecurityPoolBoundClones.create2(address(escalationGameImplementation), _bindings(questionLedger), bytes32(0)));
+		return EscalationGame(SecurityPoolBoundClones.create2(address(escalationGameImplementation), _bindings(questionLedger), bytes32(0)));
 	}
 
 	/// @dev The clone binds its question ledger and REP token, in `EscalationGame`'s binding order.

@@ -8,14 +8,7 @@ import { Zoltar } from '../../Zoltar.sol';
 import { Constants } from '../../Constants.sol';
 import { IShareToken } from '../interfaces/IShareToken.sol';
 import { SharedPoolPriceFeed } from '../oracle/SharedPoolPriceFeed.sol';
-import {
-	IQuestionLedger,
-	AccountingReason,
-	QuestionSnapshot,
-	SystemState,
-	QuestionOutcome,
-	ISecurityPoolFactory
-} from '../interfaces/IQuestionLedger.sol';
+import { IQuestionLedger, AccountingReason, QuestionSnapshot, SystemState, QuestionOutcome, ISecurityPoolFactory } from '../interfaces/IQuestionLedger.sol';
 import { OpenOracle } from '../openOracle/OpenOracle.sol';
 import { SecurityPoolUtils } from '../securityPool/SecurityPoolUtils.sol';
 import { EscalationGameFactory } from '../factories/EscalationGameFactory.sol';
@@ -118,29 +111,24 @@ contract QuestionLedger {
 
 	/// @notice The canonical security pool that owns this ledger's settlement and capital.
 	function securityPool() public view returns (ISecurityPool) {
-		return
-			ISecurityPool(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.SECURITY_POOL, QuestionLedgerBindings.WORDS));
+		return ISecurityPool(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.SECURITY_POOL, QuestionLedgerBindings.WORDS));
 	}
 
 	/// @notice The ledger this fork child continues, or zero for an origin ledger.
 	function parent() public view returns (IQuestionLedger) {
-		return
-			IQuestionLedger(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.PARENT, QuestionLedgerBindings.WORDS));
+		return IQuestionLedger(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.PARENT, QuestionLedgerBindings.WORDS));
 	}
 
 	function shareToken() public view returns (IShareToken) {
-		return
-			IShareToken(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.SHARE_TOKEN, QuestionLedgerBindings.WORDS));
+		return IShareToken(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.SHARE_TOKEN, QuestionLedgerBindings.WORDS));
 	}
 
 	function priceFeed() public view returns (SharedPoolPriceFeed) {
-		return
-			SharedPoolPriceFeed(payable(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.PRICE_FEED, QuestionLedgerBindings.WORDS)));
+		return SharedPoolPriceFeed(payable(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.PRICE_FEED, QuestionLedgerBindings.WORDS)));
 	}
 
 	function repToken() public view returns (ReputationToken) {
-		return
-			ReputationToken(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.REP_TOKEN, QuestionLedgerBindings.WORDS));
+		return ReputationToken(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.REP_TOKEN, QuestionLedgerBindings.WORDS));
 	}
 
 	function universeId() public view returns (uint248) {
@@ -152,8 +140,7 @@ contract QuestionLedger {
 	}
 
 	function statoblastSecurityMultiplierBps() public view returns (uint256) {
-		return
-			SecurityPoolBoundClones.word(QuestionLedgerBindings.STATOBLAST_SECURITY_MULTIPLIER_BPS, QuestionLedgerBindings.WORDS);
+		return SecurityPoolBoundClones.word(QuestionLedgerBindings.STATOBLAST_SECURITY_MULTIPLIER_BPS, QuestionLedgerBindings.WORDS);
 	}
 
 	function _requireUnforkedOperational(uint256 forkTime) private view {
@@ -176,19 +163,14 @@ contract QuestionLedger {
 	/// @dev A child with an inherited fixed outcome stays operational for settlement and redemption,
 	/// but its finalized question must still freeze collateralized operations.
 	function isEscalationResolved() public view returns (bool) {
-		return
-			hasInheritedForkOutcome ||
-			(address(escalationGame) != address(0x0) &&
-				systemState == SystemState.Operational &&
-				escalationGame.getFinalQuestionResolution() != BinaryOutcomes.BinaryOutcome.None);
+		return hasInheritedForkOutcome || (address(escalationGame) != address(0x0) && systemState == SystemState.Operational && escalationGame.getFinalQuestionResolution() != BinaryOutcomes.BinaryOutcome.None);
 	}
 
 	/// @notice Escalation game only: burns REP the game already transferred here for settlement.
 	function burnEscalationWinnerHaircut(uint256 amountAttoRep) external {
 		require(msg.sender == address(escalationGame), 'Only escalation game');
 		ReputationToken rep = repToken();
-		if (address(rep) == address(zoltar.genesisReputationToken()))
-			IERC20(address(rep)).safeApprove(address(zoltar), amountAttoRep);
+		if (address(rep) == address(zoltar.genesisReputationToken())) IERC20(address(rep)).safeApprove(address(zoltar), amountAttoRep);
 		zoltar.burnRep(universeId(), amountAttoRep);
 	}
 
@@ -201,8 +183,7 @@ contract QuestionLedger {
 	function initializeSettlement() external {
 		require(msg.sender == address(securityPool()), 'Only security pool');
 		(bool timeChanged, ) = _synchronizeSettlement(SecurityPoolSettlement.StreamAction.Refresh);
-		if (settlementCollateralAttoEth != 0 || shareTokenSupplyAttoShares != 0 || timeChanged)
-			_emitAccountingCheckpoint(AccountingReason.CollateralReconciliation);
+		if (settlementCollateralAttoEth != 0 || shareTokenSupplyAttoShares != 0 || timeChanged) _emitAccountingCheckpoint(AccountingReason.CollateralReconciliation);
 		if (systemState == SystemState.ForkMigration && zoltar.getForkTime(universeId()) != 0) {
 			systemState = SystemState.PoolForked;
 			emit SystemStateSet(systemState);
@@ -225,9 +206,7 @@ contract QuestionLedger {
 	function _synchronizeSettlement(SecurityPoolSettlement.StreamAction action) private returns (bool timeChanged, bool balancesChanged) {
 		QuestionSnapshot memory snapshot = securityPool().settlement().checkpointQuestionSettlement(action);
 		timeChanged = snapshot.poolTime != lastSettlementSecurityPoolTime;
-		balancesChanged =
-			snapshot.outcomeSupplyAttoShares != shareTokenSupplyAttoShares ||
-			snapshot.questionCash != settlementCollateralAttoEth;
+		balancesChanged = snapshot.outcomeSupplyAttoShares != shareTokenSupplyAttoShares || snapshot.questionCash != settlementCollateralAttoEth;
 		_recordSnapshot(snapshot);
 	}
 
@@ -245,11 +224,9 @@ contract QuestionLedger {
 	/// @notice Additional collateral this question may mint, excluding its existing cash.
 	function additionalMintCapacityAttoEth() public view returns (uint256) {
 		uint256 question = questionId();
-		if (address(escalationGame) != address(0) || block.timestamp >= questionData.getQuestionEndDate(question))
-			return 0;
+		if (address(escalationGame) != address(0) || block.timestamp >= questionData.getQuestionEndDate(question)) return 0;
 		ISecurityPool pool = securityPool();
-		if (!pool.questionAdmissionPolicy().isQuestionAllowed(address(pool), pool.originUniverseId(), question))
-			return 0;
+		if (!pool.questionAdmissionPolicy().isQuestionAllowed(address(pool), pool.originUniverseId(), question)) return 0;
 		return pool.settlement().availableMintCapacity(universeId());
 	}
 

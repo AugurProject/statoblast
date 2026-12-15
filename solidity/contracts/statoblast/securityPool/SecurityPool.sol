@@ -233,11 +233,11 @@ contract SecurityPool is ISecurityPool {
 		require(token.code.length != 0, 'Collateral token missing');
 		// Canonical REP must remain distinct from collateral in every branch's oracle and custody accounting.
 		require(token != address(zoltar.getRepToken(0)), 'REP cannot be security pool collateral');
-		(bool hasDecimals, bytes memory encodedDecimals) = token.staticcall{gas: 30_000}(abi.encodeWithSignature('decimals()'));
+		(bool hasDecimals, bytes memory encodedDecimals) = token.staticcall{ gas: 30_000 }(abi.encodeWithSignature('decimals()'));
 		require(hasDecimals && encodedDecimals.length == 32, 'Collateral decimals unavailable');
 		uint256 collateralDecimals = abi.decode(encodedDecimals, (uint256));
 		require(collateralDecimals >= MINIMUM_COLLATERAL_DECIMALS && collateralDecimals <= MAXIMUM_COLLATERAL_DECIMALS, 'Collateral decimals out of range');
-		(bool hasUniverse, bytes memory encodedUniverse) = token.staticcall{gas: 30_000}(abi.encodeWithSignature('universeId()'));
+		(bool hasUniverse, bytes memory encodedUniverse) = token.staticcall{ gas: 30_000 }(abi.encodeWithSignature('universeId()'));
 		if (hasUniverse && encodedUniverse.length == 32) {
 			uint256 tokenUniverse = abi.decode(encodedUniverse, (uint256));
 			require(tokenUniverse > type(uint248).max || token != address(zoltar.getRepToken(uint248(tokenUniverse))), 'REP cannot be security pool collateral');

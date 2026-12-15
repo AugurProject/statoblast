@@ -24,6 +24,10 @@
 				"singleQuote": true,
 				"bracketSpacing": true
 			}
+		},
+		{
+			"files": "solidity/contracts/**/*.sol",
+			"options": { "printWidth": 1000 }
 		}
 	]
 }

@@ -76,7 +76,7 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 		uint48 end = releasedThrough + duration;
 		Expiry memory previous = schedule.expiries[schedule.lastExpiryId];
 		if (previous.end != end) ++schedule.lastExpiryId;
-		schedule.expiries[schedule.lastExpiryId] = Expiry({end: end, cumulativeFees: previous.cumulativeFees + ethAmount, cumulativeFeesTimesEnd: previous.cumulativeFeesTimesEnd + ethAmount * end});
+		schedule.expiries[schedule.lastExpiryId] = Expiry({ end: end, cumulativeFees: previous.cumulativeFees + ethAmount, cumulativeFeesTimesEnd: previous.cumulativeFeesTimesEnd + ethAmount * end });
 		schedule.accountedIntegral += ethAmount * releasedThrough;
 	}
 
@@ -123,9 +123,7 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 	/// per second. The common duration denominator needs no extra scaling bits.
 	function _integral(Schedule storage schedule, uint48 timestamp, uint48 expiredId) private view returns (uint256) {
 		Expiry storage expired = schedule.expiries[expiredId];
-		return
-			(schedule.expiries[schedule.lastExpiryId].cumulativeFees - expired.cumulativeFees) * timestamp +
-			expired.cumulativeFeesTimesEnd;
+		return (schedule.expiries[schedule.lastExpiryId].cumulativeFees - expired.cumulativeFees) * timestamp + expired.cumulativeFeesTimesEnd;
 	}
 
 	/// @dev Fixed durations order expiry checkpoints; strictly increasing nonzero uint48 ends
@@ -137,8 +135,11 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 		if (schedule.expiries[low].end > timestamp) return schedule.releasedExpiryId;
 		while (low < high) {
 			uint48 middle = low + (high - low + 1) / 2;
-			if (schedule.expiries[middle].end <= timestamp) low = middle;
-			else high = middle - 1;
+			if (schedule.expiries[middle].end <= timestamp) {
+				low = middle;
+			} else {
+				high = middle - 1;
+			}
 		}
 		return low;
 	}

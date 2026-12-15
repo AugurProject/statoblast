@@ -58,6 +58,7 @@ abstract contract SecurityPoolCapitalState {
 		uint96 positionId;
 	}
 
+	/// @dev REP is in attoREP. Both commitment fields use raw collateral units.
 	struct ChoicePosition {
 		uint256 rep;
 		uint256 commitment;
@@ -88,44 +89,36 @@ abstract contract SecurityPoolCapitalState {
 	}
 
 	function universeId() public view returns (uint248) {
-		return
-			uint248(SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.UNIVERSE_ID, SecurityPoolCapitalBindings.WORDS));
+		return uint248(SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.UNIVERSE_ID, SecurityPoolCapitalBindings.WORDS));
 	}
 
 	function repToken() public view returns (IERC20) {
-		return
-			IERC20(SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.REP_TOKEN, SecurityPoolCapitalBindings.WORDS));
+		return IERC20(SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.REP_TOKEN, SecurityPoolCapitalBindings.WORDS));
 	}
 
 	/// @notice The security pool that created this ledger and authorizes its accounting.
 	function securityPool() public view returns (address) {
-		return
-			SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.SECURITY_POOL, SecurityPoolCapitalBindings.WORDS);
+		return SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.SECURITY_POOL, SecurityPoolCapitalBindings.WORDS);
 	}
 
 	function zoltar() public view returns (Zoltar) {
-		return
-			Zoltar(SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.ZOLTAR, SecurityPoolCapitalBindings.WORDS));
+		return Zoltar(SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.ZOLTAR, SecurityPoolCapitalBindings.WORDS));
 	}
 
 	function securityMultiplierBps() public view returns (uint256) {
-		return
-			SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.SECURITY_MULTIPLIER_BPS, SecurityPoolCapitalBindings.WORDS);
+		return SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.SECURITY_MULTIPLIER_BPS, SecurityPoolCapitalBindings.WORDS);
 	}
 
 	function minimumCommitmentAttoEth() public view returns (uint256) {
-		return
-			SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.MINIMUM_COMMITMENT_ATTO_ETH, SecurityPoolCapitalBindings.WORDS);
+		return SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.MINIMUM_COMMITMENT_ATTO_ETH, SecurityPoolCapitalBindings.WORDS);
 	}
 
 	function settlement() public view returns (address) {
-		return
-			SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.SETTLEMENT, SecurityPoolCapitalBindings.WORDS);
+		return SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.SETTLEMENT, SecurityPoolCapitalBindings.WORDS);
 	}
 
 	function forkAuthority() public view returns (address) {
-		return
-			SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.FORK_AUTHORITY, SecurityPoolCapitalBindings.WORDS);
+		return SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.FORK_AUTHORITY, SecurityPoolCapitalBindings.WORDS);
 	}
 
 	function _requireOpen() internal view {
@@ -140,10 +133,7 @@ abstract contract SecurityPoolCapitalState {
 	/// @notice A funded growth proof keeps its collateral floor until a newer
 	/// canonical report covers the enlarged security pool. No owner scan is needed.
 	function ownerConservativePrice(address owner) public view returns (uint256) {
-		return
-			owners[owner].fundingPrice.epoch == acceptedPriceEpoch
-				? Math.max(conservativePrice, owners[owner].fundingPrice.floor)
-				: conservativePrice;
+		return owners[owner].fundingPrice.epoch == acceptedPriceEpoch ? Math.max(conservativePrice, owners[owner].fundingPrice.floor) : conservativePrice;
 	}
 
 	struct RepairAuctionCohort {

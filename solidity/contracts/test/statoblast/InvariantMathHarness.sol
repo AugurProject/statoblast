@@ -20,8 +20,7 @@ contract InvariantMathHarness {
 	}
 
 	function feeBudget(uint256 questionUnits, uint256 supply, uint256 minimumRate, uint256 netCash, uint256 units) external pure returns (uint256) {
-		return
-			SecurityPoolSettlementMath.feeBudget(questionUnits, supply, minimumRate, ScaledNetCash.wrap(netCash), units);
+		return SecurityPoolSettlementMath.feeBudget(questionUnits, supply, minimumRate, ScaledNetCash.wrap(netCash), units);
 	}
 
 	function requiredCash(uint256 units, uint256 numerator, uint256 denominator, uint256 remainder) external pure returns (uint256) {
@@ -37,9 +36,6 @@ contract InvariantMathHarness {
 	}
 
 	function bounds(uint256 price, uint256 uncertainty) external pure returns (uint256, uint256) {
-		return (
-			OraclePriceMath.liquidationPrice(price, uncertainty),
-			OraclePriceMath.conservativePrice(price, uncertainty)
-		);
+		return (OraclePriceMath.liquidationPrice(price, uncertainty), OraclePriceMath.conservativePrice(price, uncertainty));
 	}
 }

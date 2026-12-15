@@ -5,13 +5,7 @@ import { CheckedCast } from '../../../CheckedCast.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { SecurityPoolCommitmentTree } from './SecurityPoolCommitmentTree.sol';
 import { SecurityPoolCapitalModule } from '../capital/SecurityPoolCapitalModule.sol';
-import {
-	repBackedAmount,
-	requiredRepOf,
-	curableCommitment,
-	quoteTakeover,
-	TakeoverTerms
-} from '../capital/SecurityPoolCapitalMath.sol';
+import { SecurityPoolCapitalMath as CapitalMath } from '../capital/SecurityPoolCapitalMath.sol';
 
 /// @notice Security pool-owned collateral, commitment, fee and retirement accounting.
 /// @dev The controller settles time and prices before mutations and owns token
@@ -147,8 +141,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		Position storage position = positions[id];
 		Node storage leaf = nodes[position.node];
 		require(!leaf.retired && leaf.commitment != 0, 'Position is not live');
-		if (position.batch == currentBatch && currentBatch != 0)
-			require(commitment <= leaf.commitment, 'Closed retirement commitment cannot increase');
+		if (position.batch == currentBatch && currentBatch != 0) require(commitment <= leaf.commitment, 'Closed retirement commitment cannot increase');
 		_detach(position.batch, position.node);
 		leaf.rep = rep;
 		leaf.commitment = commitment;
@@ -251,8 +244,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		to.price = receiverMaxPrice;
 		uint256 inheritedTarget = _takeExcessTarget(from);
 		// Never leave the receiver a residual target below the economic minimum (#1563).
-		if (receiver.batch != ACTIVE_BATCH && to.retainedCommitment + inheritedTarget >= minimumCommitment)
-			to.retainedCommitment += inheritedTarget;
+		if (receiver.batch != ACTIVE_BATCH && to.retainedCommitment + inheritedTarget >= minimumCommitment) to.retainedCommitment += inheritedTarget;
 		_reinsert(source);
 		_reinsert(receiver);
 	}
@@ -334,10 +326,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	function _penaltyPaid(uint96 id, uint64 observation) private view returns (uint256) {
-		return
-			liquidationPenalties[id].started == observationTimes[observation]
-				? liquidationPenalties[id].paidAttoRep
-				: 0;
+		return liquidationPenalties[id].started == observationTimes[observation] ? liquidationPenalties[id].paidAttoRep : 0;
 	}
 
 	function _recordPenalty(uint96 id, uint64 observation, uint256 paidAttoRep) private {
@@ -356,7 +345,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// An owner's own reduction (`ownerExit` or a nonzero target) whose deficit is
 	/// below the minimum cuts nothing and queues instead; only a takeover cures it.
 	function cure(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) public onlyCapitalLedger operational returns (Cure memory result) {
-		return _cure(id, price, multiplier, minimumCommitment, demand, target, ownerExit, true);
+		return _cure({ id: id, price: price, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, target: target, ownerExit: ownerExit, priceValid: true });
 	}
 
 	// Owner cures require a fresh price at the ledger. Takeovers may use an expired
@@ -364,7 +353,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	function _cure(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit, bool priceValid) private returns (Cure memory result) {
 		Account memory account = accountOf(id);
 		require(account.owner != address(0) && account.commitment > target, 'Position is not live');
-		uint256 supported = repBackedAmount(account.rep, multiplier, price);
+		uint256 supported = CapitalMath.repBackedAmount(account.rep, multiplier, price);
 		result.owner = account.owner;
 		if (supported >= account.commitment) {
 			if (priceValid) positions[id].healthyMutationEpoch = healthObservationEpoch;
@@ -372,7 +361,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 		(, uint256 totalCommitment) = totals();
 		uint256 spare = totalCommitment > demand ? totalCommitment - demand : 0;
-		uint256 removed = curableCommitment(account.commitment, account.rep, supported, target, minimumCommitment, spare, ownerExit);
+		uint256 removed = CapitalMath.curableCommitment(account.commitment, account.rep, supported, target, minimumCommitment, spare, ownerExit);
 		uint256 remaining = account.commitment - removed;
 		result.removed = removed;
 		if (removed != 0) {
@@ -380,7 +369,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 				replace(id, 0, 0, 0);
 				result.freedRep = account.rep;
 			} else {
-				replace(id, account.rep, remaining, repBackedAmount(account.rep, multiplier, remaining));
+				replace(id, account.rep, remaining, CapitalMath.repBackedAmount(account.rep, multiplier, remaining));
 			}
 		}
 		if (priceValid && remaining <= supported) positions[id].healthyMutationEpoch = healthObservationEpoch;
@@ -389,12 +378,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @notice Cure at the conservative price, then quote a repair funded by the takeover reward.
 	/// The pre-cure observation retains liquidation auction age even if a spare-limited cure
 	/// temporarily brings the source between the liquidation and repair prices.
-	function takeover(uint96 id, uint96 cohort, address receiver, uint256 requested, uint256 minimumCommitment, uint256 demand, uint256 price, uint256 repairPrice, uint256 multiplier, bool priceValid)
-		external
-		onlyCapitalLedger
-		operational
-		returns (Cure memory cured, Account memory source, uint256 commitment, uint256 takeoverReward, uint256 debit)
-	{
+	function takeover(uint96 id, uint96 cohort, address receiver, uint256 requested, uint256 minimumCommitment, uint256 demand, uint256 price, uint256 repairPrice, uint256 multiplier, bool priceValid) external onlyCapitalLedger operational returns (Cure memory cured, Account memory source, uint256 commitment, uint256 takeoverReward, uint256 debit) {
 		uint64 observation = _distressObservation(id);
 		require(observation != 0, 'Adverse observation missing');
 		uint256 elapsed = block.timestamp - _auctionStart(id, observation);
@@ -406,16 +390,15 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			require(requested > 0 && requested <= leaf.commitment, 'Invalid takeover commitment');
 		}
 		require(id != cohort, 'Claim an individual repair auction bid');
-		cured = _cure(id, repairPrice, multiplier, minimumCommitment, demand, 0, false, priceValid);
+		cured = _cure({ id: id, price: repairPrice, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, target: 0, ownerExit: false, priceValid: priceValid });
 		source = accountOf(id);
 		// Minimum-size commitments can be replaced: REP not paid as a takeover reward returns to
 		// the source owner's free principal rather than transferred to the receiver.
 		// A cut that alone repairs the position leaves nothing to take over.
-		if (cured.removed != 0 && (source.commitment == 0 || source.maxHealthyPrice >= repairPrice))
-			return (cured, source, 0, 0, 0);
+		if (cured.removed != 0 && (source.commitment == 0 || source.maxHealthyPrice >= repairPrice)) return (cured, source, 0, 0, 0);
 		uint256 availableTakeoverReward = _unpaidPenalty(source.rep, penaltyPaid, elapsed);
-		TakeoverTerms memory terms = TakeoverTerms({minimumCommitment: minimumCommitment, multiplier: multiplier, liquidationPrice: price, repairPrice: repairPrice});
-		(commitment, takeoverReward, debit) = quoteTakeover(source.rep, source.commitment, requested, availableTakeoverReward, terms);
+		CapitalMath.TakeoverTerms memory terms = CapitalMath.TakeoverTerms({ minimumCommitment: minimumCommitment, multiplierBps: multiplier, liquidationPrice: price, repairPrice: repairPrice });
+		(commitment, takeoverReward, debit) = CapitalMath.quoteTakeover(source.rep, source.commitment, requested, availableTakeoverReward, terms);
 		_recordPenalty(id, observation, penaltyPaid + takeoverReward);
 	}
 
@@ -435,23 +418,17 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @param health Target health factor in basis points; 10,000 is 100%.
 	/// @dev Each conversion rounds up separately to avoid understating required backing.
 	function requiredRep(uint256 commitment, uint256 price, uint256 multiplier, uint256 health) external pure returns (uint256) {
-		return requiredRepOf(commitment, price, multiplier, health);
+		return CapitalMath.requiredRepOf(commitment, price, multiplier, health);
 	}
 
 	/// @notice Existing demand and fee allocation count all healthy commitment until exit.
 	function eligibleCommitment(uint256 acceptedPrice) public view returns (uint256) {
-		return
-			_eligibleAmount(roots[ACTIVE_BATCH], acceptedPrice, FULL_COMMITMENT) +
-			_eligibleAmount(_currentRoot(), acceptedPrice, FULL_COMMITMENT) +
-			_eligibleAmount(roots[nextBatch], acceptedPrice, FULL_COMMITMENT);
+		return _eligibleAmount(roots[ACTIVE_BATCH], acceptedPrice, FULL_COMMITMENT) + _eligibleAmount(_currentRoot(), acceptedPrice, FULL_COMMITMENT) + _eligibleAmount(roots[nextBatch], acceptedPrice, FULL_COMMITMENT);
 	}
 
 	/// @notice New demand may use only the amount each retiring owner explicitly retains.
 	function eligibleActiveCommitment(uint256 acceptedPrice) external view returns (uint256) {
-		return
-			_eligibleAmount(roots[ACTIVE_BATCH], acceptedPrice, FULL_COMMITMENT) +
-			_eligibleAmount(_currentRoot(), acceptedPrice, RETAINED_ONLY) +
-			_eligibleAmount(roots[nextBatch], acceptedPrice, RETAINED_ONLY);
+		return _eligibleAmount(roots[ACTIVE_BATCH], acceptedPrice, FULL_COMMITMENT) + _eligibleAmount(_currentRoot(), acceptedPrice, RETAINED_ONLY) + _eligibleAmount(roots[nextBatch], acceptedPrice, RETAINED_ONLY);
 	}
 
 	function totals() public view returns (uint256 rep, uint256 commitment) {
@@ -584,8 +561,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @dev Imports preserve the source order. Fresh requests follow every
 	/// imported order, even when imports arrive out of sequence.
 	function _registerRetirement(uint96 id, uint64 order, uint256 reduction) private {
-		if (order == 0) _assignRetirementOrder(id);
-		else {
+		if (order == 0) {
+			_assignRetirementOrder(id);
+		} else {
 			retirementOrder[id] = order;
 			if (lastRetirementOrder < order) lastRetirementOrder = order;
 		}
@@ -626,8 +604,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		require(cursor != 0, 'Retirement order missing');
 		reservedReduction[id] = newReduction;
 		while (cursor <= RETIREMENT_TREE_ROOT) {
-			if (newReduction > previousReduction) reservedByOrderTree[cursor] += newReduction - previousReduction;
-			else reservedByOrderTree[cursor] -= previousReduction - newReduction;
+			if (newReduction > previousReduction) {
+				reservedByOrderTree[cursor] += newReduction - previousReduction;
+			} else {
+				reservedByOrderTree[cursor] -= previousReduction - newReduction;
+			}
 			cursor += cursor & (~cursor + 1);
 		}
 	}
@@ -674,8 +655,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		require(lastPositionId != type(uint96).max, 'Commitment IDs exhausted');
 		id = ++lastPositionId;
 		uint256 node = ++lastNode;
-		nodes[node] = Node({parent: 0, left: 0, right: 0, rep: rep, commitment: commitment, collateralFees: 0, price: price, maximumPrice: price, positionId: id, height: 0, retired: false, healthEpoch: 0, retainedCommitment: remainingCommitment});
-		positions[id] = Position({owner: owner, batch: batch, node: node, retiredRepClaimed: false, healthyMutationEpoch: healthObservationEpoch});
+		nodes[node] = Node({ parent: 0, left: 0, right: 0, rep: rep, commitment: commitment, collateralFees: 0, price: price, maximumPrice: price, positionId: id, height: 0, retired: false, healthEpoch: 0, retainedCommitment: remainingCommitment });
+		positions[id] = Position({ owner: owner, batch: batch, node: node, retiredRepClaimed: false, healthyMutationEpoch: healthObservationEpoch });
 		_insert(batch, node);
 		if (batch != ACTIVE_BATCH) _registerRetirement(id, order, commitment - remainingCommitment);
 	}

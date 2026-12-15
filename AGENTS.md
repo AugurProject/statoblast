@@ -166,6 +166,16 @@ Automated formatters and linters enforce only part of this policy. Review the re
 - Prefer functions, plain data, pure transformations, and composition over classes.
 - Do not use Solidity custom errors. Use understandable revert strings.
 
+### Solidity style
+
+- Run `bun run format:solidity` for Prettier formatting with a soft width of 1,000 columns in `solidity/contracts` and `bun run lint:solidity` for production style rules. Keep declarations, calls, events and struct literals compact. Do not enforce a hard line length limit. Preserve upstream conventions in imported and standard implementations.
+- Use the exact project compiler pragma, named imports, explicit integer widths, PascalCase types, camelCase functions and variables, and UPPER_SNAKE_CASE constants. Preserve public getter names required by consumers. Prefix private and internal contract functions with `_`. Keep library operations readable at the call site.
+- Keep a standalone `if` with one simple statement on one line, e.g. `if (term == 0) break;`. This includes returns, reverts, loop exits, assignments, calls and event emissions. Use braces for multiple statements, nested control flow and both arms of an if/else. Keep blocks when needed for comments, multiline expressions or conditional validation. Preserve the source of `SafeERC20Ops.sol` during style passes because its metadata affects the arbitrager’s pinned CREATE2 address. Avoid nested ternaries for accounting decisions. Use named arguments, descriptive constants or enums for boolean modes. The linter rejects positional boolean literals in direct calls to underscore-prefixed helpers.
+- Name quantities by their actual unit at storage and API boundaries. Use `AttoRep`, `AttoEth`, `Bps` and `Seconds` where applicable, and `rawCollateral` for generic token base units. Distinguish timestamps from durations. Document price scales and rounding direction. Short local names are fine when the unit is obvious. Prefer distinct value types when mixing equal-width quantities such as fee and pool time would be easy.
+- Begin substantial contracts with NatSpec explaining their responsibility, custody, authority and key invariants. Document non-obvious preconditions, rounding, sentinels and ordering at the relevant operation. Avoid restating the code.
+- Group declarations, initialization and operations by responsibility. Use short section headings in large contracts and place one-use helpers near their callers. Preserve storage layout and existing consumer contracts when reorganizing.
+- Prefer named internal libraries for families of independent calculations. File-level helpers are appropriate for small operations closely tied to a type.
+
 ### Solidity inheritance
 
 - Keep logic that shares state and invariants together in clearly labeled sections. Prefer composition or internal libraries with explicit inputs when a calculation or data structure can be reviewed independently.

@@ -69,10 +69,7 @@ contract QuestionForker {
 		PreparedQuestion memory prepared = _deploy(questionLedger, targetUniverse);
 		child = prepared.child;
 		if (prepared.operational) return child;
-		if (
-			zoltar.getForkTime(targetUniverse) != 0 &&
-			!_canActivateInForkedUniverse(prepared.pool, targetUniverse, prepared.questionId)
-		) {
+		if (zoltar.getForkTime(targetUniverse) != 0 && !_canActivateInForkedUniverse(prepared.pool, targetUniverse, prepared.questionId)) {
 			require(!requireActivation, 'Only finalized questions can activate in a forked universe');
 			return child;
 		}
@@ -112,10 +109,7 @@ contract QuestionForker {
 		require(!finalClaim || reporterState.balanceAttoRep != 0, 'Question finalized in source universe');
 		prepared.sourceGame = reporterState.sourceGame;
 		if (address(prepared.child) == address(0)) {
-			IQuestionLedger source =
-				prepared.sourceGame == address(0)
-					? _nearestAncestorLedger(factory, securityPool, questionId, targetUniverse)
-					: EscalationGame(prepared.sourceGame).questionLedger();
+			IQuestionLedger source = prepared.sourceGame == address(0) ? _nearestAncestorLedger(factory, securityPool, questionId, targetUniverse) : EscalationGame(prepared.sourceGame).questionLedger();
 			// The factory creates the branch's shared price feed if needed and registers the child with the
 			// question's share token as it deploys it. A child in an already forked universe starts forked.
 			prepared.child = factory.deployChildQuestionLedger(source, targetUniverse);
@@ -147,9 +141,7 @@ contract QuestionForker {
 
 	function _canActivateInForkedUniverse(ISecurityPool securityPool, uint248 targetUniverse, uint256 questionId) private view returns (bool) {
 		(SecurityPoolReporterLedger.Question memory state, bool finalClaim) = securityPool.reporters().question(targetUniverse, questionId);
-		return
-			(finalClaim && state.balanceAttoRep != 0) ||
-			_hasProtectedQuestionCash(securityPool, targetUniverse, questionId);
+		return (finalClaim && state.balanceAttoRep != 0) || _hasProtectedQuestionCash(securityPool, targetUniverse, questionId);
 	}
 
 	/// @dev `factory` comes from the caller's ledger, so a child must prove it is that factory's before this forker uses
@@ -177,8 +169,7 @@ contract QuestionForker {
 		ISecurityPoolForkCoordinator clock = securityPool.forkController();
 		uint248 universe = pool.universeId();
 		(BinaryOutcomes.BinaryOutcome outcome, uint48 finalAfter) = _inheritedFixedOutcome(clock, universe, pool.questionId());
-		if (outcome == BinaryOutcomes.BinaryOutcome.None || clock.securityPoolTime(universe) <= finalAfter)
-			return BinaryOutcomes.BinaryOutcome.None;
+		if (outcome == BinaryOutcomes.BinaryOutcome.None || clock.securityPoolTime(universe) <= finalAfter) return BinaryOutcomes.BinaryOutcome.None;
 		return outcome;
 	}
 
