@@ -3,8 +3,8 @@ import { fetchLogsWithAdaptiveRanges } from '@zoltar/bot-shared/monitoring/block
 import type { Address, PublicClient } from '@zoltar/bot-shared/ethereum'
 
 const settlementAbi = [
-	{ type: 'function', stateMutability: 'view', name: 'ledger', inputs: [], outputs: [{ type: 'address' }] },
-	{ type: 'function', stateMutability: 'view', name: 'bookIds', inputs: [{ type: 'uint248' }], outputs: [{ type: 'uint64' }] },
+	{ type: 'function', stateMutability: 'view', name: 'collateralLedger', inputs: [], outputs: [{ type: 'address' }] },
+	{ type: 'function', stateMutability: 'view', name: 'collateralLedgerIds', inputs: [{ type: 'uint248' }], outputs: [{ type: 'uint64' }] },
 	{
 		type: 'function',
 		stateMutability: 'nonpayable',
@@ -70,7 +70,7 @@ export async function settlementFinalizationCandidate(client: Reader, securityPo
 		client.readContract({ ...root, functionName: 'forkController' }).then(async forkController => await client.readContract({ address: forkController, abi: securityPoolForkCoordinatorAbi, functionName: 'securityPoolTime', args: [universeId], blockNumber })),
 	])
 	if ((await client.readContract({ address: zoltar, abi: zoltarAbi, functionName: 'getForkTime', args: [universeId], blockNumber })) !== 0n) return undefined
-	const [ledger, settlementId] = await Promise.all([client.readContract({ address: settlement, abi: settlementAbi, functionName: 'ledger', blockNumber }), client.readContract({ address: settlement, abi: settlementAbi, functionName: 'bookIds', args: [universeId], blockNumber })])
+	const [ledger, settlementId] = await Promise.all([client.readContract({ address: settlement, abi: settlementAbi, functionName: 'collateralLedger', blockNumber }), client.readContract({ address: settlement, abi: settlementAbi, functionName: 'collateralLedgerIds', args: [universeId], blockNumber })])
 	if (settlementId === 0n) return undefined
 	const settlementLedger = { abi: bookAbi, address: ledger, blockNumber }
 	const [state, frozenBookId] = await client.readContract({ ...settlementLedger, functionName: 'question', args: [settlementId, questionId] })

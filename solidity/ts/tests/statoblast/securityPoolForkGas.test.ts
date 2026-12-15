@@ -44,7 +44,7 @@ describe('Security pool fork and exit gas', () => {
 		// to the next book. Every ancestor retains its historical quote but
 		// has no assignable funds. Check actual token custody outside gas samples.
 		const settlement = { abi: custody.abi, address: await owner.readContract({ abi: root.abi, address: securityPool, functionName: 'settlement' }) }
-		const book = { abi: books.abi, address: await owner.readContract({ ...settlement, functionName: 'ledger' }) }
+		const book = { abi: books.abi, address: await owner.readContract({ ...settlement, functionName: 'collateralLedger' }) }
 		const assertBacking = async (active: bigint, expected: bigint) => {
 			const [id, available, owed] = await owner.readContract({ ...settlement, functionName: 'universes', args: [active] })
 			const [cash, , escrow, , sealed] = await owner.readContract({ ...book, functionName: 'totals', args: [id] })

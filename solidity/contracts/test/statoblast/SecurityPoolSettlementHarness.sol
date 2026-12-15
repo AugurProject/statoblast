@@ -22,7 +22,7 @@ contract SecurityPoolSettlementHarness is SecurityPoolSettlement {
 	}
 	function checkpointUniverse(uint248 universeId, uint48 timestamp) external onlySecurityPool custodyLock returns (uint256 earnedFeesAttoEth, uint256 demandAttoEth) {
 		uint64 settlementId = _settlementId(universeId);
-		ledger.checkpointFees(settlementId, timestamp);
+		collateralLedger.checkpointFees(settlementId, timestamp);
 		(earnedFeesAttoEth, demandAttoEth, ) = _reserveCapitalFees(universeId, settlementId);
 	}
 	function setFeesEnabled(uint248 universeId, bool enabled, uint48 timestamp) external onlySecurityPool returns (uint256 earnedFeesAttoEth, uint256 demandAttoEth) {

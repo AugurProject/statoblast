@@ -78,8 +78,8 @@ describe('Statoblast: permissionless settlement repair', () => {
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'finalizeBranch', args: [child] }))
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
-		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [child] })
+		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [child] })
 		const settlementLedger = { abi: bookArtifact.abi, address: ledger }
 		const [cash, units] = await owner.readContract({ ...settlementLedger, functionName: 'totals', args: [settlementId] })
 		const deficit = units - cash
@@ -196,8 +196,8 @@ describe('Statoblast: permissionless settlement repair', () => {
 		await fixture.base.mockWindow.setTime(cutoff)
 
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
-		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [child] })
+		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [child] })
 		const settlementLedger = { abi: bookArtifact.abi, address: ledger }
 		const finalState = () => owner.readContract({ ...settlementLedger, functionName: 'question', args: [settlementId, fixture.base.questionId] })
 		const quote = (question: bigint) => owner.readContract({ ...settlementLedger, functionName: 'redemptionValueAtCheckpoint', args: [settlementId, question, question === fixture.base.questionId ? matureAmount : 10n * unit] })
@@ -254,8 +254,8 @@ describe('Statoblast: permissionless settlement repair', () => {
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'finalizeBranch', args: [child] }))
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
-		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [child] })
+		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [child] })
 		const settlementLedger = { abi: bookArtifact.abi, address: ledger }
 		const deficit = async () => {
 			const [cash] = await owner.readContract({ ...settlementLedger, functionName: 'totals', args: [settlementId] })

@@ -74,8 +74,8 @@ const ledgerOutputs: Outputs = {
 	outstandingEth: args => [args[0] === 0n ? 700n : 50n],
 	releasedThrough: [1_700_000_100],
 	rewardDuration: args => [args[0] === 0n ? 86_400 : 259_200],
-	ledger: [settlementLedger],
-	bookIds: [4n],
+	collateralLedger: [settlementLedger],
+	collateralLedgerIds: [4n],
 	books: [5_000n, 4_900n, 60n, 0n, 0n, 0n, 1_700_000_000, false, 0n, 0n, true, 0, 0, 0n],
 	liquidationStarted: [1_700_000_000],
 	requiredRep: [400n],
@@ -203,7 +203,7 @@ test('fee reads are optional beside the ledger state and skip an unregistered bo
 	const sample = async (overrides: Outputs) => (await sampleEntityStateWithRead({ entityType: 'capital-ledger', entityIdentity: ledger.toLowerCase(), address: ledger }, reader(overrides))).readResult
 	// A universe without a registered settlement book has id 0. Its public getter returns zeros; skip that absent book.
 	const unregistered = await sample({
-		bookIds: [0n],
+		collateralLedgerIds: [0n],
 		books: () => {
 			throw new Error('Unregistered book must not be read')
 		},

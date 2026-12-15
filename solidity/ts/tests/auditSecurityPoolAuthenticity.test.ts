@@ -156,7 +156,7 @@ describe('audit: only security pools the factory deployed are canonical', () => 
 		const universeId = fixture.base.genesisUniverse
 		const clones: readonly [string, Address, Address, Hex, RuntimeArtifact][] = [
 			['settlement', settlement, infra.securityPoolSettlementImplementation, encodeAbiParameters(parseAbiParameters('address, address'), [created, await read('collateralToken')]), settlementArtifact],
-			['settlement book', await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' }), infra.securityPoolSettlementBookImplementation, encodeAbiParameters(parseAbiParameters('address, uint256'), [settlement, await read('minimumOutcomeRate')]), bookArtifact],
+			['settlement book', await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' }), infra.securityPoolSettlementBookImplementation, encodeAbiParameters(parseAbiParameters('address, uint256'), [settlement, await read('minimumOutcomeRate')]), bookArtifact],
 			['reporter ledger', await read('reporters'), infra.securityPoolReporterLedgerImplementation, encodeAbiParameters(parseAbiParameters('address, address'), [created, zoltar]), reporterArtifact],
 			['fork coordinator', await read('forkController'), infra.securityPoolForkCoordinatorImplementation, encodeAbiParameters(parseAbiParameters('address, address, uint248'), [created, zoltar, universeId]), forkArtifact],
 			[

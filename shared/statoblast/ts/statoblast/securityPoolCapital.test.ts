@@ -44,7 +44,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
 		zoltar: securityPool,
 		forkController,
 		settlement: securityPool,
-		ledger: securityPool,
+		collateralLedger: securityPool,
 		minimumOutcomeExchangeRate: 1_000n,
 		annualFeeBps: 1_000n,
 		minimumPurchaseFeeAttoEth: 1n,
@@ -317,7 +317,7 @@ for (const rejectedRead of ['annualFeeBps', 'minimumOutcomeExchangeRate', 'accep
   readContract: async ({ functionName }) => {
    if (functionName === ${JSON.stringify(rejectedRead)}) throw new Error('RPC failed')
    if (functionName === 'lens') return new Promise(resolve => setTimeout(() => resolve(address), 30))
-   return ['capitalLedger', 'zoltar', 'forkController', 'settlement', 'priceFeed', 'ledger'].includes(functionName) ? address : 1n
+   return ['capitalLedger', 'zoltar', 'forkController', 'settlement', 'priceFeed', 'collateralLedger'].includes(functionName) ? address : 1n
   },
  }
  try { await loadSecurityPoolCapitalSnapshot({ client, securityPool: address, owner: address }) }

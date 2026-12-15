@@ -48,8 +48,8 @@ describe('audit: a higher closing price no longer cancels the collateral repair 
 		expect(repPerLot % grid).toBe(0n)
 		// The branch is fully repaired.
 		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const settlementLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
-		const settlementId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [context.child] })
+		const settlementLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const settlementId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [context.child] })
 		const totals = await context.owner.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'totals', args: [settlementId] })
 		expect(totals[0]).toBe(10n * unit)
 		expect(totals[1]).toBe(10n * unit)

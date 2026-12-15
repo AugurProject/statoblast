@@ -93,7 +93,7 @@ test('samples source-owned frozen book cash and the authoritative winning outcom
 	const sample = (frozen: bigint, source: bigint, clock: bigint) =>
 		sampleEntityStateWithRead({ entityType: 'pool', entityIdentity: pool, address: pool }, async (_address, abi, name) => {
 			expect(abi.some(item => item.type === 'function' && item.name === name)).toBe(true)
-			if (['securityPoolFactory', 'securityPoolOf', 'collateralToken', 'questionForker', 'settlement', 'ledger', 'forkController'].includes(name)) return pool
+			if (['securityPoolFactory', 'securityPoolOf', 'collateralToken', 'questionForker', 'settlement', 'collateralLedger', 'forkController'].includes(name)) return pool
 			const values: Record<string, unknown> = {
 				symbol: 'USDC',
 				decimals: 6n,
@@ -106,7 +106,7 @@ test('samples source-owned frozen book cash and the authoritative winning outcom
 				getQuestionOutcome: 2n,
 				universeId: 0n,
 				questionId: 4n,
-				bookIds: 1n,
+				collateralLedgerIds: 1n,
 				scaledQuestion: [{ units: 52n, outcomeSupplyAttoShares: 100n, finalAfter: 7n }, frozen],
 				frozenBooks: [500n, 600n, source],
 				securityPoolTime: clock,

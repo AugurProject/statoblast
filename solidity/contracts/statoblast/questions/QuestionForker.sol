@@ -131,8 +131,8 @@ contract QuestionForker {
 
 	function _hasProtectedQuestionCash(ISecurityPool securityPool, uint248 universe, uint256 questionId) private view returns (bool) {
 		SecurityPoolSettlement settlement = securityPool.settlement();
-		SecurityPoolSettlementBook ledger = settlement.ledger();
-		uint64 settlementId = settlement.bookIds(universe);
+		SecurityPoolSettlementBook ledger = settlement.collateralLedger();
+		uint64 settlementId = settlement.collateralLedgerIds(universe);
 		(SecurityPoolSettlementBook.WeightedQuestion memory question, uint64 frozenBookId) = ledger.scaledQuestion(settlementId, questionId);
 		if (frozenBookId == 0 || question.outcomeSupplyAttoShares == 0) return false;
 		(, , uint64 sourceBookId) = ledger.frozenBooks(frozenBookId);

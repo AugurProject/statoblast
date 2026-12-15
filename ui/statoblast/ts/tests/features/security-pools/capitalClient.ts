@@ -129,7 +129,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 				commitmentIndex: index,
 				repToken: token,
 				getRepToken: token,
-				ledger: modules.book,
+				collateralLedger: modules.book,
 				lifecycleDelegate: infrastructure?.securityPoolCapitalLifecycleDelegate,
 				repairAuctionImplementation: infrastructure?.securityPoolRepairAuctionImplementation,
 				forkAuthority: modules.fork,

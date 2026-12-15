@@ -8,8 +8,8 @@ const abi = parseAbi([
 	'function refreshSecurityPoolFees()',
 	'function getCurrentBlockTimestamp() view returns(uint256)',
 	'function questionId() view returns(uint256)',
-	'function ledger() view returns(address)',
-	'function bookIds(uint248 universeId) view returns(uint64)',
+	'function collateralLedger() view returns(address)',
+	'function collateralLedgerIds(uint248 universeId) view returns(uint64)',
 	'function feeTimestamp(uint248 universeId) view returns(uint48)',
 	'function priceValidUntil() view returns(uint48)',
 	'function question(uint64 settlementId,uint256 questionId) view returns((uint256 wholeUnits,uint256 outcomeSupplyAttoShares,uint48 finalAfter,bool resolutionFeeCharged,uint256 scaledFeeCashPerSecond,uint48 feeStart,uint48 feeEnd,uint256 feePrincipalCash) state,uint64 frozenBookId)',
@@ -50,8 +50,8 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 	const [settlementLedgerValue, settlementIdValue] = await readRequiredMulticall(
 		client,
 		[
-			{ address: settlement, abi, functionName: 'ledger', args: [] },
-			{ address: settlement, abi, functionName: 'bookIds', args: [universeId] },
+			{ address: settlement, abi, functionName: 'collateralLedger', args: [] },
+			{ address: settlement, abi, functionName: 'collateralLedgerIds', args: [universeId] },
 		],
 		blockNumber,
 	)

@@ -665,8 +665,8 @@ describe('Statoblast: central capital shared price feed', () => {
 		const universe = fixture.base.genesisUniverse
 		await fixture.refreshPrice(fixture.base.questionId, unit + 127n)
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const settlementLedger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
-		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [universe] })
+		const settlementLedger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [universe] })
 		const now = (await owner.getBlock()).timestamp
 		const root = createWriteClient(mock, BigInt(fixture.securityPool))
 		// Privileged setup creates a funded imported state through production APIs.

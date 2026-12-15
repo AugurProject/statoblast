@@ -10,7 +10,7 @@ const links = [
 	parseAbiItem('function securityPool() view returns (address)'),
 	parseAbiItem('function capitalLedger() view returns (address)'),
 	parseAbiItem('function implementation() view returns (address)'),
-	parseAbiItem('function ledger() view returns (address)'),
+	parseAbiItem('function collateralLedger() view returns (address)'),
 	parseAbiItem('function settlement() view returns (address)'),
 	parseAbiItem('function reporters() view returns (address)'),
 	parseAbiItem('function forkController() view returns (address)'),
@@ -71,7 +71,7 @@ export async function verifySecurityPoolCustody(client: ReadClient, snapshot: Se
 	const [fees, lifecycleDelegate, book, capitalSettlement, forkAuthority] = await Promise.all([
 		readAddress(snapshot.capitalLedger, 'feeStreams'),
 		readAddress(snapshot.capitalLedger, 'lifecycleDelegate'),
-		readAddress(settlement, 'ledger'),
+		readAddress(settlement, 'collateralLedger'),
 		readAddress(snapshot.capitalLedger, 'settlement'),
 		readAddress(snapshot.capitalLedger, 'forkAuthority'),
 	])

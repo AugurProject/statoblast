@@ -39,8 +39,8 @@ describe('#1827 finality dust escrow through the public security pool paths', ()
 
 		const settlement = await owner.readContract({ ...securityPool, functionName: 'settlement' })
 		const coordinator = await forkCoordinatorOf(owner, securityPool.address)
-		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
-		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [fixture.base.genesisUniverse] })
+		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
 		const settlementLedger = { abi: bookArtifact.abi, address: ledger }
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'finalizeQuestion', args: [fixture.base.genesisUniverse, fixture.base.questionId] }))
 		const [, frozenBookId] = await owner.readContract({ ...settlementLedger, functionName: 'question', args: [settlementId, fixture.base.questionId] })

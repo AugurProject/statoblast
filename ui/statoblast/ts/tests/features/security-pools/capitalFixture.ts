@@ -98,9 +98,9 @@ export function centralSecurityPoolRead(name: string, mode: CentralSecurityPoolM
 			return 7n
 		case 'isPriceValid':
 			return mode !== 'stale'
-		case 'ledger':
+		case 'collateralLedger':
 			return token
-		case 'bookIds':
+		case 'collateralLedgerIds':
 			return 1n
 		case 'feeTimestamp':
 			return 1000n

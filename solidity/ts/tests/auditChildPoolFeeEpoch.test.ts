@@ -68,8 +68,8 @@ describe('Shared security pool child fee clock', () => {
 		const engine = await owner.readContract({ ...securityPool, functionName: 'settlement' })
 		const feeTimestamp = () => owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'feeTimestamp', args: [child] })
 		expect(await feeTimestamp()).toBe(activatedAt)
-		const settlementLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' })
-		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [child] })
+		const settlementLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [child] })
 		const feeRate = async () => (await owner.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'question', args: [settlementId, base.questionId] }))[0].scaledFeeCashPerSecond
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'materialize', args: [parent, child, true] }))
 		const poolAddress = await owner.readContract({ ...securityPool, functionName: 'getQuestionLedger', args: [base.questionId, child] })

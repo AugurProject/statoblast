@@ -22,8 +22,8 @@ const yearBps = 10_000n * 365n * DAY
 const useQuestionState = (fixture: ReturnType<typeof useSecurityPoolFixture>) => async () => {
 	const client = fixture.owner()
 	const engine = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-	const settlementLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' })
-	const settlementId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [fixture.base.genesisUniverse] })
+	const settlementLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+	const settlementId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
 	return (await client.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'question', args: [settlementId, fixture.base.questionId] }))[0]
 }
 

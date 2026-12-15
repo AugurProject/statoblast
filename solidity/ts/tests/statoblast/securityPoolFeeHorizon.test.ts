@@ -13,8 +13,8 @@ describe('Statoblast: funded security pool time-fee horizon', () => {
 		await fixture.mint(unit, fixture.secondQuestionId)
 		const client = fixture.owner()
 		const engine = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const settlementLedger = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'ledger' })
-		const settlementId = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'bookIds', args: [fixture.base.genesisUniverse] })
+		const settlementLedger = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const settlementId = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
 		const [question] = await client.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'question', args: [settlementId, fixture.secondQuestionId] })
 		const [, , , timestamp] = await client.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'totals', args: [settlementId] })
 		const reserve = (question.outcomeSupplyAttoShares * securityPoolEconomics.minimumOutcomeRate + unit - 1n) / unit

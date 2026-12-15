@@ -36,8 +36,8 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 	const questionState = async () => {
 		const client = fixture.owner()
 		const engine = await client.readContract({ ...securityPool(), functionName: 'settlement' })
-		const settlementLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' })
-		const settlementId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [fixture.base.genesisUniverse] })
+		const settlementLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const settlementId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
 		return (await client.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'question', args: [settlementId, fixture.base.questionId] }))[0]
 	}
 	const report = async (sender: WriteClient, outcome: number, amount = 100n * unit) => {

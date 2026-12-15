@@ -45,13 +45,13 @@ contract ShareTokenRecoveryTestPool {
 	function settlement() external view returns (address) {
 		return address(this);
 	}
-	function ledger() external view returns (address) {
+	function collateralLedger() external view returns (address) {
 		return address(this);
 	}
 	function questionId() external pure returns (uint256) {
 		return 1;
 	}
-	function bookIds(uint248) external pure returns (uint64) {
+	function collateralLedgerIds(uint248) external pure returns (uint64) {
 		return 1;
 	}
 	function forkSecurityPoolTime(uint248) external pure returns (uint48) {

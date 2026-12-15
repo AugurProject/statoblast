@@ -143,9 +143,14 @@ const universeFees = async (ledger: Address, state: LedgerState, read: StateRead
 		])
 		const streams = address(rawStreams, 'feeStreams')
 		const settlement = address(rawSettlement, 'settlement')
-		const [purchaseVesting, resolutionVesting, rawSettlementLedger, rawSettlementId] = await Promise.all([vesting(streams, purchaseSchedule), vesting(streams, resolutionSchedule), call(settlement, 'securityPoolSettlement', 'ledger'), call(settlement, 'securityPoolSettlement', 'bookIds', [state.universeId])])
-		const settlementLedger = address(rawSettlementLedger, 'settlement.ledger')
-		const settlementId = quantity(rawSettlementId, 'bookIds')
+		const [purchaseVesting, resolutionVesting, rawSettlementLedger, rawSettlementId] = await Promise.all([
+			vesting(streams, purchaseSchedule),
+			vesting(streams, resolutionSchedule),
+			call(settlement, 'securityPoolSettlement', 'collateralLedger'),
+			call(settlement, 'securityPoolSettlement', 'collateralLedgerIds', [state.universeId]),
+		])
+		const settlementLedger = address(rawSettlementLedger, 'settlement.collateralLedger')
+		const settlementId = quantity(rawSettlementId, 'collateralLedgerIds')
 		// A universe without a registered book has id 0, which the book contract rejects.
 		const bookState = settlementId === 0n ? undefined : tuple(await call(settlementLedger, 'securityPoolSettlementBook', 'books', [settlementId]), 14, 'books')
 		return {

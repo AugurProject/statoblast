@@ -27,9 +27,9 @@ describe('Statoblast: child security pool price preparation', () => {
 	const feesEnabled = async (universeId: bigint) => {
 		const client = fixture.owner()
 		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const settlementId = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [universeId] })
+		const settlementId = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [universeId] })
 		if (settlementId === 0n) return false
-		const settlementLedger = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
+		const settlementLedger = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
 		return (await client.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'totals', args: [settlementId] }))[5]
 	}
 	const prepare = async (question = fixture.base.questionId, useSdk = false) => {
@@ -151,8 +151,8 @@ describe('Statoblast: child security pool price preparation', () => {
 		const context = await prepare(fixture.secondQuestionId)
 		await context.start()
 		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const settlementLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
-		expect(await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [context.child] })).toBe(0n)
+		const settlementLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		expect(await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [context.child] })).toBe(0n)
 		const before = (await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'branches', args: [context.child] })).parentCash
 		await fixture.base.mockWindow.setTime(context.deadline - 1_000n)
 		const report = await context.request()
@@ -160,7 +160,7 @@ describe('Statoblast: child security pool price preparation', () => {
 		await openOracleSettle(context.owner, report)
 		await fixture.base.mockWindow.setTime(context.deadline + 100n)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'finalizeBranch', args: [context.child] }))
-		const settlementId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [context.child] })
+		const settlementId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [context.child] })
 		expect(settlementId).not.toBe(0n)
 		const cash = async () => (await context.owner.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'totals', args: [settlementId] }))[0]
 		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'isPriceValid' })).toBe(true)

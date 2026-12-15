@@ -113,7 +113,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		capitalLedger: snapshot.capitalLedger,
 		statoblastSecurityMultiplierBps: securityMultiplierBps,
 		settlement: module('SecurityPoolSettlement'),
-		ledger: module('SecurityPoolSettlementBook'),
+		collateralLedger: module('SecurityPoolSettlementBook'),
 		reporters: module('SecurityPoolReporterLedger'),
 		forkController: module('SecurityPoolForkCoordinator'),
 		forkAuthority: module('SecurityPoolForkCoordinator'),

@@ -35,8 +35,8 @@ describe('#1560 sealing after capital freeze collects no remaining fees', () => 
 		const coordinator = await forkCoordinatorOf(owner, securityPool.address)
 		const settlement = await owner.readContract({ ...securityPool, functionName: 'settlement' })
 		const collateral = await owner.readContract({ ...securityPool, functionName: 'collateralToken' })
-		const settlementLedger = { abi: bookArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' }) }
-		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [fixture.base.genesisUniverse] })
+		const settlementLedger = { abi: bookArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' }) }
+		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
 		const snapshot = () => owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'snapshotQuestion', args: [fixture.poolFor(fixture.base.questionId).questionLedger] })
 		const balance = (holder: Address) => owner.readContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'balanceOf', args: [holder] })
 		const cashBeforeFreeze = (await snapshot()).questionCash

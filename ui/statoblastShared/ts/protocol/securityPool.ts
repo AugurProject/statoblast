@@ -51,7 +51,7 @@ export type SecurityPoolTransaction = {
 }
 const linksAbi = parseAbi([
 	'function zoltar() view returns (address)',
-	'function ledger() view returns (address)',
+	'function collateralLedger() view returns (address)',
 	'function feeStreams() view returns (address)',
 	'function lifecycleDelegate() view returns (address)',
 	'function repairAuctionImplementation() view returns (address)',
@@ -208,7 +208,7 @@ export async function loadSecurityPoolAccount(client: ReadClient, securityPool: 
 		owner === undefined ? 0n : client.readContract({ address: snapshot.repToken, abi: ABIS.mainnet.erc20, functionName: 'balanceOf', args: [owner], blockNumber }),
 		owner === undefined ? 0n : client.readContract({ address: snapshot.repToken, abi: ABIS.mainnet.erc20, functionName: 'allowance', args: [owner, snapshot.capitalLedger], blockNumber }),
 		owner === undefined ? 0n : client.getBalance({ address: owner, blockNumber }),
-		client.readContract({ address: settlement, abi: linksAbi, functionName: 'ledger', blockNumber }),
+		client.readContract({ address: settlement, abi: linksAbi, functionName: 'collateralLedger', blockNumber }),
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'minimumOutcomeRate', blockNumber }),
 	])
 	const book = requireAddressValue(bookValue, 'payout records')

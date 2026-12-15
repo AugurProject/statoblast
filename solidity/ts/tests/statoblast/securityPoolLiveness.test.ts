@@ -27,8 +27,8 @@ describe('Statoblast contract liveness', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'finalizeBranch', args: [child] }))
 		const [, activatedAt] = await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'clocks', args: [child] })
 		const settlement = { abi: settlementArtifact.abi, address: await owner.readContract({ ...root, functionName: 'settlement' }) }
-		const ledger = { abi: bookArtifact.abi, address: await owner.readContract({ ...settlement, functionName: 'ledger' }) }
-		const settlementId = await owner.readContract({ ...settlement, functionName: 'bookIds', args: [child] })
+		const ledger = { abi: bookArtifact.abi, address: await owner.readContract({ ...settlement, functionName: 'collateralLedger' }) }
+		const settlementId = await owner.readContract({ ...settlement, functionName: 'collateralLedgerIds', args: [child] })
 		const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...root, functionName: 'capitalLedger', args: [child] }) }
 		const demand = () => caller.readContract({ ...capital, functionName: 'demandAttoEth' })
 		const question = () => caller.readContract({ ...ledger, functionName: 'question', args: [settlementId, questionId] })

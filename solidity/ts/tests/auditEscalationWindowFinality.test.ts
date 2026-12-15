@@ -70,8 +70,8 @@ describe("audit: a carried game's resumed curve keeps game, settlement book and 
 	const schedules = async (game: Address, universe: bigint) => {
 		const owner = fixture.owner()
 		const engine = await owner.readContract({ ...securityPool(), functionName: 'settlement' })
-		const settlementLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' })
-		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [universe] })
+		const settlementLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [universe] })
 		const [question, frozen] = await owner.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'question', args: [settlementId, fixture.base.questionId] })
 		const reporterLedger = await owner.readContract({ ...securityPool(), functionName: 'reporters' })
 		const [reporter, reporterFinal] = await owner.readContract({ abi: reporterArtifact.abi, address: reporterLedger, functionName: 'question', args: [universe, fixture.base.questionId] })

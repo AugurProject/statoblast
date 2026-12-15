@@ -24,8 +24,8 @@ describe('Statoblast security pool: fee-stream end keys chosen by dust buyers', 
 		const victim = fixture.other()
 		const window = fixture.base.mockWindow
 		const engine = await attacker.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const settlementLedger = await attacker.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'ledger' })
-		const settlementId = await attacker.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'bookIds', args: [fixture.base.genesisUniverse] })
+		const settlementLedger = await attacker.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const settlementId = await attacker.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
 		const feeEnd = async (questionId: bigint) => BigInt((await attacker.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'question', args: [settlementId, questionId] }))[0].feeEnd)
 		const granularity = await attacker.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'feeEndGranularity' })
 		expect(granularity).toBe(86_400n)

@@ -190,7 +190,7 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 						`createChildUniverse u${universe.id} -> u${childId} contribution ${contribution} auction ${auction} clock ${nativeClock} fixes q${question} at ${finalAfter}`,
 						encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'createChildUniverse', args: [{ sourceUniverseId: universe.id, childUniverseId: childId, parentCash: contribution, auctionCash: auction, nativeFeeStart: nativeClock, fixedQuestionId: BigInt(question), finalAfter }] }),
 						async () => {
-							const settlementId = await client.readContract({ ...custodyTarget, functionName: 'bookIds', args: [childId] })
+							const settlementId = await client.readContract({ ...custodyTarget, functionName: 'collateralLedgerIds', args: [childId] })
 							universes.push({ id: childId, settlementId, isSealed: false, depth: universe.depth + 1, children: 0 })
 							universe.children++
 							for (const id of QUESTIONS) await call(encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'registerQuestion', args: [pool(childId, id), childId, BigInt(id)] }))

@@ -37,8 +37,8 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 	const settlementState = async () => {
 		const client = fixture.owner()
 		const engine = await client.readContract({ ...securityPool(), functionName: 'settlement' })
-		const settlementLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' })
-		const settlementId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [fixture.base.genesisUniverse] })
+		const settlementLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const settlementId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
 		const [question, frozenBookId] = await client.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'question', args: [settlementId, fixture.base.questionId] })
 		return { engine, settlementLedger, settlementId, question, frozenBookId }
 	}
@@ -160,11 +160,11 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const forkQuestion = fixture.secondQuestionId
 		const forkAt = fixture.secondEndTime + 1n
 		const engine = await owner.readContract({ ...securityPool(), functionName: 'settlement' })
-		const ledger = { abi: bookArtifact.abi, address: await owner.readContract({ address: engine, abi: settlementArtifact.abi, functionName: 'ledger' }) }
+		const ledger = { abi: bookArtifact.abi, address: await owner.readContract({ address: engine, abi: settlementArtifact.abi, functionName: 'collateralLedger' }) }
 		const reporters = { abi: reporterArtifact.abi, address: await owner.readContract({ ...securityPool(), functionName: 'reporters' }) }
 		const forks = { abi: coordinatorArtifact.abi, address: await owner.readContract({ ...securityPool(), functionName: 'forkController' }) }
 		const rep = getRepTokenAddress(genesisUniverse)
-		const settlementId = (universeId: bigint) => owner.readContract({ address: engine, abi: settlementArtifact.abi, functionName: 'bookIds', args: [universeId] })
+		const settlementId = (universeId: bigint) => owner.readContract({ address: engine, abi: settlementArtifact.abi, functionName: 'collateralLedgerIds', args: [universeId] })
 		const parentBook = await settlementId(genesisUniverse)
 		const register = async (title: string, end: bigint) => {
 			const data = makeQuestion(title, end)
