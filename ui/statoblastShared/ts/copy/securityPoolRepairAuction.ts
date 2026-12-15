@@ -48,6 +48,7 @@ export const refundReview = (amountAttoEth: bigint, decimals = 18, symbol = 'col
 export const unclaimedBids = 'Bids to claim'
 export const claimBid = 'Claim bid'
 export const claimingBid = 'Claiming bid…'
+export const claimAvailableBids = 'Claim available bids'
 export const claimAllBids = 'Claim all bids'
 export const claimingAllBids = 'Claiming bids…'
 export const claimHint = 'Claim every bid, including bids that won nothing, before choosing a branch in a later fork. Anyone can claim any bid.'
@@ -55,7 +56,8 @@ export const allBidsClaimed = 'All your bids are claimed.'
 export const claimAfterClose = 'Bids can be claimed after the auction closes.'
 export const claimedStatus = 'Claimed'
 export const claimBidReview = (id: bigint, winning: boolean) => (winning ? `Claim bid ${id}. Its winning lots join this wallet’s position on this branch, merging into any existing one.` : `Claim bid ${id}. It won nothing, so this only marks it claimed.`)
-export const claimAllReview = (batch: number, total: number) => {
+export const claimAllReview = (batch: number, total: number, partial = false) => {
+	if (partial) return `Claim ${batch} available ${batch === 1 ? 'bid' : 'bids'}. Check the remaining bids again after this transaction.`
 	let scope = batch === 1 ? 'your unclaimed bid' : `all ${batch} of your unclaimed bids`
 	if (batch < total) scope = `${batch} of your ${total} unclaimed bids now; claim again for the rest`
 	return `Claim ${scope}. Winning lots join this wallet’s position on this branch, merging into any existing one.`

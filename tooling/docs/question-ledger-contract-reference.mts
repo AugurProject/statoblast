@@ -7,9 +7,18 @@ export const questionLedgerContractReference: ContractReference = {
 			title: 'Settlement accounting',
 			paragraphs: [
 				'The pool’s [settlement module](solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlement.sol) holds collateral across questions. The buyer approves that module for purchase cash plus the fee quoted by `purchaseQuote`. The call enforces the buyer’s fee cap and pulls only the actual amount. Redeeming complete sets releases backing demand without refunding the purchase fee.',
+				'Purchases require a ready branch and a fully funded book. The capital ledger’s `remainingActiveCapacity()` subtracts current demand from active commitments backed at the accepted conservative price, with a floor of zero. Pending reports do not affect capacity. An expired price leaves no capacity for new purchases.',
 				'The [settlement book](solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlementBook.sol) starts with 10⁹ claim units per raw collateral unit. Later purchases use the current net cash value per unit. For a question with existing supply, the book rounds shares down and the claim units credited for those shares up. [I-SHARE-ROUNDING](./invariants.html#i-share-rounding) bounds the resulting change in value.',
 				'In a funded book, the unused fraction of a purchase and rounding residues from partial redemptions or finality reservations accumulate in the internal `feeRemainders` mapping. Each whole raw unit moves from `rawCash` to `escrowedFees`. Residues from runoff, fork sealing and redemption of frozen claims stay in the corresponding book.',
 				'The `wholeUnits` values returned by `question()` and `totals()` are rounded-up weights. `scaledQuestion`, `scaledUnits`, `books` and `frozenBooks` expose full precision. `isCashFunded`, `requiredCash` and `requiredForkCash` determine actual backing. Setting a holding stream rounds its rate up. A partial burn rounds the remaining principal up and rate down until replacement.',
+			],
+		},
+		{
+			title: 'Mature claims and repair',
+			paragraphs: [
+				'A fully funded book reserves a mature question’s payout before redemption. Below the inherited funding target, purchases and ordinary holding fees stop. Redeeming shares pays only the burned portion at the impaired rate. Unpaid winning shares remain eligible for repair even after maturity. A fork seals mature claims at the source’s current rate.',
+				'Anyone may call `SecurityPoolSettlement.topUp(universeId, maximumCash)` to donate the entire active cash deficit after checkpointing. The sponsor sets `maximumCash` in raw collateral units. Redemption can reduce the deficit before inclusion. Maturity alone does not.',
+				'The donation restores unpaid claims before the book reserves mature payouts. Existing reserves and completed payouts stay unchanged. The call reverts if the deficit is zero, exceeds the sponsor’s maximum, or requires an increase in live demand beyond total underwriting commitment. The sponsor receives no assets or commitments. Fully funded books regain fee eligibility and can mint subject to available capacity.',
 			],
 		},
 		{

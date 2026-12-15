@@ -37,6 +37,8 @@ export function tradingModel(feeBps: bigint) {
 				yes = (amount * reserves.yes) / larger
 				no = (amount * reserves.no) / larger
 				liquidity = min((yes * supply) / reserves.yes, (no * supply) / reserves.no)
+				yes = (liquidity * reserves.yes + supply - 1n) / supply
+				no = (liquidity * reserves.no + supply - 1n) / supply
 			}
 			if (liquidity <= 0n) throw new Error('No liquidity minted')
 		} else if (action.kind === 'remove') {

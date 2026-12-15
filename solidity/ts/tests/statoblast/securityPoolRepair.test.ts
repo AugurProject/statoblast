@@ -138,7 +138,13 @@ describe('Statoblast: permissionless settlement repair', () => {
 		expect(await childRep(settlement)).toBe(0n)
 	})
 
-	test.each([0, 4])('a repair reserves matured claims before donating to the live basket with %i additional deadlines', async additionalCount => {
+	test.each([
+		{ additionalCount: 0, smallClaim: false, allMature: true },
+		{ additionalCount: 0, smallClaim: true, allMature: false },
+		{ additionalCount: 0, smallClaim: false, allMature: false },
+		{ additionalCount: 4, smallClaim: false, allMature: false },
+	])('#2003 repair synchronizes demand with unpaid live claims %o', async ({ additionalCount, smallClaim, allMature }) => {
+		const matureAmount = smallClaim ? unit / 100n : 10n * unit
 		const owner = fixture.owner()
 		const donor = fixture.other()
 		const genesis = fixture.base.genesisUniverse
@@ -155,8 +161,8 @@ describe('Statoblast: permissionless settlement repair', () => {
 		await fixture.deposit(5n * unit, donor)
 		const minimum = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'minimumCommitmentAttoEth' })
 		await fixture.authorize(minimum, donor)
-		await fixture.mint(10n * unit, fixture.base.questionId)
-		await fixture.mint(10n * unit, fixture.secondQuestionId)
+		await fixture.mint(matureAmount, fixture.base.questionId)
+		if (!allMature) await fixture.mint(10n * unit, fixture.secondQuestionId)
 		for (const id of additional) await fixture.mint(unit, id)
 		const { forks, forkTime, child } = await fixture.forkAndStartYesBranch()
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
@@ -194,10 +200,14 @@ describe('Statoblast: permissionless settlement repair', () => {
 		const bookId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [child] })
 		const book = { abi: bookArtifact.abi, address: ledger }
 		const finalState = () => owner.readContract({ ...book, functionName: 'question', args: [bookId, fixture.base.questionId] })
-		const quote = (question: bigint) => owner.readContract({ ...book, functionName: 'redemptionValueAtCheckpoint', args: [bookId, question, 10n * unit] })
+		const quote = (question: bigint) => owner.readContract({ ...book, functionName: 'redemptionValueAtCheckpoint', args: [bookId, question, question === fixture.base.questionId ? matureAmount : 10n * unit] })
+		const capital = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'capitalLedger', args: [child] })
+		const demand = () => owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'demandAttoEth' })
 		const [priorCash] = await owner.readContract({ ...book, functionName: 'totals', args: [bookId] })
+		expect(await demand()).toBe(priorCash)
 		const priorDeficit = (await owner.readContract({ ...book, functionName: 'requiredCash', args: [bookId] })) - priorCash
 		const [finalPayout] = await quote(fixture.base.questionId)
+		if (additionalCount > 0) await writeContractAndWait(owner, () => owner.writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'finalizeQuestion', args: [child, fixture.base.questionId] }))
 		expect((await finalState())[1]).toBe(0n)
 		expect(priorDeficit).toBeGreaterThan(0n)
 
@@ -214,10 +224,20 @@ describe('Statoblast: permissionless settlement repair', () => {
 		}
 		const donated = payerBefore - (await collateralBalance(donor, fixture.securityPool, donor.account.address))
 		expect(donated).toBeGreaterThan(0n)
-		expect(donated).toBeLessThan(priorDeficit)
+		expect(donated).toBe(priorDeficit)
 		expect((await finalState())[1]).not.toBe(0n)
-		expect((await quote(fixture.base.questionId))[0]).toBe(finalPayout)
-		expect((await quote(fixture.secondQuestionId))[0]).toBe(10n * unit)
+		expect(finalPayout).toBeLessThan(matureAmount)
+		expect((await quote(fixture.base.questionId))[0]).toBe(matureAmount)
+		const [live] = await owner.readContract({ ...book, functionName: 'totals', args: [bookId] })
+		expect(await demand()).toBe(live)
+		if (allMature) {
+			expect(priorCash).toBeGreaterThan(0n)
+			expect(live).toBe(0n)
+		} else {
+			if (smallClaim) expect(live).toBeGreaterThan(priorCash)
+			else expect(live).toBeLessThan(priorCash)
+			expect((await quote(fixture.secondQuestionId))[0]).toBe(10n * unit)
+		}
 	})
 
 	test('#1321 a redemption that moves the deficit before inclusion does not revert a bounded repair', async () => {

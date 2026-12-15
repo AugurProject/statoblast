@@ -27,7 +27,7 @@ import { decodeStoredValue } from '@zoltar/ui-core-shared/lib/storedValueReader.
 import { withStatoblastRequestTimeout } from '../../../protocol/requestTimeout.js'
 import { securityPoolReadClient, type SecurityPoolAccountSnapshot, type SecurityPoolTransaction } from '../../../protocol/securityPool.js'
 import { loadNewRecoveryLocks, loadSharedForkOutcome, loadSecurityPoolSourceRecovery, buildSecurityPoolRecoveryPreparation } from '../../../protocol/securityPoolSharedFork.js'
-import { loadSecurityPoolBranchAuction } from '../../../protocol/securityPoolRepairAuction.js'
+import { validateAuctionClaimBatch, loadSecurityPoolBranchAuction } from '../../../protocol/securityPoolRepairAuction.js'
 import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/draft.js'
 import { reviewBalance, type ReviewRow } from '../lib/reviewRows.js'
 import type { SecurityPoolActions } from '../components/SecurityPoolControls.js'
@@ -263,7 +263,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		(transferAmounts === undefined || transferAmounts.every(amount => amount === 0n) || transferAmounts.some(amount => amount >= 1n << 256n) ? recoveryCopy.enterTransferAmounts : undefined) ??
 		(recovery !== undefined && transferAmounts?.some((amount, index) => amount > (recovery.rights[index] ?? 0n)) ? recoveryCopy.insufficientTransferRights : undefined)
 
-	let claimBidsReason = forkReason ?? (unclaimedBids === 0n ? copy.noBidsToClaim : undefined) ?? claims?.error ?? (claims?.auction === undefined || claims.auction.claimableBidIds.length === 0 ? copy.claimAfterClose : undefined)
+	let claimBidsReason = forkReason ?? (unclaimedBids === 0n ? copy.noBidsToClaim : undefined) ?? claims?.error ?? (claims?.auction === undefined || claims.auction.claimableBidIds.length === 0 ? (claims?.auction?.auction?.mergeReason ?? copy.claimAfterClose) : undefined)
 	if (claimBidsReason === undefined && claims?.auction !== undefined) {
 		try {
 			buildSecurityPoolAuctionClaimAllRequest(claims.auction, claims.auction.claimableBidIds)
@@ -358,8 +358,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 						const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 						const latest = await loadSecurityPoolBranchAuction(client, auction.securityPool, auction.bidder, auction.universeId)
 						if (latest.chainId !== auction.chainId || latest.capitalLedger !== auction.capitalLedger) throw new Error(transactionCopy.contextChanged)
-						// Bids someone else claimed meanwhile are skipped on chain.
-						buildSecurityPoolAuctionClaimAllRequest(latest, latest.claimableBidIds)
+						validateAuctionClaimBatch(latest, auction.claimableBidIds)
 					},
 				}
 			}),

@@ -39,6 +39,15 @@ describe('Statoblast: funded fork choice imports', () => {
 		await setBaselineSnapshot()
 	})
 
+	test('imported underwriting opens capacity only after import completes', async () => {
+		const capacity = () => owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'remainingActiveCapacity' })
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importChoice', args: [buyer.account.address, { rep: 252n * E, commitment: 200n * E, batch: 0n, remainingCommitment: 0n, retirementOrder: 0n }, 12_000n] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [ledger, 252n * E] }))
+		expect(await capacity()).toBe(0n)
+		await finish()
+		expect(await capacity()).toBe(100n * E)
+	})
+
 	test('imported choices preserve personal collateral, retirement cohorts without ETH funding', async () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importChoice', args: [buyer.account.address, { rep: 126n * E, commitment: 100n * E, batch: 0n, remainingCommitment: 0n, retirementOrder: 0n }, 12_000n] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importChoice', args: [owner.account.address, { rep: 158n * E, commitment: 100n * E, batch: 1n, remainingCommitment: 0n, retirementOrder: 0n }, 15_000n] }))
