@@ -395,6 +395,19 @@ describe('entry crash recovery', () => {
 		})
 	})
 
+	test('a missed private entry releases its slot at the target only with an unused nonce and canonical quorum', async () => {
+		const expire = (nonce: bigint, block: bigint, mode: 'public' | 'private' = 'private') => expireEntryWithQuorum(missingReceiptClients(nonce, [100n, 100n]), recoveryConfiguration, pendingEntryPosition({ entrySubmissionMode: mode }), block, '2026-07-24T00:02:00.000Z')
+		await expect(expire(8n, 99n)).rejects.toThrow()
+		await expect(expire(8n, 100n, 'public')).rejects.toThrow()
+		await expect(expire(9n, 100n)).rejects.toThrow('nonce was consumed')
+		const quorum = { ...recoveryConfiguration, rpcQuorum: 2 as const }
+		await expect(expireEntryWithQuorum(missingReceiptClients(8n, [100n, 99n]), quorum, pendingEntryPosition(), 100n, '2026-07-24T00:02:00.000Z')).rejects.toThrow('requires at least')
+		await expect(expireEntryWithQuorum(missingReceiptClients(8n, [100n, 100n], [transactionHash, lifecycleTransactionHash]), quorum, pendingEntryPosition(), 100n, '2026-07-24T00:02:00.000Z')).rejects.toThrow('RPC disagreement')
+		const missed = await expire(8n, 100n)
+		expect(missed.status).toBe('expired-not-included')
+		expect(missed.expiredTransactionAttempts).toEqual([{ kind: 'entry', nonce: '8', targetBlockNumber: '100', transactionHash }])
+	})
+
 	test.each(['private', 'public'] as const)('releases the risk slot after an absent %s entry has twelve canonical descendants', async entrySubmissionMode => {
 		const position = pendingEntryPosition({ entrySubmissionMode })
 		const recovered = await expireEntryWithQuorum(missingReceiptClients(), recoveryConfiguration, position, 112n, '2026-07-24T00:02:00.000Z')
@@ -427,6 +440,7 @@ describe('entry crash recovery', () => {
 
 	test('keeps manual reconciliation terminal after a late successful expired attempt', async () => {
 		const position = expiredEntryPosition()
+		await expect(reconcileExpiredAttemptsWithQuorum(receiptClients(113n, 'success'), recoveryConfiguration, position, 113n)).rejects.toThrow('awaiting finality')
 		const needsManualRecovery = await reconcileExpiredAttemptsWithQuorum(receiptClients(113n, 'success'), recoveryConfiguration, position, 125n)
 		expect(needsManualRecovery.status).toBe('recovery-required')
 		const closed = manuallyReconcilePosition(needsManualRecovery, {

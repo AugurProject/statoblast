@@ -1,3 +1,4 @@
+import { publicDisputeSimulation } from '#execution/execution-orchestration'
 import { encodeAbiParameters, encodeDeployData, getAddress, type Address } from '@zoltar/bot-shared/ethereum'
 import { beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { useIsolatedAnvilNode } from '../../../../solidity/ts/testSupport/simulator/useIsolatedAnvilNode'
@@ -82,32 +83,32 @@ describe('OpenOracle arbitrage executor', () => {
 	}
 
 	/** Hedges report token2 against token1 through `router` in the next block and funds a 1_200 token1 dispute. */
-	const hedgeAndDispute = async (route: { hedgeWethLimitAttoEth: bigint; newAmount2: bigint; router: Address; venue: 0 | 1 | 2 }, token1: Address, token2: Address, oracleGame = game(token1, token2)) => {
+	const hedgeAndDispute = async (route: { simulatePublic?: boolean; hedgeWethLimitAttoEth: bigint; newAmount2: bigint; router: Address; venue: 0 | 1 | 2 }, token1: Address, token2: Address, oracleGame = game(token1, token2)) => {
 		const parent = await parentBlock()
-		return await writeContractAndWait(client, () =>
-			client.writeContract({
-				abi: executorArtifact.abi,
-				address: executor,
-				account: client.account,
-				functionName: 'hedgeAndDispute',
-				args: [
-					{
-						expectedParentBlockHash: parent.hash,
-						hedgeWethLimitAttoEth: route.hedgeWethLimitAttoEth,
-						newAmount1: 1_200n,
-						newAmount2: route.newAmount2,
-						openOracle: target,
-						poolFee: 3_000,
-						router: route.router,
-						swapDeadline: parent.timestamp + 1_000n,
-						venue: route.venue,
-					},
-					oracleGame,
-					helper(),
-					{ ...timing, blockNumber: parent.number },
-				],
-			}),
-		)
+		const request = {
+			abi: executorArtifact.abi,
+			address: executor,
+			account: client.account,
+			functionName: 'hedgeAndDispute',
+			args: [
+				{
+					expectedParentBlockHash: parent.hash,
+					hedgeWethLimitAttoEth: route.hedgeWethLimitAttoEth,
+					newAmount1: 1_200n,
+					newAmount2: route.newAmount2,
+					openOracle: target,
+					poolFee: 3_000,
+					router: route.router,
+					swapDeadline: parent.timestamp + 1_000n,
+					venue: route.venue,
+				},
+				oracleGame,
+				helper(),
+				{ ...timing, blockNumber: parent.number },
+			],
+		} as const
+		if (route.simulatePublic) await client.simulateContract(publicDisputeSimulation(request))
+		return await writeContractAndWait(client, () => client.writeContract(request))
 	}
 
 	/** Funds a 1_200 token1 dispute against the target report with 900 token2. */
@@ -390,14 +391,14 @@ describe('OpenOracle arbitrage executor', () => {
 		expect(await tokenBalance(token2, client.account.address)).toBe(5_000n)
 	})
 
-	test.each([0, 1] as const)('atomically sells the report token through venue %d, funds the dispute, and refunds hedge WETH', async venue => {
+	test.each([0, 1] as const)('simulates a public dispute at the next block, atomically sells the report token through venue %d, funds the dispute, and refunds hedge WETH', async venue => {
 		const [token1, token2] = await deployTokenPair()
 		await mintToken(token1, client.account.address, 10_000n)
 		await mintToken(token2, client.account.address, 10_000n)
 		await mintToken(token1, router, 10_000n)
 		await approveToken(token1, executor, 2_200n)
 		await approveToken(token2, executor, 1_000n)
-		await hedgeAndDispute({ hedgeWethLimitAttoEth: 900n, newAmount2: 900n, router, venue }, token1, token2)
+		await hedgeAndDispute({ simulatePublic: true, hedgeWethLimitAttoEth: 900n, newAmount2: 900n, router, venue }, token1, token2)
 		expect(await tokenBalance(token1, client.account.address)).toBe(8_800n)
 		expect(await tokenBalance(token1, target)).toBe(2_200n)
 		expect(await tokenBalance(token2, router)).toBe(1_000n)
