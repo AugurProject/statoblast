@@ -154,6 +154,24 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		await context.bid(context.other, 1n, maximum)
 	})
 
+	test('#2002 a competing marginal lot sets the uniform payout for earlier floor bids', async () => {
+		const context = await prepare()
+		await context.report()
+		await context.open()
+		const auction = { abi: auctionArtifact.abi, address: context.auction }
+		const floor = await context.owner.readContract({ ...auction, functionName: 'minimumCollateralAttoRepPerLot' })
+		const lots = await context.owner.readContract({ ...auction, functionName: 'targetLots' })
+		const early = await context.bid(context.owner, lots - 1n, floor)
+		const displaced = await context.bid(context.owner, 1n, 12n * unit)
+		const rival = await context.bid(context.other, 1n, 10n * unit)
+		await context.closingQuote()
+		await context.finalize()
+		const fill = (id: bigint) => context.owner.readContract({ ...auction, functionName: 'previewBid', args: [id] })
+		expect(await fill(early.id)).toMatchObject({ filledLots: lots - 1n, principalAttoRep: (lots - 1n) * 10n * unit })
+		expect(await fill(rival.id)).toMatchObject({ filledLots: 1n, principalAttoRep: 10n * unit })
+		expect((await fill(displaced.id)).filledLots).toBe(0n)
+	})
+
 	test('all winners immediately back claims at one price before any bid is materialized', async () => {
 		const context = await prepare()
 		expect(await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'oracleRepExposure', args: [context.child] })).toBe(2_000n * unit)

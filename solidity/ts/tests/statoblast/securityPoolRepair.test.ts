@@ -138,7 +138,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		expect(await childRep(settlement)).toBe(0n)
 	})
 
-	test.each([0, 4])('a repair reserves matured claims before donating to the live basket with %i additional deadlines', async additionalCount => {
+	test.each([0, 4])('#2003 a repair restores matured claims alongside the live basket with %i additional deadlines', async additionalCount => {
 		const owner = fixture.owner()
 		const donor = fixture.other()
 		const genesis = fixture.base.genesisUniverse
@@ -198,6 +198,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		const [priorCash] = await owner.readContract({ ...book, functionName: 'totals', args: [bookId] })
 		const priorDeficit = (await owner.readContract({ ...book, functionName: 'requiredCash', args: [bookId] })) - priorCash
 		const [finalPayout] = await quote(fixture.base.questionId)
+		if (additionalCount > 0) await writeContractAndWait(owner, () => owner.writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'finalizeQuestion', args: [child, fixture.base.questionId] }))
 		expect((await finalState())[1]).toBe(0n)
 		expect(priorDeficit).toBeGreaterThan(0n)
 
@@ -214,9 +215,10 @@ describe('Statoblast: permissionless settlement repair', () => {
 		}
 		const donated = payerBefore - (await collateralBalance(donor, fixture.securityPool, donor.account.address))
 		expect(donated).toBeGreaterThan(0n)
-		expect(donated).toBeLessThan(priorDeficit)
+		expect(donated).toBe(priorDeficit)
 		expect((await finalState())[1]).not.toBe(0n)
-		expect((await quote(fixture.base.questionId))[0]).toBe(finalPayout)
+		expect(finalPayout).toBeLessThan(10n * unit)
+		expect((await quote(fixture.base.questionId))[0]).toBe(10n * unit)
 		expect((await quote(fixture.secondQuestionId))[0]).toBe(10n * unit)
 	})
 

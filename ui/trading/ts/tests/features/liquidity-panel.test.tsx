@@ -444,6 +444,11 @@ describe('liquidity panel', () => {
 })
 
 describe('public liquidity estimate', () => {
+	test('#2014 returns both remainders after rounding LP units down', () => {
+		const market = etherScaleMarketFixture({ yesReserve: 4_000n, noReserve: 4_000n, lpTotalSupply: 2_000n })
+		expect(estimateLiquidity(market, 'add', 3n, undefined)).toMatchObject({ liquidity: 1n, yesUsed: 2n, noUsed: 2n, yesReturned: 1n, noReturned: 1n })
+	})
+
 	test('mirrors the router deposit, initialization, and pair removal arithmetic', () => {
 		const skewed = etherScaleMarketFixture({ yesReserve: 20n * 10n ** 18n, noReserve: 80n * 10n ** 18n, lpTotalSupply: 40n * 10n ** 18n })
 		// NO is the larger reserve, so all minted NO goes in and YES is used in proportion.

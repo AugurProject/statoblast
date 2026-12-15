@@ -656,6 +656,9 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	function _moveWinningLots(uint96 cohortId, address bidder, uint96 existingId, uint256 principal, uint256 commitment) private returns (uint96 resultingId) {
 		uint256 maxPrice;
 		if (existingId != 0) {
+			// A stale merge cannot prove that the combined position ended its liquidation.
+			// Once forked, prices cannot refresh and the owner must claim before exporting.
+			require(isPriceValid() || liquidationStarted(existingId) == 0 || zoltar().getForkTime(universeId()) != 0, 'Capital price stale');
 			SecurityPoolCommitmentIndex.Account memory current = commitmentIndex.accountOf(existingId);
 			maxPrice = maximumHealthyPriceOf(current.rep + principal, current.commitment + commitment, securityMultiplierBps());
 		}

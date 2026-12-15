@@ -247,6 +247,19 @@ describe('factory, pair, and router integration', () => {
 			).rejects.toThrow('Liquidity price slippage')
 		})
 
+	test('#2014 a deposit pays only the rounded-up reserves for the minted LP units', async () => {
+		const shares = { abi: mocks.TradingMockShareToken.abi, address: token }
+		const market = { abi: pairArtifact.abi, address: pair }
+		for (const outcome of [1n, 2n]) await writeContractAndWait(client, () => client.writeContract({ ...shares, functionName: 'mint', args: [account, (universe << 8n) | outcome, 5_000n] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...shares, functionName: 'setApprovalForAll', args: [pair, true] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...market, functionName: 'initialize', args: [2_000n, 2_000n, 1n, account, NO_DEADLINE] }))
+		for (const outcome of [1n, 2n]) await writeContractAndWait(client, () => client.writeContract({ ...shares, functionName: 'safeTransferFrom', args: [account, pair, (universe << 8n) | outcome, 2_000n, '0x'] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...market, functionName: 'addLiquidity', args: [3n, 3n, 0n, account, NO_DEADLINE] }))
+		expect(await client.readContract({ ...market, functionName: 'totalSupply' })).toBe(2_001n)
+		expect(await tokenBalance(pair, 0n)).toBe(0n)
+		for (const outcome of [1n, 2n] as const) expect(await tokenBalance(account, outcome)).toBe(998n)
+	})
+
 	test('a dust initialization does not block the atomic first-liquidity path (#1260)', async () => {
 		// Anyone can seed the canonical pair with dust at a price of their choosing first.
 		for (const outcome of [1n, 2n] as const) await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'mint', args: [account, (universe << 8n) | outcome, 1_001n] }))

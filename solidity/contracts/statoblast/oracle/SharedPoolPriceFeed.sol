@@ -118,6 +118,10 @@ contract SharedPoolPriceFeed {
 	event ReportOperationAttempted(uint256 indexed reportId, address indexed sponsor, uint256 indexed operationIndex, bool success);
 	uint256 public lastPrice;
 	uint256 public lastSettlementTimestamp;
+
+	// pendingReportId is only the latest request. Earlier games can still settle or be disputed.
+	uint256[] private pendingGames;
+	mapping(uint256 => uint256) private pendingIndex;
 	/// @dev Report ids start at 1, so a cleared pending report reads the zero candidate.
 	function _pendingReportMaxSettlementBaseFee() private view returns (uint256) {
 		return reports[pendingReportId].maxSettlementBaseFee;
@@ -298,6 +302,8 @@ contract SharedPoolPriceFeed {
 		ReportFundingQuote memory quote = _quoteReportFunding(proposedRepPerEthPrice, requestedInitialAttoWeth, bountyAttoEth);
 		reportId = _submitReport(msg.sender, quote.collateralAmount, quote.repAttoRep, quote.haltAttoEth, bountyAttoEth, callbackGasLimit);
 		pendingReportId = reportId;
+		pendingIndex[reportId] = pendingGames.length;
+		pendingGames.push(reportId);
 		reports[reportId] = ReportCandidate({sponsor: msg.sender, outcome: REPORT_PENDING, maxSettlementBaseFee: quote.maxSettlementBaseFeeAttoEthPerGas});
 		emit PriceRequested(reportId, quote.maxSettlementBaseFeeAttoEthPerGas);
 		emit ReportFundingAssigned(reportId, msg.sender);
@@ -415,6 +421,14 @@ contract SharedPoolPriceFeed {
 		bool accepted = decision.action == ReportAction.AdvancePrice || decision.action == ReportAction.AcceptEqualTime;
 		reports[reportId].outcome = accepted ? REPORT_ACCEPTED : REPORT_REJECTED;
 		if (reportId == pendingReportId) pendingReportId = 0;
+		uint256 slot = pendingIndex[reportId];
+		uint256 last = pendingGames[pendingGames.length - 1];
+		if (last != reportId) {
+			pendingGames[slot] = last;
+			pendingIndex[last] = slot;
+		}
+		pendingGames.pop();
+		delete pendingIndex[reportId];
 		if (!accepted) {
 			emit PriceReportRejected(reportId, decision.reason, pendingReportId, _pendingReportMaxSettlementBaseFee(), lastPrice, lastSettlementTimestamp);
 			return;
@@ -517,6 +531,22 @@ contract SharedPoolPriceFeed {
 		price = Math.mulDiv(amount2, SecurityPoolUtils.PRICE_PRECISION, amount1);
 		if (OraclePriceMath.liquidationPrice(price, targetPriceErrorForDispute) == 0)
 			return (PriceReportRejectionReason.ZeroLiquidationPrice, 0, 0);
+	}
+
+	/// @notice Conservative price for new demand only. Pending evidence can restrict
+	/// issuance but cannot authorize growth, trigger liquidation or extend freshness.
+	function mintPrice() external view returns (uint256) {
+		uint256 count = pendingGames.length;
+		// Bound purchase gas. Settlement and recovery remain available at any depth.
+		if (count > 32) return 0;
+		uint256 price = lastPrice;
+		for (uint256 i = 0; i < count; i++) {
+			(uint128 cash, uint128 rep, , uint48 reportedAt, ) = IStoredOpenOracleGame(address(openOracle)).storedGame(pendingGames[i]);
+			uint256 eligibleAt = uint256(reportedAt) + settlementTime;
+			if (cash == 0 || eligibleAt <= lastSettlementTimestamp || !_isFreshPriceTimestamp(eligibleAt)) continue;
+			price = Math.max(price, Math.mulDiv(rep, SecurityPoolUtils.PRICE_PRECISION, cash));
+		}
+		return OraclePriceMath.conservativePrice(price, targetPriceErrorForDispute);
 	}
 
 	/// @notice The current pool-wide observation. Expiry does not erase the last accepted evidence.

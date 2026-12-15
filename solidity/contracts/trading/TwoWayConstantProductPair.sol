@@ -148,6 +148,9 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 		uint256 noLiquidity = Math.mulDiv(noUsed, totalSupply(), noReserve);
 		liquidity = yesLiquidity < noLiquidity ? yesLiquidity : noLiquidity;
 		require(liquidity > 0 && liquidity >= minLiquidity, 'Minimum liquidity');
+		// Charge only for whole LP units. Round each contribution up so existing LPs are not diluted.
+		yesUsed = Math.mulDiv(liquidity, yesReserve, totalSupply(), Math.Rounding.Ceil);
+		noUsed = Math.mulDiv(liquidity, noReserve, totalSupply(), Math.Rounding.Ceil);
 		shareToken.safeTransferFrom(msg.sender, address(this), yesTokenId, yesUsed, '');
 		shareToken.safeTransferFrom(msg.sender, address(this), noTokenId, noUsed, '');
 		_mint(recipient, liquidity);

@@ -114,6 +114,7 @@ contract SecurityPoolForkQuestionMock {
 
 contract SecurityPoolForkHarness {
 	WETH9 public collateralToken;
+	uint256 public mintPrice;
 	uint256 public constant minimumReportCollateral = 1e16;
 	SecurityPoolForkZoltarMock public immutable zoltar;
 	CapitalLedgerTestComponents private immutable components;
@@ -175,6 +176,7 @@ contract SecurityPoolForkHarness {
 	}
 	function setPrice(uint248 u, uint256 price, uint48 expiry) external {
 		capitalLedger[u].acceptPrice(price, expiry, 1, 0);
+		mintPrice = price;
 	}
 	function priceFeed(uint248) external view returns (address) {
 		return address(this);

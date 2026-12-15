@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { SharedPoolPriceFeed } from '../../oracle/SharedPoolPriceFeed.sol';
 import { SecurityPoolReporterLedger } from '../reporting/SecurityPoolReporterLedger.sol';
 import { SecurityPoolFeePolicy } from './SecurityPoolFeePolicy.sol';
 import { IQuestionLedger } from '../../interfaces/IQuestionLedger.sol';
@@ -25,7 +26,9 @@ contract SecurityPoolSettlementPolicy {
 		if (capital.zoltar().getForkTime(universeId) != 0 || !capital.isPriceValid()) return 0;
 		require(bookId != 0, 'Unknown settlement universe');
 		if (!book.isCashFunded(bookId)) return 0;
-		uint256 active = capital.commitmentIndex().eligibleActiveCommitment(capital.conservativePrice());
+		uint256 price = SharedPoolPriceFeed(poolRoot.priceFeed(universeId)).mintPrice();
+		if (price == 0) return 0;
+		uint256 active = capital.commitmentIndex().eligibleActiveCommitment(price);
 		uint256 demand = capital.demandAttoEth();
 		return active > demand ? active - demand : 0;
 	}
