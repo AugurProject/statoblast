@@ -123,7 +123,7 @@ export const accountTradingPnl = async (sql: SQL, query: { readonly chainId: num
 		const completeSetMethod = !exit.open && redeemCompleteSets && (valuation?.completeSetsRedeemed ?? 0n) > 0n ? { method: 'complete-set-redemption' } : {}
 		const valuationMethod = !exit.open && claim !== undefined ? { method: 'winning-share-settlement', settlement_block: row['pool_read_block'], winning_outcome: claim.outcome } : completeSetMethod
 		const unknownBasis = row['unknown_transfer_basis'] === true || incompleteLp || Object.values(holdings).some(balance => balance < 0n)
-		const pnl = tradingProfitAndLoss(requiredBigint(row['cost_basis_atto_eth']), requiredBigint(row['proceeds_atto_eth']), holdings, valuation?.valueAttoEth)
+		const pnl = tradingProfitAndLoss(requiredBigint(row['cost_basis_atto_eth']), requiredBigint(row['proceeds_atto_eth']), holdings, valuation)
 		return {
 			market_address: row['pair_address'],
 			collateral: row['collateral'],

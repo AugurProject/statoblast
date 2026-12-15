@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { largestInsuredExit, tradingExitAvailability, tradingHoldingsValue, tradingProfitAndLoss } from '../../src/trading-pnl.ts'
+import { largestInsuredExit, settledTradingHoldingsValue, tradingExitAvailability, tradingHoldingsValue, tradingProfitAndLoss } from '../../src/trading-pnl.ts'
 
 const rate = { settlementCollateralAttoEth: 2_000n, shareSupplyAttoShares: 1_000n }
 const holdings = (invalidShares: bigint, yesShares: bigint, noShares: bigint, lpTokens = 0n) => ({ invalidShares, yesShares, noShares, lpTokens })
@@ -65,9 +65,21 @@ describe('trading profit and loss', () => {
 		expect(tradingProfitAndLoss(10n, 7n, holdings(0n, 0n, 0n), undefined)).toEqual({ costBasisAttoEth: 10n, proceedsAttoEth: 7n, holdingsValueAttoEth: 0n, realizedAttoEth: -3n, unrealizedAttoEth: 0n, netAttoEth: -3n, open: false })
 	})
 
+	test('realizes losses only after settlement leaves no winning shares or outstanding LP tokens', () => {
+		const claim = { outcome: '2' as const, supply: 1100n, questionUnits: 1100n, bookUnits: 1100n, bookCash: 1100n }
+		const market = { feeBps: 30n, lpTotalSupply: 1000n }
+		const loser = holdings(100n, 190n, 0n)
+		const redeemed = holdings(100n, 0n, 0n)
+		const lp = holdings(0n, 0n, 0n, 1n)
+		expect(tradingProfitAndLoss(100n, 0n, loser, settledTradingHoldingsValue(loser, market, claim))).toMatchObject({ open: false, realizedAttoEth: -100n, unrealizedAttoEth: 0n, netAttoEth: -100n })
+		expect(tradingProfitAndLoss(100n, 60n, redeemed, settledTradingHoldingsValue(redeemed, market, claim))).toMatchObject({ open: false, realizedAttoEth: -40n, unrealizedAttoEth: 0n, netAttoEth: -40n })
+		expect(tradingProfitAndLoss(100n, 0n, lp, settledTradingHoldingsValue(lp, market, claim)).open).toBe(true)
+		expect(tradingProfitAndLoss(100n, 0n, loser, tradingHoldingsValue(loser, { ...market, completeSetRate: rate }))).toMatchObject({ open: true, realizedAttoEth: 0n, unrealizedAttoEth: -100n })
+	})
+
 	test('uses cost recovery while the position is open', () => {
-		expect(tradingProfitAndLoss(10n, 4n, holdings(6n, 6n, 0n), 2n)).toMatchObject({ realizedAttoEth: 0n, unrealizedAttoEth: -4n, netAttoEth: -4n, open: true })
-		expect(tradingProfitAndLoss(10n, 13n, holdings(1n, 1n, 0n), 5n)).toMatchObject({ realizedAttoEth: 3n, unrealizedAttoEth: 5n, netAttoEth: 8n })
+		expect(tradingProfitAndLoss(10n, 4n, holdings(6n, 6n, 0n), { valueAttoEth: 2n })).toMatchObject({ realizedAttoEth: 0n, unrealizedAttoEth: -4n, netAttoEth: -4n, open: true })
+		expect(tradingProfitAndLoss(10n, 13n, holdings(1n, 1n, 0n), { valueAttoEth: 5n })).toMatchObject({ realizedAttoEth: 3n, unrealizedAttoEth: 5n, netAttoEth: 8n })
 	})
 
 	test('keeps realized profit but omits unrealized and net results without a valuation', () => {

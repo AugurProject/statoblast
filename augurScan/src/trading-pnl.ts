@@ -45,6 +45,8 @@ export const tradingExitAvailability = (lifecycle: TradingLifecycle): { readonly
 
 export type TradingHoldingsValue = {
 	readonly valueAttoEth: bigint
+	/** Only a final claim distinguishes losing inventory from winning shares whose cash value rounds to zero. */
+	readonly settledWinningShares?: bigint
 	readonly completeSetsRedeemed: bigint
 	readonly insuredExitSets: bigint
 	readonly unvalued: { readonly invalidShares: bigint; readonly yesShares: bigint; readonly noShares: bigint; readonly lpTokens: bigint }
@@ -145,7 +147,7 @@ export const settledTradingHoldingsValue = (holdings: TradingHoldings, market: T
 	const burned = winning + lpWinning
 	if (burned > claim.supply || claim.questionUnits > claim.bookUnits) return undefined
 	const units = burned === 0n ? 0n : (claim.questionUnits * burned) / claim.supply
-	return { valueAttoEth: units === 0n ? 0n : (claim.bookCash * units) / claim.bookUnits, completeSetsRedeemed: 0n, insuredExitSets: 0n, unvalued: { invalidShares: 0n, yesShares: 0n, noShares: 0n, lpTokens } }
+	return { settledWinningShares: burned, valueAttoEth: units === 0n ? 0n : (claim.bookCash * units) / claim.bookUnits, completeSetsRedeemed: 0n, insuredExitSets: 0n, unvalued: { invalidShares: 0n, yesShares: 0n, noShares: 0n, lpTokens } }
 }
 
 export type TradingProfitAndLoss = {
@@ -162,8 +164,10 @@ export type TradingProfitAndLoss = {
  * Cost-recovery accounting: while a position is open, profit is realized only once proceeds exceed the collateral paid in, and
  * the unrecovered cost is carried against the current holdings value. A closed position realizes its whole result.
  */
-export const tradingProfitAndLoss = (costBasisAttoEth: bigint, proceedsAttoEth: bigint, holdings: TradingHoldings, holdingsValueAttoEth: bigint | undefined): TradingProfitAndLoss => {
-	const open = holdings.invalidShares !== 0n || holdings.yesShares !== 0n || holdings.noShares !== 0n || holdings.lpTokens !== 0n
+export const tradingProfitAndLoss = (costBasisAttoEth: bigint, proceedsAttoEth: bigint, holdings: TradingHoldings, valuation: Pick<TradingHoldingsValue, 'valueAttoEth' | 'settledWinningShares'> | undefined): TradingProfitAndLoss => {
+	const holdingsValueAttoEth = valuation?.valueAttoEth
+	const hasShares = holdings.invalidShares !== 0n || holdings.yesShares !== 0n || holdings.noShares !== 0n
+	const open = holdings.lpTokens !== 0n || (hasShares && valuation?.settledWinningShares !== 0n)
 	if (!open) return { costBasisAttoEth, proceedsAttoEth, holdingsValueAttoEth: 0n, realizedAttoEth: proceedsAttoEth - costBasisAttoEth, unrealizedAttoEth: 0n, netAttoEth: proceedsAttoEth - costBasisAttoEth, open }
 	const recovered = proceedsAttoEth > costBasisAttoEth ? proceedsAttoEth - costBasisAttoEth : 0n
 	const unrecoveredCost = costBasisAttoEth > proceedsAttoEth ? costBasisAttoEth - proceedsAttoEth : 0n
