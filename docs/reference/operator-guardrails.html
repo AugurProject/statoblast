@@ -20,7 +20,7 @@
 					<h2>Before signing</h2>
 					<p>These checks protect your intended action. The contracts can execute a valid transaction even if your wallet shows the wrong market or a stale balance.</p>
 					<ul>
-						<li>Match the chain, release, deployed code and module addresses to the reviewed deployment. Compare the full question terms and outcome labels with your intent. <a href="./security-model.html#assumption-a15">A15</a> concerns how the evidence resolves that question.</li>
+						<li>Match the chain, release, deployed code and module addresses to the reviewed deployment. Compare the full question terms and outcome labels with your intent. <a href="./security-model.html#a-unique-answer">A-UNIQUE-ANSWER</a> concerns how the evidence resolves that question.</li>
 						<li>Check the signing account, target, calldata, value and delegated permissions. Protect signing keys and revoke unwanted approvals. For a Permit2 deposit, verify the Permit2 deployment, token, amount, signer, nonce and deadline.</li>
 						<li>Check balances and allowances at the same block. After submission, verify the receipt status and resulting state on the canonical chain. You can use your own node or cross-check independent sources. No particular RPC provider is required.</li>
 					</ul>

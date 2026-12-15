@@ -4,7 +4,7 @@ import { Window } from 'happy-dom'
 import { isPlainRecord } from '@zoltar/core-shared/validation/guards'
 
 export function assertInvariantCatalogLifecycleBoundaries(invariantsHtml: string): void {
-	for (const id of ['capital-health', 'capital-exit', 'share-settlement', 'escalation', 'forks', 'auctions', 'auction-refunds', 'oracle', 'lifecycle']) {
+	for (const id of ['i-capital-health', 'i-capital-exit', 'i-share-backing', 'i-reporter-claims', 'i-fork-choice', 'i-branch-auction', 'i-bid-refunds', 'i-price-acceptance', 'i-bounded-work']) {
 		assert.ok(invariantsHtml.includes(`id="${id}"`), `Invariant catalog must retain native ${id} ownership`)
 	}
 }

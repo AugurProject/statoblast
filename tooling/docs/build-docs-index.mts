@@ -13,7 +13,7 @@ const searchDataOutputPath = path.join(docsDirectory, 'assets/js/docsSearchData.
 // Diátaxis reading path: the landing section is followed by learning, task, understanding, and lookup material.
 const readingPathSectionIds = ['start-here', 'tutorials', 'how-to', 'explanation', 'reference'] as const
 const categoryDirectories = ['tutorials', 'how-to', 'explanation', 'reference'] as const
-const searchChunkHeadingSelector = 'h2, h3, details[id] > summary'
+const searchChunkHeadingSelector = 'h2, h3, details[id] > summary, dt[id^="i-"]'
 
 type DocsSection = {
 	id: string

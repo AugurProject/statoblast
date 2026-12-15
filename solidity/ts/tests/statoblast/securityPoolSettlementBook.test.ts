@@ -302,7 +302,7 @@ describe('Statoblast: central internal settlement units', () => {
 		expect((await book(2n))[2]).toBe(charged)
 	})
 
-	test('INV-17 the resolution charge escrows only whole raw cash and a later holding charge releases its fractional carry (#1872)', async () => {
+	test('I-RESOLUTION-FEE the resolution charge escrows only whole raw cash and a later holding charge releases its fractional carry (#1872)', async () => {
 		const shares = 10n ** 18n
 		const half = 500_000_000n
 		await mint(1n, 1n, shares)
@@ -319,7 +319,7 @@ describe('Statoblast: central internal settlement units', () => {
 		expect((await book(1n))[2]).toBe(shares / 10n + 1n)
 	})
 
-	test('INV-17 the carried fraction of one resolution charge is released by another question’s resolution charge (#1872)', async () => {
+	test('I-RESOLUTION-FEE the carried fraction of one resolution charge is released by another question’s resolution charge (#1872)', async () => {
 		const shares = 10n ** 18n
 		const half = 500_000_000n
 		await mint(1n, 1n, shares)
@@ -395,7 +395,7 @@ describe('Statoblast: central internal settlement units', () => {
 			parent = id
 		}
 	})
-	test('INV-04 near-cap funding targets survive underfunded inheritance and funded minting', async () => {
+	test('I-MIN-CASH near-cap funding targets survive underfunded inheritance and funded minting', async () => {
 		const scale = 1_000_000_000n
 		const limit = 1n << 128n
 		const deposit = (limit - 1n) / scale - 10n
@@ -411,7 +411,7 @@ describe('Statoblast: central internal settlement units', () => {
 		expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [3n] })).toBe(deposit + 1n)
 		expect(await client.readContract({ ...target(), functionName: 'isCashFunded', args: [3n] })).toBe(true)
 	})
-	test('INV-04 funded snapshots drop fee carry and retain a non-unit target through runoff forks', async () => {
+	test('I-MIN-CASH funded snapshots drop fee carry and retain a non-unit target through runoff forks', async () => {
 		for (const id of [1n, 2n]) {
 			await mint(1n, id, 100n)
 			await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, id, 600_000_000n, 100, 0] }))
