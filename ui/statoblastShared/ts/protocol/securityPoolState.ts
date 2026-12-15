@@ -12,7 +12,6 @@ const abi = parseAbi([
 	'function bookIds(uint248 universeId) view returns(uint64)',
 	'function feeTimestamp(uint248 universeId) view returns(uint48)',
 	'function priceValidUntil() view returns(uint48)',
-	'function isPriceValid() view returns(bool)',
 	'function question(uint64 bookId,uint256 questionId) view returns((uint256 wholeUnits,uint256 outcomeSupplyAttoShares,uint48 finalAfter,bool resolutionFeeCharged,uint256 scaledFeeCashPerSecond,uint48 feeStart,uint48 feeEnd,uint256 feePrincipalCash) state,uint64 frozenBookId)',
 	'function isCashFunded(uint64 bookId) view returns(bool)',
 	'function books(uint64 bookId) view returns(uint256 cash,uint256 units,uint256 fees,uint64 questionRoot,uint64 finalityRoot,uint64 frozenRoot,uint48 timestamp,bool isSealed,uint64 feeRateRoot,uint64 feeModeRoot,bool feesEnabled,uint48 minimumFinalAfter,uint48 feeTimeOffset,uint256 finalizedUnitsPrefix)',
@@ -59,7 +58,7 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 	const book = requireAddressValue(bookValue, 'payout records')
 	const bookId = requireBigintValue(bookIdValue, 'payout record ID')
 	const questionId = requireBigintValue(questionIdValue, 'question ID')
-	const [, snapshotValue, feeTimestampValue, validValue, totalsValue, remainingValue, checkpointValue, questionValue, bookStateValue, fundedValue, validUntilValue] = await readRequiredMulticall(
+	const [, snapshotValue, feeTimestampValue, totalsValue, remainingValue, checkpointValue, questionValue, bookStateValue, fundedValue, validUntilValue] = await readRequiredMulticall(
 		client,
 		[
 			// eth_call executes this checkpoint and all dependent reads atomically, without
@@ -67,7 +66,6 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 			{ address: pool, abi, functionName: 'refreshSecurityPoolFees', args: [] },
 			{ address: settlement, abi, functionName: 'snapshotQuestion', args: [pool] },
 			{ address: settlement, abi, functionName: 'feeTimestamp', args: [universeId] },
-			{ address: capital, abi, functionName: 'isPriceValid', args: [] },
 			{ address: capital, abi, functionName: 'totals', args: [] },
 			{ address: pool, abi, functionName: 'additionalMintCapacityAttoEth', args: [] },
 			{ address: getMulticall3Address(), abi, functionName: 'getCurrentBlockTimestamp', args: [] },
@@ -85,13 +83,7 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 	const state = requireTupleValue(bookStateValue, 14, 'payout status')
 	const feeTime = BigInt(requireIntegerLikeValue(feeTimestampValue, 'last fee update time'))
 	const feeEnd = BigInt(requireIntegerLikeValue(Reflect.get(stream, 'feeEnd'), 'fee end time'))
-	const feesActive =
-		requireBooleanValue(validValue, 'capital price validity') &&
-		requireBooleanValue(state[10], 'holding fee status') &&
-		!requireBooleanValue(state[7], 'payout fork status') &&
-		requireBooleanValue(fundedValue, 'collateral funding status') &&
-		requireBigintValue(question[1], 'frozen payout record ID') === 0n &&
-		feeTime < feeEnd
+	const feesActive = requireBooleanValue(state[10], 'holding fee status') && !requireBooleanValue(state[7], 'payout fork status') && requireBooleanValue(fundedValue, 'collateral funding status') && requireBigintValue(question[1], 'frozen payout record ID') === 0n && feeTime < feeEnd
 	const linearFee = { rateAttoEthPerSecond: feesActive ? requireBigintValue(Reflect.get(stream, 'scaledFeeCashPerSecond'), 'question fee rate') : 0n, rateScale: 1_000_000_000n, endTime: feeEnd }
 	const snapshot = requireObjectValue(snapshotValue, 'question payout details')
 	const cash = requireBigintValue(Reflect.get(snapshot, 'questionCash'), 'question cash')

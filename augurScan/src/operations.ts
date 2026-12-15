@@ -382,8 +382,8 @@ export const capitalPositionRisk = (state: Readonly<Record<string, unknown>>): C
 	if (state['frozen'] === true || state['universeForked'] === true || state['importing'] === true)
 		return { protocolState: 'frozen', scannerSeverity: 'unavailable', scannerReason: state['importing'] === true ? 'The ledger is importing fork choices and is not open yet' : 'The universe forked; the ledger accepts no owner operation and its positions await a branch choice' }
 	if (commitment === 0n) return { protocolState: 'uncommitted', scannerSeverity: 'healthy', scannerReason: 'No commitment is authorized, so no principal backs open interest' }
-	const stalePrice = state['priceValid'] === true ? '' : ' The accepted price has expired, so health is measured against the last accepted price.'
-	if (state['takeoverPreconditionsMet'] === true)
+	const stalePrice = state['priceValid'] === true ? '' : ' The accepted price has expired. Health uses the last accepted price and take-overs must wait for renewal.'
+	if (state['takeoverPreconditionsMet'] === true && state['priceValid'] === true)
 		return {
 			protocolState: 'takeover-preconditions-met',
 			scannerSeverity: 'critical',

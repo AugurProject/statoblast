@@ -83,7 +83,7 @@ export function centralSecurityPoolRead(name: string, mode: CentralSecurityPoolM
 		case 'refreshSecurityPoolFees':
 			return undefined
 		case 'priceValidUntil':
-			return 6000n
+			return mode === 'stale' ? 4999n : 6000n
 		case 'getCurrentBlockTimestamp':
 			return 5_000n
 		case 'securityPool':

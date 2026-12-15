@@ -1,3 +1,4 @@
+import { newPriceRequired } from '../../../copy/securityPoolTransactions.js'
 import { getBrowserStorage } from '@zoltar/ui-core-shared/lib/browserStorage.js'
 import { usePageVisible } from '@zoltar/ui-core-shared/hooks/useDataRefresh.js'
 import { formatUnits, type Address } from '@zoltar/core-shared/evm/ethereum'
@@ -53,7 +54,12 @@ function liquidationReview(
 		const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 		const { number: blockNumber } = await client.getBlock()
 		if (typeof blockNumber !== 'bigint') throw new Error(currentStateCheckFailed)
-		const [epoch, position] = await Promise.all([client.readContract({ address: snapshot.capitalLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber }), client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [positionId], blockNumber })])
+		const [valid, epoch, position] = await Promise.all([
+			client.readContract({ address: snapshot.capitalLedger, abi: capital.abi, functionName: 'isPriceValid', blockNumber }),
+			client.readContract({ address: snapshot.capitalLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber }),
+			client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [positionId], blockNumber }),
+		])
+		if (!valid) throw new Error(newPriceRequired)
 		return { epoch, position, client, blockNumber }
 	}
 	let baseline = expected
@@ -178,6 +184,7 @@ export function SecurityPoolTakeover({
 	if (reason === undefined && (id === undefined || id === 0n)) reason = copy.enterTarget
 	if (reason === undefined && fresh === undefined) reason = target.error !== undefined ? copy.currentTargetRequired : (target.error ?? copy.loading)
 	if (reason === undefined && snapshot !== undefined && (snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing)) reason = copy.inactive
+	if (reason === undefined && snapshot?.priceValid === false) reason = newPriceRequired
 	const distressed = preview !== undefined && displayedSnapshot !== undefined && preview.position.owner !== displayedSnapshot.owner && preview.position.commitment !== 0n && preview.position.maxHealthyPrice < displayedSnapshot.liquidationPrice && preview.started !== 0n
 	// Takeover rewards remain pledged in the receiver vault. A preliminary cure that restores health stands without a transfer.
 	const curable = distressed && source?.healthy === true && source.removed !== 0n

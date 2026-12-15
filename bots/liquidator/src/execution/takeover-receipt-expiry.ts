@@ -49,8 +49,9 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 			if (confirmed.hash !== receipt.blockHash) throw new Error('Takeover receipt block changed during reconciliation')
 			if (submission.hash === undefined) throw new Error('Takeover submission block is missing')
 			const atReceipt = { address: ledger, abi: securityPoolCapitalLedgerAbi, blockNumber } as const
-			const [epoch, oldDemand, demand, index, importing, frozen, zoltar, universeId] = await Promise.all([
+			const [epoch, validUntil, oldDemand, demand, index, importing, frozen, zoltar, universeId] = await Promise.all([
 				client.readContract({ ...atReceipt, functionName: 'acceptedPriceEpoch' }),
+				client.readContract({ ...atReceipt, functionName: 'priceValidUntil' }),
 				client.readContract({ ...atReceipt, functionName: 'demandAttoEth', blockNumber: intent.submissionBlock }),
 				client.readContract({ ...atReceipt, functionName: 'demandAttoEth' }),
 				client.readContract({ ...atReceipt, functionName: 'commitmentIndex' }),
@@ -74,14 +75,15 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 			const stranded = await newlyStranded(client, request, intent.submissionBlock, blockNumber)
 			const [receiptCheck, submissionCheck] = await Promise.all([client.getBlock({ blockNumber }), client.getBlock({ blockNumber: intent.submissionBlock })])
 			if (receiptCheck.hash !== confirmed.hash || submissionCheck.hash !== submission.hash) throw new Error('Takeover evidence changed during reconciliation')
-			// Price expiry cannot invalidate an existing auction. Universe lifecycle guards still apply.
+			const expired = confirmed.timestamp >= BigInt(validUntil)
 			const inactive = importing || frozen || forkTime !== 0n
-			return { endpoint, value: { stranded, epoch, oldDemand, demand, position, priorPosition, liquidationStarted, priorLiquidationStarted, inactive, submissionHash: submission.hash } }
+			return { endpoint, value: { stranded, expired, epoch, oldDemand, demand, position, priorPosition, liquidationStarted, priorLiquidationStarted, inactive, submissionHash: submission.hash } }
 		}),
 		quorum,
 	)
 	if (state.inactive) return 'Capital universe inactive'
 	if (state.epoch !== bounds.expectedAcceptedPriceEpoch) return 'Accepted price epoch changed'
+	if (state.expired) return 'Capital price expired'
 	if (state.oldDemand !== state.demand) return 'Security pool demand changed'
 	if (state.position !== undefined && state.position.commitment === 0n) return 'Target position is no longer live'
 	if (state.position !== undefined && state.position.batch !== bounds.expectedSourceBatch) return 'Target retirement cohort changed'

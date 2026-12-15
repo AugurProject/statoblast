@@ -90,7 +90,7 @@ export const outcomeRate = 'Minimum collateral reserved per share'
 export const outcomeRateHint = 'Holding fees stop before reducing backing below this rate. Fixed at creation; fork recovery can pay less.'
 
 export const annualFee = 'Annual holding fee (%)'
-export const annualFeeHint = 'Fixed for this security pool. Accrues over time against question backing while the price is fresh and settlement is fully funded.'
+export const annualFeeHint = 'Fixed for this security pool. While settlement is fully funded, holding fees continue even if the REP price expires.'
 
 export const reportId = 'Funded report ID (optional)'
 export const reportHint = 'Use a finalized, funded report if the current report cannot back your larger commitment. Its REP price sets your collateral floor until the next fully funded report.'

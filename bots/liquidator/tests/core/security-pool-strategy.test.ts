@@ -62,13 +62,13 @@ test('unapproved, deselected, forked and independent-price failures cannot produ
 	expect(evaluate(securityPoolObservation(), securityPoolSettings(), 0n, false).plan).toBeUndefined()
 })
 
-test('an already-started auction remains actionable across price expiry and the signed validity window', () => {
+test('an already-started auction needs a current price throughout the signed validity window', () => {
 	const horizon = DEFAULT_TRANSACTION_VALIDITY_BLOCKS * SIGNED_TRANSACTION_SLOT_SECONDS
 	for (const offset of [-1n, 0n, 1n, horizon]) {
 		const observation = securityPoolObservation()
 		observation.snapshot.timestamp = observation.snapshot.priceValidUntil - offset
 		observation.snapshot.priceValid = offset > 0n
-		expect(evaluate(observation).plan).toBeDefined()
+		expect(evaluate(observation).plan).toBeUndefined()
 		const position = observation.positions[0]
 		if (position === undefined) throw new Error('Fixture target missing')
 		position.liquidationStarted = 0n

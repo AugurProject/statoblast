@@ -72,7 +72,7 @@
 					<dt id="health-factor">Health target</dt>
 					<dd>An owner-selected target of at least 100% relative to the protocol backing requirement. It constrains commitment changes and surplus withdrawals; falling below that personal buffer alone does not trigger liquidation.</dd>
 					<dt id="minting-capacity">Minting capacity</dt>
-					<dd>The healthy security pool commitment available to support additional settlement demand. Purchases also require a current funded price and an eligible question.</dd>
+					<dd>The amount of additional settlement demand a security pool can support at the last accepted conservative price. See <a href="./contracts/questionledger.html#settlement-accounting">settlement accounting</a> for the purchase limits.</dd>
 					<dt id="utilization">Utilization</dt>
 					<dd>The fraction of shared capacity already supporting settlement demand. The security pool’s configured annual holding-fee rate does not vary with utilization.</dd>
 					<dt id="fee-reserve">Fee reserve</dt>

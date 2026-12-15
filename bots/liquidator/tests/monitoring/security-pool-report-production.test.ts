@@ -15,7 +15,7 @@ import { getRepTokenAddress } from '../../../../solidity/ts/testSupport/simulato
 
 describe('liquidator stale price integration', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
-	test('the production executor funds and fills a started auction after price expiry without sponsoring a report', async () => {
+	test('the production executor waits for renewal before funding and filling a started auction', async () => {
 		await fixture.prepare(700n * unit, 100n * unit)
 		await fixture.mint(100n * unit)
 		await fixture.refreshPrice(fixture.base.questionId, 4n * unit)
@@ -45,6 +45,9 @@ describe('liquidator stale price integration', () => {
 			if (target === undefined) throw new Error('Source missing')
 			expect(observation.snapshot.priceValid).toBe(false)
 			expect(target.liquidationStarted).toBeGreaterThan(0n)
+			await expect(executeSecurityPoolTakeover(wallet, settings, state, pool, observation, target.id, async () => true)).rejects.toThrow('A current REP price')
+			expect(state.pendingTransactions).toHaveLength(0)
+			await fixture.refreshPrice(fixture.base.questionId, 4n * unit)
 			// Approval, owner funding and takeover each execute in their own rescreened cycle.
 			for (let cycle = 0; cycle < 3; cycle++) await executeSecurityPoolTakeover(wallet, settings, state, pool, await observe(), target.id, async () => true)
 			expect(state.pendingTransactions).toHaveLength(0)
@@ -52,8 +55,8 @@ describe('liquidator stale price integration', () => {
 			const after = await observe()
 			expect(after.snapshot.ownerPrincipalAttoRep).toBeGreaterThan(700n * unit)
 			expect(after.snapshot.ownerCommitmentAttoEth).toBe(100n * unit)
-			expect(after.snapshot.priceValid).toBe(false)
-			expect(after.acceptedPriceEpoch).toBe(observation.acceptedPriceEpoch)
+			expect(after.snapshot.priceValid).toBe(true)
+			expect(after.acceptedPriceEpoch).toBeGreaterThan(observation.acceptedPriceEpoch)
 			expect(after.pendingOperationReport).toBeUndefined()
 		} finally {
 			await stop()

@@ -43,6 +43,8 @@ describe('Accounting across liquidation fills', () => {
 		const fill = model.liquidation(owner.account.address, price, 20000n, unit)
 		const take = (amount: bigint, limit: bigint) => writeContractAndWait(receiver, async () => receiver.sendTransaction(await takeoverRequest(receiver, address, positionId, amount, 0n, limit)))
 		await mockWindow.setTime(start + 900n)
+		await expect(take(20n * unit, 0n)).rejects.toThrow('Capital price stale')
+		await fixture.refreshPrice(q, 4n * unit)
 		expect(() => fill(receiver.account.address, 20n * unit, 900n, 0n)).toThrow('Insufficient backing')
 		await expect(take(20n * unit, 0n)).rejects.toThrow('Receiver collateral insufficient')
 		expect(await chain.rep(root, address)).toBe(model.capital(root).rep)
@@ -50,11 +52,12 @@ describe('Accounting across liquidation fills', () => {
 		await fixture.deposit(deposit, receiver)
 		const wallet = await chain.rep(root, receiver.account.address)
 		for (const [elapsed, amount, idle] of [
-			[950n, 20n * unit, deposit],
+			[1500n, 20n * unit, deposit],
 			[3601n, 30n * unit, 0n],
-			[4000n, 50n * unit, 0n],
+			[4200n, 50n * unit, 0n],
 		] as const) {
 			await mockWindow.setTime(start + elapsed)
+			if (!(await owner.readContract({ ...host, functionName: 'isPriceValid' }))) await fixture.refreshPrice(q, 4n * unit)
 			await take(amount, idle)
 			const age = (await owner.getBlock()).timestamp - start
 			const expected = fill(receiver.account.address, amount, age, idle)
@@ -105,9 +108,8 @@ for (const annualBps of [1n, 375n, 2300n, 10000n])
 				let previous = (await owner.getBlock()).timestamp
 				const sync = async () => {
 					const now = (await owner.getBlock()).timestamp
-					const through = now < until ? now : until
-					model.accrue(through - previous)
-					previous = through
+					model.accrue(now - previous)
+					previous = now
 				}
 				const verifyCash = async () => {
 					const expected = model.custody()
@@ -220,13 +222,14 @@ for (const annualBps of [1n, 375n, 2300n, 10000n])
 				}
 				await mockWindow.setTime(until + 5n)
 				await checkpoint()
-				const frozen = model.holdingFees()
-				expect(frozen).toBeGreaterThan(0n)
+				const feesAtExpiry = model.holdingFees()
+				expect(feesAtExpiry).toBeGreaterThan(0n)
 				await mockWindow.advanceTime(200n)
 				await checkpoint()
-				expect(model.holdingFees()).toBe(frozen)
+				expect(model.holdingFees()).toBeGreaterThan(feesAtExpiry)
 				await redeem(3n * unit + 7n)
 				await writeContractAndWait(trader, () => trader.writeContract({ abi: ledger.abi, address: fixture.poolFor(otherQuestion).questionLedger, functionName: 'redeemCompleteSet', args: [7n * unit + 11n, 0n, MAX_UINT256] }))
+				await sync()
 				model.redeem(root, otherQuestion, 7n * unit + 11n)
 				await verifyCash()
 				await mockWindow.advanceTime(DAY)

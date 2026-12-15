@@ -403,7 +403,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 
 	/// @notice Set the claim units charged per second after checkpointing the old streams.
 	/// @dev Clamp the end to the fee budget above the backing floor and FEE_END_LIMIT, then round it
-	/// down to feeEndGranularity. Runoff and stale prices pause accrual globally, so skipped intervals
+	/// down to feeEndGranularity. Runoff pauses accrual globally, so skipped intervals
 	/// are never charged after recap. The budget bound counts from the current fee clock, so a
 	/// replacement after a pause can end later than the stream it replaces, at the same rate; its
 	/// charges stay within the fee budget above the backing floor.
@@ -450,7 +450,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		book.escrowedFees -= rawCash;
 	}
 
-	/// @notice Stop at the last valid price security pool timestamp before advancing through a stale-price period.
+	/// @notice Checkpoint the old fee mode before switching at the supplied pool time.
 	function setFeeAccrualEnabled(uint64 bookId, bool enabled, uint48 securityPoolTimestamp) external onlySettlement {
 		Book storage book = _activeBook(bookId);
 		_accrueFees(bookId, book, securityPoolTimestamp);
@@ -531,7 +531,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		return (result.payout, SettlementMath.wholeUnits(ClaimUnits.unwrap(result.burned)));
 	}
 
-	/// @notice Payable proceeds with fees capped by price validity. Both inputs use pool time.
+	/// @notice Payable proceeds with an explicit fee cutoff. Both inputs use pool time.
 	function previewRedemptionWithFeeCutoff(uint64 bookId, uint256 questionId, uint256 shares, uint48 securityPoolTimestamp, uint48 feeThrough) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		(WeightedQuestion memory state, uint64 frozenBookId) = scaledQuestion(bookId, questionId);
 		Book storage book = books[bookId];
@@ -549,7 +549,7 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		return _quote(source, frozenBookId, state, shares, backing);
 	}
 
-	/// @dev Price expiry can cap the fee interval but cannot rewind the book
+	/// @dev A simulated pause can cap the fee interval but cannot rewind the book
 	/// or push accrual beyond the validated redemption time.
 	function _feeCutoff(Book storage book, PoolTime finality, uint48 feeThrough) private view returns (PoolTime) {
 		uint256 end = Math.min(PoolTime.unwrap(finality), feeThrough);

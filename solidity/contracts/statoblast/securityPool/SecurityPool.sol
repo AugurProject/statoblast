@@ -297,7 +297,7 @@ contract SecurityPool is ISecurityPool {
 
 	function activateForkChild(uint248 child) external onlyForkController {
 		factory.ensurePriceFeed(address(this), child);
-		if (zoltar.getForkTime(child) == 0 && capitalLedger[child].isPriceValid()) settlement.activateFees(child);
+		if (zoltar.getForkTime(child) == 0 && capitalLedger[child].acceptedPrice() != 0) settlement.activateFees(child);
 	}
 
 	function addQuestion(uint256 questionId) public returns (IQuestionLedger pool) {

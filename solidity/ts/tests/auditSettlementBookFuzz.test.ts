@@ -724,7 +724,7 @@ describe('audit fuzz: settlement book ETH accounting against an eager reference 
 			// before the transaction changes the book. A failed preview must never count
 			// as an expected redemption revert.
 			const preview = outcome.ok && op.k === 'redeem' ? await client.readContract({ ...target, functionName: 'previewRedemptionWithFeeCutoff', args: [BigInt(op.b), BigInt(op.q), op.shares, op.ts, op.ts] }) : undefined
-			// A stale price stops fees partway through the interval. Independently
+			// Simulate an explicit fee pause partway through the interval. Independently
 			// simulate pausing there and then burning at the original finality time.
 			if (outcome.ok && op.k === 'redeem' && book !== undefined && !book.isSealed && op.ts > book.ts) {
 				const cutoff = book.ts + Math.floor((op.ts - book.ts) / 2)

@@ -119,7 +119,7 @@ describe('Statoblast: child security pool price preparation', () => {
 		expect(await context.balance(context.token)).toBe(repBefore)
 	})
 
-	test('closing the fixed preparation window freezes its accepted quote and refunds a late candidate', async () => {
+	test('an expired preparation quote enables fees at activation and a late candidate is refunded', async () => {
 		const context = await prepare()
 		await context.start()
 		await fixture.base.mockWindow.setTime(context.deadline - 1_000n)
@@ -144,7 +144,7 @@ describe('Statoblast: child security pool price preparation', () => {
 		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'acceptedPrice' })).toBe(unit)
 		expect(await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'priceValidUntil' })).toBe(expiry)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'finalizeBranch', args: [context.child] }))
-		expect(await feesEnabled(context.child)).toBe(false)
+		expect(await feesEnabled(context.child)).toBe(true)
 	})
 
 	test('a still-fresh preparation quote enables holding fees when the branch actually activates', async () => {

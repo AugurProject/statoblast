@@ -108,7 +108,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	/// @dev Read the live index so purchases, redemptions and queued reductions
 	/// change capacity between price observations without a second cached balance.
 	function remainingActiveCapacity() external view returns (uint256) {
-		if (importing || !isPriceValid() || zoltar().getForkTime(universeId()) != 0) return 0;
+		if (importing || acceptedPrice == 0 || zoltar().getForkTime(universeId()) != 0) return 0;
 		return _remainingActiveCapacity();
 	}
 
@@ -284,13 +284,12 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	}
 
 	/// @dev A purchase reserves its full cash before the book mints. Only an
-	/// increase consumes active capacity and requires a fresh price.
+	/// increase consumes active capacity at the last accepted price.
 	function setDemand(uint256 demand) external onlyDemandAccounting {
 		// Settlement already checkpointed the book and vested both schedules.
 		_requireOpen();
 		if (demand > demandAttoEth) {
-			_requireFresh();
-			require(demand - demandAttoEth <= _remainingActiveCapacity(), 'Healthy commitment insufficient');
+			require(acceptedPrice != 0 && demand - demandAttoEth <= _remainingActiveCapacity(), 'Healthy commitment insufficient');
 		}
 		demandAttoEth = demand;
 	}
@@ -491,9 +490,10 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	}
 
 	/// @dev The caller has required an open universe and checkpointed fees. The
-	/// index requires an existing adverse observation. Its auction remains
-	/// executable at the last accepted valuation after that report expires.
+	/// index requires an existing adverse observation. Expiry preserves the
+	/// auction history but blocks both the preliminary cure and transfer.
 	function _takeOver(address owner, EpochPolicy epochPolicy, uint96 id, TakeoverRequest memory request) private returns (uint96) {
+		_requireFresh();
 		bytes memory operation = abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.takeOver, (owner, epochPolicy == EpochPolicy.AllowUnspecified, id, request.commitment, request.minimumReward, request.maximumOwnRep, request.bounds));
 		return abi.decode(_invokeLifecycle(operation), (uint96));
 	}

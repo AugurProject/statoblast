@@ -12,7 +12,6 @@ import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 import { SecurityPoolSettlementBook } from './SecurityPoolSettlementBook.sol';
 import { IERC20 } from '../../../IERC20.sol';
-import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones.sol';
 
 /// @notice ERC20 custody for the security pool's virtual question and branch settlement books.
@@ -47,7 +46,6 @@ contract SecurityPoolSettlement {
 		uint256 escrowedFees;
 		uint48 poolTime;
 		bool isSealed;
-		bool feesEnabled;
 	}
 
 	struct QuestionSource {
@@ -222,7 +220,7 @@ contract SecurityPoolSettlement {
 		// Sealed books pay frozen reserves without accruing any more fees.
 		uint48 timestamp = _clock().securityPoolTime(universeId);
 		BookStatus memory status = _bookStatus(_bookId(universeId));
-		if (!status.isSealed) require(status.poolTime == timestamp && (!status.feesEnabled || capital.priceValidUntil() >= capital.effectiveTime()), 'Checkpoint before redemption');
+		if (!status.isSealed) require(status.poolTime == timestamp, 'Checkpoint before redemption');
 		(uint256 paid, Snapshot memory snapshot) = _redeem(msg.sender, recipient, shares, timestamp);
 		capital.applySettlement(snapshot.capital.earnedFees, snapshot.capital.activeCash);
 		return (paid, snapshot.question);
@@ -241,30 +239,11 @@ contract SecurityPoolSettlement {
 		(rawCash, ) = ledger.redemptionValueAtCheckpoint(bookId, source.questionId, shares);
 	}
 
-	/// @notice Quote now on the pool clock, restricting projected fees to the eligible price window.
+	/// @notice Quote through the same fork-aware pool time used by the pre-burn checkpoint.
 	function previewRedemptionNow(address questionLedger, uint256 shares) external view returns (uint256 rawCash) {
 		(QuestionSource memory source, uint64 bookId) = _question(questionLedger);
-		SettlementTime memory time = _settlementTime(source.universeId, securityPool().capitalLedger(source.universeId));
-		(rawCash, ) = ledger.previewRedemptionWithFeeCutoff(bookId, source.questionId, shares, time.current, time.feeThrough);
-	}
-
-	struct SettlementTime {
-		uint48 current;
-		uint48 feeThrough;
-		bool expired;
-	}
-
-	/// @dev Both projections and checkpoints use pool time for finality.
-	/// A stale price limits only the fee interval. Imports have no live price yet.
-	function _settlementTime(uint248 universeId, SecurityPoolCapitalLedger capital) private view returns (SettlementTime memory time) {
-		ISecurityPoolForkCoordinator clock = _clock();
-		time.current = clock.securityPoolTime(universeId);
-		time.feeThrough = time.current;
-		if (capital.importing()) return time;
-		uint48 effective = capital.effectiveTime();
-		uint48 expiry = capital.priceValidUntil();
-		time.expired = expiry < effective;
-		time.feeThrough = uint48(Math.min(time.current, clock.securityPoolTimeForNative(universeId, time.expired ? expiry : effective)));
+		uint48 timestamp = _clock().securityPoolTime(source.universeId);
+		(rawCash, ) = ledger.previewRedemptionWithFeeCutoff(bookId, source.questionId, shares, timestamp, timestamp);
 	}
 
 	// Question checkpoints and reporting
@@ -357,26 +336,20 @@ contract SecurityPoolSettlement {
 	function checkpointCapitalFees(uint248 universeId) external returns (HoldingFeeCheckpoint memory) {
 		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(universeId);
 		require(msg.sender == address(capital), 'Only universe capital ledger');
-		return _checkpointBook(universeId, capital);
+		return _checkpointBook(universeId);
 	}
 
 	function _checkpointCapital(uint248 universeId, SecurityPoolCapitalLedger capital) private {
 		// An importing child has no live weights or accrual yet.
 		if (capital.importing()) return;
-		HoldingFeeCheckpoint memory result = _checkpointBook(universeId, capital);
+		HoldingFeeCheckpoint memory result = _checkpointBook(universeId);
 		capital.checkpointFromSettlement(result);
 	}
 
-	function _checkpointBook(uint248 universeId, SecurityPoolCapitalLedger capital) private custodyLock returns (HoldingFeeCheckpoint memory result) {
+	function _checkpointBook(uint248 universeId) private custodyLock returns (HoldingFeeCheckpoint memory result) {
 		uint64 bookId = _bookId(universeId);
-		BookStatus memory previous = _bookStatus(bookId);
-		if (previous.isSealed) return result;
-		SettlementTime memory time = _settlementTime(universeId, capital);
-		if (time.expired && previous.feesEnabled) {
-			uint48 pauseAt = uint48(Math.max(previous.poolTime, time.feeThrough));
-			ledger.setFeeAccrualEnabled(bookId, false, pauseAt);
-		}
-		ledger.checkpointFees(bookId, time.current);
+		if (_bookStatus(bookId).isSealed) return result;
+		ledger.checkpointFees(bookId, _clock().securityPoolTime(universeId));
 		result.active = true;
 		(result.earnedFees, result.demand, ) = _reserveCapitalFees(universeId, bookId);
 	}
@@ -544,7 +517,7 @@ contract SecurityPoolSettlement {
 
 	// Decode the book's public tuple once for every settlement path.
 	function _bookStatus(uint64 bookId) private view returns (BookStatus memory status) {
-		(status.activeCash, , status.escrowedFees, status.poolTime, status.isSealed, status.feesEnabled) = ledger.totals(bookId);
+		(status.activeCash, , status.escrowedFees, status.poolTime, status.isSealed, ) = ledger.totals(bookId);
 	}
 
 	// Question identity and universe lookup

@@ -125,7 +125,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		const { sponsor, feed, intent } = context
 		const bounds = { maximumOwnerPrincipal: intent.maximumOwnerPrincipal, maximumOwnerCommitment: intent.maximumOwnerCommitment, expectedTargetHealthFactorBps: intent.expectedTargetHealthFactorBps, expectedAcceptedPriceEpoch: 0n, expectedSourceBatch: intent.expectedSourceBatch }
 		const args = [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnRep, bounds] as const
-		await expect(sponsor.writeContract({ ...capital(), functionName: 'takeOverWithBounds', args })).rejects.toThrow('Takeover price epoch changed')
+		await expect(sponsor.writeContract({ ...capital(), functionName: 'takeOverWithBounds', args })).rejects.toThrow('Capital price stale')
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		// The report grants no lasting epoch permission, even when its operation succeeds.
 		const data = encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setHealthTarget', args: [10_000n] })

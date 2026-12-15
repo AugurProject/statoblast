@@ -102,7 +102,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		await redeemCompleteSet(fixture.other(), ledger, unit)
 	})
 
-	test('a stale checkpoint advances finality with fees paused and credits the expiring stream once without callbacks', async () => {
+	test('a stale checkpoint advances finality and credits ongoing fees once without callbacks', async () => {
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
 		const client = fixture.owner()
@@ -128,23 +128,25 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		expect(
 			traceCalls(trace)
 				.filter(entry => observed.includes(entry))
-				.slice(0, 4),
-		).toEqual([pause, accrue, collect, allocate])
+				.slice(0, 3),
+		).toEqual([accrue, collect, allocate])
+		expect(traceCalls(trace)).not.toContain(pause)
 		expect(traceCalls(trace)).not.toContain(credit)
 		expect(traceCalls(trace)).not.toContain(sync)
 
 		const balances = () => client.readContract({ ...settlement, functionName: 'universes', args: [fixture.base.genesisUniverse] })
 		const [bookId, , owed] = await balances()
 		const [cash, , escrow, clock, , enabled] = await client.readContract({ ...book, functionName: 'totals', args: [bookId] })
-		expect(enabled).toBe(false)
+		expect(enabled).toBe(true)
 		expect(BigInt(clock)).toBeGreaterThan(expiry)
 		expect(escrow).toBe(0n)
 		expect(owed).toBeGreaterThan(0n)
 		expect(cash + owed).toBe(10n * unit)
 		await fixture.base.mockWindow.advanceTime(60n)
 		await checkpoint()
-		expect((await balances())[2]).toBe(owed)
-		expect(await client.readContract({ ...capital, functionName: 'demandAttoEth' })).toBe(cash)
+		const nextOwed = (await balances())[2]
+		expect(nextOwed).toBeGreaterThan(owed)
+		expect(await client.readContract({ ...capital, functionName: 'demandAttoEth' })).toBe(cash + owed - nextOwed)
 	})
 
 	test.each([{ siblingShares: 0n }, { siblingShares: 7n * unit }])('reconciles custody, demand and claim weights through the last burn with $siblingShares sibling shares', async ({ siblingShares }) => {

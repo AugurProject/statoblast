@@ -107,13 +107,13 @@ describe('Statoblast: central internal settlement units', () => {
 		})
 		expect(preview[0]).toBe(execution.result[0])
 		expect(preview[0]).toBe(950n)
-		const stalePreview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, 1000n, 50, 25] })
-		expect(stalePreview[0]).toBe(975n)
+		const pausedPreview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, 1000n, 50, 25] })
+		expect(pausedPreview[0]).toBe(975n)
 		const zeroFeeControl = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 2n, 1000n, 50, 50] })
 		expect(zeroFeeControl[0]).toBe(1000n)
 	})
 
-	test.each([{ expiry: 3 }, { expiry: 7 }, { expiry: 12 }])('redemption preview agrees with an explicit price pause at $expiry through maturity', async ({ expiry }) => {
+	test.each([{ expiry: 3 }, { expiry: 7 }, { expiry: 12 }])('redemption preview agrees with an explicit fee pause at $expiry through maturity', async ({ expiry }) => {
 		await mint(1n, 1n, 101n)
 		await mint(1n, 2n, 73n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 333_333_333n, 7, 0] }))
@@ -1026,7 +1026,7 @@ describe('Statoblast: central internal settlement units', () => {
 		expect((await book(3n)).slice(0, 3)).toEqual([0n, 800n, 0n])
 	})
 
-	test('price validity pauses exact prospective fees and a full burn removes future stream liability', async () => {
+	test('an explicit pause skips future fees and a full burn removes future stream liability', async () => {
 		await mint(1n, 1n, 1_000n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 10n * 1_000_000_000n, 100, 0] }))
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [1n, false, 30] }))

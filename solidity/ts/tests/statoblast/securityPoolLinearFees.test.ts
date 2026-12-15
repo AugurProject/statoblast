@@ -179,7 +179,7 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		expect(owner.accruedFeesAttoEth).toBeGreaterThanOrEqual(fee - 1n)
 	})
 
-	test('new deposits do not capture old earnings and stale time stops charging outcome holders', async () => {
+	test('new deposits do not capture old earnings and holding fees continue at the last accepted price', async () => {
 		await fixture.prepare()
 		await fixture.mint(100n * unit)
 		await fixture.base.mockWindow.advanceTime(100n)
@@ -194,16 +194,19 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		const demand = await fixture.owner().readContract({ ...capital(), functionName: 'demandAttoEth' })
 		await fixture.base.mockWindow.advanceTime(100n)
 		await checkpoint()
-		expect(await fixture.owner().readContract({ ...capital(), functionName: 'demandAttoEth' })).toBe(demand)
+		expect(await fixture.owner().readContract({ ...capital(), functionName: 'demandAttoEth' })).toBeLessThan(demand)
+		await fixture.mint(unit)
+		expect(await fixture.owner().readContract({ ...capital(), functionName: 'demandAttoEth' })).toBeGreaterThan(demand)
 	})
 
-	test('#1633 native redemption accepts accrued holding fees with an explicit zero minimum', async () => {
+	test.each([false, true])('#1633 native redemption matches accrued holding fees with an explicit zero minimum (expired %s)', async expired => {
 		await fixture.prepare()
 		const client = fixture.other()
 		await fixture.mint(100n * unit)
 		const pool = fixture.poolFor(fixture.base.questionId).questionLedger
 		const shares = unit
 		const reviewedCash = await client.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'attoSharesToAttoEth', args: [shares] })
+		if (expired) await fixture.base.mockWindow.setTime(await client.readContract({ ...capital(), functionName: 'priceValidUntil' }))
 		await fixture.base.mockWindow.advanceTime(120n)
 		const saved = await fixture.base.mockWindow.anvilSnapshot()
 		// The simulator mines a transaction at the parent timestamp plus one, independent of wall time.

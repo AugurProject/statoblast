@@ -561,7 +561,8 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(await owner.readContract({ ...target, functionName: 'isPriceValid' })).toBe(false)
 		expect(await owner.readContract({ ...capital, functionName: 'isPriceValid' })).toBe(false)
 		expect(await owner.readContract({ ...capital, functionName: 'priceValidUntil' })).toBe(expiry)
-		await expect(fixture.mint()).rejects.toThrow()
+		await fixture.mint(unit)
+		await expect(fixture.authorize(300n * unit)).rejects.toThrow('Capital price stale')
 	})
 
 	test('accepted exposure remains a persistent cap even when no candidate is pending', async () => {

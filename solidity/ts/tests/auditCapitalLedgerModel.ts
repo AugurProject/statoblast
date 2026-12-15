@@ -628,9 +628,8 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireOpen(m)
 			checkpoint(m)
 			if (op.value > m.demand) {
-				requireFresh(m)
 				serve(m, 0n)
-				requireModel(op.value <= eligibleActive(m, m.cons), 'Healthy commitment insufficient')
+				requireModel(m.accepted !== 0n && op.value <= eligibleActive(m, m.cons), 'Healthy commitment insufficient')
 			}
 			m.demand = op.value
 			serve(m, 0n)
@@ -755,12 +754,14 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireOpen(m)
 			checkpoint(m)
 			serve(m, 0n)
+			requireFresh(m)
 			return takeover(m, op.o, op.id, op.k, op.minimumTakeoverReward, op.maxOwn, op.bounds, op.sponsored === true)
 		case 'takeoverBid': {
 			requireOpen(m)
 			checkpoint(m)
 			const id = materialize(m, op.bid)
 			serve(m, 0n)
+			requireFresh(m)
 			return takeover(m, op.o, id, op.k, op.minimumTakeoverReward, op.maxOwn, op.bounds)
 		}
 		case 'fundEth': {

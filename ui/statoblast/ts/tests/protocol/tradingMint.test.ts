@@ -447,7 +447,7 @@ test('Max, quote and submission use capacity reopened by holding fees at one blo
 	expect(await loadMaximumTradingMintAmount(client, funding, pool)).toBe(capacity)
 	expect(await quoteTradingCollateral(client, funding, pool, amount)).toMatchObject({ fee, shares, capacity })
 	await createCompleteSetInQuestionLedger(client, pool, amount)
-	// The settlement policy reports zero capacity when the oracle is stale.
+	// Exhausting the remaining capacity prevents another purchase.
 	capacity = 0n
 	await expect(createCompleteSetInQuestionLedger(client, pool, amount)).rejects.toThrow('Insufficient shared REP')
 	expect(await loadMaximumTradingMintAmount(client, funding, pool)).toBeUndefined()

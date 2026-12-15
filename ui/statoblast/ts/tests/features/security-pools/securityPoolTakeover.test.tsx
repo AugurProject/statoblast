@@ -116,7 +116,7 @@ test('keeps a saved target readable while the pool is loading and makes no reads
 	expect(reader.reads).toHaveLength(requests)
 })
 
-test.each([true, false])('an existing auction permits manual takeover with consent bounds after price expiry (fresh=%s)', async priceValid => {
+test.each([true, false])('manual takeover requires a current price and consent bounds (fresh=%s)', async priceValid => {
 	const snapshot = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 20n * unit, priceValid, ...(priceValid ? {} : { priceValidUntil: 1n }) })
 	snapshot.ownerPrincipalAttoRep = 40n * unit
 	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))
@@ -138,6 +138,12 @@ test.each([true, false])('an existing auction permits manual takeover with conse
 	const fields = Array.from(view.container.querySelectorAll('input'))
 	for (const [offset, value] of ['2', '10', '20', '200', '100'].entries()) await fill(fields[offset], value)
 	await openTypedPosition(view)
+	if (!priceValid) {
+		await waitFor(() => expect(view.container.textContent).toContain('A new accepted REP price is required.'))
+		expect(button.disabled).toBe(true)
+		expect(requests).toHaveLength(0)
+		return
+	}
 	await waitFor(() => expect(button.disabled).toBe(false))
 	await act(() => {
 		button.click()
@@ -155,6 +161,9 @@ test.each([true, false])('an existing auction permits manual takeover with conse
 	reader.setRead('liquidationElapsed', 1800n, capital)
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.()).toEqual(rows)
+	reader.setRead('isPriceValid', false, capital)
+	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('A new accepted REP price is required.')
+	reader.setRead('isPriceValid', true, capital)
 	reader.setRead('acceptedPriceEpoch', 5n, capital)
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
 	const refreshedData = await request.refreshReviewData?.()
