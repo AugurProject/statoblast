@@ -509,8 +509,6 @@ contract SharedPoolPriceFeed {
 	/// issuance but cannot authorize growth, trigger liquidation or extend freshness.
 	function mintPrice() external view returns (uint256) {
 		uint256 count = pendingGames.length;
-		// Bound purchase gas. Settlement and recovery remain available at any depth.
-		if (count > 32) return 0;
 		uint256 price = lastPrice;
 		for (uint256 i = 0; i < count; i++) {
 			(uint128 cash, uint128 rep, , uint48 reportedAt, ) = IStoredOpenOracleGame(address(openOracle)).storedGame(pendingGames[i]);

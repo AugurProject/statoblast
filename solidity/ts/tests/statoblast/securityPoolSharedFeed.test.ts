@@ -278,7 +278,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(await capacity()).toBe(100n * unit)
 	})
 
-	test('#1996 the pending scan bounds gas without blocking settlement or recovery of mint capacity', async () => {
+	test('#1996 33 matching pending reports preserve purchases and a later adverse report still constrains them', async () => {
 		await fixture.prepare()
 		const owner = fixture.owner()
 		const target = { abi: feedArtifact.abi, address: await feed() }
@@ -293,10 +293,13 @@ describe('Statoblast: central capital shared price feed', () => {
 		for (let i = 1; i < 32; i++) await submit()
 		expect(await price()).toBe(before)
 		await submit()
-		expect(await price()).toBe(0n)
+		expect(await price()).toBe(before)
+		await fixture.mint(unit)
+		await requestPriceWithValue(owner, target.address, bounty, 3n * unit, 10n * unit)
+		expect(await price()).toBeGreaterThan(before)
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, first)
-		expect(await price()).toBe(before)
+		expect(await price()).toBeGreaterThan(before)
 	})
 
 	test('an accurate small report cannot veto an independently funded growth report', async () => {
