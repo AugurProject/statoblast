@@ -67,7 +67,7 @@ export const prepareRecoveryChanged = 'The question or its recovery status chang
 export const reviewRecoveryTransfer = ({ invalid, yes, no, question, universe, recipient }: { invalid: string; yes: string; no: string; question: string; universe: bigint; recipient: string }) =>
 	`Transfer ${invalid} Invalid, ${yes} Yes and ${no} No recovery rights for question ${question} in parent universe ${universe} to ${recipient}. The recipient gets these rights to collateral. Using recovery rights from shares locks those shares. Your child migration rights remain yours.`
 export const reviewRecoveryClaim = (sets: string, question: string) =>
-	`Use ${sets} ${sets === '1' ? 'set' : 'sets'} of recovery rights for question ${question}. Received recovery rights are consumed first. Using even one source-backed right locks your entire source balance for that outcome against transfers. All child migration rights remain available.`
+	`Use ${sets} ${sets === '1' ? 'set' : 'sets'} of recovery rights for question ${question}. Received recovery rights are consumed first. If you use even one right from your shares, you can no longer transfer any of your shares for that outcome in the parent universe. All child migration rights remain available.`
 
 export const formatMoveCommitment = (rep: string, collateral: string) => `Move ${rep} and ${collateral} to the selected branch. This is irreversible.`
 
