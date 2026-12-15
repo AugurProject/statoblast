@@ -62,7 +62,7 @@ export async function executeSecurityPoolTakeover(
 		const position = current.observation.positions.find(position => sameSecurityPoolTarget(securityPoolTarget(position), positionId))
 		if (position === undefined) throw new SecurityPoolOpportunityExpired('Security pool target position is missing')
 		const marketAllowed = await priceAllowed(current.observation)
-		const result = securityPoolTakeoverPlan(current.observation, position, settings, current.totalPrincipal, marketAllowed, requestedCommitment)
+		const result = securityPoolTakeoverPlan(current.observation, position, settings, current.totalPrincipal, marketAllowed, requestedCommitment, current.allowance)
 		if (result.plan === undefined) throw new SecurityPoolOpportunityExpired(result.reason)
 		return { ...current, plan: result.plan }
 	}

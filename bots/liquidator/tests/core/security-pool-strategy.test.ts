@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { PRIVATE_INTENT_FINALITY_BLOCKS } from '../../src/core/cycle-control.ts'
 import { securityPoolCureOutcome } from '../../src/core/security-pool-cure-state.ts'
 import { SIGNED_TRANSACTION_SLOT_SECONDS, securityPoolTakeoverPlan } from '../../src/core/security-pool-strategy.ts'
 import { DEFAULT_TRANSACTION_VALIDITY_BLOCKS } from '@zoltar/bot-shared/execution/transaction-submission'
@@ -76,7 +77,18 @@ test('an already-started auction needs a current price throughout the signed val
 	}
 	const observation = securityPoolObservation()
 	observation.snapshot.timestamp = observation.snapshot.priceValidUntil - horizon - 1n
-	expect(evaluate(observation).plan).toBeDefined()
+	expect(evaluate(observation).plan).toBeUndefined()
+	observation.snapshot.ownerPrincipalAttoRep = 100n * unit
+	expect(evaluate(observation).plan?.ownFunding).toBe(0n)
+})
+
+test('price must cover deposit inclusion, finality and rescan before the signed takeover window', () => {
+	const observation = securityPoolObservation()
+	const horizon = (DEFAULT_TRANSACTION_VALIDITY_BLOCKS + PRIVATE_INTENT_FINALITY_BLOCKS + 2n) * SIGNED_TRANSACTION_SLOT_SECONDS
+	observation.snapshot.priceValidUntil = observation.snapshot.timestamp + horizon
+	expect(evaluate(observation).plan).toBeUndefined()
+	observation.snapshot.priceValidUntil++
+	expect(evaluate(observation).plan?.ownFunding).toBeGreaterThan(0n)
 })
 
 test('receiver cohort and exact health consent are required; dust spare capacity cannot block takeover', () => {
@@ -156,6 +168,17 @@ function deadlocked() {
 	observation.snapshot.demandAttoEth = 195n * unit
 	return observation
 }
+
+test.each([false, true])('the price window includes the unpaid cure and follow-up (needs deposit: %s)', needsDeposit => {
+	const observation = deadlocked()
+	if (!needsDeposit) observation.snapshot.ownerPrincipalAttoRep = 500n * unit
+	const steps = needsDeposit ? 2n : 1n
+	const horizon = (DEFAULT_TRANSACTION_VALIDITY_BLOCKS + steps * (PRIVATE_INTENT_FINALITY_BLOCKS + 2n)) * SIGNED_TRANSACTION_SLOT_SECONDS
+	observation.snapshot.priceValidUntil = observation.snapshot.timestamp + horizon
+	expect(evaluate(observation).plan).toBeUndefined()
+	observation.snapshot.priceValidUntil++
+	expect(evaluate(observation).plan?.unpaidCure).toBe(true)
+})
 
 test('a healing cure is submitted without a takeover reward only when it opens another position to a profitable takeover', () => {
 	const observation = deadlocked()

@@ -11,6 +11,18 @@ const UNIT = 10n ** 18n
 const BPS = 10_000n
 /** @internal Post-merge Ethereum slot length; converts the signed transaction's block validity into seconds. */
 export const SIGNED_TRANSACTION_SLOT_SECONDS = 12n
+// Allow a slot each for inclusion and rescanning around each finality wait.
+const PREREQUISITE_BLOCKS = PRIVATE_INTENT_FINALITY_BLOCKS + 2n
+
+function takeoverWindowBlocks(afterCure: boolean, funding: bigint, allowance: bigint | undefined) {
+	let blocks = DEFAULT_TRANSACTION_VALIDITY_BLOCKS
+	if (afterCure) blocks += PREREQUISITE_BLOCKS
+	if (funding > 0n) blocks += PREREQUISITE_BLOCKS
+	// Scans know the minimum window. The executor checks the wallet allowance again before signing.
+	if (allowance !== undefined && funding > allowance) blocks += PREREQUISITE_BLOCKS
+	return blocks
+}
+
 export type SecurityPoolTakeover = {
 	positionId: bigint
 	commitment: bigint
@@ -34,14 +46,14 @@ export type SecurityPoolTakeover = {
  * A cure that heals its target consumes shared spare and pays nothing. It is worth its gas only when
  * another position, itself curable until then, is left without spare and becomes a profitable takeover.
  */
-function unlockingCurePlan(observation: SecurityPoolObservation, position: SecurityPoolPosition, removed: bigint, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean): { reason: string; plan?: SecurityPoolTakeover } {
+function unlockingCurePlan(observation: SecurityPoolObservation, position: SecurityPoolPosition, removed: bigint, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, allowance: bigint | undefined): { reason: string; plan?: SecurityPoolTakeover } {
 	const { snapshot } = observation
 	const curedSnapshot = { ...snapshot, totalCommitmentAttoEth: snapshot.totalCommitmentAttoEth - removed }
 	const cured = { ...observation, snapshot: curedSnapshot, positions: observation.positions.filter(candidate => candidate !== position) }
 	const cureGas = settings.strategy.maximumGasCostAttoEth
 	for (const candidate of cured.positions) {
 		if (candidate.commitment === 0n || candidate.liquidationStarted === 0n || candidate.maxHealthyPrice >= snapshot.liquidationPrice || !securityPoolCureOutcome(observation, candidate).healthy) continue
-		const unlocked = paidTakeoverPlan(cured, candidate, settings, totalPrincipal, marketAllowed).plan
+		const unlocked = paidTakeoverPlan(cured, candidate, settings, totalPrincipal, marketAllowed, { afterCure: true, allowance }).plan
 		if (unlocked === undefined || unlocked.netRewardAttoEth - cureGas < settings.securityPoolPolicy.minimumNetRewardAttoEth) continue
 		if (observation.walletAttoEth < settings.strategy.maximumGasCostAttoEth * 4n + settings.securityPoolPolicy.walletReserveAttoEth) continue
 		return {
@@ -69,21 +81,30 @@ function unlockingCurePlan(observation: SecurityPoolObservation, position: Secur
 }
 
 /** Quote the complete residual after the transaction’s deterministic preliminary cure, or the unpaid cure when it alone heals the target. */
-export function securityPoolTakeoverPlan(observation: SecurityPoolObservation, position: SecurityPoolPosition, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, requestedCommitment?: bigint): { reason: string; plan?: SecurityPoolTakeover } {
-	const result = paidTakeoverPlan(observation, position, settings, totalPrincipal, marketAllowed, requestedCommitment)
+export function securityPoolTakeoverPlan(observation: SecurityPoolObservation, position: SecurityPoolPosition, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, requestedCommitment?: bigint, allowance?: bigint): { reason: string; plan?: SecurityPoolTakeover } {
+	const result = paidTakeoverPlan(observation, position, settings, totalPrincipal, marketAllowed, { afterCure: false, requestedCommitment, allowance })
 	if (result.healingCure === undefined) return result
-	return unlockingCurePlan(observation, position, result.healingCure, settings, totalPrincipal, marketAllowed)
+	return unlockingCurePlan(observation, position, result.healingCure, settings, totalPrincipal, marketAllowed, allowance)
 }
 
 /** A takeover that asks for a takeover reward. A target its own model predicts the cure will heal never gets one. */
-function paidTakeoverPlan(observation: SecurityPoolObservation, position: SecurityPoolPosition, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, requestedCommitment?: bigint): { reason: string; plan?: SecurityPoolTakeover; healingCure?: bigint } {
+function paidTakeoverPlan(
+	observation: SecurityPoolObservation,
+	position: SecurityPoolPosition,
+	settings: OperatorSettings,
+	totalPrincipal: bigint | undefined,
+	marketAllowed: boolean,
+	{ afterCure, requestedCommitment, allowance }: { afterCure: boolean; requestedCommitment?: bigint | undefined; allowance: bigint | undefined },
+): { reason: string; plan?: SecurityPoolTakeover; healingCure?: bigint } {
+	const windowBlocks = (funding: bigint) => takeoverWindowBlocks(afterCure, funding, allowance)
+	const priceCovers = (funding: bigint) => snapshot.timestamp + windowBlocks(funding) * SIGNED_TRANSACTION_SLOT_SECONDS < snapshot.priceValidUntil
 	const { snapshot } = observation
 	const policy = settings.securityPoolPolicy
 	const reject = (reason: string) => ({ reason })
 	if (!observation.selected || !observation.approvedUniverse) return reject('Security pool and universe must both be selected')
 	if (!marketAllowed) return reject('Independent REP price evidence is unavailable or disagrees')
 	if (snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.exported) return reject('Security pool capital is inactive')
-	if (!snapshot.priceValid || snapshot.timestamp + DEFAULT_TRANSACTION_VALIDITY_BLOCKS * SIGNED_TRANSACTION_SLOT_SECONDS >= snapshot.priceValidUntil) return reject('A current REP price is required through the signed takeover window')
+	if (!snapshot.priceValid || !priceCovers(0n)) return reject('A current REP price is required through the signed takeover window')
 	if (position.owner === snapshot.owner || position.commitment === 0n || position.maxHealthyPrice >= snapshot.liquidationPrice || position.liquidationStarted === 0n) return reject('Position is not an external takeover target')
 	if (snapshot.ownerAccount.targetHealthFactorBps !== policy.targetHealthFactorBps) return reject('Receiver health target does not match the configured target')
 	const receiver = snapshot.positions.find(position => position.commitment > 0n)
@@ -134,21 +155,24 @@ function paidTakeoverPlan(observation: SecurityPoolObservation, position: Securi
 			const horizon = blocks * SIGNED_TRANSACTION_SLOT_SECONDS
 			return securityPoolTakeoverSource({ ...snapshot, timestamp: snapshot.timestamp + horizon }, { ...position, liquidationElapsed: elapsed + horizon })
 		}
-		// Never sign a growing repair at its snapshot amount. If a deposit is needed,
-		// allow a slot each for inclusion and rescanning around the finality wait.
-		let future = project(DEFAULT_TRANSACTION_VALIDITY_BLOCKS)
-		const signedDeficit = deficit(future.maximumTakeoverCommitment, future.maximumTakeoverReward)
-		if (signedDeficit > funding) funding = signedDeficit
-		if (funding > 0n) {
-			future = project(DEFAULT_TRANSACTION_VALIDITY_BLOCKS + PRIVATE_INTENT_FINALITY_BLOCKS + 2n)
-			const afterFinality = deficit(future.maximumTakeoverCommitment, future.maximumTakeoverReward)
-			if (afterFinality > funding) funding = afterFinality
+		// A growing repair may make a deposit necessary or exceed the current allowance.
+		// Extend the projection only when that adds a prerequisite transaction.
+		let blocks = windowBlocks(0n)
+		let future = project(blocks)
+		for (;;) {
+			const projectedDeficit = deficit(future.maximumTakeoverCommitment, future.maximumTakeoverReward)
+			if (projectedDeficit > funding) funding = projectedDeficit
+			const requiredBlocks = windowBlocks(funding)
+			if (requiredBlocks <= blocks) break
+			blocks = requiredBlocks
+			future = project(blocks)
 		}
 		reservedCommitment = future.maximumTakeoverCommitment
 		reservedReward = future.maximumTakeoverReward
 	}
 	if (snapshot.ownerCommitmentAttoEth + reservedCommitment > maximumOwnerCommitment) return reject('Owner commitment limit would be exceeded')
 	const ownFunding = funding > 0n ? funding : 0n
+	if (ownFunding > 0n && !priceCovers(ownFunding)) return reject('A current REP price is required through funding and the signed takeover window')
 	if (ownFunding > 0n && receiver !== undefined && receiver.maxHealthyPrice < snapshot.liquidationPrice) return reject('Receiver position is liquidating; principal top-ups are unavailable')
 	const poolPrincipalHeadroom = policy.maximumPrincipalAttoRep - (observation.managedPrincipalAttoRep ?? snapshot.ownerPrincipalAttoRep) + snapshot.ownerPrincipalAttoRep
 	if (totalPrincipal === undefined) return reject('Managed principal exposure is unknown')
