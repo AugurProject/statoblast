@@ -12,6 +12,21 @@ test('each launch property owns executable suites and each file runs once', () =
 	}
 })
 
+test('child REP issuance credits the suite that checks exact migrated amounts', () => {
+	const issuance = inventory.find(group => group.property.startsWith('Child REP issuance'))
+	expect(issuance?.files).toEqual(['solidity/ts/tests/zoltar.test.ts'])
+})
+
+test('claims evidence includes the shared capacity check and collateral accounting', () => {
+	const claims = inventory.find(group => group.property.startsWith('Outstanding claims'))
+	expect(claims?.files.toSorted()).toEqual(['solidity/ts/tests/protocolAccountingFlows.test.ts', 'solidity/ts/tests/statoblastInvariant.test.ts'])
+})
+
+test('trading evidence requires integration with real shares and settlement', () => {
+	const trading = inventory.find(group => group.property.startsWith('Trading conserves assets'))
+	expect(trading?.files).toContain('solidity/ts/tests/trading/realCore.integration.test.ts')
+})
+
 test('counts individual cases across nested suites without double counting parent totals', () => {
 	const xml = '<testsuites tests="2"><testsuite tests="2"><testsuite><testcase file="./pool.test.ts"/><testcase file="pool.test.ts"/></testsuite></testsuite></testsuites>'
 	expect(verifiedCounts(xml, ['pool.test.ts']).get('pool.test.ts')).toBe(2)

@@ -150,6 +150,26 @@ test.skipIf(url === undefined)('canonical semantic state respects snapshots, mig
 		expect((await escalationPayouts(connection, 1, '2', owner)).unavailable_games).toBe('1')
 		expect((await escalationPayouts(connection, 1, '1', owner)).items).toHaveLength(1)
 
+		// Neither game has ever recorded the owner on this chain. Only the other depositor fits in the capped sample.
+		const cappedPositions = Array.from({ length: 250 }, (_, index) => ({ depositor: giver, deposit_index: String(index) }))
+		const sample = async (game: string, block: number, evidence: Record<string, unknown>) => {
+			await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, read_status, read_result, canonical)
+				VALUES (2, 'escalation', ${game}, ${block}, ${hash}, 'success', ${JSON.stringify({ claimEvidence: evidence })}::text::jsonb, true)`
+		}
+		await sample(token, 1, { status: 'unavailable' })
+		await sample(recipient, 1, { status: 'available', truncated: true, positions: cappedPositions })
+		const gaps = { sampled_games: '2', unavailable_games: '1', truncated_games: '1', truncated: false }
+		expect(await escalationPayouts(connection, 2, '1', owner)).toEqual({ ...gaps, items: [] })
+		const included = await escalationPayouts(connection, 2, '1', giver)
+		expect(included).toMatchObject(gaps)
+		expect(included.items).toHaveLength(250)
+		await sample(token, 2, claimEvidence)
+		await sample(recipient, 2, { status: 'available', truncated: false, positions: [] })
+		expect(await escalationPayouts(connection, 2, '2', giver)).toEqual({ sampled_games: '2', unavailable_games: '0', truncated_games: '0', truncated: false, items: [] })
+		expect((await escalationPayouts(connection, 2, '2', owner)).items).toHaveLength(1)
+		expect(await escalationPayouts(connection, 2, '1', owner)).toEqual({ ...gaps, items: [] })
+		expect(await escalationPayouts(connection, 2, '1', giver)).toEqual(included)
+
 		await connection`INSERT INTO transactions (chain_id, hash, block_hash, block_number, to_address, input, status, receipt, canonical) VALUES (1, ${hash}, ${hash}, 1, ${token}, '0x12345678', 'reverted', '{"callTraceStatus":"unavailable"}'::jsonb, true)`
 		await connection`INSERT INTO actions (chain_id, tx_hash, block_hash, decode_status) VALUES (1, ${hash}, ${hash}, 'unknown')`
 		expect(await chainDecodeCoverage(connection, 1, '1')).toMatchObject({ observed_calls: '1', undecoded_calls: '1', traced_transactions: '0' })

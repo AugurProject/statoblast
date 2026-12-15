@@ -8,11 +8,11 @@ import { getXmlAttribute, scanXmlTags, validateJunitDocument } from './test-timi
 export const inventory = [
 	{
 		property: 'Child REP issuance matches migrated balances within each universe supply cap',
-		suites: ['zoltar', 'auditForkMigrationTwoGenerations', 'statoblast/securityPoolForkCoordinator'],
+		suites: ['zoltar'],
 	},
 	{
 		property: 'Outstanding claims match collateral and consume shared underwriting capacity once',
-		suites: ['statoblastInvariant', 'statoblast/securityPoolCommitmentStateful', 'protocolAccountingFlows'],
+		suites: ['statoblastInvariant', 'protocolAccountingFlows'],
 	},
 	{
 		property: 'Redemption quotes match execution through fee accrual, expiry and fork pauses',
@@ -36,7 +36,7 @@ export const inventory = [
 	},
 	{
 		property: 'Trading conserves assets, holds no Invalid shares in the pair and rounds quotes in the required direction',
-		suites: ['trading/pairRouter.integration', 'trading/solidityMath', 'trading/tradingArithmetic'],
+		suites: ['trading/pairRouter.integration', 'trading/realCore.integration', 'trading/solidityMath', 'trading/tradingArithmetic'],
 	},
 ].map(({ property, suites }) => ({ property, files: suites.map(name => `solidity/ts/tests/${name}.test.ts`) }))
 
