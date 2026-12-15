@@ -26,7 +26,7 @@ import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { decodeStoredValue } from '@zoltar/ui-core-shared/lib/storedValueReader.js'
 import { withStatoblastRequestTimeout } from '../../../protocol/requestTimeout.js'
 import { securityPoolReadClient, type SecurityPoolAccountSnapshot, type SecurityPoolTransaction } from '../../../protocol/securityPool.js'
-import { loadSharedForkOutcome, loadSecurityPoolSourceRecovery, buildSecurityPoolRecoveryPreparation } from '../../../protocol/securityPoolSharedFork.js'
+import { loadNewRecoveryLocks, loadSharedForkOutcome, loadSecurityPoolSourceRecovery, buildSecurityPoolRecoveryPreparation } from '../../../protocol/securityPoolSharedFork.js'
 import { validateAuctionClaimBatch, loadSecurityPoolBranchAuction } from '../../../protocol/securityPoolRepairAuction.js'
 import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/draft.js'
 import { reviewBalance, type ReviewRow } from '../lib/reviewRows.js'
@@ -38,6 +38,13 @@ import { branchPriceTarget } from './useSecurityPoolPrice.js'
 import { statoblastDisplayCache } from '../../../protocol/statoblastPageCache.js'
 import { forkDisplayCache, recoveryDisplayCache, storedRecoverySnapshot } from '../../../protocol/forkDisplayCache.js'
 import type { NetworkProfile } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
+
+async function quoteRecovery(client: ReadClient, snapshot: SecurityPoolForkSnapshot, questionId: bigint, shares: bigint) {
+	const deadline = snapshot.timestamp + 1200n
+	const { result: minimumCash } = await client.simulateContract({ abi: forkArtifact.abi, address: snapshot.controller, account: snapshot.owner, functionName: 'recoverUnchosenCash', args: [snapshot.universeId, questionId, shares, 0n, deadline], blockNumber: snapshot.blockNumber })
+	if (minimumCash === 0n) throw new Error(snapshot.fork.cash === snapshot.fork.assignedCash ? recoveryCopy.emptyRecovery : recoveryCopy.roundedRecovery)
+	return { minimumCash, deadline }
+}
 
 export type SecurityPoolSharedForkParameters = {
 	snapshot: SecurityPoolAccountSnapshot | undefined
@@ -241,10 +248,12 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		(recovery !== undefined && recovery.pool !== zeroAddress && !recovery.eligible ? recoveryCopy.closedRecovery : undefined)
 	const recoveryDeadlineReason = state === undefined ? undefined : (scheduleReason(state) ?? (state.phase === 'choosing' ? recoveryCopy.waitForRecovery : undefined))
 	const prepareReason = sourceReason ?? recoveryDeadlineReason ?? (recovery?.pool !== zeroAddress ? recoveryCopy.recoveryAlreadyPrepared : undefined)
+	const emptyBasket = state?.fork.frozen && state.fork.cash === state.fork.assignedCash
 	const recoverReason =
 		sourceReason ??
 		(recovery?.pool === zeroAddress ? recoveryCopy.prepareRecoveryFirst : undefined) ??
 		recoveryDeadlineReason ??
+		(emptyBasket ? recoveryCopy.emptyRecovery : undefined) ??
 		(shares === undefined || shares === 0n ? recoveryCopy.enterRecoveryAmount : undefined) ??
 		(recovery !== undefined && shares !== undefined && shares > recovery.availableShares ? recoveryCopy.insufficientRecovery : undefined)
 	const transferReason =
@@ -468,8 +477,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 				async selected => {
 					if (questionId === undefined || shares === undefined) throw new Error(recoveryCopy.enterRecoveryAmount)
 					const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
-					const deadline = selected.timestamp + 1200n
-					const { result: minimumCash } = await client.simulateContract({ abi: forkArtifact.abi, address: selected.controller, account: selected.owner, functionName: 'recoverUnchosenCash', args: [selected.universeId, questionId, shares, 0n, deadline], blockNumber: selected.blockNumber })
+					const { minimumCash, deadline } = await quoteRecovery(client, selected, questionId, shares)
 					return {
 						...buildSecurityPoolForkRecoveryRequest({ ...base(selected), questionId, shares, minimumCash, deadline }),
 						reviewDescription: recoveryCopy.reviewRecoveryClaim(formatUnits(shares, securityPool?.collateral.decimals ?? 18), formatQuestionIdHex(questionId)),
@@ -479,7 +487,14 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 					if (questionId === undefined || recovery === undefined || shares === undefined) throw new Error(recoveryCopy.recoveryAmountUnavailable)
 					const fresh = await loadSecurityPoolSourceRecovery(client, latest, questionId)
 					if (latest.forkTime === 0n || scheduleReason(latest) !== undefined || latest.phase === 'choosing' || !fresh.eligible || fresh.availableShares < shares || fresh.pool === zeroAddress || fresh.shareToken !== recovery.shareToken) throw new Error(recoveryCopy.recoveryChanged)
-					return [reviewBalance(copy.available, fresh.availableShares, fresh.availableShares - shares, securityPool?.collateral.decimals ?? 18)]
+					if (securityPool === undefined) throw new Error(recoveryCopy.recoveryChanged)
+					const { decimals, symbol } = securityPool.collateral
+					const [locks, { minimumCash: payout }] = await Promise.all([loadNewRecoveryLocks(client, latest, fresh, shares), quoteRecovery(client, latest, questionId, shares)])
+					return [
+						{ label: recoveryCopy.expectedCollateral, value: `${formatUnits(payout, decimals)} ${symbol}` },
+						reviewBalance(copy.available, fresh.availableShares, fresh.availableShares - shares, decimals),
+						{ label: recoveryCopy.newLocks, value: locks.map(({ index, balance }) => `${formatUnits(balance, decimals)} ${recoveryCopy.lockOutcomes[index]}`).join(', ') || recoveryCopy.noLocks },
+					]
 				},
 			),
 	}

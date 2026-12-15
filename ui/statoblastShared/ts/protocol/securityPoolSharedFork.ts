@@ -14,6 +14,8 @@ const abi = parseAbi([
 	'function question(uint248 universeId,uint256 questionId) view returns ((uint256 balanceAttoRep,address sourceGame,uint48 finalAfter,bool winnerHaircutPaidByFork) state,bool finalClaim)',
 	'function questionLedger() view returns (address)',
 	'function shareToken() view returns (address)',
+	'function balanceOfShares(uint248 universeId,address owner) view returns (uint256[3])',
+	'function isSourceBalanceLocked(uint256 id,address holder) view returns (bool)',
 	'function balanceOfSecurityPoolRecoveryRights(uint248 universeId,address owner) view returns (uint256[3])',
 	'function isSecurityPoolRecoveryEligible(uint248 universeId) view returns (bool)',
 	'function prepare(address questionLedger,uint248 targetUniverse) returns (address)',
@@ -58,4 +60,23 @@ export async function loadSecurityPoolSourceRecovery(client: ReadClient, snapsho
 }
 export function buildSecurityPoolRecoveryPreparation(snapshot: Pick<SecurityPoolForkSnapshot, 'owner' | 'universeId'>, source: Pick<Awaited<ReturnType<typeof loadSecurityPoolSourceRecovery>>, 'source'>) {
 	return { account: snapshot.owner, to: getInfraContractAddresses().questionForker, value: 0n, data: encodeFunctionData({ abi, functionName: 'prepare', args: [source.source, snapshot.universeId] }) }
+}
+
+export async function loadNewRecoveryLocks(client: ReadClient, snapshot: SecurityPoolForkSnapshot, recovery: Awaited<ReturnType<typeof loadSecurityPoolSourceRecovery>>, shares: bigint) {
+	const { universeId, owner, blockNumber } = snapshot
+	const token = { address: recovery.shareToken, abi, blockNumber }
+	const [balanceValues, locked] = await Promise.all([
+		client.readContract({ ...token, functionName: 'balanceOfShares', args: [universeId, owner] }),
+		Promise.all(recovery.rights.map((_, index) => client.readContract({ ...token, functionName: 'isSourceBalanceLocked', args: [(universeId << 8n) | BigInt(index), owner] }))),
+	])
+	const balances = requireBigintArray(balanceValues, 'source share balances')
+	if (balances.length !== 3 || balances.some(balance => balance < 0n)) throw new Error(forkErrors.collateralRecovery)
+	// Spending any source-backed right locks the outcome. An unlocked balance therefore has no prior source spending.
+	return balances.flatMap((balance, index) => {
+		const rights = recovery.rights[index]
+		if (requireBooleanValue(locked[index], 'source transfer lock')) return []
+		if (rights === undefined || rights < balance) throw new Error(forkErrors.collateralRecovery)
+		const credits = rights - balance
+		return shares > credits ? [{ index, balance }] : []
+	})
 }

@@ -877,8 +877,8 @@ function setupMintReview(alwaysReview: boolean) {
 		getBalance: async () => 10n ** 18n,
 		getBlock: async () => ({ ...createBlockWithTimestamp(1n), number: 1n }),
 		multicall: createMulticallStub(({ contracts }) => {
-			expect(contracts.map(contract => contract.functionName)).toEqual(['refreshSecurityPoolFees', 'attoEthToAttoShares'])
-			return [undefined, 10n ** 18n]
+			expect(contracts.map(contract => contract.functionName)).toEqual(['refreshSecurityPoolFees', 'purchaseQuote', 'attoEthToAttoShares', 'availableMintCapacity'])
+			return [undefined, 0n, 10n ** 18n, 10n ** 18n]
 		}),
 		readContract: createReadContractStub(request => {
 			if (request.functionName === 'escalationGame') return '0x0000000000000000000000000000000000000000'
