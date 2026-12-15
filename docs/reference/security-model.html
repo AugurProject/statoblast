@@ -136,7 +136,7 @@
 							<summary>Transaction submission · Behavior · Lean 4</summary>
 							<p><code>def «A-SUBMISSION» (capable submitted : Prop) (ready sent : Nat) : Prop := capable ∧ submitted ∧ ready ≤ sent</code></p>
 						</details>
-						<p class="assumption-links">Mechanics: <a href="./invariants.html#i-bounded-work">lifecycle liveness</a>, <a href="./operator-guardrails.html#fork-migration">fork migration guardrails</a>, and <a href="./operator-guardrails.html#repeth-oracle-operations">oracle guardrails</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="./invariants.html#i-bounded-work">lifecycle liveness</a>, <a href="../explanation/statoblast.html#security-pool-shared-forks">shared branch migration</a>, and <a href="./open-oracle.html#report-lifecycle">price report lifecycle</a>.</p>
 					</li>
 					<li id="a-inclusion">
 						<h3><span class="assumption-id">A-INCLUSION</span> Ethereum includes the submitted transaction</h3>
@@ -148,7 +148,7 @@
 							<p><code>def «A-INCLUSION» (canonical : Prop) (submitted included : Nat) : Prop := canonical ∧ submitted ≤ included</code></p>
 							<p><code>def inclusionFeeBound (baseFee estimate : Nat) : Prop := baseFee ≤ estimate</code></p>
 						</details>
-						<p class="assumption-links">Mechanics: <a href="./operator-guardrails.html#fork-migration">fork deadline guardrails</a>, <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">auction windows</a>, and <a href="./open-oracle.html#intentional-economic-tradeoffs">oracle censorship model</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="./glossary.html#branch-choice-cutoff">branch choice deadlines</a>, <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">auction windows</a>, and <a href="./open-oracle.html#intentional-economic-tradeoffs">oracle censorship model</a>.</p>
 					</li>
 				</ul>
 				<details id="timing-proof">
@@ -193,7 +193,7 @@
 							<summary>Local challenges · Measurement · Lean 4</summary>
 							<p><code>def «A-CHALLENGE-FUNDS» (available floor delay delayCap : Nat) : Prop := floor ≤ available ∧ delay ≤ delayCap</code></p>
 						</details>
-						<p class="assumption-links">Mechanics: <a href="../explanation/statoblast.html#local-resolution">escalation resolution</a>, <a href="../explanation/escalation-game.html#payouts">escalation accounting</a>, and <a href="./operator-guardrails.html#escalation-resolution-and-deposits">escalation guardrails</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/statoblast.html#local-resolution">escalation resolution</a>, <a href="../explanation/escalation-game.html#payouts">escalation accounting</a>, and <a href="./contracts/questionledger.html#interactions">report deposits</a>.</p>
 					</li>
 				</ul>
 			</section>
@@ -292,7 +292,7 @@
 							<summary>Migration turnout · Behavior · Lean 4</summary>
 							<p><code>def «A-MIGRATION» {Branch : Type} (selected : Branch → Prop) (destination : Branch) (delay cap : Nat) : Prop := selected destination ∧ delay ≤ cap</code></p>
 						</details>
-						<p class="assumption-links">Mechanics: <a href="../explanation/zoltar.html#accounting">REP splitting</a>, <a href="../explanation/statoblast.html#forks-migration">security pool fork migration</a>, and <a href="./operator-guardrails.html#share-migration">share migration guardrails</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/zoltar.html#accounting">REP splitting</a>, <a href="../explanation/statoblast.html#forks-migration">security pool fork migration</a>, and <a href="./contracts/sharetoken.html#interactions">share migration</a>.</p>
 					</li>
 					<li id="a-branch-prices">
 						<h3><span class="assumption-id">A-BRANCH-PRICES</span> Branch REP prices stay within the modeled ranges</h3>

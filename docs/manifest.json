@@ -164,22 +164,6 @@
 			"keywords": ["release", "launch", "checklist", "genesis REP", "manifest"]
 		},
 		{
-			"path": "how-to/operational-checks-and-monitoring.html",
-			"title": "Operational checks and monitoring",
-			"summary": "Read contract state, track deadlines and decide when to pause an operation.",
-			"section": "how-to",
-			"topic": "Operations",
-			"keywords": ["monitoring", "operations", "operators", "signals"]
-		},
-		{
-			"path": "reference/operator-guardrails.html",
-			"title": "Subsystem guardrails",
-			"summary": "What each subsystem will and will not accept, mapped to contract sources.",
-			"section": "reference",
-			"topic": "Safety",
-			"keywords": ["operators", "guardrails", "recovery", "edge cases"]
-		},
-		{
 			"path": "reference/contract-inventory.html",
 			"title": "Contract inventory",
 			"summary": "Every production Solidity source by area, the caller and trust boundaries of deployment helpers and delegate modules, and testnet Uniswap dependencies.",

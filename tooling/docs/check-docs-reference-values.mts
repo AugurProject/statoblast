@@ -16,7 +16,7 @@ const openOracleIntegration = normalizeHtmlSource(await readFile('docs/reference
 const whitepaperStatoblast = normalizeHtmlSource(await readFile('docs/explanation/statoblast.html', 'utf8'))
 const coordinatorData = await readFile('docs/data/open-oracle-coordinator.json', 'utf8')
 const compiledContractArtifacts: unknown = JSON.parse(await readFile('solidity/artifacts/Contracts.json', 'utf8'))
-const operatorReference = (await Promise.all(['docs/reference/operator-guardrails.html', 'docs/reference/contract-inventory.html'].map(async pagePath => htmlToDocumentationText(await readFile(pagePath, 'utf8'))))).join('\n')
+const contractInventoryHtml = await readFile('docs/reference/contract-inventory.html', 'utf8')
 const contractInteractionReference = (await Promise.all(['docs/reference/contracts.html', ...[...new Bun.Glob('docs/reference/contracts/*.html').scanSync('.')].toSorted()].map(async pagePath => htmlToDocumentationText(await readFile(pagePath, 'utf8'))))).join('\n')
 const priceCoordinator = await readFile('solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol', 'utf8')
 const priceCoordinatorTypes = await readFile('solidity/contracts/statoblast/oracle/OraclePriceTypes.sol', 'utf8')
@@ -74,9 +74,7 @@ function findNarrativeDocumentationAssertions(source: string, sourcePath: string
 function isStaticDocumentationExpression(expression: ts.Expression | undefined): boolean {
 	if (expression === undefined) return false
 	if (ts.isIdentifier(expression)) {
-		return (
-			new Set(['html', 'invariantsHtml', 'liquidationHtml', 'openOracleIntegration', 'whitepaperStatoblast', 'operatorReference', 'contractInteractionReference', 'openOracleHtml', 'auctionDesignHtml', 'statoblastHtml', 'requestCostEquation']).has(expression.text) || /(?:Entry|Row|Html|Examples)$/.test(expression.text)
-		)
+		return new Set(['html', 'invariantsHtml', 'liquidationHtml', 'openOracleIntegration', 'whitepaperStatoblast', 'contractInteractionReference', 'openOracleHtml', 'auctionDesignHtml', 'statoblastHtml', 'requestCostEquation']).has(expression.text) || /(?:Entry|Row|Html|Examples)$/.test(expression.text)
 	}
 	return ts.isCallExpression(expression) && ts.isIdentifier(expression.expression) && expression.expression.text === 'blockWithId'
 }
@@ -107,17 +105,16 @@ function assertOpenOracleVendorAndEventDocs(): void {
 }
 
 async function assertProductionSolidityInventory(): Promise<void> {
-	const inventoryDocuments = `${contractInteractionReference}\n${operatorReference}`
+	const inventoryDocuments = `${contractInteractionReference}\n${htmlToDocumentationText(contractInventoryHtml)}`
 	for (const sourcePath of (await walkFiles('solidity/contracts', { include: file => file.endsWith('.sol') })).map(file => file.replaceAll('\\', '/')).sort()) {
 		if (sourcePath.includes('/test/')) continue
-		assert.ok(inventoryDocuments.includes(repositorySourceUrl(sourcePath)), `Contract and operator references must inventory production source ${sourcePath}`)
+		assert.ok(inventoryDocuments.includes(repositorySourceUrl(sourcePath)), `Contract references must inventory production source ${sourcePath}`)
 	}
 }
 
 async function assertAuctionClearingFormula(): Promise<void> {
-	const inventory = await readFile('docs/reference/contract-inventory.html', 'utf8')
 	const auction = await readFile('solidity/contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol', 'utf8')
-	assert.match(inventory, /data-source="q = max\(m, f\)"/, 'Auction reference must identify its uniform clearing formula')
+	assert.match(contractInventoryHtml, /data-source="q = max\(m, f\)"/, 'Auction reference must identify its uniform clearing formula')
 	assert.match(auction, /result\.attoRepPerLot = Math\.max\(marginal, floorAttoRepPerLot\);/, 'Reference clearing formula must match the auction')
 	assert.match(auction, /result\.soldAttoRep = result\.filledLots \* result\.attoRepPerLot;/, 'Only grid-priced principal is sold')
 }
