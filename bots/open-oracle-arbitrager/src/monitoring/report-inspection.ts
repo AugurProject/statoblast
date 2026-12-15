@@ -7,19 +7,23 @@ import { decimalSignedEth } from '#state/operator-state'
 import type { EvaluatedOpportunitySnapshot } from '#state/opportunity-snapshot'
 import { formatTokenAmount } from '#monitoring/market-monitor'
 import type { MarketConsensusObservation } from '@zoltar/bot-shared/monitoring/market-consensus'
-import { projectedLifecycleGasReserveAttoWeth } from '#core/safety-controls'
-import { calculateNextAmount1, deriveTokenToSwap, executableDexPriceRepPerEth, executorFunding, fundedCapitalAtRiskAttoWeth, hedgeReferenceToken1, hedgeWethLimitAttoEth, isSelfReport, meetsProfitThreshold, spotTwapDeviationWithinLimit, type ArbitrageQuote } from '#core/strategy'
+import { independentSettlementMismatch, projectedLifecycleGasReserveAttoWeth } from '#core/safety-controls'
+import { calculateNextAmount1, deriveTokenToSwap, executableDexPriceRepPerEth, executorFunding, hedgeReferenceToken1, hedgeWethLimitAttoEth, isSelfReport, meetsProfitThreshold, spotTwapDeviationWithinLimit, type ArbitrageQuote } from '#core/strategy'
 import { allowlistedCollateral, unlistedCollateralReason } from '#core/collateral-valuation'
 import { resolveCollateralValuation } from '#monitoring/collateral-valuation'
 import { venueLabel, type Venue } from '#core/venue-strategy'
 import type { Pool, RawBalances, ReportInspection, SkippedReport, WriteClient } from '#core/operator-types'
 import type { BatchReader } from '#core/batch-read'
-import { evaluate, type EvaluationConfiguration } from '#monitoring/opportunity-evaluation'
+import { replacementWithinTwap } from './replacement-reference.ts'
+import { disputeCapitalAtRisk, evaluate, type EvaluationConfiguration } from '#monitoring/opportunity-evaluation'
 import { STANDARD_UNISWAP_FEES } from '#core/uniswap-v4'
 
 const FEES = STANDARD_UNISWAP_FEES
 
-export type ReportInspectionConfiguration = EvaluationConfiguration & Pick<Configuration, 'collateralTokens' | 'execute' | 'maxSpotTwapTicks' | 'twapSeconds' | 'minimumProfitAttoWeth' | 'minimumProfitBps' | 'minimumRemainingBlocks' | 'minimumRemainingSeconds' | 'openOracle'>
+export type ReportInspectionConfiguration = EvaluationConfiguration & { operatorSettings?: { runtime: { allowIndependentSettlement?: boolean } } } & Pick<
+		Configuration,
+		'collateralTokens' | 'execute' | 'maxSpotTwapTicks' | 'twapSeconds' | 'minimumProfitAttoWeth' | 'minimumProfitBps' | 'minimumRemainingBlocks' | 'minimumRemainingSeconds' | 'openOracle'
+	>
 
 export async function inspectReport(
 	client: BatchReader,
@@ -91,6 +95,8 @@ export async function inspectReport(
 	const tokenPools = pools.filter(pool => pool.token.toLowerCase() === game.token2.toLowerCase() && pool.quoteToken.toLowerCase() === game.token1.toLowerCase())
 	if (tokenPools.length === 0) return skipped(wethCollateral ? `No configured pool can price ${tokenMetadata.symbol}` : `No configured pool can price ${tokenMetadata.symbol} against ${collateral.symbol}`)
 	if (config.execute && !executionTokenIsAllowed) return skipped('Report token was observed permissionlessly and is not in the execution allowlist')
+	const settlementMismatch = independentSettlementMismatch(game.callbackGasLimit, config.operatorSettings?.runtime.allowIndependentSettlement)
+	if (config.execute && settlementMismatch !== undefined) return skipped(settlementMismatch)
 	const disputableAt = game.reportTimestamp + game.disputeDelay
 	if (currentTime < disputableAt) return skipped(`Dispute delay has not elapsed; disputable in ${(disputableAt - currentTime).toString()} ${windowUnit}`)
 	const minimumRemaining = timeType ? config.minimumRemainingSeconds : config.minimumRemainingBlocks
@@ -103,19 +109,32 @@ export async function inspectReport(
 	let best: { hedgeFee: (typeof FEES)[number]; hedgePool: Address; pool: Pool; quote: ArbitrageQuote; replacementAmount2: bigint | undefined; replacementQuoteFailure: string | undefined; venue: Venue } | undefined
 	const dexObservations: MarketConsensusObservation[] = []
 	const marketBlock = { hash: blockHash, number: blockNumber, observedAt: bigintToSafeNumber(blockTimestamp * 1_000n, 'Report block timestamp') }
+	const newAmount1 = calculateNextAmount1(game)
 	const stablePools = tokenPools.filter(pool => pool.venue !== 'uniswap-v3' || spotTwapDeviationWithinLimit(pool.spotTick, pool.twapTick, config.maxSpotTwapTicks))
+	// Choose by active liquidity before comparing prices so a skewed venue cannot pick its own reference.
+	let reference: Extract<Pool, { venue: 'uniswap-v3' }> | undefined
+	for (const pool of stablePools) if (pool.venue === 'uniswap-v3' && (reference === undefined || pool.liquidity > reference.liquidity)) reference = pool
 	const evaluations = await Promise.all(stablePools.map(async pool => ({ evaluation: await evaluate(client, config, report, pool, gasPrice, marketBlock, valuation.valuation), pool })))
 	for (const { evaluation, pool } of evaluations) {
 		dexObservations.push(...evaluation.observations)
 		if (evaluation.candidate === undefined) continue
-		if (best === undefined || evaluation.candidate.quote.netProfitAttoWeth > best.quote.netProfitAttoWeth) best = { ...evaluation.candidate, pool, replacementAmount2: evaluation.replacementAmount2, replacementQuoteFailure: evaluation.replacementQuoteFailure }
+		if (pool.venue === 'uniswap-v3' && evaluation.candidate.quote.partialSell && (evaluation.replacementAmount2 === undefined || !replacementWithinTwap(pool, newAmount1, evaluation.replacementAmount2, config.maxSpotTwapTicks))) continue
+		let selected = pool
+		if (config.execute && pool.venue !== 'uniswap-v3') {
+			if (reference === undefined || evaluation.replacementAmount2 === undefined || !replacementWithinTwap(reference, newAmount1, evaluation.replacementAmount2, config.maxSpotTwapTicks)) {
+				evaluation.quoteFailureSummary = 'Replacement lacks a matching V3 TWAP'
+				evaluation.replacementQuoteFailure = evaluation.quoteFailureSummary
+				continue
+			}
+			selected = { ...pool, reference: { address: reference.address, fee: reference.fee } }
+		}
+		if (best === undefined || evaluation.candidate.quote.netProfitAttoWeth > best.quote.netProfitAttoWeth) best = { ...evaluation.candidate, pool: selected, replacementAmount2: evaluation.replacementAmount2, replacementQuoteFailure: evaluation.replacementQuoteFailure }
 	}
 	if (best === undefined) {
 		console.log(`report=${reportId} skipped=no-trusted-liquid-pool`)
 		const failure = noVenueReason(tokenPools.length, evaluations, config.maxSpotTwapTicks)
 		return skipped(failure.reason, failure.details)
 	}
-	const newAmount1 = calculateNextAmount1(game)
 	const replacementAmount2 = best.replacementAmount2
 	if (replacementAmount2 === undefined) throw new Error(`Uniswap replacement exact-input quote failed for pool ${best.pool.address}: ${best.replacementQuoteFailure ?? 'unknown failure'}`)
 	const replacementTokenToSwap = deriveTokenToSwap(game, newAmount1, replacementAmount2)
@@ -125,11 +144,11 @@ export async function inspectReport(
 	}
 	const hedgeLimitQuote = hedgeReferenceToken1(best.quote)
 	const hedgeLimit = hedgeWethLimitAttoEth(best.quote.direction, hedgeLimitQuote, config.maxHedgeSlippageBps)
-	const funding = executorFunding(game, newAmount1, replacementAmount2, best.quote.direction === 'buy-rep' ? hedgeLimit : 0n)
+	const funding = executorFunding(game, newAmount1, replacementAmount2, best.quote.direction === 'buy-rep' ? hedgeLimit : 0n, best.quote.partialSell)
 	const tokenBalance = balances?.tokens.get(game.token2.toLowerCase())
 	const collateralBalance = wethCollateral ? balances?.attoWeth : balances?.tokens.get(game.token1.toLowerCase())
 	const hasRequiredInventory = collateralBalance === undefined || tokenBalance === undefined ? undefined : collateralBalance >= funding.token1 && tokenBalance >= funding.token2
-	const capitalAtRiskAttoWeth = fundedCapitalAtRiskAttoWeth(funding, best.quote.hedgeAmountAttoRep, hedgeLimitQuote, hedgeLimit, best.quote.valuation)
+	const capitalAtRiskAttoWeth = disputeCapitalAtRisk(funding, best.quote, hedgeLimit, newAmount1, config.maxPriceImpactBps ?? 100n, config.maxHedgeSlippageBps)
 	const profitable = meetsProfitThreshold(best.quote, config.minimumProfitAttoWeth, config.minimumProfitBps)
 	const decision = opportunityDecision({
 		account: wallet?.account.address,

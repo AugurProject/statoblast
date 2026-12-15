@@ -525,9 +525,26 @@ test('pending executor deployment recovery owns the overview notice, the executo
 	expect(noticeTitle.textContent).toBe('Operator not ready')
 })
 
+function sepoliaSnapshot(state: OperatorState, settings: ReturnType<typeof parseOperatorSettings>) {
+	return operatorSnapshot(state, settings.strategy, settings.submission, settings.connectivity, {
+		deployment: settings.deployment,
+		execute: false,
+		executor: undefined,
+		expectedChainId: 11_155_111,
+		explorerUrl: 'https://sepolia.etherscan.io',
+		network: 'sepolia',
+		networkConfigured: true,
+		openOracle: settings.deployment.openOracle,
+		queuedSigner: undefined,
+		savedWallet: undefined,
+		wallet: undefined,
+	})
+}
+
 test('lists skipped reports beside priced ones with their scan reason and token', async () => {
 	const settings = parseOperatorSettings({ ...example, network: 'sepolia', networkConfigured: true, connectivity: { publicRpcUrls: ['https://rpc.example/'], quorumRpcUrls: [], readRpcUrl: 'https://rpc.example/' } })
 	const state = operatorState()
+	state.overdueSettlementReports = ['22', '31']
 	state.opportunities = [
 		{ collateralSymbol: 'USDC', decision: 'skipped', reason: '2 pools exceed the 100 tick spot/TWAP limit', reportId: '11', token: address, tokenSymbol: 'REP', timeRemaining: '241', windowUnit: 'seconds' },
 		{
@@ -585,20 +602,7 @@ test('lists skipped reports beside priced ones with their scan reason and token'
 		unclaimedRewardAttoEth: 17n * 10n ** 15n,
 		withdrawalDecision: 'dry-run',
 	})
-	const snapshot = () =>
-		operatorSnapshot(state, settings.strategy, settings.submission, settings.connectivity, {
-			deployment: settings.deployment,
-			execute: false,
-			executor: undefined,
-			expectedChainId: 11_155_111,
-			explorerUrl: 'https://sepolia.etherscan.io',
-			network: 'sepolia',
-			networkConfigured: true,
-			openOracle: settings.deployment.openOracle,
-			queuedSigner: undefined,
-			savedWallet: undefined,
-			wallet: undefined,
-		})
+	const snapshot = () => sepoliaSnapshot(state, settings)
 	const server = startDashboardServer(0, {
 		getConfiguration: () => ({ configuration: serializeOperatorSettings(settings), effectiveRpcQuorum: settings.connectivity.rpcQuorum, revision: 'fixture' }),
 		getSnapshot: snapshot,
@@ -611,10 +615,17 @@ test('lists skipped reports beside priced ones with their scan reason and token'
 		updateSubmission: value => validateSubmissionSettings(value),
 	})
 	servers.push(server)
-	const { window } = await mountDashboard(server, '/operations')
+	const { window, triggerRefresh } = await mountDashboard(server, '/operations')
 	const settlementQueue = element(window, 'settlement-queue-body', window.HTMLTableSectionElement)
 	for (let attempt = 0; attempt < 100 && settlementQueue.children.length < 2; attempt++) await Bun.sleep(10)
 	const settlementCells = (bodyId: string) => Array.from(element(window, bodyId, window.HTMLTableSectionElement).children[0]?.querySelectorAll('td') ?? [], cell => cell.textContent)
+	const notice = element(window, 'settlement-notice', window.HTMLElement)
+	expect(notice.hidden).toBe(false)
+	expect(notice.textContent).toContain('another account settle reports 22, 31')
+	state.overdueSettlementReports = []
+	triggerRefresh()
+	for (let attempt = 0; attempt < 100 && !notice.hidden; attempt++) await Bun.sleep(10)
+	expect(notice.hidden).toBe(true)
 	expect(settlementCells('settlement-queue-body')).toEqual(['11', 'dry run settlement', 'Reward covers gas and the minimum net; the bot is in dry-run mode', '0.017043310270400101 ETH', '0.008746984 ETH', '0.008296326270400101 ETH', '95 seconds', 'WETH/REP', `${coordinator.slice(0, 8)}…${coordinator.slice(-6)}`])
 	expect(settlementCells('settlement-history-body').slice(1, 7)).toEqual(['settle', '9', 'confirmed', '0.017 ETH', '0.0087 ETH', '0.004 ETH'])
 	expect(element(window, 'settlement-count', window.HTMLElement).textContent).toBe('1 awaiting settlement')
@@ -672,20 +683,7 @@ test('starts an unconfigured profile at the effective environment RPC agreement 
 test('deployment form saves venue switches without configurable Uniswap addresses', async () => {
 	let settings = parseOperatorSettings({ ...example, network: 'sepolia', networkConfigured: true, connectivity: { publicRpcUrls: ['https://rpc.example/'], quorumRpcUrls: [], readRpcUrl: 'https://rpc.example/' } })
 	const venueRequests: unknown[] = []
-	const snapshot = () =>
-		operatorSnapshot(operatorState(), settings.strategy, settings.submission, settings.connectivity, {
-			deployment: settings.deployment,
-			execute: false,
-			executor: undefined,
-			expectedChainId: 11_155_111,
-			explorerUrl: 'https://sepolia.etherscan.io',
-			network: 'sepolia',
-			networkConfigured: true,
-			openOracle: settings.deployment.openOracle,
-			queuedSigner: undefined,
-			savedWallet: undefined,
-			wallet: undefined,
-		})
+	const snapshot = () => sepoliaSnapshot(operatorState(), settings)
 	const server = startDashboardServer(0, {
 		getConfiguration: () => ({ configuration: serializeOperatorSettings(settings), effectiveRpcQuorum: settings.connectivity.rpcQuorum, revision: 'fixture' }),
 		getSnapshot: snapshot,
@@ -1230,20 +1228,7 @@ test('uses one activity view, groups repeats, and keeps diagnostics expanded acr
 	state.opportunities = [{ decision: 'skipped', reason: 'Uniswap V3: Not enough token liquidity', reasonDetails: diagnostic, reportId: '8', token: address, tokenSymbol: 'REP', timeRemaining: '240', windowUnit: 'seconds' }]
 	const operation = { category: 'decision' as const, level: 'info' as const, message: 'Skipped report', reason: 'Not enough token liquidity', details: diagnostic, reportId: '8', timestamp: '2026-10-02T06:50:00Z' }
 	state.operationLog = [operation, { ...operation, timestamp: '2026-10-02T06:49:00Z' }]
-	const snapshot = () =>
-		operatorSnapshot(state, settings.strategy, settings.submission, settings.connectivity, {
-			deployment: settings.deployment,
-			execute: false,
-			executor: undefined,
-			expectedChainId: 11_155_111,
-			explorerUrl: 'https://sepolia.etherscan.io',
-			network: 'sepolia',
-			networkConfigured: true,
-			openOracle: settings.deployment.openOracle,
-			queuedSigner: undefined,
-			savedWallet: undefined,
-			wallet: undefined,
-		})
+	const snapshot = () => sepoliaSnapshot(state, settings)
 	const server = startDashboardServer(0, {
 		getConfiguration: () => ({ configuration: serializeOperatorSettings(settings), revision: 'fixture' }),
 		getSnapshot: snapshot,
