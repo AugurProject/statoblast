@@ -109,10 +109,19 @@ export const oracleMarketContractReferences: ContractReference[] = [
 	{
 		compiledAbiFingerprint: '75210a575142bf084c3c7162e9606251e474ded1fed474588811238fb3375fec',
 		name: 'ShareToken',
+		moduleSections: [
+			{
+				title: 'Source recovery',
+				paragraphs: [
+					'`isSecurityPoolRecoveryEligible(sourceUniverse)` requires a forked canonical question with live source liabilities. Before sealing, the settlement book excludes claims already final at the fork. After sealing the frozen assignment controls. Protected shares redeem in the source universe.',
+					'`transferSecurityPoolRecoveryRights` moves rights independently of shares and child migration rights. The smallest remaining balance across Invalid, Yes and No limits the number of complete sets recoverable. `SecurityPoolForkCoordinator.recoverUnchosenCash(source, questionId, shares, minimumCash, deadline)` consumes one right per outcome for each share and reverts below the minimum payout or after the deadline.',
+				],
+			},
+		],
 		purpose: "Stores universe-aware ERC-1155 [outcome shares](./glossary.html#outcome-share) and materializes a holder's persistent source entitlement in selected fork branches.",
 		readAbiFingerprint: '04814e5df92aef6768290815f22ae7e1f79e5e14bcab45ad24cf23ff0f11d638',
 		readSurface:
-			'Base and relationship getters are `name`, `symbol`, `zoltar`, `securityPoolFactory`, `canonicalQuestionLedgerByUniverse`, and `recoveredCompleteSetShares`. `securityPoolFactory` is the factory that created the token, the only account that registers its question ledgers; `canonicalQuestionLedgerByUniverse(universeId)` is the only account that mints or burns that universe\u2019s shares. Standard ERC-1155 reads are `supportsInterface`, `balanceOf`, `balanceOfBatch`, and `isApprovedForAll`; the token keeps no per-id supply, and each question\u2019s outcome supply is the settlement book\u2019s. Protocol-specific reads are `balanceOfShares`, `getMigratedShareAmountAttoShares`, `getTokenId`, `isSourceBalanceLocked`, `isSecurityPoolRecoveryEligible`, and `balanceOfSecurityPoolRecoveryRights`. The balance getter returns unspent Invalid, Yes and No recovery rights, or all zeros when ineligible. `isSourceBalanceLocked(id, holder)` reads the actual transfer lock, including locks from migration or spending source-backed recovery rights; spending only received credits does not set it. See the [source recovery rules](./contract-inventory.html#security-pool-recovery-rights) for eligibility and complete-set recovery. Received rights are included independently of the holder\u2019s source-token balances.',
+			'Base and relationship getters are `name`, `symbol`, `zoltar`, `securityPoolFactory`, `canonicalQuestionLedgerByUniverse`, and `recoveredCompleteSetShares`. `securityPoolFactory` is the factory that created the token, the only account that registers its question ledgers; `canonicalQuestionLedgerByUniverse(universeId)` is the only account that mints or burns that universe\u2019s shares. Standard ERC-1155 reads are `supportsInterface`, `balanceOf`, `balanceOfBatch`, and `isApprovedForAll`; the token keeps no per-id supply, and each question\u2019s outcome supply is the settlement book\u2019s. Protocol-specific reads are `balanceOfShares`, `getMigratedShareAmountAttoShares`, `getTokenId`, `isSourceBalanceLocked`, `isSecurityPoolRecoveryEligible`, and `balanceOfSecurityPoolRecoveryRights`. The balance getter returns unspent Invalid, Yes and No recovery rights, or all zeros when ineligible. `isSourceBalanceLocked(id, holder)` reads the actual transfer lock, including locks from migration or spending source-backed recovery rights; spending only received credits does not set it. See the [source recovery rules](#source-recovery) for eligibility and complete-set recovery. Received rights are included independently of the holder\u2019s source-token balances.',
 		readDeclarations: [
 			{
 				name: 'supportsInterface',

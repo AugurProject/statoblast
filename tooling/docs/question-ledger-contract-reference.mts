@@ -2,7 +2,26 @@ import type { ContractReference } from './contract-reference-metadata.mts'
 export const questionLedgerContractReference: ContractReference = {
 	compiledAbiFingerprint: 'b666f7e8c11d2aecd8e7cf682730d2a6018273f4fb693e42ef8b83366ab488e7',
 	name: 'QuestionLedger',
-	interactionNotes: 'See the [security pool module boundaries](./contract-inventory.html#security-pool-boundary) for capital, settlement, and reporter custody.',
+	moduleSections: [
+		{
+			title: 'Settlement accounting',
+			paragraphs: [
+				'The pool’s [settlement module](solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlement.sol) holds collateral across questions. The buyer approves that module for purchase cash plus the fee quoted by `purchaseQuote`. The call enforces the buyer’s fee cap and pulls only the actual amount. Redeeming complete sets releases backing demand without refunding the purchase fee.',
+				'The [settlement book](solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlementBook.sol) starts with 10⁹ claim units per raw collateral unit. Later purchases use the current net cash value per unit. For a question with existing supply, the book rounds shares down and the claim units credited for those shares up. [I-SHARE-ROUNDING](./invariants.html#i-share-rounding) bounds the resulting change in value.',
+				'In a funded book, the unused fraction of a purchase and rounding residues from partial redemptions or finality reservations accumulate in the internal `feeRemainders` mapping. Each whole raw unit moves from `rawCash` to `escrowedFees`. Residues from runoff, fork sealing and redemption of frozen claims stay in the corresponding book.',
+				'The `wholeUnits` values returned by `question()` and `totals()` are rounded-up weights. `scaledQuestion`, `scaledUnits`, `books` and `frozenBooks` expose full precision. `isCashFunded`, `requiredCash` and `requiredForkCash` determine actual backing. Setting a holding stream rounds its rate up. A partial burn rounds the remaining principal up and rate down until replacement.',
+			],
+		},
+		{
+			title: 'Fee custody and vesting',
+			paragraphs: [
+				'The purchase fee goes directly to the universe’s capital ledger. Only settlement can fund the purchase schedule. The first funded reporting schedule with a positive fee request charges the resolution fee once, including across child universes. Runoff defers that charge until a funded schedule. Settlement holds the charged collateral for the capital ledger. A question fixed by a fork without its own report pays no resolution fee.',
+				'`feeStreams()` exposes purchase schedule 0 and resolution schedule 1. `rewardDuration(kind)` gives the vesting period and `outstandingEth(kind)` the unreleased balance. `checkpoint()` releases both schedules. Funding in the same second shares an endpoint. Later additions retain their own expiry. Existing schedules stay with the source universe after a fork.',
+				'After price acceptance, prepaid streams continue vesting at the last accepted price through stale intervals. Each weight change checkpoints prior income first. Income with no eligible backing enters `pendingBurnCash` and cannot accrue to future providers.',
+			],
+		},
+	],
+	interactionNotes: 'See the [security pool module boundaries](./contracts/securitypoolfactory.html#module-authority) for capital, settlement, and reporter custody.',
 	purpose: 'Question ledger for one shared security pool, question and universe. Shares and reporting are question-specific; provider capital, settlement cash and fees are accounted centrally.',
 	readAbiFingerprint: '5b61f26412293ca62047c21184970f93a5dd367815596708d46c10a2eec0a981',
 	readSurface:

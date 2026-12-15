@@ -22,6 +22,7 @@ export type ContractDeclaration = {
 export type ContractReference = {
 	compiledAbiFingerprint: string
 	interactionNotes?: string
+	moduleSections?: { title: string; paragraphs: string[] }[]
 	interactions: Interaction[]
 	name: string
 	purpose: string

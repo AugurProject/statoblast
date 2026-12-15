@@ -369,6 +369,49 @@ export const coreContractReferences: ContractReference[] = [
 	{
 		compiledAbiFingerprint: '4e4cc67c479f8bedea4d24bc2c7bd6cbe4437ce2819b10ea02b549839b0960fe',
 		name: 'SecurityPoolFactory',
+		moduleSections: [
+			{
+				title: 'Pool configuration and admission',
+				paragraphs: [
+					'Only the factory initializes a pool. It binds the ERC-20 collateral token, report stake floor, admission policy and economic settings, creates the settlement, reporter and fork modules, and activates the origin with its capital ledger and shared feed in the deployment transaction.',
+					'The collateral token must report 6 to 18 decimals. `OriginConfig.securityMultiplierBps` sets the protocol backing requirement. `EconomicsConfig` fixes `annualFeeBps` (up to 10,000), `minimumPurchaseFeeAttoEth`, positive `minimumCommitmentAttoEth`, and `minimumOutcomeRate` (10¹⁵ to 10¹⁸). The purchase and resolution fee periods are in seconds, respectively 1–30 and 3–30 days.',
+					'Anyone may register an eligible open question before the origin forks. `isQuestionAllowed` gates both registration and purchases, including purchases on registered questions. Policy denial or failure cannot block exits, claims or fork recovery. A horizon policy admits questions within its closing window and retains registered questions. A fixed policy stores a nonempty, duplicate-free list with at most 64 entries per read. Other policies can implement the same interface.',
+				],
+			},
+			{
+				title: 'Module authority',
+				paragraphs: [
+					'The pool creates bound clones with independent storage. [SecurityPoolBoundClones](solidity/contracts/statoblast/libraries/SecurityPoolBoundClones.sol) reads each clone’s bindings from its runtime code. The implementation alone cannot act as the clone. The canonical question ledger is the one registered by the factory for the pool, universe and question. A matching implementation address alone does not establish that relationship.',
+					'The [capital ledger](#provider-capital) holds provider REP and delegates lifecycle changes to `SecurityPoolCapitalLifecycleDelegate` in the ledger’s storage. Direct mutation calls to the delegate revert. Auction installation and claims run in the ledger itself. Only the bound pool or fork coordinator can export or import positions.',
+					'[Settlement](./contracts/questionledger.html#settlement-accounting) holds question collateral. Only canonical games can debit their own balances in `SecurityPoolReporterLedger`. A fork can charge admission only to its triggering question. Finalized reporter escrow stays in the source universe while live balances migrate once per branch.',
+				],
+			},
+			{
+				title: 'Provider capital',
+				paragraphs: [
+					'The [capital ledger](solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol) records at most one live position per owner, pool and universe. `deposit(amount)` adds REP to that position or to idle principal. `setCommitment(commitment)` specifies the entire commitment in raw collateral units. A raise requires a fresh price, backing at the owner’s target and funded report coverage. `setCommitmentWithReport` can prove extra coverage with a fresh accepted report. Its price floor binds the owner until the next canonical price epoch.',
+					'`setHealthTarget` and `depositAndSetHealthTarget` require a fresh price and sufficient backing to raise a live target. The target governs voluntary changes and takeover receipt. The protocol multiplier still determines liquidation eligibility.',
+					'The read-only lens at `ledger.lens()` exposes pool totals and mint capacity through `poolState(ledger)`, and the position, credited income and retirement preview through `ownerState(ledger, owner)`. These reads do not checkpoint income. `ownerCollateral` excludes earnings and unclaimed auction lots.',
+				],
+			},
+			{
+				title: 'Withdrawals and retirement',
+				paragraphs: [
+					'`withdrawPrincipal(amount, recipient)` releases idle principal without a price check. Pledged withdrawals require an unforked position, a fresh price, healthy commitment covering demand and enough remaining REP at `ownerConservativePrice(owner)` to meet the owner’s target.',
+					'A reduction through `setCommitment` may cure an uncovered deficit immediately at a fresh price when the minimum and capacity allow. At a stale price or for a deficit below the minimum, the full reduction queues. Zero requests a full exit. A nonzero residual and a queued reduction must each meet `minimumCommitmentAttoEth`. A pending request cannot be changed or cancelled through this call.',
+					'The commitment index’s `previewRetirement` estimates capacity after reserving earlier reductions in request order. Anyone may call `serveRetirement(positionId)` for a ready position. Withdrawal also attempts the owner’s ready request. A partial exit keeps all principal behind the remaining commitment. A full exit releases it to the owner. Backing top-ups and fork imports preserve queue order. Adding commitment to a queued receiver moves its request to the tail.',
+				],
+			},
+			{
+				title: 'Liquidation bounds',
+				paragraphs: [
+					'`liquidationStarted(id)` identifies the first adverse observation since the last healthy epoch or recovery. If an auction claim makes a healthy position underbacked, the clock starts at claim time. Healthy and retired positions return zero. `liquidationElapsed(id)` includes stale-price intervals. A running takeover can use the last accepted price. `liquidationPenaltyPaid(id)` tracks prior payments in the same episode.',
+					'The liquidation test uses price divided by one plus the dispute error, rounded down. Repair uses price divided by one minus the error, rounded up. An owner deposit below the liquidation threshold requires a fresh price and must fully restore backing. A successful rescue clears the clock without a reward.',
+					'`takeOverWithBounds` attempts an unpaid cure first. If it succeeds, no transfer occurs. Otherwise the call pins the price epoch, receiver target and source retirement cohort, caps the receiver’s own REP and resulting position, and enforces the minimum reward. A partial fill must restore conservative backing or leave the source eligible for further repair.',
+					'The reward vests linearly up to the source’s pledged REP over one hour. Partial fills consume a proportional amount. On full replacement the source keeps unused principal and all old earnings. An active receiver does not inherit retirement intent. A queued receiver must be in the source cohort. See [liquidations](../explanation/liquidations.html) for the transfer sequence.',
+				],
+			},
+		],
 		purpose: 'Deploys every security pool as a clone of one implementation with pinned shared module implementations, and deploys and registers their question ledgers and shared price feeds. No standalone deployment entry point exists.',
 		readAbiFingerprint: '64e5d4a950590b681eca0eb17711ee70f861fefbea7279c8961a3dd724f662a0',
 		readSurface:

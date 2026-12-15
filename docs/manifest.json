@@ -86,7 +86,7 @@
 		{
 			"path": "reference/contracts/securitypoolfactory.html",
 			"title": "SecurityPoolFactory",
-			"summary": "Read surface and the origin and child pool deployment entrypoints.",
+			"summary": "Pool deployment, module authority, provider commitments, retirement and liquidation bounds.",
 			"section": "reference",
 			"topic": "Contracts",
 			"keywords": ["factory", "deployment", "registration", "CREATE2"]
@@ -94,7 +94,7 @@
 		{
 			"path": "reference/contracts/questionledger.html",
 			"title": "QuestionLedger",
-			"summary": "Question-ledger reads, complete-set purchases and redemptions, wallet reporting, and shared-fork entrypoints.",
+			"summary": "Settlement accounting, fee vesting, complete-set purchases and redemptions, reporting and fork entrypoints.",
 			"section": "reference",
 			"topic": "Contracts",
 			"keywords": ["securityPool", "question", "complete set", "reporting", "settlement"]
@@ -102,7 +102,7 @@
 		{
 			"path": "reference/contracts/questionforker.html",
 			"title": "QuestionForker",
-			"summary": "Read surface, the child-game trust boundary, question fork activation, reporter continuations, and owner-selected capital branches.",
+			"summary": "Branch choices and activation, repair auction clearing, refunds, claims and reporter continuations.",
 			"section": "reference",
 			"topic": "Contracts",
 			"keywords": ["fork", "migration", "child pool", "auction"]
@@ -126,7 +126,7 @@
 		{
 			"path": "reference/contracts/sharetoken.html",
 			"title": "ShareToken",
-			"summary": "Read surface and the ERC-1155 transfer, migrate, authorize, and complete-set entrypoints.",
+			"summary": "ERC-1155 transfers, approvals, migration, source recovery rights and complete sets.",
 			"section": "reference",
 			"topic": "Contracts",
 			"keywords": ["shares", "ERC-1155", "migrate", "outcome"]
@@ -162,14 +162,6 @@
 			"section": "how-to",
 			"topic": "Operations",
 			"keywords": ["release", "launch", "checklist", "genesis REP", "manifest"]
-		},
-		{
-			"path": "reference/contract-inventory.html",
-			"title": "Contract inventory",
-			"summary": "Every production Solidity source by area, the caller and trust boundaries of deployment helpers and delegate modules, and testnet Uniswap dependencies.",
-			"section": "reference",
-			"topic": "Contracts",
-			"keywords": ["inventory", "factories", "delegates", "SecurityPoolUtils", "trust boundary"]
 		},
 		{
 			"path": "reference/deployment-status.html",

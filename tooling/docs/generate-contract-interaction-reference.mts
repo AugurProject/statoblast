@@ -183,15 +183,19 @@ async function generateReferencePages(): Promise<GeneratedPage[]> {
 		const securityBoundaryHeadingText = contractReference.securityBoundaryHeading ?? defaultSecurityBoundaryHeading
 		const securityBoundaryHeading = contractReference.securityBoundary === undefined ? '' : `<h2 id="${headingId(securityBoundaryHeadingText)}">${escapeHtml(securityBoundaryHeadingText)}</h2>`
 		const securityBoundary = contractReference.securityBoundary === undefined ? '' : `<p>${renderRichText(contractReference.securityBoundary)}</p>`
+		const moduleSections = (contractReference.moduleSections ?? [])
+			.map(({ title, paragraphs }) => `<h2 id="${headingId(title)}">${escapeHtml(title)}</h2>
+${paragraphs.map(paragraph => `<p>${renderRichText(paragraph)}</p>`).join('\n')}`)
+			.join('\n')
 		const content = `${generatedBanner}
 	<header>
 		<h1>${escapeHtml(contractReference.name)}</h1>
-		<p class="lede">${renderRichText(contractReference.purpose)} <a href="${escapeHtml(repositorySourceUrl(contractReference.sourcePath))}">${escapeHtml(contractReference.name)} source contract</a></p>
+		<p class="lede">${renderRichText(contractReference.purpose)} <a href="${escapeHtml(repositorySourceUrl(contractReference.sourcePath))}">${escapeHtml(contractReference.name)} source contract</a>${moduleSections ? ' · <a href="#interactions">State-changing interactions</a>' : ''}</p>
 	</header>
 	<h2 id="read-surface">Read surface</h2>
 	<p>${renderRichText(contractReference.readSurface)}</p>
 	${securityBoundaryHeading}
-	${securityBoundary}
+	${securityBoundary}${moduleSections}
 	<h2 id="interactions">State-changing interactions</h2>
 	<p>The <a href="../contracts.html#table-columns">contract index</a> defines the columns.${contractReference.interactionNotes === undefined ? '' : ` ${renderRichText(contractReference.interactionNotes)}`}</p>
 	<!-- Validated read ABI fingerprint: ${readAbiFingerprint} -->
