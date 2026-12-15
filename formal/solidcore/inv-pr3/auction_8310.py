@@ -1,4 +1,5 @@
 """Rebind the fee projections after the commitment and auction module split."""
+from collections import Counter
 import json
 from pathlib import Path
 import subprocess
@@ -8,7 +9,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'inv61/Current'))
 sys.path.insert(0, str(HERE.parent / 'inv48/CurrentFunding'))
 from index_check import BODIES
-from bind_source import declaration, require
+from bind_source import declaration, descendants, require
 
 BASE = 'contracts/statoblast/securityPool/'
 INDEX = BASE + 'commitments/SecurityPoolCommitmentIndex.sol'
@@ -24,7 +25,7 @@ def check_layout(layout):
         require(fields[name] == (offset, 0, width), f'Node.{name} layout changed')
 
 
-def check(root, solc):
+def compiler_view(root, solc):
     sources = {p.relative_to(root).as_posix(): {'content': p.read_text()}
                for p in root.rglob('*.sol') if 'test' not in p.relative_to(root).parts}
     request = {
@@ -34,6 +35,32 @@ def check(root, solc):
     output = json.loads(subprocess.check_output([solc, '--standard-json'], input=json.dumps(request), text=True))
     errors = [e['formattedMessage'] for e in output.get('errors', []) if e['severity'] == 'error']
     require(not errors, '\n'.join(errors))
+    return sources, output
+
+
+def check_cohort_references(compiled):
+    """Count compiler-resolved field references, including aliases in other modules."""
+    state = declaration(compiled[BASE + 'capital/SecurityPoolCapitalState.sol']['ast'],
+                        'ContractDefinition', 'SecurityPoolCapitalState')
+    fields = declaration(state, 'StructDefinition', 'RepairAuctionCohort')['members']
+    counts = {'remainingLots': 2, 'feesPerLot': 3, 'feesPerLotRemainder': 2, 'unallocatedFeesAttoEth': 2}
+    watched = {field['id']: field['name'] for field in fields if field['name'] in counts}
+    watched[declaration(state, 'VariableDeclaration', 'repairAuctionCohort')['id']] = 'storage'
+    seen = Counter((path, watched[node['referencedDeclaration']])
+                   for path, unit in compiled.items() for node in descendants(unit['ast'])
+                   if node.get('referencedDeclaration') in watched)
+    prefix = BASE + 'capital/SecurityPoolCapital'
+    owner = 'Auction' if prefix + 'Auction.sol' in compiled else 'Ledger'
+    expected = Counter({(prefix + owner + '.sol', key): count for key, count in counts.items()})
+    for module, count in [(owner, 3), ('State', 1), ('Lens', 1), ('Ledger', 1), ('LifecycleDelegate', 1)]:
+        expected[prefix + module + '.sol', 'storage'] += count
+    require(seen == expected, f'Cohort reference drift: {seen}')
+    return 'SecurityPoolCapital' + owner
+
+
+def check(root, solc, view=None):
+    sources, output = view if view is not None else compiler_view(root, solc)
+    auction = check_cohort_references(output['sources'])
     check_layout(output['contracts'][INDEX]['SecurityPoolCommitmentIndex']['storageLayout'])
 
     def fragment(contract, name, kind='FunctionDefinition'):
@@ -65,13 +92,25 @@ def check(root, solc):
             'return (feesPerLot + scaled / remainingLots, scaled % remainingLots); }', 'Accrual')
     require(fragment('RepairAuctionFees', 'earned') ==
             '{ return (filledLots * feesPerLot) / SCALE; }', 'Payment')
-    auction = 'SecurityPoolCapitalAuction'
+    install = fragment(auction, '_installRepairAuctionCohort')
+    require('importing && address(repairAuctionCohort.adapter) == address(0)' in install
+            and 'adapter.code.length != 0 && lots != 0' in install
+            and 'remainingLots: lots, repPerLot: repPerLot, commitmentPerLot: commitmentPerLot, '
+            'unallocatedFeesAttoEth: 0, feesPerLot: 0, feesPerLotRemainder: 0' in install, 'Cohort installation')
     claim = fragment(auction, '_claimRepairAuctionBid')
+    require(claim.index('if (bid.claimed) return account.positionId;') <
+            claim.index('if (bid.filledLots == 0) return account.positionId;'), 'Repeated claim')
     require(claim.index('if (bid.filledLots == 0) return account.positionId;') <
             claim.index('uint256 fees = _claimCohortFees(cohort, bid.filledLots);') <
             claim.index('cohort.remainingLots -= bid.filledLots;') <
             claim.index('account.feesAttoEth += fees;'), 'Payment order')
     payment = fragment(auction, '_claimCohortFees')
+    require(payment.index('(, uint256 newFees, ) = commitmentIndex.claim(cohort.positionId);') <
+            payment.index('if (newFees != 0)') <
+            payment.index('(cohort.feesPerLot, cohort.feesPerLotRemainder) = RepairAuctionFees.accrue(') <
+            payment.index('cohort.unallocatedFeesAttoEth += newFees;') <
+            payment.index('fees = RepairAuctionFees.earned(') <
+            payment.index('cohort.unallocatedFeesAttoEth -= fees;'), 'Fee balance order')
     require('RepairAuctionFees.accrue(cohort.feesPerLot, cohort.feesPerLotRemainder, newFees, cohort.remainingLots)' in payment
             and 'fees = RepairAuctionFees.earned(filledLots, cohort.feesPerLot)' in payment, 'Claim operands')
     lens = fragment('SecurityPoolCapitalLens', 'repairAuctionPositions')

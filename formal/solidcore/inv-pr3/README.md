@@ -87,7 +87,21 @@ The front end stores each compile on its own, in a fresh directory renamed into 
 
 The cache never replaces a replay's checks: replays still check outputs, axioms and evidence. `lean_cache.py promote SOURCE TARGET` merges verified entries between stores, and `lean_cache.py verify STORE` re-hashes every entry. [`test_lean_cache.py`](test_lean_cache.py) runs these rules against a fake compiler.
 
-## INV-22 amendment for main 8310f23
+## Replaying main after the pinned checkpoint
+
+[PR #2008](https://github.com/AugurProject/statoblast/pull/2008) carries the proposed catalogue changes for INV-22, INV-50, INV-59 and UNI-02. The source snapshots here retain their original wording. The [replay record](main-8310.json) distinguishes catalogue coverage, audited theorem roots and executable examples.
+
+Use the authenticated SolidCore checkout and the shared exclusive Lean wrapper for all compiler calls, including version checks and Lean invoked by Lake. Run one replay at a time. The runner compiles modules sequentially with one Lean thread. Omit the group arguments to run every group.
+
+```sh
+python3 -B formal/solidcore/inv-pr3/replay_8310.py "$SOLIDCORE" \
+  --revision 58d6fa880d32316d4d25f159cfabdeee01cf98f6 \
+  --group retirement --group auction --group history --group sale
+```
+
+On this revision the compiler resolves cohort writes in the ledger itself. The retirement projection uses the compiler’s storage offsets and guard expressions. It still assumes the tree represents the specified leaves before and after the operation. The feed tests deploy a bound clone and execute both request routes with test dependencies. Neither these executions nor the four generated selector examples establish general kernel reachability.
+
+### Historical INV-22 amendment for main 8310f23
 
 [The amended property](inv22-8310.patch) defines a bid’s share using the scaled accumulator specified by INV-61. The independent ledger model in `solidity/ts/tests/auditCapitalLedgerModel.ts` lines 542–554 also carries division dust only when new fees arrive. The [decision record](main-8310.json) preserves the old wording and explains why the exact rational floor differs. The amendment targets main `8310f23a4b1800a005b1444e29bbe0500b3af5e8`. It leaves the historical checkout’s byte-pinned catalogue intact.
 
@@ -101,7 +115,7 @@ git -C "$snapshot" apply --unidiff-zero "$PWD/formal/solidcore/inv-pr3/inv22-831
 
 When publishing the amendment from a complete main checkout, run `bun run docs:build-index` and `bun run docs:check-index` there to refresh and verify search results.
 
-With the [replay environment](main-8310.json) configured, run `python3 -B formal/solidcore/inv-pr3/replay_8310.py "$SOLIDCORE" --group auction`. For the same group on main `5959f91315e5e728f0c47dd977d31a09f52d297c`, append `--revision 5959f91315e5e728f0c47dd977d31a09f52d297c`. Both revisions have identical catalogue bytes. In addition to the 21 audited Lean roots, Forge runs one deterministic two-claim example and 10,000 seeded fuzz cases on main’s compiled `RepairAuctionFees` library. The example pays 999,999,999 and 2 attoETH from 1,000,000,001 earned. The last bid’s exact pro-rata floor would be 1. This tests allocation and conservation at the library boundary. Establishing a reachable public auction history remains separate. These checks add no verified catalogue claims.
+With the [replay environment](main-8310.json) configured, run `python3 -B formal/solidcore/inv-pr3/replay_8310.py "$SOLIDCORE" --group auction`. For the same group on main `5959f91315e5e728f0c47dd977d31a09f52d297c`, append `--revision 5959f91315e5e728f0c47dd977d31a09f52d297c`. Both revisions have identical catalogue bytes. In addition to the 23 registered Lean roots, Forge runs one deterministic two-claim example and 10,000 seeded fuzz cases on main’s compiled `RepairAuctionFees` library. The example pays 999,999,999 and 2 attoETH from 1,000,000,001 earned. The last bid’s exact pro-rata floor would be 1. This tests allocation and conservation at the library boundary. Establishing a reachable public auction history remains separate. These checks add no verified catalogue claims.
 
 The INV-50 root `Inv50.Current.individual_lead` compares a purchase’s linear contribution with exact holding accrual on the same fee basis. For a positive period, whenever the configured minimum does not increase the rounded fee, the lead stays strictly below one raw unit through expiry. The comparison caps elapsed time at expiry. The separate `carried_release` example shows why attributing an entire schedule release to one purchase fails.
 

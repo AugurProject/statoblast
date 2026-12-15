@@ -1,4 +1,8 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import replay_8310 as replay
 
@@ -11,10 +15,13 @@ class ReplayAudit(unittest.TestCase):
             'PASS zero', 'PASS liquidation', 'PASS success', 'PASS overflow',
         ]
 
-    def test_auction_revision_scope(self):
-        for groups, revision in [(['auction', 'feed'], replay.AUCTION_MAIN), (['auction'], 'HEAD')]:
-            with self.assertRaisesRegex(ValueError, 'Only the auction group'):
-                replay.replay(None, groups, revision)
+    def test_exact_revisions(self):
+        with self.assertRaisesRegex(ValueError, 'Unpinned main revision'):
+            replay.replay(None, ['auction'], 'HEAD')
+        self.assertNotEqual(replay.FEED_MODELS[replay.MAIN], replay.FEED_MODELS[replay.MAIN_5959])
+        self.assertEqual(len(replay.HISTORY_5959), 2)
+        for path, digest in replay.HISTORY_5959.items():
+            self.assertNotEqual(replay.SOURCE_PINS['history'][path], digest)
 
     def test_registered_source_groups(self):
         for group in ('clock', 'sale', 'trading', 'history'):
@@ -26,6 +33,25 @@ class ReplayAudit(unittest.TestCase):
                         replay.audit(module, '')
                     with self.assertRaises(ValueError):
                         replay.audit(module, "'unexpected' depends on axioms: [sorryAx]")
+
+    def test_new_roots_fail_closed(self):
+        for module in ('ChildSupply', 'Exposure', 'Audit', 'Reprice', 'ClaimPrefix', 'Anchors', 'BidClaim'):
+            with self.subTest(module=module):
+                with self.assertRaises(ValueError):
+                    replay.audit(module, '')
+                bad = next(iter(replay.ROOTS[module]))
+                with self.assertRaises(ValueError):
+                    replay.audit(module, f"'{bad}' depends on axioms: [sorryAx]")
+
+    def test_clone_cases_required(self):
+        for missing in ('testPlain()', 'testOperations()', 'testBoundaries()'):
+            with self.subTest(missing=missing), TemporaryDirectory() as work:
+                cases = {key: {'status': 'Success'} for key in
+                         ('testPlain()', 'testOperations()', 'testBoundaries()') if key != missing}
+                result = {'test/Funding.t.sol:FundingTest': {'test_results': cases}}
+                with patch.object(replay.subprocess, 'check_output', return_value=json.dumps(result)):
+                    with self.assertRaisesRegex(ValueError, 'Funding clone tests'):
+                        replay.funding_tests(Path(work), 'solc')
 
     def test_exact_reports(self):
         replay.audit('Public', '\n'.join(self.lines))

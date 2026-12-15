@@ -29,9 +29,10 @@
 			"transfer": "PublicRejection.plain_catalogue_initial_rep and operations_catalogue_initial_rep derive RequestInitialRepResult for both successful lowered bodies. The REP operand is ceil(supplied × price / 10^18). Quantification still requires compatible minimum, aggregate and fee observations and base-fee arithmetic bounds. The two concrete selector examples exercise the minimum function only."
 		},
 		"routeChange": "Both request entrypoints reach _requestPrice, then _quoteReportFunding and _submitReport. Lines 307-310 round up from supplied collateral and line 326 calls rep.transferFrom(sponsor, address(this), repAmount). The historical escrow CREATE is absent. Its scalar-slot proofs remain obligations only for the historical checkpoint.",
-		"scope": "The compiler resolves call sites and arguments. Bounds covers arithmetic after successful getter decoding and checked collateral addition. The public examples supply getter replies and a clone image. No canonical deployment, token ledger or custody conclusion follows.",
-		"open": "Kernel reachability of the observed public traces, both helper environments at actual checkpoints, and preservation of the supplied funding operands to the actual transfer on each route."
+		"scope": "The solc AST resolves route calls and arguments. Exposure derives checked addition safety from the pool floor bound and both exposure word bounds. It proves the exact domain, least collateral and price monotonicity at fixed getter replies. The two width checks in fundingLegs are independent of halt and bounty guards. Funding.t.sol deploys the implementation and a bound clone with test pool, token and oracle replies. At price 500000000000000001 the minimum is 8, supplying 10 sends 6 REP units, and charging against 8 would send 5.",
+		"open": "Kernel reachability for the generated main selector, construction of the helper environments at actual checkpoints and a general proof connecting both lowered request bodies to their transfer operands. Deployed-clone tests cover concrete routes only."
 	},
+	"wordingReview": "https://github.com/AugurProject/statoblast/pull/2008 clarifies INV-22/50/59 and UNI-02. All three source snapshots retain the original catalogue.",
 	"decisions": {
 		"UNI-09": {
 			"wording": "For each child REP token, total minted supply equals the sum of holder balances, never exceeds the child's theoretical-supply snapshot, and uses the same theoretical maximum recorded by the child universe.",
@@ -47,7 +48,7 @@
 		},
 		"INV-22": {
 			"wording": "It never receives more than that share.",
-			"source": "solidity/contracts/statoblast/securityPool/capital/RepairAuctionFees.sol:8-17 and SecurityPoolCapitalAuction.sol:_claimCohortFees",
+			"source": "solidity/contracts/statoblast/securityPool/capital/RepairAuctionFees.sol:8-17 and SecurityPoolCapitalAuction.sol:_claimCohortFees (SecurityPoolCapitalLedger.sol:668 on 58d6fa880d)",
 			"behavior": "The next accrual carries the previous scaled remainder into the new lot count. With 1000000001 lots and 1000000000 fees, claim 1000000000 lots, add one fee and claim the last lot. The accumulator pays 2 on that lot. The exact pro-rata floor is 1. This arithmetic witness assumes reachable inputs.",
 			"decision": "Use the carried per-lot accumulator. INV-61 specifies this formula and solidity/ts/tests/auditCapitalLedgerModel.ts applies it before lot removal. inv22-8310.patch revises the reference property for this main snapshot. The independent rational floor is a stronger requirement that fails for the witness."
 		},
@@ -65,6 +66,7 @@
 		}
 	},
 	"reproduction": {
+		"proofCommit": "743c84845ad573f6451801596ec452bcf1c9bd6d",
 		"command": "python3 -B formal/solidcore/inv-pr3/replay_8310.py \"$SOLIDCORE\"",
 		"environment": "Use the clean pinned SolidCore checkout with built dependencies. Put Forge and the locked Lean/Lake wrappers on PATH, set LEAN to the wrapper and SOLC_039 to native solc. Each --group can be run separately.",
 		"claimsPromoted": 0,
@@ -73,23 +75,35 @@
 		"executableExamples": "4 feed selector calls, 5 Zoltar calls, 2 question creation histories. The two histories occur inside the question root. Separately, Forge runs 1 INV-22 library example and 10000 seeded two-claim fuzz cases. Lean arithmetic examples are excluded."
 	},
 	"auctionReplay": {
+		"proofCommit": "743c84845ad573f6451801596ec452bcf1c9bd6d",
 		"main": "5959f91315e5e728f0c47dd977d31a09f52d297c",
 		"arguments": "--group auction --revision 5959f91315e5e728f0c47dd977d31a09f52d297c",
 		"auditedRoots": 21,
 		"scope": "Repeat of the auction and fees group only. Includes the individual purchase vesting bound and the compiled carry tests. No additional catalogue claims or distinct roots."
 	},
+	"currentReplay": {
+		"main": "58d6fa880d32316d4d25f159cfabdeee01cf98f6",
+		"command": "python3 -B formal/solidcore/inv-pr3/replay_8310.py \"$SOLIDCORE\" --revision 58d6fa880d32316d4d25f159cfabdeee01cf98f6",
+		"claimsPromoted": 0,
+		"registeredRoots": 82,
+		"replayStatus": "All 82 distinct roots passed exact axiom checks across the pinned projections. On 58d6fa880d the source binders and Forge examples passed. The 68 non-feed roots use identical Lean inputs, including the compiler-derived CurrentSource.lean, with the new source checks. The 14-root feed group was checked on 5959f91315. No public selector replay on 58d6fa880d is credited here.",
+		"reusedEvidence": "The original question and fork projections regenerate byte-for-byte. The existing 21 auction roots are reused with the new compiler checks and two new prefix roots. The original catalogue ledger remains unchanged.",
+		"rootBreakdown": "9 clock, 5 trading, 11 retirement, 9 history, 4 auction timing, 3 events, 14 feed, 1 question, 3 fork admission and 23 auction and fees. Counts include reused roots. The original two native evaluator facts are confined to the question root.",
+		"source": "The auction module moved into SecurityPoolCapitalLedger. The compiler resolves four cohort storage references there. The retirement projection is identical to 5959f91315. The generated feed changes even though SharedPoolPriceFeed itself is unchanged.",
+		"executables": "Forge executes 3 deployed clone tests, 1 deterministic carry example and 10000 seeded two-claim cases. The reducer example in ../inv53/BidClaim.md uses synthetic events. Lean selector executions are distinct from the universal trace-soundness roots."
+	},
 	"coverageLimits": {
-		"INV-09": "SecurityPoolCommitmentIndex.sol:226-239,339-345,388-440 and SecurityPoolCapitalLedger.sol:256-271. History8310.retirement reserves earlier requests and live demand under the Ready guard. Exact aggregate tree updates, demand synchronization and the lower bound after repricing still need transaction correspondence.",
+		"INV-09": "On 5959f91315, SecurityPoolCommitmentIndex.sol:442-455,494-566 and SecurityPoolCapitalLedger.sol:262-289. The compiler supplies the storage offsets, guard expressions and full versus retained query modes. Reprice derives the post-service health bound from unchanged REP and multiplier. Tree representation and the before/after leaf permutations, storage write correspondence and demand synchronization remain premises.",
 		"INV-20": "SecurityPoolRepairAuction.sol:199-204,228-241,404-412 and SecurityPoolForkCoordinator.sol:169-184,221-227,500-534. Sale8310 covers the started reporting window, closing-time eligibility with ordinary expiry ignored and delayed activation. The bid deadline guard is strict. Other bid guards, funded winning cohort installation and liveness through the child fork remain open.",
 		"Trading INV-38/62": "TwoWayConstantProductPair.sol:24-25,58-68,85-98,127-167. Trading8310 models exact quarantine transfers, both initial mints and ordinary LP histories excluding lock debits. Constructor, sink, token and callback correspondence remain open.",
 		"Trading INV-55/56": "TwoWayConstantProductRouter.sol:139-157,206-223,235-249,322-345,399-408. Trading8310 uses observed mint deltas, the unchanged quote and measured collateral delta. Actual pair execution, redemption, recipient transfers and callback frames remain open.",
-		"INV-15": "SecurityPoolForkCoordinator.sol:244-287 and _securityPoolTimeAt, EscalationGame.sol:206-239. Clock8310 models the two conversion directions for known active children with inherited time below activation, the preparation plateau and a positive fork at or before now. The game uses securityPoolTime for cost and finality. The reverse conversion is display-only. The runner pins both whole files. The correspondence is manual. Establishing the anchor inequality over histories and identifying all consumers intended by ‘the correct clock’ remain open.",
+		"INV-15": "SecurityPoolForkCoordinator.sol:244-287 and _securityPoolTimeAt, EscalationGame.sol:206-239. Clock8310 models the two conversion directions for known active children with inherited time below activation, the preparation plateau and a positive fork at or before now. The game uses securityPoolTime for cost and finality. The reverse conversion is display-only. The runner pins both whole files. The correspondence is manual. Anchors derives the anchor inequality by induction over the projected finalizable ancestry, including forks before parent activation. Storage correspondence and identifying all consumers intended by ‘the correct clock’ remain open.",
 		"INV-61": "ParentPath8310 derives both root-first lists and checked preview from physical offsets for a represented path of depth at most 192. The base function is supplied. Reachable tree representation, destructive push and claim writes, and full public call correspondence remain open.",
-		"INV-53": "Canonical8310 proves removal of arbitrarily interleaved orphans before deterministic downstream reduction and isolation of emitter-keyed updates. The pinned eventReplayModel.ts reducer and Solidity emitters still require per-event correspondence.",
+		"INV-53": "Canonical8310 proves orphan filtering and emitter isolation. BidClaim proves the same replay bid record cannot recover both claimed flags. See ../inv53/BidClaim.md for the reducer reproduction and the scope distinction. Other per-event correspondence is open.",
 		"QST-01": "ZoltarQuestionData.sol:38-63. The creation timestamp is both the zero freshness sentinel and the recorded block timestamp. The public creation replay appends twice at zero and rejects the second call at one. Deployment clock admissibility and arbitrary registry and classifier histories remain open.",
 		"UNI-03/08": "Zoltar.sol:94-98,115-138,164-171,187-189. Admission8310 proves threshold minimality and zero equivalence, the 20% haircut bound, cap equality to remaining supply plus credit and genesis baseline accounting. The model digest pins the source projection. Public-call correspondence, actual token retirement, storage and child initialization histories remain open.",
-		"UNI-01/05/06/07/09": "Zoltar.sol:115-147,179-194,219-248 and ReputationToken.sol:37-51. Migration8310 proves uniqueness, validity and credit limits under positive fork clocks, distinct child keys, a fixed classifier and successful book updates. History8310 proves supply coherence assuming a global credit bound. Physical storage, child identity, classifier and token correspondence and the global bound remain open.",
+		"UNI-01/05/06/07/09": "Zoltar.sol:115-147,179-194,219-248 and ReputationToken.sol:37-51. Migration8310 proves uniqueness, validity and credit limits under positive fork clocks, distinct child keys, a fixed classifier and successful book updates. ChildSupply derives global mint headroom per child from the remaining parent supply, net admission credit and per-migrator split guards. Physical storage, unique row identity, the initial snapshot, classifier and token correspondence remain open.",
 		"UNI-01/02/06/07": "Fork8310 exercises registration and refork guards and physical migration credit reads for two existing siblings, repeated outcomes and rollback. Mint replies are scripted. This does not establish a canonical deployment or arbitrary histories.",
-		"INV-22/50/59": "The INV-22 library example executes compiled Solidity. INV-50 and INV-59 use source-bound arithmetic and guard projections. No claim about deployment reachability or complete custody histories is made."
+		"INV-22/50/59": "INV-22 checks compiler-resolved cohort field references and payment order. ClaimPrefix proves prefix stability and conservation including pending fees. The library example executes compiled Solidity. INV-50 and INV-59 use source-bound arithmetic and guard projections. No claim about deployment reachability or complete custody histories is made."
 	}
 }
