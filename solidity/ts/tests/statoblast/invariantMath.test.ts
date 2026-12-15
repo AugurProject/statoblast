@@ -1,5 +1,6 @@
 import { beforeAll, test, expect } from 'bun:test'
 import { encodeDeployData, type Address } from '@zoltar/core-shared/evm/ethereum'
+import { seededBelow } from '../auditFuzzBudget'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { deployContract } from '../../testSupport/deployContract'
@@ -26,6 +27,39 @@ test('the first settlement mint redeems the full deposit from an empty book', as
 		expect(paid).toBe(deposit)
 	}
 })
+
+test('mint capacity is the last deposit inside both strict book bounds', async () => {
+	const limit = 1n << 128n
+	const check = async (cash: bigint, units: bigint, remainder: bigint) => {
+		const capacity = await client.readContract({ abi: artifact.abi, address, functionName: 'mintCapacity', args: [cash, units, remainder] })
+		const mint = (deposit: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'checkedMintUnits', args: [deposit, cash, units, remainder] })
+		const added = await mint(capacity)
+		expect(cash + capacity).toBeLessThan(limit)
+		expect(units + added).toBeLessThan(limit)
+		const next = capacity + 1n
+		await expect(mint(next)).rejects.toThrow(cash + next === limit ? 'Settlement cash too large' : 'Settlement units too large')
+	}
+
+	await check(0n, 0n, 0n)
+	for (const remainder of [0n, 1n, unitScale - 1n]) {
+		await check(limit - 1n, limit - 1n, remainder)
+		await check(limit - 3n, limit / 2n, remainder)
+		await check(1n, unitScale - remainder, remainder)
+		await check(199n, 198_000_000_001n, remainder)
+		await check((limit - 1n + remainder + unitScale - 1n) / unitScale, limit - 1n, remainder)
+	}
+
+	// Generate funded books with at least one claim unit per raw cash unit.
+	// This keeps the separate minimum purchase precision check out of the way.
+	const below = seededBelow(2013)
+	for (let i = 0; i < 128; i++) {
+		const units = 1n + below(limit - 1n)
+		const remainder = below(unitScale)
+		const minimumCash = (units + remainder + unitScale - 1n) / unitScale
+		await check(minimumCash + below(units - minimumCash + 1n), units, remainder)
+	}
+})
+
 test('an immediate mint and redemption of new settlement units returns the cash deposited within one raw unit', async () => {
 	let roundedDown = 0
 	let exact = 0
