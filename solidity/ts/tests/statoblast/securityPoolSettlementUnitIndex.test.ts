@@ -114,7 +114,7 @@ describe('Statoblast: settlement cash per claim unit', () => {
 		const first = (await client.simulateContract(request)).result[0]
 		expect(first).toBe(99n)
 		await writeContractAndWait(client, () => client.writeContract(request))
-		const fundedAbi = parseAbi(['function isCashFunded(uint64 settlementId) view returns(bool)'])
+		const fundedAbi = parseAbi(['function isCashFunded(uint64 collateralLedgerId) view returns(bool)'])
 		expect(await client.readContract({ abi: fundedAbi, address, functionName: 'isCashFunded', args: [2n] })).toBe(true)
 		const finalRequest = { ...target(), functionName: 'redeem' as const, args: [2n, 2n, 100n, 1] as const }
 		const last = (await client.simulateContract(finalRequest)).result[0]
@@ -137,7 +137,7 @@ describe('Statoblast: settlement cash per claim unit', () => {
 		for (let question = 1n; question <= 20n; question++) await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'redeem', args: [2n, question, 1n, 1] }))
 		expect((await client.readContract({ ...target(), functionName: 'totals', args: [2n] })).slice(0, 2)).toEqual([0n, 0n])
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'mint', args: [2n, 100n, 4n, 1] }))
-		const fundedAbi = parseAbi(['function isCashFunded(uint64 settlementId) view returns(bool)'])
+		const fundedAbi = parseAbi(['function isCashFunded(uint64 collateralLedgerId) view returns(bool)'])
 		expect(await client.readContract({ abi: fundedAbi, address, functionName: 'isCashFunded', args: [2n] })).toBe(true)
 		expect(await client.readContract({ ...target(), functionName: 'quoteMint', args: [2n, 101n, 1n] })).toBe(1n)
 	})

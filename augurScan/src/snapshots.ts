@@ -73,22 +73,22 @@ const settledClaimSnapshot = async (pool: Address, securityPool: Address, shareS
 	const settlement = getAddress(String(rawSettlement))
 	const universe = BigInt(exact(rawUniverse, 'universeId'))
 	const question = BigInt(exact(rawQuestion, 'questionId'))
-	const [rawSettlementLedger, rawId] = await Promise.all([call(settlement, 'securityPoolSettlement', 'collateralLedger'), call(settlement, 'securityPoolSettlement', 'collateralLedgerIds', [universe])])
-	const settlementLedger = getAddress(String(rawSettlementLedger))
-	const settlementId = BigInt(exact(rawId, 'collateralLedgerIds'))
-	const [rawState, rawFrozen] = tuple(await call(settlementLedger, 'securityPoolSettlementBook', 'scaledQuestion', [settlementId, question]), 2, 'scaledQuestion')
+	const [rawCollateralLedger, rawId] = await Promise.all([call(settlement, 'securityPoolSettlement', 'collateralLedger'), call(settlement, 'securityPoolSettlement', 'collateralLedgerIds', [universe])])
+	const collateralLedger = getAddress(String(rawCollateralLedger))
+	const collateralLedgerId = BigInt(exact(rawId, 'collateralLedgerIds'))
+	const [rawState, rawFrozen] = tuple(await call(collateralLedger, 'securityPoolSettlementBook', 'scaledQuestion', [collateralLedgerId, question]), 2, 'scaledQuestion')
 	if (!isPlainRecord(rawState)) throw new Error('scaledQuestion returned an invalid question')
 	const questionUnits = exact(rawState['units'], 'question.units')
 	const supply = exact(rawState['outcomeSupplyAttoShares'], 'question.supply')
 	if (supply !== shareSupply) return undefined
 	const frozen = BigInt(exact(rawFrozen, 'scaledQuestion.frozenBookId'))
 	if (frozen !== 0n) {
-		const [cash, units, source] = tuple(await call(settlementLedger, 'securityPoolSettlementBook', 'frozenBooks', [frozen]), 3, 'frozenBooks')
-		if (source !== settlementId) return undefined
+		const [cash, units, source] = tuple(await call(collateralLedger, 'securityPoolSettlementBook', 'frozenBooks', [frozen]), 3, 'frozenBooks')
+		if (source !== collateralLedgerId) return undefined
 		return { outcome, supply, questionUnits, bookUnits: exact(units, 'frozenBook.units'), bookCash: exact(cash, 'frozenBook.cash') }
 	}
 	const [rawBookState, rawClock] = await Promise.all([
-		call(settlementLedger, 'securityPoolSettlementBook', 'books', [settlementId]),
+		call(collateralLedger, 'securityPoolSettlementBook', 'books', [collateralLedgerId]),
 		call(securityPool, 'securityPool', 'forkController').then(async coordinator => await call(getAddress(String(coordinator)), 'securityPoolForkCoordinator', 'securityPoolTime', [universe])),
 	])
 	const bookState = tuple(rawBookState, 14, 'books')

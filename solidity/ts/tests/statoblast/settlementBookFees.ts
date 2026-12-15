@@ -6,26 +6,26 @@ import { writeContractAndWait, type WriteClient } from '../../testSupport/simula
 // Settlement books start with fee accrual disabled. These helpers recreate the
 // enabled-by-default books that the direct book tests were written against.
 
-const setFeeAccrual = async (client: WriteClient, address: Address, settlementId: bigint, enabled: boolean, securityPoolTimestamp: number) => {
-	await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'setFeeAccrualEnabled', args: [settlementId, enabled, securityPoolTimestamp] }))
+const setFeeAccrual = async (client: WriteClient, address: Address, collateralLedgerId: bigint, enabled: boolean, securityPoolTimestamp: number) => {
+	await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'setFeeAccrualEnabled', args: [collateralLedgerId, enabled, securityPoolTimestamp] }))
 }
 
 /** Creates a root book and enables its fee accrual at `securityPoolTimestamp`. */
 export const createBookWithFees = async (client: WriteClient, address: Address, securityPoolTimestamp: number) => {
 	await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'createBook', args: [securityPoolTimestamp] }))
-	const settlementId = await client.readContract({ abi: artifact.abi, address, functionName: 'lastBookId' })
-	await setFeeAccrual(client, address, settlementId, true, securityPoolTimestamp)
-	return settlementId
+	const collateralLedgerId = await client.readContract({ abi: artifact.abi, address, functionName: 'lastBookId' })
+	await setFeeAccrual(client, address, collateralLedgerId, true, securityPoolTimestamp)
+	return collateralLedgerId
 }
 
 /** Creates a child book whose fee accrual matches its source's and returns the creation transaction hash. */
 export const createChildBookWithSourceFees = async (client: WriteClient, address: Address, sourceBookId: bigint, rawCash: bigint) => {
 	const source = await client.readContract({ abi: artifact.abi, address, functionName: 'books', args: [sourceBookId] })
 	const hash = await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'createChildBook', args: [sourceBookId, rawCash] }))
-	const settlementId = await client.readContract({ abi: artifact.abi, address, functionName: 'lastBookId' })
+	const collateralLedgerId = await client.readContract({ abi: artifact.abi, address, functionName: 'lastBookId' })
 	// The `books` getter returns the security pool timestamp at index 6 and `feesEnabled` at index 10.
 	const sourceFeesEnabled = source[10]
-	if (sourceFeesEnabled) await setFeeAccrual(client, address, settlementId, true, Number(source[6]))
+	if (sourceFeesEnabled) await setFeeAccrual(client, address, collateralLedgerId, true, Number(source[6]))
 	return hash
 }
 
@@ -55,8 +55,8 @@ export const forkChildFromSeededRoot = async (client: WriteClient, address: Addr
 }
 
 /** The largest purchase that still mints exactly one attoshare into a question with supply: just under two attoshares' value. */
-export const largestSingleShareCash = async (client: WriteClient, address: Address, settlementId: bigint, questionId: bigint) => {
-	const quoteMint = async (cash: bigint) => await client.readContract({ abi: artifact.abi, address, functionName: 'quoteMint', args: [settlementId, questionId, cash] })
+export const largestSingleShareCash = async (client: WriteClient, address: Address, collateralLedgerId: bigint, questionId: bigint) => {
+	const quoteMint = async (cash: bigint) => await client.readContract({ abi: artifact.abi, address, functionName: 'quoteMint', args: [collateralLedgerId, questionId, cash] })
 	let low = 1n
 	let high = 2n
 	while ((await quoteMint(high)) < 2n) high *= 2n

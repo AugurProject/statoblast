@@ -143,16 +143,16 @@ const universeFees = async (ledger: Address, state: LedgerState, read: StateRead
 		])
 		const streams = address(rawStreams, 'feeStreams')
 		const settlement = address(rawSettlement, 'settlement')
-		const [purchaseVesting, resolutionVesting, rawSettlementLedger, rawSettlementId] = await Promise.all([
+		const [purchaseVesting, resolutionVesting, rawCollateralLedger, rawCollateralLedgerId] = await Promise.all([
 			vesting(streams, purchaseSchedule),
 			vesting(streams, resolutionSchedule),
 			call(settlement, 'securityPoolSettlement', 'collateralLedger'),
 			call(settlement, 'securityPoolSettlement', 'collateralLedgerIds', [state.universeId]),
 		])
-		const settlementLedger = address(rawSettlementLedger, 'settlement.collateralLedger')
-		const settlementId = quantity(rawSettlementId, 'collateralLedgerIds')
+		const collateralLedger = address(rawCollateralLedger, 'settlement.collateralLedger')
+		const collateralLedgerId = quantity(rawCollateralLedgerId, 'collateralLedgerIds')
 		// A universe without a registered book has id 0, which the book contract rejects.
-		const bookState = settlementId === 0n ? undefined : tuple(await call(settlementLedger, 'securityPoolSettlementBook', 'books', [settlementId]), 14, 'books')
+		const bookState = collateralLedgerId === 0n ? undefined : tuple(await call(collateralLedger, 'securityPoolSettlementBook', 'books', [collateralLedgerId]), 14, 'books')
 		return {
 			fees: {
 				annualFeeBps: quantity(annualFeeBps, 'annualFeeBps').toString(),
@@ -166,8 +166,8 @@ const universeFees = async (ledger: Address, state: LedgerState, read: StateRead
 				resolutionVestingOutstandingAttoEth: resolutionVesting.outstandingAttoEth,
 				resolutionVestingReleasedThrough: resolutionVesting.releasedThrough,
 				resolutionVestingDurationSeconds: resolutionVesting.durationSeconds,
-				settlementBook: settlementLedger.toLowerCase(),
-				settlementId: settlementId.toString(),
+				settlementBook: collateralLedger.toLowerCase(),
+				collateralLedgerId: collateralLedgerId.toString(),
 				...(bookState === undefined
 					? {}
 					: {

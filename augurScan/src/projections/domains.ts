@@ -66,10 +66,10 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	// The reporter ledger creates a child's reporter escrow under the forked source universe.
 	...definitions('fork', 'security-pool-branch', ['ReporterChildCreated'], ['sourceUniverseId']),
 	// One settlement book contract serves a security pool; each universe owns one numbered book in it.
-	...definitions('risk', 'settlement-book', ['BookCreated', 'SettlementMinted', 'SettlementRedeemed', 'FinalityScheduled', 'FinalClaimsFrozen', 'FeeStreamReplaced', 'AggregateFeesAccrued'], ['settlementId']),
+	...definitions('risk', 'settlement-book', ['BookCreated', 'SettlementMinted', 'SettlementRedeemed', 'FinalityScheduled', 'FinalClaimsFrozen', 'FeeStreamReplaced', 'AggregateFeesAccrued'], ['collateralLedgerId']),
 	...definitions('risk', 'security-pool-settlement', ['ResolutionFeeCharged'], ['universeId']),
 	...definitions('risk', 'security-pool-settlement', ['SettlementRepaired'], ['universeId']),
-	...definitions('risk', 'settlement-book', ['SettlementBookRepaired'], ['settlementId']),
+	...definitions('risk', 'settlement-book', ['SettlementBookRepaired'], ['collateralLedgerId']),
 	...definitions('trading', 'amm', ['PositionExitedByTransfer', 'PairCreated', 'LiquidityAdded', 'LiquidityInitialized', 'LiquidityRemoved', 'PredeploymentSharesQuarantined', 'Swap', 'Sync', 'Transfer', 'Approval'], ['pair']),
 	...definitions('fork', 'fork', ['UniverseInitialized', 'UniverseForked', 'DeployChild', 'MigrationRepAdded', 'MigrationRepSplit', 'RepBurned'], ['universeId']),
 }

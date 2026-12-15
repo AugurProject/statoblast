@@ -19,35 +19,35 @@ abstract contract SecurityPoolFinality is SecurityPoolSettlementState {
 	using SecurityPoolQuestionMap for SecurityPoolQuestionMap.Store;
 	using SecurityPoolFrozenHistory for SecurityPoolFrozenHistory.Store;
 
-	function _isMature(Book storage settlementLedger, uint48 deadline, uint48 securityPoolTimestamp) internal view returns (bool) {
-		return deadline != 0 && deadline < securityPoolTimestamp && settlementLedger.minimumFinalAfter < securityPoolTimestamp;
+	function _isMature(Book storage collateralLedger, uint48 deadline, uint48 securityPoolTimestamp) internal view returns (bool) {
+		return deadline != 0 && deadline < securityPoolTimestamp && collateralLedger.minimumFinalAfter < securityPoolTimestamp;
 	}
 
-	function _takeMaturedWeight(Book storage settlementLedger, uint48 securityPoolTimestamp) internal returns (ClaimUnits) {
-		if (securityPoolTimestamp <= settlementLedger.minimumFinalAfter) return ClaimUnits.wrap(0);
-		(uint256 prefix, ) = maturities.prefix(settlementLedger.finalityRoot, securityPoolTimestamp - 1);
+	function _takeMaturedWeight(Book storage collateralLedger, uint48 securityPoolTimestamp) internal returns (ClaimUnits) {
+		if (securityPoolTimestamp <= collateralLedger.minimumFinalAfter) return ClaimUnits.wrap(0);
+		(uint256 prefix, ) = maturities.prefix(collateralLedger.finalityRoot, securityPoolTimestamp - 1);
 		uint256 units;
 		// Only pending deadlines can change. All newly matured scheduled units
 		// fit the live book, so a modular prefix difference is their exact amount.
 		unchecked {
-			units = prefix - settlementLedger.finalizedUnitsPrefix;
+			units = prefix - collateralLedger.finalizedUnitsPrefix;
 		}
-		settlementLedger.finalizedUnitsPrefix = prefix;
+		collateralLedger.finalizedUnitsPrefix = prefix;
 		return ClaimUnits.wrap(units);
 	}
 
-	function _recordBulkFreeze(Book storage settlementLedger, uint48 securityPoolTimestamp, uint64 frozenBookId) internal {
-		settlementLedger.frozenRoot = frozenHistory.append(settlementLedger.frozenRoot, securityPoolTimestamp - 1, frozenBookId);
+	function _recordBulkFreeze(Book storage collateralLedger, uint48 securityPoolTimestamp, uint64 frozenBookId) internal {
+		collateralLedger.frozenRoot = frozenHistory.append(collateralLedger.frozenRoot, securityPoolTimestamp - 1, frozenBookId);
 	}
 
-	function _snapshot(Book storage settlementLedger, uint256 questionId) internal view returns (StoredQuestionState storage) {
-		return questionStates[uint64(questionMap.get(settlementLedger.questionRoot, questionId))];
+	function _snapshot(Book storage collateralLedger, uint256 questionId) internal view returns (StoredQuestionState storage) {
+		return questionStates[uint64(questionMap.get(collateralLedger.questionRoot, questionId))];
 	}
 
-	function _frozenBookId(Book storage settlementLedger, StoredQuestionState storage stored) internal view returns (uint64) {
+	function _frozenBookId(Book storage collateralLedger, StoredQuestionState storage stored) internal view returns (uint64) {
 		uint64 frozenBookId = stored.frozenBookId;
 		if (frozenBookId != 0 || stored.question.finalAfter == 0) return frozenBookId;
-		return uint64(frozenHistory.ceiling(settlementLedger.frozenRoot, stored.question.finalAfter));
+		return uint64(frozenHistory.ceiling(collateralLedger.frozenRoot, stored.question.finalAfter));
 	}
 
 	/// @dev Scheduled questions no longer accrue fees, so stored units match
@@ -62,15 +62,15 @@ abstract contract SecurityPoolFinality is SecurityPoolSettlementState {
 	}
 
 	/// @dev Publish a new immutable snapshot. Fork siblings keep the previous root.
-	function _storeQuestion(uint64 settlementId, uint256 questionId, WeightedQuestion memory state, uint64 frozenBookId) internal {
-		Book storage settlementLedger = books[settlementId];
-		StoredQuestionState storage stored = _snapshot(settlementLedger, questionId);
+	function _storeQuestion(uint64 collateralLedgerId, uint256 questionId, WeightedQuestion memory state, uint64 frozenBookId) internal {
+		Book storage collateralLedger = books[collateralLedgerId];
+		StoredQuestionState storage stored = _snapshot(collateralLedger, questionId);
 		// Individual freezes remove the weight here. Bulk freezes leave it in
 		// the tree and advance finalizedUnitsPrefix. Neither changes on later burns.
-		if (_frozenBookId(settlementLedger, stored) == 0) settlementLedger.finalityRoot = _updateDeadline(settlementLedger.finalityRoot, stored.question, state, frozenBookId != 0);
+		if (_frozenBookId(collateralLedger, stored) == 0) collateralLedger.finalityRoot = _updateDeadline(collateralLedger.finalityRoot, stored.question, state, frozenBookId != 0);
 		uint64 stateId = ++lastQuestionStateId;
 		questionStates[stateId] = StoredQuestionState({ question: state, frozenBookId: frozenBookId == 0 ? stored.frozenBookId : frozenBookId });
-		settlementLedger.questionRoot = questionMap.set(settlementLedger.questionRoot, questionId, stateId);
+		collateralLedger.questionRoot = questionMap.set(collateralLedger.questionRoot, questionId, stateId);
 	}
 
 	enum ClaimSource {
@@ -83,9 +83,9 @@ abstract contract SecurityPoolFinality is SecurityPoolSettlementState {
 
 	/// @dev Resolve ownership before pricing. A seal closes only active claims.
 	/// A zero-weight mature question has no reserve but still loses fork recovery.
-	function _resolveClaim(uint64 settlementId, Book storage settlementLedger, uint64 frozenBookId, uint48 deadline, uint48 timestamp) internal view returns (ClaimSource) {
-		if (frozenBookId != 0) return frozenBooks[frozenBookId].sourceBookId == settlementId ? ClaimSource.LocalReserve : ClaimSource.AncestorReserve;
-		if (_isMature(settlementLedger, deadline, settlementLedger.isSealed ? settlementLedger.securityPoolTimestamp : timestamp)) return ClaimSource.Mature;
-		return settlementLedger.isSealed ? ClaimSource.Sealed : ClaimSource.Active;
+	function _resolveClaim(uint64 collateralLedgerId, Book storage collateralLedger, uint64 frozenBookId, uint48 deadline, uint48 timestamp) internal view returns (ClaimSource) {
+		if (frozenBookId != 0) return frozenBooks[frozenBookId].sourceBookId == collateralLedgerId ? ClaimSource.LocalReserve : ClaimSource.AncestorReserve;
+		if (_isMature(collateralLedger, deadline, collateralLedger.isSealed ? collateralLedger.securityPoolTimestamp : timestamp)) return ClaimSource.Mature;
+		return collateralLedger.isSealed ? ClaimSource.Sealed : ClaimSource.Active;
 	}
 }

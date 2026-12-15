@@ -25,9 +25,9 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 	const checkpoint = () => writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...capital(), functionName: 'checkpoint' }))
 	const question = async () => {
 		const settlement = await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const settlementLedger = await fixture.owner().readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
-		const settlementId = await fixture.owner().readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
-		return (await fixture.owner().readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'question', args: [settlementId, fixture.base.questionId] }))[0]
+		const collateralLedger = await fixture.owner().readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const collateralLedgerId = await fixture.owner().readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
+		return (await fixture.owner().readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralLedgerId, fixture.base.questionId] }))[0]
 	}
 
 	test('#1706 public fee schedule matches the applied rounded end', async () => {
@@ -38,8 +38,8 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		const [rate, stop] = await fixture.owner().readContract({ abi: servicesArtifact.abi, address: services, functionName: 'feeStream', args: [fixture.poolFor(fixture.base.questionId).questionLedger] })
 		expect([rate, stop]).toEqual([state.scaledFeeCashPerSecond, BigInt(state.feeEnd)])
 		const settlement = await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const settlementLedger = await fixture.owner().readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
-		const discarded = await fixture.owner().readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'normalizeFeeStream', args: [1n, 86_999n, 86_400n, 599n] })
+		const collateralLedger = await fixture.owner().readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const discarded = await fixture.owner().readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'normalizeFeeStream', args: [1n, 86_999n, 86_400n, 599n] })
 		expect([...discarded]).toEqual([0n, 0n])
 	})
 
@@ -48,9 +48,9 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		await fixture.mint(100n * unit)
 		const client = fixture.owner()
 		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const settlementLedger = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
-		const settlementId = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
-		const [state] = await client.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'scaledQuestion', args: [settlementId, fixture.base.questionId] })
+		const collateralLedger = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const collateralLedgerId = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
+		const [state] = await client.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'scaledQuestion', args: [collateralLedgerId, fixture.base.questionId] })
 		const annualFeeBps = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'annualFeeBps' })
 		const denominator = 10_000n * 365n * 86_400n
 		const numerator = state.principalUnits * annualFeeBps
@@ -65,9 +65,9 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		await checkpoint()
 		const client = fixture.owner()
 		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const settlementLedger = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
-		const settlementId = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
-		const [state] = await client.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'scaledQuestion', args: [settlementId, fixture.base.questionId] })
+		const collateralLedger = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const collateralLedgerId = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
+		const [state] = await client.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'scaledQuestion', args: [collateralLedgerId, fixture.base.questionId] })
 		const cash = 10n ** 24n
 		const shares = (cash * 1_000_000_000n * state.outcomeSupplyAttoShares) / state.units
 		const principalUnits = (state.principalUnits * shares + state.outcomeSupplyAttoShares - 1n) / state.outcomeSupplyAttoShares
@@ -249,8 +249,8 @@ describe('Statoblast: security pool holding fee backing floor', () => {
 		// The budget above this floor and the reserve lasts about 31 seconds, and stream ends round down to the book's
 		// granularity. Buy 20 seconds before a granularity boundary so the stream ends at that boundary.
 		const settlement = await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const settlementLedger = await fixture.owner().readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
-		const granularity = await fixture.owner().readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'feeEndGranularity' })
+		const collateralLedger = await fixture.owner().readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const granularity = await fixture.owner().readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'feeEndGranularity' })
 		const boundary = ((await fixture.base.mockWindow.getTime()) / granularity + 1n) * granularity + granularity
 		await fixture.base.mockWindow.setTime(boundary - 700n)
 		await fixture.refreshPrice()
@@ -286,15 +286,15 @@ describe('Statoblast: low-rate residual exits', () => {
 		const [shares] = await balanceOfShares(buyer, pool.shareToken, fixture.base.genesisUniverse, buyer.account.address)
 		await redeemCompleteSet(buyer, pool.questionLedger, shares - 1n)
 		const settlement = await buyer.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const settlementLedger = await buyer.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
-		const settlementId = await buyer.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
-		const [residual] = await buyer.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'question', args: [settlementId, fixture.base.questionId] })
+		const collateralLedger = await buyer.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const collateralLedgerId = await buyer.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
+		const [residual] = await buyer.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralLedgerId, fixture.base.questionId] })
 		expect(residual.outcomeSupplyAttoShares).toBe(1n)
 		expect(residual.scaledFeeCashPerSecond).toBe(0n)
-		expect(await buyer.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'scaledAvailableFeeBudget', args: [settlementId, fixture.base.questionId] })).toBe(0n)
+		expect(await buyer.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'scaledAvailableFeeBudget', args: [collateralLedgerId, fixture.base.questionId] })).toBe(0n)
 		await redeemCompleteSet(buyer, pool.questionLedger, 1n)
-		const [closed] = await buyer.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'question', args: [settlementId, fixture.base.questionId] })
+		const [closed] = await buyer.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralLedgerId, fixture.base.questionId] })
 		expect(closed.outcomeSupplyAttoShares).toBe(0n)
-		expect((await buyer.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'totals', args: [settlementId] })).slice(0, 2)).toEqual([0n, 0n])
+		expect((await buyer.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralLedgerId] })).slice(0, 2)).toEqual([0n, 0n])
 	})
 })

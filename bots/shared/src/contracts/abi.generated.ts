@@ -3298,7 +3298,7 @@ export const securityPoolSettlementAbi = [
 				],
 			},
 		],
-		outputs: [{ name: 'settlementId', type: 'uint64', internalType: 'uint64' }],
+		outputs: [{ name: 'collateralLedgerId', type: 'uint64', internalType: 'uint64' }],
 	},
 	{
 		type: 'function',
@@ -3494,7 +3494,7 @@ export const securityPoolSettlementAbi = [
 		stateMutability: 'view',
 		inputs: [{ name: '', type: 'uint248', internalType: 'uint248' }],
 		outputs: [
-			{ name: 'settlementId', type: 'uint64', internalType: 'uint64' },
+			{ name: 'collateralLedgerId', type: 'uint64', internalType: 'uint64' },
 			{ name: 'availableForkCash', type: 'uint256', internalType: 'uint256' },
 			{ name: 'owedCapitalFees', type: 'uint256', internalType: 'uint256' },
 		],

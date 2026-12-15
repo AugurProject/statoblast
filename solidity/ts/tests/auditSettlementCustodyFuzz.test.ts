@@ -44,7 +44,7 @@ const makeRandom = (seed: number) => {
 	}
 }
 
-type Universe = { id: bigint; settlementId: bigint; isSealed: boolean; depth: number; children: number }
+type Universe = { id: bigint; collateralLedgerId: bigint; isSealed: boolean; depth: number; children: number }
 
 describe('audit fuzz: settlement custody holds exactly what the book owes', () => {
 	const { getAnvilWindowEthereum } = useIsolatedAnvilNode()
@@ -101,13 +101,13 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 		await call(encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'initialize', args: [ledger, 0n, START] }))
 		await transact(collateral, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'mint', args: [owner, 1n << 200n] }))
 		await transact(collateral, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'approve', args: [custody, (1n << 256n) - 1n] }))
-		const universes: Universe[] = [{ id: 0n, settlementId: 1n, isSealed: false, depth: 0, children: 0 }]
+		const universes: Universe[] = [{ id: 0n, collateralLedgerId: 1n, isSealed: false, depth: 0, children: 0 }]
 		const pool = (universe: bigint, question: number): Address => `0x${(0x1000n + universe * 16n + BigInt(question)).toString(16).padStart(40, '0')}`
 		for (const question of QUESTIONS) await call(encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'registerQuestion', args: [pool(0n, question), 0n, BigInt(question)] }))
 
 		const balance = (token: Address, holder: Address) => client.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [holder] })
-		const readBook = async (settlementId: bigint) => {
-			const value = await client.readContract({ ...ledgerTarget, functionName: 'books', args: [settlementId] })
+		const readBook = async (collateralLedgerId: bigint) => {
+			const value = await client.readContract({ ...ledgerTarget, functionName: 'books', args: [collateralLedgerId] })
 			return { cash: value[0], units: value[1], feeCash: value[2], ts: Number(value[6]), isSealed: value[7], enabled: value[10], minimumFinalAfter: Number(value[11]), offset: Number(value[12]) }
 		}
 
@@ -118,14 +118,14 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 			let owedCash = 0n
 			for (const entry of frozen) owedCash += entry[0]
 			for (const universe of universes) {
-				const settlementLedger = await readBook(universe.settlementId)
-				if (settlementLedger.feeCash !== 0n) return `universe ${universe.id}: fee escrow ${settlementLedger.feeCash} was not forwarded`
-				if (settlementLedger.isSealed !== universe.isSealed) return `universe ${universe.id}: sealed flag differs`
+				const collateralLedger = await readBook(universe.collateralLedgerId)
+				if (collateralLedger.feeCash !== 0n) return `universe ${universe.id}: fee escrow ${collateralLedger.feeCash} was not forwarded`
+				if (collateralLedger.isSealed !== universe.isSealed) return `universe ${universe.id}: sealed flag differs`
 				const [, available, owedFees] = await client.readContract({ ...custodyTarget, functionName: 'universes', args: [universe.id] })
 				// Collected fees stay in custody, owed to the universe's capital ledger.
 				owedCash += owedFees
-				if (settlementLedger.isSealed && available > settlementLedger.cash) return `universe ${universe.id}: unassigned fork cash ${available} exceeds sealed book cash ${settlementLedger.cash}`
-				owedCash += settlementLedger.isSealed ? available : settlementLedger.cash
+				if (collateralLedger.isSealed && available > collateralLedger.cash) return `universe ${universe.id}: unassigned fork cash ${available} exceeds sealed book cash ${collateralLedger.cash}`
+				owedCash += collateralLedger.isSealed ? available : collateralLedger.cash
 			}
 			const held = await balance(collateral, custody)
 			if (held !== owedCash) return `CASH CUSTODY holds ${held} but the ledger owes ${owedCash} (difference ${held - owedCash})`
@@ -148,7 +148,7 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 		}
 
 		const redeem = async (universe: Universe, question: number, shares: bigint, ts: number): Promise<string | undefined> => {
-			const before = await Promise.all([balance(collateral, RECIPIENT), client.readContract({ ...custodyTarget, functionName: 'redemptionValueAtCheckpoint', args: [pool(universe.id, question), shares] }).catch(() => undefined), readBook(universe.settlementId)])
+			const before = await Promise.all([balance(collateral, RECIPIENT), client.readContract({ ...custodyTarget, functionName: 'redemptionValueAtCheckpoint', args: [pool(universe.id, question), shares] }).catch(() => undefined), readBook(universe.collateralLedgerId)])
 			const data = encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'redeem', args: [pool(universe.id, question), RECIPIENT, shares, ts] })
 			const simulated = await client.simulateContract({ ...custodyTarget, functionName: 'redeem', args: [pool(universe.id, question), RECIPIENT, shares, ts] }).then(
 				value => value.result[0],
@@ -165,12 +165,12 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 
 		for (let step = 0; step < STEPS; step++) {
 			const universe = random.pick(universes)
-			const settlementLedger = await readBook(universe.settlementId)
+			const collateralLedger = await readBook(universe.collateralLedgerId)
 			const question = random.pick(QUESTIONS)
-			const [state, frozenBookId] = await client.readContract({ ...ledgerTarget, functionName: 'question', args: [universe.settlementId, BigInt(question)] })
+			const [state, frozenBookId] = await client.readContract({ ...ledgerTarget, functionName: 'question', args: [universe.collateralLedgerId, BigInt(question)] })
 			const supply = state.outcomeSupplyAttoShares
-			const ts = settlementLedger.ts + random.pick([0, 0, 0, 1, 1, 2, 5, 30, 1_000, 86_400, RESPONSE, RESPONSE + 1])
-			const clock = ts + settlementLedger.offset
+			const ts = collateralLedger.ts + random.pick([0, 0, 0, 1, 1, 2, 5, 30, 1_000, 86_400, RESPONSE, RESPONSE + 1])
+			const clock = ts + collateralLedger.offset
 			const poolAddress = pool(universe.id, question)
 			let problem: string | undefined
 			if (universe.isSealed) {
@@ -179,19 +179,19 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 				if (choice < 7 && universes.length < 7 && universe.children < 3) {
 					const childId = BigInt(universes.length)
 					const contribution = random.pick([0n, available, available / 2n, random.big(available)])
-					const room = settlementLedger.units > contribution ? settlementLedger.units - contribution : 0n
+					const room = collateralLedger.units > contribution ? collateralLedger.units - contribution : 0n
 					const auction = random.pick([0n, room, room, room / 2n, random.big(room), room === 0n ? 0n : room - 1n])
 					// Former recovery REP draws, still consumed so each seed keeps its operation stream.
-					if (settlementLedger.units !== 0n && random.int(2) !== 0) random.pick([1n, random.big(10n ** 18n), 0n])
+					if (collateralLedger.units !== 0n && random.int(2) !== 0) random.pick([1n, random.big(10n ** 18n), 0n])
 					// The child's fee clock starts at or after the source's, and half the children fix an inherited question.
-					const nativeClock = settlementLedger.ts + settlementLedger.offset + random.pick([0, 1, 3_000])
-					const finalAfter = random.int(2) === 0 ? settlementLedger.ts + RESPONSE : 0
+					const nativeClock = collateralLedger.ts + collateralLedger.offset + random.pick([0, 1, 3_000])
+					const finalAfter = random.int(2) === 0 ? collateralLedger.ts + RESPONSE : 0
 					problem = await attempt(
 						`createChildUniverse u${universe.id} -> u${childId} contribution ${contribution} auction ${auction} clock ${nativeClock} fixes q${question} at ${finalAfter}`,
 						encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'createChildUniverse', args: [{ sourceUniverseId: universe.id, childUniverseId: childId, parentCash: contribution, auctionCash: auction, nativeFeeStart: nativeClock, fixedQuestionId: BigInt(question), finalAfter }] }),
 						async () => {
-							const settlementId = await client.readContract({ ...custodyTarget, functionName: 'collateralLedgerIds', args: [childId] })
-							universes.push({ id: childId, settlementId, isSealed: false, depth: universe.depth + 1, children: 0 })
+							const collateralLedgerId = await client.readContract({ ...custodyTarget, functionName: 'collateralLedgerIds', args: [childId] })
+							universes.push({ id: childId, collateralLedgerId, isSealed: false, depth: universe.depth + 1, children: 0 })
 							universe.children++
 							for (const id of QUESTIONS) await call(encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'registerQuestion', args: [pool(childId, id), childId, BigInt(id)] }))
 							return checkCustody()
@@ -203,10 +203,10 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 					problem = await attempt(`withdrawForkRecoveryCash u${universe.id} ${amount} of ${available}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'withdrawForkRecoveryCash', args: [universe.id, amount] }), async () =>
 						(await balance(collateral, owner)) - before === amount ? checkCustody() : 'fork recovery cash not received',
 					)
-				} else if (choice < 12) problem = await attempt(`checkpointUniverse sealed u${universe.id}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'checkpointUniverse', args: [universe.id, settlementLedger.ts] }))
-				else if (choice < 18) problem = await redeem(universe, question, supply === 0n ? 1n : random.pick([supply, random.big(supply - 1n) + 1n]), settlementLedger.ts)
-				else if (choice < 19) problem = await attempt(`checkpointQuestion sealed u${universe.id} q${question}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'checkpointQuestion', args: [poolAddress, settlementLedger.ts] }))
-				else problem = await attempt(`checkpointUniverse sealed u${universe.id}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'checkpointUniverse', args: [universe.id, settlementLedger.ts] }))
+				} else if (choice < 12) problem = await attempt(`checkpointUniverse sealed u${universe.id}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'checkpointUniverse', args: [universe.id, collateralLedger.ts] }))
+				else if (choice < 18) problem = await redeem(universe, question, supply === 0n ? 1n : random.pick([supply, random.big(supply - 1n) + 1n]), collateralLedger.ts)
+				else if (choice < 19) problem = await attempt(`checkpointQuestion sealed u${universe.id} q${question}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'checkpointQuestion', args: [poolAddress, collateralLedger.ts] }))
+				else problem = await attempt(`checkpointUniverse sealed u${universe.id}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'checkpointUniverse', args: [universe.id, collateralLedger.ts] }))
 			} else {
 				const choice = random.int(100)
 				if (choice < 20) {
@@ -218,7 +218,7 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 					)
 					if (accepts) await transact(collateral, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'transfer', args: [custody, cash] }))
 					problem = await attempt(`mint u${universe.id} q${question} ${cash} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'mint', args: [poolAddress, cash, ts] }))
-				} else if (choice < 38) problem = await redeem(universe, question, supply === 0n ? 1n : random.pick([supply, random.big(supply - 1n) + 1n, random.big(supply - 1n) + 1n, 1n]), random.int(3) === 0 ? settlementLedger.ts : ts)
+				} else if (choice < 38) problem = await redeem(universe, question, supply === 0n ? 1n : random.pick([supply, random.big(supply - 1n) + 1n, random.big(supply - 1n) + 1n, 1n]), random.int(3) === 0 ? collateralLedger.ts : ts)
 				else if (choice < 54) {
 					const floor = (supply * minimum + SCALE - 1n) / SCALE
 					const budget = state.wholeUnits > floor ? state.wholeUnits - floor : 0n
@@ -230,7 +230,7 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 					problem = await attempt(`scheduleFinality u${universe.id} q${question} finalAfter ${finalAfter} ts ${ts} (frozen ${frozenBookId})`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'scheduleFinality', args: [poolAddress, finalAfter, ts, 0n] }))
 				} else if (choice < 74) problem = await attempt(`checkpointUniverse u${universe.id} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'checkpointUniverse', args: [universe.id, ts] }))
 				else if (choice < 80) problem = await attempt(`checkpointQuestion u${universe.id} q${question} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'checkpointQuestion', args: [poolAddress, ts] }))
-				else if (choice < 88) problem = await attempt(`setFeesEnabled u${universe.id} ${!settlementLedger.enabled} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'setFeesEnabled', args: [universe.id, !settlementLedger.enabled || random.int(3) === 0, ts] }))
+				else if (choice < 88) problem = await attempt(`setFeesEnabled u${universe.id} ${!collateralLedger.enabled} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'setFeesEnabled', args: [universe.id, !collateralLedger.enabled || random.int(3) === 0, ts] }))
 				else if (step >= 20 * (universe.depth + 1) && universe.depth <= 1 && universes.length <= 5)
 					problem = await attempt(`sealUniverse u${universe.id} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'sealUniverse', args: [universe.id, ts] }), async () => {
 						universe.isSealed = true
@@ -241,18 +241,18 @@ describe('audit fuzz: settlement custody holds exactly what the book owes', () =
 		}
 		// Drain: every payable claim is redeemed; custody must then hold only unassigned fork cash and fees owed to capital.
 		for (const universe of universes) {
-			const settlementLedger = await readBook(universe.settlementId)
-			let ts = settlementLedger.ts
+			const collateralLedger = await readBook(universe.collateralLedgerId)
+			let ts = collateralLedger.ts
 			if (!universe.isSealed) {
-				ts = settlementLedger.ts + 2_000_000
+				ts = collateralLedger.ts + 2_000_000
 				const problem = await attempt(`drain checkpoint u${universe.id} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'checkpointUniverse', args: [universe.id, ts] }))
 				if (problem !== undefined) return `seed ${seed}: ${problem}`
 			}
 			for (const question of QUESTIONS) {
-				const [state, frozenBookId] = await client.readContract({ ...ledgerTarget, functionName: 'question', args: [universe.settlementId, BigInt(question)] })
+				const [state, frozenBookId] = await client.readContract({ ...ledgerTarget, functionName: 'question', args: [universe.collateralLedgerId, BigInt(question)] })
 				if (state.outcomeSupplyAttoShares === 0n) continue
 				const source = frozenBookId === 0n ? undefined : (await client.readContract({ ...ledgerTarget, functionName: 'frozenBooks', args: [frozenBookId] }))[2]
-				const payable = source === undefined ? !universe.isSealed : source === universe.settlementId
+				const payable = source === undefined ? !universe.isSealed : source === universe.collateralLedgerId
 				if (!payable) continue
 				const acceptedBefore = accepted
 				const problem = await redeem(universe, question, state.outcomeSupplyAttoShares, ts)

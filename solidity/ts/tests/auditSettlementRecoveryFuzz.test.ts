@@ -64,68 +64,68 @@ describe('audit: settlement book fork lifecycle property test', () => {
 		}
 		const sealedBooks = new Set<bigint>()
 
-		const now = async (settlementId: bigint) => Number((await client.readContract({ ...target(), functionName: 'totals', args: [settlementId] }))[3])
-		const bookState = async (settlementId: bigint) => {
-			const value = await client.readContract({ ...target(), functionName: 'books', args: [settlementId] })
+		const now = async (collateralLedgerId: bigint) => Number((await client.readContract({ ...target(), functionName: 'totals', args: [collateralLedgerId] }))[3])
+		const bookState = async (collateralLedgerId: bigint) => {
+			const value = await client.readContract({ ...target(), functionName: 'books', args: [collateralLedgerId] })
 			return { cash: value[0], units: value[1] }
 		}
-		const questionState = async (settlementId: bigint, questionId: bigint) => {
-			const [state, frozenBookId] = await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [settlementId, questionId] })
+		const questionState = async (collateralLedgerId: bigint, questionId: bigint) => {
+			const [state, frozenBookId] = await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [collateralLedgerId, questionId] })
 			return { units: state.units, supply: state.outcomeSupplyAttoShares, finalAfter: Number(state.finalAfter), frozenBookId }
 		}
 		const frozenSource = async (frozenBookId: bigint) => (await client.readContract({ ...target(), functionName: 'frozenBooks', args: [frozenBookId] }))[2]
 
-		const mintAt = (settlementId: bigint, questionId: bigint, cash: bigint, timestamp: number) => send(() => client.writeContract({ ...target(), functionName: 'mint', args: [settlementId, questionId, cash, timestamp] }))
-		const replaceFeeStream = (settlementId: bigint, questionId: bigint, rate: bigint, endsAt: number, timestamp: number) => send(() => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [settlementId, questionId, rate, endsAt, timestamp] }))
-		const tryMint = async (settlementId: bigint) => {
-			if (!(await client.readContract({ ...target(), functionName: 'isCashFunded', args: [settlementId] }))) return
+		const mintAt = (collateralLedgerId: bigint, questionId: bigint, cash: bigint, timestamp: number) => send(() => client.writeContract({ ...target(), functionName: 'mint', args: [collateralLedgerId, questionId, cash, timestamp] }))
+		const replaceFeeStream = (collateralLedgerId: bigint, questionId: bigint, rate: bigint, endsAt: number, timestamp: number) => send(() => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [collateralLedgerId, questionId, rate, endsAt, timestamp] }))
+		const tryMint = async (collateralLedgerId: bigint) => {
+			if (!(await client.readContract({ ...target(), functionName: 'isCashFunded', args: [collateralLedgerId] }))) return
 			const questionId = random.pick(QUESTIONS)
-			const state = await questionState(settlementId, questionId)
+			const state = await questionState(collateralLedgerId, questionId)
 			if (state.finalAfter !== 0 || state.frozenBookId !== 0n) return
 			const cash = random.pick([1n, 7n, 1000n, 10n ** 9n, 10n ** 18n, 3n * 10n ** 20n]) + random.big(1000n)
-			note(`mint b${settlementId} q${questionId} ${cash}`)
-			await mintAt(settlementId, questionId, cash, await now(settlementId)).catch(error => note(`  mint rejected: ${String(error).slice(0, 120)}`))
+			note(`mint b${collateralLedgerId} q${questionId} ${cash}`)
+			await mintAt(collateralLedgerId, questionId, cash, await now(collateralLedgerId)).catch(error => note(`  mint rejected: ${String(error).slice(0, 120)}`))
 		}
-		const tryFee = async (settlementId: bigint) => {
+		const tryFee = async (collateralLedgerId: bigint) => {
 			const questionId = random.pick(QUESTIONS)
-			const state = await questionState(settlementId, questionId)
+			const state = await questionState(collateralLedgerId, questionId)
 			if (state.finalAfter !== 0 || state.frozenBookId !== 0n || state.units === 0n) return
-			const timestamp = await now(settlementId)
-			const nativeTime = Number(await client.readContract({ ...target(), functionName: 'feeTimestamp', args: [settlementId] }))
+			const timestamp = await now(collateralLedgerId)
+			const nativeTime = Number(await client.readContract({ ...target(), functionName: 'feeTimestamp', args: [collateralLedgerId] }))
 			const seconds = 1 + random.int(5)
 			const rate = random.big(state.units / BigInt(seconds)) + 1n
 			if (rate >= 1n << 96n) return
-			note(`fee b${settlementId} q${questionId} rate ${rate} for ${seconds}s`)
-			await replaceFeeStream(settlementId, questionId, rate, nativeTime + seconds, timestamp).catch(error => note(`  fee rejected: ${String(error).slice(0, 120)}`))
+			note(`fee b${collateralLedgerId} q${questionId} rate ${rate} for ${seconds}s`)
+			await replaceFeeStream(collateralLedgerId, questionId, rate, nativeTime + seconds, timestamp).catch(error => note(`  fee rejected: ${String(error).slice(0, 120)}`))
 		}
-		const advance = async (settlementId: bigint, seconds: number) => {
-			const timestamp = (await now(settlementId)) + seconds
-			note(`advance b${settlementId} +${seconds} -> ${timestamp}`)
-			await send(() => client.writeContract({ ...target(), functionName: 'freezeMatured', args: [settlementId, timestamp] })).catch(error => fail(`freezeMatured reverted: ${String(error)}`))
+		const advance = async (collateralLedgerId: bigint, seconds: number) => {
+			const timestamp = (await now(collateralLedgerId)) + seconds
+			note(`advance b${collateralLedgerId} +${seconds} -> ${timestamp}`)
+			await send(() => client.writeContract({ ...target(), functionName: 'freezeMatured', args: [collateralLedgerId, timestamp] })).catch(error => fail(`freezeMatured reverted: ${String(error)}`))
 		}
-		const trySchedule = async (settlementId: bigint) => {
+		const trySchedule = async (collateralLedgerId: bigint) => {
 			const questionId = random.pick(QUESTIONS)
-			const state = await questionState(settlementId, questionId)
+			const state = await questionState(collateralLedgerId, questionId)
 			if (state.frozenBookId !== 0n || state.supply === 0n) return
-			const timestamp = await now(settlementId)
+			const timestamp = await now(collateralLedgerId)
 			const finalAfter = random.int(6) === 0 ? 0 : timestamp + random.int(8)
-			note(`schedule b${settlementId} q${questionId} finalAfter ${finalAfter}`)
-			await send(() => client.writeContract({ ...target(), functionName: 'scheduleFinality', args: [settlementId, questionId, finalAfter, timestamp, 0n] })).catch(error => fail(`scheduleFinality reverted: ${String(error)}`))
+			note(`schedule b${collateralLedgerId} q${questionId} finalAfter ${finalAfter}`)
+			await send(() => client.writeContract({ ...target(), functionName: 'scheduleFinality', args: [collateralLedgerId, questionId, finalAfter, timestamp, 0n] })).catch(error => fail(`scheduleFinality reverted: ${String(error)}`))
 		}
-		const redeem = async (settlementId: bigint, questionId: bigint, shares: bigint) => {
-			const before = await questionState(settlementId, questionId)
-			const timestamp = await now(settlementId)
-			note(`redeem b${settlementId} q${questionId} ${shares}/${before.supply} units ${before.units} frozen ${before.frozenBookId}`)
-			await send(() => client.writeContract({ ...target(), functionName: 'redeem', args: [settlementId, questionId, shares, timestamp] })).catch(error => fail(`REDEEM REVERTED b${settlementId} q${questionId} ${shares}/${before.supply}: ${String(error)}`))
+		const redeem = async (collateralLedgerId: bigint, questionId: bigint, shares: bigint) => {
+			const before = await questionState(collateralLedgerId, questionId)
+			const timestamp = await now(collateralLedgerId)
+			note(`redeem b${collateralLedgerId} q${questionId} ${shares}/${before.supply} units ${before.units} frozen ${before.frozenBookId}`)
+			await send(() => client.writeContract({ ...target(), functionName: 'redeem', args: [collateralLedgerId, questionId, shares, timestamp] })).catch(error => fail(`REDEEM REVERTED b${collateralLedgerId} q${questionId} ${shares}/${before.supply}: ${String(error)}`))
 		}
-		const tryRedeem = async (settlementId: bigint, everything = false) => {
+		const tryRedeem = async (collateralLedgerId: bigint, everything = false) => {
 			const questionId = random.pick(QUESTIONS)
-			const state = await questionState(settlementId, questionId)
+			const state = await questionState(collateralLedgerId, questionId)
 			if (state.supply === 0n) return
-			if (state.frozenBookId === 0n && sealedBooks.has(settlementId)) return
-			if (state.frozenBookId !== 0n && (await frozenSource(state.frozenBookId)) !== settlementId) return
+			if (state.frozenBookId === 0n && sealedBooks.has(collateralLedgerId)) return
+			if (state.frozenBookId !== 0n && (await frozenSource(state.frozenBookId)) !== collateralLedgerId) return
 			const shares = everything || random.int(4) === 0 ? state.supply : random.big(state.supply - 1n) + 1n
-			await redeem(settlementId, questionId, shares)
+			await redeem(collateralLedgerId, questionId, shares)
 		}
 		const fork = async (sourceBookId: bigint, children: number) => {
 			const timestamp = (await now(sourceBookId)) + random.int(3)
@@ -145,30 +145,30 @@ describe('audit: settlement book fork lifecycle property test', () => {
 			}
 			return created
 		}
-		const operate = async (settlementId: bigint, steps: number) => {
+		const operate = async (collateralLedgerId: bigint, steps: number) => {
 			for (let step = 0; step < steps; step++) {
 				const choice = random.int(10)
-				if (choice < 2) await tryMint(settlementId)
-				else if (choice < 4) await tryFee(settlementId)
-				else if (choice < 6) await trySchedule(settlementId)
-				else if (choice < 8) await advance(settlementId, random.pick([1, 1, 2, 5, 9]))
-				else await tryRedeem(settlementId)
+				if (choice < 2) await tryMint(collateralLedgerId)
+				else if (choice < 4) await tryFee(collateralLedgerId)
+				else if (choice < 6) await trySchedule(collateralLedgerId)
+				else if (choice < 8) await advance(collateralLedgerId, random.pick([1, 1, 2, 5, 9]))
+				else await tryRedeem(collateralLedgerId)
 			}
 		}
-		const drain = async (settlementId: bigint) => {
-			if (!sealedBooks.has(settlementId)) await advance(settlementId, 300_000)
+		const drain = async (collateralLedgerId: bigint) => {
+			if (!sealedBooks.has(collateralLedgerId)) await advance(collateralLedgerId, 300_000)
 			for (const questionId of QUESTIONS) {
-				const state = await questionState(settlementId, questionId)
+				const state = await questionState(collateralLedgerId, questionId)
 				if (state.supply === 0n) continue
-				if (state.frozenBookId === 0n && sealedBooks.has(settlementId)) continue
-				if (state.frozenBookId !== 0n && (await frozenSource(state.frozenBookId)) !== settlementId) continue
-				if (random.int(2) === 0 && state.supply > 1n) await redeem(settlementId, questionId, random.big(state.supply - 2n) + 1n)
-				const rest = await questionState(settlementId, questionId)
-				await redeem(settlementId, questionId, rest.supply)
+				if (state.frozenBookId === 0n && sealedBooks.has(collateralLedgerId)) continue
+				if (state.frozenBookId !== 0n && (await frozenSource(state.frozenBookId)) !== collateralLedgerId) continue
+				if (random.int(2) === 0 && state.supply > 1n) await redeem(collateralLedgerId, questionId, random.big(state.supply - 2n) + 1n)
+				const rest = await questionState(collateralLedgerId, questionId)
+				await redeem(collateralLedgerId, questionId, rest.supply)
 			}
-			if (sealedBooks.has(settlementId)) return
-			const end = await bookState(settlementId)
-			if (end.units !== 0n || end.cash !== 0n) fail(`b${settlementId} not drained: cash ${end.cash} units ${end.units}`)
+			if (sealedBooks.has(collateralLedgerId)) return
+			const end = await bookState(collateralLedgerId)
+			if (end.units !== 0n || end.cash !== 0n) fail(`b${collateralLedgerId} not drained: cash ${end.cash} units ${end.units}`)
 		}
 
 		for (let index = 0; index < 6; index++) await tryMint(1n)
@@ -181,12 +181,12 @@ describe('audit: settlement book fork lifecycle property test', () => {
 			await operate(childId, 10)
 			if (childId === children[0]) grandchildren.push(...(await fork(childId, 2)))
 		}
-		for (const settlementId of grandchildren) {
-			await operate(settlementId, 6)
-			if (random.int(2) === 0) await advance(settlementId, 259_200 + random.int(10))
-			await operate(settlementId, 8)
+		for (const collateralLedgerId of grandchildren) {
+			await operate(collateralLedgerId, 6)
+			if (random.int(2) === 0) await advance(collateralLedgerId, 259_200 + random.int(10))
+			await operate(collateralLedgerId, 8)
 		}
-		for (const settlementId of [1n, ...children, ...grandchildren]) await drain(settlementId)
+		for (const collateralLedgerId of [1n, ...children, ...grandchildren]) await drain(collateralLedgerId)
 		// Frozen claims: every frozen book is fully paid out.
 		const frozenCount = await client.readContract({ ...target(), functionName: 'lastFrozenBookId' })
 		for (let id = 1n; id <= frozenCount; id++) {

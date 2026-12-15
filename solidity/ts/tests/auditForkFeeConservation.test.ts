@@ -32,7 +32,7 @@ describe('audit: fee conservation at the fork instant', () => {
 		const collateral = await owner.readContract({ ...p, functionName: 'collateralToken' })
 		const engine = await owner.readContract({ ...p, functionName: 'settlement' })
 		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
-		const settlementLedger = { abi: bookArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' }) }
+		const collateralLedger = { abi: bookArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' }) }
 		const coordinator = { abi: coordinatorArtifact.abi, address: await owner.readContract({ ...p, functionName: 'forkController' }) }
 		const cash = (holder: Address) => getERC20Balance(owner, collateral, holder)
 		const validUntil = BigInt(await owner.readContract({ ...capital, functionName: 'priceValidUntil' }))
@@ -46,8 +46,8 @@ describe('audit: fee conservation at the fork instant', () => {
 		await forkUniverse(owner, base.genesisUniverse, getQuestionId(data, base.outcomes))
 		await base.mockWindow.advanceTime(3n * DAY)
 		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'freeze', args: [base.genesisUniverse] }))
-		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [base.genesisUniverse] })
-		const totals = await owner.readContract({ ...settlementLedger, functionName: 'totals', args: [settlementId] })
+		const collateralLedgerId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [base.genesisUniverse] })
+		const totals = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralLedgerId] })
 		const fork = await owner.readContract({ ...coordinator, functionName: 'forks', args: [base.genesisUniverse] })
 		const after = { engine: await cash(engine), securityPool: await cash(fixture.securityPool), coordinator: await cash(coordinator.address) }
 		const streams = { abi: streamsArtifact.abi, address: await owner.readContract({ ...capital, functionName: 'feeStreams' }) }

@@ -15,7 +15,7 @@ const feed = getAddress(`0x${'2'.repeat(40)}`)
 const otherFeed = getAddress(`0x${'5'.repeat(40)}`)
 const reporters = getAddress(`0x${'6'.repeat(40)}`)
 const game = getAddress(`0x${'7'.repeat(40)}`)
-const settlementLedger = getAddress(`0x${'8'.repeat(40)}`)
+const collateralLedger = getAddress(`0x${'8'.repeat(40)}`)
 const coordinator = getAddress(`0x${'c'.repeat(40)}`)
 
 const projected = (logIndex: number, address: StoredLog['address'], name: string, argumentsValue: Record<string, unknown>, blockNumber = 1n): StoredLog => ({
@@ -69,7 +69,7 @@ test.skipIf(url === undefined)('events of security pool components reach the esc
 			projected(9, coordinator, 'UniverseForked', { universeId: '1', questionId: '42', forkTime: '10', forker: coordinator, forkThresholdAttoRep: 1n.toString(), migrationRepBalanceAttoRep: 1n.toString(), universeTheoreticalSupplyAttoRep: 1n.toString() }),
 			projected(10, reporters, 'ReporterForkFrozen', { universeId: '1', migrationAttoRep: 60n.toString(), protectedParentAttoRep: 10n.toString() }),
 			projected(11, reporters, 'ReporterChildCreated', { sourceUniverseId: '1', childUniverseId: '2', escrowAttoRep: 60n.toString() }),
-			projected(12, settlementLedger, 'AggregateFeesAccrued', { settlementId: '1', securityPoolTimestamp: '150', rawCash: 9n.toString() }),
+			projected(12, collateralLedger, 'AggregateFeesAccrued', { collateralLedgerId: '1', securityPoolTimestamp: '150', rawCash: 9n.toString() }),
 		]
 		for (const event of events) await store(connection, event)
 		// Reaching non-decision schedules reporter finality in the same transaction, at a higher log index.
@@ -97,7 +97,7 @@ test.skipIf(url === undefined)('events of security pool components reach the esc
 
 		expect(await connection`SELECT semantic_event_kind, entity_type, entity_identity FROM protocol_timeline_entries WHERE chain_id = ${chainId} AND log_index IN (8, 12) ORDER BY log_index`).toEqual([
 			{ semantic_event_kind: 'ReporterBalanceChanged', entity_type: 'reporter-ledger', entity_identity: `${reporters.toLowerCase()}:1` },
-			{ semantic_event_kind: 'AggregateFeesAccrued', entity_type: 'settlement-book', entity_identity: `${settlementLedger.toLowerCase()}:1` },
+			{ semantic_event_kind: 'AggregateFeesAccrued', entity_type: 'settlement-book', entity_identity: `${collateralLedger.toLowerCase()}:1` },
 		])
 
 		const catalog = await forkCatalogData(connection, { chainId, snapshotBlock: '1' })

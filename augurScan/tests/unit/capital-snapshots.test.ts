@@ -17,7 +17,7 @@ const zoltar = getAddress('0x8888888888888888888888888888888888888888')
 const streams = getAddress('0x9999999999999999999999999999999999999999')
 const controller = getAddress('0x1212121212121212121212121212121212121212')
 const settlement = getAddress('0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa')
-const settlementLedger = getAddress('0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB')
+const collateralLedger = getAddress('0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB')
 const services = getAddress('0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC')
 const kinds: Readonly<Record<string, string>> = {
 	[ledger]: 'securityPoolCapitalLedger',
@@ -29,7 +29,7 @@ const kinds: Readonly<Record<string, string>> = {
 	[controller]: 'securityPoolForkCoordinator',
 	[settlement]: 'securityPoolSettlement',
 	[other]: 'securityPoolRepairAuction',
-	[settlementLedger]: 'securityPoolSettlementBook',
+	[collateralLedger]: 'securityPoolSettlementBook',
 }
 
 type Outputs = Readonly<Record<string, readonly unknown[] | ((args: readonly unknown[]) => readonly unknown[])>>
@@ -74,7 +74,7 @@ const ledgerOutputs: Outputs = {
 	outstandingEth: args => [args[0] === 0n ? 700n : 50n],
 	releasedThrough: [1_700_000_100],
 	rewardDuration: args => [args[0] === 0n ? 86_400 : 259_200],
-	collateralLedger: [settlementLedger],
+	collateralLedger: [collateralLedger],
 	collateralLedgerIds: [4n],
 	books: [5_000n, 4_900n, 60n, 0n, 0n, 0n, 1_700_000_000, false, 0n, 0n, true, 0, 0, 0n],
 	liquidationStarted: [1_700_000_000],
@@ -189,8 +189,8 @@ test('a capital ledger snapshot reads its price, totals, feed and last position 
 			resolutionVestingOutstandingAttoEth: '50',
 			resolutionVestingReleasedThrough: '1700000100',
 			resolutionVestingDurationSeconds: '259200',
-			settlementBook: settlementLedger.toLowerCase(),
-			settlementId: '4',
+			settlementBook: collateralLedger.toLowerCase(),
+			collateralLedgerId: '4',
 			bookCashAttoEth: '5000',
 			bookFeeCashAttoEth: '60',
 			bookFeesEnabled: true,
@@ -208,7 +208,7 @@ test('fee reads are optional beside the ledger state and skip an unregistered bo
 			throw new Error('Unregistered book must not be read')
 		},
 	})
-	expect(unregistered?.['fees']).toMatchObject({ settlementId: '0', annualFeeBps: '200' })
+	expect(unregistered?.['fees']).toMatchObject({ collateralLedgerId: '0', annualFeeBps: '200' })
 	expect(unregistered?.['fees']).not.toHaveProperty('bookCashAttoEth')
 	// A failed fee read leaves the ledger's price and totals in place and records the reason.
 	const failed = await sample({

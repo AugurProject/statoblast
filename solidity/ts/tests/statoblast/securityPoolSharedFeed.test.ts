@@ -665,8 +665,8 @@ describe('Statoblast: central capital shared price feed', () => {
 		const universe = fixture.base.genesisUniverse
 		await fixture.refreshPrice(fixture.base.questionId, unit + 127n)
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const settlementLedger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
-		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [universe] })
+		const collateralLedger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const collateralLedgerId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [universe] })
 		const now = (await owner.getBlock()).timestamp
 		const root = createWriteClient(mock, BigInt(fixture.securityPool))
 		// Privileged setup creates a funded imported state through production APIs.
@@ -709,11 +709,11 @@ describe('Statoblast: central capital shared price feed', () => {
 			await writeContractAndWait(root, () => root.writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'registerQuestion', args: [pool, universe, questionId] }))
 			// Services funds custody before minting; the authority mirrors that order here.
 			await writeContractAndWait(root, () => root.writeContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'transfer', args: [settlement, unit] }))
-			await writeContractAndWait(bookAuthority, () => bookAuthority.writeContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'mint', args: [settlementId, questionId, unit, now] }))
+			await writeContractAndWait(bookAuthority, () => bookAuthority.writeContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'mint', args: [collateralLedgerId, questionId, unit, now] }))
 			if (i % 3 === 0) {
-				await writeContractAndWait(bookAuthority, () => bookAuthority.writeContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'scheduleFinality', args: [settlementId, questionId, now + 500n + (1n << BigInt(i % 47)), now, 0n] }))
+				await writeContractAndWait(bookAuthority, () => bookAuthority.writeContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'scheduleFinality', args: [collateralLedgerId, questionId, now + 500n + (1n << BigInt(i % 47)), now, 0n] }))
 			} else {
-				await writeContractAndWait(bookAuthority, () => bookAuthority.writeContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'replaceFeeStream', args: [settlementId, questionId, (1_000n + BigInt(i)) * 1_000_000_000n, now + 500n + (1n << BigInt(i % 47)), now] }))
+				await writeContractAndWait(bookAuthority, () => bookAuthority.writeContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'replaceFeeStream', args: [collateralLedgerId, questionId, (1_000n + BigInt(i)) * 1_000_000_000n, now + 500n + (1n << BigInt(i % 47)), now] }))
 			}
 		}
 		await writeContractAndWait(root, () => root.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'finishForkImport', args: [128n * unit] }))
@@ -735,7 +735,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		const servicesClient = createWriteClient(mock, BigInt(services))
 		await writeContractAndWait(servicesClient, () => servicesClient.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'fundVestedFees', args: [unit], value: 0n }))
 		expect((await owner.readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'totals' }))[1]).toBe(768n * unit)
-		expect((await owner.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'totals', args: [settlementId] }))[0]).toBeGreaterThan(0n)
+		expect((await owner.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralLedgerId] }))[0]).toBeGreaterThan(0n)
 		// A sparse new expiry previously forced expensive cold expiry-tree writes.
 		// The append-only schedule must preserve cheap shared recovery at this boundary.
 		const sparseExpiry = (1n << 24n) + 1n

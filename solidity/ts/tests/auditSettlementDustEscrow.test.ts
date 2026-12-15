@@ -40,14 +40,14 @@ describe('#1827 finality dust escrow through the public security pool paths', ()
 		const settlement = await owner.readContract({ ...securityPool, functionName: 'settlement' })
 		const coordinator = await forkCoordinatorOf(owner, securityPool.address)
 		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
-		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
-		const settlementLedger = { abi: bookArtifact.abi, address: ledger }
+		const collateralLedgerId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
+		const collateralLedger = { abi: bookArtifact.abi, address: ledger }
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'finalizeQuestion', args: [fixture.base.genesisUniverse, fixture.base.questionId] }))
-		const [, frozenBookId] = await owner.readContract({ ...settlementLedger, functionName: 'question', args: [settlementId, fixture.base.questionId] })
+		const [, frozenBookId] = await owner.readContract({ ...collateralLedger, functionName: 'question', args: [collateralLedgerId, fixture.base.questionId] })
 		expect(frozenBookId).not.toBe(0n)
-		const [, , feeCash] = await owner.readContract({ ...settlementLedger, functionName: 'totals', args: [settlementId] })
+		const [, , feeCash] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralLedgerId] })
 		expect(feeCash).toBe(0n)
-		expect(await owner.readContract({ ...settlementLedger, functionName: 'isCashFunded', args: [settlementId] })).toBe(true)
+		expect(await owner.readContract({ ...collateralLedger, functionName: 'isCashFunded', args: [collateralLedgerId] })).toBe(true)
 
 		// Fork the universe; the coordinator freezes capital and then seals settlement in one transaction.
 		await fixture.base.mockWindow.advanceTime(60n)
@@ -58,7 +58,7 @@ describe('#1827 finality dust escrow through the public security pool paths', ()
 		// Sealing reverts with 'Uncollected settlement fees' if any dust escrow remained.
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'freeze', args: [fixture.base.genesisUniverse] }))
 		expect(await owner.readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'frozen' })).toBe(true)
-		const [, , sealedFeeCash, , isSealed] = await owner.readContract({ ...settlementLedger, functionName: 'totals', args: [settlementId] })
+		const [, , sealedFeeCash, , isSealed] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralLedgerId] })
 		expect(isSealed).toBe(true)
 		expect(sealedFeeCash).toBe(0n)
 	})

@@ -12,9 +12,9 @@ const abi = parseAbi([
 	'function collateralLedgerIds(uint248 universeId) view returns(uint64)',
 	'function feeTimestamp(uint248 universeId) view returns(uint48)',
 	'function priceValidUntil() view returns(uint48)',
-	'function question(uint64 settlementId,uint256 questionId) view returns((uint256 wholeUnits,uint256 outcomeSupplyAttoShares,uint48 finalAfter,bool resolutionFeeCharged,uint256 scaledFeeCashPerSecond,uint48 feeStart,uint48 feeEnd,uint256 feePrincipalCash) state,uint64 frozenBookId)',
-	'function isCashFunded(uint64 settlementId) view returns(bool)',
-	'function books(uint64 settlementId) view returns(uint256 cash,uint256 units,uint256 fees,uint64 questionRoot,uint64 finalityRoot,uint64 frozenRoot,uint48 timestamp,bool isSealed,uint64 feeRateRoot,uint64 feeModeRoot,bool feesEnabled,uint48 minimumFinalAfter,uint48 feeTimeOffset,uint256 finalizedUnitsPrefix)',
+	'function question(uint64 collateralLedgerId,uint256 questionId) view returns((uint256 wholeUnits,uint256 outcomeSupplyAttoShares,uint48 finalAfter,bool resolutionFeeCharged,uint256 scaledFeeCashPerSecond,uint48 feeStart,uint48 feeEnd,uint256 feePrincipalCash) state,uint64 frozenBookId)',
+	'function isCashFunded(uint64 collateralLedgerId) view returns(bool)',
+	'function books(uint64 collateralLedgerId) view returns(uint256 cash,uint256 units,uint256 fees,uint64 questionRoot,uint64 finalityRoot,uint64 frozenRoot,uint48 timestamp,bool isSealed,uint64 feeRateRoot,uint64 feeModeRoot,bool feesEnabled,uint48 minimumFinalAfter,uint48 feeTimeOffset,uint256 finalizedUnitsPrefix)',
 	'function securityPool() view returns (address)',
 	'function universeId() view returns (uint248)',
 	'function settlement() view returns (address)',
@@ -47,7 +47,7 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 	)
 	const settlement = requireAddressValue(settlementValue, 'payout contract')
 	const capital = requireAddressValue(capitalValue, 'security pool capital')
-	const [settlementLedgerValue, settlementIdValue] = await readRequiredMulticall(
+	const [collateralLedgerValue, collateralLedgerIdValue] = await readRequiredMulticall(
 		client,
 		[
 			{ address: settlement, abi, functionName: 'collateralLedger', args: [] },
@@ -55,8 +55,8 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 		],
 		blockNumber,
 	)
-	const settlementLedger = requireAddressValue(settlementLedgerValue, 'payout records')
-	const settlementId = requireBigintValue(settlementIdValue, 'payout record ID')
+	const collateralLedger = requireAddressValue(collateralLedgerValue, 'payout records')
+	const collateralLedgerId = requireBigintValue(collateralLedgerIdValue, 'payout record ID')
 	const questionId = requireBigintValue(questionIdValue, 'question ID')
 	const [, snapshotValue, feeTimestampValue, totalsValue, remainingValue, checkpointValue, questionValue, bookStateValue, fundedValue, validUntilValue] = await readRequiredMulticall(
 		client,
@@ -69,9 +69,9 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 			{ address: capital, abi, functionName: 'totals', args: [] },
 			{ address: pool, abi, functionName: 'additionalMintCapacityAttoEth', args: [] },
 			{ address: getMulticall3Address(), abi, functionName: 'getCurrentBlockTimestamp', args: [] },
-			{ address: settlementLedger, abi, functionName: 'question', args: [settlementId, questionId] },
-			{ address: settlementLedger, abi, functionName: 'books', args: [settlementId] },
-			{ address: settlementLedger, abi, functionName: 'isCashFunded', args: [settlementId] },
+			{ address: collateralLedger, abi, functionName: 'question', args: [collateralLedgerId, questionId] },
+			{ address: collateralLedger, abi, functionName: 'books', args: [collateralLedgerId] },
+			{ address: collateralLedger, abi, functionName: 'isCashFunded', args: [collateralLedgerId] },
 			{ address: capital, abi, functionName: 'priceValidUntil', args: [] },
 		],
 		blockNumber,

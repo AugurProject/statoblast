@@ -132,11 +132,11 @@ contract QuestionForker {
 	function _hasProtectedQuestionCash(ISecurityPool securityPool, uint248 universe, uint256 questionId) private view returns (bool) {
 		SecurityPoolSettlement settlement = securityPool.settlement();
 		SecurityPoolSettlementBook ledger = settlement.collateralLedger();
-		uint64 settlementId = settlement.collateralLedgerIds(universe);
-		(SecurityPoolSettlementBook.WeightedQuestion memory question, uint64 frozenBookId) = ledger.scaledQuestion(settlementId, questionId);
+		uint64 collateralLedgerId = settlement.collateralLedgerIds(universe);
+		(SecurityPoolSettlementBook.WeightedQuestion memory question, uint64 frozenBookId) = ledger.scaledQuestion(collateralLedgerId, questionId);
 		if (frozenBookId == 0 || question.outcomeSupplyAttoShares == 0) return false;
 		(, , uint64 sourceBookId) = ledger.frozenBooks(frozenBookId);
-		return sourceBookId == settlementId;
+		return sourceBookId == collateralLedgerId;
 	}
 
 	function _canActivateInForkedUniverse(ISecurityPool securityPool, uint248 targetUniverse, uint256 questionId) private view returns (bool) {

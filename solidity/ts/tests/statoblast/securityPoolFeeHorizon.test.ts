@@ -13,17 +13,17 @@ describe('Statoblast: funded security pool time-fee horizon', () => {
 		await fixture.mint(unit, fixture.secondQuestionId)
 		const client = fixture.owner()
 		const engine = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const settlementLedger = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'collateralLedger' })
-		const settlementId = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
-		const [question] = await client.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'question', args: [settlementId, fixture.secondQuestionId] })
-		const [, , , timestamp] = await client.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'totals', args: [settlementId] })
+		const collateralLedger = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const collateralLedgerId = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
+		const [question] = await client.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralLedgerId, fixture.secondQuestionId] })
+		const [, , , timestamp] = await client.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralLedgerId] })
 		const reserve = (question.outcomeSupplyAttoShares * securityPoolEconomics.minimumOutcomeRate + unit - 1n) / unit
 		// The holding fee leaves the question's resolution fee in reserve.
 		const resolutionFee = (question.feePrincipalCash * 10_000n * securityPoolEconomics.resolutionFeePeriod) / (10_000n * 365n * 86_400n)
 		const budget = question.wholeUnits - reserve - resolutionFee
 		expect(question.scaledFeeCashPerSecond).toBeGreaterThan(0n)
 		// The budget-limited end rounds down to the book's fee-end granularity.
-		const granularity = await client.readContract({ abi: bookArtifact.abi, address: settlementLedger, functionName: 'feeEndGranularity' })
+		const granularity = await client.readContract({ abi: bookArtifact.abi, address: collateralLedger, functionName: 'feeEndGranularity' })
 		const unroundedEnd = BigInt(timestamp) + (budget * 1_000_000_000n) / question.scaledFeeCashPerSecond
 		const expectedEnd = unroundedEnd - (unroundedEnd % granularity)
 		// Unit rounding of the reserve can move the end by one second, so allow the bucket just below.

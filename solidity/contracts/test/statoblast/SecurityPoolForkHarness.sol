@@ -190,9 +190,9 @@ contract SecurityPoolForkHarness {
 	/// @dev Settlement activation stub; tests enable accrual explicitly with `setQuestionFee`.
 	function checkpointCapitalFees(uint248 u) external returns (HoldingFeeCheckpoint memory result) {
 		require(msg.sender == address(capitalLedger[u]), 'Only capital');
-		uint64 settlementId = settlement.collateralLedgerIds(u);
-		if (settlementId == 0) return result;
-		(, , , , bool isSealed, ) = settlement.collateralLedger().totals(settlementId);
+		uint64 collateralLedgerId = settlement.collateralLedgerIds(u);
+		if (collateralLedgerId == 0) return result;
+		(, , , , bool isSealed, ) = settlement.collateralLedger().totals(collateralLedgerId);
 		if (isSealed) return result;
 		result.active = true;
 		(result.earnedFees, result.demand) = settlement.checkpointUniverse(u, securityPoolTime(u));

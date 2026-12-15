@@ -35,8 +35,8 @@ describe('#1560 sealing after capital freeze collects no remaining fees', () => 
 		const coordinator = await forkCoordinatorOf(owner, securityPool.address)
 		const settlement = await owner.readContract({ ...securityPool, functionName: 'settlement' })
 		const collateral = await owner.readContract({ ...securityPool, functionName: 'collateralToken' })
-		const settlementLedger = { abi: bookArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' }) }
-		const settlementId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
+		const collateralLedger = { abi: bookArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' }) }
+		const collateralLedgerId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedgerIds', args: [fixture.base.genesisUniverse] })
 		const snapshot = () => owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'snapshotQuestion', args: [fixture.poolFor(fixture.base.questionId).questionLedger] })
 		const balance = (holder: Address) => owner.readContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'balanceOf', args: [holder] })
 		const cashBeforeFreeze = (await snapshot()).questionCash
@@ -47,7 +47,7 @@ describe('#1560 sealing after capital freeze collects no remaining fees', () => 
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'freeze', args: [fixture.base.genesisUniverse] }))
 		expect(await owner.readContract({ ...capital, functionName: 'frozen' })).toBe(true)
 		expect((await snapshot()).questionCash).toBeLessThan(cashBeforeFreeze)
-		const [, , feeCash, , isSealed] = await owner.readContract({ ...settlementLedger, functionName: 'totals', args: [settlementId] })
+		const [, , feeCash, , isSealed] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralLedgerId] })
 		expect(isSealed).toBe(true)
 		expect(feeCash).toBe(0n)
 		// Collected fees stay owed to the frozen capital ledger; neither the freeze nor the seal moves collateral.

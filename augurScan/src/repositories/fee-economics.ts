@@ -12,7 +12,7 @@ import { latestLedgerAttempt, latestLedgers } from './capital.ts'
  */
 const feeIdentity = (sql: SQL, chainId: number, snapshotBlock: string) => sql`
 	LEFT JOIN LATERAL (
-		SELECT state.read_result->'fees'->>'settlementBook' AS settlement_book, state.read_result->'fees'->>'settlementId' AS settlement_id
+		SELECT state.read_result->'fees'->>'settlementBook' AS settlement_book, state.read_result->'fees'->>'collateralLedgerId' AS collateral_ledger_id
 		FROM entity_state_snapshots state
 		JOIN blocks block ON block.chain_id = state.chain_id AND block.hash = state.block_hash AND block.canonical
 		WHERE state.chain_id = ${chainId} AND state.entity_type = 'capital-ledger' AND state.entity_identity = ledger.ledger_address
@@ -58,7 +58,7 @@ export const feeEconomicsRows = async (sql: SQL, chainId: number, snapshotBlock:
 			SELECT COALESCE(sum((entry.summary_data->>'rawCash')::numeric), 0)::text AS total, count(*)::integer AS events
 			FROM protocol_timeline_entries entry
 			WHERE entry.chain_id = ${chainId} AND entry.canonical AND entry.block_number <= ${snapshotBlock} AND entry.entity_type = 'settlement-book'
-				AND entry.entity_identity = identity.settlement_book || ':' || identity.settlement_id
+				AND entry.entity_identity = identity.settlement_book || ':' || identity.collateral_ledger_id
 				AND entry.semantic_event_kind = 'AggregateFeesAccrued' AND entry.summary_data->>'rawCash' ~ '^[0-9]+$'
 		) accrued
 		CROSS JOIN LATERAL (
@@ -97,7 +97,7 @@ export const questionFeeStreamRows = async (sql: SQL, chainId: number, snapshotB
 			${feeIdentity(sql, chainId, snapshotBlock)}
 			JOIN protocol_timeline_entries entry ON entry.chain_id = ${chainId} AND entry.canonical AND entry.block_number <= ${snapshotBlock}
 				AND entry.entity_type = 'settlement-book'
-				AND entry.entity_identity = identity.settlement_book || ':' || identity.settlement_id
+				AND entry.entity_identity = identity.settlement_book || ':' || identity.collateral_ledger_id
 				AND entry.semantic_event_kind = 'FeeStreamReplaced'
 			ORDER BY ledger.ledger_address, entry.summary_data->>'questionId', entry.block_number DESC, entry.log_index DESC
 		) stream
