@@ -1462,7 +1462,7 @@ window.statoblastDocsSearch = [
     "fragment": "",
     "heading": "",
     "path": "explanation/trading.html",
-    "text": "Explanation Trading exchanges Statoblast outcome shares . Each question ledger has its own market. Statoblast holds the collateral and settles the question."
+    "text": "Explanation Trading exchanges Statoblast outcome shares . A question ledger can exist without a market. Trading opens when someone creates and funds a trading pool for that ledger. Statoblast holds the collateral and settles the question."
   },
   {
     "fragment": "complete-set-entry",
@@ -1474,7 +1474,7 @@ window.statoblastDocsSearch = [
     "fragment": "invalid-insurance",
     "heading": "Why you keep Invalid",
     "path": "explanation/trading.html",
-    "text": "If the question resolves Invalid, only your 100 Invalid shares redeem. Their value reflects holding fees , so the payout can be less than you paid. Before resolution, you need one Invalid per set to exit early . Transferring liquidity-provider tokens leaves your Invalid shares in your wallet."
+    "text": "If the question resolves Invalid, only your 100 Invalid shares redeem. Holding fees and any resolution fee reduce the collateral backing those shares, so you may receive less than you paid. Before resolution, you need one Invalid per set to exit early . Transferring liquidity-provider tokens leaves your Invalid shares in your wallet."
   },
   {
     "fragment": "formula",
@@ -1484,9 +1484,9 @@ window.statoblastDocsSearch = [
   },
   {
     "fragment": "market-isolation",
-    "heading": "One pair per question ledger",
+    "heading": "Trading after a fork",
     "path": "explanation/trading.html",
-    "text": "After a fork , each child ledger needs its own pair. Providers withdraw parent shares, choose where to migrate them and supply liquidity separately in each child. Make your first trade or look up the pair and factory contracts ."
+    "text": "After a fork , each child ledger needs its own pair to support trading. Providers withdraw parent shares, choose where to migrate them and supply liquidity separately in each child. Make your first trade or look up the pair and factory contracts ."
   },
   {
     "fragment": "",

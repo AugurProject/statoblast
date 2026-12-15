@@ -13,7 +13,7 @@
 			<header>
 				<p class="kicker">Explanation</p>
 				<h1>How Trading works</h1>
-				<p>Trading exchanges Statoblast <a href="../reference/glossary.html#outcome-share">outcome shares</a>. Each <a href="../reference/glossary.html#question-ledger">question ledger</a> has its own market. Statoblast holds the collateral and settles the question.</p>
+				<p>Trading exchanges Statoblast <a href="../reference/glossary.html#outcome-share">outcome shares</a>. A <a href="../reference/glossary.html#question-ledger">question ledger</a> can exist without a market. Trading opens when someone <a href="../tutorials/trading-first-market.html">creates and funds a trading pool</a> for that ledger. Statoblast holds the collateral and settles the question.</p>
 			</header>
 			<section id="complete-set-entry">
 				<h2>What you get when you buy Yes</h2>
@@ -22,7 +22,7 @@
 			</section>
 			<section id="invalid-insurance">
 				<h2>Why you keep Invalid</h2>
-				<p>If the question resolves Invalid, only your 100 Invalid shares redeem. Their value reflects <a href="./fees.html">holding fees</a>, so the payout can be less than you paid. Before resolution, you need one Invalid per set to <a href="./trading/early-exit-limit.html">exit early</a>. Transferring <a href="./trading/liquidity-provider-position.html">liquidity-provider tokens</a> leaves your Invalid shares in your wallet.</p>
+				<p>If the question resolves Invalid, only your 100 Invalid shares redeem. <a href="./fees.html#security-pool-fees">Holding fees</a> and any <a href="./fees.html#resolution-fee">resolution fee</a> reduce the collateral backing those shares, so you may receive less than you paid. Before resolution, you need one Invalid per set to <a href="./trading/early-exit-limit.html">exit early</a>. Transferring <a href="./trading/liquidity-provider-position.html">liquidity-provider tokens</a> leaves your Invalid shares in your wallet.</p>
 			</section>
 			<section id="prices">
 				<h2 id="formula">Conditional pricing</h2>
@@ -51,8 +51,8 @@
 				<p id="not-an-oracle">A trade or donation can move these spot prices within a block. Settlement uses the question’s outcome, and solvency checks use <a href="./open-oracle.html">OpenOracle</a>.</p>
 			</section>
 			<section id="market-isolation">
-				<h2>One pair per question ledger</h2>
-				<p>After a <a href="./trading/forks-and-resolution.html">fork</a>, each child ledger needs its own pair. Providers withdraw parent shares, choose where to migrate them and supply liquidity separately in each child.</p>
+				<h2>Trading after a fork</h2>
+				<p>After a <a href="./trading/forks-and-resolution.html">fork</a>, each child ledger needs its own pair to support trading. Providers withdraw parent shares, choose where to migrate them and supply liquidity separately in each child.</p>
 				<p><a href="../tutorials/trading-first-trade.html">Make your first trade</a> or look up the <a href="../reference/trading/contracts.html">pair and factory contracts</a>.</p>
 			</section>
 		</main>
