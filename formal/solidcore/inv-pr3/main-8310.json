@@ -42,35 +42,41 @@
 		"UNI-02": {
 			"wording": "Zoltar intentionally imposes no question-creation age, universe registration, or security-pool-relevance condition.",
 			"source": "solidity/contracts/Zoltar.sol:115-118,140-147",
-			"behavior": "forkUniverse calls _requireForkable. A zero REP token reverts with Unknown universe. The question must exist and have ended. The guard checks no association of the question with the universe.",
-			"decision": "Does registration mean question-to-universe association, or that the universe itself need not exist? The latter conflicts with the guard."
+			"behavior": "forkUniverse calls _requireForkable. A zero REP token address reverts with Unknown universe. The question must exist and have ended. The guard checks no association of the question with the universe.",
+			"decision": "The condition concerns registration of the question in that universe. The universe itself must exist. Zoltar.sol:72,192 assigns a REP token contract address at genesis and child creation. A missing mapping entry has the zero address. This is separate from checking the caller’s REP balance."
 		},
 		"INV-22": {
 			"wording": "It never receives more than that share.",
 			"source": "solidity/contracts/statoblast/securityPool/capital/RepairAuctionFees.sol:8-17 and SecurityPoolCapitalAuction.sol:_claimCohortFees",
 			"behavior": "The next accrual carries the previous scaled remainder into the new lot count. With 1000000001 lots and 1000000000 fees, claim 1000000000 lots, add one fee and claim the last lot. The accumulator pays 2 on that lot. The exact pro-rata floor is 1. This arithmetic witness assumes reachable inputs.",
-			"decision": "Use the accumulator entitlement or the floor of the exact sum of pro-rata entitlements?"
+			"decision": "Use the carried per-lot accumulator. INV-61 specifies this formula and solidity/ts/tests/auditCapitalLedgerModel.ts applies it before lot removal. inv22-8310.patch revises the reference property for this main snapshot. The independent rational floor is a stronger requirement that fails for the witness."
 		},
 		"INV-50": {
 			"wording": "Above the minimum, the amount it has released at any second is less than one raw unit above the exact holding-rate accrual on that principal, because rounding the fee up adds less than one unit.",
 			"source": "solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalFeeStreams.sol:103-129",
 			"behavior": "The shared schedule accounts only whole released units times duration. With duration 86400 and an older one-unit fee aged 86368 seconds, fund 1184 on principal 432000 at 10000 annual bps. After 73 seconds the old fee has matured. The shared floor is (86400 + 1184 * 73) / 86400 rounded down, or 2. The new exact holding-rate accrual is 1. This is a schedule witness, not a deployment history.",
-			"decision": "Compare the individual fee contribution or the whole schedule release including prior fractions?"
+			"decision": "Compare each purchase’s linear contribution before the shared floor against holding accrual on the same min(cash, principalCash) basis, through its vesting period, when the minimum does not dominate. See ad50db6691 (#1902) and docs/explanation/fees.html#purchase-fee-vesting. The older fee contributes one of the two released units."
 		},
 		"INV-59": {
 			"wording": "Earned fee cash that settlement keeps for a universe is owed only to that universe’s canonical capital ledger, which alone can withdraw it, and only when a payout needs cash.",
 			"source": "solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalState.sol:192-198 and solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlement.sol:436-446",
 			"behavior": "A zero payout returns early. Every positive payout calls withdrawCapitalFees without testing available cash. Settlement checks the canonical ledger for a nonzero balance, clears and sends the entire universe balance.",
-			"decision": "Is a positive payout sufficient, or must the ledger have a shortfall and withdraw at most that shortfall?"
+			"decision": "Interpret need as a positive outgoing payment. The sole production caller _sendCollateral triggers collection of all owed fees before sending. Neither the interface nor the implementation requests a shortfall amount. A balance test or partial collection would change the protocol."
 		}
 	},
 	"reproduction": {
 		"command": "python3 -B formal/solidcore/inv-pr3/replay_8310.py \"$SOLIDCORE\"",
 		"environment": "Use the clean pinned SolidCore checkout with built dependencies. Put Forge and the locked Lean/Lake wrappers on PATH, set LEAN to the wrapper and SOLC_039 to native solc. Each --group can be run separately.",
 		"claimsPromoted": 0,
-		"auditedRoots": 55,
-		"rootBreakdown": "9 feed (including 3 reused arithmetic roots), 1 question, 20 auction and fees, 5 clock, 3 fork admission, 2 events, 6 retirement and REP history, 5 trading, 4 auction timing. The question root retains its own two audited native evaluator facts. All others use standard axioms or none.",
-		"executableExamples": "4 feed selector calls, 5 Zoltar calls, 2 question creation histories. The two histories occur inside the question root. Arithmetic examples are excluded from this count."
+		"auditedRoots": 56,
+		"rootBreakdown": "9 feed (including 3 reused arithmetic roots), 1 question, 21 auction and fees, 5 clock, 3 fork admission, 2 events, 6 retirement and REP history, 5 trading, 4 auction timing. The question root retains its own two audited native evaluator facts. All others use standard axioms or none.",
+		"executableExamples": "4 feed selector calls, 5 Zoltar calls, 2 question creation histories. The two histories occur inside the question root. Separately, Forge runs 1 INV-22 library example and 10000 seeded two-claim fuzz cases. Lean arithmetic examples are excluded."
+	},
+	"auctionReplay": {
+		"main": "5959f91315e5e728f0c47dd977d31a09f52d297c",
+		"arguments": "--group auction --revision 5959f91315e5e728f0c47dd977d31a09f52d297c",
+		"auditedRoots": 21,
+		"scope": "Repeat of the auction and fees group only. Includes the individual purchase vesting bound and the compiled carry tests. No additional catalogue claims or distinct roots."
 	},
 	"coverageLimits": {
 		"INV-09": "SecurityPoolCommitmentIndex.sol:226-239,339-345,388-440 and SecurityPoolCapitalLedger.sol:256-271. History8310.retirement reserves earlier requests and live demand under the Ready guard. Exact aggregate tree updates, demand synchronization and the lower bound after repricing still need transaction correspondence.",
@@ -84,6 +90,6 @@
 		"UNI-03/08": "Zoltar.sol:94-98,115-138,164-171,187-189. Admission8310 proves threshold minimality and zero equivalence, the 20% haircut bound, cap equality to remaining supply plus credit and genesis baseline accounting. The model digest pins the source projection. Public-call correspondence, actual token retirement, storage and child initialization histories remain open.",
 		"UNI-01/05/06/07/09": "Zoltar.sol:115-147,179-194,219-248 and ReputationToken.sol:37-51. Migration8310 proves uniqueness, validity and credit limits under positive fork clocks, distinct child keys, a fixed classifier and successful book updates. History8310 proves supply coherence assuming a global credit bound. Physical storage, child identity, classifier and token correspondence and the global bound remain open.",
 		"UNI-01/02/06/07": "Fork8310 exercises registration and refork guards and physical migration credit reads for two existing siblings, repeated outcomes and rollback. Mint replies are scripted. This does not establish a canonical deployment or arbitrary histories.",
-		"INV-22/50/59": "Decision witnesses use source-bound arithmetic and guard projections. No claim about deployment reachability or complete custody histories is made."
+		"INV-22/50/59": "The INV-22 library example executes compiled Solidity. INV-50 and INV-59 use source-bound arithmetic and guard projections. No claim about deployment reachability or complete custody histories is made."
 	}
 }

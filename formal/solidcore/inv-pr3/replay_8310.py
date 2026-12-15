@@ -11,6 +11,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 MAIN = '8310f23a4b1800a005b1444e29bbe0500b3af5e8'
+AUCTION_MAIN = '5959f91315e5e728f0c47dd977d31a09f52d297c'
 CORE = 'e35dfa436c3855f16a9ed15d251ec5c640dd4399'
 MODEL = 'b6f706543ae736bb1f34a73c6f9a1b2500aa8357134561dd3f0b77d9a5a89238'
 FEED = 'contracts/statoblast/oracle/SharedPoolPriceFeed.sol'
@@ -59,7 +60,7 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def generate(core, work, solc, groups):
+def generate(core, work, solc, groups, revision=MAIN):
     if 'events' in groups:
         source = 'solidity/ts/tests/eventReplay/eventReplayModel.ts'
         data = subprocess.check_output(['git', 'show', MAIN + ':' + source], cwd=HERE)
@@ -67,7 +68,7 @@ def generate(core, work, solc, groups):
                 'Replay model drift')
         if set(groups) == {'events'}:
             return
-    archive = subprocess.check_output(['git', 'archive', MAIN, 'solidity/contracts'], cwd=HERE.parents[2])
+    archive = subprocess.check_output(['git', 'archive', revision, 'solidity/contracts'], cwd=HERE.parents[2])
     subprocess.run(['tar', '-x', '-C', work], input=archive, check=True)
     root = work / 'profile'
     vendor = 'contracts/statoblast/openOracle/openzeppelin/contracts/'
@@ -208,7 +209,7 @@ ROOTS = {
     'Inv40Thresholds': {},
     'Admission8310': {'Inv40.Admission8310.' + name: STANDARD for name in ('threshold', 'admission', 'genesis')},
     'PeriodFee': {},
-    'FeeBoundaries8310': {'Inv50.Current.carried_release': frozenset(),
+    'FeeBoundaries8310': {'Inv50.Current.individual_lead': STANDARD, 'Inv50.Current.carried_release': frozenset(),
                           'Inv59.payout_trigger': PROP, 'Inv59.exceeds_shortfall': PROP},
     'Accumulator': {'Inv22Current.fee_is_lots_times_accumulator': frozenset()},
     'Cohort': {'Inv22Current.' + name: QUOT for name in
@@ -265,7 +266,9 @@ def audit(module, output):
     require(markers == MARKERS.get(module, []), f'Unexpected {module} output: {markers}')
 
 
-def replay(core, groups):
+def replay(core, groups, revision=MAIN):
+    require(revision == MAIN or (revision == AUCTION_MAIN and groups == ['auction']),
+            'Only the auction group is ported to the second revision')
     lean = os.environ.get('LEAN', 'lean')
     solc = os.environ.get('SOLC_039', 'solc')
     require(subprocess.check_output([lean, '--version'], text=True).startswith('Lean (version 4.36.0,'),
@@ -278,7 +281,7 @@ def replay(core, groups):
     libraries = subprocess.check_output(['lake', 'env', 'printenv', 'LEAN_PATH'], cwd=core, text=True).strip()
     with tempfile.TemporaryDirectory(prefix='inv48-8310-') as directory:
         work = Path(directory)
-        generate(core, work, solc, groups)
+        generate(core, work, solc, groups, revision)
         modules = [path for group in groups for path in GROUPS[group]]
         for path in modules:
             module = Path(path).name
@@ -295,12 +298,13 @@ def replay(core, groups):
             audit(module, result.stdout)
     for group in groups:
         count = sum(len(ROOTS[Path(path).name]) for path in GROUPS[group])
-        print(f'{MAIN} {group}: {count} audited roots')
+        print(f'{revision} {group}: {count} audited roots')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('core', type=Path)
     parser.add_argument('--group', choices=GROUPS, action='append')
+    parser.add_argument('--revision', choices=[MAIN, AUCTION_MAIN], default=MAIN)
     args = parser.parse_args()
-    replay(args.core.resolve(), args.group or list(GROUPS))
+    replay(args.core.resolve(), args.group or list(GROUPS), args.revision)

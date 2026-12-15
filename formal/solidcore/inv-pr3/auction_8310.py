@@ -102,3 +102,19 @@ def check(root, solc):
     require(fragment('SecurityPoolSettlement', '_payCapitalFees') ==
             '{ universes[universeId].owedCapitalFees = 0; Collateral.send(collateralToken(), msg.sender, amount); }',
             'Payment recipient')
+
+    # Keep the Forge build outside the source tree used for the compiler census.
+    project = root.parent / 'carry'
+    tests = project / 'test'
+    tests.mkdir(parents=True)
+    library = root / BASE / 'capital/RepairAuctionFees.sol'
+    (tests / library.name).write_bytes(library.read_bytes())
+    (tests / 'Carry.t.sol').write_bytes((HERE / 'Carry.t.sol').read_bytes())
+    result = subprocess.check_output(
+        ['forge', 'test', '--offline', '--use', solc, '--fuzz-runs', '10000', '--fuzz-seed', '0x22', '--json'],
+        cwd=project)
+    cases = json.loads(result)['test/Carry.t.sol:CarryTest']['test_results']
+    require(cases['testCarryAcrossClaims()']['status'] == 'Success', 'Carry example failed')
+    fuzz = cases['testFuzzTwoClaims(uint64,uint64,uint64,uint64)']
+    require(fuzz['status'] == 'Success' and fuzz['kind']['Fuzz']['runs'] == 10000, 'Carry fuzz coverage')
+    print('PASS INV-22 library carry example and 10000 seeded two-claim cases')

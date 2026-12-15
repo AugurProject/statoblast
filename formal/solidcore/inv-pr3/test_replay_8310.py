@@ -11,6 +11,11 @@ class ReplayAudit(unittest.TestCase):
             'PASS zero', 'PASS liquidation', 'PASS success', 'PASS overflow',
         ]
 
+    def test_auction_revision_scope(self):
+        for groups, revision in [(['auction', 'feed'], replay.AUCTION_MAIN), (['auction'], 'HEAD')]:
+            with self.assertRaisesRegex(ValueError, 'Only the auction group'):
+                replay.replay(None, groups, revision)
+
     def test_registered_source_groups(self):
         for group in ('clock', 'sale', 'trading', 'history'):
             self.assertTrue(replay.SOURCE_PINS[group])
