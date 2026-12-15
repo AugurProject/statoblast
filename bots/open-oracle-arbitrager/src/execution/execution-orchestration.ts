@@ -82,6 +82,10 @@ export function lifecycleWithdrawalMismatch(parameters: { currentReporter: boole
 	return undefined
 }
 
+export function publicDisputeSimulation<T extends { functionName: 'hedgeAndDispute' }>(request: T) {
+	return { ...request, blockTag: 'pending' as const }
+}
+
 export function openOracleDisputeTiming(quoteBlockNumber: bigint, quoteBlockTimestamp: bigint) {
 	return [quoteBlockNumber, 1n, quoteBlockTimestamp, 300n] as const
 }
