@@ -11,7 +11,7 @@
 		<main>
 			<header>
 				<h1>Statoblast and Zoltar invariants</h1>
-				<p>Each entry identifies a property, where it must hold, and the strongest evidence for its enforcement. See the <a href="./security-model.html">Statoblast security model</a> for assumptions A01–A28.</p>
+				<p>Each entry identifies a property, where it must hold, and the strongest evidence for its enforcement. See the <a href="./security-model.html">Statoblast security model</a> for the conditions each claim requires.</p>
 				<figure class="diagram diagram-wide" id="fig-invariant-layers">
 					<div class="plot-chart" data-plot-chart="fig-invariant-layers" data-plot-width="920" data-plot-height="786" role="img" aria-label="Protocol invariant layers"><span class="plot-chart-fallback">Four connected layers run from local authority guards through cross-contract conservation and lifecycle liveness to economic security. A failure in an earlier layer invalidates the safety claims built above it.</span></div>
 					<p class="diagram-caption"><span class="figure-label">Invariant Dependency</span>Correct callers are necessary but insufficient. Their actions must conserve assets, every mandatory state transition must remain reachable, and the named participation and inclusion assumptions must hold where the protocol deliberately relies on economic incentives.</p>
@@ -151,7 +151,7 @@
 					<tbody>
 						<tr>
 							<td>
-								<a href="#uni-01"><code>UNI-01</code></a>
+								<a href="#i-one-fork"><code>I-ONE-FORK</code></a>
 							</td>
 							<td>One fork per universe</td>
 							<td>Safety</td>
@@ -159,7 +159,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#uni-02"><code>UNI-02</code></a>
+								<a href="#i-fork-question"><code>I-FORK-QUESTION</code></a>
 							</td>
 							<td>Valid fork questions</td>
 							<td>Safety</td>
@@ -167,7 +167,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#uni-03"><code>UNI-03</code></a>
+								<a href="#i-fork-burn"><code>I-FORK-BURN</code></a>
 							</td>
 							<td>Fork threshold burn and credit</td>
 							<td>Conservation</td>
@@ -175,7 +175,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#uni-04"><code>UNI-04</code></a>
+								<a href="#i-child-id"><code>I-CHILD-ID</code></a>
 							</td>
 							<td>Deterministic child universe IDs</td>
 							<td>Safety</td>
@@ -183,7 +183,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#uni-05"><code>UNI-05</code></a>
+								<a href="#i-child-outcome"><code>I-CHILD-OUTCOME</code></a>
 							</td>
 							<td>Well-formed child outcomes</td>
 							<td>Safety</td>
@@ -191,7 +191,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#uni-06"><code>UNI-06</code></a>
+								<a href="#i-migration-cap"><code>I-MIGRATION-CAP</code></a>
 							</td>
 							<td>Per-child migration mint limit</td>
 							<td>Safety</td>
@@ -199,7 +199,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#uni-07"><code>UNI-07</code></a>
+								<a href="#i-child-rep"><code>I-CHILD-REP</code></a>
 							</td>
 							<td>Branch-specific child REP</td>
 							<td>Conservation</td>
@@ -207,7 +207,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#uni-08"><code>UNI-08</code></a>
+								<a href="#i-supply-snapshot"><code>I-SUPPLY-SNAPSHOT</code></a>
 							</td>
 							<td>Child theoretical supply snapshot</td>
 							<td>Conservation</td>
@@ -215,7 +215,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#uni-09"><code>UNI-09</code></a>
+								<a href="#i-child-supply"><code>I-CHILD-SUPPLY</code></a>
 							</td>
 							<td>Child REP supply coherence</td>
 							<td>Conservation</td>
@@ -223,7 +223,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#qst-01"><code>QST-01</code></a>
+								<a href="#i-question-registry"><code>I-QUESTION-REGISTRY</code></a>
 							</td>
 							<td>Question registry and classifier coherence</td>
 							<td>Safety</td>
@@ -231,7 +231,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#authority"><code>AUTHORITY</code></a>
+								<a href="#i-pool-authority"><code>I-POOL-AUTHORITY</code></a>
 							</td>
 							<td>Security pool identity and question admission</td>
 							<td>Safety</td>
@@ -239,7 +239,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#pool-accounting"><code>POOL-ACCOUNTING</code></a>
+								<a href="#i-pool-custody"><code>I-POOL-CUSTODY</code></a>
 							</td>
 							<td>Separate capital, settlement and reporter custody</td>
 							<td>Conservation</td>
@@ -247,7 +247,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#capital-health"><code>CAPITAL-HEALTH</code></a>
+								<a href="#i-capital-health"><code>I-CAPITAL-HEALTH</code></a>
 							</td>
 							<td>Owner commitments and loss isolation</td>
 							<td>Safety</td>
@@ -255,7 +255,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#capital-exit"><code>CAPITAL-EXIT</code></a>
+								<a href="#i-capital-exit"><code>I-CAPITAL-EXIT</code></a>
 							</td>
 							<td>Retirement and withdrawal accounting</td>
 							<td>Conservation</td>
@@ -263,7 +263,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#share-settlement"><code>SHARE-SETTLEMENT</code></a>
+								<a href="#i-share-backing"><code>I-SHARE-BACKING</code></a>
 							</td>
 							<td>Question shares and backing floor</td>
 							<td>Conservation</td>
@@ -271,7 +271,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#escalation"><code>ESCALATION</code></a>
+								<a href="#i-reporter-claims"><code>I-REPORTER-CLAIMS</code></a>
 							</td>
 							<td>Reporter liabilities and carried claims</td>
 							<td>Conservation</td>
@@ -279,7 +279,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#forks"><code>FORKS</code></a>
+								<a href="#i-fork-choice"><code>I-FORK-CHOICE</code></a>
 							</td>
 							<td>Shared fork choices and lazy questions</td>
 							<td>Safety</td>
@@ -287,7 +287,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#auctions"><code>AUCTIONS</code></a>
+								<a href="#i-branch-auction"><code>I-BRANCH-AUCTION</code></a>
 							</td>
 							<td>Uniform branch auction and automatic owners</td>
 							<td>Conservation</td>
@@ -295,7 +295,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#auction-refunds"><code>AUCTION-REFUNDS</code></a>
+								<a href="#i-bid-refunds"><code>I-BID-REFUNDS</code></a>
 							</td>
 							<td>Bid and refund ownership</td>
 							<td>Conservation</td>
@@ -303,7 +303,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#oracle"><code>ORACLE</code></a>
+								<a href="#i-price-acceptance"><code>I-PRICE-ACCEPTANCE</code></a>
 							</td>
 							<td>Shared price acceptance and exposure</td>
 							<td>Safety</td>
@@ -311,7 +311,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#lifecycle"><code>LIFECYCLE</code></a>
+								<a href="#i-bounded-work"><code>I-BOUNDED-WORK</code></a>
 							</td>
 							<td>Bounded work and explicit recovery</td>
 							<td>Liveness</td>
@@ -319,7 +319,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#external-calls"><code>EXTERNAL-CALLS</code></a>
+								<a href="#i-call-order"><code>I-CALL-ORDER</code></a>
 							</td>
 							<td>Authority before external effects</td>
 							<td>Safety</td>
@@ -327,7 +327,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-01"><code>INV-01</code></a>
+								<a href="#i-healthy-price"><code>I-HEALTHY-PRICE</code></a>
 							</td>
 							<td>Healthy price boundary</td>
 							<td>Safety</td>
@@ -335,7 +335,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-02"><code>INV-02</code></a>
+								<a href="#i-rep-per-lot"><code>I-REP-PER-LOT</code></a>
 							</td>
 							<td>REP grid per lot</td>
 							<td>Conservation</td>
@@ -343,7 +343,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-09"><code>INV-09</code></a>
+								<a href="#i-kept-commitment"><code>I-KEPT-COMMITMENT</code></a>
 							</td>
 							<td>Retained commitment</td>
 							<td>Safety</td>
@@ -351,7 +351,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-10"><code>INV-10</code></a>
+								<a href="#i-distress-age"><code>I-DISTRESS-AGE</code></a>
 							</td>
 							<td>Distress age after a bid claim</td>
 							<td>Safety</td>
@@ -359,7 +359,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-62"><code>INV-62</code></a>
+								<a href="#i-retirement-merge"><code>I-RETIREMENT-MERGE</code></a>
 							</td>
 							<td>Retirement request across an auction merge</td>
 							<td>Safety</td>
@@ -367,7 +367,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-64"><code>INV-64</code></a>
+								<a href="#i-self-rescue"><code>I-SELF-RESCUE</code></a>
 							</td>
 							<td>In-place liquidation rescue</td>
 							<td>Safety</td>
@@ -375,7 +375,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-03"><code>INV-03</code></a>
+								<a href="#i-fee-unit-limit"><code>I-FEE-UNIT-LIMIT</code></a>
 							</td>
 							<td>Maximum removable fee units</td>
 							<td>Conservation</td>
@@ -383,7 +383,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-04"><code>INV-04</code></a>
+								<a href="#i-min-cash"><code>I-MIN-CASH</code></a>
 							</td>
 							<td>Minimum required cash</td>
 							<td>Conservation</td>
@@ -391,7 +391,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-05"><code>INV-05</code></a>
+								<a href="#i-incumbent-value"><code>I-INCUMBENT-VALUE</code></a>
 							</td>
 							<td>Incumbent value on issuance</td>
 							<td>Conservation</td>
@@ -399,7 +399,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-06"><code>INV-06</code></a>
+								<a href="#i-unit-redemption"><code>I-UNIT-REDEMPTION</code></a>
 							</td>
 							<td>Immediate unit redemption</td>
 							<td>Conservation</td>
@@ -407,7 +407,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-07"><code>INV-07</code></a>
+								<a href="#i-backing-floor"><code>I-BACKING-FLOOR</code></a>
 							</td>
 							<td>Remaining backing after redemption</td>
 							<td>Conservation</td>
@@ -415,7 +415,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-66"><code>INV-66</code></a>
+								<a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>
 							</td>
 							<td>Question attoshare value on issuance and redemption</td>
 							<td>Conservation</td>
@@ -423,7 +423,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-67"><code>INV-67</code></a>
+								<a href="#i-set-round-trip"><code>I-SET-ROUND-TRIP</code></a>
 							</td>
 							<td>No profit from complete-set round trips</td>
 							<td>Conservation</td>
@@ -431,7 +431,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-08"><code>INV-08</code></a>
+								<a href="#i-vesting-split"><code>I-VESTING-SPLIT</code></a>
 							</td>
 							<td>Checkpoint frequency</td>
 							<td>Conservation</td>
@@ -439,7 +439,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-46"><code>INV-46</code></a>
+								<a href="#i-runoff-target"><code>I-RUNOFF-TARGET</code></a>
 							</td>
 							<td>Funding target through runoff</td>
 							<td>Conservation</td>
@@ -447,7 +447,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-50"><code>INV-50</code></a>
+								<a href="#i-purchase-fee"><code>I-PURCHASE-FEE</code></a>
 							</td>
 							<td>Purchase fee</td>
 							<td>Conservation</td>
@@ -455,7 +455,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-59"><code>INV-59</code></a>
+								<a href="#i-deferred-fees"><code>I-DEFERRED-FEES</code></a>
 							</td>
 							<td>Deferred fee cash</td>
 							<td>Conservation</td>
@@ -463,7 +463,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-11"><code>INV-11</code></a>
+								<a href="#i-branch-cash"><code>I-BRANCH-CASH</code></a>
 							</td>
 							<td>Cash follows chosen commitment</td>
 							<td>Conservation</td>
@@ -471,7 +471,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-12"><code>INV-12</code></a>
+								<a href="#i-branch-rounding"><code>I-BRANCH-ROUNDING</code></a>
 							</td>
 							<td>Rounding across fully chosen branches</td>
 							<td>Conservation</td>
@@ -479,7 +479,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-13"><code>INV-13</code></a>
+								<a href="#i-partial-recovery"><code>I-PARTIAL-RECOVERY</code></a>
 							</td>
 							<td>Partial recovery across questions</td>
 							<td>Conservation</td>
@@ -487,7 +487,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-14"><code>INV-14</code></a>
+								<a href="#i-recovery-rights"><code>I-RECOVERY-RIGHTS</code></a>
 							</td>
 							<td>Transferable recovery rights</td>
 							<td>Conservation</td>
@@ -495,7 +495,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-15"><code>INV-15</code></a>
+								<a href="#i-branch-clock"><code>I-BRANCH-CLOCK</code></a>
 							</td>
 							<td>Branch clock conversion</td>
 							<td>Safety</td>
@@ -503,7 +503,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-16"><code>INV-16</code></a>
+								<a href="#i-first-fixing"><code>I-FIRST-FIXING</code></a>
 							</td>
 							<td>First inherited fixing</td>
 							<td>Safety</td>
@@ -511,7 +511,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-17"><code>INV-17</code></a>
+								<a href="#i-resolution-fee"><code>I-RESOLUTION-FEE</code></a>
 							</td>
 							<td>One resolution fee</td>
 							<td>Conservation</td>
@@ -519,7 +519,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-49"><code>INV-49</code></a>
+								<a href="#i-fork-shortfall"><code>I-FORK-SHORTFALL</code></a>
 							</td>
 							<td>Fork admission shortfall</td>
 							<td>Safety</td>
@@ -527,7 +527,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-63"><code>INV-63</code></a>
+								<a href="#i-claim-before-fork"><code>I-CLAIM-BEFORE-FORK</code></a>
 							</td>
 							<td>Unclaimed auction bids block fork choice</td>
 							<td>Safety</td>
@@ -535,7 +535,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-18"><code>INV-18</code></a>
+								<a href="#i-funded-prefix"><code>I-FUNDED-PREFIX</code></a>
 							</td>
 							<td>Longest fundable prefix</td>
 							<td>Safety</td>
@@ -543,7 +543,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-19"><code>INV-19</code></a>
+								<a href="#i-net-proceeds"><code>I-NET-PROCEEDS</code></a>
 							</td>
 							<td>Gross and net proceeds</td>
 							<td>Conservation</td>
@@ -551,7 +551,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-20"><code>INV-20</code></a>
+								<a href="#i-closing-quote"><code>I-CLOSING-QUOTE</code></a>
 							</td>
 							<td>Closing observation</td>
 							<td>Safety</td>
@@ -559,7 +559,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-21"><code>INV-21</code></a>
+								<a href="#i-winner-cursor"><code>I-WINNER-CURSOR</code></a>
 							</td>
 							<td>Winner cursor</td>
 							<td>Conservation</td>
@@ -567,7 +567,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-22"><code>INV-22</code></a>
+								<a href="#i-fees-per-lot"><code>I-FEES-PER-LOT</code></a>
 							</td>
 							<td>Equal fee shares of claimed lots</td>
 							<td>Conservation</td>
@@ -575,7 +575,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-51"><code>INV-51</code></a>
+								<a href="#i-bid-tree"><code>I-BID-TREE</code></a>
 							</td>
 							<td>Auction tree height and claimed lots</td>
 							<td>Safety</td>
@@ -583,7 +583,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-54"><code>INV-54</code></a>
+								<a href="#i-early-refund"><code>I-EARLY-REFUND</code></a>
 							</td>
 							<td>Exact early refund eligibility</td>
 							<td>Safety</td>
@@ -591,7 +591,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-61"><code>INV-61</code></a>
+								<a href="#i-claim-order"><code>I-CLAIM-ORDER</code></a>
 							</td>
 							<td>Order of bid claims</td>
 							<td>Conservation</td>
@@ -599,7 +599,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-23"><code>INV-23</code></a>
+								<a href="#i-median-outcome"><code>I-MEDIAN-OUTCOME</code></a>
 							</td>
 							<td>Median and provisional outcome</td>
 							<td>Safety</td>
@@ -607,7 +607,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-24"><code>INV-24</code></a>
+								<a href="#i-curve-close"><code>I-CURVE-CLOSE</code></a>
 							</td>
 							<td>Last open curve second</td>
 							<td>Safety</td>
@@ -615,7 +615,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-25"><code>INV-25</code></a>
+								<a href="#i-payout-split"><code>I-PAYOUT-SPLIT</code></a>
 							</td>
 							<td>Partitioned ordinary payouts</td>
 							<td>Conservation</td>
@@ -623,7 +623,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-27"><code>INV-27</code></a>
+								<a href="#i-price-bounds"><code>I-PRICE-BOUNDS</code></a>
 							</td>
 							<td>Outward price bounds</td>
 							<td>Safety</td>
@@ -631,7 +631,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-28"><code>INV-28</code></a>
+								<a href="#i-price-updates"><code>I-PRICE-UPDATES</code></a>
 							</td>
 							<td>Canonical observation updates</td>
 							<td>Safety</td>
@@ -639,7 +639,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-29"><code>INV-29</code></a>
+								<a href="#i-report-recovery"><code>I-REPORT-RECOVERY</code></a>
 							</td>
 							<td>Deferred report recovery</td>
 							<td>Safety</td>
@@ -647,7 +647,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-30"><code>INV-30</code></a>
+								<a href="#i-growth-floor"><code>I-GROWTH-FLOOR</code></a>
 							</td>
 							<td>Growth-proof withdrawal floor</td>
 							<td>Safety</td>
@@ -655,7 +655,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-31"><code>INV-31</code></a>
+								<a href="#i-sponsor-order"><code>I-SPONSOR-ORDER</code></a>
 							</td>
 							<td>Sponsor operation order</td>
 							<td>Safety</td>
@@ -663,7 +663,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-48"><code>INV-48</code></a>
+								<a href="#i-report-funding"><code>I-REPORT-FUNDING</code></a>
 							</td>
 							<td>Two-asset report funding</td>
 							<td>Safety</td>
@@ -671,7 +671,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-58"><code>INV-58</code></a>
+								<a href="#i-escrow-delivery"><code>I-ESCROW-DELIVERY</code></a>
 							</td>
 							<td>Escrow delivery rights</td>
 							<td>Conservation</td>
@@ -679,7 +679,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-39"><code>INV-39</code></a>
+								<a href="#i-mint-capacity"><code>I-MINT-CAPACITY</code></a>
 							</td>
 							<td>Unused child mint capacity</td>
 							<td>Conservation</td>
@@ -687,7 +687,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-40"><code>INV-40</code></a>
+								<a href="#i-threshold-steps"><code>I-THRESHOLD-STEPS</code></a>
 							</td>
 							<td>Threshold steps</td>
 							<td>Safety</td>
@@ -695,7 +695,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-41"><code>INV-41</code></a>
+								<a href="#i-history-lookup"><code>I-HISTORY-LOOKUP</code></a>
 							</td>
 							<td>Adjacent historical checkpoints</td>
 							<td>Safety</td>
@@ -703,7 +703,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-42"><code>INV-42</code></a>
+								<a href="#i-maturity-order"><code>I-MATURITY-ORDER</code></a>
 							</td>
 							<td>Order of maturity updates</td>
 							<td>Safety</td>
@@ -711,7 +711,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-44"><code>INV-44</code></a>
+								<a href="#i-deployment-mask"><code>I-DEPLOYMENT-MASK</code></a>
 							</td>
 							<td>Deployment mask</td>
 							<td>Safety</td>
@@ -719,7 +719,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-45"><code>INV-45</code></a>
+								<a href="#i-scalar-labels"><code>I-SCALAR-LABELS</code></a>
 							</td>
 							<td>Scalar label uniqueness</td>
 							<td>Safety</td>
@@ -727,7 +727,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-52"><code>INV-52</code></a>
+								<a href="#i-history-nodes"><code>I-HISTORY-NODES</code></a>
 							</td>
 							<td>Frozen history allocation</td>
 							<td>Safety</td>
@@ -735,7 +735,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-53"><code>INV-53</code></a>
+								<a href="#i-event-replay"><code>I-EVENT-REPLAY</code></a>
 							</td>
 							<td>Canonical event replay</td>
 							<td>Safety</td>
@@ -743,7 +743,7 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#inv-57"><code>INV-57</code></a>
+								<a href="#i-nonce-scope"><code>I-NONCE-SCOPE</code></a>
 							</td>
 							<td>Authorization namespaces</td>
 							<td>Safety</td>
@@ -761,8 +761,8 @@
 			<section id="universes">
 				<h2>Universes, REP supply, and migration</h2>
 				<div class="invariant-list">
-					<details class="invariant-entry" id="uni-01">
-						<summary><code>UNI-01</code><span class="invariant-title">One fork per universe</span></summary>
+					<details class="invariant-entry" id="i-one-fork">
+						<summary><code>I-ONE-FORK</code><span class="invariant-title">One fork per universe</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">An initialized universe records at most one fork time and one fork question.</div>
@@ -785,8 +785,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="uni-02">
-						<summary><code>UNI-02</code><span class="invariant-title">Valid fork questions</span></summary>
+					<details class="invariant-entry" id="i-fork-question">
+						<summary><code>I-FORK-QUESTION</code><span class="invariant-title">Valid fork questions</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property"><code>forkUniverse</code> requires an existing, unforked universe with a nonzero REP token address. Any question recorded in ZoltarQuestionData whose end time has been reached (<code>block.timestamp &gt;= endTime</code>) is eligible. Zoltar requires no minimum question age, registration of the question in that universe, or relevance to a security pool. A question ledger may separately require the fork question to equal its ledger question.</div>
@@ -807,17 +807,11 @@
 										>, <a href="../explanation/zoltar.html#questions">question model</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">question-end fork boundary test</a>
 									</dd>
 								</div>
-								<div>
-									<dt>Related assumption</dt>
-									<dd>
-										<a href="./security-model.html#assumption-a15"><code>A15</code> intended question selection</a>
-									</dd>
-								</div>
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="uni-03">
-						<summary><code>UNI-03</code><span class="invariant-title">Fork threshold burn and credit</span></summary>
+					<details class="invariant-entry" id="i-fork-burn">
+						<summary><code>I-FORK-BURN</code><span class="invariant-title">Fork threshold burn and credit</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">The <a href="./glossary.html#fork-threshold">fork threshold</a> is <code>⌈parent theoretical supply / forkThresholdDivisor⌉</code> for nonzero supply, and zero only when supply is zero. Starting a fork burns that amount of the initiator's parent REP, reduces the parent theoretical supply by the same amount, and credits the threshold minus <code>⌊threshold / forkBurnDivisor⌋</code> for migration. The configured <code>forkBurnDivisor</code> is at least <code>5</code>, so the uncredited <a href="./glossary.html#fork-haircut">fork haircut</a> cannot exceed 20%.</div>
@@ -841,8 +835,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="uni-04">
-						<summary><code>UNI-04</code><span class="invariant-title">Deterministic child universe IDs</span></summary>
+					<details class="invariant-entry" id="i-child-id">
+						<summary><code>I-CHILD-ID</code><span class="invariant-title">Deterministic child universe IDs</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">A child universe identity is exactly the truncated hash of its parent universe and fork outcome; one parent-outcome pair maps to one child.</div>
@@ -866,8 +860,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="uni-05">
-						<summary><code>UNI-05</code><span class="invariant-title">Well-formed child outcomes</span></summary>
+					<details class="invariant-entry" id="i-child-outcome">
+						<summary><code>I-CHILD-OUTCOME</code><span class="invariant-title">Well-formed child outcomes</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Only well-formed outcomes of the recorded fork question can deploy child universes or receive migrated REP.</div>
@@ -891,8 +885,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="uni-06">
-						<summary><code>UNI-06</code><span class="invariant-title">Per-child migration mint limit</span></summary>
+					<details class="invariant-entry" id="i-migration-cap">
+						<summary><code>I-MIGRATION-CAP</code><span class="invariant-title">Per-child migration mint limit</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">For one migrator and one child, cumulative child REP minted never exceeds that migrator's parent migration balance.</div>
@@ -915,8 +909,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="uni-07">
-						<summary><code>UNI-07</code><span class="invariant-title">Branch-specific child REP</span></summary>
+					<details class="invariant-entry" id="i-child-rep">
+						<summary><code>I-CHILD-REP</code><span class="invariant-title">Branch-specific child REP</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">One burned parent migration balance may mint the same credited amount into several selected children. Each minted balance belongs to a different child REP token, and migration never restores the burned parent REP.</div>
@@ -941,8 +935,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="uni-08">
-						<summary><code>UNI-08</code><span class="invariant-title">Child theoretical supply snapshot</span></summary>
+					<details class="invariant-entry" id="i-supply-snapshot">
+						<summary><code>I-SUPPLY-SNAPSHOT</code><span class="invariant-title">Child theoretical supply snapshot</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">The child theoretical-supply snapshot equals the parent's theoretical supply after the threshold burn plus the initiator's migration credit net of the fork haircut. Each child therefore excludes the uncredited fork haircut.</div>
@@ -966,8 +960,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="uni-09">
-						<summary><code>UNI-09</code><span class="invariant-title">Child REP supply coherence</span></summary>
+					<details class="invariant-entry" id="i-child-supply">
+						<summary><code>I-CHILD-SUPPLY</code><span class="invariant-title">Child REP supply coherence</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">For each child REP token, total minted supply equals the sum of holder balances, never exceeds the child's theoretical-supply snapshot, and uses the same theoretical maximum recorded by the child universe.</div>
@@ -997,8 +991,8 @@
 			<section id="questions">
 				<h2>Questions and answer classification</h2>
 				<div class="invariant-list">
-					<details class="invariant-entry" id="qst-01">
-						<summary><code>QST-01</code><span class="invariant-title">Question registry and classifier coherence</span></summary>
+					<details class="invariant-entry" id="i-question-registry">
+						<summary><code>I-QUESTION-REGISTRY</code><span class="invariant-title">Question registry and classifier coherence</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">
@@ -1030,10 +1024,10 @@
 
 			<section id="statoblast-invariants">
 				<h2>Shared security pool invariants</h2>
-				<p>These properties apply to every security pool, including fixed one-question security pools. The <a href="./contract-inventory.html">module reference</a> describes the corresponding accounting and authority boundaries.</p>
+				<p>These properties apply to every security pool, including fixed one-question security pools. The <a href="./contracts/securitypoolfactory.html#module-authority">module reference</a> describes the corresponding accounting and authority boundaries.</p>
 				<div class="invariant-list">
-					<details class="invariant-entry" id="authority">
-						<summary><code>AUTHORITY</code><span class="invariant-title">Security pool identity and question admission</span></summary>
+					<details class="invariant-entry" id="i-pool-authority">
+						<summary><code>I-POOL-AUTHORITY</code><span class="invariant-title">Security pool identity and question admission</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">The canonical factory deploys every security pool as a clone of its own security pool implementation with pinned shared module implementations, and only a security pool it deployed can open a security pool namespace. Every registered question ledger therefore belongs to a factory-deployed security pool, and the factory namespace binds each ledger to it. The immutable admission policy controls registration. A fixed one-question security pool uses the same capital, settlement and reporting contracts as an open security pool.</div>
@@ -1059,8 +1053,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="pool-accounting">
-						<summary><code>POOL-ACCOUNTING</code><span class="invariant-title">Separate capital, settlement and reporter custody</span></summary>
+					<details class="invariant-entry" id="i-pool-custody">
+						<summary><code>I-POOL-CUSTODY</code><span class="invariant-title">Separate capital, settlement and reporter custody</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Provider REP and commitments belong to the capital ledger; question cash and outcome supply belong to the settlement book; reporter REP belongs to the reporter ledger. A reporting deposit does not acquire underwriting rights, and a trader purchase does not create a provider position.</div>
@@ -1083,8 +1077,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="capital-health">
-						<summary><code>CAPITAL-HEALTH</code><span class="invariant-title">Owner commitments and loss isolation</span></summary>
+					<details class="invariant-entry" id="i-capital-health">
+						<summary><code>I-CAPITAL-HEALTH</code><span class="invariant-title">Owner commitments and loss isolation</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Each owner authorizes its commitment and health target. Health counts that owner’s free and pledged principal against its full commitment. A liquidation affects the target’s position; other owners do not absorb its penalty. Fee income is paid in collateral and never counts as principal.</div>
@@ -1107,8 +1101,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="capital-exit">
-						<summary><code>CAPITAL-EXIT</code><span class="invariant-title">Retirement and withdrawal accounting</span></summary>
+					<details class="invariant-entry" id="i-capital-exit">
+						<summary><code>I-CAPITAL-EXIT</code><span class="invariant-title">Retirement and withdrawal accounting</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">An owner cannot withdraw principal needed by its live commitment or pending risk. Retirement immediately removes capacity available to new purchases while the settlement book tracks when the old demand becomes releasable. Owners do not claim separately for every question.</div>
@@ -1131,8 +1125,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="share-settlement">
-						<summary><code>SHARE-SETTLEMENT</code><span class="invariant-title">Question shares and backing floor</span></summary>
+					<details class="invariant-entry" id="i-share-backing">
+						<summary><code>I-SHARE-BACKING</code><span class="invariant-title">Question shares and backing floor</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Each question has its own outcome shares and cash entitlement. Purchases check healthy aggregate capacity and the configured minimum backing floor. Complete-set returns release their demand; fees stop before settlement backing would fall below the floor. Finalized claims use their protected settlement state.</div>
@@ -1155,8 +1149,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="escalation">
-						<summary><code>ESCALATION</code><span class="invariant-title">Reporter liabilities and carried claims</span></summary>
+					<details class="invariant-entry" id="i-reporter-claims">
+						<summary><code>I-REPORTER-CLAIMS</code><span class="invariant-title">Reporter liabilities and carried claims</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Ordinary settlement fixes winning payout liabilities and required burns before paying individual claims. Inherited claims read the deposit from a game in the continuation's source chain, whose deposit list is complete once its universe forks, and reject deposit identities this game already consumed. Replaying a consumed claim cannot pay again.</div>
@@ -1179,8 +1173,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="forks">
-						<summary><code>FORKS</code><span class="invariant-title">Shared fork choices and lazy questions</span></summary>
+					<details class="invariant-entry" id="i-fork-choice">
+						<summary><code>I-FORK-CHOICE</code><span class="invariant-title">Shared fork choices and lazy questions</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Each owner records one branch choice before the fixed cutoff. Shared books snapshot the branch once; question ledgers and reporter snapshots are materialized on demand. Materialization cannot extend the fixed choice, auction or activation deadlines.</div>
@@ -1203,8 +1197,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="auctions">
-						<summary><code>AUCTIONS</code><span class="invariant-title">Uniform branch auction and automatic owners</span></summary>
+					<details class="invariant-entry" id="i-branch-auction">
+						<summary><code>I-BRANCH-AUCTION</code><span class="invariant-title">Uniform branch auction and automatic owners</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Only unchosen provider REP is auction inventory; reporter escrow is excluded. The fork coordinator holds the inventory and the auction never holds REP: at branch settlement the coordinator moves the sold REP into capital custody and burns the rest, so sold plus burned REP equals the inventory. Winners pay the same grid-rounded REP-per-lot price, and every winning lot receives at least the REP that backs it at the closing conservative price. Winning principal and obligations enter aggregate accounting at closing even if a bidder delays activating individual controls.</div>
@@ -1229,8 +1223,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="auction-refunds">
-						<summary><code>AUCTION-REFUNDS</code><span class="invariant-title">Bid and refund ownership</span></summary>
+					<details class="invariant-entry" id="i-bid-refunds">
+						<summary><code>I-BID-REFUNDS</code><span class="invariant-title">Bid and refund ownership</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Early refund eligibility must be proven by the auction’s irreversible losing condition. Only the bidder can take back a bid’s unused collateral, independently of winner activation. The auction cannot require an unbounded scan of losing bids before honest winners can act.</div>
@@ -1253,8 +1247,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="oracle">
-						<summary><code>ORACLE</code><span class="invariant-title">Shared price acceptance and exposure</span></summary>
+					<details class="invariant-entry" id="i-price-acceptance">
+						<summary><code>I-PRICE-ACCEPTANCE</code><span class="invariant-title">Shared price acceptance and exposure</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Independent report candidates cannot reserve exclusive access. Acceptance checks price freshness, funded coverage and the security pool reporting window and atomically checkpoints capital under the previous price. A rejected or disputed renewal cannot extend the accepted price’s expiry.</div>
@@ -1277,8 +1271,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="lifecycle">
-						<summary><code>LIFECYCLE</code><span class="invariant-title">Bounded work and explicit recovery</span></summary>
+					<details class="invariant-entry" id="i-bounded-work">
+						<summary><code>I-BOUNDED-WORK</code><span class="invariant-title">Bounded work and explicit recovery</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Capital and settlement operations use fixed-width indexes and aggregate accounting rather than scanning every owner or question. User-supplied claim batches are divisible. Inherited claims preserve the origin deposit’s principal and reward coordinates at every fork depth; settlement requires the origin game to be in the source chain and checks consumed identities.</div>
@@ -1300,8 +1294,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="external-calls">
-						<summary><code>EXTERNAL-CALLS</code><span class="invariant-title">Authority before external effects</span></summary>
+					<details class="invariant-entry" id="i-call-order">
+						<summary><code>I-CALL-ORDER</code><span class="invariant-title">Authority before external effects</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Canonical module bindings and caller guards protect delegated accounting. Transaction failures roll back coupled state changes. External REP and oracle assumptions remain explicit in the security model; these invariants do not guarantee an honest market price or transaction inclusion.</div>
@@ -1329,8 +1323,8 @@
 			<section id="capital-health-and-retirement">
 				<h2>Capital health and retirement</h2>
 				<div class="invariant-list">
-					<details class="invariant-entry" id="inv-01">
-						<summary><code>INV-01</code><span class="invariant-title">Healthy price boundary</span></summary>
+					<details class="invariant-entry" id="i-healthy-price">
+						<summary><code>I-HEALTHY-PRICE</code><span class="invariant-title">Healthy price boundary</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">
@@ -1357,8 +1351,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-02">
-						<summary><code>INV-02</code><span class="invariant-title">REP grid per lot</span></summary>
+					<details class="invariant-entry" id="i-rep-per-lot">
+						<summary><code>I-REP-PER-LOT</code><span class="invariant-title">REP grid per lot</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Let the auction REP grid be <code>M / gcd(M, 10,000)</code>. For positive commitment per lot and grid-aligned REP per lot, the protocol-floor maximum healthy price is identical for one lot and any representable multiple. An owner’s voluntary health target can introduce a separate rounding step.</div>
@@ -1380,8 +1374,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-09">
-						<summary><code>INV-09</code><span class="invariant-title">Retained commitment</span></summary>
+					<details class="invariant-entry" id="i-kept-commitment">
+						<summary><code>I-KEPT-COMMITMENT</code><span class="invariant-title">Retained commitment</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">A retirement request for part of an owner’s commitment removes only the requested reduction from eligibility for new purchases. The healthy retained part stays eligible. Completing a retirement cannot withdraw capital already needed to back live demand.</div>
@@ -1403,8 +1397,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-10">
-						<summary><code>INV-10</code><span class="invariant-title">Distress age after a bid claim</span></summary>
+					<details class="invariant-entry" id="i-distress-age">
+						<summary><code>I-DISTRESS-AGE</code><span class="invariant-title">Distress age after a bid claim</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Claiming a winning bid for a bidder without a position transfers the auction position’s adverse-observation history to the new position. Merging the bid’s lots into the bidder’s live position never gives the receiving position the lots’ distress age, because anyone can claim a bid. A receiver with an open liquidation keeps its own clock, which a merge that leaves it distressed can neither reset nor shorten, and a liquidation penalty it already paid in that liquidation keeps counting. A receiver healthy at the latest observation that the lots make distressed starts a fresh one-hour auction at the merge, so a takeover cannot vest faster than if the bidder had claimed the lots itself. A merge that leaves the position healthy at a fresh price clears its liquidation clock, like any other healthy mutation. Ordinary new owners and imported positions have their own first applicable observation. A later return to the same price does not reconstruct the prior distress age.</div>
@@ -1427,8 +1421,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-62">
-						<summary><code>INV-62</code><span class="invariant-title">Retirement request across an auction merge</span></summary>
+					<details class="invariant-entry" id="i-retirement-merge">
+						<summary><code>I-RETIREMENT-MERGE</code><span class="invariant-title">Retirement request across an auction merge</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Winning lots that a bid claim merges into a position with a pending retirement request never join that request. The queued remaining commitment grows by the added commitment, so the requested reduction is unchanged.</div>
@@ -1450,8 +1444,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-64">
-						<summary><code>INV-64</code><span class="invariant-title">In-place liquidation rescue</span></summary>
+					<details class="invariant-entry" id="i-self-rescue">
+						<summary><code>I-SELF-RESCUE</code><span class="invariant-title">In-place liquidation rescue</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">An owner’s REP deposit into its own position below the liquidation price succeeds only at a fresh price and only when the resulting backing holds at the conservative repair price; a smaller deposit, or any deposit at a stale price, reverts and leaves the liquidation clock unchanged. A successful rescue clears the liquidation clock and moves no REP to any other owner.</div>
@@ -1479,8 +1473,8 @@
 			<section id="settlement-units-and-fees">
 				<h2>Settlement units and fees</h2>
 				<div class="invariant-list">
-					<details class="invariant-entry" id="inv-03">
-						<summary><code>INV-03</code><span class="invariant-title">Maximum removable fee units</span></summary>
+					<details class="invariant-entry" id="i-fee-unit-limit">
+						<summary><code>I-FEE-UNIT-LIMIT</code><span class="invariant-title">Maximum removable fee units</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">For an already funded question with nonzero net cash and total book units, the fee budget is the largest unit removal that preserves its rounded minimum backing at the quoted book price. Removing the next unit breaks that floor when another unit exists and the required floor is positive. An underfunded question has zero fee budget.</div>
@@ -1502,8 +1496,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-04">
-						<summary><code>INV-04</code><span class="invariant-title">Minimum required cash</span></summary>
+					<details class="invariant-entry" id="i-min-cash">
+						<summary><code>I-MIN-CASH</code><span class="invariant-title">Minimum required cash</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">For a positive target denominator <code>d</code> and nonnegative inputs with <code>⌈u × n / d⌉ + r ≤ 2²⁵⁶ − 1</code>, required cash is the least raw amount <code>c</code> such that <code>(c × S − r) × d ≥ u × n</code>, where <code>S = 10⁹</code>, <code>r</code> is the carried fee remainder, <code>u</code> the units, and <code>n/d</code> the target ratio. Computing this without the carried remainder can change admission by one raw unit. A representable raw answer alone does not ensure that the scaled intermediate fits.</div>
@@ -1527,8 +1521,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-05">
-						<summary><code>INV-05</code><span class="invariant-title">Incumbent value on issuance</span></summary>
+					<details class="invariant-entry" id="i-incumbent-value">
+						<summary><code>I-INCUMBENT-VALUE</code><span class="invariant-title">Incumbent value on issuance</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Minting units against a funded book with positive pre-mint units <code>openingUnits &gt; 0</code> and positive net scaled cash <code>openingNetCash &gt; 0</code> weakly increases the incumbent net cash per unit. For a deposit <code>depositCash</code> in raw cash units and settlement scale <code>settlementScale = 10⁹</code>, the helper returns <code>purchasedUnits = ⌊depositCash × settlementScale × openingUnits / openingNetCash⌋</code>. These are the purchased units before conversion into outcome shares and credited claim units. The exact rounding residual satisfies <code>0 ≤ depositCash × settlementScale × openingUnits − purchasedUnits × openingNetCash &lt; openingNetCash</code>. First issuance into an empty book uses <code>purchasedUnits = depositCash × settlementScale</code>; there are no incumbent holders, and the strict residual bound does not apply.</div>
@@ -1550,8 +1544,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-06">
-						<summary><code>INV-06</code><span class="invariant-title">Immediate unit redemption</span></summary>
+					<details class="invariant-entry" id="i-unit-redemption">
+						<summary><code>I-UNIT-REDEMPTION</code><span class="invariant-title">Immediate unit redemption</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Immediately redeeming exactly the new units from a successful funded-book mint returns either <code>depositCash</code> or <code>depositCash − 1</code> raw units, where <code>depositCash</code> is the deposited raw cash, holding fee remainder and book composition otherwise fixed. This bound applies to the two unit-conversion functions. A full user transaction can also pay fees or acquire other rights.</div>
@@ -1573,8 +1567,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-07">
-						<summary><code>INV-07</code><span class="invariant-title">Remaining backing after redemption</span></summary>
+					<details class="invariant-entry" id="i-backing-floor">
+						<summary><code>I-BACKING-FLOOR</code><span class="invariant-title">Remaining backing after redemption</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">A partial redemption can only increase or preserve net backing per unit for the remaining book. For pre-redemption units <code>openingUnits</code>, burned units <code>burnedUnits &lt; openingUnits</code>, and settlement scale <code>settlementScale = 10⁹</code>, the amount paid is rounded down and the scaled rounding residue is strictly below <code>openingUnits × settlementScale</code> in the cross-multiplied comparison. The last burn returns all remaining raw cash.</div>
@@ -1596,11 +1590,11 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-66">
-						<summary><code>INV-66</code><span class="invariant-title">Question attoshare value on issuance and redemption</span></summary>
+					<details class="invariant-entry" id="i-share-rounding">
+						<summary><code>I-SHARE-ROUNDING</code><span class="invariant-title">Question attoshare value on issuance and redemption</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
-							<div class="invariant-property">A mint or partial redemption raises a question’s claim units per attoshare by less than one claim unit, in favour of the holders who stay. A mint of <code>s</code> attoshares into a question with existing supply <code>T &gt; 0</code> attoshares and question claim units <code>Q</code> credits <code>⌈s × Q / T⌉</code> claim units, never more than the purchased units (<code>purchasedUnits</code> in INV-05), so units per attoshare rise by less than <code>1 / (T + s)</code>. A mint into a question with no outcome supply credits all purchased units. The purchased value above the credited units joins the carried fee remainder (<code>feeRemainders</code>), whose whole raw units move to fee escrow, instead of going to the question’s holders.</div>
+							<div class="invariant-property">A mint or partial redemption raises a question’s claim units per attoshare by less than one claim unit, in favour of the holders who stay. A mint of <code>s</code> attoshares into a question with existing supply <code>T &gt; 0</code> attoshares and question claim units <code>Q</code> credits <code>⌈s × Q / T⌉</code> claim units, never more than the purchased units (<code>purchasedUnits</code> in I-INCUMBENT-VALUE), so units per attoshare rise by less than <code>1 / (T + s)</code>. A mint into a question with no outcome supply credits all purchased units. The purchased value above the credited units joins the carried fee remainder (<code>feeRemainders</code>), whose whole raw units move to fee escrow, instead of going to the question’s holders.</div>
 							<p>Without this bound, the sole holder of a question could ratchet one attoshare’s value by buying just under two attoshares’ worth, receiving one, and redeeming one. A large attoshare value blocks smaller purchases, takes the paid-for but unminted fraction of an attoshare from later buyers, and, because fee principal grows with minted attoshares, leaves the question little fee principal relative to its cash.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1620,13 +1614,13 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-67">
-						<summary><code>INV-67</code><span class="invariant-title">No profit from complete-set round trips</span></summary>
+					<details class="invariant-entry" id="i-set-round-trip">
+						<summary><code>I-SET-ROUND-TRIP</code><span class="invariant-title">No profit from complete-set round trips</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Any sequence of complete-set mints and redemptions by one actor on one settlement book, starting when the actor holds no attoshares on that book, returns at most the raw collateral the actor deposited during the sequence, provided nothing else happens in between: no other actor’s operation, no fee accrual and no fork (which seals the book). After each step, the actor’s withdrawn collateral plus the redemption value of the attoshares it still holds is at most its deposits since the sequence began. This holds whether the actor holds a question alone or beside other holders, and when it redeems the last units of a book.</div>
 							<p>A sequence that begins with existing holdings is outside this property: redeeming them can pay collateral deposited before the sequence began.</p>
-							<p>Every rounding in the actor’s own mints and redemptions favours the book. A mint into a question with existing supply rounds minted attoshares down and charges the credited claim units rounded up (<a href="#inv-66"><code>INV-66</code></a>); a mint into a question with no supply mints attoshares one-for-one and rounds its purchased units down (<a href="#inv-05"><code>INV-05</code></a>). A partial redemption rounds burned units down (<a href="#inv-66"><code>INV-66</code></a>) and paid collateral down (<a href="#inv-07"><code>INV-07</code></a>). On a cash-funded book, whole raw units of rounding dust move to fee escrow and the sub-unit carry stays with the book. Only a final redemption that empties the book takes that carry, and within such a sequence the carry is residue of the actor’s own deposits. Mints require a cash-funded book, and the actor’s own mints and redemptions keep it funded, so runoff, where redemption dust stays with the remaining units, cannot begin within the sequence. The excluded events can each leave a rounding residue with every remaining unit, the actor’s included: another actor’s mint or redemption (<a href="#inv-05"><code>INV-05</code></a>, <a href="#inv-07"><code>INV-07</code></a>, <a href="#inv-66"><code>INV-66</code></a>), and a fee checkpoint inside the actor’s own operation, which removes other holders’ fees rounded down. Each such residue is on the order of one scaled cash unit, a billionth of a raw unit. A fork moves holdings to a child book funded at its own rounded requirement. A full purchase transaction also pays the purchase fee, which only lowers the actor’s return.</p>
+							<p>Every rounding in the actor’s own mints and redemptions favours the book. A mint into a question with existing supply rounds minted attoshares down and charges the credited claim units rounded up (<a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>); a mint into a question with no supply mints attoshares one-for-one and rounds its purchased units down (<a href="#i-incumbent-value"><code>I-INCUMBENT-VALUE</code></a>). A partial redemption rounds burned units down (<a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>) and paid collateral down (<a href="#i-backing-floor"><code>I-BACKING-FLOOR</code></a>). On a cash-funded book, whole raw units of rounding dust move to fee escrow and the sub-unit carry stays with the book. Only a final redemption that empties the book takes that carry, and within such a sequence the carry is residue of the actor’s own deposits. Mints require a cash-funded book, and the actor’s own mints and redemptions keep it funded, so runoff, where redemption dust stays with the remaining units, cannot begin within the sequence. The excluded events can each leave a rounding residue with every remaining unit, the actor’s included: another actor’s mint or redemption (<a href="#i-incumbent-value"><code>I-INCUMBENT-VALUE</code></a>, <a href="#i-backing-floor"><code>I-BACKING-FLOOR</code></a>, <a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>), and a fee checkpoint inside the actor’s own operation, which removes other holders’ fees rounded down. Each such residue is on the order of one scaled cash unit, a billionth of a raw unit. A fork moves holdings to a child book funded at its own rounded requirement. A full purchase transaction also pays the purchase fee, which only lowers the actor’s return.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1645,8 +1639,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-08">
-						<summary><code>INV-08</code><span class="invariant-title">Checkpoint frequency</span></summary>
+					<details class="invariant-entry" id="i-vesting-split">
+						<summary><code>I-VESTING-SPLIT</code><span class="invariant-title">Checkpoint frequency</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">With a fixed set of funded capital fee streams and fixed eligibility, subdividing a time interval into checkpoints gives exactly the same cumulative vested amount. Fractional accrual survives intermediate checkpoints. At the last stream expiry all funded amounts have vested.</div>
@@ -1668,8 +1662,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-46">
-						<summary><code>INV-46</code><span class="invariant-title">Funding target through runoff</span></summary>
+					<details class="invariant-entry" id="i-runoff-target">
+						<summary><code>I-RUNOFF-TARGET</code><span class="invariant-title">Funding target through runoff</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Forking an underfunded settlement book with live units preserves its funding target. Repeated partial or zero funding cannot lower the amount required for those same liabilities. A book with unchanged units is still in runoff at one raw unit below the target and is funded at equality.</div>
@@ -1691,8 +1685,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-50">
-						<summary><code>INV-50</code><span class="invariant-title">Purchase fee</span></summary>
+					<details class="invariant-entry" id="i-purchase-fee">
+						<summary><code>I-PURCHASE-FEE</code><span class="invariant-title">Purchase fee</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">The purchase fee basis is the smaller of the cash the purchase adds and its principal. The fee is the annual holding charge on that basis for the purchase-fee period, rounded up to a whole raw unit, subject to the configured minimum. Under unchanged configuration a temporary increase in idle healthy underwriting capacity cannot discount it. The entire fee pulled from the buyer into the capital ledger vests linearly over that period. When the minimum does not increase the rounded fee, this purchase’s vested contribution at each second through expiry is less than the exact holding accrual on the same basis plus one raw unit. This bound applies before the shared schedule combines contributions and releases whole units.</div>
@@ -1716,8 +1710,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-59">
-						<summary><code>INV-59</code><span class="invariant-title">Deferred fee cash</span></summary>
+					<details class="invariant-entry" id="i-deferred-fees">
+						<summary><code>I-DEFERRED-FEES</code><span class="invariant-title">Deferred fee cash</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Only a universe’s canonical capital ledger can collect the earned fees settlement owes that universe. Before each positive collateral payout, the ledger collects the entire outstanding amount, even if it already holds enough cash. A zero payout triggers no collection. Collecting fees cannot consume another universe’s owed fees or any settlement claim cash. Deferred capital cash has an owner or a fixed burn destination. Flushing a pending burn pays only the burn address. If delivery reverts, the pending amount remains claimable and can be flushed after delivery resumes.</div>
@@ -1746,8 +1740,8 @@
 			<section id="fork-choices-and-recovery">
 				<h2>Fork choices and recovery</h2>
 				<div class="invariant-list">
-					<details class="invariant-entry" id="inv-11">
-						<summary><code>INV-11</code><span class="invariant-title">Cash follows chosen commitment</span></summary>
+					<details class="invariant-entry" id="i-branch-cash">
+						<summary><code>I-BRANCH-CASH</code><span class="invariant-title">Cash follows chosen commitment</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">At a frozen source with cash <code>C</code> and commitment <code>K&gt;0</code>, a branch with chosen commitment <code>k</code> receives <code>⌊C × k / K⌋</code> before child funding adjustments. Grouping or reordering owners who make the same choices cannot change that amount.</div>
@@ -1769,8 +1763,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-12">
-						<summary><code>INV-12</code><span class="invariant-title">Rounding across fully chosen branches</span></summary>
+					<details class="invariant-entry" id="i-branch-rounding">
+						<summary><code>I-BRANCH-ROUNDING</code><span class="invariant-title">Rounding across fully chosen branches</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">If all source commitment chooses among <code>b&gt;0</code> nonempty branches, unassigned cash from rounding is between zero and <code>b−1</code> raw units. If any commitment remains unchosen, this bound no longer applies to the entire neutral cash balance.</div>
@@ -1792,8 +1786,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-13">
-						<summary><code>INV-13</code><span class="invariant-title">Partial recovery across questions</span></summary>
+					<details class="invariant-entry" id="i-partial-recovery">
+						<summary><code>I-PARTIAL-RECOVERY</code><span class="invariant-title">Partial recovery across questions</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">For eligible recovery questions at a fixed source snapshot, neutral cash <code>N</code>, total units <code>U&gt;0</code>, question units <code>uᵢ</code>, supply <code>sᵢ&gt;0</code> and cumulative recovered shares <code>xᵢ</code>, total cash paid from zero recovered shares equals <code>⌊N × Σ ⌊uᵢ × xᵢ / sᵢ⌋ / U⌋</code>. Splitting or reordering claims that end at the same vector leaves total payout unchanged. Individual claimants may receive different rounding units.</div>
@@ -1815,8 +1809,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-14">
-						<summary><code>INV-14</code><span class="invariant-title">Transferable recovery rights</span></summary>
+					<details class="invariant-entry" id="i-recovery-rights">
+						<summary><code>I-RECOVERY-RIGHTS</code><span class="invariant-title">Transferable recovery rights</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">In an eligible source, a holder’s recovery rights for each outcome equal source shares less previously detached rights, plus independently received credits. Forwarding credits spends them first. Consuming <code>x</code> complete sets reduces each of the three rights by exactly <code>x</code> and leaves child shares unchanged.</div>
@@ -1838,8 +1832,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-15">
-						<summary><code>INV-15</code><span class="invariant-title">Branch clock conversion</span></summary>
+					<details class="invariant-entry" id="i-branch-clock">
+						<summary><code>I-BRANCH-CLOCK</code><span class="invariant-title">Branch clock conversion</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Logical and native time conversions are mutual inverses on the running segment at or after the anchors, within the timestamp domain. All native times in a preparation plateau map to the same logical instant. A claim involving elapsed reporting time must use the correct clock.</div>
@@ -1861,8 +1855,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-16">
-						<summary><code>INV-16</code><span class="invariant-title">First inherited fixing</span></summary>
+					<details class="invariant-entry" id="i-first-fixing">
+						<summary><code>I-FIRST-FIXING</code><span class="invariant-title">First inherited fixing</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">The first ancestor that fixes a question determines the inherited outcome on that branch. A later fork on the same question cannot overwrite it. A fixed Invalid outcome remains distinguishable from absence. Siblings can have distinct fixed outcomes.</div>
@@ -1884,8 +1878,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-17">
-						<summary><code>INV-17</code><span class="invariant-title">One resolution fee</span></summary>
+					<details class="invariant-entry" id="i-resolution-fee">
+						<summary><code>I-RESOLUTION-FEE</code><span class="invariant-title">One resolution fee</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">A question pays one resolution fee when reporting first schedules it with a positive fee while its book is funded: the configured resolution-fee period of the annual fee on its principal, capped by its budget above the backing floor. Later schedules, ties and forks never charge it again, and a descendant inherits that it was charged. A schedule that requests no fee leaves the question uncharged. A book in runoff neither debits collateral nor marks the question charged, so the first positive schedule after the book is funded again charges it. The charge’s scaled value is added to the book’s carried fee remainder (<code>feeRemainders</code>). The whole raw units of that sum move to fee escrow and vest over the resolution-fee period whatever the resolution time, and the holding-fee stream keeps them in reserve. The sub-unit leftover stays in the remainder, which records no question or fee kind, and is not part of this question’s vested resolution fee.</div>
@@ -1908,8 +1902,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-49">
-						<summary><code>INV-49</code><span class="invariant-title">Fork admission shortfall</span></summary>
+					<details class="invariant-entry" id="i-fork-shortfall">
+						<summary><code>I-FORK-SHORTFALL</code><span class="invariant-title">Fork admission shortfall</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Funding a reporting-triggered fork with question escrow <code>e&gt;0</code> and current threshold <code>T</code> pulls <code>max(0,T−e)</code> from the payer. This top-up issues no separate winning claim. The triggering question’s post-admission balance is <code>max(e,T)−⌊T/forkBurnDivisor⌋</code>. Unrelated question balances receive no admission debit.</div>
@@ -1931,8 +1925,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-63">
-						<summary><code>INV-63</code><span class="invariant-title">Unclaimed auction bids block fork choice</span></summary>
+					<details class="invariant-entry" id="i-claim-before-fork">
+						<summary><code>I-CLAIM-BEFORE-FORK</code><span class="invariant-title">Unclaimed auction bids block fork choice</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">An owner’s fork choice cannot be exported while the owner has any unclaimed repair-auction bid, winning or losing. Each submitted bid adds one to its bidder’s unclaimed count. The first claim of a bid removes one and, for a winning bid, credits its filled lots to the recorded bidder’s position at that moment; repeated claims change nothing. Export requires the owner’s count to be zero, settles the owner’s released REP and accrued fees into the account, and then exports the position the owner holds at that moment. That position can differ from the credited lots, because ordinary position changes such as a takeover may move commitment between the claim and the export.</div>
@@ -1961,8 +1955,8 @@
 			<section id="auction-clearing-and-ownership">
 				<h2>Auction clearing and ownership</h2>
 				<div class="invariant-list">
-					<details class="invariant-entry" id="inv-18">
-						<summary><code>INV-18</code><span class="invariant-title">Longest fundable prefix</span></summary>
+					<details class="invariant-entry" id="i-funded-prefix">
+						<summary><code>I-FUNDED-PREFIX</code><span class="invariant-title">Longest fundable prefix</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Sort eligible lots by bid minimum, then submission ID. For inventory <code>I</code>, grid-aligned closing floor <code>F</code> and the minimum <code>pⱼ</code> on the jth lot, a prefix of length <code>j</code> is fundable exactly when <code>j × max(F,pⱼ) ≤ I</code> and it fits the raise limit. The result is the longest such prefix. Raising the floor alone cannot increase the fill.</div>
@@ -1984,8 +1978,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-19">
-						<summary><code>INV-19</code><span class="invariant-title">Gross and net proceeds</span></summary>
+					<details class="invariant-entry" id="i-net-proceeds">
+						<summary><code>I-NET-PROCEEDS</code><span class="invariant-title">Gross and net proceeds</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">The auction’s gross cash equals filled lots times lot size. Cash delivered to the fork coordinator equals the lesser of gross cash and the original shortfall. The difference goes to the burn address. Gross cash, delivered cash and burn must reconcile even with a one-unit shortfall.</div>
@@ -2007,8 +2001,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-20">
-						<summary><code>INV-20</code><span class="invariant-title">Closing observation</span></summary>
+					<details class="invariant-entry" id="i-closing-quote">
+						<summary><code>I-CLOSING-QUOTE</code><span class="invariant-title">Closing observation</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Closing eligibility uses the close instant. A native fork of the child, before or after that instant, does not cancel the sale: bidding and preparation price reports continue to the fixed close, and winning lots join the child's own fork, whose choice window starts at branch activation. A final-day observation can qualify even if its short ordinary price window has expired by the time finalization runs.</div>
@@ -2030,8 +2024,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-21">
-						<summary><code>INV-21</code><span class="invariant-title">Winner cursor</span></summary>
+					<details class="invariant-entry" id="i-winner-cursor">
+						<summary><code>I-WINNER-CURSOR</code><span class="invariant-title">Winner cursor</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">From a frozen auction book, repeatedly requesting the next unclaimed winning bid visits each remaining winner exactly once in price and time priority. A winning claim between cursor calls removes that bid from future results. Bid settlement alone preserves cursor eligibility. Bid IDs themselves need not increase.</div>
@@ -2053,8 +2047,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-22">
-						<summary><code>INV-22</code><span class="invariant-title">Equal fee shares of claimed lots</span></summary>
+					<details class="invariant-entry" id="i-fees-per-lot">
+						<summary><code>I-FEES-PER-LOT</code><span class="invariant-title">Equal fee shares of claimed lots</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">The per-lot accumulator and remainder start at zero. Before removing a winning bid’s lots, divide any positive new fees in attoETH times 10<sup>18</sup> plus the carried remainder by the unclaimed lot count. Add the integer quotient to the accumulator and carry the new remainder. Without new fees, both values stay unchanged. The bid receives exactly its filled lots times the accumulator divided by 10<sup>18</sup>, rounded down, and no later cohort fees. Paid, unallocated and still accruing fees sum to all cohort earnings. After the last claim, the unallocated dust stays in the capital ledger, owned by no account. It equals the final remainder divided by 10<sup>18</sup> in attoETH plus less than one attoETH of rounding per winning bid. The remainder contributes less than one attoETH if the cohort started with fewer than 10<sup>18</sup> lots.</div>
@@ -2078,8 +2072,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-51">
-						<summary><code>INV-51</code><span class="invariant-title">Auction tree height and claimed lots</span></summary>
+					<details class="invariant-entry" id="i-bid-tree">
+						<summary><code>I-BID-TREE</code><span class="invariant-title">Auction tree height and claimed lots</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Every auction bid tree node has stored height <code>1 + max(leftHeight,rightHeight)</code>, children differing by at most one level, and subtree lots equal to left lots plus its own plus right lots. After finalization, its claimed winning lots equal the filled lots of the claimed bids in its subtree. Its traversal is ordered by minimum REP and then bid ID. The height of a valid tree of at most <code>2⁹⁶−1</code> bid IDs is at most 137, with a leaf at height one.</div>
@@ -2101,8 +2095,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-54">
-						<summary><code>INV-54</code><span class="invariant-title">Exact early refund eligibility</span></summary>
+					<details class="invariant-entry" id="i-early-refund">
+						<summary><code>I-EARLY-REFUND</code><span class="invariant-title">Exact early refund eligibility</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">For an existing unsettled bid in an open auction, immediate early-refund eligibility is equivalent to receiving zero lots if bidding stopped now and the auction closed at its original maximum raise with floor zero. Once this most favorable close cannot include the bid, extensions of bidding, a higher floor, or a smaller raise limit cannot restore it.</div>
@@ -2124,13 +2118,13 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-61">
-						<summary><code>INV-61</code><span class="invariant-title">Order of bid claims</span></summary>
+					<details class="invariant-entry" id="i-claim-order">
+						<summary><code>I-CLAIM-ORDER</code><span class="invariant-title">Order of bid claims</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">
-								If a fixed collateral fee award goes to the aggregate auction position before any further winning bid is claimed, the amount each winning bid receives is exactly independent of the order in which bids are claimed, and equals the preview taken before that bid is claimed. Each is its lots times the per-lot accumulator, rounded down (see <a href="#inv-22"><code>INV-22</code></a
-								>), so the amounts paid across all bids fall short of the full award by the dust stated in <a href="#inv-22"><code>INV-22</code></a
+								If a fixed collateral fee award goes to the aggregate auction position before any further winning bid is claimed, the amount each winning bid receives is exactly independent of the order in which bids are claimed, and equals the preview taken before that bid is claimed. Each is its lots times the per-lot accumulator, rounded down (see <a href="#i-fees-per-lot"><code>I-FEES-PER-LOT</code></a
+								>), so the amounts paid across all bids fall short of the full award by the dust stated in <a href="#i-fees-per-lot"><code>I-FEES-PER-LOT</code></a
 								>, which stays unallocated in the ledger. Later fee accrual changes the set of eligible owners and begins a new comparison.
 							</div>
 							<dl class="invariant-metadata">
@@ -2157,8 +2151,8 @@
 			<section id="reporting-and-price-observations">
 				<h2>Reporting and price observations</h2>
 				<div class="invariant-list">
-					<details class="invariant-entry" id="inv-23">
-						<summary><code>INV-23</code><span class="invariant-title">Median and provisional outcome</span></summary>
+					<details class="invariant-entry" id="i-median-outcome">
+						<summary><code>I-MEDIAN-OUTCOME</code><span class="invariant-title">Median and provisional outcome</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">For three ordinary outcome balances, reaching the non-decision threshold is equivalent to the median reaching it. At current cost at or below the median, the provisional result is None. Above the median a strict leader wins, a top tie remains None, and an empty game at positive cost gives Invalid.</div>
@@ -2180,8 +2174,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-24">
-						<summary><code>INV-24</code><span class="invariant-title">Last open curve second</span></summary>
+					<details class="invariant-entry" id="i-curve-close">
+						<summary><code>I-CURVE-CLOSE</code><span class="invariant-title">Last open curve second</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">On an ordinary increasing attrition curve with an interior median, the last open second <code>t</code> satisfies <code>cost(t) ≤ median &lt; cost(t+1)</code>. Changing the leader’s excess while preserving the median and all curve parameters cannot move that boundary. Fixed outcomes and endpoint cases have separate rules.</div>
@@ -2203,8 +2197,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-25">
-						<summary><code>INV-25</code><span class="invariant-title">Partitioned ordinary payouts</span></summary>
+					<details class="invariant-entry" id="i-payout-split">
+						<summary><code>I-PAYOUT-SPLIT</code><span class="invariant-title">Partitioned ordinary payouts</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">For ordinary winning deposits, both REP paid and REP burned are differences on fixed cumulative curves. Partitioning a winning interval at the reward-window edge or a haircut rounding boundary preserves both totals exactly.</div>
@@ -2226,8 +2220,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-27">
-						<summary><code>INV-27</code><span class="invariant-title">Outward price bounds</span></summary>
+					<details class="invariant-entry" id="i-price-bounds">
+						<summary><code>I-PRICE-BOUNDS</code><span class="invariant-title">Outward price bounds</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">With raw uint256 price <code>p</code>, percentage precision <code>D = 10,000,000</code> and uncertainty <code>0 ≤ e &lt; D</code>, the liquidation bound is <code>⌊pD/(D+e)⌋</code>. The conservative bound is <code>⌈pD/(D−e)⌉</code> when <code>p ≤ ⌊M(D−e)/D⌋</code>, where <code>M = 2²⁵⁶−1</code>; larger prices revert with <code>Conservative oracle price exceeds uint256</code>. These domain expressions use mathematical integers. Both helpers reject <code>e ≥ D</code>. Increasing only uncertainty weakly widens the interval while both conservative bounds remain representable. At zero uncertainty both equal <code>p</code>, including <code>M</code>.</div>
@@ -2250,8 +2244,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-28">
-						<summary><code>INV-28</code><span class="invariant-title">Canonical observation updates</span></summary>
+					<details class="invariant-entry" id="i-price-updates">
+						<summary><code>I-PRICE-UPDATES</code><span class="invariant-title">Canonical observation updates</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Canonical price, accepted epoch, observation timestamp and both funded exposure limits update together on a strictly newer accepted observation. An equal-time accepted report may authorize its sponsor’s operations but cannot overwrite that tuple or extend expiry. With different prices at the same timestamp, the first accepted observation matters.</div>
@@ -2273,8 +2267,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-29">
-						<summary><code>INV-29</code><span class="invariant-title">Deferred report recovery</span></summary>
+					<details class="invariant-entry" id="i-report-recovery">
+						<summary><code>I-REPORT-RECOVERY</code><span class="invariant-title">Deferred report recovery</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Recovery of a deferred report uses its original settlement time. Running recovery later cannot buy another validity window. An upstream settlement and a terminal local result are distinct states. Once terminal, the report cannot run the local batch a second time.</div>
@@ -2296,8 +2290,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-30">
-						<summary><code>INV-30</code><span class="invariant-title">Growth-proof withdrawal floor</span></summary>
+					<details class="invariant-entry" id="i-growth-floor">
+						<summary><code>I-GROWTH-FLOOR</code><span class="invariant-title">Growth-proof withdrawal floor</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">A secondary accepted growth proof can constrain the sponsoring owner’s withdrawals during that accepted epoch. The owner’s minimum price reflects the higher applicable price. A later accepted epoch invalidates the earlier overlay.</div>
@@ -2319,8 +2313,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-31">
-						<summary><code>INV-31</code><span class="invariant-title">Sponsor operation order</span></summary>
+					<details class="invariant-entry" id="i-sponsor-order">
+						<summary><code>I-SPONSOR-ORDER</code><span class="invariant-title">Sponsor operation order</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Ordinary failure of one budgeted sponsor operation leaves later eligible operations executable in declared order and under the sponsor’s identity. The caller who settles a report cannot gain the sponsor’s owner rights.</div>
@@ -2342,12 +2336,12 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-48">
-						<summary><code>INV-48</code><span class="invariant-title">Two-asset report funding</span></summary>
+					<details class="invariant-entry" id="i-report-funding">
+						<summary><code>I-REPORT-FUNDING</code><span class="invariant-title">Two-asset report funding</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">
-								Let <code>collateralMinimum</code> be the price feed’s collateral-side minimum, <code>repMinimum</code> its REP-side minimum, <code>proposedPrice</code> the proposed price, <code>uncertainty</code> the configured target price error, <code>pricePrecision=10¹⁸</code>, and <code>uncertaintyPrecision=10⁷</code>. A quote succeeds only when <code>proposedPrice&gt;0</code>, the rounded liquidation price <code>⌊proposedPrice × uncertaintyPrecision / (uncertaintyPrecision + uncertainty)⌋</code> from <a href="#inv-27"><code>INV-27</code></a> is nonzero, and the REP-side bound <code>⌈repMinimum × pricePrecision / proposedPrice⌉</code> fits in <code>uint256</code>; otherwise the quote reverts. For a successful quote, the minimum report collateral <code>reportCollateral</code> is the smallest integer with both <code>reportCollateral ≥ collateralMinimum</code> and <code>reportCollateral × proposedPrice ≥ repMinimum × pricePrecision</code>. At fixed exposures, raising only <code>proposedPrice</code> cannot increase <code>reportCollateral</code>. The actual initial REP transfer rounds up separately.
+								Let <code>collateralMinimum</code> be the price feed’s collateral-side minimum, <code>repMinimum</code> its REP-side minimum, <code>proposedPrice</code> the proposed price, <code>uncertainty</code> the configured target price error, <code>pricePrecision=10¹⁸</code>, and <code>uncertaintyPrecision=10⁷</code>. A quote succeeds only when <code>proposedPrice&gt;0</code>, the rounded liquidation price <code>⌊proposedPrice × uncertaintyPrecision / (uncertaintyPrecision + uncertainty)⌋</code> from <a href="#i-price-bounds"><code>I-PRICE-BOUNDS</code></a> is nonzero, and the REP-side bound <code>⌈repMinimum × pricePrecision / proposedPrice⌉</code> fits in <code>uint256</code>; otherwise the quote reverts. For a successful quote, the minimum report collateral <code>reportCollateral</code> is the smallest integer with both <code>reportCollateral ≥ collateralMinimum</code> and <code>reportCollateral × proposedPrice ≥ repMinimum × pricePrecision</code>. At fixed exposures, raising only <code>proposedPrice</code> cannot increase <code>reportCollateral</code>. The actual initial REP transfer rounds up separately.
 							</div>
 							<dl class="invariant-metadata">
 								<div>
@@ -2367,8 +2361,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-58">
-						<summary><code>INV-58</code><span class="invariant-title">Escrow delivery rights</span></summary>
+					<details class="invariant-entry" id="i-escrow-delivery">
+						<summary><code>I-ESCROW-DELIVERY</code><span class="invariant-title">Escrow delivery rights</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Anyone may deliver a released report token to its sponsor. Only the sponsor may redirect the delivery. When one report token cannot be delivered, independently withdrawing the other preserves both its recipient restriction and the unwithdrawn claim.</div>
@@ -2395,8 +2389,8 @@
 			<section id="rep-history-and-deployment">
 				<h2>REP, history and deployment</h2>
 				<div class="invariant-list">
-					<details class="invariant-entry" id="inv-39">
-						<summary><code>INV-39</code><span class="invariant-title">Unused child mint capacity</span></summary>
+					<details class="invariant-entry" id="i-mint-capacity">
+						<summary><code>I-MINT-CAPACITY</code><span class="invariant-title">Unused child mint capacity</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">For an initialized child REP token, current theoretical supply less current circulating supply equals initial theoretical supply less <em>all successful mints since initialization</em>. A child burn lowers both current supplies equally and never restores minting headroom. A transfer changes neither.</div>
@@ -2418,8 +2412,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-40">
-						<summary><code>INV-40</code><span class="invariant-title">Threshold steps</span></summary>
+					<details class="invariant-entry" id="i-threshold-steps">
+						<summary><code>I-THRESHOLD-STEPS</code><span class="invariant-title">Threshold steps</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">For positive theoretical supply <code>S</code> and fork divisor <code>D</code>, the fork and non-decision thresholds are <code>⌈S/D⌉</code> and <code>⌈S/(2D)⌉</code>. For either divisor <code>d ∈ {D,2D}</code>, the least supply reduction that lowers the corresponding threshold is <code>1 + ((S−1) mod d)</code>. One less reduction leaves it unchanged.</div>
@@ -2441,8 +2435,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-41">
-						<summary><code>INV-41</code><span class="invariant-title">Adjacent historical checkpoints</span></summary>
+					<details class="invariant-entry" id="i-history-lookup">
+						<summary><code>I-HISTORY-LOOKUP</code><span class="invariant-title">Adjacent historical checkpoints</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">On a common ordered timestamp history, the persistent map’s floor identifies the greatest timestamp at or below a probe, and the frozen history’s ceiling identifies the least at or above it. At an exact key they select the same recorded item. Outside the applicable range the corresponding lookup returns its absence sentinel.</div>
@@ -2464,8 +2458,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-42">
-						<summary><code>INV-42</code><span class="invariant-title">Order of maturity updates</span></summary>
+					<details class="invariant-entry" id="i-maturity-order">
+						<summary><code>I-MATURITY-ORDER</code><span class="invariant-title">Order of maturity updates</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Maturity index updates at positive uint48 timestamps are additive modulo 2²⁵⁶, independently for units and correction. Timestamp zero means unscheduled: any update at zero, including nonzero deltas, preserves the exact root and all point, inclusive-prefix, and total queries. Reordering identical deltas gives the same point and inclusive-prefix answers. An update followed by its additive inverse restores those answers, and old roots remain queryable. Root IDs may differ for positive-key updates.</div>
@@ -2488,8 +2482,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-44">
-						<summary><code>INV-44</code><span class="invariant-title">Deployment mask</span></summary>
+					<details class="invariant-entry" id="i-deployment-mask">
+						<summary><code>I-DEPLOYMENT-MASK</code><span class="invariant-title">Deployment mask</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Deployment-mask bit <code>i</code> equals runtime-code presence at the configured address in slot <code>i</code> at read time. Duplicate addresses have equal bits, unused high bits are zero, and bit 255 is valid. It says nothing about the identity of that runtime.</div>
@@ -2511,8 +2505,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-45">
-						<summary><code>INV-45</code><span class="invariant-title">Scalar label uniqueness</span></summary>
+					<details class="invariant-entry" id="i-scalar-labels">
+						<summary><code>I-SCALAR-LABELS</code><span class="invariant-title">Scalar label uniqueness</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Within one scalar question, valid ticks have unique display labels even when successive ticks round to the same numerical display value. The underlying displayed numerical value is nondecreasing and both endpoints are exact. Compare numerical values separately from the disambiguating tick text.</div>
@@ -2534,8 +2528,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-52">
-						<summary><code>INV-52</code><span class="invariant-title">Frozen history allocation</span></summary>
+					<details class="invariant-entry" id="i-history-nodes">
+						<summary><code>I-HISTORY-NODES</code><span class="invariant-title">Frozen history allocation</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Each accepted frozen-history append allocates exactly one new node. It may join the two leading equal-sized trees. Every prior head remains independently queryable, so branching history does not require copying earlier checkpoints.</div>
@@ -2557,8 +2551,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-53">
-						<summary><code>INV-53</code><span class="invariant-title">Canonical event replay</span></summary>
+					<details class="invariant-entry" id="i-event-replay">
+						<summary><code>I-EVENT-REPLAY</code><span class="invariant-title">Canonical event replay</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">Replaying the canonical log history reconstructs the corresponding published state for each deployment. Contract-local report, bid and game IDs require the emitter as part of their identity. Removing an orphaned branch and replaying the canonical replacement must yield the same result as replaying that canonical history from scratch.</div>
@@ -2580,8 +2574,8 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="inv-57">
-						<summary><code>INV-57</code><span class="invariant-title">Authorization namespaces</span></summary>
+					<details class="invariant-entry" id="i-nonce-scope">
+						<summary><code>I-NONCE-SCOPE</code><span class="invariant-title">Authorization namespaces</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
 							<div class="invariant-property">The ERC-3009 authorization key is local to the token and authorizer. Transfer, receive and cancellation consume that key. Its consumption leaves the ERC-2612 permit counter unchanged. Two holders may independently use the same bytes32 ID. The permit deadline is inclusive and both ends of the authorization time window are exclusive.</div>
@@ -2628,7 +2622,7 @@
 					</dd>
 					<dt>Fork accounting</dt>
 					<dd>
-						The threshold burn, initiator credit and common child supply snapshot reconcile using the rounding rules in UNI-03 and UNI-08. A positive theoretical supply produces a positive threshold. <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts"><code>zoltar.test.ts</code></a
+						The threshold burn, initiator credit and common child supply snapshot reconcile using the rounding rules in <a href="#i-fork-burn">I-FORK-BURN</a> and <a href="#i-supply-snapshot">I-SUPPLY-SNAPSHOT</a>. A positive theoretical supply produces a positive threshold. <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts"><code>zoltar.test.ts</code></a
 						>.
 					</dd>
 					<dt>Child identity</dt>

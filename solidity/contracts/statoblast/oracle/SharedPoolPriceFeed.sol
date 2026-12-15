@@ -461,7 +461,7 @@ contract SharedPoolPriceFeed {
 	/// their original sponsor operations and cannot be killed by callback starvation
 	/// or by a third party settling them in a high-base-fee block. These guarantees assume
 	/// well-behaved collateral: transfers must not invoke external callbacks or recipient
-	/// hooks. Hook-invoking collateral is unsupported (security model A21).
+	/// hooks. Hook-invoking collateral is unsupported (security model A-EXACT-TRANSFERS).
 	function recoverReport(uint256 reportId) public {
 		ReportCandidate memory candidate = reports[reportId];
 		require(candidate.sponsor != address(0) && candidate.outcome == REPORT_PENDING, 'No report to recover');

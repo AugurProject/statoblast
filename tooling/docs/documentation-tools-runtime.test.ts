@@ -241,10 +241,10 @@ test('invariant filters mark page-outline links whose sections they hide', async
 })
 
 test('invariant fragment navigation clears sticky explorer controls', async () => {
-	const cleanup = await loadDocument('docs/reference/invariants.html', 'http://localhost/docs/reference/invariants.html#pool-accounting')
+	const cleanup = await loadDocument('docs/reference/invariants.html', 'http://localhost/docs/reference/invariants.html#i-pool-custody')
 	try {
 		const explorer = document.querySelector<HTMLElement>('#invariant-explorer')
-		const target = document.querySelector<HTMLDetailsElement>('#pool-accounting')
+		const target = document.querySelector<HTMLDetailsElement>('#i-pool-custody')
 		if (explorer === null || target === null) throw new Error('Invariant fragment fixture is incomplete')
 		const scrollBy = installStickyExplorerLayout(explorer, target)
 
@@ -262,18 +262,18 @@ test('invariant index links reveal a filtered-out entry clear of the sticky expl
 	const cleanup = await loadDocument('docs/reference/invariants.html', 'http://localhost/docs/reference/invariants.html')
 	try {
 		const explorer = document.querySelector<HTMLElement>('#invariant-explorer')
-		const target = document.querySelector<HTMLDetailsElement>('#escalation')
+		const target = document.querySelector<HTMLDetailsElement>('#i-reporter-claims')
 		const keyword = document.querySelector<HTMLInputElement>('[data-invariant-filter]')
 		if (explorer === null || target === null || keyword === null) throw new Error('Invariant index navigation fixture is incomplete')
 		const scrollBy = installStickyExplorerLayout(explorer, target)
 
 		await runGeneratedRuntime('invariantExplorer')
-		keyword.value = 'UNI-01'
+		keyword.value = 'I-ONE-FORK'
 		keyword.dispatchEvent(new Event('input'))
 		expect(target.hidden).toBeTrue()
 		keyword.blur()
 
-		window.location.hash = '#escalation'
+		window.location.hash = '#i-reporter-claims'
 		window.dispatchEvent(new Event('hashchange'))
 
 		expect(target.hidden).toBeFalse()

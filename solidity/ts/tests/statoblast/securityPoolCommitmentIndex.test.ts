@@ -994,7 +994,7 @@ describe('Statoblast: exact shared commitment and retirement index', () => {
 			}
 		}
 	})
-	test('INV-01 inverse price overflows above the last representable boundary', async () => {
+	test('I-HEALTHY-PRICE inverse price overflows above the last representable boundary', async () => {
 		const maxWord = (1n << 256n) - 1n
 		const scale = 10n ** 18n
 		const lastQuotient = maxWord / scale
