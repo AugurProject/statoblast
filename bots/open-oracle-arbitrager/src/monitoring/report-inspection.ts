@@ -7,7 +7,7 @@ import { decimalSignedEth } from '#state/operator-state'
 import type { EvaluatedOpportunitySnapshot } from '#state/opportunity-snapshot'
 import { formatTokenAmount } from '#monitoring/market-monitor'
 import type { MarketConsensusObservation } from '@zoltar/bot-shared/monitoring/market-consensus'
-import { projectedLifecycleGasReserveAttoWeth } from '#core/safety-controls'
+import { independentSettlementMismatch, projectedLifecycleGasReserveAttoWeth } from '#core/safety-controls'
 import { calculateNextAmount1, deriveTokenToSwap, executableDexPriceRepPerEth, executorFunding, hedgeReferenceToken1, hedgeWethLimitAttoEth, isSelfReport, meetsProfitThreshold, spotTwapDeviationWithinLimit, type ArbitrageQuote } from '#core/strategy'
 import { allowlistedCollateral, unlistedCollateralReason } from '#core/collateral-valuation'
 import { resolveCollateralValuation } from '#monitoring/collateral-valuation'
@@ -20,7 +20,10 @@ import { STANDARD_UNISWAP_FEES } from '#core/uniswap-v4'
 
 const FEES = STANDARD_UNISWAP_FEES
 
-export type ReportInspectionConfiguration = EvaluationConfiguration & Pick<Configuration, 'collateralTokens' | 'execute' | 'maxSpotTwapTicks' | 'twapSeconds' | 'minimumProfitAttoWeth' | 'minimumProfitBps' | 'minimumRemainingBlocks' | 'minimumRemainingSeconds' | 'openOracle'>
+export type ReportInspectionConfiguration = EvaluationConfiguration & { operatorSettings?: { runtime: { allowIndependentSettlement?: boolean } } } & Pick<
+		Configuration,
+		'collateralTokens' | 'execute' | 'maxSpotTwapTicks' | 'twapSeconds' | 'minimumProfitAttoWeth' | 'minimumProfitBps' | 'minimumRemainingBlocks' | 'minimumRemainingSeconds' | 'openOracle'
+	>
 
 export async function inspectReport(
 	client: BatchReader,
@@ -92,6 +95,8 @@ export async function inspectReport(
 	const tokenPools = pools.filter(pool => pool.token.toLowerCase() === game.token2.toLowerCase() && pool.quoteToken.toLowerCase() === game.token1.toLowerCase())
 	if (tokenPools.length === 0) return skipped(wethCollateral ? `No configured pool can price ${tokenMetadata.symbol}` : `No configured pool can price ${tokenMetadata.symbol} against ${collateral.symbol}`)
 	if (config.execute && !executionTokenIsAllowed) return skipped('Report token was observed permissionlessly and is not in the execution allowlist')
+	const settlementMismatch = independentSettlementMismatch(game.callbackGasLimit, config.operatorSettings?.runtime.allowIndependentSettlement)
+	if (config.execute && settlementMismatch !== undefined) return skipped(settlementMismatch)
 	const disputableAt = game.reportTimestamp + game.disputeDelay
 	if (currentTime < disputableAt) return skipped(`Dispute delay has not elapsed; disputable in ${(disputableAt - currentTime).toString()} ${windowUnit}`)
 	const minimumRemaining = timeType ? config.minimumRemainingSeconds : config.minimumRemainingBlocks

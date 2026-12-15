@@ -932,6 +932,7 @@ test('#1915 waits for independent settlement of a sponsored callback before sign
 		const amount = 10n ** 18n
 		const position = openPositionFixture({ account: account.address, lockedToken: '2.5', reportAmount1: amount.toString(), reportAmount2: (2n * amount).toString(), reportDisputeIndex: '0' })
 		let settledAt = 0
+		const overdue: boolean[] = []
 		const reader = () =>
 			createPublicClient({
 				chain: mainnet,
@@ -979,18 +980,24 @@ test('#1915 waits for independent settlement of a sponsored callback before sign
 					throw new Error('Unexpected journal change')
 				},
 				() => {},
+				() => false,
+				waiting => overdue.push(waiting),
 			)
+		expect(await run(109n)).toBe('waiting')
 		expect(await run(110n)).toBe('waiting')
+		expect(await run(500n)).toBe('waiting')
+		expect(overdue).toEqual([false, true, true])
 		expect(signatures).toHaveLength(0)
-		settledAt = 111
-		await expect(run(111n)).rejects.toThrow('Stop before broadcasting')
+		settledAt = 501
+		await expect(run(501n)).rejects.toThrow('Stop before broadcasting')
+		expect(overdue).toEqual([false, true, true, false])
 		const [transaction] = signatures
 		if (!transaction) throw new Error('Expected withdrawal')
 		expect(transaction.gas).toBe(1_090_000n)
 		const call = decodeFunctionData({ abi: openOracleArbitrageExecutorAbi, data: transaction.data })
 		expect(call.functionName).toBe('settleAndWithdraw')
 		expect(call.args?.[0]).toMatchObject({ amount1: amount, amount2: (5n * amount) / 2n })
-		expect(call.args?.[1]).toMatchObject({ settlementTimestamp: 111n })
+		expect(call.args?.[1]).toMatchObject({ settlementTimestamp: 501n })
 	} finally {
 		await rm(directory, { recursive: true, force: true })
 	}

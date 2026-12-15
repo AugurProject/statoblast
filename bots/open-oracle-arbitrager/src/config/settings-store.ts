@@ -21,6 +21,7 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 type RuntimeSettings = {
+	allowIndependentSettlement?: boolean
 	execute: boolean
 	historyFile: string
 	logLookbackBlocks: bigint
@@ -237,8 +238,10 @@ export function parseStoredCentralizedMarkets(value: unknown, rep: Address, netw
 
 function validateRuntimeSettings(value: unknown): RuntimeSettings {
 	const runtime = requiredRecord(value, 'Runtime settings')
-	const keys = ['execute', 'historyFile', 'once', 'positionFile', 'priceHistoryFile', 'ui', 'uiHost', 'uiPort', ...RUNTIME_LIMIT_KEYS]
-	if (Object.keys(runtime).some(key => !keys.includes(key)) || keys.filter(key => key !== 'maxPriceImpactBps').some(key => !(key in runtime))) throw new Error('Runtime settings require exactly the supported runtime fields')
+	const keys = ['allowIndependentSettlement', 'execute', 'historyFile', 'once', 'positionFile', 'priceHistoryFile', 'ui', 'uiHost', 'uiPort', ...RUNTIME_LIMIT_KEYS]
+	if (Object.keys(runtime).some(key => !keys.includes(key)) || keys.filter(key => key !== 'maxPriceImpactBps' && key !== 'allowIndependentSettlement').some(key => !(key in runtime))) throw new Error('Runtime settings require exactly the supported runtime fields')
+	const consent = runtime['allowIndependentSettlement']
+	if (consent !== undefined && typeof consent !== 'boolean') throw new Error('Runtime allowIndependentSettlement must be a boolean')
 	if (typeof runtime['execute'] !== 'boolean' || typeof runtime['once'] !== 'boolean' || typeof runtime['ui'] !== 'boolean') throw new Error('Runtime execute, once, and ui settings must be booleans')
 	if (runtime['uiHost'] !== '127.0.0.1' && runtime['uiHost'] !== '0.0.0.0') throw new Error('Runtime uiHost must be 127.0.0.1 or 0.0.0.0')
 	const limits = parseRuntimeLimits(runtime)
@@ -250,6 +253,7 @@ function validateRuntimeSettings(value: unknown): RuntimeSettings {
 	if (new Set(persistentPaths).size !== persistentPaths.length) throw new Error(durableJournalPathsMustBeDistinct)
 	return {
 		...limits,
+		...(consent === undefined ? {} : { allowIndependentSettlement: consent }),
 		execute: runtime['execute'],
 		historyFile,
 		once: runtime['once'],
@@ -324,6 +328,7 @@ export function serializeOperatorSettings(settings: PersistedOperatorSettings, r
 		privateKey: redactPrivateKey && settings.privateKey !== undefined ? PRESERVE_PRIVATE_KEY : settings.privateKey,
 		runtime: {
 			...serializeRuntimeLimits(settings.runtime),
+			...(settings.runtime.allowIndependentSettlement === undefined ? {} : { allowIndependentSettlement: settings.runtime.allowIndependentSettlement }),
 			execute: settings.runtime.execute,
 			historyFile: settings.runtime.historyFile,
 			once: settings.runtime.once,

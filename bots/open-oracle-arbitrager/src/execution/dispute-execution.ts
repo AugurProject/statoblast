@@ -2,7 +2,7 @@ import type { Configuration } from '#config/configuration'
 import { openOracleArbitrageExecutorAbi } from '#contracts/abi'
 import type { Pool, ReadClient, WriteClient } from '#core/operator-types'
 import { expectedWithdrawalToken2, hasTrackedReportPosition, hedgedProfitBeforeGasToken1 } from '#core/position-accounting'
-import { lifecycleProfitReserveAttoWeth, plannedGasPriceAttoEth, positionRiskLimitMismatch, projectedLifecycleGasReserveAttoWeth } from '#core/safety-controls'
+import { independentSettlementMismatch, lifecycleProfitReserveAttoWeth, plannedGasPriceAttoEth, positionRiskLimitMismatch, projectedLifecycleGasReserveAttoWeth } from '#core/safety-controls'
 import {
 	calculateFee,
 	chargesFees,
@@ -101,6 +101,8 @@ export async function executeDispute(
 	if (router === undefined) throw new Error('Execution requires an authenticated Uniswap router')
 	if (hedgePool === zeroAddress) throw new Error('Execution requires a discovered or configured Uniswap pool')
 	const game = report.game
+	const settlementMismatch = independentSettlementMismatch(game.callbackGasLimit, config.operatorSettings.runtime.allowIndependentSettlement)
+	if (settlementMismatch !== undefined) throw new Error(settlementMismatch)
 	if (hasTrackedReportPosition(positions, account.address, report.helper.reportId)) throw new Error('Report already has a tracked position; recover it before another entry')
 	const wethCollateral = game.token1.toLowerCase() === config.network.weth.toLowerCase()
 	if (!wethCollateral && collateralMetadata === undefined) throw new Error('Non-WETH collateral execution requires collateral token metadata')

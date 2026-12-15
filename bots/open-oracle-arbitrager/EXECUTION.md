@@ -173,7 +173,7 @@ Maximum allowances avoid missing an opportunity after a finite allowance is cons
 
 OpenOracle rejects changing one nonzero internal allowance directly to another nonzero value. Set it to zero first when rotating or reducing an existing allowance. The bot checks both ERC-20 and both internal allowances through its configured read quorum before signing an entry, and checks the internal allowances again before lifecycle submission.
 
-For callback limits up to 4 million gas, the daily gas projection includes the entire callback limit plus 900,000 gas for settlement and withdrawals. Above that limit, the bot waits for another account to settle, then reserves 1,090,000 gas for the padded withdrawal alone. In both cases the configured lifecycle floor applies and the entry estimate is added separately. This is not a wallet balance guarantee; keep additional ETH for approvals, adverse base-fee movement, and recovery work. Capital can remain locked through later dispute rounds.
+For callback limits up to 4 million gas, the daily gas projection includes the entire callback limit plus 900,000 gas for settlement and withdrawals. Above that limit, new disputes require `runtime.allowIndependentSettlement: true` and the bot waits for another account to settle, then reserves 1,090,000 gas for the padded withdrawal alone. In both cases the configured lifecycle floor applies and the entry estimate is added separately. This is not a wallet balance guarantee; keep additional ETH for approvals, adverse base-fee movement, and recovery work. Capital can remain locked through later dispute rounds.
 
 “Modeled net profit” is the direction-specific hedge P&L before gas minus:
 

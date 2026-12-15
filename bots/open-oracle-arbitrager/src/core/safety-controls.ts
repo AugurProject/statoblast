@@ -36,6 +36,11 @@ export function requiresIndependentSettlement(callbackGasLimit: bigint) {
 	return callbackGasLimit > 4_000_000n
 }
 
+export function independentSettlementMismatch(callbackGasLimit: bigint, consent: boolean | undefined) {
+	if (requiresIndependentSettlement(callbackGasLimit) && consent !== true) return 'This report requires another settler. Arrange settlement before enabling runtime.allowIndependentSettlement.'
+	return undefined
+}
+
 export function projectedLifecycleGasReserveAttoWeth(parameters: { callbackGasLimit: bigint; configuredReserveAttoWeth: bigint; gasPrice: bigint; submissionMode: 'private' | 'public' }) {
 	return lifecycleProfitReserveAttoWeth(parameters.callbackGasLimit, parameters.gasPrice, 0n, parameters.configuredReserveAttoWeth)
 }

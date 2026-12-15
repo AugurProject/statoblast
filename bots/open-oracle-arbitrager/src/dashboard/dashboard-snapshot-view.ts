@@ -168,6 +168,9 @@ export function createSnapshotView({ state, elements, controls, applyInitialFrag
 		controls.updateNetworkTargetStatus()
 		renderSignerStatus(snapshot)
 		renderLaunchNotice(snapshot)
+		const overdue = snapshot.overdueSettlementReports ?? []
+		elements.settlementNotice.hidden = overdue.length === 0
+		setText('settlement-notice-copy', overdue.length === 0 ? '' : `Have another account settle ${overdue.length === 1 ? 'report' : 'reports'} ${overdue.join(', ')}. Until then, capital and position slots remain locked.`)
 		renderOperatorNotice(snapshot)
 		renderExecutorRecovery(snapshot.executorDeploymentRecovery)
 		renderPanels(snapshot)

@@ -48,6 +48,7 @@ export async function processPositionLifecycle(
 	persistPosition: (position: PositionRecord) => Promise<void>,
 	track: TrackTransaction,
 	isPaused: () => boolean = () => false,
+	onSettlementStatus?: (overdue: boolean) => void,
 ) {
 	const account = wallet.account
 	const executor = config.executor
@@ -135,10 +136,12 @@ export async function processPositionLifecycle(
 	}
 	const currentReporter = reportStatus === 'current'
 	const currentTime = (game.flags & OPEN_ORACLE_FLAG_TIME_TYPE) === 0n ? blockNumber : storedSnapshot.blockTimestamp
-	const settlementEligible = currentTime >= game.reportTimestamp + game.settlementTime && !requiresIndependentSettlement(game.callbackGasLimit)
-	if (currentReporter && game.settlementTimestamp === 0n && !settlementEligible) {
-		return 'waiting' as const
-	}
+	const unsettled = currentReporter && game.settlementTimestamp === 0n
+	const due = currentTime >= game.reportTimestamp + game.settlementTime
+	const external = requiresIndependentSettlement(game.callbackGasLimit)
+	// Publish the confirmed status before withdrawal, which can fail independently of settlement.
+	onSettlementStatus?.(unsettled && due && external)
+	if (unsettled && (!due || external)) return 'waiting' as const
 	const tokenDecimals = tokenDecimalsFromSnapshot(balancesBefore, activePosition.reportId)
 	const expectedToken1 = parsePositionCollateralAmount(activePosition, activePosition.lockedWeth)
 	const expectedToken = parseUnits(activePosition.lockedToken, tokenDecimals)

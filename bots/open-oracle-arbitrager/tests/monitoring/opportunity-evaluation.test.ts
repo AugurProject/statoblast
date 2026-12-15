@@ -707,8 +707,8 @@ describe('#1274: reports collateralized in an allowlisted non-WETH token', () =>
 
 const fundedWallet = { account: privateKeyToAccount(`0x${'22'.repeat(32)}`) }
 const fundedBalances = { attoWeth: 10n ** 24n, ethAttoEth: 10n ** 18n, repAttoRep: 10n ** 24n, tokens: new Map([[rep.toLowerCase(), 10n ** 24n]]) }
-function inspectFunded(client: ReturnType<typeof independentClient>['client'], game: typeof report.game, pools: Pool[], gasPrice = 1n) {
-	const settings = { ...config, v2Router: pair, execute: true, minimumProfitAttoWeth: 0n, minimumProfitBps: 0n, minimumRemainingBlocks: 1n, minimumRemainingSeconds: 1n, openOracle: oracle }
+function inspectFunded(client: ReturnType<typeof independentClient>['client'], game: typeof report.game, pools: Pool[], gasPrice = 1n, allowIndependentSettlement = false) {
+	const settings = { ...config, operatorSettings: { runtime: { allowIndependentSettlement } }, v2Router: pair, execute: true, minimumProfitAttoWeth: 0n, minimumProfitBps: 0n, minimumRemainingBlocks: 1n, minimumRemainingSeconds: 1n, openOracle: oracle }
 	return inspectReport(client, fundedWallet, settings, { ...report, game }, pools, 100n, marketBlock.hash, 101n, gasPrice, fundedBalances, { decimals: 18, symbol: 'REP' }, true, true, false, [{ ...game, coordinator: reporter, openOracle: oracle }], () => {})
 }
 
@@ -742,12 +742,19 @@ for (const venue of ['uniswap-v2', 'uniswap-v4'] as const) {
 	})
 }
 
+test('live disputes require explicit consent above the self-settlement limit', async () => {
+	const reader = independentClient('uniswap-v3')
+	const game = { ...report.game, callbackGasLimit: 4_000_001n }
+	expect(await inspectFunded(reader.client, game, [pool])).toMatchObject({ candidate: undefined, opportunity: { decision: 'skipped', reason: expect.stringContaining('allowIndependentSettlement') } })
+	expect((await inspectFunded(reader.client, { ...game, callbackGasLimit: 4_000_000n }, [pool]))?.candidate).toBeDefined()
+})
+
 test.each([4_000_000n, 10_000_000n])('#1915: only self-settled callbacks affect gross gas and reward credit at %s gas', async callbackGasLimit => {
 	const reader = independentClient('uniswap-v3')
 	const gasPrice = 6n * 10n ** 9n
 	const game = { ...report.game, callbackGasLimit, settlerRewardAttoEth: 0n }
-	const unpaid = (await inspectFunded(reader.client, game, [pool], gasPrice))?.candidate
-	const paid = (await inspectFunded(reader.client, { ...game, settlerRewardAttoEth: 10n ** 18n }, [pool], gasPrice))?.candidate
+	const unpaid = (await inspectFunded(reader.client, game, [pool], gasPrice, true))?.candidate
+	const paid = (await inspectFunded(reader.client, { ...game, settlerRewardAttoEth: 10n ** 18n }, [pool], gasPrice, true))?.candidate
 	if (!paid || !unpaid) throw new Error('Expected profitable hedges')
 	const external = callbackGasLimit > 4_000_000n
 	expect(paid.projectedGasCostAttoWeth).toBe(1_200_000n * gasPrice + (external ? riskLimits.lifecycleGasReserveAttoWeth : 4_900_000n * gasPrice))

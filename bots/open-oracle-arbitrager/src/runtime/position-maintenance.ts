@@ -85,10 +85,29 @@ export async function maintainPositions(runtime: OperatorRuntime, context: Opera
 			if (outcome.finish) return outcome.result
 		}
 	}
-	for (const position of runtime.positions.filter(candidate => candidate.status !== 'replaced' && positionConsumesRisk(candidate.status))) {
+	const active = runtime.positions.filter(candidate => candidate.status !== 'replaced' && positionConsumesRisk(candidate.status))
+	// Retain the last confirmed warning if a reader fails before the next status is known.
+	const overdue = new Set(active.map(position => position.reportId).filter(id => state.overdueSettlementReports?.includes(id)))
+	state.overdueSettlementReports = [...overdue]
+	for (const position of active) {
 		try {
 			if (shutdown?.isRequested()) break
-			const result = await processPositionLifecycle(runtime.client, runtime.readClients, wallet, config, position, blockNumber, context.persistPosition, context.trackTransaction, () => state.paused || shutdown?.isRequested() === true)
+			const result = await processPositionLifecycle(
+				runtime.client,
+				runtime.readClients,
+				wallet,
+				config,
+				position,
+				blockNumber,
+				context.persistPosition,
+				context.trackTransaction,
+				() => state.paused || shutdown?.isRequested() === true,
+				awaitingSettlement => {
+					if (awaitingSettlement) overdue.add(position.reportId)
+					else overdue.delete(position.reportId)
+					state.overdueSettlementReports = [...overdue]
+				},
+			)
 			if (result === 'processed' || result === 'progressed') {
 				lifecycleProcessed = true
 				recordLifecycleProgress(state, result, position)

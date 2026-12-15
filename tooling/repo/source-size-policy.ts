@@ -39,7 +39,7 @@ export const testSourceSizeAllowances = new Map<string, SourceSizeAllowance>([
 		['bots/chaos/tests/monitoring/discovery.test.ts', 1573],
 		['bots/chaos/tests/runtime/dashboard-controller.test.ts', 1655],
 		['bots/liquidator/tests/dashboard/dashboard-refresh.test.ts', 2022],
-		['bots/open-oracle-arbitrager/tests/dashboard/dashboard-refresh.test.ts', 1566],
+		['bots/open-oracle-arbitrager/tests/dashboard/dashboard-refresh.test.ts', 1551],
 		['shared/core/ts/evm/ethereum.test.ts', 3118],
 		['ui/coreShared/ts/tests/app/useOnchainState.integration.test.tsx', 2160],
 		['ui/openoracle/ts/tests/features/open-oracle/openOracleRouteSection.test.tsx', 1877],
