@@ -47,6 +47,7 @@ contract OpenOracleArbitrageExecutor {
 		uint24 poolFee;
 		uint128 newAmount1;
 		uint128 newAmount2;
+		bool partialSell;
 		uint256 hedgeWethLimitAttoEth;
 		uint256 swapDeadline;
 		bytes32 expectedParentBlockHash;
@@ -122,11 +123,7 @@ contract OpenOracleArbitrageExecutor {
 	) external {
 		require(!entered, 'OpenOracle arbitrage executor reentrancy');
 		require(openOracle.code.length > 0, 'OpenOracle address must contain contract code');
-		require(
-			game.token1 != address(0) && game.token2 != address(0),
-			'OpenOracle arbitrage executor requires ERC20 tokens'
-		);
-		require(game.token1 != game.token2, 'OpenOracle arbitrage executor tokens must differ');
+		_validateTokens(game.token1, game.token2);
 		entered = true;
 
 		(uint256 contribution1, uint256 contribution2) = _contributions(game, newAmount1, newAmount2);
@@ -177,7 +174,8 @@ contract OpenOracleArbitrageExecutor {
 	/// @notice Atomically hedges the OpenOracle replacement exposure and funds the dispute.
 	/// @dev `hedgeWethLimitAttoEth` is the minimum WETH output when selling token2 and the maximum WETH
 	///      input when buying token2. The caller remains the OpenOracle reporter and owns all
-	///      immediate and eventual OpenOracle balances.
+	///      immediate and eventual OpenOracle balances. With `partialSell`, sell only the replacement
+	///      stake and leave the excess token2 credited to the reporter in OpenOracle.
 	function hedgeAndDispute(
 		HedgeRequest calldata request,
 		IOpenOracleDispute.OracleGame calldata game,
@@ -188,11 +186,7 @@ contract OpenOracleArbitrageExecutor {
 		assertParentBlock(timing.blockNumber, request.expectedParentBlockHash);
 		require(request.openOracle.code.length > 0, 'OpenOracle address must contain contract code');
 		require(request.router.code.length > 0, 'Uniswap router address must contain contract code');
-		require(
-			game.token1 != address(0) && game.token2 != address(0),
-			'OpenOracle arbitrage executor requires ERC20 tokens'
-		);
-		require(game.token1 != game.token2, 'OpenOracle arbitrage executor tokens must differ');
+		_validateTokens(game.token1, game.token2);
 		require(block.timestamp <= request.swapDeadline, 'OpenOracle arbitrage hedge deadline expired');
 		entered = true;
 
@@ -261,11 +255,7 @@ contract OpenOracleArbitrageExecutor {
 		require(!entered, 'OpenOracle arbitrage executor reentrancy');
 		assertParentBlock(request.parentBlockNumber, request.expectedParentBlockHash);
 		require(request.openOracle.code.length > 0, 'OpenOracle address must contain contract code');
-		require(
-			game.token1 != address(0) && game.token2 != address(0),
-			'OpenOracle arbitrage executor requires ERC20 tokens'
-		);
-		require(game.token1 != game.token2, 'OpenOracle arbitrage executor tokens must differ');
+		_validateTokens(game.token1, game.token2);
 		require(request.amount1 != 0 && request.amount2 != 0, 'OpenOracle lifecycle amounts must be positive');
 		entered = true;
 
@@ -377,6 +367,11 @@ contract OpenOracleArbitrageExecutor {
 		);
 	}
 
+	function _validateTokens(address token1, address token2) private pure {
+		require(token1 != address(0) && token2 != address(0), 'OpenOracle arbitrage executor requires ERC20 tokens');
+		require(token1 != token2, 'OpenOracle arbitrage executor tokens must differ');
+	}
+
 	function _executeHedge(
 		HedgeRequest calldata request,
 		IOpenOracleDispute.OracleGame calldata game,
@@ -386,9 +381,13 @@ contract OpenOracleArbitrageExecutor {
 		result.boughtToken2 =
 			uint256(request.newAmount2) * game.currentAmount1 >
 			uint256(game.currentAmount2) * request.newAmount1;
-		if (result.boughtToken2) {
-			return _executeBuyHedge(request, game, balances, result);
+		if (request.partialSell) {
+			require(
+				!result.boughtToken2 && request.newAmount2 > 0 && request.newAmount2 < game.currentAmount2,
+				'Partial sale requires a token2 surplus'
+			);
 		}
+		if (result.boughtToken2) return _executeBuyHedge(request, game, balances, result);
 		return _executeSellHedge(request, game, balances, result);
 	}
 
@@ -465,7 +464,7 @@ contract OpenOracleArbitrageExecutor {
 	) private returns (HedgeResult memory) {
 		IERC20 token1 = IERC20(game.token1);
 		IERC20 token2 = IERC20(game.token2);
-		result.hedgeAmountToken2 = game.currentAmount2;
+		result.hedgeAmountToken2 = request.partialSell ? request.newAmount2 : game.currentAmount2;
 		_pullExact(token1, result.contribution1, balances.executorToken1);
 		_pullExact(token2, result.contribution2 + result.hedgeAmountToken2, balances.executorToken2);
 		if (request.venue == VENUE_UNISWAP_V4) {

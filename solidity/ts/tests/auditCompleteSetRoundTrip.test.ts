@@ -8,7 +8,7 @@ import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 import { createBookWithFees, forkChildFromSeededRoot, largestSingleShareCash, seedRootWithFeeDust } from './statoblast/settlementBookFees'
 
-// INV-67: an actor's own complete-set mints and redemptions on one book never return more raw collateral than
+// I-SET-ROUND-TRIP: an actor's own complete-set mints and redemptions on one book never return more raw collateral than
 // it deposited. Every sequence below runs only the actor's operations after setup, at one fixed book clock (no fee
 // accrues) and with no fork seal. Other holders stay static, so any value the actor ends with can only come from
 // its own deposits.
@@ -32,7 +32,7 @@ const makeRandom = (seed: number) => {
 	}
 }
 
-describe('Statoblast: complete-set round trips never return more than deposited (INV-67)', () => {
+describe('Statoblast: complete-set round trips never return more than deposited (I-SET-ROUND-TRIP)', () => {
 	const node = useIsolatedAnvilNode()
 	let client: WriteClient
 	let address: Address

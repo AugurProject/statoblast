@@ -235,7 +235,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect(await position(1n)).toMatchObject({ rep: REP, commitment: LOT })
 		await expect(caller.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeOverRepairAuctionBid', args: [2n, LOT, 0n, 0n, bounds] })).rejects.toThrow('Receiver collateral insufficient')
 		expect((await owner(second.account.address)).positionId).toBe(0n)
-		// INV-63: the claim credited both winning lots to the bidder, but fork export
+		// I-CLAIM-BEFORE-FORK: the claim credited both winning lots to the bidder, but fork export
 		// carries each owner's position as held after settlement, not the credited lots.
 		const forkTime = (await caller.getBlock()).timestamp
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [forkTime] }))

@@ -69,8 +69,9 @@ export const formatShareOutcomeOption = (outcomeLabel: string, amount: string) =
 export const formatMigratingShares = (amount: string, outcomeLabel: string) => `Migrating ${amount} ${outcomeLabel} shares`
 export const shareMigrationIrreversible = 'Migration cannot be undone.'
 export const formatMigrateSharesReviewTitle = (outcomeLabel: string) => `Migrate ${outcomeLabel} shares`
-export const formatOutcomeShares = (outcomeLabel: string) => `${outcomeLabel} shares`
-export const formatMigrateSharesReviewDescription = (outcomeLabel: string) => `Creates your whole ${outcomeLabel} balance in each selected child universe and keeps the source balance locked. ${shareMigrationIrreversible}`
+export const formatOutcomeShares = (outcomeLabel: string, singular = false) => `${outcomeLabel} ${singular ? 'share' : 'shares'}`
+export const formatMigrateSharesReviewDescription = (outcomeLabel: string, amount: string | undefined) =>
+	`${amount === undefined ? '' : `Source balance is ${amount}. `}Each selected child receives your source ${outcomeLabel} balance minus the shares already migrated to that child. A fully migrated child receives nothing more. Your full source ${outcomeLabel} balance will be locked against transfers. ${shareMigrationIrreversible}`
 export const mintAmountRequired = 'Enter a mint amount.'
 export const redeemAmountRequired = 'Enter a redeem amount.'
 export const redeemCollateralLoading = 'Loading collateral details…'

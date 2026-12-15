@@ -141,7 +141,7 @@ test('settlement one-less/one-more bounds and oracle price brackets', async () =
 	}
 })
 
-test('INV-04 carry boundary and out-of-domain scaled overflow retain their specified outcomes', async () => {
+test('I-MIN-CASH carry boundary and out-of-domain scaled overflow retain their specified outcomes', async () => {
 	const quote = (units: bigint, remainder: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'requiredCash', args: [units, 1n, 1n, remainder] })
 	expect(await quote(unitScale, 0n)).toBe(1n)
 	expect(await quote(unitScale, 1n)).toBe(2n)
@@ -150,7 +150,7 @@ test('INV-04 carry boundary and out-of-domain scaled overflow retain their speci
 	await expect(quote(maxWord, 1n)).rejects.toThrow(/overflow|0x11/i)
 })
 
-test('INV-04 production allocation envelope fits with maximum fee carry and remains least-integer', async () => {
+test('I-MIN-CASH production allocation envelope fits with maximum fee carry and remains least-integer', async () => {
 	const limit = 1n << 128n
 	const maximumAllocation = (limit - 1n) * unitScale
 	// Funded-parent snapshots can have a large numerator and a small denominator.
@@ -190,7 +190,7 @@ test('oracle conservative bounds reject exactly unrepresentable prices', async (
 	}
 })
 
-test('INV-04 carry can change the minimum raw cash or overflow the scaled intermediate', async () => {
+test('I-MIN-CASH carry can change the minimum raw cash or overflow the scaled intermediate', async () => {
 	const quote = (units: bigint, remainder: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'requiredCash', args: [units, 1n, 1n, remainder] })
 	expect(await quote(unitScale, 0n)).toBe(1n)
 	expect(await quote(unitScale, 1n)).toBe(2n)

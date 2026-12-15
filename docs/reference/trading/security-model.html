@@ -30,14 +30,15 @@
 			</section>
 			<section id="assumptions">
 				<h2>Assumptions</h2>
+				<p>These claims cover the matching Statoblast release and its configured <code>SecurityPoolFactory</code>, question ledger, <code>ShareToken</code>, <a href="../glossary.html#question-forker">question forker</a> and universe state. Pair registration authenticates the ledger within that factory.</p>
 				<ul>
-					<li>The configured Statoblast <code>SecurityPoolFactory</code>, question ledger, <code>ShareToken</code>, <a href="../glossary.html#question-forker">question forker</a>, question data, and universe state are canonical and behave as implemented in the matching core release. Pair registration authenticates the ledger within that factory. Verify the intended network and Yes or No genesis deployment under <a href="../security-model.html#assumption-a23">A23</a>.</li>
-					<li>Wallets and RPC endpoints accurately report account, chain, balances, approvals, and receipts, as described in <a href="../security-model.html#assumption-a24">A24</a>.</li>
+					<li>All pools rely on <a href="../security-model.html#a-exact-transfers">ERC-20 transfer requirements (A-EXACT-TRANSFERS)</a>. Only router paths that wrap ETH or unwrap WETH rely on conversion at parity.</li>
+					<li>LP permits rely on <a href="../security-model.html#a-cryptography">signature security (A-CRYPTOGRAPHY)</a>.</li>
 				</ul>
 			</section>
 			<section id="known-risks">
 				<h2>Known risks</h2>
-				<p>Before signing, set a limit on what you will pay or accept, choose the latest time the trade is still useful, simulate the transaction and record the block hash. For an <a href="./router.html#approval-free">insured exit</a>, check the minimum collateral (<code>minEthOut</code>).</p>
+				<p>Before signing, set a limit on what you will pay or accept, choose the latest time the trade is still useful, simulate the transaction and record the block hash. For an <a href="./router.html#approval-free">insured exit</a>, check the minimum payout (<code>minEthOut</code>) in raw collateral units. The router pays ETH for WETH collateral and transfers the selected token otherwise.</p>
 				<p>Spot prices are <a href="../../explanation/trading/pricing.html#not-an-oracle">not an oracle</a> and expose users to front-running and sandwiches. A lifecycle transition, fork, resolution, reserve donation, holding-fee refresh, or intervening trade can invalidate a quote; a changed quote can execute within the signed bounds, while a breached minimum reverts the transaction. Initial liquidity determines the starting conditional price and should be initialized atomically. LP tokens cover only Yes/No reserves; separately held Invalid can be lost, transferred, or insufficient. A valid-resolution LP can suffer directional loss, and Yes/No reserves may have no redemption value after an Invalid result.</p>
 				<p>Other risks include recipient rejection of ETH or ERC-1155 transfers, core-contract bugs, and approval misuse. The immutable factory fee is a deployment choice, not a claim of economic optimality.</p>
 			</section>

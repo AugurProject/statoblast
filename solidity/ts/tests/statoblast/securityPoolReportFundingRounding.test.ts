@@ -9,7 +9,7 @@ const fixture = useSecurityPoolFixture()
 const transfer = parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 value)')
 const transferTopic = toEventSelector(transfer)
 
-test.each(['plain', 'operations'] as const)('INV-48 %s request transfers rounded REP for supplied collateral above minimum', async route => {
+test.each(['plain', 'operations'] as const)('I-REPORT-FUNDING %s request transfers rounded REP for supplied collateral above minimum', async route => {
 	await fixture.prepare()
 	const sponsor = fixture.owner()
 	const address = fixture.poolFor(fixture.base.questionId).priceFeed

@@ -2,6 +2,47 @@ import type { ContractReference } from './contract-reference-metadata.mts'
 export const questionForkerContractReference: ContractReference = {
 	compiledAbiFingerprint: '54ce8dde77ebaebc58e81a5d3e2175af549892950fa54abe96cd63e8cb8cab67',
 	name: 'QuestionForker',
+	moduleSections: [
+		{
+			title: 'Branch choices',
+			paragraphs: [
+				'The [fork coordinator](solidity/contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol) handles branch choices. Its `choose(source, outcome, expectedRep, expectedCommitment, deadline)` exports the caller’s pledged position once. Both amounts must match the capital lens’s `ownerState`. Inclusion must be no later than the caller’s deadline and strictly before the [branch-choice cutoff](./glossary.html#branch-choice-cutoff). `getForkChoiceDeadline` returns zero before the source forks or while a child source is inactive.',
+				'Idle principal and past earnings remain in the parent. The exported position retains its retirement request and cohort. The branch receives `⌊sourceCash × chosenCommitment / sourceCommitment⌋`. Extra REP does not increase its cash allocation.',
+			],
+		},
+		{
+			title: 'Branch activation',
+			paragraphs: [
+				'`prepareBranch`, `choose` and `startBranch` can freeze the source and create the child contracts. Anyone may call `prepareSourceMigration` after the freeze to reserve admission backing. Preparation never extends a deadline.',
+				'`startBranch` migrates pledged REP once per branch. Unchosen backing supplies the [repair auction](#repair-auctions). If there are no live claims or the shortfall is below the minimum commitment, branch start burns that inventory instead. `finalizeBranch` can also trigger the start.',
+				'One week after choices close, finalization can install funded winning commitments and activate the branch with assigned cash plus auction proceeds. Missing or stale prices do not prevent activation. A shortfall blocks new minting and ordinary holding fees. Protected final claims retain their source collateral. [Share recovery](./contracts/sharetoken.html#source-recovery) consumes only live rights.',
+			],
+		},
+		{
+			title: 'Repair auctions',
+			paragraphs: [
+				'The coordinator creates one [SecurityPoolRepairAuction](solidity/contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol) per eligible branch. For shortfall S and minimum commitment C, the initial lot size is `⌈S / ⌊S / C⌋⌉` in raw collateral units. Opening can enlarge lots to keep REP rounding below 1% unless a single lot is necessary. `lotAttoEth` and `targetLots` give the final terms.',
+				'Opening requires a fresh funded price, enough inventory for one lot and at least one day before closing. The bidder approves the auction for collateral. `submitBid(lots, minimumAttoRepPerLot, maximumCash, deadline)` caps the payment and time. The bid minimum must cover the opening backing floor and align to the REP grid `M / gcd(M, 10000)`, where M is the security multiplier in basis points.',
+				'The closing quote must have become eligible in the final day and still cover pool exposure and auction REP inventory. Otherwise the sale cancels. A native child fork alone does not cancel it. [I-CLOSING-QUOTE](./invariants.html#i-closing-quote) specifies the price checks.',
+			],
+		},
+		{
+			title: 'Clearing and refunds',
+			paragraphs: [
+				'The auction ranks lower limits first and breaks ties by submission order. For inventory I, closing backing floor f rounded up to the grid and marginal minimum m, the uniform REP price per lot is `q = max(m, f)`. The largest prefix of F lots satisfying `F × q ≤ I` wins, capped by the target. At most one bid fills partially. The coordinator credits sold REP and burns the rest. The auction forwards at most the shortfall and burns excess collateral from lot rounding.',
+				'`bids(bidId)` uses IDs 1 through `bidCount()`. `previewSettlement()` projects the result from current bids and the latest accepted quote until finalization, then returns the recorded outcome. `maximumAdmissibleBidAttoRepPerLot()` returns zero if no new bid can qualify.',
+				'A bid at limit p is permanently excluded if earlier-ranked demand in lots reaches `min(targetLots, ⌊I / p⌋)`. The auction rejects such new bids. For an existing excluded bid, `earlyRefundAttoEth` quotes the full refund. Only the bidder can call `refundBid(bidId, recipient)` to recover unused collateral once, either before finalization for an excluded bid or afterward for unfilled lots.',
+			],
+		},
+		{
+			title: 'Auction claims',
+			paragraphs: [
+				'Branch finalization installs winning backing and commitment in the child capital ledger. Until claimed, winning lots share a protected position that cannot retire or be taken over. `repairAuctionPositions(ledger, bidIds)` on the lens reports those lots separately from each owner’s position.',
+				'Once the child ledger finishes importing positions, anyone may call `claimRepairAuctionBids(bidIds)` on it. A win creates or augments the bidder’s position. A losing bid is marked claimed. Repeat claims are skipped. An early refund returns collateral but leaves the bid unclaimed until a separate claim succeeds. Every bid, including losing bids, must be claimed before its bidder can choose a branch in a later fork.',
+				'`repairAuctionCohort()` reports remaining lots and unallocated fees. Each accrual divides fees among remaining lots at 10¹⁸ precision and carries the remainder forward. A claim pays `⌊filledLots × feesPerLot / 10¹⁸⌋`. Rounding dust remains unallocated. A merge preserves the receiver’s requested retirement reduction.',
+			],
+		},
+	],
 	purpose: 'Executes question forks and lazy child question preparation using shared security pool state.',
 	readAbiFingerprint: 'b0388985e5969ec691cc6174c3f6deb67b8426d52c250afffa733716cd4a2938',
 	readSurface:
@@ -19,7 +60,7 @@ export const questionForkerContractReference: ContractReference = {
 			name: 'zoltar',
 		},
 	],
-	interactionNotes: 'Child question ledgers and their fixed-size reporter snapshots are prepared lazily. See [shared fork accounting](./contract-inventory.html#security-pool-shared-fork-processing) for capital and reporter migration.',
+	interactionNotes: 'Child question ledgers and their fixed-size reporter snapshots are prepared lazily. See [shared fork accounting](#branch-activation) for capital and reporter migration.',
 	securityBoundaryHeading: 'Child-game trust boundary',
 	securityBoundary: 'The forker binds Zoltar immutably at deployment. Security pool paths authenticate the source question through its factory namespace and central books before changing capital or installing claims. Fork preparation executes in the forker itself without delegate dispatch.',
 	sourcePath: 'solidity/contracts/statoblast/questions/QuestionForker.sol',

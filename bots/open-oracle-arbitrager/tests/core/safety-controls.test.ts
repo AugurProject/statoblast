@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { adjustedNetProfitWeth, plannedGasPriceAttoEth, positionConsumesRisk, positionRiskLimitMismatch, projectedLifecycleGasReserveAttoWeth, type RiskLimits } from '#core/safety-controls'
+import { adjustedNetProfitWeth, lifecycleProfitReserveAttoWeth, plannedGasPriceAttoEth, positionConsumesRisk, positionRiskLimitMismatch, projectedLifecycleGasReserveAttoWeth, type RiskLimits } from '#core/safety-controls'
 import { MAX_PRIORITY_FEE_PER_GAS, maximumFeePerGas } from '@zoltar/bot-shared/execution/transaction-submission'
 
 const DEFAULT_RISK_LIMITS: RiskLimits = {
@@ -122,4 +122,28 @@ describe('execution risk controls', () => {
 			expect(plannedGasPriceAttoEth(baseFeePerGas)).toBeGreaterThanOrEqual(maximumFeePerGas(baseFeePerGas, 1n))
 		}
 	})
+})
+
+test('callback rewards cover at most the callback and never reduce the withdrawal or configured reserve', () => {
+	expect(lifecycleProfitReserveAttoWeth(4_000_000n, 2n, 0n, 1n)).toBe(9_800_000n)
+	expect(lifecycleProfitReserveAttoWeth(4_000_000n, 2n, 3_000_000n, 1n)).toBe(6_800_000n)
+	expect(lifecycleProfitReserveAttoWeth(4_000_000n, 2n, 10_000_000n, 1n)).toBe(1_800_000n)
+	expect(lifecycleProfitReserveAttoWeth(4_000_000n, 2n, 10_000_000n, 2_000_000n)).toBe(2_000_000n)
+})
+
+test('#1915: sponsored callbacks reserve a padded withdrawal without relying on the settler reward or increasing the daily limit', () => {
+	const gasPrice = plannedGasPriceAttoEth(2n * 10n ** 9n)
+	const configuredReserveAttoWeth = DEFAULT_RISK_LIMITS.lifecycleGasReserveAttoWeth
+	for (const callbackGasLimit of [4_000_001n, 10_000_000n]) {
+		for (const submissionMode of ['public', 'private'] as const) {
+			const parameters = { callbackGasLimit, configuredReserveAttoWeth, gasPrice, submissionMode }
+			const reserve = projectedLifecycleGasReserveAttoWeth(parameters)
+			expect(reserve).toBe(configuredReserveAttoWeth)
+			expect(projectedLifecycleGasReserveAttoWeth({ ...parameters, configuredReserveAttoWeth: 0n })).toBe(1_090_000n * gasPrice)
+			for (const reward of [0n, 10n ** 18n]) expect(lifecycleProfitReserveAttoWeth(callbackGasLimit, gasPrice, reward, 0n)).toBe(1_090_000n * gasPrice)
+			const exposure = { capitalAtRiskAttoWeth: 10n ** 18n, positions: [], projectedGasCostAttoWeth: 1_200_000n * gasPrice + reserve }
+			expect(positionRiskLimitMismatch(exposure, DEFAULT_RISK_LIMITS)).toBeUndefined()
+			expect(positionRiskLimitMismatch({ ...exposure, archivedDailyGasSpentAttoWeth: DEFAULT_RISK_LIMITS.maxDailyGasSpendAttoWeth - exposure.projectedGasCostAttoWeth + 1n }, DEFAULT_RISK_LIMITS)).toContain('UTC-day gas spend')
+		}
+	}
 })

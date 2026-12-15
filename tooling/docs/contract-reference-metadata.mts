@@ -22,6 +22,7 @@ export type ContractDeclaration = {
 export type ContractReference = {
 	compiledAbiFingerprint: string
 	interactionNotes?: string
+	moduleSections?: { title: string; paragraphs: string[] }[]
 	interactions: Interaction[]
 	name: string
 	purpose: string
@@ -41,6 +42,6 @@ export const contractPagesDirectory = 'docs/reference/contracts'
 export function contractPageOutputPath(contractName: string): string {
 	return `${contractPagesDirectory}/${contractName.toLowerCase()}.html`
 }
-export const expectedProductionSoliditySourceFingerprint = '602521d43b8b85d66df45dd691435e1471abbb4fb69bca4cdd075a0735707f6d'
+export const expectedProductionSoliditySourceFingerprint = 'e1a4a8b9a930e5e3c46fd6e56abe5513ab146e49b6b63056edb135dd2323f599'
 
 export const contractReferences: ContractReference[] = [...coreContractReferences, questionLedgerContractReference, questionForkerContractReference, ...forkEscalationContractReferences, ...oracleMarketContractReferences]

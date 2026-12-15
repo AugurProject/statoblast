@@ -118,7 +118,9 @@ export const tradingPnlHoldings = (item: JsonRecord): string => {
 	const lpPositions = operationRecords(item['lp_token_positions'])
 	const lpSummary = lpPositions.length > 1 ? `LP tokens across ${lpPositions.length} pairs` : lpBalanceSummary(item['lp_tokens'], item['observed_lp_delta'], 'LP tokens')
 	const holdings = `${exactUnit(text(item['invalid_atto_shares']) ?? '0', asset.decimals, 'INVALID')} · ${exactUnit(text(item['yes_atto_shares']) ?? '0', asset.decimals, 'YES')} · ${exactUnit(text(item['no_atto_shares']) ?? '0', asset.decimals, 'NO')} · ${lpSummary}`
-	return item['open'] === true ? `Open · ${holdings}` : 'Closed position'
+	if (item['open'] === true) return `Open · ${holdings}`
+	const residualShares = ['invalid_atto_shares', 'yes_atto_shares', 'no_atto_shares'].some(key => (text(item[key]) ?? '0') !== '0')
+	return residualShares ? `Closed position · ${holdings}` : 'Closed position'
 }
 
 export const tradingPnlPanel = (

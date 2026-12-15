@@ -1,9 +1,32 @@
 import { securityPoolCapitalLensAbi, securityPoolCapitalLedgerAbi, securityPoolCommitmentIndexAbi, zoltarAbi } from '@zoltar/bot-shared/contracts/abi'
-import { decodeFunctionData, parseTransaction, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
+import { RpcError, decodeFunctionData, encodeAbiParameters, parseTransaction, toHex, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
+import { requestTransport } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import { settledQuorumValue } from '@zoltar/bot-shared/monitoring/read-quorum'
 import type { RpcQuorumRequirement } from '@zoltar/bot-shared/monitoring/rpc-quorum-policy'
 import type { ReadClient } from '#monitoring/read-client'
 import type { PendingTransactionIntent } from '#state/operator-state'
+
+const strandedReason = 'Takeover would strand source between prices'
+const strandedData = `0x08c379a0${encodeAbiParameters([{ type: 'string' }], [strandedReason]).slice(2)}`
+
+/** Require a specific ledger rejection at inclusion and successful replay before vesting advanced. */
+async function newlyStranded(client: ReadClient, request: { from: string; to: string; data: string; gas: string }, submissionBlock: bigint, receiptBlock: bigint) {
+	const replay = (block: bigint) => requestTransport<unknown>(client.transport, { method: 'eth_call', params: [request, toHex(block)] })
+	try {
+		await replay(receiptBlock)
+		return false
+	} catch (error) {
+		if (!(error instanceof RpcError) || error.cause !== strandedData) return false
+	}
+	try {
+		// Both ledger entry points return a single ABI-encoded uint96 receiver id.
+		const result = await replay(submissionBlock)
+		return typeof result === 'string' && /^0x0{40}[0-9a-fA-F]{24}$/.test(result)
+	} catch (error) {
+		if (!(error instanceof RpcError)) throw error
+		return false
+	}
+}
 
 /**
  * Explains a reverted takeover by a change after signing that the ledger rejects, so the revert is an
@@ -14,6 +37,7 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 	const signed = parseTransaction(intent.serializedTransaction)
 	if (signed.to === undefined || signed.data === undefined || signed.gas === undefined || receipt.gasUsed >= signed.gas) return undefined
 	const ledger = signed.to
+	const request = { from: intent.sender, to: ledger, data: signed.data, gas: toHex(signed.gas) }
 	const call = decodeFunctionData({ abi: securityPoolCapitalLedgerAbi, data: signed.data })
 	if (call.functionName !== 'takeOverWithBounds' && call.functionName !== 'takeOverRepairAuctionBid') return undefined
 	const [target, , , , bounds] = call.args
@@ -47,11 +71,12 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 							client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'liquidationStarted', args: [positionId], blockNumber: intent.submissionBlock }),
 						])
 			const priorPosition = call.functionName === 'takeOverWithBounds' ? await client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'accountOf', args: [target], blockNumber: intent.submissionBlock }) : undefined
+			const stranded = await newlyStranded(client, request, intent.submissionBlock, blockNumber)
 			const [receiptCheck, submissionCheck] = await Promise.all([client.getBlock({ blockNumber }), client.getBlock({ blockNumber: intent.submissionBlock })])
 			if (receiptCheck.hash !== confirmed.hash || submissionCheck.hash !== submission.hash) throw new Error('Takeover evidence changed during reconciliation')
 			// Price expiry cannot invalidate an existing auction. Universe lifecycle guards still apply.
 			const inactive = importing || frozen || forkTime !== 0n
-			return { endpoint, value: { epoch, oldDemand, demand, position, priorPosition, liquidationStarted, priorLiquidationStarted, inactive, submissionHash: submission.hash } }
+			return { endpoint, value: { stranded, epoch, oldDemand, demand, position, priorPosition, liquidationStarted, priorLiquidationStarted, inactive, submissionHash: submission.hash } }
 		}),
 		quorum,
 	)
@@ -63,6 +88,7 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 	// Only a liquidation that was running when the takeover was signed and ended before it landed is an expiry.
 	if (state.position !== undefined && state.priorLiquidationStarted !== 0n && state.priorLiquidationStarted !== undefined && state.liquidationStarted === 0n) return 'Target position is no longer liquidating'
 	if (state.position !== undefined && state.priorPosition !== undefined && (state.position.owner !== state.priorPosition.owner || state.position.commitment !== state.priorPosition.commitment)) return 'Target position changed'
+	if (state.stranded) return strandedReason
 	return undefined
 }
 

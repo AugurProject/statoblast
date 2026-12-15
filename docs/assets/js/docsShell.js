@@ -532,6 +532,7 @@ function appendLandingSectionIndexes(data, pageUrl) {
       return;
     }
     const terms = searchTerms(query);
+    const identifier = searchInput.value.trim().toLowerCase();
     const matchesByPath = new Map;
     for (const entry of searchIndex) {
       const page = pagesByPath.get(entry.path);
@@ -543,7 +544,7 @@ function appendLandingSectionIndexes(data, pageUrl) {
       const haystack = normalized(`${page.title} ${sectionTitle} ${page.topic} ${keywords.join(" ")} ${page.summary} ${entry.heading} ${entry.text}`);
       if (!terms.every((term) => haystack.includes(term)))
         continue;
-      const score = terms.reduce((total, term) => total + searchTermScore(entry, title, keywords, page.summary, term), entry.fragment === "" ? 1 : 0);
+      const score = entry.fragment === identifier ? Number.MAX_SAFE_INTEGER : terms.reduce((total, term) => total + searchTermScore(entry, title, keywords, page.summary, term), entry.fragment === "" ? 1 : 0);
       const previous = matchesByPath.get(entry.path);
       if (previous === undefined || score > previous.score)
         matchesByPath.set(entry.path, { entry, page, sectionTitle, score });

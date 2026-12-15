@@ -2,7 +2,7 @@ import { getActiveNetworkProfile } from '@zoltar/ui-core-shared/lib/activeEnviro
 import { describe, expect, mock, test } from 'bun:test'
 import { decodeFunctionData, getAddress, parseAbi, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { createBlockWithTimestamp, createMulticallStub, createReadContractStub, createMockReadClient, createMockWriteClient, asWriteClient } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
-import { createCompleteSetInQuestionLedger, redeemCompleteSetInQuestionLedger, redeemSharesInQuestionLedger, migrateSharesFromUniverse, requireCanonicalSecurityPoolOf } from '@zoltar/ui-statoblast-shared/protocol/trading.js'
+import { loadMaximumTradingMintAmount, loadTradingCollateral, quoteTradingCollateral, createCompleteSetInQuestionLedger, redeemCompleteSetInQuestionLedger, redeemSharesInQuestionLedger, migrateSharesFromUniverse, requireCanonicalSecurityPoolOf } from '@zoltar/ui-statoblast-shared/protocol/trading.js'
 import { approveErc20 } from '@zoltar/ui-zoltar-shared/protocol/tokenActions.js'
 import type { TransactionPlanStep, TransactionRequestPreview } from '@zoltar/ui-core-shared/wallet/chainBackend.js'
 
@@ -10,14 +10,17 @@ type MockSentTransaction = Parameters<Parameters<typeof createMockWriteClient>[0
 
 const pool = getAddress('0x00000000000000000000000000000000000000a1')
 
-function mintShareQuote(shares: () => bigint) {
+function mintShareQuote(shares: () => bigint, fee = () => 0n, capacity = 10n ** 18n, expectedArgs?: readonly bigint[]) {
 	return createMulticallStub(({ contracts, blockNumber }) => {
 		expect(blockNumber).toBe(1n)
 		expect(contracts.map(contract => [contract.address, contract.functionName])).toEqual([
 			[pool, 'refreshSecurityPoolFees'],
+			[securityPool, 'purchaseQuote'],
 			[pool, 'attoEthToAttoShares'],
+			[securityPool, 'availableMintCapacity'],
 		])
-		return [undefined, shares()]
+		if (expectedArgs !== undefined) expect(contracts[1]?.args).toEqual(expectedArgs)
+		return [undefined, fee(), shares(), capacity]
 	})
 }
 
@@ -250,13 +253,8 @@ for (const mode of ['purchase', 'insufficient backing', 'child pool'] as const) 
 							return mode === 'child pool' ? 0n : 1n
 						case 'getQuestionEndDate':
 							return 100n
-						case 'purchaseQuote':
-							expect(request.args).toEqual([1n, 7n, 100n])
-							return quoteFee
 						case 'availableMintCapacity':
-							return mode === 'insufficient backing' ? 99n : 100n
-						case 'attoEthToAttoShares':
-							return 90n
+							return 0n
 						case 'shareToken':
 							return pool
 						case 'balanceOfShares':
@@ -269,7 +267,12 @@ for (const mode of ['purchase', 'insufficient backing', 'child pool'] as const) 
 			account: { address: pool, type: 'json-rpc' as const },
 			getBlock: async () => ({ ...createBlockWithTimestamp(timestamp), number: 1n }),
 			getBalance: async () => walletBalance,
-			multicall: mintShareQuote(() => 90n),
+			multicall: mintShareQuote(
+				() => 90n,
+				() => quoteFee,
+				mode === 'insufficient backing' ? 99n : 100n,
+				[1n, 7n, 100n],
+			),
 			estimateGas: async () => 100_000n,
 			onTransactionPlan: (steps: readonly TransactionPlanStep[]) => {
 				plans = steps
@@ -337,9 +340,12 @@ test('mint validation requires the fresh actual fee while preserving its signed 
 	const base = mintClient(() => undefined, 1n, 100n)
 	const client = {
 		...base,
+		multicall: mintShareQuote(
+			() => 100n,
+			() => fee,
+		),
 		estimateGas: async () => 100_000n,
 		readContract: createReadContractStub(async request => {
-			if (request.functionName === 'purchaseQuote') return fee
 			if (request.functionName === 'balanceOf') return balance
 			if (request.functionName === 'allowance') return allowance
 			return base.readContract(request)
@@ -372,11 +378,10 @@ test('mint binds chosen limits and rejects worse fees or shares before review an
 	const base = mintClient(send, 1n, 100n)
 	const client = {
 		...base,
-		multicall: mintShareQuote(() => shares),
-		readContract: createReadContractStub(async request => {
-			if (request.functionName === 'purchaseQuote') return fee
-			return base.readContract(request)
-		}),
+		multicall: mintShareQuote(
+			() => shares,
+			() => fee,
+		),
 		onTransactionPlan: (steps: readonly TransactionPlanStep[]) => {
 			validate = steps[0]?.validateBeforeSubmit
 		},
@@ -413,5 +418,38 @@ test('USDC share migration reviews the amount at six decimal precision', async (
 	}
 	await migrateSharesFromUniverse(client, pool, 'yes', [1n], 2_500_000n)
 	expect(review?.reviewAmount).toMatch(/2[.,]5/)
+	expect(review?.reviewDescription).toMatch(/Source balance.*2[.,]5/)
+	expect(review?.reviewDescription).toContain('minus the shares already migrated to that child')
+	expect(review?.reviewDescription).toContain('locked')
+	expect(send).toHaveBeenCalledTimes(1)
+})
+
+test('Max, quote and submission use capacity reopened by holding fees at one block', async () => {
+	const send = mock(() => undefined)
+	let capacity = 190258751902587n
+	const amount = 100000000000000n
+	const fee = 1000000000000000n
+	const shares = 100000095129466n
+	const client = {
+		...mintClient(send, 1n, 100n),
+		multicall: createMulticallStub(({ contracts, blockNumber, allowFailure }) => {
+			expect(blockNumber).toBe(1n)
+			const names = contracts.map(contract => contract.functionName)
+			if (!names.includes('refreshSecurityPoolFees')) return [10n ** 18n, 0n]
+			expect(names[0]).toBe('refreshSecurityPoolFees')
+			if (names.includes('balanceOf')) return [undefined, 10n ** 18n, capacity]
+			if (allowFailure) return [undefined, fee, capacity].map(result => ({ status: 'success', result }))
+			expect(names).toEqual(['refreshSecurityPoolFees', 'purchaseQuote', 'attoEthToAttoShares', 'availableMintCapacity'])
+			return [undefined, fee, shares, capacity]
+		}),
+	}
+	const funding = await loadTradingCollateral(client, pool, pool)
+	expect(await loadMaximumTradingMintAmount(client, funding, pool)).toBe(capacity)
+	expect(await quoteTradingCollateral(client, funding, pool, amount)).toMatchObject({ fee, shares, capacity })
+	await createCompleteSetInQuestionLedger(client, pool, amount)
+	// The settlement policy reports zero capacity when the oracle is stale.
+	capacity = 0n
+	await expect(createCompleteSetInQuestionLedger(client, pool, amount)).rejects.toThrow('Insufficient shared REP')
+	expect(await loadMaximumTradingMintAmount(client, funding, pool)).toBeUndefined()
 	expect(send).toHaveBeenCalledTimes(1)
 })
