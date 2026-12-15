@@ -30,6 +30,7 @@ export async function quoteVenue(client: BatchReader, config: QuoteConfiguration
 	const maximumBps = config.maxPriceImpactBps ?? 100n
 	if (maximumBps < 0n || maximumBps > 1_000n) throw new Error('Maximum price impact must be from 0 to 1000 bps')
 	let failure: string | undefined
+	let failureCause: unknown
 	const settle = (read: () => bigint) => {
 		try {
 			const amount = read()
@@ -111,18 +112,13 @@ export async function quoteVenue(client: BatchReader, config: QuoteConfiguration
 		}
 	} catch (error) {
 		failure = errorMessage(error)
+		failureCause = error
 	}
 	if (ratio !== undefined && ratio.quoteUnits > 0n && ratio.tokenUnits > 0n) replacement = settle(() => (amounts.replacementAmount1 * ratio.tokenUnits) / ratio.quoteUnits)
-	const withinPriceImpact =
-		ratio !== undefined &&
-		replacement !== undefined &&
-		replacementSwap !== undefined &&
-		sell !== undefined &&
-		buy !== undefined &&
-		withinImpact(replacementSwap, replacement, maximumBps) &&
-		withinImpact(sell, (amounts.sellAmount * ratio.quoteUnits) / ratio.tokenUnits, maximumBps) &&
-		withinImpact(buy, (amounts.buyAmount * ratio.quoteUnits + ratio.tokenUnits - 1n) / ratio.tokenUnits, maximumBps)
-	if (failure === undefined && !withinPriceImpact) failure = 'Venue full-size quote exceeds maximum price impact from marginal price'
+	const replacementValid = replacement !== undefined && replacementSwap !== undefined && withinImpact(replacementSwap, replacement, maximumBps)
+	const sellValid = replacementValid && ratio !== undefined && sell !== undefined && withinImpact(sell, (amounts.sellAmount * ratio.quoteUnits) / ratio.tokenUnits, maximumBps)
+	const buyValid = replacementValid && ratio !== undefined && buy !== undefined && withinImpact(buy, (amounts.buyAmount * ratio.quoteUnits + ratio.tokenUnits - 1n) / ratio.tokenUnits, maximumBps)
+	if (failure === undefined && (!sellValid || !buyValid)) failure = 'Venue full-size quote exceeds maximum price impact from marginal price'
 	let failureSummary = failure === undefined ? undefined : 'Venue quote unavailable'
 	if (failure?.includes('PoolNotInitialized()')) failureSummary = 'Pool is not initialized'
 	if (pool.venue === 'uniswap-v3' && config.router !== undefined && buy === undefined && failure !== undefined) {
@@ -138,12 +134,12 @@ export async function quoteVenue(client: BatchReader, config: QuoteConfiguration
 			failure += `; pool token balance could not be checked: ${errorMessage(error)}`
 		}
 	}
-	return { sell, buy, replacement, failure, failureSummary, withinPriceImpact }
+	return { sell, buy, replacement, failure, failureCause, failureSummary, replacementValid, sellValid, buyValid }
 }
 
-/** Selection and final validation require the same complete quote set; valuation may use partial quotes. */
-export function executableVenueQuotes(quotes: Awaited<ReturnType<typeof quoteVenue>>) {
+/** Only the hedge selected by the replacement ratio executes. Both directions still require replacement depth. */
+export function executableVenueQuotes(quotes: Awaited<ReturnType<typeof quoteVenue>>, direction: 'sell-rep' | 'buy-rep') {
 	const { sell, buy, replacement } = quotes
-	if (!quotes.withinPriceImpact || sell === undefined || buy === undefined || replacement === undefined) return undefined
+	if (replacement === undefined || !(direction === 'sell-rep' ? quotes.sellValid : quotes.buyValid)) return undefined
 	return { sell, buy, replacement }
 }

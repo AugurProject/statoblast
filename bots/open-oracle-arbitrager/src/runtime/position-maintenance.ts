@@ -38,7 +38,7 @@ function positionFailureOutcome(context: OperatorContext, scan: ScanPass, error:
 }
 
 function lifecycleOperationSummary(result: 'processed' | 'progressed', reportId: string, updatedPosition: PositionRecord | undefined) {
-	if (updatedPosition?.status === 'expired-not-included') return { message: 'Entry expired without inclusion', reason: `Report ${reportId} entry is absent from the canonical chain after finality; its signed attempt remains monitored for late inclusion` }
+	if (updatedPosition?.status === 'expired-not-included') return { message: 'Entry expired without inclusion', reason: `Report ${reportId} entry was absent from its canonical target block; its signed attempt remains monitored for late inclusion` }
 	if (updatedPosition?.status === 'replaced') return { message: 'Replacement credit claimed', reason: `Report ${reportId} credit is final; the one-sided inventory remains risk-consuming until reconciled` }
 	if (result === 'processed') return { message: 'Position lifecycle completed', reason: `Report ${reportId} was settled and withdrawn` }
 	return { message: 'Position lifecycle advanced', reason: `Report ${reportId} completed one durable public lifecycle transaction` }
@@ -85,10 +85,29 @@ export async function maintainPositions(runtime: OperatorRuntime, context: Opera
 			if (outcome.finish) return outcome.result
 		}
 	}
-	for (const position of runtime.positions.filter(candidate => candidate.status !== 'replaced' && positionConsumesRisk(candidate.status))) {
+	const active = runtime.positions.filter(candidate => candidate.status !== 'replaced' && positionConsumesRisk(candidate.status))
+	// Retain the last confirmed warning if a reader fails before the next status is known.
+	const overdue = new Set(active.map(position => position.reportId).filter(id => state.overdueSettlementReports?.includes(id)))
+	state.overdueSettlementReports = [...overdue]
+	for (const position of active) {
 		try {
 			if (shutdown?.isRequested()) break
-			const result = await processPositionLifecycle(runtime.client, runtime.readClients, wallet, config, position, blockNumber, context.persistPosition, context.trackTransaction, () => state.paused || shutdown?.isRequested() === true)
+			const result = await processPositionLifecycle(
+				runtime.client,
+				runtime.readClients,
+				wallet,
+				config,
+				position,
+				blockNumber,
+				context.persistPosition,
+				context.trackTransaction,
+				() => state.paused || shutdown?.isRequested() === true,
+				awaitingSettlement => {
+					if (awaitingSettlement) overdue.add(position.reportId)
+					else overdue.delete(position.reportId)
+					state.overdueSettlementReports = [...overdue]
+				},
+			)
 			if (result === 'processed' || result === 'progressed') {
 				lifecycleProcessed = true
 				recordLifecycleProgress(state, result, position)

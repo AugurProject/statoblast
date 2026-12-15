@@ -8,11 +8,13 @@ export function watchedPositionReportIds(positions: readonly Pick<PositionRecord
 }
 
 /** Give live disputes and old settlement work separate budgets, rotating each by report id. */
-export function scheduleReportWork<Entry extends { reportId: bigint; urgent: boolean }>(entries: readonly Entry[], cursor?: ReportWorkCursor) {
+export function scheduleReportWork<Entry extends { reportId: bigint; urgent: boolean; authenticated?: boolean }>(entries: readonly Entry[], cursor?: ReportWorkCursor) {
 	const previous = cursor ?? { urgent: 0n, settlement: 0n }
+	// Previously authenticated live reports are rechecked every poll, outside candidate pagination.
+	const live = entries.filter(entry => entry.urgent && entry.authenticated)
 	const page = (urgent: boolean, after: bigint) => {
 		const queue = entries
-			.filter(entry => entry.urgent === urgent)
+			.filter(entry => entry.urgent === urgent && !(urgent && entry.authenticated))
 			.sort((left, right) => {
 				if (left.reportId === right.reportId) return 0
 				return left.reportId < right.reportId ? -1 : 1
@@ -24,5 +26,5 @@ export function scheduleReportWork<Entry extends { reportId: bigint; urgent: boo
 	}
 	const urgent = page(true, previous.urgent)
 	const settlement = page(false, previous.settlement)
-	return { reports: [...urgent.reports, ...settlement.reports], cursor: { urgent: urgent.cursor, settlement: settlement.cursor } }
+	return { reports: [...live, ...urgent.reports, ...settlement.reports], cursor: { urgent: urgent.cursor, settlement: settlement.cursor } }
 }

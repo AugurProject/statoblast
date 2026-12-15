@@ -46,6 +46,7 @@ test('summarizes profit and loss with signed results and unavailable valuations'
 		'Unknown cost basis (1.5 USDC indexed payments) · 0 USDC received · 2 USDC settlement value · Profit unavailable',
 	)
 	expect(tradingPnlHoldings({ open: false })).toBe('Closed position')
+	expect(tradingPnlHoldings({ collateral: { symbol: 'USDC', decimals: 6 }, open: false, invalid_atto_shares: '1000000', yes_atto_shares: '1900000', lp_tokens: '0' })).toBe('Closed position · 1 INVALID · 1.9 YES · 0 NO · 0 LP tokens')
 	expect(tradingPnlHoldings({ collateral: { symbol: 'ETH', decimals: 18 }, open: true, invalid_atto_shares: '1000000000000000000', yes_atto_shares: '0', no_atto_shares: '0', lp_tokens: '0' })).toBe('Open · 1 INVALID · 0 YES · 0 NO · 0 LP tokens')
 })
 

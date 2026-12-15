@@ -434,3 +434,12 @@ test('risk-limit validation names the operator file keys', () => {
 	const current = serializeOperatorSettings(settings(undefined))
 	expect(() => parseOperatorSettings({ ...current, runtime: { ...current.runtime, riskLimits: { ...current.runtime.riskLimits, maxPositionNotionalWeth: '11', maxTotalLockedWeth: '10' } } })).toThrow('Runtime maxPositionNotionalWeth cannot exceed maxTotalLockedWeth')
 })
+
+test('independent settlement requires an explicit boolean opt-in and survives settings saves', () => {
+	const runtime = { ...example.runtime }
+	Reflect.deleteProperty(runtime, 'allowIndependentSettlement')
+	expect(parseOperatorSettings({ ...example, runtime }).runtime.allowIndependentSettlement).not.toBe(true)
+	const configured = (allowIndependentSettlement: unknown) => parseOperatorSettings({ ...example, runtime: { ...runtime, allowIndependentSettlement } })
+	expect(() => configured('true')).toThrow('allowIndependentSettlement')
+	expect(parseOperatorSettings(serializeOperatorSettings(configured(true))).runtime.allowIndependentSettlement).toBe(true)
+})

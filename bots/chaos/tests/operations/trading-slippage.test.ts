@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { toEventSelector } from '@zoltar/core-shared/evm/ethereum'
 import { decodeFunctionData } from '@zoltar/bot-shared/ethereum'
 import { erc1155Abi, twoWayConstantProductPairAbi, twoWayConstantProductRouterAbi } from '@zoltar/bot-shared/contracts/abi'
 import { eligibleOperationPlans } from '../support/operation-plans.ts'
@@ -102,4 +103,13 @@ test('dust LP stays unavailable when both outputs round to zero', () => {
 	if (pair === undefined) throw new Error('Missing pair fixture')
 	Object.assign(pair, { totalSupply: '1000', walletLiquidity: '10', yesReserve: '1', noReserve: '1' })
 	expect(eligibleOperationPlans(snapshot, options).some(plan => plan.definitionId === 'trading.liquidity.remove')).toBe(false)
+})
+
+test.each(['trading.swap.exact-input', 'trading.swap.exact-output', 'trading.position.enter', 'trading.position.exit'])('%s checks the pair Swap topic on the receipt', definitionId => {
+	const snapshot = openTradingSnapshot()
+	const pair = snapshot.pairs[0]
+	const swap = twoWayConstantProductPairAbi.find(item => item.type === 'event' && item.name === 'Swap')
+	if (pair === undefined || swap === undefined) throw new Error('Missing pair or Swap event')
+	const plan = eligibleOperationPlans(snapshot, options).find(candidate => candidate.definitionId === definitionId)
+	expect(plan?.steps.at(-1)?.evidence).toContainEqual(expect.objectContaining({ kind: 'event', emitter: pair.address, topic0: toEventSelector(swap) }))
 })
