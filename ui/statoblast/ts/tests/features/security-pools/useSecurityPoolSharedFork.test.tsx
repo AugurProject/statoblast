@@ -30,7 +30,7 @@ async function setup(overrides: Parameters<typeof capitalSnapshot>[0] = {}, extr
 	let forkReadError: Error | undefined
 	let readDelay = 0
 	const client = source.client.extend(() => ({
-		simulateContract: testDouble<ReadClient['simulateContract']>(async () => ({ result: 2n * unit })),
+		simulateContract: testDouble<ReadClient['simulateContract']>(async () => ({ result: extraValues['payout'] ?? 2n * unit })),
 		...createMockReadClient(async request => {
 			expectForkCoordinatorDeadlineRead(request)
 			if (request.functionName === 'getForkSchedule' && forkReadError !== undefined) throw forkReadError
@@ -443,6 +443,8 @@ async function recoverySetup(extraValues: Record<string, unknown> = {}) {
 	fixture.source.setRead('shareToken', token)
 	fixture.source.setRead('balanceOfSecurityPoolRecoveryRights', [3n * unit, 5n * unit, 4n * unit])
 	fixture.source.setRead('isSecurityPoolRecoveryEligible', true)
+	fixture.source.setRead('balanceOfShares', [0n, 0n, 0n])
+	fixture.source.setRead('isSourceBalanceLocked', false)
 	await act(() => fixture.hook.state().setQuestion('7'))
 	await waitFor(() => expect(fixture.hook.state().recovery?.availableShares).toBe(3n * unit))
 	return fixture
@@ -607,13 +609,41 @@ test('recovery transfer blocks invalid recipients, zero amounts, per-outcome ove
 	await waitFor(() => expect(hook.state().recovery?.pool).toBe(zeroAddress))
 	expect(hook.state().transferReason).toBe('Prepare this question first.')
 })
-test('received recovery sets can be redeemed independently of source balances and preserve exact review context', async () => {
-	const { hook, source, snapshot, requests } = await recoverySetup()
+async function openRecovery(extraValues: Record<string, unknown> = {}) {
+	const { hook, source, snapshot, requests } = await recoverySetup(extraValues)
 	source.setSnapshot({ ...snapshot, timestamp: 2_000n })
 	await hook.setProps({ snapshot: { ...snapshot, blockHash: `0x${'33'.repeat(32)}` } })
 	await waitFor(() => expect(hook.state().state?.timestamp).toBe(2_000n))
 	await waitFor(() => expect(hook.state().recovery?.availableShares).toBe(3n * unit))
 	await act(() => hook.state().setShares('3'))
+	await waitFor(() => expect(hook.state().recoveryLoading).toBe(false))
+	return { hook, source, requests }
+}
+
+test('recovery blocks empty baskets and zero rounded payouts before review', async () => {
+	const empty = await openRecovery({ forks: [100n * unit, 20n * unit, 10n * unit, 10n * unit, 10n * unit, 0n, 0n, true, false, true], payout: 0n })
+	await expect(empty.hook.state().recover()).rejects.toThrow('No unassigned collateral')
+	expect(empty.requests).toHaveLength(0)
+	const rounded = await openRecovery({ payout: 0n })
+	await expect(rounded.hook.state().recover()).rejects.toThrow('rounds to zero')
+	expect(rounded.requests).toHaveLength(0)
+})
+
+test('partial recovery shows full new locks only where received credits fall short', async () => {
+	const { hook, source, requests } = await openRecovery()
+	source.setRead('balanceOfSecurityPoolRecoveryRights', [10n * unit, 11n * unit, 10n * unit])
+	source.setRead('balanceOfShares', [10n * unit, 10n * unit, 10n * unit])
+	await act(() => hook.state().setShares('1'))
+	await act(() => hook.state().recover())
+	await requests[0]?.validateBeforeSubmit?.()
+	expect(requests[0]?.readReviewRows?.()).toContainEqual({ label: 'New transfer locks', value: '10 Invalid, 10 No' })
+	source.setRead('isSourceBalanceLocked', true)
+	await requests[0]?.validateBeforeSubmit?.()
+	expect(requests[0]?.readReviewRows?.()).toContainEqual({ label: 'New transfer locks', value: 'None' })
+})
+
+test('received recovery sets can be redeemed independently of source balances and preserve exact review context', async () => {
+	const { hook, source, requests } = await openRecovery()
 	await waitFor(() => expect(hook.state().recoverReason).toBeUndefined())
 	await act(() => hook.state().recover())
 	const request = requests[0]
@@ -621,7 +651,11 @@ test('received recovery sets can be redeemed independently of source balances an
 	expect(decodeFunctionData({ abi: parseAbi(['function recoverUnchosenCash(uint248 source,uint256 questionId,uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)']), data: request.data })).toEqual({ functionName: 'recoverUnchosenCash', args: [0n, 7n, 3n * unit, 2n * unit, 3_200n] })
 	expect(request.reviewDescription).toContain('Received recovery rights are consumed first')
 	await request.validateBeforeSubmit?.()
-	expect(request.readReviewRows?.()).toEqual([{ label: 'Available recovery sets', value: '3 → 0' }])
+	expect(request.readReviewRows?.()).toEqual([
+		{ label: 'Expected collateral', value: '2 WETH' },
+		{ label: 'Available recovery sets', value: '3 → 0' },
+		{ label: 'New transfer locks', value: 'None' },
+	])
 	source.setRead('balanceOfSecurityPoolRecoveryRights', [2n * unit, 5n * unit, 4n * unit])
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('Collateral recovery prerequisites changed')
 })

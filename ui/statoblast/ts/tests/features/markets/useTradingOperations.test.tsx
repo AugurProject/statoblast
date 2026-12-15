@@ -455,7 +455,7 @@ describe('useTradingOperations', () => {
 		expect(hook.state().tradingForm.redeemAmount).toBe('')
 	})
 
-	test('passes the migrated outcome balance to the share-migration review', async () => {
+	test.each([0n, 5n, 7n])('reviews the source balance alongside a fresh child when the first child already received %s Yes', async previous => {
 		const migrateSharesFromUniverse = mock(async (_accountAddress: Address, _callbacks: unknown, questionLedgerAddress: Address, shareOutcome: 'invalid' | 'yes' | 'no', targetOutcomeIndexes: bigint[], _migratedAttoShares?: bigint) => ({
 			action: 'migrateShares' as const,
 			hash: zeroHash,
@@ -466,19 +466,21 @@ describe('useTradingOperations', () => {
 		}))
 		const hook = await renderTradingHook(
 			createTradingOperationsDependencies({
-				loadTradingDetails: mock(async () => createTradingDetails({ shareBalances: { invalidAttoShares: 0n, noAttoShares: ATTO_ETH_PER_ETH, yesAttoShares: 3n * ATTO_ETH_PER_ETH } })),
-				loadZoltarUniverseSummary: mock(async () => createUniverseSummary({ childUniverses: [createChildUniverse(1n, 0n, 'Invalid', 2n)], forkQuestionDetails: createMarketDetails(), hasForked: true })),
+				loadTradingDetails: mock(async () => createTradingDetails({ shareBalances: { invalidAttoShares: 0n, noAttoShares: ATTO_ETH_PER_ETH, yesAttoShares: 7n * ATTO_ETH_PER_ETH } })),
+				loadZoltarUniverseSummary: mock(async () => createUniverseSummary({ childUniverses: [createChildUniverse(1n, 0n, 'Invalid', 2n), createChildUniverse(1n, 1n, 'Yes', 3n)], forkQuestionDetails: createMarketDetails(), hasForked: true })),
+				loadShareMigrationTargets: async () => [0n, 1n].map(outcomeIndex => ({ outcomeIndex, canonicalPool: QUESTION_LEDGER_ADDRESS, migratedAttoShares: { invalidAttoShares: 0n, noAttoShares: 0n, yesAttoShares: outcomeIndex === 0n ? previous * ATTO_ETH_PER_ETH : 0n } })),
 				migrateSharesFromUniverse,
 			}),
 		)
 
-		await hook.setForm({ selectedShareOutcome: 'yes', targetOutcomeIndexes: '0' })
+		await hook.setForm({ selectedShareOutcome: 'yes', targetOutcomeIndexes: '0, 1' })
 		await act(async () => {
 			await hook.state().migrateShares()
 		})
 
 		expect(hook.onTransactionFailed.mock.calls).toEqual([])
-		expect(migrateSharesFromUniverse.mock.calls[0]?.[5]).toBe(3n * ATTO_ETH_PER_ETH)
+		expect(migrateSharesFromUniverse.mock.calls[0]?.[4]).toEqual([0n, 1n])
+		expect(migrateSharesFromUniverse.mock.calls[0]?.[5]).toBe(7n * ATTO_ETH_PER_ETH)
 	})
 
 	test('does not request a multi-target share migration while a selected child universe has no question ledger', async () => {
