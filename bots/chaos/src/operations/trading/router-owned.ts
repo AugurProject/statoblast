@@ -1,3 +1,4 @@
+import { PAIR_SWAP_SIGNATURE } from './swap.ts'
 import { erc1155Abi, twoWayConstantProductPairAbi } from '@zoltar/bot-shared/contracts/abi'
 import { sameAddress } from '@zoltar/core-shared/evm/address'
 import { inputInteger, inputMatches } from '../input-values.ts'
@@ -99,7 +100,7 @@ function buildRouterExitPlan(snapshot: EcosystemSnapshot, options: PlanningOptio
 			encodeStep({
 				abi: erc1155Abi,
 				args: [snapshot.wallet.address, snapshot.deployments.tradingRouter, tokenIds, [completeAmount, maximumLong], receiveRequestData(snapshot, pool, pair, 0, longOutcome, completeAmount, maximumLong, minimumEthAttoEth, BigInt(deadline))],
-				evidence: [eventEvidence(pair.address, 'Swap(address,address,bool,bool,uint256,uint256,uint256,uint256,uint256)'), eventEvidence(pool.address, COMPLETE_SET_REDEEMED_SIGNATURE)],
+				evidence: [eventEvidence(pair.address, PAIR_SWAP_SIGNATURE), eventEvidence(pool.address, COMPLETE_SET_REDEEMED_SIGNATURE)],
 				functionName: 'safeBatchTransferFrom',
 				id: 'exitPosition',
 				label: 'Router exit',

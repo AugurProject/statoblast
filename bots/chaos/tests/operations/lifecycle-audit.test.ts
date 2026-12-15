@@ -98,3 +98,20 @@ test('native question preparation retains its identity while shared branch readi
 	preparation.branchReady = true
 	expect(reevaluateOperationContinuation(snapshot, first, options).plan?.id).toBe(first.id)
 })
+
+test.each([true, false])('materialization leaves no second child obligation with historyReady=%s', historyReady => {
+	const snapshot = snapshotFixture()
+	const pool = snapshot.pools[0]
+	const universe = snapshot.universes[0]
+	if (!pool || !universe) throw new Error('Missing question')
+	pool.systemState = 1
+	universe.forkTime = '1999999000'
+	universe.forkQuestionId = pool.questionId
+	const child = readyChildFixture(pool.address, pool.securityPool)
+	pool.childPoolPreparations['0'] = { ...child, childPool: address(0), historyReady: false }
+	const childPlans = () => urgentOperationPlans(snapshot, options).filter(plan => plan.metadata?.['pool'] === pool.address && plan.metadata['outcome'] === '0')
+	expect(childPlans().map(plan => plan.steps.map(step => step.id))).toEqual([['materialize']])
+	pool.childPoolPreparations['0'] = { ...child, historyReady }
+	expect(childPlans()).toEqual([])
+	expect(canonicalLifecyclePresence(snapshot, options).filter(item => item.metadata?.['pool'] === pool.address && item.metadata['outcome'] === '0')).toEqual([])
+})
