@@ -68,7 +68,7 @@
 									<ul>
 										<li>Check available balances and allowances. For committed REP, confirm how much can be withdrawn before the trade.</li>
 										<li>For a valid nonzero <code>lastPrice</code>, raw collateral units = raw REP units × 10<sup>18</sup> ÷ <code>lastPrice</code>. Apply the collateral decimals for display. Record the observation time and <code>priceValidUntil</code>. See the <a href="../reference/open-oracle.html#openoracle-role">six-decimal example</a>.</li>
-										<li>For any required trade, record the pair, direction, size and latest usable time. Quote at that size after accounting for inventory already held. Repeat with stressed depth, fees and settlement delay. Record the maximum cost and last usable second.</li>
+										<li>For any required trade, record the pair, direction, size and latest usable time. Quote at that size after accounting for inventory already held. Repeat at the minimum available quantity, highest fees and longest settlement delay in your forecast. Record the maximum cost and last usable second.</li>
 										<li>Security pool and vault risk: augurScan <code>/operations/risk</code></li>
 									</ul>
 								</td>
@@ -79,7 +79,7 @@
 								<td>Outcome evidence and escalation funding — A04, A10</td>
 								<td>
 									<ul>
-										<li>Read <code>getEscalationGameEndDate()</code>, the last open second of the scheduled game. Project the new median and deadline after a change of leader. Check whether responders have time to deliver REP.</li>
+										<li>Read <code>getEscalationGameEndDate()</code>, the last open second of the scheduled game. Recompute the median and deadline after each proposed deposit. A change of leader alone adds no time. Check whether responders have time to deliver REP.</li>
 										<li><a href="../reference/glossary.html#required-support">Required support</a>, which closes the game once it exceeds binding capital while one outcome strictly leads: <code>totalCostAttoRep()</code></li>
 										<li>Outcome funding: <code>getOutcomeBalancesAttoRep()</code> and <code>getBindingCapitalAttoRep()</code>, or augurScan <code>/operations/escalations</code></li>
 										<li>Count wallet REP available for deposit. Add only principal the owner can withdraw and deliver before the cutoff.</li>
@@ -119,7 +119,7 @@
 								<td>Raise transaction fees where rational, use independent submission paths, and disclose missed-deadline or stranded-transition risk</td>
 							</tr>
 							<tr id="check-correction">
-								<td>REP/collateral price correction — A06, A16, A17, A19. For incentives, add A18</td>
+								<td>REP/collateral price correction — A06, A16, A17. Use A19 to measure error against a market quote.</td>
 								<td>
 									<ul>
 										<li>Read <code>PriceRequested</code> events from the shared feed returned by <code>SecurityPool.priceFeed(universeId)</code>, including a prepared branch with no question ledger yet, starting at feed deployment. For each report ID, read the feed’s <code>reportOutcome(reportId)</code>. For a requested ID, 1 means accepted, 2 means rejected, and 0 needs follow-up.</li>
@@ -127,11 +127,17 @@
 										<li>For your corrector (the account disputing the report), check the network, universe, token approvals and position limit. Deduct concurrent commitments from available REP, collateral and gas funds. Confirm execution is enabled. For a needed correction, track the actual submission and canonical receipt before the deadline.</li>
 										<li>Creation-time floor: security pool <code>minimumReportCollateral</code> and the selected collateral token’s units and current ETH value</li>
 										<li>Set the maximum tolerable loss in collateral units. Compare the report with an independent executable quote for the same pair, size and direction.</li>
-										<li>For errors above that limit, compare available correction gains with oracle fees, gas for approvals, dispute and recovery, price impact and capital costs. Convert costs to the same unit. Include outside benefits from waiting. If their upper bound is unknown, leave the incentive claim open.</li>
+										<li>For errors above that limit, compare the account’s uncommitted balances with the required replacement amounts. Check how many seconds remain for submission and inclusion.</li>
 									</ul>
 								</td>
 								<td>Continuously while a report is pending or a cached price can authorize operations</td>
-								<td>Defer new exposure if funding, quotes or net gains are insufficient or unknown. A higher report floor requires a new pool.</td>
+								<td>If the account cannot fund and execute the correction in time, do not rely on it. If the quote is missing, mark the price comparison unknown.</td>
+							</tr>
+							<tr id="check-incentives">
+								<td>Optional forecast of voluntary correction — <a href="../reference/security-model.html#incentive-analysis">A02, A18</a></td>
+								<td>Record the range of aggregate collateral exposure you plan to support. Include zero. At each exposure considered, compare the observer’s expected payoff from disputing with the best alternative. Account for other observers, oracle fees, gas, price impact, capital costs and outside payments in the same units.</td>
+								<td>When selecting the report floor or revising an incentive forecast</td>
+								<td>If the advantage is zero, negative or unknown, avoid predicting voluntary correction from this estimate. Check any committed service separately. A higher report floor requires a new pool.</td>
 							</tr>
 							<tr id="check-renewal">
 								<td>Settlement eligibility for one candidate — <a href="../reference/security-model.html#assumption-a32">A32</a></td>
@@ -145,7 +151,7 @@
 									<ul>
 										<li>Record the final report time, eligibility time, execution time, epoch and expiry. Check the actual observation the action uses. See <a href="../reference/open-oracle.html#integration-terms">price validity</a>.</li>
 										<li>Compare independent executable quotes at reporting and execution for the same size and direction. Check absolute movement against the A31 price bound. Compute initial loss and additional loss from movement in the same collateral units. Include cumulative use of shared capacity.</li>
-										<li>Compare their sum with the preselected loss budget. Stress the remaining usable window, including inclusion delay. Missing quotes leave the assessment unknown.</li>
+										<li>Compare their sum with the preselected loss budget. Repeat for the largest price change you allow through the last usable second, including inclusion delay. Missing quotes leave the assessment unknown.</li>
 									</ul>
 								</td>
 								<td>Before each price-sensitive action and while an accepted observation can still authorize operations</td>

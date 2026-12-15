@@ -11,7 +11,7 @@
 		<main>
 			<header>
 				<h1>Statoblast security model</h1>
-				<p class="security-model-lede">Statoblast and Zoltar enforce accounting, authorization, and lifecycle rules onchain. Their economic safety and practical liveness still depend on the external conditions specific to each claim.</p>
+				<p class="security-model-lede"><a href="../explanation/system-overview.html#components">Statoblast and Zoltar</a> enforce accounting, authorization, and lifecycle rules onchain. Their economic safety and practical liveness still depend on the external conditions specific to each claim.</p>
 				<p>An assumption supplies a fact about the outside world that the protocol cannot establish. Read balances, parameters and deadlines from the contracts. Use those facts together with external inputs to evaluate the claims below. The <a href="./invariants.html">Statoblast and Zoltar invariants</a> catalog lists contract-enforced properties and their implementation evidence.</p>
 				<nav class="assumption-nav" aria-label="Security assumption groups">
 					<a href="#security-review-orientation">Claims to evaluate</a>
@@ -20,7 +20,7 @@
 					<a href="#assumptions-forks">Outcome resolution</a>
 					<a href="#assumptions-oracle">Oracle</a>
 					<a href="#scenario-inputs">Forecasts and bounds</a>
-					<a href="#economic-models">Optional hypotheses</a>
+					<a href="#economic-models">Game theory</a>
 					<a href="#deterrence">Deterrence bound</a>
 					<a href="#excluded-guarantees">Guarantees deliberately not made</a>
 				</nav>
@@ -55,11 +55,12 @@
 					</tbody>
 				</table>
 				<h3>How to read the assumptions</h3>
-				<p>The first 12 entries cover execution, progress, resolution and price safety. Each applies only to its named property. The <a href="#scenario-inputs">seven forecast inputs</a> and <a href="#economic-models">five optional hypotheses</a> are separate. A failed forecast can coexist with correct settlement.</p>
+				<p>Start with the claim you want to make. For a transfer, check the <a href="#assumptions-technical">execution, asset and authorization rules</a> it uses. For a transition that needs a transaction, add <a href="#assumptions-participation">submission and inclusion</a>. A deadline also needs time bounds. For claims about the answer or the price, check the corresponding <a href="#assumptions-forks">outcome</a> or <a href="#assumptions-oracle">oracle</a> conditions.</p>
+				<p><a href="#scenario-inputs">Forecasts</a> and <a href="#economic-models">game-theoretic arguments</a> answer a different question. Given the choices and payoffs, what do we expect people to do? An auction can finalize with no bids. A paid keeper can submit a dispute even when trading alone would lose money.</p>
 				<p>The scope is the reviewed contracts and their configured dependencies. Verify their behavior against code and invariants. Choosing a deployment, checking a wallet preview, protecting keys and selecting a compatible recipient belong to <a href="./operator-guardrails.html#client-checks">user and integration checks</a>. Incorrect client data can mislead a signer without changing the state the EVM executes.</p>
 				<details>
 					<summary>Scope and units for the Lean 4 definitions</summary>
-					<p>Each definition returns a proposition for one case. Require it for every applicable case in the stated scope, including concurrent obligations. Specify the deployment, lineage, action, participants, time horizon and stress scenarios first. For a claim that someone acts, require at least one participant who meets all the linked conditions for the same action. An empty set of cases cannot establish readiness.</p>
+					<p>Each definition returns a proposition for one case. Require it for every applicable case in the stated scope, including concurrent obligations. Identify the action and participants. Specify only the inputs the claim uses, such as a deadline, trade size or fee range. For a claim that someone acts, require at least one participant who meets all the linked conditions for the same action. An empty set of cases cannot establish readiness.</p>
 					<p>Use natural numbers for counts, timestamps and nonnegative amounts, and integers for signed values such as net payoffs. Scale monetary values to a common unit at the stated valuation time. Round bounds conservatively. Justify external bounds independently of the result. For example, estimate market depth from executable quotes before comparing it with the required stake. If the evidence does not support a bound, leave the claim open. Use the last eligible second for inclusive time comparisons.</p>
 					<p>Inputs of type <code>Prop</code> stand for facts to define or justify in the application model. Type-checking a definition establishes neither those facts nor the protocol’s security. Missing evidence leaves the assessment unknown.</p>
 				</details>
@@ -69,10 +70,10 @@
 				<ul>
 					<li><strong>Would corruption pay?</strong> Compare protocol gains and losses with <a href="#assumption-a29">external gains</a> and <a href="#assumption-a30">losses shifted to others</a> for every feasible coalition and deviation. See the <a href="#deterrence">deterrence calculation</a>.</li>
 					<li id="eq-rep-economic-backing"><strong>Does REP value cover exposure?</strong> When using <a href="#assumption-a14">discounted cash flow</a>, compare the present value of projected income with <a href="./glossary.html#open-interest">open interest</a> at the same time and scope. Coverage requires a strict surplus. For one ledger use its settlement collateral. Avoid counting shared backing twice. Aggregate coverage alone says nothing about which coalition bears a loss.</li>
-					<li id="eq-statoblast-access-value"><strong>Would a group stay?</strong> Compare <a href="#assumption-a05">lost access value</a> with the gain from the best alternative. A strict advantage favors staying under <a href="#assumption-a02">A02</a>. A tie gives no such prediction.</li>
-					<li id="eq-fork-value-preservation"><strong>Can a child repair its shortfall?</strong> Value the parent’s pre-fork REP and the child’s post-haircut inventory at <a href="#assumption-a07">their respective prices</a>. For parent backing exactly at the admission minimum, the child matches the original secured value before costs when <code>childValue × statoblastSecurityMultiplierBps ≥ parentValue × 10,000</code>. For actual repair, apply <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">auction rules</a> to <a href="#assumption-a12">bids</a> and inventory. Only net proceeds at least equal to the shortfall give full repair. See <a href="#excluded-guarantee-eg02">EG02</a>.</li>
-					<li><strong>Can a local outcome be challenged?</strong> Apply the <a href="#assumption-a15">resolution rule</a> to the evidence. Compute the required deposit and last eligible second from the game state. Allow time for <a href="#assumption-a10">evidence</a>, <a href="#assumption-a04">REP delivery</a>, <a href="#assumption-a06">submission</a> and <a href="#assumption-a16">inclusion</a>. Recalculate after a change of leader. Even a timely deposit need not win.</li>
-					<li id="correction-test"><strong>Is correction profitable and feasible?</strong> For each report error above the action’s loss tolerance, use the <a href="#assumption-a19">independent quote</a> and compute the same <a href="#assumption-a18">independent observer’s</a> payoff from disputing versus waiting. Deduct oracle fees, gas, price impact and capital costs once. For an incentive claim, check for a strict advantage at both zero and nonzero exposure. For feasibility, compare <a href="#assumption-a17">available funds</a> with replacement amounts and verify that detection, submission and inclusion fit the dispute window. To claim an actual dispute, require <a href="#assumption-a06">submission</a> by that observer. For settlement timing, evaluate the <a href="#eligibility-proof">dispute bound</a> separately. See <a href="#excluded-guarantee-eg04">EG04</a>.</li>
+					<li id="eq-statoblast-access-value"><strong>Which branch would a user choose?</strong> Compare the user’s <a href="#assumption-a09">preference for a truthful answer</a> and <a href="#assumption-a05">value of retained access</a> with fees, liquidity and migration costs on each branch. Include using multiple branches or leaving when feasible. Under <a href="#assumption-a02">A02</a>, only a strict advantage over every alternative predicts a unique choice.</li>
+					<li id="eq-fork-value-preservation"><strong>Can a child repair its shortfall?</strong> Value the parent’s pre-fork REP and the child’s post-haircut inventory at <a href="#assumption-a07">their respective prices</a>. For parent backing exactly at the admission minimum, the child matches the original secured value before costs when <code>childValue × statoblastSecurityMultiplierBps ≥ parentValue × 10,000</code>. For actual repair, apply <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">auction rules</a> to <a href="#assumption-a12">bids</a> and inventory. Full repair requires net proceeds at least equal to the shortfall. See <a href="#excluded-guarantee-eg02">EG02</a>.</li>
+					<li><strong>Can a local outcome be challenged?</strong> Apply the <a href="#assumption-a15">resolution rule</a> to the evidence. Compute the deposits needed to take the lead and the last eligible second from the game state. Allow time for <a href="#assumption-a10">evidence</a>, <a href="#assumption-a04">REP delivery</a>, <a href="#assumption-a06">submission</a> and <a href="#assumption-a16">inclusion</a>. Recalculate as deposits change the balances. Even a timely deposit need not win.</li>
+					<li id="correction-test"><strong>Can an incorrect price be challenged in time?</strong> Measure the error against the <a href="#assumption-a19">chosen market quote</a>. For each error that would exceed the action’s loss limit, compare the <a href="#assumption-a17">observer’s available funds</a> with the replacement amounts. Check that the same observer can detect the error, <a href="#assumption-a06">submit</a> and obtain <a href="#assumption-a16">inclusion</a> while the dispute is valid. An actual correction requires a successful replacement. Use the <a href="#incentive-analysis">payoff comparison</a> only to predict voluntary participation. For settlement timing, see the <a href="#eligibility-proof">dispute bound</a> and <a href="#excluded-guarantee-eg04">EG04</a>.</li>
 					<li><strong>Is an accepted price still usable?</strong> Apply the action’s payoff rules to the original error and <a href="#assumption-a31">subsequent price movement</a>. Compare cumulative loss across uses with the preselected budget, even before expiry.</li>
 					<li><strong>Can a public transition complete?</strong> Combine eligibility time, <a href="#assumption-a06">submission delay</a> and inclusion delay using the <a href="#timing-proof">timing bound</a>. Check the resulting phase, gas limits and remaining call prerequisites, including any base-fee cap. An intervening call can change eligibility before inclusion.</li>
 				</ul>
@@ -129,23 +130,23 @@
 				<ol class="assumption-grid">
 					<li id="assumption-a06" value="6">
 						<h3><span class="assumption-id">A06</span> A capable participant submits the required transaction</h3>
-						<p>For each action needed for progress, identify a capable, funded participant who submits it within a bounded delay once the prerequisites are met. For a challenge or correction, use the same participant who has the evidence and funds. The caller needs the current state and inputs for that call, including any required approvals or receiver consent. No particular wallet or RPC provider is required.</p>
-						<p><strong>Required by</strong> — Timely auction finalization, settlement and disputes that require someone to act.</p>
+						<p>Once a call becomes possible, at least one participant with the required authority, funds and inputs submits it. For a dispute, this participant must also have the evidence. Only a deadline claim needs a maximum delay from readiness to submission.</p>
+						<p><strong>Required by</strong> — Progress when a call such as auction finalization or settlement is required.</p>
 						<p class="assumption-failure"><strong>Without it</strong> — An auction is ready to finalize, but every keeper is offline. The contract does not send its own transaction.</p>
 						<details>
 							<summary>Transaction submission · Behavior · Lean 4</summary>
-							<p><code>def A06 (capable submitted : Prop) (ready sent delayCap : Nat) : Prop := capable ∧ submitted ∧ ready ≤ sent ∧ sent ≤ ready + delayCap</code></p>
+							<p><code>def A06 (capable submitted : Prop) (ready sent : Nat) : Prop := capable ∧ submitted ∧ ready ≤ sent</code></p>
 						</details>
 						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-execution">Monitoring checks</a>. Mechanics: <a href="./invariants.html#lifecycle">lifecycle liveness</a>, <a href="./operator-guardrails.html#fork-migration">fork migration guardrails</a>, and <a href="./operator-guardrails.html#repeth-oracle-operations">oracle guardrails</a>.</p>
 					</li>
 					<li id="assumption-a16" value="16">
-						<h3><span class="assumption-id">A16</span> Ethereum includes eligible submissions within a bounded delay</h3>
-						<p>For a valid transaction submitted at the stated fee and network conditions, assume canonical inclusion within an independently estimated delay. Compare the resulting timestamp with the action’s actual phase. Selective censorship can invalidate the estimate. For an operation with a <a href="./open-oracle.html#settlement-base-fee-cap">base-fee cap</a>, separately bound the base fee in the inclusion block. Compare that estimate with the stored cap. Timely inclusion alone can still leave a report deferred.</p>
-						<p><strong>Required by</strong> — Completing a challenge or branch choice before its cutoff.</p>
-						<p class="assumption-failure"><strong>Without it</strong> — Validators include a valid dispute only after the dispute window closes.</p>
+						<h3><span class="assumption-id">A16</span> Ethereum includes the submitted transaction</h3>
+						<p>For the submitted call on which progress depends, assume eventual inclusion on the canonical chain. For a deadline, bound the delay at the stated transaction fee. For a <a href="./open-oracle.html#settlement-base-fee-cap">capped operation</a>, also compare the inclusion block’s estimated base fee with the stored cap. Timely inclusion can still leave a report deferred.</p>
+						<p><strong>Required by</strong> — Executing a submitted action on the canonical chain.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — Validators omit the transaction. Even eventual inclusion can come too late for a dispute.</p>
 						<details>
-							<summary>Deadline inclusion · Measurement · Lean 4</summary>
-							<p><code>def A16 (canonical : Prop) (submitted included delayCap : Nat) : Prop := canonical ∧ submitted ≤ included ∧ included ≤ submitted + delayCap</code></p>
+							<summary>Canonical inclusion · Network · Lean 4</summary>
+							<p><code>def A16 (canonical : Prop) (submitted included : Nat) : Prop := canonical ∧ submitted ≤ included</code></p>
 							<p><code>def inclusionFeeBound (baseFee estimate : Nat) : Prop := baseFee ≤ estimate</code></p>
 						</details>
 						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-inclusion">Monitoring checks</a>. Mechanics: <a href="./operator-guardrails.html#fork-migration">fork deadline guardrails</a>, <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">auction windows</a>, and <a href="./open-oracle.html#intentional-economic-tradeoffs">oracle censorship model</a>.</p>
@@ -153,8 +154,8 @@
 				</ol>
 				<details id="timing-proof">
 					<summary>Submission and inclusion bound · Lean 4</summary>
-					<p>With A06 and A16 above, this bound applies to the same transaction. Compare the result with the last eligible second. Successful execution still requires the call to be valid in the state at inclusion.</p>
-					<p><code>theorem inclusionBound (capable submitted canonical : Prop) (ready sent included submitCap inclusionCap : Nat) (s : A06 capable submitted ready sent submitCap) (i : A16 canonical sent included inclusionCap) : included ≤ ready + submitCap + inclusionCap := by unfold A06 at s; unfold A16 at i; omega</code></p>
+					<p>For the same transaction, add the two delay bounds only when claiming an inclusion time. Compare the sum with the last eligible second. Successful execution still requires the call to be valid in the state at inclusion.</p>
+					<p><code>theorem inclusionBound (capable submitted canonical : Prop) (ready sent included submitCap inclusionCap : Nat) (s : A06 capable submitted ready sent) (i : A16 canonical sent included) (submitTime : sent ≤ ready + submitCap) (includeTime : included ≤ sent + inclusionCap) : ready ≤ included ∧ included ≤ ready + submitCap + inclusionCap := by unfold A06 at s; unfold A16 at i; omega</code></p>
 				</details>
 			</section>
 
@@ -185,8 +186,8 @@
 						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-escalation">Monitoring checks</a>. Mechanics: <a href="../explanation/zoltar.html#questions">question encoding</a>, <a href="../explanation/zoltar.html#encodings">invalid outcomes</a>, and <a href="../explanation/statoblast.html#local-resolution">local resolution</a>.</p>
 					</li>
 					<li id="assumption-a04" value="4">
-						<h3><span class="assumption-id">A04</span> Challengers can mobilize REP on the stated terms</h3>
-						<p>For each identified challenger, bound the REP they can source and the time needed to deliver it after evidence is available. Include only accessible funds and firm financing. The game determines the deposit needed to compete and how long it remains possible after a change of leader.</p>
+						<h3><span class="assumption-id">A04</span> REP is available to fund the proposed challenge</h3>
+						<p>For each planned deposit, identify a challenger and state how much REP they can obtain and how many seconds delivery takes after evidence is available. Include only accessible funds and firm financing. Compare the combined deposits with the outcome balances. Recalculate the deadline when binding capital changes. A change of leader alone adds no time.</p>
 						<p><strong>Required by</strong> — Funding a competing local deposit before the game closes.</p>
 						<p class="assumption-failure"><strong>Without it</strong> — The challenger has 8 REP available when a competing deposit needs 10. The remaining 2 arrive after closing.</p>
 						<details>
@@ -200,11 +201,11 @@
 
 			<section class="assumption-group" id="assumptions-oracle">
 				<h2>Oracle correction, price safety and settlement</h2>
-				<p class="assumption-group-intro">Use A17 and A19 for correction, A31 for price movement and A32 only for a bound on a candidate’s settlement eligibility. The shared feed uses the fixed <a href="./open-oracle.html#optional-upstream-capabilities">report flags</a>.</p>
+				<p class="assumption-group-intro">A17 covers a funded observer. A19 supplies a market benchmark for measuring error. A31 bounds later price changes. A32 applies only to a deadline for one candidate. The shared feed uses the fixed <a href="./open-oracle.html#optional-upstream-capabilities">report flags</a>.</p>
 				<ol class="assumption-grid">
 					<li id="assumption-a17" value="17">
 						<h3><span class="assumption-id">A17</span> A corrector detects the error and has uncommitted funds</h3>
-						<p>For each material error, an observer detects it within a stated delay and has free REP, collateral and gas funds after concurrent commitments. Compare those balances with the replacement amounts. An actual dispute also needs <a href="#assumption-a06">submission</a> and <a href="#assumption-a16">inclusion</a> for the same observer.</p>
+						<p>For each error that would exceed the chosen loss limit, at least one observer detects it within the specified number of seconds after the report. Count only REP, collateral and gas funds still available after other commitments. Compare those balances with the replacement amounts. An actual dispute also needs <a href="#assumption-a06">submission</a> and <a href="#assumption-a16">inclusion</a> for the same observer.</p>
 						<p><strong>Required by</strong> — Detecting and funding a replacement report during its window.</p>
 						<p class="assumption-failure"><strong>Without it</strong> — Two simultaneous disputes each need the same free collateral. The observer can fund only one.</p>
 						<details>
@@ -215,7 +216,7 @@
 					</li>
 					<li id="assumption-a19" value="19">
 						<h3><span class="assumption-id">A19</span> Independent executable reference quotes are available</h3>
-						<p>An independent market supplies an executable quote for the same REP/collateral pair, direction and size at the observation time. Use it to measure the effect of a report error on the action. A change in eligibility alone need not cause material loss.</p>
+						<p>An independent market supplies an executable quote for the same REP/collateral pair, direction and size at the observation time. Use it to measure the effect of a report error on the action. A participant can dispute without this quote. The quote is needed to measure error against that market.</p>
 						<p><strong>Required by</strong> — Measuring report error against an executable market price.</p>
 						<p class="assumption-failure"><strong>Without it</strong> — The only quote comes from the same observation being checked. Agreement provides no independent evidence of accuracy.</p>
 						<details>
@@ -225,7 +226,7 @@
 						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-correction">Monitoring checks</a>. Mechanics: <a href="./open-oracle.html#security-guarantee">report sizing</a>, <a href="./open-oracle.html#intentional-economic-tradeoffs">external-payoff model</a>, and <a href="./open-oracle.html#settlement-validation-scope">settlement limits</a>.</p>
 					</li>
 					<li id="assumption-a31" value="31">
-						<h3><span class="assumption-id">A31</span> Market movement is bounded over the observation window</h3>
+						<h3><span class="assumption-id">A31</span> The executable price moves by at most the stated amount before use</h3>
 						<p>Bound changes in executable REP/collateral prices from the final report through each permitted use, for the same size and direction. Express the bound in quote units per fixed amount of REP using independent market data. Apply the action’s payoff rules to determine losses.</p>
 						<p><strong>Required by</strong> — Bounding losses between reporting and execution.</p>
 						<p class="assumption-failure"><strong>Without it</strong> — An initially accurate quote moves sharply before expiry. An operation can pass the freshness check and exceed its loss budget.</p>
@@ -236,7 +237,7 @@
 						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-drift">Monitoring checks</a>. See <a href="./open-oracle.html#integration-terms">shared price expiry</a>.</p>
 					</li>
 					<li id="assumption-a32" value="32">
-						<h3><span class="assumption-id">A32</span> Further disputes are bounded for the candidate being timed</h3>
+						<h3><span class="assumption-id">A32</span> One candidate has at most a specified number of further disputes</h3>
 						<p>For a deadline claim about one shared-feed candidate, state an independently justified upper bound on successful replacements after the current report. Each restarts the clock. Apply the same cap to every finite prefix of future disputes, including on a path that could keep running. Each entry in <code>gaps</code> measures seconds since the preceding report. If no cap is defensible, leave the deadline claim open.</p>
 						<p><strong>Required by</strong> — Bounding when this candidate becomes eligible to settle. A different candidate can progress independently.</p>
 						<p class="assumption-failure"><strong>Without it</strong> — A replacement arrives just before each round ends. The candidate can remain ineligible past any proposed deadline.</p>
@@ -264,7 +265,7 @@
       simp only [List.sum_cons, List.length_cons, Nat.add_mul, Nat.one_mul]
       omega
   exact Nat.add_le_add_right (Nat.le_trans bound (Nat.mul_le_mul_right period a)) period</code></pre>
-					<p>Settlement still needs a valid call. Feed acceptance separately checks funding, reporting state and freshness. A high <a href="./open-oracle.html#settlement-base-fee-cap">base fee</a> can defer processing until the price expires.</p>
+					<p>Settlement still needs a valid call. Feed acceptance separately checks funding, reporting state and freshness. A base fee above the <a href="./open-oracle.html#settlement-base-fee-cap">candidate’s cap</a> can defer processing until the price expires.</p>
 				</details>
 			</section>
 
@@ -274,19 +275,19 @@
 				<ol class="assumption-grid">
 					<li id="assumption-a13" value="13">
 						<h3><span class="assumption-id">A13</span> External markets offer executable REP liquidity</h3>
-						<p>When an action requires a trade, bound executable depth, all-in cost and settlement delay for the pair, direction, size and stress scenario. Include price impact and fees. A participant who already holds the required assets can skip this dependency.</p>
-						<p><strong>Required by</strong> — Acquiring or selling REP within a stated cost and time budget.</p>
+						<p>For the specified pair, direction and order size, state the minimum quantity available, maximum cost and latest delivery time. Include price impact and fees. A participant who already holds the required assets can skip this dependency.</p>
+						<p><strong>Model use</strong> — Acquiring or selling REP within a stated cost and time budget.</p>
 						<p class="assumption-failure"><strong>Without it</strong> — A quote covers 1 REP but the required trade is 100 REP. The remaining size cannot execute before the cutoff.</p>
 						<details>
-							<summary>Funding under stress · Measurement · Lean 4</summary>
+							<summary>Trade size, cost and delay · Measurement · Lean 4</summary>
 							<p><code>def A13 (depth depthFloor cost costCap delay delayCap : Nat) : Prop := depthFloor ≤ depth ∧ cost ≤ costCap ∧ delay ≤ delayCap</code></p>
 						</details>
 						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-exposure">Monitoring checks</a>. Mechanics: <a href="../explanation/statoblast.html#participants-assets">economic roles</a>, <a href="../explanation/statoblast.html#local-resolution">escalation</a>, and <a href="./open-oracle.html#security-guarantee">oracle positions</a>.</p>
 					</li>
 					<li id="assumption-a11" value="11">
-						<h3><span class="assumption-id">A11</span> Holders participate in the modeled migration</h3>
+						<h3><span class="assumption-id">A11</span> Selected balances become available for migration by the stated time</h3>
 						<p>For each balance in a forecast, the holder or custodian selects the destination among the branches it will use. A balance can be eligible for more than one child. Bound the delay until the balance is available for migration. Apply A06 and A16 separately to actual migration calls. Underwriters have a branch-choice cutoff. Share holders need an active destination. Native REP migration has no protocol deadline.</p>
-						<p><strong>Required by</strong> — Counting a holder’s balance on the destination branch by a given time.</p>
+						<p><strong>Model use</strong> — Counting a holder’s balance on the destination branch by a given time.</p>
 						<p class="assumption-failure"><strong>Without it</strong> — A custodian skips the branch-choice window. Its customers’ expected backing is missing from that branch.</p>
 						<details>
 							<summary>Migration turnout · Behavior · Lean 4</summary>
@@ -296,8 +297,8 @@
 					</li>
 					<li id="assumption-a07" value="7">
 						<h3><span class="assumption-id">A07</span> Branch REP prices stay within the modeled ranges</h3>
-						<p>For each branch and valuation horizon, specify a collateral price range per unit of REP at the relevant size. Include the branch judged truthful and competing branches. Justify ranges with independent market evidence or label them as scenarios. Inventory, migration and fork haircuts enter the <a href="#eq-fork-value-preservation">backing calculation</a> separately.</p>
-						<p><strong>Required by</strong> — Valuing post-fork backing and REP gains or losses in collateral units.</p>
+						<p>For each branch, specify a valuation time, trade size and lower and upper prices in collateral units per REP. Include the branch judged truthful and competing branches. Justify ranges with independent market evidence or label them as scenarios. Inventory, migration and fork haircuts enter the <a href="#eq-fork-value-preservation">backing calculation</a> separately.</p>
+						<p><strong>Model use</strong> — Valuing post-fork backing and REP gains or losses in collateral units.</p>
 						<p class="assumption-failure"><strong>Without it</strong> — A child’s REP trades below the forecast range. The same inventory now covers less of the shortfall.</p>
 						<details>
 							<summary>Branch valuation · Estimate · Lean 4</summary>
@@ -307,30 +308,19 @@
 					</li>
 					<li id="assumption-a12" value="12">
 						<h3><span class="assumption-id">A12</span> Bidders commit collateral at specified terms</h3>
-						<p>For each bid price and time in a forecast, estimate the collateral bidders will commit at those terms. Count each funding source once. Once bidding closes, use the actual bid book and clearing rules. Even zero demand permits an impaired child to activate once the other activation requirements are met.</p>
-						<p><strong>Required by</strong> — Forecasting repair proceeds before bids are final.</p>
-						<p class="assumption-failure"><strong>Without it</strong> — No one bids. The auction raises nothing and the shortfall remains.</p>
+						<p>For each bid price and time in a forecast, specify a lower bound on collateral committed at those terms. Count each funding source once. Once bidding closes, use the actual bid book and clearing rules. Even zero demand permits an impaired child to activate once the other activation requirements are met.</p>
+						<p><strong>Model use</strong> — Forecasting repair proceeds before bids are final.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — No one bids. Any positive demand forecast fails, even though the auction can close.</p>
 						<details>
 							<summary>Bid demand · Estimate · Lean 4</summary>
 							<p><code>def A12 (committed forecastFloor : Nat) : Prop := forecastFloor ≤ committed</code></p>
 						</details>
 						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-auction">Monitoring checks</a>. Mechanics: <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">shared security pool auctions</a>, and <a href="../explanation/statoblast.html#forks-migration">repair accounting</a>.</p>
 					</li>
-					<li id="assumption-a18" value="18">
-						<h3><span class="assumption-id">A18</span> An observer’s outside incentives and costs are bounded</h3>
-						<p>When predicting an independent correction, bound the observer’s execution costs and the additional benefit of waiting, including side payments and shared manipulation gains. Use these bounds in the <a href="#correction-test">payoff comparison</a>. A funded service may act at a loss.</p>
-						<p><strong>Required by</strong> — Evaluating whether a corrector independent of the sponsor has a private incentive to act.</p>
-						<p class="assumption-failure"><strong>Without it</strong> — A sponsor pays the observer more for silence than the modeled cap allows. A calculation using trading proceeds alone predicts the wrong incentive.</p>
-						<details>
-							<summary>Corrector independence · Behavior · Lean 4</summary>
-							<p><code>def A18 (independent : Prop) (cost costCap : Nat) (waitingBenefit benefitCap : Int) : Prop := independent ∧ cost ≤ costCap ∧ waitingBenefit ≤ benefitCap</code></p>
-						</details>
-						<p class="assumption-links">Mechanics: <a href="./open-oracle.html#settlement-validation-scope">settlement validation scope</a>, <a href="./open-oracle.html#intentional-economic-tradeoffs">economic tradeoffs</a>, and <a href="./invariants.html#oracle">oracle invariants</a>.</p>
-					</li>
 					<li id="assumption-a29" value="29">
 						<h3><span class="assumption-id">A29</span> External benefits from a false outcome have a defensible upper bound</h3>
 						<p>For each coalition and deviation, bound incremental outside gains relative to honest behavior. Include external positions, outside payments and nonfinancial benefits in a common unit. Exclude protocol payouts and loss transfers counted in <a href="#assumption-a30">A30</a>. Private positions may leave this bound unknown.</p>
-						<p><strong>Required by</strong> — A positive <a href="#deterrence">deterrence margin</a> that accounts for outside payoffs.</p>
+						<p><strong>Model use</strong> — The effect of outside gains on the <a href="#deterrence">deterrence margin</a>.</p>
 						<p class="assumption-failure"><strong>Without it</strong> — An undisclosed outside bet pays more than the modeled cap. The calculated deterrence margin is overstated.</p>
 						<details>
 							<summary>Outside gains · Estimate · Lean 4</summary>
@@ -340,8 +330,8 @@
 					</li>
 					<li id="assumption-a30" value="30">
 						<h3><span class="assumption-id">A30</span> Losses shifted to outsiders are bounded</h3>
-						<p>For the same coalition and deviation, bound how much of its gross loss lenders, clients, hedges or other counterparties absorb. Cancel transfers within the coalition. Classify each payment once, as either loss relief here or a separate benefit under <a href="#assumption-a29">A29</a>.</p>
-						<p><strong>Required by</strong> — A <a href="#deterrence">deterrence calculation</a> based on losses the coalition personally bears.</p>
+						<p>For the same coalition and deviation, estimate the maximum amount of its gross loss that lenders, clients, hedges or other counterparties absorb. Cancel transfers within the coalition. Classify each payment once, as either loss relief here or a separate benefit under <a href="#assumption-a29">A29</a>.</p>
+						<p><strong>Model use</strong> — A <a href="#deterrence">deterrence calculation</a> based on losses the coalition personally bears.</p>
 						<p class="assumption-failure"><strong>Without it</strong> — A hedge reimburses the entire forfeiture. The coalition bears none of the loss attributed to it.</p>
 						<details>
 							<summary>Loss allocation · Estimate · Lean 4</summary>
@@ -353,25 +343,43 @@
 			</section>
 
 			<section class="assumption-group" id="economic-models">
-				<h2>Optional economic hypotheses</h2>
-				<p class="assumption-group-intro">These hypotheses predict behavior or value under a particular model. None is required for contract execution.</p>
+				<h2>Game-theoretic arguments and optional valuation models</h2>
+				<p class="assumption-group-intro">These models explain why someone might act. Contract execution does not require participants to maximize profit, agree about a branch or compete for a bid.</p>
+				<h3 id="outcome-incentives">Would a holder challenge a false outcome?</h3>
+				<p>At the current game balances, compare the holder’s expected payoff from backing the answer supported by the evidence with waiting or backing another answer. Include the value of the position protected, the REP won or lost, execution costs and the possibility that other holders respond. A holder can know the answer and still prefer to wait if the deposit is likely to lose. To claim that truthful play is a Nash equilibrium, specify everyone’s strategies and check that no one can gain by changing their own strategy alone.</p>
+				<h3 id="incentive-analysis">Would an observer pay to correct a report?</h3>
+				<p>Consider one observer who can submit a valid dispute before the deadline. Compare disputing now with the best available alternative, including waiting for someone else to correct the report. Use the observer’s information at that time and the same assumptions about other participants’ strategies in both cases.</p>
+				<p>For a risk-neutral observer, let <code>gain</code> be the expected extra trading proceeds and loss avoided by disputing. Subtract the extra costs of disputing and any outside benefit forgone by acting (<a href="#assumption-a18">A18</a>). Count each payoff once. A positive difference favors disputing. A tie leaves the choice open.</p>
+				<p>For example, suppose a correction protects 10 units of the observer’s own collateral, submitting costs 3 and there are no other payoffs. If nobody else will act and the dispute will succeed, acting gains 7. If another observer will certainly correct in time, acting still costs 3 and protects no additional collateral. The same observer now prefers to wait. This is the <a href="https://journals.sagepub.com/doi/10.1177/0022002785029004003">volunteer’s dilemma</a>.</p>
+				<p>If one observer would strictly gain by acting when everyone waits, unanimous waiting is not a Nash equilibrium in that one-round game. This does not identify who will act or guarantee timely correction. A coordinated group can also change several actions together. Evaluate those deviations in the <a href="#deterrence">coalition calculation</a>.</p>
 				<ol class="assumption-grid">
 					<li id="assumption-a02" value="2">
-						<h3 id="assumption-a01"><span class="assumption-id">A02</span> Participants respond to private incentives</h3>
-						<p>For each participant modeled as economically motivated, a strictly positive expected advantage over their best alternative induces action when feasible. Evaluate the advantage using protocol rewards, value protected, gas, capital, coordination, delay and opportunity costs. This rule alone provides no profitable opportunity or willing participant.</p>
-						<p><strong>Required by</strong> — Predicting an action from its private payoff.</p>
-						<p class="assumption-failure"><strong>Without it</strong> — A keeper ignores a profitable call. A volunteer can still advance settlement.</p>
+						<h3 id="assumption-a01"><span class="assumption-id">A02</span> A participant chooses a best response</h3>
+						<p>Given the participant’s information and beliefs about others, the chosen action maximizes expected utility among feasible actions. For the two-way comparison below, <code>alternative</code> is the best expected utility among all other choices, measured on the same scale. See <a href="https://ocw.mit.edu/courses/6-254-game-theory-with-engineering-applications-spring-2010/2dbf291e10b28694df386166a27eb3d5_MIT6_254S10_lec02.pdf">MIT’s notes on best responses</a>.</p>
+						<p><strong>Model use</strong> — Predicting an action from its private payoff.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A keeper waits even though submitting now has higher expected utility than every feasible alternative.</p>
 						<details>
-							<summary>Timely participation · Behavior · Lean 4</summary>
-							<p><code>def A02 (feasible : Prop) (actPayoff alternativePayoff : Int) (acts : Prop) : Prop := feasible → alternativePayoff &lt; actPayoff → acts</code></p>
+							<summary>Best response · Behavior · Lean 4</summary>
+							<p><code>def A02 (act alternative : Int) (acts : Prop) : Prop := (acts → alternative ≤ act) ∧ (¬ acts → act ≤ alternative)</code></p>
 						</details>
 						<p class="assumption-links">Mechanics: <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">Collateral Repair Auction lifecycle</a>, <a href="./open-oracle.html#parameters">oracle gas parameters</a>, and <a href="../explanation/escalation-game.html#lifecycle-first">Escalation Game lifecycle</a>.</p>
 					</li>
+					<li id="assumption-a18" value="18">
+						<h3><span class="assumption-id">A18</span> The cost of disputing and the benefit of waiting have upper bounds</h3>
+						<p>For the observer in the comparison, cap the expected extra cost of acting, including oracle fees, gas, price impact and capital costs. Separately cap the extra benefit of waiting, including side payments. Express both in the same collateral units as the gain. These caps support a conservative estimate of the incentive. A funded service may still act at a loss.</p>
+						<p><strong>Model use</strong> — A lower bound on the observer’s expected advantage from disputing.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A sponsor pays the observer more for silence than the modeled cap allows. A calculation using trading proceeds alone predicts the wrong incentive.</p>
+						<details>
+							<summary>Correction payoffs · Estimate · Lean 4</summary>
+							<p><code>def A18 (cost costCap : Nat) (waitingBenefit benefitCap : Int) : Prop := cost ≤ costCap ∧ waitingBenefit ≤ benefitCap</code></p>
+						</details>
+						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-incentives">Incentive forecast</a>. Mechanics: <a href="./open-oracle.html#settlement-validation-scope">settlement validation scope</a>, <a href="./open-oracle.html#intentional-economic-tradeoffs">economic tradeoffs</a>, and <a href="./invariants.html#oracle">oracle invariants</a>.</p>
+					</li>
 					<li id="assumption-a03" value="3">
-						<h3><span class="assumption-id">A03</span> Independent participants compete at the quoted size</h3>
+						<h3><span class="assumption-id">A03</span> At least two independent participants compete for the specified trade</h3>
 						<p>Use this hypothesis only when modeling competitive price discovery. At least two independently controlled participants compete at the relevant size. A single bidder can fund a full repair if the terms, inventory and eligible demand permit it.</p>
-						<p><strong>Required by</strong> — A forecast that relies on competing bids or quotes.</p>
-						<p class="assumption-failure"><strong>Without it</strong> — One bidder can set the clearing terms even when the auction raises enough collateral.</p>
+						<p><strong>Model use</strong> — Competition for an order or auction lot. Two bidders alone cannot establish a fair price.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A lone bidder faces no competing bids, even if the auction raises enough collateral.</p>
 						<details>
 							<summary>Competitive pricing · Behavior · Lean 4</summary>
 							<p><code>def A03 {Actor : Type} (competes : Actor → Prop) (independent : Actor → Actor → Prop) : Prop := ∃ a b, a ≠ b ∧ competes a ∧ competes b ∧ independent a b</code></p>
@@ -381,7 +389,7 @@
 					<li id="assumption-a05" value="5">
 						<h3><span class="assumption-id">A05</span> Access to the lineage has independently estimated value</h3>
 						<p>For a group deciding whether to switch branches, estimate a lower bound on the value of services and integrations it would lose. Exclude benefits retained on the alternative branch. Estimate switching benefits separately. The configured backing multiplier supplies neither valuation.</p>
-						<p><strong>Required by</strong> — Estimating the cost of switching away from a lineage.</p>
+						<p><strong>Model use</strong> — Estimating the cost of switching away from a lineage.</p>
 						<p class="assumption-failure"><strong>Without it</strong> — A replacement integration preserves all the services a group was expected to lose.</p>
 						<details>
 							<summary>Lineage retention · Estimate · Lean 4</summary>
@@ -390,33 +398,38 @@
 						<p class="assumption-links">Mechanics: <a href="../explanation/zoltar.html#non-guarantees">fork security</a>, <a href="../explanation/statoblast.html#forks-migration">fork migration</a>, and <a href="../explanation/statoblast.html#fees-capacity-liquidations">Statoblast security boundary</a>.</p>
 					</li>
 					<li id="assumption-a09" value="9">
-						<h3><span class="assumption-id">A09</span> Users and integrations support the branch they judge truthful</h3>
-						<p>Identify users and integrations whose continued activity the model counts. Each supports the branch it judges truthful over the specified horizon. Whether their choices coincide and what fraction of total activity follows are separate questions.</p>
-						<p><strong>Required by</strong> — Forecasting branch support from users’ judgments.</p>
-						<p class="assumption-failure"><strong>Without it</strong> — An integration follows its largest venue despite judging a different branch truthful.</p>
+						<h3><span class="assumption-id">A09</span> A user values a branch they judge truthful</h3>
+						<p>Holding all other benefits and costs equal, the modeled user assigns greater value to a branch they judge truthful than to one they judge false. As in the <a href="https://github.com/AugurProject/oracle-research/blob/main/Colored%20Coins.md#assumptions-of-colored-coins">Colored Coins analysis</a>, this judgment belongs to the user. Different users can disagree. A preference alone cannot establish migration, market value or agreement.</p>
+						<p><strong>Model use</strong> — Attributing part of a user’s branch valuation to perceived truthfulness.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A user values two otherwise identical branches equally despite judging only one truthful.</p>
 						<details>
 							<summary>Branch coordination · Behavior · Lean 4</summary>
-							<p><code>def A09 {Branch : Type} (judgedTruthful : Branch) (supports : Branch → Prop) : Prop := supports judgedTruthful</code></p>
+							<p><code>def A09 (truthfulValue falseValue : Int) : Prop := falseValue &lt; truthfulValue</code></p>
 						</details>
 						<p class="assumption-links">Mechanics: <a href="../explanation/zoltar.html#non-guarantees">branch non-guarantees</a> and <a href="../explanation/statoblast.html#forks-migration">security pool fork migration</a>.</p>
 					</li>
 					<li id="assumption-a14" value="14">
-						<h3 id="assumption-a08"><span class="assumption-id">A14</span> Future REP income and discount rates follow the valuation model</h3>
-						<p>For each period, specify ranges for future net fee income attributable to REP and the discount rate, in basis points. State the horizon and any terminal value. Compute discounted cash flow from these inputs. A market-cap proxy needs independent evidence relating price and supply to that valuation.</p>
-						<p><strong>Required by</strong> — Estimating REP value by discounting expected fee income.</p>
+						<h3 id="assumption-a08"><span class="assumption-id">A14</span> Future REP income and discount rates lie within stated ranges</h3>
+						<p>For each period, bound the net fee income attributable to REP in collateral units and the discount rate in basis points. State the horizon and any terminal value. Keep the discount rate above −10,000 basis points so the discount factor stays positive. Compute discounted cash flow from these inputs. A market-cap proxy needs independent evidence relating price and supply to that valuation.</p>
+						<p><strong>Model use</strong> — Estimating REP value by discounting expected fee income.</p>
 						<p class="assumption-failure"><strong>Without it</strong> — Fee income collapses. A valuation based on the old income stream overstates coverage.</p>
 						<details>
 							<summary>REP valuation · Estimate · Lean 4</summary>
-							<p><code>def A14 (income incomeLow incomeHigh rateBps rateLow rateHigh : Int) : Prop := incomeLow ≤ income ∧ income ≤ incomeHigh ∧ rateLow ≤ rateBps ∧ rateBps ≤ rateHigh</code></p>
+							<p><code>def A14 (income incomeLow incomeHigh rateBps rateLow rateHigh : Int) : Prop := incomeLow ≤ income ∧ income ≤ incomeHigh ∧ -10000 &lt; rateLow ∧ rateLow ≤ rateBps ∧ rateBps ≤ rateHigh</code></p>
 						</details>
 						<p class="assumption-links">Mechanics: <a href="../explanation/statoblast.html#fees-capacity-liquidations">security pool underwriting</a>, <a href="../explanation/liquidations.html#rule">liquidation backing</a>, and <a href="./open-oracle.html#security-guarantee">oracle exposure analysis</a>.</p>
 					</li>
 				</ol>
+				<details id="best-response-proof">
+					<summary>When a dispute is the unique best response · Lean 4</summary>
+					<p>Suppose the observer can dispute and the best alternative is worth zero after subtracting its payoff from both options. If the expected incremental gain exceeds both caps added together, A02 rules out choosing the alternative. The conclusion concerns the observer’s choice. Submission and execution still need separate checks.</p>
+					<p><code>theorem disputeChoice (acts : Prop) (gain benefit benefitCap : Int) (cost costCap : Nat) (bounds : A18 cost costCap benefit benefitCap) (best : A02 (gain - cost - benefit) 0 acts) (strict : costCap + benefitCap &lt; gain) : acts := by apply Classical.byContradiction; intro waits; have h := best.2 waits; unfold A18 at bounds; omega</code></p>
+				</details>
 			</section>
 
 			<section id="deterrence">
 				<h2>Deriving a deterrence bound</h2>
-				<p>For each coalition and feasible way to change the outcome, compare expected values with honest behavior at the same horizon. Use the contract rules to compute incremental payouts, forfeitures and changes in REP holdings. Value those quantities under the same branch-price and migration scenarios. Include execution costs and cancel internal transfers. Count each gain and loss once.</p>
+				<p>For each coalition and feasible way to change the outcome, compare expected values with honest behavior at the same horizon. This comparison treats the coalition as one decision maker whose members can share gains and losses. A positive joint gain alone does not establish that every member would participate. Use the contract rules to compute incremental payouts, forfeitures and changes in REP holdings. Value those quantities under the same branch-price and migration scenarios. Include execution costs and cancel internal transfers. Count each gain and loss once.</p>
 				<p>Let <code>gainMax</code> bound protocol gains from above and <code>lossMin</code> bound gross losses from below. Derive both from those scenarios. Neither the fork threshold nor total REP market value gives the coalition’s loss by itself. Add the independently justified caps on outside gains (A29) and loss relief (A30).</p>
 				<p><strong>Lower bound on the margin</strong> = <code>lossMin − gainMax − outsideMax − reliefMax</code>. A positive result in every feasible case makes corruption strictly unprofitable within the model. Predicting how participants respond requires a separate behavioral hypothesis. For example, with a loss floor of 80, protocol gains capped at 50, external gains at 15 and relief at 10, the margin is 5. Raising the relief cap to 15 leaves zero and the strict test fails.</p>
 				<details id="deterrence-proof">

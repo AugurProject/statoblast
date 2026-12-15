@@ -30,8 +30,8 @@
 			</section>
 			<section id="limitations">
 				<h2>Security limitations</h2>
-				<p>OpenOracle relies on participants noticing and profitably correcting inaccurate reports. Congestion, censorship, incorrect gas assumptions, insufficient economic incentives, or repeated disputes can delay or undermine that process. A fresh price is not a guarantee that an operation will succeed, and a settled price says nothing about the market question's outcome.</p>
-				<p>The creator chooses a minimum report stake in the selected collateral. Children inherit this immutable floor. Funding also grows with exposure. At low exposure, the gains from correcting a harmful report may fall below the cost of disputing it. The <a href="../reference/security-model.html#correction-test">correction calculation</a> compares the two using independent market quotes and execution costs. The contracts do not query a collateral/ETH price feed.</p>
+				<p>An inaccurate report can settle if nobody successfully disputes it in time. A participant may act to protect a position or fulfill a service agreement even when the trade itself loses money. Conversely, someone who expects another participant to act may wait. Settlement establishes neither the market price’s accuracy nor the answer to the market question.</p>
+				<p>The creator chooses a minimum report stake in the selected collateral. Children inherit this immutable floor. Funding also grows with exposure. At zero aggregate exposure, the exposure term contributes nothing to the minimum. The observer’s expected gain from correcting a report can be smaller than the cost of disputing it. The <a href="../reference/security-model.html#incentive-analysis">correction calculation</a> compares the two using independent market quotes and execution costs. The contracts do not query a collateral/ETH price feed.</p>
 				<p>See the <a href="../reference/open-oracle.html">integration reference</a> for funding, callbacks, and recovery, and the <a href="../reference/security-model.html#assumptions-oracle">security model</a> for participation assumptions.</p>
 			</section>
 		</main>
