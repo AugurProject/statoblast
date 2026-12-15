@@ -184,8 +184,10 @@ async function generateReferencePages(): Promise<GeneratedPage[]> {
 		const securityBoundaryHeading = contractReference.securityBoundary === undefined ? '' : `<h2 id="${headingId(securityBoundaryHeadingText)}">${escapeHtml(securityBoundaryHeadingText)}</h2>`
 		const securityBoundary = contractReference.securityBoundary === undefined ? '' : `<p>${renderRichText(contractReference.securityBoundary)}</p>`
 		const moduleSections = (contractReference.moduleSections ?? [])
-			.map(({ title, paragraphs }) => `<h2 id="${headingId(title)}">${escapeHtml(title)}</h2>
-${paragraphs.map(paragraph => `<p>${renderRichText(paragraph)}</p>`).join('\n')}`)
+			.map(
+				({ title, paragraphs }) => `<h2 id="${headingId(title)}">${escapeHtml(title)}</h2>
+${paragraphs.map(paragraph => `<p>${renderRichText(paragraph)}</p>`).join('\n')}`,
+			)
 			.join('\n')
 		const content = `${generatedBanner}
 	<header>
