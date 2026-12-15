@@ -1,0 +1,76 @@
+import Statoblast
+#check Statoblast.Register.«A-BINDINGS»
+#check Statoblast.Register.«A-EXECUTION»
+#check Statoblast.Register.«A-FINALITY»
+#check Statoblast.Register.«A-NAMES»
+#check Statoblast.Register.«A-AUTHORITY»
+#check Statoblast.Register.«A-NONCE»
+#check Statoblast.Register.«A-READS»
+#check Statoblast.Register.«A-GENESIS»
+#check Statoblast.Register.«A-RETIREMENT»
+#check Statoblast.Register.«A-DELTA»
+#check Statoblast.Register.«A-DELIVERY»
+#check Statoblast.Register.«A-RECEIPTS»
+#check Statoblast.Register.«A-BUFFER»
+#check Statoblast.Register.«A-EFFECTS»
+#check Statoblast.Register.«A-RECEIVER»
+#check Statoblast.Register.«A-REFUND»
+#check Statoblast.Register.«A-ADMISSION»
+#check Statoblast.Register.«A-CLOCK»
+#check Statoblast.Register.«A-BLOCKSPACE»
+#check Statoblast.Register.«A-SUBMISSION»
+#check Statoblast.Register.«A-DISPATCH»
+#check Statoblast.Register.«A-INCLUSION»
+#check Statoblast.Register.«A-RUN»
+#check Statoblast.Register.«A-TRAFFIC»
+#check Statoblast.Register.«A-REFERENCE»
+#check Statoblast.Register.«A-EVIDENCE»
+#check Statoblast.Register.«A-BELIEFS»
+#check Statoblast.Register.«A-SIGNALS»
+#check Statoblast.Register.«A-CONTROL»
+#check Statoblast.Register.«A-ACCESS»
+#check Statoblast.Register.«A-RESOURCES»
+#check Statoblast.Register.«A-CONTRACTS»
+#check Statoblast.Register.«A-NEEDS»
+#check Statoblast.Register.«A-COSTS»
+#check Statoblast.Register.«A-PEERS»
+#check Statoblast.Register.«A-VALUES»
+#check Statoblast.Register.«A-PERCEPTION»
+#check Statoblast.Register.«A-RESPONSE»
+#check Statoblast.Register.«A-FAULTS»
+#check Statoblast.Register.«A-REVISION»
+#check Statoblast.Register.«A-PACT»
+#check Statoblast.Register.«A-RECOVERY»
+#check Statoblast.Register.«A-EXPOSURE»
+#check Statoblast.Register.«A-HORIZON»
+#check Statoblast.Register.«A-QUOTE»
+#check Statoblast.Register.«A-DRIFT»
+#check Statoblast.Register.«A-SENSOR»
+#check Statoblast.Register.«A-ALERT»
+#check Statoblast.Register.«A-ORDERS»
+#check Statoblast.Register.«A-CONTINUITY»
+#check Statoblast.Register.«A-POPULATION»
+#check Statoblast.Register.«A-BARGAIN»
+#check Statoblast.Register.«A-FILL»
+#check Statoblast.Register.«A-CONFIRM»
+#check Statoblast.Register.«A-SKEW»
+#check Statoblast.Register.«A-SLOT»
+#check Statoblast.Register.«A-TRANSPORT»
+#check Statoblast.Register.«A-MONEY»
+#check Statoblast.Register.«A-PAR»
+#print axioms Statoblast.Register.monotone
+#print axioms Statoblast.Register.unequal
+#check Statoblast.Register.«A-LINK»
+#print axioms Statoblast.Register.sameAction
+#check Statoblast.Register.«A-COMPUTE»
+#check Statoblast.Register.«A-INFOSET»
+#print axioms Statoblast.Register.window
+#print axioms Statoblast.Register.skipped
+#print axioms Statoblast.Register.decoder
+#print axioms Statoblast.Register.buffer
+#print axioms Statoblast.Register.clock
+#print axioms Statoblast.Register.choice
+#check Statoblast.Register.«A-EXPECTATION»
+#print axioms Statoblast.Register.aggregateValues
+#print axioms Statoblast.Register.aggregateChoice
+#print axioms Statoblast.Register.reversal

@@ -1,0 +1,6 @@
+name = "statoblastStudy"
+version = "0.1.0"
+defaultTargets = ["Statoblast"]
+
+[[lean_lib]]
+name = "Statoblast"
