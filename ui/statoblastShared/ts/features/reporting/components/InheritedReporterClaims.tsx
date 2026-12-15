@@ -27,6 +27,9 @@ import { useOldActionDataNotice } from '../../useStatoblastPageRefresh.js'
 import type { ActiveReportingDetails, CarriedDepositClaim, ReportingDetails } from '../../../types/contracts.js'
 import type { AccountState, WriteOperationsParameters } from '../../../types/app.js'
 
+// Two-ancestor claims used about 13.9M gas for 40 deposits against the 16.8M transaction cap.
+const maxClaimsPerTransaction = 40
+
 type Props = {
 	actionDataReadAt?: number | undefined
 	parameters: WriteOperationsParameters
@@ -169,7 +172,7 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 		const identity = identities[0]
 		if (pending.value !== undefined || active === undefined || identity === undefined) return
 		const pool = active.questionLedgerAddress
-		const key = identities.length === 1 ? `${identity.outcome}:${identity.depositId}` : 'all'
+		const key = identities.length === 1 ? `${identity.outcome}:${identity.depositId}` : 'batch'
 		pending.value = key
 		error.value = undefined
 		const assertSelection = () => {
@@ -219,9 +222,10 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 	const winners = active?.settlementState === 'resolved' ? claims.filter(({ side, deposit }) => side.key === active.questionOutcome && deposit.claimIdentity !== undefined) : []
 	const pendingReason = pending.value === undefined ? undefined : copy.claimPending
 	const batchReason = walletReason ?? (loading ? pageCopy.checkingInheritedClaims : pendingReason)
-	const allClaims = winners.flatMap(({ deposit }) => (deposit.claimIdentity === undefined ? [] : [deposit.claimIdentity]))
-	const totalPayout = winners.reduce((sum, { side, deposit }) => sum + (getImportedEscalationDepositClaimAmount(active, side.key, deposit) ?? 0n), 0n)
-	const claimDataNotice = allClaims.length > 0 ? oldActionData : undefined
+	const batch = winners.slice(0, maxClaimsPerTransaction)
+	const batchClaims = batch.flatMap(({ deposit }) => (deposit.claimIdentity === undefined ? [] : [deposit.claimIdentity]))
+	const batchPayout = batch.reduce((sum, { side, deposit }) => sum + (getImportedEscalationDepositClaimAmount(active, side.key, deposit) ?? 0n), 0n)
+	const claimDataNotice = batchClaims.length > 0 ? oldActionData : undefined
 	const inspected = [...progress.values()].reduce((sum, item) => sum + item.done, 0n)
 	const total = [...progress.values()].reduce((sum, item) => sum + item.total, 0n)
 	const progressLabel = total > 0n ? pageCopy.formatInheritedClaimProgress(inspected, total) : undefined
@@ -247,8 +251,14 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 				</button>
 			)}
 			<ErrorNotice message={error.value} />
-			{allClaims.length > 1 && (
-				<TransactionActionButton idleLabel={pageCopy.formatClaimRepDeposits(formatCurrencyBalance(totalPayout), allClaims.length)} pendingLabel={pageCopy.claimingDeposits} pending={pending.value === 'all'} availability={{ disabled: batchReason !== undefined, reason: batchReason }} onClick={() => void run(allClaims)} />
+			{batchClaims.length > 1 && (
+				<TransactionActionButton
+					idleLabel={pageCopy.formatClaimRepDeposits(formatCurrencyBalance(batchPayout), batchClaims.length, winners.length)}
+					pendingLabel={pageCopy.claimingDeposits}
+					pending={pending.value === 'batch'}
+					availability={{ disabled: batchReason !== undefined, reason: batchReason }}
+					onClick={() => void run(batchClaims)}
+				/>
 			)}
 
 			{claims.map(({ side, deposit }) => {
