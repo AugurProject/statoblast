@@ -789,7 +789,7 @@
 						<summary><code>UNI-02</code><span class="invariant-title">Valid fork questions</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
-							<div class="invariant-property"><code>forkUniverse</code> accepts only a question that exists in ZoltarQuestionData and whose end time has been reached (<code>block.timestamp &gt;= endTime</code>). A question ledger may separately require the fork question to equal its ledger question. Zoltar intentionally imposes no question-creation age, universe registration, or security-pool-relevance condition.</div>
+							<div class="invariant-property"><code>forkUniverse</code> requires an existing, unforked universe with a nonzero REP token address. Any question recorded in ZoltarQuestionData whose end time has been reached (<code>block.timestamp &gt;= endTime</code>) is eligible. Zoltar requires no minimum question age, registration of the question in that universe, or relevance to a security pool. A question ledger may separately require the fork question to equal its ledger question.</div>
 							<p class="invariant-example"><strong>Example:</strong> At exactly a known question's end time, a caller may fork a universe even when that question came from another universe or was created with an already-past end time; an unknown or still-open question is rejected. Requiring a universe-relevant or sufficiently aged question is not a Zoltar invariant.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1695,7 +1695,7 @@
 						<summary><code>INV-50</code><span class="invariant-title">Purchase fee</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
-							<div class="invariant-property">A purchase fee is the configured purchase-fee period of the annual fee on the cash the purchase adds, or on its principal when that is smaller, rounded up, or the configured minimum fee if that is larger. Under unchanged configuration a temporary increase in idle healthy underwriting capacity cannot discount it. The fee vests over the same period, and the amount vested is exactly the amount pulled from the buyer into the capital ledger. Above the minimum, the amount it has released at any second is less than one raw unit above the exact holding-rate accrual on that principal, because rounding the fee up adds less than one unit.</div>
+							<div class="invariant-property">The purchase fee basis is the smaller of the cash the purchase adds and its principal. The fee is the annual holding charge on that basis for the purchase-fee period, rounded up to a whole raw unit, subject to the configured minimum. Under unchanged configuration a temporary increase in idle healthy underwriting capacity cannot discount it. The entire fee pulled from the buyer into the capital ledger vests linearly over that period. When the minimum does not increase the rounded fee, this purchase’s vested contribution at each second through expiry is less than the exact holding accrual on the same basis plus one raw unit. This bound applies before the shared schedule combines contributions and releases whole units.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1720,7 +1720,7 @@
 						<summary><code>INV-59</code><span class="invariant-title">Deferred fee cash</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
-							<div class="invariant-property">Earned fee cash that settlement keeps for a universe is owed only to that universe’s canonical capital ledger, which alone can withdraw it, and only when a payout needs cash. Withdrawing it cannot consume another universe’s owed fees or any settlement claim cash. Deferred capital cash has an owner or a fixed burn destination. Flushing a pending burn pays only the burn address. If delivery reverts, the pending amount remains claimable and can be flushed after delivery resumes.</div>
+							<div class="invariant-property">Only a universe’s canonical capital ledger can collect the earned fees settlement owes that universe. Before each positive collateral payout, the ledger collects the entire outstanding amount, even if it already holds enough cash. A zero payout triggers no collection. Collecting fees cannot consume another universe’s owed fees or any settlement claim cash. Deferred capital cash has an owner or a fixed burn destination. Flushing a pending burn pays only the burn address. If delivery reverts, the pending amount remains claimable and can be flushed after delivery resumes.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2057,7 +2057,7 @@
 						<summary><code>INV-22</code><span class="invariant-title">Equal fee shares of claimed lots</span></summary>
 						<div class="invariant-details">
 							<p class="invariant-label">Required property</p>
-							<div class="invariant-property">A claimed winning bid receives its lots’ equal per-lot share of every fee the cohort earned while those lots were unclaimed, rounded down, and nothing the cohort earns afterward. It never receives more than that share. Fees paid to claimed bids plus the cohort’s unallocated and still accruing fees equal everything the cohort earned. After the last claim, the unallocated fees are only rounding dust: less than one attoETH per claimed winning bid, plus the carried accumulator remainder, which is below one attoETH while the cohort has fewer than 10<sup>18</sup> lots. That dust stays in the capital ledger, owned by no account.</div>
+							<div class="invariant-property">The per-lot accumulator and remainder start at zero. Before removing a winning bid’s lots, divide any positive new fees in attoETH times 10<sup>18</sup> plus the carried remainder by the unclaimed lot count. Add the integer quotient to the accumulator and carry the new remainder. Without new fees, both values stay unchanged. The bid receives exactly its filled lots times the accumulator divided by 10<sup>18</sup>, rounded down, and no later cohort fees. Paid, unallocated and still accruing fees sum to all cohort earnings. After the last claim, the unallocated dust stays in the capital ledger, owned by no account. It equals the final remainder divided by 10<sup>18</sup> in attoETH plus less than one attoETH of rounding per winning bid. The remainder contributes less than one attoETH if the cohort started with fewer than 10<sup>18</sup> lots.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
