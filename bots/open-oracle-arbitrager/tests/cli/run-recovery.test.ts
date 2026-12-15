@@ -800,6 +800,23 @@ describe('#1274: positions collateralized in an allowlisted non-WETH token', () 
 	})
 })
 
+async function lifecycleTestConfiguration(directory: string) {
+	const settingsFile = join(directory, 'operator.json')
+	const journal = join(directory, 'positions.json')
+	await saveOperatorSettings(
+		settingsFile,
+		parseOperatorSettings({
+			...example,
+			network: 'mainnet',
+			networkConfigured: true,
+			connectivity: { publicRpcUrls: ['https://public.example/'], readRpcUrl: 'https://one.example/', quorumRpcUrls: ['https://two.example/'], rpcQuorum: 2 },
+			runtime: { ...example.runtime, historyFile: join(directory, 'history.jsonl'), positionFile: journal, priceHistoryFile: join(directory, 'prices.jsonl') },
+		}),
+	)
+	const config = { ...(await loadConfiguration(settingsFile)), executor }
+	return { config, journal }
+}
+
 test.each(['disagree', 'disconnect'] as const)('#1523 keeps a durable position through %s and records agreed entry finality exactly once', async initialMode => {
 	const receiptHash = `0x${'aa'.repeat(32)}` as Hex
 	const descendantHash = `0x${'bb'.repeat(32)}` as Hex
@@ -810,19 +827,7 @@ test.each(['disagree', 'disconnect'] as const)('#1523 keeps a durable position t
 	if (storedGame === undefined || storedHelper === undefined) throw new Error('Missing report ABI')
 	const directory = await mkdtemp(join(tmpdir(), 'zoltar-lifecycle-audit-'))
 	try {
-		const settingsFile = join(directory, 'operator.json')
-		const journal = join(directory, 'positions.json')
-		await saveOperatorSettings(
-			settingsFile,
-			parseOperatorSettings({
-				...example,
-				network: 'mainnet',
-				networkConfigured: true,
-				connectivity: { publicRpcUrls: ['https://public.example/'], readRpcUrl: 'https://one.example/', quorumRpcUrls: ['https://two.example/'], rpcQuorum: 2 },
-				runtime: { ...example.runtime, historyFile: join(directory, 'history.jsonl'), positionFile: journal, priceHistoryFile: join(directory, 'prices.jsonl') },
-			}),
-		)
-		const config = { ...(await loadConfiguration(settingsFile)), executor }
+		const { config, journal } = await lifecycleTestConfiguration(directory)
 		const position = openPositionFixture({ account: localAccount.address, entryReceiptBlockHash: receiptHash, entryReceiptBlockNumber: '100', status: 'open-pending-finality', executionIntent: executionIntentFixture(), reportAmount1: '1', reportAmount2: '2', reportDisputeIndex: '0', reportFeePercentage: '0' })
 		await savePositionJournal(journal, [position], 1)
 		let mode: 'disagree' | 'disconnect' | 'agree' = initialMode
@@ -911,6 +916,81 @@ test.each(['disagree', 'disconnect'] as const)('#1523 keeps a durable position t
 		expect(await runAt(113n)).toBe('waiting')
 		expect(writes).toHaveLength(1)
 		expect(unexpectedSideEffects).toBe(0)
+	} finally {
+		await rm(directory, { recursive: true, force: true })
+	}
+})
+
+test('#1915 waits for independent settlement of a sponsored callback before signing an exact withdrawal', async () => {
+	const account = privateKeyToAccount(`0x${'11'.repeat(32)}`)
+	const storedGame = openOracleAbi.find(item => item.type === 'function' && item.name === 'storedGame')
+	const storedHelper = openOracleAbi.find(item => item.type === 'function' && item.name === 'storedHelper')
+	if (!storedGame || !storedHelper) throw new Error('Missing report ABI')
+	const directory = await mkdtemp(join(tmpdir(), 'sponsored-lifecycle-'))
+	try {
+		const { config } = await lifecycleTestConfiguration(directory)
+		const amount = 10n ** 18n
+		const position = openPositionFixture({ account: account.address, lockedToken: '2.5', reportAmount1: amount.toString(), reportAmount2: (2n * amount).toString(), reportDisputeIndex: '0' })
+		let settledAt = 0
+		const reader = () =>
+			createPublicClient({
+				chain: mainnet,
+				transport: custom({
+					request: async ({ method, params }) => {
+						if (!Array.isArray(params)) throw new Error('Missing parameters')
+						if (method === 'eth_getBlockByNumber') return rpcBlock(String(params[0]), transactionHash, '0x0')
+						if (method === 'eth_getTransactionCount') return '0x0'
+						if (method !== 'eth_call') throw new Error(`Unexpected method ${method}`)
+						const data = params[0]?.data
+						if (typeof data !== 'string' || !data.startsWith('0x')) throw new Error('Missing call data')
+						if (data.startsWith('0x313ce567')) return encodeAbiParameters([{ type: 'uint8' }], [18])
+						const { functionName } = decodeFunctionData({ abi: openOracleAbi, data: data as Hex })
+						if (functionName === 'storedGame') return encodeAbiParameters(storedGame.outputs, [amount, 2n * amount, account.address, 100, settledAt, config.network.weth, 0, 10, 0n, zeroAddress, amount, token, 1, 0, 0, 100, executor, 10_000_000, 0, 0])
+						if (functionName === 'storedHelper') return encodeAbiParameters(storedHelper.outputs, [account.address, 0n, 100])
+						if (functionName === 'tokenHolder' || functionName === 'internalAllowance') return encodeAbiParameters([{ type: 'uint256' }], [3n * amount])
+						throw new Error(`Unexpected call ${functionName}`)
+					},
+				}),
+			})
+		const primary = reader()
+		const clients = [primary, reader()]
+		const signatures: { gas: bigint; data: Hex }[] = []
+		const wallet = createWalletClient({
+			chain: mainnet,
+			transport: primary.transport,
+			account: {
+				...account,
+				signTransaction: async (transaction: { gas?: bigint | number | undefined; data?: Hex | undefined }) => {
+					if (typeof transaction.gas !== 'bigint' || !transaction.data) throw new Error('Missing withdrawal request')
+					signatures.push({ gas: transaction.gas, data: transaction.data })
+					throw new Error('Stop before broadcasting')
+				},
+			},
+		})
+		const run = (head: bigint) =>
+			processPositionLifecycle(
+				primary,
+				clients,
+				wallet,
+				config,
+				position,
+				head,
+				async () => {
+					throw new Error('Unexpected journal change')
+				},
+				() => {},
+			)
+		expect(await run(110n)).toBe('waiting')
+		expect(signatures).toHaveLength(0)
+		settledAt = 111
+		await expect(run(111n)).rejects.toThrow('Stop before broadcasting')
+		const [transaction] = signatures
+		if (!transaction) throw new Error('Expected withdrawal')
+		expect(transaction.gas).toBe(1_090_000n)
+		const call = decodeFunctionData({ abi: openOracleArbitrageExecutorAbi, data: transaction.data })
+		expect(call.functionName).toBe('settleAndWithdraw')
+		expect(call.args?.[0]).toMatchObject({ amount1: amount, amount2: (5n * amount) / 2n })
+		expect(call.args?.[1]).toMatchObject({ settlementTimestamp: 111n })
 	} finally {
 		await rm(directory, { recursive: true, force: true })
 	}

@@ -1,4 +1,4 @@
-import { MAX_PRIORITY_FEE_PER_GAS } from '@zoltar/bot-shared/execution/transaction-submission'
+import { MAX_PRIORITY_FEE_PER_GAS, paddedTransactionGas } from '@zoltar/bot-shared/execution/transaction-submission'
 import { parseDecimalAmount } from '@zoltar/bot-shared/infrastructure/json-validation'
 
 const parseDecimalWeth = (value: string) => parseDecimalAmount(value, 'WETH amount')
@@ -28,20 +28,26 @@ export function plannedGasPriceAttoEth(baseFeePerGas: bigint) {
 	return baseFeePerGas * 2n + MAX_PRIORITY_FEE_PER_GAS
 }
 
-const SETTLEMENT_AND_WITHDRAWAL_GAS = 900_000n
+export const SETTLEMENT_AND_WITHDRAWAL_GAS = 900_000n
+
+/** The shared feed's base callback fits the atomic lifecycle. Leave larger callbacks to an
+ * independent settler and reserve the full signed gas limit for a withdrawal without a reward. */
+export function requiresIndependentSettlement(callbackGasLimit: bigint) {
+	return callbackGasLimit > 4_000_000n
+}
 
 export function projectedLifecycleGasReserveAttoWeth(parameters: { callbackGasLimit: bigint; configuredReserveAttoWeth: bigint; gasPrice: bigint; submissionMode: 'private' | 'public' }) {
-	const transactionPlanGas = parameters.callbackGasLimit + SETTLEMENT_AND_WITHDRAWAL_GAS
-	const projectedGasAttoWeth = parameters.gasPrice * transactionPlanGas
-	return projectedGasAttoWeth > parameters.configuredReserveAttoWeth ? projectedGasAttoWeth : parameters.configuredReserveAttoWeth
+	return lifecycleProfitReserveAttoWeth(parameters.callbackGasLimit, parameters.gasPrice, 0n, parameters.configuredReserveAttoWeth)
 }
 
 /** Only our own atomic settlement consumes callback gas and collects the reward. A third-party
  * settlement or counter-dispute still leaves withdrawal costs. Always budget gross gas separately. */
 export function lifecycleProfitReserveAttoWeth(callbackGasLimit: bigint, gasPrice: bigint, reward: bigint, configuredFloor: bigint) {
-	const callbackCost = callbackGasLimit * gasPrice
+	const external = requiresIndependentSettlement(callbackGasLimit)
+	const callbackCost = external ? 0n : callbackGasLimit * gasPrice
 	const uncovered = callbackCost > reward ? callbackCost - reward : 0n
-	const reserve = SETTLEMENT_AND_WITHDRAWAL_GAS * gasPrice + uncovered
+	const withdrawalGas = external ? paddedTransactionGas(SETTLEMENT_AND_WITHDRAWAL_GAS) : SETTLEMENT_AND_WITHDRAWAL_GAS
+	const reserve = withdrawalGas * gasPrice + uncovered
 	return reserve > configuredFloor ? reserve : configuredFloor
 }
 

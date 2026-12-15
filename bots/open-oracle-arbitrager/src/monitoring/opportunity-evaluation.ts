@@ -22,12 +22,15 @@ export function candidateRiskMismatch(candidate: ExecutionCandidate, positions: 
 	return positionRiskLimitMismatch({ archivedDailyGasSpentAttoWeth, capitalAtRiskAttoWeth: candidate.capitalAtRiskAttoWeth, positions, projectedGasCostAttoWeth: candidate.projectedGasCostAttoWeth }, limits, now)
 }
 
-/** A rounded-up one-wei buy limit cannot be extrapolated to a whole replacement stake.
+/** A rounded-up one-base-unit buy limit cannot be extrapolated to a whole replacement stake.
  * For sub-basis-point buys with less than one basis point of price precision, value the
  * inventory at the replacement marginal price plus the full impact and slippage bounds.
  * Funding still includes the exact signed maximum for the buy itself. */
 export function disputeCapitalAtRisk(funding: { token1: bigint; token2: bigint }, quote: ArbitrageQuote, hedgeLimit: bigint, replacementAmount1: bigint, maxImpactBps: bigint, maxSlippageBps: bigint) {
 	const price = hedgeReferenceToken1(quote)
+	// The fallback sells one replacement stake. Charge at least its marginal value,
+	// even when swap fees reduce the quoted proceeds. Never count the surplus as funding.
+	if (quote.partialSell) return attoWethValue(quote.valuation, funding.token1 + (price > replacementAmount1 ? price : replacementAmount1), 'up')
 	if (quote.direction === 'buy-rep' && price < 10_000n && hedgeLimit * 10_000n < replacementAmount1) {
 		const inventoryCost = (replacementAmount1 * (10_000n + maxImpactBps) + 9_999n) / 10_000n
 		return attoWethValue(quote.valuation, funding.token1 + hedgeWethLimitAttoEth('buy-rep', inventoryCost, maxSlippageBps), 'up')
@@ -50,6 +53,22 @@ export function safetyAdjustedQuote(quote: ArbitrageQuote, gasCost: bigint, life
 
 export type EvaluationConfiguration = Pick<Configuration, 'maxPriceImpactBps' | 'maxHedgeSlippageBps' | 'network' | 'riskLimits' | 'submission' | 'router' | 'v2Router' | 'v4PoolManager' | 'v4Quoter'>
 
+/** If the full sale exceeds depth, sell only the replacement stake. OpenOracle
+ * credits the surplus directly to the disputer. It contributes zero modeled proceeds. */
+async function disputeQuotes(client: BatchReader, config: Parameters<typeof quoteVenue>[1], pool: Pool, game: OpenOracleStatePreimage['game'], block: bigint) {
+	const replacementAmount1 = calculateNextAmount1(game)
+	const sellAmount = game.currentAmount2
+	const buyAmount = sellAmount + gameFee(game, sellAmount, game.feePercentage) + gameFee(game, sellAmount, game.protocolFee)
+	const quotes = await quoteVenue(client, config, pool, { sellAmount, buyAmount, replacementAmount1 }, block)
+	const stake = quotes.replacement
+	if (!quotes.sellValid && quotes.replacementValid && stake !== undefined && stake < sellAmount && deriveTokenToSwap(game, replacementAmount1, stake) === game.token1) {
+		const sized = await quoteVenue(client, config, pool, { sellAmount: stake, buyAmount: stake, replacementAmount1 }, block)
+		if (sized.sellValid && sized.replacement === stake) return { ...sized, sellAmount: stake, buyAmount: stake }
+		if (sized.failureCause !== undefined) return { ...sized, sellAmount, buyAmount }
+	}
+	return { ...quotes, sellAmount, buyAmount }
+}
+
 /**
  * Quotes one pool against the report's collateral. Profits are valued in WETH with `valuation`; only WETH-quoted pools
  * contribute REP/ETH market observations, because a collateral pool's price would depend on the valuation pool rather
@@ -57,10 +76,10 @@ export type EvaluationConfiguration = Pick<Configuration, 'maxPriceImpactBps' | 
  */
 export async function evaluate(client: BatchReader, config: EvaluationConfiguration, report: OpenOracleStatePreimage, pool: Pool, gasPrice: bigint, marketBlock: { hash: `0x${string}`; number: bigint; observedAt: number }, valuation: CollateralValuation) {
 	const game = report.game
-	const quotes = await quoteVenue(client, config, pool, { sellAmount: game.currentAmount2, buyAmount: game.currentAmount2 + gameFee(game, game.currentAmount2, game.feePercentage) + gameFee(game, game.currentAmount2, game.protocolFee), replacementAmount1: calculateNextAmount1(game) }, marketBlock.number)
+	const quotes = await disputeQuotes(client, config, pool, game, marketBlock.number)
 	const reserve = lifecycleProfitReserveAttoWeth(game.callbackGasLimit, gasPrice, game.settlerRewardAttoEth, config.riskLimits.lifecycleGasReserveAttoWeth)
 	const adjusted = (quote: ArbitrageQuote) => safetyAdjustedQuote(quote, gasPrice * 1_200_000n, reserve, config)
-	const sell = quotes.sell === undefined ? undefined : adjusted(evaluateSellRep(game, quotes.sell, 0n, valuation))
+	const sell = quotes.sell === undefined ? undefined : adjusted(evaluateSellRep(game, quotes.sell, 0n, valuation, quotes.sellAmount))
 	const buy = quotes.buy === undefined ? undefined : adjusted(evaluateBuyRep(game, quotes.buy, 0n, valuation))
 	const observations: MarketConsensusObservation[] = []
 	if (pool.quoteToken.toLowerCase() === config.network.weth.toLowerCase() && sell !== undefined && buy !== undefined && sell.grossProceedsToken1 > 0n && buy.hedgeCostToken1 > 0n)
@@ -75,7 +94,7 @@ export async function evaluate(client: BatchReader, config: EvaluationConfigurat
 			marketId: pool.address,
 			observationId: `${config.network.chain.id.toString()}:${marketBlock.number.toString()}:${marketBlock.hash.toLowerCase()}`,
 			observedAt: marketBlock.observedAt,
-			priceRepPerEth: ((game.currentAmount2 * 10n ** 18n) / sell.grossProceedsToken1 + ((game.currentAmount2 + gameFee(game, game.currentAmount2, game.feePercentage) + gameFee(game, game.currentAmount2, game.protocolFee)) * 10n ** 18n) / buy.hedgeCostToken1) / 2n,
+			priceRepPerEth: ((quotes.sellAmount * 10n ** 18n) / sell.grossProceedsToken1 + (quotes.buyAmount * 10n ** 18n) / buy.hedgeCostToken1) / 2n,
 			sourceId: pool.venue,
 		})
 	const replacementToken = quotes.replacement === undefined ? undefined : deriveTokenToSwap(game, calculateNextAmount1(game), quotes.replacement)
@@ -107,13 +126,12 @@ export async function executionReadQuorum(
 	if (executor === undefined) throw new Error('Execution quorum requires the authenticated executor')
 	const game = report.game
 	const newAmount1 = calculateNextAmount1(game)
-	const repWithFees = game.currentAmount2 + gameFee(game, game.currentAmount2, game.feePercentage) + gameFee(game, game.currentAmount2, game.protocolFee)
 	const observations = clients.map(async (readClient, index) => {
 		if (pool.venue !== hedgeVenue || pool.fee !== hedgeFee) throw new Error('Execution venue does not match the selected pool')
 		if (pool.quoteToken.toLowerCase() !== game.token1.toLowerCase()) throw new Error('Execution pool does not trade the report collateral')
 		const collateral = await resolveCollateralValuation(readClient, config, game.token1, blockNumber)
 		if (collateral.kind !== 'valued') throw new Error(`Report collateral cannot be valued: ${collateral.reason}`)
-		const quotes = await quoteVenue(readClient, config, pool, { sellAmount: game.currentAmount2, buyAmount: repWithFees, replacementAmount1: newAmount1 }, blockNumber)
+		const quotes = await disputeQuotes(readClient, config, pool, game, blockNumber)
 		const buy = quotes.replacement !== undefined && deriveTokenToSwap(game, newAmount1, quotes.replacement) === game.token2
 		const executable = executableVenueQuotes(quotes, buy ? 'buy-rep' : 'sell-rep')
 		if (executable === undefined) throw new Error(`Selected venue quote failed: ${quotes.failure ?? 'missing quote'}`, { cause: quotes.failureCause })
@@ -133,7 +151,7 @@ export async function executionReadQuorum(
 			readContractAtBlock(readClient, { address: config.openOracle, abi: openOracleAbi, functionName: 'internalAllowance', args: [account, executor, game.token2] }, blockNumber),
 		])
 		if (block.hash == null || v3State === undefined) throw new Error('RPC quorum snapshot is missing a canonical block or active pool')
-		if (pool.venue !== 'uniswap-v3' && !replacementWithinTwap(v3State, newAmount1, executable.replacement, config.maxSpotTwapTicks)) throw new Error('Replacement exceeds the final V3 TWAP limit')
+		if ((pool.venue !== 'uniswap-v3' || quotes.sellAmount < game.currentAmount2) && !replacementWithinTwap(v3State, newAmount1, executable.replacement, config.maxSpotTwapTicks)) throw new Error('Replacement exceeds the final V3 TWAP limit')
 		return {
 			endpoint: endpointLabel(endpoints[index] ?? ''),
 			value: {
@@ -150,6 +168,7 @@ export async function executionReadQuorum(
 				v3State,
 				replacementAmount2: executable.replacement,
 				sellHedgeQuote: executable.sell,
+				sellAmount: quotes.sellAmount,
 				stateHash: requiredHash(stateHash, 'OpenOracle report state'),
 				token: requiredBigint(token, 'Execution account report-token balance'),
 				token1: requiredBigint(token1, 'Execution account collateral balance'),

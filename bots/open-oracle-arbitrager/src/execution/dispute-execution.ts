@@ -132,7 +132,7 @@ export async function executeDispute(
 	const tokenToSwap = deriveTokenToSwap(game, newAmount1, newAmount2)
 	const refreshedQuote = selectBestExecution(
 		[
-			...(executionSnapshot.sellHedgeQuote === undefined ? [] : [safetyAdjustedQuote(evaluateSellRep(game, executionSnapshot.sellHedgeQuote, 0n, executionSnapshot.valuation), entryGasCostAttoWeth, profitReserve, config)]),
+			...(executionSnapshot.sellHedgeQuote === undefined ? [] : [safetyAdjustedQuote(evaluateSellRep(game, executionSnapshot.sellHedgeQuote, 0n, executionSnapshot.valuation, executionSnapshot.sellAmount), entryGasCostAttoWeth, profitReserve, config)]),
 			...(executionSnapshot.buyHedgeQuote === undefined ? [] : [safetyAdjustedQuote(evaluateBuyRep(game, executionSnapshot.buyHedgeQuote, 0n, executionSnapshot.valuation), entryGasCostAttoWeth, profitReserve, config)]),
 		].filter(candidate => candidate.tokenToSwap.toLowerCase() === tokenToSwap.toLowerCase()),
 		candidate => candidate.netProfitAttoWeth,
@@ -161,7 +161,7 @@ export async function executeDispute(
 	if (tokenToSwap.toLowerCase() !== refreshedQuote.tokenToSwap.toLowerCase()) throw new Error('Final replacement ratio does not derive the selected arbitrage direction')
 	const hedgeLimitQuote = hedgeReferenceToken1(refreshedQuote)
 	const hedgeLimit = hedgeWethLimitAttoEth(refreshedQuote.direction, hedgeLimitQuote, config.maxHedgeSlippageBps)
-	const funding = executorFunding(game, newAmount1, newAmount2, refreshedQuote.direction === 'buy-rep' ? hedgeLimit : 0n)
+	const funding = executorFunding(game, newAmount1, newAmount2, refreshedQuote.direction === 'buy-rep' ? hedgeLimit : 0n, refreshedQuote.partialSell)
 	const collateral: PositionCollateral | undefined =
 		collateralMetadata === undefined || wethCollateral ? undefined : { decimals: collateralMetadata.decimals, symbol: collateralMetadata.symbol, token: game.token1, valuationAttoWeth: executionSnapshot.valuation.attoWeth.toString(), valuationUnits: executionSnapshot.valuation.units.toString() }
 	const collateralPosition = { collateral }
@@ -201,6 +201,7 @@ export async function executeDispute(
 		},
 		hedgePool,
 		hedgeWethLimitAttoEth: hedgeLimit,
+		partialSell: refreshedQuote.partialSell ?? false,
 		newAmount1,
 		newAmount2,
 		openOracle: config.openOracle,

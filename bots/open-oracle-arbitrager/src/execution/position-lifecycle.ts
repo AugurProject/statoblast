@@ -1,6 +1,7 @@
 import type { Configuration } from '#config/configuration'
 import { openOracleArbitrageExecutorAbi } from '#contracts/abi'
 import type { ReadClient, WriteClient } from '#core/operator-types'
+import { requiresIndependentSettlement, SETTLEMENT_AND_WITHDRAWAL_GAS } from '#core/safety-controls'
 import { classifyPositionReport, replacementCredit } from '#core/position-accounting'
 import {
 	attemptHasFinality,
@@ -134,7 +135,7 @@ export async function processPositionLifecycle(
 	}
 	const currentReporter = reportStatus === 'current'
 	const currentTime = (game.flags & OPEN_ORACLE_FLAG_TIME_TYPE) === 0n ? blockNumber : storedSnapshot.blockTimestamp
-	const settlementEligible = currentReporter && game.settlementTimestamp === 0n && currentTime >= game.reportTimestamp + game.settlementTime
+	const settlementEligible = currentTime >= game.reportTimestamp + game.settlementTime && !requiresIndependentSettlement(game.callbackGasLimit)
 	if (currentReporter && game.settlementTimestamp === 0n && !settlementEligible) {
 		return 'waiting' as const
 	}
@@ -242,7 +243,7 @@ export async function processPositionLifecycle(
 					getOpenOracleHelperTuple(report.helper),
 				],
 			}),
-			gas: BigInt(game.callbackGasLimit) + 900_000n,
+			gas: SETTLEMENT_AND_WITHDRAWAL_GAS + (willSettle ? game.callbackGasLimit : 0n),
 			kind: 'settle',
 			to: executor,
 		}

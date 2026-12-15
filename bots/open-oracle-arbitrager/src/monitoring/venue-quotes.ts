@@ -134,7 +134,7 @@ export async function quoteVenue(client: BatchReader, config: QuoteConfiguration
 			failure += `; pool token balance could not be checked: ${errorMessage(error)}`
 		}
 	}
-	return { sell, buy, replacement, failure, failureCause, failureSummary, sellValid, buyValid }
+	return { sell, buy, replacement, failure, failureCause, failureSummary, replacementValid, sellValid, buyValid }
 }
 
 /** Only the hedge selected by the replacement ratio executes. Both directions still require replacement depth. */

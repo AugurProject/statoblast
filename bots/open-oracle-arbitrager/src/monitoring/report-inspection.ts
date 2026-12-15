@@ -113,6 +113,7 @@ export async function inspectReport(
 	for (const { evaluation, pool } of evaluations) {
 		dexObservations.push(...evaluation.observations)
 		if (evaluation.candidate === undefined) continue
+		if (pool.venue === 'uniswap-v3' && evaluation.candidate.quote.partialSell && (evaluation.replacementAmount2 === undefined || !replacementWithinTwap(pool, newAmount1, evaluation.replacementAmount2, config.maxSpotTwapTicks))) continue
 		let selected = pool
 		if (config.execute && pool.venue !== 'uniswap-v3') {
 			if (reference === undefined || evaluation.replacementAmount2 === undefined || !replacementWithinTwap(reference, newAmount1, evaluation.replacementAmount2, config.maxSpotTwapTicks)) {
@@ -138,7 +139,7 @@ export async function inspectReport(
 	}
 	const hedgeLimitQuote = hedgeReferenceToken1(best.quote)
 	const hedgeLimit = hedgeWethLimitAttoEth(best.quote.direction, hedgeLimitQuote, config.maxHedgeSlippageBps)
-	const funding = executorFunding(game, newAmount1, replacementAmount2, best.quote.direction === 'buy-rep' ? hedgeLimit : 0n)
+	const funding = executorFunding(game, newAmount1, replacementAmount2, best.quote.direction === 'buy-rep' ? hedgeLimit : 0n, best.quote.partialSell)
 	const tokenBalance = balances?.tokens.get(game.token2.toLowerCase())
 	const collateralBalance = wethCollateral ? balances?.attoWeth : balances?.tokens.get(game.token1.toLowerCase())
 	const hasRequiredInventory = collateralBalance === undefined || tokenBalance === undefined ? undefined : collateralBalance >= funding.token1 && tokenBalance >= funding.token2
