@@ -21,9 +21,7 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 	string private constant NAME = 'Zoltar Two-Way LP';
 	bytes32 private constant NAME_HASH = keccak256(bytes(NAME));
 	bytes32 private constant VERSION_HASH = keccak256('1');
-	bytes32 private constant PERMIT_TYPEHASH = keccak256(
-		'Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)'
-	);
+	bytes32 private constant PERMIT_TYPEHASH = keccak256('Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)');
 	mapping(address => uint256) public nonces;
 
 	uint256 public constant MINIMUM_LIQUIDITY = 1_000;
@@ -41,38 +39,10 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 
 	bool private entered;
 
-	event LiquidityInitialized(
-		address indexed provider,
-		address indexed recipient,
-		uint256 yesAmount,
-		uint256 noAmount,
-		uint256 liquidity
-	);
-	event LiquidityAdded(
-		address indexed provider,
-		address indexed recipient,
-		uint256 yesAmount,
-		uint256 noAmount,
-		uint256 liquidity
-	);
-	event LiquidityRemoved(
-		address indexed provider,
-		address indexed recipient,
-		uint256 yesAmount,
-		uint256 noAmount,
-		uint256 liquidity
-	);
-	event Swap(
-		address indexed sender,
-		address indexed recipient,
-		bool yesForNo,
-		bool exactOutput,
-		uint256 amountIn,
-		uint256 amountOut,
-		uint16 feeBps,
-		uint256 resultingYesReserve,
-		uint256 resultingNoReserve
-	);
+	event LiquidityInitialized(address indexed provider, address indexed recipient, uint256 yesAmount, uint256 noAmount, uint256 liquidity);
+	event LiquidityAdded(address indexed provider, address indexed recipient, uint256 yesAmount, uint256 noAmount, uint256 liquidity);
+	event LiquidityRemoved(address indexed provider, address indexed recipient, uint256 yesAmount, uint256 noAmount, uint256 liquidity);
+	event Swap(address indexed sender, address indexed recipient, bool yesForNo, bool exactOutput, uint256 amountIn, uint256 amountOut, uint16 feeBps, uint256 resultingYesReserve, uint256 resultingNoReserve);
 	event Sync(uint256 yesReserve, uint256 noReserve);
 	event PredeploymentSharesQuarantined(uint256 invalidAmount, uint256 yesAmount, uint256 noAmount);
 
@@ -107,27 +77,11 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 		return AuthorizationSignatures.domainSeparator(NAME_HASH, VERSION_HASH, address(this));
 	}
 
-	function permit(
-		address owner,
-		address spender,
-		uint256 value,
-		uint256 deadline,
-		uint8 v,
-		bytes32 r,
-		bytes32 s
-	) external {
+	function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s) external {
 		require(block.timestamp <= deadline, 'ERC2612 permit expired');
 		uint256 nonce = nonces[owner]++;
 		bytes32 structHash = keccak256(abi.encode(PERMIT_TYPEHASH, owner, spender, value, nonce, deadline));
-		require(
-			AuthorizationSignatures.recover(
-				AuthorizationSignatures.hashTypedData(DOMAIN_SEPARATOR(), structHash),
-				v,
-				r,
-				s
-			) == owner,
-			'ERC2612 invalid signer'
-		);
+		require(AuthorizationSignatures.recover(AuthorizationSignatures.hashTypedData(DOMAIN_SEPARATOR(), structHash), v, r, s) == owner, 'ERC2612 invalid signer');
 		_approve(owner, spender, value);
 	}
 
@@ -158,30 +112,18 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 
 	/// @dev The trading status of an initialized pair; `tradingStatus` and `_requireLifecycleOpen` share it.
 	function _lifecycleStatus() private view returns (ITwoWayConstantProductPair.TradingStatus) {
-		if (block.timestamp >= questionLedger.questionData().getQuestionEndDate(questionId))
-			return ITwoWayConstantProductPair.TradingStatus.QuestionEnded;
-		if (questionLedger.zoltar().getForkTime(universeId) != 0)
-			return ITwoWayConstantProductPair.TradingStatus.UniverseForked;
+		if (block.timestamp >= questionLedger.questionData().getQuestionEndDate(questionId)) return ITwoWayConstantProductPair.TradingStatus.QuestionEnded;
+		if (questionLedger.zoltar().getForkTime(universeId) != 0) return ITwoWayConstantProductPair.TradingStatus.UniverseForked;
 		// The forker installs a fork child's continuation game in the transaction that activates it,
 		// so an inactive ledger in an unforked universe is never mid-continuation.
-		if (questionLedger.systemState() != SystemState.Operational)
-			return ITwoWayConstantProductPair.TradingStatus.PoolInactive;
-		if (
-			IQuestionForker(questionLedger.questionForker()).getQuestionOutcome(questionLedger) !=
-			BinaryOutcomes.BinaryOutcome.None
-		) return ITwoWayConstantProductPair.TradingStatus.QuestionResolved;
+		if (questionLedger.systemState() != SystemState.Operational) return ITwoWayConstantProductPair.TradingStatus.PoolInactive;
+		if (IQuestionForker(questionLedger.questionForker()).getQuestionOutcome(questionLedger) != BinaryOutcomes.BinaryOutcome.None) return ITwoWayConstantProductPair.TradingStatus.QuestionResolved;
 		return ITwoWayConstantProductPair.TradingStatus.Open;
 	}
 
 	// Liquidity
 
-	function initialize(
-		uint256 yesAmount,
-		uint256 noAmount,
-		uint256 minLiquidity,
-		address recipient,
-		uint256 deadline
-	) external nonReentrant beforeDeadline(deadline) returns (uint256 liquidity) {
+	function initialize(uint256 yesAmount, uint256 noAmount, uint256 minLiquidity, address recipient, uint256 deadline) external nonReentrant beforeDeadline(deadline) returns (uint256 liquidity) {
 		require(totalSupply() == 0, 'Already initialized');
 		_requireLifecycleOpen({ requireInitialized: false });
 		uint256 scale = yesAmount < noAmount ? yesAmount : noAmount;
@@ -196,13 +138,7 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 		emit LiquidityInitialized(msg.sender, recipient, yesAmount, noAmount, liquidity);
 	}
 
-	function addLiquidity(
-		uint256 maxYes,
-		uint256 maxNo,
-		uint256 minLiquidity,
-		address recipient,
-		uint256 deadline
-	) external nonReentrant beforeDeadline(deadline) returns (uint256 yesUsed, uint256 noUsed, uint256 liquidity) {
+	function addLiquidity(uint256 maxYes, uint256 maxNo, uint256 minLiquidity, address recipient, uint256 deadline) external nonReentrant beforeDeadline(deadline) returns (uint256 yesUsed, uint256 noUsed, uint256 liquidity) {
 		_requireLifecycleOpen({ requireInitialized: true });
 		(uint256 yesReserve, uint256 noReserve) = getReserves();
 		(yesUsed, noUsed) = TwoWayConstantProductMath.proportionalDeposit(yesReserve, noReserve, maxYes, maxNo);
@@ -218,13 +154,7 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 		emit LiquidityAdded(msg.sender, recipient, yesUsed, noUsed, liquidity);
 	}
 
-	function removeLiquidity(
-		uint256 liquidity,
-		uint256 minYes,
-		uint256 minNo,
-		address recipient,
-		uint256 deadline
-	) external nonReentrant beforeDeadline(deadline) returns (uint256 yesOut, uint256 noOut) {
+	function removeLiquidity(uint256 liquidity, uint256 minYes, uint256 minNo, address recipient, uint256 deadline) external nonReentrant beforeDeadline(deadline) returns (uint256 yesOut, uint256 noOut) {
 		require(recipient != address(this), 'Recipient is pair');
 		require(liquidity > 0, 'Liquidity is zero');
 		(uint256 yesReserve, uint256 noReserve) = getReserves();
@@ -253,35 +183,18 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 
 	// Swaps and reserve accounting
 
-	function swapExactInput(
-		bool yesForNo,
-		uint256 amountIn,
-		uint256 minAmountOut,
-		address recipient,
-		uint256 deadline
-	) external nonReentrant beforeDeadline(deadline) returns (uint256 amountOut) {
+	function swapExactInput(bool yesForNo, uint256 amountIn, uint256 minAmountOut, address recipient, uint256 deadline) external nonReentrant beforeDeadline(deadline) returns (uint256 amountOut) {
 		amountOut = _swap({ yesForNo: yesForNo, exactOutput: false, amount: amountIn, recipient: recipient });
 		require(amountOut >= minAmountOut, 'Swap slippage');
 	}
 
-	function swapExactOutput(
-		bool yesForNo,
-		uint256 amountOut,
-		uint256 maxAmountIn,
-		address recipient,
-		uint256 deadline
-	) external nonReentrant beforeDeadline(deadline) returns (uint256 amountIn) {
+	function swapExactOutput(bool yesForNo, uint256 amountOut, uint256 maxAmountIn, address recipient, uint256 deadline) external nonReentrant beforeDeadline(deadline) returns (uint256 amountIn) {
 		amountIn = _swap({ yesForNo: yesForNo, exactOutput: true, amount: amountOut, recipient: recipient });
 		require(amountIn <= maxAmountIn, 'Swap slippage');
 	}
 
 	/// @dev Quotes `amount` as the exact input or output, then settles the swap and returns the quoted other side.
-	function _swap(
-		bool yesForNo,
-		bool exactOutput,
-		uint256 amount,
-		address recipient
-	) private returns (uint256 quoted) {
+	function _swap(bool yesForNo, bool exactOutput, uint256 amount, address recipient) private returns (uint256 quoted) {
 		require(recipient != address(this), 'Recipient is pair');
 		_requireLifecycleOpen({ requireInitialized: true });
 		(uint256 yesReserve, uint256 noReserve) = getReserves();
@@ -291,21 +204,8 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 		uint256 tokenOut = yesForNo ? noTokenId : yesTokenId;
 		shareToken.safeTransferFrom(msg.sender, address(this), tokenIn, amountIn, '');
 		shareToken.safeTransferFrom(address(this), recipient, tokenOut, amountOut, '');
-		(uint256 yesBalance, uint256 noBalance) = _checkReserves(
-			yesForNo ? yesReserve + amountIn : yesReserve - amountOut,
-			yesForNo ? noReserve - amountOut : noReserve + amountIn
-		);
-		emit Swap({
-			sender: msg.sender,
-			recipient: recipient,
-			yesForNo: yesForNo,
-			exactOutput: exactOutput,
-			amountIn: amountIn,
-			amountOut: amountOut,
-			feeBps: uint16(feeBps),
-			resultingYesReserve: yesBalance,
-			resultingNoReserve: noBalance
-		});
+		(uint256 yesBalance, uint256 noBalance) = _checkReserves(yesForNo ? yesReserve + amountIn : yesReserve - amountOut, yesForNo ? noReserve - amountOut : noReserve + amountIn);
+		emit Swap({ sender: msg.sender, recipient: recipient, yesForNo: yesForNo, exactOutput: exactOutput, amountIn: amountIn, amountOut: amountOut, feeBps: uint16(feeBps), resultingYesReserve: yesBalance, resultingNoReserve: noBalance });
 	}
 
 	function sync() external nonReentrant {
@@ -316,63 +216,28 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 
 	function quoteExactInput(bool yesForNo, uint256 amountIn) external view returns (uint256 amountOut) {
 		(uint256 yesReserve, uint256 noReserve) = getReserves();
-		return
-			_quote({
-				yesReserve: yesReserve,
-				noReserve: noReserve,
-				yesForNo: yesForNo,
-				exactOutput: false,
-				amount: amountIn
-			});
+		return _quote({ yesReserve: yesReserve, noReserve: noReserve, yesForNo: yesForNo, exactOutput: false, amount: amountIn });
 	}
 
 	function quoteExactOutput(bool yesForNo, uint256 amountOut) external view returns (uint256 amountIn) {
 		(uint256 yesReserve, uint256 noReserve) = getReserves();
-		return
-			_quote({
-				yesReserve: yesReserve,
-				noReserve: noReserve,
-				yesForNo: yesForNo,
-				exactOutput: true,
-				amount: amountOut
-			});
+		return _quote({ yesReserve: yesReserve, noReserve: noReserve, yesForNo: yesForNo, exactOutput: true, amount: amountOut });
 	}
 
 	/// @dev Quotes `amount` as the exact input or output of a swap in the `yesForNo` direction.
-	function _quote(
-		uint256 yesReserve,
-		uint256 noReserve,
-		bool yesForNo,
-		bool exactOutput,
-		uint256 amount
-	) private view returns (uint256 quoted) {
+	function _quote(uint256 yesReserve, uint256 noReserve, bool yesForNo, bool exactOutput, uint256 amount) private view returns (uint256 quoted) {
 		(uint256 reserveIn, uint256 reserveOut) = yesForNo ? (yesReserve, noReserve) : (noReserve, yesReserve);
-		return
-			exactOutput
-				? TwoWayConstantProductMath.quoteExactOutput(reserveIn, reserveOut, amount, feeBps)
-				: TwoWayConstantProductMath.quoteExactInput(reserveIn, reserveOut, amount, feeBps);
+		return exactOutput ? TwoWayConstantProductMath.quoteExactOutput(reserveIn, reserveOut, amount, feeBps) : TwoWayConstantProductMath.quoteExactInput(reserveIn, reserveOut, amount, feeBps);
 	}
 
 	// Share receipt checks
 
-	function onERC1155Received(
-		address operator,
-		address,
-		uint256 id,
-		uint256,
-		bytes calldata
-	) external view returns (bytes4) {
+	function onERC1155Received(address operator, address, uint256 id, uint256, bytes calldata) external view returns (bytes4) {
 		_validateReceivedShare(operator, id);
 		return IERC1155Receiver.onERC1155Received.selector;
 	}
 
-	function onERC1155BatchReceived(
-		address operator,
-		address,
-		uint256[] calldata ids,
-		uint256[] calldata,
-		bytes calldata
-	) external view returns (bytes4) {
+	function onERC1155BatchReceived(address operator, address, uint256[] calldata ids, uint256[] calldata, bytes calldata) external view returns (bytes4) {
 		require(ids.length > 0, 'Empty share batch');
 		for (uint256 index = 0; index < ids.length; index++) _validateReceivedShare(operator, ids[index]);
 		return IERC1155Receiver.onERC1155BatchReceived.selector;
@@ -399,10 +264,7 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 		require(status != ITwoWayConstantProductPair.TradingStatus.QuestionResolved, 'Question resolved');
 	}
 
-	function _checkReserves(
-		uint256 minimumYes,
-		uint256 minimumNo
-	) private returns (uint256 yesBalance, uint256 noBalance) {
+	function _checkReserves(uint256 minimumYes, uint256 minimumNo) private returns (uint256 yesBalance, uint256 noBalance) {
 		(yesBalance, noBalance) = getReserves();
 		require(yesBalance >= minimumYes && noBalance >= minimumNo, 'Balance below expected');
 		emit Sync(yesBalance, noBalance);

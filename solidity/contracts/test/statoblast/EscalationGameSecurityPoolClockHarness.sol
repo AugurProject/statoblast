@@ -13,19 +13,10 @@ contract EscalationGameSecurityPoolClockHarness is EscalationGameProofTestQuesti
 	uint48 public immutable inheritedTime;
 	SecurityPoolReporterLedger public immutable reporterLedger;
 
-	constructor(
-		Zoltar protocol,
-		uint48 activation,
-		uint48 inherited
-	) EscalationGameProofTestQuestionLedger(protocol, 0) {
+	constructor(Zoltar protocol, uint48 activation, uint48 inherited) EscalationGameProofTestQuestionLedger(protocol, 0) {
 		activatedAt = activation;
 		inheritedTime = inherited;
-		reporterLedger = SecurityPoolReporterLedger(
-			SecurityPoolBoundClones.create(
-				address(new SecurityPoolReporterLedger()),
-				abi.encode(address(this), protocol)
-			)
-		);
+		reporterLedger = SecurityPoolReporterLedger(SecurityPoolBoundClones.create(address(new SecurityPoolReporterLedger()), abi.encode(address(this), protocol)));
 		reporterLedger.initialize(0);
 	}
 
@@ -36,8 +27,7 @@ contract EscalationGameSecurityPoolClockHarness is EscalationGameProofTestQuesti
 		return address(reporterLedger);
 	}
 	function securityPoolTime(uint248) public view override returns (uint48) {
-		return
-			block.timestamp < activatedAt ? inheritedTime : uint48(inheritedTime + 1 + block.timestamp - activatedAt);
+		return block.timestamp < activatedAt ? inheritedTime : uint48(inheritedTime + 1 + block.timestamp - activatedAt);
 	}
 	function nativeTimeForSecurityPoolTime(uint248, uint48 timestamp) external view override returns (uint48) {
 		return timestamp <= inheritedTime ? activatedAt - 1 : activatedAt - 1 + timestamp - inheritedTime;

@@ -29,12 +29,7 @@ library SecurityPoolBoundClones {
 	}
 
 	function initCode(address implementation, bytes memory bindings) internal pure returns (bytes memory) {
-		bytes memory runtime = abi.encodePacked(
-			hex'363d3d373d3d3d363d73',
-			implementation,
-			hex'5af43d82803e903d91602b57fd5bf3',
-			bindings
-		);
+		bytes memory runtime = abi.encodePacked(hex'363d3d373d3d3d363d73', implementation, hex'5af43d82803e903d91602b57fd5bf3', bindings);
 		return abi.encodePacked(hex'3d61', uint16(runtime.length), hex'80600b3d3981f3', runtime);
 	}
 

@@ -9,25 +9,12 @@ library SecurityPoolCapitalMath {
 	/// @dev Commitment that `amountAttoRep` backs at price `divisor`, or equivalently the
 	/// highest price at which it backs commitment `divisor`. Both divisions round
 	/// down; preserve the intermediate rounding when changing the expression.
-	function repBackedAmount(
-		uint256 amountAttoRep,
-		uint256 multiplierBps,
-		uint256 divisor
-	) internal pure returns (uint256) {
-		return
-			Math.mulDiv(
-				Math.mulDiv(amountAttoRep, SecurityPoolUtils.BPS_DENOMINATOR, multiplierBps),
-				SecurityPoolUtils.PRICE_PRECISION,
-				divisor
-			);
+	function repBackedAmount(uint256 amountAttoRep, uint256 multiplierBps, uint256 divisor) internal pure returns (uint256) {
+		return Math.mulDiv(Math.mulDiv(amountAttoRep, SecurityPoolUtils.BPS_DENOMINATOR, multiplierBps), SecurityPoolUtils.PRICE_PRECISION, divisor);
 	}
 
 	/// @dev Zero commitment returns the uint256 maximum sentinel.
-	function maximumHealthyPriceOf(
-		uint256 amountAttoRep,
-		uint256 commitment,
-		uint256 multiplierBps
-	) internal pure returns (uint256) {
+	function maximumHealthyPriceOf(uint256 amountAttoRep, uint256 commitment, uint256 multiplierBps) internal pure returns (uint256) {
 		if (commitment == 0) return type(uint256).max;
 		return repBackedAmount(amountAttoRep, multiplierBps, commitment);
 	}
@@ -37,12 +24,7 @@ library SecurityPoolCapitalMath {
 	/// `multiplierBps` and target health `healthBps`, both in basis points. Each conversion rounds up
 	/// separately to avoid understating required backing; preserve these intermediate rounding
 	/// steps when changing the expression.
-	function requiredRepOf(
-		uint256 commitment,
-		uint256 price,
-		uint256 multiplierBps,
-		uint256 healthBps
-	) internal pure returns (uint256) {
+	function requiredRepOf(uint256 commitment, uint256 price, uint256 multiplierBps, uint256 healthBps) internal pure returns (uint256) {
 		require(healthBps >= SecurityPoolUtils.BPS_DENOMINATOR && price > 0, 'Invalid health or price');
 		uint256 base = Math.mulDiv(commitment, price, SecurityPoolUtils.PRICE_PRECISION, Math.Rounding.Ceil);
 		base = Math.mulDiv(base, multiplierBps, SecurityPoolUtils.BPS_DENOMINATOR, Math.Rounding.Ceil);
@@ -51,15 +33,7 @@ library SecurityPoolCapitalMath {
 
 	/// @dev Called for an underbacked position with target below commitment.
 	/// A cure spends only spare capacity. Any unserved owner reduction enters the retirement queue.
-	function curableCommitment(
-		uint256 commitment,
-		uint256 amountAttoRep,
-		uint256 supported,
-		uint256 target,
-		uint256 minimumCommitment,
-		uint256 spare,
-		bool ownerExit
-	) internal pure returns (uint256 removed) {
+	function curableCommitment(uint256 commitment, uint256 amountAttoRep, uint256 supported, uint256 target, uint256 minimumCommitment, uint256 spare, bool ownerExit) internal pure returns (uint256 removed) {
 		uint256 requested = commitment - target;
 		// `supported` rounds down, so the deficit rounds up and removing it leaves
 		// a residual that the remaining REP fully backs.
@@ -103,18 +77,8 @@ library SecurityPoolCapitalMath {
 	/// @dev Price the requested share of a post-cure deficit. A partial takeover
 	/// pays only its pro-rata reward. Closing the position also releases the
 	/// source owner's remaining REP, so the debit can exceed the reward.
-	function quoteTakeover(
-		uint256 principalAttoRep,
-		uint256 outstanding,
-		uint256 requested,
-		uint256 availableTakeoverReward,
-		TakeoverTerms memory terms
-	) internal pure returns (uint256 commitment, uint256 takeoverReward, uint256 debit) {
-		uint256 supported = repBackedAmount(
-			principalAttoRep - availableTakeoverReward,
-			terms.multiplierBps,
-			terms.repairPrice
-		);
+	function quoteTakeover(uint256 principalAttoRep, uint256 outstanding, uint256 requested, uint256 availableTakeoverReward, TakeoverTerms memory terms) internal pure returns (uint256 commitment, uint256 takeoverReward, uint256 debit) {
+		uint256 supported = repBackedAmount(principalAttoRep - availableTakeoverReward, terms.multiplierBps, terms.repairPrice);
 		uint256 fullCommitment = outstanding - Math.min(outstanding, supported);
 		if (outstanding - fullCommitment < terms.minimumCommitment) {
 			fullCommitment = outstanding;
@@ -132,10 +96,7 @@ library SecurityPoolCapitalMath {
 		// A partial takeover must leave the source either repaired or still
 		// eligible for liquidation. A position between those prices is stranded.
 		uint256 remainingCommitment = outstanding - commitment;
-		bool validRemainder =
-			commitment == fullCommitment ||
-				remainingCommitment <= repBackedAmount(remainingAttoRep, terms.multiplierBps, terms.repairPrice) ||
-				remainingCommitment > repBackedAmount(remainingAttoRep, terms.multiplierBps, terms.liquidationPrice);
+		bool validRemainder = commitment == fullCommitment || remainingCommitment <= repBackedAmount(remainingAttoRep, terms.multiplierBps, terms.repairPrice) || remainingCommitment > repBackedAmount(remainingAttoRep, terms.multiplierBps, terms.liquidationPrice);
 		require(validRemainder, 'Takeover would strand source between prices');
 		debit = commitment == outstanding ? principalAttoRep : takeoverReward;
 	}

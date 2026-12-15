@@ -111,14 +111,7 @@ contract SecurityPool is ISecurityPool {
 	bool public purchaseActive;
 
 	event QuestionRegistered(uint256 indexed questionId, IQuestionLedger indexed pool);
-	event CompleteSetsFunded(
-		uint248 indexed universeId,
-		uint256 indexed questionId,
-		address indexed recipient,
-		uint256 cashAttoEth,
-		uint256 shares,
-		uint256 purchaseFeeAttoEth
-	);
+	event CompleteSetsFunded(uint248 indexed universeId, uint256 indexed questionId, address indexed recipient, uint256 cashAttoEth, uint256 shares, uint256 purchaseFeeAttoEth);
 	event UniversePrepared(uint248 indexed universeId, address capitalLedger);
 
 	/// @dev The factory deploys this implementation once with its pinned module implementations,
@@ -197,24 +190,10 @@ contract SecurityPool is ISecurityPool {
 		SecurityPoolBindings.OriginConfig memory origin = configuration.origin;
 		SecurityPoolBindings.EconomicsConfig memory config = configuration.economics;
 		_validate(origin, configuration.questionAdmissionPolicy, config);
-		settlement = SecurityPoolSettlement(
-			SecurityPoolBoundClones.create(settlementImplementation, abi.encode(address(this), origin.collateralToken))
-		);
-		reporters = SecurityPoolReporterLedger(
-			SecurityPoolBoundClones.create(reporterLedgerImplementation, abi.encode(address(this), zoltar))
-		);
-		forkController = ISecurityPoolForkCoordinator(
-			SecurityPoolBoundClones.create(
-				forkCoordinatorImplementation,
-				abi.encode(address(this), zoltar, origin.universeId)
-			)
-		);
-		SecurityPoolSettlementBook book = SecurityPoolSettlementBook(
-			SecurityPoolBoundClones.create(
-				settlementBookImplementation,
-				abi.encode(address(settlement), config.minimumOutcomeRate)
-			)
-		);
+		settlement = SecurityPoolSettlement(SecurityPoolBoundClones.create(settlementImplementation, abi.encode(address(this), origin.collateralToken)));
+		reporters = SecurityPoolReporterLedger(SecurityPoolBoundClones.create(reporterLedgerImplementation, abi.encode(address(this), zoltar)));
+		forkController = ISecurityPoolForkCoordinator(SecurityPoolBoundClones.create(forkCoordinatorImplementation, abi.encode(address(this), zoltar, origin.universeId)));
+		SecurityPoolSettlementBook book = SecurityPoolSettlementBook(SecurityPoolBoundClones.create(settlementBookImplementation, abi.encode(address(settlement), config.minimumOutcomeRate)));
 		settlement.initialize(book, origin.universeId, CheckedCast.toUint48(block.timestamp));
 		reporters.initialize(origin.universeId);
 		_createCapital(origin.universeId);
@@ -222,80 +201,30 @@ contract SecurityPool is ISecurityPool {
 		forkController.activateOrigin();
 	}
 
-	function _validate(
-		SecurityPoolBindings.OriginConfig memory origin,
-		ISecurityPoolQuestionAdmissionPolicy admission,
-		SecurityPoolBindings.EconomicsConfig memory config
-	) private view {
+	function _validate(SecurityPoolBindings.OriginConfig memory origin, ISecurityPoolQuestionAdmissionPolicy admission, SecurityPoolBindings.EconomicsConfig memory config) private view {
 		require(address(admission).code.length != 0, 'Admission policy has no code');
-		require(
-			config.minimumPurchaseFeeAttoEth <= type(uint128).max,
-			'Minimum purchase fee exceeds fee stream capacity'
-		);
-		require(
-			config.annualFeeBps <= 10_000 && config.minimumCommitmentAttoEth > 0,
-			'Invalid security pool economics'
-		);
-		require(
-			config.minimumOutcomeRate >= MINIMUM_OUTCOME_RATE && config.minimumOutcomeRate <= 1e18,
-			'Invalid minimum exchange rate'
-		);
+		require(config.minimumPurchaseFeeAttoEth <= type(uint128).max, 'Minimum purchase fee exceeds fee stream capacity');
+		require(config.annualFeeBps <= 10_000 && config.minimumCommitmentAttoEth > 0, 'Invalid security pool economics');
+		require(config.minimumOutcomeRate >= MINIMUM_OUTCOME_RATE && config.minimumOutcomeRate <= 1e18, 'Invalid minimum exchange rate');
 		_validateModules();
-		require(
-			config.purchaseFeePeriod >= MINIMUM_PURCHASE_FEE_PERIOD && config.purchaseFeePeriod <= MAXIMUM_FEE_PERIOD,
-			'Invalid purchase fee period'
-		);
-		require(
-			config.resolutionFeePeriod >= MINIMUM_RESOLUTION_FEE_PERIOD &&
-				config.resolutionFeePeriod <= MAXIMUM_FEE_PERIOD,
-			'Invalid resolution fee period'
-		);
+		require(config.purchaseFeePeriod >= MINIMUM_PURCHASE_FEE_PERIOD && config.purchaseFeePeriod <= MAXIMUM_FEE_PERIOD, 'Invalid purchase fee period');
+		require(config.resolutionFeePeriod >= MINIMUM_RESOLUTION_FEE_PERIOD && config.resolutionFeePeriod <= MAXIMUM_FEE_PERIOD, 'Invalid resolution fee period');
 		_validateOrigin(origin);
 		_validateCollateral(address(origin.collateralToken));
-		require(
-			origin.minimumReportCollateral > 0 && origin.minimumReportCollateral <= factory.maximumReportCollateral(),
-			'Invalid report collateral floor'
-		);
-		require(
-			config.minimumCommitmentAttoEth <=
-				REPORT_EXPOSURE_DIVISOR * (uint256(type(uint128).max) - origin.minimumReportCollateral),
-			'Minimum commitment exceeds report exposure'
-		);
+		require(origin.minimumReportCollateral > 0 && origin.minimumReportCollateral <= factory.maximumReportCollateral(), 'Invalid report collateral floor');
+		require(config.minimumCommitmentAttoEth <= REPORT_EXPOSURE_DIVISOR * (uint256(type(uint128).max) - origin.minimumReportCollateral), 'Minimum commitment exceeds report exposure');
 	}
 
 	function _validateModules() private view {
-		require(
-			capitalImplementation.code.length != 0 &&
-				capitalLifecycleDelegate.code.length != 0 &&
-				commitmentIndexImplementation.code.length != 0 &&
-				feeStreamsImplementation.code.length != 0 &&
-				settlementBookImplementation.code.length != 0 &&
-				settlementImplementation.code.length != 0 &&
-				reporterLedgerImplementation.code.length != 0 &&
-				forkCoordinatorImplementation.code.length != 0 &&
-				repairAuctionImplementation.code.length != 0,
-			'Security pool module has no code'
-		);
+		require(capitalImplementation.code.length != 0 && capitalLifecycleDelegate.code.length != 0 && commitmentIndexImplementation.code.length != 0 && feeStreamsImplementation.code.length != 0 && settlementBookImplementation.code.length != 0 && settlementImplementation.code.length != 0 && reporterLedgerImplementation.code.length != 0 && forkCoordinatorImplementation.code.length != 0 && repairAuctionImplementation.code.length != 0, 'Security pool module has no code');
 	}
 
 	function _validateOrigin(SecurityPoolBindings.OriginConfig memory origin) private view {
 		require(origin.reportPriorityFeeAttoEthPerGas > 0, 'Initial priority fee zero');
-		require(
-			origin.reportPriorityFeeAttoEthPerGas <= factory.maximumReportPriorityFeeAttoEthPerGas(),
-			'Initial report priority fee exceeds OpenOracle limits'
-		);
-		require(
-			origin.securityMultiplierBps >= SecurityPoolUtils.MINIMUM_SECURITY_MULTIPLIER_BPS,
-			'Multiplier must be at least 10500 BPS'
-		);
-		require(
-			origin.securityMultiplierBps <= uint256(Constants.MAX_ATTO_REP) * 10_000,
-			'Security multiplier exceeds REP supply'
-		);
-		require(
-			SecurityPoolUtils.repairRepGrid(origin.securityMultiplierBps) <= Constants.MAX_ATTO_REP,
-			'Repair grid exceeds REP supply'
-		);
+		require(origin.reportPriorityFeeAttoEthPerGas <= factory.maximumReportPriorityFeeAttoEthPerGas(), 'Initial report priority fee exceeds OpenOracle limits');
+		require(origin.securityMultiplierBps >= SecurityPoolUtils.MINIMUM_SECURITY_MULTIPLIER_BPS, 'Multiplier must be at least 10500 BPS');
+		require(origin.securityMultiplierBps <= uint256(Constants.MAX_ATTO_REP) * 10_000, 'Security multiplier exceeds REP supply');
+		require(SecurityPoolUtils.repairRepGrid(origin.securityMultiplierBps) <= Constants.MAX_ATTO_REP, 'Repair grid exceeds REP supply');
 		require(address(zoltar.getRepToken(origin.universeId)) != address(0), 'Universe REP token missing');
 		require(zoltar.getForkTime(origin.universeId) == 0, 'Origin universe forked');
 	}
@@ -304,24 +233,14 @@ contract SecurityPool is ISecurityPool {
 		require(token.code.length != 0, 'Collateral token missing');
 		// Canonical REP must remain distinct from collateral in every branch's oracle and custody accounting.
 		require(token != address(zoltar.getRepToken(0)), 'REP cannot be security pool collateral');
-		(bool hasDecimals, bytes memory encodedDecimals) = token.staticcall{ gas: 30_000 }(
-			abi.encodeWithSignature('decimals()')
-		);
+		(bool hasDecimals, bytes memory encodedDecimals) = token.staticcall{ gas: 30_000 }(abi.encodeWithSignature('decimals()'));
 		require(hasDecimals && encodedDecimals.length == 32, 'Collateral decimals unavailable');
 		uint256 collateralDecimals = abi.decode(encodedDecimals, (uint256));
-		require(
-			collateralDecimals >= MINIMUM_COLLATERAL_DECIMALS && collateralDecimals <= MAXIMUM_COLLATERAL_DECIMALS,
-			'Collateral decimals out of range'
-		);
-		(bool hasUniverse, bytes memory encodedUniverse) = token.staticcall{ gas: 30_000 }(
-			abi.encodeWithSignature('universeId()')
-		);
+		require(collateralDecimals >= MINIMUM_COLLATERAL_DECIMALS && collateralDecimals <= MAXIMUM_COLLATERAL_DECIMALS, 'Collateral decimals out of range');
+		(bool hasUniverse, bytes memory encodedUniverse) = token.staticcall{ gas: 30_000 }(abi.encodeWithSignature('universeId()'));
 		if (hasUniverse && encodedUniverse.length == 32) {
 			uint256 tokenUniverse = abi.decode(encodedUniverse, (uint256));
-			require(
-				tokenUniverse > type(uint248).max || token != address(zoltar.getRepToken(uint248(tokenUniverse))),
-				'REP cannot be security pool collateral'
-			);
+			require(tokenUniverse > type(uint248).max || token != address(zoltar.getRepToken(uint248(tokenUniverse))), 'REP cannot be security pool collateral');
 		}
 	}
 
@@ -350,10 +269,7 @@ contract SecurityPool is ISecurityPool {
 	function getQuestionLedger(uint256 questionId, uint248 universeId) public view returns (IQuestionLedger pool) {
 		pool = factory.getQuestionLedger(address(this), questionId, universeId);
 		if (address(pool) != address(0)) return pool;
-		require(
-			address(factory.getQuestionLedger(address(this), questionId, originUniverseId())) != address(0),
-			'Question not registered'
-		);
+		require(address(factory.getQuestionLedger(address(this), questionId, originUniverseId())) != address(0), 'Question not registered');
 		revert('Question pool unavailable');
 	}
 
@@ -399,10 +315,7 @@ contract SecurityPool is ISecurityPool {
 	}
 
 	function _requireAdmitted(uint256 questionId) private view {
-		require(
-			questionAdmissionPolicy().isQuestionAllowed(address(this), originUniverseId(), questionId),
-			'Question rejected by admission policy'
-		);
+		require(questionAdmissionPolicy().isQuestionAllowed(address(this), originUniverseId(), questionId), 'Question rejected by admission policy');
 	}
 
 	/// @dev `questionLedger` is the unregistered canonical ledger of `questionId` in `universeId`, created in this
@@ -435,25 +348,11 @@ contract SecurityPool is ISecurityPool {
 	/// @notice Spend `mintAttoEth` raw collateral units plus at most `maximumFee`.
 	/// @dev Hold the purchase lock across admission, registration and delivery.
 	/// A redemption cannot enter during preparation, or vice versa.
-	function createCompleteSet(
-		uint248 universeId,
-		uint256 questionId,
-		uint256 mintAttoEth,
-		address recipient,
-		uint256 minimumShares,
-		uint256 maximumFee
-	) external nonReentrant returns (uint256) {
+	function createCompleteSet(uint248 universeId, uint256 questionId, uint256 mintAttoEth, address recipient, uint256 minimumShares, uint256 maximumFee) external nonReentrant returns (uint256) {
 		require(!settlement.operationEntered(), 'Settlement operation active');
 		require(mintAttoEth != 0, 'Purchase amount zero');
 		IQuestionLedger ledger = _prepareCompleteSetMint(universeId, questionId);
-		(uint256 minted, uint256 fee) = settlement.mintCompleteSets(
-			msg.sender,
-			ledger,
-			mintAttoEth,
-			recipient,
-			minimumShares,
-			maximumFee
-		);
+		(uint256 minted, uint256 fee) = settlement.mintCompleteSets(msg.sender, ledger, mintAttoEth, recipient, minimumShares, maximumFee);
 		emit CompleteSetsFunded(universeId, questionId, recipient, mintAttoEth, minted, fee);
 		return minted;
 	}
@@ -512,15 +411,8 @@ contract SecurityPool is ISecurityPool {
 		config.settlement = address(settlement);
 		config.forkAuthority = address(forkController);
 		capital = SecurityPoolCapitalLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(config)));
-		SecurityPoolCommitmentIndex index = SecurityPoolCommitmentIndex(
-			SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(address(capital)))
-		);
-		ICapitalFeeStreams streams = ICapitalFeeStreams(
-			SecurityPoolBoundClones.create(
-				feeStreamsImplementation,
-				abi.encode(address(capital), purchaseFeePeriod(), resolutionFeePeriod())
-			)
-		);
+		SecurityPoolCommitmentIndex index = SecurityPoolCommitmentIndex(SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(address(capital))));
+		ICapitalFeeStreams streams = ICapitalFeeStreams(SecurityPoolBoundClones.create(feeStreamsImplementation, abi.encode(address(capital), purchaseFeePeriod(), resolutionFeePeriod())));
 		capital.initialize(index, streams);
 		capitalLedger[universeId] = capital;
 		emit UniversePrepared(universeId, address(capital));

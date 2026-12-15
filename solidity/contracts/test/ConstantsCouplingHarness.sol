@@ -18,15 +18,6 @@ contract ConstantsCouplingHarness is EscalationGame {
 	}
 
 	function coupling() external pure returns (Coupling memory) {
-		return
-			Coupling(
-				Constants.FORK_RESPONSE_DELAY,
-				ACTIVATION_DELAY,
-				ESCALATION_TIME_LENGTH,
-				Constants.MINIMUM_FORK_BURN_DIVISOR,
-				Constants.ESCALATION_REWARD_NUMERATOR,
-				Constants.ESCALATION_BURN_NUMERATOR,
-				Constants.ESCALATION_PAYOUT_DENOMINATOR
-			);
+		return Coupling(Constants.FORK_RESPONSE_DELAY, ACTIVATION_DELAY, ESCALATION_TIME_LENGTH, Constants.MINIMUM_FORK_BURN_DIVISOR, Constants.ESCALATION_REWARD_NUMERATOR, Constants.ESCALATION_BURN_NUMERATOR, Constants.ESCALATION_PAYOUT_DENOMINATOR);
 	}
 }

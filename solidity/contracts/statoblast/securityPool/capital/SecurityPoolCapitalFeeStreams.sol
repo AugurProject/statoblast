@@ -78,11 +78,7 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 		if (previous.end != end) {
 			++schedule.lastExpiryId;
 		}
-		schedule.expiries[schedule.lastExpiryId] = Expiry({
-			end: end,
-			cumulativeFees: previous.cumulativeFees + ethAmount,
-			cumulativeFeesTimesEnd: previous.cumulativeFeesTimesEnd + ethAmount * end
-		});
+		schedule.expiries[schedule.lastExpiryId] = Expiry({ end: end, cumulativeFees: previous.cumulativeFees + ethAmount, cumulativeFeesTimesEnd: previous.cumulativeFeesTimesEnd + ethAmount * end });
 		schedule.accountedIntegral += ethAmount * releasedThrough;
 	}
 
@@ -116,11 +112,7 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 		schedule.releasedExpiryId = expiredId;
 	}
 
-	function _preview(
-		uint8 kind,
-		uint48 duration,
-		uint48 until
-	) private view returns (uint256 releasedFees, uint48 expiredId) {
+	function _preview(uint8 kind, uint48 duration, uint48 until) private view returns (uint256 releasedFees, uint48 expiredId) {
 		Schedule storage schedule = schedules[kind];
 		require(until >= releasedThrough, 'Fee time moved backwards');
 		expiredId = _expired(schedule, until);
@@ -133,9 +125,7 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 	/// per second. The common duration denominator needs no extra scaling bits.
 	function _integral(Schedule storage schedule, uint48 timestamp, uint48 expiredId) private view returns (uint256) {
 		Expiry storage expired = schedule.expiries[expiredId];
-		return
-			(schedule.expiries[schedule.lastExpiryId].cumulativeFees - expired.cumulativeFees) * timestamp +
-			expired.cumulativeFeesTimesEnd;
+		return (schedule.expiries[schedule.lastExpiryId].cumulativeFees - expired.cumulativeFees) * timestamp + expired.cumulativeFeesTimesEnd;
 	}
 
 	/// @dev Fixed durations order expiry checkpoints; strictly increasing nonzero uint48 ends

@@ -6,12 +6,7 @@ library RepairAuctionFees {
 	uint256 private constant SCALE = 1e18;
 
 	/// @dev Carry division dust only into a new accrual. Claims alone must never reprice other bids.
-	function accrue(
-		uint256 feesPerLot,
-		uint256 remainder,
-		uint256 addedFees,
-		uint256 remainingLots
-	) internal pure returns (uint256, uint256) {
+	function accrue(uint256 feesPerLot, uint256 remainder, uint256 addedFees, uint256 remainingLots) internal pure returns (uint256, uint256) {
 		if (addedFees == 0) return (feesPerLot, remainder);
 		uint256 scaled = addedFees * SCALE + remainder;
 		return (feesPerLot + scaled / remainingLots, scaled % remainingLots);

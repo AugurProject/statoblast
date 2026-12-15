@@ -49,48 +49,16 @@ contract CapitalLedgerTestComponents {
 		feeStreamsImplementation = fees;
 	}
 	/// @dev `pool` initializes the ledger atomically and also stands in for settlement; `forkAuthority` supplies the fork coordinator.
-	function createCapital(
-		address pool,
-		Zoltar zoltar,
-		uint248 universeId,
-		uint256 multiplier,
-		uint256 minimumCommitment,
-		address forkAuthority
-	) external returns (SecurityPoolCapitalLedger) {
+	function createCapital(address pool, Zoltar zoltar, uint248 universeId, uint256 multiplier, uint256 minimumCommitment, address forkAuthority) external returns (SecurityPoolCapitalLedger) {
 		address rep = address(zoltar.getRepToken(universeId));
-		return
-			SecurityPoolCapitalLedger(
-				SecurityPoolBoundClones.create(
-					capitalImplementation,
-					abi.encode(
-						universeId,
-						rep,
-						pool,
-						zoltar,
-						multiplier,
-						minimumCommitment,
-						lifecycleDelegate,
-						pool,
-						forkAuthority
-					)
-				)
-			);
+		return SecurityPoolCapitalLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(universeId, rep, pool, zoltar, multiplier, minimumCommitment, lifecycleDelegate, pool, forkAuthority)));
 	}
 	function createIndex(address authority) external returns (SecurityPoolCommitmentIndex) {
-		return
-			SecurityPoolCommitmentIndex(
-				SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(authority))
-			);
+		return SecurityPoolCommitmentIndex(SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(authority)));
 	}
 	/// @dev Purchase fees vest over one day and resolution fees over three.
 	function createStreams(address authority) external returns (ICapitalFeeStreams) {
-		return
-			ICapitalFeeStreams(
-				SecurityPoolBoundClones.create(
-					feeStreamsImplementation,
-					abi.encode(authority, uint48(1 days), uint48(3 days))
-				)
-			);
+		return ICapitalFeeStreams(SecurityPoolBoundClones.create(feeStreamsImplementation, abi.encode(authority, uint48(1 days), uint48(3 days))));
 	}
 }
 
@@ -194,11 +162,7 @@ contract CapitalLedgerHarness {
 	function releaseForkBacking() external {
 		ledger.releaseForkBacking(frozenBackingAttoRep);
 	}
-	function importChoice(
-		address owner,
-		SecurityPoolCapitalLedger.ChoicePosition calldata position,
-		uint256 target
-	) external {
+	function importChoice(address owner, SecurityPoolCapitalLedger.ChoicePosition calldata position, uint256 target) external {
 		ledger.importChoice(owner, position, target);
 	}
 	function finishImport(uint256 demand) external {
@@ -213,11 +177,7 @@ contract CapitalLedgerHarness {
 			if (alternating) baseRep = i % 2 == 0 ? 21 ether : 84 ether;
 			uint256 rep = baseRep + i * 1e12;
 			uint96 batch = uint96(i % 3);
-			ledger.importChoice(
-				address(uint160(0x1000 + i)),
-				SecurityPoolCapitalState.ChoicePosition(rep, 20 ether, batch, batch == 0 ? 0 : 10 ether, uint64(i + 1)),
-				10_000
-			);
+			ledger.importChoice(address(uint160(0x1000 + i)), SecurityPoolCapitalState.ChoicePosition(rep, 20 ether, batch, batch == 0 ? 0 : 10 ether, uint64(i + 1)), 10_000);
 			principal += rep;
 		}
 		zoltar.mint(address(ledger), principal);

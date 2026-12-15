@@ -29,56 +29,29 @@ contract ZoltarQuestionData {
 	mapping(uint256 => QuestionData) public questions;
 	uint256[] private questionIds;
 
-	event QuestionCreated(
-		uint256 indexed questionId,
-		uint256 createdTimestamp,
-		QuestionData questionData,
-		string[] outcomeOptions
-	);
+	event QuestionCreated(uint256 indexed questionId, uint256 createdTimestamp, QuestionData questionData, string[] outcomeOptions);
 
-	function getQuestionId(
-		QuestionData memory questionData,
-		string[] calldata outcomeOptions
-	) public pure returns (uint256) {
+	function getQuestionId(QuestionData memory questionData, string[] calldata outcomeOptions) public pure returns (uint256) {
 		return uint256(keccak256(abi.encode(questionData, outcomeOptions)));
 	}
 
-	function createQuestion(
-		QuestionData memory questionData,
-		string[] calldata outcomeOptions
-	) external returns (uint256) {
+	function createQuestion(QuestionData memory questionData, string[] calldata outcomeOptions) external returns (uint256) {
 		uint256 questionId = getQuestionId(questionData, outcomeOptions);
 		require(questionCreatedTimestamp[questionId] == 0, 'Question already exists and cannot be created twice');
 		require(questionData.endTime >= questionData.startTime, 'Question end time must be on or after the start time');
 		if (outcomeOptions.length == 0) {
-			require(
-				questionData.displayValueMax > questionData.displayValueMin,
-				'Scalar question display max must be greater than display min'
-			);
+			require(questionData.displayValueMax > questionData.displayValueMin, 'Scalar question display max must be greater than display min');
 			require(questionData.numTicks > 0, 'Scalar question numTicks must be positive');
 		} else {
-			require(
-				questionData.numTicks == 0 &&
-					questionData.displayValueMin == 0 &&
-					questionData.displayValueMax == 0 &&
-					bytes(questionData.answerUnit).length == 0,
-				'Categorical scalar fields must be zero or empty'
-			);
+			require(questionData.numTicks == 0 && questionData.displayValueMin == 0 && questionData.displayValueMax == 0 && bytes(questionData.answerUnit).length == 0, 'Categorical scalar fields must be zero or empty');
 			uint256 previousOrderingHash = type(uint256).max;
 			bytes32[] memory identityHashes = new bytes32[](outcomeOptions.length);
 			for (uint256 index = 0; index < outcomeOptions.length; index++) {
 				bytes32 identityHash = _validatedOutcomeLabelHash(bytes(outcomeOptions[index]));
-				for (uint256 previousIndex; previousIndex < index; previousIndex++)
-					require(
-						identityHashes[previousIndex] != identityHash,
-						'Outcome labels must be unique ignoring case'
-					);
+				for (uint256 previousIndex; previousIndex < index; previousIndex++) require(identityHashes[previousIndex] != identityHash, 'Outcome labels must be unique ignoring case');
 				identityHashes[index] = identityHash;
 				uint256 orderingHash = uint256(keccak256(abi.encode(outcomeOptions[index])));
-				require(
-					orderingHash < previousOrderingHash,
-					'Outcome option hashes must be provided in descending sorted order'
-				);
+				require(orderingHash < previousOrderingHash, 'Outcome option hashes must be provided in descending sorted order');
 				previousOrderingHash = orderingHash;
 			}
 			outcomeLabels[questionId] = outcomeOptions;
@@ -93,21 +66,13 @@ contract ZoltarQuestionData {
 
 	/// @dev An allow-list bounds validation and excludes invisible, malformed and confusable Unicode.
 	function _validatedOutcomeLabelHash(bytes memory label) private pure returns (bytes32) {
-		require(
-			label.length != 0 && label.length <= 64,
-			'Outcome label must use 1-64 printable ASCII characters with single interior spaces'
-		);
+		require(label.length != 0 && label.length <= 64, 'Outcome label must use 1-64 printable ASCII characters with single interior spaces');
 		// Interior spaces remain significant for uniqueness, but not for reserved protocol names.
 		bytes memory withoutSpaces = new bytes(label.length);
 		uint256 withoutSpacesLength;
 		for (uint256 i; i < label.length; i++) {
 			uint8 character = uint8(label[i]);
-			require(
-				character >= 0x20 &&
-					character <= 0x7e &&
-					(character != 0x20 || (i != 0 && i + 1 < label.length && label[i - 1] != 0x20)),
-				'Outcome label must use 1-64 printable ASCII characters with single interior spaces'
-			);
+			require(character >= 0x20 && character <= 0x7e && (character != 0x20 || (i != 0 && i + 1 < label.length && label[i - 1] != 0x20)), 'Outcome label must use 1-64 printable ASCII characters with single interior spaces');
 			// Printable ASCII only. Uppercase A–Z fold to lowercase by adding 0x20.
 			if (character >= 0x41 && character <= 0x5a) {
 				label[i] = bytes1(character + 0x20);
@@ -120,10 +85,7 @@ contract ZoltarQuestionData {
 			mstore(withoutSpaces, withoutSpacesLength)
 		}
 		bytes32 reservedHash = keccak256(withoutSpaces);
-		require(
-			reservedHash != keccak256('invalid') && reservedHash != keccak256('malformed'),
-			'Reserved protocol outcome label'
-		);
+		require(reservedHash != keccak256('invalid') && reservedHash != keccak256('malformed'), 'Reserved protocol outcome label');
 		return keccak256(label);
 	}
 
@@ -131,10 +93,7 @@ contract ZoltarQuestionData {
 		return questionIds.length;
 	}
 
-	function getQuestions(
-		uint256 startIndex,
-		uint256 numberOfEntries
-	) external view returns (uint256[] memory returnQuestionIds) {
+	function getQuestions(uint256 startIndex, uint256 numberOfEntries) external view returns (uint256[] memory returnQuestionIds) {
 		uint256 iterateUntil = Pagination.sliceEnd(startIndex, numberOfEntries, questionIds.length);
 		returnQuestionIds = new uint256[](iterateUntil - startIndex);
 		for (uint256 i = startIndex; i < iterateUntil; i++) {
@@ -146,11 +105,7 @@ contract ZoltarQuestionData {
 		return questions[questionId].endTime;
 	}
 
-	function getOutcomeLabels(
-		uint256 questionId,
-		uint256 startIndex,
-		uint256 numberOfEntries
-	) external view returns (string[] memory returnOutcomeLabels) {
+	function getOutcomeLabels(uint256 questionId, uint256 startIndex, uint256 numberOfEntries) external view returns (string[] memory returnOutcomeLabels) {
 		uint256 iterateUntil = Pagination.sliceEnd(startIndex, numberOfEntries, outcomeLabels[questionId].length);
 		returnOutcomeLabels = new string[](iterateUntil - startIndex);
 		for (uint256 i = startIndex; i < iterateUntil; i++) {
@@ -175,24 +130,14 @@ contract ZoltarQuestionData {
 		if (malformed) return 'Malformed';
 		if (invalid) return 'Invalid';
 		QuestionData storage question = questions[questionId];
-		return
-			ScalarOutcomes.getScalarOutcomeName(
-				upperPayout,
-				question.answerUnit,
-				question.numTicks,
-				question.displayValueMin,
-				question.displayValueMax
-			);
+		return ScalarOutcomes.getScalarOutcomeName(upperPayout, question.answerUnit, question.numTicks, question.displayValueMin, question.displayValueMax);
 	}
 
 	/// @dev Bit 255 is set for a non-invalid scalar answer; bits 240..254 are reserved and must be zero.
 	/// Bits 120..239 and 0..119 hold the two uint120 payout numerators. Invalid is only the all-zero
 	/// answer; a non-invalid answer is well formed iff its numerators sum to the question's numTicks.
 	/// An unregistered question has zero ticks and so no valid non-invalid scalar answer.
-	function _classifyScalarAnswer(
-		uint256 questionId,
-		uint256 answer
-	) private view returns (bool malformed, bool invalid, uint120 upperPayout) {
+	function _classifyScalarAnswer(uint256 questionId, uint256 answer) private view returns (bool malformed, bool invalid, uint120 upperPayout) {
 		if (answer & SCALAR_RESERVED_BITS_MASK != 0) return (true, false, 0);
 		invalid = answer >> SCALAR_FLAG_BIT == 0;
 		uint120 lowerPayout = uint120(answer >> PAYOUT_BITS);

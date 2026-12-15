@@ -30,21 +30,10 @@ abstract contract SecurityPoolCapitalState {
 	event HealthTargetSet(address indexed owner, uint256 targetHealthFactorBps);
 	event PrincipalWithdrawn(address indexed owner, address indexed recipient, uint256 amountAttoRep);
 	event EarningsClaimed(address indexed owner, uint256 ethAmount);
-	event CommitmentAuthorized(
-		address indexed owner,
-		uint96 indexed positionId,
-		uint256 rep,
-		uint256 commitment,
-		uint256 targetHealthFactorBps
-	);
+	event CommitmentAuthorized(address indexed owner, uint96 indexed positionId, uint256 rep, uint256 commitment, uint256 targetHealthFactorBps);
 	event CapitalPriceAccepted(uint256 price, uint48 validUntil);
 	event CommitmentCured(uint96 indexed positionId, uint256 removedCommitment);
-	event CommitmentTakenOver(
-		uint96 indexed sourceId,
-		uint96 indexed receiverId,
-		uint256 commitment,
-		uint256 takeoverRewardAttoRep
-	);
+	event CommitmentTakenOver(uint96 indexed sourceId, uint96 indexed receiverId, uint256 commitment, uint256 takeoverRewardAttoRep);
 	SecurityPoolCommitmentIndex public commitmentIndex;
 	/// @dev Purchase fees and resolution fees vest over their own periods, in two schedules of one module.
 	ICapitalFeeStreams public feeStreams;
@@ -100,71 +89,36 @@ abstract contract SecurityPoolCapitalState {
 	}
 
 	function universeId() public view returns (uint248) {
-		return
-			uint248(
-				SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.UNIVERSE_ID, SecurityPoolCapitalBindings.WORDS)
-			);
+		return uint248(SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.UNIVERSE_ID, SecurityPoolCapitalBindings.WORDS));
 	}
 
 	function repToken() public view returns (IERC20) {
-		return
-			IERC20(
-				SecurityPoolBoundClones.boundAddress(
-					SecurityPoolCapitalBindings.REP_TOKEN,
-					SecurityPoolCapitalBindings.WORDS
-				)
-			);
+		return IERC20(SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.REP_TOKEN, SecurityPoolCapitalBindings.WORDS));
 	}
 
 	/// @notice The security pool that created this ledger and authorizes its accounting.
 	function securityPool() public view returns (address) {
-		return
-			SecurityPoolBoundClones.boundAddress(
-				SecurityPoolCapitalBindings.SECURITY_POOL,
-				SecurityPoolCapitalBindings.WORDS
-			);
+		return SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.SECURITY_POOL, SecurityPoolCapitalBindings.WORDS);
 	}
 
 	function zoltar() public view returns (Zoltar) {
-		return
-			Zoltar(
-				SecurityPoolBoundClones.boundAddress(
-					SecurityPoolCapitalBindings.ZOLTAR,
-					SecurityPoolCapitalBindings.WORDS
-				)
-			);
+		return Zoltar(SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.ZOLTAR, SecurityPoolCapitalBindings.WORDS));
 	}
 
 	function securityMultiplierBps() public view returns (uint256) {
-		return
-			SecurityPoolBoundClones.word(
-				SecurityPoolCapitalBindings.SECURITY_MULTIPLIER_BPS,
-				SecurityPoolCapitalBindings.WORDS
-			);
+		return SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.SECURITY_MULTIPLIER_BPS, SecurityPoolCapitalBindings.WORDS);
 	}
 
 	function minimumCommitmentAttoEth() public view returns (uint256) {
-		return
-			SecurityPoolBoundClones.word(
-				SecurityPoolCapitalBindings.MINIMUM_COMMITMENT_ATTO_ETH,
-				SecurityPoolCapitalBindings.WORDS
-			);
+		return SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.MINIMUM_COMMITMENT_ATTO_ETH, SecurityPoolCapitalBindings.WORDS);
 	}
 
 	function settlement() public view returns (address) {
-		return
-			SecurityPoolBoundClones.boundAddress(
-				SecurityPoolCapitalBindings.SETTLEMENT,
-				SecurityPoolCapitalBindings.WORDS
-			);
+		return SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.SETTLEMENT, SecurityPoolCapitalBindings.WORDS);
 	}
 
 	function forkAuthority() public view returns (address) {
-		return
-			SecurityPoolBoundClones.boundAddress(
-				SecurityPoolCapitalBindings.FORK_AUTHORITY,
-				SecurityPoolCapitalBindings.WORDS
-			);
+		return SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.FORK_AUTHORITY, SecurityPoolCapitalBindings.WORDS);
 	}
 
 	function _requireOpen() internal view {
@@ -179,10 +133,7 @@ abstract contract SecurityPoolCapitalState {
 	/// @notice A funded growth proof keeps its collateral floor until a newer
 	/// canonical report covers the enlarged security pool. No owner scan is needed.
 	function ownerConservativePrice(address owner) public view returns (uint256) {
-		return
-			owners[owner].fundingPrice.epoch == acceptedPriceEpoch
-				? Math.max(conservativePrice, owners[owner].fundingPrice.floor)
-				: conservativePrice;
+		return owners[owner].fundingPrice.epoch == acceptedPriceEpoch ? Math.max(conservativePrice, owners[owner].fundingPrice.floor) : conservativePrice;
 	}
 
 	struct RepairAuctionCohort {

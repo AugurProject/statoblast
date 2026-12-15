@@ -49,13 +49,7 @@ contract GenesisSeederPoolMock {
 		amount1Owed = configuredAmount1Owed;
 	}
 
-	function mint(
-		address recipient,
-		int24,
-		int24,
-		uint128 liquidity,
-		bytes calldata data
-	) external returns (uint256 amount0, uint256 amount1) {
+	function mint(address recipient, int24, int24, uint128 liquidity, bytes calldata data) external returns (uint256 amount0, uint256 amount1) {
 		lastRecipient = recipient;
 		lastLiquidity = liquidity;
 		IGenesisSeederCallback(msg.sender).uniswapV3MintCallback(amount0Owed, amount1Owed, data);

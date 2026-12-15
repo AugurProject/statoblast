@@ -24,33 +24,10 @@ contract RepairAuctionTestHarness {
 	}
 
 	/// @notice Opens a clone with `inventory` REP, collateral shortfall `lot * target`, and minimum lot size `lot`.
-	function create(
-		uint256 closesAt,
-		uint256 inventory,
-		uint256 lot,
-		uint256 target,
-		uint256 grid
-	) external returns (SecurityPoolRepairAuction auction) {
+	function create(uint256 closesAt, uint256 inventory, uint256 lot, uint256 target, uint256 grid) external returns (SecurityPoolRepairAuction auction) {
 		minimumCommitmentAttoEth = lot;
 		securityMultiplierBps = grid * 10_000;
-		auction = SecurityPoolRepairAuction(
-			SecurityPoolBoundClones.create(
-				implementation,
-				abi.encode(
-					address(this),
-					address(this),
-					UNIVERSE,
-					closesAt,
-					inventory,
-					lot * target,
-					address(this),
-					collateralToken,
-					lot,
-					grid * 10_000,
-					grid
-				)
-			)
-		);
+		auction = SecurityPoolRepairAuction(SecurityPoolBoundClones.create(implementation, abi.encode(address(this), address(this), UNIVERSE, closesAt, inventory, lot * target, address(this), collateralToken, lot, grid * 10_000, grid)));
 		auction.initialize();
 		conservativePrice = 1;
 		lastSettlementTimestamp = block.timestamp;
@@ -59,20 +36,14 @@ contract RepairAuctionTestHarness {
 
 	/// @notice Closes at the floor `floorUnits` REP grid units per lot, for a lot of at most 1e18.
 	/// Zero units make the closing quote stale, which cancels the sale.
-	function finalize(
-		SecurityPoolRepairAuction auction,
-		uint256 floorUnits
-	) external returns (SecurityPoolRepairAuction.Clearing memory) {
+	function finalize(SecurityPoolRepairAuction auction, uint256 floorUnits) external returns (SecurityPoolRepairAuction.Clearing memory) {
 		lastSettlementTimestamp = floorUnits == 0 ? 0 : auction.closesAt();
 		// ceil(lot * price / 1e18) is then exactly `floorUnits`.
 		conservativePrice = (floorUnits * 1e18) / auction.lotAttoEth();
 		return auction.finalize();
 	}
 
-	function claimBid(
-		SecurityPoolRepairAuction auction,
-		uint256 bidId
-	) external returns (ISecurityPoolRepairAuctionCapital.BidPosition memory) {
+	function claimBid(SecurityPoolRepairAuction auction, uint256 bidId) external returns (ISecurityPoolRepairAuctionCapital.BidPosition memory) {
 		return auction.claimBid(bidId);
 	}
 

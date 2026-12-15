@@ -66,13 +66,7 @@ contract TradingMockShareToken {
 	bool public reportSingleTransfersAsBatches;
 
 	event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 value);
-	event TransferBatch(
-		address indexed operator,
-		address indexed from,
-		address indexed to,
-		uint256[] ids,
-		uint256[] values
-	);
+	event TransferBatch(address indexed operator, address indexed from, address indexed to, uint256[] ids, uint256[] values);
 	event ApprovalForAll(address indexed owner, address indexed operator, bool approved);
 
 	function getTokenId(uint248 universeId, BinaryOutcomes.BinaryOutcome outcome) public pure returns (uint256) {
@@ -101,39 +95,19 @@ contract TradingMockShareToken {
 			uint256[] memory values = new uint256[](1);
 			ids[0] = id;
 			values[0] = value;
-			require(
-				IERC1155Receiver(to).onERC1155BatchReceived(msg.sender, from, ids, values, data) ==
-					IERC1155Receiver.onERC1155BatchReceived.selector,
-				'Receiver rejected'
-			);
-		} else
-			require(
-				IERC1155Receiver(to).onERC1155Received(msg.sender, from, id, value, data) ==
-					IERC1155Receiver.onERC1155Received.selector,
-				'Receiver rejected'
-			);
+			require(IERC1155Receiver(to).onERC1155BatchReceived(msg.sender, from, ids, values, data) == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
+		} else require(IERC1155Receiver(to).onERC1155Received(msg.sender, from, id, value, data) == IERC1155Receiver.onERC1155Received.selector, 'Receiver rejected');
 	}
 
 	function setReportSingleTransfersAsBatches(bool value) external {
 		reportSingleTransfersAsBatches = value;
 	}
 
-	function safeBatchTransferFrom(
-		address from,
-		address to,
-		uint256[] calldata ids,
-		uint256[] calldata values,
-		bytes calldata data
-	) external {
+	function safeBatchTransferFrom(address from, address to, uint256[] calldata ids, uint256[] calldata values, bytes calldata data) external {
 		require(msg.sender == from || approvals[from][msg.sender], 'ERC1155 approval');
 		require(ids.length == values.length, 'ERC1155 length');
 		for (uint256 index = 0; index < ids.length; index++) _transfer(from, to, ids[index], values[index]);
-		if (to.code.length > 0)
-			require(
-				IERC1155Receiver(to).onERC1155BatchReceived(msg.sender, from, ids, values, data) ==
-					IERC1155Receiver.onERC1155BatchReceived.selector,
-				'Receiver rejected'
-			);
+		if (to.code.length > 0) require(IERC1155Receiver(to).onERC1155BatchReceived(msg.sender, from, ids, values, data) == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
 	}
 
 	function mintCompleteSets(uint248 universeId, address account, uint256 amount) external {
@@ -145,12 +119,7 @@ contract TradingMockShareToken {
 			balances[ids[index]][account] += amount;
 		}
 		emit TransferBatch(msg.sender, address(0), account, ids, values);
-		if (account.code.length > 0)
-			require(
-				IERC1155Receiver(account).onERC1155BatchReceived(msg.sender, address(0), ids, values, '') ==
-					IERC1155Receiver.onERC1155BatchReceived.selector,
-				'Receiver rejected'
-			);
+		if (account.code.length > 0) require(IERC1155Receiver(account).onERC1155BatchReceived(msg.sender, address(0), ids, values, '') == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
 	}
 
 	function burnCompleteSets(uint248 universeId, address account, uint256 amount) external {
@@ -164,12 +133,7 @@ contract TradingMockShareToken {
 	function mint(address account, uint256 id, uint256 amount) external {
 		balances[id][account] += amount;
 		emit TransferSingle(msg.sender, address(0), account, id, amount);
-		if (account.code.length > 0)
-			require(
-				IERC1155Receiver(account).onERC1155Received(msg.sender, address(0), id, amount, '') ==
-					IERC1155Receiver.onERC1155Received.selector,
-				'Receiver rejected'
-			);
+		if (account.code.length > 0) require(IERC1155Receiver(account).onERC1155Received(msg.sender, address(0), id, amount, '') == IERC1155Receiver.onERC1155Received.selector, 'Receiver rejected');
 	}
 
 	function forceMintWithoutCallback(address account, uint256 id, uint256 amount) external {
@@ -237,16 +201,7 @@ contract TradingMockQuestionLedger {
 		paysNoCollateral = noCollateral;
 	}
 
-	constructor(
-		TradingMockShareToken token,
-		TradingMockCoreFactory coreFactory,
-		TradingMockZoltar mockZoltar,
-		TradingMockQuestionData mockQuestionData,
-		TradingMockForker mockForker,
-		uint248 mockUniverseId,
-		uint256 mockQuestionId,
-		uint256 initialSharesPerEth
-	) {
+	constructor(TradingMockShareToken token, TradingMockCoreFactory coreFactory, TradingMockZoltar mockZoltar, TradingMockQuestionData mockQuestionData, TradingMockForker mockForker, uint248 mockUniverseId, uint256 mockQuestionId, uint256 initialSharesPerEth) {
 		shareToken = token;
 		securityPoolFactory = coreFactory;
 		zoltar = mockZoltar;
@@ -280,14 +235,7 @@ contract TradingMockQuestionLedger {
 		return (0, 0);
 	}
 
-	function createCompleteSet(
-		uint248 universe,
-		uint256 question,
-		uint256 cash,
-		address recipient,
-		uint256 minimumShares,
-		uint256
-	) external returns (uint256 amount) {
+	function createCompleteSet(uint248 universe, uint256 question, uint256 cash, address recipient, uint256 minimumShares, uint256) external returns (uint256 amount) {
 		require(universe == universeId && question == questionId, 'Invalid mock security pool purchase');
 		collateralToken.transferFrom(msg.sender, address(this), cash);
 		amount = attoEthToAttoShares(cash);
@@ -306,11 +254,7 @@ contract TradingMockQuestionLedger {
 		shareToken.mintCompleteSets(universeId, msg.sender, amount);
 	}
 
-	function redeemCompleteSet(
-		uint256 amount,
-		uint256 minimumCash,
-		uint256 deadline
-	) external returns (uint256 ethAmount) {
+	function redeemCompleteSet(uint256 amount, uint256 minimumCash, uint256 deadline) external returns (uint256 ethAmount) {
 		require(block.timestamp <= deadline, 'Execution deadline passed');
 		if (nativeRedemptionCallback) {
 			(bool success, ) = msg.sender.call('');
@@ -355,13 +299,7 @@ contract TradingReentrantRecipient is IERC1155Receiver {
 		return IERC1155Receiver.onERC1155Received.selector;
 	}
 
-	function onERC1155BatchReceived(
-		address,
-		address,
-		uint256[] calldata,
-		uint256[] calldata,
-		bytes calldata
-	) external returns (bytes4) {
+	function onERC1155BatchReceived(address, address, uint256[] calldata, uint256[] calldata, bytes calldata) external returns (bytes4) {
 		_attemptReentry();
 		return IERC1155Receiver.onERC1155BatchReceived.selector;
 	}
@@ -388,14 +326,7 @@ contract TradingMockSafe is IERC1155Receiver {
 		TradingMockQuestionLedger(payable(address(pool))).createCompleteSet{ value: msg.value }();
 	}
 
-	function transferBatch(
-		address token,
-		address from,
-		address to,
-		uint256[] calldata ids,
-		uint256[] calldata values,
-		bytes calldata data
-	) external {
+	function transferBatch(address token, address from, address to, uint256[] calldata ids, uint256[] calldata values, bytes calldata data) external {
 		TradingMockShareToken(token).safeBatchTransferFrom(from, to, ids, values, data);
 	}
 
@@ -407,13 +338,7 @@ contract TradingMockSafe is IERC1155Receiver {
 		return IERC1155Receiver.onERC1155Received.selector;
 	}
 
-	function onERC1155BatchReceived(
-		address,
-		address,
-		uint256[] calldata,
-		uint256[] calldata,
-		bytes calldata
-	) external pure returns (bytes4) {
+	function onERC1155BatchReceived(address, address, uint256[] calldata, uint256[] calldata, bytes calldata) external pure returns (bytes4) {
 		return IERC1155Receiver.onERC1155BatchReceived.selector;
 	}
 
@@ -439,13 +364,7 @@ contract TradingReserveReader is IERC1155Receiver {
 		_observe();
 		return IERC1155Receiver.onERC1155Received.selector;
 	}
-	function onERC1155BatchReceived(
-		address,
-		address,
-		uint256[] calldata,
-		uint256[] calldata,
-		bytes calldata
-	) external returns (bytes4) {
+	function onERC1155BatchReceived(address, address, uint256[] calldata, uint256[] calldata, bytes calldata) external returns (bytes4) {
 		_observe();
 		return IERC1155Receiver.onERC1155BatchReceived.selector;
 	}

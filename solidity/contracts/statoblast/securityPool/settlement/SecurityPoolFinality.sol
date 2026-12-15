@@ -52,28 +52,17 @@ abstract contract SecurityPoolFinality is SecurityPoolSettlementState {
 
 	/// @dev Scheduled questions no longer accrue fees, so stored units match
 	/// the index. MaturityMap ignores deadline zero and accepts modular deltas.
-	function _updateDeadline(
-		uint64 root,
-		WeightedQuestion storage previous,
-		WeightedQuestion memory next,
-		bool freezing
-	) private returns (uint64) {
+	function _updateDeadline(uint64 root, WeightedQuestion storage previous, WeightedQuestion memory next, bool freezing) private returns (uint64) {
 		unchecked {
 			if (freezing) return maturities.add(root, previous.finalAfter, 0 - previous.units, 0);
-			if (previous.finalAfter == next.finalAfter)
-				return maturities.add(root, next.finalAfter, next.units - previous.units, 0);
+			if (previous.finalAfter == next.finalAfter) return maturities.add(root, next.finalAfter, next.units - previous.units, 0);
 			uint64 removed = maturities.add(root, previous.finalAfter, 0 - previous.units, 0);
 			return maturities.add(removed, next.finalAfter, next.units, 0);
 		}
 	}
 
 	/// @dev Publish a new immutable snapshot. Fork siblings keep the previous root.
-	function _storeQuestion(
-		uint64 bookId,
-		uint256 questionId,
-		WeightedQuestion memory state,
-		uint64 frozenBookId
-	) internal {
+	function _storeQuestion(uint64 bookId, uint256 questionId, WeightedQuestion memory state, uint64 frozenBookId) internal {
 		Book storage book = books[bookId];
 		StoredQuestionState storage stored = _snapshot(book, questionId);
 		// Individual freezes remove the weight here. Bulk freezes leave it in
@@ -82,10 +71,7 @@ abstract contract SecurityPoolFinality is SecurityPoolSettlementState {
 			book.finalityRoot = _updateDeadline(book.finalityRoot, stored.question, state, frozenBookId != 0);
 		}
 		uint64 stateId = ++lastQuestionStateId;
-		questionStates[stateId] = StoredQuestionState({
-			question: state,
-			frozenBookId: frozenBookId == 0 ? stored.frozenBookId : frozenBookId
-		});
+		questionStates[stateId] = StoredQuestionState({ question: state, frozenBookId: frozenBookId == 0 ? stored.frozenBookId : frozenBookId });
 		book.questionRoot = questionMap.set(book.questionRoot, questionId, stateId);
 	}
 
@@ -99,20 +85,9 @@ abstract contract SecurityPoolFinality is SecurityPoolSettlementState {
 
 	/// @dev Resolve ownership before pricing. A seal closes only active claims.
 	/// A zero-weight mature question has no reserve but still loses fork recovery.
-	function _resolveClaim(
-		uint64 bookId,
-		Book storage book,
-		uint64 frozenBookId,
-		uint48 deadline,
-		uint48 timestamp
-	) internal view returns (ClaimSource) {
-		if (frozenBookId != 0)
-			return
-				frozenBooks[frozenBookId].sourceBookId == bookId
-					? ClaimSource.LocalReserve
-					: ClaimSource.AncestorReserve;
-		if (_isMature(book, deadline, book.isSealed ? book.securityPoolTimestamp : timestamp))
-			return ClaimSource.Mature;
+	function _resolveClaim(uint64 bookId, Book storage book, uint64 frozenBookId, uint48 deadline, uint48 timestamp) internal view returns (ClaimSource) {
+		if (frozenBookId != 0) return frozenBooks[frozenBookId].sourceBookId == bookId ? ClaimSource.LocalReserve : ClaimSource.AncestorReserve;
+		if (_isMature(book, deadline, book.isSealed ? book.securityPoolTimestamp : timestamp)) return ClaimSource.Mature;
 		return book.isSealed ? ClaimSource.Sealed : ClaimSource.Active;
 	}
 }

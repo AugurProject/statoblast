@@ -1,15 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import {
-	NonDecisionState,
-	OutcomeState,
-	ESCALATION_TIME_LENGTH,
-	Deposit,
-	OutcomeStateView,
-	depositIdOf,
-	MAX_DEPOSITS_PER_OUTCOME
-} from './EscalationGameTypes.sol';
+import { NonDecisionState, OutcomeState, ESCALATION_TIME_LENGTH, Deposit, OutcomeStateView, depositIdOf, MAX_DEPOSITS_PER_OUTCOME } from './EscalationGameTypes.sol';
 import { BinaryOutcomes } from '../libraries/BinaryOutcomes.sol';
 import { Constants } from '../../Constants.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
@@ -79,29 +71,12 @@ contract EscalationGame is IEscalationGameEvents {
 	event GameStarted(uint256 startTime, uint256 startBondAttoRep, uint256 nonDecisionThresholdAttoRep);
 	event GameContinuedFromFork(uint256 startBondAttoRep, uint256 nonDecisionThresholdAttoRep, uint256 startTime);
 	/// @notice An assessed carried haircut already funded by the native fork; no burn occurs on this claim.
-	event WinningHaircutPrepaid(
-		BinaryOutcomes.BinaryOutcome indexed outcome,
-		uint256 indexed depositId,
-		uint256 assessedHaircutAttoRep
-	);
+	event WinningHaircutPrepaid(BinaryOutcomes.BinaryOutcome indexed outcome, uint256 indexed depositId, uint256 assessedHaircutAttoRep);
 	/// @notice A winning deposit was claimed. `depositId` names the game that accepted it, its outcome and its
 	/// index there. burnAmountAttoRep is the REP actually burned by this claim, excluding prepaid haircuts.
-	event ClaimDeposit(
-		address indexed depositor,
-		BinaryOutcomes.BinaryOutcome indexed outcome,
-		uint256 indexed depositId,
-		uint256 originalDepositAmountAttoRep,
-		uint256 amountToWithdrawAttoRep,
-		uint256 burnAmountAttoRep,
-		bool transferredRep
-	);
+	event ClaimDeposit(address indexed depositor, BinaryOutcomes.BinaryOutcome indexed outcome, uint256 indexed depositId, uint256 originalDepositAmountAttoRep, uint256 amountToWithdrawAttoRep, uint256 burnAmountAttoRep, bool transferredRep);
 	/// @notice A fork continuation released the escrow of its own deposit `depositId` on a losing outcome.
-	event LosingDepositSettled(
-		uint256 indexed depositId,
-		address indexed depositor,
-		BinaryOutcomes.BinaryOutcome outcome,
-		uint256 amountAttoRep
-	);
+	event LosingDepositSettled(uint256 indexed depositId, address indexed depositor, BinaryOutcomes.BinaryOutcome outcome, uint256 amountAttoRep);
 	event VaultEscrowUpdated(address indexed vault, uint256 disputeStakedRepByVaultAttoRep);
 	event ForkContinuationResidualRepBurned(uint256 amountAttoRep);
 
@@ -151,14 +126,7 @@ contract EscalationGame is IEscalationGameEvents {
 
 	// Curve pricing and finality
 	function computeIterativeAttritionCostAttoRep(uint256 timeSinceStart) public view returns (uint256) {
-		return
-			EscalationGameMath.computeIterativeAttritionCostAttoRep(
-				startBondAttoRep,
-				nonDecisionThresholdAttoRep,
-				lnRatioScaled,
-				timeSinceStart,
-				ESCALATION_TIME_LENGTH
-			);
+		return EscalationGameMath.computeIterativeAttritionCostAttoRep(startBondAttoRep, nonDecisionThresholdAttoRep, lnRatioScaled, timeSinceStart, ESCALATION_TIME_LENGTH);
 	}
 
 	function computeTimeSinceStartFromAttritionCostAttoRep(uint256 attritionCostAttoRep) public view returns (uint256) {
@@ -247,17 +215,10 @@ contract EscalationGame is IEscalationGameEvents {
 	function getQuestionResolution() public view returns (BinaryOutcomes.BinaryOutcome outcome) {
 		(ISecurityPoolForkCoordinator clock, uint248 universe) = _clock();
 		uint256 current = clock.securityPoolTime(universe);
-		return
-			_questionResolutionAt(
-				current,
-				fixedQuestionOutcome != BinaryOutcomes.BinaryOutcome.None && current > _finalAfter(clock, universe)
-			);
+		return _questionResolutionAt(current, fixedQuestionOutcome != BinaryOutcomes.BinaryOutcome.None && current > _finalAfter(clock, universe));
 	}
 
-	function _questionResolutionAt(
-		uint256 current,
-		bool finalized
-	) private view returns (BinaryOutcomes.BinaryOutcome) {
+	function _questionResolutionAt(uint256 current, bool finalized) private view returns (BinaryOutcomes.BinaryOutcome) {
 		// A fixed outcome replaces the curve leader only once its deadline passes.
 		if (fixedQuestionOutcome != BinaryOutcomes.BinaryOutcome.None && finalized) return fixedQuestionOutcome;
 		return EscalationGameMath.resolveQuestion(getOutcomeBalancesAttoRep(), _totalCostAt(current));
@@ -278,12 +239,7 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	function _strictStakeLeader() internal view returns (BinaryOutcomes.BinaryOutcome) {
-		return
-			EscalationGameMath.strictLeader(
-				outcomeState[0].balanceAttoRep,
-				outcomeState[1].balanceAttoRep,
-				outcomeState[2].balanceAttoRep
-			);
+		return EscalationGameMath.strictLeader(outcomeState[0].balanceAttoRep, outcomeState[1].balanceAttoRep, outcomeState[2].balanceAttoRep);
 	}
 
 	function hasReachedNonDecision() public view returns (bool) {
@@ -293,9 +249,7 @@ contract EscalationGame is IEscalationGameEvents {
 
 	function canTriggerOwnFork() public view returns (bool) {
 		if (nonDecisionState == NonDecisionState.Local) return true;
-		return
-			nonDecisionState == NonDecisionState.InheritedThresholdTie &&
-			fixedQuestionOutcome == BinaryOutcomes.BinaryOutcome.None;
+		return nonDecisionState == NonDecisionState.InheritedThresholdTie && fixedQuestionOutcome == BinaryOutcomes.BinaryOutcome.None;
 	}
 
 	function getBindingCapitalAttoRep() public view returns (uint256) {
@@ -304,28 +258,11 @@ contract EscalationGame is IEscalationGameEvents {
 
 	/// @dev Ordinary claims partition one cumulative payout curve. Continuation claims, local or
 	/// carried, pay the recorded deposit's principal and reward coordinates directly.
-	function _computeWinningWithdrawal(
-		uint8 outcomeIndex,
-		uint256 depositAmountAttoRep,
-		uint256 cumulativeAmountAttoRep
-	) internal view returns (uint256 amountToWithdrawAttoRep, uint256 burnAmountAttoRep) {
+	function _computeWinningWithdrawal(uint8 outcomeIndex, uint256 depositAmountAttoRep, uint256 cumulativeAmountAttoRep) internal view returns (uint256 amountToWithdrawAttoRep, uint256 burnAmountAttoRep) {
 		uint256 bindingCapitalAttoRep = getBindingCapitalAttoRep();
 		uint256 winningOutcomeBalanceAttoRep = outcomeState[outcomeIndex].balanceAttoRep;
-		if (ordinarySettlementInitialized)
-			return
-				EscalationGameMath.computeOrdinaryWinningWithdrawal(
-					depositAmountAttoRep,
-					cumulativeAmountAttoRep,
-					bindingCapitalAttoRep,
-					winningOutcomeBalanceAttoRep
-				);
-		return
-			EscalationGameMath.computeAllocatedWinningWithdrawal(
-				depositAmountAttoRep,
-				cumulativeAmountAttoRep,
-				bindingCapitalAttoRep,
-				winningOutcomeBalanceAttoRep
-			);
+		if (ordinarySettlementInitialized) return EscalationGameMath.computeOrdinaryWinningWithdrawal(depositAmountAttoRep, cumulativeAmountAttoRep, bindingCapitalAttoRep, winningOutcomeBalanceAttoRep);
+		return EscalationGameMath.computeAllocatedWinningWithdrawal(depositAmountAttoRep, cumulativeAmountAttoRep, bindingCapitalAttoRep, winningOutcomeBalanceAttoRep);
 	}
 
 	function getOutcomeBalancesAttoRep() public view returns (uint256[3] memory balancesAttoRep) {
@@ -335,19 +272,13 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	// Deposits and inherited principal
-	function getOutcomeState(
-		BinaryOutcomes.BinaryOutcome outcome
-	) external view returns (OutcomeStateView memory stateView) {
+	function getOutcomeState(BinaryOutcomes.BinaryOutcome outcome) external view returns (OutcomeStateView memory stateView) {
 		if (outcome == BinaryOutcomes.BinaryOutcome.None) return stateView;
 		uint8 outcomeIndex = uint8(outcome);
 		OutcomeState storage state = outcomeState[outcomeIndex];
 		stateView.balanceAttoRep = state.balanceAttoRep;
-		stateView.inheritedUnresolvedTotalAttoRep = _getEffectiveInheritedUnresolvedTotalAttoRep(
-			outcomeIndex,
-			getFinalQuestionResolution()
-		);
-		stateView.localUnresolvedTotalAttoRep =
-			_isRetiredOrdinaryOutcome(outcomeIndex) ? 0 : state.localUnresolvedTotalAttoRep;
+		stateView.inheritedUnresolvedTotalAttoRep = _getEffectiveInheritedUnresolvedTotalAttoRep(outcomeIndex, getFinalQuestionResolution());
+		stateView.localUnresolvedTotalAttoRep = _isRetiredOrdinaryOutcome(outcomeIndex) ? 0 : state.localUnresolvedTotalAttoRep;
 		stateView.depositCount = state.deposits.length;
 	}
 
@@ -358,28 +289,19 @@ contract EscalationGame is IEscalationGameEvents {
 			if (_isRetiredOrdinaryOutcome(outcomeIndex)) {
 				continue;
 			}
-			carryTotalsAttoRep[outcomeIndex] =
-				_getEffectiveInheritedUnresolvedTotalAttoRep(outcomeIndex, finalResolution) +
-				outcomeState[outcomeIndex].localUnresolvedTotalAttoRep;
+			carryTotalsAttoRep[outcomeIndex] = _getEffectiveInheritedUnresolvedTotalAttoRep(outcomeIndex, finalResolution) + outcomeState[outcomeIndex].localUnresolvedTotalAttoRep;
 		}
 	}
 
 	/// @notice This game's own deposit `depositIndex` on `outcome`, as accepted; consumption is tracked by `isConsumed`.
-	function getDeposit(
-		BinaryOutcomes.BinaryOutcome outcome,
-		uint256 depositIndex
-	) external view returns (Deposit memory) {
+	function getDeposit(BinaryOutcomes.BinaryOutcome outcome, uint256 depositIndex) external view returns (Deposit memory) {
 		Deposit[] storage deposits = outcomeState[uint8(outcome)].deposits;
 		require(depositIndex < deposits.length, 'Bad deposit index');
 		return deposits[depositIndex];
 	}
 
 	/// @notice A page of this game's own deposits on `outcome`, in arrival order, as accepted.
-	function getDeposits(
-		BinaryOutcomes.BinaryOutcome outcome,
-		uint256 startIndex,
-		uint256 numberOfEntries
-	) external view returns (Deposit[] memory page) {
+	function getDeposits(BinaryOutcomes.BinaryOutcome outcome, uint256 startIndex, uint256 numberOfEntries) external view returns (Deposit[] memory page) {
 		if (outcome == BinaryOutcomes.BinaryOutcome.None) return new Deposit[](0);
 		Deposit[] storage deposits = outcomeState[uint8(outcome)].deposits;
 		uint256 endIndex = Pagination.sliceEnd(startIndex, numberOfEntries, deposits.length);
@@ -402,11 +324,7 @@ contract EscalationGame is IEscalationGameEvents {
 
 	/// @dev The origin distinguishes equal indexes in different generations.
 	/// Each continuation records consumption in its own storage.
-	function _markConsumed(
-		address origin,
-		uint8 outcomeIndex,
-		uint256 depositIndex
-	) private returns (uint256 depositId) {
+	function _markConsumed(address origin, uint8 outcomeIndex, uint256 depositIndex) private returns (uint256 depositId) {
 		depositId = depositIdOf(origin, outcomeIndex, depositIndex);
 		require(!consumedDeposits[depositId], 'Deposit settled');
 		consumedDeposits[depositId] = true;
@@ -414,21 +332,14 @@ contract EscalationGame is IEscalationGameEvents {
 
 	/// @dev Proves `originGame` is on the canonical forker-installed source chain, stopping at the first ordinary game.
 	/// Forked ancestors have immutable deposit lists. Consumption is local so sibling continuations claim independently.
-	function _consumeCarriedDeposit(
-		uint8 outcomeIndex,
-		address originGame,
-		uint256 depositIndex
-	) internal returns (Deposit memory deposit, uint256 depositId) {
+	function _consumeCarriedDeposit(uint8 outcomeIndex, address originGame, uint256 depositIndex) internal returns (Deposit memory deposit, uint256 depositId) {
 		address game = sourceGame;
 		while (game != originGame) {
 			require(game != address(0), 'Not a carried game');
 			game = IEscalationGameCarrySource(game).sourceGame();
 		}
 		require(originGame != address(0), 'Not a carried game');
-		deposit = IEscalationGameCarrySource(originGame).getDeposit(
-			BinaryOutcomes.BinaryOutcome(outcomeIndex),
-			depositIndex
-		);
+		deposit = IEscalationGameCarrySource(originGame).getDeposit(BinaryOutcomes.BinaryOutcome(outcomeIndex), depositIndex);
 		depositId = _markConsumed(originGame, outcomeIndex, depositIndex);
 		// Callers consume only the final winning outcome, whose effective inherited total is the stored total.
 		OutcomeState storage state = outcomeState[outcomeIndex];
@@ -437,10 +348,7 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	/// @dev Callers settle only after finality, so live fork exports never contain spent deposits.
-	function _consumeLocalDeposit(
-		uint8 outcomeIndex,
-		uint256 depositIndex
-	) internal returns (Deposit memory deposit, uint256 depositId) {
+	function _consumeLocalDeposit(uint8 outcomeIndex, uint256 depositIndex) internal returns (Deposit memory deposit, uint256 depositId) {
 		OutcomeState storage state = outcomeState[outcomeIndex];
 		require(depositIndex < state.deposits.length, 'Bad deposit index');
 		deposit = state.deposits[depositIndex];
@@ -449,10 +357,7 @@ contract EscalationGame is IEscalationGameEvents {
 		localUnresolvedPrincipalByDepositor[deposit.depositor][outcomeIndex] -= deposit.amountAttoRep;
 	}
 
-	function _getEffectiveInheritedUnresolvedTotalAttoRep(
-		uint8 outcomeIndex,
-		BinaryOutcomes.BinaryOutcome finalResolution
-	) private view returns (uint256) {
+	function _getEffectiveInheritedUnresolvedTotalAttoRep(uint8 outcomeIndex, BinaryOutcomes.BinaryOutcome finalResolution) private view returns (uint256) {
 		OutcomeState storage state = outcomeState[outcomeIndex];
 		if (finalResolution != BinaryOutcomes.BinaryOutcome.None && uint8(finalResolution) != outcomeIndex) return 0;
 		return state.inheritedUnresolvedTotalAttoRep;
@@ -464,18 +369,10 @@ contract EscalationGame is IEscalationGameEvents {
 		BinaryOutcomes.BinaryOutcome outcome = getFinalQuestionResolution();
 		require(outcome != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
 		uint256 winningPrincipal = outcomeState[uint8(outcome)].balanceAttoRep;
-		(uint256 payout, uint256 burn) = EscalationGameMath.computeOrdinaryWinningWithdrawal(
-			winningPrincipal,
-			winningPrincipal,
-			getBindingCapitalAttoRep(),
-			winningPrincipal
-		);
+		(uint256 payout, uint256 burn) = EscalationGameMath.computeOrdinaryWinningWithdrawal(winningPrincipal, winningPrincipal, getBindingCapitalAttoRep(), winningPrincipal);
 		ordinaryWinningReserveAttoRep = payout + burn;
 		custody = EscalationGameRepCustody.ledger(ledger);
-		require(
-			EscalationGameRepCustody.balance(custody) >= ordinaryWinningReserveAttoRep,
-			'Winner reserve underfunded'
-		);
+		require(EscalationGameRepCustody.balance(custody) >= ordinaryWinningReserveAttoRep, 'Winner reserve underfunded');
 		ordinarySettlementOutcome = outcome;
 		ordinarySettlementInitialized = true;
 		emit OrdinarySettlementInitialized(outcome, winningPrincipal, ordinaryWinningReserveAttoRep);
@@ -486,8 +383,7 @@ contract EscalationGame is IEscalationGameEvents {
 		address ledger = address(questionLedger());
 		// Once the reserve is fixed, later claims need no custody lookup here.
 		if (ordinarySettlementInitialized && !releaseSurplus) return 0;
-		ISecurityPoolReporterLedger custody =
-			ordinarySettlementInitialized ? EscalationGameRepCustody.ledger(ledger) : _reserveOrdinaryWinnings(ledger);
+		ISecurityPoolReporterLedger custody = ordinarySettlementInitialized ? EscalationGameRepCustody.ledger(ledger) : _reserveOrdinaryWinnings(ledger);
 		if (!releaseSurplus) return 0;
 		uint256 amount = EscalationGameRepCustody.balance(custody) - ordinaryWinningReserveAttoRep;
 		if (amount == 0) return 0;
@@ -518,12 +414,7 @@ contract EscalationGame is IEscalationGameEvents {
 
 	/// @dev The question ledger has transferred the REP and previewed this exact deposit in the same call,
 	/// enforcing the open game, start bond, remaining room and tie trim. Records it and returns its id.
-	function _recordDeposit(
-		address depositor,
-		BinaryOutcomes.BinaryOutcome outcome,
-		uint256 amountAttoRep,
-		uint256 expectedCumulativeRepAmountAttoRep
-	) internal returns (uint256 depositId) {
+	function _recordDeposit(address depositor, BinaryOutcomes.BinaryOutcome outcome, uint256 amountAttoRep, uint256 expectedCumulativeRepAmountAttoRep) internal returns (uint256 depositId) {
 		address ledger = address(questionLedger());
 		// Indexing outcomeState panics for None.
 		require(outcomeState[uint8(outcome)].balanceAttoRep < nonDecisionThresholdAttoRep, 'Outcome full');
@@ -552,12 +443,7 @@ contract EscalationGame is IEscalationGameEvents {
 		cachedFinalityElapsed = computeCurveFinalityElapsed();
 	}
 
-	function _appendDeposit(
-		address depositor,
-		BinaryOutcomes.BinaryOutcome outcome,
-		uint256 amountAttoRep,
-		uint256 expectedCumulativeRepAmountAttoRep
-	) private returns (uint256 depositId) {
+	function _appendDeposit(address depositor, BinaryOutcomes.BinaryOutcome outcome, uint256 amountAttoRep, uint256 expectedCumulativeRepAmountAttoRep) private returns (uint256 depositId) {
 		uint8 outcomeIndex = uint8(outcome);
 		OutcomeState storage selectedOutcomeState = outcomeState[outcomeIndex];
 		selectedOutcomeState.balanceAttoRep = expectedCumulativeRepAmountAttoRep;
@@ -567,23 +453,10 @@ contract EscalationGame is IEscalationGameEvents {
 		uint256 depositIndex = selectedOutcomeState.deposits.length;
 		require(depositIndex < MAX_DEPOSITS_PER_OUTCOME, 'Deposit index high');
 		depositId = depositIdOf(address(this), outcomeIndex, depositIndex);
-		selectedOutcomeState.deposits.push(
-			Deposit({
-				depositor: depositor,
-				amountAttoRep: amountAttoRep,
-				cumulativeAmountAttoRep: expectedCumulativeRepAmountAttoRep
-			})
-		);
+		selectedOutcomeState.deposits.push(Deposit({ depositor: depositor, amountAttoRep: amountAttoRep, cumulativeAmountAttoRep: expectedCumulativeRepAmountAttoRep }));
 		selectedOutcomeState.localUnresolvedTotalAttoRep += amountAttoRep;
 
-		emit DepositOnOutcome(
-			depositor,
-			outcome,
-			amountAttoRep,
-			depositIndex,
-			expectedCumulativeRepAmountAttoRep,
-			_escrowedRepOfDepositor(depositor)
-		);
+		emit DepositOnOutcome(depositor, outcome, amountAttoRep, depositIndex, expectedCumulativeRepAmountAttoRep, _escrowedRepOfDepositor(depositor));
 		// The cache was refreshed after this balance write, so it is the current median.
 		if (cachedBindingCapitalAttoRep >= nonDecisionThresholdAttoRep) {
 			nonDecisionState = NonDecisionState.Local;
@@ -605,10 +478,7 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	function _hasLocalDeposits() private view returns (bool) {
-		return
-			outcomeState[0].deposits.length != 0 ||
-			outcomeState[1].deposits.length != 0 ||
-			outcomeState[2].deposits.length != 0;
+		return outcomeState[0].deposits.length != 0 || outcomeState[1].deposits.length != 0 || outcomeState[2].deposits.length != 0;
 	}
 
 	function _minimumOutcomeBalance() private view returns (uint256 minimumBalance) {
@@ -646,10 +516,7 @@ contract EscalationGame is IEscalationGameEvents {
 	/// fixed outcome or a strict local leader can win; otherwise none is scheduled.
 	function _reporterFinalAfter(uint256 gameFinalAfter) private view returns (uint48) {
 		uint256 deadline;
-		if (
-			fixedQuestionOutcome != BinaryOutcomes.BinaryOutcome.None ||
-			(nonDecisionState == NonDecisionState.None && _strictStakeLeader() != BinaryOutcomes.BinaryOutcome.None)
-		) {
+		if (fixedQuestionOutcome != BinaryOutcomes.BinaryOutcome.None || (nonDecisionState == NonDecisionState.None && _strictStakeLeader() != BinaryOutcomes.BinaryOutcome.None)) {
 			deadline = gameFinalAfter;
 		}
 		require(deadline <= type(uint48).max, 'Reporter finality time too high');
@@ -657,25 +524,14 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	// Settlement and claims
-	function getLocalUnresolvedPrincipalByVaultAndOutcome(
-		address vault,
-		BinaryOutcomes.BinaryOutcome outcome
-	) external view returns (uint256) {
+	function getLocalUnresolvedPrincipalByVaultAndOutcome(address vault, BinaryOutcomes.BinaryOutcome outcome) external view returns (uint256) {
 		require(outcome != BinaryOutcomes.BinaryOutcome.None, 'No outcome');
 		if (_isRetiredOrdinaryOutcome(uint8(outcome))) return 0;
 		return localUnresolvedPrincipalByDepositor[vault][uint8(outcome)];
 	}
 
 	/// @notice Pays a winning claim of `originGame`'s deposit `depositIndex` on `outcome`, carried into this continuation.
-	function claimCarriedDeposit(
-		address originGame,
-		BinaryOutcomes.BinaryOutcome outcome,
-		uint256 depositIndex
-	)
-		external
-		onlyQuestionLedger
-		returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep)
-	{
+	function claimCarriedDeposit(address originGame, BinaryOutcomes.BinaryOutcome outcome, uint256 depositIndex) external onlyQuestionLedger returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
 		BinaryOutcomes.BinaryOutcome questionResolution = getFinalQuestionResolution();
 		require(questionResolution != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
 		require(outcome == questionResolution, 'Not winning outcome');
@@ -684,36 +540,17 @@ contract EscalationGame is IEscalationGameEvents {
 		depositor = deposit.depositor;
 		originalDepositAmountAttoRep = deposit.amountAttoRep;
 		uint256 burnAmountAttoRep;
-		(amountToWithdrawAttoRep, burnAmountAttoRep) = _computeWinningWithdrawal(
-			outcomeIndex,
-			deposit.amountAttoRep,
-			deposit.cumulativeAmountAttoRep
-		);
+		(amountToWithdrawAttoRep, burnAmountAttoRep) = _computeWinningWithdrawal(outcomeIndex, deposit.amountAttoRep, deposit.cumulativeAmountAttoRep);
 		_payCarriedClaim(depositor, amountToWithdrawAttoRep, burnAmountAttoRep);
 		if (winnerHaircutPaidByFork) {
 			emit WinningHaircutPrepaid(outcome, depositId, burnAmountAttoRep);
 		} else {
 			_burnRep(burnAmountAttoRep);
 		}
-		emit ClaimDeposit(
-			depositor,
-			outcome,
-			depositId,
-			originalDepositAmountAttoRep,
-			amountToWithdrawAttoRep,
-			winnerHaircutPaidByFork ? 0 : burnAmountAttoRep,
-			true
-		);
+		emit ClaimDeposit(depositor, outcome, depositId, originalDepositAmountAttoRep, amountToWithdrawAttoRep, winnerHaircutPaidByFork ? 0 : burnAmountAttoRep, true);
 	}
 
-	function claimLocalDeposit(
-		uint256 depositIndex,
-		BinaryOutcomes.BinaryOutcome outcome
-	)
-		public
-		onlyQuestionLedger
-		returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep)
-	{
+	function claimLocalDeposit(uint256 depositIndex, BinaryOutcomes.BinaryOutcome outcome) public onlyQuestionLedger returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
 		require(nonDecisionState == NonDecisionState.None, 'Non-decision done');
 		BinaryOutcomes.BinaryOutcome questionResolution = getFinalQuestionResolution();
 		require(questionResolution != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
@@ -726,10 +563,7 @@ contract EscalationGame is IEscalationGameEvents {
 
 	/// @dev Ordinary losers were retired in aggregate. Reading their receipt
 	/// again is harmless. Continuations still settle each local loser once.
-	function _settleLosingDeposit(
-		uint256 depositIndex,
-		BinaryOutcomes.BinaryOutcome outcome
-	) private returns (address, uint256, uint256) {
+	function _settleLosingDeposit(uint256 depositIndex, BinaryOutcomes.BinaryOutcome outcome) private returns (address, uint256, uint256) {
 		if (!forkContinuation) {
 			Deposit[] storage deposits = outcomeState[uint8(outcome)].deposits;
 			require(depositIndex < deposits.length, 'Bad deposit index');
@@ -750,14 +584,7 @@ contract EscalationGame is IEscalationGameEvents {
 		}
 		// A continuation never settles as an ordinary game, and once final only the
 		// resolved outcome keeps its inherited principal.
-		require(
-			outcomeState[uint8(questionResolution)].inheritedUnresolvedTotalAttoRep +
-				outcomeState[0].localUnresolvedTotalAttoRep +
-				outcomeState[1].localUnresolvedTotalAttoRep +
-				outcomeState[2].localUnresolvedTotalAttoRep ==
-				0,
-			'Principal remains'
-		);
+		require(outcomeState[uint8(questionResolution)].inheritedUnresolvedTotalAttoRep + outcomeState[0].localUnresolvedTotalAttoRep + outcomeState[1].localUnresolvedTotalAttoRep + outcomeState[2].localUnresolvedTotalAttoRep == 0, 'Principal remains');
 		// No principal remains, so all REP still in custody is inherited backing no claim can spend.
 		uint256 amountAttoRep = getDisputeBackingAttoRep();
 		require(amountAttoRep > 0, 'No sweepable REP');
@@ -772,33 +599,18 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	/// @dev Ordinary games were settled by the caller, so their winning outcome is already fixed.
-	function _claimDepositForWinning(
-		uint256 depositIndex,
-		BinaryOutcomes.BinaryOutcome outcome
-	) private returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
+	function _claimDepositForWinning(uint256 depositIndex, BinaryOutcomes.BinaryOutcome outcome) private returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
 		(Deposit memory deposit, uint256 depositId) = _consumeLocalDeposit(uint8(outcome), depositIndex);
 		depositor = deposit.depositor;
 		originalDepositAmountAttoRep = deposit.amountAttoRep;
 		uint256 burnAmountAttoRep;
-		(amountToWithdrawAttoRep, burnAmountAttoRep) = _computeWinningWithdrawal(
-			uint8(outcome),
-			deposit.amountAttoRep,
-			deposit.cumulativeAmountAttoRep
-		);
+		(amountToWithdrawAttoRep, burnAmountAttoRep) = _computeWinningWithdrawal(uint8(outcome), deposit.amountAttoRep, deposit.cumulativeAmountAttoRep);
 		if (ordinarySettlementInitialized) {
 			ordinaryWinningReserveAttoRep -= amountToWithdrawAttoRep + burnAmountAttoRep;
 		}
 		_emitVaultEscrowUpdated(depositor);
 		_burnRep(burnAmountAttoRep);
-		emit ClaimDeposit(
-			depositor,
-			outcome,
-			depositId,
-			originalDepositAmountAttoRep,
-			amountToWithdrawAttoRep,
-			burnAmountAttoRep,
-			true
-		);
+		emit ClaimDeposit(depositor, outcome, depositId, originalDepositAmountAttoRep, amountToWithdrawAttoRep, burnAmountAttoRep, true);
 		_transferRep(depositor, amountToWithdrawAttoRep);
 	}
 
@@ -807,11 +619,7 @@ contract EscalationGame is IEscalationGameEvents {
 	function _payCarriedClaim(address depositor, uint256 amountAttoRep, uint256 burnAmountAttoRep) private {
 		// Losing local principal may already be settled while its tokens still fund this reward.
 		ISecurityPoolReporterLedger custody = EscalationGameRepCustody.ledger(address(questionLedger()));
-		require(
-			EscalationGameRepCustody.balance(custody) >=
-				amountAttoRep + (winnerHaircutPaidByFork ? 0 : burnAmountAttoRep),
-			'Escrow low'
-		);
+		require(EscalationGameRepCustody.balance(custody) >= amountAttoRep + (winnerHaircutPaidByFork ? 0 : burnAmountAttoRep), 'Escrow low');
 		EscalationGameRepCustody.transfer(custody, depositor, amountAttoRep);
 	}
 
@@ -825,13 +633,7 @@ contract EscalationGame is IEscalationGameEvents {
 
 	/// @notice Starts a fork continuation of `source`, the game it continues, and installs that game's carry in the same call.
 	/// @dev The child's clock starts where the source universe's stopped, so the continuation keeps the source's start time.
-	function startFromFork(
-		uint256 _startBondAttoRep,
-		uint256 _nonDecisionThresholdAttoRep,
-		BinaryOutcomes.BinaryOutcome _fixedQuestionOutcome,
-		bool _winnerHaircutPaidByFork,
-		address source
-	) external {
+	function startFromFork(uint256 _startBondAttoRep, uint256 _nonDecisionThresholdAttoRep, BinaryOutcomes.BinaryOutcome _fixedQuestionOutcome, bool _winnerHaircutPaidByFork, address source) external {
 		_initializeStartParams(_startBondAttoRep, _nonDecisionThresholdAttoRep);
 		require(source != address(0) && source != address(this), 'Bad source game');
 		forkContinuation = true;
@@ -847,38 +649,18 @@ contract EscalationGame is IEscalationGameEvents {
 		_resumeFromFork();
 	}
 
-	function previewDepositOnOutcome(
-		BinaryOutcomes.BinaryOutcome outcome,
-		uint256 amountAttoRep
-	) public view returns (uint256 acceptedAmountAttoRep, uint256 resultingCumulativeAmountAttoRep) {
+	function previewDepositOnOutcome(BinaryOutcomes.BinaryOutcome outcome, uint256 amountAttoRep) public view returns (uint256 acceptedAmountAttoRep, uint256 resultingCumulativeAmountAttoRep) {
 		// One reason covers every rejection: the question ledger runs this preview inside its deposit after
 		// reporting its own 'Forked' and 'Pool inactive' failures.
 		// Deposits close once the curve passes the median and a provisional leader exists.
-		require(
-			(!forkContinuation || (forkResumed && fixedQuestionOutcome == BinaryOutcomes.BinaryOutcome.None)) &&
-				_getUniverseForkTime() == 0 &&
-				outcome != BinaryOutcomes.BinaryOutcome.None &&
-				nonDecisionState == NonDecisionState.None &&
-				getQuestionResolution() == BinaryOutcomes.BinaryOutcome.None,
-			'Invalid deposit preview'
-		);
+		require((!forkContinuation || (forkResumed && fixedQuestionOutcome == BinaryOutcomes.BinaryOutcome.None)) && _getUniverseForkTime() == 0 && outcome != BinaryOutcomes.BinaryOutcome.None && nonDecisionState == NonDecisionState.None && getQuestionResolution() == BinaryOutcomes.BinaryOutcome.None, 'Invalid deposit preview');
 		require(amountAttoRep >= startBondAttoRep, 'Invalid deposit preview');
 		// A full outcome has no room, so the math accepts nothing and the check below rejects it.
-		(acceptedAmountAttoRep, resultingCumulativeAmountAttoRep) = EscalationGameMath.computeAcceptedDepositAmount(
-			uint256(outcome),
-			amountAttoRep,
-			nonDecisionThresholdAttoRep,
-			getOutcomeBalancesAttoRep()
-		);
+		(acceptedAmountAttoRep, resultingCumulativeAmountAttoRep) = EscalationGameMath.computeAcceptedDepositAmount(uint256(outcome), amountAttoRep, nonDecisionThresholdAttoRep, getOutcomeBalancesAttoRep());
 		require(acceptedAmountAttoRep != 0, 'Invalid deposit preview');
 	}
 
-	function recordDepositFromQuestionLedger(
-		address depositor,
-		BinaryOutcomes.BinaryOutcome outcome,
-		uint256 amountAttoRep,
-		uint256 expectedCumulativeAttoRep
-	) external onlyQuestionLedger returns (uint256 depositId) {
+	function recordDepositFromQuestionLedger(address depositor, BinaryOutcomes.BinaryOutcome outcome, uint256 amountAttoRep, uint256 expectedCumulativeAttoRep) external onlyQuestionLedger returns (uint256 depositId) {
 		return _recordDeposit(depositor, outcome, amountAttoRep, expectedCumulativeAttoRep);
 	}
 
@@ -887,10 +669,7 @@ contract EscalationGame is IEscalationGameEvents {
 		// A zero start bond marks an unstarted game; both start paths must set a positive bond.
 		// Reading the bound ledger rejects the shared implementation.
 		questionLedger();
-		require(
-			startBondAttoRep == 0 && _nonDecisionThresholdAttoRep > _startBondAttoRep && _startBondAttoRep > 0,
-			'Invalid game start'
-		);
+		require(startBondAttoRep == 0 && _nonDecisionThresholdAttoRep > _startBondAttoRep && _startBondAttoRep > 0, 'Invalid game start');
 		startBondAttoRep = _startBondAttoRep;
 		nonDecisionThresholdAttoRep = _nonDecisionThresholdAttoRep;
 		lnRatioScaled = EscalationGameMath.computeLnRatioScaled(_startBondAttoRep, _nonDecisionThresholdAttoRep);

@@ -14,7 +14,16 @@ describe('Solidity formatter', () => {
 		for (const file of ['ERC20.sol', 'statoblast/tokens/ERC1155.sol', 'statoblast/Multicall3.sol', 'statoblast/WETH9.sol']) expect(files).not.toContain(file)
 		expect(files.some(file => file.startsWith('vendor/') || file.startsWith('statoblast/openOracle/'))).toBe(false)
 	})
-	test('wraps long declarations and calls and preserves argument comments', async () => {
+	test('keeps long protocol declarations and calls compact', () => {
+		const file = join(import.meta.dir, '../../solidity/contracts/trading/Example.sol')
+		const names = ['positionId', 'receiverId', 'amountAttoRep', 'commitment', 'remainingMaxPrice', 'receiverMaxPrice', 'minimumCommitment', 'targetHealthFactorBps', 'maximumPrincipalAttoRep', 'minimumRewardAttoRep']
+		const signature = `function split(${names.map(name => 'uint256 ' + name).join(', ')}) external`
+		const call = `_split(${names.join(', ')});`
+		const formatted = execFileSync('node', [join(import.meta.dir, '../../node_modules/prettier/bin/prettier.cjs'), '--stdin-filepath', file], { input: `contract Example { ${signature} { ${call} } }`, encoding: 'utf8' })
+		expect(formatted).toContain(signature)
+		expect(formatted).toContain(call)
+	})
+	test('respects the default width outside the protocol and preserves argument comments', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'solidity-wrap-'))
 		try {
 			const file = join(directory, 'Example.sol')

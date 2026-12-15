@@ -21,11 +21,7 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 
 interface ISecurityPoolRecoveryShares {
-	function consumeSecurityPoolRecoveryCompleteSets(
-		uint248 sourceUniverse,
-		address holder,
-		uint256 amount
-	) external returns (uint256);
+	function consumeSecurityPoolRecoveryCompleteSets(uint248 sourceUniverse, address holder, uint256 amount) external returns (uint256);
 }
 
 /// @notice One owner choice and one shared migration per actual native fork.
@@ -99,22 +95,10 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	SecurityPoolQuestionMap.Store private fixedTree;
 
 	event ForkFrozen(uint248 indexed universeId, uint256 backing, uint256 cash, uint256 units);
-	event BranchChosen(
-		uint248 indexed universeId,
-		address indexed owner,
-		uint256 indexed outcome,
-		uint256 backing,
-		uint256 commitment
-	);
+	event BranchChosen(uint248 indexed universeId, address indexed owner, uint256 indexed outcome, uint256 backing, uint256 commitment);
 	event BranchStarted(uint248 indexed universeId, uint256 parentCash);
 	event BranchActivated(uint248 indexed universeId, uint256 fundedCash);
-	event NeutralCashRecovered(
-		uint248 indexed universeId,
-		uint256 indexed questionId,
-		address indexed owner,
-		uint256 shares,
-		uint256 cash
-	);
+	event NeutralCashRecovered(uint248 indexed universeId, uint256 indexed questionId, address indexed owner, uint256 shares, uint256 cash);
 
 	function securityPool() public view returns (ISecurityPool) {
 		return ISecurityPool(SecurityPoolBoundClones.boundAddress(SECURITY_POOL_BINDING_INDEX, BINDING_WORDS));
@@ -148,37 +132,11 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		return (clock.inheritedTime, clock.activatedAt, clock.stage == BranchStage.Active);
 	}
 
-	function branches(
-		uint248 universeId
-	)
-		external
-		view
-		returns (
-			uint248 parent,
-			uint256 outcome,
-			uint256 chosenBacking,
-			uint256 chosenCommitment,
-			uint256 parentCash,
-			bool prepared,
-			bool started,
-			SecurityPoolRepairAuction repairAuction,
-			uint64 fixedRoot
-		)
-	{
+	function branches(uint248 universeId) external view returns (uint248 parent, uint256 outcome, uint256 chosenBacking, uint256 chosenCommitment, uint256 parentCash, bool prepared, bool started, SecurityPoolRepairAuction repairAuction, uint64 fixedRoot) {
 		Branch storage branch = branchData[universeId];
 		BranchStage stage = universeClocks[universeId].stage;
 		bool incoming = universeId != originUniverseId();
-		return (
-			branch.parent,
-			branch.outcome,
-			branch.chosenBacking,
-			branch.chosenCommitment,
-			branch.parentCash,
-			incoming && stage >= BranchStage.Prepared,
-			incoming && stage >= BranchStage.Started,
-			branch.repairAuction,
-			branch.fixedRoot
-		);
+		return (branch.parent, branch.outcome, branch.chosenBacking, branch.chosenCommitment, branch.parentCash, incoming && stage >= BranchStage.Prepared, incoming && stage >= BranchStage.Started, branch.repairAuction, branch.fixedRoot);
 	}
 
 	function isReady(uint248 universeId) external view returns (bool) {
@@ -243,9 +201,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	function isPriceReportingOpen(uint248 universeId) public view returns (bool) {
 		if (universeClocks[universeId].stage == BranchStage.Active) return zoltar().getForkTime(universeId) == 0;
 		Branch storage branch = branchData[universeId];
-		return
-			universeClocks[universeId].stage == BranchStage.Started &&
-			_scheduledFork(branch.parent).phase == ForkPhase.Recapitalizing;
+		return universeClocks[universeId].stage == BranchStage.Started && _scheduledFork(branch.parent).phase == ForkPhase.Recapitalizing;
 	}
 
 	/// @notice Reports reserve the maximum winning liability before bids begin.
@@ -255,10 +211,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		if (universeClocks[universeId].stage != BranchStage.Started) return (0, 0);
 		SecurityPoolRepairAuction repairAuction = branch.repairAuction;
 		if (address(repairAuction) == address(0)) return (branch.chosenCommitment, 0);
-		return (
-			branch.chosenCommitment + repairAuction.targetLots() * repairAuction.lotAttoEth(),
-			repairAuction.inventoryAttoRep()
-		);
+		return (branch.chosenCommitment + repairAuction.targetLots() * repairAuction.lotAttoEth(), repairAuction.inventoryAttoRep());
 	}
 
 	// Before activation a native deadline maps to inherited time. A fork that
@@ -269,12 +222,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	/// @notice The security pool clock used for settlement, reporting and finality.
 	function securityPoolTime(uint248 universeId) public view returns (uint48) {
 		uint256 forkTime = zoltar().getForkTime(universeId);
-		return
-			_securityPoolTimeAt(
-				universeId,
-				forkTime == 0 ? block.timestamp : Math.min(forkTime, block.timestamp),
-				USE_FIRST_ACTIVE_SECOND
-			);
+		return _securityPoolTimeAt(universeId, forkTime == 0 ? block.timestamp : Math.min(forkTime, block.timestamp), USE_FIRST_ACTIVE_SECOND);
 	}
 
 	/// @notice The clock's value at this universe's native fork, where it stops.
@@ -300,25 +248,15 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		if (universeId == originUniverseId()) return timestamp;
 		// An active branch's base, the native second before activation, is after its parent universe's fork, whose
 		// security pool time it inherited, so `base - inheritedTime` cannot underflow.
-		uint256 base =
-			clock.stage == BranchStage.Active
-				? clock.activatedAt - 1
-				: _scheduledFork(branchData[universeId].parent).activationDeadline;
-		uint256 wall =
-			clock.stage != BranchStage.Active && timestamp <= clock.inheritedTime
-				? base
-				: base - clock.inheritedTime + timestamp;
+		uint256 base = clock.stage == BranchStage.Active ? clock.activatedAt - 1 : _scheduledFork(branchData[universeId].parent).activationDeadline;
+		uint256 wall = clock.stage != BranchStage.Active && timestamp <= clock.inheritedTime ? base : base - clock.inheritedTime + timestamp;
 		require(wall <= type(uint48).max, 'Native clock exhausted');
 		return uint48(wall);
 	}
 
 	/// @dev `useFirstActiveSecond` reads a native time before an operational branch's activation (a native fork that
 	/// preceded it) as its first second; otherwise such a time maps to the inherited time.
-	function _securityPoolTimeAt(
-		uint248 universeId,
-		uint256 wall,
-		bool useFirstActiveSecond
-	) private view returns (uint48) {
+	function _securityPoolTimeAt(uint248 universeId, uint256 wall, bool useFirstActiveSecond) private view returns (uint48) {
 		UniverseClock memory clock = _knownClock(universeId);
 		uint256 time;
 		if (universeId == originUniverseId()) {
@@ -340,10 +278,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 
 	/// @dev The first branch to fix the answer owns both the outcome and its deadline.
 	/// Later forks inherit both unchanged. Zero is a valid outcome (Invalid).
-	function inheritedFixedOutcome(
-		uint248 universeId,
-		uint256 questionId
-	) public view returns (bool fixedOutcome, uint256 outcome, uint48 finalAfter) {
+	function inheritedFixedOutcome(uint248 universeId, uint256 questionId) public view returns (bool fixedOutcome, uint256 outcome, uint48 finalAfter) {
 		uint256 fixer = fixedTree.get(branchData[universeId].fixedRoot, questionId);
 		if (fixer == 0) return (false, 0, 0);
 		uint248 branch = uint248(fixer - 1);
@@ -366,10 +301,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		require(universeClocks[universeId].stage == BranchStage.Active, 'Prepare source branch first');
 		SecurityPoolCapitalLedger capital = securityPool().capitalLedger(universeId);
 		(fork.backing, fork.commitment) = capital.freeze();
-		(fork.cash, fork.units) = securityPool().settlement().sealUniverse(
-			universeId,
-			_securityPoolTimeAt(universeId, forkTime, USE_FIRST_ACTIVE_SECOND)
-		);
+		(fork.cash, fork.units) = securityPool().settlement().sealUniverse(universeId, _securityPoolTimeAt(universeId, forkTime, USE_FIRST_ACTIVE_SECOND));
 		capital.synchronizeDemand(fork.cash);
 		securityPool().reporters().freezeFork(universeId);
 		fork.frozen = true;
@@ -378,22 +310,14 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	}
 
 	/// @notice Export only the reviewed active position. Idle principal remains in the source.
-	function choose(
-		uint248 source,
-		uint256 outcome,
-		uint256 expectedRep,
-		uint256 expectedCommitment,
-		uint256 deadline
-	) external nonReentrant returns (uint256 rep, uint256 commitment) {
+	function choose(uint248 source, uint256 outcome, uint256 expectedRep, uint256 expectedCommitment, uint256 deadline) external nonReentrant returns (uint256 rep, uint256 commitment) {
 		SecurityPoolUtils.checkDeadline(deadline);
 		_freeze(source);
 		require(_scheduledFork(source).phase == ForkPhase.Choosing, 'Fork choice window closed');
 		require(!choices[source][msg.sender].recorded, 'Fork choice already recorded');
 		uint248 child = _prepareBranch(source, outcome);
 		SecurityPoolCapitalLedger parentCapital = securityPool().capitalLedger(source);
-		(SecurityPoolCapitalLedger.ChoicePosition memory position, uint256 target) = parentCapital.exportChoice(
-			msg.sender
-		);
+		(SecurityPoolCapitalLedger.ChoicePosition memory position, uint256 target) = parentCapital.exportChoice(msg.sender);
 		rep = position.rep;
 		commitment = position.commitment;
 		require(rep != 0, 'No pledged fork principal');
@@ -426,11 +350,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		Branch storage branch = branchData[child];
 		if (universeClocks[child].stage != BranchStage.Unprepared) return child;
 		// Every caller froze the parent first, so its fork schedule exists; the child's preparation clock reads it.
-		universeClocks[child].inheritedTime = _securityPoolTimeAt(
-			parent,
-			zoltar().getForkTime(parent),
-			USE_FIRST_ACTIVE_SECOND
-		);
+		universeClocks[child].inheritedTime = _securityPoolTimeAt(parent, zoltar().getForkTime(parent), USE_FIRST_ACTIVE_SECOND);
 		branch.parent = parent;
 		branch.outcome = outcome;
 		universeClocks[child].stage = BranchStage.Prepared;
@@ -491,12 +411,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 			token.safeTransfer(address(childCapital), branch.chosenBacking);
 		}
 		(, uint256 forkQuestionId, , , ) = zoltar().universes(branch.parent);
-		securityPool().reporters().createChild(
-			branch.parent,
-			branch.outcome,
-			forkQuestionId,
-			_inheritsFixedAnswer(branch)
-		);
+		securityPool().reporters().createChild(branch.parent, branch.outcome, forkQuestionId, _inheritsFixedAnswer(branch));
 		_allocateBranchInventory(child, branch, fork, migratingPrincipalAttoRep - branch.chosenBacking);
 		emit BranchStarted(child, branch.parentCash);
 	}
@@ -517,12 +432,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 
 	/// @dev Only collateral backs claims. Burn unchosen REP if the branch
 	/// needs no auction, otherwise hold it here until the auction settles.
-	function _allocateBranchInventory(
-		uint248 child,
-		Branch storage branch,
-		Fork storage fork,
-		uint256 inventoryAttoRep
-	) private {
+	function _allocateBranchInventory(uint248 child, Branch storage branch, Fork storage fork, uint256 inventoryAttoRep) private {
 		if (inventoryAttoRep == 0) return;
 		SecurityPoolSettlement settlement = securityPool().settlement();
 		uint256 targetCash = settlement.ledger().requiredForkCash(settlement.bookIds(branch.parent));
@@ -531,24 +441,14 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 			zoltar().burnRep(child, inventoryAttoRep);
 			return;
 		}
-		SecurityPoolRepairAuction auction = _createRepairAuction(
-			child,
-			_scheduledFork(branch.parent).activationDeadline,
-			inventoryAttoRep,
-			collateralShortfall
-		);
+		SecurityPoolRepairAuction auction = _createRepairAuction(child, _scheduledFork(branch.parent).activationDeadline, inventoryAttoRep, collateralShortfall);
 		auction.initialize();
 		branch.repairAuction = auction;
 	}
 
 	/// @dev The coordinator supplies REP and receives proceeds. The child capital
 	/// ledger records winning positions.
-	function _createRepairAuction(
-		uint248 child,
-		uint256 closesAt,
-		uint256 inventoryAttoRep,
-		uint256 collateralShortfall
-	) private returns (SecurityPoolRepairAuction) {
+	function _createRepairAuction(uint248 child, uint256 closesAt, uint256 inventoryAttoRep, uint256 collateralShortfall) private returns (SecurityPoolRepairAuction) {
 		ISecurityPool poolRoot = securityPool();
 		SecurityPoolCapitalLedger capital = poolRoot.capitalLedger(child);
 		uint256 multiplier = capital.securityMultiplierBps();
@@ -565,8 +465,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		config.securityMultiplierBps = multiplier;
 		config.repGrid = SecurityPoolUtils.repairRepGrid(multiplier);
 		bytes memory bindings = abi.encode(config);
-		return
-			SecurityPoolRepairAuction(SecurityPoolBoundClones.create(poolRoot.repairAuctionImplementation(), bindings));
+		return SecurityPoolRepairAuction(SecurityPoolBoundClones.create(poolRoot.repairAuctionImplementation(), bindings));
 	}
 
 	function finalizeBranch(uint248 child) external nonReentrant {
@@ -577,10 +476,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	/// Publish readiness only after settlement and capital imports are complete.
 	function _activateBranch(uint248 child) private {
 		Branch storage branch = branchData[child];
-		require(
-			universeClocks[child].stage != BranchStage.Unprepared && child != originUniverseId(),
-			'Fork branch unknown'
-		);
+		require(universeClocks[child].stage != BranchStage.Unprepared && child != originUniverseId(), 'Fork branch unknown');
 		if (universeClocks[child].stage == BranchStage.Active) return;
 		_startBranch(child);
 		// The earliest activation date remains fixed even when bids or quotes are missing.
@@ -595,10 +491,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		emit BranchActivated(child, branch.parentCash + raisedCollateral);
 	}
 
-	function _settleBranchRepairAuction(
-		uint248 child,
-		Branch storage branch
-	) private returns (uint256 raisedCollateral) {
+	function _settleBranchRepairAuction(uint248 child, Branch storage branch) private returns (uint256 raisedCollateral) {
 		SecurityPoolRepairAuction repairAuction = branch.repairAuction;
 		if (address(repairAuction) == address(0)) return 0;
 		SecurityPoolRepairAuction.Clearing memory result = repairAuction.finalize();
@@ -613,12 +506,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		if (result.filledLots != 0) {
 			SecurityPoolCapitalLedger capital = securityPool().capitalLedger(child);
 			IERC20(address(zoltar().getRepToken(child))).safeTransfer(address(capital), result.soldAttoRep);
-			capital.installRepairAuctionCohort(
-				address(repairAuction),
-				result.filledLots,
-				result.attoRepPerLot,
-				repairAuction.lotAttoEth()
-			);
+			capital.installRepairAuctionCohort(address(repairAuction), result.filledLots, result.attoRepPerLot, repairAuction.lotAttoEth());
 		}
 	}
 
@@ -659,30 +547,16 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 
 	/// @notice Unassigned source cash requires complete sets, independently of
 	/// every child token mint. Spending this right never burns branch entitlements.
-	function recoverUnchosenCash(
-		uint248 source,
-		uint256 questionId,
-		uint256 shares,
-		uint256 minimumCash,
-		uint256 deadline
-	) external nonReentrant returns (uint256 cash) {
+	function recoverUnchosenCash(uint248 source, uint256 questionId, uint256 shares, uint256 minimumCash, uint256 deadline) external nonReentrant returns (uint256 cash) {
 		SecurityPoolUtils.checkDeadline(deadline);
 		_freeze(source);
 		_afterChoice(source);
 		SecurityPoolSettlement settlement = securityPool().settlement();
 		_fundRecoveryIfNeeded(source, settlement);
-		(uint256 supply, uint256 units) = settlement.ledger().forkRecoveryTerms(
-			settlement.bookIds(source),
-			questionId,
-			0
-		);
+		(uint256 supply, uint256 units) = settlement.ledger().forkRecoveryTerms(settlement.bookIds(source), questionId, 0);
 		require(supply != 0, 'No live source recovery right');
 		IQuestionLedger questionLedger = securityPool().getQuestionLedger(questionId, source);
-		ISecurityPoolRecoveryShares(address(questionLedger.shareToken())).consumeSecurityPoolRecoveryCompleteSets(
-			source,
-			msg.sender,
-			shares
-		);
+		ISecurityPoolRecoveryShares(address(questionLedger.shareToken())).consumeSecurityPoolRecoveryCompleteSets(source, msg.sender, shares);
 		cash = _recordRecovery(source, questionId, shares, supply, units);
 		require(cash >= minimumCash, 'Recovery below minimum');
 		Collateral.send(securityPool().collateralToken(), msg.sender, cash);
@@ -699,13 +573,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		}
 	}
 
-	function _recordRecovery(
-		uint248 source,
-		uint256 questionId,
-		uint256 shares,
-		uint256 supply,
-		uint256 questionUnits
-	) private returns (uint256 cash) {
+	function _recordRecovery(uint248 source, uint256 questionId, uint256 shares, uint256 supply, uint256 questionUnits) private returns (uint256 cash) {
 		Fork storage fork = forks[source];
 		uint256 beforeShares = recoveredQuestionShares[source][questionId];
 		uint256 afterShares = beforeShares + shares;
@@ -714,12 +582,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		uint256 units = SecurityPoolUtils.cumulativeShare(questionUnits, beforeShares, afterShares, supply);
 		// Apply the same cumulative allocation to the fixed neutral cash basket.
 		if (fork.units != 0) {
-			cash = SecurityPoolUtils.cumulativeShare(
-				fork.neutralCash,
-				fork.recoveredUnits,
-				fork.recoveredUnits + units,
-				fork.units
-			);
+			cash = SecurityPoolUtils.cumulativeShare(fork.neutralCash, fork.recoveredUnits, fork.recoveredUnits + units, fork.units);
 		}
 		fork.recoveredUnits += units;
 	}

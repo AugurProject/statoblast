@@ -2,11 +2,7 @@
 pragma solidity 0.8.39;
 
 interface IShareTokenRecovery {
-	function consumeSecurityPoolRecoveryCompleteSets(
-		uint248 sourceUniverse,
-		address holder,
-		uint256 amountAttoShares
-	) external returns (uint256);
+	function consumeSecurityPoolRecoveryCompleteSets(uint248 sourceUniverse, address holder, uint256 amountAttoShares) external returns (uint256);
 	function mintCompleteSets(uint248 universeId, address account, uint256 amountAttoShares) external;
 	function burnCompleteSets(uint248 universeId, address account, uint256 amountAttoShares) external;
 	function burnTokenId(uint256 tokenId, address account) external returns (uint256);
@@ -32,18 +28,9 @@ contract ShareTokenRecoveryTestPool {
 	function forkController() external view returns (address) {
 		return authority.code.length == 0 ? address(this) : authority;
 	}
-	function consumeSecurityPoolRecoveryCompleteSets(
-		uint248 sourceUniverse,
-		address holder,
-		uint256 amountAttoShares
-	) external returns (uint256) {
+	function consumeSecurityPoolRecoveryCompleteSets(uint248 sourceUniverse, address holder, uint256 amountAttoShares) external returns (uint256) {
 		require(msg.sender == authority, 'Only test recovery authority');
-		return
-			IShareTokenRecovery(shareToken).consumeSecurityPoolRecoveryCompleteSets(
-				sourceUniverse,
-				holder,
-				amountAttoShares
-			);
+		return IShareTokenRecovery(shareToken).consumeSecurityPoolRecoveryCompleteSets(sourceUniverse, holder, amountAttoShares);
 	}
 	/// @dev Supply changes in this pool's universe, which only its share token's canonical ledger may make.
 	function mintCompleteSets(address account, uint256 amountAttoShares) external {

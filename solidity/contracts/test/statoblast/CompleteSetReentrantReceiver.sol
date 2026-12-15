@@ -41,19 +41,11 @@ contract CompleteSetReentrantReceiver is IERC1155Receiver {
 		return IERC1155Receiver.onERC1155Received.selector;
 	}
 
-	function onERC1155BatchReceived(
-		address,
-		address,
-		uint256[] calldata,
-		uint256[] calldata,
-		bytes calldata
-	) external returns (bytes4) {
+	function onERC1155BatchReceived(address, address, uint256[] calldata, uint256[] calldata, bytes calldata) external returns (bytes4) {
 		if (reentryCount == 0 && reentrantValue > 0) {
 			reentryCount = 1;
 			uint256 fee = securityPool.settlement().purchaseQuote(universeId, questionId, reentrantValue);
-			try
-				securityPool.createCompleteSet(universeId, questionId, reentrantValue, address(this), 0, fee)
-			{} catch Error(string memory reason) {
+			try securityPool.createCompleteSet(universeId, questionId, reentrantValue, address(this), 0, fee) {} catch Error(string memory reason) {
 				reentryRevertReason = reason;
 			}
 		}

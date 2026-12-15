@@ -23,14 +23,7 @@ contract SharedPoolReportCallback {
 		openOracle = _openOracle;
 	}
 
-	function openOracleCallback(
-		uint256 reportId,
-		uint256 amount1,
-		uint256 amount2,
-		uint256,
-		address,
-		address
-	) external {
+	function openOracleCallback(uint256 reportId, uint256 amount1, uint256 amount2, uint256, address, address) external {
 		uint256 entryGas = gasleft();
 		require(msg.sender == address(openOracle), 'Callback not from OpenOracle');
 		(, , , , , , , , , , , , , , , , , uint32 callbackGasLimit, , ) = openOracle.storedGame(reportId);
@@ -39,10 +32,7 @@ contract SharedPoolReportCallback {
 		// this call. A callback that merely reverted would hand its unused gas back
 		// and let an under-funded settlement stand without accepting the price.
 		// Consuming everything forwarded makes OpenOracle revert that settlement.
-		if (
-			callbackGasLimit > CALLBACK_ENTRY_GAS_MARGIN &&
-			entryGas < uint256(callbackGasLimit) - CALLBACK_ENTRY_GAS_MARGIN
-		) {
+		if (callbackGasLimit > CALLBACK_ENTRY_GAS_MARGIN && entryGas < uint256(callbackGasLimit) - CALLBACK_ENTRY_GAS_MARGIN) {
 			assembly ('memory-safe') {
 				invalid()
 			}
