@@ -13,24 +13,47 @@
 			<header>
 				<p class="kicker">Explanation</p>
 				<h1>How Trading works</h1>
-				<p>Trading is a separate on-chain exchange for Statoblast <a href="../reference/glossary.html#outcome-share">outcome shares</a>, one of possibly many that can be built on Statoblast. Statoblast still owns market creation, collateral, migration, resolution, and redemption through each market's <a href="../reference/glossary.html#question-ledger">question ledger</a>.</p>
+				<p>Trading exchanges Statoblast <a href="../reference/glossary.html#outcome-share">outcome shares</a>. Each <a href="../reference/glossary.html#question-ledger">question ledger</a> has its own market. Statoblast holds the collateral and settles the question.</p>
 			</header>
 			<section id="complete-set-entry">
-				<h2>From collateral to a directional position</h2>
-				<p>Each collateral deposit first creates a <a href="../reference/glossary.html#complete-set">complete set</a>: one Yes, one No, and one Invalid share. A market's <a href="../reference/glossary.html#trading-pool">trading pool</a>, a Yes/No pair, is an automated market maker (AMM) that holds only Yes and No reserves. The <a href="../reference/glossary.html#trading-router">router</a> sends the unwanted directional share into the pair, receives more of the selected directional share, and returns the directional position and the Invalid share to the user. The Invalid share never enters the AMM; it remains a separate claim if the market later resolves Invalid.</p>
+				<h2>What you get when you buy Yes</h2>
+				<p>The <a href="../reference/glossary.html#trading-router">router</a> uses your collateral to mint <a href="../reference/glossary.html#complete-set">complete sets</a>. Each contains one Yes, one No and one <a href="../reference/glossary.html#invalid">Invalid</a> share. The router swaps the No shares for more Yes in a <a href="../reference/glossary.html#trading-pool">trading pool</a> that holds only Yes and No.</p>
+				<p>Suppose the pool holds 1,000 Yes and 1,000 No. Ignoring swap fees and rounding, the product of those reserves stays constant. If you mint 100 sets, adding 100 No leaves 1,000,000 ÷ 1,100 ≈ 909.091 Yes in the pool. You receive about 90.909 Yes from the swap plus your original 100 Yes and 100 Invalid. Buying No reverses the roles.</p>
+			</section>
+			<section id="invalid-insurance">
+				<h2>Why you keep Invalid</h2>
+				<p>If the question resolves Invalid, only your 100 Invalid shares redeem. Their value reflects <a href="./fees.html">holding fees</a>, so the payout can be less than you paid. Before resolution, you need one Invalid per set to <a href="./trading/early-exit-limit.html">exit early</a>. Transferring <a href="./trading/liquidity-provider-position.html">liquidity-provider tokens</a> leaves your Invalid shares in your wallet.</p>
 			</section>
 			<section id="prices">
-				<h2>What the prices mean</h2>
-				<p>Yes and No prices are conditional on valid resolution. They describe the relative price of the two directional outcomes; they are not estimates of invalidity. Interfaces should therefore label the Yes and No values directly and present Invalid separately.</p>
-				<p>Spot prices come from current reserves and are <a href="./trading/pricing.html#not-an-oracle">not an oracle</a>. Settlement uses the question ledger's resolved outcome, while solvency-sensitive REP/collateral operations use OpenOracle.</p>
+				<h2 id="formula">Conditional pricing</h2>
+				<p>The two prices sum to 100% because they assume a valid outcome. Neither price estimates the chance of Invalid. Each uses the opposite reserve.</p>
+				<div class="equation" id="eq-trading-conditional-yes">
+					<math display="block" aria-label="Conditional Yes equals the No reserve divided by the sum of the Yes and No reserves" data-source="conditionalYes = noReserve / (yesReserve + noReserve)"
+						><mrow
+							><mi>conditionalYes</mi><mo>=</mo
+							><mfrac
+								><mi>noReserve</mi><mrow><mi>yesReserve</mi><mo>+</mo><mi>noReserve</mi></mrow></mfrac
+							></mrow
+						></math
+					>
+				</div>
+				<div class="equation" id="eq-trading-conditional-no">
+					<math display="block" aria-label="Conditional No equals the Yes reserve divided by the sum of the Yes and No reserves" data-source="conditionalNo = yesReserve / (yesReserve + noReserve)"
+						><mrow
+							><mi>conditionalNo</mi><mo>=</mo
+							><mfrac
+								><mi>yesReserve</mi><mrow><mi>yesReserve</mi><mo>+</mo><mi>noReserve</mi></mrow></mfrac
+							></mrow
+						></math
+					>
+				</div>
+				<p>With 428.571 Yes and 1,000 No, the spot prices are about 70% Yes and 30% No. That is why a <a href="../how-to/trading-seed-alternative-odds.html">70% Yes opening price</a> requires more No than Yes.</p>
+				<p id="not-an-oracle">A trade or donation can move these spot prices within a block. Settlement uses the question’s outcome, and solvency checks use <a href="./open-oracle.html">OpenOracle</a>.</p>
 			</section>
 			<section id="market-isolation">
 				<h2>One pair per question ledger</h2>
-				<p>Each question ledger maps to its own pair. Parent and child question ledgers therefore have separate pairs, reserves, prices, and liquidity-provider tokens; liquidity, like <a href="./zoltar.html#non-guarantees">everything else in a fork</a>, is not copied between them.</p>
-			</section>
-			<section id="reading-paths">
-				<h2>Where to go next</h2>
-				<p><a href="../tutorials/trading-first-trade.html">Make your first trade</a>, <a href="./trading/two-way-market.html">follow the assets through an entry</a>, or <a href="../reference/trading/contracts.html">look up the contracts</a>. See the <a href="../documentation.html">documentation index</a> for the other Trading pages.</p>
+				<p>After a <a href="./trading/forks-and-resolution.html">fork</a>, each child ledger needs its own pair. Providers withdraw parent shares, choose where to migrate them and supply liquidity separately in each child.</p>
+				<p><a href="../tutorials/trading-first-trade.html">Make your first trade</a> or look up the <a href="../reference/trading/contracts.html">pair and factory contracts</a>.</p>
 			</section>
 		</main>
 		<script src="../assets/js/responsiveDocs.js"></script>

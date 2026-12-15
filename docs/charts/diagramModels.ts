@@ -63,7 +63,7 @@ export const diagramGraphSpecs = {
 				'invariant-layers',
 				[
 					node('authority', 'Authority', 'blue', ['canonical callers', 'one-time wiring']),
-					node('conservation', 'Conservation', 'green', ['ETH, REP, shares', 'claims and reserves']),
+					node('conservation', 'Conservation', 'green', ['collateral, REP, shares', 'claims and reserves']),
 					node('lifecycle', 'Lifecycle', 'gold', ['legal transitions', 'permissionless liveness']),
 					node('economics', 'Economics', 'red', ['arbitrage incentives', 'inclusion assumptions']),
 				],
@@ -117,7 +117,7 @@ export const diagramGraphSpecs = {
 				[
 					node('fork', 'Universe fork', 'red', ['local non-decision or another question']),
 					node('choices', 'Shared owner choices', 'gold', ['one per security pool and universe']),
-					node('branch', 'Branch accounting', 'blue', ['auction where ETH is short']),
+					node('branch', 'Branch accounting', 'blue', ['auction for missing collateral']),
 					node('child', 'Child questions', 'green', ['prepare on demand']),
 				],
 				[edge('fork-choices', 'fork', 'choices'), edge('choices-branch', 'choices', 'branch', 'after choice cutoff'), edge('branch-child', 'branch', 'child', 'settle or continue')],
