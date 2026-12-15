@@ -2,7 +2,7 @@ export const prepareInheritedClaims = 'Prepare inherited claims'
 export const preparingInheritedClaims = 'Preparing inherited claims…'
 export const emptyInheritedClaimsDetail = 'No inherited claims for this wallet.'
 export const tryAgain = 'Try again'
-export const formatClaimRepDeposits = (detail: string | number | bigint, length: string | number | bigint) => `Claim ${detail} REP (${length} deposits)`
+export const formatClaimRepDeposits = (amount: string, count: number, total: number) => (count < total ? `Claim ${amount} REP (${count} of ${total} deposits)` : `Claim ${amount} REP (${count} deposits)`)
 export const claimingDeposits = 'Claiming deposits…'
 export const checkingInheritedClaims = 'Checking inherited claims.'
 export const locateDeposits = 'Locate deposits'
