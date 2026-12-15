@@ -11,7 +11,7 @@ It also contains the OpenOracle price feed integration, the Statoblast Trading e
 
 - [Protocol documentation](https://augurproject.github.io/statoblast/docs/documentation.html): start with the [system overview](https://augurproject.github.io/statoblast/docs/explanation/system-overview.html), then follow the tutorials, how-to guides, explanations, and contract reference. Trading is documented there too.
 - [Protocol glossary](https://augurproject.github.io/statoblast/docs/reference/glossary.html): the canonical definitions of REP, universe, question ledger, fork, and the other protocol terms.
-- [Further reading](https://augurproject.github.io/statoblast/docs/reference/further-reading.html): bot operator guides, the augurScan explorer, the security regression suite, and the design-research repository.
+- [Further reading](https://augurproject.github.io/statoblast/docs/reference/further-reading.html): bot operator guides, the augurScan explorer, node setup guides, and protocol design research.
 - This README covers developer setup, local development, and repository commands.
 
 ## Repository layout
@@ -169,7 +169,7 @@ Both sides use this checkout’s pinned compiler profiles in memory. The report 
 
 ### Economic invariant gate
 
-Run `bun run test:launch-invariants` for the six properties below. The [executable inventory](./tooling/testing/launch-invariants.mts) maps each property to its test files. The [protocol catalog](./docs/reference/invariants.html) and [Trading catalog](./docs/reference/trading/invariants.html) explain the underlying rules.
+Run `bun run test:launch-invariants` for the six properties below. The [executable inventory](./tooling/testing/launch-invariants.mts) maps each property to its test files. The [protocol catalog](https://augurproject.github.io/statoblast/docs/reference/invariants.html) and [Trading catalog](https://augurproject.github.io/statoblast/docs/reference/trading/invariants.html) explain the underlying rules.
 
 - **REP migration** checks each child’s issuance against migrated balances and its theoretical supply cap across successive forks.
 - **Security pools** reconcile wallet cash, complete sets, collateral custody and available capacity across questions, actors and fee checkpoints.
@@ -202,7 +202,7 @@ Use `GAS_COST_ANVIL_RPC=http://host.docker.internal:8545 bun run gas-costs` when
 
 ### Trading development
 
-After setup, run `bun run trading:compile`, `bun run trading:test` and `bun run trading:ui:build` from the repository root. Start `bun run app:serve:trading` and open [the funded simulator](http://localhost:4163/?simulate=1&genesis=yes). For an external node, see [Deploy the Trading contracts](docs/how-to/trading-deploy-contracts.html#use-local-anvil).
+After setup, run `bun run trading:compile`, `bun run trading:test` and `bun run trading:ui:build` from the repository root. Start `bun run app:serve:trading` and open [the funded simulator](http://localhost:4163/?simulate=1&genesis=yes). For an external node, see [Deploy the Trading contracts](https://augurproject.github.io/statoblast/docs/how-to/trading-deploy-contracts.html#use-local-anvil).
 
 To serve the UI in Docker after setup, run these commands from `ui/trading` or use `start.bat` on Windows.
 
