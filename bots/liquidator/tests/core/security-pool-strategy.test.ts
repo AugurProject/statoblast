@@ -339,7 +339,7 @@ test('a funded full repair reserves bounded growth while a tight principal cap p
 	const quote = securityPoolTakeoverPlan(observation, target, settings, 100n * unit, true).plan
 	expect(quote?.requestedCommitment).toBeGreaterThan(quote?.commitment ?? 0n)
 	settings.securityPoolPolicy.maximumPrincipalAttoRep = 100n * unit
-	expect(securityPoolTakeoverPlan(observation, target, settings, 100n * unit, true).plan?.requestedCommitment).toBeUndefined()
+	expect(securityPoolTakeoverPlan(observation, target, settings, 100n * unit, true).plan).toBeUndefined()
 })
 
 test('same-pool managed principal limits direct takeovers even when the global cap has room (#1635)', () => {
@@ -364,4 +364,65 @@ test('capital funding includes pending auction exposure in the pool cap (#1635)'
 			{ id: 'over-budget', action: 'capital-deposit', securityPool: observation.selection.address, universeId: observation.selection.universeId, amountAttoRep: 20n * unit, targetHealthFactorBps: 15000n },
 		),
 	).rejects.toThrow('exposure')
+})
+
+test('#1912 a free-only keeper skips a retiring source and remains available for an ordinary target', () => {
+	const observation = securityPoolObservation()
+	const target = observation.positions[0]
+	if (target === undefined) throw new Error('Missing target')
+	observation.snapshot.ownerPrincipalAttoRep = 200n * unit
+	observation.snapshot.ownerAccount.freeAttoRep = 200n * unit
+	target.batch = 1n
+	expect(evaluate(observation).plan).toBeUndefined()
+	expect(securityPoolTakeoverPlan(observation, { ...target, id: 2n, batch: 0n }, securityPoolSettings(), 200n * unit, true).plan).toBeDefined()
+})
+
+test('#1911 a full repair that grows past wallet or commitment limits cannot be signed at its snapshot amount', () => {
+	const observation = securityPoolObservation()
+	const settings = securityPoolSettings()
+	Object.assign(observation.snapshot, { timestamp: 160n, conservativePrice: (11n * unit) / 10n, ownerConservativePrice: (11n * unit) / 10n, demandAttoEth: 91n * unit, ownerPrincipalAttoRep: 10n * unit })
+	observation.snapshot.ownerAccount.freeAttoRep = 10n * unit
+	observation.walletRep = settings.strategy.walletAttoRepReserve
+	expect(evaluate(observation, settings).plan).toBeUndefined()
+	observation.walletRep = 100n * unit
+	expect(evaluate(observation, settings).plan?.ownFunding).toBeGreaterThan(0n)
+	settings.securityPoolPolicy.maximumCommitmentAttoEth = 8n * unit
+	expect(evaluate(observation, settings).plan).toBeUndefined()
+})
+
+test('#1920 after a partial repair, fund past finality when the only supported fill is unprofitable dust', () => {
+	const observation = securityPoolObservation()
+	const target = observation.positions[0]
+	if (target === undefined) throw new Error('Missing target')
+	Object.assign(target, { rep: 105n * unit - 10n, liquidationElapsed: 500n, liquidationPenaltyPaid: 10n * unit })
+	Object.assign(observation.snapshot, { ownerCommitmentAttoEth: 10n * unit, ownerPrincipalAttoRep: 22n * unit, conservativePrice: (11n * unit) / 10n, ownerConservativePrice: (11n * unit) / 10n })
+	const source = securityPoolCureOutcome(observation, target)
+	expect(source.maximumPartialCommitment).toBeGreaterThan(0n)
+	expect(source.maximumPartialCommitment).toBeLessThan(100n)
+	const funding = evaluate(observation).plan
+	if (funding === undefined) throw new Error('Missing full repair funding')
+	expect(funding.commitment).toBe(source.maximumTakeoverCommitment)
+	expect(funding.ownFunding).toBeGreaterThan(0n)
+	expect(funding.approvalRep).toBeGreaterThanOrEqual(funding.ownFunding)
+	observation.snapshot.ownerPrincipalAttoRep += funding.ownFunding
+	observation.walletRep -= funding.ownFunding
+	target.liquidationElapsed = 659n
+	const ready = evaluate(observation).plan
+	expect(ready?.ownFunding).toBe(0n)
+	expect(ready?.requestedCommitment).toBeGreaterThan(ready?.commitment ?? 0n)
+})
+
+test('#1920 a profitable partial still uses available capital before requesting a top-up', () => {
+	const observation = securityPoolObservation()
+	observation.snapshot.timestamp = 600n
+	observation.snapshot.ownerPrincipalAttoRep = 10n * unit
+	observation.snapshot.ownerAccount.freeAttoRep = 10n * unit
+	const target = observation.positions[0]
+	if (target === undefined) throw new Error('Missing target')
+	const source = securityPoolCureOutcome(observation, target)
+	const plan = evaluate(observation).plan
+	expect(plan?.ownFunding).toBe(0n)
+	expect(plan?.commitment).toBeGreaterThan(0n)
+	expect(plan?.commitment).toBeLessThan(source.maximumTakeoverCommitment)
+	expect(plan?.requestedCommitment).toBeUndefined()
 })
