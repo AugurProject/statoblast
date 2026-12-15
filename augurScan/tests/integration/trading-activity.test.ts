@@ -233,9 +233,13 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 		const settledPnl = (await securityPoolFor(trader)).items[0]
 		// Six winning shares burn five scaled units, worth four collateral base units after both floors.
 		expect(settledPnl).toMatchObject({ holdings_value_atto_eth: '4', valuation: { method: 'winning-share-settlement', settlement_block: '3' } })
-		expect((await securityPoolFor(recipient)).items[0]).toHaveProperty('holdings_value_atto_eth', '0')
+		expect((await securityPoolFor(recipient)).items[0]).toMatchObject({ holdings_value_atto_eth: '0', open: true })
 		expect((await securityPoolFor(recipient)).items[0]).not.toHaveProperty('net_pnl_atto_eth')
 		expect((await securityPoolFor(liquidityProvider)).items[0]).toMatchObject({ holdings_value_atto_eth: '988', valuation: { reserve_block: '2' } })
+		await connection`UPDATE entity_state_snapshots SET read_result = jsonb_set(read_result, '{settlementClaim,outcome}', '"2"') WHERE block_number = 3 AND entity_type = 'pool' AND entity_identity = ${pool}`
+		expect((await securityPoolFor(trader)).items[0]).toMatchObject({ invalid_atto_shares: '6', yes_atto_shares: '6', open: false, holdings_value_atto_eth: '0', realized_pnl_atto_eth: '-9', unrealized_pnl_atto_eth: '0', net_pnl_atto_eth: '-9' })
+		await connection`UPDATE entity_state_snapshots SET read_result = jsonb_set(read_result, '{settlementClaim,outcome}', '"1"') WHERE block_number = 3 AND entity_type = 'pool' AND entity_identity = ${pool}`
+
 		await insertLogs([{ block: 3, tx: 19, logIndex: 91, emitter: shareToken, name: 'TransferSingle', data: single(directBuyer, pair, 1, 4) }])
 		expect((await securityPoolFor(liquidityProvider)).items[0]).toMatchObject({ holdings_value_atto_eth: '991', valuation: { reserve_block: '3' } })
 		expect((await securityPoolFor(trader)).items[0]).toMatchObject({ holdings_value_atto_eth: '4' })

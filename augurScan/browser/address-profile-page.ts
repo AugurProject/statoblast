@@ -166,7 +166,7 @@ export const renderAddressProfilePage = (deps: AddressProfileDeps, item: RichLis
 		}),
 		'No sampled payout positions for this depositor.',
 		{
-			label: `Tagged REP payouts to the depositor’s wallet. Refresh after any settlement. Chain sampling: ${String(payouts['unavailable_games'] ?? '0')} games unavailable; ${String(payouts['truncated_games'] ?? '0')} games truncated.${payouts['truncated'] === true ? ' First 250 address positions shown.' : ''}`,
+			label: `Tagged REP payouts to the depositor’s wallet. Refresh after any settlement. Chain sampling · ${operationCounted(payouts['unavailable_games'] ?? '0', 'game')} unavailable · ${operationCounted(payouts['truncated_games'] ?? '0', 'game')} truncated.${payouts['truncated'] === true ? ' First 250 address positions shown.' : ''}`,
 		},
 	)
 	const shares = item.share_positions ?? {}
