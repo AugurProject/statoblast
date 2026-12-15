@@ -39,7 +39,8 @@ export const recoveryOpens = 'Opens'
 export const recoveryOpen = 'Recovery open'
 export const repaymentWarning = 'Collateral repayment may be partial.'
 export const recoveryDisclosure = 'How recovery works'
-export const recoveryExplanation = 'After activation, a branch pays complete sets and winning shares from its collateral. After the choice deadline, each share gives one recovery right. A complete set of rights recovers collateral left in this universe.'
+export const recoveryExplanation =
+	'If the question was final before the fork, redeem winning shares directly. Otherwise, each share gives one recovery right. If some people who pledged REP choose no branch, some collateral stays in the parent universe. After the choice deadline, claim your share with one Yes, one No and one Invalid right for the same question. Other holders can send you missing rights.'
 export const yourRecoveryRights = 'Your recovery rights'
 export const recoverySetsAvailable = (amount: string) => `${amount} ${amount === '1' ? 'set' : 'sets'} available`
 export const transferRightsDisclosure = 'Send recovery rights to another address'
@@ -66,6 +67,14 @@ export const recoveryChanged = 'Collateral recovery prerequisites changed.'
 export const prepareRecoveryChanged = 'The question or its recovery status changed. Refresh and review again.'
 export const reviewRecoveryTransfer = ({ invalid, yes, no, question, universe, recipient }: { invalid: string; yes: string; no: string; question: string; universe: bigint; recipient: string }) =>
 	`Transfer ${invalid} Invalid, ${yes} Yes and ${no} No recovery rights for question ${question} in parent universe ${universe} to ${recipient}. The recipient gets these rights to collateral. Using recovery rights from shares locks those shares. Your child migration rights remain yours.`
-export const reviewRecoveryClaim = (sets: string, question: string) => `Use ${sets} complete-set recovery rights for question ${question}. Using recovery rights from shares locks those shares. Received recovery rights are consumed first. All child migration rights remain available.`
+export const reviewRecoveryClaim = (sets: string, question: string) =>
+	`Use ${sets} ${sets === '1' ? 'set' : 'sets'} of recovery rights for question ${question}. Received recovery rights are consumed first. If you use even one right from your shares, you can no longer transfer any of your shares for that outcome in the parent universe. All child migration rights remain available.`
 
 export const formatMoveCommitment = (rep: string, collateral: string) => `Move ${rep} and ${collateral} to the selected branch. This is irreversible.`
+
+export const emptyRecovery = 'No unassigned collateral remains in this universe.'
+export const roundedRecovery = 'The payout rounds to zero. Try more complete sets.'
+export const expectedCollateral = 'Expected collateral'
+export const newLocks = 'New transfer locks'
+export const noLocks = 'None'
+export const lockOutcomes = ['Invalid', 'Yes', 'No']

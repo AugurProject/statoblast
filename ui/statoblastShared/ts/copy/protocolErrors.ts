@@ -63,7 +63,6 @@ export const shareErrors = {
 	mintPoolUnverified: 'Could not verify how this market’s security pool was created.',
 	feeQuote: 'Could not read the collateral fee quote.',
 	mintingClosed: 'Minting closed when the question ended.',
-	purchaseQuote: 'Could not read the REP purchase quote.',
 	mintBalance: 'Insufficient collateral for minting and purchase fees.',
 	mintReviewBlock: 'Mint review requires a mined block.',
 }
