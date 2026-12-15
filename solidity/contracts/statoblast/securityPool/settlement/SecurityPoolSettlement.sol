@@ -341,7 +341,8 @@ contract SecurityPoolSettlement {
 		snapshot = _collectQuestionSnapshot(source, bookId);
 	}
 
-	/// @notice Reserve a mature question claim even before its child question ledger has been deployed.
+	/// @notice Checkpoint a mature claim even before the child question ledger is deployed.
+	/// A funded book reserves the payout. An impaired book keeps unpaid shares eligible for repair.
 	function finalizeQuestion(uint248 universeId, uint256 questionId) external {
 		SecurityPoolCapitalLedger capital = _unforkedCapital(universeId);
 		uint64 bookId = _bookId(universeId);
@@ -460,6 +461,8 @@ contract SecurityPoolSettlement {
 	}
 
 	function _repair(uint248 universeId, uint64 bookId, SecurityPoolCapitalLedger capital, uint256 maximumCash) private custodyLock returns (uint256 cash) {
+		// topUp checkpointed demand to active cash. A child book becomes available
+		// in the same activation transaction that finishes capital import.
 		uint256 demand = _bookStatus(bookId).activeCash;
 		uint256 required = ledger.requiredCash(bookId);
 		require(required > demand, 'No settlement deficit');
@@ -470,6 +473,7 @@ contract SecurityPoolSettlement {
 		// Restore unpaid winners too. Only the remaining live basket needs underwriting.
 		ledger.freezeMatured(bookId, _bookStatus(bookId).poolTime);
 		uint256 live = _bookStatus(bookId).activeCash;
+		// Record increases here. The closing checkpoint releases any decrease.
 		if (live > demand) capital.recordSettlementRepair(live);
 		emit SettlementRepaired(universeId, msg.sender, cash);
 	}

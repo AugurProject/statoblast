@@ -1,7 +1,7 @@
 import { auctionErrors } from '../copy/protocolErrors.js'
 import { collateralPresentation } from './collateral.js'
 import { encodeAbiParameters, getAddress, parseAbi, parseAbiParameters, type Address } from '@zoltar/core-shared/evm/ethereum'
-import { boundCloneRuntimeCode, loadSecurityPoolAuctionClaimableBidIds, loadSecurityPoolAuctionSnapshot, repairAuctionCloneBindings, verifyBoundCloneCode, type SecurityPoolAuctionBid } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { buildSecurityPoolAuctionClaimAllRequest, securityPoolAuctionClaimBatch, boundCloneRuntimeCode, loadSecurityPoolAuctionClaimableBidIds, loadSecurityPoolAuctionSnapshot, repairAuctionCloneBindings, verifyBoundCloneCode, type SecurityPoolAuctionBid } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { decodeStoredValue, isStoredRecord } from '@zoltar/ui-core-shared/lib/storedValueReader.js'
 import type { NetworkProfile } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
@@ -70,6 +70,13 @@ export async function loadSecurityPoolBranchAuction(client: ReadClient, security
 	const [block, chainId] = await Promise.all([client.getBlock({ blockNumber }), client.getChainId()])
 	if (block.hash !== snapshot.blockHash || chainId !== snapshot.chainId) throw new Error(auctionErrors.auctionChanged)
 	return { ...snapshot, claimableBidIds, collateral: collateralPresentation(snapshot.collateralToken) }
+}
+
+// The wallet sends the reviewed IDs. A different valid batch cannot authorize them.
+export function validateAuctionClaimBatch(latest: Awaited<ReturnType<typeof loadSecurityPoolBranchAuction>>, reviewed: readonly bigint[]) {
+	buildSecurityPoolAuctionClaimAllRequest(latest, latest.claimableBidIds)
+	const eligible = new Set(latest.claimableBidIds)
+	if (securityPoolAuctionClaimBatch(reviewed).bidIds.some(id => !eligible.has(id))) throw new Error(latest.auction?.mergeReason ?? auctionErrors.auctionChanged)
 }
 
 function decodeAuctionBid(value: unknown): SecurityPoolAuctionBid | undefined {

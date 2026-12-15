@@ -181,8 +181,11 @@ describe('Statoblast: individual shared-custody capital', () => {
 	test('a fork choice preserves principal and leaves no ETH funding to transfer', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
+		const capacity = () => alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'remainingActiveCapacity' })
+		expect(await capacity()).toBe(100n * E)
 		const forkTime = (await alice.getBlock()).timestamp
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [forkTime] }))
+		expect(await capacity()).toBe(0n)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'exportChoice', args: [alice.account.address] }))
 		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 100n * E })
 		expect(await collateralBalance(alice, harness, ledger)).toBe(0n)

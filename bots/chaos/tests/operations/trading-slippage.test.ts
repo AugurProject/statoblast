@@ -51,6 +51,19 @@ describe('trading economic bounds', () => {
 		positive(exactOutput.args[2], 'direct exact-output maximum input')
 	})
 
+	test('#2014 router limits use only the shares charged for whole LP units', () => {
+		const snapshot = openTradingSnapshot()
+		const pair = snapshot.pairs[0]
+		const quote = snapshot.pools[0]?.purchaseQuote
+		if (pair === undefined || quote === undefined) throw new Error('Missing liquidity fixture')
+		Object.assign(pair, { yesReserve: '400000', noReserve: '400000', totalSupply: '2000' })
+		Object.assign(quote, { mintAttoEth: 399n.toString(), minimumShares: '399' })
+		const add = decodeFunctionData({ abi: twoWayConstantProductRouterAbi, data: planData('trading.liquidity.add-eth', snapshot) })
+		// One LP unit costs 200 of each share. The router permits 1% slippage.
+		expect(add.args[7]).toBe(1n)
+		expect(add.args.slice(3, 5)).toEqual([202n, 202n])
+	})
+
 	test('uses nonzero anchored limits for router mutations', () => {
 		const add = decodeFunctionData({ abi: twoWayConstantProductRouterAbi, data: planData('trading.liquidity.add-eth') })
 		const enter = decodeFunctionData({ abi: twoWayConstantProductRouterAbi, data: planData('trading.position.enter') })

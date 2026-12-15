@@ -481,8 +481,8 @@ contract SecurityPoolSettlementBook is SecurityPoolFeeClock, SecurityPoolFinalit
 		if (!book.isSealed) _accrueFees(bookId, book, securityPoolTimestamp);
 	}
 
-	/// @notice Reserve one question's finalized claim without waiting for a redemption.
-	/// A sealed book is left unchanged.
+	/// @notice Checkpoint fees and reserve a mature claim only if the book is fully funded.
+	/// Impaired books keep unpaid shares eligible for repair. Sealed books stay unchanged.
 	function finalizeQuestion(uint64 bookId, uint256 questionId, uint48 securityPoolTimestamp) external onlySettlement {
 		Book storage book = _book(bookId);
 		if (book.isSealed) return;

@@ -175,6 +175,17 @@ test('auction funding controls and bid rows stay in place through reload and fai
 	expect(view.container.textContent).toContain('Bid 1')
 })
 
+test('#1999 blocked winning claims show the price requirement and keep the bid visible', async () => {
+	const fixture = await auctionFixture()
+	Object.assign(fixture.values, { finalized: true, isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, 1n], liquidationStarted: 30n })
+	const view = await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />)
+	lifecycle.trackRendered(view)
+	await waitFor(() => expect(view.container.textContent).toContain('fresh price'))
+	expect(button(view.container, 'Claim bid').disabled).toBe(true)
+	expect(button(view.container, 'Claim all bids').disabled).toBe(true)
+	expect(metric(view.container, 'REP pledged by this bid')).toContain('100.00')
+})
+
 test('funded winners show live fees until their bid is claimed, then the claim shows as done', async () => {
 	const fixture = await auctionFixture()
 	fixture.values['finalized'] = true
