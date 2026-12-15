@@ -15,10 +15,12 @@
 				<p>An assumption supplies a fact about the outside world that the protocol cannot establish. Read balances, parameters and deadlines from the contracts. Use those facts together with external inputs to evaluate the claims below. The <a href="./invariants.html">Statoblast and Zoltar invariants</a> catalog lists contract-enforced properties and their implementation evidence.</p>
 				<nav class="assumption-nav" aria-label="Security assumption groups">
 					<a href="#security-review-orientation">Claims to evaluate</a>
-					<a href="#assumptions-participation">Participation and coordination</a>
-					<a href="#assumptions-forks">Forks, truth, value, and liquidity</a>
-					<a href="#assumptions-oracle">Oracle correction, inclusion, and operational data</a>
-					<a href="#assumptions-technical">Assets, clients, deployment, Ethereum, and cryptography</a>
+					<a href="#assumptions-technical">Foundations</a>
+					<a href="#assumptions-participation">Property-specific dependencies</a>
+					<a href="#assumptions-forks">Resolution and forks</a>
+					<a href="#assumptions-oracle">Oracle</a>
+					<a href="#economic-models">Optional hypotheses</a>
+					<a href="#deterrence">Deterrence bound</a>
 					<a href="#excluded-guarantees">Guarantees deliberately not made</a>
 				</nav>
 			</header>
@@ -52,164 +54,238 @@
 					</tbody>
 				</table>
 				<h3>How to read the assumptions</h3>
-				<p>Each entry names the property at stake and the main kind of evidence available. Verify facts against the selected deployment, measure changing conditions, estimate uncertain values and assess behavior separately. Foundational premises concern Ethereum and cryptography. Evidence can remain unknown in every category.</p>
+				<p>The 22 dependencies below apply to different claims. Each example shows how one claim can fail. Other operations may still work, and a different argument may establish the same claim. For example, a funded caller can submit a transaction without any prediction about profit. The <a href="#economic-models">five optional hypotheses</a> describe such predictions separately.</p>
 				<details>
 					<summary>Scope and units for the Lean 4 definitions</summary>
-					<p>Each definition returns a proposition for one case. Require it for every applicable case in the stated scope, including concurrent obligations. Specify the deployment, lineage, action, participants, time horizon and stress scenarios first. Use the same actor across linked conditions when one actor must satisfy them together. An empty set of cases cannot establish readiness.</p>
+					<p>Each definition returns a proposition for one case. Require it for every applicable case in the stated scope, including concurrent obligations. Specify the deployment, lineage, action, participants, time horizon and stress scenarios first. For a claim that someone acts, require at least one participant who meets all the linked conditions for the same action. An empty set of cases cannot establish readiness.</p>
 					<p>Use natural numbers for counts, timestamps and nonnegative amounts, and integers for signed values such as net payoffs. Scale monetary values to a common unit at the stated valuation time. Round bounds conservatively. Justify external bounds independently of the result. For example, estimate market depth from executable quotes before comparing it with the required stake. If the evidence does not support a bound, leave the claim open. Use the last eligible second for inclusive time comparisons.</p>
 					<p>Inputs of type <code>Prop</code> stand for facts to define or justify in the application model. Type-checking a definition establishes neither those facts nor the protocol’s security. Missing evidence leaves the assessment unknown.</p>
 				</details>
-				<p>Earlier identifiers remain reserved. <a href="#assumption-a02">A02 includes A01</a>, <a href="#assumption-a14">A14 includes A08</a> and A20 retired when inherited claims stopped requiring user-built proofs.</p>
+				<p>Identifiers stay stable across groups. <a href="#assumption-a02">A02 includes A01</a>, <a href="#assumption-a14">A14 includes A08</a> and A20 retired when inherited claims stopped requiring user-built proofs.</p>
 				<h3 id="security-review-orientation">Claims to evaluate</h3>
 				<p>Each claim needs a calculation for a particular action or scenario. A failed bound leaves the claim unestablished. It does not by itself show that the opposite outcome will occur.</p>
 				<ul>
 					<li><strong>Would corruption pay?</strong> Compare protocol gains and losses with <a href="#assumption-a29">external gains</a> and <a href="#assumption-a30">losses shifted to others</a> for every feasible coalition and deviation. See the <a href="#deterrence">deterrence calculation</a>.</li>
-					<li id="eq-rep-economic-backing"><strong>Does REP value cover exposure?</strong> Discount the <a href="#assumption-a14">projected cash flows</a> and compare their present value with <a href="./glossary.html#open-interest">open interest</a> at the same time and scope. Coverage requires a strict surplus. For one ledger use its settlement collateral. Avoid counting shared backing twice. Aggregate coverage alone says nothing about which coalition bears a loss.</li>
+					<li id="eq-rep-economic-backing"><strong>Does REP value cover exposure?</strong> When using <a href="#assumption-a14">discounted cash flow</a>, compare the present value of projected income with <a href="./glossary.html#open-interest">open interest</a> at the same time and scope. Coverage requires a strict surplus. For one ledger use its settlement collateral. Avoid counting shared backing twice. Aggregate coverage alone says nothing about which coalition bears a loss.</li>
 					<li id="eq-statoblast-access-value"><strong>Would a group stay?</strong> Compare <a href="#assumption-a05">lost access value</a> with the gain from the best alternative. A strict advantage favors staying under <a href="#assumption-a02">A02</a>. A tie gives no such prediction.</li>
 					<li id="eq-fork-value-preservation"><strong>Can a child repair its shortfall?</strong> Value the parent’s pre-fork REP and the child’s post-haircut inventory at <a href="#assumption-a07">their respective prices</a>. For parent backing exactly at the admission minimum, the child matches the original secured value before costs when <code>childValue × statoblastSecurityMultiplierBps ≥ parentValue × 10,000</code>. For actual repair, apply <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">auction rules</a> to <a href="#assumption-a12">bids</a> and inventory. Only net proceeds at least equal to the shortfall give full repair. See <a href="#excluded-guarantee-eg02">EG02</a>.</li>
-					<li><strong>Can a local outcome be challenged?</strong> Compute the required deposit and last eligible second from the game state. Allow time for <a href="#assumption-a10">evidence</a>, <a href="#assumption-a04">REP delivery</a> and <a href="#assumption-a16">inclusion</a>. Recalculate after a change of leader.</li>
-					<li id="correction-test"><strong>Is correction profitable and feasible?</strong> For each report error above the action’s loss tolerance, use the <a href="#assumption-a19">independent quote</a> and compute the same <a href="#assumption-a18">independent observer’s</a> payoff from disputing versus waiting. Deduct oracle fees, gas, price impact and capital costs once. Check for a strict advantage at both zero and nonzero exposure, compare <a href="#assumption-a17">available funds</a> with replacement amounts and verify inclusion fits the dispute window.</li>
+					<li><strong>Can a local outcome be challenged?</strong> Compute the required deposit and last eligible second from the game state. Allow time for <a href="#assumption-a10">evidence</a>, <a href="#assumption-a04">REP delivery</a>, <a href="#assumption-a06">submission</a> and <a href="#assumption-a16">inclusion</a>. Recalculate after a change of leader. Even a timely deposit need not win.</li>
+					<li id="correction-test"><strong>Is correction profitable and feasible?</strong> For each report error above the action’s loss tolerance, use the <a href="#assumption-a19">independent quote</a> and compute the same <a href="#assumption-a18">independent observer’s</a> payoff from disputing versus waiting. Deduct oracle fees, gas, price impact and capital costs once. Check for a strict advantage at both zero and nonzero exposure, compare <a href="#assumption-a17">available funds</a> with replacement amounts and verify that detection, submission and inclusion fit the dispute window. To claim an actual dispute, require <a href="#assumption-a06">submission</a> by that observer. Even then, repeated disputes can delay settlement under <a href="#excluded-guarantee-eg04">EG04</a>.</li>
 					<li><strong>Is an accepted price still usable?</strong> Apply the action’s payoff rules to the original error and <a href="#assumption-a31">subsequent price movement</a>. Compare cumulative loss across uses with the preselected budget, even before expiry.</li>
-					<li><strong>Can a public transition complete?</strong> Combine eligibility time, <a href="#assumption-a06">submission delay</a> and inclusion delay. Check the resulting phase, gas limits and remaining call prerequisites, including any base-fee cap.</li>
+					<li><strong>Can a public transition complete?</strong> Combine eligibility time, <a href="#assumption-a06">submission delay</a> and inclusion delay using the <a href="#timing-proof">timing bound</a>. Check the resulting phase, gas limits and remaining call prerequisites, including any base-fee cap. An intervening call can change eligibility before inclusion.</li>
 				</ul>
+				<h3 id="assumption-a25">A25 · Configuration check</h3>
+				<p>Evaluate immutable parameters against the relevant dependencies instead of assuming they are safe. Compare the fork threshold with accessible REP after migration, transaction windows with the delay bounds, and gas budgets with execution estimates. For example, if only 40 REP have been minted in a child with a 50 REP fork threshold, the threshold is <a href="../explanation/zoltar.html#migration-turnout">unreachable until further migration</a>. See <a href="../how-to/monitor-security-assumptions.html#check-parameters">parameter checks</a>.</p>
 				<p>For observable inputs, deadlines and stop conditions, see <a href="../how-to/monitor-security-assumptions.html">Monitor security assumptions</a>.</p>
 			</section>
 
-			<section class="assumption-group" id="assumptions-participation">
-				<h2>Participation and coordination</h2>
-				<p class="assumption-group-intro">The contracts specify rewards and eligibility. Participation depends on who is available, how they respond to incentives and which resources they can mobilize.</p>
+			<section class="assumption-group" id="assumptions-technical">
+				<h2>Foundational dependencies</h2>
+				<p class="assumption-group-intro">Apply the execution rules to state transitions, the token rules to asset movements and the cryptographic rules to the primitives each path uses.</p>
 				<ol class="assumption-grid">
-					<li id="assumption-a02" value="2">
-						<h3 id="assumption-a01"><span class="assumption-id">A02</span> Participants respond to private incentives</h3>
-						<p>For each participant modeled as economically motivated, a strictly positive expected advantage over their best alternative induces action when feasible. Evaluate the advantage using protocol rewards, value protected, gas, capital, coordination, delay and opportunity costs. No profitable opportunity or willing participant follows from this rule alone.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> A participant may ignore a profitable action, leaving it unperformed before the deadline.</p>
+					<li id="assumption-a26" value="26">
+						<h3><span class="assumption-id">A26</span> Ethereum preserves the execution environment the protocol relies on</h3>
+						<p>Ethereum supplies correct EVM execution, atomic rollback and finality. For time-sensitive or gas-sensitive claims, specify the timestamp, base-fee and gas rules used. Check each call against the modeled transaction and block limits.</p>
+						<p><strong>Required by</strong> — Preserving settled balances across calls and enforcing time windows on the canonical chain.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A deep reorganization removes a previously accepted transaction. A gas repricing can strand a required call.</p>
 						<details>
-							<summary>Timely participation · Behavior · Lean 4</summary>
-							<p><code>def A02 (feasible : Prop) (actPayoff alternativePayoff : Int) (acts : Prop) : Prop := feasible → alternativePayoff &lt; actPayoff → acts</code></p>
+							<summary>Execution and finality · Foundation · Lean 4</summary>
+							<p><code>def A26 (evmCorrect atomicRollback finality usesClock clockMatches usesGasModel gasAndFeesMatch : Prop) : Prop := evmCorrect ∧ atomicRollback ∧ finality ∧ (usesClock → clockMatches) ∧ (usesGasModel → gasAndFeesMatch)</code></p>
 						</details>
-						<p class="assumption-links">Mechanics: <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">Collateral Repair Auction lifecycle</a>, <a href="./open-oracle.html#parameters">oracle gas parameters</a>, and <a href="../explanation/escalation-game.html#lifecycle-first">Escalation Game lifecycle</a>.</p>
+						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-inclusion">Monitoring checks</a>. Mechanics: <a href="./contracts.html">contract interactions</a>, <a href="./invariants.html#external-calls">atomic external effects</a> and <a href="./trading/router.html#entrypoints">router deadlines</a>, and <a href="../explanation/escalation-game.html#lifecycle-first">Escalation Game lifecycle</a>.</p>
 					</li>
-					<li id="assumption-a03" value="3">
-						<h3><span class="assumption-id">A03</span> Competitive pricing attracts independent participants</h3>
-						<p>For each auction or market whose price is treated as competitive, at least two participants under independent control compete at the relevant size. A local challenge instead depends on <a href="#assumption-a04">A04</a>.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Common control or thin participation can leave one party setting the price.</p>
+					<li id="assumption-a21" value="21">
+						<h3><span class="assumption-id">A21</span> REP and collateral tokens preserve accounting semantics</h3>
+						<p>Genesis REP has accurate theoretical supply within the <a href="./contracts/zoltar.html">pre-fork gross supply bounds</a>, exact 18-decimal transfers and an inaccessible burn address. Verify the child <code>ReputationToken</code> implementation under <a href="#assumption-a23">A23</a>.</p>
+						<p>A pool can use any compatible ERC-20 collateral. Pool creation checks for token code and readable precision (6–18 decimals) and excludes canonical REP. Beyond those admission checks, tokens must preserve balances and deliver exact raw units, including to the burn address, without hooks or callbacks. They must support the required return values and allowance changes, including nonzero updates. Transfer fees, rebases, unauthorized minting, pauses and blacklisting can violate these conditions.</p>
+						<p>Only paths that wrap or unwrap the native asset require one-for-one conversion between the native asset and its wrapper.</p>
+						<p><strong>Required by</strong> — Conserving accounted token amounts and delivering the specified units.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A transfer fee leaves the recipient short. A token that blocks the burn address can prevent auction finalization.</p>
 						<details>
-							<summary>Competitive pricing · Behavior · Lean 4</summary>
-							<p><code>def A03 {Actor : Type} (competes : Actor → Prop) (independent : Actor → Actor → Prop) : Prop := ∃ a b, a ≠ b ∧ competes a ∧ competes b ∧ independent a b</code></p>
+							<summary>Asset accounting · Verification · Lean 4</summary>
+							<p><code>def A21 (repSound exactUnits noHooks allowancesWork burnWorks supplySound : Prop) (usesNativeWrapper convertsAtParity : Prop) : Prop := repSound ∧ exactUnits ∧ noHooks ∧ allowancesWork ∧ burnWorks ∧ supplySound ∧ (usesNativeWrapper → convertsAtParity)</code></p>
 						</details>
-						<p class="assumption-links">Mechanics: <a href="../explanation/statoblast.html#participants-assets">economic roles</a>, <a href="../explanation/zoltar.html#non-guarantees">fork coordination</a>, and <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">auction participation</a>.</p>
+						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-assets">Monitoring checks</a>. Mechanics: <a href="./invariants.html#lifecycle">bounded lifecycle work</a> and <a href="./open-oracle.html#openoracle-role">oracle token pair</a>.</p>
 					</li>
-					<li id="assumption-a04" value="4">
-						<h3><span class="assumption-id">A04</span> Challengers can mobilize REP on the stated terms</h3>
-						<p>For each identified challenger, bound the REP they can source and the time needed to deliver it after evidence is available. Include only accessible funds and firm financing. The game determines the deposit needed to compete and how long it remains possible after a change of leader.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> A wrong local outcome can become final before better-capitalized participants enter.</p>
+					<li id="assumption-a27" value="27">
+						<h3><span class="assumption-id">A27</span> Ethereum cryptographic primitives remain secure</h3>
+						<p>Keccak-256 remains collision- and preimage-resistant at the truncated widths used by the protocol, and CREATE2 identity remains sound. secp256k1 ECDSA signatures remain unforgeable with correct EOA signer recovery for Ethereum transactions and EIP-712 authorizations.</p>
+						<p>Accounts using <code>depositFromPermit2</code> or granting Permit2 allowances also rely on the fixed singleton, its signature checks, deadlines and nonce enforcement. Verify that implementation under <a href="#assumption-a23">A23</a>. The shared feed uses direct token approvals and names the sponsor as reporter.</p>
+						<p><strong>Required by</strong> — Binding each identifier, deployment or signed authorization to its intended subject.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A forged signature could authorize a transfer the owner never approved.</p>
 						<details>
-							<summary>Local challenges · Measurement · Lean 4</summary>
-							<p><code>def A04 (available floor delay delayCap : Nat) : Prop := floor ≤ available ∧ delay ≤ delayCap</code></p>
+							<summary>Identity and authorization · Foundation · Lean 4</summary>
+							<p><code>def A27 (usesHash hashSecure usesCreate2 create2Sound usesSignature signatureSound usesPermit2 permit2Checks : Prop) : Prop := (usesHash → hashSecure) ∧ (usesCreate2 → create2Sound) ∧ (usesSignature → signatureSound) ∧ (usesPermit2 → permit2Checks)</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-escalation">Monitoring checks</a>. Mechanics: <a href="../explanation/statoblast.html#local-resolution">escalation resolution</a>, <a href="../explanation/escalation-game.html#payouts">escalation accounting</a>, and <a href="./operator-guardrails.html#escalation-resolution-and-deposits">escalation guardrails</a>.</p>
-					</li>
-					<li id="assumption-a05" value="5">
-						<h3><span class="assumption-id">A05</span> Access to the lineage has independently estimated value</h3>
-						<p>For a group deciding whether to switch branches, estimate a lower bound on the value of services and integrations it would lose. Exclude benefits retained on the alternative branch. Estimate switching benefits separately. The configured backing multiplier supplies neither valuation.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Participants may rationally abandon, grief, or coordinate away from a lineage whose continued-use value is too small.</p>
-						<details>
-							<summary>Lineage retention · Estimate · Lean 4</summary>
-							<p><code>def A05 (accessLoss lowerBound : Int) : Prop := lowerBound ≤ accessLoss</code></p>
-						</details>
-						<p class="assumption-links">Mechanics: <a href="../explanation/zoltar.html#non-guarantees">fork security</a>, <a href="../explanation/statoblast.html#forks-migration">fork migration</a>, and <a href="../explanation/statoblast.html#fees-capacity-liquidations">Statoblast security boundary</a>.</p>
-					</li>
-					<li id="assumption-a06" value="6">
-						<h3><span class="assumption-id">A06</span> Public transitions have an available executor</h3>
-						<p>For each public transition, a caller monitors eligibility, has funds for gas and will submit within a stated delay after eligibility. A takeover also needs a willing, funded receiver. Check inclusion separately under <a href="#assumption-a16">A16</a>.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Permissionless state can remain stalled even though no contract authorization prevents progress.</p>
-						<details>
-							<summary>Public transitions · Behavior · Lean 4</summary>
-							<p><code>def A06 {Caller : Type} (monitors funded willing : Caller → Prop) (delay : Caller → Nat) (cap : Nat) : Prop := ∃ c, monitors c ∧ funded c ∧ willing c ∧ delay c ≤ cap</code></p>
-						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-execution">Monitoring checks</a>. Mechanics: <a href="./invariants.html#lifecycle">lifecycle liveness</a>, <a href="./operator-guardrails.html#fork-migration">fork migration guardrails</a>, and <a href="./operator-guardrails.html#repeth-oracle-operations">oracle guardrails</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/zoltar.html#accounting">universe identity</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/OpenOracle.sol">Permit2 deposit authorization</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/interfaces/ISignatureTransfer.sol">Permit2 signature interface</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/vendor/authorization/AuthorizationSignatures.sol">EIP-712 authorization signer recovery</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/UPSTREAM.md#permit2-dependency">pinned Permit2 implementation provenance</a>, and <a href="./operator-guardrails.html#security-pool-guardrails">deterministic address guardrails</a>.</p>
 					</li>
 				</ol>
 			</section>
 
-			<section class="assumption-group" id="assumptions-forks">
-				<h2>Forks, truth, value, and liquidity</h2>
-				<p class="assumption-group-intro">These assumptions connect onchain branching and accounting to offchain truth judgments, asset value, liquidity, and migration.</p>
+			<section class="assumption-group" id="assumptions-participation">
+				<h2>Property-specific dependencies</h2>
+				<p class="assumption-group-intro">Start with the claim. Submission and inclusion are distinct events. Account control, deployment selection and receipt of assets concern the participant or path in question.</p>
 				<ol class="assumption-grid">
-					<li id="assumption-a07" value="7">
-						<h3><span class="assumption-id">A07</span> Branch REP prices stay within the modeled ranges</h3>
-						<p>For each branch and valuation horizon, specify a collateral price range per unit of REP at the relevant size. Include the branch judged truthful and competing branches. Justify ranges with independent market evidence or label them as scenarios. Inventory, migration and fork haircuts enter the <a href="#eq-fork-value-preservation">backing calculation</a> separately.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Insufficient retained backing value can leave a truthful child's collateral shortfall unrepaired.</p>
+					<li id="assumption-a06" value="6">
+						<h3><span class="assumption-id">A06</span> A capable participant submits the required transaction</h3>
+						<p>For each action needed for progress, identify a capable, funded participant who submits it within a bounded delay once the prerequisites are met. For a challenge or correction, use the same participant who has the evidence and funds. A takeover also needs a consenting receiver. The caller’s motivation is irrelevant.</p>
+						<p><strong>Required by</strong> — Timely auction finalization, settlement and disputes that require someone to act.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — An auction is ready to finalize, but every keeper is offline. The contract does not send its own transaction.</p>
 						<details>
-							<summary>Branch valuation · Estimate · Lean 4</summary>
-							<p><code>def A07 (price low high : Nat) : Prop := low ≤ price ∧ price ≤ high</code></p>
+							<summary>Transaction submission · Behavior · Lean 4</summary>
+							<p><code>def A06 (capable submitted : Prop) (ready sent delayCap : Nat) : Prop := capable ∧ submitted ∧ ready ≤ sent ∧ sent ≤ ready + delayCap</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-forks">Monitoring checks</a>. Mechanics: <a href="../explanation/statoblast.html#forks-migration">security pool fork migration</a>. Rationale: <a href="https://github.com/AugurProject/oracle-research/blob/main/Arctic%20Tern%20Oracle.md">REP backing and open interest</a>.</p>
+						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-execution">Monitoring checks</a>. Mechanics: <a href="./invariants.html#lifecycle">lifecycle liveness</a>, <a href="./operator-guardrails.html#fork-migration">fork migration guardrails</a>, and <a href="./operator-guardrails.html#repeth-oracle-operations">oracle guardrails</a>.</p>
 					</li>
-					<li id="assumption-a09" value="9">
-						<h3><span class="assumption-id">A09</span> Users and integrations support the branch they judge truthful</h3>
-						<p>Identify users and integrations whose continued activity the model counts. Each supports the branch it judges truthful over the specified horizon. Whether their choices coincide and what fraction of total activity follows are separate questions.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Coordination on a false branch, or durable fragmentation across branches, defeats the value-concentration security argument.</p>
+					<li id="assumption-a16" value="16">
+						<h3><span class="assumption-id">A16</span> Ethereum includes eligible submissions within a bounded delay</h3>
+						<p>For a valid transaction submitted at the stated fee and network conditions, assume canonical inclusion within an independently estimated delay. Compare the resulting timestamp with the action’s actual phase. Selective censorship can invalidate the estimate. High base fees can separately defer acceptance under the <a href="./open-oracle.html#settlement-base-fee-cap">settlement base-fee cap</a>.</p>
+						<p><strong>Required by</strong> — Completing a challenge or branch choice before its cutoff.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — Validators include a valid dispute only after the dispute window closes.</p>
 						<details>
-							<summary>Branch coordination · Behavior · Lean 4</summary>
-							<p><code>def A09 {Branch : Type} (judgedTruthful : Branch) (supports : Branch → Prop) : Prop := supports judgedTruthful</code></p>
+							<summary>Deadline inclusion · Measurement · Lean 4</summary>
+							<p><code>def A16 (canonical : Prop) (submitted included delayCap : Nat) : Prop := canonical ∧ submitted ≤ included ∧ included ≤ submitted + delayCap</code></p>
 						</details>
-						<p class="assumption-links">Mechanics: <a href="../explanation/zoltar.html#non-guarantees">branch non-guarantees</a> and <a href="../explanation/statoblast.html#forks-migration">security pool fork migration</a>.</p>
+						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-inclusion">Monitoring checks</a>. Mechanics: <a href="./operator-guardrails.html#fork-migration">fork deadline guardrails</a>, <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">auction windows</a>, and <a href="./open-oracle.html#intentional-economic-tradeoffs">oracle censorship model</a>.</p>
+					</li>
+					<li id="assumption-a22" value="22">
+						<h3><span class="assumption-id">A22</span> Participant-controlled recipients can accept required asset deliveries</h3>
+						<p>Recipients must be able to receive the asset transferred by their chosen path. Security pool fees, collateral redemptions, auction proceeds, and auction refunds use the selected ERC-20 collateral. Native-ETH router exits and OpenOracle ETH withdrawals or settler rewards require a recipient that accepts ETH. Contract recipients also return the required ERC-1155 receiver selector when complete-set creation, share migration, or an outcome-share transfer delivers tokens to them. Failed transfers or rejected callbacks can prevent delivery.</p>
+						<p><strong>Required by</strong> — Delivery to the chosen recipient on the selected path.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A recipient rejects the ERC-1155 callback. Its mint reverts while other holders can still receive shares.</p>
+						<details>
+							<summary>Asset delivery · Verification · Lean 4</summary>
+							<p><code>def A22 (transferAccepted callbackRequired selectorAccepted : Prop) : Prop := transferAccepted ∧ (callbackRequired → selectorAccepted)</code></p>
+						</details>
+						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-assets">Monitoring checks</a>. Mechanics: <a href="./trading/router.html#entrypoints">router ETH callbacks</a>, <a href="./trading/router.html#approval-free">router ERC-1155 callbacks</a>, <a href="./contracts/sharetoken.html">share-token receipt</a>, <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">auction refunds</a>, <a href="./open-oracle.html#refund-callback">oracle request refunds</a>, and <a href="./operator-guardrails.html#security-pool-guardrails">security pool guardrails</a>.</p>
+					</li>
+					<li id="assumption-a23" value="23">
+						<h3><span class="assumption-id">A23</span> Users select verified canonical deployments</h3>
+						<p>The participant selects the intended network and uses an authentic release reference to verify that the deployed code, dependencies and wiring match it. Include the factory, modules, forker, ledger lineage and any external dependency used. Factory registration authenticates a pool only relative to that factory.</p>
+						<p><strong>Required by</strong> — Applying guarantees of the reviewed release to a particular deployment.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A lookalike factory registers a pool wired to different modules. Its registration cannot authenticate the reviewed implementation.</p>
+						<details>
+							<summary>Deployment identity · Verification · Lean 4</summary>
+							<p><code>def A23 (authenticRelease intendedNetwork codeMatches wiringMatches dependenciesMatch : Prop) : Prop := authenticRelease ∧ intendedNetwork ∧ codeMatches ∧ wiringMatches ∧ dependenciesMatch</code></p>
+						</details>
+						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-deployment">Monitoring checks</a>. Mechanics: <a href="../how-to/launch-a-release.html#immutable-protocol-release-posture">release posture</a>, <a href="../reference/deployment-status.html">deployment status</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/compile.ts">compiler configuration</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/UPSTREAM.md">OpenOracle build provenance</a>, and <a href="./invariants.html#authority">authority invariants</a>.</p>
+					</li>
+					<li id="assumption-a24" value="24">
+						<h3><span class="assumption-id">A24</span> The participant obtains and authorizes the intended transaction</h3>
+						<p>The participant obtains timely, canonical data through a trusted source or independent verification, checks the chain, target, calldata and value, and signs through a path that submits only authorized transactions. A single faulty RPC does not defeat this condition if an independent check catches the error.</p>
+						<p><strong>Required by</strong> — Authorizing the intended action against current state.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A stale indexer hides a fork. The user signs a transaction for the old branch without seeing the change.</p>
+						<details>
+							<summary>Informed authorization · Verification · Lean 4</summary>
+							<p><code>def A24 (timely verifiedState verifiedIntent onlyAuthorized : Prop) : Prop := timely ∧ verifiedState ∧ verifiedIntent ∧ onlyAuthorized</code></p>
+						</details>
+						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-deployment">Monitoring checks</a>. Mechanics: <a href="../reference/deployment-status.html">deployment discovery</a>, <a href="./contracts.html">contract interactions</a>.</p>
+					</li>
+					<li id="assumption-a28" value="28">
+						<h3><span class="assumption-id">A28</span> Participants retain control of account authority</h3>
+						<p>Participants protect the private keys, signing devices, session permissions, and delegated ERC-20 or ERC-1155 approvals that authorize their accounts. Account recovery and custody arrangements do not give an unintended party effective control during a security-sensitive window.</p>
+						<p><strong>Required by</strong> — Keeping control of an account’s assets and delegated permissions.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A stolen key produces a valid signature for an unwanted transfer. Other accounts can remain secure.</p>
+						<details>
+							<summary>Account control · Verification · Lean 4</summary>
+							<p><code>def A28 {Actor : Type} (canExerciseAuthority authorized : Actor → Prop) : Prop := ∀ a, canExerciseAuthority a → authorized a</code></p>
+						</details>
+						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-deployment">Monitoring checks</a>. Mechanics: <a href="./contracts.html">transaction authority</a>, <a href="./operator-guardrails.html#security-pool-guardrails">security pool guardrails</a>.</p>
+					</li>
+				</ol>
+				<details id="timing-proof">
+					<summary>Submission and inclusion bound · Lean 4</summary>
+					<p>With A06 and A16 above, this bound applies to the same transaction. Compare the result with the last eligible second. Successful execution still requires the call to be valid in the state at inclusion.</p>
+					<p><code>theorem inclusionBound (capable submitted canonical : Prop) (ready sent included submitCap inclusionCap : Nat) (s : A06 capable submitted ready sent submitCap) (i : A16 canonical sent included inclusionCap) : included ≤ ready + submitCap + inclusionCap := by unfold A06 at s; unfold A16 at i; omega</code></p>
+				</details>
+			</section>
+
+			<section class="assumption-group" id="assumptions-forks">
+				<h2>Resolution, forks and repair</h2>
+				<p class="assumption-group-intro">Use only the inputs needed for the forecast or action. Final balances and bids replace forecasts once they are known.</p>
+				<ol class="assumption-grid">
+					<li id="assumption-a15" value="15">
+						<h3><span class="assumption-id">A15</span> Users check intent and share a resolution rule</h3>
+						<p>The selected ID and immutable terms match the intended market. The wording and designated evidence source give participants a common rule for choosing an outcome, including when to choose Invalid. <a href="#assumption-a10">A10</a> covers timely evidence.</p>
+						<p><strong>Required by</strong> — Interpreting settlement as an answer to the intended real-world question.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — Two markets use different cutoff dates. Correct settlement of one gives the wrong answer for a user who intended the other.</p>
+						<details>
+							<summary>Market selection and resolution · Verification · Lean 4</summary>
+							<p><code>def A15 (idMatches termsMatch commonRule : Prop) : Prop := idMatches ∧ termsMatch ∧ commonRule</code></p>
+						</details>
+						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-question">Monitoring checks</a>. Mechanics: <a href="./invariants.html#uni-02"><code>UNI-02</code></a> and <a href="../explanation/zoltar.html#questions">question identity</a>.</p>
 					</li>
 					<li id="assumption-a10" value="10">
 						<h3><span class="assumption-id">A10</span> Reliable outcome evidence becomes available</h3>
 						<p>The named source publishes reliable, interpretable evidence by a stated time. Bound the time needed to interpret it separately from financing and inclusion. The game supplies the last eligible second.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Missing, delayed, or conflicting evidence can split honest capital or let a false local outcome become final.</p>
+						<p><strong>Required by</strong> — An evidence-based challenge to an incorrect outcome.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — The designated source publishes the result after the game closes. A funded challenger cannot act on it in time.</p>
 						<details>
 							<summary>Timely challenges · Measurement · Lean 4</summary>
 							<p><code>def A10 (reliable interpretable : Prop) (published latest interpretation delayCap : Nat) : Prop := reliable ∧ interpretable ∧ published ≤ latest ∧ interpretation ≤ delayCap</code></p>
 						</details>
 						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-escalation">Monitoring checks</a>. Mechanics: <a href="../explanation/zoltar.html#questions">question encoding</a>, <a href="../explanation/zoltar.html#encodings">invalid outcomes</a>, and <a href="../explanation/statoblast.html#local-resolution">local resolution</a>.</p>
 					</li>
-					<li id="assumption-a11" value="11">
-						<h3><span class="assumption-id">A11</span> Holders and custodians support migration</h3>
-						<p>For each balance included in a forecast, the holder or custodian supports the destination and will initiate migration within a stated delay after the path opens. Underwriters have a branch-choice cutoff. Share holders need an active destination. Native REP migration has no protocol deadline.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Supported branches can remain illiquid or undercollateralized because economic claims and backing do not move there.</p>
+					<li id="assumption-a04" value="4">
+						<h3><span class="assumption-id">A04</span> Challengers can mobilize REP on the stated terms</h3>
+						<p>For each identified challenger, bound the REP they can source and the time needed to deliver it after evidence is available. Include only accessible funds and firm financing. The game determines the deposit needed to compete and how long it remains possible after a change of leader.</p>
+						<p><strong>Required by</strong> — Funding a competing local deposit before the game closes.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — The challenger has 8 REP available when a competing deposit needs 10. The remaining 2 arrive after closing.</p>
 						<details>
-							<summary>Migration turnout · Behavior · Lean 4</summary>
-							<p><code>def A11 (willing supported : Prop) (delay delayCap : Nat) : Prop := willing ∧ supported ∧ delay ≤ delayCap</code></p>
+							<summary>Local challenges · Measurement · Lean 4</summary>
+							<p><code>def A04 (available floor delay delayCap : Nat) : Prop := floor ≤ available ∧ delay ≤ delayCap</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-forks">Monitoring checks</a>. Mechanics: <a href="../explanation/zoltar.html#accounting">REP splitting</a>, <a href="../explanation/statoblast.html#forks-migration">security pool fork migration</a>, and <a href="./operator-guardrails.html#share-migration">share migration guardrails</a>.</p>
-					</li>
-					<li id="assumption-a12" value="12">
-						<h3><span class="assumption-id">A12</span> Bidders commit collateral at specified terms</h3>
-						<p>For each bid price and time in the forecast, independently estimate the collateral bidders will commit at those terms. Count each funding source once. Once bids exist, use the bid book. The auction computes eligible fills and net proceeds.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Weak demand can sell REP cheaply and leave claims redeemable for less collateral. Unsold inventory burns. Even a full sale cannot guarantee lasting backing.</p>
-						<details>
-							<summary>Bid demand · Estimate · Lean 4</summary>
-							<p><code>def A12 (committed forecastFloor : Nat) : Prop := forecastFloor ≤ committed</code></p>
-						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-auction">Monitoring checks</a>. Mechanics: <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">shared security pool auctions</a>, and <a href="../explanation/statoblast.html#forks-migration">repair accounting</a>.</p>
+						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-escalation">Monitoring checks</a>. Mechanics: <a href="../explanation/statoblast.html#local-resolution">escalation resolution</a>, <a href="../explanation/escalation-game.html#payouts">escalation accounting</a>, and <a href="./operator-guardrails.html#escalation-resolution-and-deposits">escalation guardrails</a>.</p>
 					</li>
 					<li id="assumption-a13" value="13">
 						<h3><span class="assumption-id">A13</span> External markets offer executable REP liquidity</h3>
-						<p>At a stated pair, direction, time and stress level, bound executable depth, all-in cost and settlement delay for the quoted size. Include price impact and fees. Compare those bounds with the amount, incentive and time required by the action separately.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Capital may exist in principle but cannot be assembled at a usable price before the deadline.</p>
+						<p>When an action requires a trade, bound executable depth, all-in cost and settlement delay for the pair, direction, size and stress scenario. Include price impact and fees. A participant who already holds the required assets can skip this dependency.</p>
+						<p><strong>Required by</strong> — Acquiring or selling REP within a stated cost and time budget.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A quote covers 1 REP but the required trade is 100 REP. The remaining size cannot execute before the cutoff.</p>
 						<details>
 							<summary>Funding under stress · Measurement · Lean 4</summary>
 							<p><code>def A13 (depth depthFloor cost costCap delay delayCap : Nat) : Prop := depthFloor ≤ depth ∧ cost ≤ costCap ∧ delay ≤ delayCap</code></p>
 						</details>
 						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-exposure">Monitoring checks</a>. Mechanics: <a href="../explanation/statoblast.html#participants-assets">economic roles</a>, <a href="../explanation/statoblast.html#local-resolution">escalation</a>, and <a href="./open-oracle.html#security-guarantee">oracle positions</a>.</p>
 					</li>
-					<li id="assumption-a14" value="14">
-						<h3 id="assumption-a08"><span class="assumption-id">A14</span> Future REP income and discount rates follow the valuation model</h3>
-						<p>For each period, specify ranges for future net fee income attributable to REP and the discount rate, in basis points. State the horizon and any terminal value. Compute discounted cash flow from these inputs. A market-cap proxy needs independent evidence relating price and supply to that valuation.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Exposure may exceed durable REP value. Thin or speculative markets can make a proxy overstate coverage.</p>
+					<li id="assumption-a11" value="11">
+						<h3><span class="assumption-id">A11</span> Holders and custodians support migration</h3>
+						<p>For each balance counted in a migration forecast, the holder or custodian supports the destination and submits the migration within the stated delay after the path opens. Underwriters have a branch-choice cutoff. Share holders need an active destination. Native REP migration has no protocol deadline.</p>
+						<p><strong>Required by</strong> — Counting a holder’s balance on the destination branch by a given time.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A custodian skips the branch-choice window. Its customers’ expected backing is missing from that branch.</p>
 						<details>
-							<summary>REP valuation · Estimate · Lean 4</summary>
-							<p><code>def A14 (income incomeLow incomeHigh rateBps rateLow rateHigh : Int) : Prop := incomeLow ≤ income ∧ income ≤ incomeHigh ∧ rateLow ≤ rateBps ∧ rateBps ≤ rateHigh</code></p>
+							<summary>Migration turnout · Behavior · Lean 4</summary>
+							<p><code>def A11 (supported submitted : Prop) (delay delayCap : Nat) : Prop := supported ∧ submitted ∧ delay ≤ delayCap</code></p>
 						</details>
-						<p class="assumption-links">Mechanics: <a href="../explanation/statoblast.html#fees-capacity-liquidations">security pool underwriting</a>, <a href="../explanation/liquidations.html#rule">liquidation backing</a>, and <a href="./open-oracle.html#security-guarantee">oracle exposure analysis</a>.</p>
+						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-forks">Monitoring checks</a>. Mechanics: <a href="../explanation/zoltar.html#accounting">REP splitting</a>, <a href="../explanation/statoblast.html#forks-migration">security pool fork migration</a>, and <a href="./operator-guardrails.html#share-migration">share migration guardrails</a>.</p>
+					</li>
+					<li id="assumption-a07" value="7">
+						<h3><span class="assumption-id">A07</span> Branch REP prices stay within the modeled ranges</h3>
+						<p>For each branch and valuation horizon, specify a collateral price range per unit of REP at the relevant size. Include the branch judged truthful and competing branches. Justify ranges with independent market evidence or label them as scenarios. Inventory, migration and fork haircuts enter the <a href="#eq-fork-value-preservation">backing calculation</a> separately.</p>
+						<p><strong>Required by</strong> — Valuing post-fork backing and REP gains or losses in collateral units.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A child’s REP trades below the forecast range. The same inventory now covers less of the shortfall.</p>
+						<details>
+							<summary>Branch valuation · Estimate · Lean 4</summary>
+							<p><code>def A07 (price low high : Nat) : Prop := low ≤ price ∧ price ≤ high</code></p>
+						</details>
+						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-forks">Monitoring checks</a>. Mechanics: <a href="../explanation/statoblast.html#forks-migration">security pool fork migration</a>. Rationale: <a href="https://github.com/AugurProject/oracle-research/blob/main/Arctic%20Tern%20Oracle.md">REP backing and open interest</a>.</p>
+					</li>
+					<li id="assumption-a12" value="12">
+						<h3><span class="assumption-id">A12</span> Bidders commit collateral at specified terms</h3>
+						<p>For each bid price and time in a forecast, estimate the collateral bidders will commit at those terms. Count each funding source once. Once bidding closes, use the actual bid book and clearing rules. Even zero demand permits an impaired child to activate once the other activation requirements are met.</p>
+						<p><strong>Required by</strong> — Forecasting repair proceeds before bids are final.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — No one bids. The auction raises nothing and the shortfall remains.</p>
+						<details>
+							<summary>Bid demand · Estimate · Lean 4</summary>
+							<p><code>def A12 (committed forecastFloor : Nat) : Prop := forecastFloor ≤ committed</code></p>
+						</details>
+						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-auction">Monitoring checks</a>. Mechanics: <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">shared security pool auctions</a>, and <a href="../explanation/statoblast.html#forks-migration">repair accounting</a>.</p>
 					</li>
 					<li id="assumption-a29" value="29">
 						<h3><span class="assumption-id">A29</span> External benefits from a false outcome have a defensible upper bound</h3>
 						<p>For each coalition and deviation, bound incremental outside gains relative to honest behavior. Include external positions, outside payments and nonfinancial benefits in a common unit. Exclude protocol payouts and loss transfers counted in <a href="#assumption-a30">A30</a>. Private positions may leave this bound unknown.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Undisclosed benefits can overturn a deterrence calculation even if aggregate REP value exceeds open interest.</p>
+						<p><strong>Required by</strong> — A positive <a href="#deterrence">deterrence margin</a> that accounts for outside payoffs.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — An undisclosed outside bet pays more than the modeled cap. The calculated deterrence margin is overstated.</p>
 						<details>
 							<summary>Outside gains · Estimate · Lean 4</summary>
 							<p><code>def A29 (externalGain externalCap : Int) : Prop := externalGain ≤ externalCap</code></p>
@@ -219,44 +295,26 @@
 					<li id="assumption-a30" value="30">
 						<h3><span class="assumption-id">A30</span> Losses shifted to outsiders are bounded</h3>
 						<p>For the same coalition and deviation, bound how much of its gross loss lenders, clients, hedges or other counterparties absorb. Cancel transfers within the coalition. Classify each payment once, as either loss relief here or a separate benefit under <a href="#assumption-a29">A29</a>.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Someone can direct substantial REP while shifting most losses to lenders, clients or counterparties. Onchain balances alone cannot establish personal losses.</p>
+						<p><strong>Required by</strong> — A <a href="#deterrence">deterrence calculation</a> based on losses the coalition personally bears.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A hedge reimburses the entire forfeiture. The coalition bears none of the loss attributed to it.</p>
 						<details>
 							<summary>Loss allocation · Estimate · Lean 4</summary>
 							<p><code>def A30 (relief reliefCap : Int) : Prop := 0 ≤ relief ∧ relief ≤ reliefCap</code></p>
 						</details>
 						<p class="assumption-links">See <a href="#deterrence">coalition incentives</a>.</p>
 					</li>
-					<li id="assumption-a15" value="15">
-						<h3><span class="assumption-id">A15</span> Users check intent and share a resolution rule</h3>
-						<p>Users know which market they intend and check the ID and immutable terms against it. Separately, the wording and designated evidence source give participants a common rule for choosing an outcome, including when to choose Invalid. <a href="#assumption-a10">A10</a> covers timely evidence.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Unverified selection can route users and capital to an unintended market or security pool, while ambiguous wording or unavailable evidence can split local outcome coordination.</p>
-						<details>
-							<summary>Market selection and resolution · Verification · Lean 4</summary>
-							<p><code>def A15 (intentKnown idChecked termsChecked commonRule : Prop) : Prop := intentKnown ∧ idChecked ∧ termsChecked ∧ commonRule</code></p>
-						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-question">Monitoring checks</a>. Mechanics: <a href="./invariants.html#uni-02"><code>UNI-02</code></a> and <a href="../explanation/zoltar.html#questions">question identity</a>.</p>
-					</li>
 				</ol>
 			</section>
 
 			<section class="assumption-group" id="assumptions-oracle">
-				<h2>Oracle correction, inclusion, and operational data</h2>
-				<p class="assumption-group-intro">These assumptions cover truthful REP/collateral price discovery, deadline access, capital, independent correction, and the offchain information required to act. The shared feed uses the fixed <a href="./open-oracle.html#optional-upstream-capabilities">report flags</a>.</p>
+				<h2>Oracle correction and price safety</h2>
+				<p class="assumption-group-intro">Separate the ability to correct a report from incentives to do so and from price movement after the report. The shared feed uses the fixed <a href="./open-oracle.html#optional-upstream-capabilities">report flags</a>.</p>
 				<ol class="assumption-grid">
-					<li id="assumption-a16" value="16">
-						<h3><span class="assumption-id">A16</span> Ethereum includes eligible submissions within a bounded delay</h3>
-						<p>For a valid transaction submitted at the stated fee and network conditions, assume canonical inclusion within an independently estimated delay. Compare the resulting timestamp with the action’s actual phase. Selective censorship can invalidate the estimate. High base fees can separately defer acceptance under the <a href="./open-oracle.html#settlement-base-fee-cap">settlement base-fee cap</a>.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Censorship or congestion lasting through a deadline can finalize a wrong report or prevent a supported action.</p>
-						<details>
-							<summary>Deadline inclusion · Measurement · Lean 4</summary>
-							<p><code>def A16 (canonical : Prop) (submitted included delayCap : Nat) : Prop := canonical ∧ submitted ≤ included ∧ included ≤ submitted + delayCap</code></p>
-						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-inclusion">Monitoring checks</a>. Mechanics: <a href="./operator-guardrails.html#fork-migration">fork deadline guardrails</a>, <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">auction windows</a>, and <a href="./open-oracle.html#intentional-economic-tradeoffs">oracle censorship model</a>.</p>
-					</li>
 					<li id="assumption-a17" value="17">
 						<h3><span class="assumption-id">A17</span> Correctors monitor reports and maintain liquid reserves</h3>
-						<p>For each report, identify a participant monitoring the pair with a bounded detection delay and stated free REP, collateral and gas funds. Subtract concurrent commitments. Compute the required replacement amounts from the report and compare them with that participant’s reserves.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> An incorrect report can settle and authorize price-sensitive security pool actions when no capable participant detects, funds, and includes a correction.</p>
+						<p>For each harmful candidate, identify a participant monitoring the pair with a bounded detection delay. Record free REP, collateral and gas funds after concurrent commitments. Compare these with the replacement amounts. For an actual correction, apply <a href="#assumption-a06">A06</a> and <a href="#assumption-a16">A16</a> to that participant’s dispute.</p>
+						<p><strong>Required by</strong> — Detecting and funding a replacement report during its window.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — Two simultaneous disputes each need the same free collateral. The observer can fund only one.</p>
 						<details>
 							<summary>Correction capacity · Measurement · Lean 4</summary>
 							<p><code>def A17 (monitoring : Prop) (delay cap rep collateral gas repFloor collateralFloor gasFloor : Nat) : Prop := monitoring ∧ delay ≤ cap ∧ repFloor ≤ rep ∧ collateralFloor ≤ collateral ∧ gasFloor ≤ gas</code></p>
@@ -265,18 +323,20 @@
 					</li>
 					<li id="assumption-a18" value="18">
 						<h3><span class="assumption-id">A18</span> Correctors have independent incentives</h3>
-						<p>At least one observer from <a href="#assumption-a17">A17</a> acts independently of the sponsor, has no share in manipulation gains and receives no compensation for staying silent. Bound that observer’s external execution and capital costs. Evaluate the <a href="#correction-test">net payoff</a> for this same observer.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Common control, side payments or underestimated costs can remove the incentive to dispute a harmful report.</p>
+						<p>For a claim about independent incentives, the observer in <a href="#assumption-a17">A17</a> is independent of the sponsor, has no share in manipulation gains and receives no compensation for silence. Bound that observer’s external costs and calculate the <a href="#correction-test">net payoff</a>. A funded service can submit a dispute even when the private return is negative.</p>
+						<p><strong>Required by</strong> — Evaluating whether a corrector independent of the sponsor has a private incentive to act.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A sponsor compensates the observer for silence. A calculation using trading proceeds alone predicts the wrong incentive.</p>
 						<details>
 							<summary>Corrector independence · Behavior · Lean 4</summary>
-							<p><code>def A18 {Actor : Type} (observer independent : Actor → Prop) (cost : Actor → Nat) (cap : Nat) : Prop := ∃ a, observer a ∧ independent a ∧ cost a ≤ cap</code></p>
+							<p><code>def A18 (independent noSharedGain noPaymentForSilence : Prop) (cost cap : Nat) : Prop := independent ∧ noSharedGain ∧ noPaymentForSilence ∧ cost ≤ cap</code></p>
 						</details>
 						<p class="assumption-links">Mechanics: <a href="./open-oracle.html#settlement-validation-scope">settlement validation scope</a>, <a href="./open-oracle.html#intentional-economic-tradeoffs">economic tradeoffs</a>, and <a href="./invariants.html#oracle">oracle invariants</a>.</p>
 					</li>
 					<li id="assumption-a19" value="19">
 						<h3><span class="assumption-id">A19</span> Independent executable reference quotes are available</h3>
 						<p>An independent market supplies an executable quote for the same REP/collateral pair, direction and size at the observation time. Use it to measure the effect of a report error on the action. A change in eligibility alone need not cause material loss.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> A harmful deviation below the profitable correction threshold, or a manipulated/illiquid reference market, can settle without an economically rational challenge.</p>
+						<p><strong>Required by</strong> — Measuring report error against an executable market price.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — The only quote comes from the same observation being checked. Agreement provides no independent evidence of accuracy.</p>
 						<details>
 							<summary>Reference pricing · Measurement · Lean 4</summary>
 							<p><code>def A19 (independent executable samePair sameDirection sameSize contemporaneous : Prop) : Prop := independent ∧ executable ∧ samePair ∧ sameDirection ∧ sameSize ∧ contemporaneous</code></p>
@@ -286,7 +346,8 @@
 					<li id="assumption-a31" value="31">
 						<h3><span class="assumption-id">A31</span> Market movement is bounded over the observation window</h3>
 						<p>Bound changes in executable REP/collateral prices from the final report through each permitted use, for the same size and direction. Express the bound in quote units per fixed amount of REP using independent market data. Apply the action’s payoff rules to determine losses.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Even an accurate report can authorize an unsafe operation before expiry. The mainnet configuration permits use for up to 21 minutes after the final report.</p>
+						<p><strong>Required by</strong> — Bounding losses between reporting and execution.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — An initially accurate quote moves sharply before expiry. An operation can pass the freshness check and exceed its loss budget.</p>
 						<details>
 							<summary>Price movement · Measurement · Lean 4</summary>
 							<p><code>def A31 (initial current maxMove : Nat) : Prop := initial ≤ current + maxMove ∧ current ≤ initial + maxMove</code></p>
@@ -296,92 +357,64 @@
 				</ol>
 			</section>
 
-			<section class="assumption-group" id="assumptions-technical">
-				<h2>Assets, clients, deployment, Ethereum, and cryptography</h2>
-				<p class="assumption-group-intro">These assumptions define the technical foundation below the protocol’s onchain guards.</p>
+			<section class="assumption-group" id="economic-models">
+				<h2>Optional economic hypotheses</h2>
+				<p class="assumption-group-intro">These five hypotheses support particular forecasts. None is a prerequisite for contract execution. Use them only when making the prediction named in the entry.</p>
 				<ol class="assumption-grid">
-					<li id="assumption-a21" value="21">
-						<h3><span class="assumption-id">A21</span> REP and collateral tokens preserve accounting semantics</h3>
-						<p>Genesis REP has accurate theoretical supply within the <a href="./contracts/zoltar.html">pre-fork gross supply bounds</a>, exact 18-decimal transfers and an inaccessible burn address. Verify the child <code>ReputationToken</code> implementation under <a href="#assumption-a23">A23</a>.</p>
-						<p>A pool can use any compatible ERC-20 collateral. Pool creation checks for token code and readable precision (6–18 decimals) and excludes canonical REP. Beyond those admission checks, tokens must preserve balances and deliver exact raw units, including to the burn address, without hooks or callbacks. They must support the required return values and allowance changes, including nonzero updates. Transfer fees, rebases, unauthorized minting, pauses and blacklisting can violate these conditions.</p>
-						<p>Only paths that wrap or unwrap the native asset require one-for-one conversion between the native asset and its wrapper.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Balances or backing may be overstated. Refused burns can leave queued burns pending or block auction finalization and branch activation. A failed conversion can prevent native payouts.</p>
+					<li id="assumption-a02" value="2">
+						<h3 id="assumption-a01"><span class="assumption-id">A02</span> Participants respond to private incentives</h3>
+						<p>For each participant modeled as economically motivated, a strictly positive expected advantage over their best alternative induces action when feasible. Evaluate the advantage using protocol rewards, value protected, gas, capital, coordination, delay and opportunity costs. This rule alone provides no profitable opportunity or willing participant.</p>
+						<p><strong>Required by</strong> — Predicting an action from its private payoff.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A keeper ignores a profitable call. A volunteer can still advance settlement.</p>
 						<details>
-							<summary>Asset accounting · Verification · Lean 4</summary>
-							<p><code>def A21 (repSound exactUnits noHooks allowancesWork burnWorks supplySound : Prop) (usesNativeWrapper convertsAtParity : Prop) : Prop := repSound ∧ exactUnits ∧ noHooks ∧ allowancesWork ∧ burnWorks ∧ supplySound ∧ (usesNativeWrapper → convertsAtParity)</code></p>
+							<summary>Timely participation · Behavior · Lean 4</summary>
+							<p><code>def A02 (feasible : Prop) (actPayoff alternativePayoff : Int) (acts : Prop) : Prop := feasible → alternativePayoff &lt; actPayoff → acts</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-assets">Monitoring checks</a>. Mechanics: <a href="./invariants.html#lifecycle">bounded lifecycle work</a> and <a href="./open-oracle.html#openoracle-role">oracle token pair</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">Collateral Repair Auction lifecycle</a>, <a href="./open-oracle.html#parameters">oracle gas parameters</a>, and <a href="../explanation/escalation-game.html#lifecycle-first">Escalation Game lifecycle</a>.</p>
 					</li>
-					<li id="assumption-a22" value="22">
-						<h3><span class="assumption-id">A22</span> Participant-controlled recipients can accept required asset deliveries</h3>
-						<p>Recipients must be able to receive the asset transferred by their chosen path. Security pool fees, collateral redemptions, auction proceeds, and auction refunds use the selected ERC-20 collateral. Native-ETH router exits and OpenOracle ETH withdrawals or settler rewards require a recipient that accepts ETH. Contract recipients also return the required ERC-1155 receiver selector when complete-set creation, share migration, or an outcome-share transfer delivers tokens to them. Failed transfers or rejected callbacks can prevent delivery.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> A failed collateral-token transfer, rejected native-ETH delivery, or rejected ERC-1155 callback can make the recipient’s payout, mint, migration, transfer, or claim unavailable even while protocol-wide accounting remains safe.</p>
+					<li id="assumption-a03" value="3">
+						<h3><span class="assumption-id">A03</span> Independent participants compete at the quoted size</h3>
+						<p>Use this hypothesis only when modeling competitive price discovery. At least two independently controlled participants compete at the relevant size. A single bidder can fund a full repair if the terms, inventory and eligible demand permit it.</p>
+						<p><strong>Required by</strong> — A forecast that relies on competing bids or quotes.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — One bidder can set the clearing terms even when the auction raises enough collateral.</p>
 						<details>
-							<summary>Asset delivery · Verification · Lean 4</summary>
-							<p><code>def A22 (transferAccepted callbackRequired selectorAccepted : Prop) : Prop := transferAccepted ∧ (callbackRequired → selectorAccepted)</code></p>
+							<summary>Competitive pricing · Behavior · Lean 4</summary>
+							<p><code>def A03 {Actor : Type} (competes : Actor → Prop) (independent : Actor → Actor → Prop) : Prop := ∃ a b, a ≠ b ∧ competes a ∧ competes b ∧ independent a b</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-assets">Monitoring checks</a>. Mechanics: <a href="./trading/router.html#entrypoints">router ETH callbacks</a>, <a href="./trading/router.html#approval-free">router ERC-1155 callbacks</a>, <a href="./contracts/sharetoken.html">share-token receipt</a>, <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">auction refunds</a>, <a href="./open-oracle.html#refund-callback">oracle request refunds</a>, and <a href="./operator-guardrails.html#security-pool-guardrails">security pool guardrails</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/statoblast.html#participants-assets">economic roles</a>, <a href="../explanation/zoltar.html#non-guarantees">fork coordination</a>, and <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">auction participation</a>.</p>
 					</li>
-					<li id="assumption-a23" value="23">
-						<h3><span class="assumption-id">A23</span> Users select verified canonical deployments</h3>
-						<p>Users and integrations obtain authentic release information for the intended network and check the deployed code and wiring against it. Verify the canonical factory and its modules, forker, ledger lineage, question ID and any external dependency used, including Permit2 where applicable. A factory’s pool registration authenticates a pool only relative to that factory.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Toolchain drift, unavailable or mismatched reviewed hashes, permissionless lookalike instances, wrong dependencies, or unintended lineage and question wiring can bypass the reviewed protocol even when the selected bytecode functions as configured.</p>
+					<li id="assumption-a05" value="5">
+						<h3><span class="assumption-id">A05</span> Access to the lineage has independently estimated value</h3>
+						<p>For a group deciding whether to switch branches, estimate a lower bound on the value of services and integrations it would lose. Exclude benefits retained on the alternative branch. Estimate switching benefits separately. The configured backing multiplier supplies neither valuation.</p>
+						<p><strong>Required by</strong> — Estimating the cost of switching away from a lineage.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A replacement integration preserves all the services a group was expected to lose.</p>
 						<details>
-							<summary>Deployment identity · Verification · Lean 4</summary>
-							<p><code>def A23 (authenticRelease intendedNetwork codeChecked wiringChecked dependenciesChecked : Prop) : Prop := authenticRelease ∧ intendedNetwork ∧ codeChecked ∧ wiringChecked ∧ dependenciesChecked</code></p>
+							<summary>Lineage retention · Estimate · Lean 4</summary>
+							<p><code>def A05 (accessLoss lowerBound : Int) : Prop := lowerBound ≤ accessLoss</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-deployment">Monitoring checks</a>. Mechanics: <a href="../how-to/launch-a-release.html#immutable-protocol-release-posture">release posture</a>, <a href="../reference/deployment-status.html">deployment status</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/compile.ts">compiler configuration</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/UPSTREAM.md">OpenOracle build provenance</a>, and <a href="./invariants.html#authority">authority invariants</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/zoltar.html#non-guarantees">fork security</a>, <a href="../explanation/statoblast.html#forks-migration">fork migration</a>, and <a href="../explanation/statoblast.html#fees-capacity-liquidations">Statoblast security boundary</a>.</p>
 					</li>
-					<li id="assumption-a24" value="24">
-						<h3><span class="assumption-id">A24</span> Clients, RPCs, and wallets preserve user intent and canonical state</h3>
-						<p>Participants can obtain required state and events in time. Independently, clients, indexers and RPCs report canonical, reorg-aware data. Wallets display the intended chain, target, calldata, parameters and ETH value and submit only authorized transactions. Users check the preview.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Compromised or stale offchain software can misroute signatures or capital, hide deadlines or events, or cause users to authorize valid but unintended calls without violating contract guards.</p>
+					<li id="assumption-a09" value="9">
+						<h3><span class="assumption-id">A09</span> Users and integrations support the branch they judge truthful</h3>
+						<p>Identify users and integrations whose continued activity the model counts. Each supports the branch it judges truthful over the specified horizon. Whether their choices coincide and what fraction of total activity follows are separate questions.</p>
+						<p><strong>Required by</strong> — Forecasting branch support from users’ judgments.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — An integration follows its largest venue despite judging a different branch truthful.</p>
 						<details>
-							<summary>Informed authorization · Verification · Lean 4</summary>
-							<p><code>def A24 (availableInTime canonical previewMatches userChecked onlyAuthorized : Prop) : Prop := availableInTime ∧ canonical ∧ previewMatches ∧ userChecked ∧ onlyAuthorized</code></p>
+							<summary>Branch coordination · Behavior · Lean 4</summary>
+							<p><code>def A09 {Branch : Type} (judgedTruthful : Branch) (supports : Branch → Prop) : Prop := supports judgedTruthful</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-deployment">Monitoring checks</a>. Mechanics: <a href="../reference/deployment-status.html">deployment discovery</a>, <a href="./contracts.html">contract interactions</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/zoltar.html#non-guarantees">branch non-guarantees</a> and <a href="../explanation/statoblast.html#forks-migration">security pool fork migration</a>.</p>
 					</li>
-					<li id="assumption-a25" value="25">
-						<h3><span class="assumption-id">A25</span> Conditions stay within the ranges evaluated at deployment</h3>
-						<p>For each immutable configuration, actual gas costs, execution times, market depth and mobilizable REP remain within the jointly evaluated operating ranges throughout the supported period. Define these ranges from independent observations and stress scenarios before launch. Separately test the configuration at their extremes. A fork threshold based on theoretical supply can remain <a href="../explanation/zoltar.html#migration-turnout">unreachable after incomplete migration</a>.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> A deployment can outlive the conditions under which its bonds, backing, oracle settings, fork thresholds or execution windows were viable.</p>
+					<li id="assumption-a14" value="14">
+						<h3 id="assumption-a08"><span class="assumption-id">A14</span> Future REP income and discount rates follow the valuation model</h3>
+						<p>For each period, specify ranges for future net fee income attributable to REP and the discount rate, in basis points. State the horizon and any terminal value. Compute discounted cash flow from these inputs. A market-cap proxy needs independent evidence relating price and supply to that valuation.</p>
+						<p><strong>Required by</strong> — Estimating REP value by discounting expected fee income.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — Fee income collapses. A valuation based on the old income stream overstates coverage.</p>
 						<details>
-							<summary>Configuration viability · Measurement · Lean 4</summary>
-							<p><code>def A25 {Conditions : Type} (actual : Nat → Conditions) (evaluated : Conditions → Prop) (start finish : Nat) : Prop := start ≤ finish ∧ ∀ t, start ≤ t → t ≤ finish → evaluated (actual t)</code></p>
+							<summary>REP valuation · Estimate · Lean 4</summary>
+							<p><code>def A14 (income incomeLow incomeHigh rateBps rateLow rateHigh : Int) : Prop := incomeLow ≤ income ∧ income ≤ incomeHigh ∧ rateLow ≤ rateBps ∧ rateBps ≤ rateHigh</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-parameters">Monitoring checks</a>. Mechanics: <a href="./contracts/securitypoolfactory.html#interactions">Statoblast security pool parameters</a>, <a href="../explanation/zoltar.html#accounting">fork economics</a>, <a href="../explanation/liquidations.html#rule">liquidation economics</a>, <a href="./open-oracle.html#parameters">oracle parameters</a>, and <a href="./open-oracle.html#intentional-economic-tradeoffs">oracle attack model</a>.</p>
-					</li>
-					<li id="assumption-a26" value="26">
-						<h3><span class="assumption-id">A26</span> Ethereum preserves the execution environment the protocol relies on</h3>
-						<p>Ethereum continues to provide correct EVM execution and atomic rollback, sufficient canonical finality, usable timestamp and <code>block.basefee</code> semantics, and the modeled gas schedule and transaction and block limits. Calculate gas for each mandatory transition under that schedule and compare it with both limits.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Deep reorganizations, invalid state execution, adversarial time behavior, or gas repricing can reverse accepted state or strand required transitions.</p>
-						<details>
-							<summary>Execution and finality · Foundation · Lean 4</summary>
-							<p><code>def A26 (evmCorrect atomicRollback finality clockAndFeesUsable gasModelMatches : Prop) : Prop := evmCorrect ∧ atomicRollback ∧ finality ∧ clockAndFeesUsable ∧ gasModelMatches</code></p>
-						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-inclusion">Monitoring checks</a>. Mechanics: <a href="./contracts.html">contract interactions</a>, <a href="./invariants.html#external-calls">atomic external effects</a> and <a href="./trading/router.html#entrypoints">router deadlines</a>, and <a href="../explanation/escalation-game.html#lifecycle-first">Escalation Game lifecycle</a>.</p>
-					</li>
-					<li id="assumption-a27" value="27">
-						<h3><span class="assumption-id">A27</span> Ethereum cryptographic primitives remain secure</h3>
-						<p>Keccak-256 remains collision- and preimage-resistant at the truncated widths used by the protocol, and CREATE2 identity remains sound. secp256k1 ECDSA signatures remain unforgeable with correct EOA signer recovery for Ethereum transactions and EIP-712 authorizations.</p>
-						<p>Accounts using <code>depositFromPermit2</code> or granting Permit2 allowances also rely on the fixed singleton, its signature checks, deadlines and nonce enforcement. Verify that implementation under <a href="#assumption-a23">A23</a>. The shared feed uses direct token approvals and names the sponsor as reporter.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Forged identities, colliding questions or universes, forged EOA transactions, or incorrect EOA recovery can violate otherwise-correct guards or authorize an unintended token transfer.</p>
-						<details>
-							<summary>Identity and authorization · Foundation · Lean 4</summary>
-							<p><code>def A27 (hashSecure create2Sound unforgeable recoveryCorrect usesPermit2 permit2Checks : Prop) : Prop := hashSecure ∧ create2Sound ∧ unforgeable ∧ recoveryCorrect ∧ (usesPermit2 → permit2Checks)</code></p>
-						</details>
-						<p class="assumption-links">Mechanics: <a href="../explanation/zoltar.html#accounting">universe identity</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/OpenOracle.sol">Permit2 deposit authorization</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/interfaces/ISignatureTransfer.sol">Permit2 signature interface</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/vendor/authorization/AuthorizationSignatures.sol">EIP-712 authorization signer recovery</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/UPSTREAM.md#permit2-dependency">pinned Permit2 implementation provenance</a>, and <a href="./operator-guardrails.html#security-pool-guardrails">deterministic address guardrails</a>.</p>
-					</li>
-					<li id="assumption-a28" value="28">
-						<h3><span class="assumption-id">A28</span> Participants retain control of account authority</h3>
-						<p>Participants protect the private keys, signing devices, session permissions, and delegated ERC-20 or ERC-1155 approvals that authorize their accounts. Account recovery and custody arrangements do not give an unintended party effective control during a security-sensitive window.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> A stolen key, compromised signer, or overbroad approval can authorize valid but unwanted transfers, deposits, bids, migrations, or configuration changes without violating a contract guard.</p>
-						<details>
-							<summary>Account control · Verification · Lean 4</summary>
-							<p><code>def A28 {Actor : Type} (canExerciseAuthority authorized : Actor → Prop) : Prop := ∀ a, canExerciseAuthority a → authorized a</code></p>
-						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-deployment">Monitoring checks</a>. Mechanics: <a href="./contracts.html">transaction authority</a>, <a href="./operator-guardrails.html#security-pool-guardrails">security pool guardrails</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/statoblast.html#fees-capacity-liquidations">security pool underwriting</a>, <a href="../explanation/liquidations.html#rule">liquidation backing</a>, and <a href="./open-oracle.html#security-guarantee">oracle exposure analysis</a>.</p>
 					</li>
 				</ol>
 			</section>

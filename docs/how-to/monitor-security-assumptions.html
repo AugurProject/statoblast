@@ -43,7 +43,7 @@
 								<td>Executor readiness — A06</td>
 								<td>
 									<ul>
-										<li>Check the configured caller’s ETH balance, gas estimate and automation settings, including third-party settlement. For a takeover, confirm receiver consent. Check the liquidator dashboard for blockers.</li>
+										<li>Check the caller’s ETH balance, gas estimate and automation settings. Track submission time separately from inclusion. For a takeover, confirm receiver consent. Check the liquidator dashboard for blockers.</li>
 										<li>For a settled report whose callback failed or was deferred, follow <a href="../reference/open-oracle.html#callback-rejection-and-recovery">settlement recovery</a>.</li>
 									</ul>
 								</td>
@@ -83,7 +83,7 @@
 										<li><a href="../reference/glossary.html#required-support">Required support</a>, which closes the game once it exceeds binding capital while one outcome strictly leads: <code>totalCostAttoRep()</code></li>
 										<li>Outcome funding: <code>getOutcomeBalancesAttoRep()</code> and <code>getBindingCapitalAttoRep()</code>, or augurScan <code>/operations/escalations</code></li>
 										<li>Count wallet REP available for deposit. Add only principal the owner can withdraw and deliver before the cutoff.</li>
-										<li>Identify the resolution source and expected publication time. Allow time to interpret it, mobilize REP and obtain inclusion.</li>
+										<li>Identify the resolution source and expected publication time. Allow time to interpret it, mobilize REP, submit the challenge and obtain inclusion.</li>
 									</ul>
 								</td>
 								<td>From question creation through local resolution and any fork window</td>
@@ -119,12 +119,12 @@
 								<td>Raise transaction fees where rational, use independent submission paths, and disclose missed-deadline or stranded-transition risk</td>
 							</tr>
 							<tr id="check-correction">
-								<td>REP/collateral price correction — A17, A19</td>
+								<td>REP/collateral price correction — A06, A16, A17, A19</td>
 								<td>
 									<ul>
 										<li>Read <code>PriceRequested</code> events from the shared feed returned by <code>SecurityPool.priceFeed(universeId)</code>, including a prepared branch with no question ledger yet, starting at feed deployment. For each report ID, read the feed’s <code>reportOutcome(reportId)</code>. For a requested ID, 1 means accepted, 2 means rejected, and 0 needs follow-up.</li>
 										<li>For each unresolved ID, check OpenOracle <code>storedGame(reportId)</code> and follow <a href="../reference/open-oracle.html#callback-rejection-and-recovery">settlement recovery</a> if already settled. <code>pendingReportId</code> identifies only the latest candidate and can be zero while older candidates remain unresolved. For the active price, check the feed epoch and expiry. Acceptance at the same eligibility timestamp need not replace the cached price.</li>
-										<li>For your corrector (the account disputing the report), check the network, universe, token approvals and position limit. Confirm execution is enabled and deduct concurrent commitments from available REP, collateral and gas funds.</li>
+										<li>For your corrector (the account disputing the report), check the network, universe, token approvals and position limit. Deduct concurrent commitments from available REP, collateral and gas funds. Confirm execution is enabled. For a needed correction, track the actual submission and canonical receipt before the deadline.</li>
 										<li>Creation-time floor: security pool <code>minimumReportCollateral</code> and the selected collateral token’s units and current ETH value</li>
 										<li>Set the maximum tolerable loss in collateral units. Compare the report with an independent executable quote for the same pair, size and direction.</li>
 										<li>For errors above that limit, compare available correction gains with oracle fees, gas for approvals, dispute and recovery, price impact and capital costs. Convert costs to the same unit. This estimate cannot establish another participant’s incentives.</li>
@@ -187,13 +187,13 @@
 								<td>Reject or warn on the selection; do not represent an admitted question as relevant or resolvable</td>
 							</tr>
 							<tr id="check-parameters">
-								<td>Immutable parameters — A25</td>
+								<td>Configuration check — A25</td>
 								<td>
 									<ul>
 										<li>Record the deployed <code>protocolConfig</code> and the joint limits evaluated for gas, execution time, depth and mobilizable REP. Include the fork haircut, start bond, backing multiplier, oracle error target, dispute windows and callback budget. Mark missing ranges unknown.</li>
 										<li>Fork and non-decision thresholds: Zoltar <code>getForkThresholdAttoRep(universeId)</code>; the non-decision threshold of a game opened now is half of it, rounded up; for a running or continued game, read the game's <code>nonDecisionThresholdAttoRep()</code></li>
 										<li>Oracle costs: shared feed <code>getRequestPriceCostAttoEth()</code> and <code>getSettlementCallbackGasLimit()</code></li>
-										<li>Compare the fork threshold with minted child <code>totalSupply()</code> and accessible balances. A 50 REP threshold with 40 REP minted requires further migration before a fork is reachable.</li>
+										<li>Compare the fork threshold with minted child <code>totalSupply()</code> and accessible balances as in the <a href="../reference/security-model.html#assumption-a25">A25 configuration check</a>.</li>
 									</ul>
 								</td>
 								<td>Before deployment and throughout operation, including changes in gas, market depth or migration turnout</td>
