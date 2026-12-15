@@ -68,7 +68,7 @@
 					<li><strong>A truthful child can cover its collateral shortfall.</strong> Check <a href="#assumption-a07">retained backing value</a>, <a href="#assumption-a12">bidder demand</a> and the <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">opening and closing sale conditions</a>. See <a href="#excluded-guarantee-eg02">EG02 on partial repair</a>.</li>
 					<li><strong>An eligible public settlement advances in time.</strong> Check <a href="#assumption-a06">an executor</a>, <a href="#assumption-a16">timely inclusion</a>.</li>
 				</ul>
-				<p>For the reads, deadlines, and stop conditions behind these decisions, see <a href="../how-to/monitor-security-assumptions.html">Monitor security assumptions</a>.</p>
+				<p>For observable inputs, deadlines and stop conditions, see <a href="../how-to/monitor-security-assumptions.html">Monitor security assumptions</a>.</p>
 			</section>
 
 			<section class="assumption-group" id="assumptions-participation">
@@ -83,7 +83,7 @@
 							<summary>Timely participation · Behavior · Lean 4</summary>
 							<p><code>def A02 {Actor : Type} (capable : Actor → Prop) (benefit cost : Actor → Int) : Prop := ∃ a, capable a ∧ cost a &lt; benefit a</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-execution">Monitoring checks</a>. Mechanics: <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">Collateral Repair Auction lifecycle</a>, <a href="./open-oracle.html#parameters">oracle gas parameters</a>, and <a href="../explanation/escalation-game.html#lifecycle-first">Escalation Game lifecycle</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">Collateral Repair Auction lifecycle</a>, <a href="./open-oracle.html#parameters">oracle gas parameters</a>, and <a href="../explanation/escalation-game.html#lifecycle-first">Escalation Game lifecycle</a>.</p>
 					</li>
 					<li id="assumption-a03" value="3">
 						<h3><span class="assumption-id">A03</span> Competitive pricing attracts independent participants</h3>
@@ -93,7 +93,7 @@
 							<summary>Competitive pricing · Behavior · Lean 4</summary>
 							<p><code>def A03 {Actor : Type} (competes : Actor → Prop) (independent : Actor → Actor → Prop) : Prop := ∃ a b, a ≠ b ∧ competes a ∧ competes b ∧ independent a b</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-execution">Monitoring checks</a>. Mechanics: <a href="../explanation/statoblast.html#participants-assets">economic roles</a>, <a href="../explanation/zoltar.html#non-guarantees">fork coordination</a>, and <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">auction participation</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/statoblast.html#participants-assets">economic roles</a>, <a href="../explanation/zoltar.html#non-guarantees">fork coordination</a>, and <a href="../explanation/collateral-repair-auctions.html#security-pool-auctions">auction participation</a>.</p>
 					</li>
 					<li id="assumption-a04" value="4">
 						<h3><span class="assumption-id">A04</span> Participants can mobilize REP to raise an alarm</h3>
@@ -127,7 +127,7 @@
 							<summary>Lineage retention · Estimate · Lean 4</summary>
 							<p><code>def A05 (lossOfAccess switchingGain : Int) : Prop := switchingGain &lt; lossOfAccess</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-forks">Monitoring checks</a>. Mechanics: <a href="../explanation/zoltar.html#non-guarantees">fork security</a>, <a href="../explanation/statoblast.html#forks-migration">fork migration</a>, and <a href="../explanation/statoblast.html#fees-capacity-liquidations">Statoblast security boundary</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/zoltar.html#non-guarantees">fork security</a>, <a href="../explanation/statoblast.html#forks-migration">fork migration</a>, and <a href="../explanation/statoblast.html#fees-capacity-liquidations">Statoblast security boundary</a>.</p>
 					</li>
 					<li id="assumption-a06" value="6">
 						<h3><span class="assumption-id">A06</span> At least one executor advances every required public transition</h3>
@@ -177,7 +177,7 @@
 							<summary>Branch coordination · Behavior · Lean 4</summary>
 							<p><code>def A09 (branchActivity totalActivity minimumBps : Nat) : Prop := 0 &lt; totalActivity ∧ branchActivity ≤ totalActivity ∧ 0 &lt; minimumBps ∧ minimumBps ≤ 10000 ∧ minimumBps * totalActivity ≤ branchActivity * 10000</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-forks">Monitoring checks</a>. Mechanics: <a href="../explanation/zoltar.html#non-guarantees">branch non-guarantees</a> and <a href="../explanation/statoblast.html#forks-migration">security pool fork migration</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/zoltar.html#non-guarantees">branch non-guarantees</a> and <a href="../explanation/statoblast.html#forks-migration">security pool fork migration</a>.</p>
 					</li>
 					<li id="assumption-a10" value="10">
 						<h3><span class="assumption-id">A10</span> Participants can access timely outcome evidence</h3>
@@ -237,7 +237,7 @@
 							<summary>Aggregate coverage · Estimate · Lean 4</summary>
 							<p><code>def A14 (interest discountedValue marketCap : Int) (usesProxy : Prop) : Prop := interest &lt; discountedValue ∧ (usesProxy → (interest &lt; marketCap ↔ interest &lt; discountedValue))</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-exposure">Monitoring checks</a>. Mechanics: <a href="../explanation/statoblast.html#fees-capacity-liquidations">security pool underwriting</a>, <a href="../explanation/liquidations.html#rule">liquidation backing</a>, and <a href="./open-oracle.html#security-guarantee">oracle exposure analysis</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/statoblast.html#fees-capacity-liquidations">security pool underwriting</a>, <a href="../explanation/liquidations.html#rule">liquidation backing</a>, and <a href="./open-oracle.html#security-guarantee">oracle exposure analysis</a>.</p>
 					</li>
 					<li id="assumption-a29" value="29">
 						<h3><span class="assumption-id">A29</span> Corruption costs exceed coalition gains</h3>
@@ -247,17 +247,17 @@
 							<summary>Coalition deterrence · Estimate · Lean 4</summary>
 							<p><code>def A29 (protocolGain externalGain outsidePayments otherBenefits costBorne : Int) : Prop := protocolGain + externalGain + outsidePayments + otherBenefits &lt; costBorne</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-deterrence">Monitoring checks</a>. See <a href="#assumption-a14">aggregate coverage</a>.</p>
+						<p class="assumption-links">See <a href="#assumption-a14">aggregate coverage</a>.</p>
 					</li>
 					<li id="assumption-a30" value="30">
 						<h3><span class="assumption-id">A30</span> Decision-makers retain economic exposure</h3>
 						<p>For each participant whose choice can change the outcome, set a positive minimum loss required by the incentive argument before assessing the position. The loss the participant would personally bear from a false outcome meets that minimum after borrowing, hedging, delegation and compensation. Use the same allocation of losses in A29.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Someone can direct substantial REP while shifting most losses to lenders, clients or counterparties.</p>
+						<p class="assumption-failure"><strong>Failure boundary:</strong> Someone can direct substantial REP while shifting most losses to lenders, clients or counterparties. Onchain balances alone cannot establish personal losses.</p>
 						<details>
 							<summary>Personal exposure · Estimate · Lean 4</summary>
 							<p><code>def A30 (personalLoss requiredLoss : Int) : Prop := 0 &lt; requiredLoss ∧ requiredLoss ≤ personalLoss</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-deterrence">Monitoring checks</a>. See <a href="#assumption-a29">coalition incentives</a>.</p>
+						<p class="assumption-links">See <a href="#assumption-a29">coalition incentives</a>.</p>
 					</li>
 					<li id="assumption-a15" value="15">
 						<h3><span class="assumption-id">A15</span> The selected question matches intent and has a resolution rule</h3>
@@ -307,7 +307,7 @@
 							<summary>Independent correction · Behavior · Lean 4</summary>
 							<p><code>def A18 {Actor : Type} (capable independent : Actor → Prop) (correct waitPayoff : Actor → Int) : Prop := ∃ a, capable a ∧ independent a ∧ waitPayoff a &lt; correct a</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-correction">Monitoring checks</a>. Mechanics: <a href="./open-oracle.html#settlement-validation-scope">settlement validation scope</a>, <a href="./open-oracle.html#intentional-economic-tradeoffs">economic tradeoffs</a>, and <a href="./invariants.html#oracle">oracle invariants</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="./open-oracle.html#settlement-validation-scope">settlement validation scope</a>, <a href="./open-oracle.html#intentional-economic-tradeoffs">economic tradeoffs</a>, and <a href="./invariants.html#oracle">oracle invariants</a>.</p>
 					</li>
 					<li id="assumption-a19" value="19">
 						<h3><span class="assumption-id">A19</span> Material report errors have an independent reference price</h3>
@@ -337,13 +337,14 @@
 				<p class="assumption-group-intro">These assumptions define the technical foundation below the protocol’s onchain guards.</p>
 				<ol class="assumption-grid">
 					<li id="assumption-a21" value="21">
-						<h3><span class="assumption-id">A21</span> REP and selected collateral obey the required accounting model</h3>
-						<p>Genesis REP has accurate theoretical supply within the <a href="./contracts/zoltar.html">pre-fork gross supply bounds</a>, exact 18-decimal transfers and an inaccessible burn address. Child REP uses the reviewed <code>ReputationToken</code>. WETH holders can redeem at parity.</p>
-						<p>Pool creation checks collateral precision (6–18 decimals) and excludes canonical REP. Supported tokens must deliver exact raw units, including to the burn address, without hooks or callbacks. They must support the required return values and allowance changes, including nonzero updates. Fees, rebases, unauthorized minting, pauses and blacklisting can violate these conditions.</p>
-						<p class="assumption-failure"><strong>Failure boundary:</strong> Balances or backing may be overstated. Refused burns can leave queued burns pending or block auction finalization and branch activation.</p>
+						<h3><span class="assumption-id">A21</span> REP and collateral tokens preserve accounting semantics</h3>
+						<p>Genesis REP has accurate theoretical supply within the <a href="./contracts/zoltar.html">pre-fork gross supply bounds</a>, exact 18-decimal transfers and an inaccessible burn address. Child REP uses the reviewed <code>ReputationToken</code>.</p>
+						<p>A pool can use any compatible ERC-20 collateral. Pool creation checks for token code and readable precision (6–18 decimals) and excludes canonical REP. Tokens must preserve balances and deliver exact raw units, including to the burn address, without hooks or callbacks. They must support the required return values and allowance changes, including nonzero updates. Transfer fees, rebases, unauthorized minting, pauses and blacklisting can violate these conditions.</p>
+						<p>Only paths that wrap or unwrap the native asset require one-for-one conversion between the native asset and its wrapper.</p>
+						<p class="assumption-failure"><strong>Failure boundary:</strong> Balances or backing may be overstated. Refused burns can leave queued burns pending or block auction finalization and branch activation. A failed conversion can prevent native payouts.</p>
 						<details>
 							<summary>Asset accounting · Verification · Lean 4</summary>
-							<p><code>def A21 (repSound exactUnits noHooks allowancesWork burnWorks supplySound : Prop) (decimals : Nat) (usesWeth redeemableAtParity : Prop) : Prop := repSound ∧ 6 ≤ decimals ∧ decimals ≤ 18 ∧ exactUnits ∧ noHooks ∧ allowancesWork ∧ burnWorks ∧ supplySound ∧ (usesWeth → redeemableAtParity)</code></p>
+							<p><code>def A21 (repSound exactUnits noHooks allowancesWork burnWorks supplySound : Prop) (decimals : Nat) (usesNativeWrapper convertsAtParity : Prop) : Prop := repSound ∧ 6 ≤ decimals ∧ decimals ≤ 18 ∧ exactUnits ∧ noHooks ∧ allowancesWork ∧ burnWorks ∧ supplySound ∧ (usesNativeWrapper → convertsAtParity)</code></p>
 						</details>
 						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-assets">Monitoring checks</a>. Mechanics: <a href="./invariants.html#lifecycle">bounded lifecycle work</a> and <a href="./open-oracle.html#openoracle-role">oracle token pair</a>.</p>
 					</li>
@@ -406,7 +407,7 @@
 							<summary>Identity and authorization · Foundation · Lean 4</summary>
 							<p><code>def A27 (hashSecure create2Sound unforgeable recoveryCorrect usesPermit2 permit2Checks : Prop) : Prop := hashSecure ∧ create2Sound ∧ unforgeable ∧ recoveryCorrect ∧ (usesPermit2 → permit2Checks)</code></p>
 						</details>
-						<p class="assumption-links"><a href="../how-to/monitor-security-assumptions.html#check-deployment">Monitoring checks</a>. Mechanics: <a href="../explanation/zoltar.html#accounting">universe identity</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/OpenOracle.sol">Permit2 deposit authorization</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/interfaces/ISignatureTransfer.sol">Permit2 signature interface</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/vendor/authorization/AuthorizationSignatures.sol">EIP-712 authorization signer recovery</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/UPSTREAM.md#permit2-dependency">pinned Permit2 implementation provenance</a>, and <a href="./operator-guardrails.html#security-pool-guardrails">deterministic address guardrails</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/zoltar.html#accounting">universe identity</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/OpenOracle.sol">Permit2 deposit authorization</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/interfaces/ISignatureTransfer.sol">Permit2 signature interface</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/vendor/authorization/AuthorizationSignatures.sol">EIP-712 authorization signer recovery</a>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/openOracle/UPSTREAM.md#permit2-dependency">pinned Permit2 implementation provenance</a>, and <a href="./operator-guardrails.html#security-pool-guardrails">deterministic address guardrails</a>.</p>
 					</li>
 					<li id="assumption-a28" value="28">
 						<h3><span class="assumption-id">A28</span> Participants retain control of account authority</h3>
