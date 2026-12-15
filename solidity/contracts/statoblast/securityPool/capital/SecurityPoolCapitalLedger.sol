@@ -104,6 +104,19 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		healthy = isPriceValid() ? commitmentIndex.eligibleCommitment(conservativePrice) : 0;
 	}
 
+	/// @notice Unused active commitment at the last accepted conservative price.
+	/// @dev Read the live index so purchases, redemptions and queued reductions
+	/// change capacity between price observations without a second cached balance.
+	function remainingActiveCapacity() external view returns (uint256) {
+		if (importing || !isPriceValid() || zoltar().getForkTime(universeId()) != 0) return 0;
+		return _remainingActiveCapacity();
+	}
+
+	function _remainingActiveCapacity() private view returns (uint256) {
+		uint256 active = commitmentIndex.eligibleActiveCommitment(conservativePrice);
+		return active > demandAttoEth ? active - demandAttoEth : 0;
+	}
+
 	function requiredRep(uint256 commitment, uint256 health) public view returns (uint256) {
 		return commitmentIndex.requiredRep(commitment, conservativePrice, securityMultiplierBps(), health);
 	}
@@ -277,7 +290,7 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		_requireOpen();
 		if (demand > demandAttoEth) {
 			_requireFresh();
-			require(demand <= commitmentIndex.eligibleActiveCommitment(conservativePrice), 'Healthy commitment insufficient');
+			require(demand - demandAttoEth <= _remainingActiveCapacity(), 'Healthy commitment insufficient');
 		}
 		demandAttoEth = demand;
 	}

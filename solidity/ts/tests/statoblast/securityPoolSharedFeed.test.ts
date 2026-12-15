@@ -257,7 +257,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect((await loadOpenOracleEventState(owner, reportId)).latest.game.currentAmount1).toBe(minimum)
 	})
 
-	test('#1996 pending reports constrain purchases across questions until resolved', async () => {
+	test('only accepted prices change purchase capacity across questions', async () => {
 		await fixture.prepare(300n * unit, 100n * unit)
 		const owner = fixture.owner()
 		const coordinator = await feed()
@@ -267,75 +267,37 @@ describe('Statoblast: central capital shared price feed', () => {
 		const bounty = await getRequestPriceCostAttoEth(owner, coordinator)
 		await requestPriceWithValue(owner, coordinator, bounty, 3n * unit, 10n * unit)
 		const adverse = await getPendingReportId(owner, coordinator)
-		await fixture.base.mockWindow.advanceTime(2n)
+		expect(await capacity()).toBe(100n * unit)
+		await fixture.mint(unit, fixture.secondQuestionId)
+		expect(await capacity()).toBe(99n * unit)
 		await requestPriceWithValue(owner, coordinator, bounty, unit, 10n * unit)
 		const normal = await getPendingReportId(owner, coordinator)
-		expect(await capacity()).toBe(0n)
-		await expect(fixture.mint(unit, fixture.secondQuestionId)).rejects.toThrow('Purchase exceeds healthy capacity')
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, adverse)
+		expect(await capacity()).toBe(0n)
+		await expect(fixture.mint(unit)).rejects.toThrow('Purchase exceeds healthy capacity')
 		await openOracleSettle(owner, normal)
-		expect(await capacity()).toBe(100n * unit)
+		expect(await capacity()).toBeGreaterThanOrEqual(99n * unit)
+		expect(await capacity()).toBeLessThan(100n * unit)
 	})
 
-	test('#1996 33 matching pending reports preserve purchases and a later adverse report still constrains them', async () => {
+	test('more than 64 pending reports leave purchase capacity and its gas cost unchanged', async () => {
 		await fixture.prepare()
 		const owner = fixture.owner()
 		const target = { abi: feedArtifact.abi, address: await feed() }
-		const bounty = await getRequestPriceCostAttoEth(owner, target.address)
-		const price = () => owner.readContract({ ...target, functionName: 'mintPrice' })
-		const before = await price()
-		expect(before).toBeGreaterThan(unit)
-		await requestPriceWithValue(owner, target.address, bounty, unit, 10n * unit)
-		const first = await getPendingReportId(owner, target.address)
-		await fundCoordinatorInitialReport(owner, target.address, unit, 320n * unit)
-		const submit = () => writeContractAndWait(owner, () => owner.writeContract({ ...target, functionName: 'requestSecurityPoolPrice', args: [unit, 10n * unit, bounty], value: bounty }))
-		for (let i = 1; i < 32; i++) await submit()
-		expect(await price()).toBe(before)
-		await submit()
-		expect(await price()).toBe(before)
-		await fixture.mint(unit)
-		await requestPriceWithValue(owner, target.address, bounty, 3n * unit, 10n * unit)
-		expect(await price()).toBeGreaterThan(before)
-		await fixture.base.mockWindow.advanceTime(481n)
-		await openOracleSettle(owner, first)
-		expect(await price()).toBeGreaterThan(before)
-	})
-
-	test('#1996 a full feed bounds purchase gas and reuses a settled slot without losing adverse evidence', async () => {
-		await fixture.prepare()
-		const owner = fixture.owner()
-		const target = { abi: feedArtifact.abi, address: await feed() }
+		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const quote = { abi: settlementArtifact.abi, address: settlement, functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] } as const
+		const before = await owner.estimateContractGas(quote)
 		const bounty = await getRequestPriceCostAttoEth(owner, target.address)
 		const funding = 10n * unit
 		await fundCoordinatorInitialReport(owner, target.address, unit, 65n * funding)
-		const request = { ...target, functionName: 'requestSecurityPoolPrice', args: [unit, funding, bounty], value: bounty } as const
-		const submit = () => writeContractAndWait(owner, () => owner.writeContract(request))
-		await submit()
-		const first = await getPendingReportId(owner, target.address)
-		for (let i = 1; i < 64; i++) await submit()
-		const last = await getPendingReportId(owner, target.address)
-		const purchase = await fixture.mint(unit)
-		const gas = (await owner.getTransactionReceipt({ hash: purchase })).gasUsed
-		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ fullFeedPurchaseGas: gas })
-		expect(gas).toBeLessThan(4_000_000n)
-		await expect(owner.simulateContract(request)).rejects.toThrow('Too many pending reports')
-		expect(await getPendingReportId(owner, target.address)).toBe(last)
-		await fixture.base.mockWindow.advanceTime(481n)
-		await openOracleSettle(owner, first)
-		const price = () => owner.readContract({ ...target, functionName: 'mintPrice' })
-		const before = await price()
-		await requestPriceWithValue(owner, target.address, bounty, 3n * unit, funding)
-		expect(await price()).toBeGreaterThan(before)
-		// The first settlement moved the last candidate. Deferral retains its slot until recovery.
-		const [, ceiling] = await owner.readContract({ ...target, functionName: 'reportCandidates', args: [last] })
-		await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [toHex(ceiling + 1n)] })
-		await openOracleSettleWithGasPrice(owner, last, ceiling + 1n)
-		expect(await owner.readContract({ ...target, functionName: 'reportOutcome', args: [last] })).toBe(0n)
-		await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: ['0x0'] })
-		await writeContractAndWait(owner, () => owner.writeContract({ ...target, functionName: 'recoverReport', args: [last], gasPrice: ceiling }))
-		await requestPriceWithValue(owner, target.address, bounty, unit, funding)
-		expect(await price()).toBeGreaterThan(before)
+		for (let i = 0; i < 65; i++) {
+			await writeContractAndWait(owner, () => owner.writeContract({ ...target, functionName: 'requestSecurityPoolPrice', args: [unit, funding, bounty], value: bounty }))
+		}
+		expect(await owner.estimateContractGas(quote)).toBe(before)
+		expect(await owner.readContract(quote)).toBe(200n * unit)
+		await fixture.mint(unit)
+		expect(await owner.readContract(quote)).toBe(199n * unit)
 	})
 
 	test('an accurate small report cannot veto an independently funded growth report', async () => {

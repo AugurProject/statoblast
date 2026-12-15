@@ -60,7 +60,7 @@
 							</tr>
 							<tr>
 								<td><code>SecurityPoolSettlementPolicy</code></td>
-								<td>The settlement implementation creates one read-only policy shared by its clones. It calculates purchase fees, available mint capacity and holding-fee streams.</td>
+								<td>The settlement implementation creates one read-only policy shared by its clones. It calculates purchase fees and holding-fee streams. For minting, it checks branch readiness and cash funding and uses the capital ledger’s <code>remainingActiveCapacity()</code>. The ledger subtracts current demand from active commitments backed at the accepted conservative price. Pending reports do not affect capacity. An expired price leaves no capacity for new purchases.</td>
 								<td>Anyone can query the policy. For writes, settlement supplies its own pool and book and uses the resulting calculation. The policy holds no assets.</td>
 							</tr>
 							<tr>
