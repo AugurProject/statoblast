@@ -11,7 +11,7 @@ It also contains the OpenOracle price feed integration, the Statoblast Trading e
 
 - [Protocol documentation](https://augurproject.github.io/statoblast/docs/documentation.html): start with the [system overview](https://augurproject.github.io/statoblast/docs/explanation/system-overview.html), then follow the tutorials, how-to guides, explanations, and contract reference. Trading is documented there too.
 - [Protocol glossary](https://augurproject.github.io/statoblast/docs/reference/glossary.html): the canonical definitions of REP, universe, question ledger, fork, and the other protocol terms.
-- [Further reading](https://augurproject.github.io/statoblast/docs/reference/further-reading.html): bot operator guides, the augurScan explorer, the security regression suite, and the design-research repository.
+- [Further reading](https://augurproject.github.io/statoblast/docs/reference/further-reading.html): bot operator guides, the augurScan explorer, node setup guides, and protocol design research.
 - This README covers developer setup, local development, and repository commands.
 
 ## Repository layout
@@ -146,7 +146,7 @@ Root scripts are grouped by prefix:
 - `validate`: comprehensive local validation with browser smoke. `test:all` is an alias. CI additionally runs mutation smoke, the browser workflow tier, dependency auditing and augurScan PostgreSQL integration.
 - `projects:*`: run one task (`setup`, `test`, `check`, `typecheck`, `workers`) across the projects registered in `tooling/repo/projects.ts`.
 - `ci:*`: entry points used by GitHub Actions jobs.
-- `trading:*`: Trading-only shortcuts used by the [Trading development guide](https://augurproject.github.io/statoblast/docs/how-to/trading-set-up-development.html).
+- `trading:*`: Trading-only shortcuts used by the [Trading development instructions](#trading-development).
 
 A `:current` suffix runs the same work as the unsuffixed script against the workspace as it is: it skips the preparation step, which is usually regenerating contract artifacts or shared builds (`compile-contracts:current`, `check:contract-safety:current`, `check:mainnet-deployment:current`, `docs:check:current`, `ui:build:prod:current`). `check:repository:current` instead skips the source-size check that CI runs in a separate job, and `ci:*:current` and `tsc:solidity:current` are the names CI calls after it has restored the generated artifacts. Use `:current` only after `bun run setup` or `bun run generate` has run in the same checkout.
 
@@ -169,7 +169,7 @@ Both sides use this checkout’s pinned compiler profiles in memory. The report 
 
 ### Economic invariant gate
 
-Run `bun run test:launch-invariants` for the six properties below. The [executable inventory](./tooling/testing/launch-invariants.mts) maps each property to its test files. The [protocol catalog](./docs/reference/invariants.html) and [Trading catalog](./docs/reference/trading/invariants.html) explain the underlying rules.
+Run `bun run test:launch-invariants` for the six properties below. The [executable inventory](./tooling/testing/launch-invariants.mts) maps each property to its test files. The [protocol catalog](https://augurproject.github.io/statoblast/docs/reference/invariants.html) and [Trading catalog](https://augurproject.github.io/statoblast/docs/reference/trading/invariants.html) explain the underlying rules.
 
 - **REP migration** checks each child’s issuance against migrated balances and its theoretical supply cap across successive forks.
 - **Security pools** reconcile wallet cash, complete sets, collateral custody and available capacity across questions, actors and fee checkpoints.
@@ -199,6 +199,19 @@ GAS_COST_ANVIL_RPC=http://127.0.0.1:8545 bun run gas-costs
 ```
 
 Use `GAS_COST_ANVIL_RPC=http://host.docker.internal:8545 bun run gas-costs` when the command runs from a container that reaches the host through Docker routing.
+
+### Trading development
+
+After setup, run `bun run trading:compile`, `bun run trading:test` and `bun run trading:ui:build` from the repository root. Start `bun run app:serve:trading` and open [the funded simulator](http://localhost:4163/?simulate=1&genesis=yes). For an external node, see [Deploy the Trading contracts](https://augurproject.github.io/statoblast/docs/how-to/trading-deploy-contracts.html#use-local-anvil).
+
+To serve the UI in Docker after setup, run these commands from `ui/trading` or use `start.bat` on Windows.
+
+```sh
+docker network inspect zoltar >/dev/null 2>&1 || docker network create zoltar
+docker compose up --build --force-recreate
+```
+
+Open [Markets](http://localhost:4163/#/market). After changing a documented screen, recapture it with `bun run docs:screenshots -- --app trading`.
 
 ## Publishing the UIs to a local IPFS node
 

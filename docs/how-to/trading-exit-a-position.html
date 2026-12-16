@@ -13,7 +13,7 @@
 			<header>
 				<p class="kicker">How-to guide</p>
 				<h1>Exit an insured position</h1>
-				<p>Use this guide to turn Yes or No shares back into ETH while the market's <a href="../reference/glossary.html#trading-pool">trading pool</a> is open. The exit spends one <a href="../reference/glossary.html#invalid">Invalid</a> share for each complete set it redeems, so your Invalid balance limits it.</p>
+				<p>Use this guide to sell Yes or No shares for collateral while the market's <a href="../reference/glossary.html#trading-pool">trading pool</a> is open. The exit spends one <a href="../reference/glossary.html#invalid">Invalid</a> share for each complete set it redeems, so your Invalid balance limits it.</p>
 			</header>
 			<p>Connect your wallet and find the market in <strong>Portfolio</strong>. Switch universes if the holding is in another branch.</p>
 			<section id="in-the-ui">
@@ -27,15 +27,15 @@
 					<a class="screenshot-link" href="../assets/screenshots/trading/sell-ticket.png"><img width="480" height="1114" src="../assets/screenshots/trading/sell-ticket.png" alt="The Trade tab with Sell and Yes selected, 0.001 Yes in Shares to sell, the hint that up to 0.0054 Yes can be sold now, 25%, 50%, and Max shortcuts, and the estimate with Invalid used, above an enabled Sell Yes button." loading="lazy" /></a>
 					<figcaption id="fig-trading-exit-caption"><span class="figure-label">An insured Yes exit.</span> The hint under the amount is the limit set by your Invalid, your Yes, and the trading pool's liquidity.</figcaption>
 				</figure>
-				<p>If Invalid is the binding limit and you enter more than it covers, the ticket shows <strong>Not enough Invalid shares to insure this sale.</strong> and offers <strong>Sell … instead</strong> with the largest amount. The shares you do not sell stay in your wallet. Acquiring more Invalid helps only when Invalid is the binding limit; <a href="../explanation/trading/early-exit-limit.html">Why early ETH exits are limited</a> works through the bounds.</p>
-				<p>When the sale confirms, the Invalid balance under <strong>Your position</strong> has dropped by <strong>Invalid used</strong> and the ETH is in your wallet.</p>
+				<p>If Invalid is the binding limit and you enter more than it covers, the ticket shows <strong>Not enough Invalid shares to insure this sale.</strong> and offers <strong>Sell … instead</strong> with the largest amount. The shares you do not sell stay in your wallet. Acquiring more Invalid helps only when Invalid is the binding limit; <a href="../explanation/trading/early-exit-limit.html">Why early exits are limited</a> works through the bounds.</p>
+				<p>When the sale confirms, the Invalid balance under <strong>Your position</strong> has dropped by <strong>Invalid used</strong> and your wallet has received ETH for a WETH market or the collateral token for any other market.</p>
 			</section>
 			<section id="through-the-sdk">
 				<h2>Exit through the SDK</h2>
 				<ol>
 					<li>Call <code>maximumInsuredExit</code> from the <a href="../reference/trading/sdk.html#positions">SDK</a> with your balances, the reserves, and the trading fee. It returns the maximum number of complete sets <code>q</code> you can redeem.</li>
 					<li>
-						Choose <code>maxLongSharesIn</code>, <code>minEthOut</code>, <code>payoutRecipient</code>, <code>refundRecipient</code>, and <code>deadline</code> explicitly, and encode the request with <a href="../reference/trading/sdk.html#receive-request"><code>encodeReceiveRequest</code></a
+						Express <code>minEthOut</code> in raw collateral units, even for tokens such as USDC. Choose <code>maxLongSharesIn</code>, <code>minEthOut</code>, <code>payoutRecipient</code>, <code>refundRecipient</code>, and <code>deadline</code> explicitly, and encode the request with <a href="../reference/trading/sdk.html#receive-request"><code>encodeReceiveRequest</code></a
 						>.
 					</li>
 					<li>Send a ShareToken <code>safeBatchTransferFrom</code> to the router carrying <code>q</code> Invalid and <code>maxLongSharesIn</code> long shares with the encoded request. Simulate it, simulate again immediately before submission, and submit only if the result still satisfies <code>maxLongSharesIn</code> and <code>minEthOut</code>.</li>

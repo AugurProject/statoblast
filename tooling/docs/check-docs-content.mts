@@ -208,7 +208,7 @@ for (const path of visibleFormulaSourcePaths) {
 const developerLaunchInstructions = [
 	{ path: 'README.md', app: 'zoltar', port: 4153 },
 	{ path: 'testnetwork/README.md', app: 'zoltar', port: 4153 },
-	{ path: 'docs/how-to/trading-set-up-development.html', app: 'trading', port: 4163 },
+	{ path: 'README.md', app: 'trading', port: 4163 },
 ]
 for (const { path, app, port } of developerLaunchInstructions) {
 	const source = await Bun.file(path).text()

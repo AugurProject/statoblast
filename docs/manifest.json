@@ -193,7 +193,7 @@
 			"summary": "Complete sets, directional liquidity, conditional prices, and market isolation.",
 			"section": "explanation",
 			"topic": "Trading",
-			"keywords": ["Trading", "AMM", "liquidity", "prices"]
+			"keywords": ["Trading", "AMM", "liquidity", "conditional pricing", "Invalid insurance", "two-way market", "constant product"]
 		},
 		{
 			"path": "explanation/escalation-game.html",
@@ -230,7 +230,7 @@
 		{
 			"path": "explanation/open-oracle.html",
 			"title": "Why Statoblast uses OpenOracle",
-			"summary": "Why a contestable REP/ETH price guards solvency-sensitive operations, and where it stops.",
+			"summary": "Why a contestable REP/collateral price guards solvency-sensitive operations, and where it stops.",
 			"section": "explanation",
 			"topic": "Protocol",
 			"keywords": ["OpenOracle", "price", "coordinator", "callback"]
@@ -238,7 +238,7 @@
 		{
 			"path": "reference/further-reading.html",
 			"title": "Further reading",
-			"summary": "Operator, indexer, test, and research material that lives beside the code.",
+			"summary": "Operator, indexer, and research material that lives beside the code.",
 			"section": "reference",
 			"topic": "Ecosystem",
 			"keywords": ["bots", "liquidator", "arbitrager", "augurScan", "research", "README"]
@@ -284,14 +284,6 @@
 			"keywords": ["Trading", "buy", "sell", "enterPosition", "slippage"]
 		},
 		{
-			"path": "how-to/trading-set-up-development.html",
-			"title": "Set up Trading development",
-			"summary": "Compile, test, build, and serve the Trading subsystem locally.",
-			"section": "how-to",
-			"topic": "Trading",
-			"keywords": ["Trading", "development", "commands", "Docker"]
-		},
-		{
 			"path": "how-to/trading-configure-ui.html",
 			"title": "Configure the Trading UI",
 			"summary": "Live and simulation modes; network and RPC selection.",
@@ -318,7 +310,7 @@
 		{
 			"path": "how-to/trading-exit-a-position.html",
 			"title": "Exit an insured position",
-			"summary": "Sell shares for ETH in the UI or find the largest insured exit with the SDK.",
+			"summary": "Sell shares for collateral in the UI or find the largest insured exit with the SDK.",
 			"section": "how-to",
 			"topic": "Trading",
 			"keywords": ["Trading", "exit", "sell", "maximumInsuredExit", "Invalid"]
@@ -348,30 +340,6 @@
 			"keywords": ["Trading", "fork", "migrate", "ShareToken"]
 		},
 		{
-			"path": "explanation/trading/two-way-market.html",
-			"title": "The two-way market",
-			"summary": "One ETH entry as a complete set, a swap, and Invalid insurance.",
-			"section": "explanation",
-			"topic": "Trading",
-			"keywords": ["Trading", "constant product", "complete set", "Yes", "No"]
-		},
-		{
-			"path": "explanation/trading/invalid-insurance.html",
-			"title": "Invalid insurance",
-			"summary": "Why Invalid is held rather than traded and what it pays.",
-			"section": "explanation",
-			"topic": "Trading",
-			"keywords": ["Trading", "Invalid", "insurance"]
-		},
-		{
-			"path": "explanation/trading/pricing.html",
-			"title": "Conditional pricing",
-			"summary": "What Conditional Yes and No mean and why the spot price is not an oracle.",
-			"section": "explanation",
-			"topic": "Trading",
-			"keywords": ["Trading", "price", "conditional", "oracle"]
-		},
-		{
 			"path": "explanation/trading/liquidity-provider-position.html",
 			"title": "The liquidity-provider position",
 			"summary": "How LP supply is scaled and what an LP token claims.",
@@ -381,7 +349,7 @@
 		},
 		{
 			"path": "explanation/trading/early-exit-limit.html",
-			"title": "Why early ETH exits are limited",
+			"title": "Why early exits are limited",
 			"summary": "The three bounds on redeeming complete sets from a directional wallet.",
 			"section": "explanation",
 			"topic": "Trading",
@@ -402,14 +370,6 @@
 			"section": "reference",
 			"topic": "Trading",
 			"keywords": ["Trading", "security", "permit", "reentrancy", "reporting"]
-		},
-		{
-			"path": "explanation/trading/architecture-decisions.html",
-			"title": "Trading architecture decisions and limitations",
-			"summary": "The seven design decisions and the features the MVP leaves out.",
-			"section": "explanation",
-			"topic": "Trading",
-			"keywords": ["Trading", "design", "limitations", "non-goals"]
 		},
 		{
 			"path": "reference/trading/contracts.html",
