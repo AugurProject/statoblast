@@ -1,11 +1,13 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { encodeDeployData, type Address } from '@zoltar/core-shared/evm/ethereum'
+import { join } from 'node:path'
+import { encodeDeployData, toHex, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
 	test_statoblast_CapitalRepairAuctionHarness_RepairAuctionLotSizingHarness as harnessArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
 } from '../../types/contractArtifact'
+import { getContractOutput, loadContractsJson, normalizeStorageLayout } from '../contractArtifactHelpers'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
@@ -33,7 +35,15 @@ describe('Statoblast: full-deficit auction lot sizing', () => {
 		implementation = implementationReceipt.contractAddress
 		await node.setBaselineSnapshot()
 	})
-	const open = async (shortfall: bigint, minimum = 1n, inventory = 11_000_000n * 10n ** 18n) => {
+	const unit = 10n ** 18n
+	const setPrice = async (price: bigint) => {
+		const layout = normalizeStorageLayout(getContractOutput(loadContractsJson(join(import.meta.dir, '..')), 'contracts/test/statoblast/CapitalRepairAuctionHarness.sol', 'RepairAuctionLotSizingHarness'))
+		const field = layout.find(entry => entry.label === 'conservativePrice')
+		if (field === undefined || field.offset !== 0) throw new Error('Missing whole-word price slot')
+		await node.getAnvilWindowEthereum().request({ method: 'anvil_setStorageAt', params: [root, toHex(BigInt(field.slot), { size: 32 }), toHex(price, { size: 32 })] })
+	}
+	const open = async (shortfall: bigint, minimum = 1n, inventory = 11_000_000n * 10n ** 18n, price = unit) => {
+		await setPrice(price)
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: root, functionName: 'setMinimum', args: [minimum] }))
 		const deadline = (await client.getBlock()).timestamp + 3n * 86_400n
 		// The harness clones the shared implementation and initializes it, as the fork coordinator does.
@@ -45,10 +55,9 @@ describe('Statoblast: full-deficit auction lot sizing', () => {
 		const lots = await client.readContract({ ...target, functionName: 'targetLots' })
 		const lot = await client.readContract({ ...target, functionName: 'lotAttoEth' })
 		const rounded = await client.readContract({ ...target, functionName: 'minimumCollateralAttoRepPerLot' })
-		const required = await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'requiredRep', args: [lot, 10n ** 18n, 10_500n, 10_000n] })
-		return { lots, lot, rounded, required, gas: (await client.waitForTransactionReceipt({ hash: transaction })).gasUsed }
+		const required = await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'requiredRep', args: [lot, price, 10_500n, 10_000n] })
+		return { lots, lot, rounded, required, withinOnePercent: rounded * unit * 10_000n * 100n < lot * price * 10_500n * 101n, gas: (await client.waitForTransactionReceipt({ hash: transaction })).gasUsed }
 	}
-	const unit = 10n ** 18n
 	const expectCoveringLots = (result: { lots: bigint; lot: bigint }, shortfall: bigint) => {
 		expect(result.lots * result.lot).toBeGreaterThanOrEqual(shortfall)
 		expect((result.lots - 1n) * result.lot).toBeLessThan(shortfall)
@@ -79,6 +88,19 @@ describe('Statoblast: full-deficit auction lot sizing', () => {
 		expect(result.lots).toBeGreaterThan(1n)
 		expectCoveringLots(result, 1_000_000n)
 		expect((result.rounded - result.required) * 100n).toBeLessThan(result.required)
+		expect(result.withinOnePercent).toBe(true)
+	})
+	test('#2029 rounding up to whole REP units counts toward the one percent limit', async () => {
+		// At 0.001 REP per token a 19,001-unit lot needs 19.95105 REP units. Rounding
+		// to 21 units meets the grid exactly, but already adds more than 5%.
+		const pair = await open(38_002n, 19_001n, undefined, unit / 1_000n)
+		expect([pair.lots, pair.lot]).toEqual([1n, 38_002n])
+		for (const shortfall of [1_000_000n, 19_001n * 64n, 123_456_789n]) {
+			const result = await open(shortfall, 1n, undefined, unit / 1_000n)
+			expectCoveringLots(result, shortfall)
+			expect(result.lots === 1n || result.withinOnePercent).toBe(true)
+		}
+		expect((await open(123_456_789n, 1n, undefined, unit / 1_000n)).lots).toBeGreaterThan(1n)
 	})
 	test('#1339 one full-deficit lot remains possible when indivisible REP exceeds the rounding target', async () => {
 		const result = await open(1n)

@@ -78,7 +78,24 @@ describe("audit: a carried game's resumed curve keeps game, collateral ledger an
 		const gameEnd = await readGame(game, 'getEscalationGameEndDate')
 		const native = async (value: bigint | number) => (BigInt(value) === 0n ? 0n : owner.readContract({ ...(await forkCoordinatorOf(owner, securityPool().address)), functionName: 'nativeTimeForSecurityPoolTime', args: [universe, Number(value)] }))
 		const liveAt = (timestamp: number) => owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'hasLiveForkRecoveryRight', args: [collateralStateId, fixture.base.questionId, timestamp] })
-		return { liveAt, deadline: Number(question.finalAfter), gameEnd, collateralStateEnd: BigInt(await native(question.finalAfter)), reporterEnd: BigInt(await native(reporter.finalAfter)), frozen, reporterFinal, supply: question.outcomeSupplyAttoShares }
+		const [, activeUnits, , clock] = await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralStateId] })
+		const [reserveCash, reserveUnits] = await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'frozenStates', args: [frozen] })
+		const repairDeficit = await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'repairDeficit', args: [collateralStateId] })
+		return {
+			liveAt,
+			clock: Number(clock),
+			activeUnits,
+			reserveCash,
+			reserveUnits,
+			repairDeficit,
+			deadline: Number(question.finalAfter),
+			gameEnd,
+			collateralStateEnd: BigInt(await native(question.finalAfter)),
+			reporterEnd: BigInt(await native(reporter.finalAfter)),
+			frozen,
+			reporterFinal,
+			supply: question.outcomeSupplyAttoShares,
+		}
 	}
 
 	test('a last-second flip extends every schedule and the honest side can reply', async () => {
@@ -119,6 +136,9 @@ describe("audit: a carried game's resumed curve keeps game, collateral ledger an
 		expect(afterReply.reporterEnd).toBe(afterReply.gameEnd)
 		expect(afterReply.frozen).toBe(0n)
 		expect(afterReply.reporterFinal).toBe(false)
+		// A fork up to and including the deadline keeps the claim recoverable. One second later it is final.
+		expect(await afterReply.liveAt(afterReply.deadline)).toBe(true)
+		expect(await afterReply.liveAt(afterReply.deadline + 1)).toBe(false)
 		await fixture.base.mockWindow.setTime(afterReply.gameEnd + 1n)
 		expect(await readGame(child.game, 'getFinalQuestionResolution')).toBe(BigInt(YES))
 		await expect(honest.simulateContract({ abi: poolArtifact.abi, address: child.pool, functionName: 'depositWalletRepToEscalationGame', args: [YES, 500n * unit] })).rejects.toThrow('Invalid deposit preview')
@@ -126,10 +146,11 @@ describe("audit: a carried game's resumed curve keeps game, collateral ledger an
 		await writeContractAndWait(honest, () => honest.writeContract({ ...shares, functionName: 'migrate', args: [fixture.base.genesisUniverse * 256n + 1n, [1n]] }))
 		await writeContractAndWait(honest, () => honest.writeContract({ abi: poolArtifact.abi, address: child.pool, functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 		const final = await schedules(child.game, child.universe)
-		// The impaired child pays only burned shares. Finality does not create a cash reserve.
+		// The impaired child pays only burned shares. They joined the repairable reserve first, and burning them all empties it.
 		expect(afterReply.supply).toBeGreaterThan(0n)
 		expect(final.supply).toBe(0n)
-		expect(final.frozen).toBe(0n)
+		expect(final.frozen).not.toBe(0n)
+		expect([final.activeUnits, final.reserveCash, final.reserveUnits, final.repairDeficit]).toEqual([0n, 0n, 0n, 0n])
 		await writeContractAndWait(honest, () => honest.writeContract({ abi: reporterArtifact.abi, address: reporterLedger, functionName: 'checkpoint', args: [child.universe] }))
 		expect((await schedules(child.game, child.universe)).reporterFinal).toBe(true)
 	})
@@ -156,8 +177,16 @@ describe("audit: a carried game's resumed curve keeps game, collateral ledger an
 		expect(await readGame(child.game, 'getFinalQuestionResolution')).toBe(BigInt(YES))
 		// Unpaid shares remain repairable, but stop being live fork liabilities after the deadline.
 		expect(late.supply).toBeGreaterThan(0n)
-		expect(late.frozen).toBe(0n)
-		expect(await late.liveAt(late.deadline)).toBe(true)
+		// They leave the active basket at its current rate, still short of their funding target.
+		expect(late.frozen).not.toBe(0n)
+		expect(late.activeUnits).toBe(0n)
+		expect(late.reserveUnits).toBeGreaterThan(0n)
+		expect(late.repairDeficit).toBeGreaterThan(0n)
+		// Reserve units carry 1e9 fractional precision, and the source was funded at par.
+		expect(late.reserveCash + late.repairDeficit).toBe((late.reserveUnits + 10n ** 9n - 1n) / 10n ** 9n)
+		// The ledger clock stops at a fork, so a clock past the deadline proves no fork preceded this reservation.
+		expect(late.clock).toBeGreaterThan(late.deadline)
+		expect(await late.liveAt(late.clock)).toBe(false)
 		expect(await late.liveAt(late.deadline + 1)).toBe(false)
 		expect(late.reporterFinal).toBe(true)
 	})

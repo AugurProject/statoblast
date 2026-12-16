@@ -3,6 +3,7 @@ import { parseAbi, zeroAddress, type Address } from '@zoltar/core-shared/evm/eth
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
 	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
@@ -23,6 +24,8 @@ import { getInfraContractAddresses } from '../../testSupport/simulator/utils/con
 import { openOracleSettle, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { createE2E } from '../auditE2EHarness'
+import { repairAuctionControls } from './securityPoolCollateralRepairAuctionFixture'
 import { collateralBalance } from './burnEvidence'
 import { settlementOf } from '../../testSupport/securityPoolModules'
 
@@ -207,8 +210,16 @@ describe('Statoblast: permissionless settlement repair', () => {
 		expect(await demand()).toBe(priorCash)
 		const priorDeficit = (await owner.readContract({ ...collateralLedger, functionName: 'requiredCash', args: [collateralStateId] })) - priorCash
 		const [finalPayout] = await quote(fixture.base.questionId)
-		if (additionalCount > 0) await writeContractAndWait(owner, () => owner.writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'finalizeQuestion', args: [child, fixture.base.questionId] }))
-		expect((await finalState())[1]).toBe(0n)
+		const finalizedFirst = additionalCount > 0 || allMature
+		if (finalizedFirst) {
+			await writeContractAndWait(owner, () => owner.writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'finalizeQuestion', args: [child, fixture.base.questionId] }))
+			// The mature claim stops needing underwriting at once and still shares the donation below.
+			const [liveCash] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
+			expect(liveCash).toBe(priorCash - finalPayout)
+			expect(await demand()).toBe(liveCash)
+			expect((await quote(fixture.base.questionId))[0]).toBe(finalPayout)
+		}
+		expect((await finalState())[1] === 0n).toBe(!finalizedFirst)
 		expect(priorDeficit).toBeGreaterThan(0n)
 
 		const collateral = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
@@ -238,6 +249,49 @@ describe('Statoblast: permissionless settlement repair', () => {
 			else expect(live).toBeLessThan(priorCash)
 			expect((await quote(fixture.secondQuestionId))[0]).toBe(10n * unit)
 		}
+	})
+
+	test('#2039 providers of an underfunded universe can exit while a winner holds out, and the holder stays repairable', async () => {
+		const owner = fixture.owner()
+		const other = fixture.other()
+		const source = fixture.base.genesisUniverse
+		const question = fixture.base.questionId
+		const e2e = createE2E(fixture)
+		await fixture.prepare()
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(source), functionName: 'transfer', args: [other.account.address, 1_000n * unit] }))
+		await fixture.deposit(1_000n * unit, other)
+		await fixture.authorize(200n * unit, other)
+		await fixture.mint(100n * unit, question)
+		// Only the first provider follows the branch, so the auction cannot raise the whole deficit.
+		const { forks, forkTime } = await fixture.forkAndStartYesBranch()
+		const auction = await repairAuctionControls(fixture, { forks, parent: source, outcome: 1, deadline: forkTime + 63n * DAY })
+		await auction.report(unit)
+		await auction.open()
+		await auction.closingQuote(unit)
+		await auction.finalize()
+		await auction.mock.advanceTime(1n)
+		const { child } = auction
+		const settlement = await e2e.settlement()
+		const capital = { abi: capitalArtifact.abi, address: auction.capital }
+		const demand = () => owner.readContract({ ...capital, functionName: 'demandAttoEth' })
+		const [cash, units] = await e2e.collateralStateTotals(child)
+		expect(cash).toBeLessThan(units)
+		expect(await demand()).toBe(cash)
+		await writeContractAndWait(other, () => other.writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'finalizeQuestion', args: [child, question] }))
+		expect(await demand()).toBe(0n)
+		const { positionId } = await owner.readContract({ ...capital, functionName: 'ownerAccount', args: [owner.account.address] })
+		const { rep } = await owner.readContract({ abi: indexArtifact.abi, address: auction.index, functionName: 'accountOf', args: [positionId] })
+		const before = await e2e.rep(child, owner.account.address)
+		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [0n] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [rep, owner.account.address] }))
+		expect((await e2e.rep(child, owner.account.address)) - before).toBe(rep)
+		// The donation needs no commitment, because only claims already final receive it.
+		await approveToken(owner, await e2e.collateral(), settlement)
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: repairAbi, address: settlement, functionName: 'topUp', args: [child, units - cash] }))
+		expect(await demand()).toBe(0n)
+		const { pool } = await e2e.materialize(fixture.poolFor(question).questionLedger, child)
+		await e2e.migrateShares(other, source, 1, [1], question)
+		expect((await e2e.redeemShares(other, pool)).cash).toBe(100n * unit)
 	})
 
 	test('#1321 a redemption that moves the deficit before inclusion does not revert a bounded repair', async () => {

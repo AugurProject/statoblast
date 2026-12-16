@@ -7,7 +7,7 @@ import { SecurityPoolRepairAuction } from '../../statoblast/securityPool/repair/
 import { ISecurityPoolRepairAuctionCapital } from '../../statoblast/interfaces/ISecurityPoolRepairAuctionCapital.sol';
 
 /// @dev Acts as pool, capital, feed and coordinator for real auction clones with controlled inventory and quotes.
-/// At price one and multiplier `grid * 10000`, a lot of size L requires ceil(L / 1e18) REP grid units.
+/// Multiplier `grid * 10000` makes a lot of size L require ceil(L * price / 1e18) REP grid units.
 contract RepairAuctionTestHarness {
 	uint248 public constant UNIVERSE = 1;
 	IERC20 public immutable collateralToken;
@@ -24,14 +24,17 @@ contract RepairAuctionTestHarness {
 	}
 
 	/// @notice Opens a clone with `inventory` REP, collateral shortfall `lot * target`, and minimum lot size `lot`.
+	/// A lot of at most 1e18 opens at a price that needs one whole grid unit, so rounding never merges the requested lots.
+	/// Larger lots open at price one.
 	function create(uint256 closesAt, uint256 inventory, uint256 lot, uint256 target, uint256 grid) external returns (SecurityPoolRepairAuction auction) {
 		minimumCommitmentAttoEth = lot;
 		securityMultiplierBps = grid * 10_000;
 		auction = SecurityPoolRepairAuction(SecurityPoolBoundClones.create(implementation, abi.encode(address(this), address(this), UNIVERSE, closesAt, inventory, lot * target, address(this), collateralToken, lot, grid * 10_000, grid)));
 		auction.initialize();
-		conservativePrice = 1;
+		conservativePrice = lot < 1e18 ? 1e18 / lot : 1;
 		lastSettlementTimestamp = block.timestamp;
 		auction.open();
+		require(auction.targetLots() == target && auction.lotAttoEth() == lot, 'Harness auction lots were resized');
 	}
 
 	/// @notice Closes at the floor `floorUnits` REP grid units per lot, for a lot of at most 1e18.

@@ -20,6 +20,8 @@ import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones
 /// 3. Scheduling stops its stream. The deadline can change through equality.
 ///    At pool time strictly past the deadline and child floor, either freeze
 ///    path moves its weight and backing out of the active basket exactly once.
+///    An underfunded collateral state pools those claims in one repairable
+///    reserve at the current rate, so they need no more underwriting.
 /// 4. A redemption spends one basket. Its last burn takes the cash residue.
 /// 5. Sealing bulk-freezes mature claims and closes active redemptions. Each
 ///    child inherits active weights with independent cash. Frozen claims and
@@ -99,6 +101,25 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 
 	function isCashFunded(uint64 collateralStateId) public view returns (bool) {
 		return _collateralState(collateralStateId).rawCash >= requiredCash(collateralStateId);
+	}
+
+	/// @notice Cash that restores the active basket and the repairable reserve to their funding targets.
+	function repairDeficit(uint64 collateralStateId) external view returns (uint256) {
+		uint256 cash = _collateralState(collateralStateId).rawCash;
+		uint256 required = requiredCash(collateralStateId);
+		return Math.saturatingSub(required, cash) + _reserveDeficit(repairableReserves[collateralStateId]);
+	}
+
+	/// @dev Fees never accrue on reserved claims, so their target carries no fee remainder.
+	function _reserveDeficit(RepairableReserve storage reserve) private view returns (uint256) {
+		if (reserve.frozenStateId == 0) return 0;
+		FrozenCollateralState storage frozen = frozenStates[reserve.frozenStateId];
+		return Math.saturatingSub(SettlementMath.requiredCash(frozen.units, reserve.target.numerator, reserve.target.denominator, 0), frozen.rawCash);
+	}
+
+	/// @dev The existing reserve a claim maturing now would join, or zero when it needs a new one.
+	function _joinableReserve(uint64 collateralStateId) private view returns (uint64) {
+		return isCashFunded(collateralStateId) ? 0 : repairableReserves[collateralStateId].frozenStateId;
 	}
 
 	/// @notice Raw collateral that fits the active collateral state's cash and claim-unit bounds.
@@ -295,11 +316,15 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 		return (collateralState.rawCash, SettlementMath.wholeUnits(collateralState.units), collateralState.escrowedFees, collateralState.securityPoolTimestamp, collateralState.isSealed, collateralState.feesEnabled);
 	}
 
-	/// @notice Donate the active cash deficit.
-	/// @dev Settlement passes the collateral state's whole nonzero deficit, computed in the same call.
+	/// @notice Donate the whole repair deficit: the repairable reserve's share, then the active basket's.
+	/// @dev Settlement passes the nonzero repairDeficit, computed in the same call.
 	function topUp(uint64 collateralStateId, uint256 rawCash) external onlySettlement {
 		UniverseCollateralState storage collateralState = _activeCollateralState(collateralStateId);
-		collateralState.rawCash += rawCash;
+		RepairableReserve storage reserve = repairableReserves[collateralStateId];
+		// Without a reserve the share is zero, and reserve zero stays empty.
+		uint256 reserveCash = _reserveDeficit(reserve);
+		frozenStates[reserve.frozenStateId].rawCash += reserveCash;
+		collateralState.rawCash += rawCash - reserveCash;
 		_syncFeeMode(collateralStateId, collateralState);
 		emit CollateralStateRepaired(collateralStateId, rawCash);
 	}
@@ -333,17 +358,10 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 		SettlementMath.Release activeRelease;
 	}
 
-	/// @dev During runoff, pay only the shares actually burned. Keep the rest eligible
-	/// for repair until the donation or a fork seal reserves all mature claims.
-	function _redemptionSource(uint64 collateralStateId, UniverseCollateralState storage collateralState, uint64 frozenStateId, uint48 deadline, uint48 timestamp) private view returns (ClaimSource) {
-		ClaimSource source = _resolveClaim(collateralStateId, collateralState, frozenStateId, deadline, timestamp);
-		if (source == ClaimSource.Mature && !collateralState.isSealed && !isCashFunded(collateralStateId)) return ClaimSource.Active;
-		return source;
-	}
-
-	/// @dev Both reads and writes price the same burn. Funded maturity first reserves
-	/// the whole question, then prices the partial burn against that rounded cash.
-	function _priceRedemption(ClaimSource source, uint64 frozenStateId, WeightedQuestion memory state, uint256 shares, SettlementMath.Backing memory backing) private view returns (Redemption memory result) {
+	/// @dev Both reads and writes price the same burn. Maturity first reserves the whole question,
+	/// then prices the partial burn against that rounded cash. An underfunded collateral state
+	/// reserves into its shared repairable reserve, so the burn is priced against the joined basket.
+	function _priceRedemption(uint64 collateralStateId, ClaimSource source, uint64 frozenStateId, WeightedQuestion memory state, uint256 shares, SettlementMath.Backing memory backing) private view returns (Redemption memory result) {
 		result.burned = SettlementMath.redemptionUnits(state, shares);
 		uint256 burned = ClaimUnits.unwrap(result.burned);
 		if (source == ClaimSource.LocalReserve) {
@@ -351,7 +369,9 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 			result.payout = SettlementMath.cashForUnits(frozen.rawCash, frozen.units, 0, burned);
 		} else if (source == ClaimSource.Mature) {
 			result.activeRelease = SettlementMath.release(backing, ClaimUnits.wrap(state.units));
-			result.payout = SettlementMath.cashForUnits(result.activeRelease.cash, state.units, 0, burned);
+			// Reserve zero is empty, so a claim that opens a reserve is priced alone.
+			FrozenCollateralState storage joined = frozenStates[_joinableReserve(collateralStateId)];
+			result.payout = SettlementMath.cashForUnits(joined.rawCash + result.activeRelease.cash, joined.units + state.units, 0, burned);
 		} else {
 			result.activeRelease = SettlementMath.release(backing, result.burned);
 			result.payout = result.activeRelease.cash;
@@ -364,10 +384,10 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 		if (!collateralState.isSealed) _accrueFees(collateralStateId, collateralState, securityPoolTimestamp);
 		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
 		require(outcomeShares > 0 && state.outcomeSupplyAttoShares != 0, 'Invalid outcome burn');
-		ClaimSource source = _redemptionSource(collateralStateId, collateralState, frozenStateId, state.finalAfter, securityPoolTimestamp);
+		ClaimSource source = _resolveClaim(collateralStateId, collateralState, frozenStateId, state.finalAfter, securityPoolTimestamp);
 		require(source != ClaimSource.AncestorReserve, 'Use source final claim');
 		require(frozenStateId != 0 || !collateralState.isSealed, 'Use child collateral state');
-		Redemption memory result = _priceRedemption(source, frozenStateId, state, outcomeShares, _backing(collateralStateId, collateralState));
+		Redemption memory result = _priceRedemption(collateralStateId, source, frozenStateId, state, outcomeShares, _backing(collateralStateId, collateralState));
 		if (source == ClaimSource.Mature && state.units != 0) {
 			frozenStateId = _reserveClaim(collateralStateId, collateralState, result.activeRelease, DustPolicy.CreditToFees);
 			_storeQuestion(collateralStateId, questionId, state, frozenStateId);
@@ -489,14 +509,15 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 		if (!collateralState.isSealed) _accrueFees(collateralStateId, collateralState, securityPoolTimestamp);
 	}
 
-	/// @notice Checkpoint fees and reserve a mature claim only if the collateral state is fully funded.
-	/// Impaired collateral states keep unpaid shares eligible for repair. Sealed collateral states stay unchanged.
+	/// @notice Checkpoint fees and reserve a mature claim, which then stops counting as underwriting demand.
+	/// An underfunded collateral state reserves it at the current rate and keeps it eligible for repair.
+	/// Sealed collateral states stay unchanged.
 	function finalizeQuestion(uint64 collateralStateId, uint256 questionId, uint48 securityPoolTimestamp) external onlySettlement {
 		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
 		if (collateralState.isSealed) return;
 		_accrueFees(collateralStateId, collateralState, securityPoolTimestamp);
 		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
-		if (frozenStateId == 0 && isCashFunded(collateralStateId)) _finalizeQuestion(collateralStateId, collateralState, questionId, state);
+		if (frozenStateId == 0) _finalizeQuestion(collateralStateId, collateralState, questionId, state);
 	}
 
 	function freezeMatured(uint64 collateralStateId, uint48 securityPoolTimestamp) external onlySettlement returns (uint64 frozenStateId) {
@@ -508,26 +529,26 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 	function redemptionValueAtCheckpoint(uint64 collateralStateId, uint256 questionId, uint256 shares) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
 		UniverseCollateralState storage collateralState = collateralStates[collateralStateId];
-		ClaimSource source = _redemptionSource(collateralStateId, collateralState, frozenStateId, state.finalAfter, collateralState.securityPoolTimestamp);
-		return _quote(source, frozenStateId, state, shares, _backing(collateralStateId, collateralState));
+		ClaimSource source = _resolveClaim(collateralStateId, collateralState, frozenStateId, state.finalAfter, collateralState.securityPoolTimestamp);
+		return _quote(collateralStateId, source, frozenStateId, state, shares, _backing(collateralStateId, collateralState));
 	}
 
 	/// @notice A child carries no local supply or cash for an ancestor's reserve.
 	function questionClaim(uint64 collateralStateId, uint256 questionId) external view returns (uint256 supply, uint256 cash) {
 		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
 		UniverseCollateralState storage collateralState = collateralStates[collateralStateId];
-		ClaimSource source = _redemptionSource(collateralStateId, collateralState, frozenStateId, state.finalAfter, collateralState.securityPoolTimestamp);
+		ClaimSource source = _resolveClaim(collateralStateId, collateralState, frozenStateId, state.finalAfter, collateralState.securityPoolTimestamp);
 		if (source == ClaimSource.AncestorReserve) return (0, 0);
 		supply = state.outcomeSupplyAttoShares;
-		(cash, ) = _quote(source, frozenStateId, state, supply, _backing(collateralStateId, collateralState));
+		(cash, ) = _quote(collateralStateId, source, frozenStateId, state, supply, _backing(collateralStateId, collateralState));
 	}
 
-	function _quote(ClaimSource source, uint64 frozenStateId, WeightedQuestion memory state, uint256 shares, SettlementMath.Backing memory backing) private view returns (uint256 cash, uint256 wholeUnitsBurned) {
+	function _quote(uint64 collateralStateId, ClaimSource source, uint64 frozenStateId, WeightedQuestion memory state, uint256 shares, SettlementMath.Backing memory backing) private view returns (uint256 cash, uint256 wholeUnitsBurned) {
 		if (source == ClaimSource.AncestorReserve) {
 			SettlementMath.redemptionUnits(state, shares);
 			return (0, 0);
 		}
-		Redemption memory result = _priceRedemption(source, frozenStateId, state, shares, backing);
+		Redemption memory result = _priceRedemption(collateralStateId, source, frozenStateId, state, shares, backing);
 		return (result.payout, SettlementMath.wholeUnits(ClaimUnits.unwrap(result.burned)));
 	}
 
@@ -535,7 +556,7 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 	function previewRedemptionWithFeeCutoff(uint64 collateralStateId, uint256 questionId, uint256 shares, uint48 securityPoolTimestamp, uint48 feeThrough) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
 		UniverseCollateralState storage collateralState = collateralStates[collateralStateId];
-		ClaimSource source = _redemptionSource(collateralStateId, collateralState, frozenStateId, state.finalAfter, securityPoolTimestamp);
+		ClaimSource source = _resolveClaim(collateralStateId, collateralState, frozenStateId, state.finalAfter, securityPoolTimestamp);
 		SettlementMath.Backing memory backing = _backing(collateralStateId, collateralState);
 		if (frozenStateId == 0) {
 			if (collateralState.isSealed) return (0, 0);
@@ -546,7 +567,7 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 				_materializeFees(collateralState, state, window.nativeEnd);
 			}
 		}
-		return _quote(source, frozenStateId, state, shares, backing);
+		return _quote(collateralStateId, source, frozenStateId, state, shares, backing);
 	}
 
 	/// @dev A simulated pause can cap the fee interval but cannot rewind the collateral state
@@ -583,14 +604,24 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 		_recordBulkFreeze(collateralState, securityPoolTimestamp, frozenStateId);
 	}
 
+	/// @dev A funded claim gets its own reserve at par. Underfunded claims share one, because a donation
+	/// must restore every one of them without iterating. They all leave the basket at its one runoff rate,
+	/// so sharing moves only raw-unit rounding between them.
 	function _reserveClaim(uint64 collateralStateId, UniverseCollateralState storage collateralState, SettlementMath.Release memory amount, DustPolicy policy) private returns (uint64 frozenStateId) {
+		frozenStateId = _joinableReserve(collateralStateId);
+		if (frozenStateId == 0) {
+			frozenStateId = ++lastFrozenStateId;
+			frozenStates[frozenStateId].sourceStateId = collateralStateId;
+			// Releasing the last active unit resets the basket's own target, so save it first.
+			if (!isCashFunded(collateralStateId)) repairableReserves[collateralStateId] = RepairableReserve(frozenStateId, fundingTargets[collateralStateId]);
+		}
 		_applyRelease(collateralStateId, collateralState, amount, policy);
-		uint256 rawCash = amount.cash;
-		ClaimUnits units = amount.weight;
-		frozenStateId = ++lastFrozenStateId;
-		frozenStates[frozenStateId] = FrozenCollateralState(rawCash, ClaimUnits.unwrap(units), collateralStateId);
+		uint256 units = ClaimUnits.unwrap(amount.weight);
+		FrozenCollateralState storage frozen = frozenStates[frozenStateId];
+		frozen.rawCash += amount.cash;
+		frozen.units += units;
 		_syncFeeMode(collateralStateId, collateralState);
-		emit FinalClaimsFrozen(collateralStateId, frozenStateId, collateralState.securityPoolTimestamp, SettlementMath.wholeUnits(ClaimUnits.unwrap(units)), rawCash);
+		emit FinalClaimsFrozen(collateralStateId, frozenStateId, collateralState.securityPoolTimestamp, SettlementMath.wholeUnits(units), amount.cash);
 	}
 
 	/// @notice Claim units available to pay fees after reserving the rounded-up backing floor.

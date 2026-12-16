@@ -18,7 +18,7 @@ describe('auction cumulative collateral headroom', () => {
 		const implementation = await deployContract(client, `0x${auctionArtifact.evm.bytecode.object}`)
 		const harness = await deployContract(client, encodeDeployData({ abi: harnessArtifact.abi, bytecode: `0x${harnessArtifact.evm.bytecode.object}`, args: [token, implementation] }))
 		const maximum = (1n << 128n) - 1n
-		// The harness opens at a conservative price of one, where one lot needs ceil(lot / 1e18) REP.
+		// The harness opens lots above 1e18 at a conservative price of one, where each needs ceil(lot / 1e18) REP.
 		const floor = (maximum + 10n ** 18n - 1n) / 10n ** 18n
 		const now = (await client.getBlock()).timestamp
 		const args = [now + 2n * DAY, 2n * floor, maximum, 1n, 1n] as const
