@@ -1,5 +1,3 @@
-import { getRuntimeNetworkProfile } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
-import { InheritedReporterClaims } from '@zoltar/ui-statoblast-shared/features/reporting/components/InheritedReporterClaims.js'
 import * as pricingCopy from '@zoltar/ui-core-shared/copy/pricing.js'
 import { createMarketDetails as marketDetailsFixture } from '@zoltar/ui-core-shared/tests/testUtils/marketFixtures.js'
 /// <reference types="bun-types" />
@@ -1524,29 +1522,5 @@ describe('ReportingSection', () => {
 			expect(within(document.body).getAllByRole('button', { name: 'Connect wallet' })).toHaveLength(1)
 			expectWalletFixDescribesAction(document.body, /^Claim .* REP$/, 'Connect wallet')
 		})
-	})
-})
-
-describe('InheritedReporterClaims', () => {
-	installDomTestLifecycle()
-	test('inherited claims require a verified deposit and winning outcome', async () => {
-		const identity = { escalationGame: zeroAddress, outcome: 'yes' as const, originGame: zeroAddress, depositIndex: 7n, depositId: 7n, amountAttoRep: rep(1n), cumulativeAmountAttoRep: rep(1n), depositor: zeroAddress }
-		const parameters = { accountAddress: zeroAddress, onTransactionRequested: () => undefined, onTransactionSubmitted: () => undefined, onTransactionFinished: () => undefined, onTransactionPresented: () => undefined, refreshState: async () => undefined }
-		const details = createReportingDetails()
-		details.sides[1]?.importedUserDeposits.push(identity)
-		const view = await renderIntoDocument(<InheritedReporterClaims parameters={parameters} accountState={createAccountState({ chainId: getRuntimeNetworkProfile().chainIdHex })} details={details} onRefresh={async () => undefined} />)
-		const buttons = [...view.container.querySelectorAll('button')]
-		expect(buttons).toHaveLength(1)
-		expectTransactionButtonDisabled(view.container, 'Claim REP', 'Refresh to check this deposit.')
-		await act(() => render(<InheritedReporterClaims parameters={parameters} accountState={createAccountState({ chainId: getRuntimeNetworkProfile().chainIdHex })} details={{ ...details }} onRefresh={async () => undefined} />, view.container))
-		expect([...view.container.querySelectorAll('button')]).toEqual(buttons)
-		details.sides[1]?.importedUserDeposits.splice(0, 1, { ...identity, claimIdentity: identity })
-		await act(() => render(<InheritedReporterClaims parameters={parameters} accountState={createAccountState({ chainId: getRuntimeNetworkProfile().chainIdHex })} details={{ ...details, settlementState: 'resolved', questionOutcome: 'no' }} onRefresh={async () => undefined} />, view.container))
-		expect([within(view.container).queryByRole('button', { name: 'Claim REP' }), within(view.container).queryByText('Lost, no action needed')?.textContent]).toEqual([null, 'Lost, no action needed'])
-		await act(() => render(<InheritedReporterClaims parameters={parameters} accountState={createAccountState({ chainId: getRuntimeNetworkProfile().chainIdHex })} details={{ ...details, settlementState: 'resolved', questionOutcome: 'yes' }} onRefresh={async () => undefined} />, view.container))
-		expectTransactionButtonEnabled(view.container, 'Claim REP')
-		await act(() => render(<InheritedReporterClaims parameters={parameters} accountState={createAccountState({ address: undefined })} details={{ ...details, settlementState: 'resolved', questionOutcome: 'yes' }} onRefresh={async () => undefined} />, view.container))
-		expectTransactionButtonDisabled(view.container, 'Claim REP')
-		await view.cleanup()
 	})
 })

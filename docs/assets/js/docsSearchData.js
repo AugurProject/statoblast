@@ -694,7 +694,7 @@ window.statoblastDocsSearch = [
     "fragment": "i-deferred-fees",
     "heading": "I-DEFERRED-FEES Deferred fee cash",
     "path": "reference/invariants.html",
-    "text": "Only a universe’s canonical capital ledger can collect the earned fees settlement owes that universe. Before each positive collateral payout, the ledger collects the entire outstanding amount, even if it already holds enough cash. A zero payout triggers no collection. Collecting fees cannot consume another universe’s owed fees or any settlement claim cash. Deferred capital cash has an owner or a fixed burn destination. Flushing a pending burn pays only the burn address. If delivery reverts, the pending amount remains claimable and can be flushed after delivery resumes. Type Conservation Enforcement status Tested property Primary evidence securityPoolCollateral.test.ts , securityPoolSettlement.test.ts and auditForkFeeConservation.test.ts"
+    "text": "Only a universe’s canonical capital ledger can collect the earned fees settlement owes that universe. Before each positive collateral payout, the ledger collects the entire outstanding amount, even if it already holds enough cash. A zero payout triggers no collection. Collecting fees cannot consume another universe’s owed fees or any settlement claim cash. Deferred capital cash has an owner or a fixed burn destination, except the unallocated auction-fee dust described in I-FEES-PER-LOT , which stays in the capital ledger without an owner. Flushing a pending burn pays only the burn address. If delivery reverts, the pending amount remains claimable and can be flushed after delivery resumes. Type Conservation Enforcement status Tested property Primary evidence securityPoolCollateral.test.ts , securityPoolSettlement.test.ts and auditForkFeeConservation.test.ts"
   },
   {
     "fragment": "fork-choices-and-recovery",
@@ -874,7 +874,7 @@ window.statoblastDocsSearch = [
     "fragment": "i-escrow-delivery",
     "heading": "I-ESCROW-DELIVERY Escrow delivery rights",
     "path": "reference/invariants.html",
-    "text": "Anyone may deliver a released report token to its sponsor. Only the sponsor may redirect the delivery. When one report token cannot be delivered, independently withdrawing the other preserves both its recipient restriction and the unwithdrawn claim. Type Conservation Enforcement status Tested property Primary evidence securityPoolCollateral.test.ts"
+    "text": "Only the sponsor can withdraw its released report tokens, to itself or to another recipient. When one report token cannot be withdrawn, the sponsor can still withdraw the other, and the balance left behind stays withdrawable by the sponsor. Type Conservation Enforcement status Tested property Primary evidence securityPoolCollateral.test.ts"
   },
   {
     "fragment": "rep-history-and-deployment",
@@ -1876,7 +1876,7 @@ window.statoblastDocsSearch = [
     "fragment": "before-you-start",
     "heading": "Before you start",
     "path": "tutorials/trading-first-market.html",
-    "text": "Trading is an exchange for Statoblast outcome shares: a trading pool swaps the Yes and No shares of exactly one question ledger, and a question ledger without one has no market yet. In the UI, creating the trading pool is called creating a market . To practise without a wallet, run bun run app:serve:trading and open http://localhost:4163/?simulate=1&genesis=yes&simScenario=deployed#/create-market . That simulator scenario has one question ledger, at 0x4e9A1E24717FE3d0474FB31aDeb4acD73Eb1da0f , and no trading pool; the screenshots below come from it. For a live network, follow Configure the Trading UI , and if the UI opens the deployment screen, complete Deploy the Trading contracts first. Fund the wallet with the deposit plus gas."
+    "text": "Trading is an exchange for Statoblast outcome shares: a trading pool swaps the Yes and No shares of exactly one question ledger, and a question ledger without one has no market yet. In the UI, creating the trading pool is called creating a market . To practise without a wallet, run bun run app:serve:trading and open http://localhost:4163/?simulate=1&genesis=yes&simScenario=deployed#/create-market . That simulator scenario has one question ledger, at 0xF1861E0775AD0C7a03F26e34D92C1De2c46d1e62 , and no trading pool; the screenshots below come from it. For a live network, follow Configure the Trading UI , and if the UI opens the deployment screen, complete Deploy the Trading contracts first. Fund the wallet with the deposit plus gas."
   },
   {
     "fragment": "find-pool",
@@ -1906,7 +1906,7 @@ window.statoblastDocsSearch = [
     "fragment": "before-you-start",
     "heading": "Before you start",
     "path": "tutorials/trading-first-trade.html",
-    "text": "Run bun run app:serve:trading and open http://localhost:4163/?simulate=1&genesis=yes#/market/0x4e9A1E24717FE3d0474FB31aDeb4acD73Eb1da0f . No wallet extension or live funds are needed. For a live network, see Configure the Trading UI ."
+    "text": "Run bun run app:serve:trading and open http://localhost:4163/?simulate=1&genesis=yes#/market/0xF1861E0775AD0C7a03F26e34D92C1De2c46d1e62 . No wallet extension or live funds are needed. For a live network, see Configure the Trading UI ."
   },
   {
     "fragment": "choose",
