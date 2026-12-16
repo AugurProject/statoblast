@@ -159,8 +159,6 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalState {
 		_recordCure(id, cured);
 		// A cure that alone repairs the source leaves nothing to take over.
 		if (transferredCommitment == 0) return 0;
-		ICapitalPriceExposure feed = ICapitalPriceExposure(ISecurityPool(securityPool()).priceFeed(universeId()));
-		require(source.rep <= feed.acceptedRepExposureLimitAttoRep(), 'Accepted report REP exposure exceeded');
 		_settleOwner(receiverOwner);
 		Owner storage receiver = owners[receiverOwner].account;
 		SecurityPoolCommitmentIndex.Account memory existing = _checkedReceiver(receiver, source.batch, bounds, allowUnspecifiedEpoch);
