@@ -300,7 +300,7 @@ test('#2034: an unreadable V3 pool stays the reference instead of yielding to a 
 	]) {
 		const { candidate, inspection } = await inspect(reportOf(100n), { tiers })
 		expect(candidate).toBeUndefined()
-		expect(inspection?.opportunity.reason).toContain('Replacement lacks a matching V3 TWAP')
+		expect(inspection?.opportunity).toMatchObject({ decision: 'skipped', reason: expect.stringContaining('Replacement lacks a matching V3 TWAP') })
 	}
 })
 
