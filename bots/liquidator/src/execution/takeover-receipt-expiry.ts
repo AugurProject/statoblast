@@ -1,5 +1,6 @@
 import { securityPoolCapitalLensAbi, securityPoolCapitalLedgerAbi, securityPoolCommitmentIndexAbi, zoltarAbi } from '@zoltar/bot-shared/contracts/abi'
 import { RpcError, decodeFunctionData, encodeAbiParameters, parseTransaction, toHex, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
+import { errorChain } from '@zoltar/core-shared/errors/errorChain'
 import { requestTransport } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import { settledQuorumValue } from '@zoltar/bot-shared/monitoring/read-quorum'
 import type { RpcQuorumRequirement } from '@zoltar/bot-shared/monitoring/rpc-quorum-policy'
@@ -9,6 +10,11 @@ import type { PendingTransactionIntent } from '#state/operator-state'
 const strandedReason = 'Takeover would strand source between prices'
 const strandedData = `0x08c379a0${encodeAbiParameters([{ type: 'string' }], [strandedReason]).slice(2)}`
 
+/** The endpoint pool wraps RPC failures with context, so the revert data can sit below the caught error. */
+function revertedAsStranded(error: unknown) {
+	return [...errorChain(error)].some(current => current instanceof RpcError && current.cause === strandedData)
+}
+
 /** Require a specific ledger rejection at inclusion and successful replay before vesting advanced. */
 async function newlyStranded(client: ReadClient, request: { from: string; to: string; data: string; gas: string }, submissionBlock: bigint, receiptBlock: bigint) {
 	const replay = (block: bigint) => requestTransport<unknown>(client.transport, { method: 'eth_call', params: [request, toHex(block)] })
@@ -16,7 +22,7 @@ async function newlyStranded(client: ReadClient, request: { from: string; to: st
 		await replay(receiptBlock)
 		return false
 	} catch (error) {
-		if (!(error instanceof RpcError) || error.cause !== strandedData) return false
+		if (!revertedAsStranded(error)) return false
 	}
 	try {
 		// Both ledger entry points return a single ABI-encoded uint96 receiver id.
