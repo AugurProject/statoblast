@@ -16,16 +16,12 @@ export function securityPoolTakeoverSource(
 	let removed = 0n
 	if (supported < position.commitment) {
 		const reduction = position.commitment - supported
-		const desired = reduction > minimum ? reduction : minimum
-		removed = [position.commitment, desired, spare].reduce((smallest, value) => (value < smallest ? value : smallest))
-		if (removed < minimum && removed !== position.commitment) removed = 0n
-		// What the cure leaves stays the owner's live commitment, so it is at least the minimum:
-		// the whole commitment goes when spare allows, and otherwise the cut shrinks.
+		removed = reduction < spare ? reduction : spare
+		// A cut below the minimum is allowed only when it covers the exact deficit (#2053).
+		if (removed < minimum && removed !== reduction) removed = 0n
+		// What the cure leaves stays the owner's live commitment, so the cut shrinks to leave at least the minimum.
 		const rest = position.commitment - removed
-		if (rest !== 0n && rest < minimum) {
-			if (removed >= minimum && position.commitment <= spare) removed = position.commitment
-			else removed = removed >= 2n * minimum - rest ? removed - (minimum - rest) : 0n
-		}
+		if (rest !== 0n && rest < minimum) removed = removed >= 2n * minimum - rest ? removed - (minimum - rest) : 0n
 	}
 	if (position.rep !== 0n && removed === position.commitment) removed = 0n
 	const commitment = position.commitment - removed

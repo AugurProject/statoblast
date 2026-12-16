@@ -875,18 +875,18 @@ describe('Statoblast: exact shared commitment and retirement index', () => {
 		expect(await liquidationStarted(id)).toBe((await client.getBlock()).timestamp)
 	})
 
-	test('a cure never cuts below its target and finishes, or else lifts to the minimum, a sub-minimum partial rest', async () => {
+	test('a cure never cuts below its target or past the deficit, and lifts a sub-minimum partial rest to the minimum', async () => {
 		const unit = 10n ** 18n
 		const cure = (id: bigint, target: bigint, demand = 0n) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'cure', args: [id, 2n * unit, 10_500n, 10n * unit, demand, target, false] }))
 		// At this price 105 REP backs 50 ETH, a 50 ETH deficit.
 		const bounded = await create(105n * unit, 100n * unit, unit)
 		await cure(bounded, 70n * unit)
 		expect((await account(bounded)).commitment).toBe(70n * unit)
-		// A 5 ETH rest is below the 10 ETH minimum; ample spare finishes the cut at the target.
-		const extended = await create(105n * unit, 100n * unit, unit)
-		await cure(extended, 45n * unit)
-		expect((await account(extended)).commitment).toBe(45n * unit)
-		// With only 52 ETH spare the cut cannot reach 55 ETH, so it stops where the rest is the minimum.
+		// A 5 ETH rest is below the 10 ETH minimum; even ample spare stops the cut where the rest is the minimum.
+		const lifted = await create(105n * unit, 100n * unit, unit)
+		await cure(lifted, 45n * unit)
+		expect((await account(lifted)).commitment).toBe(55n * unit)
+		// Spare of 52 ETH, just above the deficit, gives the same result.
 		const limited = await create(105n * unit, 100n * unit, unit)
 		await cure(limited, 45n * unit, 215n * unit - 52n * unit)
 		expect((await account(limited)).commitment).toBe(55n * unit)

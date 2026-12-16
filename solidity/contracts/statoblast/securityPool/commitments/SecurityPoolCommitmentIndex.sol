@@ -339,11 +339,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// collateral floor. Custody remains with the controller. The cut uses only
 	/// unhealthy K, so it never consumes the healthy spare that retirements wait
 	/// for. Any reduction left between the result and `target` must be at least
-	/// the economic minimum: a smaller rest is cut at once when spare allows, and
-	/// otherwise grows to that minimum. `ownerExit` waives this for an owner
-	/// leaving entirely, whose rest is queued for retirement whatever its size.
+	/// the economic minimum: a smaller rest grows to that minimum by cutting less.
+	/// `ownerExit` waives this for an owner leaving entirely, whose rest is queued
+	/// for retirement whatever its size.
 	/// An owner's own reduction (`ownerExit` or a nonzero target) whose deficit is
-	/// below the minimum cuts nothing and queues instead; only a takeover cures it.
+	/// below the minimum cuts nothing and queues instead; only a takeover cures it,
+	/// by removing exactly that deficit.
 	function cure(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) public onlyCapitalLedger operational returns (Cure memory result) {
 		return _cure({ id: id, price: price, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, target: target, ownerExit: ownerExit });
 	}
