@@ -391,6 +391,7 @@ body.doc-openoracle .invariant-title {
 	font-size: 1.02rem;
 }
 body.doc-openoracle .invariant-details {
+	overflow-wrap: anywhere;
 	padding: 0.9rem 1rem 1rem;
 }
 body.doc-openoracle .invariant-property {
