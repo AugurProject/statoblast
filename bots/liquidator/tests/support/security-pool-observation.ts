@@ -26,6 +26,7 @@ export function securityPoolObservation(): SecurityPoolObservation {
 		knownPositionCount: 1n,
 		positions: [position],
 		nextScope: { address: securityPoolAddress, universeId: 0n, nextPositionId: 1n, sweepEnd: 0n },
+		holdingFees: { accruedAttoEth: 0n, elapsedSeconds: 0n },
 		walletRep: 10_000n * unit,
 		walletAttoEth: 10n * unit,
 		snapshot: {
