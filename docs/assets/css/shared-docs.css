@@ -393,14 +393,6 @@ body.doc-openoracle .invariant-title {
 body.doc-openoracle .invariant-details {
 	padding: 0.9rem 1rem 1rem;
 }
-body.doc-openoracle .invariant-label {
-	margin: 0 0 0.35rem;
-	color: var(--muted);
-	font-size: 0.78rem;
-	font-weight: 800;
-	letter-spacing: 0.05em;
-	text-transform: uppercase;
-}
 body.doc-openoracle .invariant-property {
 	line-height: 1.55;
 }

@@ -30,7 +30,6 @@ const routingCases: readonly (readonly [readonly string[], readonly CiScope[]])[
 	[['docs/reference/invariants.html'], ['core', 'docs']],
 	[['docs/explanation/escalation-game.html'], ['core', 'docs']],
 	[['docs/documentation.html'], ['core', 'docs']],
-	[['docs/how-to/trading-set-up-development.html'], ['core', 'docs']],
 	[['README.md'], ['core', 'docs']],
 	[['testnetwork/README.md'], ['core', 'docs']],
 	[['augurScan/README.md'], ['augur-scan', 'docs']],
