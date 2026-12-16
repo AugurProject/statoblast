@@ -360,3 +360,56 @@ for (const annualFeeBps of [100n, 1_000n])
 			expect((await observe()).snapshot.ownerCommitmentAttoEth).toBe(plan.commitment)
 		})
 	})
+
+describe('partial takeover that restores conservative backing in a zero-fee security pool', () => {
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
+
+	test('a keeper without funds for the full repair restores a small vault (#2045)', async () => {
+		const buyer = fixture.other()
+		await fixture.prepare((612n * E) / 100n, (25n * E) / 10n)
+		await fixture.mint((24n * E) / 10n)
+		// Enough principal to restore the source, but not to take its whole commitment.
+		await fixture.deposit(5n * E, buyer)
+		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolCapitalLedgerAbi, address: fixture.capitalLedger, functionName: 'setHealthTarget', args: [15_000n] }))
+		await fixture.refreshPrice(fixture.base.questionId, (15n * E) / 10n)
+		await fixture.base.mockWindow.advanceTime(2_100n)
+		const settings = securityPoolSettings()
+		const { securityPoolFactory, zoltar } = getInfraContractAddresses()
+		settings.deployment = { ...settings.deployment, securityPoolFactory, zoltar }
+		const scope = { address: fixture.securityPool, universeId: fixture.base.genesisUniverse, nextPositionId: 1n, sweepEnd: 0n }
+		settings.selectedSecurityPools = [scope]
+		settings.approvedUniverses = [scope.universeId]
+		const observe = async () => {
+			const block = await buyer.getBlock()
+			if (block.number === undefined) throw new Error('Missing test block')
+			return loadSecurityPoolObservation(buyer, settings, buyer.account.address, scope, block.number, [1n])
+		}
+		const observation = { ...(await observe()), walletRep: 0n }
+		settings.strategy.walletAttoRepReserve = 0n
+		const target = observation.positions[0]
+		if (target === undefined) throw new Error('Missing keeper target')
+		const { plan, reason } = securityPoolTakeoverPlan(observation, target, settings, observation.managedPrincipalAttoRep ?? 0n, true)
+		if (plan === undefined) throw new Error(`Keeper could not quote the distressed position: ${reason}`)
+		expect(plan).toMatchObject({ commitment: (15n * E) / 10n, ownFunding: 0n })
+		await writeContractAndWait(buyer, () =>
+			buyer.writeContract({
+				abi: securityPoolCapitalLedgerAbi,
+				address: fixture.capitalLedger,
+				functionName: 'takeOverWithBounds',
+				args: [
+					1n,
+					plan.commitment,
+					plan.minimumTakeoverReward,
+					plan.maximumOwnRep,
+					{ maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: observation.acceptedPriceEpoch, expectedSourceBatch: plan.expectedSourceBatch },
+				],
+			}),
+		)
+		const after = await observe()
+		const source = after.positions.find(position => position.id === 1n)
+		if (source === undefined) throw new Error('Missing source position')
+		expect(after.snapshot.ownerCommitmentAttoEth).toBe(plan.commitment)
+		expect(source.commitment).toBe(E)
+		expect(source.maxHealthyPrice).toBeGreaterThanOrEqual(observation.snapshot.conservativePrice)
+	})
+})

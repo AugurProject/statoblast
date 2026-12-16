@@ -1,8 +1,8 @@
 import { PRIVATE_INTENT_FINALITY_BLOCKS } from '#core/cycle-control'
 import type { OperatorSettings } from '#config/settings'
 import type { SecurityPoolObservation, SecurityPoolPosition } from '#monitoring/security-pool-monitor'
-import { securityPoolTakeoverFill, securityPoolTakeoverTransfer, securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
-import { securityPoolCureOutcome, securityPoolMaximumPartial } from './security-pool-cure-state.ts'
+import { securityPoolTakeoverFill, securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { securityPoolCureOutcome, securityPoolLegalFill } from './security-pool-cure-state.ts'
 import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { DEFAULT_TRANSACTION_VALIDITY_BLOCKS } from '@zoltar/bot-shared/execution/transaction-submission'
 import { securityPoolTarget, type SecurityPoolTarget } from '#monitoring/security-pool-auction'
@@ -161,12 +161,8 @@ function paidTakeoverPlan(
 	if (receiver !== undefined && receiver.batch !== 0n && receiver.batch !== source.batch) return reject('Receiver and target retirement cohorts differ')
 	// A new partial must stay legal through its whole inclusion window. A signed one already reserved that window,
 	// so revalidation only requires it to be legal after the fees accrued so far.
-	const maximumPartial = securityPoolMaximumPartial(observation, position, requestedCommitment === undefined ? PARTIAL_WINDOW_SECONDS : 0n)
-	const quote = (commitment: bigint) => {
-		const allowed = securityPoolTakeoverTransfer(source, commitment)
-		const legal = allowed !== undefined && (allowed === source.maximumTakeoverCommitment || allowed < maximumPartial) ? allowed : maximumPartial
-		return securityPoolTakeoverFill(source, legal, snapshot.economics.minimumCommitmentAttoEth)
-	}
+	const legalFill = securityPoolLegalFill(observation, position, requestedCommitment === undefined ? PARTIAL_WINDOW_SECONDS : 0n)
+	const quote = (commitment: bigint) => securityPoolTakeoverFill(source, legalFill(commitment), snapshot.economics.minimumCommitmentAttoEth)
 	// Price each candidate at today's reward and fee rate. Projected income cannot pay for gas.
 	const gasBudget = settings.strategy.maximumGasCostAttoEth * 3n
 	const annualFees = (snapshot.demandAttoEth * snapshot.economics.annualFeeBps) / BPS

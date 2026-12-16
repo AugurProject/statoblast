@@ -1,6 +1,6 @@
 import type { SecurityPoolObservation, SecurityPoolPosition } from '#monitoring/security-pool-monitor'
 import { ceilDiv } from '@zoltar/core-shared/math/bigint'
-import { securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { securityPoolTakeoverSource, securityPoolTakeoverTransfer } from '@zoltar/statoblast-shared/statoblast/securityPool'
 
 const BPS_SECONDS_PER_YEAR = 10_000n * 31_536_000n
 
@@ -27,12 +27,23 @@ function demandAfterHoldingFees({ snapshot, holdingFees }: SecurityPoolObservati
 }
 
 /**
- * Largest partial that stays legal while holding fees accrue for `seconds`. Lower demand frees spare commitment,
- * so the cure removes more of the source and a partial sized from stored demand can strand it. Keeping today's
- * takeover reward is conservative: a growing reward only moves the remainder further below the liquidation price.
+ * Adjusts a requested fill to one that stays legal while holding fees accrue for `seconds`. Lower demand frees spare
+ * commitment, so the cure removes more of the source and a partial sized from stored demand can strand it. Keeping
+ * today's takeover reward is conservative: a growing reward only moves the remainder further below the liquidation price.
+ * Larger partials that restore the source's conservative backing are legal too and must not shrink to that boundary.
  */
-export function securityPoolMaximumPartial(observation: SecurityPoolObservation, position: SecurityPoolPosition, seconds: bigint) {
-	const stored = securityPoolCureOutcome(observation, position).maximumPartialCommitment
-	const projected = securityPoolTakeoverSource({ ...observation.snapshot, demandAttoEth: demandAfterHoldingFees(observation, seconds) }, position).maximumPartialCommitment
-	return projected < stored ? projected : stored
+export function securityPoolLegalFill(observation: SecurityPoolObservation, position: SecurityPoolPosition, seconds: bigint) {
+	const stored = securityPoolCureOutcome(observation, position)
+	const projected = securityPoolTakeoverSource({ ...observation.snapshot, demandAttoEth: demandAfterHoldingFees(observation, seconds) }, position)
+	const boundary = projected.maximumPartialCommitment < stored.maximumPartialCommitment ? projected.maximumPartialCommitment : stored.maximumPartialCommitment
+	return (requested: bigint) => {
+		const allowed = securityPoolTakeoverTransfer(stored, requested)
+		if (allowed === undefined) return boundary
+		if (allowed === stored.maximumTakeoverCommitment || allowed <= boundary) return allowed
+		// Fees can shrink the source, which lowers the largest partial that leaves it the minimum commitment.
+		const largest = projected.commitment - projected.minimumCommitment
+		const restoring = allowed < largest ? allowed : largest
+		if (restoring <= stored.maximumPartialCommitment || restoring >= projected.maximumTakeoverCommitment) return boundary
+		return [stored, projected].every(source => securityPoolTakeoverTransfer(source, restoring) === restoring) ? restoring : boundary
+	}
 }

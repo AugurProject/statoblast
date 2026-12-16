@@ -558,3 +558,45 @@ test('#2030 holding fees do not change a full repair, its funding projection or 
 	observation.snapshot.demandAttoEth = 60n * unit
 	expect(securityPoolTakeoverPlan(observation, target, settings, 0n, true).reason).toBe('Cure restores target health without a takeover')
 })
+
+/** A vault a few minimums large whose reward has vested enough that its full repair takes the whole position, while a partial can still restore conservative backing. */
+function healingPartialObservation(annualFeeBps: bigint, principal = 5n * unit) {
+	const { observation, target } = partialRepairObservation(annualFeeBps, principal)
+	Object.assign(target, { rep: (612n * unit) / 100n, commitment: (25n * unit) / 10n, maxHealthyPrice: (1_224n * unit) / 1_000n, liquidationElapsed: 2_100n })
+	Object.assign(observation.snapshot, { totalCommitmentAttoEth: (25n * unit) / 10n, demandAttoEth: (25n * unit) / 10n, timestamp: 2_200n })
+	observation.walletRep = unit
+	return { observation, target }
+}
+
+test('#2045 a partial that restores conservative backing is not capped at the liquidation boundary', () => {
+	const settings = securityPoolSettings()
+	for (const annualFeeBps of [0n, 100n, 1_000n]) {
+		const { observation, target } = healingPartialObservation(annualFeeBps)
+		const { plan, reason } = securityPoolTakeoverPlan(observation, target, settings, 0n, true)
+		if (plan === undefined) throw new Error(`Missing partial plan: ${reason}`)
+		const source = securityPoolCureOutcome(observation, target)
+		expect(plan).toMatchObject({ commitment: (15n * unit) / 10n, ownFunding: 0n })
+		expect(plan.commitment).toBeGreaterThan(source.maximumPartialCommitment)
+		const current = securityPoolTakeoverPlan(observation, target, settings, 0n, true, plan.commitment).plan
+		if (current === undefined) throw new Error('Missing revalidated plan')
+		expect(() => assertSecurityPoolPlanStillAllowed(plan, current, 'takeover')).not.toThrow()
+	}
+})
+
+test('#2045 a partial that restores conservative backing leaves the minimum commitment after fees shrink the source', () => {
+	const settings = securityPoolSettings()
+	const { observation, target } = healingPartialObservation(1_000n, 12n * unit)
+	// The cure uses all spare commitment, so each fee charge removes more of the source.
+	Object.assign(target, { rep: (612n * unit) / 100n, commitment: (35n * unit) / 10n, maxHealthyPrice: (612n * unit) / 700n })
+	Object.assign(observation.snapshot, { totalCommitmentAttoEth: 50n * unit, demandAttoEth: 49n * unit, ownerPrincipalAttoRep: 5n * unit })
+	const { plan, reason } = securityPoolTakeoverPlan(observation, target, settings, 0n, true)
+	if (plan === undefined) throw new Error(`Missing partial plan: ${reason}`)
+	expect(plan.ownFunding).toBe(0n)
+	expect(plan.commitment).toBeLessThan((15n * unit) / 10n)
+	expect(plan.commitment).toBeGreaterThan((1_499n * unit) / 1_000n)
+	for (const seconds of [0n, 12n, 150n, 300n]) {
+		const fees = (49n * unit * seconds) / 10n / 31_536_000n
+		const source = securityPoolTakeoverSource({ ...observation.snapshot, demandAttoEth: 49n * unit - fees }, { ...target, liquidationElapsed: 2_100n + seconds })
+		expect(securityPoolTakeoverTransfer(source, plan.commitment)).toBe(plan.commitment)
+	}
+})
