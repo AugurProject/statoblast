@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { SharedPoolPriceFeed } from '../../oracle/SharedPoolPriceFeed.sol';
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 import { RepairAuctionBindings } from '../../libraries/bindings/RepairAuctionBindings.sol';
 import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones.sol';
@@ -12,14 +13,6 @@ import { SecurityPoolCapitalLedger } from '../capital/SecurityPoolCapitalLedger.
 import { SecurityPoolCapitalMath as CapitalMath } from '../capital/SecurityPoolCapitalMath.sol';
 import { ISecurityPoolRepairAuctionCapital } from '../../interfaces/ISecurityPoolRepairAuctionCapital.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
-
-interface ICollateralRepairAuctionPriceFeed {
-	function conservativePrice() external view returns (uint256);
-	function priceValidUntil() external view returns (uint256);
-	function lastSettlementTimestamp() external view returns (uint256);
-	function acceptedExposureLimitAttoEth() external view returns (uint256);
-	function acceptedRepExposureLimitAttoRep() external view returns (uint256);
-}
 
 /// @notice Fixed-deadline collateral auction for newly forfeited REP backing. Lower REP-per-lot limits rank first;
 /// every winning lot pledges the same clearing REP. The coordinator holds REP, sends sold inventory to child capital,
@@ -167,7 +160,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		require(!opened && block.timestamp < deadline, 'Collateral repair auction opening unavailable');
 		require(deadline - block.timestamp >= 1 days, 'Collateral repair auction requires one day of bidding');
 		require(targetLots != 0 && inventory != 0, 'Collateral repair auction has no saleable lots');
-		ICollateralRepairAuctionPriceFeed feed = _priceFeed();
+		SharedPoolPriceFeed feed = _priceFeed();
 		require(address(feed) != address(0) && _fundedQuote(feed, block.timestamp, REQUIRE_FRESH_QUOTE), 'Collateral repair auction quote is not funded and fresh');
 		uint256 price = feed.conservativePrice();
 		openingConservativePrice = price;
@@ -222,7 +215,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	}
 
 	/// @dev A funded final-day observation survives short validity windows and delayed branch activation.
-	function _closingQuoteEligible(ICollateralRepairAuctionPriceFeed feed, uint256 deadline) private view returns (bool) {
+	function _closingQuoteEligible(SharedPoolPriceFeed feed, uint256 deadline) private view returns (bool) {
 		return _fundedQuote(feed, deadline, ALLOW_EXPIRED_QUOTE) && deadline - feed.lastSettlementTimestamp() <= 1 days;
 	}
 
@@ -234,7 +227,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 			sale.quoteEligible = closingQuoteEligible;
 			sale.conservativePrice = closingConservativePrice;
 		} else if (opened) {
-			ICollateralRepairAuctionPriceFeed feed = _priceFeed();
+			SharedPoolPriceFeed feed = _priceFeed();
 			sale.quoteEligible = _closingQuoteEligible(feed, closesAt());
 			if (sale.quoteEligible) sale.conservativePrice = feed.conservativePrice();
 		}
@@ -401,10 +394,10 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		return bidderIds[bidder][index];
 	}
 
-	function _priceFeed() private view returns (ICollateralRepairAuctionPriceFeed) {
-		return ICollateralRepairAuctionPriceFeed(securityPool().priceFeed(universeId()));
+	function _priceFeed() private view returns (SharedPoolPriceFeed) {
+		return SharedPoolPriceFeed(securityPool().priceFeed(universeId()));
 	}
-	function _fundedQuote(ICollateralRepairAuctionPriceFeed feed, uint256 atTime, bool requireFresh) private view returns (bool) {
+	function _fundedQuote(SharedPoolPriceFeed feed, uint256 atTime, bool requireFresh) private view returns (bool) {
 		uint256 settled = feed.lastSettlementTimestamp();
 		return settled != 0 && settled <= atTime && (!requireFresh || feed.priceValidUntil() > atTime) && feed.acceptedExposureLimitAttoEth() >= securityPool().oracleExposure(universeId()) && feed.acceptedRepExposureLimitAttoRep() >= inventoryAttoRep();
 	}
