@@ -1874,8 +1874,8 @@
 					<details class="invariant-entry" id="i-deferred-fees">
 						<summary><code>I-DEFERRED-FEES</code><span class="invariant-title">Collection of unpaid fees</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Before a positive capital payout, the universe’s own capital ledger collects its entire outstanding settlement fee credit, regardless of available cash. A zero payout collects nothing. No other universe’s debt changes. A failed transfer reverts the collection.</div>
-							<p><strong>Scope</strong> — SecurityPoolCapitalState._sendCollateral and SecurityPoolSettlement.withdrawCapitalFees. Use the same pre-payout checkpoint and <a href="./security-model.html#a-delta">A-DELTA</a> for the transfer.</p>
+							<div class="invariant-property">Before a positive capital payout, the universe’s own capital ledger collects its entire outstanding settlement fee credit, regardless of available cash. A zero payout collects nothing. Collection leaves other universes’ credits and settlement claim reserves unchanged. A failed transfer reverts the collection.</div>
+							<p><strong>Scope</strong> — SecurityPoolCapitalState._sendCollateral and SecurityPoolSettlement.withdrawCapitalFees. Use the same pre-payout checkpoint and <a href="./security-model.html#a-delta">A-DELTA</a> for the transfer. The unallocated remainder from <a href="#i-fees-per-lot">I-FEES-PER-LOT</a> stays in the capital ledger without an owner. It is neither settlement credit nor a <a href="#i-pending-burn">pending burn</a>.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — Paying one unit from a funded ledger leaves part of its settlement credit uncollected.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2527,7 +2527,7 @@
 					<details class="invariant-entry" id="i-escrow-delivery">
 						<summary><code>I-ESCROW-DELIVERY</code><span class="invariant-title">Withdrawal of sponsor credits</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Only the caller’s own credit can fund a withdrawal. The recipient must be nonzero. The amount sent is the lesser of the request and the spendable balance, which excludes the one-unit sentinel. Other credits stay unchanged. A reverted withdrawal preserves the credit.</div>
+							<div class="invariant-property">Only the sponsor can withdraw its released report credit, to itself or another nonzero recipient. The amount sent is the lesser of the request and the spendable balance, which excludes the one-unit sentinel. Withdrawing one token leaves all other credits unchanged. If one withdrawal reverts, its credit is preserved and the sponsor can still request the other token separately.</div>
 							<p><strong>Scope</strong> — OpenOracle.withdraw and withdrawTo, for one caller and token before any separate callback action. <a href="./security-model.html#a-delivery">A-DELIVERY</a> covers external receipt. Internal allowance transfers are separate.</p>
 							<p class="invariant-example"><strong>Failure example</strong> — A third party calls withdrawTo and debits a sponsor’s balance instead of its own.</p>
 							<dl class="invariant-metadata">

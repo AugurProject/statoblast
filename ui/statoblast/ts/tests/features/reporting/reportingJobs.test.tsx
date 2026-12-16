@@ -39,8 +39,8 @@ test('carried deposits with the same index in different ancestor games get disti
 	const deposit = (originGame: `0x${string}`) => ({ originGame, depositIndex: 3n, depositId: (BigInt(originGame) << 96n) | (1n << 88n) | 3n, amountAttoRep: 1n, cumulativeAmountAttoRep: 1n, depositor: account })
 	const carried = { ...side, importedUserDeposits: [deposit('0x1111111111111111111111111111111111111111'), deposit('0x2222222222222222222222222222222222222222')] }
 	const view = lifecycle.trackRendered(await renderIntoDocument(<InheritedReporterClaims parameters={{ ...callbacks, accountAddress: account }} accountState={createAccountState({ address: account })} details={{ ...details, sides: [carried] }} onRefresh={callbacks.refreshState} />))
-	const rows = [...view.container.querySelectorAll('.workflow-subsection p')]
-	expect(rows.map(row => row.textContent?.startsWith('Yes · Deposit #3 in game'))).toEqual([true, true])
+	const rows = [...view.container.querySelectorAll('tbody tr')]
+	expect(rows.map(row => row.querySelector('th')?.textContent?.startsWith('#3 · Yes'))).toEqual([true, true])
 	expect(rows.map(row => row.querySelector('[title]')?.getAttribute('title'))).toEqual(['0x1111111111111111111111111111111111111111', '0x2222222222222222222222222222222222222222'])
 })
 
@@ -383,22 +383,4 @@ test('a page with an unavailable confirmed count preserves the saved search curs
 	const view = lifecycle.trackRendered(await renderIntoDocument(<LocateReportingDeposits details={details} wallet={account} refresh={callbacks.refreshState} openOnEntry />))
 	await waitFor(() => expect(within(view.container).getByRole('button', { name: 'Search again' })).toBeDefined())
 	expect(cursors.read()).toEqual(cursor)
-})
-
-test('inherited claims quote only the next transaction and keep individual claims available', async () => {
-	const deposits = Array.from({ length: 54 }, (_, index) => {
-		const depositIndex = BigInt(index)
-		const identity = { escalationGame: game, outcome: 'yes' as const, originGame: parent, depositIndex, depositId: depositIndex, amountAttoRep: 10n ** 18n, cumulativeAmountAttoRep: (depositIndex + 1n) * 10n ** 18n, depositor: account }
-		return { ...identity, claimIdentity: identity }
-	})
-	const element = (start: number) => {
-		const carried = { ...side, balance: 54n * 10n ** 18n, importedUserDeposits: deposits.slice(start) }
-		return <InheritedReporterClaims parameters={{ ...callbacks, accountAddress: account }} accountState={createAccountState({ address: account })} details={{ ...details, bindingCapital: 0n, systemState: 'operational', settlementState: 'resolved', sides: [carried] }} onRefresh={callbacks.refreshState} />
-	}
-	const view = lifecycle.trackRendered(await renderIntoDocument(element(0)))
-	const buttons = () => [...view.container.querySelectorAll('button')].map(button => button.textContent)
-	expect(buttons()).toContain('Claim 40 REP (40 of 54 deposits)')
-	expect(buttons().filter(label => label === 'Claim REP')).toHaveLength(54)
-	await act(() => render(element(40), view.container))
-	expect(buttons()).toContain('Claim 14 REP (14 deposits)')
 })

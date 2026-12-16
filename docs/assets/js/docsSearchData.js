@@ -748,7 +748,7 @@ window.statoblastDocsSearch = [
     "fragment": "i-deferred-fees",
     "heading": "I-DEFERRED-FEES Collection of unpaid fees",
     "path": "reference/invariants.html",
-    "text": "Before a positive capital payout, the universe’s own capital ledger collects its entire outstanding settlement fee credit, regardless of available cash. A zero payout collects nothing. No other universe’s debt changes. A failed transfer reverts the collection. Scope — SecurityPoolCapitalState._sendCollateral and SecurityPoolSettlement.withdrawCapitalFees. Use the same pre-payout checkpoint and A-DELTA for the transfer. Failure example — Paying one unit from a funded ledger leaves part of its settlement credit uncollected. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
+    "text": "Before a positive capital payout, the universe’s own capital ledger collects its entire outstanding settlement fee credit, regardless of available cash. A zero payout collects nothing. Collection leaves other universes’ credits and settlement claim reserves unchanged. A failed transfer reverts the collection. Scope — SecurityPoolCapitalState._sendCollateral and SecurityPoolSettlement.withdrawCapitalFees. Use the same pre-payout checkpoint and A-DELTA for the transfer. The unallocated remainder from I-FEES-PER-LOT stays in the capital ledger without an owner. It is neither settlement credit nor a pending burn . Failure example — Paying one unit from a funded ledger leaves part of its settlement credit uncollected. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-pending-burn",
@@ -940,7 +940,7 @@ window.statoblastDocsSearch = [
     "fragment": "i-escrow-delivery",
     "heading": "I-ESCROW-DELIVERY Withdrawal of sponsor credits",
     "path": "reference/invariants.html",
-    "text": "Only the caller’s own credit can fund a withdrawal. The recipient must be nonzero. The amount sent is the lesser of the request and the spendable balance, which excludes the one-unit sentinel. Other credits stay unchanged. A reverted withdrawal preserves the credit. Scope — OpenOracle.withdraw and withdrawTo, for one caller and token before any separate callback action. A-DELIVERY covers external receipt. Internal allowance transfers are separate. Failure example — A third party calls withdrawTo and debits a sponsor’s balance instead of its own. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
+    "text": "Only the sponsor can withdraw its released report credit, to itself or another nonzero recipient. The amount sent is the lesser of the request and the spendable balance, which excludes the one-unit sentinel. Withdrawing one token leaves all other credits unchanged. If one withdrawal reverts, its credit is preserved and the sponsor can still request the other token separately. Scope — OpenOracle.withdraw and withdrawTo, for one caller and token before any separate callback action. A-DELIVERY covers external receipt. Internal allowance transfers are separate. Failure example — A third party calls withdrawTo and debits a sponsor’s balance instead of its own. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "rep-history-and-deployment",
@@ -2230,7 +2230,7 @@ window.statoblastDocsSearch = [
     "fragment": "before-you-start",
     "heading": "Before you start",
     "path": "tutorials/trading-first-market.html",
-    "text": "Trading is an exchange for Statoblast outcome shares: a trading pool swaps the Yes and No shares of exactly one question ledger, and a question ledger without one has no market yet. In the UI, creating the trading pool is called creating a market . To practise without a wallet, run bun run app:serve:trading and open http://localhost:4163/?simulate=1&genesis=yes&simScenario=deployed#/create-market . That simulator scenario has one question ledger, at 0x4e9A1E24717FE3d0474FB31aDeb4acD73Eb1da0f , and no trading pool; the screenshots below come from it. For a live network, follow Configure the Trading UI , and if the UI opens the deployment screen, complete Deploy the Trading contracts first. Fund the wallet with the deposit plus gas."
+    "text": "Trading is an exchange for Statoblast outcome shares: a trading pool swaps the Yes and No shares of exactly one question ledger, and a question ledger without one has no market yet. In the UI, creating the trading pool is called creating a market . To practise without a wallet, run bun run app:serve:trading and open http://localhost:4163/?simulate=1&genesis=yes&simScenario=deployed#/create-market . That simulator scenario has one question ledger, at 0xF1861E0775AD0C7a03F26e34D92C1De2c46d1e62 , and no trading pool; the screenshots below come from it. For a live network, follow Configure the Trading UI , and if the UI opens the deployment screen, complete Deploy the Trading contracts first. Fund the wallet with the deposit plus gas."
   },
   {
     "fragment": "find-pool",
@@ -2260,7 +2260,7 @@ window.statoblastDocsSearch = [
     "fragment": "before-you-start",
     "heading": "Before you start",
     "path": "tutorials/trading-first-trade.html",
-    "text": "Run bun run app:serve:trading and open http://localhost:4163/?simulate=1&genesis=yes#/market/0x4e9A1E24717FE3d0474FB31aDeb4acD73Eb1da0f . No wallet extension or live funds are needed. For a live network, see Configure the Trading UI ."
+    "text": "Run bun run app:serve:trading and open http://localhost:4163/?simulate=1&genesis=yes#/market/0xF1861E0775AD0C7a03F26e34D92C1De2c46d1e62 . No wallet extension or live funds are needed. For a live network, see Configure the Trading UI ."
   },
   {
     "fragment": "choose",

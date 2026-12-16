@@ -1,9 +1,8 @@
 import { zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { formatDuration } from '@zoltar/ui-core-shared/lib/formatters.js'
 import * as openOracleCopy from '../copy/openOracle.js'
+import { TRANSACTION_GAS_CAP } from './transactionGas.js'
 
-/** EIP-7825 per-transaction gas limit; a settle transaction asking for more is never included. */
-const TRANSACTION_GAS_CAP = 16_777_216n
 const DEFAULT_SETTLEMENT_GAS = 5_000_000n
 const SETTLEMENT_OVERHEAD_GAS = 600_000n
 // A longer game may be valid onchain, but the UI does not invite a new
