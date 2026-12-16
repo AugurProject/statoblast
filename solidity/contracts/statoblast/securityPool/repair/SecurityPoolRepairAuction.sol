@@ -171,12 +171,12 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		require(address(feed) != address(0) && _fundedQuote(feed, block.timestamp, REQUIRE_FRESH_QUOTE), 'Collateral repair auction quote is not funded and fresh');
 		uint256 price = feed.conservativePrice();
 		openingConservativePrice = price;
-		(uint256 required, uint256 floor) = _lotFloor(price);
-		// Fewer, larger lots bound REP-grid rounding while still covering the
+		uint256 floor = _lotFloor(price);
+		// Fewer, larger lots bound all collateral rounding while still covering the
 		// whole deficit. A single full-deficit lot is the liveness exception.
-		while (targetLots > 1 && (floor - required) * 100 >= required) {
+		while (targetLots > 1 && floor >= _roundingLimit(price)) {
 			(targetLots, lotAttoEth) = _coveringLots(shortfallAttoEth(), targetLots / 2, minimumLotAttoEth());
-			(required, floor) = _lotFloor(price);
+			floor = _lotFloor(price);
 		}
 		// A positive lot at a positive price needs at least one REP grid unit.
 		minimumCollateralAttoRepPerLot = floor;
@@ -239,7 +239,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 			if (sale.quoteEligible) sale.conservativePrice = feed.conservativePrice();
 		}
 		// A higher closing floor can reduce the winning prefix without cancelling all bids.
-		if (sale.quoteEligible) (, sale.floorAttoRepPerLot) = _lotFloor(sale.conservativePrice);
+		if (sale.quoteEligible) sale.floorAttoRepPerLot = _lotFloor(sale.conservativePrice);
 		if (finalized) {
 			sale.gross = clearing;
 		} else if (sale.quoteEligible) {
@@ -408,12 +408,16 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		uint256 settled = feed.lastSettlementTimestamp();
 		return settled != 0 && settled <= atTime && (!requireFresh || feed.priceValidUntil() > atTime) && feed.acceptedExposureLimitAttoEth() >= securityPool().oracleExposure(universeId()) && feed.acceptedRepExposureLimitAttoRep() >= inventoryAttoRep();
 	}
-	/// @dev REP that backs one lot at the protocol floor at `price`, and that
-	/// amount rounded up to the REP grid.
-	function _lotFloor(uint256 price) private view returns (uint256 required, uint256 floor) {
-		required = CapitalMath.requiredRepOf(lotAttoEth, price, securityMultiplierBps(), SecurityPoolUtils.BPS_DENOMINATOR);
+	/// @dev REP that backs one lot at the protocol floor at `price`, rounded up to the REP grid.
+	function _lotFloor(uint256 price) private view returns (uint256) {
+		uint256 required = CapitalMath.requiredRepOf(lotAttoEth, price, securityMultiplierBps(), SecurityPoolUtils.BPS_DENOMINATOR);
 		uint256 grid = repGrid();
-		floor = Math.ceilDiv(required, grid) * grid;
+		return Math.ceilDiv(required, grid) * grid;
+	}
+	/// @dev 101% of the lot's exact backing, rounded up, so an integer floor below it adds less than 1%.
+	/// The required REP is already rounded: for dust lots that step alone can exceed the limit.
+	function _roundingLimit(uint256 price) private view returns (uint256) {
+		return Math.mulDiv(lotAttoEth * securityMultiplierBps() * 101, price, SecurityPoolUtils.PRICE_PRECISION * SecurityPoolUtils.BPS_DENOMINATOR * 100, Math.Rounding.Ceil);
 	}
 	/// @dev Equal lots of at least the minimum commitment that together cover the
 	/// whole deficit: at most `requestedLots` lots of ceil(deficit / requestedLots),

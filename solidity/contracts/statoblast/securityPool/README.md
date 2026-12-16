@@ -25,7 +25,7 @@ QuestionLedger.redeemCompleteSet
 ```
 
 1. Capital checkpoints the **old** underwriting weights, which determine how outstanding [commitments](../../../../docs/reference/glossary.html#underwriting-commitment) share fee income. Settlement’s `_checkpointCollateralState` collects fee escrow into the [universe](../../../../docs/reference/glossary.html#universe)’s deferred debt under the custody lock. After unlocking, settlement passes the result to capital. Capital credits fees before reducing demand. A sealed collateral state returns an inactive result and leaves demand alone.
-2. The first call freezes a mature claim only when the universe is fully funded. Both redemption paths then burn shares without a receiver hook. The winning-outcome lookup is read-only. This lets settlement reuse the pre-burn checkpoint until payment.
+2. The first call reserves a mature claim. A fully funded universe gives it its own reserve at par; an underfunded one adds it to a shared repairable reserve at the current rate. Both redemption paths then burn shares without a receiver hook. The winning-outcome lookup is read-only. This lets settlement reuse the pre-burn checkpoint until payment.
 3. Under the custody lock, `_redeem` calls the collateral ledger, records a snapshot and sends collateral. The collateral ledger charges any remaining eligible interval, identifies the paying basket below and reduces the question's supply, principal and rate. A failed transfer reverts the entire transaction, including the original burn.
 4. Outside the custody lock, settlement credits any fees from this step and synchronizes demand even if the credit is zero. The ledger receives the remaining supply and question cash.
 5. The ledger checks the minimum payout before the last call refreshes fees on the remaining shares. Forked universes and scheduled questions skip stream replacement. A failed minimum check also rolls back the payment and burn.
@@ -34,7 +34,7 @@ QuestionLedger.redeemCompleteSet
 | --- | --- | --- |
 | Live | Active backing | Deduct earned fees before pricing the burn. |
 | Mature, fully funded | New reserve | Price the entire question first, then price the burn against the rounded reserve. |
-| Mature, underfunded and unsealed | Active backing | Pay only the burned shares at the impaired rate. Unburned shares remain eligible for repair. |
+| Mature, underfunded and unsealed | Shared repairable reserve | Join the reserve at the impaired rate, then price the burn against the joined basket. Unburned shares remain eligible for repair. |
 | Frozen here | Existing reserve | Use its remaining cash and weight. A bulk reserve can cover several questions. |
 | Frozen in an ancestor | Ancestor only | Child quotes return zero and child execution reverts. |
 | Active in a sealed source | Child only | The source's historical quote can still show value. Execution there reverts. |
@@ -43,11 +43,11 @@ Use `redemptionValueAtCheckpoint` for the last checkpoint. For execution, `previ
 
 ## Trace a repair
 
-A child collateral state is created in the same activation transaction that finishes capital import. On an active branch, the opening checkpoint in `topUp` synchronizes capital demand with the collateral state’s active cash. The sponsor pays the full remaining deficit, including unpaid mature shares. A redemption can reduce that amount before inclusion. Maturity alone cannot.
+A child collateral state is created in the same activation transaction that finishes capital import. On an active branch, the opening checkpoint in `topUp` synchronizes capital demand with the collateral state’s active cash. The sponsor pays `repairDeficit`: the active basket's deficit plus the repairable reserve's, which holds every unpaid claim finalized during runoff. A redemption can reduce that amount before inclusion. Maturity alone cannot.
 
-The collateral ledger restores backing before reserving mature claims. A completed payout or an existing reserve stays unchanged. If a fork seals the source collateral state first, mature claims stay with the source at the rate available at sealing.
+The collateral ledger restores backing before reserving mature claims. Completed payouts and reserves made at par stay unchanged. If a fork seals the source collateral state first, mature claims stay with the source at the rate available at sealing.
 
-Compare active cash after reservation with demand at the opening checkpoint. An increase needs underwriting approval through `recordSettlementRepair`. The closing checkpoint releases any decrease. If all claims have matured, the entire restored balance is reserved and demand falls to zero.
+Finalizing a claim during runoff already removed its cash from demand, so restoring the repairable reserve needs no underwriting. Compare active cash after reservation with demand at the opening checkpoint. An increase needs underwriting approval through `recordSettlementRepair`. The closing checkpoint releases any decrease. If all claims have matured, the entire restored balance is reserved and demand falls to zero.
 
 ## Reconcile one universe’s collateral
 

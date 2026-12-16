@@ -268,7 +268,7 @@ Completed instruction IDs and their exact terms are persisted with finalized rec
 
 ## One-shot settlement finalizer
 
-Run `bun src/cli/finalize-settlement.ts --help` for the separate security pool settlement utility. It scans funded, final questions once and prints candidates. Without a private key it does not submit transactions; it does not load the operator file or run the liquidator strategy.
+Run `bun src/cli/finalize-settlement.ts --help` for the separate security pool settlement utility. It scans unreserved claims of final questions once, including those in underfunded universes, and prints candidates. Each finalized claim stops being a candidate. Without a private key it does not submit transactions; it does not load the operator file or run the liquidator strategy.
 
 | Variable | Meaning |
 | --- | --- |

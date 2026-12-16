@@ -103,6 +103,23 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalState {
 		emit CommitmentAuthorized(ownerAddress, id, rep, commitment, health);
 	}
 
+	/// @notice Move all of an owner's free REP into the position that just received winning auction lots.
+	/// @dev The ledger has settled the owner and requires an unforked universe. Like a deposit, the REP must
+	/// fully rescue a liquidating position; otherwise it stays free instead of funding a takeover reward.
+	function pledgeFreePrincipal(address ownerAddress) external onlyDelegateCall {
+		Owner storage owner = owners[ownerAddress].account;
+		uint96 id = owner.positionId;
+		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
+		uint256 free = owner.freeAttoRep;
+		uint256 rep = position.rep + free;
+		uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(rep, position.commitment, securityMultiplierBps());
+		if (position.maxHealthyPrice < liquidationPrice && maxPrice < conservativePrice) return;
+		owner.freeAttoRep = 0;
+		totalFreeAttoRep -= free;
+		_replaceAndClear(id, rep, position.commitment, maxPrice);
+		emit CommitmentAuthorized(ownerAddress, id, rep, position.commitment, _target(owner));
+	}
+
 	/// @dev These owner operations run after the ledger checkpoints old income.
 	function withdrawPrincipal(address ownerAddress, uint256 amount, address recipient) external onlyDelegateCall {
 		require(recipient != address(0) && recipient != address(this) && amount > 0, 'Invalid capital withdrawal');

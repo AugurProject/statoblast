@@ -40,16 +40,17 @@ export function securityPoolAuctionOpeningReason(snapshot: SecurityPoolAuctionSn
 	if (price.exposureLimitAttoEth < price.requiredExposureAttoEth || price.exposureLimitAttoRep < auction.inventoryAttoRep) return 'The price report must cover the branch collateral exposure and auction REP inventory.'
 	let targetLots = auction.targetLots
 	let lot = auction.lotAttoEth
-	const requiredForLot = () => ceilDiv(ceilDiv(lot * price.conservativePrice, ATTO_UNITS) * auction.securityMultiplierBps, BPS)
-	let required = requiredForLot()
-	while (targetLots > 1n && (ceilDiv(required, auction.repGrid) * auction.repGrid - required) * 100n >= required) {
+	const floorForLot = () => ceilDiv(ceilDiv(ceilDiv(lot * price.conservativePrice, ATTO_UNITS) * auction.securityMultiplierBps, BPS), auction.repGrid) * auction.repGrid
+	// Measure all rounding against the lot's exact backing, as the contract does.
+	const roundingIsExcessive = (floor: bigint) => floor * ATTO_UNITS * BPS * 100n >= lot * price.conservativePrice * auction.securityMultiplierBps * 101n
+	let requiredCollateral = floorForLot()
+	while (targetLots > 1n && roundingIsExcessive(requiredCollateral)) {
 		// Mirrors the contract: half as many equal lots that still cover the whole deficit.
 		const resized = ceilDiv(auction.shortfallAttoEth, targetLots / 2n)
 		lot = resized > auction.lotAttoEth ? resized : auction.lotAttoEth
 		targetLots = ceilDiv(auction.shortfallAttoEth, lot)
-		required = requiredForLot()
+		requiredCollateral = floorForLot()
 	}
-	const requiredCollateral = ceilDiv(required, auction.repGrid) * auction.repGrid
 	if (requiredCollateral === 0n || requiredCollateral > auction.inventoryAttoRep) return 'The auction inventory cannot back one collateral lot at the minimum health target.'
 	if (price.exposureLimitAttoEth < auction.chosenCommitmentAttoEth + targetLots * lot) return 'The price report must cover the final auction collateral exposure.'
 	return undefined

@@ -1046,7 +1046,7 @@
 					<details class="invariant-entry" id="i-capital-health">
 						<summary><code>I-CAPITAL-HEALTH</code><span class="invariant-title">Owner commitments and loss isolation</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each owner authorizes its commitment and health target. Health counts that owner’s free and pledged principal against its full commitment. A liquidation affects the target’s position; other owners do not absorb its penalty. Fee income is paid in collateral and never counts as principal.</div>
+							<div class="invariant-property">Each owner authorizes its commitment and health target. Health counts that owner’s pledged principal against its full commitment. Before a fork, claiming a winning repair-auction bid pledges the owner’s free principal too, unless the position is liquidating and the principal could not fully rescue it. A liquidation affects the target’s position; other owners do not absorb its penalty. Fee income is paid in collateral and never counts as principal.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1607,7 +1607,7 @@
 					<details class="invariant-entry" id="i-runoff-target">
 						<summary><code>I-RUNOFF-TARGET</code><span class="invariant-title">Funding target through runoff</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Forking an underfunded universe with live units preserves its funding target. Repeated partial or zero funding cannot lower the amount required for those same liabilities. A universe with unchanged units is still in runoff at one raw unit below the target and is funded at equality.</div>
+							<div class="invariant-property">Forking an underfunded universe with live units preserves its funding target. Repeated partial or zero funding cannot lower the amount required for those same liabilities. A universe with unchanged units is still in runoff at one raw unit below the target and is funded at equality. Claims finalized during runoff leave active cash and underwriting demand at the current rate and join one reserve that keeps the target they left at. <code>repairDeficit</code> is the active deficit plus that reserve’s deficit, and <code>topUp</code> restores both.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
