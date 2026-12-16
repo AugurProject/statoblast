@@ -8,7 +8,7 @@ import { SecurityPoolCapitalBindings } from '../../libraries/bindings/SecurityPo
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
-import { PURCHASE_FEE_SCHEDULE, RESOLUTION_FEE_SCHEDULE, ICapitalFeeStreams, ICapitalPriceExposure, HoldingFeeCheckpoint, ICapitalSettlementAccounting } from '../../interfaces/ICapitalAccounting.sol';
+import { PURCHASE_FEE_SCHEDULE, RESOLUTION_FEE_SCHEDULE, ICapitalFeeStreams, HoldingFeeCheckpoint, ICapitalSettlementAccounting } from '../../interfaces/ICapitalAccounting.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { SecurityPoolCapitalLifecycleDelegate } from './SecurityPoolCapitalLifecycleDelegate.sol';
 
@@ -652,6 +652,9 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		uint96 id = _moveWinningLots(cohort.positionId, bidder, account.positionId, principal, commitment);
 		account.positionId = id;
 		account.feesAttoEth += fees;
+		// Free REP backs the whole commitment, as it does for a deposit. After a fork it stays
+		// claimable in this universe, because the fork froze how much REP backs commitments.
+		if (account.freeAttoRep != 0 && zoltar().getForkTime(universeId()) == 0) _invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.pledgeFreePrincipal, (bidder)));
 		emit RepairAuctionBidClaimed(bidId, bidder, id, principal, commitment);
 		return id;
 	}

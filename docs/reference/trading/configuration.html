@@ -48,14 +48,14 @@
 						</tr>
 					</tbody>
 				</table>
-				<p><code>TRADING_FEE_BPS</code> must be a whole number from 0 to 9999; only an unset variable selects the default, and an empty value stops the script. The script stops when the RPC chain ID differs from the core manifest's, when the manifest's <code>SecurityPoolFactory</code> has no code on that chain, or when the RPC exposes no account. Manifests must not contain secrets.</p>
+				<p><code>TRADING_FEE_BPS</code> must be a whole number from 0 to 9999; only an unset variable selects the default, and an empty value stops the script. The script stops when the RPC chain ID differs from the chain ID in the core manifest or the RPC exposes no account. It also checks the <code>SecurityPoolFactory</code> and its pool implementation against the compiled runtimes and verifies that the factory points to the manifest’s Zoltar. Manifests must not contain secrets.</p>
 			</section>
 			<section id="manifest">
 				<h2>Deployment manifest</h2>
 				<p><code>bun run trading:deploy:local</code> writes <code>solidity/deployments/trading/local.json</code> for scripts and integration environments. The file is git-ignored because local addresses are ephemeral. A generated manifest contains:</p>
 				<ul>
-					<li><code>network</code>: decimal and hexadecimal chain IDs plus the deployment RPC;</li>
-					<li><code>core</code>: the SecurityPoolFactory address, checked to have code on the RPC chain, and the source manifest path;</li>
+					<li><code>network</code>: decimal and hexadecimal chain IDs (<code>chainId</code> and <code>chainIdHex</code>);</li>
+					<li><code>core</code>: the SecurityPoolFactory address and the absolute source manifest path;</li>
 					<li><code>trading</code>: factory, router, and immutable <code>feeBps</code>;</li>
 					<li><code>transactions</code>: <code>factory</code> and <code>router</code> objects shaped as <code>{ hash, blockNumber: "&lt;base-10 integer string&gt;" }</code>. <code>blockNumber</code> is a JSON string, not a JavaScript number, so large receipt block numbers remain exact;</li>
 					<li><code>compilerProfiles</code>: exact versions and settings from the main Solidity artifact;</li>

@@ -2,12 +2,12 @@
 pragma solidity 0.8.39;
 
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
+import { SharedPoolPriceFeed } from '../../oracle/SharedPoolPriceFeed.sol';
 import { OraclePriceMath } from '../../oracle/OraclePriceMath.sol';
 
 import { SecurityPoolCapitalState } from './SecurityPoolCapitalState.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
-import { ICapitalPriceExposure } from '../../interfaces/ICapitalAccounting.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { IERC20 } from '../../../IERC20.sol';
@@ -79,7 +79,7 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalState {
 		uint256 health = _target(owner);
 		require(commitment >= minimumCommitmentAttoEth(), 'Commitment below minimum');
 		id = owner.positionId;
-		ICapitalPriceExposure feed = ICapitalPriceExposure(ISecurityPool(securityPool()).priceFeed(universeId()));
+		SharedPoolPriceFeed feed = SharedPoolPriceFeed(ISecurityPool(securityPool()).priceFeed(universeId()));
 		if (useReport) {
 			(, uint256 totalCommitment) = commitmentIndex.totals();
 			(uint256 reportPrice, uint256 epoch) = feed.reportAuthorization(reportId, Math.max(demandAttoEth, totalCommitment - oldCommitment + commitment));
@@ -101,6 +101,23 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalState {
 		// Keeping the commitment adds no exposure.
 		if (!useReport && commitment > oldCommitment) feed.validateExposure();
 		emit CommitmentAuthorized(ownerAddress, id, rep, commitment, health);
+	}
+
+	/// @notice Move all of an owner's free REP into the position that just received winning auction lots.
+	/// @dev The ledger has settled the owner and requires an unforked universe. Like a deposit, the REP must
+	/// fully rescue a liquidating position; otherwise it stays free instead of funding a takeover reward.
+	function pledgeFreePrincipal(address ownerAddress) external onlyDelegateCall {
+		Owner storage owner = owners[ownerAddress].account;
+		uint96 id = owner.positionId;
+		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
+		uint256 free = owner.freeAttoRep;
+		uint256 rep = position.rep + free;
+		uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(rep, position.commitment, securityMultiplierBps());
+		if (position.maxHealthyPrice < liquidationPrice && maxPrice < conservativePrice) return;
+		owner.freeAttoRep = 0;
+		totalFreeAttoRep -= free;
+		_replaceAndClear(id, rep, position.commitment, maxPrice);
+		emit CommitmentAuthorized(ownerAddress, id, rep, position.commitment, _target(owner));
 	}
 
 	/// @dev These owner operations run after the ledger checkpoints old income.
@@ -159,8 +176,6 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalState {
 		_recordCure(id, cured);
 		// A cure that alone repairs the source leaves nothing to take over.
 		if (transferredCommitment == 0) return 0;
-		ICapitalPriceExposure feed = ICapitalPriceExposure(ISecurityPool(securityPool()).priceFeed(universeId()));
-		require(source.rep <= feed.acceptedRepExposureLimitAttoRep(), 'Accepted report REP exposure exceeded');
 		_settleOwner(receiverOwner);
 		Owner storage receiver = owners[receiverOwner].account;
 		SecurityPoolCommitmentIndex.Account memory existing = _checkedReceiver(receiver, source.batch, bounds, allowUnspecifiedEpoch);

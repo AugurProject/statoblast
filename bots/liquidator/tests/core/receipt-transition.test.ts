@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { securityPoolCapitalLedgerAbi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
 import { encodeEventTopics } from '@zoltar/core-shared/evm/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
-import { RpcError, encodeAbiParameters, getAddress, toHex, type Address, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
+import { RpcError, createRpcEndpointPool, encodeAbiParameters, getAddress, toHex, type Address, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -335,4 +335,59 @@ test('#1911 only a newly stranded fill explains an otherwise unchanged receipt',
 	expect(await explain(stranded)).toBe(stranded)
 	expect(await explain(stranded, true)).toBeUndefined()
 	expect(await explain('Unexpected failure')).toBeUndefined()
+})
+
+test('#2031 a newly stranded fill is recognized through the endpoint pool that recovery reads from', async () => {
+	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
+	receipt.status = 'reverted'
+	receipt.blockNumber = 123n
+	const fixture = securityPoolClient({ acceptedPriceEpoch: 2n })
+	receipt.blockHash = fixture.observation.snapshot.blockHash
+	const revertData = (reason: string) => `0x08c379a0${encodeAbiParameters([{ type: 'string' }], [reason]).slice(2)}`
+	const stranded = 'Takeover would strand source between prices'
+	const explain = async (failure: { error: { code: number; message: string; data?: string } } | { status: number }, failsAtSubmission = false) => {
+		const server = Bun.serve({
+			hostname: '127.0.0.1',
+			port: 0,
+			async fetch(request) {
+				const body: unknown = await request.json()
+				if (typeof body !== 'object' || body === null || !('method' in body) || body.method !== 'eth_call' || !('params' in body) || !Array.isArray(body.params)) throw new Error('Unexpected replay')
+				if (!failsAtSubmission && body.params[1] === toHex(intent.submissionBlock)) return Response.json({ jsonrpc: '2.0', id: 1, result: toHex(1n, { size: 32 }) })
+				return 'status' in failure ? new Response('unavailable', { status: failure.status }) : Response.json({ jsonrpc: '2.0', id: 1, error: failure.error })
+			},
+		})
+		try {
+			const url = `http://127.0.0.1:${server.port}`
+			const transport = createRpcEndpointPool([url]).transportFor(url)
+			const client = new Proxy(fixture.client, { get: (target, key) => (key === 'transport' ? transport : Reflect.get(target, key)) })
+			return await explainTakeoverReceiptExpiry(intent, receipt, [{ client, endpoint: url }], 1)
+		} finally {
+			await server.stop(true)
+		}
+	}
+	const reverted = (data?: string) => ({ error: { code: 3, message: `execution reverted: ${stranded}`, ...(data === undefined ? {} : { data }) } })
+	expect(await explain(reverted(revertData(stranded)))).toBe(stranded)
+	expect(await explain(reverted(revertData(stranded)), true)).toBeUndefined()
+	expect(await explain(reverted(revertData('Takeover reward below minimum')))).toBeUndefined()
+	expect(await explain(reverted(`${revertData(stranded)}00`))).toBeUndefined()
+	// The reason text alone or an unavailable endpoint is not revert evidence.
+	expect(await explain(reverted())).toBeUndefined()
+	expect(await explain({ status: 503 })).toBeUndefined()
+})
+
+test('#2031 a cyclic cause chain without the revert data ends the search', async () => {
+	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
+	receipt.status = 'reverted'
+	receipt.blockNumber = 123n
+	const fixture = securityPoolClient({ acceptedPriceEpoch: 2n })
+	receipt.blockHash = fixture.observation.snapshot.blockHash
+	const transport = custom({
+		request: async () => {
+			const failure = new RpcError('execution reverted')
+			failure.cause = new Error('wrapped', { cause: failure })
+			throw failure
+		},
+	})
+	const client = new Proxy(fixture.client, { get: (target, key) => (key === 'transport' ? transport : Reflect.get(target, key)) })
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client, endpoint: 'https://read.example' }], 1)).toBeUndefined()
 })

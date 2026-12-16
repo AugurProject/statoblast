@@ -584,6 +584,16 @@ const materialize = (m: Model, bidId: bigint) => {
 	}
 	bid.positionId = id
 	owner.settledEth += ownedEth
+	// Before a fork, free REP backs the claimed lots unless it cannot fully rescue a liquidating position (#2027).
+	if (owner.free !== 0n && m.forkTime === 0n) {
+		const { rep, k, price } = positionOf(m, id)
+		const backing = rep + owner.free
+		if (price >= m.liq || maxHealthyPrice(backing, k) >= m.cons) {
+			m.totalFree -= owner.free
+			owner.free = 0n
+			ledgerReplace(m, id, backing, k)
+		}
+	}
 	// The adapter mock floors each bidder's share of the cohort's own tree-rounded fees.
 	owner.dust += m.cohortUnallocatedDust + 2n
 	return id

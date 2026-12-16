@@ -1325,7 +1325,8 @@ describe('audit fuzz: capital ledger against a naive reference model', () => {
 		baseline = ''
 		const steps = positiveFuzzInteger('AUDIT_FUZZ_STEPS', 70)
 		const failures: string[] = []
-		const seeds = auditFuzzSeeds([1, 8, 30, 54, 65, 74, 93, 96, 1536, 2598, 2644])
+		// Seeds 33 and 89 claim winning lots that free REP then backs: a healthy position and a fresh-price rescue (#2027).
+		const seeds = auditFuzzSeeds([1, 8, 30, 33, 54, 65, 74, 89, 93, 96, 1536, 2598, 2644])
 		for (const seed of seeds) {
 			const outcome = await run(seed, steps, undefined)
 			if (seed === seeds[0]) await driver.verifyDecoding()

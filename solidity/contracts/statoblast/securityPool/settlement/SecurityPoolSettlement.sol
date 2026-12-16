@@ -326,7 +326,8 @@ contract SecurityPoolSettlement {
 	}
 
 	/// @notice Checkpoint a mature claim even before the child question ledger is deployed.
-	/// A funded collateral state reserves the payout. An impaired collateral state keeps unpaid shares eligible for repair.
+	/// The payout leaves the active basket, so it stops counting as underwriting demand. An underfunded
+	/// collateral state reserves it at the current rate and keeps its unpaid shares eligible for repair.
 	function finalizeQuestion(uint248 universeId, uint256 questionId) external {
 		SecurityPoolCapitalLedger capital = _unforkedCapital(universeId);
 		uint64 collateralStateId = _collateralStateId(universeId);
@@ -419,12 +420,12 @@ contract SecurityPoolSettlement {
 
 	// Repair and fork funding
 
-	/// @notice Restore an impaired branch by replacing its entire active cash deficit.
+	/// @notice Restore an impaired branch by replacing the cash deficit of its active claims and repairable reserve.
 	/// This is a donation: no shares, commitments or REP are paid to the sponsor.
 	/// The deficit is read after the checkpoint, so redemptions that
 	/// move it before inclusion do not invalidate a donor's bounded transaction.
 	/// @param maximumCash Largest deficit the sponsor agrees to supply.
-	/// @return rawCash The live deficit pulled from the sponsor.
+	/// @return rawCash The whole deficit pulled from the sponsor.
 	function topUp(uint248 universeId, uint256 maximumCash) external returns (uint256 rawCash) {
 		SecurityPoolCapitalLedger capital = _unforkedCapital(universeId);
 		_checkpointCapital(universeId, capital);
@@ -439,13 +440,12 @@ contract SecurityPoolSettlement {
 		// topUp checkpointed demand to active cash. A child collateral state becomes available
 		// in the same activation transaction that finishes capital import.
 		uint256 demand = _collateralStatus(collateralStateId).activeCash;
-		uint256 required = collateralLedger.requiredCash(collateralStateId);
-		require(required > demand, 'No settlement deficit');
-		cash = required - demand;
+		cash = collateralLedger.repairDeficit(collateralStateId);
+		require(cash != 0, 'No settlement deficit');
 		require(cash <= maximumCash, 'Settlement deficit exceeds maximum');
 		Collateral.pull(collateralToken(), msg.sender, address(this), cash);
 		collateralLedger.topUp(collateralStateId, cash);
-		// Restore unpaid winners too. Only the remaining live basket needs underwriting.
+		// Reserve the remaining unpaid winners at par. Only the live basket needs underwriting.
 		collateralLedger.freezeMatured(collateralStateId, _collateralStatus(collateralStateId).poolTime);
 		uint256 live = _collateralStatus(collateralStateId).activeCash;
 		// Record increases here. The closing checkpoint releases any decrease.

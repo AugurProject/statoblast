@@ -211,7 +211,7 @@
 				<p>In the <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Audit.lean">minorityRecovery example</a>, the application uses the truthful branch. With 4 of 10 commitment units and 8 of 40 REP units, that branch reaches its 10-unit cash target with demand for six lots in the <a href="./glossary.html#collateral-repair-auction">Collateral Repair Auction</a>. Without bids it falls short. Having enough cash when the branch <a href="../explanation/statoblast.html#security-pool-shared-forks">becomes operational</a> does not establish that the beneficiary receives it.</p>
 				<p>Repeated forks can reduce backing even when each child receives most of its parent’s cash. With no other cash flows, two successive allocations of 80% take 100 units to 80 and then 64. A floor of 75 holds only at the first activation.</p>
 				<h3 id="configuration-check">Configuration check</h3>
-				<p>A fork threshold is a separate constraint. A child with only 40 minted REP cannot meet a 50 REP threshold until more REP migrates.</p>
+				<p>A fork threshold is a separate constraint. A child with only 40 minted REP cannot meet a 50 REP threshold <a href="../explanation/zoltar.html#migration-turnout">until more REP migrates</a>.</p>
 				<h3 id="decisions">Feasible actions and funding</h3>
 				<p>One controller can act through several addresses. A plan must fit the same balances and deadlines in the same order. For example, an <a href="./glossary.html#open-oracle">OpenOracle</a> credit can fund a new wallet payment only after withdrawal.</p>
 				<ul class="assumption-grid">

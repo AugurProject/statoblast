@@ -7,11 +7,13 @@ import { decimalSignedEth } from '#state/operator-state'
 import type { EvaluatedOpportunitySnapshot } from '#state/opportunity-snapshot'
 import { formatTokenAmount } from '#monitoring/market-monitor'
 import type { MarketConsensusObservation } from '@zoltar/bot-shared/monitoring/market-consensus'
-import { independentSettlementMismatch, projectedLifecycleGasReserveAttoWeth } from '#core/safety-controls'
+import { independentSettlementMismatch, positionRiskLimitMismatch, projectedLifecycleGasReserveAttoWeth } from '#core/safety-controls'
 import { calculateNextAmount1, deriveTokenToSwap, executableDexPriceRepPerEth, executorFunding, hedgeReferenceToken1, hedgeWethLimitAttoEth, isSelfReport, meetsProfitThreshold, spotTwapDeviationWithinLimit, type ArbitrageQuote } from '#core/strategy'
 import { allowlistedCollateral, unlistedCollateralReason } from '#core/collateral-valuation'
 import { resolveCollateralValuation } from '#monitoring/collateral-valuation'
 import { venueLabel, type Venue } from '#core/venue-strategy'
+import type { PositionRecord } from '#state/position-store'
+import { dateFromBlockTimestamp } from '#execution/recovery-support'
 import type { Pool, RawBalances, ReportInspection, SkippedReport, WriteClient } from '#core/operator-types'
 import type { BatchReader } from '#core/batch-read'
 import { replacementWithinTwap } from './replacement-reference.ts'
@@ -19,6 +21,8 @@ import { disputeCapitalAtRisk, evaluate, type EvaluationConfiguration } from '#m
 import { STANDARD_UNISWAP_FEES } from '#core/uniswap-v4'
 
 const FEES = STANDARD_UNISWAP_FEES
+
+type PoolEvaluation = Awaited<ReturnType<typeof evaluate>>
 
 export type ReportInspectionConfiguration = EvaluationConfiguration & { operatorSettings?: { runtime: { allowIndependentSettlement?: boolean } } } & Pick<
 		Configuration,
@@ -45,6 +49,8 @@ export async function inspectReport(
 	/** Metadata of a non-WETH report collateral; WETH needs none. */
 	collateralMetadata?: { decimals: number; symbol: string } | undefined,
 	hasTrackedReport = false,
+	/** Open positions, so the sale can be sized to the capital the risk limits still allow. The caller applies the final gate. */
+	positions: readonly PositionRecord[] = [],
 ): Promise<ReportInspection | undefined> {
 	if (isSelfReport(wallet?.account.address, report.game.currentReporter) && !hasTrackedReport) recordDecision('Wallet attributed to an untracked report', 'Reporter attribution is permissionless; correction remains enabled', undefined, 'warning')
 	const game = report.game
@@ -106,21 +112,52 @@ export async function inspectReport(
 	}
 	const valuation = await resolveCollateralValuation(client, config, game.token1, blockNumber)
 	if (valuation.kind !== 'valued') return skipped(valuation.reason)
-	let best: { hedgeFee: (typeof FEES)[number]; hedgePool: Address; pool: Pool; quote: ArbitrageQuote; replacementAmount2: bigint | undefined; replacementQuoteFailure: string | undefined; venue: Venue } | undefined
+	const projectedGasCostAttoWeth =
+		gasPrice * 1_200_000n +
+		projectedLifecycleGasReserveAttoWeth({
+			callbackGasLimit: BigInt(game.callbackGasLimit),
+			configuredReserveAttoWeth: config.riskLimits.lifecycleGasReserveAttoWeth,
+			gasPrice,
+			submissionMode: config.submission.mode,
+		})
+	const exposure = (quote: ArbitrageQuote, replacementAmount2: bigint) => {
+		const hedgeLimit = hedgeWethLimitAttoEth(quote.direction, hedgeReferenceToken1(quote), config.maxHedgeSlippageBps)
+		const funding = executorFunding(game, newAmount1, replacementAmount2, quote.direction === 'buy-rep' ? hedgeLimit : 0n, quote.partialSell)
+		return { capitalAtRiskAttoWeth: disputeCapitalAtRisk(funding, quote, hedgeLimit, newAmount1, config.maxPriceImpactBps ?? 100n, config.maxHedgeSlippageBps), funding }
+	}
+	const withinRiskLimits = (capitalAtRiskAttoWeth: bigint) => positionRiskLimitMismatch({ capitalAtRiskAttoWeth, positions, projectedGasCostAttoWeth }, config.riskLimits, dateFromBlockTimestamp(blockTimestamp)) === undefined
+	const sizeFits = ({ candidate, replacementAmount2 }: PoolEvaluation) => candidate !== undefined && replacementAmount2 !== undefined && withinRiskLimits(exposure(candidate.quote, replacementAmount2).capitalAtRiskAttoWeth)
+	const executable = (evaluation: PoolEvaluation) => evaluation.candidate !== undefined && meetsProfitThreshold(evaluation.candidate.quote, config.minimumProfitAttoWeth, config.minimumProfitBps) && sizeFits(evaluation)
+	/** Falls back to the replacement-stake sale when the full sale is too large for the risk limits and the smaller one passes them. */
+	const evaluatePool = async (pool: Pool) => {
+		const full = await evaluate(client, config, report, pool, gasPrice, marketBlock, valuation.valuation)
+		// A limit that no size can satisfy, such as an occupied position slot, needs no second quote.
+		if (full.candidate?.quote.direction !== 'sell-rep' || full.candidate.quote.partialSell || sizeFits(full) || !withinRiskLimits(0n)) return full
+		const stake = await evaluate(client, config, report, pool, gasPrice, marketBlock, valuation.valuation, 'replacement-stake')
+		return executable(stake) ? { ...stake, observations: full.observations } : full
+	}
+	let best: { fits: boolean; hedgeFee: (typeof FEES)[number]; hedgePool: Address; pool: Pool; quote: ArbitrageQuote; replacementAmount2: bigint | undefined; replacementQuoteFailure: string | undefined; venue: Venue } | undefined
 	const dexObservations: MarketConsensusObservation[] = []
 	const marketBlock = { hash: blockHash, number: blockNumber, observedAt: bigintToSafeNumber(blockTimestamp * 1_000n, 'Report block timestamp') }
 	const newAmount1 = calculateNextAmount1(game)
 	const stablePools = tokenPools.filter(pool => pool.venue !== 'uniswap-v3' || spotTwapDeviationWithinLimit(pool.spotTick, pool.twapTick, config.maxSpotTwapTicks))
-	// Choose by active liquidity before comparing prices so a skewed venue cannot pick its own reference.
-	let reference: Extract<Pool, { venue: 'uniswap-v3' }> | undefined
-	for (const pool of stablePools) if (pool.venue === 'uniswap-v3' && (reference === undefined || pool.liquidity > reference.liquidity)) reference = pool
-	const evaluations = await Promise.all(stablePools.map(async pool => ({ evaluation: await evaluate(client, config, report, pool, gasPrice, marketBlock, valuation.valuation), pool })))
+	const evaluations = await Promise.all(stablePools.map(async pool => ({ evaluation: await evaluatePool(pool), pool })))
+	// Choose by active liquidity before comparing prices so a skewed venue cannot pick its own reference. Liquidity in a
+	// narrow range is large yet nearly worthless, so a pool that cannot trade the replacement ranks below any that can.
+	let ranked: { pool: Extract<Pool, { venue: 'uniswap-v3' }>; tooThin: boolean } | undefined
+	for (const { evaluation, pool } of evaluations) {
+		if (pool.venue !== 'uniswap-v3') continue
+		const tooThin = evaluation.replacementTooThin
+		if (ranked === undefined || (tooThin === ranked.tooThin ? pool.liquidity > ranked.pool.liquidity : ranked.tooThin)) ranked = { pool, tooThin }
+	}
+	const reference = ranked?.pool
 	for (const { evaluation, pool } of evaluations) {
 		dexObservations.push(...evaluation.observations)
 		if (evaluation.candidate === undefined) continue
 		if (pool.venue === 'uniswap-v3' && evaluation.candidate.quote.partialSell && (evaluation.replacementAmount2 === undefined || !replacementWithinTwap(pool, newAmount1, evaluation.replacementAmount2, config.maxSpotTwapTicks))) continue
 		let selected = pool
-		if (config.execute && pool.venue !== 'uniswap-v3') {
+		// A V3 tier's own history proves only that its price is steady, so a tier other than the reference must agree with it too.
+		if (pool.venue === 'uniswap-v3' ? pool !== reference : config.execute) {
 			if (reference === undefined || evaluation.replacementAmount2 === undefined || !replacementWithinTwap(reference, newAmount1, evaluation.replacementAmount2, config.maxSpotTwapTicks)) {
 				evaluation.quoteFailureSummary = 'Replacement lacks a matching V3 TWAP'
 				evaluation.replacementQuoteFailure = evaluation.quoteFailureSummary
@@ -128,7 +165,9 @@ export async function inspectReport(
 			}
 			selected = { ...pool, reference: { address: reference.address, fee: reference.fee } }
 		}
-		if (best === undefined || evaluation.candidate.quote.netProfitAttoWeth > best.quote.netProfitAttoWeth) best = { ...evaluation.candidate, pool: selected, replacementAmount2: evaluation.replacementAmount2, replacementQuoteFailure: evaluation.replacementQuoteFailure }
+		const fits = executable(evaluation)
+		// An oversized hedge has more profit but cannot be sent, so it never displaces one the limits allow.
+		if (best === undefined || (fits === best.fits ? evaluation.candidate.quote.netProfitAttoWeth > best.quote.netProfitAttoWeth : fits)) best = { ...evaluation.candidate, fits, pool: selected, replacementAmount2: evaluation.replacementAmount2, replacementQuoteFailure: evaluation.replacementQuoteFailure }
 	}
 	if (best === undefined) {
 		console.log(`report=${reportId} skipped=no-trusted-liquid-pool`)
@@ -142,13 +181,10 @@ export async function inspectReport(
 		console.log(`report=${reportId} skipped=replacement-ratio-direction-mismatch`)
 		return skipped('Replacement ratio selected a different swap direction')
 	}
-	const hedgeLimitQuote = hedgeReferenceToken1(best.quote)
-	const hedgeLimit = hedgeWethLimitAttoEth(best.quote.direction, hedgeLimitQuote, config.maxHedgeSlippageBps)
-	const funding = executorFunding(game, newAmount1, replacementAmount2, best.quote.direction === 'buy-rep' ? hedgeLimit : 0n, best.quote.partialSell)
+	const { capitalAtRiskAttoWeth, funding } = exposure(best.quote, replacementAmount2)
 	const tokenBalance = balances?.tokens.get(game.token2.toLowerCase())
 	const collateralBalance = wethCollateral ? balances?.attoWeth : balances?.tokens.get(game.token1.toLowerCase())
 	const hasRequiredInventory = collateralBalance === undefined || tokenBalance === undefined ? undefined : collateralBalance >= funding.token1 && tokenBalance >= funding.token2
-	const capitalAtRiskAttoWeth = disputeCapitalAtRisk(funding, best.quote, hedgeLimit, newAmount1, config.maxPriceImpactBps ?? 100n, config.maxHedgeSlippageBps)
 	const profitable = meetsProfitThreshold(best.quote, config.minimumProfitAttoWeth, config.minimumProfitBps)
 	const decision = opportunityDecision({
 		account: wallet?.account.address,
@@ -180,18 +216,12 @@ export async function inspectReport(
 		venue: best.venue,
 		windowUnit,
 	} satisfies EvaluatedOpportunitySnapshot
-	const projectedLifecycleGas = projectedLifecycleGasReserveAttoWeth({
-		callbackGasLimit: BigInt(game.callbackGasLimit),
-		configuredReserveAttoWeth: config.riskLimits.lifecycleGasReserveAttoWeth,
-		gasPrice,
-		submissionMode: config.submission.mode,
-	})
-	const candidate = decision === 'eligible' ? { capitalAtRiskAttoWeth, hedgeFee: best.hedgeFee, hedgePool: best.hedgePool, hedgeVenue: best.venue, opportunity, pool: best.pool, projectedGasCostAttoWeth: gasPrice * 1_200_000n + projectedLifecycleGas, quote: best.quote, report } : undefined
+	const candidate = decision === 'eligible' ? { capitalAtRiskAttoWeth, hedgeFee: best.hedgeFee, hedgePool: best.hedgePool, hedgeVenue: best.venue, opportunity, pool: best.pool, projectedGasCostAttoWeth, quote: best.quote, report } : undefined
 	return { candidate, dexObservations, opportunity }
 }
 
 /** Names the concrete gate that left a report without an executable venue so the operator can act on it. */
-function noVenueReason(tokenPoolCount: number, evaluations: readonly { evaluation: Awaited<ReturnType<typeof evaluate>>; pool: Pool }[], maxSpotTwapTicks: bigint) {
+function noVenueReason(tokenPoolCount: number, evaluations: readonly { evaluation: PoolEvaluation; pool: Pool }[], maxSpotTwapTicks: bigint) {
 	const drifted = tokenPoolCount - evaluations.length
 	const driftedReason = drifted === 0 ? [] : [`${drifted.toString()} ${drifted === 1 ? 'pool exceeds' : 'pools exceed'} the ${maxSpotTwapTicks.toString()} tick spot/TWAP limit`]
 	const failures = evaluations.map(({ evaluation, pool }) => `${venueLabel(pool.venue)} ${pool.address} (fee ${pool.fee.toString()}): ${evaluation.replacementQuoteFailure ?? 'no executable quote'}`)
