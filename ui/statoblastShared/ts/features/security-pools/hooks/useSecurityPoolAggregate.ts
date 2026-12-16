@@ -46,11 +46,11 @@ const proofAbi = [
 	},
 ] as const
 
-/** Describe an eligible immediate cure and the portion that can still queue. */
+/** Describe an eligible immediate removal of unbacked commitment and the portion that can still queue. */
 function retirementQueueDescription(covered: bigint | undefined, remainingCommitment: bigint, collateral: Readonly<{ decimals: number; symbol: string }>) {
 	if (covered === undefined) return capitalCopy.reductionWaits
 	// Rounding down keeps "covers only" conservative.
-	return capitalCopy.reductionWithCure(`${formatRoundedCurrencyBalance(covered, collateral.decimals, 4, 'down')} ${collateral.symbol}`, remainingCommitment >= covered)
+	return capitalCopy.reductionWithImmediateRemoval(`${formatRoundedCurrencyBalance(covered, collateral.decimals, 4, 'down')} ${collateral.symbol}`, remainingCommitment >= covered)
 }
 
 async function readAuthorizationProof(snapshot: SecurityPoolCapitalSnapshot, reportId: bigint, commitment: bigint) {
@@ -458,8 +458,8 @@ export function useSecurityPoolAggregate(
 					if (reason !== undefined || requestedCommitment === undefined) throw new Error(reason ?? transactionCopy.remainingCommitmentRequired)
 					const position = selected.positions.find(item => item.id === id && item.commitment > 0n)
 					const covered = position === undefined ? undefined : coveredUnderwaterCommitment(selected, position)
-					const queuesWithoutCure = position !== undefined && covered !== undefined && position.commitment - covered < selected.economics.minimumCommitmentAttoEth
-					const queue = retirementQueueDescription(queuesWithoutCure ? undefined : covered, requestedCommitment, selected.collateral)
+					const queuesWithoutRemoval = position !== undefined && covered !== undefined && position.commitment - covered < selected.economics.minimumCommitmentAttoEth
+					const queue = retirementQueueDescription(queuesWithoutRemoval ? undefined : covered, requestedCommitment, selected.collateral)
 					return {
 						...buildSecurityPoolCapitalSetCommitmentRequest({ ...base(selected), commitment: requestedCommitment }),
 						reviewDescription: capitalCopy.requestReductionReview(id, requestedCommitment === 0n, queue),

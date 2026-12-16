@@ -387,7 +387,7 @@ export const capitalPositionRisk = (state: Readonly<Record<string, unknown>>): C
 		return {
 			protocolState: 'takeover-preconditions-met',
 			scannerSeverity: 'critical',
-			scannerReason: `Pledged REP is below the requirement at the liquidation price and an adverse price observation has started the take-over clock. The ledger first tries an unpaid cure. If it restores health, no commitment transfers.${stalePrice}`,
+			scannerReason: `Pledged REP is below the requirement at the liquidation price and an adverse price observation has started the take-over clock. The ledger first removes unbacked commitment without payment. If that restores health, no commitment transfers.${stalePrice}`,
 		}
 	// A cohort holds the unclaimed winning bids of an auction; the ledger takes it over one claimed bid at a time.
 	if (state['belowLiquidationPrice'] === true && state['repairAuctionCohort'] === true)

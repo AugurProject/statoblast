@@ -32,7 +32,7 @@ abstract contract SecurityPoolCapitalState {
 	event EarningsClaimed(address indexed owner, uint256 ethAmount);
 	event CommitmentAuthorized(address indexed owner, uint96 indexed positionId, uint256 rep, uint256 commitment, uint256 targetHealthFactorBps);
 	event CapitalPriceAccepted(uint256 price, uint48 validUntil);
-	event CommitmentCured(uint96 indexed positionId, uint256 removedCommitment);
+	event UnbackedCommitmentRemoved(uint96 indexed positionId, uint256 removedCommitment);
 	event CommitmentTakenOver(uint96 indexed sourceId, uint96 indexed receiverId, uint256 commitment, uint256 takeoverRewardAttoRep);
 	SecurityPoolCommitmentIndex public commitmentIndex;
 	/// @dev Purchase fees and resolution fees vest over their own periods, in two schedules of one module.

@@ -254,14 +254,14 @@ describe('audit fuzz: capital auction cohort owned by bidders', () => {
 						if (
 							getAddress(log.address) !== getAddress(capital) ||
 							(log.topics[0] !== toEventSelector(parseAbiItem('event CommitmentTakenOver(uint96 indexed sourceId,uint96 indexed receiverId,uint256 commitment,uint256 takeoverRewardAttoRep)')) &&
-								log.topics[0] !== toEventSelector(parseAbiItem('event CommitmentCured(uint96 indexed positionId,uint256 removedCommitment)')))
+								log.topics[0] !== toEventSelector(parseAbiItem('event UnbackedCommitmentRemoved(uint96 indexed positionId,uint256 removedCommitment)')))
 						)
 							continue
 						const event = decodeEventLog({ abi: capitalArtifact.abi, data: log.data, topics: log.topics })
 						if (event.eventName === 'CommitmentTakenOver') {
 							holder.takeoverReward += event.args.takeoverRewardAttoRep
 							holder.removed += event.args.commitment
-						} else if (event.eventName === 'CommitmentCured') holder.removed += event.args.removedCommitment
+						} else if (event.eventName === 'UnbackedCommitmentRemoved') holder.removed += event.args.removedCommitment
 					}
 					bid.claimed = true
 					holder.takenOver = true

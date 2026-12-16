@@ -174,10 +174,10 @@ describe('security pool operator production gas execution', () => {
 	})
 })
 
-describe('atomic unpaid cure and security pool takeover', () => {
+describe('atomic unbacked commitment removal and security pool takeover', () => {
 	const fixture = useCapitalTestFixture()
 	for (const retainedCommitment of [0n, 90n * E])
-		test(`acquires an insolvent residual atomically after unpaid cure (retained commitment ${retainedCommitment})`, async () => {
+		test(`acquires an insolvent residual atomically after removing unbacked commitment (retained commitment ${retainedCommitment})`, async () => {
 			const ethereum = fixture.getAnvilWindowEthereum()
 			const sender = fixture.client()
 			const account = privateKeyToAccount(`0x${'01'.repeat(32)}`)

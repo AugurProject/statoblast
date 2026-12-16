@@ -19,7 +19,7 @@ import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 // `securityPoolCommitmentIndex.test.ts` already compares create, replace, observation and fee
 // credits with a naive live ledger over 80 steps. This extends that model to everything else
 // the index does: retirement requests, owner-targeted service, cohort promotion, splits and
-// merges, cures, claims and liquidation clocks. Trees hold up to a few hundred leaves with
+// merges, unbacked removals, claims and liquidation clocks. Trees hold up to a few hundred leaves with
 // clustered, equal and full-width keys, prices and demand are arbitrary per call, and the
 // harness's structural validator runs after every step.
 // Long run: AUDIT_FUZZ_SEEDS=<n> AUDIT_FUZZ_SEED_START=1 AUDIT_FUZZ_STEPS=260 AUDIT_FUZZ_SHRINK=0 (skip shrinking) bun ./tooling/testing/bun-test.mts --timeout 3600000 solidity/ts/tests/auditCapitalIndexFuzz.test.ts
@@ -172,7 +172,7 @@ type Operation =
 	| { c: 'retire'; id: bigint; price: bigint; demand: bigint }
 	| { c: 'split'; id: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint }
 	| { c: 'transfer'; from: bigint; to: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint }
-	| { c: 'cure'; id: bigint; price: bigint; multiplier: bigint; minimum: bigint; demand: bigint; target: bigint; ownerExit: boolean }
+	| { c: 'removeUnbacked'; id: bigint; price: bigint; multiplier: bigint; minimum: bigint; demand: bigint; target: bigint; ownerExit: boolean }
 	| { c: 'observe'; first: bigint; second: bigint | undefined }
 	| { c: 'credit'; eth: bigint }
 	| { c: 'claim'; id: bigint }
@@ -246,7 +246,7 @@ const apply = (m: Model, op: Operation) => {
 			reinsert(receiver)
 			return
 		}
-		case 'cure': {
+		case 'removeUnbacked': {
 			operational(m)
 			const p = find(m, op.id)
 			if (p === undefined || !inTree(p) || !(p.k > op.target)) throw new ModelRevert('Position is not live')
@@ -445,7 +445,7 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 		const p = find(m, liveId())
 		const total = alive.reduce((sum, q) => sum + q.k, 0n)
 		return {
-			c: 'cure',
+			c: 'removeUnbacked',
 			id: p === undefined ? anyId() : p.id,
 			price: WAD * BigInt(1 + random.int(12)),
 			multiplier: random.pick([10_000n, 10_500n, 20_000n]),
@@ -540,8 +540,8 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 					return encodeFunctionData({ abi, functionName: 'split', args: [op.id, owner, op.rep, op.k, op.oldPrice, op.newPrice] })
 				case 'transfer':
 					return encodeFunctionData({ abi, functionName: 'transferTo', args: [op.from, op.to, op.rep, op.k, op.oldPrice, op.newPrice] })
-				case 'cure':
-					return encodeFunctionData({ abi, functionName: 'cure', args: [op.id, op.price, op.multiplier, op.minimum, op.demand, op.target, op.ownerExit] })
+				case 'removeUnbacked':
+					return encodeFunctionData({ abi, functionName: 'removeUnbackedCommitment', args: [op.id, op.price, op.multiplier, op.minimum, op.demand, op.target, op.ownerExit] })
 				case 'observe':
 					return op.second === undefined ? encodeFunctionData({ abi, functionName: 'observeHealthy', args: [op.first] }) : encodeFunctionData({ abi, functionName: 'observeHealthyTwice', args: [op.first, op.second] })
 				case 'credit':
@@ -767,13 +767,13 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		expect(outcome.failure).toBeUndefined()
 	})
 
-	test('#1463 a cure that would cut the whole commitment of a REP-backed position removes nothing (seed 120000)', async () => {
+	test('#1463 a removal that would cut the whole commitment of a REP-backed position removes nothing (seed 120000)', async () => {
 		baseline = ''
 		const trace: Operation[] = [
 			{ c: 'create', rep: 138n, k: 34n, price: 1n },
 			{ c: 'replace', id: 1n, rep: 10n, k: 10n, price: 8n, recover: false },
 			{ c: 'create', rep: 573773600000000001n, k: 71721700000000000n, price: 11n },
-			{ c: 'cure', id: 1n, price: 5n * WAD, multiplier: 20_000n, minimum: 5n, demand: 2853080884168020n, target: 0n, ownerExit: false },
+			{ c: 'removeUnbacked', id: 1n, price: 5n * WAD, multiplier: 20_000n, minimum: 5n, demand: 2853080884168020n, target: 0n, ownerExit: false },
 		]
 		const outcome = await run(1, trace.length, trace)
 		expect(outcome.failure).toBeUndefined()
@@ -785,7 +785,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		const trace: Operation[] = [
 			{ c: 'create', rep: 18n * WAD, k: 10n, price: 2n * WAD },
 			{ c: 'create', rep: 1000n * WAD, k: 100n, price: 2n * WAD },
-			{ c: 'cure', id: 1n, price: 2n * 10n ** 36n, multiplier: 10_000n, minimum: 2n, demand: 0n, target: 0n, ownerExit: true },
+			{ c: 'removeUnbacked', id: 1n, price: 2n * 10n ** 36n, multiplier: 10_000n, minimum: 2n, demand: 0n, target: 0n, ownerExit: true },
 		]
 		const outcome = await run(1, trace.length, trace)
 		expect(outcome.failure).toBeUndefined()

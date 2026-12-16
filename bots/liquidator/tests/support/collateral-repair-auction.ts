@@ -34,7 +34,7 @@ export function repairAuctionKeeper(fixture: ReturnType<typeof useSecurityPoolFi
 /** Retires the owner's capital down to claim demand, funds the keeper with REP, and returns the distressed second-bid winner the keeper can acquire. */
 export async function distressedSecondWinner(context: RepairAuction, keeperOperator: KeeperOperator, secondBidId: bigint) {
 	const { account, reader, scope, settings } = keeperOperator
-	// Retire chosen capital down to claim demand so cure cannot change K. The owner's own
+	// Retire chosen capital down to claim demand so removing unbacked commitment cannot change K. The owner's own
 	// winning lots join its position on this call, so they stay committed beside the 5 ETH.
 	await context.report(unit)
 	const [, ownerCommitment] = await readOwnerCollateral(reader, context.capital, context.owner.account.address)

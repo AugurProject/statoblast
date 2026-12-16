@@ -299,12 +299,12 @@ async function resolveConsumedTakeover(logs: (receipt: TransactionReceipt, ledge
 	}
 }
 
-test('#1473 a successful takeover that the in-call cure healed keeps its funding journal and is not booked as completed', async () => {
+test('#1473 a successful takeover whose target was restored by removing unbacked commitment keeps its funding journal and is not booked as completed', async () => {
 	for (const logs of [() => [], (receipt: TransactionReceipt, ledger: Address) => [takenOverLog(receipt, ledger, 2n)], (receipt: TransactionReceipt) => [takenOverLog(receipt, getAddress('0x0000000000000000000000000000000000000041'), 1n)]]) {
 		const { saved, fundingKey } = await resolveConsumedTakeover(logs)
 		expect(saved.securityPoolFunding).toEqual({ [fundingKey]: { amount: 500n, target: 1n } })
 		expect(saved.pendingTransactions).toHaveLength(0)
-		expect(saved.activities[0]).toMatchObject({ status: 'info', message: 'Take over security pool position 1: takeover cured target; no position acquired' })
+		expect(saved.activities[0]).toMatchObject({ status: 'info', message: 'Take over security pool position 1: removing unbacked commitment restored the target; no position acquired' })
 	}
 })
 

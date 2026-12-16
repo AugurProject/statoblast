@@ -1,6 +1,7 @@
 /**
- * The ledger applies this unpaid cure before quoting a takeover. No REP leaves the target during cure. It measures
- * health at the conservative repair price; `healthy` means the cure alone settles the takeover with no transfer.
+ * The ledger removes unbacked commitment, within spare capacity, before quoting a takeover. No REP leaves the target and
+ * nobody is paid in that step. It measures health at the conservative repair price; `healthy` means the removal alone
+ * restores the position and settles the takeover with no transfer.
  * A fill must restore conservative backing or leave the source below the liquidation price, open to repair:
  * `maximumPartialCommitment` is a search bound; each fill checks its exact post-takeover-reward backing (#1570).
  */
@@ -19,7 +20,7 @@ export function securityPoolTakeoverSource(
 		removed = reduction < spare ? reduction : spare
 		// A cut below the minimum is allowed only when it covers the exact deficit (#2053).
 		if (removed < minimum && removed !== reduction) removed = 0n
-		// What the cure leaves stays the owner's live commitment, so the cut shrinks to leave at least the minimum.
+		// What the removal leaves stays the owner's live commitment, so the cut shrinks to leave at least the minimum.
 		const rest = position.commitment - removed
 		if (rest !== 0n && rest < minimum) removed = removed >= 2n * minimum - rest ? removed - (minimum - rest) : 0n
 	}

@@ -1,5 +1,5 @@
 // Capital positions of the demo security pool's genesis-universe ledger: one owner open to take-over, one in the
-// scanner's warning band, one without commitment, and the take-over, cure and report operation between them.
+// scanner's warning band, one without commitment, and the take-over, removal of unbacked commitment and report operation between them.
 export const demoCapitalLedger = `0x${'5'.repeat(40)}`
 export const demoCapitalSecurityPool = `0x${'6'.repeat(40)}`
 const usdc = { address: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', symbol: 'USDC', decimals: 6 }
@@ -120,7 +120,7 @@ export const demoLiquidations = (blockNumber: string) => {
 	})
 	return [
 		evidence('CommitmentTakenOver', 3, { sourceId: '7', receiverId: '12', commitment: usdcUnits(40n), takeoverRewardAttoRep: rep(300n) }, { source_owner: demoCapitalOwner, receiver_owner: receiver }),
-		evidence('CommitmentCured', 2, { positionId: '7', removedCommitment: usdcUnits(10n) }, { source_owner: demoCapitalOwner, receiver_owner: null }),
+		evidence('UnbackedCommitmentRemoved', 2, { positionId: '7', removedCommitment: usdcUnits(10n) }, { source_owner: demoCapitalOwner, receiver_owner: null }),
 		evidence('ReportOperationAttempted', 1, { reportId: '1842', sponsor: receiver, operationIndex: '0', success: true }, { source_owner: null, receiver_owner: null }),
 	]
 }

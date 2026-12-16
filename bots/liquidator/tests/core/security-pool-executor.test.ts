@@ -72,7 +72,7 @@ function fixture() {
 	}
 }
 
-test.each([false, true])('an unpaid cure refreshes the position it unlocks before signing (still profitable: %s)', async stillProfitable => {
+test.each([false, true])('an unpaid removal refreshes the position it unlocks before signing (still profitable: %s)', async stillProfitable => {
 	const f = fixture()
 	const first = f.observation.positions[0]
 	if (first === undefined) throw new Error('Fixture position missing')
@@ -95,11 +95,11 @@ test.each([false, true])('an unpaid cure refreshes the position it unlocks befor
 	}
 	const result = executeSecurityPoolTakeover(f.wallet, f.settings, f.state, f.pool, f.observation, first.id, async () => true, { refresh, submit }, second.id)
 	if (stillProfitable) await result
-	else await expect(result).rejects.toThrow('Cure restores target health')
+	else await expect(result).rejects.toThrow('Removing unbacked commitment restores target health')
 	expect(f.calls).toHaveLength(stillProfitable ? 1 : 0)
 })
 
-test('a cure can unlock a funded follow-up even if the price expires before approval', async () => {
+test('removing unbacked commitment can unlock a funded follow-up even if the price expires before approval', async () => {
 	const f = fixture()
 	const first = f.observation.positions[0]
 	if (first === undefined) throw new Error('Fixture position missing')
@@ -143,12 +143,12 @@ test('security pool lifecycle needs only REP approval, deposit and bounded acqui
 	expect(fixtureValue.calls).toHaveLength(3)
 })
 
-test('a healing cure is one transaction that asks for no takeover reward, consents to no exposure and leaves takeover funding recorded', async () => {
+test('a removal that restores its target is one transaction that asks for no takeover reward, consents to no exposure and leaves takeover funding recorded', async () => {
 	const fixtureValue = fixture()
 	const { observation } = fixtureValue
 	const position = observation.positions[0]
 	if (position === undefined) throw new Error('Fixture position missing')
-	// Two targets; the spare covers either deficit but not both, so curing the first opens the second.
+	// Two targets; the spare covers either deficit but not both, so restoring the first opens the second.
 	position.rep = 100n * unit
 	observation.positions.push({ ...position, id: 2n })
 	observation.snapshot.totalCommitmentAttoEth = 200n * unit
@@ -156,14 +156,14 @@ test('a healing cure is one transaction that asks for no takeover reward, consen
 	await fixtureValue.run()
 	expect(fixtureValue.calls).toHaveLength(1)
 	const call = fixtureValue.calls[0]
-	if (call === undefined) throw new Error('Missing cure')
+	if (call === undefined) throw new Error('Missing removal')
 	expect(decodeFunctionData({ abi, data: call.data })).toMatchObject({
 		functionName: 'takeOverWithBounds',
 		args: [1n, 100n * unit, 0n, 0n, { maximumOwnerPrincipal: 0n, maximumOwnerCommitment: 0n, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: 3n, expectedSourceBatch: 0n }],
 	})
-	expect(call.label).toBe('Cure security pool position 1 without a takeover reward')
+	expect(call.label).toBe('Remove unbacked commitment from security pool position 1 without a takeover reward')
 	expect(call.securityPoolFunding).toBeUndefined()
-	// If the spare is gone before signing, the target is a paid takeover and the cure is not sent.
+	// If the spare is gone before signing, the target is a paid takeover and the removal is not sent.
 	const drifted = fixture()
 	const target = drifted.observation.positions[0]
 	if (target === undefined) throw new Error('Fixture position missing')

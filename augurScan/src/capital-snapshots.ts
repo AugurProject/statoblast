@@ -203,7 +203,7 @@ export const capitalLedgerSnapshot = async (ledger: Address, read: StateRead): P
 		commitmentAttoEth: quantity(totals[1], 'totals.commitment').toString(),
 		healthyCommitmentAttoEth: quantity(totals[2], 'totals.healthy').toString(),
 		demandAttoEth: quantity(demand, 'demandAttoEth').toString(),
-		// Commitment above demand. While it covers a position's deficit, the ledger cures that position instead of allowing a take-over.
+		// Commitment above demand. While it covers a position's deficit, the ledger restores that position by removing its unbacked commitment instead of allowing a take-over.
 		spareCommitmentAttoEth: (quantity(totals[1], 'totals.commitment') > quantity(demand, 'demandAttoEth') ? quantity(totals[1], 'totals.commitment') - quantity(demand, 'demandAttoEth') : 0n).toString(),
 		totalFreeAttoRep: quantity(free, 'totalFreeAttoRep').toString(),
 		retirementCashAttoRep: quantity(retirement, 'retirementCashAttoRep').toString(),
@@ -322,9 +322,9 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 			remainingCommitmentAttoEth: quantity(indexed['remainingCommitment'], 'accountOf.remainingCommitment').toString(),
 			liquidationStartedAt: liquidationStartedAt.toString(),
 			belowLiquidationPrice,
-			// What a take-over needs before the ledger cures: an open universe and a started clock, even after price expiry.
-			// The ledger first attempts an unpaid cure; if it restores health, the call succeeds with zero transfer.
-			// Cure eligibility also uses the public minimum commitment. A cohort is taken over per bid, never as a whole.
+			// What a take-over needs before the ledger removes unbacked commitment: an open universe and a started clock, even after price expiry.
+			// The ledger first removes unbacked commitment without payment; if that restores health, the call succeeds with zero transfer.
+			// The removal also depends on the public minimum commitment. A cohort is taken over per bid, never as a whole.
 			takeoverPreconditionsMet: cohortId === 0n && belowLiquidationPrice && liquidationStartedAt !== 0n && !state.frozen && !state.importing && !state.universeForked,
 		}
 	} else if (pending !== undefined) {

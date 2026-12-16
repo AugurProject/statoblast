@@ -202,9 +202,9 @@ export function buildSecurityPoolCapitalDepositAndSetHealthRequest(parameters: C
 	return request(parameters, 'depositAndSetHealthTarget', [amountAttoRep, healthTarget(parameters.targetHealthFactorBps)])
 }
 /**
- * Sets the owner's whole commitment. Raising or keeping it applies at once. Lowering can cure an uncovered deficit
- * at a fresh price when it meets the economic minimum and capacity permits; a smaller deficit queues the whole reduction,
- * for partial and full exits alike. A report id prices growth only.
+ * Sets the owner's whole commitment. Raising or keeping it applies at once. Lowering can remove unbacked commitment
+ * immediately at a fresh price when it meets the economic minimum and capacity permits; a smaller deficit queues the
+ * whole reduction, for partial and full exits alike. A report id prices growth only.
  */
 export function buildSecurityPoolCapitalSetCommitmentRequest(parameters: CapitalRequest & { commitment: bigint; reportId?: bigint }) {
 	const commitment = decodeUint(parameters.commitment, 'Commitment')
@@ -238,11 +238,11 @@ export function buildSecurityPoolCapitalTakeOverWithBoundsRequest(parameters: Ca
 }
 
 /**
- * Unpaid cure of a position under an adverse observation whose deficit the shared spare absorbs. The ledger applies the
- * cure and pays no takeover reward, so the call asks for none. Zero consent makes it revert instead of acquiring anything
- * if the cure no longer restores the position.
+ * Restores a position under an adverse observation by removing its unbacked commitment, when the shared spare absorbs the
+ * whole deficit. The ledger pays no takeover reward for this, so the call asks for none. Zero consent makes it revert
+ * instead of acquiring anything if the removal no longer restores the position.
  */
-export function buildSecurityPoolCapitalCureRequest(parameters: CapitalRequest & { positionId: bigint; commitment: bigint; expectedAcceptedPriceEpoch: bigint; expectedSourceBatch: bigint }) {
+export function buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest(parameters: CapitalRequest & { positionId: bigint; commitment: bigint; expectedAcceptedPriceEpoch: bigint; expectedSourceBatch: bigint }) {
 	return buildSecurityPoolCapitalTakeOverWithBoundsRequest({
 		...parameters,
 		minimumTakeoverReward: 0n,
