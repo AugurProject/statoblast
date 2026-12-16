@@ -459,6 +459,29 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 	}
 }
 
+// #1827: rounding dust must not compound the cash per unit. With net cash N and units U before a rounding step and
+// N', U' after, N'U - NU' = dU, where a fee accrual, mint or release keeps d < 1 scaled cash unit with the live units.
+// Only a fork seal, or a release while the collateral state is in runoff, keeps up to one raw unit (d < UNIT_SCALE).
+// #2050: an operation first accrues fees and then mints or releases. The two steps are compared separately, because
+// measured together a mint from U1 to U' units multiplies the accrual's harmless remainder by U'/U1.
+const indexGrowthProblem = (model: Model, op: Op, before: ModelCollateralState, after: ModelCollateralState): string | undefined => {
+	// A repair raises the index to its target on purpose. An operation that empties the collateral state resets its index.
+	if (op.k === 'repair' || after.empties !== before.empties) return undefined
+	const exceeds = (step: string, from: ModelCollateralState, to: ModelCollateralState, dustLimit: bigint) => {
+		if (from.units === 0n || to.units === 0n) return undefined
+		const growth = netCash(to) * from.units - netCash(from) * to.units
+		return growth < dustLimit * from.units ? undefined : `net cash per unit rose by ${growth}/${from.units * to.units} during ${step}`
+	}
+	const accrued = cloneModel(model).collateralStates.get(op.b)
+	if (accrued === undefined) throw new Error('MODEL: missing collateral state')
+	if ('ts' in op && !before.isSealed) {
+		const problem = advance(model, op.b, accrued, op.ts, [])
+		if (problem !== undefined) throw new Error(`MODEL: fee accrual failed after the operation succeeded: ${problem}`)
+	}
+	const keepsDust = op.k === 'seal' || !isCashFunded(accrued) || !isCashFunded(after)
+	return exceeds('fee accrual', before, accrued, 1n) ?? exceeds(op.k, accrued, after, keepsDust ? UNIT_SCALE : 1n)
+}
+
 // Finalize mature claims and occasionally donate a whole deficit, mostly in underfunded states.
 const settleOps = (model: Model, random: Random): Op[] => {
 	if (random.int(4) !== 0) return []
@@ -830,16 +853,10 @@ describe('audit fuzz: collateral ledger ETH accounting against an eager referenc
 			if (outcome.ok && result.reverted !== undefined) return `UNEXPECTED REVERT (model: must succeed) at ${show(op)}: ${result.reverted}${context()}`
 			if (!outcome.ok && result.reverted === undefined) return `UNEXPECTED SUCCESS (model: must revert, ${outcome.why}) at ${show(op)}${context()}`
 			if (!outcome.ok) return undefined
-			// #1827: rounding dust must not compound the cash per unit. With net cash N and units U before and N', U' after,
-			// N'U - NU' = dU, where each fee accrual, mint or release adds d < 1 scaled cash unit. Only a fork seal, or a
-			// release while the collateral state is in runoff, keeps up to one raw unit (d < UNIT_SCALE) with the live units. An operation
-			// that empties the collateral state resets its index and is not compared.
 			const after = next.collateralStates.get(op.b)
-			if (collateralState !== undefined && after !== undefined && collateralState.units !== 0n && after.units !== 0n && after.empties === collateralState.empties) {
-				// A repair raises the index to its target on purpose.
-				const growth = op.k === 'repair' ? 0n : netCash(after) * collateralState.units - netCash(collateralState) * after.units
-				const keepsDust = op.k === 'seal' || !isCashFunded(collateralState) || !isCashFunded(after)
-				if (growth >= (keepsDust ? UNIT_SCALE + 4n : 4n) * collateralState.units) return `INDEX GROWTH collateral state ${op.b}: net cash per unit rose by ${growth}/${collateralState.units * after.units} at ${show(op)}${context()}`
+			if (collateralState !== undefined && after !== undefined) {
+				const growth = indexGrowthProblem(model, op, collateralState, after)
+				if (growth !== undefined) return `INDEX GROWTH collateral state ${op.b}: ${growth} at ${show(op)}${context()}`
 			}
 			model = next
 			if (op.k === 'redeem') {
@@ -952,6 +969,25 @@ describe('audit fuzz: collateral ledger ETH accounting against an eager referenc
 			expect(outcomes.slice(0, -1).every(outcome => outcome.ok)).toBe(true)
 			expect(await run(1n, 1n, (_model, index) => (index < trace.length ? trace.slice(index, index + 1) : undefined), undefined)).toBeUndefined()
 		}
+	})
+
+	test('#2050 fee rounding before a much larger mint stays within the index growth bound', async () => {
+		// Shrunk trace of seed 314. The last mint first accrues fees on a basket of about 1,839 raw units, then mints 10^18.
+		const minimum = (SCALE * 9n) / 10n
+		const granularity = 4_096n
+		const trace: Op[] = [
+			{ k: 'mint', b: 1, q: 5, cash: 958n, ts: 1_008 },
+			{ k: 'mint', b: 1, q: 1, cash: 881n, ts: 605_847 },
+			{ k: 'fee', b: 1, q: 1, rate: 17_600n, end: 610_856, ts: 605_850 },
+			{ k: 'seal', b: 1, ts: 606_955 },
+			{ k: 'child', b: 1, cash: 1_839n },
+			{ k: 'child', b: 1, cash: 1_839n },
+			{ k: 'enable', b: 3, on: true, ts: 606_986 },
+			{ k: 'mint', b: 3, q: 5, cash: 1_000_000_000_000_000_477n, ts: 866_216 },
+		]
+		const model = initialModel(minimum, granularity)
+		expect(trace.map(op => apply(model, op, blockStart)).every(outcome => outcome.ok)).toBe(true)
+		expect(await run(minimum, granularity, (_model, index) => (index < trace.length ? trace.slice(index, index + 1) : undefined), undefined)).toBeUndefined()
 	})
 
 	test('random lifecycles match the reference model exactly', async () => {
