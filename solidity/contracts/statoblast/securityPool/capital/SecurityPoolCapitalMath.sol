@@ -32,7 +32,9 @@ library SecurityPoolCapitalMath {
 	}
 
 	/// @dev Called for an underbacked position with target below commitment.
-	/// A cure spends only spare capacity. Any unserved owner reduction enters the retirement queue.
+	/// A cure spends only spare capacity and, while any REP is pledged, never removes more than the
+	/// deficit: a larger cut would free supported REP ahead of the retirement queue.
+	/// Any unserved owner reduction enters that queue.
 	function curableCommitment(uint256 commitment, uint256 amountAttoRep, uint256 supported, uint256 target, uint256 minimumCommitment, uint256 spare, bool ownerExit) internal pure returns (uint256 removed) {
 		uint256 requested = commitment - target;
 		// `supported` rounds down, so the deficit rounds up and removing it leaves
@@ -40,28 +42,23 @@ library SecurityPoolCapitalMath {
 		uint256 reduction = commitment - supported;
 		// Preserve supported commitment when an owner's reduction queues for retirement (#1364, #1449).
 		if ((ownerExit || target != 0) && reduction < minimumCommitment) return 0;
-		// A takeover removes only the deficit: rounding it up to the minimum would let an owner's second
-		// address free supported REP ahead of the queue (#2053). The cut must repair the position in full
-		// and leave at least the minimum. Otherwise the position stays open to a paid takeover.
+		// A takeover cures a deficit below the minimum exactly (#2053). The cut must repair the position in
+		// full and leave at least the minimum. Otherwise the position stays open to a paid takeover.
+		// With zero support the deficit is the whole commitment, which the rules below remove or keep.
 		if (supported != 0 && reduction < minimumCommitment) return supported >= minimumCommitment && spare >= reduction ? reduction : 0;
 		removed = Math.min(requested, Math.min(reduction, spare));
 		if (removed < minimumCommitment && removed != commitment) removed = 0;
 		// A rest above the target must be at least the minimum: it is either queued
 		// as a partial retirement request or, on a takeover with a zero target, left
 		// as the owner's live commitment. An owner's full exit may queue any rest.
-		// Prefer finishing the reduction now, which still uses no healthy spare;
-		// otherwise cut less so the rest is the minimum.
+		// Cut less so the rest is the minimum, or nothing if that cut is below the minimum.
 		uint256 residual = requested - removed;
 		if (!ownerExit && residual != 0 && residual < minimumCommitment) {
-			if (removed >= minimumCommitment && requested <= spare) {
-				removed = requested;
-			} else {
-				uint256 shortfall = minimumCommitment - residual;
-				removed = removed >= minimumCommitment + shortfall ? removed - shortfall : 0;
-			}
+			uint256 shortfall = minimumCommitment - residual;
+			removed = removed >= minimumCommitment + shortfall ? removed - shortfall : 0;
 		}
-		// A minimum-size cut must not turn removal of unsupported commitment
-		// into an immediate withdrawal of REP that still backs a live position.
+		// Removing the whole commitment would release all pledged REP outside the
+		// queue, even when that REP supports none of it.
 		if (amountAttoRep != 0 && removed == commitment) removed = 0;
 	}
 

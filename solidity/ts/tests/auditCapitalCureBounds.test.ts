@@ -82,19 +82,20 @@ describe('audit: the unpaid cure never leaves a commitment below the minimum', (
 		expect((await fixture.owner(keeper)).positionId).toBe(0n)
 	})
 
-	// Three minimums backed for only 0.6 of one, with spare of two and a half: the uncovered 2.4
+	// Three minimums backed for only 0.6 of one, with spare of two and a half or of everything: the uncovered 2.4
 	// would leave 0.6. The cut shrinks to two minimums, so exactly the minimum is left, and that
 	// remainder, still under water, is what the keeper takes over.
-	test('a minimum residual can be replaced while principal not paid as a takeover reward remains with its owner', async () => {
-		const commitment = 3n * MINIMUM
-		const { id, required } = await underwater(commitment, 100n * E + MINIMUM / 2n, 5n * E)
-		await fixture.deposit(keeper, 1_000n * E)
-		await takeOver(id, commitment)
-		expect(await fixture.position(id)).toMatchObject({ rep: 0n, commitment: 0n })
-		const receiver = await fixture.position((await fixture.owner(keeper)).positionId)
-		expect(receiver.commitment).toBe(MINIMUM)
-		expect(receiver.rep - 1_000n * E + (await fixture.owner(bob)).freeAttoRep).toBe(required)
-	})
+	for (const demand of [100n * E + MINIMUM / 2n, 0n])
+		test(`a minimum residual can be replaced while principal not paid as a takeover reward remains with its owner (demand ${demand})`, async () => {
+			const commitment = 3n * MINIMUM
+			const { id, required } = await underwater(commitment, demand, 5n * E)
+			await fixture.deposit(keeper, 1_000n * E)
+			await takeOver(id, commitment)
+			expect(await fixture.position(id)).toMatchObject({ rep: 0n, commitment: 0n })
+			const receiver = await fixture.position((await fixture.owner(keeper)).positionId)
+			expect(receiver.commitment).toBe(MINIMUM)
+			expect(receiver.rep - 1_000n * E + (await fixture.owner(bob)).freeAttoRep).toBe(required)
+		})
 
 	// The minimum-rest rule protects a takeover, whose rest stays live. An owner's full exit
 	// queues the rest for retirement instead, so its cure still removes the whole deficit.

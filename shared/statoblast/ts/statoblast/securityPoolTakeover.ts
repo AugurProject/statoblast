@@ -22,13 +22,9 @@ export function securityPoolTakeoverSource(
 		} else {
 			removed = reduction < spare ? reduction : spare
 			if (removed < minimum && removed !== position.commitment) removed = 0n
-			// What the cure leaves stays the owner's live commitment, so it is at least the minimum:
-			// the whole commitment goes when spare allows, and otherwise the cut shrinks.
+			// What the cure leaves stays the owner's live commitment, so the cut shrinks to leave at least the minimum.
 			const rest = position.commitment - removed
-			if (rest !== 0n && rest < minimum) {
-				if (removed >= minimum && position.commitment <= spare) removed = position.commitment
-				else removed = removed >= 2n * minimum - rest ? removed - (minimum - rest) : 0n
-			}
+			if (rest !== 0n && rest < minimum) removed = removed >= 2n * minimum - rest ? removed - (minimum - rest) : 0n
 		}
 	}
 	if (position.rep !== 0n && removed === position.commitment) removed = 0n

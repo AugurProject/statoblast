@@ -351,11 +351,8 @@ export const cure = (m: Model, id: bigint, target: bigint, ownerExit: boolean, p
 	if (!exact && removed < MINC && removed !== p.k) removed = 0n
 	const rest = p.k - target - removed
 	if (!exact && !ownerExit && rest !== 0n && rest < MINC) {
-		if (removed >= MINC && p.k - target <= spare) removed = p.k - target
-		else {
-			const shortfall = MINC - rest
-			removed = removed >= MINC + shortfall ? removed - shortfall : 0n
-		}
+		const shortfall = MINC - rest
+		removed = removed >= MINC + shortfall ? removed - shortfall : 0n
 	}
 	// A cure may not release principal while any commitment remains supported.
 	if (p.rep !== 0n && removed === p.k) removed = 0n

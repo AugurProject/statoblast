@@ -5,6 +5,7 @@ import {
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	test_statoblast_CapitalLedgerHarness_CapitalLedgerHarness as harnessArtifact,
 } from '../../types/contractArtifact'
+import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
@@ -122,7 +123,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await expect(setCommitment(carol, 100n * E - MINIMUM / 2n)).rejects.toThrow('Retirement below economic minimum')
 	})
 
-	test('a sub-minimum queued rest is cut at once when spare allows, leaving the owner fully backed', async () => {
+	test('a sub-minimum rest queues as a whole minimum even when spare covers it, and a takeover call cures what is left for free', async () => {
 		const id = await commit(alice, 105n * E, 100n * E)
 		await commit(carol, 420n * E, 100n * E)
 		// Spare is 60 ETH, more than the 50 ETH deficit plus the sub-minimum rest.
@@ -131,8 +132,13 @@ describe('Statoblast: owner-set capital commitment', () => {
 		const target = 50n * E - MINIMUM / 2n
 		await setCommitment(alice, target)
 		const account = await position(id)
-		expect(account.commitment).toBe(target)
-		expect(account.batch).toBe(0n)
+		// Cutting to the target would free REP that still backs 50 ETH, ahead of the queue.
+		expect(account.commitment).toBe(target + MINIMUM)
+		expect(account.remainingCommitment).toBe(target)
+		expect(account.rep).toBe(105n * E)
+		// The shorter cut leaves half a minimum uncovered. Anyone can remove it without a takeover reward.
+		await writeContractAndWait(bob, async () => bob.sendTransaction(await takeoverRequest(bob, ledger, id, 1n, 0n, 0n)))
+		expect(await position(id)).toMatchObject({ commitment: 50n * E, remainingCommitment: target, rep: 105n * E })
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
 	})
 

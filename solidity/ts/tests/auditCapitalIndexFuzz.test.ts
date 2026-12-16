@@ -265,8 +265,7 @@ const apply = (m: Model, op: Operation) => {
 			if (!exact && removed < op.minimum && removed !== p.k) removed = 0n
 			const rest = p.k - op.target - removed
 			if (!exact && !op.ownerExit && rest !== 0n && rest < op.minimum) {
-				if (removed >= op.minimum && p.k - op.target <= spare) removed = p.k - op.target
-				else removed = removed >= op.minimum + (op.minimum - rest) ? removed - (op.minimum - rest) : 0n
+				removed = removed >= op.minimum + (op.minimum - rest) ? removed - (op.minimum - rest) : 0n
 			}
 			if (p.rep !== 0n && removed === p.k) removed = 0n
 			const remaining = p.k - removed
