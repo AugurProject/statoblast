@@ -767,6 +767,71 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect((await account(alice)).freeAttoRep).toBe(0n)
 	})
 
+	for (const spareLeft of ['ample', 'exactly the deficit'] as const)
+		test(`a takeover removes only a deficit below the minimum, so a second address cannot free supported REP (#2053, spare: ${spareLeft})`, async () => {
+			const minimum = E / 1_000n
+			const commitment = 3n * minimum
+			const required = await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'requiredRep', args: [commitment, 10_000n] })
+			await deposit(alice, required)
+			const id = await authorize(alice, commitment)
+			await deposit(bob, 210n * E)
+			await authorize(bob, 100n * E)
+			const supported = (commitment * 100n) / 112n
+			expect(commitment - supported).toBeLessThan(minimum)
+			const cureFromSecondAddress = () => writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 1n, 0n, 0n)))
+			const demandAtDeficit = 100n * E + supported
+			await demand(demandAtDeficit + 1n)
+			await price((112n * E) / 100n)
+			// Spare one attoETH short of the deficit cannot cure the position, and the caller has no REP for a takeover.
+			await expect(cureFromSecondAddress()).rejects.toThrow('Receiver collateral insufficient')
+			expect(await position(id)).toMatchObject({ rep: required, commitment })
+
+			await demand(spareLeft === 'ample' ? 90n * E : demandAtDeficit)
+			await cureFromSecondAddress()
+
+			expect(await position(id)).toMatchObject({ rep: required, commitment: supported, batch: 0n })
+			expect((await account(alice)).freeAttoRep).toBe(0n)
+			expect((await account(keeper)).positionId).toBe(0n)
+			expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
+			// Rounding may leave a few attoREP above the requirement. Nothing else is withdrawable.
+			expect((await readOwnerCollateral(alice, ledger, alice.account.address))[2]).toBeLessThanOrEqual(2n)
+			await expect(withdraw(alice, minimum / 100n)).rejects.toThrow('Owner collateral too low')
+		})
+
+	for (const { name, commitmentBps, priceBps, removedBps } of [
+		// Deficit 1.5 minimums, rest 0.5: cutting one minimum leaves a whole minimum to queue.
+		{ name: 'shrinks the cut', commitmentBps: 30_000n, priceBps: 20_000n, removedBps: 10_000n },
+		// Deficit 1.05 minimums, rest 0.75: no cut of at least a minimum leaves a whole minimum to queue.
+		{ name: 'queues the whole reduction', commitmentBps: 28_000n, priceBps: 16_000n, removedBps: 0n },
+	])
+		test(`an owner reduction past its deficit ${name} instead of freeing supported REP when the rest is below the minimum`, async () => {
+			const minimum = E / 1_000n
+			const commitment = (minimum * commitmentBps) / 10_000n
+			const required = await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'requiredRep', args: [commitment, 10_000n] })
+			await deposit(alice, required)
+			const id = await authorize(alice, commitment)
+			await deposit(bob, 420n * E)
+			await authorize(bob, 100n * E)
+			const supported = (commitment * 10_000n) / priceBps
+			expect(commitment - supported).toBeGreaterThanOrEqual(minimum)
+			expect(supported - minimum).toBeLessThan(minimum)
+			// A healthy provider asks first and waits. Total spare still covers Alice's whole reduction.
+			await deposit(keeper, (42n * E) / 10n)
+			const queued = await authorize(keeper, E)
+			await demand((1005n * E) / 10n)
+			await setCommitment(keeper, 0n)
+			await price((E * priceBps) / 10_000n)
+
+			await setCommitment(alice, minimum)
+
+			const removed = (minimum * removedBps) / 10_000n
+			expect(removed).toBeLessThanOrEqual(commitment - supported)
+			expect(await position(id)).toMatchObject({ rep: required, commitment: commitment - removed, remainingCommitment: minimum })
+			expect(await position(queued)).toMatchObject({ commitment: E, remainingCommitment: 0n })
+			expect((await account(alice)).freeAttoRep).toBe(0n)
+			await expect(withdraw(alice, minimum / 100n)).rejects.toThrow('Owner collateral too low')
+		})
+
 	test('an extreme adverse price releases principal only through retirement when demand is zero', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)

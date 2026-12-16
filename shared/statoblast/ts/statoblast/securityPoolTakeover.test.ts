@@ -9,6 +9,20 @@ test('#1254 a minimum-size cure cannot remove the commitment that still has REP 
 	expect(securityPoolTakeoverSource(snapshot, position)).toMatchObject({ removed: 0n, commitment: unit, rep: position.rep, healthy: false })
 })
 
+test('#2053 a cure removes a deficit below the minimum exactly, and only when spare covers all of it', () => {
+	const target = { ...position, rep: (315n * unit) / 100n, commitment: 3n * unit }
+	const deficit = unit / 2n
+	expect(securityPoolTakeoverSource({ ...snapshot, totalCommitmentAttoEth: 103n * unit }, target)).toMatchObject({ removed: deficit, commitment: 3n * unit - deficit, healthy: true, maximumTakeoverCommitment: 0n })
+	expect(securityPoolTakeoverSource({ ...snapshot, totalCommitmentAttoEth: 100n * unit + deficit }, target)).toMatchObject({ removed: deficit, healthy: true })
+	expect(securityPoolTakeoverSource({ ...snapshot, totalCommitmentAttoEth: 100n * unit + deficit - 1n }, target)).toMatchObject({ removed: 0n, commitment: 3n * unit, healthy: false })
+})
+
+test('a cure leaving less than the minimum shrinks the same way however much spare there is', () => {
+	// The REP backs half a minimum, so curing the 2.5 deficit in full would leave too little.
+	const target = { ...position, rep: (63n * unit) / 100n, commitment: 3n * unit }
+	for (const spare of [(5n * unit) / 2n, 100n * unit]) expect(securityPoolTakeoverSource({ ...snapshot, totalCommitmentAttoEth: 100n * unit + spare }, target)).toMatchObject({ removed: 2n * unit, commitment: unit, rep: target.rep, healthy: false })
+})
+
 test('a position supporting zero commitment may still be removed entirely', () => {
 	expect(securityPoolTakeoverSource(snapshot, { ...position, rep: 0n })).toMatchObject({ removed: unit, commitment: 0n, healthy: true })
 })
