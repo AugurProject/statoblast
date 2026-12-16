@@ -141,10 +141,16 @@ export async function inspectReport(
 	const marketBlock = { hash: blockHash, number: blockNumber, observedAt: bigintToSafeNumber(blockTimestamp * 1_000n, 'Report block timestamp') }
 	const newAmount1 = calculateNextAmount1(game)
 	const stablePools = tokenPools.filter(pool => pool.venue !== 'uniswap-v3' || spotTwapDeviationWithinLimit(pool.spotTick, pool.twapTick, config.maxSpotTwapTicks))
-	// Choose by active liquidity before comparing prices so a skewed venue cannot pick its own reference.
-	let reference: Extract<Pool, { venue: 'uniswap-v3' }> | undefined
-	for (const pool of stablePools) if (pool.venue === 'uniswap-v3' && (reference === undefined || pool.liquidity > reference.liquidity)) reference = pool
 	const evaluations = await Promise.all(stablePools.map(async pool => ({ evaluation: await evaluatePool(pool), pool })))
+	// Choose by active liquidity before comparing prices so a skewed venue cannot pick its own reference. Liquidity in a
+	// narrow range is large yet nearly worthless, so a pool that cannot trade the replacement ranks below any that can.
+	let ranked: { pool: Extract<Pool, { venue: 'uniswap-v3' }>; tooThin: boolean } | undefined
+	for (const { evaluation, pool } of evaluations) {
+		if (pool.venue !== 'uniswap-v3') continue
+		const tooThin = evaluation.replacementTooThin
+		if (ranked === undefined || (tooThin === ranked.tooThin ? pool.liquidity > ranked.pool.liquidity : ranked.tooThin)) ranked = { pool, tooThin }
+	}
+	const reference = ranked?.pool
 	for (const { evaluation, pool } of evaluations) {
 		dexObservations.push(...evaluation.observations)
 		if (evaluation.candidate === undefined) continue

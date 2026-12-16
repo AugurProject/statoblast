@@ -128,6 +128,8 @@ export async function quoteVenue(client: BatchReader, config: QuoteConfiguration
 	const replacementValid = replacement !== undefined && replacementSwap !== undefined && withinImpact(replacementSwap, replacement, maximumBps)
 	const sellValid = replacementValid && ratio !== undefined && sell !== undefined && withinImpact(sell, (amounts.sellAmount * ratio.quoteUnits) / ratio.tokenUnits, maximumBps)
 	const buyValid = replacementValid && ratio !== undefined && buy !== undefined && buyWithinImpact(buy, (amounts.buyAmount * ratio.quoteUnits + ratio.tokenUnits - 1n) / ratio.tokenUnits, maximumBps)
+	// Measures depth alone, so the pool's own fee is not held against it. A pool that could not be read proves nothing.
+	const replacementTooThin = failureCause === undefined && replacement !== undefined && (replacementSwap === undefined || !withinImpact(replacementSwap, (replacement * (1_000_000n - BigInt(pool.fee))) / 1_000_000n, maximumBps))
 	if (failure === undefined && (!sellValid || !buyValid)) failure = 'Venue full-size quote exceeds maximum price impact from marginal price'
 	let failureSummary = failure === undefined ? undefined : 'Venue quote unavailable'
 	if (failure?.includes('PoolNotInitialized()')) failureSummary = 'Pool is not initialized'
@@ -144,7 +146,7 @@ export async function quoteVenue(client: BatchReader, config: QuoteConfiguration
 			failure += `; pool token balance could not be checked: ${errorMessage(error)}`
 		}
 	}
-	return { sell, buy, replacement, failure, failureCause, failureSummary, replacementValid, sellValid, buyValid }
+	return { sell, buy, replacement, failure, failureCause, failureSummary, replacementTooThin, replacementValid, sellValid, buyValid }
 }
 
 /** Only the hedge selected by the replacement ratio executes. Both directions still require replacement depth. */

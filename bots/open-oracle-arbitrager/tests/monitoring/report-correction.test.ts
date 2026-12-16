@@ -31,7 +31,7 @@ const trueTick = -46_054n
 const reportWeth = (115n * unit) / 100n
 const riskLimits: RiskLimits = { lifecycleGasReserveAttoWeth: 10n ** 16n, maxConcurrentPositions: 2, maxDailyGasSpendAttoWeth: 5n * 10n ** 16n, maxPositionNotionalAttoWeth: 5n * unit, maxTotalLockedAttoWeth: 10n * unit }
 
-type Tier = { fee: 500 | 3000; repPerWeth?: bigint; depthWeth: bigint; liquidity?: bigint; tick?: bigint }
+type Tier = { fee: 500 | 3000 | 10_000; repPerWeth?: bigint; depthWeth: bigint; liquidity?: bigint; tick?: bigint }
 const tierAddress = (fee: number) => getAddress(`0x${fee.toString().padStart(40, '0')}`)
 const tierPool = (tier: Tier): Extract<Pool, { venue: 'uniswap-v3' }> => ({ venue: 'uniswap-v3', address: tierAddress(tier.fee), fee: tier.fee, liquidity: tier.liquidity ?? 10n ** 22n, quoteToken: weth, token: rep, spotTick: tier.tick ?? trueTick, twapTick: tier.tick ?? trueTick })
 const v2Pool: Pool = { venue: 'uniswap-v2', address: pair, fee: 3000, quoteToken: weth, token: rep }
@@ -266,6 +266,29 @@ test('#2034: a wrong report stays correctable from a lone V3 pool and from a sma
 	if (candidate === undefined) throw new Error('Expected a correction')
 	// The quorum snapshot still carries the hedged tier's own state for its spot/TWAP check.
 	expect((await refresh(wrong, [deepV3, cheaper], candidate.pool)).v3State).toMatchObject({ address: tierAddress(500), twapTick: trueTick + 40n })
+})
+
+test('#2034: a tier too thin to trade the replacement cannot become the reference and block honest pools', async () => {
+	// Active liquidity in one 0.05% tick range costs little, so it can exceed a deep pool's while holding almost no value.
+	const concentrated: Tier = { fee: 500, repPerWeth: 108n, depthWeth: unit / 20n, liquidity: 10n ** 23n, tick: trueTick - 770n }
+	const wrong = reportOf(150n)
+	for (const tiers of [
+		[deepV3, concentrated],
+		[concentrated, deepV3],
+	]) {
+		const { candidate, inspection } = await inspect(wrong, { tiers })
+		expect(inspection?.opportunity.decision).toBe('eligible')
+		expect(candidate?.pool).toEqual(tierPool(deepV3))
+	}
+	// A 1% tier can never pass the impact limit itself, but its depth still makes it the reference.
+	const deepOnePercent: Tier = { ...deepV3, fee: 10_000 }
+	expect((await inspect(reportOf(100n), { tiers: [deepOnePercent, skewedTier] })).candidate).toBeUndefined()
+	const paired = await inspect(wrong, { tiers: [deepOnePercent, concentrated], v2DepthWeth: 1_000n * unit })
+	expect(paired.candidate?.pool).toMatchObject({ venue: 'uniswap-v2', reference: { fee: 10_000 } })
+	// With no tier able to trade the replacement, the most liquid one still confirms other venues.
+	const thin: Tier = { fee: 3000, depthWeth: unit / 10n }
+	const fallback = await inspect(wrong, { tiers: [thin, { ...concentrated, liquidity: 10n ** 21n }], v2DepthWeth: 1_000n * unit })
+	expect(fallback.candidate?.pool).toMatchObject({ venue: 'uniswap-v2', reference: { fee: 3000 } })
 })
 
 test('#2037: V3 rounding on a dust purchase is not price impact', async () => {

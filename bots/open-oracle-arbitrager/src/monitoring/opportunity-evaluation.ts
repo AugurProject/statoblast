@@ -111,6 +111,7 @@ export async function evaluate(client: BatchReader, config: EvaluationConfigurat
 		observations,
 		replacementAmount2: quotes.replacement,
 		replacementQuoteFailure: quotes.failure,
+		replacementTooThin: quotes.replacementTooThin,
 		quoteFailureSummary: quotes.failureSummary,
 	}
 }
