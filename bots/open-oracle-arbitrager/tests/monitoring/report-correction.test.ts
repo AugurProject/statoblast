@@ -31,7 +31,7 @@ const trueTick = -46_054n
 const reportWeth = (115n * unit) / 100n
 const riskLimits: RiskLimits = { lifecycleGasReserveAttoWeth: 10n ** 16n, maxConcurrentPositions: 2, maxDailyGasSpendAttoWeth: 5n * 10n ** 16n, maxPositionNotionalAttoWeth: 5n * unit, maxTotalLockedAttoWeth: 10n * unit }
 
-type Tier = { fee: 500 | 3000 | 10_000; repPerWeth?: bigint; depthWeth: bigint; liquidity?: bigint; tick?: bigint }
+type Tier = { fee: 500 | 3000 | 10_000; repPerWeth?: bigint; depthWeth: bigint; liquidity?: bigint; tick?: bigint; unreadable?: boolean }
 const tierAddress = (fee: number) => getAddress(`0x${fee.toString().padStart(40, '0')}`)
 const tierPool = (tier: Tier): Extract<Pool, { venue: 'uniswap-v3' }> => ({ venue: 'uniswap-v3', address: tierAddress(tier.fee), fee: tier.fee, liquidity: tier.liquidity ?? 10n ** 22n, quoteToken: weth, token: rep, spotTick: tier.tick ?? trueTick, twapTick: tier.tick ?? trueTick })
 const v2Pool: Pool = { venue: 'uniswap-v2', address: pair, fee: 3000, quoteToken: weth, token: rep }
@@ -56,6 +56,7 @@ function marketClient(tiers: readonly Tier[], v2DepthWeth = 0n) {
 			const tier = tierAt(to)
 			if (tier !== undefined) {
 				const call = decodeFunctionData({ abi: poolAbi, data })
+				if (tier.unreadable === true) throw new Error('Pool state is unavailable')
 				const { liquidity, spotTick, twapTick } = tierPool(tier)
 				if (call.functionName === 'liquidity') return encodeAbiParameters([{ type: 'uint128' }], [liquidity])
 				if (call.functionName === 'observe')
@@ -289,6 +290,18 @@ test('#2034: a tier too thin to trade the replacement cannot become the referenc
 	const thin: Tier = { fee: 3000, depthWeth: unit / 10n }
 	const fallback = await inspect(wrong, { tiers: [thin, { ...concentrated, liquidity: 10n ** 21n }], v2DepthWeth: 1_000n * unit })
 	expect(fallback.candidate?.pool).toMatchObject({ venue: 'uniswap-v2', reference: { fee: 3000 } })
+})
+
+test('#2034: an unreadable V3 pool stays the reference instead of yielding to a skewed tier', async () => {
+	const unreadable: Tier = { ...deepV3, unreadable: true }
+	for (const tiers of [
+		[unreadable, skewedTier],
+		[skewedTier, unreadable],
+	]) {
+		const { candidate, inspection } = await inspect(reportOf(100n), { tiers })
+		expect(candidate).toBeUndefined()
+		expect(inspection?.opportunity.reason).toContain('Replacement lacks a matching V3 TWAP')
+	}
 })
 
 test('#2037: V3 rounding on a dust purchase is not price impact', async () => {
