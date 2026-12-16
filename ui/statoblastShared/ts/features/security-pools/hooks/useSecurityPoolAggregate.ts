@@ -46,11 +46,22 @@ const proofAbi = [
 	},
 ] as const
 
-/** Describe an eligible immediate cure and the portion that can still queue. */
-function retirementQueueDescription(covered: bigint | undefined, remainingCommitment: bigint, collateral: Readonly<{ decimals: number; symbol: string }>) {
-	if (covered === undefined) return capitalCopy.reductionWaits
-	// Rounding down keeps "covers only" conservative.
-	return capitalCopy.reductionWithCure(`${formatRoundedCurrencyBalance(covered, collateral.decimals, 4, 'down')} ${collateral.symbol}`, remainingCommitment >= covered)
+/** Describe what a reduction can remove at once and the portion that can still queue. */
+function retirementQueueDescription(snapshot: SecurityPoolCapitalSnapshot, position: SecurityPoolCapitalSnapshot['positions'][number] | undefined, remainingCommitment: bigint, collateral: Readonly<{ decimals: number; symbol: string }>) {
+	const covered = position === undefined ? undefined : coveredUnderwaterCommitment(snapshot, position)
+	const minimum = snapshot.economics.minimumCommitmentAttoEth
+	if (position === undefined || covered === undefined || position.commitment - covered < minimum) return capitalCopy.reductionWaits
+	// Rounding down keeps "covers only" and the suggested commitment conservative.
+	const display = (amount: bigint) => `${formatRoundedCurrencyBalance(amount, collateral.decimals, 4, 'down')} ${collateral.symbol}`
+	// The queued rest must be a whole minimum, so a commitment this close below the covered amount removes less now.
+	if (remainingCommitment !== 0n && remainingCommitment < covered && covered - remainingCommitment < minimum) {
+		const warning = capitalCopy.reductionJustBelowCovered(display(covered))
+		// A queued request cannot change its commitment.
+		if (position.batch !== 0n) return warning
+		const safeCommitment = covered - minimum
+		return `${warning} ${capitalCopy.removeUncoveredAtOnce(safeCommitment < minimum ? undefined : display(safeCommitment))}`
+	}
+	return capitalCopy.reductionWithCure(display(covered), remainingCommitment >= covered)
 }
 
 async function readAuthorizationProof(snapshot: SecurityPoolCapitalSnapshot, reportId: bigint, commitment: bigint) {
@@ -457,9 +468,7 @@ export function useSecurityPoolAggregate(
 					const reason = capitalRetirementReason(selected, id, requestedCommitment)
 					if (reason !== undefined || requestedCommitment === undefined) throw new Error(reason ?? transactionCopy.remainingCommitmentRequired)
 					const position = selected.positions.find(item => item.id === id && item.commitment > 0n)
-					const covered = position === undefined ? undefined : coveredUnderwaterCommitment(selected, position)
-					const queuesWithoutCure = position !== undefined && covered !== undefined && position.commitment - covered < selected.economics.minimumCommitmentAttoEth
-					const queue = retirementQueueDescription(queuesWithoutCure ? undefined : covered, requestedCommitment, selected.collateral)
+					const queue = retirementQueueDescription(selected, position, requestedCommitment, selected.collateral)
 					return {
 						...buildSecurityPoolCapitalSetCommitmentRequest({ ...base(selected), commitment: requestedCommitment }),
 						reviewDescription: capitalCopy.requestReductionReview(id, requestedCommitment === 0n, queue),
