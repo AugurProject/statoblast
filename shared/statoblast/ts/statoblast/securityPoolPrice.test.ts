@@ -17,7 +17,7 @@ const supportedOperation = encodeFunctionData({ abi: parseAbi(['function setHeal
 const hash: Hex = `0x${'11'.repeat(32)}`
 const abi = parseAbi([
 	'function ensurePriceFeed(address securityPool,uint248 universeId) returns (address)',
-	'function requestSecurityPoolPrice(uint256 proposedRepPerEthPrice,uint256 requestedInitialAttoWeth,uint256 bountyAttoEth) payable returns (uint256)',
+	'function requestSecurityPoolPrice(uint256 proposedRepPerEthPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth) payable returns (uint256)',
 	'function approve(address spender,uint256 amount) returns (bool)',
 	'function deposit() payable',
 ])
@@ -40,7 +40,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
 		openOracle: oracle,
 		oracleExposure: 100n * unit,
 		minimumReportCollateral: unit,
-		minimumToken1ReportAttoEth: 2n * unit,
+		minimumToken1ReportRawCollateral: 2n * unit,
 		minimumToken2ReportAttoRep: 0n,
 		initialReportPriorityFeeAttoEthPerGas: 10_000_000_000n,
 		getSettlementCallbackGasLimit: 4_000_000n,
@@ -76,7 +76,7 @@ const load = (client: Parameters<typeof loadSecurityPoolPriceSnapshot>[0]['clien
 describe('security pool branch price SDK', () => {
 	test('#1341 exposes the report coverage and its remaining growth headroom', async () => {
 		const snapshot = await load(fixture().client)
-		expect(quoteSecurityPoolPriceFunding(snapshot, unit, (25n * unit) / 10n)).toMatchObject({ coveredExposureAttoEth: 150n * unit, growthHeadroomAttoEth: 50n * unit })
+		expect(quoteSecurityPoolPriceFunding(snapshot, unit, (25n * unit) / 10n)).toMatchObject({ coveredExposureRawCollateral: 150n * unit, growthHeadroomAttoEth: 50n * unit })
 	})
 	test('#1252 operation batches fund the extra public settlement work', async () => {
 		const snapshot = await load(fixture({ getRequestPriceCostAttoEth: 1_000_000_101n }).client)
@@ -123,7 +123,7 @@ describe('security pool branch price SDK', () => {
 	})
 
 	test('prices the independently required auction REP challenge budget into the signed WETH amount', async () => {
-		const snapshot = await load(fixture({ minimumToken1ReportAttoEth: 2n, minimumToken2ReportAttoRep: 11n }).client)
+		const snapshot = await load(fixture({ minimumToken1ReportRawCollateral: 2n, minimumToken2ReportAttoRep: 11n }).client)
 		const quote = quoteSecurityPoolPriceFunding(snapshot, 3n * unit)
 		expect(quote.weth).toBe(4n)
 		expect(quote.rep).toBe(12n)
@@ -169,20 +169,20 @@ describe('security pool branch price SDK', () => {
 		const snapshot = await load(client)
 		expect(snapshot.observation?.minimumWethAttoEth).toBeUndefined()
 		expect(snapshot.observation?.pendingReportId).toBe(9n)
-		expect(calls.some(call => call.functionName === 'minimumToken1ReportAttoEth')).toBe(false)
+		expect(calls.some(call => call.functionName === 'minimumToken1ReportRawCollateral')).toBe(false)
 		expect(() => quoteSecurityPoolPriceFunding(snapshot, unit)).toThrow('closed')
 	})
 	test.each([{ securityPool: owner }, { reputationToken: owner }, { sharedPriceFeeds: owner }])('rejects mismatched canonical identities %j', async overrides => {
 		await expect(load(fixture(overrides).client)).rejects.toThrow()
 	})
 	test('quotes upward REP rounding and exact wrap and bounty requirements', async () => {
-		const snapshot = await load(fixture({ minimumToken1ReportAttoEth: 3n, balanceOf: 1n }).client)
-		expect(quoteSecurityPoolPriceFunding(snapshot, unit + 1n)).toEqual({ price: unit + 1n, weth: 3n, minimumWeth: 3n, rep: 4n, wrap: 2n, bounty: settlementBounty, requiredEth: settlementBounty + 2n, coveredExposureAttoEth: 0n, growthHeadroomAttoEth: 0n })
+		const snapshot = await load(fixture({ minimumToken1ReportRawCollateral: 3n, balanceOf: 1n }).client)
+		expect(quoteSecurityPoolPriceFunding(snapshot, unit + 1n)).toEqual({ price: unit + 1n, weth: 3n, minimumWeth: 3n, rep: 4n, wrap: 2n, bounty: settlementBounty, requiredEth: settlementBounty + 2n, coveredExposureRawCollateral: 0n, growthHeadroomAttoEth: 0n })
 		expect(quoteSecurityPoolPriceFunding(snapshot, unit, 7n)).toMatchObject({ weth: 7n, rep: 7n, wrap: 6n })
 		expect(() => quoteSecurityPoolPriceFunding(snapshot, 0n)).toThrow('positive')
 	})
 	test('funds a default report above the current minimum so exposure growth before settlement cannot void it', async () => {
-		const snapshot = await load(fixture({ minimumToken1ReportAttoEth: 101n * unit, minimumToken2ReportAttoRep: 1n }).client)
+		const snapshot = await load(fixture({ minimumToken1ReportRawCollateral: 101n * unit, minimumToken2ReportAttoRep: 1n }).client)
 		expect(quoteSecurityPoolPriceFunding(snapshot, unit).weth).toBe(101n * unit + (101n * unit) / 20n)
 		expect(quoteSecurityPoolPriceFunding(snapshot, unit, 200n * unit).weth).toBe(200n * unit)
 	})
@@ -217,7 +217,7 @@ describe('security pool branch price SDK', () => {
 
 test('a non-WETH collateral report uses raw-unit pricing and never adds token funding to its ETH budget', async () => {
 	const collateralToken = '0x0000000000000000000000000000000000000010'
-	const snapshot = await load(fixture({ collateralToken, minimumToken1ReportAttoEth: 10_000n, minimumToken2ReportAttoRep: 0n }).client)
+	const snapshot = await load(fixture({ collateralToken, minimumToken1ReportRawCollateral: 10_000n, minimumToken2ReportAttoRep: 0n }).client)
 	const funding = quoteSecurityPoolPriceFunding(snapshot, 10n ** 30n, 1_000_000n)
 	expect(funding.rep).toBe(10n ** 18n)
 	expect(funding.wrap).toBe(0n)

@@ -4,10 +4,10 @@ import { encodeDeployData, encodeFunctionData, parseAbi } from '@zoltar/core-sha
 import { deployContract } from '../../testSupport/deployContract'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import {
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_tokens_ShareToken_ShareToken as sharesArtifact,
 	test_statoblast_OpenOracleAdversarialHarnesses_OpenOracleRejectingETHReceiver as receiverArtifact,
 } from '../../types/contractArtifact'
@@ -25,7 +25,7 @@ describe('Security pool question transaction rollback', () => {
 			snapshot: await client.readContract({ abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }), functionName: 'snapshotQuestion', args: [pool().address] }),
 			collateral: await collateralBalance(client, fixture.securityPool, pool().address),
 			shares: await client.readContract({ abi: sharesArtifact.abi, address: addresses().shareToken, functionName: 'balanceOfBatch', args: [ids.map(() => holder), ids] }),
-			capital: await client.readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'totals' }),
+			capital: await client.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'totals' }),
 		}
 	}
 	test('a recipient that rejects native ETH can receive ERC20 redemption collateral', async () => {

@@ -8,8 +8,8 @@ import {
 	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	statoblast_tokens_ShareToken_ShareToken as shareArtifact,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 } from '../types/contractArtifact'
@@ -49,13 +49,13 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		await fixture.mint(10n * unit, q2)
 		const collateral = await owner.readContract({ ...p, functionName: 'collateralToken' })
 		const engine = await owner.readContract({ ...p, functionName: 'settlement' })
-		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' }) }
+		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' }) }
 		const coordinator = { abi: coordinatorArtifact.abi, address: await owner.readContract({ ...p, functionName: 'forkController' }) }
 		const forker = { abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker }
 		const cash = (holder: Address) => getERC20Balance(owner, collateral, holder)
 		const collateralStateId = (universe: bigint) => owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [universe] })
-		const totals = async (universe: bigint) => owner.readContract({ ...collateralLedger, functionName: 'totals', args: [await collateralStateId(universe)] })
-		const question = async (universe: bigint, id: bigint) => owner.readContract({ ...collateralLedger, functionName: 'question', args: [await collateralStateId(universe), id] })
+		const totals = async (universe: bigint) => owner.readContract({ ...claimLedger, functionName: 'totals', args: [await collateralStateId(universe)] })
+		const question = async (universe: bigint, id: bigint) => owner.readContract({ ...claimLedger, functionName: 'question', args: [await collateralStateId(universe), id] })
 		const source1 = fixture.poolFor(q1).questionLedger
 		const source2 = fixture.poolFor(q2).questionLedger
 		const shares1 = { abi: shareArtifact.abi, address: fixture.poolFor(q1).shareToken }
@@ -85,7 +85,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		const W = fork1 + 63n * DAY
 		await base.mockWindow.setTime(W)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'startBranch', args: [U0, 1n], gas: 16_777_216n }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'finalizeBranch', args: [A] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'activateBranch', args: [A] }))
 
 		// Nobody touches Q1 or Q2 in A. A forks long after Q1's inherited deadline elapsed.
 		await base.mockWindow.setTime(W + 70n * DAY)
@@ -99,7 +99,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		const A1 = getChildUniverseId(A, 1)
 		await base.mockWindow.setTime(fork2 + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'startBranch', args: [A, 1n], gas: 16_777_216n }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'finalizeBranch', args: [A1] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'activateBranch', args: [A1] }))
 
 		// ---- Q2 (trading, no game): origin -> A -> A1 with no pool in A ----
 		// Anyone can create the grandchild pool straight from the origin pool (skipping A).
@@ -149,7 +149,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		const engineAfter = await cash(engine)
 		const coordinatorCash = await cash(coordinator.address)
 		// Every attoETH of sealed origin settlement cash is either paid to the holder or still accounted.
-		// Collected fees stay in settlement, owed to each universe's capital ledger.
+		// Collected fees stay in settlement, owed to each universe's underwriter ledger.
 		let pendingFees = 0n
 		for (const universe of [U0, A, A1]) pendingFees += (await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [universe] }))[2]
 		expect(engineAfter).toBeGreaterThanOrEqual(pendingFees)
@@ -192,7 +192,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		const A = getChildUniverseId(U0, 1)
 		await base.mockWindow.setTime(fork1 + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'startBranch', args: [U0, 1n], gas: 16_777_216n }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'finalizeBranch', args: [A] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'activateBranch', args: [A] }))
 		await writeContractAndWait(trader, () => trader.writeContract({ ...forker, functionName: 'materialize', args: [source1, A, true] }))
 		const pool1A = await owner.readContract({ ...p, functionName: 'getQuestionLedger', args: [q1, A] })
 		const game1A = await owner.readContract({ abi: poolArtifact.abi, address: pool1A, functionName: 'escalationGame' })
@@ -212,7 +212,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		const A1 = getChildUniverseId(A, 1)
 		await base.mockWindow.setTime(fork2 + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'startBranch', args: [A, 1n], gas: 16_777_216n }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'finalizeBranch', args: [A1] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'activateBranch', args: [A1] }))
 		const [claimA1, finalInA1] = await reporter(A1)
 		expect(finalInA1).toBe(true)
 		expect(claimA1.balanceAttoRep).toBe(0n)
@@ -242,7 +242,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		const A = getChildUniverseId(U0, 1)
 		await base.mockWindow.setTime(fork1 + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'startBranch', args: [U0, 1n], gas: 16_777_216n }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'finalizeBranch', args: [A] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'activateBranch', args: [A] }))
 		// Preparing the question in its live universe activates it at once.
 		await writeContractAndWait(trader, () => trader.writeContract({ ...forker, functionName: 'materialize', args: [source2, A, false] }))
 		const poolA = await owner.readContract({ ...p, functionName: 'getQuestionLedger', args: [q2, A] })
@@ -260,7 +260,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'freeze', args: [A], gas: 16_777_216n }))
 		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'prepareBranch', args: [A, 1n], gas: 16_777_216n }))
 		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'startBranch', args: [A, 1n], gas: 16_777_216n }))
-		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'finalizeBranch', args: [A1], gas: 16_777_216n }))
+		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'activateBranch', args: [A1], gas: 16_777_216n }))
 		await writeContractAndWait(trader, () => trader.writeContract({ ...shares2, functionName: 'migrate', args: [A * 256n + 1n, [1n]], gas: 16_777_216n }))
 		expect(Number(await owner.readContract({ abi: poolArtifact.abi, address: poolA, functionName: 'systemState' }))).toBe(1)
 		expect(await trader.readContract({ ...shares2, functionName: 'balanceOf', args: [trader.account.address, A1 * 256n + 1n] })).toBe(10n * unit)

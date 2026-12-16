@@ -12,23 +12,23 @@ import {
 	buildDeploymentStatusSnapshot,
 	deployViaProxy,
 	getDeploymentSteps as getZoltarDeploymentSteps,
-	getZoltarDeploymentStatusOracleStepAddresses,
+	getZoltarDeploymentStatusReaderStepAddresses,
 	getZoltarDeploymentStepConstructorArguments,
-	loadDeploymentStatusOracleMaskAtAddress,
+	loadDeploymentStatusReaderMaskAtAddress,
 	loadDeploymentStatusSnapshotFromCode,
 	withExpectedDeploymentRuntimeCodeHashes,
 } from '@zoltar/ui-zoltar-shared/protocol/deployment.js'
 import { getInfraContractAddresses, escalationGameFactoryByteCode, getInfraStepConstructorArguments, getSharedPoolPriceFeedImplementationByteCode, getSecurityPoolFactoryByteCode, getQuestionForkerByteCode, securityPoolModuleDeployments, getShareTokenFactoryByteCode } from './deploymentHelpers.js'
-import { DeploymentStatusOracle_DeploymentStatusOracle } from '@zoltar/ui-core-shared/contractArtifact.js'
+import { DeploymentStatusReader_DeploymentStatusReader } from '@zoltar/ui-core-shared/contractArtifact.js'
 import { statoblast_openOracle_OpenOracle_OpenOracle } from '../contractArtifact.js'
-import { constructorArgumentsFromInitCode, createDeploymentStatusOracleAddressHelper } from '@zoltar/core-shared/deployment/deploymentAddresses'
+import { constructorArgumentsFromInitCode, createDeploymentStatusReaderAddressHelper } from '@zoltar/core-shared/deployment/deploymentAddresses'
 import { PROXY_DEPLOYER_ADDRESS, ZERO_SALT } from './deploymentHelpers.js'
 
 export { loadErc20Balance } from '@zoltar/ui-zoltar-shared/protocol/deployment.js'
 
 export const EXPECTED_SEPOLIA_STATOBLAST_DEPLOYMENT_RUNTIME_CODE_HASHES = deploymentRuntimeCodeHashes.sepolia.yes.statoblast
 
-/** Fee-stream end granularity the collateral ledger implementation is deployed with; see `getSecurityPoolModuleByteCode`. */
+/** Fee-stream end granularity the claim ledger implementation is deployed with; see `getSecurityPoolModuleByteCode`. */
 const SETTLEMENT_FEE_END_GRANULARITY_SECONDS = 86_400n
 
 /** Fills each immutable group, in AST-id (declaration) order, with one 32-byte word: an address or an unsigned integer. */
@@ -51,14 +51,14 @@ function moduleRuntimeCode(module: (typeof securityPoolModuleDeployments)[number
 	const address = addresses[module.id]
 	switch (module.id) {
 		// Each implementation creates its shared read-only contract at nonce one.
-		case 'securityPoolSettlementImplementation':
-		case 'securityPoolCapitalLedgerImplementation':
+		case 'securityPoolCollateralCustodyImplementation':
+		case 'securityPoolUnderwriterLedgerImplementation':
 			return runtimeWithImmutables(module.artifact, [getCreateAddress({ from: address, nonce: 1n })])
 		// Capital delegates pin their own address to reject direct (non-delegate) calls.
-		case 'securityPoolCapitalLifecycleDelegate':
+		case 'securityPoolUnderwriterOperations':
 			return runtimeWithImmutables(module.artifact, [address])
-		// The collateral ledger implementation stores the fee-end granularity it was deployed with.
-		case 'securityPoolCollateralLedgerImplementation':
+		// The claim ledger implementation stores the fee-end granularity it was deployed with.
+		case 'securityPoolClaimLedgerImplementation':
 			return runtimeWithImmutables(module.artifact, [SETTLEMENT_FEE_END_GRANULARITY_SECONDS])
 		default:
 			return runtimeWithImmutables(module.artifact, [])
@@ -82,17 +82,17 @@ export function getDeploymentSteps(profile: NetworkProfile = getRuntimeNetworkPr
 	const addresses = getInfraContractAddresses(profile)
 	const expectedRuntimeCodeHashes = profile.id === 'simulation' ? undefined : deploymentRuntimeCodeHashes[profile.id][profile.genesisOutcome].statoblast
 	const steps: DeploymentStep[] = [
-		// Statoblast replaces the deployment status oracle step: the statoblast oracle
+		// Statoblast replaces the deployment status reader step: the statoblast oracle
 		// must monitor additional Statoblast contracts, so it is deployed with
 		// a different constructor argument list (and therefore a different address).
 		...getZoltarDeploymentSteps(profile, wait).map(step => {
 			if (step.id === 'zoltar') return { ...step, label: universeContract }
 			if (step.id === 'zoltarQuestionData') return { ...step, label: questionDataContract }
-			if (step.id !== 'deploymentStatusOracle') return step
+			if (step.id !== 'deploymentStatusReader') return step
 			return {
 				...step,
-				address: getDeploymentStatusOracleAddress(profile),
-				deploy: async (client: WriteClient) => await deployViaProxy(client, getDeploymentStatusOracleByteCode(profile)),
+				address: getDeploymentStatusReaderAddress(profile),
+				deploy: async (client: WriteClient) => await deployViaProxy(client, getDeploymentStatusReaderByteCode(profile)),
 			}
 		}),
 
@@ -159,7 +159,7 @@ export function getDeploymentSteps(profile: NetworkProfile = getRuntimeNetworkPr
 export function getStatoblastUiDeploymentSteps(profile: NetworkProfile = getRuntimeNetworkProfile()) {
 	const labels: Partial<Record<DeploymentStepId, string>> = {
 		reputationToken: deploymentCopy.genesisRepToken,
-		deploymentStatusOracle: deploymentCopy.deploymentStatusContract,
+		deploymentStatusReader: deploymentCopy.deploymentStatusContract,
 		multicall3: deploymentCopy.batchReadContract,
 	}
 	return getDeploymentSteps(profile).map(step => {
@@ -170,7 +170,7 @@ export function getStatoblastUiDeploymentSteps(profile: NetworkProfile = getRunt
 
 /**
  * Constructor arguments for every proxy-deployed step in the statoblast
- * deployment plan, keyed by step id. The statoblast deployment status oracle
+ * deployment plan, keyed by step id. The statoblast deployment status reader
  * monitors additional contracts, so its arguments replace the zoltar entry.
  * Consumed through a dynamic import by the deployment manifest generator
  * (tooling/contracts/check-mainnet-deployment.mts), which Knip cannot trace.
@@ -180,14 +180,14 @@ export function getDeploymentStepConstructorArguments(profile: NetworkProfile = 
 	return {
 		...getZoltarDeploymentStepConstructorArguments(profile),
 		...getInfraStepConstructorArguments(profile),
-		deploymentStatusOracle: constructorArgumentsFromInitCode(getDeploymentStatusOracleByteCode(profile), DeploymentStatusOracle_DeploymentStatusOracle.evm.bytecode.object),
+		deploymentStatusReader: constructorArgumentsFromInitCode(getDeploymentStatusReaderByteCode(profile), DeploymentStatusReader_DeploymentStatusReader.evm.bytecode.object),
 	}
 }
 
-function getStatoblastDeploymentStatusOracleStepAddresses(profile = getRuntimeNetworkProfile()): Address[] {
+function getStatoblastDeploymentStatusReaderStepAddresses(profile = getRuntimeNetworkProfile()): Address[] {
 	const addresses = getInfraContractAddresses(profile)
 	return [
-		...getZoltarDeploymentStatusOracleStepAddresses(profile),
+		...getZoltarDeploymentStatusReaderStepAddresses(profile),
 		addresses.openOracle,
 		addresses.shareTokenFactory,
 		addresses.sharedPoolPriceFeedImplementation,
@@ -198,42 +198,42 @@ function getStatoblastDeploymentStatusOracleStepAddresses(profile = getRuntimeNe
 	] satisfies Address[]
 }
 
-function getDeploymentStatusOracleByteCode(profile = getRuntimeNetworkProfile()): Hex {
+function getDeploymentStatusReaderByteCode(profile = getRuntimeNetworkProfile()): Hex {
 	return encodeDeployData({
-		abi: DeploymentStatusOracle_DeploymentStatusOracle.abi,
-		bytecode: `0x${DeploymentStatusOracle_DeploymentStatusOracle.evm.bytecode.object}`,
-		args: [getStatoblastDeploymentStatusOracleStepAddresses(profile)],
+		abi: DeploymentStatusReader_DeploymentStatusReader.abi,
+		bytecode: `0x${DeploymentStatusReader_DeploymentStatusReader.evm.bytecode.object}`,
+		args: [getStatoblastDeploymentStatusReaderStepAddresses(profile)],
 	})
 }
 
-function getDeploymentStatusOracleAddress(profile = getRuntimeNetworkProfile()): Address {
-	return createDeploymentStatusOracleAddressHelper({
-		deploymentStatusOracleBytecode: () => getDeploymentStatusOracleByteCode(profile),
+function getDeploymentStatusReaderAddress(profile = getRuntimeNetworkProfile()): Address {
+	return createDeploymentStatusReaderAddressHelper({
+		deploymentStatusReaderBytecode: () => getDeploymentStatusReaderByteCode(profile),
 		proxyDeployerAddress: PROXY_DEPLOYER_ADDRESS,
 		zeroSalt: ZERO_SALT,
-	}).getDeploymentStatusOracleAddress()
+	}).getDeploymentStatusReaderAddress()
 }
 
-export async function loadDeploymentStatusOracleSnapshot(client: Pick<ReadClient, 'readContract' | 'getCode'>): Promise<DeploymentStatusSnapshot> {
+export async function loadDeploymentStatusReaderSnapshot(client: Pick<ReadClient, 'readContract' | 'getCode'>): Promise<DeploymentStatusSnapshot> {
 	const profile = getRuntimeNetworkProfile()
 	const steps = getStatoblastUiDeploymentSteps(profile)
-	const oracleAddress = getDeploymentStatusOracleAddress(profile)
+	const oracleAddress = getDeploymentStatusReaderAddress(profile)
 	const oracleCode = await client.getCode({ address: oracleAddress })
 	if (profile.id === 'simulation') {
 		if (oracleCode === undefined || oracleCode === '0x') {
 			const proxyDeployerCode = await client.getCode({ address: PROXY_DEPLOYER_ADDRESS })
 			return buildDeploymentStatusSnapshot(steps, proxyDeployerCode === undefined || proxyDeployerCode === '0x' ? 0n : 1n, false)
 		}
-		return buildDeploymentStatusSnapshot(steps, await loadDeploymentStatusOracleMaskAtAddress(client, oracleAddress), true)
+		return buildDeploymentStatusSnapshot(steps, await loadDeploymentStatusReaderMaskAtAddress(client, oracleAddress), true)
 	}
-	const oracleStep = steps.find(step => step.id === 'deploymentStatusOracle')
+	const oracleStep = steps.find(step => step.id === 'deploymentStatusReader')
 	if (oracleStep === undefined) throw new Error(deploymentErrors.statusCheckMissing)
 	if (!assertDeploymentStepRuntimeCode(oracleStep, oracleCode)) return await loadDeploymentStatusSnapshotFromCode(client, steps)
-	const snapshot = buildDeploymentStatusSnapshot(steps, await loadDeploymentStatusOracleMaskAtAddress(client, oracleAddress), true)
+	const snapshot = buildDeploymentStatusSnapshot(steps, await loadDeploymentStatusReaderMaskAtAddress(client, oracleAddress), true)
 	// The oracle mask only says a step was recorded; a step whose address holds no code is reported as not deployed.
 	const deploymentStatuses = await Promise.all(
 		snapshot.deploymentStatuses.map(async step => {
-			if (!step.deployed || step.id === 'deploymentStatusOracle') return step
+			if (!step.deployed || step.id === 'deploymentStatusReader') return step
 			return assertDeploymentStepRuntimeCode(step, await client.getCode({ address: step.address })) ? step : { ...step, deployed: false }
 		}),
 	)

@@ -4,15 +4,15 @@ import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import type { DeploymentConfiguration } from './config.js'
 import { collateralAsset, tokenFunded } from './collateral.js'
 import { securityPoolMintFee, securityPoolMintForQuotedBudget, securityPoolMintWithinBudget, type SecurityPoolMintFees } from '@zoltar/trading-shared/trading/securityPoolMint'
-import { statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as servicesArtifact } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
+import { statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as servicesArtifact } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
 import { loadCentralSecurityPoolQuestion } from '@zoltar/ui-statoblast-shared/protocol/securityPoolState.js'
 import type { PublicClient } from '@zoltar/core-shared/evm/ethereum'
 import type { LiveMarket } from './liveMarket.js'
 
 export async function loadMintFees(client: PublicClient, central: Awaited<ReturnType<typeof loadCentralSecurityPoolQuestion>>, blockNumber: bigint) {
 	const target = { abi: securityPoolArtifact.abi, address: central.securityPoolAddress, blockNumber }
-	const [minimumPurchaseFeeAttoEth, annualFeeBps, purchaseFeePeriod] = await Promise.all([client.readContract({ ...target, functionName: 'minimumPurchaseFeeAttoEth' }), client.readContract({ ...target, functionName: 'annualFeeBps' }), client.readContract({ ...target, functionName: 'purchaseFeePeriod' })])
-	return { minimumPurchaseFeeAttoEth, annualFeeBps, purchaseFeePeriod: BigInt(purchaseFeePeriod), feePrincipalAttoEth: central.feePrincipalAttoEth }
+	const [minimumPurchaseFeeRawCollateral, annualFeeBps, purchaseFeePeriod] = await Promise.all([client.readContract({ ...target, functionName: 'minimumPurchaseFeeRawCollateral' }), client.readContract({ ...target, functionName: 'annualFeeBps' }), client.readContract({ ...target, functionName: 'purchaseFeePeriod' })])
+	return { minimumPurchaseFeeRawCollateral, annualFeeBps, purchaseFeePeriod: BigInt(purchaseFeePeriod), feePrincipalRawCollateral: central.feePrincipalRawCollateral }
 }
 
 function mintWithMargin(budget: bigint, state: SecurityPoolMintFees) {
@@ -24,16 +24,16 @@ function mintWithMargin(budget: bigint, state: SecurityPoolMintFees) {
 	return securityPoolMintWithinBudget(budget > margin ? budget - margin : 0n, state)
 }
 
-export function estimateBudgetMint(market: Pick<LiveMarket, 'mintFees' | 'settlementCollateralAttoEth' | 'shareTokenSupplyAttoShares' | 'requiresMintQuote' | 'mintQuote' | 'mintQuoteError'>, budget: bigint) {
+export function estimateBudgetMint(market: Pick<LiveMarket, 'mintFees' | 'settlementRawCollateral' | 'shareTokenSupplyAttoShares' | 'requiresMintQuote' | 'mintQuote' | 'mintQuoteError'>, budget: bigint) {
 	if (market.requiresMintQuote) return market.mintQuote?.budget === budget ? market.mintQuote.cash : undefined
-	if (market.mintFees === undefined || market.mintQuoteError !== undefined || (market.shareTokenSupplyAttoShares > 0n && market.settlementCollateralAttoEth === 0n)) return undefined
-	return mintWithMargin(budget, { ...market.mintFees, cashAttoEth: market.settlementCollateralAttoEth, outcomeSupplyAttoShares: market.shareTokenSupplyAttoShares })
+	if (market.mintFees === undefined || market.mintQuoteError !== undefined || (market.shareTokenSupplyAttoShares > 0n && market.settlementRawCollateral === 0n)) return undefined
+	return mintWithMargin(budget, { ...market.mintFees, cashRawCollateral: market.settlementRawCollateral, outcomeSupplyAttoShares: market.shareTokenSupplyAttoShares })
 }
 
 export async function loadBudgetMintState(client: PublicClient, market: LiveMarket, budget: bigint, blockNumber: bigint) {
 	const central = await loadCentralSecurityPoolQuestion(client, market.pool, blockNumber)
 	const fees = await loadMintFees(client, central, blockNumber)
-	const seed = mintWithMargin(budget, { ...fees, cashAttoEth: central.settlementCollateralAttoEth, outcomeSupplyAttoShares: central.shareTokenSupplyAttoShares })
+	const seed = mintWithMargin(budget, { ...fees, cashRawCollateral: central.settlementRawCollateral, outcomeSupplyAttoShares: central.shareTokenSupplyAttoShares })
 	if (seed === 0n) throw new Error('ETH budget is too small to cover the security pool purchase fee')
 	const { cash, fee } = await securityPoolMintForQuotedBudget(budget, seed, async amount => (await loadMintPurchaseQuote(client, market, central.settlementAddress, amount, blockNumber)).fee)
 	return { cash, fee, central }
@@ -48,7 +48,7 @@ export function estimateBudgetSpend(market: LiveMarket, budget: bigint) {
 	const cash = estimateBudgetMint(market, budget)
 	if (cash === undefined || market.mintFees === undefined) return undefined
 	if (market.mintQuote?.budget === budget) return cash + market.mintQuote.fee
-	return cash + securityPoolMintFee(cash, { ...market.mintFees, cashAttoEth: market.settlementCollateralAttoEth, outcomeSupplyAttoShares: market.shareTokenSupplyAttoShares })
+	return cash + securityPoolMintFee(cash, { ...market.mintFees, cashRawCollateral: market.settlementRawCollateral, outcomeSupplyAttoShares: market.shareTokenSupplyAttoShares })
 }
 
 /** Recheck the actual transfer inside the final wallet guard, preserving the approved budget. */

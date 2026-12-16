@@ -7,7 +7,7 @@ import { SecurityPoolMaturityMap } from '../commitments/SecurityPoolMaturityMap.
 import { SecurityPoolFrozenHistory } from '../commitments/SecurityPoolFrozenHistory.sol';
 
 /// @dev Owns question snapshots and the mapping from a deadline to a reserve.
-/// The collateral ledger moves backing. This index determines which claims it must move.
+/// The claim ledger moves backing. This index determines which claims it must move.
 ///
 /// At pool time T past the child floor, newly mature weight equals
 /// prefix(T - 1) minus finalizedUnitsPrefix. Equality is still pending.

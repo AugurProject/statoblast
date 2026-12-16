@@ -276,12 +276,12 @@ describe('submitting a quote after the chain advances', () => {
 			valuation: {
 				timestamp: 2n,
 				feeEndTime: 1_000n,
-				projectedCollateralAttoEth: 100n,
+				projectedRawCollateral: 100n,
 				feeAccounting: {
-					linearFee: { rateAttoEthPerSecond: 1n, endTime: 1_000n },
-					settlementCollateralAttoEth: 100n,
-					totalUnderwritingLimitAttoEth: 100n,
-					healthyUnderwritingLimitAttoEth: 100n,
+					linearFee: { rateRawCollateralPerSecond: 1n, endTime: 1_000n },
+					settlementRawCollateral: 100n,
+					totalUnderwritingLimitRawCollateral: 100n,
+					healthyUnderwritingLimitRawCollateral: 100n,
 					lastFeeCheckpointNativeTime: 2n,
 				},
 			},
@@ -306,8 +306,8 @@ describe('submitting a quote after the chain advances', () => {
 				valuation: {
 					timestamp: 2n,
 					feeEndTime: 1_000n,
-					projectedCollateralAttoEth: 100n,
-					feeAccounting: { linearFee: { rateAttoEthPerSecond: 1n, endTime: 1_000n }, settlementCollateralAttoEth: 100n, totalUnderwritingLimitAttoEth: 100n, healthyUnderwritingLimitAttoEth: 100n, lastFeeCheckpointNativeTime: 2n },
+					projectedRawCollateral: 100n,
+					feeAccounting: { linearFee: { rateRawCollateralPerSecond: 1n, endTime: 1_000n }, settlementRawCollateral: 100n, totalUnderwritingLimitRawCollateral: 100n, healthyUnderwritingLimitRawCollateral: 100n, lastFeeCheckpointNativeTime: 2n },
 				},
 			}
 			const send = quote.kind === 'sell' ? submitFreshExit(client, configuration, account, quote.value, write) : submitFreshLiquidity(client, configuration, account, quote.value, write)
@@ -378,7 +378,7 @@ test('LP removal refuses an expired deadline after wallet-context checks (#1762)
 test('partial cash redemption uses the size-specific ledger quote (#1729)', async () => {
 	const { chain, client } = createAdvancingChain()
 	chain.redemptionAttoEth = 1n
-	chain.feeMarket = { ...market, settlementCollateralAttoEth: 0n }
+	chain.feeMarket = { ...market, settlementRawCollateral: 0n }
 	const quote = await simulateSettlement(client, configuration, market, account, 'redeem-complete-set', { amount: 2n })
 	expect(quote.expectedAttoEth).toBe(1n)
 	expect(await submitFreshSettlement(client, configuration, account, quote, async send => await send())).toBe(transactionHash)

@@ -3,7 +3,7 @@ import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
 } from '../types/contractArtifact'
 import type { ReadClient } from './simulator/utils/clients'
 

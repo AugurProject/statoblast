@@ -8,7 +8,7 @@ test('custody authentication and bounded accounting pin every read to one mined 
 	const snapshot = await loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)
 	expect(snapshot.positions).toHaveLength(1)
 	// Module clones bind their links in code, so authentication reads no link getters from them.
-	expect(fixture.reads.filter(read => read.name === 'capitalLedger' && read.args === undefined)).toHaveLength(0)
+	expect(fixture.reads.filter(read => read.name === 'underwriterLedger' && read.args === undefined)).toHaveLength(0)
 	expect(snapshot.questions).toHaveLength(64)
 	expect(new Set(fixture.reads.map(read => read.blockNumber))).toEqual(new Set([10n]))
 	expect(fixture.reads.length).toBeLessThan(87)
@@ -18,8 +18,8 @@ test('a spoofed module fails closed before approvals can be offered', async () =
 	fixture.codes.set(modules.engine, '0x6000')
 	await expect(loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)).rejects.toThrow('Could not verify the code or linked addresses for the payout contract.')
 })
-test('a capital ledger that names another lifecycle delegate fails closed before approvals', async () => {
-	for (const getter of ['lifecycleDelegate']) {
+test('an underwriter ledger that names another lifecycle delegate fails closed before approvals', async () => {
+	for (const getter of ['underwriterOperations']) {
 		const fixture = capitalClient()
 		fixture.setRead(getter, modules.engine)
 		await expect(loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)).rejects.toThrow('The capital contract is linked to unexpected helper contracts.')
@@ -28,9 +28,9 @@ test('a capital ledger that names another lifecycle delegate fails closed before
 test('each module must be the canonical clone of its shared implementation with this pool’s bindings', async () => {
 	const infrastructure = fixtureInfrastructure()
 	for (const [address, label, code] of [
-		[capital, 'capital contract', boundCloneRuntimeCode(infrastructure.securityPoolCapitalLedgerImplementation, '0x')],
+		[capital, 'capital contract', boundCloneRuntimeCode(infrastructure.securityPoolUnderwriterLedgerImplementation, '0x')],
 		[modules.engine, 'payout contract', boundCloneRuntimeCode(infrastructure.securityPoolReporterLedgerImplementation, '0x')],
-		[modules.collateralLedger, 'payout records', boundCloneRuntimeCode(infrastructure.securityPoolCollateralLedgerImplementation, '0x')],
+		[modules.claimLedger, 'payout records', boundCloneRuntimeCode(infrastructure.securityPoolClaimLedgerImplementation, '0x')],
 		[modules.reporters, 'reporting contract', '0x6000'],
 		[modules.fork, 'fork contract', '0x6000'],
 	] as const) {
@@ -70,14 +70,14 @@ test.each([
 	const client = fixture.client.extend(() => ({ getCode: async () => code }))
 	await expect(loadSecurityPoolAccount(client, securityPool, owner, 0n, 0n, 0n, false, true)).rejects.toThrow(message)
 })
-test('a genuine capital ledger cannot nominate an unrelated fork authority', async () => {
+test('a genuine underwriter ledger cannot nominate an unrelated fork authority', async () => {
 	const fixture = capitalClient()
 	fixture.setRead('forkAuthority', modules.engine)
 	await expect(loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)).rejects.toThrow('The capital contract is linked to a different fork contract')
 })
 test('capital accounting must use the pool operations contract', async () => {
 	const fixture = capitalClient()
-	fixture.setRead('settlement', modules.collateralLedger, capital)
+	fixture.setRead('settlement', modules.claimLedger, capital)
 	await expect(loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)).rejects.toThrow('The capital contract is linked to a different pool operations contract')
 })
 
@@ -86,7 +86,7 @@ test('unrecognized pool operations contract code blocks security pool approval',
 	fixture.codes.set(modules.engine, '0x6000')
 	await expect(loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)).rejects.toThrow('Could not verify the code or linked addresses for the payout contract.')
 })
-test('a fee stream that is not a fee stream bound to this capital ledger blocks security pool approval', async () => {
+test('a fee stream that is not a fee stream bound to this underwriter ledger blocks security pool approval', async () => {
 	const fixture = capitalClient()
 	const infrastructure = fixtureInfrastructure()
 	fixture.codes.set(modules.fees, boundCloneRuntimeCode(infrastructure.securityPoolCapitalFeeStreamsImplementation, addressCloneBindings(index)))
@@ -112,14 +112,14 @@ test('claimable earnings include what the next checkpoint credits, read at the s
 	const position = credited.positions[0]
 	if (position === undefined) throw new Error('Missing position')
 	fixture.setRead('checkpoint', undefined)
-	fixture.setRead('ownerAccount', { ...credited.ownerAccount, feesAttoEth: credited.ownerAccount.feesAttoEth + 5n })
-	fixture.setRead('accountOf', { owner, batch: position.batch, rep: position.rep, commitment: position.commitment, maxHealthyPrice: position.maxHealthyPrice, releasedRep: position.releasedRep, ethFees: position.feesAttoEth + 2n, remainingCommitment: position.remainingCommitment })
+	fixture.setRead('ownerAccount', { ...credited.ownerAccount, feesRawCollateral: credited.ownerAccount.feesRawCollateral + 5n })
+	fixture.setRead('accountOf', { owner, batch: position.batch, rep: position.rep, commitment: position.commitment, maxHealthyPrice: position.maxHealthyPrice, releasedRep: position.releasedRep, ethFees: position.feesRawCollateral + 2n, reductionTargetCommitment: position.reductionTargetCommitment })
 	fixture.setRead('ownerAccount', credited.ownerAccount, capital)
-	fixture.setRead('accountOf', { owner, batch: position.batch, rep: position.rep, commitment: position.commitment, maxHealthyPrice: position.maxHealthyPrice, releasedRep: position.releasedRep, ethFees: position.feesAttoEth, remainingCommitment: position.remainingCommitment }, index)
+	fixture.setRead('accountOf', { owner, batch: position.batch, rep: position.rep, commitment: position.commitment, maxHealthyPrice: position.maxHealthyPrice, releasedRep: position.releasedRep, ethFees: position.feesRawCollateral, reductionTargetCommitment: position.reductionTargetCommitment }, index)
 	const snapshot = await loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)
 	expect(snapshot.ownerAccount).toEqual(credited.ownerAccount)
-	expect(snapshot.accruedFeesAttoEth).toBe(credited.accruedFeesAttoEth)
-	expect(snapshot.claimableEarnings).toEqual({ attoEth: credited.accruedFeesAttoEth + 7n })
+	expect(snapshot.accruedFeesRawCollateral).toBe(credited.accruedFeesRawCollateral)
+	expect(snapshot.claimableEarnings).toEqual({ attoEth: credited.accruedFeesRawCollateral + 7n })
 	expect(new Set(fixture.multicallBlocks)).toEqual(new Set([snapshot.blockNumber]))
 })
 

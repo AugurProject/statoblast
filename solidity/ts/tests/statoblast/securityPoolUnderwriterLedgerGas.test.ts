@@ -12,7 +12,7 @@ async function importOwners(fixture: ReturnType<typeof useCapitalTestFixture>, c
 
 async function fundHistoricalFees(fixture: ReturnType<typeof useCapitalTestFixture>, count: number, alternating: boolean) {
 	const sender = fixture.client()
-	// Historical lazy fees and healthy observations cross both cohorts,
+	// Historical lazy fees and healthy observations cross both batches,
 	// including expired and still-vesting streams at measurement time.
 	for (let epoch = 0; epoch < 6; epoch++) {
 		const clusterBoundary = (alternating ? 4n : 2n) * E + (BigInt(count) * 10n ** 12n) / (21n * BigInt(epoch + 1))
@@ -23,9 +23,9 @@ async function fundHistoricalFees(fixture: ReturnType<typeof useCapitalTestFixtu
 }
 
 // These measure production Ledger composition: stream checkpoint, three index
-// registries, retirement, and the Ledger's collateral rekey of the boundary.
+// registries, reduction, and the Ledger's collateral rekey of the boundary.
 // An eightfold population increase may grow logarithmic paths; it is not O(1).
-describe('Statoblast: production capital retirement gas', () => {
+describe('Statoblast: production capital reduction gas', () => {
 	const fixture = useCapitalTestFixture()
 	for (const alternating of [false, true]) {
 		test(`${alternating ? 'alternating health' : 'clustered health'} at 64 and 512 owners retains bounded production transaction gas`, async () => {
@@ -47,7 +47,7 @@ describe('Statoblast: production capital retirement gas', () => {
 				const claimant = createWriteClient(ethereum, 0x1001n)
 				await ethereum.impersonateAccount(claimant.account.address)
 				await ethereum.setBalance(claimant.account.address, 10n * E)
-				// Claim directly from the historical state. A keeper checkpoint or retirement
+				// Claim directly from the historical state. A keeper checkpoint or reduction
 				// must not be a prerequisite for collecting accrued fees.
 				const beforeClaim = await ethereum.anvilSnapshot()
 				const collateral = await sender.readContract({ ...fixture.harness, functionName: 'collateralToken' })
@@ -58,14 +58,14 @@ describe('Statoblast: production capital retirement gas', () => {
 				expect(await balance()).toBeGreaterThan(initial)
 				await ethereum.anvilRevert(beforeClaim)
 				const price = await sender.readContract({ ...fixture.capital, functionName: 'conservativePrice' })
-				const demand = await sender.readContract({ ...fixture.capital, functionName: 'demandAttoEth' })
-				const preview = await sender.estimateContractGas({ ...fixture.commitments, functionName: 'previewRetirement', args: [2n, price, demand] })
-				const targetedHash = await writeContractAndWait(claimant, () => claimant.writeContract({ ...fixture.capital, functionName: 'serveRetirement', args: [2n] }))
+				const demand = await sender.readContract({ ...fixture.capital, functionName: 'demandRawCollateral' })
+				const preview = await sender.estimateContractGas({ ...fixture.commitments, functionName: 'previewReduction', args: [2n, price, demand] })
+				const targetedHash = await writeContractAndWait(claimant, () => claimant.writeContract({ ...fixture.capital, functionName: 'executeReduction', args: [2n] }))
 				const targeted = (await sender.waitForTransactionReceipt({ hash: targetedHash })).gasUsed
 				const after = await sender.readContract({ ...fixture.capital, functionName: 'totals' })
 				expect(before[1] - after[1]).toBe(10n * E)
 				expect(after[0]).toBe(before[0])
-				expect(await fixture.position(2n)).toMatchObject({ batch: 0n, commitment: 10n * E, remainingCommitment: 0n })
+				expect(await fixture.position(2n)).toMatchObject({ batch: 0n, commitment: 10n * E, reductionTargetCommitment: 0n })
 				for (const gas of [checkpoint, preview, targeted, claim]) expect(gas).toBeLessThan(3_000_000n)
 				measurements.push({ owners: count, checkpoint, preview, targeted, claim })
 			}
@@ -100,7 +100,7 @@ describe('Statoblast: production bounded takeover gas', () => {
 				const source = await fixture.position(id)
 				const owner = await fixture.owner(1)
 				const before = await buyer.readContract({ ...fixture.capital, functionName: 'totals' })
-				const demand = await buyer.readContract({ ...fixture.capital, functionName: 'demandAttoEth' })
+				const demand = await buyer.readContract({ ...fixture.capital, functionName: 'demandRawCollateral' })
 				const epoch = await buyer.readContract({ ...fixture.capital, functionName: 'acceptedPriceEpoch' })
 				const started = await buyer.readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
 				// Match the bot's full-source path: no spare commitment for a removal,

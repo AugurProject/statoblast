@@ -489,8 +489,8 @@ describe('Drain & Retire planning', () => {
 		if (pool === undefined || shares === undefined) throw new Error('Missing winning-share fixture')
 		pool.questionOutcome = 1
 		pool.shareTokenSupplyAttoShares = '100'
-		pool.settlementCollateralAttoEth = storedCash
-		pool.projectedSettlementCollateralAttoEth = projectedCash
+		pool.settlementRawCollateral = storedCash
+		pool.projectedSettlementRawCollateral = projectedCash
 		snapshot.wallet.shares = [{ ...shares, invalid: '0', yes: '1', no: '0', isApprovedForAll: {} }]
 		const result = assessRetirement({ blockHash: hash(1), blockNumber: 1n, canonicalScanComplete: true, evaluations: [], retirement: request(), snapshot, state: initialDurableState(31337), v3: [] })
 		expect(result.proof.claimableAssets).toBe(claimableAssets)
@@ -975,13 +975,13 @@ test('rejects obsolete retirement overrides without completion evidence', () => 
 
 test('#1685 pending pledged retirement blocks completion until principal is recovered', () => {
 	const snapshot = drainedWalletSnapshotFixture()
-	const capital = { ...capitalFixture(snapshot), withdrawableAttoRep: 0n.toString(), feesAttoEth: 0n.toString(), retirementPending: true, retirementReady: false }
+	const capital = { ...capitalFixture(snapshot), withdrawableAttoRep: 0n.toString(), feesRawCollateral: 0n.toString(), reductionPending: true, reductionReady: false }
 	snapshot.securityPoolCapital = [capital]
 	const parameters = { blockHash: hash(100), blockNumber: 100n, canonicalScanComplete: true, evaluations: [], retirement: request(), snapshot, state: initialDurableState(snapshot.chainId), v3: [] }
 	expect(assessRetirement(parameters).status).toBe('waiting')
-	capital.retirementReady = true
+	capital.reductionReady = true
 	expect(assessRetirement(parameters).status).toBe('waiting')
-	capital.retirementPending = false
+	capital.reductionPending = false
 	capital.pledgedAttoRep = 0n.toString()
 	capital.withdrawableAttoRep = capital.principalAttoRep
 	expect(assessRetirement(parameters).status).not.toBe('drained')

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { capitalAuthorizationReason, requiredSecurityPoolCollateral, maximumSecurityPoolCommitment, capitalRetirementReason } from '@zoltar/ui-statoblast-shared/features/security-pools/lib/capital.js'
+import { capitalAuthorizationReason, requiredSecurityPoolCollateral, maximumSecurityPoolCommitment, capitalReductionReason } from '@zoltar/ui-statoblast-shared/features/security-pools/lib/capital.js'
 import { capitalSnapshot, unit } from './capitalFixture.js'
 test('collateral follows the owner health target and each contract rounding step', () => {
 	const snapshot = capitalSnapshot()
@@ -22,13 +22,13 @@ test('target capacity reverses every rounding step and never quotes one extra un
 	expect(maximumSecurityPoolCommitment(capitalSnapshot(), 9_999n)).toBeUndefined()
 	expect(maximumSecurityPoolCommitment(capitalSnapshot(), 1n << 256n)).toBeUndefined()
 })
-test('partial retirement keeps a meaningful residual and requires one complete reduction unit', () => {
+test('partial reduction keeps a meaningful residual and requires one complete reduction unit', () => {
 	const snapshot = capitalSnapshot()
-	expect(capitalRetirementReason(snapshot, 1n, 8n * unit)).toBeUndefined()
-	expect(capitalRetirementReason(snapshot, 1n, 0n)).toBeUndefined()
-	expect(capitalRetirementReason(snapshot, 1n, unit - 1n)).toContain('minimum')
-	expect(capitalRetirementReason(snapshot, 1n, 10n * unit - 1n)).toContain('minimum')
-	expect(capitalRetirementReason(snapshot, 1n, 10n * unit)).toContain('smaller')
+	expect(capitalReductionReason(snapshot, 1n, 8n * unit)).toBeUndefined()
+	expect(capitalReductionReason(snapshot, 1n, 0n)).toBeUndefined()
+	expect(capitalReductionReason(snapshot, 1n, unit - 1n)).toContain('minimum')
+	expect(capitalReductionReason(snapshot, 1n, 10n * unit - 1n)).toContain('minimum')
+	expect(capitalReductionReason(snapshot, 1n, 10n * unit)).toContain('smaller')
 })
 test('authorizations cannot cut obligations, bypass personal collateral or consume unfunded commitments', () => {
 	const snapshot = capitalSnapshot()
@@ -38,21 +38,21 @@ test('authorizations cannot cut obligations, bypass personal collateral or consu
 	expect(capitalAuthorizationReason({ ...snapshot, forkTime: 1n }, 10n * unit)).toContain('closed')
 	expect(capitalAuthorizationReason({ ...snapshot, positions: [] }, unit - 1n)).toContain('minimum')
 })
-test('all owner principal backs authorization and a pending retirement locks the commitment', () => {
+test('all owner principal backs authorization and a pending reduction locks the commitment', () => {
 	const snapshot = capitalSnapshot({ withdrawableAttoRep: 0n })
 	expect(capitalAuthorizationReason(snapshot, 10n * unit)).toBeUndefined()
 	expect(capitalAuthorizationReason({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 2n })) }, 10n * unit)).toContain('locked until its reduction clears')
 })
 
 test('a funded report permits growth only with its conservative collateral price', () => {
-	const snapshot = capitalSnapshot({ oracleExposureLimitAttoEth: 1n, ownerPrincipalAttoRep: 40n * unit })
+	const snapshot = capitalSnapshot({ oracleExposureLimitRawCollateral: 1n, ownerPrincipalAttoRep: 40n * unit })
 	expect(capitalAuthorizationReason(snapshot, 10n * unit)).toContain('Fund a REP price report')
 	expect(capitalAuthorizationReason(snapshot, 10n * unit, 3n * unit)).toBeUndefined()
 	expect(capitalAuthorizationReason({ ...snapshot, ownerPrincipalAttoRep: 30n * unit }, 10n * unit, 3n * unit)).toContain('Collateral')
 	expect(requiredSecurityPoolCollateral(snapshot, 10n * unit, 3n * unit)).toBe(37_800_000_000_000_000_000n)
 })
 test('unfunded authorization cannot ignore demand above nominal commitment', () => {
-	const snapshot = capitalSnapshot({ demandAttoEth: 101n * unit })
+	const snapshot = capitalSnapshot({ demandRawCollateral: 101n * unit })
 	expect(capitalAuthorizationReason(snapshot, 10n * unit)).toContain('Fund a REP price report')
 })
 
@@ -62,9 +62,9 @@ test('collateral-backed authorization needs no separate ETH execution budget', (
 	expect(capitalAuthorizationReason(snapshot, 11n * unit)).toBeUndefined()
 })
 
-test('a pending retirement can repeat only its saved target for an in-place removal of unbacked commitment', () => {
+test('a pending reduction can repeat only its saved target for an in-place removal of unbacked commitment', () => {
 	const snapshot = capitalSnapshot()
-	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, remainingCommitment: 5n * unit })) }
-	expect(capitalRetirementReason(pending, 1n, 5n * unit)).toBeUndefined()
-	expect(capitalRetirementReason(pending, 1n, 4n * unit)).toBe('A commitment reduction is already in queue.')
+	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, reductionTargetCommitment: 5n * unit })) }
+	expect(capitalReductionReason(pending, 1n, 5n * unit)).toBeUndefined()
+	expect(capitalReductionReason(pending, 1n, 4n * unit)).toBe('A commitment reduction is already in queue.')
 })

@@ -38,15 +38,15 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 	}
 	Schedule[2] private schedules;
 
-	/// @dev A fee streams clone binds, as ABI words in this order: its capital ledger, the purchase-fee
+	/// @dev A fee streams clone binds, as ABI words in this order: its underwriter ledger, the purchase-fee
 	/// period and the resolution-fee period, which are the security pool's and are validated there.
 	function _bindingWords() internal pure override returns (uint256) {
 		return BINDING_WORDS;
 	}
 
-	/// @dev The bound capital ledger initializes its fresh clone once, in the transaction
+	/// @dev The bound underwriter ledger initializes its fresh clone once, in the transaction
 	/// that creates it. Fees accrue from creation.
-	function initialize() external onlyCapitalLedger {
+	function initialize() external onlyUnderwriterLedger {
 		require(releasedThrough == 0, 'Fee streams initialized');
 		require(rewardDuration(PURCHASE_FEES) != 0 && rewardDuration(RESOLUTION_FEES) != 0, 'Invalid fee duration');
 		releasedThrough = CheckedCast.toUint48(block.timestamp);
@@ -65,7 +65,7 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 	/// @dev The caller must allocate all older income before it funds a new stream.
 	/// One checkpoint per wall-clock second is sufficient, regardless of calls.
 	/// Each funded amount is its stream's rate numerator over its schedule's duration.
-	function addStream(uint8 kind, uint256 ethAmount) external onlyCapitalLedger {
+	function addStream(uint8 kind, uint256 ethAmount) external onlyUnderwriterLedger {
 		Schedule storage schedule = schedules[kind];
 		uint48 duration = rewardDuration(kind);
 		require(releasedThrough == block.timestamp, 'Checkpoint fees before funding');
@@ -81,7 +81,7 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 	}
 
 	/// @notice Return income both schedules earned since the previous checkpoint.
-	function release(uint48 until) public onlyCapitalLedger returns (uint256 ethAmount) {
+	function release(uint48 until) public onlyUnderwriterLedger returns (uint256 ethAmount) {
 		require(until <= block.timestamp, 'Future fee checkpoint');
 		ethAmount = _release(PURCHASE_FEES, until) + _release(RESOLUTION_FEES, until);
 		releasedThrough = until;
@@ -89,7 +89,7 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 
 	/// @notice Checkpoint old eligibility before the authority changes it. Returns
 	/// all income earned since the previous checkpoint for the authority to credit.
-	function checkpoint() external onlyCapitalLedger returns (uint256 ethAmount) {
+	function checkpoint() external onlyUnderwriterLedger returns (uint256 ethAmount) {
 		if (block.timestamp > releasedThrough) return release(CheckedCast.toUint48(block.timestamp));
 	}
 

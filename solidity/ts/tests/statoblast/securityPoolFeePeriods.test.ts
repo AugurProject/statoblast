@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streamsArtifact,
 } from '../../types/contractArtifact'
 import { securityPoolEconomics, unit, useSecurityPoolFixture } from './securityPoolFixture'
@@ -22,18 +22,18 @@ const yearBps = 10_000n * 365n * DAY
 const useQuestionState = (fixture: ReturnType<typeof useSecurityPoolFixture>) => async () => {
 	const client = fixture.owner()
 	const engine = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-	const collateralLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+	const claimLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 	const collateralStateId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
-	return (await client.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] }))[0]
+	return (await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] }))[0]
 }
 
 // One fee streams module vests purchase fees (schedule 0) and resolution fees (schedule 1).
 const RESOLUTION_FEES = 1
-const useStreams = (fixture: ReturnType<typeof useSecurityPoolFixture>) => async () => ({ abi: streamsArtifact.abi, address: await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'feeStreams' }) })
+const useStreams = (fixture: ReturnType<typeof useSecurityPoolFixture>) => async () => ({ abi: streamsArtifact.abi, address: await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'feeStreams' }) })
 
 describe('Statoblast: fees release no faster than the holding rate (#1824)', () => {
 	const purchaseFeePeriod = 7n * DAY
-	const fixture = useSecurityPoolFixture({ purchaseFeePeriod, minimumPurchaseFeeAttoEth: 0n })
+	const fixture = useSecurityPoolFixture({ purchaseFeePeriod, minimumPurchaseFeeRawCollateral: 0n })
 	const streams = useStreams(fixture)
 
 	test('capital that commits just before a large purchase and leaves an hour later earns only its hour of holding-rate income', async () => {
@@ -52,8 +52,8 @@ describe('Statoblast: fees release no faster than the holding rate (#1824)', () 
 		const hourOfFee = await fixture.owner().readContract({ ...purchaseStreams, functionName: 'preview', args: [Number(start + HOUR)] })
 		expect(hourOfFee).toBeLessThanOrEqual((fee * HOUR) / purchaseFeePeriod + 1n)
 		await fixture.base.mockWindow.setTime(start + HOUR)
-		await writeContractAndWait(newcomer, () => newcomer.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'checkpoint' }))
-		const earned = (await loadSecurityPoolCapitalSnapshot({ client: newcomer, owner: newcomer.account.address, securityPool: fixture.securityPool })).accruedFeesAttoEth
+		await writeContractAndWait(newcomer, () => newcomer.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'checkpoint' }))
+		const earned = (await loadSecurityPoolCapitalSnapshot({ client: newcomer, owner: newcomer.account.address, securityPool: fixture.securityPool })).accruedFeesRawCollateral
 		// Half of the healthy commitment for a little over an hour: half of an hour of the purchase fee
 		// and of the holding fee, both at the annual rate on 300 ETH of principal.
 		const hourAtHoldingRate = (cash * securityPoolEconomics.annualFeeBps * (HOUR + 60n)) / yearBps
@@ -67,7 +67,7 @@ describe('Statoblast: fees release no faster than the holding rate (#1824)', () 
 describe('Statoblast: a rounded-up purchase fee leads the holding accrual by less than one raw unit (#1899)', () => {
 	// A 100% annual fee over a one-day period makes 93,840 raw units of principal pay 257.09... rounded up to 258.
 	const annualFeeBps = 10_000n
-	const fixture = useSecurityPoolFixture({ annualFeeBps, purchaseFeePeriod: DAY, minimumPurchaseFeeAttoEth: 1n })
+	const fixture = useSecurityPoolFixture({ annualFeeBps, purchaseFeePeriod: DAY, minimumPurchaseFeeRawCollateral: 1n })
 	const streams = useStreams(fixture)
 
 	test('purchase-fee vesting stays within one raw unit of the exact holding accrual at every observed second', async () => {
@@ -96,7 +96,7 @@ describe('Statoblast: a rounded-up purchase fee leads the holding accrual by les
 describe('Statoblast: the holding stream reserves the resolution fee', () => {
 	// Ten days of a 10% annual fee sit above the backing floor.
 	const minimumOutcomeRate = unit - (unit * 1_000n * 10n) / (10_000n * 365n)
-	const fixture = useSecurityPoolFixture({ minimumOutcomeRate, minimumPurchaseFeeAttoEth: 0n })
+	const fixture = useSecurityPoolFixture({ minimumOutcomeRate, minimumPurchaseFeeRawCollateral: 0n })
 	const questionState = useQuestionState(fixture)
 	const streams = useStreams(fixture)
 
@@ -119,6 +119,6 @@ describe('Statoblast: the holding stream reserves the resolution fee', () => {
 		expect(charged).toBeGreaterThanOrEqual(expected - 2n)
 		expect(charged).toBeLessThanOrEqual(expected + 2n)
 		// The charge never takes cash below the backing floor.
-		expect(await fixture.owner().readContract({ abi: poolArtifact.abi, address: pool, functionName: 'attoSharesToAttoEth', args: [unit] })).toBeGreaterThanOrEqual(minimumOutcomeRate - 1n)
+		expect(await fixture.owner().readContract({ abi: poolArtifact.abi, address: pool, functionName: 'attoSharesToRawCollateral', args: [unit] })).toBeGreaterThanOrEqual(minimumOutcomeRate - 1n)
 	})
 })

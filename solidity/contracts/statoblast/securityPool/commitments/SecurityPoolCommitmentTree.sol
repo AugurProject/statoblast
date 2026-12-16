@@ -5,14 +5,14 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 
 /// @dev Leaf-oriented AVL tree. Unique uint96 position IDs bound the number of
 /// live leaves below 2^96; AVL height is below 192 even at that numeric limit.
-/// Health key width does not determine execution depth. Retired leaves detach
+/// Health key width does not determine execution depth. Released leaves detach
 /// before later rotations, preserving direct, bounded paths to historical claims.
 abstract contract SecurityPoolCommitmentTree {
 	uint256 private constant MAX_DEPTH = 192;
 	uint256 internal lastNode;
 	// Leaves hold one position; internal nodes aggregate principal and commitment.
 	// Fee balances and health tags may remain lazy on internal nodes. Only a
-	// detached leaf is ever marked retired.
+	// detached leaf is ever marked released.
 	struct Node {
 		uint256 parent;
 		uint256 left;
@@ -20,27 +20,27 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 rep;
 		uint256 commitment;
 		uint128 collateralFees;
-		uint256 price;
-		uint256 maximumPrice;
+		uint256 lowestMaxHealthyPrice;
+		uint256 highestMaxHealthyPrice;
 		uint96 positionId;
 		uint16 height;
-		bool retired;
-		uint64 healthEpoch;
-		uint256 retainedCommitment;
+		bool released;
+		uint64 lastObservedHealthyEpoch;
+		uint256 reductionTargetCommitment;
 	}
 	struct Position {
 		address owner;
 		uint96 batch;
 		uint256 node;
-		bool retiredRepClaimed;
-		uint64 healthyMutationEpoch;
+		bool releasedRepClaimed;
+		uint64 lastRestoredHealthyEpoch;
 	}
 	mapping(uint256 => Node) internal nodes;
 	mapping(uint96 => Position) internal positions;
 	mapping(uint96 => uint256) internal roots;
 
 	function _before(Node storage a, Node storage b) private view returns (bool) {
-		return a.price < b.price || (a.price == b.price && a.positionId < b.positionId);
+		return a.lowestMaxHealthyPrice < b.lowestMaxHealthyPrice || (a.lowestMaxHealthyPrice == b.lowestMaxHealthyPrice && a.positionId < b.positionId);
 	}
 
 	function _refresh(uint256 nodeId) private {
@@ -49,11 +49,11 @@ abstract contract SecurityPoolCommitmentTree {
 		Node storage right = nodes[node.right];
 		node.rep = left.rep + right.rep;
 		node.commitment = left.commitment + right.commitment;
-		node.price = left.price;
-		node.maximumPrice = right.maximumPrice;
+		node.lowestMaxHealthyPrice = left.lowestMaxHealthyPrice;
+		node.highestMaxHealthyPrice = right.highestMaxHealthyPrice;
 		node.positionId = left.positionId;
 		node.height = uint16(Math.max(left.height, right.height) + 1);
-		node.retainedCommitment = left.retainedCommitment + right.retainedCommitment;
+		node.reductionTargetCommitment = left.reductionTargetCommitment + right.reductionTargetCommitment;
 	}
 
 	/// @dev The caller attaches the new branch to its parent.
@@ -69,7 +69,7 @@ abstract contract SecurityPoolCommitmentTree {
 	function _insert(uint96 batch, uint256 leafId) internal {
 		Node storage leaf = nodes[leafId];
 		uint256 cursor = roots[batch];
-		leaf.maximumPrice = leaf.price;
+		leaf.highestMaxHealthyPrice = leaf.lowestMaxHealthyPrice;
 		if (cursor == 0) {
 			roots[batch] = leafId;
 			leaf.parent = 0;
@@ -87,7 +87,7 @@ abstract contract SecurityPoolCommitmentTree {
 			_branch(branch, cursor, leafId);
 		}
 		_attach(batch, parent, cursor, branch);
-		_repair(batch, parent);
+		_rebalance(batch, parent);
 	}
 
 	function _attach(uint96 batch, uint256 parent, uint256 oldChild, uint256 newChild) private {
@@ -112,10 +112,10 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 grandparent = nodes[parent].parent;
 		_attach(batch, grandparent, parent, sibling);
 		nodes[leafId].parent = 0;
-		_repair(batch, grandparent);
+		_rebalance(batch, grandparent);
 	}
 
-	function _repair(uint96 batch, uint256 cursor) private {
+	function _rebalance(uint96 batch, uint256 cursor) private {
 		while (cursor != 0) {
 			uint256 parent = nodes[cursor].parent;
 			_refresh(cursor);
@@ -169,16 +169,16 @@ abstract contract SecurityPoolCommitmentTree {
 		_refresh(replacement);
 	}
 
-	function _eligibleAmount(uint256 cursor, uint256 price, bool retained) internal view returns (uint256 amount) {
+	function _healthyAmount(uint256 cursor, uint256 price, bool retained) internal view returns (uint256 amount) {
 		while (cursor != 0) {
 			Node storage node = nodes[cursor];
-			if (retained && node.retainedCommitment == 0) return amount;
-			if (node.price >= price) return amount + (retained ? node.retainedCommitment : node.commitment);
-			if (node.maximumPrice < price) return amount;
-			if (nodes[node.right].price < price) {
+			if (retained && node.reductionTargetCommitment == 0) return amount;
+			if (node.lowestMaxHealthyPrice >= price) return amount + (retained ? node.reductionTargetCommitment : node.commitment);
+			if (node.highestMaxHealthyPrice < price) return amount;
+			if (nodes[node.right].lowestMaxHealthyPrice < price) {
 				cursor = node.right;
 			} else {
-				amount += retained ? nodes[node.right].retainedCommitment : nodes[node.right].commitment;
+				amount += retained ? nodes[node.right].reductionTargetCommitment : nodes[node.right].commitment;
 				cursor = node.left;
 			}
 		}
@@ -189,15 +189,15 @@ abstract contract SecurityPoolCommitmentTree {
 	function _observeHealthy(uint256 cursor, uint256 price, uint64 epoch) internal {
 		while (cursor != 0) {
 			Node storage node = nodes[cursor];
-			if (node.price >= price) {
-				node.healthEpoch = epoch;
+			if (node.lowestMaxHealthyPrice >= price) {
+				node.lastObservedHealthyEpoch = epoch;
 				return;
 			}
-			if (node.maximumPrice < price) return;
-			if (nodes[node.right].price < price) {
+			if (node.highestMaxHealthyPrice < price) return;
+			if (nodes[node.right].lowestMaxHealthyPrice < price) {
 				cursor = node.right;
 			} else {
-				nodes[node.right].healthEpoch = epoch;
+				nodes[node.right].lastObservedHealthyEpoch = epoch;
 				cursor = node.left;
 			}
 		}
@@ -210,10 +210,10 @@ abstract contract SecurityPoolCommitmentTree {
 		if (node.left == 0) return;
 		Node storage left = nodes[node.left];
 		Node storage right = nodes[node.right];
-		if (node.healthEpoch != 0) {
-			if (left.healthEpoch < node.healthEpoch) left.healthEpoch = node.healthEpoch;
-			if (right.healthEpoch < node.healthEpoch) right.healthEpoch = node.healthEpoch;
-			node.healthEpoch = 0;
+		if (node.lastObservedHealthyEpoch != 0) {
+			if (left.lastObservedHealthyEpoch < node.lastObservedHealthyEpoch) left.lastObservedHealthyEpoch = node.lastObservedHealthyEpoch;
+			if (right.lastObservedHealthyEpoch < node.lastObservedHealthyEpoch) right.lastObservedHealthyEpoch = node.lastObservedHealthyEpoch;
+			node.lastObservedHealthyEpoch = 0;
 		}
 		if (node.collateralFees != 0) {
 			uint256 fees = Math.mulDiv(node.collateralFees, left.commitment, node.commitment);
@@ -230,11 +230,11 @@ abstract contract SecurityPoolCommitmentTree {
 	}
 
 	/// @notice The latest healthy observation recorded on the position's tree path.
-	function healthEpoch(uint96 id) public view returns (uint64 epoch) {
+	function lastObservedHealthyEpoch(uint96 id) public view returns (uint64 epoch) {
 		uint256 cursor = positions[id].node;
 		while (cursor != 0) {
 			Node storage node = nodes[cursor];
-			if (epoch < node.healthEpoch) epoch = node.healthEpoch;
+			if (epoch < node.lastObservedHealthyEpoch) epoch = node.lastObservedHealthyEpoch;
 			cursor = node.parent;
 		}
 	}
@@ -252,8 +252,8 @@ abstract contract SecurityPoolCommitmentTree {
 		while (depth != 0) _push(path[--depth]);
 	}
 
-	function _preview(uint256 leafId) internal view returns (bool retired, uint256 collateralFees) {
-		retired = nodes[leafId].retired;
+	function _preview(uint256 leafId) internal view returns (bool released, uint256 collateralFees) {
+		released = nodes[leafId].released;
 		uint256[MAX_DEPTH] memory path;
 		uint256 depth;
 		uint256 cursor = leafId;

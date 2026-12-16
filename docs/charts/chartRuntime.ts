@@ -1,6 +1,6 @@
 import { areaY, dot, line, lineY, plot, rect, ruleX, text } from '@observablehq/plot'
 import { computeCanonicalEscalationBindingCapital, computeCanonicalEscalationDeadlineDays, projectDocumentationEscalationDeposit, calculateForkThresholdSeries } from './chartModels'
-import { ESCALATION_ACTIVATION_DELAY_DAYS, ESCALATION_TIME_LENGTH_DAYS, quantitativeChartAxisLabels, quantitativeChartIds } from './chartModels'
+import { ESCALATION_ACTIVATION_DELAY_DAYS, ESCALATION_DURATION_DAYS, quantitativeChartAxisLabels, quantitativeChartIds } from './chartModels'
 import { centeredDiagramScrollLeft, type DiagramAttributeState, type DiagramBackgroundState, enforceDiagramBackground, expandDiagramAttributes, hasDiagramOverflow, isolateDiagramBackground, resolveChartEnvelopeWidth, restoreDiagramAttributes, restoreDiagramBackground, updateDiagramControl } from './diagramControl'
 import { fitArrowEndpointOutsideRectangles, layerDiagramRectangles } from './diagramGeometry'
 import { quantitativeChartMetadata } from './chartMetadata'
@@ -98,14 +98,14 @@ function bindingCapitalThresholdChart(spec: ChartSpec): SVGSVGElement {
 	const simulator = document.querySelector<HTMLElement>('#escalation-game-example')
 	const startBond = readInput(simulator, 'startBond', 1)
 	const nonDecisionThreshold = readInput(simulator, 'nonDecisionThreshold', 10)
-	const sampled = Array.from({ length: ESCALATION_ACTIVATION_DELAY_DAYS + ESCALATION_TIME_LENGTH_DAYS + 1 }, (_, day) => ({
+	const sampled = Array.from({ length: ESCALATION_ACTIVATION_DELAY_DAYS + ESCALATION_DURATION_DAYS + 1 }, (_, day) => ({
 		day,
 		bindingCapital: day < ESCALATION_ACTIVATION_DELAY_DAYS ? 0 : computeCanonicalEscalationBindingCapital(startBond, nonDecisionThreshold, day),
 	}))
 	// The contract requires nothing through the activation second and the start bond right after it, so the curve steps up at day 3.
 	const curve = [...sampled.slice(0, ESCALATION_ACTIVATION_DELAY_DAYS), { day: ESCALATION_ACTIVATION_DELAY_DAYS, bindingCapital: 0 }, ...sampled.slice(ESCALATION_ACTIVATION_DELAY_DAYS)]
 	const activation = sampled[ESCALATION_ACTIVATION_DELAY_DAYS]
-	const end = sampled[ESCALATION_ACTIVATION_DELAY_DAYS + ESCALATION_TIME_LENGTH_DAYS]
+	const end = sampled[ESCALATION_ACTIVATION_DELAY_DAYS + ESCALATION_DURATION_DAYS]
 	if (activation === undefined || end === undefined) {
 		throw new Error('Escalation cost curve must include both endpoints')
 	}
@@ -159,7 +159,7 @@ function bindingCapitalThresholdChart(spec: ChartSpec): SVGSVGElement {
 		],
 		style: { background: 'transparent', color: 'var(--ink, currentColor)' },
 		width: spec.width,
-		x: { domain: [0, ESCALATION_ACTIVATION_DELAY_DAYS + ESCALATION_TIME_LENGTH_DAYS], grid: true, label: axes.x, ticks: spec.width < 720 ? [0, 52] : [0, 3, 52], tickFormat: (value: number) => `day ${value}` },
+		x: { domain: [0, ESCALATION_ACTIVATION_DELAY_DAYS + ESCALATION_DURATION_DAYS], grid: true, label: axes.x, ticks: spec.width < 720 ? [0, 52] : [0, 3, 52], tickFormat: (value: number) => `day ${value}` },
 		y: { domain: [0, Math.max(nonDecisionThreshold * 1.08, 1)], grid: true, label: axes.y, tickFormat: (value: number) => `${value.toFixed(1)} REP` },
 	}) as SVGSVGElement
 }

@@ -71,13 +71,13 @@ describe('favorite markets', () => {
 			const scope = { app: 'trading', kind: 'market', network: 'test-0x1' } as const
 			const valuation = {
 				feeEndTime: 3n,
-				projectedCollateralAttoEth: 4n,
+				projectedRawCollateral: 4n,
 				timestamp: 5n,
-				feeAccounting: { linearFee: { rateAttoEthPerSecond: 3n, rateScale: 1_000_000n, endTime: 9n }, settlementCollateralAttoEth: 10n, totalUnderwritingLimitAttoEth: 8n, healthyUnderwritingLimitAttoEth: 7n, lastFeeCheckpointNativeTime: 2n },
+				feeAccounting: { linearFee: { rateRawCollateralPerSecond: 3n, rateScale: 1_000_000n, endTime: 9n }, settlementRawCollateral: 10n, totalUnderwritingLimitRawCollateral: 8n, healthyUnderwritingLimitRawCollateral: 7n, lastFeeCheckpointNativeTime: 2n },
 			}
 			const market = createMarket(1, { collateral: { token: '0x1111111111111111111111111111111111111111', symbol: 'USDC', decimals: 6, native: false }, originUniverseId: 7n, tradingStatus: undefined, valuation })
 			const { collateral: _collateral, ...legacyMarket } = createMarket(3)
-			const withoutCheckpoint = createMarket(2, { valuation: { feeEndTime: 3n, projectedCollateralAttoEth: 4n, timestamp: 5n } })
+			const withoutCheckpoint = createMarket(2, { valuation: { feeEndTime: 3n, projectedRawCollateral: 4n, timestamp: 5n } })
 			const items = [
 				{ data: market, fetchedAt: 1, id: market.pool },
 				{ data: withoutCheckpoint, fetchedAt: 1, id: withoutCheckpoint.pool },
@@ -89,7 +89,7 @@ describe('favorite markets', () => {
 			const recovered = marketDownloadStore.read(scope).map(entry => entry.data)
 			expect(recovered).toEqual([market, withoutCheckpoint])
 			// Saved markets used the old label for the same healthy commitment value.
-			const previous = serializeStoredValue({ items, version: 1 }).replaceAll('healthyUnderwritingLimitAttoEth', 'feeEligibleUnderwritingLimitAttoEth')
+			const previous = serializeStoredValue({ items, version: 1 }).replaceAll('healthyUnderwritingLimitRawCollateral', 'feeEligibleUnderwritingLimitRawCollateral')
 			window.localStorage.setItem(getDownloadedStorageKey(scope), previous)
 			expect(marketDownloadStore.read(scope).map(entry => entry.data)).toEqual([market, withoutCheckpoint])
 		} finally {

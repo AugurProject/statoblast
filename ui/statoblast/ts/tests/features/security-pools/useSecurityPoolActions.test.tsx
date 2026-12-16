@@ -1158,7 +1158,7 @@ test('an auction winner controls its own capital account directly from the conne
 	await hook.setProps({ parameters: { ...parameters, accountAddress: token } })
 	expect(hook.state().ownerReason).toContain('owner')
 })
-test('capital actions with unclaimed auction bids are sent unchanged by the owner to the capital ledger', async () => {
+test('capital actions with unclaimed auction bids are sent unchanged by the owner to the underwriter ledger', async () => {
 	const fixture = await auctionFixture()
 	const snapshot = capitalSnapshot({ unclaimedRepairAuctionBids: 1n })
 	const requests: { data?: Hex | undefined; to?: string | null | undefined }[] = []

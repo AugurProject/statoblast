@@ -37,7 +37,7 @@ test('security pool simulation mints use each funded purchase quote, including f
 					return 0n
 				case 'getQuestionLedger':
 					return owner
-				case 'capitalLedger':
+				case 'underwriterLedger':
 				case 'settlement':
 					return owner
 				case 'isPriceValid':
@@ -58,7 +58,7 @@ test('security pool simulation mints use each funded purchase quote, including f
 	for (const [index, fee] of fees.entries()) {
 		const request = await prepareSeededSecurityPoolMint(client, owner, securityPool, BigInt(index + 1))
 		expect(request.value).toBe(0n)
-		expect(decodeFunctionData({ abi: parseAbi(['function createCompleteSet(uint248 universeId,uint256 questionId,uint256 mintAttoEth,address recipient,uint256 minimumShares,uint256 maximumPurchaseFeeAttoEth)']), data: request.data }).args).toEqual([0n, BigInt(index + 1), unit, owner, 0n, fee])
+		expect(decodeFunctionData({ abi: parseAbi(['function createCompleteSet(uint248 universeId,uint256 questionId,uint256 mintRawCollateral,address recipient,uint256 minimumShares,uint256 maximumPurchaseFeeRawCollateral)']), data: request.data }).args).toEqual([0n, BigInt(index + 1), unit, owner, 0n, fee])
 	}
 	expect(quoteIndex).toBe(2)
 })

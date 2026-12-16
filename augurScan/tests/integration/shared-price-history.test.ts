@@ -55,12 +55,12 @@ test.skipIf(postgresUrl === undefined)('member ledgers share canonical feed hist
 				await connection`INSERT INTO rep_eth_price_snapshots (chain_id, block_hash, tx_hash, log_index, block_number, coordinator_address, event_name, report_id, rep_per_eth_1e18, settlement_timestamp, canonical)
 					VALUES (${chainId}, ${blockHash}, ${blockHash}, ${index}, 10, ${source}, 'PriceReported', ${index}, ${price}, now(), ${canonical})`
 			}
-			for (const [pool, settlementCollateralAttoEth] of [
+			for (const [pool, settlementRawCollateral] of [
 				[poolA, '11'],
 				[poolB, '22'],
 			]) {
 				await connection`INSERT INTO pool_state_events (chain_id, block_hash, tx_hash, log_index, block_number, pool_address, event_name, state)
-					VALUES (${chainId}, ${blockHash}, ${blockHash}, 9, 10, ${pool}, 'CompleteSetCreated', (${JSON.stringify({ resultingSettlementCollateralAttoEth: settlementCollateralAttoEth })}::text)::jsonb)`
+					VALUES (${chainId}, ${blockHash}, ${blockHash}, 9, 10, ${pool}, 'CompleteSetCreated', (${JSON.stringify({ resultingSettlementRawCollateral: settlementRawCollateral })}::text)::jsonb)`
 			}
 			const query = { chainId, fromBlock: '0', toBlock: '10', queryLimit: 20, offset: 0 }
 			const historyA = await poolStateHistory(connection, poolA, query)
@@ -77,9 +77,9 @@ test.skipIf(postgresUrl === undefined)('member ledgers share canonical feed hist
 				])
 			}
 			expect(historyA.events).toHaveLength(1)
-			expect(historyA.events[0]).toMatchObject({ pool_address: poolA, state: { resultingSettlementCollateralAttoEth: 11n.toString() } })
+			expect(historyA.events[0]).toMatchObject({ pool_address: poolA, state: { resultingSettlementRawCollateral: 11n.toString() } })
 			expect(historyB.events).toHaveLength(1)
-			expect(historyB.events[0]).toMatchObject({ pool_address: poolB, state: { resultingSettlementCollateralAttoEth: 22n.toString() } })
+			expect(historyB.events[0]).toMatchObject({ pool_address: poolB, state: { resultingSettlementRawCollateral: 22n.toString() } })
 			expect(ordinary.repEthPrices).toHaveLength(1)
 			expect(ordinary.repEthPrices[0]).toMatchObject({ coordinator_address: standaloneFeed, rep_per_eth_1e18: '200' })
 			expect(ordinary.openOracleHistory).toHaveLength(1)

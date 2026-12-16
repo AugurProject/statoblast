@@ -357,7 +357,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 						if (getActiveBackend() !== backend) throw new Error(transactionCopy.walletChanged)
 						const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 						const latest = await loadSecurityPoolBranchAuction(client, auction.securityPool, auction.bidder, auction.universeId)
-						if (latest.chainId !== auction.chainId || latest.capitalLedger !== auction.capitalLedger) throw new Error(transactionCopy.contextChanged)
+						if (latest.chainId !== auction.chainId || latest.underwriterLedger !== auction.underwriterLedger) throw new Error(transactionCopy.contextChanged)
 						validateAuctionClaimBatch(latest, auction.claimableBidIds)
 					},
 				}

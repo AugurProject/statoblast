@@ -27,7 +27,7 @@ const market = liveMarketFixture({
 	endTime: NOW + 30n * 24n * 60n * 60n,
 	initialReportPriorityFeeAttoEthPerGas: 1n,
 	shareTokenSupplyAttoShares: 100n * SET,
-	settlementCollateralAttoEth: 100n * ATTO_ETH_PER_ETH,
+	settlementRawCollateral: 100n * ATTO_ETH_PER_ETH,
 	tradingStatus: undefined,
 	yesReserve: 10n * SET,
 	noReserve: 10n * SET,
@@ -235,7 +235,7 @@ test('keeps ETH, USDC and other token portfolio totals separate', () => {
 	const other = { token: '0x0000000000000000000000000000000000000002' as const, symbol: 'TKN', decimals: 6, native: false }
 	const amounts = { invalid: 1_000_000n, yes: 1_000_000n, no: 1_000_000n }
 	const overview = portfolioOverview(
-		[entry({}, { invalid: SET, yes: SET, no: SET }), entry({ collateral: usdc, settlementCollateralAttoEth: 2_000_000n, shareTokenSupplyAttoShares: 2_000_000n }, amounts), entry({ collateral: other, settlementCollateralAttoEth: 2_000_000n, shareTokenSupplyAttoShares: 2_000_000n }, amounts)],
+		[entry({}, { invalid: SET, yes: SET, no: SET }), entry({ collateral: usdc, settlementRawCollateral: 2_000_000n, shareTokenSupplyAttoShares: 2_000_000n }, amounts), entry({ collateral: other, settlementRawCollateral: 2_000_000n, shareTokenSupplyAttoShares: 2_000_000n }, amounts)],
 		NOW,
 	)
 	expect(overview.totalValueAttoEth).toBe(SET)

@@ -61,7 +61,7 @@ describe('native security pool report discovery', () => {
 			const config = { collateralTokens: [], network, openOracle: getInfraContractAddresses().openOracle, operatorSettings: settings, execute: true, connectivity: settings.connectivity, quorumRpcUrls: [], rpcQuorum: 1 as const }
 			const request = async () => {
 				const bounty = await context.owner.readContract({ address: context.feed, abi: sharedPoolPriceFeedAbi, functionName: 'getRequestPriceCostAttoEth' })
-				const minimum = await context.owner.readContract({ address: context.feed, abi: sharedPoolPriceFeedAbi, functionName: 'minimumToken1ReportAttoEthForPrice', args: [unit] })
+				const minimum = await context.owner.readContract({ address: context.feed, abi: sharedPoolPriceFeedAbi, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [unit] })
 				const funding = minimum > 10n * unit ? minimum : 10n * unit
 				await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.feed, abi: sharedPoolPriceFeedAbi, functionName: 'requestSecurityPoolPrice', args: [unit, funding, bounty], value: bounty }))
 				return context.owner.readContract({ address: context.feed, abi: sharedPoolPriceFeedAbi, functionName: 'pendingReportId' })

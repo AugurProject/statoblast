@@ -7,7 +7,7 @@ import {
 	test_statoblast_SecurityPoolForkHarness_SecurityPoolForkRecoverySharesMock as sharesArtifact,
 	test_statoblast_SecurityPoolForkHarness_SecurityPoolForkQuestionMock as poolArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
@@ -48,7 +48,7 @@ describe('Statoblast: chosen underwriting and claimant recovery remain separate'
 	}
 	const childId = (outcome: bigint) => owner.readContract({ ...zoltarTarget(), functionName: 'getChildUniverseId', args: [0n, outcome] })
 	const choose = (client: WriteClient, outcome: bigint) => writeContractAndWait(client, () => writeForkChoice(client, forkTarget().address, 0n, outcome))
-	const finalize = (child: bigint) => writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'finalizeBranch', args: [child] }))
+	const finalize = (child: bigint) => writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'activateBranch', args: [child] }))
 
 	beforeAll(async () => {
 		const ethereum = getAnvilWindowEthereum()
@@ -97,11 +97,11 @@ describe('Statoblast: chosen underwriting and claimant recovery remain separate'
 		const child = await childId(1n)
 		await moveTo(forkTime + 9n * week)
 		await finalize(child)
-		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'capitalLedger', args: [child] })
+		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'underwriterLedger', args: [child] })
 		const branch = await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [child] })
 		expect(branch.parentCash).toBe(E)
 		expect(branch.chosenCommitment).toBe(E)
-		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandAttoEth' })).toBe(E)
+		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandRawCollateral' })).toBe(E)
 		expect((await owner.readContract({ ...ledger(childCapital), functionName: 'ownerAccount', args: [forks] })).positionId).toBe(0n)
 		const token = await owner.readContract({ ...zoltarTarget(), functionName: 'getRepToken', args: [child] })
 		// Only the owner's chosen backing survives; the unchosen 1,105.05 REP is burned rather than held for claims.
@@ -109,14 +109,14 @@ describe('Statoblast: chosen underwriting and claimant recovery remain separate'
 		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(10_000n * E)
 	})
 
-	test('claim basket redemptions free actual cash demand without adding protocol retirement work', async () => {
+	test('claim basket redemptions free actual cash demand without adding protocol reduction work', async () => {
 		await choose(owner, 1n)
 		await choose(alice, 1n)
 		await choose(bob, 1n)
 		const child = await childId(1n)
 		await moveTo(forkTime + 9n * week)
 		await finalize(child)
-		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'capitalLedger', args: [child] })
+		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'underwriterLedger', args: [child] })
 		const index = await owner.readContract({ ...ledger(childCapital), functionName: 'commitmentIndex' })
 		const first = await owner.readContract({ ...ledger(childCapital), functionName: 'ownerAccount', args: [alice.account.address] })
 		const second = await owner.readContract({ ...ledger(childCapital), functionName: 'ownerAccount', args: [bob.account.address] })
@@ -128,18 +128,18 @@ describe('Statoblast: chosen underwriting and claimant recovery remain separate'
 		const initialBuyerRep = await repBalance(buyer.account.address)
 		expect(await repBalance(engine)).toBe(0n)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [child, 1n, 20n * E, buyer.account.address] }))
-		await writeContractAndWait(alice, () => alice.writeContract({ ...ledger(childCapital), functionName: 'serveRetirement', args: [first.positionId] }))
+		await writeContractAndWait(alice, () => alice.writeContract({ ...ledger(childCapital), functionName: 'executeReduction', args: [first.positionId] }))
 		const firstPosition = await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [first.positionId] })
 		const secondPosition = await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [second.positionId] })
 		expect(firstPosition.commitment).toBe(0n)
 		expect(firstPosition.releasedRep).toBe((105n * E) / 100n)
 		expect(secondPosition.commitment).toBe(99n * E)
-		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandAttoEth' })).toBe((909n * E) / 10n)
+		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandRawCollateral' })).toBe((909n * E) / 10n)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [child, 1n, 180n * E, buyer.account.address] }))
 		// Claims are paid in collateral only; redemptions never move REP.
 		expect(await repBalance(buyer.account.address)).toBe(initialBuyerRep)
 		expect(await repBalance(engine)).toBe(0n)
-		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandAttoEth' })).toBe(0n)
+		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandRawCollateral' })).toBe(0n)
 	})
 
 	test('a zero-choice branch has no capital position and burns all of its unchosen REP', async () => {
@@ -147,28 +147,28 @@ describe('Statoblast: chosen underwriting and claimant recovery remain separate'
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'startBranch', args: [0n, 1n] }))
 		const child = await childId(1n)
 		await finalize(child)
-		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'capitalLedger', args: [child] })
-		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandAttoEth' })).toBe(0n)
+		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'underwriterLedger', args: [child] })
+		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandRawCollateral' })).toBe(0n)
 		expect((await owner.readContract({ ...ledger(childCapital), functionName: 'ownerAccount', args: [forks] })).positionId).toBe(0n)
 		const token = await owner.readContract({ ...zoltarTarget(), functionName: 'getRepToken', args: [child] })
 		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [engine] })).toBe(0n)
 		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(0n)
 	})
-	test('a chosen partial retirement carries its stop into the child and keeps its owners REP', async () => {
+	test('a chosen partial reduction carries its stop into the child and keeps its owners REP', async () => {
 		await choose(bob, 1n)
 		const child = await childId(1n)
-		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'capitalLedger', args: [child] })
+		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'underwriterLedger', args: [child] })
 		const index = await owner.readContract({ ...ledger(childCapital), functionName: 'commitmentIndex' })
 		const holder = await owner.readContract({ ...ledger(childCapital), functionName: 'ownerAccount', args: [bob.account.address] })
 		const childPosition = () => owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [holder.positionId] })
-		expect(await childPosition()).toMatchObject({ commitment: 99n * E, remainingCommitment: 80n * E })
+		expect(await childPosition()).toMatchObject({ commitment: 99n * E, reductionTargetCommitment: 80n * E })
 		await moveTo(forkTime + 9n * week)
 		await finalize(child)
 		const now = (await owner.getBlock()).timestamp
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'setPrice', args: [child, E, Number(now + 86_400n)] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'registerQuestion', args: [child, 1n, buyer.account.address] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [child, 1n, 100n * E, buyer.account.address] }))
-		await writeContractAndWait(bob, () => bob.writeContract({ ...ledger(childCapital), functionName: 'serveRetirement', args: [holder.positionId] }))
-		expect(await childPosition()).toMatchObject({ rep: 104n * E, commitment: 80n * E, remainingCommitment: 0n, batch: 0n, releasedRep: 0n })
+		await writeContractAndWait(bob, () => bob.writeContract({ ...ledger(childCapital), functionName: 'executeReduction', args: [holder.positionId] }))
+		expect(await childPosition()).toMatchObject({ rep: 104n * E, commitment: 80n * E, reductionTargetCommitment: 0n, batch: 0n, releasedRep: 0n })
 	})
 })

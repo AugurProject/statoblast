@@ -1,14 +1,14 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Address, Hex } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as artifact } from '../types/contractArtifact'
-import { deployCollateralLedger } from '../testSupport/boundClones'
+import { statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as artifact } from '../types/contractArtifact'
+import { deployClaimLedger } from '../testSupport/boundClones'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
-import { createCollateralStateWithFees, createChildCollateralStateWithSourceFees } from './statoblast/collateralLedgerFees'
+import { createCollateralStateWithFees, createChildCollateralStateWithSourceFees } from './statoblast/claimLedgerFees'
 
-// Property test: SecurityPoolCollateralLedger lifecycles over mint/fee/finality/freeze/redeem and two
+// Property test: SecurityPoolClaimLedger lifecycles over mint/fee/finality/freeze/redeem and two
 // fork levels. Every valid redemption succeeds, and draining leaves no live or frozen cash or units.
 // The default run is short. To cover more seeds, for example:
 //   RECOVERY_FUZZ_FIRST_SEED=1 RECOVERY_FUZZ_SEEDS=24 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditSettlementRecoveryFuzz.test.ts
@@ -36,7 +36,7 @@ const QUESTIONS = [1n, 2n, 3n, 4n] as const
 const SEEDS = Number(process.env['RECOVERY_FUZZ_SEEDS'] ?? '3')
 const FIRST_SEED = Number(process.env['RECOVERY_FUZZ_FIRST_SEED'] ?? '1')
 
-describe('audit: collateral ledger fork lifecycle property test', () => {
+describe('audit: claim ledger fork lifecycle property test', () => {
 	const { getAnvilWindowEthereum } = useIsolatedAnvilNode()
 	let client: WriteClient
 	let address: Address
@@ -44,7 +44,7 @@ describe('audit: collateral ledger fork lifecycle property test', () => {
 	const send = (request: () => Promise<Hex>) => writeContractAndWait(client, request)
 
 	const deployLedgerWithFees = async () => {
-		address = await deployCollateralLedger(client, client.account.address, 1n, 1)
+		address = await deployClaimLedger(client, client.account.address, 1n, 1)
 		await createCollateralStateWithFees(client, address, 0)
 	}
 

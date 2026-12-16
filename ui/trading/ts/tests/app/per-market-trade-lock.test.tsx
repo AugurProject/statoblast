@@ -86,7 +86,7 @@ describe('per-market trade lock in the application shell', () => {
 			simulateEntry: async (_client: unknown, _configuration: unknown, market: LiveMarket, _account: unknown, side: 'YES' | 'NO', amount: bigint) => ({
 				blockNumber: 1n,
 				blockHash: `0x${'aa'.repeat(32)}` as const,
-				mintAttoEth: amount,
+				mintRawCollateral: amount,
 				amount,
 				side,
 				market,

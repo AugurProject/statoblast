@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as servicesArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as servicesArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streamsArtifact,
 } from '../../types/contractArtifact'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -19,26 +19,26 @@ describe('Security pool purchase and checkpoint ownership', () => {
 		address: await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }),
 	})
 
-	test('Settlement authenticates the universe capital ledger directly for fee checkpoints', async () => {
+	test('Settlement authenticates the universe underwriter ledger directly for fee checkpoints', async () => {
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
 		const target = await services()
 		const universe = fixture.base.genesisUniverse
-		await expect(fixture.other().writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe] })).rejects.toThrow('Only universe capital ledger')
+		await expect(fixture.other().writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe] })).rejects.toThrow('Only universe underwriter ledger')
 		await fixture.base.mockWindow.impersonateAccount(fixture.securityPool)
 		await fixture.base.mockWindow.setBalance(fixture.securityPool, unit)
 		const root = createWriteClient(fixture.base.mockWindow, BigInt(fixture.securityPool))
-		await expect(root.writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe] })).rejects.toThrow('Only universe capital ledger')
+		await expect(root.writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe] })).rejects.toThrow('Only universe underwriter ledger')
 		for (const client of [root, fixture.other()]) {
-			await expect(client.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'checkpointFromSettlement', args: [{ active: true, earnedFees: unit, demand: 0n }] })).rejects.toThrow('Only capital settlement')
-			await expect(client.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'setDemand', args: [0n] })).rejects.toThrow('Only demand accounting')
+			await expect(client.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'checkpointFromSettlement', args: [{ active: true, earnedFees: unit, demand: 0n }] })).rejects.toThrow('Only capital settlement')
+			await expect(client.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'reserveDemand', args: [0n] })).rejects.toThrow('Only demand accounting')
 		}
-		await fixture.base.mockWindow.impersonateAccount(fixture.capitalLedger)
-		await fixture.base.mockWindow.setBalance(fixture.capitalLedger, unit)
-		const caller = createWriteClient(fixture.base.mockWindow, BigInt(fixture.capitalLedger))
+		await fixture.base.mockWindow.impersonateAccount(fixture.underwriterLedger)
+		await fixture.base.mockWindow.setBalance(fixture.underwriterLedger, unit)
+		const caller = createWriteClient(fixture.base.mockWindow, BigInt(fixture.underwriterLedger))
 		await writeContractAndWait(caller, () => caller.writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe] }))
-		await expect(caller.writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe + 1n] })).rejects.toThrow('Only universe capital ledger')
-		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'checkpoint' }))
+		await expect(caller.writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe + 1n] })).rejects.toThrow('Only universe underwriter ledger')
+		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'checkpoint' }))
 	})
 
 	test('completed and reverted purchases do not authorize ledger-directed accounting or minting', async () => {
@@ -59,7 +59,7 @@ describe('Security pool purchase and checkpoint ownership', () => {
 		await fixture.prepare()
 		const owner = fixture.owner()
 		const buyer = fixture.other()
-		const capital = fixture.capitalLedger
+		const capital = fixture.underwriterLedger
 		const collateral = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
 		const streams = { abi: streamsArtifact.abi, address: await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'feeStreams' }) }
 		// No purchase has funded the purchase-fee schedule yet, so its outstanding amount is exactly what this purchase streams.
@@ -68,7 +68,7 @@ describe('Security pool purchase and checkpoint ownership', () => {
 		const buyerBefore = await getERC20Balance(owner, collateral, buyer.account.address)
 		const cash = 10n * unit
 		await fixture.mint(cash)
-		// The buyer pays the cash to settlement and the fee to the capital ledger; nothing else moves the capital ledger's collateral here.
+		// The buyer pays the cash to settlement and the fee to the underwriter ledger; nothing else moves the underwriter ledger's collateral here.
 		const fee = buyerBefore - (await getERC20Balance(owner, collateral, buyer.account.address)) - cash
 		expect(fee).toBeGreaterThan(0n)
 		expect((await getERC20Balance(owner, collateral, capital)) - capitalBefore).toBe(fee)

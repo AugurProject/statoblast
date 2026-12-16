@@ -524,7 +524,7 @@ describe('live market refresh', () => {
 				return { scope: shareBalanceScope(selected), invalid: 3n * 10n ** 18n, yes: yesBalance, no: 3n * 10n ** 18n, lp: 0n }
 			},
 			simulateEntry: async () => ({
-				mintAttoEth: 10n ** 16n,
+				mintRawCollateral: 10n ** 16n,
 				blockNumber: 1n,
 				blockHash: `0x${'aa'.repeat(32)}` as const,
 				amount: 10n ** 16n,
@@ -678,7 +678,7 @@ describe('live market refresh', () => {
 			simulateEntry: async (_client: unknown, _configuration: unknown, quoted: LiveMarket, _account: unknown, side: 'YES' | 'NO', amount: bigint) => ({
 				blockNumber: 1n,
 				blockHash: `0x${'aa'.repeat(32)}` as const,
-				mintAttoEth: amount,
+				mintRawCollateral: amount,
 				amount,
 				side,
 				market: quoted,
@@ -739,7 +739,7 @@ describe('live market refresh', () => {
 			simulateEntry: async (_client: unknown, _configuration: unknown, quoted: LiveMarket, _account: unknown, side: 'YES' | 'NO', amount: bigint) => ({
 				blockNumber: 1n,
 				blockHash: `0x${'aa'.repeat(32)}` as const,
-				mintAttoEth: amount,
+				mintRawCollateral: amount,
 				amount,
 				side,
 				market: quoted,
@@ -1168,7 +1168,7 @@ describe('live market refresh', () => {
 			loadLiveBalances: async (_client: unknown, selected: LiveMarket) => ({ scope: shareBalanceScope(selected), invalid: 0n, yes: 0n, no: 0n, lp: 0n }),
 			simulateEntry: async (_client: unknown, _configuration: unknown, selected: LiveMarket, _account: unknown, side: 'YES' | 'NO', amount: bigint) => ({
 				blockNumber: 1n,
-				mintAttoEth: amount,
+				mintRawCollateral: amount,
 				blockHash: `0x${'aa'.repeat(32)}` as const,
 				amount,
 				side,

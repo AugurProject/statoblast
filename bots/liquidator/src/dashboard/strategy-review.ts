@@ -23,7 +23,7 @@ const integerFields = [
 	['takeoverIncomeHorizonSeconds', 'Takeover income horizon', 'seconds'],
 	['targetHealthFactorBps', 'Target health', 'bps'],
 	['maximumPositionsPerScan', 'Positions per scan', 'positions'],
-	['stalledRetirementSeconds', 'Stalled retirement', 'seconds'],
+	['stalledRetirementSeconds', 'Stalled reduction', 'seconds'],
 ] as const
 
 export function validateStrategyReview(next: StrategyUpdate) {

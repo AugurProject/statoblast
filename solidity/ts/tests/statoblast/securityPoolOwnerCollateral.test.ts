@@ -3,15 +3,15 @@ import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/tak
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import {
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as ledgerArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as ledgerArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
-	test_statoblast_CapitalLedgerHarness_CapitalLedgerHarness as harnessArtifact,
+	test_statoblast_UnderwriterLedgerHarness_UnderwriterLedgerHarness as harnessArtifact,
 } from '../../types/contractArtifact'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
-import { deployCapitalLedgerHarness, fundCapitalOwners } from './securityPoolCapitalTestComponents'
+import { deployUnderwriterLedgerHarness, fundCapitalOwners } from './securityPoolCapitalTestComponents'
 import { collateralBalance } from './burnEvidence'
 
 const E = 10n ** 18n
@@ -32,16 +32,16 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		const now = (await alice.getBlock()).timestamp
 		return writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [amount, Number(now) + duration] }))
 	}
-	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemand', args: [amount] }))
+	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'reserveDemand', args: [amount] }))
 	const authorize = async (client: WriteClient, commitment: bigint) => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment] }))
 		const owner = await account(client)
 		if (owner.positionId === 0n) throw new Error('Authorized owner position missing')
 		return owner.positionId
 	}
-	const retire = (client: WriteClient) => writeContractAndWait(client, () => client.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [0n] }))
+	const exitCommitment = (client: WriteClient) => writeContractAndWait(client, () => client.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [0n] }))
 	const healthy = async () => (await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'totals' }))[2]
-	const earnedEth = async (client: WriteClient, id: bigint) => (await account(client)).feesAttoEth + (await position(id)).ethFees
+	const earnedEth = async (client: WriteClient, id: bigint) => (await account(client)).feesRawCollateral + (await position(id)).ethFees
 
 	beforeAll(async () => {
 		const ethereum = getAnvilWindowEthereum()
@@ -49,7 +49,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		alice = createWriteClient(ethereum, TEST_ADDRESSES[0])
 		bob = createWriteClient(ethereum, TEST_ADDRESSES[1])
 		keeper = createWriteClient(ethereum, TEST_ADDRESSES[2])
-		const deployment = await deployCapitalLedgerHarness(alice)
+		const deployment = await deployUnderwriterLedgerHarness(alice)
 		harness = deployment.harness
 		ledger = deployment.ledger
 		index = deployment.index
@@ -97,7 +97,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect(await healthy()).toBe(100n * E)
 	})
 
-	test('partial retirement retains all principal as backing for the remaining owner commitment', async () => {
+	test('partial reduction retains all principal as backing for the remaining owner commitment', async () => {
 		await deposit(alice, 210n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(75n * E)
@@ -110,15 +110,15 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await expect(withdraw(alice, 1n)).rejects.toThrow('Owner collateral too low')
 	})
 
-	test('an owner cannot add commitment while a retirement is pending', async () => {
+	test('an owner cannot add commitment while a reduction is pending', async () => {
 		await deposit(alice, 210n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
-		await retire(alice)
+		await exitCommitment(alice)
 		expect((await position(id)).batch).not.toBe(0n)
 		// A pending exit is locked until served, so a raise cannot replace it.
-		await expect(authorize(alice, 150n * E)).rejects.toThrow('Retirement pending')
-		expect(await position(id)).toMatchObject({ rep: 210n * E, commitment: 100n * E, remainingCommitment: 0n })
+		await expect(authorize(alice, 150n * E)).rejects.toThrow('Reduction pending')
+		expect(await position(id)).toMatchObject({ rep: 210n * E, commitment: 100n * E, reductionTargetCommitment: 0n })
 	})
 
 	test('oracle recovery preserves equal underwriting income before and after the price change', async () => {
@@ -194,21 +194,21 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect(await healthy()).toBe(100n * E)
 	})
 
-	test('an existing retiring receiver cannot assume active obligations or leave its cohort', async () => {
+	test('an existing receiver with a queued reduction cannot assume active obligations or leave its batch', async () => {
 		await deposit(alice, 105n * E)
 		await deposit(keeper, 210n * E)
 		const source = await authorize(alice, 100n * E)
 		const receiver = await authorize(keeper, 100n * E)
 		await demand(200n * E)
-		await retire(keeper)
+		await exitCommitment(keeper)
 		await price(2n * E)
 		await getAnvilWindowEthereum().advanceTime(3601n)
 		const takeover = async () => writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, source, 50n * E, 0n, 0n)))
-		await expect(takeover()).rejects.toThrow('Receiver retirement differs')
+		await expect(takeover()).rejects.toThrow('Receiver reduction differs')
 		expect((await position(receiver)).commitment).toBe(100n * E)
-		await expect(writeContractAndWait(keeper, () => keeper.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [100n * E] }))).rejects.toThrow('Retirement pending')
+		await expect(writeContractAndWait(keeper, () => keeper.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [100n * E] }))).rejects.toThrow('Reduction pending')
 		await deposit(keeper, 105n * E)
-		await expect(takeover()).rejects.toThrow('Receiver retirement differs')
+		await expect(takeover()).rejects.toThrow('Receiver reduction differs')
 		expect((await position(receiver)).batch).not.toBe(0n)
 	})
 
@@ -247,13 +247,13 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect((await position(id)).rep).toBe(200n * E)
 	})
 
-	test('fully retired principal remains withdrawable after the oracle expires', async () => {
+	test('fully released principal remains withdrawable after the oracle expires', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
-		await retire(alice)
+		await exitCommitment(alice)
 		await demand(0n)
-		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'serveRetirement', args: [id] }))
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'executeReduction', args: [id] }))
 		expect(await position(id)).toMatchObject({ commitment: 0n, releasedRep: 105n * E })
 		await price(E, 5)
 		await getAnvilWindowEthereum().advanceTime(6n)

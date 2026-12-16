@@ -5,7 +5,7 @@ import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { findNextDeployableStep, getDeploymentSections, getDeploymentStepAvailability, getDeployNextMissingAvailability, getPrerequisiteLabel } from '@zoltar/ui-zoltar-shared/features/deployment/lib/deployment.js'
 import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
 import type { InjectedEthereum } from '@zoltar/ui-core-shared/wallet/injectedEthereum.js'
-import { getDeploymentSteps, loadDeploymentStatusOracleSnapshot } from '@zoltar/ui-zoltar-shared/protocol/deployment.js'
+import { getDeploymentSteps, loadDeploymentStatusReaderSnapshot } from '@zoltar/ui-zoltar-shared/protocol/deployment.js'
 import { getMulticall3Address } from '@zoltar/ui-zoltar-shared/protocol/zoltarDeploymentHelpers.js'
 import { loadZoltarUniverseSummary } from '@zoltar/ui-zoltar-shared/protocol/zoltar.js'
 import type { DeploymentStatus, ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
@@ -129,17 +129,17 @@ void describe('deployment helpers', () => {
 		).toEqual({ disabled: true, reason: 'Connect a wallet before deploying this contract.' })
 	})
 
-	void test('getDeploymentSteps includes the deployment status oracle as a proxy deployer step', () => {
+	void test('getDeploymentSteps includes the deployment status reader as a proxy deployer step', () => {
 		const deploymentSteps = getDeploymentSteps()
-		const deploymentStatusOracleStep = deploymentSteps.find(step => step.id === 'deploymentStatusOracle')
+		const deploymentStatusReaderStep = deploymentSteps.find(step => step.id === 'deploymentStatusReader')
 
-		expect(deploymentSteps.map(step => step.id)).toEqual(['proxyDeployer', 'deploymentStatusOracle', 'reputationToken', 'multicall3', 'zoltarQuestionData', 'zoltar'])
-		expect(deploymentStatusOracleStep?.dependencies).toEqual(['proxyDeployer'])
-		expect(deploymentStatusOracleStep?.label).toBe('DeploymentStatusOracle')
+		expect(deploymentSteps.map(step => step.id)).toEqual(['proxyDeployer', 'deploymentStatusReader', 'reputationToken', 'multicall3', 'zoltarQuestionData', 'zoltar'])
+		expect(deploymentStatusReaderStep?.dependencies).toEqual(['proxyDeployer'])
+		expect(deploymentStatusReaderStep?.label).toBe('DeploymentStatusReader')
 		expect(deploymentSteps.find(step => step.id === 'zoltarQuestionData')?.dependencies).toEqual(['proxyDeployer'])
 	})
 
-	void test('getDeploymentSections groups the deployment status oracle with proxy deployer', () => {
+	void test('getDeploymentSections groups the deployment status reader with proxy deployer', () => {
 		const deploymentStatuses = getDeploymentSteps().map(step => ({
 			...step,
 			deployed: false,
@@ -147,7 +147,7 @@ void describe('deployment helpers', () => {
 		const sections = getDeploymentSections(deploymentStatuses)
 		const proxyDeployerSection = sections.find(section => section.title === 'Utilities')
 
-		expect(proxyDeployerSection?.steps.map(step => step.id)).toEqual(['proxyDeployer', 'deploymentStatusOracle', 'multicall3'])
+		expect(proxyDeployerSection?.steps.map(step => step.id)).toEqual(['proxyDeployer', 'deploymentStatusReader', 'multicall3'])
 	})
 
 	void test('deploys allocated Sepolia REP before wiring REP into Zoltar', async () => {
@@ -202,12 +202,12 @@ void describe('deployment helpers', () => {
 		expect(multicall3Step?.address).toBe(getMulticall3Address())
 	})
 
-	void test('loadDeploymentStatusOracleSnapshot returns the proxy deployer when the oracle is missing', async () => {
-		const snapshot = await loadDeploymentStatusOracleSnapshot(readClient)
+	void test('loadDeploymentStatusReaderSnapshot returns the proxy deployer when the oracle is missing', async () => {
+		const snapshot = await loadDeploymentStatusReaderSnapshot(readClient)
 
 		expect(snapshot.applicationDeploymentComplete).toBe(false)
 		expect(snapshot.deploymentStatuses.find(step => step.id === 'proxyDeployer')?.deployed).toBe(true)
-		expect(snapshot.deploymentStatuses.find(step => step.id === 'deploymentStatusOracle')?.deployed).toBe(false)
+		expect(snapshot.deploymentStatuses.find(step => step.id === 'deploymentStatusReader')?.deployed).toBe(false)
 	})
 
 	void test('loadZoltarUniverseSummary returns undefined for an unknown universe id', async () => {

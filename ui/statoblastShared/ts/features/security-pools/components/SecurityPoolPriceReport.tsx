@@ -301,7 +301,7 @@ export function SecurityPoolPriceReport({
 				{priceField}
 				{stakeField}
 			</MetricGrid>
-			<PriceCoverage exposure={observation?.currentExposureAttoEth} coverage={model.funding?.coveredExposureAttoEth} headroom={model.funding?.growthHeadroomAttoEth} collateral={model.collateral} />
+			<PriceCoverage exposure={observation?.currentExposureRawCollateral} coverage={model.funding?.coveredExposureRawCollateral} headroom={model.funding?.growthHeadroomAttoEth} collateral={model.collateral} />
 			<dl className='statoblast-price-bounty'>
 				<dt>{copy.bountyPaidByYou}</dt>
 				<dd>

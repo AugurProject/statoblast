@@ -63,12 +63,12 @@ test('normalizes chain snapshot targets and rejects unsupported entity types', (
 test('samples a complete auction state through tagged reads', async () => {
 	const values: Readonly<Record<string, unknown>> = {
 		closesAt: 200n,
-		lotAttoEth: 2n,
+		lotRawCollateral: 2n,
 		targetLots: 250n,
 		inventoryAttoRep: 1_000n,
 		maximumBidAttoRepPerLot: 100n,
 		repGrid: 1n,
-		depositedAttoEth: 400n,
+		depositedRawCollateral: 400n,
 		bidCount: 3n,
 		opened: true,
 		finalized: true,
@@ -85,7 +85,7 @@ test('samples a complete auction state through tagged reads', async () => {
 		sourceMethod: 'augurscan.auction-state.v1',
 		readResult: {
 			closesAt: '200',
-			clearing: { attoRepPerLot: '2', filledLots: '200', raisedAttoEth: '400', soldAttoRep: '800', raiseLimitReached: true },
+			clearing: { attoRepPerLot: '2', filledLots: '200', raisedRawCollateral: '400', soldAttoRep: '800', raiseLimitReached: true },
 		},
 	})
 })

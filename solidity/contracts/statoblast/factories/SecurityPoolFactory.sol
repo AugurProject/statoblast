@@ -60,7 +60,7 @@ contract SecurityPoolFactory is ISecurityPoolFactory {
 		questionLedgerImplementation = new QuestionLedger(_zoltar, address(_questionForker), _questionData, _escalationGameFactory, _openOracle);
 		// The module implementations are deterministic addresses that may be deployed after this
 		// factory. Every security pool's `initialize` requires each of them to hold code.
-		securityPoolImplementation = new SecurityPool(_zoltar, SecurityPool.Modules({ capital: _securityPoolModules[0], capitalLifecycle: _securityPoolModules[1], commitments: _securityPoolModules[2], fees: _securityPoolModules[3], collateralLedger: _securityPoolModules[4], settlement: _securityPoolModules[5], reporters: _securityPoolModules[6], forks: _securityPoolModules[7], repairAuction: _securityPoolModules[8] }));
+		securityPoolImplementation = new SecurityPool(_zoltar, SecurityPool.Modules({ capital: _securityPoolModules[0], capitalLifecycle: _securityPoolModules[1], commitments: _securityPoolModules[2], fees: _securityPoolModules[3], claimLedger: _securityPoolModules[4], settlement: _securityPoolModules[5], reporters: _securityPoolModules[6], forks: _securityPoolModules[7], repairAuction: _securityPoolModules[8] }));
 	}
 
 	function questionLedgerDeploymentCount() external view returns (uint256) {

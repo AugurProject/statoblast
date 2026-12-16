@@ -2,13 +2,13 @@ import { encodeAbiParameters, encodeDeployData, parseAbiParameters, type Address
 import { boundCloneInitCode } from '@zoltar/statoblast-shared/statoblast/securityPoolBoundClone'
 import {
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as feeStreamsArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLifecycleDelegate_SecurityPoolCapitalLifecycleDelegate as lifecycleArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterOperations_SecurityPoolUnderwriterOperations as lifecycleArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as commitmentIndexArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 	test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 } from '../types/contractArtifact'
 import { deployContract } from './deployContract'
 import type { WriteClient } from './simulator/utils/clients'
@@ -24,9 +24,9 @@ function deployBoundClone(client: WriteClient, implementation: Address, bindings
 	return deployContract(client, boundCloneInitCode(implementation, bindings))
 }
 
-/** A collateral ledger clone bound to `authority`, over a fresh implementation with `feeEndGranularity`. */
-export async function deployCollateralLedger(client: WriteClient, authority: Address, minimumOutcomeRate: bigint, feeEndGranularity: number) {
-	const implementation = await deployContract(client, encodeDeployData({ abi: collateralLedgerArtifact.abi, bytecode: `0x${collateralLedgerArtifact.evm.bytecode.object}`, args: [feeEndGranularity] }))
+/** A claim ledger clone bound to `authority`, over a fresh implementation with `feeEndGranularity`. */
+export async function deployClaimLedger(client: WriteClient, authority: Address, minimumOutcomeRate: bigint, feeEndGranularity: number) {
+	const implementation = await deployContract(client, encodeDeployData({ abi: claimLedgerArtifact.abi, bytecode: `0x${claimLedgerArtifact.evm.bytecode.object}`, args: [feeEndGranularity] }))
 	return deployBoundClone(client, implementation, encodeAbiParameters(parseAbiParameters('address, uint256'), [authority, minimumOutcomeRate]))
 }
 
@@ -48,7 +48,7 @@ export async function deployForkCoordinator(client: WriteClient, securityPool: A
 	return deployBoundClone(client, implementation, encodeAbiParameters(parseAbiParameters('address, address, uint256'), [securityPool, zoltar, originUniverseId]))
 }
 
-/** Fresh shared implementations of the capital ledger and the modules each ledger clone binds or creates. */
+/** Fresh shared implementations of the underwriter ledger and the modules each ledger clone binds or creates. */
 export async function deployCapitalImplementations(client: WriteClient) {
 	return {
 		capital: await deployContract(client, `0x${capitalArtifact.evm.bytecode.object}`),

@@ -14,14 +14,14 @@ export async function discoverAuctions(context: EcosystemDiscoveryContext, pools
 		const controller = getAddress(await client.readContract({ abi: abis.securityPoolAbi, address: pool.securityPool, functionName: 'forkController', blockNumber }))
 		const address = getAddress(await client.readContract({ abi: abis.securityPoolForkCoordinatorAbi, address: controller, functionName: 'repairAuctions', args: [BigInt(pool.universeId)], blockNumber }))
 		if (address === zeroAddress) continue
-		const [securityPool, authority, universeId, opened, finalized, closesAt, lotAttoEth, repGrid, maximumBid, admissibleBid] = await Promise.all([
+		const [securityPool, authority, universeId, opened, finalized, closesAt, lotRawCollateral, repGrid, maximumBid, admissibleBid] = await Promise.all([
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'securityPool', blockNumber }),
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'forkAuthority', blockNumber }),
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'universeId', blockNumber }),
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'opened', blockNumber }),
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'finalized', blockNumber }),
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'closesAt', blockNumber }),
-			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'lotAttoEth', blockNumber }),
+			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'lotRawCollateral', blockNumber }),
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'repGrid', blockNumber }),
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'maximumBidAttoRepPerLot', blockNumber }),
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'maximumAdmissibleBidAttoRepPerLot', blockNumber }),
@@ -45,8 +45,8 @@ export async function discoverAuctions(context: EcosystemDiscoveryContext, pools
 				: await Promise.all([client.readContract({ abi: abis.erc20Abi, address: collateralToken, functionName: 'balanceOf', args: [wallet], blockNumber }), client.readContract({ abi: abis.erc20Abi, address: collateralToken, functionName: 'allowance', args: [wallet, address], blockNumber })])
 		const capital = getAddress(await client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'capital', blockNumber }))
 		const openingPrice = await client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'openingConservativePrice', blockNumber })
-		const multiplier = await client.readContract({ abi: abis.securityPoolCapitalLedgerAbi, address: capital, functionName: 'securityMultiplierBps', blockNumber })
-		const base = (lotAttoEth * openingPrice + 10n ** 18n - 1n) / 10n ** 18n
+		const multiplier = await client.readContract({ abi: abis.securityPoolUnderwriterLedgerAbi, address: capital, functionName: 'securityMultiplierBps', blockNumber })
+		const base = (lotRawCollateral * openingPrice + 10n ** 18n - 1n) / 10n ** 18n
 		const unroundedCollateral = (base * multiplier + 9_999n) / 10_000n
 		const bids = (context.indexedAuctionBids?.[address.toLowerCase()] ?? []).map(bid => ({ ...bid }))
 		const refundableBidIds: string[] = []
@@ -61,7 +61,7 @@ export async function discoverAuctions(context: EcosystemDiscoveryContext, pools
 			if (bid.settled) continue
 			if (finalized) {
 				const fill = await client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'previewBid', args: [BigInt(bid.bidId)], blockNumber })
-				if (fill.refundAttoEth === 0n) continue
+				if (fill.refundRawCollateral === 0n) continue
 			}
 			try {
 				await client.simulateContract({ abi: abis.securityPoolRepairAuctionAbi, address, account: wallet, functionName: 'refundBid', args: [BigInt(bid.bidId), wallet], blockNumber })
@@ -74,7 +74,7 @@ export async function discoverAuctions(context: EcosystemDiscoveryContext, pools
 		if (claimableBidIds.length > 0) {
 			try {
 				// Simulate the batch the claim operation sends next.
-				await client.simulateContract({ abi: abis.securityPoolCapitalLedgerAbi, address: capital, ...(wallet === undefined ? {} : { account: wallet }), functionName: 'claimRepairAuctionBids', args: [securityPoolAuctionClaimBatch(claimableBidIds.map(BigInt)).bidIds], blockNumber })
+				await client.simulateContract({ abi: abis.securityPoolUnderwriterLedgerAbi, address: capital, ...(wallet === undefined ? {} : { account: wallet }), functionName: 'claimRepairAuctionBids', args: [securityPoolAuctionClaimBatch(claimableBidIds.map(BigInt)).bidIds], blockNumber })
 			} catch (error) {
 				if (!contractSimulationReverted(error)) throw error
 				claimableBidIds.length = 0
@@ -92,7 +92,7 @@ export async function discoverAuctions(context: EcosystemDiscoveryContext, pools
 			collateralToken,
 			walletCollateral: walletCollateral.toString(),
 			collateralAllowance: collateralAllowance.toString(),
-			lotAttoEth: lotAttoEth.toString(),
+			lotRawCollateral: lotRawCollateral.toString(),
 			repGrid: repGrid.toString(),
 			unroundedCollateralAttoRepPerLot: unroundedCollateral.toString(),
 			maximumBidAttoRepPerLot: maximumBid.toString(),

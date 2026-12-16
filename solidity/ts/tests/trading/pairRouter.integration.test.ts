@@ -429,9 +429,9 @@ describe('factory, pair, and router integration', () => {
 			return {
 				yesReserve,
 				noReserve,
-				mintFees: { minimumPurchaseFeeAttoEth: 0n, annualFeeBps: 0n, purchaseFeePeriod: 86_400n, feePrincipalAttoEth: 0n },
+				mintFees: { minimumPurchaseFeeRawCollateral: 0n, annualFeeBps: 0n, purchaseFeePeriod: 86_400n, feePrincipalRawCollateral: 0n },
 				lpTotalSupply: await client.readContract({ abi: pairArtifact.abi, address: pair, functionName: 'totalSupply' }),
-				settlementCollateralAttoEth: await client.readContract({ abi: mocks.TradingMockQuestionLedger.abi, address: pool, functionName: 'settlementCollateralAttoEth' }),
+				settlementRawCollateral: await client.readContract({ abi: mocks.TradingMockQuestionLedger.abi, address: pool, functionName: 'settlementRawCollateral' }),
 				shareTokenSupplyAttoShares: await client.readContract({ abi: mocks.TradingMockQuestionLedger.abi, address: pool, functionName: 'shareTokenSupplyAttoShares' }),
 			}
 		}

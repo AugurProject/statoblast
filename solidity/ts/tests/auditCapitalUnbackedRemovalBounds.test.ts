@@ -10,7 +10,7 @@ import { capitalUnit as E, useCapitalTestFixture } from './statoblast/securityPo
 // originally removed the unbacked part of a commitment, rounded up to the economic minimum, and
 // applied no rule to what it left: a position slightly under water kept a commitment below the
 // minimum, which its owner could not restate. Whatever a removal leaves is now at least the minimum,
-// except for an owner leaving entirely, whose rest waits in the retirement queue.
+// except for an owner leaving entirely, whose rest waits in the reduction queue.
 describe('audit: removing unbacked commitment never leaves a commitment below the minimum', () => {
 	const fixture = useCapitalTestFixture()
 	const alice = 0
@@ -18,7 +18,7 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 	const keeper = 2
 	const MINIMUM = 10n ** 15n
 	const admin = () => fixture.client()
-	const harnessWrite = (functionName: 'setPriceError' | 'setDemand', value: bigint) => writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.harness, functionName, args: [value] }))
+	const harnessWrite = (functionName: 'setPriceError' | 'reserveDemand', value: bigint) => writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.harness, functionName, args: [value] }))
 	const totals = () => admin().readContract({ ...fixture.capital, functionName: 'totals' })
 	const started = (id: bigint) => admin().readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
 	const takeOver = (id: bigint, commitment: bigint) => writeContractAndWait(fixture.client(keeper), async () => fixture.client(keeper).sendTransaction(await takeoverRequest(fixture.client(keeper), fixture.capital.address, id, commitment, 0n, 10_000n * E)))
@@ -33,7 +33,7 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		const required = await admin().readContract({ ...fixture.capital, functionName: 'requiredRep', args: [commitment, 10_000n] })
 		await fixture.deposit(bob, required)
 		const id = await fixture.authorize(bob, commitment)
-		await harnessWrite('setDemand', demand)
+		await harnessWrite('reserveDemand', demand)
 		await fixture.price(price)
 		const supported = (((required * 10_000n) / 10_500n) * E) / price
 		expect(await started(id)).toBeGreaterThan(0n)
@@ -56,7 +56,7 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 
 	// At a higher price the same position supports less than the minimum. Removing the deficit would leave
 	// too little and removing everything would release backed principal, so the removal is refused.
-	test('a removal that would leave less than the minimum keeps the full position for takeover or retirement', async () => {
+	test('a removal that would leave less than the minimum keeps the full position for takeover or reduction', async () => {
 		const commitment = (3n * MINIMUM) / 2n
 		const { id, required, supported } = await underwater(commitment, 0n, (16n * E) / 10n)
 		expect(supported).toBeLessThan(MINIMUM)
@@ -98,7 +98,7 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		})
 
 	// The minimum-rest rule protects a takeover, whose rest stays live. An owner's full exit
-	// queues the rest for retirement instead, so its reduction still removes the whole deficit.
+	// queues the rest for reduction instead, so its reduction still removes the whole deficit.
 	test('an owner leaving entirely has the whole deficit removed even when the queued rest is below the minimum', async () => {
 		const commitment = (3n * MINIMUM) / 2n
 		const { id, supported } = await underwater(commitment, 100n * E + MINIMUM / 20n, (15n * E) / 2n)
@@ -106,7 +106,7 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 
 		await setCommitment(bob, 0n)
 		// Spare of 1.45 minimums covers the deficit at the liquidation price. The backed remainder,
-		// below the minimum, stays live only while it waits in the retirement queue.
+		// below the minimum, stays live only while it waits in the reduction queue.
 		const remaining = (await fixture.position(id)).commitment
 		expect(remaining).toBeGreaterThan(0n)
 		expect(remaining).toBeLessThanOrEqual(supported)

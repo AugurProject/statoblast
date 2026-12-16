@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { NonDecisionState, OutcomeState, ESCALATION_TIME_LENGTH, Deposit, OutcomeStateView, depositIdOf, MAX_DEPOSITS_PER_OUTCOME } from './EscalationGameTypes.sol';
+import { NonDecisionState, OutcomeState, ESCALATION_DURATION, Deposit, OutcomeStateView, depositIdOf, MAX_DEPOSITS_PER_OUTCOME } from './EscalationGameTypes.sol';
 import { BinaryOutcomes } from '../libraries/BinaryOutcomes.sol';
 import { Constants } from '../../Constants.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
@@ -126,12 +126,12 @@ contract EscalationGame is IEscalationGameEvents {
 
 	// Curve pricing and finality
 	function computeIterativeAttritionCostAttoRep(uint256 timeSinceStart) public view returns (uint256) {
-		return EscalationGameMath.computeIterativeAttritionCostAttoRep(startBondAttoRep, nonDecisionThresholdAttoRep, lnRatioScaled, timeSinceStart, ESCALATION_TIME_LENGTH);
+		return EscalationGameMath.computeIterativeAttritionCostAttoRep(startBondAttoRep, nonDecisionThresholdAttoRep, lnRatioScaled, timeSinceStart, ESCALATION_DURATION);
 	}
 
 	function computeTimeSinceStartFromAttritionCostAttoRep(uint256 attritionCostAttoRep) public view returns (uint256) {
 		if (attritionCostAttoRep <= startBondAttoRep) return 0;
-		if (attritionCostAttoRep >= nonDecisionThresholdAttoRep) return ESCALATION_TIME_LENGTH;
+		if (attritionCostAttoRep >= nonDecisionThresholdAttoRep) return ESCALATION_DURATION;
 		return _firstSecondAtCost(attritionCostAttoRep);
 	}
 
@@ -177,13 +177,13 @@ contract EscalationGame is IEscalationGameEvents {
 	function computeCurveFinalityElapsed() public view returns (uint256) {
 		uint256 bindingCapital = getBindingCapitalAttoRep();
 		if (bindingCapital < startBondAttoRep) return 0;
-		if (bindingCapital >= nonDecisionThresholdAttoRep) return ESCALATION_TIME_LENGTH;
+		if (bindingCapital >= nonDecisionThresholdAttoRep) return ESCALATION_DURATION;
 		return _firstSecondAtCost(bindingCapital + 1) - 1;
 	}
 
 	function _firstSecondAtCost(uint256 target) private view returns (uint256) {
 		uint256 lower;
-		uint256 upper = ESCALATION_TIME_LENGTH;
+		uint256 upper = ESCALATION_DURATION;
 		while (upper - lower > 1) {
 			uint256 middle = lower + (upper - lower) / 2;
 			if (computeIterativeAttritionCostAttoRep(middle) < target) {
@@ -197,15 +197,15 @@ contract EscalationGame is IEscalationGameEvents {
 
 	/// @dev The curve stops with the security pool clock at a fork and resumes on the child's clock, which
 	/// continues the same timeline.
-	function totalCostAttoRep() public view returns (uint256) {
+	function requiredSupportAttoRep() public view returns (uint256) {
 		(ISecurityPoolForkCoordinator clock, uint248 universe) = _clock();
-		return _totalCostAt(clock.securityPoolTime(universe));
+		return _requiredSupportAt(clock.securityPoolTime(universe));
 	}
 
-	function _totalCostAt(uint256 current) private view returns (uint256) {
+	function _requiredSupportAt(uint256 current) private view returns (uint256) {
 		if (current <= startTime) return 0;
 		uint256 elapsed = current - startTime;
-		if (elapsed >= ESCALATION_TIME_LENGTH) return nonDecisionThresholdAttoRep;
+		if (elapsed >= ESCALATION_DURATION) return nonDecisionThresholdAttoRep;
 		return computeIterativeAttritionCostAttoRep(elapsed);
 	}
 
@@ -219,7 +219,7 @@ contract EscalationGame is IEscalationGameEvents {
 	function _questionResolutionAt(uint256 current, bool finalized) private view returns (BinaryOutcomes.BinaryOutcome) {
 		// A fixed outcome replaces the curve leader only once its deadline passes.
 		if (fixedQuestionOutcome != BinaryOutcomes.BinaryOutcome.None && finalized) return fixedQuestionOutcome;
-		return EscalationGameMath.resolveQuestion(getOutcomeBalancesAttoRep(), _totalCostAt(current));
+		return EscalationGameMath.resolveQuestion(getOutcomeBalancesAttoRep(), _requiredSupportAt(current));
 	}
 
 	/// @dev Final once the security pool clock passes `finalAfter`, the clock the reporter and settlement ledgers

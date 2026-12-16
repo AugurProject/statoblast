@@ -1,5 +1,5 @@
 import type { PendingTransactionIntent } from '#state/operator-state'
-import { securityPoolCapitalLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
 import { encodeFunctionData, keccak256, privateKeyToAccount, getAddress, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
 
 export async function securityPoolReceiptIntent(action: 'claimEarnings' | 'takeOverWithBounds' | 'takeOverRepairAuctionBid' = 'claimEarnings') {
@@ -8,8 +8,8 @@ export async function securityPoolReceiptIntent(action: 'claimEarnings' | 'takeO
 	const to = getAddress('0x0000000000000000000000000000000000000010')
 	const data =
 		action === 'claimEarnings'
-			? encodeFunctionData({ abi: securityPoolCapitalLedgerAbi, functionName: action, args: [account.address] })
-			: encodeFunctionData({ abi: securityPoolCapitalLedgerAbi, functionName: action, args: [1n, 10n, 0n, 5n, { maximumOwnerPrincipal: 100n, maximumOwnerCommitment: 25n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 2n, expectedSourceBatch: 0n }] })
+			? encodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, functionName: action, args: [account.address] })
+			: encodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, functionName: action, args: [1n, 10n, 0n, 5n, { maximumOwnerPrincipal: 100n, maximumOwnerCommitment: 25n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 2n, expectedSourceBatch: 0n }] })
 	const serializedTransaction = await account.signTransaction({ chainId: 1, data, gas: 1_000_000n, maxFeePerGas: 2n, maxPriorityFeePerGas: 1n, nonce: 0n, to, value: 0n })
 	const intent: PendingTransactionIntent = {
 		hash: keccak256(serializedTransaction),

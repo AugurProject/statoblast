@@ -1,6 +1,6 @@
 // Capital positions of the demo security pool's genesis-universe ledger: one owner open to take-over, one in the
 // scanner's warning band, one without commitment, and the take-over, removal of unbacked commitment and report operation between them.
-export const demoCapitalLedger = `0x${'5'.repeat(40)}`
+export const demoUnderwriterLedger = `0x${'5'.repeat(40)}`
 export const demoCapitalSecurityPool = `0x${'6'.repeat(40)}`
 const usdc = { address: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', symbol: 'USDC', decimals: 6 }
 // The first mainnet rich-list address owns the position at risk, so its profile and rich-list card show it.
@@ -27,25 +27,25 @@ const ledgerFields = {
 	collateral: usdc,
 }
 
-const ownerState = (owner: string, fields: Record<string, unknown>): { readonly owner: string } & Record<string, unknown> => ({ ...ledgerFields, ledger: demoCapitalLedger, ...fields, owner })
+const ownerState = (owner: string, fields: Record<string, unknown>): { readonly owner: string } & Record<string, unknown> => ({ ...ledgerFields, ledger: demoUnderwriterLedger, ...fields, owner })
 
 const positionStates = [
 	ownerState(demoCapitalOwner, {
 		positionId: '7',
 		principalAttoRep: rep(12_350n),
-		commitmentAttoEth: usdcUnits(50n),
+		commitmentRawCollateral: usdcUnits(50n),
 		withdrawableAttoRep: '0',
 		freeAttoRep: '0',
 		pledgedAttoRep: rep(12_350n),
 		targetHealthFactorBps: '12000',
-		unclaimedFeesAttoEth: '1500000',
+		unclaimedFeesRawCollateral: '1500000',
 		ownerConservativePrice: price(210n),
 		requiredAttoRep: rep(14_250n),
 		healthFactorBps: '8666',
 		maxHealthyPrice: price(164n),
 		releasedAttoRep: '0',
-		retirementBatch: '0',
-		remainingCommitmentAttoEth: '0',
+		reductionBatch: '0',
+		reductionTargetCommitmentRawCollateral: '0',
 		liquidationStartedAt: '1767225600',
 		belowLiquidationPrice: true,
 		takeoverPreconditionsMet: true,
@@ -53,24 +53,24 @@ const positionStates = [
 	ownerState(receiver, {
 		positionId: '12',
 		principalAttoRep: rep(13_000n),
-		commitmentAttoEth: usdcUnits(40n),
+		commitmentRawCollateral: usdcUnits(40n),
 		withdrawableAttoRep: rep(250n),
 		freeAttoRep: '0',
 		pledgedAttoRep: rep(13_000n),
 		targetHealthFactorBps: '11000',
-		unclaimedFeesAttoEth: '0',
+		unclaimedFeesRawCollateral: '0',
 		ownerConservativePrice: price(210n),
 		requiredAttoRep: rep(11_400n),
 		healthFactorBps: '11403',
 		maxHealthyPrice: price(216n),
 		releasedAttoRep: '0',
-		retirementBatch: '0',
-		remainingCommitmentAttoEth: '0',
+		reductionBatch: '0',
+		reductionTargetCommitmentRawCollateral: '0',
 		liquidationStartedAt: '0',
 		belowLiquidationPrice: false,
 		takeoverPreconditionsMet: false,
 	}),
-	ownerState(idle, { positionId: '0', principalAttoRep: rep(700n), commitmentAttoEth: '0', withdrawableAttoRep: rep(700n), freeAttoRep: rep(700n), pledgedAttoRep: '0', targetHealthFactorBps: '10000', unclaimedFeesAttoEth: '0', ownerConservativePrice: price(210n) }),
+	ownerState(idle, { positionId: '0', principalAttoRep: rep(700n), commitmentRawCollateral: '0', withdrawableAttoRep: rep(700n), freeAttoRep: rep(700n), pledgedAttoRep: '0', targetHealthFactorBps: '10000', unclaimedFeesRawCollateral: '0', ownerConservativePrice: price(210n) }),
 ]
 
 const risks = [
@@ -81,7 +81,7 @@ const risks = [
 
 export const demoCapitalPositions = (blockNumber: string) =>
 	positionStates.map((state, index) => ({
-		ledger_address: demoCapitalLedger,
+		ledger_address: demoUnderwriterLedger,
 		owner_address: state.owner,
 		securityPool: demoCapitalSecurityPool,
 		universe_id: '0',
@@ -92,14 +92,14 @@ export const demoCapitalPositions = (blockNumber: string) =>
 		...risks[index],
 	}))
 
-export const demoCapitalLedgers = (blockNumber: string) => [
+export const demoUnderwriterLedgers = (blockNumber: string) => [
 	{
-		ledger_address: demoCapitalLedger,
+		ledger_address: demoUnderwriterLedger,
 		securityPool: demoCapitalSecurityPool,
 		universe_id: '0',
 		owner_count: positionStates.length,
 		block_number: blockNumber,
-		read_result: { ...ledgerFields, pledgedAttoRep: rep(25_350n), commitmentAttoEth: usdcUnits(90n), healthyCommitmentAttoEth: usdcUnits(40n), demandAttoEth: usdcUnits(60n), priceFeed: `0x${'7'.repeat(40)}`, lastPositionId: '12' },
+		read_result: { ...ledgerFields, pledgedAttoRep: rep(25_350n), commitmentRawCollateral: usdcUnits(90n), healthyCommitmentRawCollateral: usdcUnits(40n), demandRawCollateral: usdcUnits(60n), priceFeed: `0x${'7'.repeat(40)}`, lastPositionId: '12' },
 	},
 ]
 
@@ -107,12 +107,12 @@ export const demoLiquidations = (blockNumber: string) => {
 	const evidence = (eventName: string, logIndex: number, eventData: Record<string, unknown>, owners: { readonly source_owner: string | null; readonly receiver_owner: string | null }) => ({
 		event_name: eventName,
 		event_data: eventData,
-		source_contract: eventName === 'ReportOperationAttempted' ? `0x${'7'.repeat(40)}` : demoCapitalLedger,
+		source_contract: eventName === 'ReportOperationAttempted' ? `0x${'7'.repeat(40)}` : demoUnderwriterLedger,
 		block_number: blockNumber,
 		block_hash: `0x${'e'.repeat(64)}`,
 		tx_hash: `0x${'f'.repeat(63)}${logIndex}`,
 		log_index: logIndex,
-		ledger_address: demoCapitalLedger,
+		ledger_address: demoUnderwriterLedger,
 		securityPool: demoCapitalSecurityPool,
 		universe_id: '0',
 		collateral: usdc,
@@ -135,14 +135,14 @@ export const demoOwnedCapitalPositions = (owner: string, blockNumber: string) =>
 				return typeof value === 'string' ? value : null
 			}
 			return {
-				ledgerAddress: demoCapitalLedger,
+				ledgerAddress: demoUnderwriterLedger,
 				securityPool: demoCapitalSecurityPool,
 				universeId: '0',
 				readStatus: 'success',
 				principalAttoRep: text('principalAttoRep'),
-				commitmentAttoEth: text('commitmentAttoEth'),
+				commitmentRawCollateral: text('commitmentRawCollateral'),
 				healthFactorBps: text('healthFactorBps'),
-				unclaimedFeesAttoEth: text('unclaimedFeesAttoEth'),
+				unclaimedFeesRawCollateral: text('unclaimedFeesRawCollateral'),
 				collateral: usdc,
 				blockNumber,
 			}
@@ -151,13 +151,13 @@ export const demoOwnedCapitalPositions = (owner: string, blockNumber: string) =>
 export const demoCapitalDetail = (ledger: string, owner: string, blockNumber: string, blockHash: string) => {
 	const position = demoCapitalPositions(blockNumber).find(item => item.ledger_address === ledger.toLowerCase() && item.owner_address === owner.toLowerCase())
 	if (position === undefined) return undefined
-	const earlier = { ...position.read_result, principalAttoRep: rep(12_650n), pledgedAttoRep: rep(12_650n), commitmentAttoEth: usdcUnits(100n), healthFactorBps: '12105', belowLiquidationPrice: false, takeoverPreconditionsMet: false, liquidationStartedAt: '0' }
+	const earlier = { ...position.read_result, principalAttoRep: rep(12_650n), pledgedAttoRep: rep(12_650n), commitmentRawCollateral: usdcUnits(100n), healthFactorBps: '12105', belowLiquidationPrice: false, takeoverPreconditionsMet: false, liquidationStartedAt: '0' }
 	const event = (eventName: string, logIndex: number, eventData: Record<string, unknown>) => ({
 		universe_id: '0',
 		collateral: usdc,
 		event_name: eventName,
 		event_data: eventData,
-		source_contract: demoCapitalLedger,
+		source_contract: demoUnderwriterLedger,
 		block_number: String(BigInt(blockNumber) - 40n),
 		block_hash: blockHash,
 		tx_hash: `0x${'d'.repeat(63)}${logIndex}`,
@@ -166,7 +166,7 @@ export const demoCapitalDetail = (ledger: string, owner: string, blockNumber: st
 	return {
 		...position,
 		block_hash: blockHash,
-		ledger: demoCapitalLedgers(blockNumber)[0],
+		ledger: demoUnderwriterLedgers(blockNumber)[0],
 		history: {
 			snapshots: [
 				{ block_number: blockNumber, block_hash: blockHash, read_status: 'success', read_result: position.read_result },
@@ -191,12 +191,12 @@ export const demoCapitalDetail = (ledger: string, owner: string, blockNumber: st
 /** Fee economics of the demo universe and the current fee streams of two of its questions. */
 export const demoFeeEconomics = (blockNumber: string) => [
 	{
-		ledger_address: demoCapitalLedger,
+		ledger_address: demoUnderwriterLedger,
 		securityPool: demoCapitalSecurityPool,
 		universe_id: '0',
 		collateral: usdc,
 		block_number: blockNumber,
-		fees: { annualFeeBps: '200', purchaseFeePeriod: '86400', resolutionFeePeriod: '259200', vestingOutstandingAttoEth: usdcUnits(700n), resolutionVestingOutstandingAttoEth: usdcUnits(50n), collateralLedger: `0x${'8'.repeat(40)}`, collateralStateId: '1', feesEnabled: true },
+		fees: { annualFeeBps: '200', purchaseFeePeriod: '86400', resolutionFeePeriod: '259200', vestingOutstandingRawCollateral: usdcUnits(700n), resolutionVestingOutstandingRawCollateral: usdcUnits(50n), claimLedger: `0x${'8'.repeat(40)}`, collateralStateId: '1', feesEnabled: true },
 		accrued_atto_eth: usdcUnits(1_250n),
 		accrual_count: 41,
 		purchase_fees_atto_eth: usdcUnits(960n),
@@ -211,7 +211,7 @@ export const demoFeeEconomics = (blockNumber: string) => [
 
 export const demoQuestionFeeStreams = (blockNumber: string) => [
 	{
-		ledger_address: demoCapitalLedger,
+		ledger_address: demoUnderwriterLedger,
 		universe_id: '0',
 		collateral: usdc,
 		question_id: '42',
@@ -225,7 +225,7 @@ export const demoQuestionFeeStreams = (blockNumber: string) => [
 		log_index: 4,
 	},
 	{
-		ledger_address: demoCapitalLedger,
+		ledger_address: demoUnderwriterLedger,
 		universe_id: '0',
 		collateral: usdc,
 		question_id: '44',
@@ -238,5 +238,5 @@ export const demoQuestionFeeStreams = (blockNumber: string) => [
 		tx_hash: `0x${'c'.repeat(64)}`,
 		log_index: 6,
 	},
-	{ ledger_address: demoCapitalLedger, universe_id: '0', collateral: usdc, question_id: '43', question_title: null, claim_unit_scale: '1000000000', rate_claim_units_per_second: '0', rate_claim_units_per_year: '0', end_timestamp: '0', block_number: blockNumber, tx_hash: `0x${'b'.repeat(64)}`, log_index: 5 },
+	{ ledger_address: demoUnderwriterLedger, universe_id: '0', collateral: usdc, question_id: '43', question_title: null, claim_unit_scale: '1000000000', rate_claim_units_per_second: '0', rate_claim_units_per_year: '0', end_timestamp: '0', block_number: blockNumber, tx_hash: `0x${'b'.repeat(64)}`, log_index: 5 },
 ]

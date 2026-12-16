@@ -50,7 +50,7 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 		const target = await controller()
 		const child = getChildUniverseId(genesisUniverse, outcome)
 		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'startBranch', args: [genesisUniverse, outcome] }))
-		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'activateBranch', args: [child] }))
 		if (materialize) await writeContractAndWait(client, () => client.writeContract({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'materialize', args: [source, child, true] }))
 		return child
 	}

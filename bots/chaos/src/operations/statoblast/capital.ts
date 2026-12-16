@@ -1,4 +1,4 @@
-import { erc20Abi, securityPoolCapitalLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
 import { getAddress } from '@zoltar/bot-shared/ethereum'
 import type { SecurityPoolCapitalSnapshot } from '../security-pool-types.ts'
 import type { EcosystemSnapshot, OperationContinuationContext, OperationDefinition, PlanningOptions } from '../types.ts'
@@ -20,7 +20,7 @@ function ownerCapital(snapshot: EcosystemSnapshot, options: PlanningOptions) {
 }
 
 function openCapital(snapshot: EcosystemSnapshot, options: PlanningOptions) {
-	return ownerCapital(snapshot, options).filter(capital => !capital.frozen && !capital.importing && !capital.exported && amount(capital.forkTime) === 0n)
+	return ownerCapital(snapshot, options).filter(capital => !capital.frozen && !capital.importing && !capital.forkChoiceExported && amount(capital.forkTime) === 0n)
 }
 
 function approval(snapshot: EcosystemSnapshot, token: `0x${string}`, ledger: `0x${string}`, spend: bigint, revoke = false) {
@@ -37,14 +37,14 @@ function approval(snapshot: EcosystemSnapshot, token: `0x${string}`, ledger: `0x
 
 function depositStep(snapshot: EcosystemSnapshot, token: `0x${string}`, ledger: `0x${string}`, spend: bigint) {
 	return encodeStep({
-		abi: securityPoolCapitalLedgerAbi,
+		abi: securityPoolUnderwriterLedgerAbi,
 		args: [spend],
 		functionName: 'deposit',
 		id: 'deposit-capital',
 		label: 'Deposit REP into security pool capital',
 		to: ledger,
 		walletAssetDebits: [erc20WalletDebit(token, spend, 'rep')],
-		preflightCalls: [encodePreflightCall({ abi: securityPoolCapitalLedgerAbi, args: [spend], caller: snapshot.wallet.address, expectedResult: '0x', functionName: 'deposit', label: 'Revalidate REP deposit into the security pool', to: ledger })],
+		preflightCalls: [encodePreflightCall({ abi: securityPoolUnderwriterLedgerAbi, args: [spend], caller: snapshot.wallet.address, expectedResult: '0x', functionName: 'deposit', label: 'Revalidate REP deposit into the security pool', to: ledger })],
 	})
 }
 
@@ -54,7 +54,7 @@ function depositCandidates(snapshot: EcosystemSnapshot, options: PlanningOptions
 		.map(capital => {
 			// Automatic deposits should fund at least one commitment. Explicit top-ups may be smaller.
 			const ceil = (value: bigint, divisor: bigint) => (value + divisor - 1n) / divisor
-			const base = ceil(amount(capital.minimumCommitmentAttoEth) * amount(capital.ownerConservativePrice), ONE_TOKEN)
+			const base = ceil(amount(capital.minimumCommitmentRawCollateral) * amount(capital.ownerConservativePrice), ONE_TOKEN)
 			const secured = ceil(base * amount(capital.securityMultiplierBps), 10_000n)
 			const required = ceil(secured * (amount(capital.targetHealthFactorBps) || 10_000n), 10_000n)
 			const minimum = options.operationInputs?.['amount'] !== undefined || required === 0n ? 1n : required
@@ -84,40 +84,40 @@ export const depositCapital: OperationDefinition = {
 	id: 'statoblast.capital.deposit',
 	label: 'Deposit REP into the security pool',
 	method: 'deposit',
-	contract: 'SecurityPoolCapitalLedger',
+	contract: 'SecurityPoolUnderwriterLedger',
 	classification: 'selectable',
 	ecosystem: 'statoblast',
 	risk: 'medium',
 	description: 'Deposits REP into the wallet’s security pool position, backing all its questions without changing the chosen health target.',
-	discoveryInputs: ['security pool capital', 'wallet REP balances and capital ledger allowances'],
+	discoveryInputs: ['security pool capital', 'wallet REP balances and underwriter ledger allowances'],
 	evaluate: (snapshot, options) => eligible(depositCandidates(snapshot, options).length > 0 ? undefined : 'No active security pool with spendable wallet REP'),
 	buildPlan(snapshot, options) {
 		const candidate = choose(depositCandidates(snapshot, options), mixSeed(options.seed, depositCapital.id))
 		if (candidate === undefined) return undefined
 		const { capital, spend } = candidate
-		const needsApproval = allowance(tokenInventory(snapshot, capital.repToken), capital.capitalLedger) < spend
+		const needsApproval = allowance(tokenInventory(snapshot, capital.repToken), capital.underwriterLedger) < spend
 		return planBase({
 			definitionId: depositCapital.id,
 			ecosystem: 'statoblast',
 			label: depositCapital.label,
-			metadata: { securityPool: capital.securityPool, universeId: capital.universeId, capitalLedger: capital.capitalLedger, repToken: capital.repToken, amountAttoRep: spend.toString() },
+			metadata: { securityPool: capital.securityPool, universeId: capital.universeId, underwriterLedger: capital.underwriterLedger, repToken: capital.repToken, amountAttoRep: spend.toString() },
 			maximumCleanupTransactionCount: needsApproval ? 1 : undefined,
 			postconditions: ['The owner’s REP principal in the security pool increases'],
 			risk: 'medium',
 			snapshot,
-			steps: [...(needsApproval ? [approval(snapshot, capital.repToken, capital.capitalLedger, spend)] : []), depositStep(snapshot, capital.repToken, capital.capitalLedger, spend)],
+			steps: [...(needsApproval ? [approval(snapshot, capital.repToken, capital.underwriterLedger, spend)] : []), depositStep(snapshot, capital.repToken, capital.underwriterLedger, spend)],
 		})
 	},
 	buildContinuationPlan(snapshot, options, context) {
 		const metadata = context.previousPlan.metadata
 		const token = getAddress(requiredVaultMetadataString(metadata, 'repToken'))
-		const ledger = getAddress(requiredVaultMetadataString(metadata, 'capitalLedger'))
+		const ledger = getAddress(requiredVaultMetadataString(metadata, 'underwriterLedger'))
 		const securityPool = getAddress(requiredVaultMetadataString(metadata, 'securityPool'))
 		const universeId = requiredVaultMetadataString(metadata, 'universeId')
 		const spend = requiredVaultMetadataAmount(metadata, 'amountAttoRep')
 		const revoke = () => cleanup(snapshot, context, token, ledger, spend)
 		if (context.continuationDisposition === 'cleanup-only') return revoke()
-		const capital = openCapital(snapshot, options).find(candidate => candidate.securityPool.toLowerCase() === securityPool.toLowerCase() && candidate.universeId === universeId && candidate.capitalLedger.toLowerCase() === ledger.toLowerCase() && candidate.repToken.toLowerCase() === token.toLowerCase())
+		const capital = openCapital(snapshot, options).find(candidate => candidate.securityPool.toLowerCase() === securityPool.toLowerCase() && candidate.universeId === universeId && candidate.underwriterLedger.toLowerCase() === ledger.toLowerCase() && candidate.repToken.toLowerCase() === token.toLowerCase())
 		const previousApproval = context.previousPlan.steps.find(step => step.id === 'approve-capital-rep')
 		const expectedApproval = approval(snapshot, token, ledger, spend)
 		const expectedAction = spend > 0n ? depositStep(snapshot, token, ledger, spend) : undefined
@@ -155,14 +155,14 @@ export const depositCapital: OperationDefinition = {
 type CapitalAction = 'withdraw' | 'claim' | 'retire' | 'serve-retirement'
 export function capitalAction(kind: CapitalAction): OperationDefinition {
 	const id = `statoblast.capital.${kind}`
-	const method = { withdraw: 'withdrawPrincipal', claim: 'claimEarnings', retire: 'setCommitment', 'serve-retirement': 'serveRetirement' }[kind]
+	const method = { withdraw: 'withdrawPrincipal', claim: 'claimEarnings', retire: 'setCommitment', 'serve-retirement': 'executeReduction' }[kind]
 	const label = { withdraw: 'Withdraw free REP from the security pool', claim: 'Claim security pool earnings', retire: 'Retire security pool commitment', 'serve-retirement': 'Serve security pool retirement' }[kind]
 	function candidates(snapshot: EcosystemSnapshot, options: PlanningOptions) {
 		return (kind === 'withdraw' || kind === 'claim' ? ownerCapital(snapshot, options) : openCapital(snapshot, options)).filter(capital => {
 			if (kind === 'withdraw') return amount(capital.withdrawableAttoRep) > 0n
-			if (kind === 'claim') return amount(capital.feesAttoEth) > 0n
-			if (kind === 'retire') return amount(capital.commitmentAttoEth) > 0n && !capital.retirementPending
-			return capital.retirementReady && capital.priceValid && amount(capital.priceValidUntil) > amount(snapshot.anchor.timestamp)
+			if (kind === 'claim') return amount(capital.feesRawCollateral) > 0n
+			if (kind === 'retire') return amount(capital.commitmentRawCollateral) > 0n && !capital.reductionPending
+			return capital.reductionReady && capital.priceValid && amount(capital.priceValidUntil) > amount(snapshot.anchor.timestamp)
 		})
 	}
 	function build(snapshot: EcosystemSnapshot, capital: SecurityPoolCapitalSnapshot) {
@@ -175,23 +175,23 @@ export function capitalAction(kind: CapitalAction): OperationDefinition {
 			definitionId: id,
 			ecosystem: 'statoblast',
 			label,
-			metadata: { securityPool: capital.securityPool, universeId: capital.universeId, capitalLedger: capital.capitalLedger },
+			metadata: { securityPool: capital.securityPool, universeId: capital.universeId, underwriterLedger: capital.underwriterLedger },
 			postconditions: [label],
 			risk: 'medium',
 			snapshot,
-			steps: [encodeStep({ abi: securityPoolCapitalLedgerAbi, args, functionName: method, id: kind, label, to: capital.capitalLedger, ...(kind === 'serve-retirement' ? { evidence: [eventEvidence(capital.capitalLedger, 'RetirementServed(uint256,uint256)')] } : {}) })],
+			steps: [encodeStep({ abi: securityPoolUnderwriterLedgerAbi, args, functionName: method, id: kind, label, to: capital.underwriterLedger, ...(kind === 'serve-retirement' ? { evidence: [eventEvidence(capital.underwriterLedger, 'ReductionExecuted(uint256,uint256)')] } : {}) })],
 		})
 	}
 	return {
 		id,
 		label,
 		method,
-		contract: 'SecurityPoolCapitalLedger',
+		contract: 'SecurityPoolUnderwriterLedger',
 		classification: 'selectable',
 		ecosystem: 'statoblast',
 		risk: 'medium',
-		description: `${label} through the owner’s shared capital ledger.`,
-		discoveryInputs: ['security pool owner capital and retirement preview'],
+		description: `${label} through the owner’s shared underwriter ledger.`,
+		discoveryInputs: ['security pool owner capital and reduction preview'],
 		evaluate: (snapshot, options) => eligible(candidates(snapshot, options).length > 0 ? undefined : 'No eligible security pool capital'),
 		buildPlan(snapshot, options) {
 			const capital = choose(candidates(snapshot, options), mixSeed(options.seed, id))
@@ -218,16 +218,16 @@ export function capitalPolicy(kind: 'commitment' | 'health'): OperationDefinitio
 			const health = amount(capital.targetHealthFactorBps) || 10_000n
 			if (kind === 'health') {
 				const target = inputInteger(options, 'healthFactorBps', health, 10_000n)
-				if (target === health || (amount(capital.commitmentAttoEth) > 0n && target > health && (!fresh || affordableCommitment(capital, target, amount(capital.pledgedAttoRep)) < amount(capital.commitmentAttoEth)))) return []
+				if (target === health || (amount(capital.commitmentRawCollateral) > 0n && target > health && (!fresh || affordableCommitment(capital, target, amount(capital.pledgedAttoRep)) < amount(capital.commitmentRawCollateral)))) return []
 				return [{ capital, value: target }]
 			}
-			if (capital.retirementPending) return []
+			if (capital.reductionPending) return []
 			const maximum = affordableCommitment(capital, health)
-			const minimum = amount(capital.minimumCommitmentAttoEth)
-			const target = inputInteger(options, 'commitmentAttoEth', minimum)
-			const current = amount(capital.commitmentAttoEth)
+			const minimum = amount(capital.minimumCommitmentRawCollateral)
+			const target = inputInteger(options, 'commitmentRawCollateral', minimum)
+			const current = amount(capital.commitmentRawCollateral)
 			if (target < current && current - target < minimum) return []
-			if (target === amount(capital.commitmentAttoEth) || target === 0n || target < minimum || (target > amount(capital.commitmentAttoEth) && (!fresh || target > maximum))) return []
+			if (target === amount(capital.commitmentRawCollateral) || target === 0n || target < minimum || (target > amount(capital.commitmentRawCollateral) && (!fresh || target > maximum))) return []
 			return [{ capital, value: target }]
 		})
 	}
@@ -235,12 +235,12 @@ export function capitalPolicy(kind: 'commitment' | 'health'): OperationDefinitio
 		id,
 		label,
 		method,
-		contract: 'SecurityPoolCapitalLedger',
+		contract: 'SecurityPoolUnderwriterLedger',
 		classification: 'selectable',
 		ecosystem: 'statoblast',
 		risk: 'medium',
 		description: kind === 'health' ? 'Sets the wallet’s own health target above the protocol floor.' : 'Sets the wallet’s security pool commitment within its chosen collateral target.',
-		discoveryInputs: ['owner principal and health', 'fresh conservative price', 'retirement state'],
+		discoveryInputs: ['owner principal and health', 'fresh conservative price', 'reduction state'],
 		evaluate: (snapshot, options) => eligible(candidates(snapshot, options).length > 0 ? undefined : 'No affordable security pool policy change'),
 		buildPlan(snapshot, options) {
 			const candidate = choose(candidates(snapshot, options), mixSeed(options.seed, id))
@@ -249,11 +249,11 @@ export function capitalPolicy(kind: 'commitment' | 'health'): OperationDefinitio
 				definitionId: id,
 				ecosystem: 'statoblast',
 				label,
-				metadata: { securityPool: candidate.capital.securityPool, universeId: candidate.capital.universeId, capitalLedger: candidate.capital.capitalLedger, value: candidate.value.toString() },
+				metadata: { securityPool: candidate.capital.securityPool, universeId: candidate.capital.universeId, underwriterLedger: candidate.capital.underwriterLedger, value: candidate.value.toString() },
 				postconditions: [label],
 				risk: 'medium',
 				snapshot,
-				steps: [encodeStep({ abi: securityPoolCapitalLedgerAbi, args: [candidate.value], functionName: method, id: kind, label, to: candidate.capital.capitalLedger })],
+				steps: [encodeStep({ abi: securityPoolUnderwriterLedgerAbi, args: [candidate.value], functionName: method, id: kind, label, to: candidate.capital.underwriterLedger })],
 			})
 		},
 	}

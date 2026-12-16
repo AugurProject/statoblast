@@ -150,7 +150,7 @@ export function approveCoordinatorToken(snapshot: EcosystemSnapshot, coordinator
 export type PreparedOracleRequest = {
 	envelope: OracleRequestFundingBounds
 	price: bigint
-	settlementCollateralCeilingAttoEth: bigint
+	settlementCeilingRawCollateral: bigint
 }
 
 function maximumWorkflowGasBudget(options: PlanningOptions, transactionCount: number) {
@@ -193,13 +193,13 @@ export function oracleRequestPreparation(snapshot: EcosystemSnapshot, pool: Pool
 			maximumRepPrincipalAttoRep: (repInventory < maximumRepPrincipal ? repInventory : maximumRepPrincipal).toString(),
 			maximumWethPrincipalAttoEth: (amount(weth.balance) < maximumEthPrincipal ? amount(weth.balance) : maximumEthPrincipal).toString(),
 			proposedRepPerEthPrice: price.toString(),
-			settlementCollateralCeilingAttoEth: poolOracleExposure(pool),
+			settlementCeilingRawCollateral: poolOracleExposure(pool),
 		}
 		const currentEnvelope = oracleRequestFundingEnvelope(envelopeParameters)
-		const settlementCollateralCeilingAttoEth = amount(oracleRequestSettlementCollateralCeiling({ coordinator: pool.oracleRequestFunding, envelope: currentEnvelope }))
-		const envelope = oracleRequestFundingEnvelope({ ...envelopeParameters, settlementCollateralCeilingAttoEth: settlementCollateralCeilingAttoEth.toString() })
+		const settlementCeilingRawCollateral = amount(oracleRequestSettlementCollateralCeiling({ coordinator: pool.oracleRequestFunding, envelope: currentEnvelope }))
+		const envelope = oracleRequestFundingEnvelope({ ...envelopeParameters, settlementCeilingRawCollateral: settlementCeilingRawCollateral.toString() })
 		if (maximumFeePerGas(amount(snapshot.anchor.baseFeePerGas)) > amount(envelope.maximumBaseFeePerGas)) return undefined
-		const prepared = { envelope, price, settlementCollateralCeilingAttoEth }
+		const prepared = { envelope, price, settlementCeilingRawCollateral }
 		// Two exact approvals, one terminal request, and two possible cleanup approvals.
 		return oracleRequestInventoryIsFunded(snapshot, pool, options, prepared, 5) ? prepared : undefined
 	} catch (error) {

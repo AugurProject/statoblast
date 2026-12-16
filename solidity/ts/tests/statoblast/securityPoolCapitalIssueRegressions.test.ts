@@ -35,7 +35,7 @@ describe('capital issue regressions', () => {
 		const id = await f.authorize(0, small ? 10n ** 15n : 100n * E)
 		await f.deposit(1, 105n * E)
 		await f.authorize(1, 100n * E)
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemand', args: [small ? 100n * E : 150n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'reserveDemand', args: [small ? 100n * E : 150n * E] }))
 		return id
 	}
 	for (const { offset, amount } of [
@@ -71,7 +71,7 @@ describe('capital issue regressions', () => {
 	})
 	test('#1253 renewal resets eligibility history while retaining wall-clock auction age', async () => {
 		const id = await setup()
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemand', args: [200n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'reserveDemand', args: [200n * E] }))
 		await writeContractAndWait(f.client(), async () => f.client().writeContract({ ...f.harness, functionName: 'setPrice', args: [2n * E, Number((await f.client().getBlock()).timestamp + 60n)] }))
 		await f.getAnvilWindowEthereum().advanceTime(7200n)
 		await f.price(2n * E)

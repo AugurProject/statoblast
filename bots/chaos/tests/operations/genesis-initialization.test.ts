@@ -74,7 +74,7 @@ describe('genesis initialization', () => {
 
 		const targetPool = { ...firstPool, address: address(42), questionId: targetQuestion.id, securityPool: address(43) }
 		snapshot.pools.push(targetPool)
-		snapshot.securityPoolCapital.push({ ...capitalFixture(snapshot), securityPool: targetPool.securityPool, capitalLedger: address(44) })
+		snapshot.securityPoolCapital.push({ ...capitalFixture(snapshot), securityPool: targetPool.securityPool, underwriterLedger: address(44) })
 		const deposit = evaluateSelectableOperationDefinition('statoblast.capital.deposit', snapshot, { ...options, genesisInitializationTarget: { pool: targetPool.address, questionId: targetQuestion.id, universeId: '0' } })
 		expect(deposit.plan?.metadata).toMatchObject({ securityPool: targetPool.securityPool })
 	})

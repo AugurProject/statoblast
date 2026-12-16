@@ -4,7 +4,7 @@ import { getErrorDetail } from '@zoltar/ui-core-shared/lib/errors.js'
 import { withTimeout } from '@zoltar/ui-core-shared/lib/promise.js'
 import { decodeStoredValue } from '@zoltar/ui-core-shared/lib/storedValueReader.js'
 import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
-import { statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capital, statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as index } from '../../../contractArtifact.js'
+import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capital, statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as index } from '../../../contractArtifact.js'
 import { statoblastDisplayCache } from '../../../protocol/statoblastPageCache.js'
 import * as copy from '../../../copy/securityPoolTakeover.js'
 import type { useSecurityPool } from './useSecurityPool.js'
@@ -17,7 +17,7 @@ export type TakeoverSnapshot = Pick<
 	| 'chainId'
 	| 'blockNumber'
 	| 'blockHash'
-	| 'capitalLedger'
+	| 'underwriterLedger'
 	| 'commitmentIndex'
 	| 'owner'
 	| 'economics'
@@ -28,22 +28,22 @@ export type TakeoverSnapshot = Pick<
 	| 'conservativePrice'
 	| 'ownerConservativePrice'
 	| 'securityMultiplierBps'
-	| 'totalCommitmentAttoEth'
-	| 'demandAttoEth'
+	| 'totalCommitmentRawCollateral'
+	| 'demandRawCollateral'
 	| 'ownerAccount'
 	| 'positions'
 > & { collateral: { symbol: string; decimals: number }; liquidationDuration?: bigint | undefined }
 
 async function loadTarget(snapshot: TakeoverSnapshot, id: bigint) {
 	const client = createConnectedReadClient()
-	const [position, started, epoch, penaltyPaid, elapsed] = await Promise.all([
+	const [position, started, epoch, takeoverRewardPaid, elapsed] = await Promise.all([
 		client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [id], blockNumber: snapshot.blockNumber }),
-		client.readContract({ address: snapshot.capitalLedger, abi: capital.abi, functionName: 'liquidationStarted', args: [id], blockNumber: snapshot.blockNumber }),
-		client.readContract({ address: snapshot.capitalLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber: snapshot.blockNumber }),
-		client.readContract({ address: snapshot.capitalLedger, abi: capital.abi, functionName: 'liquidationPenaltyPaid', args: [id], blockNumber: snapshot.blockNumber }),
-		client.readContract({ address: snapshot.capitalLedger, abi: capital.abi, functionName: 'liquidationElapsed', args: [id], blockNumber: snapshot.blockNumber }),
+		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'liquidationStarted', args: [id], blockNumber: snapshot.blockNumber }),
+		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber: snapshot.blockNumber }),
+		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'takeoverRewardPaid', args: [id], blockNumber: snapshot.blockNumber }),
+		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'liquidationElapsed', args: [id], blockNumber: snapshot.blockNumber }),
 	])
-	return { position, started, epoch, penaltyPaid, elapsed }
+	return { position, started, epoch, takeoverRewardPaid, elapsed }
 }
 
 export type LiquidationTarget = Awaited<ReturnType<typeof loadTarget>>
@@ -59,7 +59,7 @@ export function liquidationHealth(pool: TakeoverSnapshot, position: Pick<Liquida
 }
 
 function liquidationTargetPage(pool: TakeoverSnapshot, id: string) {
-	return `liquidation:${pool.capitalLedger.toLowerCase()}:${id}`
+	return `liquidation:${pool.underwriterLedger.toLowerCase()}:${id}`
 }
 
 function decodeTarget(value: unknown) {
@@ -81,11 +81,11 @@ function decodeTarget(value: unknown) {
 					maxHealthyPrice: position.bigint('maxHealthyPrice'),
 					releasedRep: position.bigint('releasedRep'),
 					ethFees: position.bigint('ethFees'),
-					remainingCommitment: position.bigint('remainingCommitment'),
+					reductionTargetCommitment: position.bigint('reductionTargetCommitment'),
 				},
 				started: target.bigint('started'),
 				epoch: target.bigint('epoch'),
-				penaltyPaid: target.bigint('penaltyPaid'),
+				takeoverRewardPaid: target.bigint('takeoverRewardPaid'),
 				elapsed: target.bigint('elapsed'),
 			},
 		}

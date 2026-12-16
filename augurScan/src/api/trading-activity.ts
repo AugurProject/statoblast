@@ -110,7 +110,7 @@ export const accountTradingPnl = async (sql: SQL, query: { readonly chainId: num
 			...(yesReserve === undefined || yesReserve < 0n || noReserve === undefined || noReserve < 0n ? {} : { reserves: { yes: yesReserve, no: noReserve } }),
 			feeBps: requiredBigint(row['fee_bps']),
 			lpTotalSupply: requiredBigint(row['lp_total_supply']),
-			...(collateral === undefined || supply === undefined ? {} : { completeSetRate: { settlementCollateralAttoEth: collateral, shareSupplyAttoShares: supply } }),
+			...(collateral === undefined || supply === undefined ? {} : { completeSetRate: { settlementRawCollateral: collateral, shareSupplyAttoShares: supply } }),
 		}
 		// A parent claim can remain payable after a fork. Require a tagged read at or after the fork in that case.
 		const claim = systemState === '0' && currentAccountingRead && sampledBlock >= requiredBigint(row['universe_fork_block']) ? settlementClaim(row['settlement_claim']) : undefined

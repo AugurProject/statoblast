@@ -23,10 +23,10 @@ export const dependencyDiscoveryKinds = {
 export const securityPoolComponentKinds = {
 	securityPool: { kind: 'securityPool', label: 'Security Pool' },
 	forkCoordinator: { kind: 'securityPoolForkCoordinator', label: 'Security Pool Fork Coordinator' },
-	settlement: { kind: 'securityPoolSettlement', label: 'Security Pool Settlement' },
-	collateralLedger: { kind: 'securityPoolCollateralLedger', label: 'Collateral Ledger' },
+	settlement: { kind: 'securityPoolCollateralCustody', label: 'Security Pool Settlement' },
+	claimLedger: { kind: 'securityPoolClaimLedger', label: 'Claim Ledger' },
 	reporterLedger: { kind: 'securityPoolReporterLedger', label: 'Security Pool Reporter Ledger' },
-	capitalLedger: { kind: 'securityPoolCapitalLedger', label: 'Security Pool Capital Ledger' },
+	underwriterLedger: { kind: 'securityPoolUnderwriterLedger', label: 'Security Pool Underwriter Ledger' },
 	commitmentIndex: { kind: 'securityPoolCommitmentIndex', label: 'Capital Commitment Index' },
 	feeStreams: { kind: 'securityPoolCapitalFeeStreams', label: 'Capital Fee Streams' },
 	securityPoolRepairAuction: { kind: 'securityPoolRepairAuction', label: 'Security Pool Collateral Repair Auction' },

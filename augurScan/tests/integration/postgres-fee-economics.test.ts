@@ -16,7 +16,7 @@ const lower = (value: string) => value.toLowerCase()
 const ledger = address('1')
 const childLedger = address('2')
 const securityPool = address('3')
-const collateralLedger = address('4')
+const claimLedger = address('4')
 const owner = address('a')
 const usdc = { address: lower(address('9')), symbol: 'USDC', decimals: 6 }
 
@@ -32,7 +32,7 @@ const event = (blockNumber: number, logIndex: number, emitter: StoredLog['addres
 	decoded: { status: 'decoded', name, summary: name, arguments: argumentsValue },
 })
 
-const fees = (collateralStateId: string) => ({ annualFeeBps: '200', purchaseFeePeriod: '86400', resolutionFeePeriod: '259200', collateralLedger: lower(collateralLedger), collateralStateId, vestingOutstandingAttoEth: '700', resolutionVestingOutstandingAttoEth: '50' })
+const fees = (collateralStateId: string) => ({ annualFeeBps: '200', purchaseFeePeriod: '86400', resolutionFeePeriod: '259200', claimLedger: lower(claimLedger), collateralStateId, vestingOutstandingRawCollateral: '700', resolutionVestingOutstandingRawCollateral: '50' })
 
 test.skipIf(url === undefined)('fee economics sum each universe’s own collateral state, purchases, claims and burns', async () => {
 	if (url === undefined) throw new Error('POSTGRES_TEST_URL is required')
@@ -43,32 +43,32 @@ test.skipIf(url === undefined)('fee economics sum each universe’s own collater
 		for (const table of ['blocks', 'contracts', 'protocol_timeline_entries', 'entity_state_snapshots', 'questions', 'networks']) await connection.unsafe(`CREATE TEMP TABLE ${table} (LIKE public.${table} INCLUDING DEFAULTS INCLUDING INDEXES)`)
 		for (const number of [1, 2, 3]) await connection`INSERT INTO blocks (chain_id, number, hash, parent_hash, canonical, timestamp) VALUES (${chainId}, ${number}, ${blockHash(number)}, ${zeroHash}, true, ${new Date(Date.UTC(2026, 0, number))})`
 		await connection`INSERT INTO networks (chain_id, id, name, explorer_base_url, start_block, indexed_block, indexed_hash) VALUES (${chainId}, 'test', 'Test', '', 0, 3, ${blockHash(3)})`
-		for (const contract of [ledger, childLedger]) await connection`INSERT INTO contracts (chain_id, address, label, kind, provenance, canonical) VALUES (${chainId}, ${lower(contract)}, 'ledger', 'securityPoolCapitalLedger', 'test', true)`
+		for (const contract of [ledger, childLedger]) await connection`INSERT INTO contracts (chain_id, address, label, kind, provenance, canonical) VALUES (${chainId}, ${lower(contract)}, 'ledger', 'securityPoolUnderwriterLedger', 'test', true)`
 		await connection`INSERT INTO questions (chain_id, block_hash, tx_hash, log_index, block_number, question_id, created_timestamp, title, description, start_time, end_time, num_ticks, display_value_min, display_value_max, answer_unit, outcome_options, canonical)
 			VALUES (${chainId}, ${blockHash(1)}, ${blockHash(1_001)}, 90, 1, 42, now(), 'Will it rain?', '', 0, 0, 0, 0, 0, '', '[]'::jsonb, true)`
 		const snapshot = async (identity: string, blockNumber: number, readResult: Record<string, unknown>) =>
 			await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, block_timestamp, source_method, read_status, read_result, canonical)
-				VALUES (${chainId}, 'capital-ledger', ${identity}, ${blockNumber}, ${blockHash(blockNumber)}, now(), 'augurscan.capital-ledger-state.v1', 'success', ${JSON.stringify(readResult)}::text::jsonb, true)`
-		// Both universes share one security pool and one collateral ledger contract; each owns a numbered collateral state.
+				VALUES (${chainId}, 'underwriter-ledger', ${identity}, ${blockNumber}, ${blockHash(blockNumber)}, now(), 'augurscan.underwriter-ledger-state.v1', 'success', ${JSON.stringify(readResult)}::text::jsonb, true)`
+		// Both universes share one security pool and one claim ledger contract; each owns a numbered collateral state.
 		await snapshot(lower(ledger), 1, { securityPool: lower(securityPool), universeId: '0', collateral: usdc, fees: fees('1') })
 		await snapshot(lower(ledger), 3, { securityPool: lower(securityPool), universeId: '0', collateral: usdc, fees: fees('1') })
 		await snapshot(lower(childLedger), 3, { securityPool: lower(securityPool), universeId: '7', collateral: usdc, feeReadError: 'execution reverted' })
 
 		const events: readonly StoredLog[] = [
-			event(1, 0, securityPool, 'CompleteSetsFunded', { universeId: '0', questionId: '42', recipient: owner, cashAttoEth: '1000', shares: '1000', purchaseFeeAttoEth: '30' }),
-			event(1, 2, collateralLedger, 'FeeStreamReplaced', { collateralStateId: '1', questionId: '42', claimUnitsPerSecond: '2', end: '1800000000' }),
-			event(2, 0, collateralLedger, 'AggregateFeesAccrued', { collateralStateId: '1', securityPoolTimestamp: '100', rawCash: '11' }),
-			event(2, 1, collateralLedger, 'AggregateFeesAccrued', { collateralStateId: '1', securityPoolTimestamp: '200', rawCash: '9' }),
+			event(1, 0, securityPool, 'CompleteSetsFunded', { universeId: '0', questionId: '42', recipient: owner, cashRawCollateral: '1000', shares: '1000', purchaseFeeRawCollateral: '30' }),
+			event(1, 2, claimLedger, 'FeeStreamReplaced', { collateralStateId: '1', questionId: '42', claimUnitsPerSecond: '2', end: '1800000000' }),
+			event(2, 0, claimLedger, 'AggregateFeesAccrued', { collateralStateId: '1', securityPoolTimestamp: '100', rawCash: '11' }),
+			event(2, 1, claimLedger, 'AggregateFeesAccrued', { collateralStateId: '1', securityPoolTimestamp: '200', rawCash: '9' }),
 			event(2, 2, ledger, 'EarningsClaimed', { owner, ethAmount: '15' }),
 			event(2, 3, ledger, 'UnassignedFeesBurned', { ethAmount: '1' }),
 			// The child universe's own purchase, collateral state and ledger events must not be added to the origin universe.
-			event(2, 4, securityPool, 'CompleteSetsFunded', { universeId: '7', questionId: '42', recipient: owner, cashAttoEth: '500', shares: '500', purchaseFeeAttoEth: '99' }),
-			event(2, 5, collateralLedger, 'AggregateFeesAccrued', { collateralStateId: '2', securityPoolTimestamp: '200', rawCash: '77' }),
+			event(2, 4, securityPool, 'CompleteSetsFunded', { universeId: '7', questionId: '42', recipient: owner, cashRawCollateral: '500', shares: '500', purchaseFeeRawCollateral: '99' }),
+			event(2, 5, claimLedger, 'AggregateFeesAccrued', { collateralStateId: '2', securityPoolTimestamp: '200', rawCash: '77' }),
 			event(2, 6, childLedger, 'EarningsClaimed', { owner, ethAmount: '55' }),
 			// A later replacement is the question's current stream; another question has ended its stream.
-			event(3, 0, collateralLedger, 'FeeStreamReplaced', { collateralStateId: '1', questionId: '42', claimUnitsPerSecond: '3', end: '1900000000' }),
-			event(3, 1, collateralLedger, 'FeeStreamReplaced', { collateralStateId: '1', questionId: '43', claimUnitsPerSecond: '0', end: '0' }),
-			event(3, 2, collateralLedger, 'AggregateFeesAccrued', { collateralStateId: '1', securityPoolTimestamp: '300', rawCash: '5' }),
+			event(3, 0, claimLedger, 'FeeStreamReplaced', { collateralStateId: '1', questionId: '42', claimUnitsPerSecond: '3', end: '1900000000' }),
+			event(3, 1, claimLedger, 'FeeStreamReplaced', { collateralStateId: '1', questionId: '43', claimUnitsPerSecond: '0', end: '0' }),
+			event(3, 2, claimLedger, 'AggregateFeesAccrued', { collateralStateId: '1', securityPoolTimestamp: '300', rawCash: '5' }),
 		]
 		for (const item of events) await storeLogProjections(connection, chainId, item)
 

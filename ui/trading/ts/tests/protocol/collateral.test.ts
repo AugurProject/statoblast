@@ -59,7 +59,7 @@ test('ERC20s without optional metadata remain usable with labelled base units', 
 
 test('six-decimal outcome quantities and their redemption value agree', () => {
 	const collateral = { token, symbol: 'USDC', decimals: 6, native: false }
-	const market = { collateral, settlementCollateralAttoEth: 2_000_000n, shareTokenSupplyAttoShares: 2_000_000n }
+	const market = { collateral, settlementRawCollateral: 2_000_000n, shareTokenSupplyAttoShares: 2_000_000n }
 	expect(formatCompleteSetQuantity(1_000_000n, 4, 'nearest', market)).toBe('1.0000 complete set')
 	expect(formatCollateralEth(1_000_000n, market)).toBe('1.00 USDC')
 })

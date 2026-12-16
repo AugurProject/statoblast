@@ -11,9 +11,9 @@ export type FeeAccounting = Readonly<{
 	priceValidUntil?: bigint
 	centralCheckpointTimestamp?: bigint
 	centralSettlement?: boolean
-	settlementCollateralAttoEth: bigint
-	totalUnderwritingLimitAttoEth: bigint
-	healthyUnderwritingLimitAttoEth: bigint
+	settlementRawCollateral: bigint
+	totalUnderwritingLimitRawCollateral: bigint
+	healthyUnderwritingLimitRawCollateral: bigint
 	lastFeeCheckpointNativeTime: bigint
 }>
 
@@ -36,25 +36,25 @@ export function projectTransactionFeeMarket(market: LiveMarket, central: Awaited
 	return {
 		...market,
 		shareTokenSupplyAttoShares: central.shareTokenSupplyAttoShares,
-		settlementCollateralAttoEth: checkpoint.settlementCollateralAfterFeesAttoEth,
-		healthyUnderwritingLimitAttoEth: feeAccounting.healthyUnderwritingLimitAttoEth,
-		totalUnderwritingLimitAttoEth: feeAccounting.totalUnderwritingLimitAttoEth,
-		valuation: { timestamp, feeEndTime, projectedCollateralAttoEth: checkpoint.settlementCollateralAfterFeesAttoEth, feeAccounting },
+		settlementRawCollateral: checkpoint.settlementAfterFeesRawCollateral,
+		healthyUnderwritingLimitRawCollateral: feeAccounting.healthyUnderwritingLimitRawCollateral,
+		totalUnderwritingLimitRawCollateral: feeAccounting.totalUnderwritingLimitRawCollateral,
+		valuation: { timestamp, feeEndTime, projectedRawCollateral: checkpoint.settlementAfterFeesRawCollateral, feeAccounting },
 	}
 }
 
 function projectedCollateral(market: LiveMarket, deadline: bigint) {
 	const valuation = market.valuation
-	if (valuation?.feeAccounting !== undefined) return estimateMintCheckpoint({ ...valuation.feeAccounting, currentTimestamp: deadline, feeEndTimestamp: valuation.feeEndTime })?.settlementCollateralAfterFeesAttoEth
+	if (valuation?.feeAccounting !== undefined) return estimateMintCheckpoint({ ...valuation.feeAccounting, currentTimestamp: deadline, feeEndTimestamp: valuation.feeEndTime })?.settlementAfterFeesRawCollateral
 	// A market loaded without fee accounting has no fee stream to project.
-	return market.settlementCollateralAttoEth
+	return market.settlementRawCollateral
 }
 
 /** A minimum approved today must remain payable through the signed transaction's validity, without other state changes. */
 export function sellHoldingFeeBlocker(market: LiveMarket, completeSets: bigint, minimumAttoEth: bigint, deadline: bigint, currentPayoutAttoEth?: bigint) {
 	const collateral = projectedCollateral(market, deadline)
 	if (collateral === undefined) return copy.holdingFeesUnavailableReason
-	const feeLoss = market.settlementCollateralAttoEth > collateral && market.shareTokenSupplyAttoShares > 0n ? ((market.settlementCollateralAttoEth - collateral) * completeSets + market.shareTokenSupplyAttoShares - 1n) / market.shareTokenSupplyAttoShares : 0n
+	const feeLoss = market.settlementRawCollateral > collateral && market.shareTokenSupplyAttoShares > 0n ? ((market.settlementRawCollateral - collateral) * completeSets + market.shareTokenSupplyAttoShares - 1n) / market.shareTokenSupplyAttoShares : 0n
 	let payout = market.shareTokenSupplyAttoShares === 0n ? completeSets : (completeSets * collateral) / market.shareTokenSupplyAttoShares
 	if (currentPayoutAttoEth !== undefined) payout = currentPayoutAttoEth > feeLoss ? currentPayoutAttoEth - feeLoss : 0n
 	return payout === 0n || payout < minimumAttoEth ? copy.holdingFeesBoundsReason : undefined
@@ -64,7 +64,7 @@ export function sellHoldingFeeBlocker(market: LiveMarket, completeSets: bigint, 
 export function liquidityHoldingFeeBlocker(market: LiveMarket, amount: bigint, maximumYes: bigint, maximumNo: bigint, deadline: bigint, deposits: Readonly<{ completeSetShares: bigint; yesUsed: bigint; noUsed: bigint }>) {
 	const collateral = projectedCollateral(market, deadline)
 	if (collateral === undefined) return copy.holdingFeesUnavailableReason
-	if (collateral >= market.settlementCollateralAttoEth || market.shareTokenSupplyAttoShares === 0n) return undefined
+	if (collateral >= market.settlementRawCollateral || market.shareTokenSupplyAttoShares === 0n) return undefined
 	if (collateral === 0n || deposits.completeSetShares === 0n) return copy.holdingFeesBoundsReason
 	const completeSets = (amount * market.shareTokenSupplyAttoShares) / collateral
 	if (completeSets <= deposits.completeSetShares) return undefined

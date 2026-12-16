@@ -3,7 +3,7 @@ pragma solidity 0.8.39;
 
 import { HoldingFeeCheckpoint } from '../../statoblast/interfaces/ICapitalAccounting.sol';
 
-import { SecurityPoolCapitalLedger } from '../../statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol';
+import { SecurityPoolUnderwriterLedger } from '../../statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol';
 import { SecurityPoolCapitalState } from '../../statoblast/securityPool/capital/SecurityPoolCapitalState.sol';
 import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 import { ICapitalFeeStreams } from '../../statoblast/interfaces/ICapitalAccounting.sol';
@@ -12,7 +12,7 @@ import { WETH9 } from '../../statoblast/WETH9.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
 import { Zoltar } from '../../Zoltar.sol';
 
-contract CapitalLedgerZoltarMock {
+contract UnderwriterLedgerZoltarMock {
 	ReputationToken public immutable token;
 	uint256 public forkTime;
 	constructor() {
@@ -37,21 +37,21 @@ contract CapitalLedgerZoltarMock {
 }
 
 /// @dev Clones the shared capital module implementations the way a security pool does.
-contract CapitalLedgerTestComponents {
+contract UnderwriterLedgerTestComponents {
 	address public immutable capitalImplementation;
-	address public immutable lifecycleDelegate;
+	address public immutable underwriterOperations;
 	address public immutable commitmentIndexImplementation;
 	address public immutable feeStreamsImplementation;
 	constructor(address capital, address lifecycle, address commitments, address fees) {
 		capitalImplementation = capital;
-		lifecycleDelegate = lifecycle;
+		underwriterOperations = lifecycle;
 		commitmentIndexImplementation = commitments;
 		feeStreamsImplementation = fees;
 	}
 	/// @dev `pool` initializes the ledger atomically and also stands in for settlement; `forkAuthority` supplies the fork coordinator.
-	function createCapital(address pool, Zoltar zoltar, uint248 universeId, uint256 multiplier, uint256 minimumCommitment, address forkAuthority) external returns (SecurityPoolCapitalLedger) {
+	function createCapital(address pool, Zoltar zoltar, uint248 universeId, uint256 multiplier, uint256 minimumCommitment, address forkAuthority) external returns (SecurityPoolUnderwriterLedger) {
 		address rep = address(zoltar.getRepToken(universeId));
-		return SecurityPoolCapitalLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(universeId, rep, pool, zoltar, multiplier, minimumCommitment, lifecycleDelegate, pool, forkAuthority)));
+		return SecurityPoolUnderwriterLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(universeId, rep, pool, zoltar, multiplier, minimumCommitment, underwriterOperations, pool, forkAuthority)));
 	}
 	function createIndex(address authority) external returns (SecurityPoolCommitmentIndex) {
 		return SecurityPoolCommitmentIndex(SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(authority)));
@@ -62,20 +62,20 @@ contract CapitalLedgerTestComponents {
 	}
 }
 
-contract CapitalLedgerHarness {
+contract UnderwriterLedgerHarness {
 	WETH9 public collateralToken;
 	uint256 public targetPriceErrorForDispute;
 	uint256 public acceptedEpoch;
-	SecurityPoolCapitalLedger public immutable ledger;
-	CapitalLedgerZoltarMock public immutable zoltar;
+	SecurityPoolUnderwriterLedger public immutable ledger;
+	UnderwriterLedgerZoltarMock public immutable zoltar;
 	ReputationToken public immutable token;
 	/// @dev Resolution and timed fees a real settlement would hold, owed to the ledger.
 	uint256 internal owedCapitalFees;
 	uint256 public frozenBackingAttoRep;
-	uint256 public frozenCommitmentAttoEth;
-	constructor(CapitalLedgerTestComponents components) {
+	uint256 public frozenCommitmentRawCollateral;
+	constructor(UnderwriterLedgerTestComponents components) {
 		collateralToken = new WETH9();
-		zoltar = new CapitalLedgerZoltarMock();
+		zoltar = new UnderwriterLedgerZoltarMock();
 		token = zoltar.token();
 		ledger = components.createCapital(address(this), Zoltar(address(zoltar)), 1, 10_500, 1e15, _coordinator());
 		ledger.initialize(components.createIndex(address(ledger)), components.createStreams(address(ledger)));
@@ -91,7 +91,7 @@ contract CapitalLedgerHarness {
 	function withdrawCapitalFees(uint248) external {
 		uint256 amount = owedCapitalFees;
 		if (amount == 0) return;
-		require(msg.sender == address(ledger), 'Only universe capital ledger');
+		require(msg.sender == address(ledger), 'Only universe underwriter ledger');
 		owedCapitalFees = 0;
 		require(collateralToken.transfer(msg.sender, amount), 'Capital fee transfer failed');
 	}
@@ -127,9 +127,9 @@ contract CapitalLedgerHarness {
 		ledger.acceptPrice(price, until, acceptedEpoch, targetPriceErrorForDispute);
 		require(ledger.liquidationPrice() != 0, 'Liquidation price rounds to zero');
 	}
-	function setDemand(uint256 demand) external {
+	function reserveDemand(uint256 demand) external {
 		ledger.checkpoint();
-		ledger.setDemand(demand);
+		ledger.reserveDemand(demand);
 	}
 	function fundFees() external payable {
 		collateralToken.deposit{ value: msg.value }();
@@ -144,7 +144,7 @@ contract CapitalLedgerHarness {
 	/// @dev Plays the fork coordinator, which keeps the frozen backing and migrates it once.
 	function setFork(uint256 timestamp) external {
 		zoltar.setFork(timestamp);
-		(frozenBackingAttoRep, frozenCommitmentAttoEth) = ledger.freeze();
+		(frozenBackingAttoRep, frozenCommitmentRawCollateral) = ledger.freeze();
 	}
 	function beginImport() external {
 		ledger.beginForkImport();
@@ -157,7 +157,7 @@ contract CapitalLedgerHarness {
 	function releaseForkBacking() external {
 		ledger.releaseForkBacking(frozenBackingAttoRep);
 	}
-	function importChoice(address owner, SecurityPoolCapitalLedger.ChoicePosition calldata position, uint256 target) external {
+	function importChoice(address owner, SecurityPoolUnderwriterLedger.ChoicePosition calldata position, uint256 target) external {
 		ledger.importChoice(owner, position, target);
 	}
 	function finishImport(uint256 demand) external {

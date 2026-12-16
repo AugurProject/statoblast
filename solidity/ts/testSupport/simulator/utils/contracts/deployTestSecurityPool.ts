@@ -10,12 +10,12 @@ import { getInfraContractAddresses, getQuestionLedgerAddresses } from './deployS
 export function getTestSecurityPoolModules() {
 	const infrastructure = getInfraContractAddresses()
 	return {
-		capital: infrastructure.securityPoolCapitalLedgerImplementation,
-		capitalLifecycle: infrastructure.securityPoolCapitalLifecycleDelegate,
+		capital: infrastructure.securityPoolUnderwriterLedgerImplementation,
+		capitalLifecycle: infrastructure.securityPoolUnderwriterOperations,
 		commitments: infrastructure.securityPoolCommitmentIndexImplementation,
 		fees: infrastructure.securityPoolCapitalFeeStreamsImplementation,
-		collateralLedger: infrastructure.securityPoolCollateralLedgerImplementation,
-		settlement: infrastructure.securityPoolSettlementImplementation,
+		claimLedger: infrastructure.securityPoolClaimLedgerImplementation,
+		settlement: infrastructure.securityPoolCollateralCustodyImplementation,
 		reporters: infrastructure.securityPoolReporterLedgerImplementation,
 		forks: infrastructure.securityPoolForkCoordinatorImplementation,
 		repairAuction: infrastructure.securityPoolRepairAuctionImplementation,
@@ -33,7 +33,7 @@ export async function deployTestSecurityPool(client: WriteClient, universeId: bi
 		origin: { collateralToken: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2', minimumReportCollateral: 10n ** 16n, universeId, securityMultiplierBps, reportPriorityFeeAttoEthPerGas },
 
 		questionAdmissionPolicy,
-		economics: { annualFeeBps: 1_000n, minimumPurchaseFeeAttoEth: 10n ** 15n, minimumCommitmentAttoEth: 10n ** 16n, minimumOutcomeRate: 10n ** 15n, purchaseFeePeriod: 86_400n, resolutionFeePeriod: 7n * 86_400n },
+		economics: { annualFeeBps: 1_000n, minimumPurchaseFeeRawCollateral: 10n ** 15n, minimumCommitmentRawCollateral: 10n ** 16n, minimumOutcomeRate: 10n ** 15n, purchaseFeePeriod: 86_400n, resolutionFeePeriod: 7n * 86_400n },
 	})
 	const receipt = await client.waitForTransactionReceipt({ hash: await client.sendTransaction({ ...request, gas: 16_777_216n }) })
 	if (receipt.status !== 'success') throw new Error('Test security pool deployment failed')

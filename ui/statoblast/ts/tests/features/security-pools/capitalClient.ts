@@ -12,18 +12,18 @@ import { capitalSnapshot, owner, securityPool, capital, token, index } from './c
 export const modules = {
 	fees: getAddress('0x0000000000000000000000000000000000000061'),
 	engine: getAddress('0x0000000000000000000000000000000000000062'),
-	collateralLedger: getAddress('0x0000000000000000000000000000000000000063'),
+	claimLedger: getAddress('0x0000000000000000000000000000000000000063'),
 	reporters: getAddress('0x0000000000000000000000000000000000000064'),
 	fork: getAddress('0x0000000000000000000000000000000000000066'),
 }
 const infrastructures = new WeakMap<NetworkProfile, ReturnType<typeof getInfraContractAddresses>>()
 /** The runtime of a repair auction clone that the fixture's fork coordinator created for `terms`. */
 /** The pool's minimum commitment defaults to the fixture snapshot's. */
-export function auctionCloneCode(terms: { universeId: bigint; closesAt: bigint; inventoryAttoRep: bigint; shortfallAttoEth: bigint; minimumCommitmentAttoEth?: bigint }) {
+export function auctionCloneCode(terms: { universeId: bigint; closesAt: bigint; inventoryAttoRep: bigint; shortfallRawCollateral: bigint; minimumCommitmentRawCollateral?: bigint }) {
 	const defaults = capitalSnapshot()
 	return boundCloneRuntimeCode(
 		fixtureInfrastructure().securityPoolRepairAuctionImplementation,
-		repairAuctionCloneBindings({ forkAuthority: modules.fork, securityPool, capitalLedger: capital, collateralToken: defaults.collateralToken, minimumCommitmentAttoEth: defaults.economics.minimumCommitmentAttoEth, securityMultiplierBps: defaults.securityMultiplierBps, ...terms }),
+		repairAuctionCloneBindings({ forkAuthority: modules.fork, securityPool, underwriterLedger: capital, collateralToken: defaults.collateralToken, minimumCommitmentRawCollateral: defaults.economics.minimumCommitmentRawCollateral, securityMultiplierBps: defaults.securityMultiplierBps, ...terms }),
 	)
 }
 /** Deriving deployment addresses hashes large init codes, so the fixture derives them once per network profile. */
@@ -49,18 +49,18 @@ export function capitalClient(initial = capitalSnapshot()) {
 	const failingMulticallAddresses = new Set<Address>()
 	// Explicit code overrides; every pool module otherwise gets the canonical clone runtime for the current snapshot.
 	const codes = new Map<Address, Hex>([[token, `0x${horizonArtifact.evm.deployedBytecode.object}`]])
-	const capitalCode = (universeId: bigint, economics: { minimumCommitmentAttoEth?: bigint } = {}) => {
+	const capitalCode = (universeId: bigint, economics: { minimumCommitmentRawCollateral?: bigint } = {}) => {
 		const infra = fixtureInfrastructure()
 		return boundCloneRuntimeCode(
-			infra.securityPoolCapitalLedgerImplementation,
+			infra.securityPoolUnderwriterLedgerImplementation,
 			capitalCloneBindings({
 				universeId,
 				repToken: token,
 				securityPool,
 				zoltar: infra.zoltar,
 				securityMultiplierBps: snapshot.securityMultiplierBps,
-				minimumCommitmentAttoEth: economics.minimumCommitmentAttoEth ?? snapshot.economics.minimumCommitmentAttoEth,
-				lifecycleDelegate: infra.securityPoolCapitalLifecycleDelegate,
+				minimumCommitmentRawCollateral: economics.minimumCommitmentRawCollateral ?? snapshot.economics.minimumCommitmentRawCollateral,
+				underwriterOperations: infra.securityPoolUnderwriterOperations,
 				settlementAuthority: modules.engine,
 				forkAuthority: modules.fork,
 			}),
@@ -78,11 +78,11 @@ export function capitalClient(initial = capitalSnapshot()) {
 			case index:
 				return boundCloneRuntimeCode(infra.securityPoolCommitmentIndexImplementation, addressCloneBindings(capital))
 			case modules.fees:
-				return boundCloneRuntimeCode(infra.securityPoolCapitalFeeStreamsImplementation, feeStreamsCloneBindings({ capitalLedger: capital, purchaseFeePeriod: snapshot.economics.purchaseFeePeriod, resolutionFeePeriod: snapshot.economics.resolutionFeePeriod }))
+				return boundCloneRuntimeCode(infra.securityPoolCapitalFeeStreamsImplementation, feeStreamsCloneBindings({ underwriterLedger: capital, purchaseFeePeriod: snapshot.economics.purchaseFeePeriod, resolutionFeePeriod: snapshot.economics.resolutionFeePeriod }))
 			case modules.engine:
-				return boundCloneRuntimeCode(infra.securityPoolSettlementImplementation, words('address, address', [securityPool, snapshot.collateralToken]))
-			case modules.collateralLedger:
-				return boundCloneRuntimeCode(infra.securityPoolCollateralLedgerImplementation, words('address, uint256', [modules.engine, snapshot.economics.minimumOutcomeRate]))
+				return boundCloneRuntimeCode(infra.securityPoolCollateralCustodyImplementation, words('address, address', [securityPool, snapshot.collateralToken]))
+			case modules.claimLedger:
+				return boundCloneRuntimeCode(infra.securityPoolClaimLedgerImplementation, words('address, uint256', [modules.engine, snapshot.economics.minimumOutcomeRate]))
 			case modules.reporters:
 				return boundCloneRuntimeCode(infra.securityPoolReporterLedgerImplementation, words('address, address', [securityPool, infra.zoltar]))
 			case modules.fork:
@@ -116,12 +116,12 @@ export function capitalClient(initial = capitalSnapshot()) {
 				return typeof scoped === 'function' ? Reflect.apply(scoped, undefined, [request.args]) : scoped
 			}
 			// Deriving deployment addresses hashes large init codes; unrelated reads need no derivation.
-			const infrastructure = ['zoltar', 'factory', 'repairAuctionImplementation', 'lifecycleDelegate'].includes(request.functionName) ? fixtureInfrastructure() : undefined
+			const infrastructure = ['zoltar', 'factory', 'repairAuctionImplementation', 'underwriterOperations'].includes(request.functionName) ? fixtureInfrastructure() : undefined
 			const values: Record<string, unknown> = {
 				collateralToken: snapshot.collateralToken,
 				originUniverseId: snapshot.originUniverseId,
 				universeId: snapshot.universeId,
-				capitalLedger: capital,
+				underwriterLedger: capital,
 				zoltar: infrastructure?.zoltar,
 				factory: infrastructure?.securityPoolFactory,
 				isSecurityPool: true,
@@ -129,8 +129,8 @@ export function capitalClient(initial = capitalSnapshot()) {
 				commitmentIndex: index,
 				repToken: token,
 				getRepToken: token,
-				collateralLedger: modules.collateralLedger,
-				lifecycleDelegate: infrastructure?.securityPoolCapitalLifecycleDelegate,
+				claimLedger: modules.claimLedger,
+				underwriterOperations: infrastructure?.securityPoolUnderwriterOperations,
 				repairAuctionImplementation: infrastructure?.securityPoolRepairAuctionImplementation,
 				forkAuthority: modules.fork,
 				minimumOutcomeExchangeRate: snapshot.economics.minimumOutcomeRate,
@@ -140,22 +140,22 @@ export function capitalClient(initial = capitalSnapshot()) {
 				liquidationPrice: snapshot.liquidationPrice,
 				ownerConservativePrice: snapshot.ownerConservativePrice,
 				priceFeed: snapshot.priceFeed,
-				acceptedExposureLimitAttoEth: snapshot.oracleExposureLimitAttoEth,
+				acceptedExposureLimitRawCollateral: snapshot.oracleExposureLimitRawCollateral,
 				securityMultiplierBps: snapshot.securityMultiplierBps,
 				statoblastSecurityMultiplierBps: snapshot.securityMultiplierBps,
 				priceValidUntil: snapshot.priceValidUntil,
 				isPriceValid: snapshot.priceValid,
-				demandAttoEth: snapshot.demandAttoEth,
-				availableMintCapacity: snapshot.availableMintCapacityAttoEth,
+				demandRawCollateral: snapshot.demandRawCollateral,
+				availableMintCapacity: snapshot.availableMintCapacityRawCollateral,
 				totalFreeAttoRep: snapshot.totalFreeAttoRep,
 				frozen: snapshot.frozen,
 				importing: snapshot.importing,
-				exported: snapshot.exported,
+				forkChoiceExported: snapshot.forkChoiceExported,
 				ownerAccount: snapshot.ownerAccount,
 				lens: capital,
-				ownerCollateral: [snapshot.ownerPrincipalAttoRep, snapshot.ownerCommitmentAttoEth, snapshot.withdrawableAttoRep],
+				ownerCollateral: [snapshot.ownerPrincipalAttoRep, snapshot.ownerCommitmentRawCollateral, snapshot.withdrawableAttoRep],
 				unclaimedRepairAuctionBids: snapshot.unclaimedRepairAuctionBids,
-				totals: [snapshot.totalPledgedAttoRep, snapshot.totalCommitmentAttoEth, snapshot.healthyCommitmentAttoEth],
+				totals: [snapshot.totalPledgedAttoRep, snapshot.totalCommitmentRawCollateral, snapshot.healthyCommitmentRawCollateral],
 				currentBatch: snapshot.currentBatch,
 				nextBatch: snapshot.nextBatch,
 				getForkTime: snapshot.forkTime,
@@ -185,31 +185,31 @@ export function capitalClient(initial = capitalSnapshot()) {
 				let account = values['ownerAccount']
 				if (scopedOverrides.has(ownerKey)) account = typeof scopedOwner === 'function' ? Reflect.apply(scopedOwner, undefined, [[request.args?.[1]]]) : scopedOwner
 				const position = snapshot.positions.find(position => position.id === snapshot.ownerAccount.positionId)
-				const preview = position?.retirementPreview
-				const statuses = ['not-retiring', 'imports-open', 'demand-exceeds-healthy', 'earlier-requests', 'insufficient-spare', 'ready']
+				const preview = position?.reductionPreview
+				const statuses = ['no-request', 'imports-open', 'demand-exceeds-healthy', 'earlier-requests', 'insufficient-spare', 'ready']
 				return capitalOwnerStateFixture({
 					...values,
 					ownerAccount: account,
-					accountOf: position === undefined ? undefined : [position.owner, position.batch, position.rep, position.commitment, position.maxHealthyPrice, position.releasedRep, position.feesAttoEth, position.remainingCommitment],
+					accountOf: position === undefined ? undefined : [position.owner, position.batch, position.rep, position.commitment, position.maxHealthyPrice, position.releasedRep, position.feesRawCollateral, position.reductionTargetCommitment],
 					liquidationStarted: position?.liquidationStarted ?? 0n,
 					liquidationElapsed: position?.liquidationElapsed ?? 0n,
-					liquidationPenaltyPaid: position?.liquidationPenaltyPaid ?? 0n,
-					previewRetirement: preview === undefined ? [0n, snapshot.currentBatch, 0n, 0n, 0n, 0n, 0n] : [BigInt(statuses.indexOf(preview.status)), preview.effectiveCurrentBatch, preview.healthyCommitment, preview.spareCommitment, preview.queuedAheadCommitment, preview.commitmentReduction, preview.releasedRep],
+					takeoverRewardPaid: position?.takeoverRewardPaid ?? 0n,
+					previewReduction: preview === undefined ? [0n, snapshot.currentBatch, 0n, 0n, 0n, 0n, 0n] : [BigInt(statuses.indexOf(preview.status)), preview.effectiveCurrentBatch, preview.healthyCommitment, preview.spareCommitment, preview.queuedAheadCommitment, preview.commitmentReduction, preview.releasedRep],
 				})
 			}
 			if (request.functionName === 'securityPool') {
-				if (request.address === modules.collateralLedger) return modules.engine
+				if (request.address === modules.claimLedger) return modules.engine
 				return securityPool
 			}
-			if (request.functionName === 'accountOf' || request.functionName === 'liquidationStarted' || request.functionName === 'liquidationPenaltyPaid' || request.functionName === 'liquidationElapsed') {
+			if (request.functionName === 'accountOf' || request.functionName === 'liquidationStarted' || request.functionName === 'takeoverRewardPaid' || request.functionName === 'liquidationElapsed') {
 				const position = snapshot.positions.find(position => position.id === request.args?.[0])
 				if (position === undefined) throw new Error('Unknown position')
-				if (request.functionName === 'accountOf') return [position.owner, position.batch, position.rep, position.commitment, position.maxHealthyPrice, position.releasedRep, position.feesAttoEth, position.remainingCommitment]
-				return request.functionName === 'liquidationPenaltyPaid' ? (position.liquidationPenaltyPaid ?? 0n) : position.liquidationStarted
+				if (request.functionName === 'accountOf') return [position.owner, position.batch, position.rep, position.commitment, position.maxHealthyPrice, position.releasedRep, position.feesRawCollateral, position.reductionTargetCommitment]
+				return request.functionName === 'takeoverRewardPaid' ? (position.takeoverRewardPaid ?? 0n) : position.liquidationStarted
 			}
-			if (request.functionName === 'previewRetirement') {
-				const preview = snapshot.positions.find(position => position.id === request.args?.[0])?.retirementPreview
-				const statuses = ['not-retiring', 'imports-open', 'demand-exceeds-healthy', 'earlier-requests', 'insufficient-spare', 'ready']
+			if (request.functionName === 'previewReduction') {
+				const preview = snapshot.positions.find(position => position.id === request.args?.[0])?.reductionPreview
+				const statuses = ['no-request', 'imports-open', 'demand-exceeds-healthy', 'earlier-requests', 'insufficient-spare', 'ready']
 				return preview === undefined ? [0n, snapshot.currentBatch, 0n, 0n, 0n, 0n, 0n] : [BigInt(statuses.indexOf(preview.status)), preview.effectiveCurrentBatch, preview.healthyCommitment, preview.spareCommitment, preview.queuedAheadCommitment, preview.commitmentReduction, preview.releasedRep]
 			}
 			if (request.functionName === 'getQuestions') {
@@ -238,7 +238,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 		failMulticallAt: (address: Address) => {
 			failingMulticallAddresses.add(getAddress(address))
 		},
-		/** The canonical capital ledger clone runtime of this pool in `universeId`, bound to the pool's minimum commitment. */
+		/** The canonical underwriter ledger clone runtime of this pool in `universeId`, bound to the pool's minimum commitment. */
 		capitalCode,
 		setSnapshot: (next: typeof snapshot) => {
 			snapshot = next

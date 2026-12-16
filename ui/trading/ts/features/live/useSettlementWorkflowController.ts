@@ -45,7 +45,7 @@ export function useSettlementWorkflowController({
 	let previewApproval: SettlementApproval | undefined
 	if (inputBlocker === undefined) {
 		if (operation === 'redeem-complete-set' && parsedAmount !== undefined && market.shareTokenSupplyAttoShares > 0n) {
-			const expectedAttoEth = (parsedAmount * market.settlementCollateralAttoEth) / market.shareTokenSupplyAttoShares
+			const expectedAttoEth = (parsedAmount * market.settlementRawCollateral) / market.shareTokenSupplyAttoShares
 			if (expectedAttoEth > 0n) previewApproval = { operation, market, amount: parsedAmount, expectedAttoEth, minimumAttoEth: minimumAfterSlippage(expectedAttoEth, settings.slippageBps), slippageBps: settings.slippageBps, deadline: { validityMinutes: settings.validityMinutes } }
 		} else if (operation === 'migrate-shares') previewApproval = { operation, market, sourceOutcome, targetOutcomeIndexes }
 		else if (operation === 'redeem-winning-shares') previewApproval = { operation, market }

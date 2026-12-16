@@ -117,7 +117,7 @@ export function LiveQuestionLedgerDetails({
 										)}
 									</MetricField>
 									{market.questionOutcome === 3 ? undefined : <MetricField label={liveCopy.outcome}>{questionOutcomeLabel(market.questionOutcome)}</MetricField>}
-									<MetricField label={liveCopy.mintingCapacity}>{formatEthAmountPair(market.settlementCollateralAttoEth, market.mintingCapacityCeilingAttoEth, collateralAsset(market))}</MetricField>
+									<MetricField label={liveCopy.mintingCapacity}>{formatEthAmountPair(market.settlementRawCollateral, market.mintingCapacityCeilingRawCollateral, collateralAsset(market))}</MetricField>
 								</DataGrid>
 							</div>
 							{market.pair === undefined ? (
@@ -138,7 +138,7 @@ export function LiveQuestionLedgerDetails({
 								<DataGrid dense>
 									<MetricField label={liveCopy.securityMultiplier}>{formatMultiplier(market.statoblastSecurityMultiplierBps, 4)}</MetricField>
 									<MetricField label={liveCopy.initialReportPriorityFee}>{formatInitialReportPriorityFee(market.initialReportPriorityFeeAttoEthPerGas)}</MetricField>
-									<MetricField label={market.healthyUnderwritingLimitAttoEth > 0n ? liveCopy.commitmentAtAcceptedPrice : liveCopy.commitmentLimits}>{formatEthAmountPair(market.totalUnderwritingLimitAttoEth, market.healthyUnderwritingLimitAttoEth, collateralAsset(market))}</MetricField>
+									<MetricField label={market.healthyUnderwritingLimitRawCollateral > 0n ? liveCopy.commitmentAtAcceptedPrice : liveCopy.commitmentLimits}>{formatEthAmountPair(market.totalUnderwritingLimitRawCollateral, market.healthyUnderwritingLimitRawCollateral, collateralAsset(market))}</MetricField>
 								</DataGrid>
 							</ReadOnlyDetailAccordion>
 							<BackingDetails market={market} />

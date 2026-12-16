@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { attoPrecision, computeOrdinaryWinningWithdrawal, escalationPayoutExample, escalationRules, escalationTimeLengthSeconds, formatRep } from './contract-reference-rules.mts'
+import { attoPrecision, computeOrdinaryWinningWithdrawal, escalationPayoutExample, escalationRules, escalationDurationSeconds, formatRep } from './contract-reference-rules.mts'
 import { htmlToDocumentationText } from './docs-html-text.mts'
 
 // Exact numbers live on the generated contract pages; explanation pages keep the rule and link there.
@@ -50,8 +50,8 @@ async function assertEscalationRulesMatchContracts(): Promise<void> {
 	// Durations and the payout split are defined once in Constants.sol (#1479); the escalation sources must reference them.
 	const constants = await readFile('solidity/contracts/Constants.sol', 'utf8')
 	assert.equal(solidityConstant(escalationGameTypes, 'EXCESS_REWARD_WINDOW_DIVISOR', 'EscalationGameTypes.sol'), escalationRules.excessRewardWindowDivisor)
-	assert.equal(solidityConstant(constants, 'ESCALATION_TIME_LENGTH', 'Constants.sol'), escalationTimeLengthSeconds)
-	assert.match(escalationGameTypes, /\bESCALATION_TIME_LENGTH = Constants\.ESCALATION_TIME_LENGTH;/, 'EscalationGameTypes.sol must take ESCALATION_TIME_LENGTH from Constants.sol')
+	assert.equal(solidityConstant(constants, 'ESCALATION_DURATION', 'Constants.sol'), escalationDurationSeconds)
+	assert.match(escalationGameTypes, /\bESCALATION_DURATION = Constants\.ESCALATION_DURATION;/, 'EscalationGameTypes.sol must take ESCALATION_DURATION from Constants.sol')
 	assert.equal(solidityConstant(constants, 'FORK_RESPONSE_DELAY', 'Constants.sol'), escalationRules.activationDays * 86_400n)
 	assert.match(escalationGame, /\bACTIVATION_DELAY = Constants\.FORK_RESPONSE_DELAY;/, 'EscalationGame.sol must take ACTIVATION_DELAY from Constants.FORK_RESPONSE_DELAY')
 	const payoutConstant = (name: string) => solidityConstant(constants, name, 'Constants.sol')

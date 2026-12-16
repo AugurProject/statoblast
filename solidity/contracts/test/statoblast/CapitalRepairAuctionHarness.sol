@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { CapitalLedgerHarness, CapitalLedgerTestComponents } from './CapitalLedgerHarness.sol';
-import { SecurityPoolCapitalLedger } from '../../statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol';
+import { UnderwriterLedgerHarness, UnderwriterLedgerTestComponents } from './UnderwriterLedgerHarness.sol';
+import { SecurityPoolUnderwriterLedger } from '../../statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol';
 import { ISecurityPoolRepairAuctionCapital } from '../../statoblast/interfaces/ISecurityPoolRepairAuctionCapital.sol';
 import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 import { SecurityPoolRepairAuction } from '../../statoblast/securityPool/repair/SecurityPoolRepairAuction.sol';
@@ -11,10 +11,10 @@ import { SecurityPoolUtils } from '../../statoblast/securityPool/SecurityPoolUti
 /// @dev Controlled adapter isolates the capital boundary. The actual auction's
 /// tree and fills have separate engine tests.
 contract CapitalRepairAuctionAdapterMock is ISecurityPoolRepairAuctionCapital {
-	SecurityPoolCapitalLedger public immutable capital;
+	SecurityPoolUnderwriterLedger public immutable capital;
 	mapping(uint256 => BidPosition) private bids;
 
-	constructor(SecurityPoolCapitalLedger ledger) {
+	constructor(SecurityPoolUnderwriterLedger ledger) {
 		capital = ledger;
 	}
 	function setBid(uint256 id, address bidder, uint256 lots) external {
@@ -32,9 +32,9 @@ contract CapitalRepairAuctionAdapterMock is ISecurityPoolRepairAuctionCapital {
 	}
 }
 
-contract CapitalRepairAuctionHarness is CapitalLedgerHarness {
+contract CapitalRepairAuctionHarness is UnderwriterLedgerHarness {
 	address public repairAuction;
-	constructor(CapitalLedgerTestComponents components) CapitalLedgerHarness(components) {}
+	constructor(UnderwriterLedgerTestComponents components) UnderwriterLedgerHarness(components) {}
 	function _coordinator() internal view override returns (address) {
 		return address(this);
 	}
@@ -46,39 +46,39 @@ contract CapitalRepairAuctionHarness is CapitalLedgerHarness {
 		repairAuction = adapter;
 	}
 	function installRepairAuction(address adapter, uint256 lots, uint256 repPerLot, uint256 commitmentPerLot) external {
-		ledger.installRepairAuctionCohort(adapter, lots, repPerLot, commitmentPerLot);
+		ledger.installUnclaimedAuctionPosition(adapter, lots, repPerLot, commitmentPerLot);
 	}
 	function creditFees() external payable {
 		collateralToken.deposit{ value: msg.value }();
 		owedCapitalFees += msg.value;
-		ledger.applySettlement(msg.value, ledger.demandAttoEth());
+		ledger.applySettlement(msg.value, ledger.demandRawCollateral());
 	}
 }
 
 /// @dev Controlled fresh quote isolates lot selection from report funding economics.
-contract RepairAuctionLotSizingHarness is CapitalLedgerHarness {
-	uint256 public minimumCommitmentAttoEth = 1;
+contract RepairAuctionLotSizingHarness is UnderwriterLedgerHarness {
+	uint256 public minimumCommitmentRawCollateral = 1;
 	uint256 public conservativePrice = 1e18;
 	uint256 public lastSettlementTimestamp;
 	uint256 public priceValidUntil;
-	uint256 public constant acceptedExposureLimitAttoEth = type(uint256).max;
+	uint256 public constant acceptedExposureLimitRawCollateral = type(uint256).max;
 	uint256 public constant acceptedRepExposureLimitAttoRep = type(uint256).max;
-	constructor(CapitalLedgerTestComponents components) CapitalLedgerHarness(components) {
+	constructor(UnderwriterLedgerTestComponents components) UnderwriterLedgerHarness(components) {
 		lastSettlementTimestamp = block.timestamp;
 		priceValidUntil = block.timestamp + 7 days;
 	}
-	function capitalLedger(uint248) external view returns (SecurityPoolCapitalLedger) {
+	function underwriterLedger(uint248) external view returns (SecurityPoolUnderwriterLedger) {
 		return ledger;
 	}
 	function oracleExposure(uint248) external pure returns (uint256) {
 		return 0;
 	}
 	function setMinimum(uint256 minimum) external {
-		minimumCommitmentAttoEth = minimum;
+		minimumCommitmentRawCollateral = minimum;
 	}
 	/// @notice Clones `implementation` for universe one as the fork coordinator would, with this harness as pool and authority.
 	function createAuction(address implementation, uint256 closesAt, uint256 inventory, uint256 shortfall) external returns (SecurityPoolRepairAuction auction) {
-		auction = SecurityPoolRepairAuction(SecurityPoolBoundClones.create(implementation, abi.encode(address(this), address(this), uint248(1), closesAt, inventory, shortfall, ledger, collateralToken, minimumCommitmentAttoEth, ledger.securityMultiplierBps(), SecurityPoolUtils.repairRepGrid(ledger.securityMultiplierBps()))));
+		auction = SecurityPoolRepairAuction(SecurityPoolBoundClones.create(implementation, abi.encode(address(this), address(this), uint248(1), closesAt, inventory, shortfall, ledger, collateralToken, minimumCommitmentRawCollateral, ledger.securityMultiplierBps(), SecurityPoolUtils.repairRepGrid(ledger.securityMultiplierBps()))));
 		auction.initialize();
 	}
 }

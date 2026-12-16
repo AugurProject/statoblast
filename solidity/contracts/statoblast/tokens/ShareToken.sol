@@ -12,7 +12,7 @@ import { IQuestionForker } from '../interfaces/IQuestionForker.sol';
 import { IShareToken } from '../interfaces/IShareToken.sol';
 import { BinaryOutcomes } from '../libraries/BinaryOutcomes.sol';
 import { ERC1155 } from './ERC1155.sol';
-import { SecurityPoolSettlement } from '../securityPool/settlement/SecurityPoolSettlement.sol';
+import { SecurityPoolCollateralCustody } from '../securityPool/settlement/SecurityPoolCollateralCustody.sol';
 import { ISecurityPool } from '../interfaces/ISecurityPool.sol';
 
 /**
@@ -165,7 +165,7 @@ contract ShareToken is ERC1155, IShareToken {
 				// Activating a branch together with materializing its question can exceed the
 				// per-transaction gas cap, so migration only materializes into an active branch.
 				// The branch steps are separate permissionless coordinator transactions.
-				require(sourcePool.securityPool().forkController().isReady(targetUniverseId), 'Fork branch not active: run prepareBranch, startBranch and finalizeBranch first');
+				require(sourcePool.securityPool().forkController().isReady(targetUniverseId), 'Fork branch not active: run prepareBranch, startBranch and activateBranch first');
 				forker.materialize(sourcePool, targetUniverseId, false);
 				targetPool = canonicalQuestionLedgerByUniverse[targetUniverseId];
 			}
@@ -213,8 +213,8 @@ contract ShareToken is ERC1155, IShareToken {
 		IQuestionLedger source = canonicalQuestionLedgerByUniverse[sourceUniverse];
 		if (address(source) == address(0) || zoltar.getForkTime(sourceUniverse) == 0) return securityPool;
 		securityPool = source.securityPool();
-		SecurityPoolSettlement settlement = securityPool.settlement();
-		if (!settlement.collateralLedger().hasLiveForkRecoveryRight(settlement.collateralStateIds(sourceUniverse), source.questionId(), securityPool.forkController().forkSecurityPoolTime(sourceUniverse))) securityPool = ISecurityPool(address(0));
+		SecurityPoolCollateralCustody settlement = securityPool.settlement();
+		if (!settlement.claimLedger().hasLiveForkRecoveryRight(settlement.collateralStateIds(sourceUniverse), source.questionId(), securityPool.forkController().forkSecurityPoolTime(sourceUniverse))) securityPool = ISecurityPool(address(0));
 	}
 
 	/// @notice Transfer only the caller's recovery rights; all source and child share balances stay intact.

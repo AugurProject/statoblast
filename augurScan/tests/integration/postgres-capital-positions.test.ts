@@ -7,7 +7,7 @@ import { storeLogProjections } from '../../src/database-projections.ts'
 import { ScannerDatabase } from '../../src/database.ts'
 import { getAddress, type Hex } from '../../src/ethereum.ts'
 import { auctionCollateral } from '../../src/repositories/auction-collateral.ts'
-import { capitalLedgerRows, capitalOwnerEventRows, capitalPositionHistoryRows, capitalPositionRows, liquidationRows } from '../../src/repositories/capital.ts'
+import { underwriterLedgerRows, capitalOwnerEventRows, capitalPositionHistoryRows, capitalPositionRows, liquidationRows } from '../../src/repositories/capital.ts'
 import { richListRows } from '../../src/repositories/security-pool.ts'
 import { initializeSchema } from '../../src/schema.ts'
 import type { StoredLog } from '../../src/types.ts'
@@ -84,8 +84,8 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 			await connection.unsafe(`CREATE TEMP TABLE ${table} (LIKE public.${table} INCLUDING DEFAULTS INCLUDING INDEXES)`)
 		for (const number of [1, 2, 3]) await connection`INSERT INTO blocks (chain_id, number, hash, parent_hash, canonical, timestamp) VALUES (${chainId}, ${number}, ${blockHash(number)}, ${zeroHash}, true, ${new Date(Date.UTC(2026, 0, number))})`
 		for (const [contract, kind] of [
-			[ledger, 'securityPoolCapitalLedger'],
-			[otherLedger, 'securityPoolCapitalLedger'],
+			[ledger, 'securityPoolUnderwriterLedger'],
+			[otherLedger, 'securityPoolUnderwriterLedger'],
 			[feed, 'sharedPoolPriceFeed'],
 		] as const)
 			await connection`INSERT INTO contracts (chain_id, address, label, kind, provenance, canonical) VALUES (${chainId}, ${lower(contract)}, ${kind}, ${kind}, 'test', true)`
@@ -108,8 +108,8 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 		// Before any read: both ledgers and every owner an event names are targets. No position id is known to exist yet.
 		const initialTargets = await database.stateSnapshotTargets(chainId, 3n, 25, undefined, connection)
 		expect(initialTargets.map(target => [target.entityType, target.entityIdentity, target.ownerAddress, target.positionId])).toEqual([
-			['capital-ledger', lower(ledger), undefined, undefined],
-			['capital-ledger', lower(otherLedger), undefined, undefined],
+			['underwriter-ledger', lower(ledger), undefined, undefined],
+			['underwriter-ledger', lower(otherLedger), undefined, undefined],
 			['capital-owner', `${lower(ledger)}:${lower(alice)}`, alice, undefined],
 			['capital-owner', `${lower(ledger)}:${lower(bob)}`, bob, undefined],
 			['capital-owner', `${lower(ledger)}:${lower(carol)}`, carol, undefined],
@@ -121,14 +121,14 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 			await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, block_timestamp, source_method, read_status, read_result, read_failure_reason, canonical)
 				VALUES (${chainId}, ${entityType}, ${identity}, ${blockNumber}, ${blockHash(blockNumber)}, ${new Date(Date.UTC(2026, 0, blockNumber))}, ${`augurscan.${entityType}-state.v1`}, ${status}, ${readResult === null ? null : JSON.stringify(readResult)}::text::jsonb, ${readResult === null ? 'execution reverted' : null}, true)`
 		const identity = (owner: string) => `${lower(ledger)}:${lower(owner)}`
-		await snapshot('capital-ledger', lower(ledger), 2, { securityPool: lower(securityPool), universeId: '0', priceFeed: lower(feed), lastPositionId: '3', commitmentAttoEth: '150', pledgedAttoRep: '1470', collateral: { address: lower(address('9')), symbol: 'USDC', decimals: 6 } })
-		await snapshot('capital-owner', identity(alice), 1, ownerState(alice, { positionId: '1', principalAttoRep: '500', commitmentAttoEth: '100', pledgedAttoRep: '500', healthFactorBps: '20000', belowLiquidationPrice: false, takeoverPreconditionsMet: false }))
-		await snapshot('capital-owner', identity(alice), 3, ownerState(alice, { positionId: '1', principalAttoRep: '475', commitmentAttoEth: '50', pledgedAttoRep: '475', healthFactorBps: '9500', belowLiquidationPrice: true, takeoverPreconditionsMet: true }))
-		await snapshot('capital-owner', identity(bob), 3, ownerState(bob, { positionId: '2', principalAttoRep: '925', commitmentAttoEth: '40', pledgedAttoRep: '925', healthFactorBps: '11000', belowLiquidationPrice: false, takeoverPreconditionsMet: false }))
-		await snapshot('capital-owner', identity(carol), 2, ownerState(carol, { positionId: '0', principalAttoRep: '70', commitmentAttoEth: '0', pledgedAttoRep: '0' }))
+		await snapshot('underwriter-ledger', lower(ledger), 2, { securityPool: lower(securityPool), universeId: '0', priceFeed: lower(feed), lastPositionId: '3', commitmentRawCollateral: '150', pledgedAttoRep: '1470', collateral: { address: lower(address('9')), symbol: 'USDC', decimals: 6 } })
+		await snapshot('capital-owner', identity(alice), 1, ownerState(alice, { positionId: '1', principalAttoRep: '500', commitmentRawCollateral: '100', pledgedAttoRep: '500', healthFactorBps: '20000', belowLiquidationPrice: false, takeoverPreconditionsMet: false }))
+		await snapshot('capital-owner', identity(alice), 3, ownerState(alice, { positionId: '1', principalAttoRep: '475', commitmentRawCollateral: '50', pledgedAttoRep: '475', healthFactorBps: '9500', belowLiquidationPrice: true, takeoverPreconditionsMet: true }))
+		await snapshot('capital-owner', identity(bob), 3, ownerState(bob, { positionId: '2', principalAttoRep: '925', commitmentRawCollateral: '40', pledgedAttoRep: '925', healthFactorBps: '11000', belowLiquidationPrice: false, takeoverPreconditionsMet: false }))
+		await snapshot('capital-owner', identity(carol), 2, ownerState(carol, { positionId: '0', principalAttoRep: '70', commitmentRawCollateral: '0', pledgedAttoRep: '0' }))
 		await snapshot('capital-owner', identity(dave), 3, null, 'failed')
 		// A fork imported two positions into the other ledger without any event; its read reports the last id.
-		await snapshot('capital-ledger', lower(otherLedger), 3, { securityPool: lower(securityPool), universeId: '9', lastPositionId: '2' })
+		await snapshot('underwriter-ledger', lower(otherLedger), 3, { securityPool: lower(securityPool), universeId: '9', lastPositionId: '2' })
 		const positionRead = async (ledgerAddress: string, id: string, owner: string) => await snapshot('capital-position', `${lower(ledgerAddress)}:${id}`, 3, { ledger: lower(ledgerAddress), positionId: id, owner: lower(owner) })
 		// The take-over's source and the receiver that the split created, and the first imported position.
 		await positionRead(ledger, '1', alice)
@@ -143,7 +143,7 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 		expect(laterTargets.map(target => [target.entityType, target.entityIdentity, target.ownerAddress, target.positionId])).toEqual([
 			['capital-owner', `${lower(otherLedger)}:${lower(dave)}`, dave, undefined],
 			['capital-position', `${lower(otherLedger)}:2`, undefined, 2n],
-			['capital-ledger', lower(ledger), undefined, undefined],
+			['underwriter-ledger', lower(ledger), undefined, undefined],
 			['capital-owner', identity(carol), carol, undefined],
 		])
 		expect(laterTargets[1]?.address).toBe(otherLedger)
@@ -174,7 +174,7 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 		expect((await capitalPositionRows(connection, { chainId, snapshotBlock: '3', owner: lower(bob), limit: 10, offset: 0 })).map((row: Record<string, unknown>) => row['owner_address'])).toEqual([lower(bob)])
 		expect((await capitalPositionRows(connection, { chainId, snapshotBlock: '3', limit: 2, offset: 2 })).map((row: Record<string, unknown>) => row['owner_address'])).toEqual([lower(carol), lower(dave)])
 
-		const ledgers = await capitalLedgerRows(connection, chainId, '3')
+		const ledgers = await underwriterLedgerRows(connection, chainId, '3')
 		expect(ledgers.map((row: Record<string, unknown>) => [row['ledger_address'], row['owner_count'], row['block_number']])).toEqual([
 			[lower(ledger), 4, '2'],
 			[lower(otherLedger), 1, '3'],
@@ -210,7 +210,7 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 		const overview = await capitalRiskOverview(connection, chainId, '3')
 		expect(overview.capitalPositionTotal).toBe(5)
 		expect(overview.capitalPositions[0]).toMatchObject({ owner_address: lower(alice), protocol_state: 'takeover-preconditions-met' })
-		expect(overview.capitalLedgers[0]).toMatchObject({ ledger_address: lower(ledger), securityPool: lower(securityPool), universe_id: '0' })
+		expect(overview.underwriterLedgers[0]).toMatchObject({ ledger_address: lower(ledger), securityPool: lower(securityPool), universe_id: '0' })
 		expect(overview.recentLiquidations).toHaveLength(4)
 
 		// The rich list and the address profile read the same latest position per ledger.
@@ -220,19 +220,19 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 		const auction = lower(address('8'))
 		const auctionCollateralToken = { address: lower(address('9')), symbol: 'USDC', decimals: 6 }
 		await connection`INSERT INTO collateral_repair_auction_events (chain_id, block_number, block_hash, tx_hash, log_index, auction_address, event_name, event_data, canonical)
-			VALUES (${chainId}, 2, ${blockHash(2)}, ${blockHash(1_002)}, 9, ${auction}, 'BidSettled', ${JSON.stringify({ bidId: '1', bidder: lower(alice), filledLots: '0', refundAttoEth: '1500000' })}::text::jsonb, true)`
-		await snapshot('auction', auction, 2, { lotAttoEth: '1000000', collateral: auctionCollateralToken })
+			VALUES (${chainId}, 2, ${blockHash(2)}, ${blockHash(1_002)}, 9, ${auction}, 'BidSettled', ${JSON.stringify({ bidId: '1', bidder: lower(alice), filledLots: '0', refundRawCollateral: '1500000' })}::text::jsonb, true)`
+		await snapshot('auction', auction, 2, { lotRawCollateral: '1000000', collateral: auctionCollateralToken })
 		await snapshot('auction', auction, 3, null, 'failed')
 		// Another auction's newer successful read has no collateral key, so the earlier read still names its token.
 		const keylessAuction = lower(address('7'))
 		const keylessAuctionToken = { address: lower(address('6')), symbol: 'DAI', decimals: 18 }
 		await connection`INSERT INTO collateral_repair_auction_events (chain_id, block_number, block_hash, tx_hash, log_index, auction_address, event_name, event_data, canonical)
-			VALUES (${chainId}, 2, ${blockHash(2)}, ${blockHash(1_002)}, 8, ${keylessAuction}, 'BidSettled', ${JSON.stringify({ bidId: '2', bidder: lower(alice), filledLots: '0', refundAttoEth: '7' })}::text::jsonb, true)`
-		await snapshot('auction', keylessAuction, 1, { lotAttoEth: '1', collateral: keylessAuctionToken })
-		await snapshot('auction', keylessAuction, 3, { lotAttoEth: '1' })
+			VALUES (${chainId}, 2, ${blockHash(2)}, ${blockHash(1_002)}, 8, ${keylessAuction}, 'BidSettled', ${JSON.stringify({ bidId: '2', bidder: lower(alice), filledLots: '0', refundRawCollateral: '7' })}::text::jsonb, true)`
+		await snapshot('auction', keylessAuction, 1, { lotRawCollateral: '1', collateral: keylessAuctionToken })
+		await snapshot('auction', keylessAuction, 3, { lotRawCollateral: '1' })
 		expect(await auctionCollateral(connection, chainId, '3', keylessAuction)).toEqual(keylessAuctionToken)
 		// Bob withdrew his refund credit to Alice: the payment belongs to Alice's auction interactions too.
-		const refundData = { bidder: lower(bob), recipient: lower(alice), amountAttoEth: '1000000' }
+		const refundData = { bidder: lower(bob), recipient: lower(alice), amountRawCollateral: '1000000' }
 		await connection`INSERT INTO logs (chain_id, tx_hash, block_hash, block_number, transaction_index, log_index, emitter_address, topics, data, arguments, decode_status, event_name, summary, canonical)
 			VALUES (${chainId}, ${blockHash(1_003)}, ${blockHash(3)}, 3, 0, 7, ${auction}, '[]'::jsonb, '0x', ${JSON.stringify(refundData)}::text::jsonb, 'decoded', 'RefundWithdrawn', 'RefundWithdrawn', true)`
 		await connection`INSERT INTO collateral_repair_auction_events (chain_id, block_number, block_hash, tx_hash, log_index, auction_address, event_name, event_data, canonical)
@@ -264,9 +264,9 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 				universeId: '0',
 				readStatus: 'success',
 				principalAttoRep: '475',
-				commitmentAttoEth: '50',
+				commitmentRawCollateral: '50',
 				healthFactorBps: '9500',
-				unclaimedFeesAttoEth: null,
+				unclaimedFeesRawCollateral: null,
 				collateral: { address: lower(address('9')), symbol: 'USDC', decimals: 6 },
 				blockNumber: '3',
 			},
@@ -326,7 +326,7 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 		expect((richEarlier[0]?.['capital_positions'] as readonly Record<string, unknown>[])[0]).toMatchObject({ healthFactorBps: '20000', blockNumber: '1' })
 		for (let index = 1; index <= 100; index++) {
 			const additionalLedger = `0x${index.toString(16).padStart(40, '0')}`
-			await connection`INSERT INTO contracts (chain_id, address, label, kind, provenance, canonical) VALUES (${chainId}, ${additionalLedger}, 'Ledger', 'securityPoolCapitalLedger', 'test', true)`
+			await connection`INSERT INTO contracts (chain_id, address, label, kind, provenance, canonical) VALUES (${chainId}, ${additionalLedger}, 'Ledger', 'securityPoolUnderwriterLedger', 'test', true)`
 			await snapshot('capital-owner', `${additionalLedger}:${lower(alice)}`, 3, {})
 		}
 		const capped = await richListRows(connection, { chainId, address: lower(alice), snapshotBlock: '3', limit: 1, offset: 0, sort: 'transactions' })

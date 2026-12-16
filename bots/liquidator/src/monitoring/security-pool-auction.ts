@@ -1,4 +1,4 @@
-import { securityPoolCapitalLensAbi, securityPoolRuntimeIdentities, securityPoolCapitalLedgerAbi as capitalAbi, securityPoolCommitmentIndexAbi as indexAbi, securityPoolRepairAuctionAbi as auctionAbi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolCapitalLensAbi, securityPoolRuntimeIdentities, securityPoolUnderwriterLedgerAbi as capitalAbi, securityPoolCommitmentIndexAbi as indexAbi, securityPoolRepairAuctionAbi as auctionAbi } from '@zoltar/bot-shared/contracts/abi'
 import { getAddress, parseAbiItem, zeroAddress, type Address } from '@zoltar/bot-shared/ethereum'
 import { verifyRuntimeIdentity } from '@zoltar/bot-shared/monitoring/runtime-identity'
 import { boundCloneImplementation, repairAuctionCloneBindings, type SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
@@ -26,7 +26,7 @@ const links = [
 	parseAbiItem('function forkController() view returns (address)'),
 	parseAbiItem('function repairAuctions(uint248 universeId) view returns (address)'),
 	parseAbiItem('function collateralToken() view returns (address)'),
-	parseAbiItem('function minimumCommitmentAttoEth() view returns (uint256)'),
+	parseAbiItem('function minimumCommitmentRawCollateral() view returns (uint256)'),
 	parseAbiItem('function statoblastSecurityMultiplierBps() view returns (uint256)'),
 ] as const
 
@@ -47,10 +47,10 @@ export async function securityPoolAuctionPage(client: ReadClient, auction: Addre
 
 export async function authenticateSecurityPoolAuction(client: ReadClient, snapshot: SecurityPoolCapitalSnapshot, auction: Address) {
 	const blockNumber = snapshot.blockNumber
-	const [fork, collateralToken, minimumCommitmentAttoEth, securityMultiplierBps, securityPool, capital, universe, authority, closesAt, inventoryAttoRep, shortfallAttoEth, count, finalized] = await Promise.all([
+	const [fork, collateralToken, minimumCommitmentRawCollateral, securityMultiplierBps, securityPool, capital, universe, authority, closesAt, inventoryAttoRep, shortfallRawCollateral, count, finalized] = await Promise.all([
 		client.readContract({ address: snapshot.securityPool, abi: links, functionName: 'forkController', blockNumber }),
 		client.readContract({ address: snapshot.securityPool, abi: links, functionName: 'collateralToken', blockNumber }),
-		client.readContract({ address: snapshot.securityPool, abi: links, functionName: 'minimumCommitmentAttoEth', blockNumber }),
+		client.readContract({ address: snapshot.securityPool, abi: links, functionName: 'minimumCommitmentRawCollateral', blockNumber }),
 		client.readContract({ address: snapshot.securityPool, abi: links, functionName: 'statoblastSecurityMultiplierBps', blockNumber }),
 		client.readContract({ address: auction, abi: auctionAbi, functionName: 'securityPool', blockNumber }),
 		client.readContract({ address: auction, abi: auctionAbi, functionName: 'capital', blockNumber }),
@@ -58,30 +58,30 @@ export async function authenticateSecurityPoolAuction(client: ReadClient, snapsh
 		client.readContract({ address: auction, abi: auctionAbi, functionName: 'forkAuthority', blockNumber }),
 		client.readContract({ address: auction, abi: auctionAbi, functionName: 'closesAt', blockNumber }),
 		client.readContract({ address: auction, abi: auctionAbi, functionName: 'inventoryAttoRep', blockNumber }),
-		client.readContract({ address: auction, abi: auctionAbi, functionName: 'shortfallAttoEth', blockNumber }),
+		client.readContract({ address: auction, abi: auctionAbi, functionName: 'shortfallRawCollateral', blockNumber }),
 		client.readContract({ address: auction, abi: auctionAbi, functionName: 'bidCount', blockNumber }),
 		client.readContract({ address: auction, abi: auctionAbi, functionName: 'finalized', blockNumber }),
 	])
-	if (typeof fork !== 'string' || typeof collateralToken !== 'string' || typeof minimumCommitmentAttoEth !== 'bigint' || typeof securityMultiplierBps !== 'bigint') throw new Error('Security pool auction configuration is invalid')
+	if (typeof fork !== 'string' || typeof collateralToken !== 'string' || typeof minimumCommitmentRawCollateral !== 'bigint' || typeof securityMultiplierBps !== 'bigint') throw new Error('Security pool auction configuration is invalid')
 	// The auction is a clone of the shared implementation that binds its fork coordinator, pool, branch, sale terms,
-	// capital ledger and the pool's lot economics.
+	// underwriter ledger and the pool's lot economics.
 	const bindings = repairAuctionCloneBindings({
 		forkAuthority: getAddress(authority),
 		securityPool: getAddress(securityPool),
 		universeId: universe,
 		closesAt,
 		inventoryAttoRep,
-		shortfallAttoEth,
-		capitalLedger: snapshot.capitalLedger,
+		shortfallRawCollateral,
+		underwriterLedger: snapshot.underwriterLedger,
 		collateralToken: getAddress(collateralToken),
-		minimumCommitmentAttoEth,
+		minimumCommitmentRawCollateral,
 		securityMultiplierBps,
 	})
 	const implementation = boundCloneImplementation(await client.getCode({ address: auction, blockNumber }), bindings, 'security pool auction')
 	verifyRuntimeIdentity(await client.getCode({ address: implementation, blockNumber }), securityPoolRuntimeIdentities.SecurityPoolRepairAuction, 'security pool auction')
 	const registered = await client.readContract({ address: getAddress(fork), abi: links, functionName: 'repairAuctions', args: [snapshot.universeId], blockNumber })
 	if (typeof registered !== 'string') throw new Error('Security pool auction registration is invalid')
-	if (getAddress(securityPool) !== snapshot.securityPool || getAddress(capital) !== snapshot.capitalLedger || universe !== snapshot.universeId || getAddress(authority) !== getAddress(fork) || getAddress(registered) !== auction || !finalized)
+	if (getAddress(securityPool) !== snapshot.securityPool || getAddress(capital) !== snapshot.underwriterLedger || universe !== snapshot.universeId || getAddress(authority) !== getAddress(fork) || getAddress(registered) !== auction || !finalized)
 		throw new Error('Auction custody identity does not match finalized security pool capital')
 	return { address: auction, bidCount: count }
 }
@@ -94,9 +94,9 @@ export async function authenticateSecurityPoolAuction(client: ReadClient, snapsh
 export async function loadSecurityPoolAuctionPosition(client: ReadClient, multicall3: Address, snapshot: SecurityPoolCapitalSnapshot, auction: Awaited<ReturnType<typeof authenticateSecurityPoolAuction>>, bidId: bigint): Promise<SecurityPoolPosition | undefined> {
 	if (bidId <= 0n || bidId > auction.bidCount) throw new Error('Auction bid is outside the authenticated registry')
 	const blockNumber = snapshot.blockNumber
-	const lens = await client.readContract({ address: snapshot.capitalLedger, abi: capitalAbi, functionName: 'lens', blockNumber })
+	const lens = await client.readContract({ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'lens', blockNumber })
 	const [positions, fill] = await Promise.all([
-		client.readContract({ address: lens, abi: securityPoolCapitalLensAbi, functionName: 'repairAuctionPositions', args: [snapshot.capitalLedger, [bidId]], blockNumber }),
+		client.readContract({ address: lens, abi: securityPoolCapitalLensAbi, functionName: 'repairAuctionPositions', args: [snapshot.underwriterLedger, [bidId]], blockNumber }),
 		client.readContract({ address: auction.address, abi: auctionAbi, functionName: 'previewBid', args: [bidId], blockNumber }),
 	])
 	const [position] = positions
@@ -105,7 +105,7 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 	if (position.claimed || fill.filledLots === 0n) return undefined
 	const bidder = getAddress(position.bidder)
 	if (bidder === zeroAddress || getAddress(fill.bidder) !== bidder) throw new Error('Auction bid identity changed')
-	const materialize = { address: snapshot.capitalLedger, abi: capitalAbi, functionName: 'claimRepairAuctionBids', args: [[bidId]] } as const
+	const materialize = { address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'claimRepairAuctionBids', args: [[bidId]] } as const
 	const [joined] = await client.multicall({ contracts: [materialize], allowFailure: false, blockNumber, multicallAddress: multicall3 })
 	const id = joined?.[0]
 	if (joined === undefined || joined.length !== 1 || id === undefined || id === 0n) throw new Error('Auction bid did not join its bidder position')
@@ -113,9 +113,9 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 		contracts: [
 			materialize,
 			{ address: snapshot.commitmentIndex, abi: indexAbi, functionName: 'accountOf', args: [id] },
-			{ address: snapshot.capitalLedger, abi: capitalAbi, functionName: 'liquidationStarted', args: [id] },
-			{ address: snapshot.capitalLedger, abi: capitalAbi, functionName: 'liquidationPenaltyPaid', args: [id] },
-			{ address: snapshot.capitalLedger, abi: capitalAbi, functionName: 'liquidationElapsed', args: [id] },
+			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'liquidationStarted', args: [id] },
+			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'takeoverRewardPaid', args: [id] },
+			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'liquidationElapsed', args: [id] },
 		],
 		allowFailure: false,
 		blockNumber,
@@ -132,11 +132,11 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 		rep: uint(account['rep']),
 		commitment: uint(account['commitment']),
 		maxHealthyPrice: uint(account['maxHealthyPrice']),
-		remainingCommitment: uint(account['remainingCommitment']),
+		reductionTargetCommitment: uint(account['reductionTargetCommitment']),
 		liquidationStarted: uint(merged[2]),
 		liquidationElapsed: uint(merged[4]),
-		liquidationPenaltyPaid: uint(merged[3]),
-		retirementStatus: batch === 0n ? 'No pending reduction' : 'Bidder position is retiring',
-		stalledRetirement: false,
+		takeoverRewardPaid: uint(merged[3]),
+		reductionStatus: batch === 0n ? 'No pending reduction' : 'Bidder position has a pending reduction',
+		stalledReduction: false,
 	}
 }

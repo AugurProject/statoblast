@@ -3,7 +3,7 @@ import { keccak256, decodeEventLog, parseAbi, toEventSelector, type Hash, type A
 import { addressString } from '../../testSupport/simulator/utils/bigint'
 import type { ReadClient } from '../../testSupport/simulator/utils/clients'
 import { BURN_ADDRESS } from '../../testSupport/simulator/utils/constants'
-import { statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact } from '../../types/contractArtifact'
+import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '../../types/contractArtifact'
 
 // Follow external calls in execution order, skipping the delegatecall that repeats each clone's calldata.
 export function traceCalls(frame: unknown): string[] {
@@ -35,7 +35,7 @@ export async function expectCheckpointedBurn(client: ReadClient, calls: string[]
 const burnAddress = addressString(BURN_ADDRESS)
 
 const unassignedBurnEvent = capitalArtifact.abi.find(item => item.type === 'event' && item.name === 'UnassignedFeesBurned')
-if (unassignedBurnEvent === undefined) throw new Error('UnassignedFeesBurned event missing from capital ledger ABI')
+if (unassignedBurnEvent === undefined) throw new Error('UnassignedFeesBurned event missing from underwriter ledger ABI')
 const unassignedBurnSelector = toEventSelector(unassignedBurnEvent).toLowerCase()
 
 const collateralAbi = parseAbi(['function collateralToken() view returns (address)', 'function balanceOf(address owner) view returns (uint256)'])

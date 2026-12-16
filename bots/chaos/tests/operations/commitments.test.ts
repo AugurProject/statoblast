@@ -10,9 +10,9 @@ function fixture() {
 	const pool = snapshot.pools[0]
 	if (pool === undefined) throw new Error('Missing pool fixture')
 	pool.escalationGame = '0x0000000000000000000000000000000000000000'
-	pool.settlementCollateralAttoEth = '1'
-	pool.projectedSettlementCollateralAttoEth = '1'
-	pool.additionalMintCapacityAttoEth = '0'
+	pool.settlementRawCollateral = '1'
+	pool.projectedSettlementRawCollateral = '1'
+	pool.additionalMintCapacityRawCollateral = '0'
 	return { snapshot, pool }
 }
 
@@ -20,7 +20,7 @@ describe('standing commitment keeper planning', () => {
 	for (const kind of ['redeem', 'winning'] as const) {
 		test(`native ${kind} requires a positive payout before expiry`, () => {
 			const { snapshot, pool } = fixture()
-			pool.projectedSettlementCollateralAttoEth = pool.shareTokenSupplyAttoShares
+			pool.projectedSettlementRawCollateral = pool.shareTokenSupplyAttoShares
 			if (kind === 'winning') pool.questionOutcome = 1
 			const plan = completeSetDefinition(kind).buildPlan(snapshot, options)
 			const step = plan?.steps[0]
@@ -35,9 +35,9 @@ describe('standing commitment keeper planning', () => {
 		const { snapshot, pool } = fixture()
 		const question = snapshot.questions[0]
 		if (question === undefined) throw new Error('Missing question fixture')
-		pool.additionalMintCapacityAttoEth = '10000000000000000000'
+		pool.additionalMintCapacityRawCollateral = '10000000000000000000'
 		question.endTime = (BigInt(snapshot.anchor.timestamp) + 1_000n).toString()
-		pool.purchaseQuote = { spender: pool.coordinator, mintAttoEth: 1000n.toString(), feeAttoEth: 100n.toString(), minimumShares: '1000' }
+		pool.purchaseQuote = { spender: pool.coordinator, mintRawCollateral: 1000n.toString(), feeAttoEth: 100n.toString(), minimumShares: '1000' }
 		const mint = completeSetDefinition('create')
 		expect(mint.buildPlan(snapshot, options)?.deadlineTimestamp).toBe((BigInt(question.endTime) - 1n).toString())
 		question.endTime = (BigInt(snapshot.anchor.timestamp) + 1n).toString()
@@ -45,7 +45,7 @@ describe('standing commitment keeper planning', () => {
 		question.endTime = snapshot.anchor.timestamp
 		expect(mint.buildPlan(snapshot, options)).toBeUndefined()
 		expect(mint.evaluate(snapshot, options).eligible).toBe(false)
-		pool.projectedSettlementCollateralAttoEth = pool.shareTokenSupplyAttoShares
+		pool.projectedSettlementRawCollateral = pool.shareTokenSupplyAttoShares
 		expect(completeSetDefinition('redeem').buildPlan(snapshot, options)?.steps).toHaveLength(1)
 	})
 })

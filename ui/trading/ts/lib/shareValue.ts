@@ -6,21 +6,21 @@ import * as payoutCopy from '../copy/payout.js'
 import { outcomeLabel } from '../copy/outcomes.js'
 
 /** The QuestionLedger fields that define how many attoShares one attoETH of settlement collateral currently represents. */
-export type ShareValueRate = Pick<LiveMarket, 'settlementCollateralAttoEth' | 'shareTokenSupplyAttoShares' | 'collateral'>
+export type ShareValueRate = Pick<LiveMarket, 'settlementRawCollateral' | 'shareTokenSupplyAttoShares' | 'collateral'>
 
-/** Settlement-collateral value of a share amount at the pool's current rate; mirrors QuestionLedger.attoSharesToAttoEth. */
-export function attoSharesToCollateralAttoEth(amountAttoShares: bigint, rate: ShareValueRate) {
+/** Settlement-collateral value of a share amount at the pool's current rate; mirrors QuestionLedger.attoSharesToRawCollateral. */
+export function attoSharesToRawCollateral(amountAttoShares: bigint, rate: ShareValueRate) {
 	if (amountAttoShares < 0n) throw new Error('Share amounts cannot be negative')
 	if (rate.shareTokenSupplyAttoShares === 0n) return amountAttoShares
-	return (amountAttoShares * rate.settlementCollateralAttoEth) / rate.shareTokenSupplyAttoShares
+	return (amountAttoShares * rate.settlementRawCollateral) / rate.shareTokenSupplyAttoShares
 }
 
 /** Share amount worth the given settlement-collateral value, rounded down; undefined while the pool has shares but no collateral. */
-export function collateralAttoEthToAttoShares(amountAttoEth: bigint, rate: ShareValueRate) {
+export function rawCollateralToAttoShares(amountAttoEth: bigint, rate: ShareValueRate) {
 	if (amountAttoEth < 0n) throw new Error('Collateral amounts cannot be negative')
 	if (rate.shareTokenSupplyAttoShares === 0n) return amountAttoEth
-	if (rate.settlementCollateralAttoEth === 0n) return undefined
-	return (amountAttoEth * rate.shareTokenSupplyAttoShares) / rate.settlementCollateralAttoEth
+	if (rate.settlementRawCollateral === 0n) return undefined
+	return (amountAttoEth * rate.shareTokenSupplyAttoShares) / rate.settlementRawCollateral
 }
 
 /**
@@ -30,7 +30,7 @@ export function collateralAttoEthToAttoShares(amountAttoEth: bigint, rate: Share
 export type ShareValueRounding = 'nearest' | 'down'
 
 function formatCollateralValue(amountAttoShares: bigint, rate: ShareValueRate, maximumFractionDigits: number, rounding: ShareValueRounding) {
-	const value = attoSharesToCollateralAttoEth(amountAttoShares, rate)
+	const value = attoSharesToRawCollateral(amountAttoShares, rate)
 	const formatted = rounding === 'down' ? formatTrimmedUnits(value, collateralAsset(rate).decimals, maximumFractionDigits) : formatRoundedUnits(value, collateralAsset(rate).decimals, maximumFractionDigits)
 	return value > 0n && formatted === '0' ? `<${formatTrimmedUnits(1n, maximumFractionDigits, maximumFractionDigits)}` : formatted
 }
@@ -68,7 +68,7 @@ export function formatCollateralEth(amountAttoShares: bigint, rate: ShareValueRa
 
 /** Average price paid per ETH of long-share payout, in basis points. */
 export function averagePriceBps(amountAttoEth: bigint, longSharesAttoShares: bigint, rate: ShareValueRate) {
-	const payoutAttoEth = attoSharesToCollateralAttoEth(longSharesAttoShares, rate)
+	const payoutAttoEth = attoSharesToRawCollateral(longSharesAttoShares, rate)
 	if (payoutAttoEth === 0n) return undefined
 	return (amountAttoEth * 10_000n) / payoutAttoEth
 }

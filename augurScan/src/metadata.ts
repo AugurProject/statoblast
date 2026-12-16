@@ -49,8 +49,8 @@ const semanticUnit = (name: string, context: DecodeDisplayContext): { decimals: 
 	if (lower.includes('attoethpergas')) return { decimals: 18, symbol: `${context.nativeSymbol}/gas` }
 	if (lower.includes('attoeth') && /bounty|settlerreward|requestpricecost|^fundingattoeth$|^forwardedattoeth$/u.test(lower)) return { decimals: 18, symbol: context.nativeSymbol }
 	if (lower.includes('attorep')) return { decimals: 18, symbol: 'REP' }
-	const poolCash = context.collateralUnits && (lower.includes('attoweth') || ['rawCash', 'reserveRawCash', 'maximumCash', 'fundedCash', 'parentCash', 'auctionCash'].includes(name))
-	if (lower.includes('attoeth') || poolCash) return context.collateralUnits ? (context.collateral ?? { decimals: 0, symbol: 'collateral units' }) : { decimals: 18, symbol: context.nativeSymbol }
+	const poolCash = context.collateralUnits && ['rawCash', 'reserveRawCash', 'maximumCash', 'fundedCash', 'parentCash', 'auctionCash'].includes(name)
+	if (lower.includes('attoeth') || lower.includes('rawcollateral') || poolCash) return context.collateralUnits ? (context.collateral ?? { decimals: 0, symbol: 'collateral units' }) : { decimals: 18, symbol: context.nativeSymbol }
 	if (lower.includes('attoshares') || (context.collateralUnits && name === 'outcomeShares')) return context.collateralUnits ? { decimals: context.collateral?.decimals ?? 0, symbol: context.collateral === undefined ? 'share units' : 'shares' } : { decimals: 18, symbol: 'shares' }
 	return undefined
 }

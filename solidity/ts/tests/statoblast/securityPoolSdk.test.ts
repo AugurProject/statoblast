@@ -23,7 +23,7 @@ describe('Statoblast: central capital SDK against production contracts', () => {
 		const questionId = getQuestionId(question, fixture.base.outcomes)
 		const registeredLedger = () => client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'getQuestionLedger', args: [questionId, fixture.base.genesisUniverse] })
 		await expect(registeredLedger()).rejects.toThrow('Question not registered')
-		const quote = await loadSecurityPoolMintQuote({ multicallAddress: getInfraContractAddresses().multicall3, client, securityPool: fixture.securityPool, universeId: fixture.base.genesisUniverse, questionId, mintAttoEth: 10n * unit })
+		const quote = await loadSecurityPoolMintQuote({ multicallAddress: getInfraContractAddresses().multicall3, client, securityPool: fixture.securityPool, universeId: fixture.base.genesisUniverse, questionId, mintRawCollateral: 10n * unit })
 		expect(quote.pool).toBe(zeroAddress)
 		expect(quote.shares).toBe(10n * unit)
 		const collateral = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
@@ -31,7 +31,16 @@ describe('Statoblast: central capital SDK against production contracts', () => {
 		await approveToken(client, collateral, services)
 		await writeContractAndWait(client, () =>
 			client.sendTransaction(
-				buildSecurityPoolMintRequest({ trader: client.account.address, securityPool: fixture.securityPool, universeId: fixture.base.genesisUniverse, questionId, mintAttoEth: 10n * unit, recipient: client.account.address, minimumShares: quote.shares, maximumPurchaseFeeAttoEth: quote.maximumPurchaseFeeAttoEth }),
+				buildSecurityPoolMintRequest({
+					trader: client.account.address,
+					securityPool: fixture.securityPool,
+					universeId: fixture.base.genesisUniverse,
+					questionId,
+					mintRawCollateral: 10n * unit,
+					recipient: client.account.address,
+					minimumShares: quote.shares,
+					maximumPurchaseFeeRawCollateral: quote.maximumPurchaseFeeRawCollateral,
+				}),
 			),
 		)
 		const pool = fixture.poolFor(questionId)
@@ -46,7 +55,7 @@ describe('Statoblast: central capital SDK against production contracts', () => {
 		await fixture.base.mockWindow.advanceTime(60n)
 		const pool = fixture.poolFor(fixture.base.questionId)
 		const stored = await client.readContract({ ...(await settlementOf(client, fixture.securityPool)), functionName: 'quoteMint', args: [pool.questionLedger, unit] })
-		const quote = await loadSecurityPoolMintQuote({ multicallAddress: getInfraContractAddresses().multicall3, client, securityPool: fixture.securityPool, universeId: fixture.base.genesisUniverse, questionId: fixture.base.questionId, mintAttoEth: unit })
+		const quote = await loadSecurityPoolMintQuote({ multicallAddress: getInfraContractAddresses().multicall3, client, securityPool: fixture.securityPool, universeId: fixture.base.genesisUniverse, questionId: fixture.base.questionId, mintRawCollateral: unit })
 		expect(quote.shares).toBeGreaterThan(stored + 1n)
 		const minimum = (stored + quote.shares) / 2n
 		const before = await balanceOfShares(client, pool.shareToken, fixture.base.genesisUniverse, client.account.address)
@@ -55,11 +64,11 @@ describe('Statoblast: central capital SDK against production contracts', () => {
 		expect(after[0] - before[0]).toBeGreaterThanOrEqual(minimum)
 	})
 
-	test('snapshot and request builders preserve individual principal through authorize, mint, return and retirement', async () => {
+	test('snapshot and request builders preserve individual principal through authorize, mint, return and reduction', async () => {
 		const client = fixture.owner()
 		const owner = client.account.address
-		const base = { owner, capitalLedger: fixture.capitalLedger }
-		await approveToken(client, getRepTokenAddress(fixture.base.genesisUniverse), fixture.capitalLedger)
+		const base = { owner, underwriterLedger: fixture.underwriterLedger }
+		await approveToken(client, getRepTokenAddress(fixture.base.genesisUniverse), fixture.underwriterLedger)
 		await writeContractAndWait(client, () => client.sendTransaction(buildSecurityPoolCapitalDepositRequest({ ...base, amountAttoRep: 1_000n * unit })))
 		await fixture.refreshPrice()
 		await writeContractAndWait(client, () => client.sendTransaction(buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: 100n * unit })))
@@ -67,9 +76,9 @@ describe('Statoblast: central capital SDK against production contracts', () => {
 		expect(snapshot).toMatchObject({
 			universeId: fixture.base.genesisUniverse,
 			totalPledgedAttoRep: 1_000n * unit,
-			totalCommitmentAttoEth: 100n * unit,
+			totalCommitmentRawCollateral: 100n * unit,
 			ownerPrincipalAttoRep: 1_000n * unit,
-			ownerCommitmentAttoEth: 100n * unit,
+			ownerCommitmentRawCollateral: 100n * unit,
 			withdrawableAttoRep: 789_473_684_210_526_315_600n,
 			ownerConservativePrice: 1_052_631_578_947_368_422n,
 			priceValid: true,
@@ -79,14 +88,23 @@ describe('Statoblast: central capital SDK against production contracts', () => {
 		const position = snapshot.positions[0]
 		if (position === undefined) throw new Error('SDK position missing')
 		expect(position).toMatchObject({ owner, rep: 1_000n * unit, commitment: 100n * unit })
-		const quote = await loadSecurityPoolMintQuote({ multicallAddress: getInfraContractAddresses().multicall3, client, securityPool: fixture.securityPool, universeId: fixture.base.genesisUniverse, questionId: fixture.base.questionId, mintAttoEth: 10n * unit })
-		expect(quote.availableCommitmentAttoEth).toBe(100n * unit)
+		const quote = await loadSecurityPoolMintQuote({ multicallAddress: getInfraContractAddresses().multicall3, client, securityPool: fixture.securityPool, universeId: fixture.base.genesisUniverse, questionId: fixture.base.questionId, mintRawCollateral: 10n * unit })
+		expect(quote.availableCommitmentRawCollateral).toBe(100n * unit)
 		const collateral = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
 		const services = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
 		await approveToken(client, collateral, services)
 		await writeContractAndWait(client, () =>
 			client.sendTransaction(
-				buildSecurityPoolMintRequest({ trader: owner, securityPool: fixture.securityPool, universeId: fixture.base.genesisUniverse, questionId: fixture.base.questionId, mintAttoEth: 10n * unit, recipient: owner, minimumShares: quote.shares, maximumPurchaseFeeAttoEth: quote.maximumPurchaseFeeAttoEth }),
+				buildSecurityPoolMintRequest({
+					trader: owner,
+					securityPool: fixture.securityPool,
+					universeId: fixture.base.genesisUniverse,
+					questionId: fixture.base.questionId,
+					mintRawCollateral: 10n * unit,
+					recipient: owner,
+					minimumShares: quote.shares,
+					maximumPurchaseFeeRawCollateral: quote.maximumPurchaseFeeRawCollateral,
+				}),
 			),
 		)
 		await writeContractAndWait(client, () => client.sendTransaction(buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: 0n })))

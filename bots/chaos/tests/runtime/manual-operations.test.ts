@@ -453,8 +453,8 @@ for (const definitionId of deadlineOperations) {
 			if (boundary === 'quote') {
 				pair.yesReserve = '1'
 				pair.yesReserve = '1'
-				pool.projectedSettlementCollateralAttoEth = '1'
-				pool.settlementCollateralAttoEth = '1'
+				pool.projectedSettlementRawCollateral = '1'
+				pool.settlementRawCollateral = '1'
 			}
 			await controller.handle({ action: 'execute', previewId: preview['previewId'] })
 			const result = await finished(controller, preview['previewId'])
@@ -543,7 +543,7 @@ test('manual security pool mint refreshes the exact cash quote for both preview 
 		},
 		scan: async (cash?: bigint) => {
 			requests.push(cash)
-			pool.purchaseQuote = cash === undefined ? undefined : { spender: pool.coordinator, mintAttoEth: cash.toString(), feeAttoEth: 100n.toString(), minimumShares: cash.toString() }
+			pool.purchaseQuote = cash === undefined ? undefined : { spender: pool.coordinator, mintRawCollateral: cash.toString(), feeAttoEth: 100n.toString(), minimumShares: cash.toString() }
 			return base.scan
 		},
 	})

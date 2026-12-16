@@ -3,7 +3,7 @@ import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 const BPS_DENOMINATOR = 10_000n
 
 export const TRADING_PNL_BASIS =
-	'Each position groups flows and outcome shares by question ledger. Known cost includes collateral and purchase fees from indexed funding. Router exits credit the payout recipient recorded by the router. An incoming share or LP transfer with unobserved cost makes cost basis and profit unavailable. Open markets use indexed reserves and the latest complete-set exchange rate. After trading closes, unresolved operational markets value redeemable complete sets. Holdings that an exit cannot convert are excluded from this lower bound. Resolved markets with a tagged final outcome and collateral ledger value winning shares in collateral base units. Multi-pair LP holdings do not have a combined valuation. Realized profit uses cost recovery while holdings remain open.'
+	'Each position groups flows and outcome shares by question ledger. Known cost includes collateral and purchase fees from indexed funding. Router exits credit the payout recipient recorded by the router. An incoming share or LP transfer with unobserved cost makes cost basis and profit unavailable. Open markets use indexed reserves and the latest complete-set exchange rate. After trading closes, unresolved operational markets value redeemable complete sets. Holdings that an exit cannot convert are excluded from this lower bound. Resolved markets with a tagged final outcome and claim ledger value winning shares in collateral base units. Multi-pair LP holdings do not have a combined valuation. Realized profit uses cost recovery while holdings remain open.'
 
 export type TradingHoldings = {
 	readonly invalidShares: bigint
@@ -18,7 +18,7 @@ export type TradingMarketState = {
 	readonly feeBps: bigint
 	readonly lpTotalSupply: bigint
 	/** Latest indexed complete-set exchange rate: settlement collateral per share supply. */
-	readonly completeSetRate?: { readonly settlementCollateralAttoEth: bigint; readonly shareSupplyAttoShares: bigint }
+	readonly completeSetRate?: { readonly settlementRawCollateral: bigint; readonly shareSupplyAttoShares: bigint }
 }
 
 export type TradingLifecycle = {
@@ -116,7 +116,7 @@ export const tradingHoldingsValue = (holdings: TradingHoldings, market: TradingM
 			else no -= insuredExitSets + swapInput
 		}
 	}
-	const redeem = (sets: bigint) => (sets * rate.settlementCollateralAttoEth) / rate.shareSupplyAttoShares
+	const redeem = (sets: bigint) => (sets * rate.settlementRawCollateral) / rate.shareSupplyAttoShares
 	return {
 		valueAttoEth: redeem(completeSets) + redeem(insuredExitSets),
 		completeSetsRedeemed: completeSets,

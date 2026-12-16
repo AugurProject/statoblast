@@ -6,7 +6,7 @@ export interface SecurityPoolCapitalSnapshot {
 	admissibleQuestionIds: string[]
 	securityPool: Address
 	universeId: CanonicalUintString
-	capitalLedger: Address
+	underwriterLedger: Address
 	commitmentIndex: Address
 	repToken: Address
 	priceFeed: Address
@@ -15,11 +15,11 @@ export interface SecurityPoolCapitalSnapshot {
 	positionId: CanonicalUintString
 	principalAttoRep: CanonicalUintString
 	pledgedAttoRep: CanonicalUintString
-	commitmentAttoEth: CanonicalUintString
+	commitmentRawCollateral: CanonicalUintString
 	withdrawableAttoRep: CanonicalUintString
-	feesAttoEth: CanonicalUintString
+	feesRawCollateral: CanonicalUintString
 	targetHealthFactorBps: CanonicalUintString
-	minimumCommitmentAttoEth: CanonicalUintString
+	minimumCommitmentRawCollateral: CanonicalUintString
 	securityMultiplierBps: CanonicalUintString
 	ownerConservativePrice: CanonicalUintString
 	ownerLiquidating: boolean
@@ -28,7 +28,7 @@ export interface SecurityPoolCapitalSnapshot {
 	forkTime: CanonicalUintString
 	frozen: boolean
 	importing: boolean
-	exported: boolean
-	retirementPending: boolean
-	retirementReady: boolean
+	forkChoiceExported: boolean
+	reductionPending: boolean
+	reductionReady: boolean
 }

@@ -45,7 +45,7 @@ contract ShareTokenRecoveryTestPool {
 	function settlement() external view returns (address) {
 		return address(this);
 	}
-	function collateralLedger() external view returns (address) {
+	function claimLedger() external view returns (address) {
 		return address(this);
 	}
 	function questionId() external pure returns (uint256) {

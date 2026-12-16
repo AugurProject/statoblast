@@ -5,7 +5,7 @@ import { buildSecurityPoolDeploymentRequest, securityPoolAddressFromDeploymentLo
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_admission_SecurityPoolHorizonAdmissionPolicy_SecurityPoolHorizonAdmissionPolicy as policyArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
@@ -66,7 +66,7 @@ try {
 		origin: { collateralToken: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2', minimumReportCollateral: 10n ** 16n, universeId: 0n, securityMultiplierBps: 20_000n, reportPriorityFeeAttoEthPerGas: 10n * 10n ** 9n },
 
 		questionAdmissionPolicy: policy,
-		economics: { annualFeeBps: 0n, minimumPurchaseFeeAttoEth: unit / 1_000n, minimumCommitmentAttoEth: unit, minimumOutcomeRate: 10n ** 15n, purchaseFeePeriod: 7n * DAY, resolutionFeePeriod: 7n * DAY },
+		economics: { annualFeeBps: 0n, minimumPurchaseFeeRawCollateral: unit / 1_000n, minimumCommitmentRawCollateral: unit, minimumOutcomeRate: 10n ** 15n, purchaseFeePeriod: 7n * DAY, resolutionFeePeriod: 7n * DAY },
 	})
 	const deployed = await measure('1. Security pool deployment', 'Deploy and set up shared security pool', owner, () => owner.sendTransaction({ ...deployment, gas: 16_777_216n }))
 	const securityPoolAddress = securityPoolAddressFromDeploymentLogs(deployed.logs, infra.securityPoolFactory)
@@ -78,7 +78,7 @@ try {
 	await measure('1. Security pool deployment', 'Register question', trader, () => trader.writeContract({ ...securityPool, functionName: 'addQuestion', args: [questionId] }))
 	const poolAddress = await owner.readContract({ ...securityPool, functionName: 'getQuestionLedger', args: [questionId, 0n] })
 	const pool = { abi: poolArtifact.abi, address: poolAddress }
-	const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...securityPool, functionName: 'capitalLedger', args: [0n] }) }
+	const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...securityPool, functionName: 'underwriterLedger', args: [0n] }) }
 	await approveToken(owner, getRepTokenAddress(0n), capital.address)
 	await measure('2. Shared underwriting and trading', 'Deposit shared REP principal', owner, () => owner.writeContract({ ...capital, functionName: 'deposit', args: [1_000n * unit] }))
 	const coordinator = await owner.readContract({ ...pool, functionName: 'priceFeed' })
@@ -109,7 +109,7 @@ try {
 	await measure('3. Shared fork', 'Migrate chosen branch once', owner, () => owner.writeContract({ ...branch, functionName: 'startBranch', args: [0n, 1n] }))
 	const child = getChildUniverseId(0n, 1)
 	await anvil.setTime(forkTime + 63n * DAY)
-	await measure('3. Shared fork', 'Activate shared branch', owner, () => owner.writeContract({ ...branch, functionName: 'finalizeBranch', args: [child] }))
+	await measure('3. Shared fork', 'Activate shared branch', owner, () => owner.writeContract({ ...branch, functionName: 'activateBranch', args: [child] }))
 	const forker = { abi: forkerArtifact.abi, address: infra.questionForker }
 	await measure('3. Shared fork', 'Materialize question without reporter history', owner, () => owner.writeContract({ ...forker, functionName: 'materialize', args: [poolAddress, child, true] }))
 	console.log('Measured one-question security pool lifecycle; infrastructure, approvals and oracle funding are setup costs excluded from these rows.')

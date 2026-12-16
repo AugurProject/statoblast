@@ -45,7 +45,7 @@ function createMarketDetails(): MarketDetails {
 function createReportingDetails(overrides: Partial<ActiveReportingDetails> = {}): ActiveReportingDetails {
 	return {
 		bindingCapital: rep(10n),
-		settlementCollateralAttoEth: 1n,
+		settlementRawCollateral: 1n,
 		currentRequiredBond: rep(20n),
 		currentTime: 150n,
 		escalationEndTime: 300n,
@@ -61,7 +61,7 @@ function createReportingDetails(overrides: Partial<ActiveReportingDetails> = {})
 		startBondAttoRep: rep(3n),
 		status: 'active',
 		systemState: 'operational',
-		totalCostAttoRep: rep(20n),
+		requiredSupportAttoRep: rep(20n),
 		universeId: 1n,
 		settlementState: 'locked',
 		parentWithdrawalEnabled: false,
@@ -81,7 +81,7 @@ function createThousandRepOnYesDetails() {
 
 function createNotStartedReportingDetails(overrides: Partial<Extract<ReportingDetails, { status: 'not-started' }>> = {}): ReportingDetails {
 	return {
-		settlementCollateralAttoEth: 1n,
+		settlementRawCollateral: 1n,
 		currentTime: 150n,
 		forkThresholdAttoRep: rep(100n),
 		marketDetails: createMarketDetails(),

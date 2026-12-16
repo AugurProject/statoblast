@@ -18,7 +18,7 @@ import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 //
 // `securityPoolCommitmentIndex.test.ts` already compares create, replace, observation and fee
 // credits with a naive live ledger over 80 steps. This extends that model to everything else
-// the index does: retirement requests, owner-targeted service, cohort promotion, splits and
+// the index does: reduction requests, owner-targeted service, batch promotion, splits and
 // merges, unbacked removals, claims and liquidation clocks. Trees hold up to a few hundred leaves with
 // clustered, equal and full-width keys, prices and demand are arbitrary per call, and the
 // harness's structural validator runs after every step.
@@ -30,7 +30,7 @@ const WAD = 10n ** 18n
 const BPS = 10_000n
 // Tolerated base units of tree rounding per credit event a position takes part in.
 const DUST_PER_CREDIT = 24n
-const STATUS = ['NotRetiring', 'ImportsOpen', 'DemandExceedsHealthy', 'EarlierRequests', 'InsufficientSpare', 'Ready'] as const
+const STATUS = ['NoRequest', 'ImportsOpen', 'DemandExceedsHealthy', 'EarlierRequests', 'InsufficientSpare', 'Ready'] as const
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
 const max = (a: bigint, b: bigint) => (a > b ? a : b)
@@ -49,7 +49,7 @@ const requireModel = (condition: boolean, reason: string) => {
 	if (!condition) throw new ModelRevert(reason)
 }
 
-type Position = { id: bigint; order: bigint; batch: bigint; rep: bigint; k: bigint; price: bigint; remaining: bigint; retired: boolean; repClaimed: boolean; distress: bigint | undefined; ethFees: bigint; dust: bigint; paidRep: bigint; paidEth: bigint }
+type Position = { id: bigint; order: bigint; batch: bigint; rep: bigint; k: bigint; price: bigint; remaining: bigint; released: boolean; repClaimed: boolean; distress: bigint | undefined; ethFees: bigint; dust: bigint; paidRep: bigint; paidEth: bigint }
 type Model = {
 	now: bigint
 	lastOrder: bigint
@@ -61,15 +61,15 @@ type Model = {
 	importsOpen: boolean
 	imported: boolean
 	released: bigint
-	retiredCommitment: bigint
+	reducedCommitment: bigint
 	creditedEth: bigint
 	unassignedEth: bigint
 }
 
 const find = (m: Model, id: bigint) => (id === 0n ? undefined : m.positions[Number(id) - 1])
-const inTree = (p: Position) => !p.retired && p.k !== 0n
+const inTree = (p: Position) => !p.released && p.k !== 0n
 const live = (m: Model) => m.positions.filter(inTree)
-const cohort = (m: Model, batch: bigint) =>
+const batchMembers = (m: Model, batch: bigint) =>
 	live(m)
 		.filter(p => p.batch === batch)
 		.sort((a, b) => ascending(a.price, b.price) || ascending(a.id, b.id))
@@ -92,14 +92,14 @@ const reinsert = (p: Position) => {
 const create = (m: Model, batch: bigint, rep: bigint, k: bigint, price: bigint, remaining: bigint) => {
 	requireModel(k !== 0n, 'Invalid commitment position')
 	const id = BigInt(m.positions.length + 1)
-	m.positions.push({ id, order: batch === 0n ? 0n : ++m.lastOrder, batch, rep, k, price, remaining, retired: false, repClaimed: false, distress: undefined, ethFees: 0n, dust: 0n, paidRep: 0n, paidEth: 0n })
+	m.positions.push({ id, order: batch === 0n ? 0n : ++m.lastOrder, batch, rep, k, price, remaining, released: false, repClaimed: false, distress: undefined, ethFees: 0n, dust: 0n, paidRep: 0n, paidEth: 0n })
 	return id
 }
 const replace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigint) => {
 	operational(m)
 	const p = known(m, id)
 	requireModel(inTree(p), 'Position is not live')
-	if (p.batch === m.currentBatch && m.currentBatch !== 0n) requireModel(k <= p.k, 'Closed retirement commitment cannot increase')
+	if (p.batch === m.currentBatch && m.currentBatch !== 0n) requireModel(k <= p.k, 'Closed reduction commitment cannot increase')
 	p.rep = rep
 	p.k = k
 	p.price = price
@@ -107,17 +107,17 @@ const replace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigint) =>
 	reinsert(p)
 }
 const promote = (m: Model) => {
-	if (m.currentBatch !== 0n && cohort(m, m.currentBatch).length !== 0) return
+	if (m.currentBatch !== 0n && batchMembers(m, m.currentBatch).length !== 0) return
 	m.currentBatch = 0n
-	if (cohort(m, m.nextBatch).length === 0) return
+	if (batchMembers(m, m.nextBatch).length === 0) return
 	m.currentBatch = m.nextBatch
 	m.nextBatch = ++m.lastBatch
 }
 const preview = (m: Model, id: bigint, price: bigint, demand: bigint) => {
 	let effective = m.currentBatch
-	if (effective === 0n || cohort(m, effective).length === 0) effective = cohort(m, m.nextBatch).length === 0 ? 0n : m.nextBatch
+	if (effective === 0n || batchMembers(m, effective).length === 0) effective = batchMembers(m, m.nextBatch).length === 0 ? 0n : m.nextBatch
 	const p = find(m, id)
-	if (p === undefined || !inTree(p) || p.batch === 0n) return { status: 'NotRetiring' as const, reduction: 0n, ahead: 0n, effective }
+	if (p === undefined || !inTree(p) || p.batch === 0n) return { status: 'NoRequest' as const, reduction: 0n, ahead: 0n, effective }
 	const reduction = p.k - p.remaining
 	const healthy = eligible(m, price)
 	const spare = healthy > demand ? healthy - demand : 0n
@@ -133,17 +133,17 @@ const preview = (m: Model, id: bigint, price: bigint, demand: bigint) => {
 	const status = statusOf()
 	return { status, reduction, ahead, effective }
 }
-const retire = (m: Model, price: bigint, demand: bigint, id: bigint) => {
+const executeReduction = (m: Model, price: bigint, demand: bigint, id: bigint) => {
 	operational(m)
 	const result = preview(m, id, price, demand)
-	if (result.status === 'NotRetiring') return
+	if (result.status === 'NoRequest') return
 	promote(m)
 	if (result.status !== 'Ready') return
 	const p = known(m, id)
-	m.retiredCommitment += result.reduction
+	m.reducedCommitment += result.reduction
 	if (p.remaining === 0n) {
 		m.released += p.rep
-		p.retired = true
+		p.released = true
 	} else {
 		p.k = p.remaining
 		reinsert(p)
@@ -167,16 +167,16 @@ const credit = (m: Model, eth: bigint) => {
 
 type Operation =
 	| { c: 'create'; rep: bigint; k: bigint; price: bigint }
-	| { c: 'replace'; id: bigint; rep: bigint; k: bigint; price: bigint; recover: boolean }
+	| { c: 'updatePosition'; id: bigint; rep: bigint; k: bigint; price: bigint; recover: boolean }
 	| { c: 'request'; id: bigint; remaining: bigint; minimum: bigint }
-	| { c: 'retire'; id: bigint; price: bigint; demand: bigint }
-	| { c: 'split'; id: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint }
+	| { c: 'executeReduction'; id: bigint; price: bigint; demand: bigint }
+	| { c: 'transferToNewPosition'; id: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint }
 	| { c: 'transfer'; from: bigint; to: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint }
 	| { c: 'removeUnbacked'; id: bigint; price: bigint; multiplier: bigint; minimum: bigint; demand: bigint; target: bigint; ownerExit: boolean }
 	| { c: 'observe'; first: bigint; second: bigint | undefined }
 	| { c: 'credit'; eth: bigint }
 	| { c: 'claim'; id: bigint }
-	| { c: 'initCohorts' }
+	| { c: 'initBatches' }
 	| { c: 'import'; rep: bigint; k: bigint; price: bigint; batch: bigint; remaining: bigint }
 	| { c: 'seal' }
 
@@ -186,7 +186,7 @@ const apply = (m: Model, op: Operation) => {
 			operational(m)
 			create(m, 0n, op.rep, op.k, op.price, 0n)
 			return
-		case 'replace':
+		case 'updatePosition':
 			replace(m, op.id, op.rep, op.k, op.price)
 			if (op.recover) known(m, op.id).distress = undefined
 			return
@@ -194,20 +194,20 @@ const apply = (m: Model, op: Operation) => {
 			operational(m)
 			const p = known(m, op.id)
 			requireModel(p.batch === 0n && inTree(p), 'Position is not active')
-			requireModel(op.remaining < p.k, 'Retirement must reduce commitment')
-			requireModel(op.remaining === 0n || (op.remaining >= op.minimum && p.k - op.remaining >= op.minimum), 'Retirement below economic minimum')
+			requireModel(op.remaining < p.k, 'Reduction must lower commitment')
+			requireModel(op.remaining === 0n || (op.remaining >= op.minimum && p.k - op.remaining >= op.minimum), 'Reduction below economic minimum')
 			p.batch = m.nextBatch
 			p.order = ++m.lastOrder
 			p.remaining = op.remaining
 			return
 		}
-		case 'retire':
-			retire(m, op.price, op.demand, op.id)
+		case 'executeReduction':
+			executeReduction(m, op.price, op.demand, op.id)
 			return
-		case 'split': {
+		case 'transferToNewPosition': {
 			operational(m)
 			const source = known(m, op.id)
-			requireModel(!source.retired && op.k !== 0n && op.k <= source.k && op.rep <= source.rep, 'Invalid commitment transfer')
+			requireModel(!source.released && op.k !== 0n && op.k <= source.k && op.rep <= source.rep, 'Invalid commitment transfer')
 			requireModel(op.k !== source.k || op.rep === source.rep, 'Residual REP has no commitment')
 			const batch = source.batch
 			source.rep -= op.rep
@@ -227,8 +227,8 @@ const apply = (m: Model, op: Operation) => {
 			requireModel(op.from !== op.to, 'Same commitment position')
 			const source = known(m, op.from)
 			const receiver = known(m, op.to)
-			requireModel(receiver.batch === 0n || source.batch === receiver.batch, 'Commitment cohorts differ')
-			requireModel(!source.retired && inTree(receiver), 'Position is not live')
+			requireModel(receiver.batch === 0n || source.batch === receiver.batch, 'Commitment batches differ')
+			requireModel(!source.released && inTree(receiver), 'Position is not live')
 			requireModel(op.k !== 0n && op.k <= source.k && op.rep <= source.rep, 'Invalid commitment transfer')
 			requireModel(op.k !== source.k || op.rep === source.rep, 'Residual REP has no commitment')
 			source.rep -= op.rep
@@ -290,14 +290,14 @@ const apply = (m: Model, op: Operation) => {
 		case 'claim': {
 			operational(m)
 			const p = known(m, op.id)
-			if (p.retired && !p.repClaimed) {
+			if (p.released && !p.repClaimed) {
 				p.repClaimed = true
 				p.paidRep += p.rep
 			}
 			// Paid fees are read back from the chain; the model keeps the lifetime total.
 			return
 		}
-		case 'initCohorts':
+		case 'initBatches':
 			requireModel(!m.imported && m.positions.length === 0, 'Commitment imports already initialized')
 			m.currentBatch = 1n
 			m.nextBatch = 2n
@@ -307,8 +307,8 @@ const apply = (m: Model, op: Operation) => {
 			return
 		case 'import':
 			requireModel(m.importsOpen, 'Commitment imports are sealed')
-			requireModel(op.batch === 0n || op.batch === m.currentBatch || op.batch === m.nextBatch, 'Unknown imported cohort')
-			requireModel(op.remaining < op.k && (op.batch !== 0n || op.remaining === 0n), 'Invalid imported retirement target')
+			requireModel(op.batch === 0n || op.batch === m.currentBatch || op.batch === m.nextBatch, 'Unknown imported batch')
+			requireModel(op.remaining < op.k && (op.batch !== 0n || op.remaining === 0n), 'Invalid imported reduction target')
 			create(m, op.batch, op.rep, op.k, op.price, op.remaining)
 			return
 		case 'seal':
@@ -323,21 +323,21 @@ const apply = (m: Model, op: Operation) => {
 const REVERTS = [
 	'Unknown commitment position',
 	'Position is not live',
-	'Closed retirement commitment cannot increase',
+	'Closed reduction commitment cannot increase',
 	'Uncommitted REP must leave index',
 	'Invalid commitment position',
 	'Position is not active',
-	'Retirement must reduce commitment',
-	'Retirement below economic minimum',
+	'Reduction must lower commitment',
+	'Reduction below economic minimum',
 	'Invalid commitment transfer',
 	'Residual REP has no commitment',
 	'Same commitment position',
-	'Commitment cohorts differ',
+	'Commitment batches differ',
 	'Commitment imports are open',
 	'Commitment imports are sealed',
 	'Commitment imports already initialized',
-	'Unknown imported cohort',
-	'Invalid imported retirement target',
+	'Unknown imported batch',
+	'Invalid imported reduction target',
 ] as const
 const reasonOf = (error: unknown) => {
 	const message = error instanceof Error ? error.message : String(error)
@@ -408,7 +408,7 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 		const p = find(m, liveId())
 		const near = (k: bigint) => (random.chance(0.5) ? k : max(0n, k - BigInt(random.int(5))))
 		const k = p === undefined || random.chance(0.4) ? randomCommitment(random) : near(p.k)
-		return { c: 'replace', id: p === undefined ? anyId() : p.id, rep: k === 0n && random.chance(0.9) ? 0n : k * BigInt(random.int(9)), k, price: price(), recover: random.chance(0.3) }
+		return { c: 'updatePosition', id: p === undefined ? anyId() : p.id, rep: k === 0n && random.chance(0.9) ? 0n : k * BigInt(random.int(9)), k, price: price(), recover: random.chance(0.3) }
 	}
 	if (roll < 50) {
 		const p = active.length === 0 || random.chance(0.08) ? find(m, liveId()) : random.pick(active)
@@ -422,15 +422,15 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 		const demand = random.pick([0n, 0n, healthy, healthy + 1n, (healthy * BigInt(random.int(1001))) / 1000n, (healthy * BigInt(900 + random.int(101))) / 1000n])
 		const targeted = queued.length !== 0 && random.chance(0.5)
 		const untargeted = () => (random.chance(0.06) ? anyId() : 0n)
-		return { c: 'retire', id: targeted ? random.pick(queued).id : untargeted(), price: capacityAt, demand }
+		return { c: 'executeReduction', id: targeted ? random.pick(queued).id : untargeted(), price: capacityAt, demand }
 	}
 	if (roll < 72) {
 		const p = find(m, liveId())
-		if (p === undefined) return { c: 'split', id: anyId(), rep: 0n, k: 1n, oldPrice: 0n, newPrice: 0n }
+		if (p === undefined) return { c: 'transferToNewPosition', id: anyId(), rep: 0n, k: 1n, oldPrice: 0n, newPrice: 0n }
 		const partial = (k: bigint) => (random.chance(0.05) ? k + 1n : (k * BigInt(1 + random.int(1000))) / 1000n)
 		const k = random.chance(0.3) ? p.k : partial(p.k)
 		const rep = k === p.k && random.chance(0.9) ? p.rep : (p.rep * BigInt(random.int(1001))) / 1000n
-		return { c: 'split', id: p.id, rep, k, oldPrice: price(), newPrice: price() }
+		return { c: 'transferToNewPosition', id: p.id, rep, k, oldPrice: price(), newPrice: price() }
 	}
 	if (roll < 80) {
 		const source = find(m, liveId())
@@ -530,16 +530,16 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 			switch (op.c) {
 				case 'create':
 					return encodeFunctionData({ abi, functionName: 'create', args: [owner, op.rep, op.k, op.price] })
-				case 'replace':
-					return encodeFunctionData({ abi, functionName: op.recover ? 'recover' : 'replace', args: [op.id, op.rep, op.k, op.price] })
+				case 'updatePosition':
+					return encodeFunctionData({ abi, functionName: op.recover ? 'recover' : 'updatePosition', args: [op.id, op.rep, op.k, op.price] })
 				case 'request':
 					return encodeFunctionData({ abi, functionName: 'requestWithMinimum', args: [op.id, op.remaining, op.minimum] })
-				case 'retire':
-					return op.id === 0n ? encodeFunctionData({ abi, functionName: 'retire', args: [op.price, op.demand] }) : encodeFunctionData({ abi, functionName: 'retirePosition', args: [op.id, op.price, op.demand] })
-				case 'split':
-					return encodeFunctionData({ abi, functionName: 'split', args: [op.id, owner, op.rep, op.k, op.oldPrice, op.newPrice] })
+				case 'executeReduction':
+					return op.id === 0n ? encodeFunctionData({ abi, functionName: 'executeReduction', args: [op.price, op.demand] }) : encodeFunctionData({ abi, functionName: 'executePositionReduction', args: [op.id, op.price, op.demand] })
+				case 'transferToNewPosition':
+					return encodeFunctionData({ abi, functionName: 'transferToNewPosition', args: [op.id, owner, op.rep, op.k, op.oldPrice, op.newPrice] })
 				case 'transfer':
-					return encodeFunctionData({ abi, functionName: 'transferTo', args: [op.from, op.to, op.rep, op.k, op.oldPrice, op.newPrice] })
+					return encodeFunctionData({ abi, functionName: 'transferToExistingPosition', args: [op.from, op.to, op.rep, op.k, op.oldPrice, op.newPrice] })
 				case 'removeUnbacked':
 					return encodeFunctionData({ abi, functionName: 'removeUnbackedCommitment', args: [op.id, op.price, op.multiplier, op.minimum, op.demand, op.target, op.ownerExit] })
 				case 'observe':
@@ -548,8 +548,8 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 					return encodeFunctionData({ abi, functionName: 'credit', args: [op.eth] })
 				case 'claim':
 					return encodeFunctionData({ abi, functionName: 'claim', args: [op.id] })
-				case 'initCohorts':
-					return encodeFunctionData({ abi, functionName: 'initCohorts', args: [1n, 2n] })
+				case 'initBatches':
+					return encodeFunctionData({ abi, functionName: 'initBatches', args: [1n, 2n] })
 				case 'import':
 					return encodeFunctionData({ abi, functionName: 'importPartial', args: [owner, op.rep, op.k, op.price, op.batch, op.remaining] })
 				case 'seal':
@@ -593,15 +593,15 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 				cached(functionName, () => encodeFunctionData({ abi: indexAbi, functionName })),
 			),
 		)
-		const tallies = (['releasedRep', 'retiredCommitment', 'unassignedEth'] as const).map(functionName =>
+		const tallies = (['releasedRep', 'reducedCommitment', 'unassignedEth'] as const).map(functionName =>
 			add(
 				harness,
 				cached(functionName, () => encodeFunctionData({ abi: harnessAbi, functionName })),
 			),
 		)
-		const eligibleAt = prices.map(price => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'eligibleCommitment', args: [price] })))
-		const activeAt = prices.map(price => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'eligibleActiveCommitment', args: [price] })))
-		const previews = probes.map(probe => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'previewRetirement', args: [probe.id, probe.price, probe.demand] })))
+		const eligibleAt = prices.map(price => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitment', args: [price] })))
+		const activeAt = prices.map(price => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'healthyActiveCommitment', args: [price] })))
+		const previews = probes.map(probe => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'previewReduction', args: [probe.id, probe.price, probe.demand] })))
 		const [returned, snapshots] = await Promise.all([client().readContract({ abi: multicallArtifact.abi, address: multicall, functionName: 'aggregate3', args: [batch] }), client().readContract({ abi: harnessAbi, address: harness, functionName: 'positionSnapshots', args: [BigInt(positions)] })])
 		const data = (offset: number) => {
 			const entry = returned[offset]
@@ -635,11 +635,11 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		const wide = random.chance(0.5)
 		const capacity = random.pick([6, 20, 60, 150, 300])
 		const imports = random.chance(0.25)
-		let m: Model = { now: genesis, lastOrder: 0n, positions: [], currentBatch: 0n, nextBatch: 1n, lastBatch: 1n, observedPrice: 0n, importsOpen: false, imported: false, released: 0n, retiredCommitment: 0n, creditedEth: 0n, unassignedEth: 0n }
+		let m: Model = { now: genesis, lastOrder: 0n, positions: [], currentBatch: 0n, nextBatch: 1n, lastBatch: 1n, observedPrice: 0n, importsOpen: false, imported: false, released: 0n, reducedCommitment: 0n, creditedEth: 0n, unassignedEth: 0n }
 		const trace: Operation[] = []
 		const total = fixed === undefined ? steps : fixed.length
 		for (let step = 0; step < total; step++) {
-			const fresh = (): Operation => (step === 0 && imports ? { c: 'initCohorts' } : generate(m, random, wide, capacity))
+			const fresh = (): Operation => (step === 0 && imports ? { c: 'initBatches' } : generate(m, random, wide, capacity))
 			const op = fixed === undefined ? fresh() : fixed[step]
 			if (op === undefined) throw new Error('Replay operation missing')
 			trace.push(op)
@@ -697,7 +697,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 				check('BATCH.next', a.scalars[1], m.nextBatch)
 				check('POSITIONS.count', a.scalars[2], BigInt(m.positions.length))
 				check('RETIRED.rep', a.tallies[0], m.released)
-				check('RETIRED.commitment', a.tallies[1], m.retiredCommitment)
+				check('RETIRED.commitment', a.tallies[1], m.reducedCommitment)
 				check('FEES.unassignedEth', a.tallies[2], m.unassignedEth)
 				prices.forEach((price, offset) => {
 					check(`ELIGIBLE[${price}]`, a.eligible[offset], eligible(m, price))
@@ -711,9 +711,9 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 					const tag = `POSITION[${p.id}]`
 					check(`${tag}.rep`, account.rep, inTree(p) ? p.rep : 0n)
 					check(`${tag}.commitment`, account.commitment, inTree(p) ? p.k : 0n)
-					check(`${tag}.released`, account.releasedRep, p.retired && !p.repClaimed ? p.rep : 0n)
+					check(`${tag}.released`, account.releasedRep, p.released && !p.repClaimed ? p.rep : 0n)
 					check(`${tag}.price`, account.maxHealthyPrice, p.price)
-					check(`${tag}.remaining`, account.remainingCommitment, p.remaining)
+					check(`${tag}.remaining`, account.reductionTargetCommitment, p.remaining)
 					if (inTree(p)) check(`${tag}.batch`, account.batch, p.batch)
 					check(`LIQUIDATION[${p.id}]`, snapshot.started, started(m, p))
 					check(`${tag}.paidRep`, snapshot.paidRep, p.paidRep)
@@ -750,7 +750,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		return current
 	}
 
-	test('#1255 transfers into active capital discard acquired retirement requests in the reference model', async () => {
+	test('#1255 transfers into active capital discard acquired reduction requests in the reference model', async () => {
 		baseline = ''
 		const trace: Operation[] = [
 			{ c: 'create', rep: 100n, k: 10n, price: 10n },
@@ -771,7 +771,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		baseline = ''
 		const trace: Operation[] = [
 			{ c: 'create', rep: 138n, k: 34n, price: 1n },
-			{ c: 'replace', id: 1n, rep: 10n, k: 10n, price: 8n, recover: false },
+			{ c: 'updatePosition', id: 1n, rep: 10n, k: 10n, price: 8n, recover: false },
 			{ c: 'create', rep: 573773600000000001n, k: 71721700000000000n, price: 11n },
 			{ c: 'removeUnbacked', id: 1n, price: 5n * WAD, multiplier: 20_000n, minimum: 5n, demand: 2853080884168020n, target: 0n, ownerExit: false },
 		]
@@ -791,7 +791,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		expect(outcome.failure).toBeUndefined()
 	})
 
-	test.each(auditFuzzSeeds([1, 2, 3, 19, 37, 54]))('random index operations keep every aggregate, cohort, fee, clock and preview equal to the reference model (seed %i)', async seed => {
+	test.each(auditFuzzSeeds([1, 2, 3, 19, 37, 54]))('random index operations keep every aggregate, batch, fee, clock and preview equal to the reference model (seed %i)', async seed => {
 		// The shared fixture reverts to its own snapshot before each test, which consumes ours.
 		baseline = ''
 		const steps = positiveFuzzInteger('AUDIT_FUZZ_STEPS', 260)

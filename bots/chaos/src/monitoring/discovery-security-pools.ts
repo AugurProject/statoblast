@@ -1,6 +1,6 @@
 import { collectCountedPages } from './discovery-registry.ts'
 import { limitsWithDefaults } from './discovery-context.ts'
-import { zoltarAbi, securityPoolFactoryAbi, securityPoolAbi, securityPoolCapitalLedgerAbi, securityPoolCommitmentIndexAbi, securityPoolForkCoordinatorAbi } from '@zoltar/bot-shared/contracts/abi'
+import { zoltarAbi, securityPoolFactoryAbi, securityPoolAbi, securityPoolUnderwriterLedgerAbi, securityPoolCommitmentIndexAbi, securityPoolForkCoordinatorAbi } from '@zoltar/bot-shared/contracts/abi'
 import { getAddress, zeroAddress, type Address } from '@zoltar/bot-shared/ethereum'
 import { loadSecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { canonicalUintString } from '../core/units.ts'
@@ -59,12 +59,12 @@ export async function discoverSecurityPoolCapital(context: EcosystemDiscoveryCon
 	const result: SecurityPoolCapitalSnapshot[] = []
 	for (const scope of scopes.values()) {
 		const capital = await loadSecurityPoolCapitalSnapshot({ client, securityPool: scope.securityPool, universeId: scope.universeId, owner: wallet, blockNumber })
-		const ledgerSecurityPool = await client.readContract({ address: capital.capitalLedger, abi: securityPoolCapitalLedgerAbi, functionName: 'securityPool', blockNumber })
-		const indexLedger = await client.readContract({ address: capital.commitmentIndex, abi: securityPoolCommitmentIndexAbi, functionName: 'capitalLedger', blockNumber })
+		const ledgerSecurityPool = await client.readContract({ address: capital.underwriterLedger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'securityPool', blockNumber })
+		const indexLedger = await client.readContract({ address: capital.commitmentIndex, abi: securityPoolCommitmentIndexAbi, functionName: 'underwriterLedger', blockNumber })
 		const forkController = getAddress(await client.readContract({ address: scope.securityPool, abi: securityPoolAbi, functionName: 'forkController', blockNumber }))
 		const forkSecurityPool = await client.readContract({ address: forkController, abi: securityPoolForkCoordinatorAbi, functionName: 'securityPool', blockNumber })
 		requireGraphEdge(getAddress(ledgerSecurityPool), scope.securityPool, 'Capital security pool binding')
-		requireGraphEdge(getAddress(indexLedger), capital.capitalLedger, 'Commitment ledger binding')
+		requireGraphEdge(getAddress(indexLedger), capital.underwriterLedger, 'Commitment ledger binding')
 		requireGraphEdge(getAddress(forkSecurityPool), scope.securityPool, 'Fork controller security pool binding')
 		requireGraphEdge(capital.repToken, scope.repToken, 'Capital REP binding')
 		const admissibleQuestionIds: string[] = []
@@ -84,7 +84,7 @@ export async function discoverSecurityPoolCapital(context: EcosystemDiscoveryCon
 			admissibleQuestionIds,
 			securityPool: scope.securityPool,
 			universeId: canonicalUintString(scope.universeId),
-			capitalLedger: capital.capitalLedger,
+			underwriterLedger: capital.underwriterLedger,
 			commitmentIndex: capital.commitmentIndex,
 			repToken: capital.repToken,
 			priceFeed: capital.priceFeed,
@@ -93,11 +93,11 @@ export async function discoverSecurityPoolCapital(context: EcosystemDiscoveryCon
 			positionId: canonicalUintString(capital.ownerAccount.positionId),
 			principalAttoRep: canonicalUintString(capital.ownerPrincipalAttoRep),
 			pledgedAttoRep: canonicalUintString(capital.positions.reduce((sum, position) => sum + position.rep, 0n)),
-			commitmentAttoEth: canonicalUintString(capital.ownerCommitmentAttoEth),
+			commitmentRawCollateral: canonicalUintString(capital.ownerCommitmentRawCollateral),
 			withdrawableAttoRep: canonicalUintString(capital.withdrawableAttoRep),
-			feesAttoEth: canonicalUintString(capital.accruedFeesAttoEth),
+			feesRawCollateral: canonicalUintString(capital.accruedFeesRawCollateral),
 			targetHealthFactorBps: canonicalUintString(capital.ownerAccount.targetHealthFactorBps),
-			minimumCommitmentAttoEth: canonicalUintString(capital.economics.minimumCommitmentAttoEth),
+			minimumCommitmentRawCollateral: canonicalUintString(capital.economics.minimumCommitmentRawCollateral),
 			securityMultiplierBps: canonicalUintString(capital.securityMultiplierBps),
 			ownerConservativePrice: canonicalUintString(capital.ownerConservativePrice),
 			ownerLiquidating: capital.positions.some(position => position.maxHealthyPrice < capital.liquidationPrice),
@@ -106,9 +106,9 @@ export async function discoverSecurityPoolCapital(context: EcosystemDiscoveryCon
 			forkTime: canonicalUintString(capital.forkTime),
 			frozen: capital.frozen,
 			importing: capital.importing,
-			exported: capital.exported,
-			retirementPending: capital.positions.some(position => position.batch !== 0n),
-			retirementReady: capital.positions.some(position => position.retirementPreview?.status === 'ready'),
+			forkChoiceExported: capital.forkChoiceExported,
+			reductionPending: capital.positions.some(position => position.batch !== 0n),
+			reductionReady: capital.positions.some(position => position.reductionPreview?.status === 'ready'),
 		})
 	}
 	return result

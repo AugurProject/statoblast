@@ -40,15 +40,15 @@ const swap = (sender: string, yesForNo: boolean, exactOutput: boolean, amountIn:
 
 // Router-funded liquidity, a router enter and exit, a direct share swap, and a settlement redemption.
 const poolAndShareLogs: readonly LogFixture[] = [
-	{ block: 1, tx: 1, logIndex: 1, emitter: pool, name: 'CompleteSetCreated', data: { creator: services, settlementCollateralProvidedAttoEth: String(100n), completeSetsMintedAttoShares: String(100n), resultingShareTokenSupplyAttoShares: String(100n), resultingSettlementCollateralAttoEth: String(100n) } },
+	{ block: 1, tx: 1, logIndex: 1, emitter: pool, name: 'CompleteSetCreated', data: { creator: services, settlementProvidedRawCollateral: String(100n), completeSetsMintedAttoShares: String(100n), resultingShareTokenSupplyAttoShares: String(100n), resultingSettlementRawCollateral: String(100n) } },
 	{ block: 1, tx: 1, logIndex: 2, emitter: shareToken, name: 'TransferBatch', data: { ...batch(zero, router, [0, 1, 2], [100, 100, 100]), operator: pool } },
-	{ block: 1, tx: 1, logIndex: 3, emitter: securityPool, name: 'CompleteSetsFunded', data: { universeId: '0', questionId: '42', recipient: router, cashAttoEth: String(100n), shares: '100', purchaseFeeAttoEth: String(5n) } },
+	{ block: 1, tx: 1, logIndex: 3, emitter: securityPool, name: 'CompleteSetsFunded', data: { universeId: '0', questionId: '42', recipient: router, cashRawCollateral: String(100n), shares: '100', purchaseFeeRawCollateral: String(5n) } },
 	{ block: 1, tx: 1, logIndex: 4, emitter: shareToken, name: 'TransferSingle', data: single(router, pair, 1, 100) },
 	{ block: 1, tx: 1, logIndex: 5, emitter: shareToken, name: 'TransferSingle', data: single(router, pair, 2, 100) },
 	{ block: 1, tx: 1, logIndex: 9, emitter: shareToken, name: 'TransferBatch', data: batch(router, liquidityProvider, [0, 1, 2], [100, 0, 0]) },
-	{ block: 1, tx: 2, logIndex: 11, emitter: pool, name: 'CompleteSetCreated', data: { creator: services, settlementCollateralProvidedAttoEth: String(10n), completeSetsMintedAttoShares: String(10n), resultingShareTokenSupplyAttoShares: String(110n), resultingSettlementCollateralAttoEth: String(110n) } },
+	{ block: 1, tx: 2, logIndex: 11, emitter: pool, name: 'CompleteSetCreated', data: { creator: services, settlementProvidedRawCollateral: String(10n), completeSetsMintedAttoShares: String(10n), resultingShareTokenSupplyAttoShares: String(110n), resultingSettlementRawCollateral: String(110n) } },
 	{ block: 1, tx: 2, logIndex: 12, emitter: shareToken, name: 'TransferBatch', data: { ...batch(zero, router, [0, 1, 2], [10, 10, 10]), operator: pool } },
-	{ block: 1, tx: 2, logIndex: 13, emitter: securityPool, name: 'CompleteSetsFunded', data: { universeId: '0', questionId: '42', recipient: router, cashAttoEth: String(10n), shares: '10', purchaseFeeAttoEth: String(3n) } },
+	{ block: 1, tx: 2, logIndex: 13, emitter: securityPool, name: 'CompleteSetsFunded', data: { universeId: '0', questionId: '42', recipient: router, cashRawCollateral: String(10n), shares: '10', purchaseFeeRawCollateral: String(3n) } },
 	{ block: 1, tx: 2, logIndex: 14, emitter: shareToken, name: 'TransferSingle', data: single(router, pair, 2, 10) },
 	{ block: 1, tx: 2, logIndex: 15, emitter: shareToken, name: 'TransferSingle', data: single(pair, router, 1, 6) },
 	{ block: 1, tx: 2, logIndex: 17, emitter: shareToken, name: 'TransferBatch', data: batch(router, trader, [0, 1], [10, 16]) },
@@ -56,18 +56,18 @@ const poolAndShareLogs: readonly LogFixture[] = [
 	{ block: 2, tx: 3, logIndex: 21, emitter: shareToken, name: 'TransferSingle', data: single(router, pair, 1, 6) },
 	{ block: 2, tx: 3, logIndex: 22, emitter: shareToken, name: 'TransferSingle', data: single(pair, router, 2, 4) },
 	{ block: 2, tx: 3, logIndex: 24, emitter: shareToken, name: 'TransferBatch', data: batch(router, zero, [0, 1, 2], [4, 4, 4]) },
-	{ block: 2, tx: 3, logIndex: 25, emitter: pool, name: 'CompleteSetRedeemed', data: { redeemer: router, completeSetsBurnedAttoShares: String(4n), settlementCollateralRedeemedAttoEth: String(4n), resultingShareTokenSupplyAttoShares: String(1000n), resultingSettlementCollateralAttoEth: String(1000n) } },
+	{ block: 2, tx: 3, logIndex: 25, emitter: pool, name: 'CompleteSetRedeemed', data: { redeemer: router, completeSetsBurnedAttoShares: String(4n), settlementRedeemedRawCollateral: String(4n), resultingShareTokenSupplyAttoShares: String(1000n), resultingSettlementRawCollateral: String(1000n) } },
 	{ block: 2, tx: 3, logIndex: 26, emitter: shareToken, name: 'TransferSingle', data: single(router, trader, 1, 6) },
 	{ block: 1, tx: 6, logIndex: 50, emitter: shareToken, name: 'TransferSingle', data: single(zero, settler, 1, 2) },
-	{ block: 1, tx: 9, logIndex: 61, emitter: pool, name: 'CompleteSetCreated', data: { creator: services, settlementCollateralProvidedAttoEth: String(7n), completeSetsMintedAttoShares: String(7n), resultingShareTokenSupplyAttoShares: String(117n), resultingSettlementCollateralAttoEth: String(117n) } },
+	{ block: 1, tx: 9, logIndex: 61, emitter: pool, name: 'CompleteSetCreated', data: { creator: services, settlementProvidedRawCollateral: String(7n), completeSetsMintedAttoShares: String(7n), resultingShareTokenSupplyAttoShares: String(117n), resultingSettlementRawCollateral: String(117n) } },
 	{ block: 1, tx: 9, logIndex: 62, emitter: shareToken, name: 'TransferBatch', data: { ...batch(zero, directBuyer, [0, 1, 2], [7, 7, 7]), operator: pool } },
-	{ block: 1, tx: 9, logIndex: 63, emitter: securityPool, name: 'CompleteSetsFunded', data: { universeId: '0', questionId: '42', recipient: directBuyer, cashAttoEth: String(7n), shares: '7', purchaseFeeAttoEth: String(2n) } },
+	{ block: 1, tx: 9, logIndex: 63, emitter: securityPool, name: 'CompleteSetsFunded', data: { universeId: '0', questionId: '42', recipient: directBuyer, cashRawCollateral: String(7n), shares: '7', purchaseFeeRawCollateral: String(2n) } },
 ]
 
 // The settlement redemption closes trading, so it is inserted after the open-market valuation is checked.
 const settlementLogs: readonly LogFixture[] = [
 	{ block: 2, tx: 5, logIndex: 40, emitter: shareToken, name: 'TransferSingle', data: single(settler, zero, 1, 2) },
-	{ block: 2, tx: 5, logIndex: 41, emitter: pool, name: 'SharesRedeemed', data: { redeemer: settler, winningSharesBurnedAttoShares: String(2n), settlementCollateralRedeemedAttoEth: String(2n), resultingShareTokenSupplyAttoShares: String(1000n), resultingSettlementCollateralAttoEth: String(1000n) } },
+	{ block: 2, tx: 5, logIndex: 41, emitter: pool, name: 'SharesRedeemed', data: { redeemer: settler, winningSharesBurnedAttoShares: String(2n), settlementRedeemedRawCollateral: String(2n), resultingShareTokenSupplyAttoShares: String(1000n), resultingSettlementRawCollateral: String(1000n) } },
 ]
 
 const pairLogs: readonly LogFixture[] = [
@@ -95,7 +95,7 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 			VALUES (${chainId}, 'fixture', 'Fixture', 'https://example.invalid', 0, 3, ${blocks[2].hash}, to_timestamp(${now}), 3, 'live')
 		`
 		for (const block of blocks) await connection`INSERT INTO blocks (chain_id, number, hash, timestamp, canonical) VALUES (${chainId}, ${block.number}, ${block.hash}, to_timestamp(${block.timestamp}), true)`
-		await connection`INSERT INTO contracts (chain_id, address, kind, canonical) VALUES (${chainId}, ${shareToken}, 'shareToken', true), (${chainId}, ${securityPool}, 'securityPool', true), (${chainId}, ${router}, 'ammRouter', true), (${chainId}, ${services}, 'securityPoolSettlement', true)`
+		await connection`INSERT INTO contracts (chain_id, address, kind, canonical) VALUES (${chainId}, ${shareToken}, 'shareToken', true), (${chainId}, ${securityPool}, 'securityPool', true), (${chainId}, ${router}, 'ammRouter', true), (${chainId}, ${services}, 'securityPoolCollateralCustody', true)`
 		await connection`INSERT INTO amm_markets (chain_id, block_hash, tx_hash, log_index, block_number, pair_address, pool_address, share_token_address, universe_id, fee_bps, canonical) VALUES (${chainId}, ${blocks[0].hash}, ${hash(1)}, 0, 1, ${pair}, ${pool}, ${shareToken}, 0, 30, true)`
 		await connection`INSERT INTO pools (chain_id, block_hash, tx_hash, log_index, block_number, pool_address, question_id, canonical) VALUES (${chainId}, ${blocks[0].hash}, ${hash(1)}, 0, 1, ${pool}, 42, true)`
 		await connection`INSERT INTO questions (chain_id, block_hash, tx_hash, log_index, block_number, question_id, title, end_time, canonical) VALUES (${chainId}, ${blocks[0].hash}, ${hash(1)}, 0, 1, 42, 'Fixture question', ${now + 86_400}, true)`
@@ -124,7 +124,7 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 				await connection`
 					INSERT INTO pool_state_events (chain_id, block_hash, tx_hash, log_index, block_number, pool_address, event_name, state, canonical)
 					VALUES (${chainId}, ${blockHashes[item.block]}, ${hash(item.tx)}, ${item.logIndex}, ${item.block}, ${pool}, ${item.name},
-						${JSON.stringify({ shareTokenSupplyAttoShares: item.data['resultingShareTokenSupplyAttoShares'], resultingSettlementCollateralAttoEth: item.data['resultingSettlementCollateralAttoEth'] })}::text::jsonb, true)
+						${JSON.stringify({ shareTokenSupplyAttoShares: item.data['resultingShareTokenSupplyAttoShares'], resultingSettlementRawCollateral: item.data['resultingSettlementRawCollateral'] })}::text::jsonb, true)
 				`
 		}
 		await insertLogs([...poolAndShareLogs, ...pairLogs])
@@ -171,7 +171,7 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 		expect(await traderValuation()).toEqual({ status: 'unavailable', reason: 'Trading has closed because the universe forked' })
 		await connection`DELETE FROM universe_events`
 
-		const sampledRate = { systemState: '0', questionSettlementAttoEth: String(700n), shareTokenSupplyAttoShares: String(1000n) }
+		const sampledRate = { systemState: '0', questionSettlementRawCollateral: String(700n), shareTokenSupplyAttoShares: String(1000n) }
 		await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, read_status, read_result, canonical, observed_at)
 			VALUES (${chainId}, 'pool', ${pool}, 3, ${blocks[2].hash}, 'success', ${JSON.stringify(sampledRate)}::text::jsonb, true, now())`
 		expect((await securityPoolFor(directBuyer)).items[0]).toMatchObject({ holdings_value_atto_eth: '4', valuation: { settlement_collateral_block: '3', share_supply_block: '3' } })
@@ -322,7 +322,7 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 		const distinctLpRecipient = (await securityPoolFor(historyRecipient)).items[0]
 		expect(distinctLpRecipient).toMatchObject({ cost_basis_status: 'unknown', yes_atto_shares: '20' })
 		expect(distinctLpRecipient).not.toHaveProperty('net_pnl_atto_eth')
-		await connection`INSERT INTO contracts (chain_id, address, kind, canonical) VALUES (${chainId}, ${settlement}, 'securityPoolSettlement', true), (${chainId}, ${weth}, 'weth', true)`
+		await connection`INSERT INTO contracts (chain_id, address, kind, canonical) VALUES (${chainId}, ${settlement}, 'securityPoolCollateralCustody', true), (${chainId}, ${weth}, 'weth', true)`
 		// Without attached ETH the router pulled collateral tokens.
 		await connection`UPDATE transactions SET value = 0 WHERE hash = ${hash(2)}`
 		await connection`DELETE FROM logs WHERE tx_hash = ${hash(3)} AND emitter_address = ${router} AND log_index = 27`
@@ -350,9 +350,9 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 			const sets = addLiquidity ? 100 : 10
 			const recipient = addLiquidity ? liquidityProvider : trader
 			return [
-				{ block: 2, tx, logIndex, emitter: pool, name: 'CompleteSetCreated', data: { creator: services, settlementCollateralProvidedAttoEth: String(sets), completeSetsMintedAttoShares: String(sets) } },
+				{ block: 2, tx, logIndex, emitter: pool, name: 'CompleteSetCreated', data: { creator: services, settlementProvidedRawCollateral: String(sets), completeSetsMintedAttoShares: String(sets) } },
 				{ block: 2, tx, logIndex: logIndex + 1, emitter: shareToken, name: 'TransferBatch', data: { ...batch(zero, router, [0, 1, 2], [sets, sets, sets]), operator: pool } },
-				{ block: 2, tx, logIndex: logIndex + 2, emitter: securityPool, name: 'CompleteSetsFunded', data: { universeId: '0', questionId: '42', recipient: router, cashAttoEth: String(sets), shares: String(sets), purchaseFeeAttoEth: String(3n) } },
+				{ block: 2, tx, logIndex: logIndex + 2, emitter: securityPool, name: 'CompleteSetsFunded', data: { universeId: '0', questionId: '42', recipient: router, cashRawCollateral: String(sets), shares: String(sets), purchaseFeeRawCollateral: String(3n) } },
 				{ block: 2, tx, logIndex: logIndex + 3, emitter: shareToken, name: 'TransferSingle', data: single(router, pair, 2, sets) },
 				addLiquidity ? { block: 2, tx, logIndex: logIndex + 4, emitter: shareToken, name: 'TransferSingle', data: single(router, pair, 1, sets) } : { block: 2, tx, logIndex: logIndex + 4, emitter: shareToken, name: 'TransferSingle', data: single(pair, router, 1, 6) },
 				addLiquidity ? { block: 2, tx, logIndex: logIndex + 5, emitter: pair, name: 'Transfer', data: lpTransfer(zero, liquidityProvider, 99n) } : { block: 2, tx, logIndex: logIndex + 5, emitter: pair, name: 'Sync', data: { yesReserve: '1000', noReserve: '1000' } },
@@ -421,12 +421,12 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 			{ block: 2, tx: 26, logIndex: 282, emitter: shareToken, name: 'TransferSingle', data: single(pair, router, 2, 2) },
 			{ block: 2, tx: 26, logIndex: 283, emitter: pair, name: 'Swap', data: swap(router, true, true, 2, 2) },
 			{ block: 2, tx: 26, logIndex: 284, emitter: shareToken, name: 'TransferBatch', data: batch(router, zero, [0, 1, 2], [2, 2, 2]) },
-			{ block: 2, tx: 26, logIndex: 285, emitter: pool, name: 'CompleteSetRedeemed', data: { redeemer: router, completeSetsBurnedAttoShares: String(2n), settlementCollateralRedeemedAttoEth: String(2n) } },
+			{ block: 2, tx: 26, logIndex: 285, emitter: pool, name: 'CompleteSetRedeemed', data: { redeemer: router, completeSetsBurnedAttoShares: String(2n), settlementRedeemedRawCollateral: String(2n) } },
 			{ block: 2, tx: 26, logIndex: 286, emitter: shareToken, name: 'TransferSingle', data: single(router, historySender, 1, 1) },
 			{ block: 2, tx: 26, logIndex: 287, emitter: router, name: 'PositionExitedByTransfer', data: { pair, completeSetShares: '2', payoutRecipient: directBuyer } },
 			{ block: 2, tx: 26, logIndex: 290, emitter: shareToken, name: 'TransferBatch', data: batch(historyRecipient, router, [0, 1, 2], [3, 3, 3]) },
 			{ block: 2, tx: 26, logIndex: 291, emitter: shareToken, name: 'TransferBatch', data: batch(router, zero, [0, 1, 2], [3, 3, 3]) },
-			{ block: 2, tx: 26, logIndex: 292, emitter: pool, name: 'CompleteSetRedeemed', data: { redeemer: router, completeSetsBurnedAttoShares: String(3n), settlementCollateralRedeemedAttoEth: String(3n) } },
+			{ block: 2, tx: 26, logIndex: 292, emitter: pool, name: 'CompleteSetRedeemed', data: { redeemer: router, completeSetsBurnedAttoShares: String(3n), settlementRedeemedRawCollateral: String(3n) } },
 			{ block: 2, tx: 26, logIndex: 293, emitter: router, name: 'CompleteSetRedeemedByTransfer', data: { questionLedger: pool, completeSetShares: '3', payoutRecipient: directBuyer } },
 		])
 		const redemptionResponse = await handleApi(new Request(`http://localhost/api/v1/state/trading/${chainId}/${pair}`), connection)

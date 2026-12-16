@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { securityPoolCapitalLedgerAbi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolUnderwriterLedgerAbi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
 import { encodeEventTopics } from '@zoltar/core-shared/evm/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import { RpcError, createRpcEndpointPool, encodeAbiParameters, getAddress, toHex, type Address, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
@@ -52,7 +52,7 @@ test('an owner rescuing its position in place one transaction ahead explains the
 	// Liquidating when the takeover was signed, rescued before it landed.
 	const rescued = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: (_args: readonly unknown[], blockNumber?: bigint) => (blockNumber === intent.submissionBlock ? 100n : 0n) })
 	receipt.blockHash = rescued.observation.snapshot.blockHash
-	// The rescue only adds REP: owner, commitment, cohort, demand and price epoch are unchanged.
+	// The rescue only adds REP: owner, commitment, batch, demand and price epoch are unchanged.
 	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: rescued.client, endpoint: 'https://read.example' }], 1)).toBe('Target position is no longer liquidating')
 	// A takeover signed against a position that was never liquidating is not an expiry: it must still pause.
 	const neverLiquidating = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: 0n })
@@ -64,9 +64,9 @@ test('a claimed repair auction bid that won no lots reports no position change f
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
 	const bidder = getAddress('0x0000000000000000000000000000000000000077')
-	const claimedBid = (principal: bigint) => [{ bidder, principal, commitment: principal, liquidationStarted: 0, claimed: true, earnedAttoEth: 0n }]
+	const claimedBid = (principal: bigint) => [{ bidder, principal, commitment: principal, liquidationStarted: 0, claimed: true, earnedRawCollateral: 0n }]
 	// The bidder's own position closed, so reading it would wrongly report the target as no longer live.
-	const closedOwnPosition = { ownerAccount: { positionId: 7n }, accountOf: { owner: bidder, batch: 0n, rep: 0n, commitment: 0n, maxHealthyPrice: 0n, releasedRep: 0n, ethFees: 0n, remainingCommitment: 0n } }
+	const closedOwnPosition = { ownerAccount: { positionId: 7n }, accountOf: { owner: bidder, batch: 0n, rep: 0n, commitment: 0n, maxHealthyPrice: 0n, releasedRep: 0n, ethFees: 0n, reductionTargetCommitment: 0n } }
 	const explain = async (principal: bigint) => {
 		const fixture = securityPoolClient({ acceptedPriceEpoch: 2n, repairAuctionPositions: claimedBid(principal), ...closedOwnPosition })
 		receipt.blockHash = fixture.observation.snapshot.blockHash
@@ -273,7 +273,7 @@ function takenOverLog(receipt: TransactionReceipt, ledger: Address, sourceId: bi
 		address: ledger,
 		blockHash: receipt.blockHash,
 		blockNumber: receipt.blockNumber,
-		topics: encodeEventTopics({ abi: securityPoolCapitalLedgerAbi, eventName: 'CommitmentTakenOver', args: { sourceId, receiverId: 9n } }).filter(topic => topic !== null),
+		topics: encodeEventTopics({ abi: securityPoolUnderwriterLedgerAbi, eventName: 'CommitmentTakenOver', args: { sourceId, receiverId: 9n } }).filter(topic => topic !== null),
 		data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [10n, 0n]),
 	}
 }

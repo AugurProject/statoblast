@@ -12,7 +12,7 @@ import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/
 import { ensureDefined } from '../../testSupport/simulator/utils/testUtils'
 import { Zoltar_Zoltar, statoblast_escalation_EscalationGame_EscalationGame, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as testQuestionLedgerArtifact } from '../../types/contractArtifact'
 import { isIgnorableLogDecodeError } from '../logDecodeErrors'
-import { ESCALATION_TIME_LENGTH, createDeterministicRng, type LocalAccountingDeposit } from './carryHelpers'
+import { ESCALATION_DURATION, createDeterministicRng, type LocalAccountingDeposit } from './carryHelpers'
 import { useEscalationGameFixture } from './fixture'
 
 describe('Escalation Game: local accounting', () => {
@@ -67,7 +67,7 @@ describe('Escalation Game: local accounting', () => {
 		await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Invalid, reportBond)
 		const carryTotals = () => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'getCarryTotalsAttoRep' })
 		assert.deepStrictEqual(await carryTotals(), [reportBond, 3n * reportBond, 2n * reportBond])
-		await mockWindow.setTime((await getActivationTime(client, escalationGameAddress)) + ESCALATION_TIME_LENGTH + 1n)
+		await mockWindow.setTime((await getActivationTime(client, escalationGameAddress)) + ESCALATION_DURATION + 1n)
 		await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'settleOrdinaryGame' }))
 		assert.deepStrictEqual(await carryTotals(), [0n, 3n * reportBond, 0n])
 		// Settlement burns the losers' surplus, so custody holds exactly the winner's reserved payout and haircut.
@@ -104,7 +104,7 @@ describe('Escalation Game: local accounting', () => {
 			}
 
 			const activationTime = await getActivationTime(client, escalationGameAddress)
-			await mockWindow.setTime(activationTime + ESCALATION_TIME_LENGTH + 1n)
+			await mockWindow.setTime(activationTime + ESCALATION_DURATION + 1n)
 			if (underfunded) {
 				await drainEscalationGameRepForTest(mockWindow, escalationGameAddress, client.account.address)
 				await assert.rejects(client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'settleOrdinaryGame' }), /Winner reserve underfunded/)

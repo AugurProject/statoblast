@@ -39,7 +39,7 @@ export const storeOperationsEvidenceBlock = async ({ database, operationsChainId
 			{ name: 'UnbackedCommitmentRemoved', argumentsValue: { positionId: '1', removedCommitment: '10' } },
 			{ name: 'CommitmentTakenOver', argumentsValue: { sourceId: '1', receiverId: '2', commitment: '90', takeoverRewardAttoRep: 5n.toString() } },
 			// The decoder keeps the uint8 reason as a number.
-			{ name: 'QuestionAccountingCheckpoint', argumentsValue: { reason: 2, settlementCollateralAttoEth: 40n.toString(), shareTokenSupplyAttoShares: 40n.toString(), lastSettlementSecurityPoolTime: '1767225620' } },
+			{ name: 'QuestionAccountingCheckpoint', argumentsValue: { reason: 2, settlementRawCollateral: 40n.toString(), shareTokenSupplyAttoShares: 40n.toString(), lastSettlementSecurityPoolTime: '1767225620' } },
 		]
 		const capitalEvents = capitalEvidence.map(({ name, argumentsValue }, index) => ({
 			...decodedLog(hash, index + 2, oracle, name, argumentsValue),
@@ -210,7 +210,7 @@ export const seedRiskAndSecurityPoolEvidence = async ({ database, operationsChai
 			(
 				${operationsChainId}, 'pool', ${oracle.toLowerCase()}, 1, ${hash}, timestamptz '2026-01-01 00:00:20+00',
 				'augurscan.pool-risk.v1', 'success',
-				jsonb_build_object('settlementCollateralAttoEth', '1', 'currentMintingCapacityAttoEth', '2',
+				jsonb_build_object('settlementRawCollateral', '1', 'currentMintingCapacityRawCollateral', '2',
 					'totalBadDebtAttoEth', '0', 'systemState', '1',
 					'price', jsonb_build_object('repPerEth1e18', '100')), true
 			)

@@ -69,7 +69,7 @@ function canonicalClaimableAssetCount(snapshot: EcosystemSnapshot, retirement: D
 	if (BigInt(snapshot.wallet.openOracleEthCredit) > 1n) count += 1
 	if (retirement.policies.migrateExistingClaims) count += snapshot.universes.filter(universe => BigInt(universe.migrationBalance) > 0n).length
 	for (const capital of snapshot.securityPoolCapital) {
-		if (BigInt(capital.feesAttoEth) > 0n) count += 1
+		if (BigInt(capital.feesRawCollateral) > 0n) count += 1
 		if (BigInt(capital.withdrawableAttoRep) > 0n) count += 1
 	}
 	for (const pool of snapshot.pools) {
@@ -112,7 +112,7 @@ export function assessRetirement(parameters: {
 	const shareClassification = classifyShares(parameters.snapshot)
 	const blockers: RetirementBlocker[] = [...parameters.retirement.blockers.filter(blocker => blocker.category === 'ambiguous-position' && blocker.id.startsWith('v3-workflow:')), ...shareClassification.blockers]
 	for (const capital of parameters.snapshot.securityPoolCapital) {
-		if (BigInt(capital.pledgedAttoRep) > 0n || capital.retirementPending) blockers.push({ category: 'temporarily-locked', details: 'Owned capital is pledged or awaiting retirement release', id: `capital:${capital.capitalLedger}` })
+		if (BigInt(capital.pledgedAttoRep) > 0n || capital.reductionPending) blockers.push({ category: 'temporarily-locked', details: 'Owned capital is pledged or awaiting a commitment reduction', id: `capital:${capital.underwriterLedger}` })
 	}
 	for (const auction of parameters.snapshot.auctions) {
 		// A fully filled winning bid has no refund, so the auction never marks it settled; only a live bid, an unwithdrawn refund, or an unclaimed bid still holds value.

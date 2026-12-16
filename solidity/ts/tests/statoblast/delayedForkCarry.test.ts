@@ -42,7 +42,7 @@ describe('Statoblast: delayed repeated-fork carry', () => {
 		await mockWindow.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(client, () => client.writeContract({ abi: coordinatorArtifact.abi, address: controller, functionName: 'startBranch', args: [universe, 1n] }))
 		const child = getChildUniverseId(universe, QuestionOutcome.Yes)
-		await writeContractAndWait(client, () => client.writeContract({ abi: coordinatorArtifact.abi, address: controller, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: coordinatorArtifact.abi, address: controller, functionName: 'activateBranch', args: [child] }))
 		const target = { abi: statoblast_questions_QuestionForker_QuestionForker.abi, address: getInfraContractAddresses().questionForker }
 		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'materialize', args: [source, child, false] }))
 		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'materialize', args: [source, child, true] }))

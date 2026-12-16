@@ -140,7 +140,7 @@ describe('liquidity panel', () => {
 	})
 
 	test.each([0n, 10n ** 17n])('blocks additions that would mint more than the available capacity (%s)', async capacity => {
-		const market = { ...openMarket, availableMintingCapacityAttoEth: capacity }
+		const market = { ...openMarket, availableMintingCapacityRawCollateral: capacity }
 		const rendered = await renderPanel(market, true, undefined, services, offlineWalletClient())
 		try {
 			await typeAmount('0.2')
@@ -161,7 +161,7 @@ describe('liquidity panel', () => {
 		{ fee: 10n ** 15n, feeText: '0.001 ETH', spentText: '0.49999 ETH' },
 		{ fee: 1_234_567_890_123_456n, feeText: '0.001234567890123456 ETH', spentText: '0.499987654321098765 ETH' },
 	])('preserves quoted fee and spend precision for a 0.5 ETH budget ($feeText)', async ({ fee, feeText, spentText }) => {
-		const market = etherScaleMarketFixture({ mintFees: { minimumPurchaseFeeAttoEth: fee, annualFeeBps: 0n, purchaseFeePeriod: 604_800n, feePrincipalAttoEth: 10n ** 18n } })
+		const market = etherScaleMarketFixture({ mintFees: { minimumPurchaseFeeRawCollateral: fee, annualFeeBps: 0n, purchaseFeePeriod: 604_800n, feePrincipalRawCollateral: 10n ** 18n } })
 		const rendered = await renderPanel(market, false)
 		try {
 			await typeAmount('0.5')

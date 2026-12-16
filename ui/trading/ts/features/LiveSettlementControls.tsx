@@ -6,7 +6,7 @@ import type { PublicClient } from '@zoltar/core-shared/evm/ethereum'
 import { formatCurrencyInputBalance } from '@zoltar/ui-core-shared/lib/formatters.js'
 import { tryParseNonNegativeDecimalInput } from '@zoltar/ui-core-shared/forms/decimal.js'
 import { getAmountInputErrorMessage, validateAmountInput } from '@zoltar/ui-core-shared/forms/amountInput.js'
-import { attoSharesToCollateralAttoEth, collateralAttoEthToAttoShares, formatCollateralEth, formatCompleteSetQuantity, formatOutcomeWithValue } from '../lib/shareValue.js'
+import { attoSharesToRawCollateral, rawCollateralToAttoShares, formatCollateralEth, formatCompleteSetQuantity, formatOutcomeWithValue } from '../lib/shareValue.js'
 import { formatSlippagePercent } from '../lib/tradeSettings.js'
 import * as settingsCopy from '../copy/tradeSettings.js'
 import { TransactionReview } from '@zoltar/ui-core-shared/components/TransactionReview.js'
@@ -68,10 +68,10 @@ export function LiveSettlementControls({ balances, balanceError, networkMismatch
 	const availability = settlementAvailability(market, balances)
 	const asset = collateralAsset(market)
 	const inputDecimals = asset.decimals
-	const redeemableAttoEth = balanceState === 'ready' && balances !== undefined ? attoSharesToCollateralAttoEth(availability.completeSets, market) : undefined
+	const redeemableAttoEth = balanceState === 'ready' && balances !== undefined ? attoSharesToRawCollateral(availability.completeSets, market) : undefined
 	const amount = maxSelected && redeemableAttoEth !== undefined ? formatCurrencyInputBalance(redeemableAttoEth, inputDecimals) : typedAmount
 	const parsedInputAmount = tryParseNonNegativeDecimalInput(amount, inputDecimals)
-	let parsedAmount = parsedInputAmount === undefined ? parsedInputAmount : collateralAttoEthToAttoShares(parsedInputAmount, market)
+	let parsedAmount = parsedInputAmount === undefined ? parsedInputAmount : rawCollateralToAttoShares(parsedInputAmount, market)
 	if (parsedInputAmount !== undefined && parsedInputAmount > 0n && parsedInputAmount === redeemableAttoEth) parsedAmount = availability.completeSets
 	const amountFormatError = operation === 'redeem-complete-set' ? getAmountInputErrorMessage(validateAmountInput(amount, { decimals: inputDecimals }), { decimals: inputDecimals }) : undefined
 	const targetOutcomeIndexes = useMemo(() => selectedForkTargets.map(target => target.outcomeIndex), [selectedForkTargets])

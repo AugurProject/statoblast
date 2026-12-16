@@ -65,7 +65,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		const end0 = await owner.readContract({ ...e2e.game(game0), functionName: 'getEscalationGameEndDate' })
 		const fork0 = await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('delayed settlement threshold origin fork'))
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		const everyone = [owner, fixture.other(), r2, r3, r4, r5, r6]
 		for (const holder of everyone) {
 			const balance = await e2e.rep(U0, holder.account.address)
@@ -105,7 +105,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		const game0 = await e2e.gameOf(source)
 		await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('settlement threshold: unrelated fork'))
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		const child = await e2e.materialize(source, A)
 		const everyone = [fixture.owner(), fixture.other(), r2, r3, r4, r5, r6]
 		for (const holder of everyone) {
@@ -148,7 +148,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		const game0 = await e2e.gameOf(source)
 		await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('resumed continuation then burn'))
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		const child = await e2e.materialize(source, A)
 		const everyone = [owner, fixture.other(), r2, r3, r4, r5, r6]
 		for (const holder of everyone) {
@@ -262,7 +262,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		const balances = await e2e.balances(game0)
 		await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('non-chooser backing burn'))
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		const child = await e2e.materialize(source, A)
 		// The coordinator burned the non-chooser backing in A through Zoltar.
 		expect(await forkThreshold(A)).toBeLessThan(await nonDecisionOf(child.game))
@@ -300,7 +300,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('deferred second-pool branch start'))
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		const child = await e2e.materialize(source, A)
 		for (const holder of [r2, r3]) await e2e.migrateWalletRep(holder, U0, await e2e.rep(U0, holder.account.address), [YES])
 		expect(await e2e.deposit(r2, child.pool, YES, 100n * K)).toBe(100n * K)
@@ -353,7 +353,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		expect(balances).toEqual([0n, N, N])
 		await writeContractAndWait(r6, () => r6.writeContract({ ...e2e.forker(), functionName: 'forkZoltarWithOwnEscalationGame', args: [source], gas: BRANCH_GAS }))
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		const child = await e2e.materialize(source, A)
 		expect(await owner.readContract({ ...e2e.game(child.game), functionName: 'winnerHaircutPaidByFork' })).toBe(true)
 		await finalize(child.game, YES)

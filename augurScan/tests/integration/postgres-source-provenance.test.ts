@@ -102,14 +102,14 @@ const expectHistoricalRisk = async ({ database, provenanceChainId }: ProvenanceC
 	})
 }
 
-const poolRiskSnapshot = (settlementCollateralAttoEth: bigint, currentMintingCapacityAttoEth: bigint): EntityStateSnapshot => ({
+const poolRiskSnapshot = (settlementRawCollateral: bigint, currentMintingCapacityRawCollateral: bigint): EntityStateSnapshot => ({
 	entityType: 'pool',
 	entityIdentity: discoveredAddress.toLowerCase(),
 	sourceMethod: 'augurscan.pool-risk.v1',
 	readStatus: 'success',
 	readResult: {
-		settlementCollateralAttoEth: settlementCollateralAttoEth.toString(),
-		currentMintingCapacityAttoEth: currentMintingCapacityAttoEth.toString(),
+		settlementRawCollateral: settlementRawCollateral.toString(),
+		currentMintingCapacityRawCollateral: currentMintingCapacityRawCollateral.toString(),
 		totalBadDebtAttoEth: 0n.toString(),
 		systemState: '1',
 		price: { repPerEth1e18: '100', protocolValid: true },

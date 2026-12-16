@@ -9,8 +9,8 @@ import {
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as coordinatorArtifact,
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	statoblast_tokens_ShareToken_ShareToken as shareArtifact,
 	Zoltar_Zoltar as zoltarArtifact,
 } from '../types/contractArtifact'
@@ -83,13 +83,13 @@ export function createE2E(fixture: Fixture) {
 	const zoltar = () => ({ abi: zoltarArtifact.abi, address: getZoltarAddress() })
 	const coordinator = async () => ({ abi: coordinatorArtifact.abi, address: await owner().readContract({ ...securityPool(), functionName: 'forkController' }) })
 	const reporterLedger = () => owner().readContract({ ...securityPool(), functionName: 'reporters' })
-	const capital = (universe: bigint) => owner().readContract({ ...securityPool(), functionName: 'capitalLedger', args: [universe] })
+	const capital = (universe: bigint) => owner().readContract({ ...securityPool(), functionName: 'underwriterLedger', args: [universe] })
 	const settlement = () => owner().readContract({ ...securityPool(), functionName: 'settlement' })
 	const collateral = () => owner().readContract({ ...securityPool(), functionName: 'collateralToken' })
-	const collateralLedger = async () => ({ abi: collateralLedgerArtifact.abi, address: await owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'collateralLedger' }) })
+	const claimLedger = async () => ({ abi: claimLedgerArtifact.abi, address: await owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'claimLedger' }) })
 	const collateralStateId = async (universe: bigint) => owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'collateralStateIds', args: [universe] })
-	const collateralStateQuestion = async (universe: bigint, questionId: bigint) => owner().readContract({ ...(await collateralLedger()), functionName: 'question', args: [await collateralStateId(universe), questionId] })
-	const collateralStateTotals = async (universe: bigint) => owner().readContract({ ...(await collateralLedger()), functionName: 'totals', args: [await collateralStateId(universe)] })
+	const collateralStateQuestion = async (universe: bigint, questionId: bigint) => owner().readContract({ ...(await claimLedger()), functionName: 'question', args: [await collateralStateId(universe), questionId] })
+	const collateralStateTotals = async (universe: bigint) => owner().readContract({ ...(await claimLedger()), functionName: 'totals', args: [await collateralStateId(universe)] })
 	const rep = (universe: bigint, holder: Address) => getERC20Balance(owner(), getRepTokenAddress(universe), holder)
 	const cash = async (holder: Address) => getERC20Balance(owner(), await collateral(), holder)
 	const supply = (universe: bigint) => owner().readContract({ ...zoltar(), functionName: 'getUniverseTheoreticalSupplyAttoRep', args: [universe] })
@@ -146,18 +146,18 @@ export function createE2E(fixture: Fixture) {
 		await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'startBranch', args: [parent, BigInt(outcome)], gas: BRANCH_GAS }))
 		return getChildUniverseId(parent, outcome)
 	}
-	const finalizeBranch = async (parent: bigint, outcome: number, sender = owner()) => {
+	const activateBranch = async (parent: bigint, outcome: number, sender = owner()) => {
 		const target = await coordinator()
 		const child = getChildUniverseId(parent, outcome)
 		const deadline = await owner().readContract({ ...target, functionName: 'getForkRecapitalizationDeadline', args: [parent] })
 		if (deadline === 0n) throw new Error('Parent fork schedule unavailable')
 		if ((await mock().getTime()) < deadline) await mock().setTime(deadline)
-		await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'finalizeBranch', args: [child], gas: BRANCH_GAS }))
+		await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'activateBranch', args: [child], gas: BRANCH_GAS }))
 		return child
 	}
-	const activateBranch = async (parent: bigint, outcome: number, sender = owner()) => {
+	const startAndActivateBranch = async (parent: bigint, outcome: number, sender = owner()) => {
 		await startBranch(parent, outcome, sender)
-		return finalizeBranch(parent, outcome, sender)
+		return activateBranch(parent, outcome, sender)
 	}
 	const activationTime = async (universe: bigint) => {
 		const [, activatedAt] = await owner().readContract({ ...(await coordinator()), functionName: 'clocks', args: [universe] })
@@ -263,7 +263,7 @@ export function createE2E(fixture: Fixture) {
 		capital,
 		settlement,
 		collateral,
-		collateralLedger,
+		claimLedger,
 		collateralStateId,
 		collateralStateQuestion,
 		collateralStateTotals,
@@ -285,8 +285,8 @@ export function createE2E(fixture: Fixture) {
 		choose,
 		freeze,
 		startBranch,
-		finalizeBranch,
 		activateBranch,
+		startAndActivateBranch,
 		activationTime,
 		materialize,
 		deposit,

@@ -5,7 +5,7 @@ import { QuestionSnapshot } from '../../statoblast/interfaces/IQuestionLedger.so
 
 import { IERC1155Receiver } from '../../statoblast/interfaces/IERC1155Receiver.sol';
 import { QuestionLedger } from '../../statoblast/questions/QuestionLedger.sol';
-import { SecurityPoolSettlement } from '../../statoblast/securityPool/settlement/SecurityPoolSettlement.sol';
+import { SecurityPoolCollateralCustody } from '../../statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol';
 import { IERC1155 } from '../../statoblast/interfaces/IERC1155.sol';
 import { IERC165 } from '../../statoblast/interfaces/IERC165.sol';
 
@@ -32,13 +32,13 @@ contract SecurityPoolPurchaseReceiver is IERC1155Receiver {
 		// Schedule 0 holds purchase fees.
 		observedFeeBudget = streams.outstandingEth(0);
 		QuestionLedger pool = QuestionLedger(payable(operator));
-		SecurityPoolSettlement settlement = pool.securityPool().settlement();
+		SecurityPoolCollateralCustody settlement = pool.securityPool().settlement();
 		QuestionSnapshot memory snapshot = settlement.snapshotQuestion(operator);
-		(uint256 activeCash, , , , , ) = settlement.collateralLedger().totals(settlement.collateralStateIds(pool.universeId()));
+		(uint256 activeCash, , , , , ) = settlement.claimLedger().totals(settlement.collateralStateIds(pool.universeId()));
 		require(pool.shareTokenSupplyAttoShares() == snapshot.outcomeSupplyAttoShares, 'Purchase supply incomplete');
-		require(pool.settlementCollateralAttoEth() == snapshot.questionCash, 'Purchase collateral incomplete');
+		require(pool.settlementRawCollateral() == snapshot.questionCash, 'Purchase collateral incomplete');
 		require(pool.lastSettlementSecurityPoolTime() == snapshot.poolTime, 'Purchase timestamp incomplete');
-		require(pool.securityPool().capitalLedger(pool.universeId()).demandAttoEth() == activeCash, 'Purchase demand incomplete');
+		require(pool.securityPool().underwriterLedger(pool.universeId()).demandRawCollateral() == activeCash, 'Purchase demand incomplete');
 		for (uint256 i = 0; i < ids.length; ++i) {
 			require(IERC1155(address(pool.shareToken())).balanceOf(address(this), ids[i]) >= values[i], 'Purchase shares incomplete');
 		}

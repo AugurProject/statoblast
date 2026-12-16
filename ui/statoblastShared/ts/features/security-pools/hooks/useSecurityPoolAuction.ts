@@ -152,7 +152,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 						if (getActiveBackend() !== backend || currentIdentity.current !== identity) throw new Error(copy.contextChanged)
 						const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 						const latest = await loadSecurityPoolBranchAuction(client, selected.securityPool, selected.bidder, selected.universeId, selected.auction?.bidStart ?? 0n)
-						if (getActiveBackend() !== backend || currentIdentity.current !== identity || latest.chainId !== selected.chainId || latest.auction?.address !== selected.auction?.address || latest.repToken !== selected.repToken || latest.capitalLedger !== selected.capitalLedger) throw new Error(copy.contextChanged)
+						if (getActiveBackend() !== backend || currentIdentity.current !== identity || latest.chainId !== selected.chainId || latest.auction?.address !== selected.auction?.address || latest.repToken !== selected.repToken || latest.underwriterLedger !== selected.underwriterLedger) throw new Error(copy.contextChanged)
 						reviewRows = verify(latest) ?? []
 					},
 				}

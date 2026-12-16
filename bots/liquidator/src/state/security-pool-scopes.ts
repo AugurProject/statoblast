@@ -18,12 +18,12 @@ export function parseSecurityPoolScopes(value: unknown): SecurityPoolScope[] {
 			auctionPage = { auctionAfterBidId: BigInt(auctionCursor) }
 		}
 		const observations = Reflect.get(entry, 'retirementObservations') ?? []
-		if (!Array.isArray(observations) || observations.length > 256) throw new Error('Invalid retirement observation history')
+		if (!Array.isArray(observations) || observations.length > 256) throw new Error('Invalid reduction observation history')
 		const retirementObservations = observations.map(value => {
-			if (typeof value !== 'object' || value === null) throw new Error('Invalid retirement observation')
+			if (typeof value !== 'object' || value === null) throw new Error('Invalid reduction observation')
 			const field = (key: string) => {
 				const raw = Reflect.get(value, key)
-				if (typeof raw !== 'string' || !/^(0|[1-9]\d*)$/.test(raw) || BigInt(raw) >= 2n ** 256n) throw new Error('Invalid retirement observation integer')
+				if (typeof raw !== 'string' || !/^(0|[1-9]\d*)$/.test(raw) || BigInt(raw) >= 2n ** 256n) throw new Error('Invalid reduction observation integer')
 				return BigInt(raw)
 			}
 			return { id: field('id'), commitment: field('commitment'), batch: field('batch'), since: field('since') }

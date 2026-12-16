@@ -36,7 +36,7 @@ type PoolSnapshotProjection = {
 	type: 'poolSnapshot'
 	poolAddress: string
 	reason: number
-	settlementCollateralAttoEth: AtomicValue
+	settlementRawCollateral: AtomicValue
 	shareTokenSupplyAttoShares: AtomicValue
 	lastSettlementSecurityPoolTime: AtomicValue
 }
@@ -167,11 +167,11 @@ const accountingReason = (value: unknown): number => {
 }
 
 const poolStateFields: Readonly<Record<string, readonly string[]>> = {
-	CompleteSetCreated: ['resultingShareTokenSupplyAttoShares', 'resultingSettlementCollateralAttoEth'],
-	CompleteSetRedeemed: ['resultingShareTokenSupplyAttoShares', 'resultingSettlementCollateralAttoEth'],
+	CompleteSetCreated: ['resultingShareTokenSupplyAttoShares', 'resultingSettlementRawCollateral'],
+	CompleteSetRedeemed: ['resultingShareTokenSupplyAttoShares', 'resultingSettlementRawCollateral'],
 	EscalationGameSet: ['escalationGame'],
-	QuestionAccountingCheckpoint: ['settlementCollateralAttoEth', 'shareTokenSupplyAttoShares', 'lastSettlementSecurityPoolTime'],
-	SharesRedeemed: ['resultingShareTokenSupplyAttoShares', 'resultingSettlementCollateralAttoEth'],
+	QuestionAccountingCheckpoint: ['settlementRawCollateral', 'shareTokenSupplyAttoShares', 'lastSettlementSecurityPoolTime'],
+	SharesRedeemed: ['resultingShareTokenSupplyAttoShares', 'resultingSettlementRawCollateral'],
 	SystemStateSet: ['systemState'],
 }
 
@@ -349,7 +349,7 @@ export const eventProjectionsFrom = (log: StoredLog): readonly Projection[] => {
 				type: 'poolSnapshot',
 				poolAddress: log.address.toLowerCase(),
 				reason: accountingReason(args['reason']),
-				settlementCollateralAttoEth: integerString(args['settlementCollateralAttoEth'], 'settlementCollateralAttoEth'),
+				settlementRawCollateral: integerString(args['settlementRawCollateral'], 'settlementRawCollateral'),
 				shareTokenSupplyAttoShares: integerString(args['shareTokenSupplyAttoShares'], 'shareTokenSupplyAttoShares'),
 				lastSettlementSecurityPoolTime: integerString(args['lastSettlementSecurityPoolTime'], 'lastSettlementSecurityPoolTime'),
 			},

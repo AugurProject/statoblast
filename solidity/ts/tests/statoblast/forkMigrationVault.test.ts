@@ -54,7 +54,7 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 		expect((await owner.getBlock()).timestamp).toBe(choice - 1n)
 		expect([...(await owner.readContract({ ...branch, functionName: 'choices', args: [fixture.base.genesisUniverse, owner.account.address] }))]).toEqual([1n, true])
 		const child = getChildUniverseId(fixture.base.genesisUniverse, 1)
-		const capital = await owner.readContract({ ...securityPool(), functionName: 'capitalLedger', args: [child] })
+		const capital = await owner.readContract({ ...securityPool(), functionName: 'underwriterLedger', args: [child] })
 		const before = await readOwnerCollateral(owner, capital, owner.account.address)
 		for (const offset of [0n, 1n]) {
 			await fixture.base.mockWindow.setTime(choice + offset)
@@ -74,10 +74,10 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 		await owner.simulateContract({ ...branch, functionName: 'startBranch', args: [fixture.base.genesisUniverse, 1n] })
 		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'startBranch', args: [fixture.base.genesisUniverse, 1n] }))
 		await fixture.base.mockWindow.setTime(recap - 1n)
-		await expect(owner.simulateContract({ ...branch, functionName: 'finalizeBranch', args: [child] })).rejects.toThrow('Fork activation window still open')
+		await expect(owner.simulateContract({ ...branch, functionName: 'activateBranch', args: [child] })).rejects.toThrow('Fork activation window still open')
 		await fixture.base.mockWindow.setTime(recap)
-		await owner.simulateContract({ ...branch, functionName: 'finalizeBranch', args: [child] })
-		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'finalizeBranch', args: [child] }))
+		await owner.simulateContract({ ...branch, functionName: 'activateBranch', args: [child] })
+		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'activateBranch', args: [child] }))
 		expect(await owner.readContract({ ...branch, functionName: 'isReady', args: [child] })).toBe(true)
 	})
 
@@ -88,7 +88,7 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 		const child = getChildUniverseId(fixture.base.genesisUniverse, 1)
 		await fixture.base.mockWindow.setTime(recap)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'startBranch', args: [fixture.base.genesisUniverse, 1n] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'activateBranch', args: [child] }))
 		await fixture.base.mockWindow.advanceTime(365n * DAY)
 		// One materialization installs the whole carry and activates the child, however late.
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forker(), functionName: 'materialize', args: [pool(), child, false] }))
@@ -121,7 +121,7 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 		const firstForkTime = (await getUniverseData(owner, fixture.base.genesisUniverse)).forkTime
 		await fixture.base.mockWindow.setTime(firstForkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'startBranch', args: [fixture.base.genesisUniverse, 1n] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'activateBranch', args: [child] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forker(), functionName: 'materialize', args: [pool(), child, true] }))
 		const childPool = await owner.readContract({ ...securityPool(), functionName: 'getQuestionLedger', args: [fixture.base.questionId, child] })
 		const deadline = await owner.readContract({ ...branch, functionName: 'forkSecurityPoolTime', args: [fixture.base.genesisUniverse] })

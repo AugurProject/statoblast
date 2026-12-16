@@ -100,12 +100,12 @@ export async function buildStandardJsonInputs(): Promise<StandardJsonInputs> {
 				sources: buildSourceObject(compileModule.createMainCompilerSources(sources)),
 			}),
 		},
-		collateralLedger: {
+		claimLedger: {
 			compilerVersion: toExplorerCompilerVersion(compileModule.getMainCompilerVersion()),
 			inputJson: JSON.stringify({
 				language: 'Solidity',
 				settings: compileModule.mainCompilerSettings,
-				sources: buildSourceObject(compileModule.createCollateralLedgerCompilerSources(sources)),
+				sources: buildSourceObject(compileModule.createClaimLedgerCompilerSources(sources)),
 			}),
 		},
 		openOracle: {

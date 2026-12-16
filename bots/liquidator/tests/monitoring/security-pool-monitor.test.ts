@@ -51,24 +51,24 @@ test('rejects a security pool the approved factory did not deploy before reading
 	// A lookalike pool can name the approved factory and clone lookalike implementations whose masked immutables pass runtime identity.
 	fixture.values['isSecurityPool'] = false
 	await expect(loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, fixture.observation.nextScope, 123n)).rejects.toThrow('not deployed by the approved factory')
-	expect(fixture.reads.some(read => read.functionName === 'settlement' || read.functionName === 'collateralLedger')).toBe(false)
+	expect(fixture.reads.some(read => read.functionName === 'settlement' || read.functionName === 'claimLedger')).toBe(false)
 	const registration = fixture.reads.find(read => read.functionName === 'isSecurityPool')
 	expect(registration).toMatchObject({ address: fixture.settings.deployment.securityPoolFactory, blockNumber: 123n, args: [fixture.observation.snapshot.securityPool] })
 })
 
-test('never exposes the protected aggregate auction cohort as an ordinary keeper target', async () => {
-	const fixture = securityPoolClient({ repairAuctionCohort: [securityPoolAddress, 1n, 0n, 1n, 1n, 0n, 0n, 0n] })
+test('never exposes the protected aggregate auction position as an ordinary keeper target', async () => {
+	const fixture = securityPoolClient({ unclaimedAuctionPosition: [securityPoolAddress, 1n, 0n, 1n, 1n, 0n, 0n, 0n] })
 	const result = await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, fixture.observation.nextScope, 123n)
 	expect(result.positions).toHaveLength(0)
 })
 
-test('marks unchanged blocked retirement only after repeated observations', async () => {
-	const fixture = securityPoolClient({ accountOf: { owner: securityPoolAddress, batch: 1n, rep: 1n, commitment: 10n ** 18n, maxHealthyPrice: 1n, releasedRep: 0n, ethFees: 0n, remainingCommitment: 0n }, previewRetirement: { status: 3n } })
+test('marks unchanged blocked reduction only after repeated observations', async () => {
+	const fixture = securityPoolClient({ accountOf: { owner: securityPoolAddress, batch: 1n, rep: 1n, commitment: 10n ** 18n, maxHealthyPrice: 1n, releasedRep: 0n, ethFees: 0n, reductionTargetCommitment: 0n }, previewReduction: { status: 3n } })
 	const scope = { ...fixture.observation.nextScope, retirementObservations: [{ id: 1n, batch: 1n, commitment: 10n ** 18n, since: 1n }] }
 	const result = await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, scope, 123n)
-	expect(result.positions[0]).toMatchObject({ retirementStatus: 'Capacity reserved for earlier requests', stalledRetirement: true })
+	expect(result.positions[0]).toMatchObject({ reductionStatus: 'Capacity reserved for earlier requests', stalledReduction: true })
 	const reset = await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, { ...scope, retirementObservations: [] }, 123n)
-	expect(reset.positions[0]?.stalledRetirement).toBe(false)
+	expect(reset.positions[0]?.stalledReduction).toBe(false)
 })
 
 test('rejects a caller-owned factory namespace with counterfeit security pool runtime', async () => {
@@ -120,7 +120,7 @@ test('authenticates a security pool directly without a seed question mapping', a
 })
 
 test('exported managed principal cannot disappear without its authenticated chosen child scope', async () => {
-	const fixture = securityPoolClient({ exported: true, choices: [2n, true], getChildUniverseId: 7n })
+	const fixture = securityPoolClient({ forkChoiceExported: true, choices: [2n, true], getChildUniverseId: 7n })
 	const parent = await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, fixture.observation.nextScope, 123n)
 	expect(parent.chosenChildUniverseId).toBe(7n)
 	expect(() => requireCompleteSecurityPoolExposure([parent])).toThrow('chosen fork universe 7')
@@ -167,17 +167,17 @@ function auctionFixture() {
 	const auction = fixture.module('SecurityPoolRepairAuction')
 	const bidder = targetAddress
 	Object.assign(fixture.values, {
-		repairAuctionCohort: [auction, 1n, 2n, 9n, 10n, 0n, 0n, 0n],
-		capital: fixture.observation.snapshot.capitalLedger,
+		unclaimedAuctionPosition: [auction, 1n, 2n, 9n, 10n, 0n, 0n, 0n],
+		capital: fixture.observation.snapshot.underwriterLedger,
 		finalized: true,
 		repairAuctions: auction,
 		bidCount: 2n,
 		nextUnclaimedWinningBid: 1n,
-		repairAuctionPositions: [{ bidder, positionId: 0n, claimed: false, principal: 18n, commitment: 20n, liquidationStarted: 100n, earnedAttoEth: 0n }],
-		previewBid: { bidder, filledLots: 2n, usedAttoEth: 20n, principalAttoRep: 8n, refundAttoEth: 0n },
+		repairAuctionPositions: [{ bidder, positionId: 0n, claimed: false, principal: 18n, commitment: 20n, liquidationStarted: 100n, earnedRawCollateral: 0n }],
+		previewBid: { bidder, filledLots: 2n, usedRawCollateral: 20n, principalAttoRep: 8n, refundRawCollateral: 0n },
 		// The bidder already holds position 5; the simulated claim reports the combined position.
 		claimRepairAuctionBids: [5n],
-		'projected:accountOf': { owner: bidder, batch: 0n, rep: 117n, commitment: 120n, maxHealthyPrice: 7n, releasedRep: 0n, ethFees: 0n, remainingCommitment: 0n },
+		'projected:accountOf': { owner: bidder, batch: 0n, rep: 117n, commitment: 120n, maxHealthyPrice: 7n, releasedRep: 0n, ethFees: 0n, reductionTargetCommitment: 0n },
 	})
 	fixture.settings.securityPoolPolicy.maximumPositionsPerScan = 1
 	return { ...fixture, auction, bidder }
@@ -192,7 +192,7 @@ test('targets a winning bid as its bidder position after the simulated claim of 
 	// Both simulations claim only the targeted bid.
 	expect(fixture.reads.filter(read => read.functionName === 'claimRepairAuctionBids').map(read => read.args)).toEqual([[[1n]], [[1n]]])
 	expect(fixture.reads.every(read => read.blockNumber === 123n)).toBe(true)
-	fixture.values['repairAuctionPositions'] = [{ bidder: fixture.bidder, positionId: 0n, claimed: true, principal: 18n, commitment: 20n, liquidationStarted: 100n, earnedAttoEth: 0n }]
+	fixture.values['repairAuctionPositions'] = [{ bidder: fixture.bidder, positionId: 0n, claimed: true, principal: 18n, commitment: 20n, liquidationStarted: 100n, earnedRawCollateral: 0n }]
 	const claimed = await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, fixture.observation.nextScope, 123n)
 	expect(claimed.positions).toHaveLength(0)
 })
@@ -206,13 +206,13 @@ test('rejects counterfeit auction links, runtime and bidder identity before expo
 			fixture.values['closesAt'] = 1_001n
 		},
 		(fixture: ReturnType<typeof auctionFixture>) => {
-			fixture.values['previewBid'] = { bidder: securityPoolAddress, filledLots: 2n, usedAttoEth: 20n, principalAttoRep: 8n, refundAttoEth: 0n }
+			fixture.values['previewBid'] = { bidder: securityPoolAddress, filledLots: 2n, usedRawCollateral: 20n, principalAttoRep: 8n, refundRawCollateral: 0n }
 		},
 		(fixture: ReturnType<typeof auctionFixture>) => {
 			fixture.values['claimRepairAuctionBids'] = [0n]
 		},
 		(fixture: ReturnType<typeof auctionFixture>) => {
-			fixture.values['projected:accountOf'] = { owner: securityPoolAddress, batch: 0n, rep: 1n, commitment: 1n, maxHealthyPrice: 1n, releasedRep: 0n, ethFees: 0n, remainingCommitment: 0n }
+			fixture.values['projected:accountOf'] = { owner: securityPoolAddress, batch: 0n, rep: 1n, commitment: 1n, maxHealthyPrice: 1n, releasedRep: 0n, ethFees: 0n, reductionTargetCommitment: 0n }
 		},
 		(fixture: ReturnType<typeof auctionFixture>) => {
 			fixture.codes.set(fixture.auction, '0x6000')
@@ -263,26 +263,26 @@ test('refuses automatic gas-profit estimates for non-WETH collateral', async () 
 
 test('#1643 projects passive claimable earnings at the pinned execution block', async () => {
 	const f = securityPoolClient()
-	f.values['projected:ownerAccount'] = { ...f.observation.snapshot.ownerAccount, feesAttoEth: 10n ** 18n }
+	f.values['projected:ownerAccount'] = { ...f.observation.snapshot.ownerAccount, feesRawCollateral: 10n ** 18n }
 	const result = await loadSecurityPoolObservation(f.client, f.settings, f.observation.snapshot.owner, f.observation.nextScope, 123n)
-	expect(result.snapshot.ownerAccount.feesAttoEth).toBe(0n)
-	expect(result.snapshot.accruedFeesAttoEth).toBe(10n ** 18n)
+	expect(result.snapshot.ownerAccount.feesRawCollateral).toBe(0n)
+	expect(result.snapshot.accruedFeesRawCollateral).toBe(10n ** 18n)
 	expect(f.reads.filter(read => read.functionName === 'checkpoint')).toHaveLength(1)
 	expect(f.reads.every(read => read.blockNumber === 123n)).toBe(true)
 })
 
 test('#2030 measures uncheckpointed holding fees in the simulated checkpoint', async () => {
 	const f = securityPoolClient()
-	const demand = f.observation.snapshot.demandAttoEth
+	const demand = f.observation.snapshot.demandRawCollateral
 	const load = () => loadSecurityPoolObservation(f.client, f.settings, f.observation.snapshot.owner, f.observation.nextScope, 123n)
-	expect((await load()).holdingFees).toEqual({ accruedAttoEth: 0n, elapsedSeconds: 0n })
-	f.values['projected:demandAttoEth'] = demand - 7n
+	expect((await load()).holdingFees).toEqual({ accruedRawCollateral: 0n, elapsedSeconds: 0n })
+	f.values['projected:demandRawCollateral'] = demand - 7n
 	f.values['projected:feeTimestamp'] = [1_000n, 1_250n]
 	const result = await load()
-	expect(result.holdingFees).toEqual({ accruedAttoEth: 7n, elapsedSeconds: 250n })
+	expect(result.holdingFees).toEqual({ accruedRawCollateral: 7n, elapsedSeconds: 250n })
 	// The displayed demand stays the ledger's stored value.
-	expect(result.snapshot.demandAttoEth).toBe(demand)
-	f.values['projected:demandAttoEth'] = demand + 1n
+	expect(result.snapshot.demandRawCollateral).toBe(demand)
+	f.values['projected:demandRawCollateral'] = demand + 1n
 	await expect(load()).rejects.toThrow('Holding-fee checkpoint increased security pool demand')
 })
 

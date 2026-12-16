@@ -426,7 +426,9 @@ export const renderOperationsDetail = (deps: OperationsDetailDeps, response: Ope
 	if (demand.length > 0) {
 		// Levels arrive in fill order: the lowest REP-per-lot minimum fills first.
 		const demandLots = (lots: unknown, amount: unknown): string => (typeof amount === 'string' ? `${operationCounted(lots, 'lot')} (${exactUnit(amount, auctionUnit.decimals, auctionUnit.symbol)})` : operationCounted(lots, 'lot'))
-		const demandRows = demand.map(point => operationRow(`Minimum ${exactUnit(String(point['minimumAttoRepPerLot'] ?? '0'), 18, 'REP')} per lot`, `${demandLots(point['lots'], point['amountAttoEth'])} · cumulative ${demandLots(point['cumulativeLots'], point['cumulativeDemandAttoEth'])}`, undefined, undefined))
+		const demandRows = demand.map(point =>
+			operationRow(`Minimum ${exactUnit(String(point['minimumAttoRepPerLot'] ?? '0'), 18, 'REP')} per lot`, `${demandLots(point['lots'], point['amountRawCollateral'])} · cumulative ${demandLots(point['cumulativeLots'], point['cumulativeDemandRawCollateral'])}`, undefined, undefined),
+		)
 		addPanel('history', operationsPanel('Demand curve data', demandRows, 'No bids match this view.'))
 	}
 	const branches = operationRecords(data['branches'])

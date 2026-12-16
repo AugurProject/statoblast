@@ -1,6 +1,6 @@
 import { buildSecurityPoolInstructionRequest } from '../../src/execution/security-pool-instruction-request.ts'
 import { describe, expect, test } from 'bun:test'
-import { erc20Abi, zoltarAbi, securityPoolCapitalLedgerAbi as capitalAbi, securityPoolForkCoordinatorAbi as forkAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, zoltarAbi, securityPoolUnderwriterLedgerAbi as capitalAbi, securityPoolForkCoordinatorAbi as forkAbi } from '@zoltar/bot-shared/contracts/abi'
 import { decodeFunctionData, zeroAddress } from '@zoltar/bot-shared/ethereum'
 import { writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
 import { useSecurityPoolFixture, unit } from '../../../../solidity/ts/tests/statoblast/securityPoolFixture'
@@ -107,7 +107,7 @@ describe('explicit security pool instruction lifecycle', () => {
 			// The early-refunded losing bid stays unclaimed until someone claims it.
 			expect(final.snapshot.unclaimedRepairAuctionBids).toBe(1n)
 			expect(final.managedPrincipalAttoRep).toBe(final.snapshot.ownerPrincipalAttoRep)
-			expect(final.snapshot.ownerCommitmentAttoEth).toBeGreaterThan(0n)
+			expect(final.snapshot.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
 			expect(final.snapshot.ownerAccount.targetHealthFactorBps).toBe(10_000n)
 			await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.token, abi: erc20Abi, functionName: 'transfer', args: [account.address, 11n * unit] }))
 			const deposit = { ...base, id: 'deposit', action: 'capital-deposit' as const, amountAttoRep: 10n * unit, targetHealthFactorBps: 10_000n }
@@ -131,10 +131,10 @@ describe('explicit security pool instruction lifecycle', () => {
 			if (earningsReceipt.effectiveGasPrice === undefined) throw new Error('Missing earnings gas price')
 			// The inherited second question keeps paying holding fees in the child, so the claim pays collateral out.
 			expect(await client.readContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'balanceOf', args: [account.address] })).toBeGreaterThan(beforeEarnings)
-			expect((await client.readContract({ address: context.capital, abi: capitalAbi, functionName: 'ownerAccount', args: [account.address] })).feesAttoEth).toBe(0n)
+			expect((await client.readContract({ address: context.capital, abi: capitalAbi, functionName: 'ownerAccount', args: [account.address] })).feesRawCollateral).toBe(0n)
 			expect(await executeSecurityPoolInstruction(wallet, settings, state, pool, { ...base, id: 'retire', action: 'capital-retire', commitmentAttoEth: unit }, async () => true)).toBe(true)
-			const retired = await loadSecurityPoolObservation(client, settings, account.address, pending.nextScope, await client.getBlockNumber())
-			expect(retired.snapshot.ownerCommitmentAttoEth).toBe(unit)
+			const reduced = await loadSecurityPoolObservation(client, settings, account.address, pending.nextScope, await client.getBlockNumber())
+			expect(reduced.snapshot.ownerCommitmentRawCollateral).toBe(unit)
 			const threshold = await getZoltarForkThreshold(context.owner, context.child)
 			await addRepToMigrationBalance(context.owner, context.source, threshold)
 			await splitMigrationRep(context.owner, context.source, threshold, [1])
@@ -147,7 +147,7 @@ describe('explicit security pool instruction lifecycle', () => {
 			expect(await client.readContract(childToken)).toBe(zeroAddress)
 			const choose = { ...base, id: 'choose', action: 'fork-choice' as const, outcome: 1n }
 			// Unclaimed bids, losing ones included, block the export, so the choice first claims the remaining losing bid.
-			const claimFirst = await buildSecurityPoolInstructionRequest({ client, settings, observation: retired, totalPrincipal: 0n, blockNumber: await client.getBlockNumber() }, choose)
+			const claimFirst = await buildSecurityPoolInstructionRequest({ client, settings, observation: reduced, totalPrincipal: 0n, blockNumber: await client.getBlockNumber() }, choose)
 			if (!('request' in claimFirst)) throw new Error('Fork choice did not claim the remaining bids first')
 			expect(claimFirst.completes).toBe(false)
 			expect(claimFirst.request.to).toBe(context.capital)
@@ -209,7 +209,7 @@ describe('explicit security pool instruction lifecycle', () => {
 			await context.finalize()
 			const bids = (await loadSecurityPoolAuctionSnapshot({ client, securityPool: fixture.securityPool, universeId: context.child, bidder: account.address, bidCount: 64 })).auction?.bids ?? []
 			expect(bids).toHaveLength(count)
-			const capital = (await loadSecurityPoolObservation(client, settings, account.address, scope, await client.getBlockNumber())).snapshot.capitalLedger
+			const capital = (await loadSecurityPoolObservation(client, settings, account.address, scope, await client.getBlockNumber())).snapshot.underwriterLedger
 			const unclaimed = () => client.readContract({ address: capital, abi: capitalAbi, functionName: 'unclaimedRepairAuctionBids', args: [account.address] })
 			const claim = { ...base, id: 'claim-many', action: 'auction-claim' as const, bidIds: bids.map(bid => bid.id) }
 			expect(await executeSecurityPoolInstruction(wallet, settings, state, pool, claim, async () => true)).toBe(true)

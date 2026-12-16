@@ -22,7 +22,7 @@ const abi = parseAbi([
 	'function openOracle() view returns (address)',
 	'function oracleExposure(uint248 universeId) view returns (uint256)',
 	'function minimumReportCollateral() view returns (uint256)',
-	'function minimumToken1ReportAttoEth() view returns (uint256)',
+	'function minimumToken1ReportRawCollateral() view returns (uint256)',
 	'function minimumToken2ReportAttoRep() view returns (uint256)',
 	'function initialReportPriorityFeeAttoEthPerGas() view returns (uint256)',
 	'function getSettlementCallbackGasLimit() view returns (uint32)',
@@ -36,7 +36,7 @@ const abi = parseAbi([
 	'function balanceOf(address owner) view returns (uint256)',
 	'function allowance(address owner,address spender) view returns (uint256)',
 	'function ensurePriceFeed(address securityPool,uint248 universeId) returns (address)',
-	'function requestSecurityPoolPrice(uint256 proposedRepPerEthPrice,uint256 requestedInitialAttoWeth,uint256 bountyAttoEth) payable returns (uint256)',
+	'function requestSecurityPoolPrice(uint256 proposedRepPerEthPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth) payable returns (uint256)',
 	'function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)',
 	'function approve(address spender,uint256 amount) returns (bool)',
 	'function deposit() payable',
@@ -83,7 +83,7 @@ export async function loadSecurityPoolPriceSnapshot(parameters: { client: PriceR
 				openOracle: Address
 				minimumWethAttoEth: bigint | undefined
 				minimumRepAttoRep: bigint | undefined
-				currentExposureAttoEth: bigint
+				currentExposureRawCollateral: bigint
 				minimumReportCollateral: bigint
 				bounty: bigint
 				nextBlockBounty: bigint
@@ -107,7 +107,7 @@ export async function loadSecurityPoolPriceSnapshot(parameters: { client: PriceR
 		const [exposure, reportCollateral, minimum, minimumRep, priority, callbackGas, multiplier, price, settled, validity, settlement, pending, wethBalanceAttoEth, repBalanceAttoRep, wethAllowanceAttoEth, repAllowanceAttoRep, haltMultiplier] = await Promise.all([
 			read(securityPool, 'oracleExposure', [universeId]),
 			read(feed, 'minimumReportCollateral'),
-			reportingOpen ? read(feed, 'minimumToken1ReportAttoEth') : undefined,
+			reportingOpen ? read(feed, 'minimumToken1ReportRawCollateral') : undefined,
 			reportingOpen ? read(feed, 'minimumToken2ReportAttoRep') : undefined,
 			read(feed, 'initialReportPriorityFeeAttoEthPerGas'),
 			read(feed, 'getSettlementCallbackGasLimit'),
@@ -137,7 +137,7 @@ export async function loadSecurityPoolPriceSnapshot(parameters: { client: PriceR
 		observation = {
 			wrappedNative,
 			escalationHaltMultiplierBps: decodeUint(haltMultiplier, 'Dispute limit multiplier'),
-			currentExposureAttoEth: decodeUint(exposure, 'Current exposure'),
+			currentExposureRawCollateral: decodeUint(exposure, 'Current exposure'),
 			minimumReportCollateral: decodeUint(reportCollateral, 'Report collateral offset'),
 			weth,
 			openOracle,
@@ -182,15 +182,15 @@ export function quoteSecurityPoolPriceFunding(snapshot: SecurityPoolPriceSnapsho
 	const rep = decodeUint((weth * price + 10n ** 18n - 1n) / 10n ** 18n, 'Initial REP report', 128)
 	decodeUint((weth * observation.escalationHaltMultiplierBps) / 10_000n, 'Dispute limit', 128)
 	const wrap = observation.weth === observation.wrappedNative && weth > observation.wethBalanceAttoEth ? weth - observation.wethBalanceAttoEth : 0n
-	const coveredExposureAttoEth = weth > observation.minimumReportCollateral ? (weth - observation.minimumReportCollateral) * 100n : 0n
-	const growthHeadroomAttoEth = coveredExposureAttoEth > observation.currentExposureAttoEth ? coveredExposureAttoEth - observation.currentExposureAttoEth : 0n
+	const coveredExposureRawCollateral = weth > observation.minimumReportCollateral ? (weth - observation.minimumReportCollateral) * 100n : 0n
+	const growthHeadroomAttoEth = coveredExposureRawCollateral > observation.currentExposureRawCollateral ? coveredExposureRawCollateral - observation.currentExposureRawCollateral : 0n
 	const callbackGas = SECURITY_POOL_REPORT_SETTLEMENT_CALLBACK_GAS + decodeUint(operationsGas, 'Operations gas', 32)
 	if (callbackGas > MAXIMUM_SECURITY_POOL_REPORT_CALLBACK_GAS) throw new Error('Report settlement gas exceeds the limit.')
 	const paddedGas = (callback: bigint) => ((callback + callback / 63n + 310_000n) * 12_000n + 9_999n) / 10_000n + 20_000n
 	const baseGas = paddedGas(SECURITY_POOL_REPORT_SETTLEMENT_CALLBACK_GAS)
 	const bounty = operationsGas === 0n ? observation.nextBlockBounty : ((observation.nextBlockBounty - 101n) * paddedGas(callbackGas) + baseGas - 1n) / baseGas + 101n
 	decodeUint(bounty, 'Settlement bounty', 96)
-	return { price, weth, minimumWeth: required, rep, wrap, bounty, requiredEth: wrap + bounty, coveredExposureAttoEth, growthHeadroomAttoEth }
+	return { price, weth, minimumWeth: required, rep, wrap, bounty, requiredEth: wrap + bounty, coveredExposureRawCollateral, growthHeadroomAttoEth }
 }
 export function buildSecurityPoolPricePreparationRequest(snapshot: SecurityPoolPriceSnapshot) {
 	return { account: snapshot.owner, to: snapshot.factory, value: 0n, data: encodeFunctionData({ abi, functionName: 'ensurePriceFeed', args: [snapshot.securityPool, snapshot.universeId] }) }
@@ -236,11 +236,11 @@ export function buildSecurityPoolPriceOperationsRequest(snapshot: SecurityPoolPr
 			'function setHealthTarget(uint256 targetHealthFactorBps)',
 			'function setCommitment(uint256 commitment) returns (uint96)',
 			'function setCommitmentWithReport(uint256 reportId,uint256 commitment) returns (uint96)',
-			'function serveRetirement(uint96 id)',
+			'function executeReduction(uint96 id)',
 			'function claimEarnings(address recipient)',
-			'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) returns (uint96)',
+			'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) returns (uint96)',
 			'function claimRepairAuctionBids(uint256[] bidIds)',
-			'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds)',
+			'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds)',
 		]).map(item => toFunctionSelector(item)),
 	)
 	let requiredGas = 0n

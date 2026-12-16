@@ -165,9 +165,9 @@ export interface RichListRecord {
 		universeId: string | null
 		readStatus: string
 		principalAttoRep: string | null
-		commitmentAttoEth: string | null
+		commitmentRawCollateral: string | null
 		healthFactorBps: string | null
-		unclaimedFeesAttoEth: string | null
+		unclaimedFeesRawCollateral: string | null
 		collateral: { address?: string; symbol: string; decimals: number } | null
 		blockNumber: string
 	}>

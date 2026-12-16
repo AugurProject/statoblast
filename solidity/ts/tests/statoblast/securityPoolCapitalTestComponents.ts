@@ -1,8 +1,8 @@
 import { encodeDeployData, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	test_statoblast_CapitalLedgerHarness_CapitalLedgerTestComponents as components,
-	test_statoblast_CapitalLedgerHarness_CapitalLedgerHarness as harnessArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	test_statoblast_UnderwriterLedgerHarness_UnderwriterLedgerTestComponents as components,
+	test_statoblast_UnderwriterLedgerHarness_UnderwriterLedgerHarness as harnessArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { deployCapitalImplementations } from '../../testSupport/boundClones'
@@ -13,8 +13,8 @@ export async function deployCapitalTestComponents(client: WriteClient) {
 	return client.waitForTransactionReceipt({ hash: await client.sendTransaction({ data: encodeDeployData({ abi: components.abi, bytecode: `0x${components.evm.bytecode.object}`, args: [capital, lifecycle, commitments, fees] }) }) })
 }
 
-/** Deploys a capital ledger harness over fresh test components and returns the harness with its ledger, commitment index, and REP token. */
-export async function deployCapitalLedgerHarness(client: WriteClient) {
+/** Deploys an underwriter ledger harness over fresh test components and returns the harness with its ledger, commitment index, and REP token. */
+export async function deployUnderwriterLedgerHarness(client: WriteClient) {
 	const componentsReceipt = await deployCapitalTestComponents(client)
 	if (componentsReceipt.contractAddress === undefined) throw new Error('Capital test components address missing')
 	const receipt = await client.waitForTransactionReceipt({ hash: await client.sendTransaction({ data: encodeDeployData({ abi: harnessArtifact.abi, bytecode: `0x${harnessArtifact.evm.bytecode.object}`, args: [componentsReceipt.contractAddress] }) }) })

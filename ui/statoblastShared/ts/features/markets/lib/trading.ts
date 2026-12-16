@@ -25,27 +25,27 @@ export function hasEscalationGame(pool: { hasEscalationGame: boolean }) {
 	return pool.hasEscalationGame
 }
 
-export function hasUndefinedCompleteSetExchangeRate(settlementCollateralAttoEth: bigint | undefined, shareTokenSupplyAttoShares: bigint | undefined) {
-	if (settlementCollateralAttoEth === undefined || shareTokenSupplyAttoShares === undefined) return undefined
-	return settlementCollateralAttoEth === 0n && shareTokenSupplyAttoShares !== 0n
+export function hasUndefinedCompleteSetExchangeRate(settlementRawCollateral: bigint | undefined, shareTokenSupplyAttoShares: bigint | undefined) {
+	if (settlementRawCollateral === undefined || shareTokenSupplyAttoShares === undefined) return undefined
+	return settlementRawCollateral === 0n && shareTokenSupplyAttoShares !== 0n
 }
 
 /** Use contract-reported backing capacity; unknown capacity or an escalation game keeps minting closed. */
-export function getPoolMintingCapacityAttoEth(pool: { mintingCapacityAttoEth?: bigint | undefined; hasEscalationGame: boolean }) {
-	return hasEscalationGame(pool) ? 0n : (pool.mintingCapacityAttoEth ?? 0n)
+export function getPoolMintingCapacityRawCollateral(pool: { mintingCapacityRawCollateral?: bigint | undefined; hasEscalationGame: boolean }) {
+	return hasEscalationGame(pool) ? 0n : (pool.mintingCapacityRawCollateral ?? 0n)
 }
 
-export function getRemainingMintCapacity(mintingCapacityAttoEth: bigint | undefined, settlementCollateralAttoEth: bigint | undefined, shareTokenSupplyAttoShares?: bigint | undefined) {
-	if (mintingCapacityAttoEth === undefined || settlementCollateralAttoEth === undefined) return undefined
-	if (hasUndefinedCompleteSetExchangeRate(settlementCollateralAttoEth, shareTokenSupplyAttoShares) === true) return 0n
-	return mintingCapacityAttoEth > settlementCollateralAttoEth ? mintingCapacityAttoEth - settlementCollateralAttoEth : 0n
+export function getRemainingMintCapacity(mintingCapacityRawCollateral: bigint | undefined, settlementRawCollateral: bigint | undefined, shareTokenSupplyAttoShares?: bigint | undefined) {
+	if (mintingCapacityRawCollateral === undefined || settlementRawCollateral === undefined) return undefined
+	if (hasUndefinedCompleteSetExchangeRate(settlementRawCollateral, shareTokenSupplyAttoShares) === true) return 0n
+	return mintingCapacityRawCollateral > settlementRawCollateral ? mintingCapacityRawCollateral - settlementRawCollateral : 0n
 }
 
 /** The largest mint that fits both the remaining capacity and the wallet ETH left after the gas reserve. */
-export function getMaximumMintAmount(walletEthBalanceAttoEth: bigint | undefined, remainingMintCapacityAttoEth: bigint | undefined) {
-	if (walletEthBalanceAttoEth === undefined || remainingMintCapacityAttoEth === undefined) return undefined
+export function getMaximumMintAmount(walletEthBalanceAttoEth: bigint | undefined, remainingMintCapacityRawCollateral: bigint | undefined) {
+	if (walletEthBalanceAttoEth === undefined || remainingMintCapacityRawCollateral === undefined) return undefined
 	const spendableEthAttoEth = getSpendableEthBalance(walletEthBalanceAttoEth)
-	return spendableEthAttoEth < remainingMintCapacityAttoEth ? spendableEthAttoEth : remainingMintCapacityAttoEth
+	return spendableEthAttoEth < remainingMintCapacityRawCollateral ? spendableEthAttoEth : remainingMintCapacityRawCollateral
 }
 
 /** Projects the question's cash after its linear fee stream accrues up to `currentTimestamp`. */
@@ -56,7 +56,7 @@ export function estimateMintCheckpoint({
 	currentTimestamp,
 	feeEndTimestamp,
 	lastFeeCheckpointNativeTime,
-	settlementCollateralAttoEth,
+	settlementRawCollateral,
 }: {
 	centralCheckpointTimestamp?: bigint | undefined
 	centralSettlement?: boolean | undefined
@@ -64,9 +64,9 @@ export function estimateMintCheckpoint({
 	currentTimestamp: bigint | undefined
 	feeEndTimestamp: bigint | undefined
 	lastFeeCheckpointNativeTime: bigint | undefined
-	settlementCollateralAttoEth: bigint | undefined
+	settlementRawCollateral: bigint | undefined
 }) {
-	if (linearFee === undefined || currentTimestamp === undefined || feeEndTimestamp === undefined || lastFeeCheckpointNativeTime === undefined || settlementCollateralAttoEth === undefined) return undefined
+	if (linearFee === undefined || currentTimestamp === undefined || feeEndTimestamp === undefined || lastFeeCheckpointNativeTime === undefined || settlementRawCollateral === undefined) return undefined
 	if (centralSettlement === true) {
 		if (centralCheckpointTimestamp === undefined) return undefined
 		// The simulated checkpoint includes historical pauses. Only future elapsed time
@@ -75,15 +75,15 @@ export function estimateMintCheckpoint({
 		const remaining = linearFee.endTime > lastFeeCheckpointNativeTime ? linearFee.endTime - lastFeeCheckpointNativeTime : 0n
 		const scale = linearFee.rateScale ?? 1n
 		if (scale <= 0n) return undefined
-		const fees = ((elapsed < remaining ? elapsed : remaining) * linearFee.rateAttoEthPerSecond) / scale
-		const estimatedRetentionFeeAttoEth = fees < settlementCollateralAttoEth ? fees : settlementCollateralAttoEth
-		return { estimatedRetentionFeeAttoEth, settlementCollateralAfterFeesAttoEth: settlementCollateralAttoEth - estimatedRetentionFeeAttoEth }
+		const fees = ((elapsed < remaining ? elapsed : remaining) * linearFee.rateRawCollateralPerSecond) / scale
+		const estimatedRetentionFeeRawCollateral = fees < settlementRawCollateral ? fees : settlementRawCollateral
+		return { estimatedRetentionFeeRawCollateral, settlementAfterFeesRawCollateral: settlementRawCollateral - estimatedRetentionFeeRawCollateral }
 	}
-	return previewLinearFeeCheckpoint({ linearFee, currentTimestamp, feeEndTimestamp, lastFeeCheckpointNativeTime, settlementCollateralAttoEth })
+	return previewLinearFeeCheckpoint({ linearFee, currentTimestamp, feeEndTimestamp, lastFeeCheckpointNativeTime, settlementRawCollateral })
 }
 
-export function hasRepBackedPoolWithNoActiveCapacityOwnership(totalPoolHeldAttoRep: bigint | undefined, healthyUnderwritingLimitAttoEth: bigint | undefined) {
-	return (totalPoolHeldAttoRep ?? 0n) > 0n && (healthyUnderwritingLimitAttoEth ?? 0n) === 0n
+export function hasRepBackedPoolWithNoActiveCapacityOwnership(totalPoolHeldAttoRep: bigint | undefined, healthyUnderwritingLimitRawCollateral: bigint | undefined) {
+	return (totalPoolHeldAttoRep ?? 0n) > 0n && (healthyUnderwritingLimitRawCollateral ?? 0n) === 0n
 }
 
 function getMaxRedeemableCompleteSets(shareBalances: TradingShareBalances | undefined) {
@@ -93,22 +93,22 @@ function getMaxRedeemableCompleteSets(shareBalances: TradingShareBalances | unde
 	return shareBalances.noAttoShares
 }
 
-export function convertAttoSharesToSettlementCollateralAttoEth(amountAttoShares: undefined, settlementCollateralAttoEth: bigint | undefined, shareTokenSupplyAttoShares: bigint | undefined): undefined
-export function convertAttoSharesToSettlementCollateralAttoEth(amountAttoShares: bigint, settlementCollateralAttoEth: bigint | undefined, shareTokenSupplyAttoShares: bigint | undefined): bigint
-export function convertAttoSharesToSettlementCollateralAttoEth(amountAttoShares: bigint | undefined, settlementCollateralAttoEth: bigint | undefined, shareTokenSupplyAttoShares: bigint | undefined): bigint | undefined
-export function convertAttoSharesToSettlementCollateralAttoEth(amountAttoShares: bigint | undefined, settlementCollateralAttoEth: bigint | undefined, shareTokenSupplyAttoShares: bigint | undefined) {
+export function convertAttoSharesToSettlementRawCollateral(amountAttoShares: undefined, settlementRawCollateral: bigint | undefined, shareTokenSupplyAttoShares: bigint | undefined): undefined
+export function convertAttoSharesToSettlementRawCollateral(amountAttoShares: bigint, settlementRawCollateral: bigint | undefined, shareTokenSupplyAttoShares: bigint | undefined): bigint
+export function convertAttoSharesToSettlementRawCollateral(amountAttoShares: bigint | undefined, settlementRawCollateral: bigint | undefined, shareTokenSupplyAttoShares: bigint | undefined): bigint | undefined
+export function convertAttoSharesToSettlementRawCollateral(amountAttoShares: bigint | undefined, settlementRawCollateral: bigint | undefined, shareTokenSupplyAttoShares: bigint | undefined) {
 	if (amountAttoShares === undefined) return undefined
-	if (settlementCollateralAttoEth === undefined || shareTokenSupplyAttoShares === undefined) return amountAttoShares
+	if (settlementRawCollateral === undefined || shareTokenSupplyAttoShares === undefined) return amountAttoShares
 	if (shareTokenSupplyAttoShares === 0n) return amountAttoShares
-	return (amountAttoShares * settlementCollateralAttoEth) / shareTokenSupplyAttoShares
+	return (amountAttoShares * settlementRawCollateral) / shareTokenSupplyAttoShares
 }
 
-export function getShareSettlementBalances(shareBalances: TradingShareBalances | undefined, settlementCollateralAttoEth: bigint | undefined, shareTokenSupplyAttoShares: bigint | undefined) {
+export function getShareSettlementBalances(shareBalances: TradingShareBalances | undefined, settlementRawCollateral: bigint | undefined, shareTokenSupplyAttoShares: bigint | undefined) {
 	if (shareBalances === undefined) return undefined
 	return {
-		invalid: convertAttoSharesToSettlementCollateralAttoEth(shareBalances.invalidAttoShares, settlementCollateralAttoEth, shareTokenSupplyAttoShares),
-		no: convertAttoSharesToSettlementCollateralAttoEth(shareBalances.noAttoShares, settlementCollateralAttoEth, shareTokenSupplyAttoShares),
-		yes: convertAttoSharesToSettlementCollateralAttoEth(shareBalances.yesAttoShares, settlementCollateralAttoEth, shareTokenSupplyAttoShares),
+		invalid: convertAttoSharesToSettlementRawCollateral(shareBalances.invalidAttoShares, settlementRawCollateral, shareTokenSupplyAttoShares),
+		no: convertAttoSharesToSettlementRawCollateral(shareBalances.noAttoShares, settlementRawCollateral, shareTokenSupplyAttoShares),
+		yes: convertAttoSharesToSettlementRawCollateral(shareBalances.yesAttoShares, settlementRawCollateral, shareTokenSupplyAttoShares),
 	}
 }
 
@@ -231,9 +231,9 @@ export function getTradingMintGuardMessage({
 	accountAddress,
 	escalationGameActive = false,
 	usesSharedBacking = false,
-	settlementCollateralAttoEth,
+	settlementRawCollateral,
 	ethBalanceAttoEth,
-	mintingCapacityAttoEth,
+	mintingCapacityRawCollateral,
 	hasSelectedPool,
 	isOnActiveAppChain,
 	mintAmountInput,
@@ -247,9 +247,9 @@ export function getTradingMintGuardMessage({
 	/** An open escalation game closes minting; it explains a zero capacity before any capacity message. */
 	escalationGameActive?: boolean
 	usesSharedBacking?: boolean
-	settlementCollateralAttoEth: bigint | undefined
+	settlementRawCollateral: bigint | undefined
 	ethBalanceAttoEth: bigint | undefined
-	mintingCapacityAttoEth: bigint | undefined
+	mintingCapacityRawCollateral: bigint | undefined
 	hasSelectedPool: boolean
 	isOnActiveAppChain: boolean
 	mintAmountInput: string
@@ -263,14 +263,14 @@ export function getTradingMintGuardMessage({
 	if (questionEndReason !== undefined) return questionEndReason
 	if (escalationGameActive) return MINTING_PAUSED_DURING_DISPUTE_MESSAGE
 
-	const undefinedExchangeRate = hasUndefinedCompleteSetExchangeRate(settlementCollateralAttoEth, shareTokenSupplyAttoShares)
+	const undefinedExchangeRate = hasUndefinedCompleteSetExchangeRate(settlementRawCollateral, shareTokenSupplyAttoShares)
 	if (undefinedExchangeRate === undefined) return tradingCopy.loadingMintCapacity
 	if (undefinedExchangeRate) return UNDEFINED_COMPLETE_SET_EXCHANGE_RATE_MESSAGE
 
-	const remainingCapacity = getRemainingMintCapacity(mintingCapacityAttoEth, settlementCollateralAttoEth, shareTokenSupplyAttoShares)
+	const remainingCapacity = getRemainingMintCapacity(mintingCapacityRawCollateral, settlementRawCollateral, shareTokenSupplyAttoShares)
 	if (!usesSharedBacking && remainingCapacity === undefined) return tradingCopy.loadingMintCapacity
 	if (!usesSharedBacking && remainingCapacity === 0n) {
-		if ((totalPoolHeldAttoRep ?? 0n) > 0n && mintingCapacityAttoEth === 0n) return NO_MINT_CAPACITY_NO_ACTIVE_CAPACITY_OWNERSHIP_MESSAGE
+		if ((totalPoolHeldAttoRep ?? 0n) > 0n && mintingCapacityRawCollateral === 0n) return NO_MINT_CAPACITY_NO_ACTIVE_CAPACITY_OWNERSHIP_MESSAGE
 
 		return tradingCopy.noRemainingMintCapacity
 	}

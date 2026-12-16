@@ -3,15 +3,15 @@ import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/tak
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import {
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as artifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as artifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
-	test_statoblast_CapitalLedgerHarness_CapitalLedgerHarness as harnessArtifact,
+	test_statoblast_UnderwriterLedgerHarness_UnderwriterLedgerHarness as harnessArtifact,
 } from '../../types/contractArtifact'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
-import { deployCapitalLedgerHarness, fundCapitalOwners } from './securityPoolCapitalTestComponents'
+import { deployUnderwriterLedgerHarness, fundCapitalOwners } from './securityPoolCapitalTestComponents'
 
 // Harness: security multiplier 1.05, minimum commitment 1e15. Price error is
 // in 1e7 units, so 200_000 is 2%: conservative = P / 0.98, liquidation = P / 1.02.
@@ -29,19 +29,19 @@ describe('capital repairs never leave a position between the liquidation and con
 	let harness: Address
 	const account = (client: WriteClient) => mallory.readContract({ abi: artifact.abi, address: ledger, functionName: 'ownerAccount', args: [client.account.address] })
 	const position = (id: bigint) => mallory.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [id] })
-	const read = <const Name extends 'conservativePrice' | 'liquidationPrice' | 'demandAttoEth'>(functionName: Name) => mallory.readContract({ abi: artifact.abi, address: ledger, functionName })
+	const read = <const Name extends 'conservativePrice' | 'liquidationPrice' | 'demandRawCollateral'>(functionName: Name) => mallory.readContract({ abi: artifact.abi, address: ledger, functionName })
 	const healthy = async () => (await mallory.readContract({ abi: artifact.abi, address: ledger, functionName: 'totals' }))[2]
 	const started = (id: bigint) => mallory.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })
-	const preview = async (id: bigint) => mallory.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewRetirement', args: [id, await read('conservativePrice'), await read('demandAttoEth')] })
+	const preview = async (id: bigint) => mallory.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewReduction', args: [id, await read('conservativePrice'), await read('demandRawCollateral')] })
 	const priceError = (error: bigint) => writeContractAndWait(mallory, () => mallory.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPriceError', args: [error] }))
 	const price = async (amount: bigint) => {
 		const now = (await mallory.getBlock()).timestamp
 		return writeContractAndWait(mallory, () => mallory.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [amount, Number(now) + 100_000] }))
 	}
-	const demand = (amount: bigint) => writeContractAndWait(mallory, () => mallory.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemand', args: [amount] }))
+	const demand = (amount: bigint) => writeContractAndWait(mallory, () => mallory.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'reserveDemand', args: [amount] }))
 	const deposit = (client: WriteClient, amount: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'deposit', args: [amount] }))
 	const setCommitment = (client: WriteClient, commitment: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment] }))
-	const serve = (client: WriteClient, id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'serveRetirement', args: [id] }))
+	const serve = (client: WriteClient, id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [id] }))
 	const take = (client: WriteClient, id: bigint, amount: bigint) => writeContractAndWait(client, async () => client.sendTransaction(await takeoverRequest(client, ledger, id, amount, 0n, 10_000n * E)))
 	const commit = async (client: WriteClient, rep: bigint, commitment: bigint) => {
 		await deposit(client, rep)
@@ -61,7 +61,7 @@ describe('capital repairs never leave a position between the liquidation and con
 		mallory = createWriteClient(ethereum, TEST_ADDRESSES[0])
 		bob = createWriteClient(ethereum, TEST_ADDRESSES[1])
 		carol = createWriteClient(ethereum, TEST_ADDRESSES[2])
-		const deployment = await deployCapitalLedgerHarness(mallory)
+		const deployment = await deployUnderwriterLedgerHarness(mallory)
 		harness = deployment.harness
 		ledger = deployment.ledger
 		index = deployment.index
@@ -129,7 +129,7 @@ describe('capital repairs never leave a position between the liquidation and con
 		await take(carol, malloryId, 100n * E)
 		await expectEligibleOrTakeable(malloryId)
 		expect((await position(malloryId)).maxHealthyPrice >= (await read('conservativePrice'))).toBe(true)
-		expect(await healthy()).toBeGreaterThanOrEqual(await read('demandAttoEth'))
+		expect(await healthy()).toBeGreaterThanOrEqual(await read('demandRawCollateral'))
 	})
 
 	test('#1571 a removal limited by nominal spare continues into a receiver-funded transfer', async () => {
@@ -166,23 +166,23 @@ describe('capital repairs never leave a position between the liquidation and con
 		expect(await healthy()).toBeGreaterThanOrEqual(186n * E)
 	})
 
-	test('#1563 a takeover never hands the receiver a retirement target below the minimum', async () => {
+	test('#1563 a takeover never hands the receiver a reduction target below the minimum', async () => {
 		await priceError(0n)
 		await price(E)
 		const aliceId = await commit(mallory, (10n * MIN * 105n) / 100n + 1n, 10n * MIN)
 		await commit(carol, 400n * E, 100n * E)
 		await deposit(bob, 100n * E)
 		await demand(100n * E + 10n * MIN)
-		// Alice queues a partial retirement from 10 to 4 minimums; no spare, so it waits.
+		// Alice queues a partial reduction from 10 to 4 minimums; no spare, so it waits.
 		await setCommitment(mallory, 4n * MIN)
-		expect((await position(aliceId)).remainingCommitment).toBe(4n * MIN)
+		expect((await position(aliceId)).reductionTargetCommitment).toBe(4n * MIN)
 		// At 3x the price Alice supports ~3.33 minimums, below her 4-minimum target.
 		await price(3n * E)
 		// Taking just enough to push Alice 1 attoETH below her retained target.
 		await take(bob, aliceId, 6n * MIN + 1n)
 		const bobId = (await account(bob)).positionId
 		const receiver = await position(bobId)
-		expect(receiver.remainingCommitment === 0n || receiver.remainingCommitment >= MIN).toBe(true)
+		expect(receiver.reductionTargetCommitment === 0n || receiver.reductionTargetCommitment >= MIN).toBe(true)
 		await demand(0n)
 		await serve(bob, bobId)
 		const served = await position(bobId)

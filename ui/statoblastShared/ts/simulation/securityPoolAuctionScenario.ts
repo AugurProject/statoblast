@@ -21,7 +21,7 @@ import { Zoltar_Zoltar as zoltarArtifact } from '@zoltar/ui-core-shared/contract
 import { advanceSimulationTime, getSimulationChainTimestamp } from '@zoltar/ui-core-shared/simulation/clock.js'
 import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { createRangeProgressReporter, mintSimulationGenesisRep, requireQaAccount } from '@zoltar/ui-core-shared/simulation/bootstrap.js'
-import { statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact, statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact } from '../contractArtifact.js'
+import { statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact, statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact } from '../contractArtifact.js'
 import { getInfraContractAddresses } from '../protocol/deploymentHelpers.js'
 import { FORK_MIGRATION_DURATION_SECONDS } from '../protocol/forkMigrationTiming.js'
 import { securityPoolReadClient, sendSecurityPoolTransaction as sendUnlabelled, type SecurityPoolTransaction } from '../protocol/securityPool.js'
@@ -61,7 +61,7 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 	const zoltar = getInfraContractAddresses().zoltar
 	const questionId = seeded.questionIds[0]
 	if (questionId === undefined) throw new Error(auctionSetup.questionMissing)
-	const { securityPool, capitalLedger } = seeded
+	const { securityPool, underwriterLedger } = seeded
 
 	// More purchased claims, within the seeded healthy commitment, leave the chosen branch an ETH shortfall of several lots.
 	for (let round = 0; round < 6; round++) {
@@ -72,9 +72,9 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 	// A larger challenged report budget admits a second underwriter's commitment once the seeded price expires.
 	const feed = await readClient.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'priceFeed', args: [0n] })
 	const [minimumReport, exposureDivider, validUntil] = await Promise.all([
-		readClient.readContract({ address: feed, abi: feedArtifact.abi, functionName: 'minimumToken1ReportAttoEth' }),
+		readClient.readContract({ address: feed, abi: feedArtifact.abi, functionName: 'minimumToken1ReportRawCollateral' }),
 		readClient.readContract({ address: feed, abi: feedArtifact.abi, functionName: 'OPEN_INTEREST_DIVIDER' }),
-		readClient.readContract({ address: capitalLedger, abi: capitalArtifact.abi, functionName: 'priceValidUntil' }),
+		readClient.readContract({ address: underwriterLedger, abi: capitalArtifact.abi, functionName: 'priceValidUntil' }),
 	])
 	const now = await getSimulationChainTimestamp(memoryClient)
 	if (BigInt(validUntil) >= now) await advanceSimulationTime(memoryClient, BigInt(validUntil) - now + 1n)
@@ -85,11 +85,11 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 
 	// Unchosen backing becomes the branch auction's REP inventory.
 	const rivalRep = 5_000n * unit
-	await sendSecurityPoolTransaction(rivalClient, { account: rival, to: profile.genesisRepTokenAddress, data: encodeFunctionData({ abi: ABIS.mainnet.erc20, functionName: 'approve', args: [capitalLedger, rivalRep] }), value: 0n }, auctionSetup.approveRivalRep)
-	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolCapitalDepositRequest({ owner: rival, capitalLedger, amountAttoRep: rivalRep }), auctionSetup.depositRivalRep)
+	await sendSecurityPoolTransaction(rivalClient, { account: rival, to: profile.genesisRepTokenAddress, data: encodeFunctionData({ abi: ABIS.mainnet.erc20, functionName: 'approve', args: [underwriterLedger, rivalRep] }), value: 0n }, auctionSetup.approveRivalRep)
+	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolCapitalDepositRequest({ owner: rival, underwriterLedger, amountAttoRep: rivalRep }), auctionSetup.depositRivalRep)
 	await reportStep(auctionSetup.repDeposited)
-	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolCapitalSetHealthRequest({ owner: rival, capitalLedger, targetHealthFactorBps: 12_000n }), auctionSetup.rivalHealth)
-	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolCapitalSetCommitmentRequest({ owner: rival, capitalLedger, commitment: 10n * unit }), auctionSetup.rivalCommitment)
+	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolCapitalSetHealthRequest({ owner: rival, underwriterLedger, targetHealthFactorBps: 12_000n }), auctionSetup.rivalHealth)
+	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolCapitalSetCommitmentRequest({ owner: rival, underwriterLedger, commitment: 10n * unit }), auctionSetup.rivalCommitment)
 	await reportStep(auctionSetup.rivalFunded)
 
 	// Forcing a fork burns the threshold from the caller; the fixture mints it to the owner first.
@@ -159,7 +159,7 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolAuctionBidRequest(await auctionFor(rival), { lots: auction.targetLots, minimumAttoRepPerLot: minimum }), auctionSetup.submitRivalBids)
 	const final = await auctionFor(owner)
 	const excluded = final.auction?.bids.find(bid => bid.minimumAttoRepPerLot === 50n * minimum)
-	if (excluded === undefined || excluded.earlyRefundAttoEth === 0n) throw new Error(auctionSetup.bidNotRefundable)
+	if (excluded === undefined || excluded.earlyRefundRawCollateral === 0n) throw new Error(auctionSetup.bidNotRefundable)
 	await reportStep(auctionSetup.ready)
 	return seeded
 }

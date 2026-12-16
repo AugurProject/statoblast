@@ -92,7 +92,7 @@ function StrategyPanel() {
 						<legend>Scanning</legend>
 						<div class='field-grid'>
 							<IntegerField label='Positions per scan (1–256)' name='maximumPositionsPerScan' />
-							<IntegerField label='Stalled retirement (seconds)' name='stalledRetirementSeconds' />
+							<IntegerField label='Stalled reduction (seconds)' name='stalledRetirementSeconds' />
 						</div>
 					</fieldset>
 					<FormActions statusId='strategy-status' submitLabel='Save policy' />

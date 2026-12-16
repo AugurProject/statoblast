@@ -56,7 +56,7 @@ async function loadLiveQuestionLedgerSettings(client: PublicClient, pool: Addres
 	const mintFees = await loadMintFees(client, central, blockNumber)
 	const feeAccounting = central
 	const feeEndTime = central.feeEndTimestamp
-	const mintingCapacityCeilingAttoEth = central.mintingCapacityAttoEth
+	const mintingCapacityCeilingRawCollateral = central.mintingCapacityRawCollateral
 	const checkpoint = (timestamp: bigint) => estimateMintCheckpoint({ ...feeAccounting, currentTimestamp: timestamp, feeEndTimestamp: feeEndTime })
 	const current = checkpoint(block.timestamp)
 	const projected = checkpoint(block.timestamp + 30n * 24n * 60n * 60n)
@@ -71,12 +71,12 @@ async function loadLiveQuestionLedgerSettings(client: PublicClient, pool: Addres
 		zoltar,
 		parent,
 		shareTokenSupplyAttoShares: central.shareTokenSupplyAttoShares,
-		settlementCollateralAttoEth: current.settlementCollateralAfterFeesAttoEth,
-		valuation: { timestamp: block.timestamp, feeEndTime, projectedCollateralAttoEth: projected.settlementCollateralAfterFeesAttoEth, feeAccounting },
-		totalUnderwritingLimitAttoEth: central.totalUnderwritingLimitAttoEth,
-		healthyUnderwritingLimitAttoEth: central.healthyUnderwritingLimitAttoEth,
-		mintingCapacityCeilingAttoEth,
-		availableMintingCapacityAttoEth: BigInt(escalationGame) === 0n && mintingCapacityCeilingAttoEth > current.settlementCollateralAfterFeesAttoEth ? mintingCapacityCeilingAttoEth - current.settlementCollateralAfterFeesAttoEth : 0n,
+		settlementRawCollateral: current.settlementAfterFeesRawCollateral,
+		valuation: { timestamp: block.timestamp, feeEndTime, projectedRawCollateral: projected.settlementAfterFeesRawCollateral, feeAccounting },
+		totalUnderwritingLimitRawCollateral: central.totalUnderwritingLimitRawCollateral,
+		healthyUnderwritingLimitRawCollateral: central.healthyUnderwritingLimitRawCollateral,
+		mintingCapacityCeilingRawCollateral,
+		availableMintingCapacityRawCollateral: BigInt(escalationGame) === 0n && mintingCapacityCeilingRawCollateral > current.settlementAfterFeesRawCollateral ? mintingCapacityCeilingRawCollateral - current.settlementAfterFeesRawCollateral : 0n,
 		systemState,
 		forker,
 	}
@@ -173,11 +173,11 @@ export function unavailableMarket(deployment: QuestionLedgerDeployment, error: u
 		systemState: -1,
 		universeForkTime: 0n,
 		shareTokenSupplyAttoShares: 0n,
-		settlementCollateralAttoEth: 0n,
-		totalUnderwritingLimitAttoEth: 0n,
-		healthyUnderwritingLimitAttoEth: 0n,
-		mintingCapacityCeilingAttoEth: 0n,
-		availableMintingCapacityAttoEth: 0n,
+		settlementRawCollateral: 0n,
+		totalUnderwritingLimitRawCollateral: 0n,
+		healthyUnderwritingLimitRawCollateral: 0n,
+		mintingCapacityCeilingRawCollateral: 0n,
+		availableMintingCapacityRawCollateral: 0n,
 		feeBps: BigInt(feeBps),
 		tradingStatus: undefined,
 		questionOutcome: 3,
@@ -193,7 +193,7 @@ export async function loadLiveMarket(client: PublicClient, configuration: Deploy
 	const shareToken = getAddress(shareTokenAddress)
 	const factoryArtifact = tradingContracts['contracts/trading/TwoWayConstantProductFactory.sol'].TwoWayConstantProductFactory
 	const [poolSettings, pairAddress] = await Promise.all([loadLiveQuestionLedgerSettings(client, pool, configuration.securityPoolFactory), client.readContract({ abi: factoryArtifact.abi, address: configuration.factory, functionName: 'getPair', args: [pool] })])
-	const { questionData, zoltar, parent, shareTokenSupplyAttoShares, settlementCollateralAttoEth, totalUnderwritingLimitAttoEth, healthyUnderwritingLimitAttoEth, mintingCapacityCeilingAttoEth, availableMintingCapacityAttoEth, systemState, forker } = poolSettings
+	const { questionData, zoltar, parent, shareTokenSupplyAttoShares, settlementRawCollateral, totalUnderwritingLimitRawCollateral, healthyUnderwritingLimitRawCollateral, mintingCapacityCeilingRawCollateral, availableMintingCapacityRawCollateral, systemState, forker } = poolSettings
 	const [question, questionOutcome, universeForkTime, originUniverseId] = await Promise.all([
 		client.readContract({ abi: questionDataAbi, address: getAddress(questionData), functionName: 'questions', args: [questionId] }),
 		client.readContract({ abi: QUESTION_LEDGER_QUESTION_OUTCOME_ABI, address: getAddress(forker), functionName: 'getQuestionOutcome', args: [pool] }),
@@ -235,16 +235,16 @@ export async function loadLiveMarket(client: PublicClient, configuration: Deploy
 		systemState: bigintToSafeNumber(systemState, 'QuestionLedger system state'),
 		universeForkTime,
 		shareTokenSupplyAttoShares,
-		settlementCollateralAttoEth,
+		settlementRawCollateral,
 		collateral: poolSettings.collateral,
 		valuation: poolSettings.valuation,
 		mintFees: poolSettings.mintFees,
 		requiresMintQuote: poolSettings.requiresMintQuote,
 		mintQuoteEpoch: poolSettings.mintQuoteEpoch,
-		totalUnderwritingLimitAttoEth,
-		healthyUnderwritingLimitAttoEth,
-		mintingCapacityCeilingAttoEth,
-		availableMintingCapacityAttoEth,
+		totalUnderwritingLimitRawCollateral,
+		healthyUnderwritingLimitRawCollateral,
+		mintingCapacityCeilingRawCollateral,
+		availableMintingCapacityRawCollateral,
 		feeBps,
 		tradingStatus,
 		questionOutcome: bigintToSafeNumber(questionOutcome, 'Question outcome'),
@@ -426,7 +426,7 @@ async function simulateEntryWithExpiry(client: WalletClient, configuration: Depl
 	requireTransactionSlippageBps(slippageBps)
 	const pairAddress = market.pair
 	if (pairAddress === undefined) throw new Error('Create the market and add liquidity before trading')
-	let mintAttoEth = 0n
+	let mintRawCollateral = 0n
 	const {
 		blockNumber,
 		blockHash,
@@ -436,12 +436,12 @@ async function simulateEntryWithExpiry(client: WalletClient, configuration: Depl
 		client,
 		expiry,
 		async (block, deadline) => {
-			mintAttoEth = await loadBudgetMint(client, market, amount, block.blockNumber)
-			return await client.simulateContract({ abi: router.abi, address: configuration.router, functionName: 'enterPosition', account, args: [pairAddress, mintAttoEth, side === 'YES' ? 1 : 2, 0n, account, deadline, amount], value: routerEthValue(market, amount), blockNumber: block.blockNumber })
+			mintRawCollateral = await loadBudgetMint(client, market, amount, block.blockNumber)
+			return await client.simulateContract({ abi: router.abi, address: configuration.router, functionName: 'enterPosition', account, args: [pairAddress, mintRawCollateral, side === 'YES' ? 1 : 2, 0n, account, deadline, amount], value: routerEthValue(market, amount), blockNumber: block.blockNumber })
 		},
 		(block, deadline) => submissionDeadline(client, market, 'entry', block, deadline),
 	)
-	return { blockNumber, blockHash, result: simulation.result, mintAttoEth, amount, side, market, deadline, slippageBps, minimumLongShares: minimumAfterSlippage(simulation.result.totalLongShares, slippageBps) }
+	return { blockNumber, blockHash, result: simulation.result, mintRawCollateral, amount, side, market, deadline, slippageBps, minimumLongShares: minimumAfterSlippage(simulation.result.totalLongShares, slippageBps) }
 }
 
 export async function simulateEntry(client: WalletClient, configuration: DeploymentConfiguration, market: LiveMarket, account: Address, side: 'YES' | 'NO', amount: bigint, validityMinutes = 20n, slippageBps = UI_SLIPPAGE_BPS) {
@@ -456,8 +456,8 @@ export async function submitFreshEntry(client: WalletClient, configuration: Depl
 	const minimumLongShares = retainApprovedMinimum(quote.minimumLongShares, refreshed.result.totalLongShares, 'long shares')
 	return await guardedWrite(async () => {
 		await requireFreshSubmissionWindow(client, quote.market, 'entry', quote.deadline)
-		await requireTokenMintFunding(client, configuration, quote.market, account, refreshed.mintAttoEth, quote.amount)
-		return await client.writeContract({ abi: router.abi, address: configuration.router, functionName: 'enterPosition', account, args: [pairAddress, refreshed.mintAttoEth, quote.side === 'YES' ? 1 : 2, minimumLongShares, account, quote.deadline, quote.amount], value: routerEthValue(quote.market, quote.amount) })
+		await requireTokenMintFunding(client, configuration, quote.market, account, refreshed.mintRawCollateral, quote.amount)
+		return await client.writeContract({ abi: router.abi, address: configuration.router, functionName: 'enterPosition', account, args: [pairAddress, refreshed.mintRawCollateral, quote.side === 'YES' ? 1 : 2, minimumLongShares, account, quote.deadline, quote.amount], value: routerEthValue(quote.market, quote.amount) })
 	})
 }
 

@@ -78,7 +78,7 @@ describe('Statoblast: reject materializing a question that finalized before an u
 		const child = getChildUniverseId(base.genesisUniverse, 1)
 		await base.mockWindow.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...c, functionName: 'startBranch', args: [base.genesisUniverse, 1n] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...c, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...c, functionName: 'activateBranch', args: [child] }))
 
 		for (const requireActivation of [false, true]) {
 			await expect(writeContractAndWait(owner, () => owner.writeContract({ ...forker(), functionName: 'materialize', args: [sourcePool(), child, requireActivation] }))).rejects.toThrow('Question finalized in source universe')

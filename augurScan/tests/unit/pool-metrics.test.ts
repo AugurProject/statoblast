@@ -17,7 +17,7 @@ test('formats the linear annual fee basis points', () => {
 test('derives question settlement metrics without presenting shared REP as question-owned capital', () => {
 	const rows = poolSummaryMetrics({
 		collateral: { symbol: 'ETH', decimals: 18 },
-		questionSettlementAttoEth: String(42n * 10n ** 18n),
+		questionSettlementRawCollateral: String(42n * 10n ** 18n),
 		averageValueAttoEthPerShare: String(7n * 10n ** 17n),
 		shareTokenSupplyAttoShares: String(60n * 10n ** 18n),
 		securityMultiplierBps: '25000',
@@ -29,7 +29,7 @@ test('derives question settlement metrics without presenting shared REP as quest
 		['Security multiplier', '2.5 ×'],
 	])
 	expect(poolSummaryMetrics({}).every(([, value]) => value === 'Unavailable')).toBe(true)
-	expect(poolSummaryMetrics({ collateral: { symbol: 'ETH', decimals: 18 }, questionSettlementAttoEth: 0n.toString() })).toContainEqual(['Question settlement value', '0 ETH'])
+	expect(poolSummaryMetrics({ collateral: { symbol: 'ETH', decimals: 18 }, questionSettlementRawCollateral: 0n.toString() })).toContainEqual(['Question settlement value', '0 ETH'])
 })
 
 test('samples the current question ledger ABI and live settlement quotes without retired vault reads', async () => {
@@ -40,7 +40,7 @@ test('samples the current question ledger ABI and live settlement quotes without
 		collateralToken: pool,
 		symbol: 'WETH',
 		decimals: 18n,
-		settlementCollateralAttoEth: 43n * 10n ** 18n,
+		settlementRawCollateral: 43n * 10n ** 18n,
 		systemState: 0n,
 		isEscalationResolved: false,
 		shareTokenSupplyAttoShares: 60n * 10n ** 18n,
@@ -49,7 +49,7 @@ test('samples the current question ledger ABI and live settlement quotes without
 	const snapshot = await sampleEntityStateWithRead({ entityType: 'pool', entityIdentity: pool, address: pool }, async (address, abi, name, args) => {
 		expect(address).toBe(pool)
 		expect(abi.some(entry => entry.type === 'function' && entry.name === name)).toBe(true)
-		if (name === 'attoSharesToAttoEth') {
+		if (name === 'attoSharesToRawCollateral') {
 			if (args?.[0] === 60n * 10n ** 18n) return 42n * 10n ** 18n
 			throw new Error('Unexpected quote amount')
 		}
@@ -59,7 +59,7 @@ test('samples the current question ledger ABI and live settlement quotes without
 	})
 	expect(snapshot.readStatus).toBe('success')
 	if (snapshot.readResult === undefined) throw new Error('Expected tagged question snapshot')
-	expect(snapshot.readResult['questionSettlementAttoEth']).toBe(String(42n * 10n ** 18n))
+	expect(snapshot.readResult['questionSettlementRawCollateral']).toBe(String(42n * 10n ** 18n))
 	expect(poolSummaryMetrics({ ...snapshot.readResult, collateral: { symbol: 'ETH', decimals: 18 } })).toEqual([
 		['Question settlement value', '42 ETH'],
 		['Average value per share', '0.7 ETH'],
@@ -76,7 +76,7 @@ for (const supply of [0n, 1n]) {
 			if (name === 'symbol') return 'WETH'
 			if (name === 'decimals') return 18n
 			if (name === 'shareTokenSupplyAttoShares') return supply
-			if (name === 'attoSharesToAttoEth') {
+			if (name === 'attoSharesToRawCollateral') {
 				expect(args).toEqual([supply])
 				return supply
 			}
@@ -93,15 +93,15 @@ test('samples source-owned frozen collateral cash and the authoritative winning 
 	const sample = (frozen: bigint, source: bigint, clock: bigint) =>
 		sampleEntityStateWithRead({ entityType: 'pool', entityIdentity: pool, address: pool }, async (_address, abi, name) => {
 			expect(abi.some(item => item.type === 'function' && item.name === name)).toBe(true)
-			if (['securityPoolFactory', 'securityPoolOf', 'collateralToken', 'questionForker', 'settlement', 'collateralLedger', 'forkController'].includes(name)) return pool
+			if (['securityPoolFactory', 'securityPoolOf', 'collateralToken', 'questionForker', 'settlement', 'claimLedger', 'forkController'].includes(name)) return pool
 			const values: Record<string, unknown> = {
 				symbol: 'USDC',
 				decimals: 6n,
 				systemState: 0n,
 				isEscalationResolved: true,
 				shareTokenSupplyAttoShares: 100n,
-				settlementCollateralAttoEth: 47n,
-				attoSharesToAttoEth: 43n,
+				settlementRawCollateral: 47n,
+				attoSharesToRawCollateral: 43n,
 				statoblastSecurityMultiplierBps: 25000n,
 				getQuestionOutcome: 2n,
 				universeId: 0n,

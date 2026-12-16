@@ -41,19 +41,19 @@ const ready: TradeTicketInputs = {
 	workflowLocked: false,
 }
 
-function feeTicketMarket(timestamp: bigint, feeRateAttoEthPerSecond: bigint, feeEndTime: bigint) {
+function feeTicketMarket(timestamp: bigint, feeRateRawCollateralPerSecond: bigint, feeEndTime: bigint) {
 	return {
 		...market,
 		valuation: {
 			timestamp,
 			feeEndTime,
-			projectedCollateralAttoEth: eth,
+			projectedRawCollateral: eth,
 			feeAccounting: {
-				settlementCollateralAttoEth: eth,
-				totalUnderwritingLimitAttoEth: eth,
-				healthyUnderwritingLimitAttoEth: eth,
+				settlementRawCollateral: eth,
+				totalUnderwritingLimitRawCollateral: eth,
+				healthyUnderwritingLimitRawCollateral: eth,
 				lastFeeCheckpointNativeTime: timestamp,
-				linearFee: { rateAttoEthPerSecond: feeRateAttoEthPerSecond, endTime: feeEndTime },
+				linearFee: { rateRawCollateralPerSecond: feeRateRawCollateralPerSecond, endTime: feeEndTime },
 			},
 		},
 	}
@@ -147,7 +147,7 @@ describe('trade ticket estimate', () => {
 	})
 
 	test('reports amounts too small to trade instead of an estimate', () => {
-		const expensive = liveMarketFixture({ shareTokenSupplyAttoShares: 1n, settlementCollateralAttoEth: eth })
+		const expensive = liveMarketFixture({ shareTokenSupplyAttoShares: 1n, settlementRawCollateral: eth })
 		expect(ticketModelFor(expensive, 'entry', '0.000000000000000001')).toMatchObject({ estimate: undefined, estimateProblem: ticketCopy.amountTooSmall })
 		expect(ticketModelFor(market, 'exit', '0.000000000000000001', balances)).toMatchObject({ estimate: undefined, estimateProblem: ticketCopy.amountTooSmall })
 		expect(ticketModelFor(market, 'entry', '0')).toMatchObject({ estimate: undefined, estimateProblem: undefined })
@@ -245,7 +245,7 @@ describe('trade ticket inputs', () => {
 	})
 
 	test('caps the buy shortcuts at what the question ledger can still mint and states that limit above it', () => {
-		const limited = { ...market, availableMintingCapacityAttoEth: 2n * eth }
+		const limited = { ...market, availableMintingCapacityRawCollateral: 2n * eth }
 		const shortcuts = tradeTicketModel({ ...ready, market: limited, amount: '' }).shortcuts
 		expect(shortcuts).toEqual([
 			{ label: ticketCopy.quarter, value: eth / 2n },
@@ -254,7 +254,7 @@ describe('trade ticket inputs', () => {
 		])
 		expect(tradeTicketModel({ ...ready, market: limited, amount: '2' }).availability).toEqual({ disabled: false, reason: undefined })
 		expect(tradeTicketModel({ ...ready, market: limited, amount: '2.5' }).availability).toEqual({ disabled: true, reason: ticketCopy.formatMintingCapacityReason('2') })
-		const exhausted = { ...market, availableMintingCapacityAttoEth: 0n }
+		const exhausted = { ...market, availableMintingCapacityRawCollateral: 0n }
 		expect(tradeTicketModel({ ...ready, market: exhausted, amount: '' }).shortcuts).toEqual([])
 		expect(tradeTicketModel({ ...ready, market: exhausted, amount: '1' }).availability.reason).toBe(ticketCopy.mintingCapacityExhaustedReason)
 		// Selling burns complete sets instead of minting them, so the capacity never limits a sale.
@@ -263,14 +263,14 @@ describe('trade ticket inputs', () => {
 
 	test('allows a fee-inclusive buy above the limit when the mint cash fits', () => {
 		if (market.mintFees === undefined) throw new Error('Missing mint fee fixture')
-		const limited = { ...market, availableMintingCapacityAttoEth: 2n * eth, mintFees: { ...market.mintFees, minimumPurchaseFeeAttoEth: eth / 10n } }
+		const limited = { ...market, availableMintingCapacityRawCollateral: 2n * eth, mintFees: { ...market.mintFees, minimumPurchaseFeeRawCollateral: eth / 10n } }
 		expect(tradeTicketModel({ ...ready, market: limited, amount: '2.1' }).availability.disabled).toBe(false)
 		expect(tradeTicketModel({ ...ready, market: limited, amount: '2.2' }).availability.reason).toContain('cannot mint more')
 	})
 
 	test('states the price-impact limit instead of the minting capacity when the capacity itself would be refused for impact', () => {
 		// The pool could mint far more than this market absorbs within the 15% impact limit.
-		const deepCapacity = { ...market, availableMintingCapacityAttoEth: 500n * eth }
+		const deepCapacity = { ...market, availableMintingCapacityRawCollateral: 500n * eth }
 		const overCapacity = tradeTicketModel({ ...ready, market: deepCapacity, amount: '600', walletEthAttoEth: 1_000n * eth, acknowledgedImpactBps: 10_000n })
 		const largest = tradeTicketModel({ ...ready, market: deepCapacity, amount: '', walletEthAttoEth: 1_000n * eth }).shortcuts[2]?.value
 		if (largest === undefined) throw new Error('Missing Max shortcut')
@@ -400,7 +400,7 @@ test('small-unit sale impact retains the fractional spot cost', () => {
 })
 
 test('an exhausted pool has no buy estimate or purchase shortcuts', () => {
-	const pool = { ...market, settlementCollateralAttoEth: 0n, shareTokenSupplyAttoShares: eth }
+	const pool = { ...market, settlementRawCollateral: 0n, shareTokenSupplyAttoShares: eth }
 	const ticket = tradeTicketModel({ ...ready, market: pool })
 	expect(ticket.estimate).toBeUndefined()
 	expect(ticket.shortcuts).toEqual([])
@@ -408,13 +408,13 @@ test('an exhausted pool has no buy estimate or purchase shortcuts', () => {
 
 test('token entry needs expected spend rather than the unused budget ceiling (#1768)', () => {
 	const collateral = { token: '0x00000000000000000000000000000000000000aa' as const, symbol: 'USDC', decimals: 6, native: false }
-	const tokenMarket = { ...market, collateral, mintFees: { minimumPurchaseFeeAttoEth: 20_000n, annualFeeBps: 0n, purchaseFeePeriod: 7n * 86_400n, feePrincipalAttoEth: 0n } }
+	const tokenMarket = { ...market, collateral, mintFees: { minimumPurchaseFeeRawCollateral: 20_000n, annualFeeBps: 0n, purchaseFeePeriod: 7n * 86_400n, feePrincipalRawCollateral: 0n } }
 	const result = tradeTicketModel({ ...ready, amount: '1', market: tokenMarket, walletEthAttoEth: 999_950n })
 	expect(result.insufficientReason).toBeUndefined()
 })
 
 test('#1757 buy economics use expected spend while retaining the funding ceiling', () => {
-	const chargedMarket = { ...market, mintFees: { annualFeeBps: 10_000n, purchaseFeePeriod: 30n * 86_400n, minimumPurchaseFeeAttoEth: 1n, feePrincipalAttoEth: 10n ** 18n, feeEndTimestamp: market.endTime, currentTimestamp: 1n } }
+	const chargedMarket = { ...market, mintFees: { annualFeeBps: 10_000n, purchaseFeePeriod: 30n * 86_400n, minimumPurchaseFeeRawCollateral: 1n, feePrincipalRawCollateral: 10n ** 18n, feeEndTimestamp: market.endTime, currentTimestamp: 1n } }
 	const estimate = ticketEstimateFor(chargedMarket, 'entry', '1')
 	if (estimate.kind !== 'entry') throw new Error('Expected buy')
 	const spend = estimateBudgetSpend(chargedMarket, estimate.payAttoEth)

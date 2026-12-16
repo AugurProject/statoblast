@@ -11,7 +11,7 @@ import {
 	statoblast_escalation_EscalationGame_EscalationGame,
 	statoblast_questions_QuestionLedger_QuestionLedger,
 	statoblast_securityPool_SecurityPool_SecurityPool,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator,
 	statoblast_tokens_ShareToken_ShareToken,
@@ -123,7 +123,7 @@ export function decodeWatchlistRows(value: unknown): WatchlistRow[] | undefined 
 }
 
 const poolAbi = statoblast_securityPool_SecurityPool_SecurityPool.abi
-const capitalAbi = statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger.abi
+const capitalAbi = statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger.abi
 const forkAbi = statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator.abi
 const reportingSides: readonly ReportingOutcomeKey[] = ['invalid', 'yes', 'no']
 
@@ -221,11 +221,11 @@ async function readPoolFork(read: ReadWatchlistBatch, fork: ReturnType<typeof wa
 async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: bigint, entity: WatchlistEntity, owner: Address | undefined, universeId: bigint, profile: NetworkProfile): Promise<WatchlistRow> {
 	const address = entity.pool
 	const [capital, collateral, fee, purchase, minimum, policy] = await read([
-		{ abi: poolAbi, address, functionName: 'capitalLedger', args: [universeId] },
+		{ abi: poolAbi, address, functionName: 'underwriterLedger', args: [universeId] },
 		{ abi: poolAbi, address, functionName: 'collateralToken' },
 		{ abi: poolAbi, address, functionName: 'annualFeeBps' },
 		{ abi: poolAbi, address, functionName: 'purchaseFeePeriod' },
-		{ abi: poolAbi, address, functionName: 'minimumPurchaseFeeAttoEth' },
+		{ abi: poolAbi, address, functionName: 'minimumPurchaseFeeRawCollateral' },
 		{ abi: poolAbi, address, functionName: 'questionAdmissionPolicy' },
 	])
 	const row: WatchlistRow = { entity, status: 'pool' }
@@ -247,11 +247,11 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 	if (capital.status !== 'success' || capital.result === zeroAddress) return row
 	const ledger = capital.result
 	// These groups coalesce into one batch. Broad lens snapshots also calculate capacity,
-	// retirement and liquidation fields that this row does not display.
+	// reduction and liquidation fields that this row does not display.
 	const [poolReads, ownerReads] = await Promise.all([
 		read([
 			{ abi: capitalAbi, address: ledger, functionName: 'isPriceValid' },
-			{ abi: capitalAbi, address: ledger, functionName: 'demandAttoEth' },
+			{ abi: capitalAbi, address: ledger, functionName: 'demandRawCollateral' },
 			{ abi: capitalAbi, address: ledger, functionName: 'totals' },
 		]),
 		owner === undefined
@@ -268,7 +268,7 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 	if (owner === undefined || ownerReads === undefined) return row
 	const [account, index] = ownerReads
 	if (account.status !== 'success') return row
-	row.earnedCollateral = account.result.feesAttoEth
+	row.earnedCollateral = account.result.feesRawCollateral
 	if (account.result.positionId === 0n) {
 		row.commitment = 0n
 		row.pledged = 0n
@@ -291,7 +291,7 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 	if (healthReads === undefined) return row
 	const [ownerPrice, multiplier] = healthReads
 	if (ownerPrice.status === 'success' && multiplier.status === 'success') {
-		// Match the capital ledger's nested upward rounding for full backing.
+		// Match the underwriter ledger's nested upward rounding for full backing.
 		const value = (row.commitment * ownerPrice.result + 10n ** 18n - 1n) / 10n ** 18n
 		const backing = (value * multiplier.result + 9_999n) / 10_000n
 		if (backing > 0n) row.healthBps = (row.pledged * 10_000n) / backing

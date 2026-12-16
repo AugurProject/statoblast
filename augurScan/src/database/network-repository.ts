@@ -354,8 +354,8 @@ const stateSnapshotTargetsFrom = async (sql: SQL, chainId: number, throughBlock:
 				SELECT 'auction', auction_address, auction_address, NULL, NULL, NULL
 				FROM (SELECT DISTINCT auction_address FROM collateral_repair_auction_events WHERE chain_id = ${chainId} AND canonical) auction
 				UNION ALL
-				SELECT 'capital-ledger', ledger.address, ledger.address, NULL, NULL, NULL
-				FROM (SELECT address FROM contracts WHERE chain_id = ${chainId} AND canonical AND kind = 'securityPoolCapitalLedger') ledger
+				SELECT 'underwriter-ledger', ledger.address, ledger.address, NULL, NULL, NULL
+				FROM (SELECT address FROM contracts WHERE chain_id = ${chainId} AND canonical AND kind = 'securityPoolUnderwriterLedger') ledger
 				UNION ALL
 				-- Position ids are sequential, and a fork imports positions without any event. Every id up to the last one a ledger read
 				-- reported is read once for its owner; a position keeps its owner for life, so a successful read is never repeated.
@@ -366,11 +366,11 @@ const stateSnapshotTargetsFrom = async (sql: SQL, chainId: number, throughBlock:
 					JOIN LATERAL (
 						SELECT (state.read_result->>'lastPositionId')::numeric AS last_position_id FROM entity_state_snapshots state
 						JOIN blocks block ON block.chain_id = state.chain_id AND block.hash = state.block_hash AND block.canonical
-						WHERE state.chain_id = ${chainId} AND state.entity_type = 'capital-ledger' AND state.entity_identity = contract.address
+						WHERE state.chain_id = ${chainId} AND state.entity_type = 'underwriter-ledger' AND state.entity_identity = contract.address
 							AND state.canonical AND state.read_status = 'success' AND state.read_result->>'lastPositionId' ~ '^[0-9]+$'
 						ORDER BY state.block_number DESC, state.observed_at DESC LIMIT 1
 					) latest ON true
-					WHERE contract.chain_id = ${chainId} AND contract.canonical AND contract.kind = 'securityPoolCapitalLedger'
+					WHERE contract.chain_id = ${chainId} AND contract.canonical AND contract.kind = 'securityPoolUnderwriterLedger'
 				) ledger CROSS JOIN LATERAL generate_series(1::numeric, ledger.last_position_id) series(id)
 				WHERE NOT EXISTS (
 					SELECT 1 FROM entity_state_snapshots resolved
@@ -389,7 +389,7 @@ const stateSnapshotTargetsFrom = async (sql: SQL, chainId: number, throughBlock:
 					WHERE resolved.chain_id = ${chainId} AND resolved.entity_type = 'capital-position' AND resolved.canonical AND resolved.read_status = 'success'
 						-- A position read outlives a projection rebuild; its owner is sampled only while the ledger is a registered contract.
 						AND EXISTS (SELECT 1 FROM contracts registered WHERE registered.chain_id = ${chainId} AND registered.canonical
-							AND registered.kind = 'securityPoolCapitalLedger' AND registered.address = resolved.read_result->>'ledger')
+							AND registered.kind = 'securityPoolUnderwriterLedger' AND registered.address = resolved.read_result->>'ledger')
 				) owner
 			), ranked AS (
 				SELECT candidate.*, latest.block_number AS latest_snapshot_block
@@ -404,7 +404,8 @@ const stateSnapshotTargetsFrom = async (sql: SQL, chainId: number, throughBlock:
 			)
 			SELECT entity_type, entity_identity, address, coordinator_address, owner_address, position_id
 			FROM ranked WHERE latest_snapshot_block IS NULL OR latest_snapshot_block < ${throughBlock.toString()}
-			ORDER BY latest_snapshot_block NULLS FIRST, entity_type, entity_identity LIMIT ${limit}
+			-- A ledger read reveals owners and positions, so ledgers sort just before 'capital-owner' and 'capital-position'.
+			ORDER BY latest_snapshot_block NULLS FIRST, CASE entity_type WHEN 'underwriter-ledger' THEN 'capital' ELSE entity_type END, entity_identity LIMIT ${limit}
 		`
 	return rows.map((row: Record<string, unknown>) => normalizeSnapshotTarget(row))
 }

@@ -5,18 +5,18 @@ import { Badge } from '@zoltar/ui-core-shared/components/Badge.js'
 import { formatRoundedCurrencyBalance, formatValueWithUnit } from '@zoltar/ui-core-shared/lib/formatters.js'
 import * as copy from '../../../copy/securityPoolCapital.js'
 
-export function SecurityPoolRetirementPreview({ snapshot, position }: { snapshot: SecurityPoolAccountSnapshot; position: SecurityPoolAccountSnapshot['positions'][number] }) {
-	const preview = position.retirementPreview
-	const closed = snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.exported
+export function SecurityPoolReductionPreview({ snapshot, position }: { snapshot: SecurityPoolAccountSnapshot; position: SecurityPoolAccountSnapshot['positions'][number] }) {
+	const preview = position.reductionPreview
+	const closed = snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported
 	const current = !closed && snapshot.priceValid
-	const reduction = position.commitment - position.remainingCommitment
+	const reduction = position.commitment - position.reductionTargetCommitment
 	const total = (preview?.queuedAheadCommitment ?? 0n) + reduction
 	const percentage = (amount: bigint) => (total <= 0n ? 0 : Number(((amount >= total ? total : amount) * 10_000n) / total) / 100)
 	const value = (amount: bigint) => <CurrencyValue value={amount} suffix={snapshot.collateral.symbol} units={snapshot.collateral.decimals} />
-	let reason = copy.retirementPreviewUnavailable
-	if (closed) reason = copy.retirementPreviewClosed
-	else if (!snapshot.priceValid) reason = copy.retirementPreviewStale
-	else if (preview !== undefined) reason = copy.retirementPreviewStatus[preview.status]
+	let reason = copy.reductionPreviewUnavailable
+	if (closed) reason = copy.reductionPreviewClosed
+	else if (!snapshot.priceValid) reason = copy.reductionPreviewStale
+	else if (preview !== undefined) reason = copy.reductionPreviewStatus[preview.status]
 	const { decimals, symbol } = snapshot.collateral
 	const free = preview?.spareCommitment ?? 0n
 	return (
@@ -24,12 +24,12 @@ export function SecurityPoolRetirementPreview({ snapshot, position }: { snapshot
 			<div className='statoblast-queue-totals'>
 				<span>{copy.queueCommitment}</span>
 				<strong>
-					{value(position.commitment)} <span>→</span> {value(position.remainingCommitment)}
+					{value(position.commitment)} <span>→</span> {value(position.reductionTargetCommitment)}
 				</strong>
 			</div>
 			{current && preview !== undefined && total > 0n && (
 				<>
-					<div className='statoblast-retirement-queue' aria-hidden='true'>
+					<div className='statoblast-reduction-queue' aria-hidden='true'>
 						<div style={{ inlineSize: `${percentage(preview.queuedAheadCommitment)}%` }} />
 						<span style={{ insetInlineStart: `min(calc(100% - 2px), ${percentage(preview.spareCommitment)}%)` }} />
 					</div>

@@ -4,13 +4,13 @@ import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import {
 	ReputationToken_ReputationToken as tokenArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 } from '../types/contractArtifact'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { DAY } from '../testSupport/simulator/utils/constants'
@@ -57,7 +57,7 @@ describe('Shared security pool child fee clock', () => {
 		expect(await owner.readContract({ ...(await settlementOf(owner, securityPool.address)), functionName: 'previewRedemptionNow', args: [parent, 10n * unit] })).toBe(0n)
 		await base.mockWindow.setTime(forkTime + 63n * DAY + delay)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...fork, functionName: 'startBranch', args: [base.genesisUniverse, 1n] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...fork, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...fork, functionName: 'activateBranch', args: [child] }))
 		const activatedAt = (await owner.getBlock()).timestamp
 		const clock = await owner.readContract({ ...fork, functionName: 'clocks', args: [child] })
 		expect(clock[0]).toBe(forkTime)
@@ -68,9 +68,9 @@ describe('Shared security pool child fee clock', () => {
 		const engine = await owner.readContract({ ...securityPool, functionName: 'settlement' })
 		const feeTimestamp = () => owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'feeTimestamp', args: [child] })
 		expect(await feeTimestamp()).toBe(activatedAt)
-		const collateralLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const claimLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [child] })
-		const feeRate = async () => (await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralStateId, base.questionId] }))[0].scaledFeeCashPerSecond
+		const feeRate = async () => (await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, base.questionId] }))[0].scaledFeeCashPerSecond
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'materialize', args: [parent, child, true] }))
 		const poolAddress = await owner.readContract({ ...securityPool, functionName: 'getQuestionLedger', args: [base.questionId, child] })
 		const pool = { abi: poolArtifact.abi, address: poolAddress }
@@ -98,8 +98,8 @@ describe('Shared security pool child fee clock', () => {
 			expect(await cash()).toBe(frozenCash)
 		} else {
 			expect(await cash()).toBeLessThan(liveCash)
-			const capital = await owner.readContract({ ...securityPool, functionName: 'capitalLedger', args: [child] })
-			expect(await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'demandAttoEth' })).toBe(await cash())
+			const capital = await owner.readContract({ ...securityPool, functionName: 'underwriterLedger', args: [child] })
+			expect(await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'demandRawCollateral' })).toBe(await cash())
 			// Reporting replaces the holding charge with the one-time resolution fee.
 			await base.mockWindow.setTime(base.questionData.endTime + 1n)
 			await manipulatePriceOracle(owner, base.mockWindow, oracle, unit, 100n * unit)

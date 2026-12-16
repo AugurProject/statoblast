@@ -188,7 +188,7 @@ contract TradingMockQuestionLedger {
 	}
 	uint256 public sharesPerEth;
 	uint256 public shareTokenSupplyAttoShares;
-	uint256 public settlementCollateralAttoEth;
+	uint256 public settlementRawCollateral;
 	TradingMockSettlementSender public immutable settlementSender = new TradingMockSettlementSender();
 	bool public paysNoCollateral;
 	bool private nativeRedemptionCallback;
@@ -221,11 +221,11 @@ contract TradingMockQuestionLedger {
 		systemState = value;
 	}
 
-	function attoEthToAttoShares(uint256 amountAttoEth) public view returns (uint256) {
-		return amountAttoEth * sharesPerEth;
+	function rawCollateralToAttoShares(uint256 amountRawCollateral) public view returns (uint256) {
+		return amountRawCollateral * sharesPerEth;
 	}
 
-	function attoSharesToAttoEth(uint256 amountAttoShares) public view returns (uint256) {
+	function attoSharesToRawCollateral(uint256 amountAttoShares) public view returns (uint256) {
 		return paysNoCollateral ? 0 : amountAttoShares / sharesPerEth;
 	}
 
@@ -238,19 +238,19 @@ contract TradingMockQuestionLedger {
 	function createCompleteSet(uint248 universe, uint256 question, uint256 cash, address recipient, uint256 minimumShares, uint256) external returns (uint256 amount) {
 		require(universe == universeId && question == questionId, 'Invalid mock security pool purchase');
 		collateralToken.transferFrom(msg.sender, address(this), cash);
-		amount = attoEthToAttoShares(cash);
+		amount = rawCollateralToAttoShares(cash);
 		require(amount > 0 && amount >= minimumShares, 'Mint is zero');
 		shareTokenSupplyAttoShares += amount;
-		settlementCollateralAttoEth += cash;
+		settlementRawCollateral += cash;
 		shareToken.mintCompleteSets(universeId, recipient, amount);
 	}
 
 	function createCompleteSet() external payable {
 		collateralToken.deposit{ value: msg.value }();
-		uint256 amount = attoEthToAttoShares(msg.value);
+		uint256 amount = rawCollateralToAttoShares(msg.value);
 		require(amount > 0, 'Mint is zero');
 		shareTokenSupplyAttoShares += amount;
-		settlementCollateralAttoEth += msg.value;
+		settlementRawCollateral += msg.value;
 		shareToken.mintCompleteSets(universeId, msg.sender, amount);
 	}
 
@@ -260,11 +260,11 @@ contract TradingMockQuestionLedger {
 			(bool success, ) = msg.sender.call('');
 			require(success, 'Redemption ETH callback');
 		}
-		ethAmount = attoSharesToAttoEth(amount);
+		ethAmount = attoSharesToRawCollateral(amount);
 		require(ethAmount >= minimumCash, 'Minimum ETH output');
 		shareToken.burnCompleteSets(universeId, msg.sender, amount);
 		shareTokenSupplyAttoShares -= amount;
-		settlementCollateralAttoEth -= ethAmount;
+		settlementRawCollateral -= ethAmount;
 		collateralToken.transfer(msg.sender, ethAmount);
 	}
 

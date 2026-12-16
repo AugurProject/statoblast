@@ -18,7 +18,7 @@ const priority = (a: Position, b: Position) => {
 // The oracle is a flat owner list. It has no nodes, rotations, lazy fee tags,
 // subtree aggregates, or production preview calls. Exact divisible fee budgets
 // isolate entitlement errors from the tree's intentionally flexible rounding.
-describe('Statoblast: replayable mixed retirement reference model', () => {
+describe('Statoblast: replayable mixed reduction reference model', () => {
 	const node = useIsolatedAnvilNode()
 	let client: WriteClient
 	let harness: Address
@@ -96,12 +96,12 @@ describe('Statoblast: replayable mixed retirement reference model', () => {
 					const state = actual[i]
 					if (entry === undefined || state === undefined) throw new Error('Model entry missing')
 					expect(state).toMatchObject({ rep: entry.rep, commitment: entry.commitment, releasedRep: entry.released, ethFees: entry.eth })
-					if (entry.commitment !== 0n) expect(state).toMatchObject({ batch: entry.batch, maxHealthyPrice: entry.price, remainingCommitment: entry.remaining })
+					if (entry.commitment !== 0n) expect(state).toMatchObject({ batch: entry.batch, maxHealthyPrice: entry.price, reductionTargetCommitment: entry.remaining })
 				}
 				expect([...(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'totals' }))]).toEqual([sum(live(), entry => entry.rep), sum(live(), entry => entry.commitment)])
-				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'eligibleCommitment', args: [price] })).toBe(sum(healthy(), entry => entry.commitment))
+				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitment', args: [price] })).toBe(sum(healthy(), entry => entry.commitment))
 				const retained = sum(healthy(), entry => (entry.batch === 0n ? entry.commitment : entry.remaining))
-				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'eligibleActiveCommitment', args: [price] })).toBe(retained)
+				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyActiveCommitment', args: [price] })).toBe(retained)
 				expect(sum(entries, entry => entry.rep + entry.released + entry.paid)).toBe(principal)
 				expect(sum(entries, entry => entry.eth + entry.paidEth)).toBe(fundedEth)
 				expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedEth' })).toBe(0n)
@@ -157,7 +157,7 @@ describe('Statoblast: replayable mixed retirement reference model', () => {
 							if (eligible < demand) status = 2n
 							else if (spare < ahead) status = 3n
 							else if (target.price >= price && spare - ahead < reduction) status = 4n
-							expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewRetirement', args: [target.id, price, demand] })).toMatchObject({
+							expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewReduction', args: [target.id, price, demand] })).toMatchObject({
 								status,
 								healthyCommitment: eligible,
 								spareCommitment: spare,
@@ -166,8 +166,8 @@ describe('Statoblast: replayable mixed retirement reference model', () => {
 								releasedRep: target.remaining === 0n ? target.rep : 0n,
 							})
 						}
-						if (target === undefined) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'retire', args: [price, demand] }))
-						else await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'retirePosition', args: [target.id, price, demand] }))
+						if (target === undefined) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'executeReduction', args: [price, demand] }))
+						else await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'executePositionReduction', args: [target.id, price, demand] }))
 						serve(demand, target)
 					} else if (operation === 7) {
 						const ethRate = random(5n) + 1n
@@ -184,7 +184,7 @@ describe('Statoblast: replayable mixed retirement reference model', () => {
 						entry.rep += added
 						principal += added
 						trace.push(`${step}:rekey(${entry.id},${entry.rep},${entry.price})`)
-						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'replace', args: [entry.id, entry.rep, entry.commitment, entry.price] }))
+						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'updatePosition', args: [entry.id, entry.rep, entry.commitment, entry.price] }))
 					} else {
 						const entry = pick(entries)
 						if (entry === undefined) throw new Error('Claim owner absent')

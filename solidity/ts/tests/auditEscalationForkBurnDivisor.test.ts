@@ -14,7 +14,7 @@ import { ensureZoltarDeployed, getZoltarAddress } from '../testSupport/simulator
 import { getERC20Balance, setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 import { test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as proofTestPoolArtifact, ReputationToken_ReputationToken, statoblast_escalation_EscalationGame_EscalationGame, Zoltar_Zoltar } from '../types/contractArtifact'
 
-const ESCALATION_TIME_LENGTH = 4_233_600n
+const ESCALATION_DURATION = 4_233_600n
 const FORK_THRESHOLD = 20n * 10n ** 18n
 const NON_DECISION_THRESHOLD = FORK_THRESHOLD / 2n
 const START_BOND = 1n * 10n ** 18n
@@ -106,7 +106,7 @@ describe('Audit regression: escalation fork burn divisor solvency', () => {
 				[QuestionOutcome.No, NON_DECISION_THRESHOLD],
 			])
 			// Mutually exclusive reporter claims start from the actual remaining escrow, not the sum of all original principal.
-			const { escalationGame, questionLedger } = await deployStartedForkContinuation(getZoltarAddress(), [START_BOND, NON_DECISION_THRESHOLD, ESCALATION_TIME_LENGTH, QuestionOutcome.Yes, ownFork], childBacking, { source: sourceGame })
+			const { escalationGame, questionLedger } = await deployStartedForkContinuation(getZoltarAddress(), [START_BOND, NON_DECISION_THRESHOLD, ESCALATION_DURATION, QuestionOutcome.Yes, ownFork], childBacking, { source: sourceGame })
 			assert.deepStrictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGame, functionName: 'getOutcomeBalancesAttoRep' }), [lowStake, NON_DECISION_THRESHOLD, NON_DECISION_THRESHOLD])
 			assert.strictEqual(await readBacking(escalationGame), childBacking)
 			await writeContractAndWait(client, () => client.writeContract({ abi: proofTestPoolArtifact.abi, address: questionLedger, functionName: 'resumeEscalationGameFromFork' }))
@@ -135,7 +135,7 @@ describe('Audit regression: escalation fork burn divisor solvency', () => {
 			const zoltar = await deployContract(client, encodeDeployData({ abi: Zoltar_Zoltar.abi, bytecode: `0x${Zoltar_Zoltar.evm.bytecode.object}`, args: [canonicalQuestionData, repTokenAddress, 20n, forkBurnDivisor] }))
 			await overrideGenesisTheoreticalSupply(mockWindow, client, repTokenAddress, FORK_THRESHOLD * 20n)
 			const inheritedBalance = NON_DECISION_THRESHOLD / (2n * forkBurnDivisor)
-			const { escalationGame, questionLedger } = await deployStartedForkContinuation(zoltar, [START_BOND, NON_DECISION_THRESHOLD, ESCALATION_TIME_LENGTH, QuestionOutcome.None, false], FORK_THRESHOLD, {
+			const { escalationGame, questionLedger } = await deployStartedForkContinuation(zoltar, [START_BOND, NON_DECISION_THRESHOLD, ESCALATION_DURATION, QuestionOutcome.None, false], FORK_THRESHOLD, {
 				carryTotals: [0n, NON_DECISION_THRESHOLD, NON_DECISION_THRESHOLD],
 				resolutionBalances: [0n, inheritedBalance, inheritedBalance],
 			})
@@ -208,7 +208,7 @@ describe('Audit regression: escalation fork burn divisor solvency', () => {
 			[QuestionOutcome.No, NON_DECISION_THRESHOLD],
 		])
 		// The child starts on exactly the post-fork backing the factory reads: the parent principal less the fork burn.
-		const { escalationGame, questionLedger } = await deployStartedForkContinuation(zoltar, [START_BOND, NON_DECISION_THRESHOLD, ESCALATION_TIME_LENGTH, QuestionOutcome.Yes, true], childBacking, { source: sourceGame })
+		const { escalationGame, questionLedger } = await deployStartedForkContinuation(zoltar, [START_BOND, NON_DECISION_THRESHOLD, ESCALATION_DURATION, QuestionOutcome.Yes, true], childBacking, { source: sourceGame })
 		assert.strictEqual(await readBacking(escalationGame), childBacking, 'child game must begin on the safe post-fork backing')
 
 		await writeContractAndWait(client, () =>

@@ -116,20 +116,20 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 
 	// Position entry and liquidity
 
-	/// @notice Mints `mintAttoEth` of complete sets, swaps the opposite side for `longOutcome`, and sends the long position to `recipient`.
+	/// @notice Mints `mintRawCollateral` of complete sets, swaps the opposite side for `longOutcome`, and sends the long position to `recipient`.
 	/// @param budget The most collateral the mint and its purchase fee may spend. Send exactly `budget` as ETH for a
 	/// WETH-collateral pool (the unspent ETH is refunded), or send no ETH and approve `budget` of the collateral token.
-	function enterPosition(ITwoWayConstantProductPair pair, uint256 mintAttoEth, BinaryOutcomes.BinaryOutcome longOutcome, uint256 minLongSharesOut, address recipient, uint256 deadline, uint256 budget) external payable nonReentrant returns (EnterResult memory) {
-		return _enterPosition(pair, mintAttoEth, longOutcome, minLongSharesOut, recipient, deadline, _validatedBudget(budget));
+	function enterPosition(ITwoWayConstantProductPair pair, uint256 mintRawCollateral, BinaryOutcomes.BinaryOutcome longOutcome, uint256 minLongSharesOut, address recipient, uint256 deadline, uint256 budget) external payable nonReentrant returns (EnterResult memory) {
+		return _enterPosition(pair, mintRawCollateral, longOutcome, minLongSharesOut, recipient, deadline, _validatedBudget(budget));
 	}
 
 	/// @notice Creates the pool's pair if needed, then seeds an empty pair at `conditionalYesBpsValue` or adds liquidity
 	/// at an initialized pair's own price, subject to the caller's minimum and maximum deposit bounds. A zero
 	/// `conditionalYesBpsValue` only adds liquidity. `budget` is funded as in `enterPosition`.
-	function provideLiquidity(IQuestionLedger pool, uint256 mintAttoEth, uint256 conditionalYesBpsValue, uint256 maxYesUsed, uint256 maxNoUsed, uint256 minYesUsed, uint256 minNoUsed, uint256 minLiquidity, address recipient, uint256 deadline, uint256 budget) external payable nonReentrant returns (LiquidityResult memory) {
+	function provideLiquidity(IQuestionLedger pool, uint256 mintRawCollateral, uint256 conditionalYesBpsValue, uint256 maxYesUsed, uint256 maxNoUsed, uint256 minYesUsed, uint256 minNoUsed, uint256 minLiquidity, address recipient, uint256 deadline, uint256 budget) external payable nonReentrant returns (LiquidityResult memory) {
 		ITwoWayConstantProductPair pair = factory.getPair(pool);
 		if (address(pair) == address(0)) pair = factory.createPair(pool);
-		return _provideLiquidity(pair, LiquidityRequest({ cash: mintAttoEth, conditionalYesBps: conditionalYesBpsValue, maxYes: maxYesUsed, maxNo: maxNoUsed, minYes: minYesUsed, minNo: minNoUsed, minimumLiquidity: minLiquidity, recipient: recipient, deadline: deadline }), _validatedBudget(budget));
+		return _provideLiquidity(pair, LiquidityRequest({ cash: mintRawCollateral, conditionalYesBps: conditionalYesBpsValue, maxYes: maxYesUsed, maxNo: maxNoUsed, minYes: minYesUsed, minNo: minNoUsed, minimumLiquidity: minLiquidity, recipient: recipient, deadline: deadline }), _validatedBudget(budget));
 	}
 
 	/// @dev Attached ETH selects native funding and must equal the budget; otherwise the router pulls collateral tokens.

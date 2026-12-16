@@ -9,44 +9,44 @@ const securityPool = getAddress('0x3333333333333333333333333333333333333333')
 const controller = getAddress('0x4444444444444444444444444444444444444444')
 const capital = getAddress('0x7777777777777777777777777777777777777777')
 const settlement = getAddress('0x9999999999999999999999999999999999999999')
-const collateralLedger = getAddress('0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa')
+const claimLedger = getAddress('0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa')
 const reporters = getAddress('0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB')
 const index = getAddress('0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC')
 const streams = getAddress('0xDDdDddDdDdddDDddDDddDDDDdDdDDdDDdDDDDDDd')
 const feed = getAddress('0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE')
 const emitter = { address: factory, kind: 'securityPoolFactory', label: 'Question factory', provenance: 'test' }
 const event = { name: 'DeployQuestionLedger', status: 'decoded' as const, arguments: { questionLedger: pool, universeId: 0n }, summary: 'Question created' }
-// Each read names the contract it must be asked of; `securityPool` and `capitalLedger` are back-references answered by several components.
+// Each read names the contract it must be asked of; `securityPool` and `underwriterLedger` are back-references answered by several components.
 const readTargets: Readonly<Record<string, readonly string[]>> = {
 	securityPoolOf: [factory],
 	factory: [securityPool],
 	forkController: [securityPool],
 	settlement: [securityPool],
 	reporters: [securityPool],
-	collateralLedger: [settlement],
+	claimLedger: [settlement],
 	universeId: [capital],
 	commitmentIndex: [capital],
 	feeStreams: [capital],
 	originUniverseId: [securityPool],
 	securityPool: [controller, capital, settlement, reporters],
-	settlementAuthority: [collateralLedger],
-	capitalLedger: [securityPool, index, streams],
+	settlementAuthority: [claimLedger],
+	underwriterLedger: [securityPool, index, streams],
 }
 const reader =
 	(overrides: Readonly<Record<string, unknown>> = {}): StateRead =>
 	async (address, abi, name, args = []) => {
 		encodeFunctionData({ abi, functionName: name, args })
-		const values: Readonly<Record<string, unknown>> = { securityPoolOf: securityPool, factory, forkController: controller, settlement, reporters, settlementAuthority: settlement, collateralLedger, commitmentIndex: index, feeStreams: streams, universeId: 0n, ...overrides }
+		const values: Readonly<Record<string, unknown>> = { securityPoolOf: securityPool, factory, forkController: controller, settlement, reporters, settlementAuthority: settlement, claimLedger, commitmentIndex: index, feeStreams: streams, universeId: 0n, ...overrides }
 		if (name === 'securityPoolOf') expect(args).toEqual([pool])
 		expect(readTargets[name]).toContain(address)
-		// The collateral ledger's authority is the settlement contract; every other back-reference is the security pool.
+		// The claim ledger's authority is the settlement contract; every other back-reference is the security pool.
 		if (name === 'securityPool') return overrides['securityPool'] ?? overrides[`securityPool:${address}`] ?? securityPool
-		if (name === 'capitalLedger') return address === securityPool ? (overrides['capitalLedger'] ?? capital) : (overrides[`capitalLedger:${address}`] ?? capital)
+		if (name === 'underwriterLedger') return address === securityPool ? (overrides['underwriterLedger'] ?? capital) : (overrides[`underwriterLedger:${address}`] ?? capital)
 		if (!(name in values)) throw new Error(`Unexpected discovery read ${name}`)
 		return values[name]
 	}
 const capitalComponents = [
-	{ address: capital, kind: 'securityPoolCapitalLedger', label: 'Security Pool Capital Ledger' },
+	{ address: capital, kind: 'securityPoolUnderwriterLedger', label: 'Security Pool Underwriter Ledger' },
 	{ address: index, kind: 'securityPoolCommitmentIndex', label: 'Capital Commitment Index' },
 	{ address: streams, kind: 'securityPoolCapitalFeeStreams', label: 'Capital Fee Streams' },
 ]
@@ -55,8 +55,8 @@ test('question factory deployment discovers authenticated security pool and shar
 	expect(await discoverSecurityPoolEventDependencies(emitter, event, reader())).toEqual([
 		{ address: securityPool, kind: 'securityPool', label: 'Security Pool' },
 		{ address: controller, kind: 'securityPoolForkCoordinator', label: 'Security Pool Fork Coordinator' },
-		{ address: settlement, kind: 'securityPoolSettlement', label: 'Security Pool Settlement' },
-		{ address: collateralLedger, kind: 'securityPoolCollateralLedger', label: 'Collateral Ledger' },
+		{ address: settlement, kind: 'securityPoolCollateralCustody', label: 'Security Pool Settlement' },
+		{ address: claimLedger, kind: 'securityPoolClaimLedger', label: 'Claim Ledger' },
 		{ address: reporters, kind: 'securityPoolReporterLedger', label: 'Security Pool Reporter Ledger' },
 		...capitalComponents,
 	])
@@ -65,14 +65,14 @@ test('question factory deployment discovers authenticated security pool and shar
 for (const [override, value, error] of [
 	['settlement', zeroAddress, 'settlement binding'],
 	[`securityPool:${settlement}`, pool, 'settlement binding'],
-	['collateralLedger', zeroAddress, 'collateral ledger binding'],
-	['settlementAuthority', securityPool, 'collateral ledger binding'],
+	['claimLedger', zeroAddress, 'claim ledger binding'],
+	['settlementAuthority', securityPool, 'claim ledger binding'],
 	['reporters', zeroAddress, 'reporter ledger binding'],
 	[`securityPool:${reporters}`, pool, 'reporter ledger binding'],
 	['commitmentIndex', zeroAddress, 'commitment index binding'],
-	[`capitalLedger:${index}`, pool, 'commitment index binding'],
+	[`underwriterLedger:${index}`, pool, 'commitment index binding'],
 	['feeStreams', zeroAddress, 'fee streams binding'],
-	[`capitalLedger:${streams}`, pool, 'fee streams binding'],
+	[`underwriterLedger:${streams}`, pool, 'fee streams binding'],
 ] as const) {
 	test(`rejects an unauthenticated security pool component edge ${override}`, async () => {
 		await expect(discoverSecurityPoolEventDependencies(emitter, event, reader({ [override]: value }))).rejects.toThrow(error)
@@ -103,15 +103,15 @@ test('rejects an unauthenticated auction fork authority edge', async () => {
 })
 
 test('universe preparation discovers authenticated capital custody', async () => {
-	expect(await discoverSecurityPoolEventDependencies({ ...emitter, address: securityPool, kind: 'securityPool' }, { ...event, name: 'UniversePrepared', arguments: { universeId: 0n, capitalLedger: capital } }, reader())).toEqual(capitalComponents)
+	expect(await discoverSecurityPoolEventDependencies({ ...emitter, address: securityPool, kind: 'securityPool' }, { ...event, name: 'UniversePrepared', arguments: { universeId: 0n, underwriterLedger: capital } }, reader())).toEqual(capitalComponents)
 })
 for (const [name, value] of [
-	['capitalLedger', zeroAddress],
+	['underwriterLedger', zeroAddress],
 	[`securityPool:${capital}`, pool],
 	['universeId', 1n],
 ] as const) {
 	test(`rejects mismatched capital ${name}`, async () => {
-		await expect(discoverSecurityPoolEventDependencies({ ...emitter, address: securityPool, kind: 'securityPool' }, { ...event, name: 'UniversePrepared', arguments: { universeId: 0n, capitalLedger: capital } }, reader({ [name]: value }))).rejects.toThrow('capital')
+		await expect(discoverSecurityPoolEventDependencies({ ...emitter, address: securityPool, kind: 'securityPool' }, { ...event, name: 'UniversePrepared', arguments: { universeId: 0n, underwriterLedger: capital } }, reader({ [name]: value }))).rejects.toThrow('capital')
 	})
 }
 
@@ -120,8 +120,8 @@ test('a questionless pool deployment discovers every component and the origin ca
 	expect(await discoverSecurityPoolEventDependencies(emitter, deployed, reader({ originUniverseId: 0n }))).toEqual([
 		{ address: securityPool, kind: 'securityPool', label: 'Security Pool' },
 		{ address: controller, kind: 'securityPoolForkCoordinator', label: 'Security Pool Fork Coordinator' },
-		{ address: settlement, kind: 'securityPoolSettlement', label: 'Security Pool Settlement' },
-		{ address: collateralLedger, kind: 'securityPoolCollateralLedger', label: 'Collateral Ledger' },
+		{ address: settlement, kind: 'securityPoolCollateralCustody', label: 'Security Pool Settlement' },
+		{ address: claimLedger, kind: 'securityPoolClaimLedger', label: 'Claim Ledger' },
 		{ address: reporters, kind: 'securityPoolReporterLedger', label: 'Security Pool Reporter Ledger' },
 		...capitalComponents,
 	])

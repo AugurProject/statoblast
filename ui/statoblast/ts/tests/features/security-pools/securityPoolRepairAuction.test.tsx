@@ -47,18 +47,18 @@ test('an unaffordable default lot disables opening even when smaller lots would 
 	Object.assign(fixture.values, {
 		opened: false,
 		closesAt: 100_000n,
-		shortfallAttoEth: 60n,
-		minimumCommitmentAttoEth: 15n,
-		lotAttoEth: 15n,
+		shortfallRawCollateral: 60n,
+		minimumCommitmentRawCollateral: 15n,
+		lotRawCollateral: 15n,
 		targetLots: 4n,
 		securityMultiplierBps: 10_500n,
 		repGrid: 21n,
 		conservativePrice: unit,
 		inventoryAttoRep: 21n,
 	})
-	// The capital ledger clone binds the pool's minimum commitment, and the auction clone its sale terms.
-	fixture.source.codes.set(capital, fixture.source.capitalCode(42n, { minimumCommitmentAttoEth: 15n }))
-	fixture.source.codes.set(auctionAddress, auctionCloneCode({ universeId: 42n, closesAt: 100_000n, inventoryAttoRep: 21n, shortfallAttoEth: 60n, minimumCommitmentAttoEth: 15n }))
+	// The underwriter ledger clone binds the pool's minimum commitment, and the auction clone its sale terms.
+	fixture.source.codes.set(capital, fixture.source.capitalCode(42n, { minimumCommitmentRawCollateral: 15n }))
+	fixture.source.codes.set(auctionAddress, auctionCloneCode({ universeId: 42n, closesAt: 100_000n, inventoryAttoRep: 21n, shortfallRawCollateral: 60n, minimumCommitmentRawCollateral: 15n }))
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />))
 	await waitFor(() => expect(view.container.textContent).toContain('The auction inventory cannot back one collateral lot at the minimum health target.'))
 	const open = button(view.container, 'Open repair auction')
@@ -94,7 +94,7 @@ test('an open bid shows the lower-ask reason only when the verified limit proves
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />))
 	await waitFor(() => expect(view.container.textContent).toContain('In contention'))
 	expect(view.container.textContent).not.toContain('Lower asks already fill the auction')
-	fixture.values['earlyRefundAttoEth'] = 2n * unit
+	fixture.values['earlyRefundRawCollateral'] = 2n * unit
 	await act(() => button(view.container, 'Refresh auction').click())
 	await waitFor(() => expect(view.container.textContent).toContain('Lower asks already fill the auction'))
 	expect(view.container.textContent).toContain('Outbid')
@@ -273,12 +273,12 @@ test('an early refund becomes available once better bids exclude the bid and clo
 	const refund = button(view.container, 'Withdraw this bid’s refund')
 	expect(refund.disabled).toBe(true)
 	expect(view.container.textContent).toContain('This bid may still win')
-	fixture.values['earlyRefundAttoEth'] = 2n * unit
+	fixture.values['earlyRefundRawCollateral'] = 2n * unit
 	await act(() => button(view.container, 'Refresh auction').click())
 	await waitFor(() => expect(refund.disabled).toBe(false))
 	expect(view.container.textContent).toContain('Better asks or earlier bids at the same ask take the available lots')
 	expect(view.container.querySelector('[data-label="WETH refundable"]')?.textContent).toContain('2.00')
-	fixture.values['earlyRefundAttoEth'] = 0n
+	fixture.values['earlyRefundRawCollateral'] = 0n
 	fixture.values['bids'] = [owner, true, false, 2n, 60n * unit]
 	await act(() => button(view.container, 'Refresh auction').click())
 	await waitFor(() => expect(view.container.textContent).toContain('This bid’s unused collateral was refunded.'))

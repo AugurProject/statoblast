@@ -32,16 +32,16 @@ type QuestionLedgerMintCapacity = {
 	centralSettlement?: boolean
 	linearFee?: LinearFeeState
 	currentTimestamp?: bigint
-	/** An open escalation game closes minting, which is why `mintingCapacityAttoEth` then reads zero. */
+	/** An open escalation game closes minting, which is why `mintingCapacityRawCollateral` then reads zero. */
 	escalationGameActive?: boolean
 	feeEndTimestamp?: bigint
 	lastFeeCheckpointNativeTime?: bigint
-	settlementCollateralAttoEth: bigint
-	healthyUnderwritingLimitAttoEth: bigint
-	mintingCapacityAttoEth: bigint
+	settlementRawCollateral: bigint
+	healthyUnderwritingLimitRawCollateral: bigint
+	mintingCapacityRawCollateral: bigint
 	shareTokenSupplyAttoShares: bigint
 	totalPoolHeldAttoRep: bigint
-	totalUnderwritingLimitAttoEth: bigint
+	totalUnderwritingLimitRawCollateral: bigint
 }
 export async function loadQuestionLedgerMintCapacity(client: Pick<ReadClient, 'getBlock' | 'multicall'>, questionLedgerAddress: Address): Promise<QuestionLedgerMintCapacity> {
 	const currentBlock = await client.getBlock()
@@ -49,7 +49,7 @@ export async function loadQuestionLedgerMintCapacity(client: Pick<ReadClient, 'g
 	const [escalationGame] = await readRequiredMulticall(client, [{ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'escalationGame', args: [] }], currentBlock.number)
 	const central = await loadCentralSecurityPoolQuestion(client, questionLedgerAddress, currentBlock.number)
 	const escalationGameActive = requireAddressValue(escalationGame, 'question reporting address') !== zeroAddress
-	return { ...central, currentTimestamp: currentBlock.timestamp, escalationGameActive, mintingCapacityAttoEth: escalationGameActive ? 0n : central.mintingCapacityAttoEth }
+	return { ...central, currentTimestamp: currentBlock.timestamp, escalationGameActive, mintingCapacityRawCollateral: escalationGameActive ? 0n : central.mintingCapacityRawCollateral }
 }
 export async function loadTradingDetails(client: ReadClient, questionLedgerAddress: Address, accountAddress: Address | undefined): Promise<TradingDetails> {
 	const [universeId, shareTokenAddress] = await readRequiredMulticall(client, [
@@ -130,7 +130,7 @@ function mintFeeCheckpoint(questionLedger: Address) {
 }
 
 function mintSharesCall(questionLedger: Address, amount: bigint) {
-	return { address: questionLedger, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'attoEthToAttoShares', args: [amount] } as const
+	return { address: questionLedger, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'rawCollateralToAttoShares', args: [amount] } as const
 }
 
 function mintQuoteCalls({ settlement, universeId, questionId }: TradingCollateral, questionLedger: Address, amount: bigint) {
@@ -383,7 +383,7 @@ const purchaseAbi = parseAbi([
 	'function getQuestionLedger(uint256 questionId,uint248 universeId) view returns (address)',
 	'function purchaseQuote(uint248 universeId,uint256 questionId,uint256 amount) view returns (uint256 fee)',
 	'function availableMintCapacity(uint248 universeId) view returns (uint256)',
-	'function createCompleteSet(uint248 universeId,uint256 questionId,uint256 mintAttoEth,address recipient,uint256 minimumShares,uint256 maximumFee)',
+	'function createCompleteSet(uint248 universeId,uint256 questionId,uint256 mintRawCollateral,address recipient,uint256 minimumShares,uint256 maximumFee)',
 ])
 
 export async function createCompleteSetInQuestionLedger(client: WriteClient, questionLedgerAddress: Address, amount: bigint, limits?: { maximumFee: bigint | undefined; minimumShares: bigint | undefined }) {

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
-import { loadDeploymentStatusOracleSnapshot as loadZoltarDeploymentSnapshot } from '../../ui/zoltarShared/ts/protocol/deployment.ts'
+import { loadDeploymentStatusReaderSnapshot as loadZoltarDeploymentSnapshot } from '../../ui/zoltarShared/ts/protocol/deployment.ts'
 import { hexToBytes, type Hex } from '@zoltar/core-shared/evm/ethereum'
-import { getDeploymentSteps, loadDeploymentStatusOracleSnapshot as loadStatoblastDeploymentSnapshot } from '../../ui/statoblastShared/ts/protocol/deployment.ts'
+import { getDeploymentSteps, loadDeploymentStatusReaderSnapshot as loadStatoblastDeploymentSnapshot } from '../../ui/statoblastShared/ts/protocol/deployment.ts'
 import { getGenesisNetworkProfile, MAINNET_NETWORK_PROFILE, SEPOLIA_NETWORK_PROFILE, getRuntimeNetworkProfile, setRuntimeNetworkProfile } from '../../ui/coreShared/ts/wallet/networkProfile.ts'
 import { createAnvilNodeForConnectionMode, type AnvilNode } from '../../solidity/ts/testSupport/simulator/anvilNode.ts'
 import { assertBootstrapDescendantCode, createPreparedDeploymentClient, deployTestnet, runDeploymentPlan } from './deploy-testnet.mts'
@@ -44,7 +44,7 @@ test(
 			const client = createPreparedDeploymentClient({ chain: SEPOLIA_NETWORK_PROFILE.chain, maxFeePerGas: MAX_FEE_PER_GAS, maxTotalCost: MAX_TOTAL_COST, privateKey: ANVIL_PRIVATE_KEY, rpcUrl: node.rpcUrl, log: () => {} })
 			const uniswap = await getUniswapDeployment(11_155_111)
 			const plan = createDualGenesisDeploymentPlan(SEPOLIA_NETWORK_PROFILE, uniswap)
-			const missingIds = ['yes:zoltarDeploymentStatusOracle', 'yes:tradingFactory', 'yes:tradingRouter', 'no:zoltarDeploymentStatusOracle', 'no:tradingFactory', 'no:tradingRouter']
+			const missingIds = ['yes:zoltarDeploymentStatusReader', 'yes:tradingFactory', 'yes:tradingRouter', 'no:zoltarDeploymentStatusReader', 'no:tradingFactory', 'no:tradingRouter']
 			const existing = await runDeploymentPlan(
 				plan.filter(step => !missingIds.includes(step.id)),
 				client,

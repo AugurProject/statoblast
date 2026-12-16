@@ -131,7 +131,7 @@ export function runDryRunStep(runtime: LiquidatorRuntime, deps: LiquidatorDeps) 
 			const result = securityPoolTakeoverPlan(securityPool, position, runtime.settings, totalPrincipal, marketAllowed)
 			if (result.plan === undefined) continue
 			const label = position.auctionTarget === undefined ? `position=${position.id}` : `auction=${position.auctionTarget.auction} bid=${position.auctionTarget.bidId}`
-			const key = `securityPool:${securityPool.snapshot.capitalLedger}:${label}:${position.commitment}:${securityPool.acceptedPriceEpoch}`
+			const key = `securityPool:${securityPool.snapshot.underwriterLedger}:${label}:${position.commitment}:${securityPool.acceptedPriceEpoch}`
 			if (runtime.lastDryRunKey !== key)
 				recordActivity(state, {
 					kind: 'liquidation',

@@ -33,7 +33,7 @@ function oracleRequestMetadata(snapshot: EcosystemSnapshot, pool: PoolSnapshot, 
 		preparedAtBlock: snapshot.anchor.blockNumber,
 		proposedRepPerEthPrice: prepared.price.toString(),
 		repToken: pool.repToken,
-		settlementCollateralCeilingAttoEth: prepared.settlementCollateralCeilingAttoEth.toString(),
+		settlementCeilingRawCollateral: prepared.settlementCeilingRawCollateral.toString(),
 		weth: snapshot.deployments.weth,
 	}
 }
@@ -121,10 +121,10 @@ function persistedOracleRequest(plan: OperationPlan) {
 		prepared: {
 			envelope,
 			price: amount(requiredOracleMetadataUint(plan.metadata, 'proposedRepPerEthPrice')),
-			settlementCollateralCeilingAttoEth: amount(requiredOracleMetadataUint(plan.metadata, 'settlementCollateralCeilingAttoEth')),
+			settlementCeilingRawCollateral: amount(requiredOracleMetadataUint(plan.metadata, 'settlementCeilingRawCollateral')),
 		},
 		repToken: getAddress(requiredOracleMetadataString(plan.metadata, 'repToken')),
-		settlementCollateralCeilingAttoEth: amount(requiredOracleMetadataUint(plan.metadata, 'settlementCollateralCeilingAttoEth')),
+		settlementCeilingRawCollateral: amount(requiredOracleMetadataUint(plan.metadata, 'settlementCeilingRawCollateral')),
 		weth: getAddress(requiredOracleMetadataString(plan.metadata, 'weth')),
 	}
 }
@@ -161,7 +161,7 @@ function oracleRequestContinuationIsSafe(snapshot: EcosystemSnapshot, pool: Pool
 		const currentPrice = amount(pool.lastRepPerEthPrice) > 0n ? amount(pool.lastRepPerEthPrice) : ONE_TOKEN
 		if (currentPrice !== persisted.prepared.price) return false
 		const currentCollateral = amount(poolOracleExposure(pool))
-		if (currentCollateral > persisted.settlementCollateralCeilingAttoEth) return false
+		if (currentCollateral > persisted.settlementCeilingRawCollateral) return false
 		const persistedWeth = amount(persisted.envelope.maximumInitialAttoWeth)
 		const persistedRep = amount(persisted.envelope.maximumInitialAttoRep)
 		const persistedBounty = amount(persisted.envelope.maximumRequestPriceCostAttoEth)
@@ -171,7 +171,7 @@ function oracleRequestContinuationIsSafe(snapshot: EcosystemSnapshot, pool: Pool
 			coordinator: pool.oracleRequestFunding,
 			envelope: persisted.envelope,
 			proposedRepPerEthPrice: persisted.prepared.price.toString(),
-			settlementCollateralAttoEth: currentCollateral.toString(),
+			settlementRawCollateral: currentCollateral.toString(),
 			subject: `Coordinator ${pool.coordinator}`,
 		})
 		if (maximumFeePerGas(amount(snapshot.anchor.baseFeePerGas)) > amount(persisted.envelope.maximumBaseFeePerGas)) return false

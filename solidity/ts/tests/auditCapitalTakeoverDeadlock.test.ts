@@ -13,7 +13,7 @@ describe('audit: a target restored by removing unbacked commitment no longer blo
 	const alice = 0
 	const bob = 1
 	const keeper = 2
-	const setDemand = (amount: bigint) => writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'setDemand', args: [amount] }))
+	const reserveDemand = (amount: bigint) => writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'reserveDemand', args: [amount] }))
 	const takeOver = (id: bigint, commitment: bigint) => writeContractAndWait(fixture.client(keeper), async () => fixture.client(keeper).sendTransaction(await takeoverRequest(fixture.client(keeper), fixture.capital.address, id, commitment, 0n, 10_000n * E)))
 	const totals = () => fixture.client().readContract({ ...fixture.capital, functionName: 'totals' })
 	const started = (id: bigint) => fixture.client().readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
@@ -26,7 +26,7 @@ describe('audit: a target restored by removing unbacked commitment no longer blo
 		const a = await fixture.authorize(alice, 100n * E)
 		const b = await fixture.authorize(bob, 100n * E)
 		// Traders hold 150 ETH of claims: spare commitment above demand is 50 ETH.
-		await setDemand(150n * E)
+		await reserveDemand(150n * E)
 		// REP halves in value. Each owner's 105 REP now backs only 50 ETH: each has a 50 ETH deficit.
 		await fixture.price(2n * E)
 		expect(await started(a)).toBeGreaterThan(0n)

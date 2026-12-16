@@ -8,7 +8,7 @@ import { getAmountInputErrorMessage, validateAmountInput } from '@zoltar/ui-core
 import { createActionAvailability } from '@zoltar/ui-core-shared/transactions/actionAvailability.js'
 import { ETH_GAS_RESERVE_ATTO_ETH, getSpendableEthBalance } from '@zoltar/ui-core-shared/lib/ethGasReserve.js'
 import { formatTrimmedUnits } from '@zoltar/ui-core-shared/lib/formatters.js'
-import { attoSharesToCollateralAttoEth, collateralAttoEthToAttoShares, formatOutcomeQuantity } from '../../lib/shareValue.js'
+import { attoSharesToRawCollateral, rawCollateralToAttoShares, formatOutcomeQuantity } from '../../lib/shareValue.js'
 import type { TradeSettings } from '../../lib/tradeSettings.js'
 import type { LiveBalances, LiveMarket } from '../../protocol/live.js'
 import { maximumAfterSlippage, minimumAfterSlippage } from '../../protocol/tradeQuote.js'
@@ -90,7 +90,7 @@ function estimateBuy(market: LiveMarket, side: Side, payAttoEth: bigint, slippag
 	if (payAttoEth === 0n) return { estimate: undefined, problem: undefined }
 	if (market.mintQuoteError !== undefined) return { estimate: undefined, problem: market.mintQuoteError }
 	const mintAmount = estimateBudgetMint(market, payAttoEth)
-	const completeSets = mintAmount === undefined ? undefined : collateralAttoEthToAttoShares(mintAmount, market)
+	const completeSets = mintAmount === undefined ? undefined : rawCollateralToAttoShares(mintAmount, market)
 	if (completeSets === undefined || completeSets === 0n) return { estimate: undefined, problem: ticketCopy.amountTooSmall }
 	// Mirror the swap's rejection of an input that rounds to no output, so the shared math never throws here.
 	const { reserveIn, reserveOut } = reservesFor(side, market, 'entry')
@@ -115,7 +115,7 @@ function estimateSell(market: LiveMarket, side: Side, requestedShares: bigint, s
 	const completeSets = largestExitForLongShares({ ...market, longOutcome: side, longShares: exitBudget(requestedShares, slippageBps) })
 	if (completeSets === 0n) return { estimate: undefined, problem: ticketCopy.amountTooSmall }
 	const quote = quoteExitPosition(side, completeSets, market)
-	const receiveAttoEth = attoSharesToCollateralAttoEth(completeSets, market)
+	const receiveAttoEth = attoSharesToRawCollateral(completeSets, market)
 	// The router refuses a redemption that pays no collateral.
 	if (receiveAttoEth === 0n) return { estimate: undefined, problem: ticketCopy.amountTooSmall }
 	const allowed = minimum(maximumAfterSlippage(quote.totalLongShares, slippageBps), requestedShares)
@@ -257,7 +257,7 @@ function buyShortcuts(loadedMarket: LiveMarket, side: Side, walletEthAttoEth: bi
 }
 
 function largestBudgetWithinMintingCapacity(market: LiveMarket, budget: bigint) {
-	const capacity = market.availableMintingCapacityAttoEth
+	const capacity = market.availableMintingCapacityRawCollateral
 	if (capacity === 0n) return 0n
 	const withinCapacity = (amount: bigint) => (estimateBudgetMint(market, amount) ?? amount) <= capacity
 	if (withinCapacity(budget)) return budget
@@ -289,7 +289,7 @@ function limitDigits(value: bigint, market: LiveMarket) {
 
 function mintingCapacityReason(payAttoEth: bigint, loadedMarket: LiveMarket, side: Side, slippageBps: bigint) {
 	const market = inputSizingMarket(loadedMarket)
-	const capacity = market.availableMintingCapacityAttoEth
+	const capacity = market.availableMintingCapacityRawCollateral
 	if ((estimateBudgetMint(market, payAttoEth) ?? payAttoEth) <= capacity) return undefined
 	if (capacity === 0n) return ticketCopy.mintingCapacityExhaustedReason
 	const capacityBudget = largestBudgetWithinMintingCapacity(market, payAttoEth)
@@ -325,7 +325,7 @@ function invalidCoverageShortfall(estimate: TradeEstimate | undefined, balances:
 
 /** What a buy pays out if its outcome wins, at the pool's current backing, and the gain over the ETH paid. */
 export function buyReturn(estimate: BuyEstimate, market: LiveMarket) {
-	const payoutAttoEth = attoSharesToCollateralAttoEth(estimate.quote.totalLongShares, market)
+	const payoutAttoEth = attoSharesToRawCollateral(estimate.quote.totalLongShares, market)
 	const spend = estimateBudgetSpend(market, estimate.payAttoEth) ?? estimate.payAttoEth
 	const profitAttoEth = payoutAttoEth - spend
 	return { payoutAttoEth, profitAttoEth, returnBps: (profitAttoEth * BPS) / spend }

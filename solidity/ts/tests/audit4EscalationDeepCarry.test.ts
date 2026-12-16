@@ -66,7 +66,7 @@ describe('audit4: carried claims three generations deep', () => {
 		expect(await e2e.gameBalance(game0)).toBe(backing)
 		await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('audit4 deep carry: fork zero'))
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		const childA = await e2e.materialize(source, A)
 		for (const reporter of [...reporters, r6]) await migrateAll(reporter, U0, [YES])
 
@@ -82,7 +82,7 @@ describe('audit4: carried claims three generations deep', () => {
 		expect(await e2e.gameBalance(childA.game)).toBe(backing)
 		await forkEarly(r2, A, childA.game, 'audit4 deep carry: fork one')
 		await e2e.choose(owner, A, YES)
-		const AA = await e2e.activateBranch(A, YES)
+		const AA = await e2e.startAndActivateBranch(A, YES)
 		const childAA = await e2e.materialize(childA.pool, AA)
 		for (const reporter of [...reporters, r6]) await migrateAll(reporter, A, [YES])
 
@@ -96,8 +96,8 @@ describe('audit4: carried claims three generations deep', () => {
 		expect(await e2e.gameBalance(childAA.game)).toBe(backing)
 		await forkEarly(r3, AA, childAA.game, 'audit4 deep carry: fork two')
 		await e2e.choose(owner, AA, YES)
-		const AAA = await e2e.activateBranch(AA, YES)
-		const AAB = await e2e.activateBranch(AA, NO)
+		const AAA = await e2e.startAndActivateBranch(AA, YES)
+		const AAB = await e2e.startAndActivateBranch(AA, NO)
 		const childAAA = await e2e.materialize(childAA.pool, AAA)
 		const childAAB = await e2e.materialize(childAA.pool, AAB)
 		for (const child of [childAAA, childAAB]) {

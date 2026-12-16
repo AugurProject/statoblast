@@ -4,7 +4,7 @@ import { getOpenOracleGameTuple, getOpenOracleHelperTuple } from '@zoltar/open-o
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { statoblast_openOracle_OpenOracle_OpenOracle as oracleArtifact } from '../../types/contractArtifact'
 import { encodeFunctionData, parseAbi } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact, statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact } from '../../types/contractArtifact'
+import { statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact, statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact } from '../../types/contractArtifact'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { ReputationToken_ReputationToken as tokenArtifact } from '../../types/contractArtifact'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -19,7 +19,7 @@ function operationBatch(intent: {
 	bidId: bigint
 	commitment: bigint
 	minimumTakeoverReward: bigint
-	maximumOwnRep: bigint
+	maximumOwnAttoRep: bigint
 	maximumOwnerPrincipal: bigint
 	maximumOwnerCommitment: bigint
 	expectedTargetHealthFactorBps: bigint
@@ -31,14 +31,14 @@ function operationBatch(intent: {
 	const bounds = { maximumOwnerPrincipal: intent.maximumOwnerPrincipal, maximumOwnerCommitment: intent.maximumOwnerCommitment, expectedTargetHealthFactorBps: intent.expectedTargetHealthFactorBps, expectedAcceptedPriceEpoch: 0n, expectedSourceBatch: intent.expectedSourceBatch }
 	const data =
 		intent.bidId === 0n
-			? encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverWithBounds', args: [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnRep, bounds] })
-			: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [intent.bidId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnRep, bounds] })
+			? encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverWithBounds', args: [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnAttoRep, bounds] })
+			: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [intent.bidId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnAttoRep, bounds] })
 	return { gasLimit: 3_100_000n, minimumPrice: intent.minimumPrice, maximumPrice: intent.maximumPrice, deadline: intent.deadline, operations: [{ gasLimit: 3_000_000n, data }] }
 }
 
 describe('Statoblast: report sponsor takeover priority', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
-	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.capitalLedger })
+	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.underwriterLedger })
 	const prepare = async () => {
 		await fixture.prepare(400n * unit, 100n * unit)
 		await fixture.mint(100n * unit)
@@ -63,7 +63,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 				bidId: 0n,
 				commitment: 100n * unit,
 				minimumTakeoverReward: 0n,
-				maximumOwnRep: 3_000n * unit,
+				maximumOwnAttoRep: 3_000n * unit,
 				maximumOwnerPrincipal: 4_000n * unit,
 				maximumOwnerCommitment: 100n * unit,
 				expectedTargetHealthFactorBps: 10_000n,
@@ -90,7 +90,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		expect(receiver[0]).toBe(3400n * unit)
 		expect(source[1] + receiver[1]).toBe(100n * unit)
 	})
-	for (const failure of ['expiry', 'price', 'takeover reward', 'funding', 'cohort', 'health target'] as const) {
+	for (const failure of ['expiry', 'price', 'takeover reward', 'funding', 'batch', 'health target'] as const) {
 		test(`a failed ${failure} bound preserves accepted price and both owners' funds`, async () => {
 			const { sponsor, feed, intent } = await prepare()
 			if (failure === 'expiry') {
@@ -99,8 +99,8 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			}
 			if (failure === 'price') intent.maximumPrice--
 			if (failure === 'takeover reward') intent.minimumTakeoverReward = 1_000n * unit
-			if (failure === 'funding') intent.maximumOwnRep = 0n
-			if (failure === 'cohort') intent.expectedSourceBatch = 1n
+			if (failure === 'funding') intent.maximumOwnAttoRep = 0n
+			if (failure === 'batch') intent.expectedSourceBatch = 1n
 			if (failure === 'health target') intent.expectedTargetHealthFactorBps = 12_000n
 			// Expiry and price must be valid at submission, then become invalid before acceptance.
 			if (failure === 'price') intent.minimumPrice = 0n
@@ -124,7 +124,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		const context = await prepare()
 		const { sponsor, feed, intent } = context
 		const bounds = { maximumOwnerPrincipal: intent.maximumOwnerPrincipal, maximumOwnerCommitment: intent.maximumOwnerCommitment, expectedTargetHealthFactorBps: intent.expectedTargetHealthFactorBps, expectedAcceptedPriceEpoch: 0n, expectedSourceBatch: intent.expectedSourceBatch }
-		const args = [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnRep, bounds] as const
+		const args = [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnAttoRep, bounds] as const
 		await expect(sponsor.writeContract({ ...capital(), functionName: 'takeOverWithBounds', args })).rejects.toThrow('Takeover price epoch changed')
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		// The report grants no lasting epoch permission, even when its operation succeeds.
@@ -137,14 +137,14 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).targetHealthFactorBps).toBe(10_000n)
 		await expect(sponsor.writeContract({ ...capital(), functionName: 'takeOverWithBounds', args })).rejects.toThrow('Takeover price epoch changed')
 		const epoch = await sponsor.readContract({ ...capital(), functionName: 'acceptedPriceEpoch' })
-		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...capital(), functionName: 'takeOverWithBounds', args: [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnRep, { ...bounds, expectedAcceptedPriceEpoch: epoch }] }))
+		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...capital(), functionName: 'takeOverWithBounds', args: [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnAttoRep, { ...bounds, expectedAcceptedPriceEpoch: epoch }] }))
 		expect((await readOwnerCollateral(sponsor, capital().address, sponsor.account.address))[1]).toBe(intent.commitment)
 	})
 
 	test('only the canonical feed can execute a sponsor intent', async () => {
 		const { sponsor, intent } = await prepare()
 		const abi = parseAbi(['function executeReportOperation(address sponsor,bytes data)'])
-		await expect(sponsor.writeContract({ abi, address: fixture.capitalLedger, functionName: 'executeReportOperation', args: [sponsor.account.address, operationBatch(intent).operations[0]?.data ?? '0x'] })).rejects.toThrow('Only canonical shared feed')
+		await expect(sponsor.writeContract({ abi, address: fixture.underwriterLedger, functionName: 'executeReportOperation', args: [sponsor.account.address, operationBatch(intent).operations[0]?.data ?? '0x'] })).rejects.toThrow('Only canonical shared feed')
 	})
 
 	test.each([false, true])('an auction winner materialization rolls back with its failed takeover: %s', async failure => {
@@ -175,7 +175,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			bidId: winner.id,
 			commitment: 3n * unit,
 			minimumTakeoverReward: failure ? 10_000n * unit : 0n,
-			maximumOwnRep: 10_000n * unit,
+			maximumOwnAttoRep: 10_000n * unit,
 			maximumOwnerPrincipal: 20_000n * unit,
 			maximumOwnerCommitment: 10n * unit,
 			expectedTargetHealthFactorBps: 10_000n,

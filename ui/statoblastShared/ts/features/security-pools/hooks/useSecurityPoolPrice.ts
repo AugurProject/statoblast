@@ -41,17 +41,17 @@ export type SecurityPoolPriceTarget = {
 	started: boolean
 	/** A branch report must settle before the branch activates. */
 	reportingDeadline: bigint | undefined
-	capitalLedger?: Address | undefined
+	underwriterLedger?: Address | undefined
 }
 export function branchPriceTarget(fork: SecurityPoolForkSnapshot | undefined): SecurityPoolPriceTarget | undefined {
 	const branch = fork?.branch
 	if (fork === undefined || branch === undefined) return undefined
-	return { securityPool: fork.securityPool, owner: fork.owner, universeId: branch.universeId, blockHash: fork.blockHash, started: branch.started, reportingDeadline: branch.ready ? undefined : fork.activationDeadline, capitalLedger: branch.capitalLedger }
+	return { securityPool: fork.securityPool, owner: fork.owner, universeId: branch.universeId, blockHash: fork.blockHash, started: branch.started, reportingDeadline: branch.ready ? undefined : fork.activationDeadline, underwriterLedger: branch.underwriterLedger }
 }
 /** A universe still importing a fork reports through its branch, which knows the activation deadline. */
-export function accountPriceTarget(account: Pick<SecurityPoolAccountSnapshot, 'securityPool' | 'owner' | 'universeId' | 'blockHash' | 'importing' | 'capitalLedger'> | undefined): SecurityPoolPriceTarget | undefined {
+export function accountPriceTarget(account: Pick<SecurityPoolAccountSnapshot, 'securityPool' | 'owner' | 'universeId' | 'blockHash' | 'importing' | 'underwriterLedger'> | undefined): SecurityPoolPriceTarget | undefined {
 	if (account === undefined) return undefined
-	return { securityPool: account.securityPool, owner: account.owner, universeId: account.universeId, blockHash: account.blockHash, started: !account.importing, reportingDeadline: undefined, capitalLedger: account.capitalLedger }
+	return { securityPool: account.securityPool, owner: account.owner, universeId: account.universeId, blockHash: account.blockHash, started: !account.importing, reportingDeadline: undefined, underwriterLedger: account.underwriterLedger }
 }
 const actionNames = {
 	prepare: 'prepareSecurityPoolPrice',
@@ -254,7 +254,7 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 			async () => undefined,
 			async result => {
 				if (getActiveBackend() !== backend) return
-				const ledger = target?.capitalLedger
+				const ledger = target?.underwriterLedger
 				if (snapshot?.observation !== undefined && ledger !== undefined && ledger !== zeroAddress) {
 					const accepted = acceptedSecurityPoolPriceReport(result.receipt, snapshot.feed, ledger, snapshot.observation.validitySeconds)
 					if (accepted !== undefined) acceptedCache?.write({ ...accepted, feed: snapshot.feed }, { number: result.receipt.blockNumber, timestamp: accepted.observedAt })

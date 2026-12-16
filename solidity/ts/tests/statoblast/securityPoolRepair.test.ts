@@ -2,14 +2,14 @@ import { describe, expect, test } from 'bun:test'
 import { parseAbi, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
 	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
 	statoblast_tokens_ShareToken_ShareToken as shareArtifact,
@@ -29,7 +29,7 @@ import { repairAuctionControls } from './securityPoolCollateralRepairAuctionFixt
 import { collateralBalance } from './burnEvidence'
 import { settlementOf } from '../../testSupport/securityPoolModules'
 
-const repairAbi = parseAbi(['function topUp(uint248 universeId,uint256 maximumCashAttoEth) returns (uint256)'])
+const repairAbi = parseAbi(['function topUp(uint248 universeId,uint256 maximumCashRawCollateral) returns (uint256)'])
 describe('Statoblast: permissionless settlement repair', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 
@@ -42,18 +42,18 @@ describe('Statoblast: permissionless settlement repair', () => {
 		await fixture.mint(300n * unit, fixture.secondQuestionId)
 		const { forks, forkTime, child } = await fixture.forkAndStartYesBranch()
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
 		const root = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
 		const settlement = await owner.readContract({ ...root, functionName: 'settlement' })
-		const capital = await owner.readContract({ ...root, functionName: 'capitalLedger', args: [child] })
+		const capital = await owner.readContract({ ...root, functionName: 'underwriterLedger', args: [child] })
 		const exposure = await owner.readContract({ ...root, functionName: 'oracleExposure', args: [child] })
-		const demand = await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'demandAttoEth' })
+		const demand = await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'demandRawCollateral' })
 		const collateral = await owner.readContract({ ...root, functionName: 'collateralToken' })
 		await approveToken(owner, collateral, settlement)
 		const before = await collateralBalance(owner, fixture.securityPool, owner.account.address)
 		await expect(writeContractAndWait(owner, () => owner.writeContract({ abi: repairAbi, address: settlement, functionName: 'topUp', args: [child, 300n * unit] }))).rejects.toThrow('Repair exceeds underwriting commitment')
 		expect(await collateralBalance(owner, fixture.securityPool, owner.account.address)).toBe(before)
-		expect(await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'demandAttoEth' })).toBe(demand)
+		expect(await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'demandRawCollateral' })).toBe(demand)
 		expect(await owner.readContract({ ...root, functionName: 'oracleExposure', args: [child] })).toBe(exposure)
 	})
 
@@ -67,7 +67,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		await fixture.prepare()
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(fixture.base.genesisUniverse), functionName: 'transfer', args: [other.account.address, 5n * unit] }))
 		await fixture.deposit(5n * unit, other)
-		const minimum = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'minimumCommitmentAttoEth' })
+		const minimum = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'minimumCommitmentRawCollateral' })
 		await fixture.authorize(minimum, other)
 		await fixture.mint(10n * unit, fixture.secondQuestionId)
 		const { forks, forkTime, child } = await fixture.forkAndStartYesBranch()
@@ -75,16 +75,16 @@ describe('Statoblast: permissionless settlement repair', () => {
 		// The shortfall is below the minimum commitment, so no auction sells the unchosen backing: starting the branch burns it.
 		const rep = { abi: tokenArtifact.abi, address: getRepTokenAddress(child) }
 		const childRep = (holder: Address) => owner.readContract({ ...rep, functionName: 'balanceOf', args: [holder] })
-		const capitalAddress = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'capitalLedger', args: [child] })
+		const capitalAddress = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'underwriterLedger', args: [child] })
 		expect(await childRep(forks)).toBe(0n)
 		expect(await owner.readContract({ ...rep, functionName: 'totalSupply' })).toBe((await childRep(capitalAddress)) + (await childRep(owner.account.address)))
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [child] })
-		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: ledger }
-		const [cash, units] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
+		const claimLedger = { abi: claimLedgerArtifact.abi, address: ledger }
+		const [cash, units] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [collateralStateId] })
 		const deficit = units - cash
 		expect(deficit).toBeGreaterThan(0n)
 		expect(deficit).toBeLessThan(minimum)
@@ -103,10 +103,10 @@ describe('Statoblast: permissionless settlement repair', () => {
 		expect(await collateralBalance(owner, fixture.securityPool, settlement)).toBe(custody + deficit)
 		expect(await collateralBalance(owner, fixture.securityPool, other.account.address)).toBe(donor - deficit)
 		expect(await owner.readContract({ ...rep, functionName: 'totalSupply' })).toBe(supply)
-		const capital = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'capitalLedger', args: [child] })
-		await expect(owner.writeContract({ abi: parseAbi(['function recordSettlementRepair(uint256)']), address: capital, functionName: 'recordSettlementRepair', args: [units + 1n] })).rejects.toThrow('Only canonical settlement')
-		expect(await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'demandAttoEth' })).toBe(units)
-		expect(await owner.readContract({ ...collateralLedger, functionName: 'quoteMint', args: [collateralStateId, fixture.secondQuestionId, unit] })).toBe(unit)
+		const capital = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'underwriterLedger', args: [child] })
+		await expect(owner.writeContract({ abi: parseAbi(['function restoreDemand(uint256)']), address: capital, functionName: 'restoreDemand', args: [units + 1n] })).rejects.toThrow('Only canonical settlement')
+		expect(await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'demandRawCollateral' })).toBe(units)
+		expect(await owner.readContract({ ...claimLedger, functionName: 'quoteMint', args: [collateralStateId, fixture.secondQuestionId, unit] })).toBe(unit)
 		const infrastructure = getInfraContractAddresses()
 		const forker = { abi: forkerArtifact.abi, address: infrastructure.questionForker }
 		for (const questionId of [fixture.secondQuestionId, freshQuestionId]) await writeContractAndWait(owner, () => owner.writeContract({ ...forker, functionName: 'materialize', args: [fixture.poolFor(questionId).questionLedger, child, true] }))
@@ -133,9 +133,9 @@ describe('Statoblast: permissionless settlement repair', () => {
 		}
 		// Inherited and fresh questions both mint against collateral alone; no REP is approved or pulled.
 		for (const questionId of [fixture.secondQuestionId, freshQuestionId]) {
-			const [cashBefore] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
+			const [cashBefore] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [collateralStateId] })
 			await buy(questionId)
-			expect((await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] }))[0]).toBe(cashBefore + unit)
+			expect((await owner.readContract({ ...claimLedger, functionName: 'totals', args: [collateralStateId] }))[0]).toBe(cashBefore + unit)
 			expect(await ownerRep()).toBe(beforeRep)
 		}
 		expect(await childRep(settlement)).toBe(0n)
@@ -162,14 +162,14 @@ describe('Statoblast: permissionless settlement repair', () => {
 		await fixture.prepare()
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(genesis), functionName: 'transfer', args: [donor.account.address, 5n * unit] }))
 		await fixture.deposit(5n * unit, donor)
-		const minimum = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'minimumCommitmentAttoEth' })
+		const minimum = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'minimumCommitmentRawCollateral' })
 		await fixture.authorize(minimum, donor)
 		await fixture.mint(matureAmount, fixture.base.questionId)
 		if (!allMature) await fixture.mint(10n * unit, fixture.secondQuestionId)
 		for (const id of additional) await fixture.mint(unit, id)
 		const { forks, forkTime, child } = await fixture.forkAndStartYesBranch()
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
 		let cutoff = forkTime + 67n * DAY
 		if (additional.length !== 0) {
 			await addRepToMigrationBalance(owner, genesis, 1000n * unit)
@@ -199,22 +199,22 @@ describe('Statoblast: permissionless settlement repair', () => {
 		await fixture.base.mockWindow.setTime(cutoff)
 
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [child] })
-		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: ledger }
-		const finalState = () => owner.readContract({ ...collateralLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] })
-		const quote = (question: bigint) => owner.readContract({ ...collateralLedger, functionName: 'redemptionValueAtCheckpoint', args: [collateralStateId, question, question === fixture.base.questionId ? matureAmount : 10n * unit] })
-		const capital = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'capitalLedger', args: [child] })
-		const demand = () => owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'demandAttoEth' })
-		const [priorCash] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
+		const claimLedger = { abi: claimLedgerArtifact.abi, address: ledger }
+		const finalState = () => owner.readContract({ ...claimLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] })
+		const quote = (question: bigint) => owner.readContract({ ...claimLedger, functionName: 'redemptionValueAtCheckpoint', args: [collateralStateId, question, question === fixture.base.questionId ? matureAmount : 10n * unit] })
+		const capital = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'underwriterLedger', args: [child] })
+		const demand = () => owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'demandRawCollateral' })
+		const [priorCash] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [collateralStateId] })
 		expect(await demand()).toBe(priorCash)
-		const priorDeficit = (await owner.readContract({ ...collateralLedger, functionName: 'requiredCash', args: [collateralStateId] })) - priorCash
+		const priorDeficit = (await owner.readContract({ ...claimLedger, functionName: 'requiredCash', args: [collateralStateId] })) - priorCash
 		const [finalPayout] = await quote(fixture.base.questionId)
 		const finalizedFirst = additionalCount > 0 || allMature
 		if (finalizedFirst) {
 			await writeContractAndWait(owner, () => owner.writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'finalizeQuestion', args: [child, fixture.base.questionId] }))
 			// The mature claim stops needing underwriting at once and still shares the donation below.
-			const [liveCash] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
+			const [liveCash] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [collateralStateId] })
 			expect(liveCash).toBe(priorCash - finalPayout)
 			expect(await demand()).toBe(liveCash)
 			expect((await quote(fixture.base.questionId))[0]).toBe(finalPayout)
@@ -230,7 +230,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ additionalCount, repairGas })
 		expect(repairGas).toBeLessThan(1_000_000n)
 		for (const [index, id] of additional.entries()) {
-			const [, frozenId] = await owner.readContract({ ...collateralLedger, functionName: 'question', args: [collateralStateId, id] })
+			const [, frozenId] = await owner.readContract({ ...claimLedger, functionName: 'question', args: [collateralStateId, id] })
 			expect(frozenId === 0n).toBe(index === additional.length - 1)
 		}
 		const donated = payerBefore - (await collateralBalance(donor, fixture.securityPool, donor.account.address))
@@ -239,7 +239,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		expect((await finalState())[1]).not.toBe(0n)
 		expect(finalPayout).toBeLessThan(matureAmount)
 		expect((await quote(fixture.base.questionId))[0]).toBe(matureAmount)
-		const [live] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
+		const [live] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [collateralStateId] })
 		expect(await demand()).toBe(live)
 		if (allMature) {
 			expect(priorCash).toBeGreaterThan(0n)
@@ -273,7 +273,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		const { child } = auction
 		const settlement = await e2e.settlement()
 		const capital = { abi: capitalArtifact.abi, address: auction.capital }
-		const demand = () => owner.readContract({ ...capital, functionName: 'demandAttoEth' })
+		const demand = () => owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
 		const [cash, units] = await e2e.collateralStateTotals(child)
 		expect(cash).toBeLessThan(units)
 		expect(await demand()).toBe(cash)
@@ -301,19 +301,19 @@ describe('Statoblast: permissionless settlement repair', () => {
 		await fixture.prepare()
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(genesis), functionName: 'transfer', args: [other.account.address, 5n * unit] }))
 		await fixture.deposit(5n * unit, other)
-		const minimum = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'minimumCommitmentAttoEth' })
+		const minimum = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'minimumCommitmentRawCollateral' })
 		await fixture.authorize(minimum, other)
 		await fixture.mint(10n * unit, fixture.secondQuestionId)
 		const { forks, forkTime, child } = await fixture.forkAndStartYesBranch()
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [child] })
-		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: ledger }
+		const claimLedger = { abi: claimLedgerArtifact.abi, address: ledger }
 		const deficit = async () => {
-			const [cash] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
-			return (await owner.readContract({ ...collateralLedger, functionName: 'requiredCash', args: [collateralStateId] })) - cash
+			const [cash] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [collateralStateId] })
+			return (await owner.readContract({ ...claimLedger, functionName: 'requiredCash', args: [collateralStateId] })) - cash
 		}
 		const quoted = await deficit()
 		expect(quoted).toBeGreaterThan(0n)
@@ -334,7 +334,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: repairAbi, address: settlement, functionName: 'topUp', args: [child, quoted] }))
 		expect(await collateralBalance(owner, fixture.securityPool, owner.account.address)).toBe(donor - live)
 		expect(await collateralBalance(owner, fixture.securityPool, settlement)).toBe(custody + live)
-		expect(await owner.readContract({ ...collateralLedger, functionName: 'isCashFunded', args: [collateralStateId] })).toBe(true)
+		expect(await owner.readContract({ ...claimLedger, functionName: 'isCashFunded', args: [collateralStateId] })).toBe(true)
 		expect(await deficit()).toBe(0n)
 	})
 })

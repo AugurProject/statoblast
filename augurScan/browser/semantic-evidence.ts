@@ -11,7 +11,8 @@ const label = (key: string): string => {
 	if (key === 'repPerEth1e18') return 'Price'
 	const words = key
 		.replace(/Bps$/i, '')
-		.replace(/Atto(?:Rep|Eth|Shares)|_atto_(?:rep|eth|shares)/gi, '')
+		.replace(/^((?:resulting)?settlement)((?:Provided|Redeemed)?)RawCollateral$/i, '$1Collateral$2')
+		.replace(/Atto(?:Rep|Eth|Shares)|RawCollateral|_atto_(?:rep|eth|shares)/gi, '')
 		.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
 		.replaceAll('_', ' ')
 	return `${words.charAt(0).toUpperCase()}${words.slice(1)}`
@@ -36,17 +37,17 @@ const valueText = (key: string, value: unknown, nativeSymbol: string, collateral
 		if (/^(endTimestamp|observationTimestamp|priceValidUntil|lastSettlementTimestamp|closesAt)$/.test(key) && BigInt(text) >= 0n && BigInt(text) <= 8_640_000_000_000n) return utcDateTime(Number(text) * 1000)
 		// The ledger reports zero until an adverse price observation starts a position's take-over clock.
 		if (key === 'liquidationStartedAt') return text === '0' ? 'Not started' : utcDateTime(Number(text) * 1000)
-		// Capital-ledger prices are attoREP per atomic unit of collateral scaled by 1e18; a position without commitment has no price limit.
+		// Underwriter-ledger prices are attoREP per atomic unit of collateral scaled by 1e18; a position without commitment has no price limit.
 		if (capitalPriceKeys.has(key)) {
 			if (BigInt(text) === MAX_UINT256) return 'No limit'
 			return priceText(text, collateral, key === 'candidatePrice' || key === 'canonicalPrice')
 		}
 		if (key === 'repPerEth1e18' || key === 'lastPrice') return priceText(text, collateral)
 		const unitKey = key.replaceAll('_', '')
-		if (unitKey.toLowerCase() === 'rateattoethpersecond') return exactUnit(text, 9, 'claim units/s')
+		if (unitKey.toLowerCase() === 'raterawcollateralpersecond') return exactUnit(text, 9, 'claim units/s')
 		if (/attoRep/i.test(unitKey)) return exactUnit(text, 18, 'REP')
 		if (/attoEthPerGas/i.test(unitKey)) return exactUnit(text, 18, `${nativeSymbol}/gas`)
-		if (/attoEth/i.test(unitKey) || key === 'wad') return collateral === undefined ? exactUnit(text, 18, nativeSymbol) : exactUnit(text, collateral.decimals, collateral.symbol)
+		if (/attoEth|rawCollateral/i.test(unitKey) || key === 'wad') return collateral === undefined ? exactUnit(text, 18, nativeSymbol) : exactUnit(text, collateral.decimals, collateral.symbol)
 		if (/shares/i.test(unitKey)) return exactUnit(text, /^lp/i.test(unitKey) ? 18 : (collateral?.decimals ?? 18), 'shares')
 		if (/^feeIndex$/i.test(unitKey)) return exactUnit(text, 18, 'ratio')
 		if (/bps$/i.test(unitKey)) return percentFromBps(text)
@@ -56,7 +57,7 @@ const valueText = (key: string, value: unknown, nativeSymbol: string, collateral
 }
 
 /**
- * Labels and formats decoded fields. attoETH amounts are in the record's `collateral` token when it names one, otherwise in
+ * Labels and formats decoded fields. attoETH and raw collateral amounts are in the record's `collateral` token when it names one, otherwise in
  * the inherited `collateral` (nested records and collateral-denominated entities such as auctions), otherwise in the
  * chain's native currency, `nativeSymbol`.
  */
@@ -107,7 +108,7 @@ export const priceDecisionSummary = (record: Readonly<Record<string, unknown>>, 
 	return semanticSummary(record, nativeSymbol, collateral)
 }
 
-/** Timeline entities whose attoETH-named amounts are in an auction's or security pool's collateral token, never the chain's native currency. */
+/** Timeline entities whose raw-collateral amounts are in an auction's or security pool's collateral token, never the chain's native currency. */
 const collateralDenominatedEntityTypes: ReadonlySet<string> = new Set(['price-coordinator', 'price-feed', 'pool', 'security-pool-settlement', 'auction', 'vault', 'capital-position', 'security-pool', 'collateral-state'])
 
 /** A timeline entry's payload; collateral amounts use the entry's sampled `collateral` token, or raw collateral units without one. */

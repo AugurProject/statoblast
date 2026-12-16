@@ -55,10 +55,10 @@ describe('audit: a security pool question ledger descends only from an ancestor 
 		const B = getChildUniverseId(U0, 2)
 		await base.mockWindow.setTime(fork1 + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'startBranch', args: [U0, 1n], gas: GAS }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'finalizeBranch', args: [A], gas: GAS }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'activateBranch', args: [A], gas: GAS }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'prepareBranch', args: [U0, 2n], gas: GAS }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'startBranch', args: [U0, 2n], gas: GAS }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'finalizeBranch', args: [B], gas: GAS }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'activateBranch', args: [B], gas: GAS }))
 
 		// The question is prepared in A only (ForkMigration), never in B.
 		await writeContractAndWait(trader, () => trader.writeContract({ ...forker, functionName: 'materialize', args: [originPool, A, false], gas: GAS }))
@@ -76,7 +76,7 @@ describe('audit: a security pool question ledger descends only from an ancestor 
 		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'freeze', args: [A], gas: GAS }))
 		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'prepareBranch', args: [A, 1n], gas: GAS }))
 		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'startBranch', args: [A, 1n], gas: GAS }))
-		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'finalizeBranch', args: [A1], gas: GAS }))
+		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'activateBranch', args: [A1], gas: GAS }))
 
 		// A's pool cannot seed B's ledger: naming it only identifies the question, and B's parent is derived from B's
 		// own ancestry, the origin pool, never from its sibling A.

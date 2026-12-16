@@ -1,14 +1,14 @@
-import { erc20Abi, questionLedgerAbi, securityPoolAbi, securityPoolSettlementAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, questionLedgerAbi, securityPoolAbi, securityPoolCollateralCustodyAbi } from '@zoltar/bot-shared/contracts/abi'
 import type { PoolSnapshot } from '../operations/types.ts'
 import type { EcosystemDiscoveryContext } from './discovery-context.ts'
 import { contractSimulationReverted } from './discovery-client.ts'
 
 /** Quote the collateral amount and simulate the exact user entry point at the anchor. */
-export async function discoverPurchaseQuote(context: EcosystemDiscoveryContext, pool: Pick<PoolSnapshot, 'address' | 'securityPool' | 'universeId' | 'questionId' | 'additionalMintCapacityAttoEth'>, blockNumber: bigint): Promise<PoolSnapshot['purchaseQuote']> {
+export async function discoverPurchaseQuote(context: EcosystemDiscoveryContext, pool: Pick<PoolSnapshot, 'address' | 'securityPool' | 'universeId' | 'questionId' | 'additionalMintCapacityRawCollateral'>, blockNumber: bigint): Promise<PoolSnapshot['purchaseQuote']> {
 	const { client, wallet } = context
 	const mint = context.purchaseQuoteAttoEth ?? 10n ** 15n
 	if (wallet === undefined || mint <= 0n) return undefined
-	const available = BigInt(pool.additionalMintCapacityAttoEth)
+	const available = BigInt(pool.additionalMintCapacityRawCollateral)
 	if (mint > available) return undefined
 	try {
 		// This strategy budgets in ETH; other collateral requires a separate token budget policy.
@@ -17,12 +17,12 @@ export async function discoverPurchaseQuote(context: EcosystemDiscoveryContext, 
 		const args = [BigInt(pool.universeId), BigInt(pool.questionId), mint] as const
 		// Services quotes the purchase and spends the approved collateral.
 		const spender = await client.readContract({ abi: securityPoolAbi, address: pool.securityPool, functionName: 'settlement', blockNumber })
-		const fee = await client.readContract({ abi: securityPoolSettlementAbi, address: spender, functionName: 'purchaseQuote', args, blockNumber })
-		const shares = await client.readContract({ abi: questionLedgerAbi, address: pool.address, functionName: 'attoEthToAttoShares', args: [mint], blockNumber })
+		const fee = await client.readContract({ abi: securityPoolCollateralCustodyAbi, address: spender, functionName: 'purchaseQuote', args, blockNumber })
+		const shares = await client.readContract({ abi: questionLedgerAbi, address: pool.address, functionName: 'rawCollateralToAttoShares', args: [mint], blockNumber })
 		if (shares === 0n) return undefined
 		const approved = await client.readContract({ abi: erc20Abi, address: collateral, functionName: 'allowance', args: [wallet, spender], blockNumber })
 		if (approved >= mint + fee) await client.simulateContract({ abi: securityPoolAbi, address: pool.securityPool, account: wallet, functionName: 'createCompleteSet', args: [...args, wallet, shares, fee], value: 0n, blockNumber })
-		return { spender, mintAttoEth: mint.toString(), feeAttoEth: fee.toString(), minimumShares: shares.toString() }
+		return { spender, mintRawCollateral: mint.toString(), feeAttoEth: fee.toString(), minimumShares: shares.toString() }
 	} catch (error) {
 		if (!contractSimulationReverted(error)) throw error
 		return undefined

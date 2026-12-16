@@ -1,12 +1,12 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const oracleMarketContractReferences: ContractReference[] = [
 	{
-		compiledAbiFingerprint: '95e7c4946e356161008ed13567f7173f08d785d92c8b8257d27d170f6acf0da5',
+		compiledAbiFingerprint: '36a99fb961a3017370f07fd810f65a01e5374fa7087bda0037fa295ea3dd9006',
 		name: 'SharedPoolPriceFeed',
 		purpose: 'Canonical REP/collateral reporting and price source for every question in one security pool and universe.',
-		readAbiFingerprint: '27e3634258b889405256d817b27626db95a0f48dc09d349fe232b95f3c97fbfa',
+		readAbiFingerprint: '7918741edb9cf4c55e103abde49a861c0aca5a9c7ee9e4f4f83422b628853705',
 		readSurface:
-			'`canonicalObservation()` returns the shared observation and epoch. Check a specific report with `previewReportAuthorization(reportId, newExposure)` before using its proof. Accepted price and freshness: `lastPrice`, `lastSettlementTimestamp`, `priceValidUntil` and `isPriceValid`. Pending reports do not extend freshness. Each report sponsor is its OpenOracle reporter and withdraws returned funding from OpenOracle. Every report names `reportCallback` as its OpenOracle callback. Configuration, exposure and candidate getters: `reportCandidates`, `reportOutcome`, `universeId`, `reputationToken`, `aggregateExposureAttoEth`, `validateExposure`, `conservativePrice`, `liquidationPrice`, `minimumToken1ReportAttoEth`, `minimumToken2ReportAttoRep`, `minimumToken1ReportAttoEthForPrice`, `getSettlementCallbackGasLimit`, `getRequestPriceCostAttoEth`, `reportAuthorization`, `priceValidityWindowSeconds`, `timeType`, `trackDisputes`, `OPEN_INTEREST_DIVIDER`, `REPORT_OPERATION_GAS_OVERHEAD`, `MAXIMUM_REPORT_OPERATION_DATA_BYTES`, `FEED_SETTLEMENT_GAS_OVERHEAD`, `securityPool`, `openOracle`, `collateralToken`, `minimumReportCollateral`, `weth`, `initialReportPriorityFeeAttoEthPerGas`, `maximumReportPriorityFeeAttoEthPerGas`, `targetPriceErrorForDispute`, `settlementTime`, `disputeDelay`, `protocolFee`, `feePercentage`, `multiplier`, `protocolFeeRecipient`, `escalationHaltMultiplierBps`, `maxSettlementBaseFeeMultiplierBps`, `pendingReportId`, `acceptedExposureLimitAttoEth`, `acceptedRepExposureLimitAttoRep`, `acceptedEpoch`, `sponsorOperationReport`.',
+			'`canonicalObservation()` returns the shared observation and epoch. Check a specific report with `previewReportAuthorization(reportId, newExposure)` before using its proof. Accepted price and freshness: `lastPrice`, `lastSettlementTimestamp`, `priceValidUntil` and `isPriceValid`. Pending reports do not extend freshness. Each report sponsor is its OpenOracle reporter and withdraws returned funding from OpenOracle. Every report names `reportCallback` as its OpenOracle callback. Configuration, exposure and candidate getters: `reportCandidates`, `reportOutcome`, `universeId`, `reputationToken`, `aggregateExposureRawCollateral`, `validateExposure`, `conservativePrice`, `liquidationPrice`, `minimumToken1ReportRawCollateral`, `minimumToken2ReportAttoRep`, `minimumToken1ReportRawCollateralForPrice`, `getSettlementCallbackGasLimit`, `getRequestPriceCostAttoEth`, `reportAuthorization`, `priceValidityWindowSeconds`, `timeType`, `trackDisputes`, `OPEN_INTEREST_DIVIDER`, `REPORT_OPERATION_GAS_OVERHEAD`, `MAXIMUM_REPORT_OPERATION_DATA_BYTES`, `FEED_SETTLEMENT_GAS_OVERHEAD`, `securityPool`, `openOracle`, `collateralToken`, `minimumReportCollateral`, `weth`, `initialReportPriorityFeeAttoEthPerGas`, `maximumReportPriorityFeeAttoEthPerGas`, `targetPriceErrorForDispute`, `settlementTime`, `disputeDelay`, `protocolFee`, `feePercentage`, `multiplier`, `protocolFeeRecipient`, `escalationHaltMultiplierBps`, `maxSettlementBaseFeeMultiplierBps`, `pendingReportId`, `acceptedExposureLimitRawCollateral`, `acceptedRepExposureLimitAttoRep`, `acceptedEpoch`, `sponsorOperationReport`.',
 		sourcePath: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 		securityBoundary:
 			'Timely settlement needs [A-SUBMISSION](./security-model.html#a-submission), [A-INCLUSION](./security-model.html#a-inclusion) and a [round without another dispute](./security-model.html#a-dispute-limit). Assess [correction capability and price accuracy](./security-model.html#correction-test) separately.',
@@ -15,13 +15,13 @@ export const oracleMarketContractReferences: ContractReference[] = [
 			{ name: 'reportOutcome' },
 			{ name: 'universeId' },
 			{ name: 'reputationToken' },
-			{ name: 'aggregateExposureAttoEth' },
+			{ name: 'aggregateExposureRawCollateral' },
 			{ name: 'validateExposure' },
 			{ name: 'conservativePrice' },
 			{ name: 'liquidationPrice' },
-			{ name: 'minimumToken1ReportAttoEth' },
+			{ name: 'minimumToken1ReportRawCollateral' },
 			{ name: 'minimumToken2ReportAttoRep' },
-			{ name: 'minimumToken1ReportAttoEthForPrice' },
+			{ name: 'minimumToken1ReportRawCollateralForPrice' },
 			{ name: 'getSettlementCallbackGasLimit' },
 			{ name: 'getRequestPriceCostAttoEth' },
 			{ name: 'canonicalObservation' },
@@ -56,7 +56,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 			{ name: 'escalationHaltMultiplierBps' },
 			{ name: 'maxSettlementBaseFeeMultiplierBps' },
 			{ name: 'pendingReportId' },
-			{ name: 'acceptedExposureLimitAttoEth' },
+			{ name: 'acceptedExposureLimitRawCollateral' },
 			{ name: 'acceptedRepExposureLimitAttoRep' },
 			{ name: 'acceptedEpoch' },
 			{ name: 'lastPrice' },
@@ -65,7 +65,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 		],
 		interactions: [
 			{
-				call: '`requestSecurityPoolPrice(proposedRepPerEthPrice, requestedInitialAttoWeth, bountyAttoEth)`',
+				call: '`requestSecurityPoolPrice(proposedRepPerEthPrice, requestedInitialRawCollateral, bountyAttoEth)`',
 				caller: 'Anyone',
 				effect: 'Opens an independently funded report. Collateral and REP pass through the feed into OpenOracle with the caller as reporter, so the caller receives returned funding in its OpenOracle balance.',
 				preconditions: 'Approve this feed for exact collateral and REP; positive price; sufficient report stake; msg.value covers the committed bounty; excess ETH is refunded after candidate storage is complete; reporting window open.',
@@ -73,7 +73,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 				declarations: [{ name: 'requestSecurityPoolPrice' }],
 			},
 			{
-				call: '`requestSecurityPoolPriceWithOperations(proposedRepPerEthPrice, requestedInitialAttoWeth, bountyAttoEth, batch)`',
+				call: '`requestSecurityPoolPriceWithOperations(proposedRepPerEthPrice, requestedInitialRawCollateral, bountyAttoEth, batch)`',
 				caller: 'Anyone',
 				effect: 'Opens a report and retains the caller as sponsor for ordered bounded capital operations after acceptance.',
 				preconditions: 'Same funding checks; unexpired batch, price bounds and sufficient bounded callback gas.',
@@ -113,7 +113,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 			{
 				title: 'Source recovery',
 				paragraphs: [
-					'`isSecurityPoolRecoveryEligible(sourceUniverse)` requires a forked canonical question with live source liabilities. Before sealing, the collateral ledger excludes claims already final at the fork. After sealing the frozen assignment controls. Protected shares redeem in the source universe.',
+					'`isSecurityPoolRecoveryEligible(sourceUniverse)` requires a forked canonical question with live source liabilities. Before sealing, the claim ledger excludes claims already final at the fork. After sealing the frozen assignment controls. Protected shares redeem in the source universe.',
 					'`transferSecurityPoolRecoveryRights` moves rights independently of shares and child migration rights. The smallest remaining balance across Invalid, Yes and No limits the number of complete sets recoverable. `SecurityPoolForkCoordinator.recoverUnchosenCash(source, questionId, shares, minimumCash, deadline)` consumes one right per outcome for each share and reverts below the minimum payout or after the deadline.',
 				],
 			},
@@ -121,7 +121,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 		purpose: "Stores universe-aware ERC-1155 [outcome shares](./glossary.html#outcome-share) and materializes a holder's persistent source entitlement in selected fork branches.",
 		readAbiFingerprint: '04814e5df92aef6768290815f22ae7e1f79e5e14bcab45ad24cf23ff0f11d638',
 		readSurface:
-			'Base and relationship getters are `name`, `symbol`, `zoltar`, `securityPoolFactory`, `canonicalQuestionLedgerByUniverse`, and `recoveredCompleteSetShares`. `securityPoolFactory` is the factory that created the token, the only account that registers its question ledgers; `canonicalQuestionLedgerByUniverse(universeId)` is the only account that mints or burns that universe\u2019s shares. Standard ERC-1155 reads are `supportsInterface`, `balanceOf`, `balanceOfBatch`, and `isApprovedForAll`; the token keeps no per-id supply, and each question\u2019s outcome supply is the collateral ledger\u2019s. Protocol-specific reads are `balanceOfShares`, `getMigratedShareAmountAttoShares`, `getTokenId`, `isSourceBalanceLocked`, `isSecurityPoolRecoveryEligible`, and `balanceOfSecurityPoolRecoveryRights`. The balance getter returns unspent Invalid, Yes and No recovery rights, or all zeros when ineligible. `isSourceBalanceLocked(id, holder)` reads the actual transfer lock, including locks from migration or spending source-backed recovery rights; spending only received credits does not set it. See the [source recovery rules](#source-recovery) for eligibility and complete-set recovery. Received rights are included independently of the holder\u2019s source-token balances.',
+			'Base and relationship getters are `name`, `symbol`, `zoltar`, `securityPoolFactory`, `canonicalQuestionLedgerByUniverse`, and `recoveredCompleteSetShares`. `securityPoolFactory` is the factory that created the token, the only account that registers its question ledgers; `canonicalQuestionLedgerByUniverse(universeId)` is the only account that mints or burns that universe\u2019s shares. Standard ERC-1155 reads are `supportsInterface`, `balanceOf`, `balanceOfBatch`, and `isApprovedForAll`; the token keeps no per-id supply, and each question\u2019s outcome supply is the claim ledger\u2019s. Protocol-specific reads are `balanceOfShares`, `getMigratedShareAmountAttoShares`, `getTokenId`, `isSourceBalanceLocked`, `isSecurityPoolRecoveryEligible`, and `balanceOfSecurityPoolRecoveryRights`. The balance getter returns unspent Invalid, Yes and No recovery rights, or all zeros when ineligible. `isSourceBalanceLocked(id, holder)` reads the actual transfer lock, including locks from migration or spending source-backed recovery rights; spending only received credits does not set it. See the [source recovery rules](#source-recovery) for eligibility and complete-set recovery. Received rights are included independently of the holder\u2019s source-token balances.',
 		readDeclarations: [
 			{
 				name: 'supportsInterface',
@@ -258,7 +258,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 					},
 				],
 				preconditions:
-					'Source universe forked; for a security pool question, `isSecurityPoolRecoveryEligible(sourceUniverse)` is true (`ShareToken question finalized before fork`): shares of a question whose claims were final before the fork redeem in the source universe; a canonical source question ledger that is not yet `PoolForked` has no final outcome, because `QuestionForker.initiateQuestionLedgerFork` rejects one (`Question finalized before fork`); an inherited fixed outcome is final from its branch activation, so its shares redeem in that universe and cannot migrate; positive source balance; nonempty, strictly increasing, well-formed outcomes; every target in a multi-target call already has a canonical child question ledger; a single target without one requires the security pool\u2019s fork branch into that universe to be active (`Fork branch not active: run prepareBranch, startBranch and finalizeBranch first`); each target is an immediate native child, including when its bound question contract skips intermediate reporter ancestors; at least one selected child has an unmaterialized balance; a contract holder accepts `onERC1155Received` for every target mint.',
+					'Source universe forked; for a security pool question, `isSecurityPoolRecoveryEligible(sourceUniverse)` is true (`ShareToken question finalized before fork`): shares of a question whose claims were final before the fork redeem in the source universe; a canonical source question ledger that is not yet `PoolForked` has no final outcome, because `QuestionForker.initiateQuestionLedgerFork` rejects one (`Question finalized before fork`); an inherited fixed outcome is final from its branch activation, so its shares redeem in that universe and cannot migrate; positive source balance; nonempty, strictly increasing, well-formed outcomes; every target in a multi-target call already has a canonical child question ledger; a single target without one requires the security pool\u2019s fork branch into that universe to be active (`Fork branch not active: run prepareBranch, startBranch and activateBranch first`); each target is an immediate native child, including when its bound question contract skips intermediate reporter ancestors; at least one selected child has an unmaterialized balance; a contract holder accepts `onERC1155Received` for every target mint.',
 				signals: 'Canonical child preparation may emit `DeployQuestionLedger`. Successful materialization emits ERC-1155 `TransferSingle` and `Migrate` for each target.',
 			},
 			{

@@ -1,6 +1,6 @@
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact, statoblast_securityPool_SecurityPool_SecurityPool as poolArtifact } from '../types/contractArtifact'
-import { statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as ledgerArtifact, statoblast_securityPool_capital_SecurityPoolCapitalLens_SecurityPoolCapitalLens as lensArtifact } from '../types/contractArtifact'
+import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as ledgerArtifact, statoblast_securityPool_capital_SecurityPoolCapitalLens_SecurityPoolCapitalLens as lensArtifact } from '../types/contractArtifact'
 import type { ReadClient, WriteClient } from './simulator/utils/clients'
 
 export async function readCapitalPoolState(client: Pick<ReadClient, 'readContract'>, ledger: Address) {
@@ -24,7 +24,7 @@ export async function readRepairAuctionPositions(client: Pick<ReadClient, 'readC
 export async function writeForkChoice(client: WriteClient, address: Address, source: bigint, outcome: bigint, gas?: bigint) {
 	const block = await client.getBlock()
 	const securityPool = await client.readContract({ abi: forkArtifact.abi, address, functionName: 'securityPool' })
-	const ledger = await client.readContract({ abi: poolArtifact.abi, address: securityPool, functionName: 'capitalLedger', args: [source] })
+	const ledger = await client.readContract({ abi: poolArtifact.abi, address: securityPool, functionName: 'underwriterLedger', args: [source] })
 	const lens = await client.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'lens' })
 	const { position } = await client.readContract({ abi: lensArtifact.abi, address: lens, functionName: 'ownerState', args: [ledger, client.account.address] })
 	return client.writeContract({ abi: forkArtifact.abi, address, functionName: 'choose', args: [source, outcome, position.rep, position.commitment, block.timestamp + 600n], ...(gas === undefined ? {} : { gas }) })

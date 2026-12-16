@@ -7,7 +7,7 @@ import { statoblast_escalation_EscalationGame_EscalationGame, test_statoblast_Es
 import type { ReplayLog } from '../eventReplay/eventReplayModel'
 import { isIgnorableLogDecodeError } from '../logDecodeErrors'
 
-export const ESCALATION_TIME_LENGTH = 4233600n
+export const ESCALATION_DURATION = 4233600n
 export const FRESH_FORK_RESPONSE_PERIOD = 3n * 24n * 60n * 60n
 export const NON_DECISION_STATE_NONE = 0n
 export const NON_DECISION_STATE_LOCAL = 1n

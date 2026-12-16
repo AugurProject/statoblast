@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact, statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact } from '../../types/contractArtifact'
+import { statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact, statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact } from '../../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { getPendingReportId, getRequestPriceCostAttoEth, openOracleSettleWithGasPrice, requestPriceWithValue } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { collateralBalance, receiptBurns } from './burnEvidence'
@@ -24,7 +24,7 @@ describe('Statoblast: oracle reports draw on no shared service budget', () => {
 		await fixture.base.mockWindow.advanceTime(delay)
 		const hash = await openOracleSettleWithGasPrice(fixture.owner(), reportId, 1_000_000_000n)
 		expect(await fixture.owner().readContract({ ...(await feed()), functionName: 'reportOutcome', args: [reportId] })).toBe(outcome)
-		if (outcome === 1n) expect(await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'isPriceValid' })).toBe(true)
+		if (outcome === 1n) expect(await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'isPriceValid' })).toBe(true)
 		// Sponsors fund their own reports: no service treasury pays or credits them.
 		expect(await servicesCash()).toBe(serviceBefore)
 		expect((await receiptBurns(fixture.owner(), hash)).unassignedEth).toBe(0n)

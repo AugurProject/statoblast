@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { fileURLToPath } from 'node:url'
 import { privateKeyToAccount } from '@zoltar/bot-shared/ethereum'
-import { escalationGameAbi, questionLedgerAbi, securityPoolCapitalLedgerAbi, securityPoolAbi } from '@zoltar/bot-shared/contracts/abi'
+import { escalationGameAbi, questionLedgerAbi, securityPoolUnderwriterLedgerAbi, securityPoolAbi } from '@zoltar/bot-shared/contracts/abi'
 import { writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
 import { DAY } from '../../../../solidity/ts/testSupport/simulator/utils/constants'
 import { ReputationToken_ReputationToken as tokenArtifact, statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact } from '../../../../solidity/ts/types/contractArtifact'
@@ -23,7 +23,7 @@ describe('security pool settlement finalizer', () => {
 		await fixture.mint(20n * unit, fixture.secondQuestionId)
 		const { child, forks, forkTime } = await fixture.forkAndStartYesBranch()
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
-		await writeContractAndWait(owner, () => owner.writeContract({ address: forks, abi: forkArtifact.abi, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ address: forks, abi: forkArtifact.abi, functionName: 'activateBranch', args: [child] }))
 		const [, activatedAt] = await owner.readContract({ address: forks, abi: forkArtifact.abi, functionName: 'clocks', args: [child] })
 		let rejectedRanges = 0
 		const limitedFinalizer: Pick<typeof finalizer, 'getBlock' | 'readContract' | 'getLogs'> = {
@@ -54,8 +54,8 @@ describe('security pool settlement finalizer', () => {
 		expect(await scan(10n * unit + 1n)).toEqual([])
 		const candidate = candidates[0]
 		if (candidate === undefined) throw new Error('Missing inherited finalization candidate')
-		const capitalLedger = await owner.readContract({ address: fixture.securityPool, abi: securityPoolAbi, functionName: 'capitalLedger', args: [child] })
-		const demand = () => finalizer.readContract({ address: capitalLedger, abi: securityPoolCapitalLedgerAbi, functionName: 'demandAttoEth' })
+		const underwriterLedger = await owner.readContract({ address: fixture.securityPool, abi: securityPoolAbi, functionName: 'underwriterLedger', args: [child] })
+		const demand = () => finalizer.readContract({ address: underwriterLedger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'demandRawCollateral' })
 		const before = await demand()
 		await writeContractAndWait(finalizer, () => finalizer.writeContract(finalizationRequest(candidate)))
 		expect(await demand()).toBe(before - 10n * unit)
@@ -75,14 +75,14 @@ describe('security pool settlement finalizer', () => {
 		await fixture.mint(100n * unit)
 		const { child, forks, forkTime } = await fixture.forkAndStartYesBranch()
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
-		await writeContractAndWait(owner, () => owner.writeContract({ address: forks, abi: forkArtifact.abi, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ address: forks, abi: forkArtifact.abi, functionName: 'activateBranch', args: [child] }))
 		const scan = async () => {
 			const matches = []
 			for await (const candidate of scanSettlementFinalizations(finalizer, fixture.securityPool, 1n)) if (candidate.universeId === child) matches.push(candidate)
 			return matches
 		}
-		const capitalLedger = await owner.readContract({ address: fixture.securityPool, abi: securityPoolAbi, functionName: 'capitalLedger', args: [child] })
-		const demand = () => finalizer.readContract({ address: capitalLedger, abi: securityPoolCapitalLedgerAbi, functionName: 'demandAttoEth' })
+		const underwriterLedger = await owner.readContract({ address: fixture.securityPool, abi: securityPoolAbi, functionName: 'underwriterLedger', args: [child] })
+		const demand = () => finalizer.readContract({ address: underwriterLedger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'demandRawCollateral' })
 		const [candidate, ...others] = await scan()
 		if (candidate === undefined) throw new Error('Missing underfunded finalization candidate')
 		expect(others).toEqual([])
@@ -119,7 +119,7 @@ describe('security pool settlement finalizer', () => {
 		expect(await scan(10n * unit + 1n)).toEqual([])
 		const settlement = await owner.readContract({ address: fixture.securityPool, abi: securityPoolAbi, functionName: 'settlement' })
 		expect(await scan(10n * unit)).toEqual([{ settlement, universeId: genesisUniverse, questionId, cash: 10n * unit }])
-		const capital = { abi: securityPoolCapitalLedgerAbi, address: fixture.capitalLedger, functionName: 'demandAttoEth' as const }
+		const capital = { abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'demandRawCollateral' as const }
 		expect(await finalizer.readContract(capital)).toBe(30n * unit)
 		const privateKey = `0x${'03'.repeat(32)}` as const
 		const account = privateKeyToAccount(privateKey)

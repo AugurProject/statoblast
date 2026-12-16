@@ -44,18 +44,18 @@ export const getDefaultInitialReportPrice = async (client: ReadClient, priceFeed
 	return lastPrice > 0n ? lastPrice : PRICE_PRECISION
 }
 
-export const fundCoordinatorInitialReport = async (client: WriteClient, priceFeed: Address, proposedRepPerEthPrice: bigint, requestedInitialAttoWeth = 0n) => {
+export const fundCoordinatorInitialReport = async (client: WriteClient, priceFeed: Address, proposedRepPerEthPrice: bigint, requestedInitialRawCollateral = 0n) => {
 	const feed = priceFeed
 	const rawReputationTokenAddress = await client.readContract({ abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi, functionName: 'reputationToken', address: priceFeed })
-	const minimumToken1ReportAttoEth = await client.readContract({
+	const minimumToken1ReportRawCollateral = await client.readContract({
 		abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
-		functionName: 'minimumToken1ReportAttoEthForPrice',
+		functionName: 'minimumToken1ReportRawCollateralForPrice',
 		address: feed,
 		args: [proposedRepPerEthPrice],
 	})
 	const reputationTokenAddress = requireAddress(rawReputationTokenAddress, 'Oracle coordinator reputation token')
-	const bufferedMinimumToken1Report = minimumToken1ReportAttoEth * 2n
-	const maximumInitialAttoWeth = requestedInitialAttoWeth > bufferedMinimumToken1Report ? requestedInitialAttoWeth : bufferedMinimumToken1Report
+	const bufferedMinimumToken1Report = minimumToken1ReportRawCollateral * 2n
+	const maximumInitialAttoWeth = requestedInitialRawCollateral > bufferedMinimumToken1Report ? requestedInitialRawCollateral : bufferedMinimumToken1Report
 	const maximumAmount2 = (maximumInitialAttoWeth * proposedRepPerEthPrice + PRICE_PRECISION - 1n) / PRICE_PRECISION
 	const wethBalanceAttoEth: bigint = await client.readContract({
 		abi: ERC20_APPROVE_ABI,
@@ -84,7 +84,7 @@ export const fundCoordinatorInitialReport = async (client: WriteClient, priceFee
 			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
 		}),
 	)
-	return { maximumAmount2, maximumInitialAttoWeth, minimumToken1ReportAttoEth, proposedRepPerEthPrice, requestedInitialAttoWeth }
+	return { maximumAmount2, maximumInitialAttoWeth, minimumToken1ReportRawCollateral, proposedRepPerEthPrice, requestedInitialRawCollateral }
 }
 
 export const requestPrice = async (client: WriteClient, priceFeed: Address) => {
@@ -92,10 +92,10 @@ export const requestPrice = async (client: WriteClient, priceFeed: Address) => {
 	return await requestPriceWithValue(client, priceFeed, costAttoEth, await getDefaultInitialReportPrice(client, priceFeed))
 }
 
-export const requestPriceWithValue = async (client: WriteClient, priceFeed: Address, value: bigint, proposedRepPerEthPrice?: bigint, requestedInitialAttoWeth = 0n, bountyAttoEth = value) => {
+export const requestPriceWithValue = async (client: WriteClient, priceFeed: Address, value: bigint, proposedRepPerEthPrice?: bigint, requestedInitialRawCollateral = 0n, bountyAttoEth = value) => {
 	const resolvedInitialReportPrice = proposedRepPerEthPrice ?? (await getDefaultInitialReportPrice(client, priceFeed))
-	const { minimumToken1ReportAttoEth } = await fundCoordinatorInitialReport(client, priceFeed, resolvedInitialReportPrice, requestedInitialAttoWeth)
-	const budget = requestedInitialAttoWeth > minimumToken1ReportAttoEth ? requestedInitialAttoWeth : minimumToken1ReportAttoEth
+	const { minimumToken1ReportRawCollateral } = await fundCoordinatorInitialReport(client, priceFeed, resolvedInitialReportPrice, requestedInitialRawCollateral)
+	const budget = requestedInitialRawCollateral > minimumToken1ReportRawCollateral ? requestedInitialRawCollateral : minimumToken1ReportRawCollateral
 	return await writeContractAndWait(client, () =>
 		client.writeContract({
 			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,

@@ -6,21 +6,21 @@ import { getERC20Balance } from '../testSupport/simulator/utils/utilities'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import {
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 } from '../types/contractArtifact'
 import { auditFuzzSeeds, seededBelow } from './auditFuzzBudget'
 import { collateralBalance } from './statoblast/burnEvidence'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 import { settlementOf } from '../testSupport/securityPoolModules'
 
-// Fee-stream, liquidation, retirement-tree, fork, and auction invariants have their
+// Fee-stream, liquidation, reduction-tree, fork, and auction invariants have their
 // own model/consumer suites. This flat cash/share model exercises their common
-// question boundary without reproducing the implementation's collateral ledger.
+// question boundary without reproducing the implementation's claim ledger.
 describe('Security pool cross-question conservation model', () => {
-	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeAttoEth: 0n })
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeRawCollateral: 0n })
 	test('two questions share the last unit of underwriting capacity', async () => {
 		await fixture.prepare(1_000n * unit, unit)
 		const buyer = fixture.other()
@@ -103,7 +103,7 @@ describe('Security pool cross-question conservation model', () => {
 			const owner = fixture.owner()
 			const trader = fixture.other()
 			const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-			const collateralLedger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+			const claimLedger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 			const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
 			const questions = [fixture.base.questionId, fixture.secondQuestionId].map(id => ({ id, ...fixture.poolFor(id), cash: 0n }))
 			const forcedSurplus = 17n * unit + 3n
@@ -128,11 +128,11 @@ describe('Security pool cross-question conservation model', () => {
 					cash += question.cash
 				}
 				expect(await owner.getBalance({ address: settlement })).toBe(forcedSurplus)
-				expect((await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralStateId] }))[0]).toBe(cash)
+				expect((await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [collateralStateId] }))[0]).toBe(cash)
 				expect(await collateralBalance(owner, fixture.securityPool, settlement)).toBe(cash)
-				expect(await owner.readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'demandAttoEth' })).toBe(cash)
+				expect(await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'demandRawCollateral' })).toBe(cash)
 				expect(await owner.readContract({ ...(await settlementOf(owner, fixture.securityPool)), functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })).toBe(200n * unit - cash)
-				expect(await getERC20Balance(owner, getRepTokenAddress(fixture.base.genesisUniverse), fixture.capitalLedger)).toBe(1_000n * unit)
+				expect(await getERC20Balance(owner, getRepTokenAddress(fixture.base.genesisUniverse), fixture.underwriterLedger)).toBe(1_000n * unit)
 			}
 			for (let step = 0; step < 16; step++) {
 				const question = questions[Number(random(2n))]
@@ -157,11 +157,11 @@ describe('Security pool cross-question conservation model', () => {
 				question.cash = 0n
 				await verify()
 			}
-			await writeContractAndWait(owner, () => owner.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'setCommitment', args: [0n] }))
+			await writeContractAndWait(owner, () => owner.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'setCommitment', args: [0n] }))
 			const repBefore = await getERC20Balance(owner, getRepTokenAddress(fixture.base.genesisUniverse), owner.account.address)
-			await writeContractAndWait(owner, () => owner.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'withdrawPrincipal', args: [1_000n * unit, owner.account.address] }))
+			await writeContractAndWait(owner, () => owner.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'withdrawPrincipal', args: [1_000n * unit, owner.account.address] }))
 			expect(await getERC20Balance(owner, getRepTokenAddress(fixture.base.genesisUniverse), owner.account.address)).toBe(repBefore + 1_000n * unit)
-			expect(await getERC20Balance(owner, getRepTokenAddress(fixture.base.genesisUniverse), fixture.capitalLedger)).toBe(0n)
+			expect(await getERC20Balance(owner, getRepTokenAddress(fixture.base.genesisUniverse), fixture.underwriterLedger)).toBe(0n)
 			expect(await owner.getBalance({ address: settlement })).toBe(forcedSurplus)
 		})
 	}

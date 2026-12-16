@@ -23,17 +23,17 @@ const simpleCoordinatorFunding = {
 } as const
 
 /** A snapshot whose first pool needs a fresh oracle price funded through its shared feed. */
-function requestPriceSnapshot(projectedSettlementCollateralAttoEth?: bigint) {
+function requestPriceSnapshot(projectedSettlementRawCollateral?: bigint) {
 	const snapshot = snapshotFixture()
 	const pool = snapshot.pools[0]
 	if (pool === undefined) throw new Error('Pool fixture missing')
 	snapshot.anchor.baseFeePerGas = '1'
 	pool.oracleRequestFunding = { ...simpleCoordinatorFunding }
-	pool.minimumToken1ReportAttoEth = '6'
+	pool.minimumToken1ReportRawCollateral = '6'
 	pool.requestPriceCostAttoEth = '784107'
-	if (projectedSettlementCollateralAttoEth !== undefined) pool.projectedSettlementCollateralAttoEth = projectedSettlementCollateralAttoEth.toString()
-	pool.settlementCollateralAttoEth = '100'
-	pool.oracleExposureAttoEth = '100'
+	if (projectedSettlementRawCollateral !== undefined) pool.projectedSettlementRawCollateral = projectedSettlementRawCollateral.toString()
+	pool.settlementRawCollateral = '100'
+	pool.oracleExposureRawCollateral = '100'
 	return { pool, snapshot }
 }
 
@@ -65,14 +65,14 @@ describe('oracle request funding bounds', () => {
 			maximumRepPrincipalAttoRep: 10000000000n.toString(),
 			maximumWethPrincipalAttoEth: 10000000000n.toString(),
 			proposedRepPerEthPrice: '1000000000000000000',
-			settlementCollateralCeilingAttoEth: 100n.toString(),
+			settlementCeilingRawCollateral: 100n.toString(),
 		})
 		expect(envelope.maximumInitialAttoWeth).toBe('1000')
 		expect(envelope.maximumInitialAttoRep).toBe('1000')
 	})
 	test('#1252 shared report envelopes fund gas-based public settlement at inclusion', () => {
 		const coordinator = { ...simpleCoordinatorFunding, minimumReportCollateral: '7', settlementBountyMultiplierBps: '30000' }
-		expect(() => assertAnchoredOracleRequestFunding({ baseFeePerGas: '1', coordinator, minimumToken1ReportAttoEth: 8n.toString(), requestPriceCostAttoEth: 2352119n.toString(), settlementCollateralAttoEth: 100n.toString() })).not.toThrow()
+		expect(() => assertAnchoredOracleRequestFunding({ baseFeePerGas: '1', coordinator, minimumToken1ReportRawCollateral: 8n.toString(), requestPriceCostAttoEth: 2352119n.toString(), settlementRawCollateral: 100n.toString() })).not.toThrow()
 		const envelope = oracleRequestFundingEnvelope({
 			coordinator,
 			maximumEthPrincipalAttoEth: 10000000000n.toString(),
@@ -80,11 +80,11 @@ describe('oracle request funding bounds', () => {
 			maximumRepPrincipalAttoRep: 10000000000n.toString(),
 			maximumWethPrincipalAttoEth: 10000000000n.toString(),
 			proposedRepPerEthPrice: (10n ** 18n).toString(),
-			settlementCollateralCeilingAttoEth: 100n.toString(),
+			settlementCeilingRawCollateral: 100n.toString(),
 		})
 		expect(BigInt(envelope.maximumRequestPriceCostAttoEth)).toBeGreaterThan(2352119n)
 		expect(BigInt(envelope.maximumBaseFeePerGas)).toBeGreaterThan(1n)
-		expect(() => assertOracleRequestFundingEnvelope({ coordinator, envelope, proposedRepPerEthPrice: (10n ** 18n).toString(), settlementCollateralAttoEth: 100n.toString() })).not.toThrow()
+		expect(() => assertOracleRequestFundingEnvelope({ coordinator, envelope, proposedRepPerEthPrice: (10n ** 18n).toString(), settlementRawCollateral: 100n.toString() })).not.toThrow()
 	})
 	test('ETH-budget report automation excludes non-WETH collateral', () => {
 		const { pool, snapshot } = requestPriceSnapshot()
@@ -98,7 +98,7 @@ describe('oracle request funding bounds', () => {
 	test('shared report stakes use the configured collateral floor independently of gas prices', () => {
 		const coordinator = { ...simpleCoordinatorFunding, minimumReportCollateral: '7', settlementBountyMultiplierBps: '30000' }
 		for (const baseFeePerGas of ['0', '1', '1000000000000']) {
-			expect(() => assertAnchoredOracleRequestFunding({ baseFeePerGas, coordinator, minimumToken1ReportAttoEth: 8n.toString(), requestPriceCostAttoEth: (392_003n * (BigInt(baseFeePerGas) + 1n) * 3n + 101n).toString(), settlementCollateralAttoEth: 100n.toString() })).not.toThrow()
+			expect(() => assertAnchoredOracleRequestFunding({ baseFeePerGas, coordinator, minimumToken1ReportRawCollateral: 8n.toString(), requestPriceCostAttoEth: (392_003n * (BigInt(baseFeePerGas) + 1n) * 3n + 101n).toString(), settlementRawCollateral: 100n.toString() })).not.toThrow()
 		}
 	})
 
@@ -112,18 +112,18 @@ describe('oracle request funding bounds', () => {
 
 	test('uses shared aggregate exposure and feed events while approving the shared feed', () => {
 		const { pool, snapshot } = requestPriceSnapshot()
-		Object.assign(pool, { priceFeed: address(80), oracleExposureAttoEth: (10n ** 40n).toString() })
+		Object.assign(pool, { priceFeed: address(80), oracleExposureRawCollateral: (10n ** 40n).toString() })
 		expect(requestPricePlan(snapshot)).toBeUndefined()
-		Object.assign(pool, { oracleExposureAttoEth: 100n.toString() })
+		Object.assign(pool, { oracleExposureRawCollateral: 100n.toString() })
 		const plan = requestPricePlan(snapshot)
 		const request = plan?.steps.find(step => step.id === 'request-price')
 		expect(request?.to).toBe(pool.coordinator)
 		expect(request?.evidence).toContainEqual(expect.objectContaining({ emitter: address(80) }))
 		expect(plan?.steps.filter(step => step.id.startsWith('approve')).every(step => decodeFunctionData({ abi: genesisReputationTokenAbi, data: step.data }).args?.[0] === pool.coordinator)).toBe(true)
 		if (plan === undefined) throw new Error('Missing shared feed request plan')
-		const ceiling = plan.metadata['settlementCollateralCeilingAttoEth']
+		const ceiling = plan.metadata['settlementCeilingRawCollateral']
 		if (typeof ceiling !== 'string') throw new Error('Missing exposure ceiling')
-		pool.oracleExposureAttoEth = (BigInt(ceiling) + 1n).toString()
+		pool.oracleExposureRawCollateral = (BigInt(ceiling) + 1n).toString()
 		const continued = reevaluateOperationContinuation(snapshot, plan, options, { confirmedStepIds: ['approve-oracle-weth'] })
 		expect(continued.plan?.continuationDisposition).toBe('cleanup-only')
 		expect(continued.plan?.steps.map(step => step.id)).toEqual(['revoke-oracle-weth'])
@@ -133,12 +133,12 @@ describe('oracle request funding bounds', () => {
 		const observation = {
 			baseFeePerGas: '1',
 			coordinator: simpleCoordinatorFunding,
-			minimumToken1ReportAttoEth: 6n.toString(),
+			minimumToken1ReportRawCollateral: 6n.toString(),
 			requestPriceCostAttoEth: 784_107n.toString(),
-			settlementCollateralAttoEth: 100n.toString(),
+			settlementRawCollateral: 100n.toString(),
 		}
 		expect(() => assertAnchoredOracleRequestFunding(observation)).not.toThrow()
-		expect(() => assertAnchoredOracleRequestFunding({ ...observation, minimumToken1ReportAttoEth: 5n.toString() })).toThrow('minimum oracle report does not match')
+		expect(() => assertAnchoredOracleRequestFunding({ ...observation, minimumToken1ReportRawCollateral: 5n.toString() })).toThrow('minimum oracle report does not match')
 		expect(() => assertAnchoredOracleRequestFunding({ ...observation, requestPriceCostAttoEth: 784_108n.toString() })).toThrow('request-price cost does not match')
 	})
 
@@ -150,7 +150,7 @@ describe('oracle request funding bounds', () => {
 			maximumRepPrincipalAttoRep: (10n ** 15n).toString(),
 			maximumWethPrincipalAttoEth: (10n ** 15n).toString(),
 			proposedRepPerEthPrice: (10n ** 18n).toString(),
-			settlementCollateralCeilingAttoEth: 0n.toString(),
+			settlementCeilingRawCollateral: 0n.toString(),
 		})
 		expect(envelope).toEqual({
 			maximumBaseFeePerGas: '2551000884',
@@ -169,7 +169,7 @@ describe('oracle request funding bounds', () => {
 			maximumRepPrincipalAttoRep: 1_000_000n.toString(),
 			maximumWethPrincipalAttoEth: 1_000_000n.toString(),
 			proposedRepPerEthPrice: (10n ** 18n).toString(),
-			settlementCollateralCeilingAttoEth: 50_000n.toString(),
+			settlementCeilingRawCollateral: 50_000n.toString(),
 		})
 		expect(envelope).toEqual({
 			maximumBaseFeePerGas: '1',
@@ -183,7 +183,7 @@ describe('oracle request funding bounds', () => {
 				coordinator: simpleCoordinatorFunding,
 				envelope,
 				proposedRepPerEthPrice: (10n ** 18n).toString(),
-				settlementCollateralAttoEth: 50_000n.toString(),
+				settlementRawCollateral: 50_000n.toString(),
 			}),
 		).not.toThrow()
 		expect(() =>
@@ -191,7 +191,7 @@ describe('oracle request funding bounds', () => {
 				coordinator: simpleCoordinatorFunding,
 				envelope,
 				proposedRepPerEthPrice: (10n ** 18n).toString(),
-				settlementCollateralAttoEth: 50_100n.toString(),
+				settlementRawCollateral: 50_100n.toString(),
 			}),
 		).toThrow('no longer covers the current WETH report')
 	})
@@ -205,7 +205,7 @@ describe('oracle request funding bounds', () => {
 				maximumRepPrincipalAttoRep: 6n.toString(),
 				maximumWethPrincipalAttoEth: 784_111n.toString(),
 				proposedRepPerEthPrice: (10n ** 18n).toString(),
-				settlementCollateralCeilingAttoEth: 0n.toString(),
+				settlementCeilingRawCollateral: 0n.toString(),
 			}),
 		).toThrow('cannot support a positive maximum base fee')
 		expect(
@@ -216,13 +216,13 @@ describe('oracle request funding bounds', () => {
 				maximumRepPrincipalAttoRep: 6n.toString(),
 				maximumWethPrincipalAttoEth: 784_112n.toString(),
 				proposedRepPerEthPrice: (10n ** 18n).toString(),
-				settlementCollateralCeilingAttoEth: 0n.toString(),
+				settlementCeilingRawCollateral: 0n.toString(),
 			}).maximumBaseFeePerGas,
 		).toBe('1')
 	})
 
 	test('rejects incomplete or invalid shared feed funding inputs', () => {
-		const observation = { baseFeePerGas: '1', minimumToken1ReportAttoEth: 6n.toString(), requestPriceCostAttoEth: 784107n.toString(), settlementCollateralAttoEth: 100n.toString() }
+		const observation = { baseFeePerGas: '1', minimumToken1ReportRawCollateral: 6n.toString(), requestPriceCostAttoEth: 784107n.toString(), settlementRawCollateral: 100n.toString() }
 		for (const minimumReportCollateral of ['0', (1n << 128n).toString()]) expect(() => assertAnchoredOracleRequestFunding({ ...observation, coordinator: { ...simpleCoordinatorFunding, minimumReportCollateral } })).toThrow('Invalid collateral report floor')
 		expect(() => assertAnchoredOracleRequestFunding({ ...observation, coordinator: { ...simpleCoordinatorFunding, settlementBountyMultiplierBps: '9999' } })).toThrow('Invalid shared settlement fee multiplier')
 		expect(() => assertAnchoredOracleRequestFunding({ ...observation, coordinator: { ...simpleCoordinatorFunding, settlementCallbackGasLimit: (1n << 32n).toString() } })).toThrow('settlementCallbackGasLimit exceeds uint32')
@@ -252,7 +252,7 @@ describe('oracle request funding bounds', () => {
 			maximumInitialAttoWeth: '6',
 			maximumRequestPriceCostAttoEth: 999_999_999_922_756n.toString(),
 			preparedAtBlock: snapshot.anchor.blockNumber,
-			settlementCollateralCeilingAttoEth: 100n.toString(),
+			settlementCeilingRawCollateral: 100n.toString(),
 		})
 		expect(request.walletAssetDebits).toEqual(
 			expect.arrayContaining([
@@ -339,16 +339,16 @@ describe('oracle request funding bounds', () => {
 		expect(finalizedFailureCleanup.plan?.continuationDisposition).toBe('cleanup-only')
 		expect(finalizedFailureCleanup.plan?.steps.map(step => step.id).sort()).toEqual(['revoke-oracle-rep', 'revoke-oracle-weth'])
 		expect(finalizedFailureCleanup.plan?.terminalSubmission).toBeUndefined()
-		const collateralCeiling = initial.metadata['settlementCollateralCeilingAttoEth']
+		const collateralCeiling = initial.metadata['settlementCeilingRawCollateral']
 		if (typeof collateralCeiling !== 'string') throw new Error('Collateral ceiling metadata missing')
-		pool.oracleExposureAttoEth = collateralCeiling
+		pool.oracleExposureRawCollateral = collateralCeiling
 		const collateralGrowthContinuation = reevaluateOperationContinuation(snapshot, initial, options, { confirmedStepIds: initial.steps.slice(0, 2).map(step => step.id) })
 		expect(collateralGrowthContinuation.plan?.steps.map(step => step.id)).toEqual(['request-price'])
-		pool.oracleExposureAttoEth = (BigInt(collateralCeiling) + 1n).toString()
+		pool.oracleExposureRawCollateral = (BigInt(collateralCeiling) + 1n).toString()
 		const excessiveCollateralCleanup = reevaluateOperationContinuation(snapshot, initial, options, { confirmedStepIds: initial.steps.slice(0, 2).map(step => step.id) })
 		expect(excessiveCollateralCleanup.plan?.steps.map(step => step.id).sort()).toEqual(['revoke-oracle-rep', 'revoke-oracle-weth'])
-		pool.settlementCollateralAttoEth = '100'
-		pool.oracleExposureAttoEth = '100'
+		pool.settlementRawCollateral = '100'
+		pool.oracleExposureRawCollateral = '100'
 
 		pool.pendingReportId = '7'
 		const cleanup = reevaluateOperationContinuation(snapshot, initial, options, { confirmedStepIds: initial.steps.slice(0, 2).map(step => step.id) })

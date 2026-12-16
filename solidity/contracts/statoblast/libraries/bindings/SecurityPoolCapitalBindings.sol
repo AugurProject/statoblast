@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-/// @dev Canonical static ABI layout appended to every capital ledger clone.
+/// @dev Canonical static ABI layout appended to every underwriter ledger clone.
 /// The lifecycle delegate reads the same bindings in the ledger's context.
 library SecurityPoolCapitalBindings {
 	struct Config {
@@ -10,8 +10,8 @@ library SecurityPoolCapitalBindings {
 		address securityPool;
 		address zoltar;
 		uint256 securityMultiplierBps;
-		uint256 minimumCommitmentAttoEth;
-		address lifecycleDelegate;
+		uint256 minimumCommitmentRawCollateral;
+		address underwriterOperations;
 		address settlement;
 		address forkAuthority;
 	}

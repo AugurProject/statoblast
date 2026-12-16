@@ -14,8 +14,8 @@ function configureOpenQuestion(snapshot: ReturnType<typeof snapshotFixture>) {
 	question.endTime = (BigInt(snapshot.anchor.timestamp) + 10_000n).toString()
 	const pool = snapshot.pools[0]
 	if (pool === undefined) throw new Error('Missing question')
-	pool.additionalMintCapacityAttoEth = (2n * 10n ** 18n).toString()
-	pool.purchaseQuote = { spender: pool.coordinator, mintAttoEth: 1000000n.toString(), feeAttoEth: 100000n.toString(), minimumShares: '1000000' }
+	pool.additionalMintCapacityRawCollateral = (2n * 10n ** 18n).toString()
+	pool.purchaseQuote = { spender: pool.coordinator, mintRawCollateral: 1000000n.toString(), feeAttoEth: 100000n.toString(), minimumShares: '1000000' }
 }
 
 const mintingDefinitionIds = ['statoblast.complete-set.create', 'trading.liquidity.add-eth', 'trading.position.enter']

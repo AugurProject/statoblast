@@ -11,11 +11,11 @@ library EscalationGameMath {
 	// Curve: startBond * exp(ln(threshold / startBond) * t / T), using a cached logarithm and SCALE=1e6.
 	// Endpoints are exact; rounded interior values are nondecreasing and capped at the threshold.
 	// The atanh and exponential series stop at a zero term or their configured iteration bounds.
-	function computeIterativeAttritionCostAttoRep(uint256 startBondAttoRep, uint256 nonDecisionThresholdAttoRep, uint256 lnRatioScaled, uint256 timeSinceStart, uint256 escalationTimeLength) internal pure returns (uint256) {
-		require(timeSinceStart <= escalationTimeLength, 'Time too high');
+	function computeIterativeAttritionCostAttoRep(uint256 startBondAttoRep, uint256 nonDecisionThresholdAttoRep, uint256 lnRatioScaled, uint256 timeSinceStart, uint256 escalationDuration) internal pure returns (uint256) {
+		require(timeSinceStart <= escalationDuration, 'Time too high');
 		if (timeSinceStart == 0) return startBondAttoRep;
-		if (timeSinceStart == escalationTimeLength) return nonDecisionThresholdAttoRep;
-		uint256 exponent = (lnRatioScaled * timeSinceStart) / escalationTimeLength;
+		if (timeSinceStart == escalationDuration) return nonDecisionThresholdAttoRep;
+		uint256 exponent = (lnRatioScaled * timeSinceStart) / escalationDuration;
 		uint256 exponentPow2 = exponent / LN2_SCALED;
 		uint256 exponentRemainder = exponent - exponentPow2 * LN2_SCALED;
 		uint256 expScaled = SCALE;
@@ -73,8 +73,8 @@ library EscalationGameMath {
 		}
 	}
 
-	function resolveQuestion(uint256[3] memory balancesAttoRep, uint256 currentTotalCostAttoRep) internal pure returns (BinaryOutcomes.BinaryOutcome) {
-		if (medianBalanceAttoRep(balancesAttoRep) >= currentTotalCostAttoRep) return BinaryOutcomes.BinaryOutcome.None;
+	function resolveQuestion(uint256[3] memory balancesAttoRep, uint256 currentRequiredSupportAttoRep) internal pure returns (BinaryOutcomes.BinaryOutcome) {
+		if (medianBalanceAttoRep(balancesAttoRep) >= currentRequiredSupportAttoRep) return BinaryOutcomes.BinaryOutcome.None;
 		if (balancesAttoRep[0] == 0 && balancesAttoRep[1] == 0 && balancesAttoRep[2] == 0) return BinaryOutcomes.BinaryOutcome.Invalid;
 		return strictLeader(balancesAttoRep[0], balancesAttoRep[1], balancesAttoRep[2]);
 	}

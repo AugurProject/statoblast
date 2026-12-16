@@ -11,7 +11,7 @@
 (define-fun cumulative ((x Int)) Int (div (* amount x) total))
 (define-fun payout ((x Int) (y Int)) Int (- (cumulative y) (cumulative x)))
 
-; The same step is used for question shares -> units and units -> neutral cash.
+; The same step is used for question shares -> units and units -> unchosen cash.
 ; Any next partial claim spends a nonnegative amount within the remaining budget.
 (push)
 (assert (not (and (<= 0 (cumulative a)) (<= 0 (payout a b)) (<= (+ (cumulative a) (payout a b)) amount))))

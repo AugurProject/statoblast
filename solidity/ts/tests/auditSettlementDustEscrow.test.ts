@@ -4,9 +4,9 @@ import {
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 } from '../types/contractArtifact'
 import { QuestionOutcome } from '../testSupport/simulator/types/types'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
@@ -39,15 +39,15 @@ describe('#1827 finality dust escrow through the public security pool paths', ()
 
 		const settlement = await owner.readContract({ ...securityPool, functionName: 'settlement' })
 		const coordinator = await forkCoordinatorOf(owner, securityPool.address)
-		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
-		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: ledger }
+		const claimLedger = { abi: claimLedgerArtifact.abi, address: ledger }
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'finalizeQuestion', args: [fixture.base.genesisUniverse, fixture.base.questionId] }))
-		const [, frozenStateId] = await owner.readContract({ ...collateralLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] })
+		const [, frozenStateId] = await owner.readContract({ ...claimLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] })
 		expect(frozenStateId).not.toBe(0n)
-		const [, , feeCash] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
+		const [, , feeCash] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [collateralStateId] })
 		expect(feeCash).toBe(0n)
-		expect(await owner.readContract({ ...collateralLedger, functionName: 'isCashFunded', args: [collateralStateId] })).toBe(true)
+		expect(await owner.readContract({ ...claimLedger, functionName: 'isCashFunded', args: [collateralStateId] })).toBe(true)
 
 		// Fork the universe; the coordinator freezes capital and then seals settlement in one transaction.
 		await fixture.base.mockWindow.advanceTime(60n)
@@ -57,8 +57,8 @@ describe('#1827 finality dust escrow through the public security pool paths', ()
 		await forkUniverse(owner, fixture.base.genesisUniverse, getQuestionId(question, fixture.base.outcomes))
 		// Sealing reverts with 'Uncollected settlement fees' if any dust escrow remained.
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'freeze', args: [fixture.base.genesisUniverse] }))
-		expect(await owner.readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'frozen' })).toBe(true)
-		const [, , sealedFeeCash, , isSealed] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
+		expect(await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'frozen' })).toBe(true)
+		const [, , sealedFeeCash, , isSealed] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [collateralStateId] })
 		expect(isSealed).toBe(true)
 		expect(sealedFeeCash).toBe(0n)
 	})

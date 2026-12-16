@@ -14,30 +14,30 @@ test('renders exact lifecycle amounts, counterparties and outcomes without round
 
 test('formats auction collateral amounts, including nested clearing, with the collateral token units', () => {
 	const usdc = { symbol: 'USDC', decimals: 6 }
-	const auction = { collateral: usdc, depositedAttoEth: String(2500000n), clearing: { raisedAttoEth: String(1500000n), soldAttoRep: String(10n ** 18n) } }
+	const auction = { collateral: usdc, depositedRawCollateral: String(2500000n), clearing: { raisedRawCollateral: String(1500000n), soldAttoRep: String(10n ** 18n) } }
 	expect(semanticFields(auction, 'ETH')).toEqual([
 		['Collateral', 'Symbol: USDC · Decimals: 6'],
 		['Deposited', '2.5 USDC'],
 		['Clearing', 'Raised: 1.5 USDC · Sold: 1 REP'],
 	])
 	// Auctions without sampled token metadata stay in explicit raw collateral units instead of native ETH.
-	expect(semanticFields({ lotAttoEth: String(2500000n), clearing: { raisedAttoEth: String(7n) } }, 'ETH', { symbol: 'collateral units', decimals: 0 })).toEqual([
+	expect(semanticFields({ lotRawCollateral: String(2500000n), clearing: { raisedRawCollateral: String(7n) } }, 'ETH', { symbol: 'collateral units', decimals: 0 })).toEqual([
 		['Lot', '2,500,000 collateral units'],
 		['Clearing', 'Raised: 7 collateral units'],
 	])
 })
 
 test('timeline security pool services amounts use the security pool collateral token, never native ETH', () => {
-	const burned = { entity_type: 'security-pool-settlement', summary_data: { universeId: '0', amountAttoEth: '14247' } }
+	const burned = { entity_type: 'security-pool-settlement', summary_data: { universeId: '0', amountRawCollateral: '14247' } }
 	expect(timelineTransitionSummary({ ...burned, collateral: { symbol: 'USDC', decimals: 6 } }, 'ETH')).toBe('Universe Id: 0 · Amount: 0.014247 USDC')
 	expect(timelineTransitionSummary(burned, 'ETH')).toBe('Universe Id: 0 · Amount: 14,247 collateral units')
 	for (const entity_type of ['pool', 'security-pool-settlement', 'auction']) {
-		expect(timelineTransitionSummary({ entity_type, collateral: { symbol: 'USDC', decimals: 6 }, summary_data: { amountAttoEth: '1000000' } }, 'ETH')).toBe('Amount: 1 USDC')
+		expect(timelineTransitionSummary({ entity_type, collateral: { symbol: 'USDC', decimals: 6 }, summary_data: { amountRawCollateral: '1000000' } }, 'ETH')).toBe('Amount: 1 USDC')
 	}
 })
 
 test('timeline targets link only entities that have a detail page', () => {
-	// A vault is a capital-ledger owner; it has timeline evidence but no detail page of its own.
+	// A vault is an underwriter-ledger owner; it has timeline evidence but no detail page of its own.
 	expect(timelineEntityPath({ entity_type: 'vault', entity_identity: 'ledger:owner' })).toBeUndefined()
 	expect(timelineEntityPath({ entity_type: 'pool', entity_identity: 'pool' })).toBe('/operations/risk/pool/pool')
 	expect(timelineEntityPath({ entity_type: 'auction', entity_identity: 'auction' })).toBe('/operations/auction/auction')
@@ -126,9 +126,9 @@ test('delegate calls distinguish inherited value from a transfer', () => {
 })
 
 test('shared price feed exposure and price use the pool collateral', () => {
-	const event = { entity_type: 'price-feed', event_data: { aggregateExposureAttoEth: '1000000', price: (2n * 10n ** 30n).toString() } }
+	const event = { entity_type: 'price-feed', event_data: { aggregateExposureRawCollateral: '1000000', price: (2n * 10n ** 30n).toString() } }
 	expect(timelineTransitionSummary({ ...event, collateral: { symbol: 'USDC', decimals: 6 } }, 'ETH')).toBe('Aggregate Exposure: 1 USDC · Price: 2 REP/USDC')
-	expect(timelineTransitionSummary({ ...event, event_data: { aggregateExposureAttoEth: '1000000' } }, 'ETH')).toBe('Aggregate Exposure: 1,000,000 collateral units')
+	expect(timelineTransitionSummary({ ...event, event_data: { aggregateExposureRawCollateral: '1000000' } }, 'ETH')).toBe('Aggregate Exposure: 1,000,000 collateral units')
 	expect(timelineTransitionSummary({ ...event, event_data: { price: '200', pendingReportMaxSettlementBaseFeeAttoEthPerGas: '1000000000' } }, 'ETH')).toBe('Price: 200 · Pending Report Max Settlement Base Fee Per Gas: 0.000000001 ETH/gas')
 })
 

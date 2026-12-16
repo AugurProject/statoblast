@@ -20,8 +20,8 @@ function mintDeadline(snapshot: EcosystemSnapshot, pool: PoolSnapshot, options: 
 
 function purchase(snapshot: EcosystemSnapshot, pool: PoolSnapshot, options: PlanningOptions) {
 	const quote = pool.purchaseQuote
-	if (quote === undefined || !inputMatches(options, 'pool', pool.address) || !inputMatches(options, 'amount', quote.mintAttoEth) || !operationalPools(snapshot).includes(pool) || mintDeadline(snapshot, pool, options) === undefined) return undefined
-	const mint = amount(quote.mintAttoEth)
+	if (quote === undefined || !inputMatches(options, 'pool', pool.address) || !inputMatches(options, 'amount', quote.mintRawCollateral) || !operationalPools(snapshot).includes(pool) || mintDeadline(snapshot, pool, options) === undefined) return undefined
+	const mint = amount(quote.mintRawCollateral)
 	const value = mint + purchaseFeeBudget(amount(quote.feeAttoEth))
 	if (
 		mint === 0n ||

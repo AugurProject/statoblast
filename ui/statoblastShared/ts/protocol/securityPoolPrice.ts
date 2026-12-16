@@ -279,13 +279,13 @@ export function submittedSecurityPoolPriceReport(receipt: Pick<TransactionReceip
 }
 
 /** Equal-time accepted candidates also emit PriceReported. Only a matching preceding ledger checkpoint proves canonical acceptance. */
-export function acceptedSecurityPoolPriceReport(receipt: Pick<TransactionReceipt, 'logs'>, feed: Address, capitalLedger: Address, validitySeconds: bigint) {
+export function acceptedSecurityPoolPriceReport(receipt: Pick<TransactionReceipt, 'logs'>, feed: Address, underwriterLedger: Address, validitySeconds: bigint) {
 	let checkpoint: { price: bigint; validUntil: bigint } | undefined
 	let accepted: { reportId: bigint; price: bigint; observedAt: bigint } | undefined
 	for (const log of receipt.logs) {
 		if (log.removed) continue
 		const address = getAddress(log.address)
-		if (address === getAddress(capitalLedger) && log.topics[0] === capitalPriceAcceptedTopic) {
+		if (address === getAddress(underwriterLedger) && log.topics[0] === capitalPriceAcceptedTopic) {
 			const decoded = decodeEventLog({ abi: [capitalPriceAcceptedEvent] as const, data: log.data, topics: log.topics })
 			checkpoint = { price: decoded.args.price, validUntil: BigInt(decoded.args.validUntil) }
 		}

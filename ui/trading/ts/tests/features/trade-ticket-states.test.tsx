@@ -182,7 +182,7 @@ describe('trade ticket states', () => {
 		{ fee: eth / 1_000n, feeText: '0.001 ETH (0.2% of the pre-fee amount)', spent: '0.49999 ETH', average: '50.29%', budgetAverage: '50.3%' },
 		{ fee: 1_234_567_890_123_456n, feeText: '0.001234567890123456 ETH (0.24% of the pre-fee amount)', spent: '0.499987654321098765 ETH', average: '50.32%', budgetAverage: '50.32%' },
 	])('a live buy displays the resolved $feeText and prices only the quoted spend (#1838)', async ({ fee, feeText, spent, average, budgetAverage }) => {
-		const quoted = liveMarketFixture({ ...market, requiresMintQuote: true, mintFees: { ...market.mintFees, minimumPurchaseFeeAttoEth: fee, annualFeeBps: 0n, purchaseFeePeriod: 604_800n, feePrincipalAttoEth: eth } })
+		const quoted = liveMarketFixture({ ...market, requiresMintQuote: true, mintFees: { ...market.mintFees, minimumPurchaseFeeRawCollateral: fee, annualFeeBps: 0n, purchaseFeePeriod: 604_800n, feePrincipalRawCollateral: eth } })
 		const blockReady = createDeferred<undefined>()
 		const client = createPublicClient({
 			transport: custom({

@@ -8,7 +8,7 @@ import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { depositIdOf, getActivationTime, readCarryTotal, readIsDepositConsumed } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { statoblast_escalation_EscalationGame_EscalationGame, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger } from '../../types/contractArtifact'
 import { isIgnorableLogDecodeError } from '../logDecodeErrors'
-import { FRESH_FORK_RESPONSE_PERIOD, ESCALATION_TIME_LENGTH } from './carryHelpers'
+import { FRESH_FORK_RESPONSE_PERIOD, ESCALATION_DURATION } from './carryHelpers'
 import { useEscalationGameFixture } from './fixture'
 
 describe('Escalation Game: deposit lists and carried claims', () => {
@@ -78,7 +78,7 @@ describe('Escalation Game: deposit lists and carried claims', () => {
 		await assertEscrowAccounting(escalationGameAddress, 7n * reportBond)
 
 		const activationTime = await getActivationTime(client, escalationGameAddress)
-		await mockWindow.setTime(activationTime + ESCALATION_TIME_LENGTH + 1n)
+		await mockWindow.setTime(activationTime + ESCALATION_DURATION + 1n)
 		await claimLocalDepositViaTestQuestionLedger(testQuestionLedgerAddress, 1n, QuestionOutcome.Yes)
 		assert.strictEqual(await readIsDepositConsumed(client, escalationGameAddress, depositIdOf(escalationGameAddress, QuestionOutcome.Yes, 1n)), true)
 		assert.strictEqual(await readIsDepositConsumed(client, escalationGameAddress, depositIdOf(escalationGameAddress, QuestionOutcome.Yes, 0n)), false)

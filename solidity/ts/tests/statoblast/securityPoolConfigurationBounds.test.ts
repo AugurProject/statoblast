@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { concatHex, toHex, encodeAbiParameters, parseAbiParameters } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_SecurityPool_SecurityPool as poolArtifact, statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact, statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact } from '../../types/contractArtifact'
+import { statoblast_securityPool_SecurityPool_SecurityPool as poolArtifact, statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '../../types/contractArtifact'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { useSecurityPoolFixture, securityPoolEconomics } from './securityPoolFixture'
 
@@ -24,8 +24,8 @@ describe('security pool absolute configuration bounds', () => {
 
 			policy,
 			e.annualFeeBps,
-			changes.fee ?? e.minimumPurchaseFeeAttoEth,
-			changes.commitment ?? e.minimumCommitmentAttoEth,
+			changes.fee ?? e.minimumPurchaseFeeRawCollateral,
+			changes.commitment ?? e.minimumCommitmentRawCollateral,
 			e.minimumOutcomeRate,
 			e.purchaseFeePeriod,
 			e.resolutionFeePeriod,
@@ -71,12 +71,12 @@ describe('security pool absolute configuration bounds', () => {
 		await expect(deploy({ commitment: maximum })).resolves.toBeDefined()
 	})
 	// The pool constructor rejects any module, including the lifecycle delegate, without code (securityPool.test.ts);
-	// every capital ledger clone then binds exactly the pinned lifecycle delegate.
-	test('#1626 capital ledgers bind the pinned lifecycle delegate', async () => {
+	// every underwriter ledger clone then binds exactly the pinned lifecycle delegate.
+	test('#1626 underwriter ledgers bind the pinned lifecycle delegate', async () => {
 		const infrastructure = getInfraContractAddresses()
-		const expected = { lifecycleDelegate: infrastructure.securityPoolCapitalLifecycleDelegate }
-		for (const name of ['lifecycleDelegate'] as const) {
-			const delegate = await f.owner().readContract({ abi: capitalArtifact.abi, address: f.capitalLedger, functionName: name })
+		const expected = { underwriterOperations: infrastructure.securityPoolUnderwriterOperations }
+		for (const name of ['underwriterOperations'] as const) {
+			const delegate = await f.owner().readContract({ abi: capitalArtifact.abi, address: f.underwriterLedger, functionName: name })
 			expect(delegate).toBe(expected[name])
 			expect((await f.owner().getCode({ address: delegate })) ?? '0x').not.toBe('0x')
 		}

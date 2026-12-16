@@ -5,13 +5,13 @@ import { auditFuzzSeeds, positiveFuzzInteger } from './auditFuzzBudget'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, encodeFunctionData, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streamsArtifact,
 	statoblast_Multicall3_Multicall3 as multicallArtifact,
 	test_statoblast_CapitalRepairAuctionHarness_CapitalRepairAuctionHarness as harnessArtifact,
 	test_statoblast_CapitalRepairAuctionHarness_CapitalRepairAuctionAdapterMock as adapterArtifact,
-	test_statoblast_CapitalLedgerHarness_CapitalLedgerZoltarMock as zoltarArtifact,
+	test_statoblast_UnderwriterLedgerHarness_UnderwriterLedgerZoltarMock as zoltarArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../types/contractArtifact'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
@@ -64,7 +64,7 @@ import {
 	type ModelPosition,
 	type Operation,
 	type TakeoverResult,
-} from './auditCapitalLedgerModel'
+} from './auditUnderwriterLedgerModel'
 
 // Seeded stateful fuzz of the capital layer against an independent naive reference model.
 //
@@ -138,7 +138,7 @@ const generateTakeover = (m: Model, random: Random, owners: number): Operation =
 	let o = random.int(owners)
 	if (random.chance(0.7)) for (let candidate = 0; candidate < owners; candidate++) if (ownerOf(m, candidate).free > ownerOf(m, o).free) o = candidate
 	if (ownerOf(m, o).free === 0n && random.chance(0.6)) return { c: 'deposit', o, amount: randomAmount(random, 19, 20) }
-	const distressed = live(m).filter(p => started(m, p.id) !== 0n && p.owner !== o && (p.id !== m.cohortId || random.chance(0.1)))
+	const distressed = live(m).filter(p => started(m, p.id) !== 0n && p.owner !== o && (p.id !== m.auctionPositionId || random.chance(0.1)))
 	// Without a distressed position, usually move the price against the pool instead.
 	// A takeover pays only when the source's deficit exceeds total commitment minus demand, so
 	// first fill demand to the healthy capacity and then move the price against the pool.
@@ -223,7 +223,7 @@ const generatePrice = (m: Model, random: Random): Operation => {
 const generateCommit = (m: Model, random: Random, o: number): Operation => {
 	const owner = ownerOf(m, o)
 	const p = findPosition(m, owner.positionId)
-	const rep = owner.free + (p === undefined ? 0n : p.rep + (p.retired && !p.repClaimed ? p.rep : 0n))
+	const rep = owner.free + (p === undefined ? 0n : p.rep + (p.released && !p.repClaimed ? p.rep : 0n))
 	const current = p !== undefined && inTree(p) ? p.k : 0n
 	const ceiling = maximumCommitment(m, rep, targetOf(owner))
 	const fraction = (value: bigint) => (value * BigInt(1 + random.int(1000))) / 1000n
@@ -283,7 +283,7 @@ const bootstrap = (m: Model, random: Random, owners: number, position: number): 
 		const owner = ownerOf(m, position)
 		// A winning bidder's lots often join its account through a keeper before anything else.
 		const bid = Object.entries(m.bids).find(([, entry]) => entry.owner === position && entry.positionId === 0n)
-		if (bid !== undefined && m.cohortId !== 0n && random.chance(0.75)) return { c: 'materialize', o: random.int(owners), bid: BigInt(bid[0]) }
+		if (bid !== undefined && m.auctionPositionId !== 0n && random.chance(0.75)) return { c: 'materialize', o: random.int(owners), bid: BigInt(bid[0]) }
 		const p = findPosition(m, owner.positionId)
 		const ceiling = maximumCommitment(m, owner.free + (p === undefined ? 0n : p.rep), targetOf(owner))
 		if (ceiling < MINC || (p !== undefined && p.batch !== 0n) || !priceValid(m)) return { c: 'deposit', o: position, amount: randomAmount(random, 17, 21) }
@@ -316,9 +316,9 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 		return generateTakeover(m, random, owners)
 	}
 	if (!priceValid(m) && random.chance(0.5)) return generatePrice(m, random)
-	// A distressed auction cohort is liquidated one bid at a time, through its materialization.
-	if (m.cohortId !== 0n && started(m, m.cohortId) !== 0n && random.chance(0.3)) {
-		const open = Object.entries(m.bids).filter(([, bid]) => bid.positionId === 0n && ownerOf(m, bid.owner).positionId === 0n && ownerOf(m, bid.owner).free === 0n && !ownerOf(m, bid.owner).exported)
+	// A distressed auction position is liquidated one bid at a time, through its materialization.
+	if (m.auctionPositionId !== 0n && started(m, m.auctionPositionId) !== 0n && random.chance(0.3)) {
+		const open = Object.entries(m.bids).filter(([, bid]) => bid.positionId === 0n && ownerOf(m, bid.owner).positionId === 0n && ownerOf(m, bid.owner).free === 0n && !ownerOf(m, bid.owner).forkChoiceExported)
 		if (open.length !== 0) {
 			const [bidId, bid] = random.pick(open)
 			let receiver = random.int(owners)
@@ -328,7 +328,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 			return { c: 'takeoverBid', o: receiver, bid: BigInt(bidId), k, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: targetOf(ownerOf(m, receiver)), expectedAcceptedPriceEpoch: m.epoch, expectedSourceBatch: 0n } }
 		}
 	}
-	if (live(m).some(p => started(m, p.id) !== 0n && p.id !== m.cohortId)) {
+	if (live(m).some(p => started(m, p.id) !== 0n && p.id !== m.auctionPositionId)) {
 		if (random.chance(totalCommitment(m) - m.demand < MINC ? 0.6 : 0.3)) return generateTakeover(m, random, owners)
 		if (random.chance(0.12)) return { c: 'time', dt: random.pick([1n, 30n, 600n, 1799n, 3599n, 3600n, 7200n]) }
 	}
@@ -372,7 +372,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 		const mode = random.int(10)
 		if (mode < 3 || (pending.length === 0 && mode < 8)) return { c: 'serve', o, id: 0n }
 		if (mode < 8) return { c: 'serve', o, id: random.pick(pending).id }
-		if (mode === 8 && m.cohortId !== 0n) return { c: 'serve', o, id: m.cohortId }
+		if (mode === 8 && m.auctionPositionId !== 0n) return { c: 'serve', o, id: m.auctionPositionId }
 		return { c: 'serve', o, id: BigInt(1 + random.int(m.positions.length + 2)) }
 	}
 	if (roll < 510) return { c: 'claim', o }
@@ -383,7 +383,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 	if (roll < 870) return { c: 'creditTimed', amount: randomAmount(random, 0, 17) }
 	if (roll < 880) return { c: 'checkpoint', o }
 	if (roll < 885) return { c: 'priceError', value: random.pick([0n, 1n, 50_000n, 200_000n, 1_000_000n]) }
-	if (roll < 935 && m.cohortId !== 0n) {
+	if (roll < 935 && m.auctionPositionId !== 0n) {
 		const bids = Object.keys(m.bids)
 		const bid = bids.length === 0 || random.chance(0.1) ? BigInt(random.int(5)) : BigInt(random.pick(bids))
 		if (random.chance(0.6)) return { c: 'materialize', o, bid }
@@ -414,7 +414,7 @@ const createScenario = (random: Random, steps: number, now: bigint): Scenario =>
 	const until = now + 400n + random.pick([3n * DAY, 30n * DAY])
 	const variant = random.int(10)
 	if (variant < 3) {
-		// Child-style start: imported cohorts and a funded auction cohort, then sealed imports.
+		// Child-style start: imported batches and a funded auction position, then sealed imports.
 		setup.push({ c: 'beginImport' })
 		if (random.chance(0.5)) setup.push({ c: 'price', price, until })
 		const lots = BigInt(3 + random.int(20))
@@ -438,7 +438,7 @@ const createScenario = (random: Random, steps: number, now: bigint): Scenario =>
 				setup.push({ c: 'importChoice', o, rep, k, batch, remaining, target: random.pick([10_000n, 12_500n]) })
 			}
 		}
-		// The installed cohort holds exactly the winning bids' lots.
+		// The installed auction position holds exactly the winning bids' lots.
 		if (taken !== 0n) setup.splice(installAt, 0, { c: 'installRepairAuction', lots: taken, repPerLot })
 		if (random.chance(0.3)) setup.push({ c: 'price', price, until })
 		setup.push({ c: 'finishImport', demand: random.chance(0.5) ? 0n : MINC * BigInt(random.int(20_000)) })
@@ -472,9 +472,9 @@ const KNOWN_REVERTS = [
 	'Owner collateral too low',
 	'Health below protocol floor',
 	'Chosen health target unmet',
-	'Retirement pending',
+	'Reduction pending',
 	'Commitment below minimum',
-	'Retirement below economic minimum',
+	'Reduction below economic minimum',
 	'Position is not live',
 	'Claim an individual repair auction bid',
 	'Healthy commitment insufficient',
@@ -486,8 +486,8 @@ const KNOWN_REVERTS = [
 	'Invalid takeover commitment',
 	'Takeover price epoch changed',
 	'Takeover owner target changed',
-	'Takeover source cohort changed',
-	'Receiver retirement differs',
+	'Takeover source batch changed',
+	'Receiver reduction differs',
 	'Takeover would strand source between prices',
 	'Receiver consent exceeded',
 	'Receiver collateral insufficient',
@@ -512,12 +512,12 @@ const KNOWN_REVERTS = [
 	'Owner already imported',
 	'Commitment imports already initialized',
 	'Fork principal unfunded',
-	'Closed retirement commitment cannot increase',
+	'Closed reduction commitment cannot increase',
 	'Position is not active',
-	'Retirement must reduce commitment',
+	'Reduction must lower commitment',
 	'Invalid commitment transfer',
 	'Residual REP has no commitment',
-	'Commitment cohorts differ',
+	'Commitment batches differ',
 	'Universe has not forked',
 	'Invalid oracle uncertainty',
 	'Liquidation price rounds to zero',
@@ -622,10 +622,10 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			case 'price2':
 				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'checkpointAndSetPrices', args: [op.first, op.second, Number(op.until)] }))]
 			case 'demand':
-				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'setDemand', args: [op.value] }))]
+				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'reserveDemand', args: [op.value] }))]
 			case 'syncDemand':
 				// The harness has no wrapper; the impersonated security pool calls the ledger directly.
-				return [{ from: harness, to: ledger, data: encodeFunctionData({ abi: capitalAbi, functionName: 'synchronizeDemand', args: [op.value] }) }]
+				return [{ from: harness, to: ledger, data: encodeFunctionData({ abi: capitalAbi, functionName: 'releaseDemand', args: [op.value] }) }]
 			case 'deposit':
 				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'deposit', args: [op.amount] }))]
 			case 'depositTarget':
@@ -637,7 +637,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			case 'commit':
 				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'setCommitment', args: [op.value] }))]
 			case 'serve':
-				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'serveRetirement', args: [op.id] }))]
+				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'executeReduction', args: [op.id] }))]
 			case 'claim':
 				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'claimEarnings', args: [ownerAddress(op.o)] }))]
 			case 'takeover':
@@ -662,7 +662,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			case 'importChoice':
 				return [
 					asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'mint', args: [ledger, op.rep] })),
-					asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'importChoice', args: [ownerAddress(op.o), { rep: op.rep, commitment: op.k, batch: op.batch, remainingCommitment: op.remaining, retirementOrder: 0n }, op.target] })),
+					asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'importChoice', args: [ownerAddress(op.o), { rep: op.rep, commitment: op.k, batch: op.batch, reductionTargetCommitment: op.remaining, reductionOrder: 0n }, op.target] })),
 				]
 			case 'finishImport':
 				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'finishImport', args: [op.demand] }))]
@@ -702,8 +702,8 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 		if (data.length < 2 + 64 * (offset + 1)) throw new Error('Return data too short')
 		return BigInt(`0x${data.slice(2 + 64 * offset, 66 + 64 * offset)}`)
 	}
-	const accountFrom = (data: string) => ({ owner: addressString(word(data, 0)), batch: word(data, 1), rep: word(data, 2), commitment: word(data, 3), maxHealthyPrice: word(data, 4), releasedRep: word(data, 5), ethFees: word(data, 6), remainingCommitment: word(data, 7) })
-	const ownerFrom = (data: string) => ({ freeAttoRep: word(data, 0), feesAttoEth: word(data, 1), targetHealthFactorBps: word(data, 2), positionId: word(data, 3) })
+	const accountFrom = (data: string) => ({ owner: addressString(word(data, 0)), batch: word(data, 1), rep: word(data, 2), commitment: word(data, 3), maxHealthyPrice: word(data, 4), releasedRep: word(data, 5), ethFees: word(data, 6), reductionTargetCommitment: word(data, 7) })
+	const ownerFrom = (data: string) => ({ freeAttoRep: word(data, 0), feesRawCollateral: word(data, 1), targetHealthFactorBps: word(data, 2), positionId: word(data, 3) })
 	const tripleFrom = (data: string) => [word(data, 0), word(data, 1), word(data, 2)] as const
 	const pairFrom = (data: string) => [word(data, 0), word(data, 1)] as const
 	const verifyDecoding = async () => {
@@ -739,7 +739,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			}
 		}
 		const first = (data: string) => word(data, 0)
-		const capitalScalar = (functionName: 'acceptedPrice' | 'conservativePrice' | 'liquidationPrice' | 'acceptedPriceEpoch' | 'demandAttoEth' | 'totalFreeAttoRep' | 'retirementCashAttoRep' | 'priceValidUntil' | 'frozen' | 'pendingBurnCash') =>
+		const capitalScalar = (functionName: 'acceptedPrice' | 'conservativePrice' | 'liquidationPrice' | 'acceptedPriceEpoch' | 'demandRawCollateral' | 'totalFreeAttoRep' | 'uncreditedReleasedAttoRep' | 'priceValidUntil' | 'frozen' | 'pendingBurnCash') =>
 			add(
 				ledger,
 				cached(`capital.${functionName}`, () => encodeFunctionData({ abi: capitalAbi, functionName })),
@@ -768,9 +768,9 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 		const conservativePrice = capitalScalar('conservativePrice')
 		const liquidation = capitalScalar('liquidationPrice')
 		const epoch = capitalScalar('acceptedPriceEpoch')
-		const demand = capitalScalar('demandAttoEth')
+		const demand = capitalScalar('demandRawCollateral')
 		const totalFree = capitalScalar('totalFreeAttoRep')
-		const retirementCash = capitalScalar('retirementCashAttoRep')
+		const uncreditedReleased = capitalScalar('uncreditedReleasedAttoRep')
 		const validUntil = capitalScalar('priceValidUntil')
 		const frozen = capitalScalar('frozen')
 		const pendingBurn = capitalScalar('pendingBurnCash')
@@ -787,14 +787,14 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 		const currentBatch = indexScalar('currentBatch')
 		const nextBatch = indexScalar('nextBatch')
 		const lastPositionId = indexScalar('lastPositionId')
-		const eligibleCommitment = add(
+		const healthyCommitment = add(
 			index,
-			cached(`index.eligible.${conservative}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'eligibleCommitment', args: [conservative] })),
+			cached(`index.eligible.${conservative}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitment', args: [conservative] })),
 			first,
 		)
-		const eligibleActiveCommitment = add(
+		const healthyActiveCommitment = add(
 			index,
-			cached(`index.eligibleActive.${conservative}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'eligibleActiveCommitment', args: [conservative] })),
+			cached(`index.eligibleActive.${conservative}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'healthyActiveCommitment', args: [conservative] })),
 			first,
 		)
 		const outstandingEth = feeScalar('outstandingEth')
@@ -804,10 +804,10 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			cached('token.supply', () => encodeFunctionData({ abi: tokenAbi, functionName: 'totalSupply' })),
 			first,
 		)
-		// The cohort's claimed but unallocated fees, word 5 of `repairAuctionCohort()`.
-		const cohortUnallocatedEth = add(
+		// The auction position's claimed but unallocated fees, word 5 of `unclaimedAuctionPosition()`.
+		const auctionPositionUnallocatedEth = add(
 			ledger,
-			cached('capital.cohortFees', () => encodeFunctionData({ abi: capitalAbi, functionName: 'repairAuctionCohort' })),
+			cached('capital.auctionPositionFees', () => encodeFunctionData({ abi: capitalAbi, functionName: 'unclaimedAuctionPosition' })),
 			data => word(data, 5),
 		)
 		const ids = Array.from({ length: positions }, (_unused, offset) => BigInt(offset + 1))
@@ -853,17 +853,17 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			validUntil: validUntil(),
 			demand: demand(),
 			totalFree: totalFree(),
-			retirementCash: retirementCash(),
+			uncreditedReleased: uncreditedReleased(),
 			currentBatch: currentBatch(),
 			nextBatch: nextBatch(),
 			lastPositionId: lastPositionId(),
-			eligibleCommitment: eligibleCommitment(),
-			eligibleActiveCommitment: eligibleActiveCommitment(),
+			healthyCommitment: healthyCommitment(),
+			healthyActiveCommitment: healthyActiveCommitment(),
 			outstandingEth: outstandingEth(),
 			pendingBurn: pendingBurn(),
 			releasedThrough: releasedThrough(),
 			supply: supply(),
-			cohortUnallocatedEth: cohortUnallocatedEth(),
+			auctionPositionUnallocatedEth: auctionPositionUnallocatedEth(),
 			frozen: frozen() !== 0n,
 			totals: totals(),
 			indexTotals: indexTotals(),
@@ -910,13 +910,13 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	check('PRICE.validUntil', a.validUntil, m.validUntil)
 	check('DEMAND', a.demand, m.demand)
 	check('FREE.total', a.totalFree, m.totalFree)
-	check('RETIREMENT.cash', a.retirementCash, m.retCash)
+	check('UNCREDITED.released', a.uncreditedReleased, m.retCash)
 	check('FROZEN', a.frozen, m.frozen)
 	check('INDEX.rep', a.indexTotals[0], totalRep(m))
 	check('INDEX.commitment', a.indexTotals[1], totalCommitment(m))
 	check('TOTALS.healthy', a.totals[2], m.accepted === 0n ? 0n : eligible(m, m.cons))
-	check('ELIGIBLE', a.eligibleCommitment, eligible(m, m.cons))
-	check('ELIGIBLE.active', a.eligibleActiveCommitment, eligibleActive(m, m.cons))
+	check('ELIGIBLE', a.healthyCommitment, eligible(m, m.cons))
+	check('ELIGIBLE.active', a.healthyActiveCommitment, eligibleActive(m, m.cons))
 	check('POSITIONS.count', a.lastPositionId, BigInt(m.positions.length))
 	check('STREAM.releasedThrough', a.releasedThrough, m.importing ? a.releasedThrough : m.releasedThrough)
 	const releasedEth = integral(m, m.releasedThrough)
@@ -934,11 +934,11 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 		check(`${tag}.owner`, account.owner.toLowerCase(), (p.owner === ADAPTER ? adapter : addressOf(p.owner)).toLowerCase())
 		check(`${tag}.rep`, account.rep, inTree(p) ? p.rep : 0n)
 		check(`${tag}.commitment`, account.commitment, inTree(p) ? p.k : 0n)
-		check(`${tag}.released`, account.releasedRep, p.retired && !p.repClaimed ? p.rep : 0n)
+		check(`${tag}.released`, account.releasedRep, p.released && !p.repClaimed ? p.rep : 0n)
 		if (inTree(p)) {
 			check(`${tag}.batch`, account.batch, p.batch)
 			check(`${tag}.maxHealthyPrice`, account.maxHealthyPrice, p.price)
-			check(`${tag}.remaining`, account.remainingCommitment, p.remaining)
+			check(`${tag}.remaining`, account.reductionTargetCommitment, p.remaining)
 			// The stored key must be the exact threshold of the stored principal and commitment.
 			check(`${tag}.key`, account.maxHealthyPrice, maxHealthyPrice(account.rep, account.commitment))
 		}
@@ -952,7 +952,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	// (b) aggregates are exactly the sum of the positions, independent of the model.
 	check('SUM.rep', a.indexTotals[0], sumRep)
 	check('SUM.commitment', a.indexTotals[1], sumCommitment)
-	check('SUM.released', a.retirementCash, unclaimedRelease)
+	check('SUM.released', a.uncreditedReleased, unclaimedRelease)
 	check('TOTALS.rep', a.totals[0], a.indexTotals[0])
 	check('TOTALS.commitment', a.totals[1], a.indexTotals[1])
 	let free = 0n
@@ -975,12 +975,12 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 		check(`${tag}.claimedEth`, a.wethBalances[o], owner.claimedEth)
 		const p = findPosition(m, owner.positionId)
 		const account = owner.positionId === 0n ? undefined : a.accounts[Number(owner.positionId) - 1]
-		const actualEth = owner.claimedEth + stored.feesAttoEth + (account === undefined ? 0n : account.ethFees)
+		const actualEth = owner.claimedEth + stored.feesRawCollateral + (account === undefined ? 0n : account.ethFees)
 		const dust = owner.dust + (p === undefined ? 0n : p.dust)
 		// (c) each owner's lifetime earnings equal its exact pro-rata share of every healthy interval.
 		if (!within(actualEth, owner.settledEth + (p === undefined ? 0n : p.ethFees), dust)) issues.push(`FEES.owner[${o}].eth: actual ${actualEth} model ${(owner.settledEth + (p === undefined ? 0n : p.ethFees)) / SCALE} dust ${dust}`)
 		free += stored.freeAttoRep
-		ownerEth += stored.feesAttoEth
+		ownerEth += stored.feesRawCollateral
 		earnedEth += owner.claimedEth
 	}
 	check('SUM.free', a.totalFree, free)
@@ -990,10 +990,10 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	const serviceEth = a.wethBalances[owners + 2]
 	if (ledgerRep === undefined || ledgerEth === undefined || burnedEth === undefined || serviceEth === undefined) throw new Error('Balance read missing')
 	// (a) custody: every held REP and collateral unit has exactly one claimant, including cash held by the fee service until withdrawal.
-	check('CONSERVATION.rep', ledgerRep + (m.backingReleased ? m.frozenBacking : 0n), a.indexTotals[0] + a.totalFree + a.retirementCash)
-	check('CONSERVATION.eth', ledgerEth + serviceEth, pendingEth + ownerEth + a.cohortUnallocatedEth + a.outstandingEth + a.pendingBurn)
+	check('CONSERVATION.rep', ledgerRep + (m.backingReleased ? m.frozenBacking : 0n), a.indexTotals[0] + a.totalFree + a.uncreditedReleased)
+	check('CONSERVATION.eth', ledgerEth + serviceEth, pendingEth + ownerEth + a.auctionPositionUnallocatedEth + a.outstandingEth + a.pendingBurn)
 	// (c) every funded unit is credited, still vesting, or burned: no dust is created or lost.
-	check('FEES.totalEth', pendingEth + ownerEth + a.cohortUnallocatedEth + earnedEth + burnedEth + a.outstandingEth + a.pendingBurn, m.fundedEth)
+	check('FEES.totalEth', pendingEth + ownerEth + a.auctionPositionUnallocatedEth + earnedEth + burnedEth + a.outstandingEth + a.pendingBurn, m.fundedEth)
 	check('FEES.unassignedEth', burnedEth + a.pendingBurn, m.unassignedEth)
 	// No capital path burns REP: supply moves only by REP minted to the ledger.
 	check('SUPPLY.rep', a.supply, m.genesisSupply + m.mintedToLedger)
@@ -1005,14 +1005,14 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 const principalOf = (a: Snapshot, o: number) => a.collaterals[o]?.[0] ?? 0n
 
 /** Independent transition properties over the chain state before and after one successful step. */
-const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: number, result: TakeoverResult | undefined, unmaterialized: (o: number) => boolean, queueOrder: ReadonlyMap<bigint, bigint>, claimed: { owner: number; principal: bigint; cohortId: bigint } | undefined) => {
+const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: number, result: TakeoverResult | undefined, unmaterialized: (o: number) => boolean, queueOrder: ReadonlyMap<bigint, bigint>, claimed: { owner: number; principal: bigint; auctionPositionId: bigint } | undefined) => {
 	const issues: string[] = []
 	if (op.c === 'beginImport' || op.c === 'installRepairAuction' || op.c === 'setBid' || op.c === 'importChoice' || op.c === 'finishImport') return issues
 	// I-DISTRESS-AGE permits a winning-bid merge to make the combined position distressed.
-	// Demand is unchanged; only the bidder and auction cohort explain the backing delta.
+	// Demand is unchanged; only the bidder and auction position explain the backing delta.
 	if (claimed !== undefined) {
 		if (after.demand !== before.demand) issues.push(`SOLVENCY.claimDemand: ${op.c} changed demand`)
-		const affected = new Set([claimed.cohortId])
+		const affected = new Set([claimed.auctionPositionId])
 		const affectedOwners = [claimed.owner]
 		// A combined claim/takeover also changes the receiver's position.
 		if (op.c === 'takeoverBid') affectedOwners.push(op.o)
@@ -1028,18 +1028,18 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 				return sum + (account !== undefined && account.maxHealthyPrice >= snapshot.conservative ? account.commitment : 0n)
 			}, 0n)
 		const expected = backing(after) - backing(before)
-		const actual = after.eligibleCommitment - before.eligibleCommitment
+		const actual = after.healthyCommitment - before.healthyCommitment
 		if (actual !== expected) issues.push(`SOLVENCY.claimBacking: ${op.c} changed eligible backing by ${actual}, expected ${expected}`)
 	}
 	// Other fixed-price operations retain the healthy-shortfall monotonicity check.
 	if (claimed === undefined && op.c !== 'price' && op.c !== 'price2' && before.conservative === after.conservative) {
-		const shortfallBefore = before.demand > before.eligibleCommitment ? before.demand - before.eligibleCommitment : 0n
-		const shortfallAfter = after.demand > after.eligibleCommitment ? after.demand - after.eligibleCommitment : 0n
+		const shortfallBefore = before.demand > before.healthyCommitment ? before.demand - before.healthyCommitment : 0n
+		const shortfallAfter = after.demand > after.healthyCommitment ? after.demand - after.healthyCommitment : 0n
 		if (shortfallAfter > shortfallBefore) issues.push(`SOLVENCY.shortfall: ${op.c} grew the healthy shortfall from ${shortfallBefore} to ${shortfallAfter}`)
 	}
-	// (b) cohort order: while the cohort that was current still has members, the next cohort is
+	// (b) batch order: while the batch that was current still has members, the next batch is
 	// served only through an explicit action on one of its positions, and a targeted service
-	// leaves every earlier healthy request of the current cohort fully reserved.
+	// leaves every earlier healthy request of the current batch fully reserved.
 	const bulkOnly = op.c === 'deposit' || op.c === 'depositTarget' || op.c === 'demand' || (op.c === 'serve' && op.id === 0n)
 	const currentRemains = before.currentBatch !== 0n && after.accounts.some(account => account.commitment !== 0n && account.batch === before.currentBatch)
 	if (currentRemains && (bulkOnly || op.c === 'serve')) {
@@ -1047,24 +1047,24 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 			const was = before.accounts[offset]
 			const now = after.accounts[offset]
 			if (was === undefined || now === undefined || was.commitment === 0n || was.batch !== before.nextBatch) continue
-			if (now.commitment < was.commitment && !(op.c === 'serve' && op.id === BigInt(offset + 1))) issues.push(`ORDER.cohort: ${op.c} reduced next-cohort position ${offset + 1} while the current cohort still has members`)
+			if (now.commitment < was.commitment && !(op.c === 'serve' && op.id === BigInt(offset + 1))) issues.push(`ORDER.batch: ${op.c} reduced next-batch position ${offset + 1} while the current batch still has members`)
 		}
 	}
 	if (op.c === 'serve' && op.id !== 0n && after.timestamp < after.validUntil) {
 		const target = before.accounts[Number(op.id) - 1]
 		const served = after.accounts[Number(op.id) - 1]
 		if (target !== undefined && served !== undefined && served.commitment < target.commitment) {
-			const spare = after.eligibleCommitment > after.demand ? after.eligibleCommitment - after.demand : 0n
+			const spare = after.healthyCommitment > after.demand ? after.healthyCommitment - after.demand : 0n
 			let reserved = 0n
 			const targetOrder = queueOrder.get(op.id)
 			if (targetOrder === undefined || targetOrder === 0n) throw new Error('Served FIFO target lacked a request order')
 			for (const [offset, account] of after.accounts.entries()) {
 				if (account.commitment === 0n || account.batch === 0n) continue
 				const order = queueOrder.get(BigInt(offset + 1))
-				if (order !== undefined && order !== 0n && order < targetOrder) reserved += account.commitment - account.remainingCommitment
+				if (order !== undefined && order !== 0n && order < targetOrder) reserved += account.commitment - account.reductionTargetCommitment
 			}
 			if (spare < reserved) issues.push(`ORDER.reserved: targeted service of ${op.id} left spare ${spare} below earlier healthy requests ${reserved}`)
-			if (after.eligibleCommitment < after.demand) issues.push(`ORDER.demand: targeted service of ${op.id} left healthy ${after.eligibleCommitment} below demand ${after.demand}`)
+			if (after.healthyCommitment < after.demand) issues.push(`ORDER.demand: targeted service of ${op.id} left healthy ${after.healthyCommitment} below demand ${after.demand}`)
 		}
 	}
 	const paid = result !== undefined && !result.removalOnly ? result : undefined
@@ -1079,7 +1079,7 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 			if (op.o === o) expected = paid.takeoverReward
 			if (paid.sourceOwner === o) expected = -paid.takeoverReward
 		}
-		// A claim moves the bid's lots from the cohort into its bidder's account.
+		// A claim moves the bid's lots from the auction position into its bidder's account.
 		if (claimed?.owner === o) expected += claimed.principal
 		// (a)(d) repair never transfers principal ownership; deposits and withdrawals
 		// change principal exactly once.
@@ -1130,7 +1130,7 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 
 type Outcome = { failure: { tag: string; issues: string[]; step: number } | undefined; trace: Operation[] }
 
-describe('audit fuzz: capital ledger against a naive reference model', () => {
+describe('audit fuzz: underwriter ledger against a naive reference model', () => {
 	const node = useIsolatedAnvilNode()
 	const driver = createDriver(node.getAnvilWindowEthereum)
 	let baseline = ''
@@ -1190,7 +1190,7 @@ describe('audit fuzz: capital ledger against a naive reference model', () => {
 				const preview = await driver.previewExport(op.o)
 				const exported = structuredClone(m)
 				exported.now += 1n
-				// An export renumbers the current cohort to 1 and the next one to 2.
+				// An export renumbers the current batch to 1 and the next one to 2.
 				const exportedBatch = (batch: bigint) => {
 					if (batch === 0n) return 0n
 					return batch === exported.currentBatch ? 1n : 2n
@@ -1202,16 +1202,16 @@ describe('audit fuzz: capital ledger against a naive reference model', () => {
 				} catch (error) {
 					if (!(error instanceof ModelRevert)) throw error
 				}
-				if (preview !== undefined && m.frozen && !owner.exported) {
+				if (preview !== undefined && m.frozen && !owner.forkChoiceExported) {
 					const [choice, target] = preview
-					const expectedChoice = position === undefined ? { rep: 0n, commitment: 0n, batch: 0n, remainingCommitment: 0n } : { rep: position.rep, commitment: position.k, batch: exportedBatch(position.batch), remainingCommitment: position.remaining }
-					const actualChoice = { rep: choice.rep, commitment: choice.commitment, batch: BigInt(choice.batch), remainingCommitment: choice.remainingCommitment }
+					const expectedChoice = position === undefined ? { rep: 0n, commitment: 0n, batch: 0n, reductionTargetCommitment: 0n } : { rep: position.rep, commitment: position.k, batch: exportedBatch(position.batch), reductionTargetCommitment: position.remaining }
+					const actualChoice = { rep: choice.rep, commitment: choice.commitment, batch: BigInt(choice.batch), reductionTargetCommitment: choice.reductionTargetCommitment }
 					if (stringify(actualChoice) !== stringify(expectedChoice) || target !== targetOf(ownerOf(exported, op.o))) exportIssue = `EXPORT: choice ${stringify(actualChoice)} target ${target}, expected ${stringify(expectedChoice)} target ${targetOf(ownerOf(exported, op.o))}`
 				}
 			}
 			const queueOrder = new Map(op.c === 'serve' ? live(m).map(position => [position.id, position.order] as const) : [])
 			const claimBid = op.c === 'materialize' || op.c === 'takeoverBid' ? m.bids[op.bid.toString()] : undefined
-			const claimed = claimBid !== undefined && !claimBid.claimed && claimBid.lots !== 0n && m.cohortId !== 0n ? { owner: claimBid.owner, principal: claimBid.lots * m.repPerLot, cohortId: m.cohortId } : undefined
+			const claimed = claimBid !== undefined && !claimBid.claimed && claimBid.lots !== 0n && m.auctionPositionId !== 0n ? { owner: claimBid.owner, principal: claimBid.lots * m.repPerLot, auctionPositionId: m.auctionPositionId } : undefined
 			const next = structuredClone(m)
 			let expected: string | undefined
 			let result: TakeoverResult | undefined
@@ -1264,7 +1264,7 @@ describe('audit fuzz: capital ledger against a naive reference model', () => {
 				if (paidEth < 0n) issues.push(`CLAIM: negative payout ${paidEth}`)
 				owner.claimedEth += paidEth
 				const stored = after.stored[op.o]
-				if (stored !== undefined && stored.feesAttoEth !== 0n) issues.push('CLAIM: fees remained after a claim')
+				if (stored !== undefined && stored.feesRawCollateral !== 0n) issues.push('CLAIM: fees remained after a claim')
 			}
 			if (issues.length === 0) {
 				issues.push(...compare(m, after, owners, driver.ownerAddress, driver.addresses().adapter))

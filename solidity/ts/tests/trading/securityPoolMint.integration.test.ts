@@ -2,7 +2,7 @@ import { loadMintPurchaseQuote } from '../../../../ui/trading/ts/protocol/mintPu
 import { describe, expect, test } from 'bun:test'
 import { estimateMintCheckpoint } from '../../../../ui/statoblastShared/ts/features/markets/lib/trading.js'
 import { readRequiredMulticall } from '../../../../ui/zoltarShared/ts/protocol/core.js'
-import { ReputationToken_ReputationToken as erc20Artifact, statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact } from '../../types/contractArtifact'
+import { ReputationToken_ReputationToken as erc20Artifact, statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact } from '../../types/contractArtifact'
 import { loadCentralSecurityPoolQuestion } from '../../../../ui/statoblastShared/ts/protocol/securityPoolState.js'
 import { loadMintFees } from '../../../../ui/trading/ts/protocol/minting.js'
 import { securityPoolMintFee, securityPoolMintForQuotedBudget, securityPoolMintWithinBudget } from '@zoltar/trading-shared/trading/securityPoolMint'
@@ -76,7 +76,7 @@ describe('Trading: security-pool-funded complete sets', () => {
 			await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: native.questionLedger, functionName: 'refreshSecurityPoolFees' }))
 			const blockNumber = await owner.getBlockNumber()
 			const central = await loadCentralSecurityPoolQuestion(owner, native.questionLedger, blockNumber)
-			const state = { ...(await loadMintFees(owner, central, blockNumber)), cashAttoEth: central.settlementCollateralAttoEth, outcomeSupplyAttoShares: central.shareTokenSupplyAttoShares }
+			const state = { ...(await loadMintFees(owner, central, blockNumber)), cashRawCollateral: central.settlementRawCollateral, outcomeSupplyAttoShares: central.shareTokenSupplyAttoShares }
 			for (const cash of [1n, unit / 100n, unit, 3n * unit + 1n]) {
 				const fee = await owner.readContract({ ...(await settlementOf(owner, fixture.securityPool)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash], blockNumber })
 				expect(securityPoolMintFee(cash, state)).toBe(fee)
@@ -122,11 +122,11 @@ describe('Trading: security-pool-funded complete sets', () => {
 		)
 		expect(expected.questionCash).toBeLessThan(before.questionCash)
 		const loaded = await loadCentralSecurityPoolQuestion(owner, pool, blockNumber)
-		expect(loaded.settlementCollateralAttoEth).toBe(expected.questionCash)
+		expect(loaded.settlementRawCollateral).toBe(expected.questionCash)
 		const projection = estimateMintCheckpoint({ ...loaded, currentTimestamp: loaded.centralCheckpointTimestamp + 30n * 86_400n })
 		if (projection === undefined) throw new Error('Expected central fee projection')
-		expect(projection.estimatedRetentionFeeAttoEth).toBeGreaterThan(0n)
-		expect(projection.settlementCollateralAfterFeesAttoEth).toBeLessThan(loaded.settlementCollateralAttoEth)
+		expect(projection.estimatedRetentionFeeRawCollateral).toBeGreaterThan(0n)
+		expect(projection.settlementAfterFeesRawCollateral).toBeLessThan(loaded.settlementRawCollateral)
 		expect(await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'snapshotQuestion', args: [pool], blockNumber })).toEqual(before)
 	})
 })

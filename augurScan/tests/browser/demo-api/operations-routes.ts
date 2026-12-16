@@ -113,7 +113,7 @@ export async function demoOperationsCatalogRoute(env: DemoEnvironment, path: str
 					entity_identity: auction,
 					semantic_event_kind: 'BidSettled',
 					source_contract: auction,
-					summary_data: { bidId: '1', bidder: demoAddress('1'), filledLots: '0', refundAttoEth: refund },
+					summary_data: { bidId: '1', bidder: demoAddress('1'), filledLots: '0', refundRawCollateral: refund },
 					collateral,
 					block_number: operations.asOf.blockNumber,
 					block_hash: operations.asOf.blockHash,

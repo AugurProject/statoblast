@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { largestInsuredExit, settledTradingHoldingsValue, tradingExitAvailability, tradingHoldingsValue, tradingProfitAndLoss } from '../../src/trading-pnl.ts'
 
-const rate = { settlementCollateralAttoEth: 2_000n, shareSupplyAttoShares: 1_000n }
+const rate = { settlementRawCollateral: 2_000n, shareSupplyAttoShares: 1_000n }
 const holdings = (invalidShares: bigint, yesShares: bigint, noShares: bigint, lpTokens = 0n) => ({ invalidShares, yesShares, noShares, lpTokens })
 
 // Independent brute-force mirror of TwoWayConstantProductMath.quoteExactOutput plus the router's exit constraint.
@@ -55,7 +55,7 @@ describe('trading holdings valuation', () => {
 
 	test('reports no valuation without an indexed complete-set exchange rate', () => {
 		expect(tradingHoldingsValue(holdings(1n, 1n, 1n), { reserves: { yes: 10n, no: 10n }, feeBps: 0n, lpTotalSupply: 0n })).toBeUndefined()
-		expect(tradingHoldingsValue(holdings(1n, 1n, 1n), { feeBps: 0n, lpTotalSupply: 0n, completeSetRate: { settlementCollateralAttoEth: 1n, shareSupplyAttoShares: 0n } })).toBeUndefined()
+		expect(tradingHoldingsValue(holdings(1n, 1n, 1n), { feeBps: 0n, lpTotalSupply: 0n, completeSetRate: { settlementRawCollateral: 1n, shareSupplyAttoShares: 0n } })).toBeUndefined()
 		expect(tradingHoldingsValue(holdings(1n, -2n, 1n), { feeBps: 0n, lpTotalSupply: 0n, completeSetRate: rate })).toBeUndefined()
 	})
 })

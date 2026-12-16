@@ -25,7 +25,7 @@ test('#1252 discovers a shared-feed bounty without funding a public RPC call sen
 				switch (functionName) {
 					case 'collateralToken':
 						return encodeAbiParameters([{ type: 'address' }], [address(7)])
-					case 'aggregateExposureAttoEth':
+					case 'aggregateExposureRawCollateral':
 						return encodeAbiParameters([{ type: 'uint256' }], [10n])
 					case 'maxSettlementBaseFeeMultiplierBps':
 						return encodeAbiParameters([{ type: 'uint256' }], [30_000n])
@@ -33,7 +33,7 @@ test('#1252 discovers a shared-feed bounty without funding a public RPC call sen
 						return encodeAbiParameters([{ type: 'uint256' }], [0n])
 					case 'minimumReportCollateral':
 						return encodeAbiParameters([{ type: 'uint256' }], [10_001n])
-					case 'minimumToken1ReportAttoEth':
+					case 'minimumToken1ReportRawCollateral':
 						return encodeAbiParameters([{ type: 'uint256' }], [10_002n])
 					case 'reportCallback':
 						return encodeAbiParameters([{ type: 'address' }], [address(79)])
@@ -52,6 +52,6 @@ test('#1252 discovers a shared-feed bounty without funding a public RPC call sen
 	}
 	const snapshot = await discoverPoolPriceFeed(client, coordinator, 10n, funding, baseFeePerGas, 0n)
 	expect(snapshot.requestPriceCostAttoEth).toBe((392_002n * 3n * (baseFeePerGas + 1n) + 101n).toString())
-	expect(snapshot.minimumToken1ReportAttoEth).toBe('10002')
+	expect(snapshot.minimumToken1ReportRawCollateral).toBe('10002')
 	expect(reads).not.toContain('getRequestPriceCostAttoEth')
 })

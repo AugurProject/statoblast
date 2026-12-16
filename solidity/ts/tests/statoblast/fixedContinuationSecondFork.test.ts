@@ -28,7 +28,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		await addRepToMigrationBalance(reporter, universe, remaining)
 		await e2e.choose(owner, universe, YES)
 		await fixture.base.mockWindow.setTime(fork + 70n * DAY)
-		const child = await e2e.activateBranch(universe, YES)
+		const child = await e2e.startAndActivateBranch(universe, YES)
 		expect(await owner.readContract({ ...coordinator, functionName: 'isReady', args: [child] })).toBe(true)
 	})
 
@@ -41,7 +41,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		const fork = await e2e.forkOn(reporter, fixture.base.genesisUniverse, fixture.base.questionId)
 		await e2e.choose(owner, fixture.base.genesisUniverse, YES)
 		await fixture.base.mockWindow.setTime(fork + 70n * DAY)
-		const child = await e2e.activateBranch(fixture.base.genesisUniverse, YES)
+		const child = await e2e.startAndActivateBranch(fixture.base.genesisUniverse, YES)
 		const fixed = await e2e.materialize(source, child)
 		// The fork question is final from the branch activation itself, with no response delay.
 		expect(
@@ -54,7 +54,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		await e2e.migrateWalletRep(reporter, fixture.base.genesisUniverse, 700_000n * unit, [YES])
 		await e2e.forkOn(reporter, child, await e2e.unrelatedQuestion('Unrelated fork preserves empty fixed result'))
 		await e2e.choose(owner, child, YES)
-		const grandchild = await e2e.activateBranch(child, YES)
+		const grandchild = await e2e.startAndActivateBranch(child, YES)
 		const continued = await e2e.materialize(fixed.pool, grandchild)
 		expect(await owner.readContract({ ...e2e.forker(), functionName: 'getQuestionOutcome', args: [continued.pool] })).toBe(BigInt(YES))
 	})
@@ -85,7 +85,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		await e2e.choose(owner, base.genesisUniverse, YES)
 		// This branch activates ten weeks after the origin fork, a week after its earliest activation.
 		await base.mockWindow.setTime(fork0 + 70n * DAY)
-		const child = await e2e.activateBranch(base.genesisUniverse, YES)
+		const child = await e2e.startAndActivateBranch(base.genesisUniverse, YES)
 		// Activation is the child's first second of security pool time, so the fork question's deadline is the second before it.
 		const fixedEnd = (await e2e.activationTime(child)) - 1n
 		const [settlementClaim] = await e2e.collateralStateQuestion(child, base.questionId)
@@ -107,7 +107,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		const fork1 = await e2e.forkOn(reporter, child, sameQuestion ? base.questionId : await e2e.unrelatedQuestion('Fork a child whose fork question is already final'))
 		expect(fork1).toBeGreaterThan(fixedEnd)
 		await e2e.choose(owner, child, YES)
-		const grandchild = await e2e.activateBranch(child, YES)
+		const grandchild = await e2e.startAndActivateBranch(child, YES)
 		// Freezing the child sealed the fork question as a final claim owned by the child, in both ledgers.
 		const [, childFrozen] = await e2e.collateralStateQuestion(child, base.questionId)
 		const [, grandchildFrozen] = await e2e.collateralStateQuestion(grandchild, base.questionId)

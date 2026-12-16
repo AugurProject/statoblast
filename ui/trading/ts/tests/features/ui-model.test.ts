@@ -5,7 +5,7 @@ import { getAddress } from '@zoltar/core-shared/evm/ethereum'
 import { formatEthAmountPair, formatRoundedUnits } from '../../lib/format.js'
 import { parseNonNegativeDecimalInput, tryParseNonNegativeDecimalInput } from '@zoltar/ui-core-shared/forms/decimal.js'
 import { formatTrimmedUnits } from '@zoltar/ui-core-shared/lib/formatters.js'
-import { attoSharesToCollateralAttoEth, averagePriceBps, collateralAttoEthToAttoShares, formatCollateralEth, formatCompleteSetQuantity, formatLpQuantity, formatOutcomeQuantity } from '../../lib/shareValue.js'
+import { attoSharesToRawCollateral, averagePriceBps, rawCollateralToAttoShares, formatCollateralEth, formatCompleteSetQuantity, formatLpQuantity, formatOutcomeQuantity } from '../../lib/shareValue.js'
 import { forkMigrationBatchBlocker, forkMigrationBatchWarning, forkMigrationBranchBlocker, settlementBalanceLabel, settlementBalanceStatus, settlementInputBlocker, settlementUnavailableReason } from '../../features/LiveSettlementModel.js'
 import {
 	createQuestionLedgerDeploymentIndex,
@@ -153,20 +153,20 @@ describe('standalone trading UI model', () => {
 
 	test('separates fixed share quantities from settlement-collateral values', () => {
 		// Quantities use 18 decimal places; only ETH values use the current backing.
-		const genesis = { settlementCollateralAttoEth: 0n, shareTokenSupplyAttoShares: 0n }
-		expect(attoSharesToCollateralAttoEth(5n * 10n ** 15n, genesis)).toBe(5n * 10n ** 15n)
-		expect(collateralAttoEthToAttoShares(5n * 10n ** 15n, genesis)).toBe(5n * 10n ** 15n)
-		const rate = { settlementCollateralAttoEth: 9n * 10n ** 18n, shareTokenSupplyAttoShares: 10n * 10n ** 18n }
-		expect(attoSharesToCollateralAttoEth(10n ** 18n, rate)).toBe(9n * 10n ** 17n)
-		expect(collateralAttoEthToAttoShares(9n * 10n ** 17n, rate)).toBe(10n ** 18n)
-		expect(collateralAttoEthToAttoShares(1n, rate)).toBe(1n)
-		expect(collateralAttoEthToAttoShares(1n, { settlementCollateralAttoEth: 0n, shareTokenSupplyAttoShares: 1n })).toBeUndefined()
-		expect(() => attoSharesToCollateralAttoEth(-1n, rate)).toThrow('cannot be negative')
+		const genesis = { settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 0n }
+		expect(attoSharesToRawCollateral(5n * 10n ** 15n, genesis)).toBe(5n * 10n ** 15n)
+		expect(rawCollateralToAttoShares(5n * 10n ** 15n, genesis)).toBe(5n * 10n ** 15n)
+		const rate = { settlementRawCollateral: 9n * 10n ** 18n, shareTokenSupplyAttoShares: 10n * 10n ** 18n }
+		expect(attoSharesToRawCollateral(10n ** 18n, rate)).toBe(9n * 10n ** 17n)
+		expect(rawCollateralToAttoShares(9n * 10n ** 17n, rate)).toBe(10n ** 18n)
+		expect(rawCollateralToAttoShares(1n, rate)).toBe(1n)
+		expect(rawCollateralToAttoShares(1n, { settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 1n })).toBeUndefined()
+		expect(() => attoSharesToRawCollateral(-1n, rate)).toThrow('cannot be negative')
 		expect(formatOutcomeQuantity(10n ** 18n, 'YES')).toBe('1.00 Yes')
 		expect(formatCompleteSetQuantity(10n ** 18n)).toBe('1.00 complete set')
 		// Exactly 0.005 ETH of shares under a rate that no longer divides evenly still reads as 0.005, while limits round down.
-		const drifted = { settlementCollateralAttoEth: 9_999_999_999_999_999n, shareTokenSupplyAttoShares: 10n * 10n ** 18n }
-		const shares = collateralAttoEthToAttoShares(5n * 10n ** 15n, drifted)
+		const drifted = { settlementRawCollateral: 9_999_999_999_999_999n, shareTokenSupplyAttoShares: 10n * 10n ** 18n }
+		const shares = rawCollateralToAttoShares(5n * 10n ** 15n, drifted)
 		if (shares === undefined) throw new Error('Drifted rate must convert')
 		expect(formatOutcomeQuantity(shares, 'YES')).toBe('≈ 5.00 Yes')
 		expect(formatOutcomeQuantity(shares, 'YES', 4, 'down')).toBe('5 Yes')
@@ -448,13 +448,13 @@ describe('standalone trading UI model', () => {
 	})
 
 	test('explains every settlement input that keeps simulation disabled', () => {
-		const unit = { settlementCollateralAttoEth: 10n ** 18n, shareTokenSupplyAttoShares: 10n ** 18n }
+		const unit = { settlementRawCollateral: 10n ** 18n, shareTokenSupplyAttoShares: 10n ** 18n }
 		// A missing or zero amount uses the same neutral reasons as the trade and liquidity tickets.
 		expect(settlementInputBlocker('redeem-complete-set', undefined, 5n, undefined, [], 'YES', 1n, unit)).toBe('Enter an amount.')
 		expect(settlementInputBlocker('redeem-complete-set', undefined, 5n, 0n, [], 'YES', 1n, unit)).toBe('Enter an amount greater than 0.')
 		// The limit is stated in the field's unit, ETH, with the complete sets it corresponds to.
 		expect(settlementInputBlocker('redeem-complete-set', undefined, 5n * 10n ** 18n, 6n * 10n ** 18n, [], 'YES', 1n, unit)).toBe('Enter no more than 5 ETH (your 5 complete sets).')
-		expect(settlementInputBlocker('redeem-complete-set', undefined, 5n * 10n ** 18n, 1n, [], 'YES', 1n, { settlementCollateralAttoEth: 5n * 10n ** 17n, shareTokenSupplyAttoShares: 10n ** 18n })).toBe('Amount too small to redeem any collateral.')
+		expect(settlementInputBlocker('redeem-complete-set', undefined, 5n * 10n ** 18n, 1n, [], 'YES', 1n, { settlementRawCollateral: 5n * 10n ** 17n, shareTokenSupplyAttoShares: 10n ** 18n })).toBe('Amount too small to redeem any collateral.')
 		expect(settlementInputBlocker('migrate-shares', undefined, 0n, undefined, [], 'YES', 1n, unit)).toContain('at least one child universe')
 		expect(settlementInputBlocker('migrate-shares', undefined, 0n, undefined, [0n], 'YES', 0n, unit)).toBe('Your Yes balance is zero.')
 		expect(settlementInputBlocker('redeem-winning-shares', 'The question has not resolved yet.', 0n, undefined, [], 'NO', 0n, unit)).toBe('The question has not resolved yet.')
@@ -522,7 +522,7 @@ describe('standalone trading UI model', () => {
 	})
 
 	test('never presents unavailable settlement balances as zero', () => {
-		const unit = { settlementCollateralAttoEth: 10n ** 18n, shareTokenSupplyAttoShares: 10n ** 18n }
+		const unit = { settlementRawCollateral: 10n ** 18n, shareTokenSupplyAttoShares: 10n ** 18n }
 		expect(settlementBalanceLabel('disconnected', undefined, unit)).toBeUndefined()
 		expect(settlementBalanceLabel('loading', 0n, unit)).toBeUndefined()
 		expect(settlementBalanceLabel('error', 0n, unit)).toBeUndefined()

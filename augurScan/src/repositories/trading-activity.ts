@@ -60,7 +60,7 @@ const tradingLegs = (sql: SQL, filter: TradingLegFilter) => {
 						WHERE deposit.chain_id = log.chain_id AND deposit.block_hash = log.block_hash AND deposit.tx_hash = log.tx_hash
 							AND deposit.canonical AND deposit.event_name = 'Deposit' AND deposit.log_index < log.log_index
 							AND recipient.address = lower(funding.arguments->>'recipient')
-							AND (deposit.arguments->>'wad')::numeric = (funding.arguments->>'cashAttoEth')::numeric + (funding.arguments->>'purchaseFeeAttoEth')::numeric
+							AND (deposit.arguments->>'wad')::numeric = (funding.arguments->>'cashRawCollateral')::numeric + (funding.arguments->>'purchaseFeeRawCollateral')::numeric
 							AND NOT EXISTS (
 								SELECT 1 FROM logs prior WHERE prior.chain_id = log.chain_id AND prior.block_hash = log.block_hash AND prior.tx_hash = log.tx_hash
 									AND prior.canonical AND prior.event_name = 'CompleteSetsFunded' AND lower(prior.arguments->>'recipient') = recipient.address
@@ -73,13 +73,13 @@ const tradingLegs = (sql: SQL, filter: TradingLegFilter) => {
 						WHERE withdrawal.chain_id = log.chain_id AND withdrawal.block_hash = log.block_hash AND withdrawal.tx_hash = log.tx_hash
 							AND withdrawal.canonical AND withdrawal.event_name = 'Withdrawal' AND withdrawal.log_index > log.log_index AND withdrawal.log_index < payout.log_index
 							AND lower(withdrawal.arguments->>'src') = lower(log.arguments->>'redeemer')
-							AND withdrawal.arguments->>'wad' = log.arguments->>'settlementCollateralRedeemedAttoEth'
+							AND withdrawal.arguments->>'wad' = log.arguments->>'settlementRedeemedRawCollateral'
 					) AS native_collateral,
 				CASE WHEN (tx.to_address = funding.emitter_address AND action.function_name = 'createCompleteSet')
 					OR (router.address = lower(funding.arguments->>'recipient') AND action.function_name IN ('enterPosition', 'provideLiquidity')) THEN tx.from_address END AS payer,
 				lower(COALESCE(funding.arguments->>'recipient', log.arguments->>'creator', log.arguments->>'redeemer')) AS actor,
-				(CASE log.event_name WHEN 'CompleteSetCreated' THEN log.arguments->>'settlementCollateralProvidedAttoEth' ELSE log.arguments->>'settlementCollateralRedeemedAttoEth' END)::numeric
-					+ COALESCE((funding.arguments->>'purchaseFeeAttoEth')::numeric, 0) AS eth,
+				(CASE log.event_name WHEN 'CompleteSetCreated' THEN log.arguments->>'settlementProvidedRawCollateral' ELSE log.arguments->>'settlementRedeemedRawCollateral' END)::numeric
+					+ COALESCE((funding.arguments->>'purchaseFeeRawCollateral')::numeric, 0) AS eth,
 				(CASE log.event_name WHEN 'CompleteSetCreated' THEN log.arguments->>'completeSetsMintedAttoShares' WHEN 'CompleteSetRedeemed' THEN log.arguments->>'completeSetsBurnedAttoShares' ELSE log.arguments->>'winningSharesBurnedAttoShares' END)::numeric AS sets
 			FROM ledgers market
 			JOIN logs log ON log.chain_id = ${chainId} AND log.emitter_address = market.pool_address AND log.canonical AND log.block_number <= ${asOfBlock}
@@ -103,7 +103,7 @@ const tradingLegs = (sql: SQL, filter: TradingLegFilter) => {
 					AND funded.canonical AND funded.event_name = 'CompleteSetsFunded' AND funded.log_index > log.log_index
 					AND funded.arguments->>'questionId' = pool.question_id::text AND funded.arguments->>'universeId' = market.universe_id::text
 					AND funded.arguments->>'shares' = log.arguments->>'completeSetsMintedAttoShares'
-					AND funded.arguments->>'cashAttoEth' = log.arguments->>'settlementCollateralProvidedAttoEth'
+					AND funded.arguments->>'cashRawCollateral' = log.arguments->>'settlementProvidedRawCollateral'
 					AND NOT EXISTS (
 						SELECT 1 FROM logs other WHERE other.chain_id = log.chain_id AND other.block_hash = log.block_hash AND other.tx_hash = log.tx_hash
 							AND other.canonical AND other.emitter_address = log.emitter_address AND other.event_name = 'CompleteSetCreated'
@@ -413,7 +413,7 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 							AND leg.pair_address = incoming.market_address AND leg.tx_hash = incoming.tx_hash AND leg.block_hash = incoming.block_hash AND ${matchingPairOperation}
 					)))) AS unknown_transfer_basis,
 			lifecycle.read_result->'settlementClaim' AS settlement_claim,
-			lifecycle.read_result->>'questionSettlementAttoEth' AS sampled_redemption_atto_eth, lifecycle.read_result->>'shareTokenSupplyAttoShares' AS sampled_share_supply,
+			lifecycle.read_result->>'questionSettlementRawCollateral' AS sampled_redemption_atto_eth, lifecycle.read_result->>'shareTokenSupplyAttoShares' AS sampled_share_supply,
 			position.eth_in::text AS cost_basis_atto_eth, position.eth_out::text AS proceeds_atto_eth, position.action_count,
 			position.invalid::text AS invalid_atto_shares, position.yes::text AS yes_atto_shares, position.no::text AS no_atto_shares,
 			position.lp_balance::text AS lp_tokens, inventory.pair_count AS lp_pair_count, inventory.incomplete AS incomplete_lp,
@@ -481,9 +481,9 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 		) supply_state ON true
 		LEFT JOIN LATERAL (
 			SELECT collateral, block_number FROM (
-				SELECT (state.state->>'resultingSettlementCollateralAttoEth')::numeric AS collateral, state.block_number, state.log_index FROM pool_state_events state
+				SELECT (state.state->>'resultingSettlementRawCollateral')::numeric AS collateral, state.block_number, state.log_index FROM pool_state_events state
 				WHERE state.chain_id = ${chainId} AND state.pool_address = position.pool_address AND state.canonical AND state.block_number <= ${asOfBlock}
-					AND state.state ? 'resultingSettlementCollateralAttoEth'
+					AND state.state ? 'resultingSettlementRawCollateral'
 				UNION ALL
 				SELECT snapshot.settlement_collateral_atto_eth, snapshot.block_number, snapshot.log_index FROM pool_snapshots snapshot
 				WHERE snapshot.chain_id = ${chainId} AND snapshot.pool_address = position.pool_address AND snapshot.canonical AND snapshot.block_number <= ${asOfBlock}

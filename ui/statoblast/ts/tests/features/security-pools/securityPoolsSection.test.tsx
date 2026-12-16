@@ -275,15 +275,15 @@ test('authenticated refresh preserves position controls while disabling transact
 	expect(position.isConnected).toBe(true)
 })
 
-test('a pending retirement shows its locked request without an editable form', async () => {
+test('a pending reduction shows its locked request without an editable form', async () => {
 	const snapshot = capitalSnapshot()
-	const source = capitalClient({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, remainingCommitment: 0n })) })
+	const source = capitalClient({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, reductionTargetCommitment: 0n })) })
 	source.install()
 	const view = await renderSecurityPools()
 	await waitFor(() => expect(view.container.querySelector('.statoblast-queue-totals')).not.toBeNull())
 	const position = reduction(view.container)
 	expect([...position.querySelectorAll('input')].some(input => input.labels?.[0]?.textContent === copy.newCommitment)).toBe(false)
-	expect([...position.querySelectorAll('button')].map(button => button.textContent?.trim())).not.toContain(copy.retire)
+	expect([...position.querySelectorAll('button')].map(button => button.textContent?.trim())).not.toContain(copy.reduceCommitment)
 	expect(position.textContent).toContain(copy.queueCommitment)
 })
 
