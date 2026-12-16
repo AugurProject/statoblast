@@ -254,7 +254,9 @@ test.each([
 	// The REP covers 7.142857 WETH, and a queued reduction must be at least the minimum.
 	{ name: 'names the largest commitment that removes it all', minimum: unit, remaining: '6.5', advice: 'To remove it all at once, choose 6.1428 WETH or less. That needs enough free capacity.' },
 	{ name: 'keeps a whole minimum below the covered amount', minimum: (5n * unit) / 2n, remaining: '5', commitment: 12n * unit, advice: 'To remove it all at once, choose 4.6428 WETH or less. That needs enough free capacity.' },
-	{ name: 'points to zero when the minimum leaves no other choice', minimum: 4n * unit, remaining: '5', commitment: 12n * unit, advice: 'To remove it all at once, reduce to zero. That needs enough free capacity.' },
+	{ name: 'suggests nothing when the minimum leaves no smaller commitment', minimum: 4n * unit, remaining: '5', commitment: 12n * unit, advice: undefined },
+	// The exact suggestion, 3.571437, is allowed, but the displayed 3.5714 is below the minimum of 3.57142.
+	{ name: 'suggests nothing when the displayed amount is below the minimum', minimum: (357_142n * unit) / 100_000n, remaining: '5', commitment: 12n * unit, advice: undefined },
 ])('a retirement just below the covered amount warns that uncovered commitment can wait and $name', async ({ minimum, remaining, commitment, advice }) => {
 	const snapshot = underwaterSnapshot()
 	const { hook, requests } = await setup({
@@ -266,7 +268,8 @@ test.each([
 	await act(() => hook.state().retire(1n))
 	const review = requests[0]?.reviewDescription
 	expect(review).toContain('Your REP covers only 7.1428 WETH at the current price. Your new commitment is just below that, so some or all of the uncovered part may wait in queue.')
-	expect(review).toContain(advice)
+	if (advice === undefined) expect(review).not.toContain('To remove it all at once')
+	else expect(review).toContain(advice)
 	expect(review).not.toContain('The rest waits in queue.')
 })
 test('repeating a queued retirement just below the covered amount warns without suggesting a different commitment', async () => {

@@ -77,7 +77,7 @@ const globbingFixture = () => ({
 		fdir: ['fdir@6.5.0', '', { peerDependencies: { picomatch: '^3 || ^4' } }],
 		tinyglobby: locked('tinyglobby', '0.2.17', { picomatch: '^4.0.4', fdir: '^6.5.0' }),
 		vitest: locked('vitest', '4.1.12', { picomatch: '^4.0.3', vite: '^8.0.0', tinyglobby: '^0.2.15' }),
-		vite: locked('vite', '8.3.3', { picomatch: '^4.0.7', tinyglobby: '^0.2.17' }),
+		vite: locked('vite', '8.3.7', { picomatch: '^4.0.7', tinyglobby: '^0.2.17' }),
 		unplugin: locked('unplugin', '3.3.0', { picomatch: '^4.0.4' }),
 		micromatch: locked('micromatch', '4.0.8', { picomatch: '^2.3.1' }),
 		'findup-sync': locked('findup-sync', '5.0.0', { micromatch: '^4.0.4' }),
@@ -113,7 +113,7 @@ test('rejects changed tooling versions and extra copies of reviewed tooling', ()
 	changed.packages.vite = locked('vite', '8.3.4', { picomatch: '^4.0.7' })
 	expect(() => validatePicomatchAuditScope(changed)).toThrow('globbing dependency vite changed')
 	const additional = globbingFixture()
-	Object.assign(additional.packages, { 'runtime-client/vite': locked('vite', '8.3.3', { picomatch: '^4.0.7' }) })
+	Object.assign(additional.packages, { 'runtime-client/vite': locked('vite', '8.3.7', { picomatch: '^4.0.7' }) })
 	expect(() => validatePicomatchAuditScope(additional)).toThrow('additional globbing dependency')
 })
 

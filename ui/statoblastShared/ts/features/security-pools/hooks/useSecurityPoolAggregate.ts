@@ -56,10 +56,12 @@ function retirementQueueDescription(snapshot: SecurityPoolCapitalSnapshot, posit
 	// The queued rest must be a whole minimum, so a commitment this close below the covered amount removes less now.
 	if (remainingCommitment !== 0n && remainingCommitment < covered && covered - remainingCommitment < minimum) {
 		const warning = capitalCopy.reductionJustBelowCovered(display(covered))
+		// The suggestion is shown rounded down to four decimals, and that number must itself be an allowed commitment.
+		const displayStep = 10n ** BigInt(Math.max(collateral.decimals - 4, 0))
+		const safeCommitment = ((covered - minimum) / displayStep) * displayStep
 		// A queued request cannot change its commitment.
-		if (position.batch !== 0n) return warning
-		const safeCommitment = covered - minimum
-		return `${warning} ${capitalCopy.removeUncoveredAtOnce(safeCommitment < minimum ? undefined : display(safeCommitment))}`
+		if (position.batch !== 0n || safeCommitment < minimum) return warning
+		return `${warning} ${capitalCopy.removeUncoveredAtOnce(display(safeCommitment))}`
 	}
 	return capitalCopy.reductionWithImmediateRemoval(display(covered), remainingCommitment >= covered)
 }
