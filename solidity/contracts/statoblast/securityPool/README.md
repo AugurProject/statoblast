@@ -15,7 +15,7 @@ QuestionLedger.redeemCompleteSet
 ├─ Settlement.checkpointQuestionSettlement(Checkpoint)
 │  ├─ [Collateral ledger accrues → settlement records debt]
 │  ├─ Capital.checkpointFromSettlement → credit old weights → release demand
-│  └─ [Reserve if mature and funded] → sync demand
+│  └─ [Reserve if mature] → sync demand
 ├─ ShareToken.burnCompleteSets
 ├─ Settlement.redeemQuestionSettlement
 │  ├─ [Collateral ledger redeems → settlement snapshots → collateral transfer]
