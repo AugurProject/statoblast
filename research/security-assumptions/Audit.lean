@@ -151,3 +151,200 @@ end Statoblast.Forks.Examples
 #print axioms Statoblast.ReleaseInputs.receipt_of_check
 #print axioms Statoblast.ReleaseInputs.no_hook
 #print axioms Statoblast.ReleaseInputs.no_refund
+
+-- Invariant specifications and supporting results.
+
+#print axioms Statoblast.Invariants.Accounting.conserve
+#print axioms Statoblast.Invariants.Accounting.always_solvent
+#print axioms Statoblast.Invariants.Accounting.aggregate_capacity
+#print axioms Statoblast.Invariants.Accounting.demand_is_independent
+#print axioms Statoblast.Invariants.Accounting.custody_is_independent
+#check Statoblast.Invariants.Accounting.«I-PENDING-BURN»
+#print axioms Statoblast.Invariants.Accounting.flush_conserves
+
+#check Statoblast.Invariants.Auction.«I-BRANCH-CASH»
+#print axioms Statoblast.Invariants.Auction.allocation_unique
+#check Statoblast.Invariants.Auction.«I-BRANCH-ROUNDING»
+#print axioms Statoblast.Invariants.Auction.rounding_from_allocations
+#print axioms Statoblast.Invariants.Auction.unchosen_is_not_dust
+#check Statoblast.Invariants.Auction.«I-PARTIAL-RECOVERY»
+#check Statoblast.Invariants.Auction.«I-RECOVERY-RIGHTS»
+#print axioms Statoblast.Invariants.Auction.exact_spend
+#check Statoblast.Invariants.Auction.«I-BRANCH-CLOCK»
+#print axioms Statoblast.Invariants.Auction.running_inverse
+#check Statoblast.Invariants.Auction.«I-FIRST-FIXING»
+#print axioms Statoblast.Invariants.Auction.invalid_is_fixed
+#check Statoblast.Invariants.Auction.«I-RESOLUTION-FEE»
+#check Statoblast.Invariants.Auction.«I-FORK-SHORTFALL»
+#print axioms Statoblast.Invariants.Auction.fork_balance
+#check Statoblast.Invariants.Auction.«I-CLAIM-BEFORE-FORK»
+#check Statoblast.Invariants.Auction.«I-FUNDED-PREFIX»
+#print axioms Statoblast.Invariants.Auction.longest_prefix
+#print axioms Statoblast.Invariants.Auction.higher_floor
+#check Statoblast.Invariants.Auction.«I-NET-PROCEEDS»
+#print axioms Statoblast.Invariants.Auction.reconciles
+#check Statoblast.Invariants.Auction.«I-AUCTION-ROUNDING»
+#print axioms Statoblast.Invariants.Auction.opening_rounding
+#print axioms Statoblast.Invariants.Auction.dust_boundary
+#check Statoblast.Invariants.Auction.«I-CLOSING-QUOTE»
+#check Statoblast.Invariants.Auction.«I-WINNER-CURSOR»
+#check Statoblast.Invariants.Auction.«I-FEES-PER-LOT»
+#check Statoblast.Invariants.Auction.«I-BID-TREE»
+#check Statoblast.Invariants.Auction.«I-EARLY-REFUND»
+#print axioms Statoblast.Invariants.Auction.excluded_stays_excluded
+#check Statoblast.Invariants.Auction.«I-CLAIM-ORDER»
+#print axioms Statoblast.Invariants.Auction.fixed_award
+#check Statoblast.Invariants.Auction.«I-MEDIAN-OUTCOME»
+#check Statoblast.Invariants.Auction.«I-CURVE-CLOSE»
+#print axioms Statoblast.Invariants.Auction.close_unique
+#check Statoblast.Invariants.Auction.«I-PAYOUT-SPLIT»
+#print axioms Statoblast.Invariants.Auction.payout_split
+#check Statoblast.Invariants.Auction.«I-PRICE-BOUNDS»
+#check Statoblast.Invariants.Auction.«I-PRICE-UPDATES»
+#print axioms Statoblast.Invariants.Auction.equal_stamp
+#check Statoblast.Invariants.Auction.«I-REPORT-RECOVERY»
+#check Statoblast.Invariants.Auction.«I-GROWTH-FLOOR»
+#check Statoblast.Invariants.Auction.«I-SPONSOR-ORDER»
+#check Statoblast.Invariants.Auction.«I-REPORT-FUNDING»
+#print axioms Statoblast.Invariants.Auction.funding_minimal
+#check Statoblast.Invariants.Auction.«I-ESCROW-DELIVERY»
+#print axioms Statoblast.Invariants.Auction.withdrawal_debit
+#print axioms Statoblast.Invariants.Auction.withdrawal_isolated
+#print axioms Statoblast.Invariants.Auction.outsider_cannot_release
+
+#check Statoblast.Invariants.Capital.«I-SOLVENCY»
+#print axioms Statoblast.Invariants.Capital.empty_solvent
+#print axioms Statoblast.Invariants.Capital.freeze_preserves
+#print axioms Statoblast.Invariants.Capital.activate_preserves
+#print axioms Statoblast.Invariants.Capital.duplicate_source
+#check Statoblast.Invariants.Capital.«I-CAPACITY»
+#print axioms Statoblast.Invariants.Capital.two_purchases
+#print axioms Statoblast.Invariants.Capital.stale_capacity
+#check Statoblast.Invariants.Capital.«I-DEMAND-SYNC»
+#print axioms Statoblast.Invariants.Capital.sync_after_release
+#check Statoblast.Invariants.Capital.«I-CLAIM-UNIQUENESS»
+#print axioms Statoblast.Invariants.Capital.consume_iff
+#print axioms Statoblast.Invariants.Capital.replay_fails
+#check Statoblast.Invariants.Capital.«I-BRANCH-ISOLATION»
+#print axioms Statoblast.Invariants.Capital.local_update
+#print axioms Statoblast.Invariants.Capital.isolation_composes
+#check Statoblast.Invariants.Capital.«I-POOL-AUTHORITY»
+#check Statoblast.Invariants.Capital.«I-POOL-CUSTODY»
+#check Statoblast.Invariants.Capital.«I-CAPITAL-HEALTH»
+#check Statoblast.Invariants.Capital.«I-CAPITAL-EXIT»
+#check Statoblast.Invariants.Capital.«I-SHARE-BACKING»
+#check Statoblast.Invariants.Capital.«I-REPORTER-CLAIMS»
+#check Statoblast.Invariants.Capital.«I-FORK-CHOICE»
+#check Statoblast.Invariants.Capital.«I-BRANCH-AUCTION»
+#check Statoblast.Invariants.Capital.«I-BID-REFUNDS»
+#check Statoblast.Invariants.Capital.«I-PRICE-ACCEPTANCE»
+#check Statoblast.Invariants.Capital.«I-BOUNDED-WORK»
+#check Statoblast.Invariants.Capital.«I-MODULE-AUTHORITY»
+#check Statoblast.Invariants.Capital.«I-HEALTHY-PRICE»
+#check Statoblast.Invariants.Capital.«I-REP-PER-LOT»
+#check Statoblast.Invariants.Capital.«I-KEPT-COMMITMENT»
+#check Statoblast.Invariants.Capital.«I-DISTRESS-AGE»
+#check Statoblast.Invariants.Capital.«I-RETIREMENT-MERGE»
+#print axioms Statoblast.Invariants.Capital.reduction_fixed
+#check Statoblast.Invariants.Capital.«I-SELF-RESCUE»
+#check Statoblast.Invariants.Capital.«I-FEE-UNIT-LIMIT»
+#check Statoblast.Invariants.Capital.«I-MIN-CASH»
+#check Statoblast.Invariants.Capital.«I-INCUMBENT-VALUE»
+#print axioms Statoblast.Invariants.Capital.incumbent_floor
+#check Statoblast.Invariants.Capital.«I-UNIT-REDEMPTION»
+#check Statoblast.Invariants.Capital.«I-BACKING-FLOOR»
+#check Statoblast.Invariants.Capital.«I-SHARE-ROUNDING»
+#check Statoblast.Invariants.Capital.«I-SET-ROUND-TRIP»
+#check Statoblast.Invariants.Capital.«I-VESTING-SPLIT»
+#check Statoblast.Invariants.Capital.«I-RUNOFF-TARGET»
+#check Statoblast.Invariants.Capital.«I-PURCHASE-FEE»
+#check Statoblast.Invariants.Capital.«I-DEFERRED-FEES»
+#print axioms Statoblast.Invariants.Capital.fee_payment_preserves
+#print axioms Statoblast.Invariants.Capital.no_capacity
+#print axioms Statoblast.Invariants.Capital.frozen_not_active
+#print axioms Statoblast.Invariants.Capital.sibling_debit
+#print axioms Statoblast.Invariants.Capital.healthy_price
+#print axioms Statoblast.Invariants.Capital.grid_preserves_price
+#print axioms Statoblast.Invariants.Capital.minimum_cash
+#print axioms Statoblast.Invariants.Capital.minted_floor
+
+#check Statoblast.Invariants.Records.«I-QUESTION-REGISTRY»
+#check Statoblast.Invariants.Records.«I-SCALAR-LABELS»
+#check Statoblast.Invariants.Records.«I-HISTORY-LOOKUP»
+#check Statoblast.Invariants.Records.«I-HISTORY-NODES»
+#check Statoblast.Invariants.Records.«I-MATURITY-ORDER»
+#print axioms Statoblast.Invariants.Records.exchange
+#print axioms Statoblast.Invariants.Records.undo
+#check Statoblast.Invariants.Records.«I-DEPLOYMENT-MASK»
+#check Statoblast.Invariants.Records.«I-EVENT-REPLAY»
+#print axioms Statoblast.Invariants.Records.replay_suffix
+#check Statoblast.Invariants.Records.«I-NONCE-SCOPE»
+#print axioms Statoblast.Invariants.Records.single_use
+#check Statoblast.Invariants.Records.«I-AUTH-WINDOW»
+#check Statoblast.Invariants.Records.«I-ATOMICITY»
+
+#check Statoblast.Invariants.Trading.«I-PAIR-CUSTODY»
+#check Statoblast.Invariants.Trading.«I-LP-TRANSFER»
+#check Statoblast.Invariants.Trading.«I-LP-DEPOSIT»
+#check Statoblast.Invariants.Trading.«I-LP-EXIT»
+#check Statoblast.Invariants.Trading.«I-ROUTER-CUSTODY»
+#check Statoblast.Invariants.Trading.«I-ROUTER-BUDGET»
+#check Statoblast.Invariants.Trading.«I-REDEEM-PAYOUT»
+#print axioms Statoblast.Invariants.Trading.budget_conservation
+#print axioms Statoblast.Invariants.Trading.residue_is_not_payment
+#check Statoblast.Invariants.Trading.«I-SWAP-PRODUCT»
+#check Statoblast.Invariants.Trading.«I-SWAP-LIMITS»
+#check Statoblast.Invariants.Trading.«I-TRADING-WINDOW»
+#check Statoblast.Invariants.Trading.«I-EXIT-WINDOW»
+#print axioms Statoblast.Invariants.Trading.closure_independent
+#print axioms Statoblast.Invariants.Trading.activity_would_block_exit
+#check Statoblast.Invariants.Trading.«I-MIN-INPUT»
+#print axioms Statoblast.Invariants.Trading.least_input
+#print axioms Statoblast.Invariants.Trading.product_of_quote
+#print axioms Statoblast.Invariants.Trading.swap_preserves_product
+#print axioms Statoblast.Invariants.Trading.overshoot
+#check Statoblast.Invariants.Trading.«I-TRADE-SPLIT»
+#check Statoblast.Invariants.Trading.«I-REVERSE-TRADE»
+#print axioms Statoblast.Invariants.Trading.reverse_bound
+#print axioms Statoblast.Invariants.Trading.reverse_trade
+#print axioms Statoblast.Invariants.Trading.trade_split
+#check Statoblast.Invariants.Trading.«I-PRICE-SYMMETRY»
+#print axioms Statoblast.Invariants.Trading.price_scaling
+#print axioms Statoblast.Invariants.Trading.price_symmetry
+#check Statoblast.Invariants.Trading.«I-INITIAL-PRICE»
+#check Statoblast.Invariants.Trading.«I-LP-BACKING»
+#print axioms Statoblast.Invariants.Trading.backing_of_sides
+#print axioms Statoblast.Invariants.Trading.deposit_preserves_backing
+#print axioms Statoblast.Invariants.Trading.exit_preserves_backing
+#check Statoblast.Invariants.Trading.«I-LOCKED-LIQUIDITY»
+#check Statoblast.Invariants.Trading.«I-ENTRY-SHARES»
+#check Statoblast.Invariants.Trading.«I-EXIT-SHARES»
+#check Statoblast.Invariants.Trading.«I-INITIAL-SUPPLY»
+#print axioms Statoblast.Invariants.Trading.initial_lock
+#print axioms Statoblast.Invariants.Trading.initial_price
+
+#check Statoblast.Invariants.Zoltar.«I-ONE-FORK»
+#check Statoblast.Invariants.Zoltar.«I-FORK-QUESTION»
+#check Statoblast.Invariants.Zoltar.«I-FORK-BURN»
+#check Statoblast.Invariants.Zoltar.«I-SUPPLY-SNAPSHOT»
+#print axioms Statoblast.Invariants.Zoltar.haircut_bound
+#print axioms Statoblast.Invariants.Zoltar.snapshot_iff
+#check Statoblast.Invariants.Zoltar.«I-GENESIS-SUPPLY»
+#print axioms Statoblast.Invariants.Zoltar.capture
+#print axioms Statoblast.Invariants.Zoltar.live_from_ledger
+#check Statoblast.Invariants.Zoltar.«I-CHILD-ID»
+#print axioms Statoblast.Invariants.Zoltar.truncation_can_alias
+#check Statoblast.Invariants.Zoltar.«I-CHILD-OUTCOME»
+#check Statoblast.Invariants.Zoltar.«I-CHILD-READY»
+#print axioms Statoblast.Invariants.Zoltar.child_service
+#check Statoblast.Invariants.Zoltar.«I-MIGRATION-CAP»
+#check Statoblast.Invariants.Zoltar.«I-CHILD-REP»
+#print axioms Statoblast.Invariants.Zoltar.sibling_credit
+#check Statoblast.Invariants.Zoltar.«I-CHILD-SUPPLY»
+#check Statoblast.Invariants.Zoltar.«I-MINT-CAPACITY»
+#print axioms Statoblast.Invariants.Zoltar.capacity
+#print axioms Statoblast.Invariants.Zoltar.headroom_alone_insufficient
+#print axioms Statoblast.Invariants.Zoltar.preserved
+#print axioms Statoblast.Invariants.Zoltar.initialized
+#check Statoblast.Invariants.Zoltar.«I-THRESHOLD-STEPS»
+#print axioms Statoblast.Invariants.Zoltar.steps

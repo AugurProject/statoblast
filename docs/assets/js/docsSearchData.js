@@ -412,19 +412,25 @@ window.statoblastDocsSearch = [
     "fragment": "",
     "heading": "",
     "path": "reference/invariants.html",
-    "text": "Each entry identifies a property, where it must hold, and the strongest evidence for its enforcement. See the Statoblast security model for the conditions each claim requires. Four connected layers run from local authority guards through cross-contract conservation and lifecycle liveness to economic security. A failure in an earlier layer invalidates the safety claims built above it. Invariant Dependency Correct callers are necessary but insufficient. Their actions must conserve assets, every mandatory state transition must remain reachable, and the named participation and inclusion assumptions must hold where the protocol deliberately relies on economic incentives. Matches All invariants listed below Filter invariants Type Any type Enforcement status Any status Subsystem Any subsystem Expand visible Collapse all Reset filters No invariants match the selected filters."
+    "text": "Filter by operation, property type or evidence. Each entry gives the scope, a failure example and a Lean definition. The security model identifies the external assumptions. Four connected layers run from local authority guards through cross-contract conservation and lifecycle liveness to economic security. A failure in an earlier layer invalidates the safety claims built above it. Invariant Dependency Correct callers are necessary but insufficient. Their actions must conserve assets, every mandatory state transition must remain reachable, and the named participation and inclusion assumptions must hold where the protocol deliberately relies on economic incentives. Matches All invariants listed below Filter invariants Type Any type Enforcement status Any status Subsystem Any subsystem Expand visible Collapse all Reset filters No invariants match the selected filters."
   },
   {
     "fragment": "standing",
     "heading": "Classification and scope",
     "path": "reference/invariants.html",
-    "text": "Each entry separates the kind of property from its current enforcement status. A status describes the strongest claim supported by the local implementation and tests; it is not a formal proof. Type Meaning Safety A forbidden caller, state, transition, or replay cannot succeed. Conservation Assets, liabilities, supplies, and claims reconcile without duplication or loss. Liveness A required permissionless action remains executable under the stated conditions. Enforcement status Meaning Contract guard A direct authorization, bound, or state check enforces the property locally. Tested property The cited regression suite checks this condition on concrete inputs or state transitions. Reviewed preservation Several contracts cooperate to preserve the property in reviewed flows and tests. External assumption Solidity cannot guarantee the property without honest participation, liquidity, transaction inclusion, or external token behavior. Automated tooling guard Release, deployment, or CI tooling rejects a mismatched artifact, address, or runtime-code identity before it is accepted. The glossary defines protocol terms. The ledger question determines winning shares. The fork question determines child universes and may differ from the ledger question. A continuation game reads carried deposits from their origin game. A fixed payout overrides the copied leader after the deadline. Tracked balances exclude unsolicited assets unless explicitly credited. A consumed claim can no longer be used."
+    "text": "State and transition properties specify the protocol. Derived results and implementation details explain how particular guarantees follow. A Lean definition states a claim. A linked model result proves only the statement at that link. The Lean audit checks signatures and theorem dependencies. It does not verify deployed bytecode. Type Meaning State A condition holds at every specified checkpoint, including the initial state when applicable. Transition A call preserves a relationship between its input, pre-state, output and post-state. Derived The relationship follows from other properties or a calculation under the stated conditions. Implementation A specific representation, data structure or offchain calculation has this behavior. Liveness A result is available by a deadline under explicit execution, funding and timing conditions. Enforcement status Meaning Contract guard A direct authorization, bound, or state check enforces the property locally. Tested property The cited regression suite checks this condition on concrete inputs or state transitions. Reviewed preservation The cited flows illustrate part of the claim. Full coverage still requires checking every relevant path. The glossary defines protocol terms. The ledger question determines winning shares. The fork question determines child universes and may differ from the ledger question. A continuation game reads carried deposits from their origin game. A fixed payout overrides the copied leader after the deadline. Amounts use token base units unless stated otherwise. Actual custody includes donations. Accounted obligations exclude donations until credited. Failure examples describe hypothetical violations."
+  },
+  {
+    "fragment": "property-families",
+    "heading": "Related properties",
+    "path": "reference/invariants.html",
+    "text": "REP conservation. The child cap is fixed at admission. Balance conservation then determines unused mint capacity. I-SUPPLY-SNAPSHOT · I-CHILD-SUPPLY · I-MINT-CAPACITY Fork accounting. The supply basis determines the admission cost and the smallest reduction that changes it. I-GENESIS-SUPPLY · I-FORK-BURN · I-THRESHOLD-STEPS Bid accounting. The exclusion test determines when a full refund is safe before closing. I-BID-REFUNDS · I-EARLY-REFUND Fork cash. Branch allocations bound rounding loss only when all commitment has been assigned. I-BRANCH-CASH · I-BRANCH-ROUNDING Auction fees. A fixed award gives the same payout in either claim order. I-FEES-PER-LOT · I-CLAIM-ORDER Protection from dilution. Compare the value of existing units and shares before and after each mint or redemption. I-INCUMBENT-VALUE · I-BACKING-FLOOR · I-SHARE-ROUNDING"
   },
   {
     "fragment": "invariant-index",
     "heading": "Invariant index",
     "path": "reference/invariants.html",
-    "text": "For pair and router properties, see Trading invariants . Identifier Property Type Enforcement status I-ONE-FORK One fork per universe Safety Contract guard I-FORK-QUESTION Valid fork questions Safety Contract guard I-FORK-BURN Fork threshold burn and credit Conservation Contract guard I-CHILD-ID Deterministic child universe IDs Safety Contract guard I-CHILD-OUTCOME Well-formed child outcomes Safety Contract guard I-MIGRATION-CAP Per-child migration mint limit Safety Contract guard I-CHILD-REP Branch-specific child REP Conservation Reviewed preservation I-SUPPLY-SNAPSHOT Child theoretical supply snapshot Conservation Reviewed preservation I-CHILD-SUPPLY Child REP supply coherence Conservation Reviewed preservation I-QUESTION-REGISTRY Question registry and classifier coherence Safety Reviewed preservation I-POOL-AUTHORITY Security pool identity and question admission Safety Contract guard I-POOL-CUSTODY Separate capital, settlement and reporter custody Conservation Reviewed preservation I-CAPITAL-HEALTH Owner commitments and loss isolation Safety Reviewed preservation I-CAPITAL-EXIT Retirement and withdrawal accounting Conservation Reviewed preservation I-SHARE-BACKING Question shares and backing floor Conservation Reviewed preservation I-REPORTER-CLAIMS Reporter liabilities and carried claims Conservation Reviewed preservation I-FORK-CHOICE Shared fork choices and lazy questions Safety Reviewed preservation I-BRANCH-AUCTION Uniform branch auction and automatic owners Conservation Reviewed preservation I-BID-REFUNDS Bid and refund ownership Conservation Reviewed preservation I-PRICE-ACCEPTANCE Shared price acceptance and exposure Safety Reviewed preservation I-BOUNDED-WORK Bounded work and explicit recovery Liveness Reviewed preservation I-CALL-ORDER Authority before external effects Safety Reviewed preservation I-HEALTHY-PRICE Healthy price boundary Safety Tested property I-REP-PER-LOT REP grid per lot Conservation Tested property I-KEPT-COMMITMENT Retained commitment Safety Tested property I-DISTRESS-AGE Distress age after a bid claim Safety Tested property I-RETIREMENT-MERGE Retirement request across an auction merge Safety Tested property I-SELF-RESCUE In-place liquidation rescue Safety Tested property I-FEE-UNIT-LIMIT Maximum removable fee units Conservation Tested property I-MIN-CASH Minimum required cash Conservation Tested property I-INCUMBENT-VALUE Incumbent value on issuance Conservation Tested property I-UNIT-REDEMPTION Immediate unit redemption Conservation Tested property I-BACKING-FLOOR Remaining backing after redemption Conservation Tested property I-SHARE-ROUNDING Question attoshare value on issuance and redemption Conservation Tested property I-SET-ROUND-TRIP No profit from complete-set round trips Conservation Tested property I-VESTING-SPLIT Checkpoint frequency Conservation Tested property I-RUNOFF-TARGET Funding target through runoff Conservation Tested property I-PURCHASE-FEE Purchase fee Conservation Tested property I-DEFERRED-FEES Deferred fee cash Conservation Tested property I-BRANCH-CASH Cash follows chosen commitment Conservation Tested property I-BRANCH-ROUNDING Rounding across fully chosen branches Conservation Tested property I-PARTIAL-RECOVERY Partial recovery across questions Conservation Tested property I-RECOVERY-RIGHTS Transferable recovery rights Conservation Tested property I-BRANCH-CLOCK Branch clock conversion Safety Tested property I-FIRST-FIXING First inherited fixing Safety Tested property I-RESOLUTION-FEE One resolution fee Conservation Tested property I-FORK-SHORTFALL Fork admission shortfall Safety Tested property I-CLAIM-BEFORE-FORK Unclaimed auction bids block fork choice Safety Contract guard I-FUNDED-PREFIX Longest fundable prefix Safety Tested property I-NET-PROCEEDS Gross and net proceeds Conservation Tested property I-CLOSING-QUOTE Closing observation Safety Tested property I-WINNER-CURSOR Winner cursor Conservation Tested property I-FEES-PER-LOT Equal fee shares of claimed lots Conservation Tested property I-BID-TREE Auction tree height and claimed lots Safety Tested property I-EARLY-REFUND Exact early refund eligibility Safety Tested property I-CLAIM-ORDER Order of bid claims Conservation Tested property I-MEDIAN-OUTCOME Median and provisional outcome Safety Tested property I-CURVE-CLOSE Last open curve second Safety Tested property I-PAYOUT-SPLIT Partitioned ordinary payouts Conservation Tested property I-PRICE-BOUNDS Outward price bounds Safety Tested property I-PRICE-UPDATES Canonical observation updates Safety Tested property I-REPORT-RECOVERY Deferred report recovery Safety Tested property I-GROWTH-FLOOR Growth-proof withdrawal floor Safety Tested property I-SPONSOR-ORDER Sponsor operation order Safety Tested property I-REPORT-FUNDING Two-asset report funding Safety Tested property I-ESCROW-DELIVERY Escrow delivery rights Conservation Tested property I-MINT-CAPACITY Unused child mint capacity Conservation Tested property I-THRESHOLD-STEPS Threshold steps Safety Tested property I-HISTORY-LOOKUP Adjacent historical checkpoints Safety Tested property I-MATURITY-ORDER Order of maturity updates Safety Tested property I-DEPLOYMENT-MASK Deployment mask Safety Tested property I-SCALAR-LABELS Scalar label uniqueness Safety Tested property I-HISTORY-NODES Frozen history allocation Safety Tested property I-EVENT-REPLAY Canonical event replay Safety Tested property I-NONCE-SCOPE Authorization namespaces Safety Tested property"
+    "text": "For pair and router properties, see Trading invariants . Identifier Property Type Enforcement status I-ONE-FORK One fork per universe State Contract guard I-FORK-QUESTION Valid fork questions Transition Contract guard I-FORK-BURN Fork threshold burn and credit Transition Contract guard I-GENESIS-SUPPLY Live and frozen genesis supply State Tested property I-CHILD-ID Deterministic child universe IDs Implementation Contract guard I-CHILD-OUTCOME Well-formed child outcomes Transition Contract guard I-CHILD-READY Timely child deployment or reuse Liveness Reviewed preservation I-MIGRATION-CAP Per-child migration mint limit State Contract guard I-CHILD-REP Branch-specific child REP Transition Reviewed preservation I-SUPPLY-SNAPSHOT Child theoretical supply snapshot State Reviewed preservation I-CHILD-SUPPLY Outstanding and cumulative child REP State Reviewed preservation I-QUESTION-REGISTRY Question identity and answer labels Transition Reviewed preservation I-POOL-AUTHORITY Security pool identity and question admission Transition Contract guard I-POOL-CUSTODY Destinations of deposits and purchase funds Transition Reviewed preservation I-SOLVENCY Settlement assets and liabilities State Reviewed preservation I-CAPACITY Shared purchase capacity Transition Contract guard I-DEMAND-SYNC Demand after synchronization State Reviewed preservation I-CLAIM-UNIQUENESS Single use of each entitlement State Reviewed preservation I-CAPITAL-HEALTH Free REP after a winning claim Transition Reviewed preservation I-CAPITAL-EXIT Principal withdrawal limits Transition Reviewed preservation I-SHARE-BACKING Question shares and backing floor Transition Reviewed preservation I-REPORTER-CLAIMS Reporter liabilities and carried claims Transition Reviewed preservation I-FORK-CHOICE Optional branch choice and fixed cutoff Transition Reviewed preservation I-BRANCH-ISOLATION Independent sibling balances Transition Reviewed preservation I-BRANCH-AUCTION Allocation of auction inventory Transition Reviewed preservation I-BID-REFUNDS Bid and refund ownership Transition Reviewed preservation I-PRICE-ACCEPTANCE Shared price acceptance and exposure Transition Reviewed preservation I-BOUNDED-WORK Tree traversal limits Implementation Reviewed preservation I-MODULE-AUTHORITY Authority over capital ledger updates Transition Contract guard I-ATOMICITY Rollback of a reverted transaction Transition Tested property I-HEALTHY-PRICE Healthy price boundary Derived Tested property I-REP-PER-LOT REP grid per lot Derived Tested property I-KEPT-COMMITMENT Retained commitment Transition Tested property I-DISTRESS-AGE Distress age after a bid claim Transition Tested property I-RETIREMENT-MERGE Retirement request across an auction merge Transition Tested property I-SELF-RESCUE In-place liquidation rescue Transition Tested property I-FEE-UNIT-LIMIT Maximum removable fee units Derived Tested property I-MIN-CASH Minimum required cash Derived Tested property I-INCUMBENT-VALUE Incumbent value on issuance Derived Tested property I-UNIT-REDEMPTION Immediate unit redemption Derived Tested property I-BACKING-FLOOR Remaining backing after redemption Derived Tested property I-SHARE-ROUNDING Question attoshare value on issuance and redemption Derived Tested property I-SET-ROUND-TRIP No profit from complete-set round trips Derived Tested property I-VESTING-SPLIT Checkpoint frequency Derived Tested property I-RUNOFF-TARGET Funding target through runoff Transition Tested property I-PURCHASE-FEE Purchase fee Derived Tested property I-DEFERRED-FEES Collection of unpaid fees Transition Tested property I-PENDING-BURN Unassigned collateral awaiting transfer Transition Tested property I-BRANCH-CASH Cash follows chosen commitment State Tested property I-BRANCH-ROUNDING Rounding across fully chosen branches Derived Tested property I-PARTIAL-RECOVERY Partial recovery across questions Derived Tested property I-RECOVERY-RIGHTS Transferable recovery rights Transition Tested property I-BRANCH-CLOCK Branch clock conversion Derived Tested property I-FIRST-FIXING First inherited fixing Transition Tested property I-RESOLUTION-FEE One resolution fee Transition Tested property I-FORK-SHORTFALL Fork admission shortfall Transition Tested property I-CLAIM-BEFORE-FORK Unclaimed auction bids block fork choice Transition Contract guard I-FUNDED-PREFIX Longest fundable prefix State Tested property I-NET-PROCEEDS Gross and net proceeds Transition Tested property I-AUCTION-ROUNDING Opening lot size and rounding State Tested property I-CLOSING-QUOTE Closing observation State Tested property I-WINNER-CURSOR Winner cursor Implementation Tested property I-FEES-PER-LOT Equal fee shares of claimed lots Transition Tested property I-BID-TREE Auction tree height and claimed lots Implementation Tested property I-EARLY-REFUND Exact early refund eligibility Derived Tested property I-CLAIM-ORDER Order of bid claims Derived Tested property I-MEDIAN-OUTCOME Median and provisional outcome Derived Tested property I-CURVE-CLOSE Last open curve second Derived Tested property I-PAYOUT-SPLIT Partitioned ordinary payouts Derived Tested property I-PRICE-BOUNDS Outward price bounds Derived Tested property I-PRICE-UPDATES Canonical observation updates Transition Tested property I-REPORT-RECOVERY Deferred report recovery Transition Tested property I-GROWTH-FLOOR Growth-proof withdrawal floor State Tested property I-SPONSOR-ORDER Sponsor operation order Transition Tested property I-REPORT-FUNDING Two-asset report funding Derived Tested property I-ESCROW-DELIVERY Withdrawal of sponsor credits Transition Tested property I-MINT-CAPACITY Unused child mint capacity Derived Tested property I-THRESHOLD-STEPS Threshold steps Derived Tested property I-HISTORY-LOOKUP Adjacent historical checkpoints Implementation Tested property I-MATURITY-ORDER Order of maturity updates Implementation Tested property I-DEPLOYMENT-MASK Deployment mask Implementation Tested property I-SCALAR-LABELS Scalar label uniqueness Implementation Tested property I-HISTORY-NODES Frozen history allocation Implementation Tested property I-EVENT-REPLAY Canonical event replay Implementation Reviewed preservation I-NONCE-SCOPE Single-use authorizations Transition Tested property I-AUTH-WINDOW Permit and transfer deadlines Transition Tested property"
   },
   {
     "fragment": "zoltar-invariants",
@@ -442,55 +448,67 @@ window.statoblastDocsSearch = [
     "fragment": "i-one-fork",
     "heading": "I-ONE-FORK One fork per universe",
     "path": "reference/invariants.html",
-    "text": "An initialized universe records at most one fork time and one fork question. Type Safety Enforcement status Contract guard Primary evidence Zoltar.forkUniverse"
+    "text": "The history contains at most one successful fork. Its timestamp and question stay fixed. Scope — Zoltar.forkUniverse, per initialized universe. Fork timestamps are positive. Failure example — A second admission replaces the question that determined existing children. Type State Enforcement status Contract guard Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-fork-question",
     "heading": "I-FORK-QUESTION Valid fork questions",
     "path": "reference/invariants.html",
-    "text": "forkUniverse requires an existing, unforked universe with a nonzero REP token address. Any question recorded in ZoltarQuestionData whose end time has been reached ( block.timestamp >= endTime ) is eligible. Zoltar requires no minimum question age, registration of the question in that universe, or relevance to a security pool. A question ledger may separately require the fork question to equal its ledger question. Example: At exactly a known question's end time, a caller may fork a universe even when that question came from another universe or was created with an already-past end time; an unknown or still-open question is rejected. Requiring a universe-relevant or sufficiently aged question is not a Zoltar invariant. Type Safety Enforcement status Contract guard Primary evidence forkUniverse , question model , question-end fork boundary test"
+    "text": "The eligibility check passes exactly when the universe has a REP token, has never forked, and the question exists and has reached its end time. The question need not belong to a pool or that universe. Scope — Zoltar._requireForkable, before checking the threshold, spending limit and REP transfer. Failure example — A question ending at second 100 can trigger a fork at second 99. Type Transition Enforcement status Contract guard Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-fork-burn",
     "heading": "I-FORK-BURN Fork threshold burn and credit",
     "path": "reference/invariants.html",
-    "text": "The fork threshold is ⌈parent theoretical supply / forkThresholdDivisor⌉ for nonzero supply, and zero only when supply is zero. Starting a fork burns that amount of the initiator's parent REP, reduces the parent theoretical supply by the same amount, and credits the threshold minus ⌊threshold / forkBurnDivisor⌋ for migration. The configured forkBurnDivisor is at least 5 , so the uncredited fork haircut cannot exceed 20%. Example: With a 1,000 REP theoretical supply, threshold divisor 20, and burn divisor 5, the initiator commits 50 parent REP, pays a 10 REP fork haircut, and receives 40 REP of migration credit. Type Conservation Enforcement status Contract guard Primary evidence getForkThresholdAttoRep and forkUniverse , fork-threshold rounding test"
+    "text": "The initiator gives up T = ⌈S/D⌉ > 0 parent REP units. Parent supply falls to S − T and migration credit starts at T − ⌊T/B⌋. The haircut is at most one fifth of T. Scope — Zoltar.forkUniverse, successful admission with supply S, threshold divisor D > 1 and burn divisor B ≥ 5. Failure example — With S = 1,000, D = 20 and B = 5, credit of 50 instead of 40 would restore the haircut. Type Transition Enforcement status Contract guard Primary evidence Lean definition · Model result · Test suite"
+  },
+  {
+    "fragment": "i-genesis-supply",
+    "heading": "I-GENESIS-SUPPLY Live and frozen genesis supply",
+    "path": "reference/invariants.html",
+    "text": "Reported supply plus cumulative Zoltar burns equals the current external theoretical supply before the fork. At the fork Zoltar saves that gross supply. Later reads use the saved value even if external supply changes. Scope — Zoltar.getUniverseTheoreticalSupplyAttoRep, successful reads of universe 0. A-BINDINGS identifies REPv2. A-RETIREMENT applies only to economic retirement. Failure example — An external increase of 10 after the fork adds 10 to the frozen baseline. Type State Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-child-id",
     "heading": "I-CHILD-ID Deterministic child universe IDs",
     "path": "reference/invariants.html",
-    "text": "A child universe identity is exactly the truncated hash of its parent universe and fork outcome; one parent-outcome pair maps to one child. Type Safety Enforcement status Contract guard Primary evidence getChildUniverseId , deterministic child-ID test"
+    "text": "The child ID is the low 248 bits of Keccak-256 of the ABI encoding of the parent ID and outcome. Repeating those inputs gives the same ID. Distinct relevant inputs require A-NAMES to avoid collisions. Scope — UniverseIds.child, for a uint248 parent ID and uint256 outcome. Failure example — Two calculations for the same parent and outcome disagree because one uses packed encoding. Type Implementation Enforcement status Contract guard Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-child-outcome",
     "heading": "I-CHILD-OUTCOME Well-formed child outcomes",
     "path": "reference/invariants.html",
-    "text": "Only well-formed outcomes of the recorded fork question can deploy child universes or receive migrated REP. Type Safety Enforcement status Contract guard Primary evidence ensureChild and splitMigrationRep , malformed-outcome rejection tests"
+    "text": "A child receiving REP or being created belongs to a forked parent and has a well-formed answer to that parent’s recorded question. Invalid is an allowed answer. Malformed is excluded. Scope — Zoltar.ensureChild and splitMigrationRep, including reuse of a deployed child under A-NAMES . Failure example — A categorical question with two labels admits outcome 3. Type Transition Enforcement status Contract guard Primary evidence Lean definition · Test suite"
+  },
+  {
+    "fragment": "i-child-ready",
+    "heading": "I-CHILD-READY Timely child deployment or reuse",
+    "path": "reference/invariants.html",
+    "text": "By the last eligible second the call returns the expected child ID if the child already exists or the fork and outcome are valid and deployment can complete at inclusion. This also requires the implementation to return that ID under these conditions. Scope — Zoltar.ensureChild, one funded call with A-SUBMISSION , A-INCLUSION , A-EXECUTION , A-BLOCKSPACE and A-NAMES . Failure example — A valid, funded call executes within the window but returns no child ID. Type Liveness Enforcement status Reviewed preservation Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-migration-cap",
     "heading": "I-MIGRATION-CAP Per-child migration mint limit",
     "path": "reference/invariants.html",
-    "text": "For one migrator and one child, cumulative child REP minted never exceeds that migrator's parent migration balance. Example: A migrator with 40 REP of migration credit cannot mint 25 REP and later mint another 20 REP into the same child. Type Safety Enforcement status Contract guard Primary evidence childMigrationRepAmountsAttoRep"
+    "text": "Cumulative REP minted to that owner through migration into that child never exceeds the owner’s credit in the parent. Repeating an outcome in the same call uses the same limit. Scope — Zoltar.splitMigrationRep, per owner, parent and child. Failure example — Credit of 7 permits two mints of 4 into the same child. Type State Enforcement status Contract guard Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-child-rep",
     "heading": "I-CHILD-REP Branch-specific child REP",
     "path": "reference/invariants.html",
-    "text": "One burned parent migration balance may mint the same credited amount into several selected children. Each minted balance belongs to a different child REP token, and migration never restores the burned parent REP. Example: A 40 REP migration credit may mint 40 Yes-child REP and 40 No-child REP, but neither balance is parent REP and the burned parent balance remains zero. Type Conservation Enforcement status Reviewed preservation Primary evidence splitMigrationRep , ReputationToken"
+    "text": "Each selected child gains the positive mint amount times its number of occurrences in the request. Unselected children gain nothing. The parent balance decreases by the preparation amount only. The same credit can fund each sibling. Scope — Zoltar.splitMigrationRep, one successful split under A-NAMES . Failure example — Minting 7 into each of two siblings consumes 14 units of parent REP despite a preparation amount of 7. Type Transition Enforcement status Reviewed preservation Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-supply-snapshot",
     "heading": "I-SUPPLY-SNAPSHOT Child theoretical supply snapshot",
     "path": "reference/invariants.html",
-    "text": "The child theoretical-supply snapshot equals the parent's theoretical supply after the threshold burn plus the initiator's migration credit net of the fork haircut. Each child therefore excludes the uncredited fork haircut. Example: If a fork removes 50 parent REP and credits 40 migration REP, each child's theoretical snapshot is 10 REP below the pre-fork supply. Type Conservation Enforcement status Reviewed preservation Primary evidence childUniverseTheoreticalSupplySnapshotsAttoRep , common child supply snapshot test"
+    "text": "Every child starts with the same theoretical cap. It equals the parent’s remaining supply immediately after admission plus the initiator’s migration credit at that instant. Later parent burns cannot lower it. Scope — Zoltar.forkUniverse and ensureChild, at admission and each later child initialization. Failure example — Two siblings created before and after a parent migration start with different caps. Type State Enforcement status Reviewed preservation Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-child-supply",
-    "heading": "I-CHILD-SUPPLY Child REP supply coherence",
+    "heading": "I-CHILD-SUPPLY Outstanding and cumulative child REP",
     "path": "reference/invariants.html",
-    "text": "For each child REP token, total minted supply equals the sum of holder balances, never exceeds the child's theoretical-supply snapshot, and uses the same theoretical maximum recorded by the child universe. Type Conservation Enforcement status Reviewed preservation Primary evidence splitMigrationRep and child universe accounting , ReputationToken supply , aggregate child-supply invariant test"
+    "text": "Outstanding REP equals the sum of holder balances and cumulative issuance minus cumulative burns. Current theoretical supply equals the initial cap minus those burns. Cumulative issuance never exceeds the initial cap. Scope — ReputationToken after initialization and each mint, transfer or burn, separately for every child. Failure example — After minting 4 and burning 1, balances still sum to 4 even though only 3 units remain outstanding. Type State Enforcement status Reviewed preservation Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "questions",
@@ -500,9 +518,9 @@ window.statoblastDocsSearch = [
   },
   {
     "fragment": "i-question-registry",
-    "heading": "I-QUESTION-REGISTRY Question registry and classifier coherence",
+    "heading": "I-QUESTION-REGISTRY Question identity and answer labels",
     "path": "reference/invariants.html",
-    "text": "Every successful question creation appends its deterministic ID exactly once and leaves prior question data and labels immutable. For every stored question and answer, the malformed classifier is true exactly when the public answer name is Malformed . Type Safety Enforcement status Reviewed preservation Primary evidence createQuestion , getQuestions , and answer classification , registry and classifier invariant test"
+    "text": "A creation appends one fresh ID, the Keccak-256 hash of the ABI-encoded question data and labels. Earlier records stay unchanged. For every registered question, the classifier flags an answer exactly when its public name is Malformed. Scope — ZoltarQuestionData.createQuestion at a positive timestamp, with A-NAMES for question IDs. Failure example — A later registration overwrites a label used to settle an earlier question. Type Transition Enforcement status Reviewed preservation Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "statoblast-invariants",
@@ -514,73 +532,109 @@ window.statoblastDocsSearch = [
     "fragment": "i-pool-authority",
     "heading": "I-POOL-AUTHORITY Security pool identity and question admission",
     "path": "reference/invariants.html",
-    "text": "The canonical factory deploys every security pool as a clone of its own security pool implementation with pinned shared module implementations, and only a security pool it deployed can open a security pool namespace. Every registered question ledger therefore belongs to a factory-deployed security pool, and the factory namespace binds each ledger to it. The immutable admission policy controls registration. A fixed one-question security pool uses the same capital, settlement and reporting contracts as an open security pool. Type Safety Enforcement status Contract guard Primary evidence SecurityPoolFactory.sol , SecurityPool.sol , auditSecurityPoolAuthenticity.test.ts and securityPool.test.ts"
+    "text": "The factory registers a question ledger only under a root it deployed. The root must use the factory’s implementation, pinned modules and configured admission policy. That policy must approve the question. Scope — SecurityPoolFactory deployment and SecurityPool.addQuestion for an origin ledger. A-BINDINGS identifies the factory and modules. Failure example — A lookalike pool registers a ledger under another pool’s namespace. Type Transition Enforcement status Contract guard Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-pool-custody",
-    "heading": "I-POOL-CUSTODY Separate capital, settlement and reporter custody",
+    "heading": "I-POOL-CUSTODY Destinations of deposits and purchase funds",
     "path": "reference/invariants.html",
-    "text": "Provider REP and commitments belong to the capital ledger; question cash and outcome supply belong to the collateral ledger; reporter REP belongs to the reporter ledger. A reporting deposit does not acquire underwriting rights, and a trader purchase does not create a provider position. Type Conservation Enforcement status Reviewed preservation Primary evidence SecurityPoolSettlement.sol and securityPoolSettlement.test.ts"
+    "text": "A reporting deposit credits its REP to reporter escrow. A complete-set purchase sends its principal to settlement and its separate purchase fee to capital. Neither action alone grants the payer provider REP or a new commitment. Scope — SecurityPoolReporterLedger deposits and SecurityPoolSettlement purchases. Count only the new funding and use A-DELTA or A-RECEIPTS as applicable. Failure example — Depositing 10 REP for a report also creates a 10 REP underwriting position. Type Transition Enforcement status Reviewed preservation Primary evidence Lean definition · Test suite"
+  },
+  {
+    "fragment": "i-solvency",
+    "heading": "I-SOLVENCY Settlement assets and liabilities",
+    "path": "reference/invariants.html",
+    "text": "Settlement’s actual token balance covers active cash plus frozen cash, escrowed fees, unpaid capital fees and unassigned fork cash across all universes. Count each frozen reserve once. A sealed parent contributes its unassigned balance only. Donations may leave a surplus. Scope — SecurityPoolSettlement at rest after each transaction, per settlement clone and collateral token. A-DELTA , A-RECEIPTS where unchecked and A-BUFFER cover external balance behavior. Failure example — A parent still reports 10 unassigned after 7 of those same units fund a child, leaving 17 in claims against 10 in custody. Type State Enforcement status Reviewed preservation Primary evidence Lean definition · Model result · Test suite · Settlement snapshots"
+  },
+  {
+    "fragment": "i-capacity",
+    "heading": "I-CAPACITY Shared purchase capacity",
+    "path": "reference/invariants.html",
+    "text": "Before each successful mint, reserved demand equals the latest aggregate demand plus the full cash deposit and cannot exceed healthy active commitment. All questions in that universe draw from the same remaining capacity. Scope — SecurityPoolSettlement._reserveCapacity and SecurityPoolCapitalLedger.setDemand after checkpointing, before mint reconciliation. Later price changes can reduce capacity. Failure example — Two questions each spend the same final unit of capacity because the second uses stale demand. Type Transition Enforcement status Contract guard Primary evidence Lean definition · Model result · Test suite"
+  },
+  {
+    "fragment": "i-demand-sync",
+    "heading": "I-DEMAND-SYNC Demand after synchronization",
+    "path": "reference/invariants.html",
+    "text": "After synchronization, underwriting demand equals active cash for that universe. Frozen claims, escrowed fees and unpaid capital fees do not count as active demand. Scope — SecurityPoolCapitalLedger._applySettlement for an active collateral state. Exclude temporary purchase reservations, sealed parents and unfinished imports. Failure example — After 3 units move from a basket of 10 into a frozen reserve, demand still reads 10 instead of 7. Type State Enforcement status Reviewed preservation Primary evidence Lean definition · Model result · Test suite"
+  },
+  {
+    "fragment": "i-claim-uniqueness",
+    "heading": "I-CLAIM-UNIQUENESS Single use of each entitlement",
+    "path": "reference/invariants.html",
+    "text": "Each entitlement or separately redeemable slice can be consumed at most once in a settlement domain. Identity includes the pool, universe, kind of right, origin and unique claim or slice ID. Distinct sibling entitlements are independent. Scope — Successful consumption records for redemptions, reporter deposits, refunds, winning positions, retirements, recovery and fees. A-NAMES distinguishes the keys. Count only newly consumed rights, including partial amounts. Partial claims identify the original units they consume, so overlapping slices share keys. Failure example — The same carried deposit pays twice in one continuation because the first payment failed to mark it spent. Type State Enforcement status Reviewed preservation Primary evidence Lean definition · Model result · Test suite · Auction claims"
   },
   {
     "fragment": "i-capital-health",
-    "heading": "I-CAPITAL-HEALTH Owner commitments and loss isolation",
+    "heading": "I-CAPITAL-HEALTH Free REP after a winning claim",
     "path": "reference/invariants.html",
-    "text": "Each owner authorizes its commitment and health target. Health counts that owner’s pledged principal against its full commitment. Before a fork, claiming a winning repair-auction bid pledges the owner’s free principal too, unless the position is liquidating and the principal could not fully rescue it. A liquidation affects the target’s position; other owners do not absorb its penalty. Fee income is paid in collateral and never counts as principal. Type Safety Enforcement status Reviewed preservation Primary evidence SecurityPoolCapitalLedger.sol and securityPoolCapitalTakeoverBounds.test.ts"
+    "text": "Before a fork, claiming winning lots adds all the owner’s free REP to the combined position unless the position is distressed and that addition falls short of a full repair. In that case, or after the fork, all free REP stays free. Collateral fees never count as REP. Scope — SecurityPoolCapitalLedger winning claim after merging lots. Evaluate distress at the liquidation price and repair at the conservative price. Failure example — A claim after the fork exports free REP that the source owner should still be able to withdraw. Type Transition Enforcement status Reviewed preservation Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-capital-exit",
-    "heading": "I-CAPITAL-EXIT Retirement and withdrawal accounting",
+    "heading": "I-CAPITAL-EXIT Principal withdrawal limits",
     "path": "reference/invariants.html",
-    "text": "An owner cannot withdraw principal needed by its live commitment or pending risk. Retirement immediately removes capacity available to new purchases while the collateral ledger tracks when the old demand becomes releasable. Owners do not claim separately for every question. Type Conservation Enforcement status Reviewed preservation Primary evidence SecurityPoolCapitalLifecycleDelegate.sol and securityPoolCapitalLifecycle.test.ts"
+    "text": "A principal withdrawal uses free REP first. Any withdrawal from a pledge requires an open universe, a fresh price and enough eligible commitment for demand. The remaining pledge must cover the full live commitment at the owner’s health target. Scope — SecurityPoolCapitalLifecycleDelegate.withdrawPrincipal after settling the owner. Use the owner’s applicable conservative price and the pool multiplier. Failure example — With 3 free REP and exactly enough pledged REP to meet the target, an owner withdraws 4. Type Transition Enforcement status Reviewed preservation Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-share-backing",
     "heading": "I-SHARE-BACKING Question shares and backing floor",
     "path": "reference/invariants.html",
-    "text": "Each question has its own outcome shares and cash entitlement. Purchases check healthy aggregate capacity and the configured minimum backing floor. Complete-set returns release their demand; fees stop before settlement backing would fall below the floor. Finalized claims use their protected settlement state. Type Conservation Enforcement status Reviewed preservation Primary evidence SecurityPoolCollateralLedger.sol and securityPoolCollateralLedger.test.ts"
+    "text": "An existing question can mint only when its pre-mint value per share meets the configured minimum. First round the question’s value down in billionths of a raw collateral unit. Multiply by 10⁹, divide by the outstanding attoshares and round down again to compare with the 10¹⁸-scaled minimum. Scope — SecurityPoolCollateralLedger._quoteMint on a funded, open question with positive supply. First issuance has a separate rule. Failure example — A question priced below its minimum admits new buyers because the quote rounds up. Type Transition Enforcement status Reviewed preservation Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-reporter-claims",
     "heading": "I-REPORTER-CLAIMS Reporter liabilities and carried claims",
     "path": "reference/invariants.html",
-    "text": "Ordinary settlement fixes winning payout liabilities and required burns before paying individual claims. Inherited claims read the deposit from a game in the continuation's source chain, whose deposit list is complete once its universe forks, and reject deposit identities this game already consumed. Replaying a consumed claim cannot pay again. Type Conservation Enforcement status Reviewed preservation Primary evidence EscalationGame.sol and forkMigrationClaims.test.ts"
+    "text": "A continuation uses the original depositor, principal and reward interval from a game on its source chain. The origin game, outcome and deposit index identify the claim within that continuation. A consumed deposit cannot pay again. Ordinary payouts and burns cannot exceed their respective fixed totals. Scope — EscalationGame carried claims and ordinary settlement. A-NAMES distinguishes deposit keys. Sibling continuations have separate consumption records. Failure example — A later continuation accepts a deposit from an unrelated game with the same index. Type Transition Enforcement status Reviewed preservation Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-fork-choice",
-    "heading": "I-FORK-CHOICE Shared fork choices and lazy questions",
+    "heading": "I-FORK-CHOICE Optional branch choice and fixed cutoff",
     "path": "reference/invariants.html",
-    "text": "Each owner records one branch choice before the fixed cutoff. Shared ledgers snapshot the branch once; question ledgers and reporter snapshots are materialized on demand. Materialization cannot extend the fixed choice, auction or activation deadlines. Type Safety Enforcement status Reviewed preservation Primary evidence SecurityPoolForkCoordinator.sol and securityPoolForkCoordinator.test.ts"
+    "text": "An owner may abstain or record one choice per source universe strictly before the cutoff. The choice period starts at the later of fork time and activation. The recapitalization period follows it. Lazy preparation cannot extend either deadline. Scope — SecurityPoolForkCoordinator.getForkSchedule and choose for an active, forked source. Times are native block timestamps. Failure example — Preparing a branch a day late gives owners an extra day to choose. Type Transition Enforcement status Reviewed preservation Primary evidence Lean definition · Test suite"
+  },
+  {
+    "fragment": "i-branch-isolation",
+    "heading": "I-BRANCH-ISOLATION Independent sibling balances",
+    "path": "reference/invariants.html",
+    "text": "An operation local to one child leaves every sibling’s allocated cash, claim liabilities, REP backing and commitments unchanged. Scope — SecurityPoolSettlement and SecurityPoolForkCoordinator after allocation. Compare branch-specific balances, excluding shared clocks, inherited snapshots and unassigned parent funds. Failure example — Redeeming 3 in one child debits another child’s allocated cash. Type Transition Enforcement status Reviewed preservation Primary evidence Lean definition · Model result · Test suite · Branch recovery"
   },
   {
     "fragment": "i-branch-auction",
-    "heading": "I-BRANCH-AUCTION Uniform branch auction and automatic owners",
+    "heading": "I-BRANCH-AUCTION Allocation of auction inventory",
     "path": "reference/invariants.html",
-    "text": "Only unchosen provider REP is auction inventory; reporter escrow is excluded. The fork coordinator holds the inventory and the auction never holds REP: at branch settlement the coordinator moves the sold REP into capital custody and burns the rest, so sold plus burned REP equals the inventory. Winners pay the same grid-rounded REP-per-lot price, and every winning lot receives at least the REP that backs it at the closing conservative price. Winning principal and obligations enter aggregate accounting at closing even if a bidder delays activating individual controls. Type Conservation Enforcement status Reviewed preservation Primary evidence SecurityPoolRepairAuction.sol , securityPoolCapitalAuction.test.ts and securityPoolEthOnlyAuction.test.ts"
+    "text": "Unchosen provider REP supplies the inventory. Reporter escrow is excluded. Sold REP plus burned REP equals inventory. Each filled lot receives the same grid-aligned REP amount at least equal to its closing backing requirement. Capital records the sold principal and filled commitments before individual claims. Scope — SecurityPoolForkCoordinator branch settlement and SecurityPoolCapitalLedger cohort installation. A-DELIVERY applies to required transfers. Failure example — A sale fills three lots but capital reserves principal for only the two winners who have claimed. Type Transition Enforcement status Reviewed preservation Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-bid-refunds",
     "heading": "I-BID-REFUNDS Bid and refund ownership",
     "path": "reference/invariants.html",
-    "text": "Early refund eligibility must be proven by the auction’s irreversible losing condition. Only the bidder can take back a bid’s unused collateral, independently of winner activation. The auction cannot require an unbounded scan of losing bids before honest winners can act. Type Conservation Enforcement status Reviewed preservation Primary evidence SecurityPoolRepairAuction.sol and securityPoolAuctionSafetyBounds.test.ts"
+    "text": "Only the bidder can withdraw unused collateral, once per bid, to a nonzero recipient. After closing, the refund equals unfilled lots times lot size. Before finalization, the bidder can recover the whole bid only after irreversible exclusion. Claiming a position and taking a refund are separate actions. Scope — SecurityPoolRepairAuction.refundBid on a successful positive refund. A-DELTA applies to the payout. Failure example — A bidder takes the same refund before and after claiming its position. Type Transition Enforcement status Reviewed preservation Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-price-acceptance",
     "heading": "I-PRICE-ACCEPTANCE Shared price acceptance and exposure",
     "path": "reference/invariants.html",
-    "text": "Independent report candidates cannot reserve exclusive access. Acceptance checks price freshness, funded coverage and the security pool reporting window and atomically checkpoints capital under the previous price. A rejected or disputed renewal cannot extend the accepted price’s expiry. Type Safety Enforcement status Reviewed preservation Primary evidence SharedPoolPriceFeed.sol and securityPoolSharedFeed.test.ts"
+    "text": "An accepted candidate requires open reporting, a fresh observation no older than the canonical one, funded coverage and a positive liquidation price. Advancing the price checkpoints operating capital at the previous price. Equal-time, pending or rejected candidates leave canonical expiry unchanged. Scope — SharedPoolPriceFeed._recordReport and SecurityPoolCapitalLedger.acceptPrice. Check the price update separately from any sponsor operations. Failure example — A rejected report extends the life of an expired price. Type Transition Enforcement status Reviewed preservation Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-bounded-work",
-    "heading": "I-BOUNDED-WORK Bounded work and explicit recovery",
+    "heading": "I-BOUNDED-WORK Tree traversal limits",
     "path": "reference/invariants.html",
-    "text": "Capital and settlement operations use fixed-width indexes and aggregate accounting rather than scanning every owner or question. User-supplied claim batches are divisible. Inherited claims preserve the origin deposit’s principal and reward coordinates at every fork depth; settlement requires the origin game to be in the source chain and checks consumed identities. Type Liveness Enforcement status Reviewed preservation Primary evidence securityPoolAuctionGas.test.ts"
+    "text": "A single commitment-tree touch or preview traverses at most 192 ancestors. A single maturity-map lookup or update descends at most 24 branch levels. These limits apply per path and do not bound an entire transaction. Scope — SecurityPoolCommitmentTree uses uint96 position IDs. SecurityPoolMaturityMap uses two bits per level of a uint48 timestamp. Exclude caller batches and carried-deposit ancestry. Failure example — A 193rd ancestor would overrun the fixed commitment path array. Type Implementation Enforcement status Reviewed preservation Primary evidence Lean definition · Test suite"
   },
   {
-    "fragment": "i-call-order",
-    "heading": "I-CALL-ORDER Authority before external effects",
+    "fragment": "i-module-authority",
+    "heading": "I-MODULE-AUTHORITY Authority over capital ledger updates",
     "path": "reference/invariants.html",
-    "text": "Canonical module bindings and caller guards protect delegated accounting. Transaction failures roll back coupled state changes. External REP and oracle assumptions remain explicit in the security model; these invariants do not guarantee an honest market price or transaction inclusion. Type Safety Enforcement status Reviewed preservation Primary evidence SecurityPool.sol and securityPoolDelivery.test.ts"
+    "text": "Only the canonical feed can update capital prices, and the ledger delegates that update to its bound lifecycle implementation in ledger storage. Only settlement can set purchase demand. Only the pool or its fork controller can export a choice. Scope — SecurityPoolCapitalLedger.acceptPrice, setDemand and exportChoice for an initialized ledger. A-BINDINGS fixes the module addresses. Failure example — A feed bound to a different universe changes this ledger’s price. Type Transition Enforcement status Contract guard Primary evidence Lean definition · Test suite"
+  },
+  {
+    "fragment": "i-atomicity",
+    "heading": "I-ATOMICITY Rollback of a reverted transaction",
+    "path": "reference/invariants.html",
+    "text": "Persistent contract storage and token balances equal their pre-call values. No logs from the reverted execution survive. Scope — A reverted top-level transaction under A-EXECUTION . Excludes gas charges, sender transaction nonce and caught failures inside an otherwise successful transaction. Failure example — An over-capacity purchase reverts but leaves the buyer’s collateral debited. Type Transition Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "capital-health-and-retirement",
@@ -592,37 +646,37 @@ window.statoblastDocsSearch = [
     "fragment": "i-healthy-price",
     "heading": "I-HEALTHY-PRICE Healthy price boundary",
     "path": "reference/invariants.html",
-    "text": "Backing R is sufficient exactly when price p is at or below the healthy-price boundary: p ≤ maximumHealthyPrice(⌊R × 10,000 / H⌋, K, M) Here K is commitment, M is the security multiplier, and H ≥ 10,000 is target health. Commitment, multiplier and price must be positive; all helper results, including intermediate values, must fit in uint256 . The next price above the boundary requires more backing or overflows the forward quote. A boundary of 2²⁵⁶ − 1 has no next price. If the inverse boundary exceeds that limit, the helper reverts rather than saturating. Type Safety Enforcement status Tested property Primary evidence securityPoolCommitmentIndex.test.ts · Source-model boundary and supply-cap proofs"
+    "text": "At price p, REP R covers commitment K exactly when p ≤ ⌊⌊⌊R × 10,000 / H⌋ × 10,000 / M⌋ × 10¹⁸ / K⌋. H is the target health and M is the security multiplier, both in basis points. The forward calculation rounds up at each of its three conversions. Scope — SecurityPoolCapitalMath with K, M and p positive and H ≥ 10,000. Each required helper result must fit uint256. An overflowing inverse reverts. Failure example — Rounding the inverse up admits a price that needs one more unit of REP. Type Derived Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-rep-per-lot",
     "heading": "I-REP-PER-LOT REP grid per lot",
     "path": "reference/invariants.html",
-    "text": "Let the auction REP grid be M / gcd(M, 10,000) . For positive commitment per lot and grid-aligned REP per lot, the protocol-floor maximum healthy price is identical for one lot and any representable multiple. An owner’s voluntary health target can introduce a separate rounding step. Type Conservation Enforcement status Tested property Primary evidence securityPoolCommitmentIndex.test.ts"
+    "text": "At the protocol health floor, one lot and any positive number of identical lots have the same maximum healthy price. REP per lot times 10,000 must be divisible by the multiplier, so the first division is exact. Scope — SecurityPoolCapitalMath.maximumHealthyPriceOf with positive commitment and multiplier. Totals and helper results must fit. A higher personal target adds rounding. Failure example — Two identical winning lots have a higher healthy price together than when claimed separately despite grid alignment. Type Derived Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-kept-commitment",
     "heading": "I-KEPT-COMMITMENT Retained commitment",
     "path": "reference/invariants.html",
-    "text": "A retirement request for part of an owner’s commitment removes only the requested reduction from eligibility for new purchases. The healthy retained part stays eligible. Completing a retirement cannot withdraw capital already needed to back live demand. Type Safety Enforcement status Tested property Primary evidence securityPoolCommitmentIndex.test.ts"
+    "text": "A pending partial retirement excludes only the requested reduction from new purchases. The position contributes its retained commitment if healthy and zero if unhealthy. Scope — SecurityPoolCommitmentIndex.eligibleActiveCommitment at the same conservative price, before service or another mutation. Failure example — A healthy owner reducing 100 to 70 contributes either 100 or zero instead of 70. Type Transition Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-distress-age",
     "heading": "I-DISTRESS-AGE Distress age after a bid claim",
     "path": "reference/invariants.html",
-    "text": "Claiming a winning bid for a bidder without a position transfers the auction position’s adverse-observation history to the new position. Merging the bid’s lots into the bidder’s live position never gives the receiving position the lots’ distress age, because anyone can claim a bid. A receiver with an open liquidation keeps its own clock, which a merge that leaves it distressed can neither reset nor shorten, and a liquidation penalty it already paid in that liquidation keeps counting. A receiver healthy at the latest observation that the lots make distressed starts a fresh one-hour auction at the merge, so a takeover cannot vest faster than if the bidder had claimed the lots itself. A merge that restores health at a fresh price clears the liquidation clock. Ordinary new owners and imported positions have their own first applicable observation. A later return to the same price does not reconstruct the prior distress age. Type Safety Enforcement status Tested property Primary evidence securityPoolAuctionPositionSplit.test.ts , securityPoolCapitalAuction.test.ts"
+    "text": "A new position split from winning lots inherits the cohort’s adverse observation. A merge into an existing distressed position preserves its own clock and paid penalty while it stays distressed. A healthy receiver made distressed starts at the merge with no prior penalty. A fresh, healthy merge clears the clock. Scope — SecurityPoolCommitmentIndex.moveRepairAuctionShare and SecurityPoolCapitalLedger._moveWinningLots, before any subsequent free REP pledge. Failure example — A newly distressed receiver inherits an hour of elapsed liquidation time from the cohort. Type Transition Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-retirement-merge",
     "heading": "I-RETIREMENT-MERGE Retirement request across an auction merge",
     "path": "reference/invariants.html",
-    "text": "Winning lots that a bid claim merges into a position with a pending retirement request never join that request. The queued remaining commitment grows by the added commitment, so the requested reduction is unchanged. Type Safety Enforcement status Tested property Primary evidence securityPoolCapitalAuction.test.ts"
+    "text": "A queued position receiving winning lots adds their full commitment to both its current commitment and its retained target. Their difference, the requested reduction, stays fixed. Scope — SecurityPoolCommitmentIndex._mergeAuctionShare for a live receiver with a pending retirement. Failure example — A request to reduce 100 to 70 turns into a request to reduce 120 to 70 after receiving 20. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-self-rescue",
     "heading": "I-SELF-RESCUE In-place liquidation rescue",
     "path": "reference/invariants.html",
-    "text": "An owner can rescue a liquidating position with a single REP deposit that fully restores backing at the last accepted conservative repair price, even after expiry. A smaller deposit reverts and leaves the liquidation clock unchanged. A successful rescue clears the clock and moves no REP to any other owner. Type Safety Enforcement status Tested property Primary evidence securityPoolCapitalLedger.test.ts , auditCapitalLedgerFuzz.test.ts"
+    "text": "A positive deposit into a liquidating position must restore full backing at the last accepted conservative price, even after expiry. A sufficient deposit increases that owner’s principal and clears the clock. An insufficient one reverts without changing either. Scope — SecurityPoolCapitalLedger._deposit in an open universe with the owner settled, other guards met and A-DELIVERY for the REP transfer. Failure example — An owner can reset a liquidation clock with a deposit one unit short of repair. Type Transition Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "settlement-units-and-fees",
@@ -634,67 +688,73 @@ window.statoblastDocsSearch = [
     "fragment": "i-fee-unit-limit",
     "heading": "I-FEE-UNIT-LIMIT Maximum removable fee units",
     "path": "reference/invariants.html",
-    "text": "For an already funded question with nonzero net cash and total claim units, the fee budget is the largest unit removal that preserves its rounded minimum backing at the quoted price per claim unit. Removing the next unit breaks that floor when another unit exists and the required floor is positive. An underfunded question has zero fee budget. Type Conservation Enforcement status Tested property Primary evidence invariantMath.test.ts"
+    "text": "The fee budget is the largest claim-unit reduction that keeps the rounded-down question value at or above its minimum cash reserve, rounded up to raw units. It is zero if net cash or total units are zero or the reserve already exceeds the question’s value. Scope — SecurityPoolSettlementMath.feeBudget at a fixed net cash index. The reserve is the ceiling of supply times the minimum rate divided by 10¹⁸. Failure example — Removing the full quoted budget leaves 9 raw units against a reserve of 10. Type Derived Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-min-cash",
     "heading": "I-MIN-CASH Minimum required cash",
     "path": "reference/invariants.html",
-    "text": "For a positive target denominator d and nonnegative inputs with ⌈u × n / d⌉ + r ≤ 2²⁵⁶ − 1 , required cash is the least raw amount c such that (c × S − r) × d ≥ u × n , where S = 10⁹ , r is the carried fee remainder, u the units, and n/d the target ratio. Computing this without the carried remainder can change admission by one raw unit. A representable raw answer alone does not ensure that the scaled intermediate fits. The collateral ledger keeps each universe’s state within the bounds u × n / d ≤ (2¹²⁸ − 1) × S and 0 ≤ r < S . Targets start at 1:1. Forks copy the parent’s units and either snapshot a nonempty funded parent’s cash times S over units or inherit its target. Minting requires funded backing and rounds added units down, keeping the target allocation no greater than the new cash times S , with cash below 2¹²⁸ . Fee burns, redemptions, and finalization only decrease units; the target resets when no units remain. These transitions bound the rounded allocation plus carry below 2¹⁵⁹ for both ordinary and fork cash queries; fork queries use zero carry. The generated-model proof and compiled-contract witness establish that unrestricted uint256 inputs can overflow before conversion to raw cash. That witness is outside this domain and remains an expected revert. Type Conservation Enforcement status Tested property Primary evidence invariantMath.test.ts"
+    "text": "The minimum raw cash c satisfies c × 10⁹ × d ≥ u × n + r × d. One less fails when c is positive. Here u is claim weight, n/d is the scaled target and r is the fee remainder. Scope — SecurityPoolSettlementMath.requiredCash with d positive and ⌈u × n / d⌉ + r fitting uint256. Failure example — Ignoring the carried fee remainder admits one raw unit too little. Type Derived Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-incumbent-value",
     "heading": "I-INCUMBENT-VALUE Incumbent value on issuance",
     "path": "reference/invariants.html",
-    "text": "Minting units in a fully funded universe with positive pre-mint units openingUnits > 0 and positive net scaled cash openingNetCash > 0 weakly increases the incumbent net cash per unit. For a deposit depositCash in raw cash units and settlement scale settlementScale = 10⁹ , the helper returns purchasedUnits = ⌊depositCash × settlementScale × openingUnits / openingNetCash⌋ . These are the purchased units before conversion into outcome shares and credited claim units. The exact rounding residual satisfies 0 ≤ depositCash × settlementScale × openingUnits − purchasedUnits × openingNetCash < openingNetCash . First issuance in a universe with no outstanding units uses purchasedUnits = depositCash × settlementScale ; there are no incumbent holders, and the strict residual bound does not apply. Type Conservation Enforcement status Tested property Primary evidence invariantMath.test.ts"
+    "text": "For deposit D, pre-mint units U and positive net scaled cash N, purchased units are ⌊D × 10⁹ × U / N⌋. The residual is below N, so incumbent backing per unit cannot fall. When U is zero, issuance is D × 10⁹. Scope — SecurityPoolSettlementMath.mintUnits on a successful funded mint, before converting purchased units into credited claim units. Failure example — Rounding a fractional purchase up dilutes the pre-existing claim units. Type Derived Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-unit-redemption",
     "heading": "I-UNIT-REDEMPTION Immediate unit redemption",
     "path": "reference/invariants.html",
-    "text": "Immediately redeeming exactly the new units from a successful mint in a fully funded universe returns either depositCash or depositCash − 1 raw units, where depositCash is the deposited raw cash, holding fee remainder and the mix of outstanding claims otherwise fixed. This bound applies to the two unit-conversion functions. A full user transaction can also pay fees or acquire other rights. Type Conservation Enforcement status Tested property Primary evidence invariantMath.test.ts"
+    "text": "Immediately redeeming the exact units just purchased returns the raw deposit or one raw unit less. An empty basket returns the full first deposit. Scope — SecurityPoolSettlementMath.mintUnits and cashForUnits after the precision guard, with no change in fee remainder or other claims. Exclude share conversion and transaction fees. Failure example — A deposit of 10 returns 8 from the two unit-conversion helpers. Type Derived Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-backing-floor",
     "heading": "I-BACKING-FLOOR Remaining backing after redemption",
     "path": "reference/invariants.html",
-    "text": "A partial redemption can only increase or preserve net backing per unit for the remaining claims. For pre-redemption units openingUnits , burned units burnedUnits < openingUnits , and settlement scale settlementScale = 10⁹ , the amount paid is rounded down and the scaled rounding residue is strictly below openingUnits × settlementScale in the cross-multiplied comparison. The last burn returns all remaining raw cash. Type Conservation Enforcement status Tested property Primary evidence invariantMath.test.ts"
+    "text": "For a partial burn of b out of U units, the raw payout is ⌊b × N / (U × 10⁹)⌋, with N the net scaled cash. The cross-product remainder is below U × 10⁹. This rounding preserves or increases remaining backing per unit. The final burn takes all raw cash. Scope — SecurityPoolSettlementMath.cashForUnits for a positive burn no greater than outstanding units, before any separate dust allocation. Failure example — The final burn leaves a raw unit behind with no claim holder. Type Derived Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-share-rounding",
     "heading": "I-SHARE-ROUNDING Question attoshare value on issuance and redemption",
     "path": "reference/invariants.html",
-    "text": "A mint or partial redemption raises a question’s claim units per attoshare by less than one claim unit, in favour of the holders who stay. A mint of s attoshares into a question with existing supply T > 0 attoshares and question claim units Q credits ⌈s × Q / T⌉ claim units, never more than the purchased units ( purchasedUnits in I-INCUMBENT-VALUE), so units per attoshare rise by less than 1 / (T + s) . A mint into a question with no outcome supply credits all purchased units. The purchased value above the credited units joins the carried fee remainder ( feeRemainders ), whose whole raw units move to fee escrow, instead of going to the question’s holders. Without this bound, the sole holder of a question could ratchet one attoshare’s value by buying just under two attoshares’ worth, receiving one, and redeeming one. A large attoshare value blocks smaller purchases, takes the paid-for but unminted fraction of an attoshare from later buyers, and, because fee principal grows with minted attoshares, leaves the question little fee principal relative to its cash. Type Conservation Enforcement status Tested property Primary evidence auditQuestionShareInflation.test.ts"
+    "text": "With Q claim units and T outstanding attoshares, minting s shares credits ⌈s × Q / T⌉ units, at most the purchased amount. Redeeming s removes ⌊s × Q / T⌋ units. For either partial conversion, remaining units per share rise by less than one unit divided by the new supply. First issuance credits all purchased units. Scope — SecurityPoolCollateralLedger._quoteMint and SecurityPoolSettlementMath.unitsForRedeemedShares. Any uncredited purchase value goes to fee carry. Failure example — Rounding a partial burn up transfers extra claim units away from continuing holders. Type Derived Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-set-round-trip",
     "heading": "I-SET-ROUND-TRIP No profit from complete-set round trips",
     "path": "reference/invariants.html",
-    "text": "Any sequence of complete-set mints and redemptions by one actor in one pool and universe, starting when the actor holds no attoshares there, returns at most the raw collateral the actor deposited during the sequence, provided nothing else happens in between: no other actor’s operation, no fee accrual and no fork (which seals the universe’s collateral state). After each step, the actor’s withdrawn collateral plus the redemption value of the attoshares it still holds is at most its deposits since the sequence began. This holds whether the actor holds a question alone or beside other holders, and when it redeems the last units in a universe. A sequence that begins with existing holdings is outside this property: redeeming them can pay collateral deposited before the sequence began. The ledger rounds each mint and redemption to avoid overpaying the actor. A mint into a question with existing supply rounds minted attoshares down and charges the credited claim units rounded up ( I-SHARE-ROUNDING ); a mint into a question with no supply mints attoshares one-for-one and rounds its purchased units down ( I-INCUMBENT-VALUE ). A partial redemption rounds burned units down ( I-SHARE-ROUNDING ) and paid collateral down ( I-BACKING-FLOOR ). In a fully funded universe, whole raw units of rounding dust move to fee escrow and the sub-unit carry stays in the collateral ledger. Only a final redemption that burns the last units takes that carry, and within such a sequence the carry is residue of the actor’s own deposits. Mints require a fully funded universe, and the actor’s own mints and redemptions keep it funded, so runoff, where redemption dust stays with the remaining units, cannot begin within the sequence. The excluded events can each leave a rounding residue with every remaining unit, the actor’s included: another actor’s mint or redemption ( I-INCUMBENT-VALUE , I-BACKING-FLOOR , I-SHARE-ROUNDING ), and a fee checkpoint inside the actor’s own operation, which removes other holders’ fees rounded down. Each such residue is on the order of one scaled cash unit, a billionth of a raw unit. A fork moves holdings to a child universe funded at its own rounded requirement. A full purchase transaction also pays the purchase fee, which only lowers the actor’s return. Type Conservation Enforcement status Tested property Primary evidence auditCompleteSetRoundTrip.test.ts"
+    "text": "After each step, the actor’s cumulative raw withdrawals plus the immediate redemption value of all its remaining complete sets cannot exceed cumulative deposits. Scope — One actor starting without shares in one pool and universe. Only its complete-set mints and returns occur, with no fee accrual or fork. Failure example — After depositing 10 and withdrawing 4, the actor can still redeem 7. Type Derived Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-vesting-split",
     "heading": "I-VESTING-SPLIT Checkpoint frequency",
     "path": "reference/invariants.html",
-    "text": "With a fixed set of funded capital fee streams and fixed eligibility, subdividing a time interval into checkpoints gives exactly the same cumulative vested amount. Fractional accrual survives intermediate checkpoints. At the last stream expiry all funded amounts have vested. Type Conservation Enforcement status Tested property Primary evidence securityPoolCapitalFeeStreams.test.ts"
+    "text": "Splitting the same time interval into checkpoints releases exactly as much as checkpointing once. Total released cannot exceed total funding. Through the last expiry the full funded amount vests. Scope — SecurityPoolCapitalFeeStreams for the same funded schedules from inception with the same eligibility. Compare aggregate releases in raw collateral units. Failure example — Two checkpoints lose a unit that would vest at one checkpoint because a fraction was discarded. Type Derived Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-runoff-target",
     "heading": "I-RUNOFF-TARGET Funding target through runoff",
     "path": "reference/invariants.html",
-    "text": "Forking an underfunded universe with live units preserves its funding target. Repeated partial or zero funding cannot lower the amount required for those same liabilities. A universe with unchanged units is still in runoff at one raw unit below the target and is funded at equality. Claims finalized during runoff leave active cash and underwriting demand at the current rate and join one reserve that keeps the target they left at. repairDeficit is the active deficit plus that reserve’s deficit, and topUp restores both. Type Conservation Enforcement status Tested property Primary evidence securityPoolCollateralLedger.test.ts"
+    "text": "An underfunded parent with live units passes its target ratio to the child unchanged. Mature claims move out of demand into a shared repairable reserve at the current rate. The repair deficit adds the positive shortfalls of the active basket and that reserve separately. A surplus in one cannot mask a shortage in the other. Scope — SecurityPoolCollateralLedger creation and repairDeficit at a checkpoint. The reserve keeps its target with zero fee carry. A full topUp restores both before further freezes. Failure example — The active basket has 5 extra units while the reserve lacks 3, yet the repair quote is zero. Type Transition Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-purchase-fee",
     "heading": "I-PURCHASE-FEE Purchase fee",
     "path": "reference/invariants.html",
-    "text": "The purchase fee basis is the smaller of the cash the purchase adds and its principal. The fee is the annual holding charge on that basis for the purchase-fee period, rounded up to a whole raw unit, subject to the configured minimum. Under unchanged configuration a temporary increase in idle healthy underwriting capacity cannot discount it. The entire fee pulled from the buyer into the capital ledger vests linearly over that period. When the minimum does not increase the rounded fee, this purchase’s vested contribution at each second through expiry is less than the exact holding accrual on the same basis plus one raw unit. This bound applies before the shared schedule combines contributions and releases whole units. Type Conservation Enforcement status Tested property Primary evidence securityPoolResolutionEconomics.test.ts , securityPoolFeePeriods.test.ts , securityPoolCoordination.test.ts"
+    "text": "The fee is the larger of the configured minimum and ⌈min(cash, principal) × annual fee in basis points × period in seconds / (10,000 × 31,536,000)⌉. Additional idle underwriting capacity does not change this price. Scope — SecurityPoolFeePolicy.purchase for the same checkpoint and principal quote. All amounts are raw collateral. The fee vests over the purchase period. Failure example — The same purchase costs less solely because another owner temporarily increased idle capacity. Type Derived Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-deferred-fees",
-    "heading": "I-DEFERRED-FEES Deferred fee cash",
+    "heading": "I-DEFERRED-FEES Collection of unpaid fees",
     "path": "reference/invariants.html",
-    "text": "Only a universe’s canonical capital ledger can collect the earned fees settlement owes that universe. Before each positive collateral payout, the ledger collects the entire outstanding amount, even if it already holds enough cash. A zero payout triggers no collection. Collecting fees cannot consume another universe’s owed fees or any settlement claim cash. Deferred capital cash has an owner or a fixed burn destination. Flushing a pending burn pays only the burn address. If delivery reverts, the pending amount remains claimable and can be flushed after delivery resumes. Type Conservation Enforcement status Tested property Primary evidence securityPoolCollateral.test.ts , securityPoolSettlement.test.ts and auditForkFeeConservation.test.ts"
+    "text": "Before a positive capital payout, the universe’s own capital ledger collects its entire outstanding settlement fee credit, regardless of available cash. A zero payout collects nothing. No other universe’s debt changes. A failed transfer reverts the collection. Scope — SecurityPoolCapitalState._sendCollateral and SecurityPoolSettlement.withdrawCapitalFees. Use the same pre-payout checkpoint and A-DELTA for the transfer. Failure example — Paying one unit from a funded ledger leaves part of its settlement credit uncollected. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
+  },
+  {
+    "fragment": "i-pending-burn",
+    "heading": "I-PENDING-BURN Unassigned collateral awaiting transfer",
+    "path": "reference/invariants.html",
+    "text": "A successful flush clears the pending balance and sends the entire amount to the fixed burn address. A reverted flush pays nothing and leaves the full amount pending. Scope — SecurityPoolCapitalLedger.flushBurn, for pending collateral in one capital ledger. A-DELTA covers the balance check. This transfer alone does not establish permanent retirement. Failure example — A failed transfer clears 7 pending units so the next flush can no longer deliver them. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "fork-choices-and-recovery",
@@ -706,55 +766,55 @@ window.statoblastDocsSearch = [
     "fragment": "i-branch-cash",
     "heading": "I-BRANCH-CASH Cash follows chosen commitment",
     "path": "reference/invariants.html",
-    "text": "At a frozen source with cash C and commitment K>0 , a branch with chosen commitment k receives ⌊C × k / K⌋ before child funding adjustments. Grouping or reordering owners who make the same choices cannot change that amount. Type Conservation Enforcement status Tested property Primary evidence securityPoolForkCoordinator.test.ts"
+    "text": "For frozen cash C and commitment K, a branch with total chosen commitment k gets ⌊C × k / K⌋. Reordering the same choices or splitting a commitment across owners cannot change that amount. Scope — SecurityPoolForkCoordinator after each choice, before child funding. Use one frozen source with positive total commitment. Failure example — With 3 cash and 2 commitment, rounding two choices of 1 separately assigns only 2 cash to the sole selected branch. Type State Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-branch-rounding",
     "heading": "I-BRANCH-ROUNDING Rounding across fully chosen branches",
     "path": "reference/invariants.html",
-    "text": "If all source commitment chooses among b>0 nonempty branches, unassigned cash from rounding is between zero and b−1 raw units. If any commitment remains unchosen, this bound no longer applies to the entire neutral cash balance. Type Conservation Enforcement status Tested property Primary evidence securityPoolForkCoordinator.test.ts"
+    "text": "With b nonempty branches, all allocations together leave between 0 and b − 1 raw units unassigned. Unchosen commitment can leave additional cash for recovery. Scope — SecurityPoolForkCoordinator once all positive source commitment is assigned, using I-BRANCH-CASH . Failure example — With 100 cash and only half the commitment assigned to one branch, 50 remain. The rounding bound alone cannot describe this balance. Type Derived Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-partial-recovery",
     "heading": "I-PARTIAL-RECOVERY Partial recovery across questions",
     "path": "reference/invariants.html",
-    "text": "For eligible recovery questions at a fixed source snapshot, neutral cash N , total units U>0 , question units uᵢ , supply sᵢ>0 and cumulative recovered shares xᵢ , total cash paid from zero recovered shares equals ⌊N × Σ ⌊uᵢ × xᵢ / sᵢ⌋ / U⌋ . Splitting or reordering claims that end at the same vector leaves total payout unchanged. Individual claimants may receive different rounding units. Type Conservation Enforcement status Tested property Primary evidence securityPoolForkCoordinator.test.ts"
+    "text": "For neutral cash N, question units uᵢ and cumulative recovered shares xᵢ ≤ sᵢ, total paid is ⌊N × Σᵢ ⌊uᵢ × xᵢ / sᵢ⌋ / U⌋. Reordering or splitting claims at the same final totals can move rounding units between holders but cannot change the total. Scope — SecurityPoolForkCoordinator.recoverUnchosenCash, starting at zero claims for a fixed source with positive total units U and positive supplies sᵢ. Failure example — With 1 cash for 2 shares, flooring two half claims independently pays zero even after the last share. Type Derived Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-recovery-rights",
     "heading": "I-RECOVERY-RIGHTS Transferable recovery rights",
     "path": "reference/invariants.html",
-    "text": "In an eligible source, a holder’s recovery rights for each outcome equal source shares less previously detached rights, plus independently received credits. Forwarding credits spends them first. Consuming x complete sets reduces each of the three rights by exactly x and leaves child shares unchanged. Type Conservation Enforcement status Tested property Primary evidence shareTokenSecurityPoolRecovery.test.ts"
+    "text": "Available rights equal source shares minus spent source rights plus received credits. Spending uses credits first. Consuming x complete sets removes x rights for each of Invalid, Yes and No without changing any source or child share balance. Scope — ShareToken forwarding or consuming recovery rights from an eligible forked source, per holder and outcome. Failure example — A holder forwards one received credit but keeps it spendable, creating a duplicate claim. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-branch-clock",
     "heading": "I-BRANCH-CLOCK Branch clock conversion",
     "path": "reference/invariants.html",
-    "text": "Logical and native time conversions are mutual inverses on the running segment at or after the anchors, within the timestamp domain. All native times in a preparation plateau map to the same logical instant. A claim involving elapsed reporting time must use the correct clock. Type Safety Enforcement status Tested property Primary evidence fixedOutcomeEncoding.test.ts"
+    "text": "For activation second a and inherited time h, native seconds before a map to h. At t ≥ a the logical time is h + 1 + (t − a), with inverse a − 1 + (logical time − h). The live settlement clock separately stops at a fork. Scope — SecurityPoolForkCoordinator.securityPoolTimeForNative for an activated child, within the 48-bit timestamp range. Failure example — Mapping activation to h collapses the first running second onto the preparation interval. Type Derived Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-first-fixing",
     "heading": "I-FIRST-FIXING First inherited fixing",
     "path": "reference/invariants.html",
-    "text": "The first ancestor that fixes a question determines the inherited outcome on that branch. A later fork on the same question cannot overwrite it. A fixed Invalid outcome remains distinguishable from absence. Siblings can have distinct fixed outcomes. Type Safety Enforcement status Tested property Primary evidence fixedOutcomeEncoding.test.ts"
+    "text": "The first branch that fixes an answer determines both the inherited outcome and its deadline. Descendants retain the pair even if the same question forks again. Invalid is a fixed answer distinct from absence. Siblings may differ. Scope — SecurityPoolForkCoordinator branch preparation for a given question along a single ancestry path. A-NAMES distinguishes questions and branches. Failure example — Treating Invalid as absence lets a later fork replace it with Yes. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-resolution-fee",
     "heading": "I-RESOLUTION-FEE One resolution fee",
     "path": "reference/invariants.html",
-    "text": "A question pays one resolution fee when reporting first schedules it with a positive fee while its universe is fully funded: the configured resolution-fee period of the annual fee on its principal, capped by its budget above the backing floor. Later schedules, ties and forks never charge it again, and a descendant inherits that it was charged. A schedule that requests no fee leaves the question uncharged. A universe in runoff neither debits collateral nor marks the question charged, so the first positive schedule after the universe is fully funded again charges it. The charge’s scaled value is added to the universe’s carried fee remainder ( feeRemainders ). The whole raw units of that sum move to fee escrow and vest over the resolution-fee period whatever the resolution time, and the holding-fee stream keeps them in reserve. The sub-unit leftover stays in the remainder, which records no question or fee kind, and is not part of this question’s vested resolution fee. Type Conservation Enforcement status Tested property Primary evidence securityPoolResolutionEconomics.test.ts , securityPoolFeePeriods.test.ts and securityPoolCollateralLedger.test.ts"
+    "text": "The first positive request while funded sets the charge flag, even if the available budget is zero. Debit the lesser of the budget and the period fee rounded up in claim units. Add its floored scaled cash value to the shared carry, send whole raw units to fee escrow and retain the fraction. Runoff and zero requests leave the flag unchanged. A charged descendant cannot pay again. Scope — SecurityPoolCollateralLedger.scheduleFinality at the fee checkpoint, for one question and its inherited charge flag. Failure example — A second schedule charges the same question again after a tie. Type Transition Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-fork-shortfall",
     "heading": "I-FORK-SHORTFALL Fork admission shortfall",
     "path": "reference/invariants.html",
-    "text": "Funding a reporting-triggered fork with question escrow e>0 and current threshold T pulls max(0,T−e) from the payer. This top-up issues no separate winning claim. The triggering question’s post-admission balance is max(e,T)−⌊T/forkBurnDivisor⌋ . Unrelated question balances receive no admission debit. Type Safety Enforcement status Tested property Primary evidence ownForkAdmissionShortfall.test.ts"
+    "text": "The payer contributes max(0, T − e) without acquiring a claim. After admission the triggering question retains max(e, T) − ⌊T / forkBurnDivisor⌋. Other questions pay nothing toward admission. Scope — SecurityPoolReporterLedger.triggerFork with positive escrow e and live threshold T. A-DELIVERY covers the REP transfer. Failure example — An 8 REP escrow at a 10 REP threshold consumes 2 REP from a sibling question instead of the payer. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-claim-before-fork",
     "heading": "I-CLAIM-BEFORE-FORK Unclaimed auction bids block fork choice",
     "path": "reference/invariants.html",
-    "text": "An owner’s fork choice cannot be exported while the owner has any unclaimed repair-auction bid, winning or losing. Each submitted bid adds one to its bidder’s unclaimed count. The first claim of a bid removes one and, for a winning bid, credits its filled lots to the recorded bidder’s position at that moment; repeated claims change nothing. Export requires the owner’s count to be zero, settles the owner’s released REP and accrued fees into the account, and then exports the position the owner holds at that moment. That position can differ from the credited lots, because ordinary position changes such as a takeover may move commitment between the claim and the export. Type Safety Enforcement status Contract guard Primary evidence SecurityPoolCapitalLedger.claimRepairAuctionBids , SecurityPoolCapitalLifecycleDelegate.exportChoice , securityPoolCapitalAuction.test.ts"
+    "text": "Each submission adds one pending bid. The first claim removes one and credits any winning lots to the recorded bidder. Repeating the claim credits nothing. Export requires zero pending bids, including losers, and transfers the current position after settlement. An intervening takeover can change that position. Scope — SecurityPoolCapitalLedger bid registration, claim and export for one bidder in a source universe. Failure example — Exporting before a winning claim lets its commitment appear after the owner has chosen a branch. Type Transition Enforcement status Contract guard Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "auction-clearing-and-ownership",
@@ -766,49 +826,55 @@ window.statoblastDocsSearch = [
     "fragment": "i-funded-prefix",
     "heading": "I-FUNDED-PREFIX Longest fundable prefix",
     "path": "reference/invariants.html",
-    "text": "Sort eligible lots by bid minimum, then submission ID. For inventory I , grid-aligned closing floor F and the minimum pⱼ on the jth lot, a prefix of length j is fundable exactly when j × max(F,pⱼ) ≤ I and it fits the raise limit. The result is the longest such prefix. Raising the floor alone cannot increase the fill. Type Safety Enforcement status Tested property Primary evidence auditAuctionEngineFuzz.test.ts"
+    "text": "For inventory I, closing floor F and minimum pⱼ on lot j, fill the longest prefix satisfying j × max(F, pⱼ) ≤ I and the lot cap. Raising only the floor cannot increase the fill. Scope — SecurityPoolRepairAuction clearing with an eligible quote. Rank lots by minimum REP per lot, then submission ID. Failure example — With 9 REP and a floor of 5, filling two lots requires at least 10 REP. Type State Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-net-proceeds",
     "heading": "I-NET-PROCEEDS Gross and net proceeds",
     "path": "reference/invariants.html",
-    "text": "The auction’s gross cash equals filled lots times lot size. Cash delivered to the fork coordinator equals the lesser of gross cash and the original shortfall. The difference goes to the burn address. Gross cash, delivered cash and burn must reconcile even with a one-unit shortfall. Type Conservation Enforcement status Tested property Primary evidence securityPoolAuctionFeeLotSizing.test.ts"
+    "text": "Gross collateral equals filled lots times lot size. The coordinator receives the lesser of gross collateral and the original shortfall. The burn address receives exactly the difference, including when the shortfall is one raw unit. Scope — SecurityPoolRepairAuction.finalize and coordinator settlement. A-DELIVERY applies to the actual collateral transfers. Failure example — Two lots of 6 raise 12 against a shortfall of 10. Crediting all 12 to the child fails to burn the surplus of 2. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
+  },
+  {
+    "fragment": "i-auction-rounding",
+    "heading": "I-AUCTION-ROUNDING Opening lot size and rounding",
+    "path": "reference/invariants.html",
+    "text": "If the target exceeds one lot, the grid-rounded REP floor per lot must be strictly below 101% of the exact backing before any rounding. Both whole-unit and grid rounding count. One lot covering the full shortfall may exceed that limit. Scope — SecurityPoolRepairAuction.open using the opening conservative price, configured multiplier and positive lot size. The test applies to the opening floor, not the winning price. Failure example — Two lots of 19,001 raw units each need exactly 19.95105 REP units per lot. A floor of 21 exceeds the limit, so the sale must resize to one lot of 38,002. Type State Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-closing-quote",
     "heading": "I-CLOSING-QUOTE Closing observation",
     "path": "reference/invariants.html",
-    "text": "Closing eligibility uses the close instant. A native fork of the child, before or after that instant, does not cancel the sale: bidding and preparation price reports continue to the fixed close, and winning lots join the child's own fork, whose choice window starts at branch activation. A final-day observation can qualify even if its short ordinary price window has expired by the time finalization runs. Type Safety Enforcement status Tested property Primary evidence securityPoolCollateralRepairAuction.test.ts"
+    "text": "The observation must have a positive timestamp no later than close and at most 86,400 seconds before it. Its limits must cover both collateral exposure and REP inventory. Ordinary quote expiry at finalization and a native child fork do not disqualify it. Scope — SecurityPoolRepairAuction.previewSettlement at finalization of an opened sale, using the accepted observation at the fixed close. Failure example — A delayed finalizer discards a funded observation made exactly one day before close because its ordinary validity window has elapsed. Type State Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-winner-cursor",
     "heading": "I-WINNER-CURSOR Winner cursor",
     "path": "reference/invariants.html",
-    "text": "From a frozen auction book, repeatedly requesting the next unclaimed winning bid visits each remaining winner exactly once in price and time priority. A winning claim between cursor calls removes that bid from future results. Bid settlement alone preserves cursor eligibility. Bid IDs themselves need not increase. Type Conservation Enforcement status Tested property Primary evidence auditAuctionEngineFuzz.test.ts"
+    "text": "Return the first unclaimed bid with a positive fill strictly after the cursor, or zero when none remains. Claiming removes that bid from later results. Settling its refund alone does not. Bid IDs need not increase. Scope — SecurityPoolRepairAuction.nextUnclaimedWinningBid on the finalized price and submission order, with zero as the start and end marker. Failure example — Advancing by numeric ID skips an earlier submission with a higher minimum REP price. Type Implementation Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-fees-per-lot",
     "heading": "I-FEES-PER-LOT Equal fee shares of claimed lots",
     "path": "reference/invariants.html",
-    "text": "The per-lot accumulator and remainder start at zero. Before removing a winning bid’s lots, multiply any positive new fees in raw collateral units by 10 18 , add the carried remainder and divide by the unclaimed lot count. Add the integer quotient to the accumulator and carry the new remainder. Without new fees, both values stay unchanged. The bid receives exactly its filled lots times the accumulator divided by 10 18 , rounded down, and no later cohort fees. Paid, unallocated and still accruing fees sum to all cohort earnings. After the last claim, the unallocated dust stays in the capital ledger, owned by no account. It equals the final remainder divided by 10 18 in raw collateral units plus less than one raw unit of rounding per winning bid. The remainder contributes less than one raw collateral unit if the cohort started with fewer than 10 18 lots. Type Conservation Enforcement status Tested property Primary evidence SecurityPoolCapitalLedger.claimRepairAuctionBids , auditAuctionCapitalCohortFuzz.test.ts , securityPoolCapitalAuction.test.ts"
+    "text": "For a positive new award f and L remaining lots, divide f × 10¹⁸ plus the carry by L. Add the quotient to the rate and retain the remainder. With no award, keep both unchanged. A bid for n filled lots receives ⌊n × rate / 10¹⁸⌋. Its payment plus the new unallocated balance equals the old balance plus f. Final dust stays unallocated. Scope — SecurityPoolCapitalLedger and RepairAuctionFees before removing a winning bid from a cohort. Rate and carry start at zero. Failure example — Reapplying the old remainder after the lot count falls changes the rate even though no new fees arrived. Type Transition Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-bid-tree",
     "heading": "I-BID-TREE Auction tree height and claimed lots",
     "path": "reference/invariants.html",
-    "text": "Every auction bid tree node has stored height 1 + max(leftHeight,rightHeight) , children differing by at most one level, and subtree lots equal to left lots plus its own plus right lots. After finalization, its claimed winning lots equal the filled lots of the claimed bids in its subtree. Its traversal is ordered by minimum REP and then bid ID. The height of a valid tree of at most 2⁹⁶−1 bid IDs is at most 137, with a leaf at height one. Type Safety Enforcement status Tested property Primary evidence auditAuctionEngineFuzz.test.ts"
+    "text": "At each node the height is one plus the larger child height. Child heights differ by at most one. Subtree lots and claimed winning lots each equal the node contribution plus both child totals. In-order traversal increases by minimum REP then bid ID. Height is at most 137. Scope — SecurityPoolRepairAuction after each tree mutation. Empty subtrees have height and totals zero. Bid IDs use at most 96 bits. Failure example — A rotation leaves stale subtree lots, so a later cursor treats a winning bid as a loser. Type Implementation Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-early-refund",
     "heading": "I-EARLY-REFUND Exact early refund eligibility",
     "path": "reference/invariants.html",
-    "text": "For an existing unsettled bid in an open auction, immediate early-refund eligibility is equivalent to receiving zero lots if bidding stopped now and the auction closed at its original maximum raise with floor zero. Once this most favorable close cannot include the bid, extensions of bidding, a higher floor, or a smaller raise limit cannot restore it. Type Safety Enforcement status Tested property Primary evidence auditAuctionEngineFuzz.test.ts"
+    "text": "The bid can recover its full deposit early exactly when lots ranked ahead reach min(target lots, ⌊inventory / p⌋). Even a zero closing floor cannot then include its first lot. More bids, a higher floor or a lower cap cannot restore eligibility to win. Scope — SecurityPoolRepairAuction.earlyRefundAttoEth for an existing unsettled bid before finalization, with positive minimum p. Failure example — Refunding a bid with one lot still inside the funded prefix leaves a winning lot unpaid. Type Derived Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-claim-order",
     "heading": "I-CLAIM-ORDER Order of bid claims",
     "path": "reference/invariants.html",
-    "text": "If a fixed collateral fee award goes to the aggregate auction position before any further winning bid is claimed, the amount each winning bid receives is exactly independent of the order in which bids are claimed, and equals the preview taken before that bid is claimed. Each is its lots times the per-lot accumulator, rounded down (see I-FEES-PER-LOT ), so the amounts paid across all bids fall short of the full award by the dust stated in I-FEES-PER-LOT , which stays unallocated in the ledger. Later fee accrual changes the set of eligible owners and begins a new comparison. Type Conservation Enforcement status Tested property Primary evidence SecurityPoolCapitalLedger.claimRepairAuctionBids , securityPoolCapitalAuction.test.ts"
+    "text": "Each winning bid receives its preview of ⌊filled lots × rate / 10¹⁸⌋ regardless of claim order. Later fee accrual changes the eligible cohort and starts a different comparison. Scope — SecurityPoolCapitalLedger and its preview for a fixed award already accrued to the cohort, with no later fees. Uses I-FEES-PER-LOT . Failure example — Giving the final claimant all residual dust changes that bidder’s payout when the order reverses. Type Derived Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "reporting-and-price-observations",
@@ -820,61 +886,61 @@ window.statoblastDocsSearch = [
     "fragment": "i-median-outcome",
     "heading": "I-MEDIAN-OUTCOME Median and provisional outcome",
     "path": "reference/invariants.html",
-    "text": "For three ordinary outcome balances, reaching the non-decision threshold is equivalent to the median reaching it. At current cost at or below the median, the provisional result is None. Above the median a strict leader wins, a top tie remains None, and an empty game at positive cost gives Invalid. Type Safety Enforcement status Tested property Primary evidence reportingArithmetic.test.ts"
+    "text": "Non-decision is reached exactly when the median of the three stakes reaches the threshold. Cost at or below the median gives no provisional outcome. Above it a strict leader wins, a top tie gives no outcome and an empty game gives Invalid. Scope — EscalationGameMath for a started ordinary game before any fixed outcome takes precedence. Failure example — At stakes 2, 5 and 8 with cost 5, declaring the leader ignores the inclusive median boundary. Type Derived Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-curve-close",
     "heading": "I-CURVE-CLOSE Last open curve second",
     "path": "reference/invariants.html",
-    "text": "On an ordinary increasing attrition curve with an interior median, the last open second t satisfies cost(t) ≤ median < cost(t+1) . Changing the leader’s excess while preserving the median and all curve parameters cannot move that boundary. Fixed outcomes and endpoint cases have separate rules. Type Safety Enforcement status Tested property Primary evidence escalationCurveCache.test.ts"
+    "text": "The last open second t satisfies cost(t) ≤ median < cost(t + 1). Holding the curve and median fixed leaves the closing second unchanged even when the leader’s excess changes. Scope — EscalationGame on a nondecreasing ordinary cost curve with an interior median and a next second in range. Failure example — Closing when cost first equals the median discards an eligible second. Type Derived Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-payout-split",
     "heading": "I-PAYOUT-SPLIT Partitioned ordinary payouts",
     "path": "reference/invariants.html",
-    "text": "For ordinary winning deposits, both REP paid and REP burned are differences on fixed cumulative curves. Partitioning a winning interval at the reward-window edge or a haircut rounding boundary preserves both totals exactly. Type Conservation Enforcement status Tested property Primary evidence reportingArithmetic.test.ts"
+    "text": "For each curve F and endpoints a ≤ b ≤ c, the allocation F(c) − F(a) equals the sum of F(b) − F(a) and F(c) − F(b). Splitting a winning deposit preserves total payout and burn even across a reward cap or rounding boundary. Scope — EscalationGameMath.computeOrdinaryWinningWithdrawal for adjacent intervals on the same nondecreasing cumulative payout and burn curves. Failure example — Flooring each half separately can discard a reward unit that the whole deposit earns. Type Derived Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-price-bounds",
     "heading": "I-PRICE-BOUNDS Outward price bounds",
     "path": "reference/invariants.html",
-    "text": "With raw uint256 price p , percentage precision D = 10,000,000 and uncertainty 0 ≤ e < D , the liquidation bound is ⌊pD/(D+e)⌋ . The conservative bound is ⌈pD/(D−e)⌉ when p ≤ ⌊M(D−e)/D⌋ , where M = 2²⁵⁶−1 ; larger prices revert with Conservative oracle price exceeds uint256 . These domain expressions use mathematical integers. Both helpers reject e ≥ D . Increasing only uncertainty weakly widens the interval while both conservative bounds remain representable. At zero uncertainty both equal p , including M . Funded reports derive p = ⌊amount2 × 10¹⁸ / amount1⌋ from positive collateral amount1 and uint128 REP amount2 . Thus p ≤ (2¹²⁸−1) × 10¹⁸ , and even pD fits uint256 for every allowed uncertainty. The shared feed’s cached-price getters and report authorization inherit this bound. Capital acceptance receives the same price through the authenticated canonical-feed callback. Before any observation, the cached zero price is also in the helper domain. Type Safety Enforcement status Tested property Primary evidence invariantMath.test.ts"
+    "text": "For uncertainty e below D, liquidation uses ⌊pD / (D + e)⌋. The conservative bound is ⌈pD / (D − e)⌉ and reverts if p exceeds ⌊M(D − e) / D⌋. Both helpers reject e ≥ D. Zero uncertainty gives p for both. Scope — OraclePriceMath on uint256 prices p. Let D = 10⁷ and M = 2²⁵⁶ − 1. Failure example — Rounding the upper bound down can leave one raw unit of required backing uncovered. Type Derived Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-price-updates",
     "heading": "I-PRICE-UPDATES Canonical observation updates",
     "path": "reference/invariants.html",
-    "text": "Canonical price, accepted epoch, observation timestamp and both funded exposure limits update together on a strictly newer accepted observation. An equal-time accepted report may authorize its sponsor’s operations but cannot overwrite that tuple or extend expiry. With different prices at the same timestamp, the first accepted observation matters. Type Safety Enforcement status Tested property Primary evidence securityPoolSharedFeed.test.ts"
+    "text": "A strictly newer observation replaces the price and timestamp together, increments the epoch and sets the exposure limits to 100 × (c − m) collateral and 100 × r REP. An equal-time acceptance can authorize sponsor operations but changes none of those fields or the expiry. Scope — SharedPoolPriceFeed._recordReport for a newly accepted candidate. Use final challenged collateral c, minimum report collateral m and final REP r. Failure example — An equal-time rival replaces the first accepted price without advancing the epoch. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-report-recovery",
     "heading": "I-REPORT-RECOVERY Deferred report recovery",
     "path": "reference/invariants.html",
-    "text": "Recovery of a deferred report uses its original settlement time. Running recovery later cannot buy another validity window. An upstream settlement and a terminal local result are distinct states. Once terminal, the report cannot run the local batch a second time. Type Safety Enforcement status Tested property Primary evidence securityPoolSharedFeed.test.ts"
+    "text": "The observation time is the final report timestamp plus the challenge period. Recovery can accept that observation only before its original expiry. A completed recovery records a terminal result and can run the sponsor batch at most once. A separately valid canonical price can authorize operations even on some rejected reports. Scope — SharedPoolPriceFeed.recoverReport for an upstream settlement whose local report is still pending. Failure example — Using recovery time as the observation grants an expired report a fresh validity window. Type Transition Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-growth-floor",
     "heading": "I-GROWTH-FLOOR Growth-proof withdrawal floor",
     "path": "reference/invariants.html",
-    "text": "A secondary accepted growth proof can constrain the sponsoring owner’s withdrawals during that accepted epoch. The owner’s minimum price reflects the higher applicable price. A later accepted epoch invalidates the earlier overlay. Type Safety Enforcement status Tested property Primary evidence securityPoolSharedFeed.test.ts"
+    "text": "While the stored funding epoch matches, the owner’s effective floor is the higher of the canonical conservative price and the owner’s stored floor. A later epoch uses the new canonical price alone. Scope — SecurityPoolCapitalState.ownerConservativePrice for one owner and the current accepted epoch. Failure example — A lower canonical price in the same epoch lets the owner withdraw REP needed for the higher funded commitment. Type State Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-sponsor-order",
     "heading": "I-SPONSOR-ORDER Sponsor operation order",
     "path": "reference/invariants.html",
-    "text": "Ordinary failure of one budgeted sponsor operation leaves later eligible operations executable in declared order and under the sponsor’s identity. The caller who settles a report cannot gain the sponsor’s owner rights. Type Safety Enforcement status Tested property Primary evidence securityPoolReportOperations.test.ts"
+    "text": "Each operation is attempted once in declaration order under the funding sponsor’s identity. An ordinary subcall failure does not skip later attempts. Insufficient outer gas reverts the entire batch. Scope — SharedPoolPriceFeed._executeReportOperations for a completed batch inside its price and deadline bounds, with sufficient gas for each promised attempt. Failure example — A competing settler executes an owner withdrawal under the settler’s identity. Type Transition Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-report-funding",
     "heading": "I-REPORT-FUNDING Two-asset report funding",
     "path": "reference/invariants.html",
-    "text": "Let collateralMinimum be the price feed’s collateral-side minimum, repMinimum its REP-side minimum, proposedPrice the proposed price, uncertainty the configured target price error, pricePrecision=10¹⁸ , and uncertaintyPrecision=10⁷ . A quote succeeds only when proposedPrice>0 , the rounded liquidation price ⌊proposedPrice × uncertaintyPrecision / (uncertaintyPrecision + uncertainty)⌋ from I-PRICE-BOUNDS is nonzero, and the REP-side bound ⌈repMinimum × pricePrecision / proposedPrice⌉ fits in uint256 ; otherwise the quote reverts. For a successful quote, the minimum report collateral reportCollateral is the smallest integer with both reportCollateral ≥ collateralMinimum and reportCollateral × proposedPrice ≥ repMinimum × pricePrecision . At fixed exposures, raising only proposedPrice cannot increase reportCollateral . The actual initial REP transfer rounds up separately. Type Safety Enforcement status Tested property Primary evidence securityPoolCollateralRepairAuction.test.ts"
+    "text": "The least collateral c satisfies c ≥ collateral minimum and c × proposed price ≥ REP minimum × 10¹⁸. The quote rejects zero price, zero rounded liquidation price and a REP-side requirement above uint256. The actual initial REP debit rounds up separately. Scope — SharedPoolPriceFeed.minimumToken1ReportAttoEthForPrice for fixed collateral and REP minima. Submission also checks narrower amount bounds. Failure example — At 1.5 REP per collateral unit, funding a 2 REP minimum with one raw collateral unit falls short. Type Derived Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-escrow-delivery",
-    "heading": "I-ESCROW-DELIVERY Escrow delivery rights",
+    "heading": "I-ESCROW-DELIVERY Withdrawal of sponsor credits",
     "path": "reference/invariants.html",
-    "text": "Anyone may deliver a released report token to its sponsor. Only the sponsor may redirect the delivery. When one report token cannot be delivered, independently withdrawing the other preserves both its recipient restriction and the unwithdrawn claim. Type Conservation Enforcement status Tested property Primary evidence securityPoolCollateral.test.ts"
+    "text": "Only the caller’s own credit can fund a withdrawal. The recipient must be nonzero. The amount sent is the lesser of the request and the spendable balance, which excludes the one-unit sentinel. Other credits stay unchanged. A reverted withdrawal preserves the credit. Scope — OpenOracle.withdraw and withdrawTo, for one caller and token before any separate callback action. A-DELIVERY covers external receipt. Internal allowance transfers are separate. Failure example — A third party calls withdrawTo and debits a sponsor’s balance instead of its own. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "rep-history-and-deployment",
@@ -886,55 +952,61 @@ window.statoblastDocsSearch = [
     "fragment": "i-mint-capacity",
     "heading": "I-MINT-CAPACITY Unused child mint capacity",
     "path": "reference/invariants.html",
-    "text": "For an initialized child REP token, current theoretical supply less current circulating supply equals initial theoretical supply less all successful mints since initialization . A child burn lowers both current supplies equally and never restores minting headroom. A transfer changes neither. Type Conservation Enforcement status Tested property Primary evidence reputationAuthorization.test.ts"
+    "text": "Remaining mint capacity equals both current theoretical supply minus outstanding REP and initial cap minus cumulative issuance. Transfers and burns leave this difference unchanged. Scope — ReputationToken and Zoltar, for an initialized child satisfying I-CHILD-SUPPLY . Failure example — Burning 1 after issuing the entire cap opens space to issue another unit. Type Derived Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-threshold-steps",
     "heading": "I-THRESHOLD-STEPS Threshold steps",
     "path": "reference/invariants.html",
-    "text": "For positive theoretical supply S and fork divisor D , the fork and non-decision thresholds are ⌈S/D⌉ and ⌈S/(2D)⌉ . For either divisor d ∈ {D,2D} , the least supply reduction that lowers the corresponding threshold is 1 + ((S−1) mod d) . One less reduction leaves it unchanged. Type Safety Enforcement status Tested property Primary evidence zoltar.test.ts"
+    "text": "Use d = D for a fork and d = 2D for a non-decision. The threshold is ⌈S/d⌉. The smallest supply reduction that lowers it is 1 + ((S − 1) mod d). Every smaller reduction preserves it. Scope — Zoltar fork and non-decision thresholds for positive supply S and divisor D > 1. Failure example — With S = 100 and d = 20, removing 19 units lowers the threshold before it should. Type Derived Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-history-lookup",
     "heading": "I-HISTORY-LOOKUP Adjacent historical checkpoints",
     "path": "reference/invariants.html",
-    "text": "On a common ordered timestamp history, the persistent map’s floor identifies the greatest timestamp at or below a probe, and the frozen history’s ceiling identifies the least at or above it. At an exact key they select the same recorded item. Outside the applicable range the corresponding lookup returns its absence sentinel. Type Safety Enforcement status Tested property Primary evidence securityPoolCollateralLedger.test.ts"
+    "text": "Floor returns the last record at or before the probe. Ceiling returns the first at or after it. Both return the exact record at a stored key and signal absence when no record qualifies. Scope — Persistent map and SecurityPoolFrozenHistory, for the same strictly ordered history. Failure example — For timestamps 4 and 8, a ceiling query at 5 returns the record at 4. Type Implementation Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-maturity-order",
     "heading": "I-MATURITY-ORDER Order of maturity updates",
     "path": "reference/invariants.html",
-    "text": "Maturity index updates at positive uint48 timestamps are additive modulo 2²⁵⁶, independently for units and correction. Timestamp zero means unscheduled: any update at zero, including nonzero deltas, preserves the exact root and all point, inclusive-prefix, and total queries. Reordering identical deltas gives the same point and inclusive-prefix answers. An update followed by its additive inverse restores those answers, and old roots remain queryable. Root IDs may differ for positive-key updates. The generated-model and compiled-contract replay confirms the zero-timestamp sentinel; it does not contradict addition on positive timestamps, permutation, cancellation, or historical-root persistence. Type Safety Enforcement status Tested property Primary evidence securityPoolMaturityMap.test.ts"
+    "text": "An update at t > 0 adds its delta modulo 2²⁵⁶ to that point and all inclusive sums ending at or after t. Zero leaves the root unchanged. Old roots remain readable. Reordering additions or canceling a delta preserves the corresponding sums. Scope — SecurityPoolMaturityMap updates at uint48 timestamps. Units and corrections are separate uint256 residues. Failure example — An update at 5 changes the sum through 4 or changes a query on the old root. Type Implementation Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-deployment-mask",
     "heading": "I-DEPLOYMENT-MASK Deployment mask",
     "path": "reference/invariants.html",
-    "text": "Deployment-mask bit i equals runtime-code presence at the configured address in slot i at read time. Duplicate addresses have equal bits, unused high bits are zero, and bit 255 is valid. It says nothing about the identity of that runtime. Type Safety Enforcement status Tested property Primary evidence deploymentStatusOracle.test.ts"
+    "text": "Bit i is set exactly when the address in slot i has runtime code. Unused bits are zero and repeated addresses have equal bits. The mask does not establish code identity. Scope — DeploymentStatusOracle.getDeploymentMask, up to 256 ordered slots at the time of the read. Failure example — Code exists at the address in slot 255 but the high bit is zero. Type Implementation Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-scalar-labels",
     "heading": "I-SCALAR-LABELS Scalar label uniqueness",
     "path": "reference/invariants.html",
-    "text": "Within one scalar question, valid ticks have unique display labels even when successive ticks round to the same numerical display value. The underlying displayed numerical value is nondecreasing and both endpoints are exact. Compare numerical values separately from the disambiguating tick text. Type Safety Enforcement status Tested property Primary evidence questionData.test.ts"
+    "text": "Different ticks have different labels even when their displayed numbers coincide. The numeric values never decrease and the endpoints equal the configured minimum and maximum. Scope — ZoltarQuestionData.getAnswerOptionName, ticks 0 through the scalar question’s positive tick count. Failure example — Adjacent ticks both display the number 1 and have identical labels. Type Implementation Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-history-nodes",
     "heading": "I-HISTORY-NODES Frozen history allocation",
     "path": "reference/invariants.html",
-    "text": "Each accepted frozen-history append allocates exactly one new node. It may join the two leading equal-sized trees. Every prior head remains independently queryable, so branching history does not require copying earlier checkpoints. Type Safety Enforcement status Tested property Primary evidence securityPoolCollateralLedger.test.ts"
+    "text": "One new node is allocated. The new history consists of the strictly newer record followed by the chosen history. Every previous head still returns its original sequence. Scope — SecurityPoolFrozenHistory.append, on a successful append to any prior head. Failure example — Appending to a child changes a checkpoint still visible through its parent head. Type Implementation Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "i-event-replay",
     "heading": "I-EVENT-REPLAY Canonical event replay",
     "path": "reference/invariants.html",
-    "text": "Replaying the canonical log history reconstructs the corresponding published state for each deployment. Contract-local report, bid and game IDs require the emitter as part of their identity. Removing an orphaned branch and replaying the canonical replacement must yield the same result as replaying that canonical history from scratch. Type Safety Enforcement status Tested property Primary evidence eventReplay.test.ts"
+    "text": "Replay reconstructs pool cash and checkpoint time, bid lots, fills and refunds, pending reports, game escrow and share balances. Removing orphaned blocks and applying their replacements gives the same values as replaying the canonical history from scratch. Scope — One chain and deployment with complete canonical logs, A-FINALITY and A-READS . Duplicate identities use chain ID, block hash, transaction hash and log index. Local IDs also require their emitter. Failure example — Two auctions emit bid 1 and the second overwrites the first in the replay. Type Implementation Enforcement status Reviewed preservation Primary evidence Lean definition · Model result · Test suite"
   },
   {
     "fragment": "i-nonce-scope",
-    "heading": "I-NONCE-SCOPE Authorization namespaces",
+    "heading": "I-NONCE-SCOPE Single-use authorizations",
     "path": "reference/invariants.html",
-    "text": "The ERC-3009 authorization key is local to the token and authorizer. Transfer, receive and cancellation consume that key. Its consumption leaves the ERC-2612 permit counter unchanged. Two holders may independently use the same bytes32 ID. The permit deadline is inclusive and both ends of the authorization time window are exclusive. Type Safety Enforcement status Tested property Primary evidence reputationAuthorization.test.ts"
+    "text": "Only the unused key for this token, authorizer and nonce becomes consumed. All other keys and all ERC-2612 permit counters stay unchanged. Scope — ERC20Authorization on child REP, after a successful ERC-3009 transfer, receipt or cancellation. Failure example — Canceling one signer’s nonce also prevents a second signer from using the same nonce. Type Transition Enforcement status Tested property Primary evidence Lean definition · Model result · Test suite"
+  },
+  {
+    "fragment": "i-auth-window",
+    "heading": "I-AUTH-WINDOW Permit and transfer deadlines",
+    "path": "reference/invariants.html",
+    "text": "A permit passes its time check through the deadline, inclusive. A transfer or receipt authorization passes only strictly after validAfter and strictly before validBefore. Scope — ERC20Authorization time checks only. Signatures, recipients and prior nonce use have separate checks. Failure example — A transfer passes at the exact second named by validBefore. Type Transition Enforcement status Tested property Primary evidence Lean definition · Test suite"
   },
   {
     "fragment": "test-evidence",
@@ -2608,67 +2680,133 @@ window.statoblastDocsSearch = [
     "fragment": "",
     "heading": "",
     "path": "reference/trading/invariants.html",
-    "text": "Reference These conditions are required at every successful external state transition. Reverting calls leave the prior state unchanged. Protocol-wide invariants are catalogued separately in Protocol invariants ."
+    "text": "Reference Each entry applies to a canonical pair or router for one question and universe. A state property holds between operations. A transition compares balances or checks guards for one successful call. A derived property follows from stated equations. Conditional liveness describes when an otherwise available action remains possible. Balances are in raw units. Transfers use the trading assumptions . A recipient’s own onward transfers are separate operations. The linked tests exercise concrete cases. The Lean results concern the mathematical model. See also protocol invariants ."
   },
   {
     "fragment": "pair-custody",
     "heading": "Pair custody",
     "path": "reference/trading/invariants.html",
-    "text": "Yes and No reserves are the current ShareToken balances. Donations immediately increase reserves and accrue to existing LPs. The pair's Invalid balance is exactly zero. Transferring LP tokens moves the liquidity claim between holders and preserves total LP supply and pair reserves. An LP withdrawal cannot claim more Yes or No shares than the pair owns. Withdrawal amounts are proportional to current balances and the liquidity burned."
+    "text": "For the pair , Y and N are the Yes and No reserves immediately before a call. S is the outstanding supply of liquidity provider (LP) tokens."
+  },
+  {
+    "fragment": "i-pair-custody",
+    "heading": "I-PAIR-CUSTODY Live reserves and Invalid balance",
+    "path": "reference/trading/invariants.html",
+    "text": "State. After deployment, the reserves equal the pair’s current Yes and No balances. Its Invalid balance is zero. Yes and No donations to an initialized pair increase its reserves immediately, even before sync . Failure example — A Yes donation increases the balance from 8 to 9, but the next quote uses 8. Lean definition · Test · Invalid balance test"
+  },
+  {
+    "fragment": "i-lp-transfer",
+    "heading": "I-LP-TRANSFER Transfer of an LP claim",
+    "path": "reference/trading/invariants.html",
+    "text": "Transition. A successful LP transfer moves the stated amount from sender to recipient without changing S , Y or N . A transfer to oneself preserves the holder’s balance. Failure example — Transferring 3 units credits the recipient 3 while debiting the owner only 2. Lean definition · Test"
+  },
+  {
+    "fragment": "i-lp-deposit",
+    "heading": "I-LP-DEPOSIT Cost of adding liquidity",
+    "path": "reference/trading/invariants.html",
+    "text": "Transition. For an initialized pair, minting m positive LP units takes exactly ⌈m × Y / S⌉ Yes and ⌈m × N / S⌉ No, within the supplied maxima. These rounded contributions preserve backing per LP token . Failure example — Minting 1 LP unit against 2,001 Yes and 2,000 LP units takes only 1 Yes instead of 2. Lean definition · Model proof · Test"
+  },
+  {
+    "fragment": "i-lp-exit",
+    "heading": "I-LP-EXIT Proportional withdrawal",
+    "path": "reference/trading/invariants.html",
+    "text": "Transition. Burning b LP units returns ⌊b × Y / S⌋ Yes and ⌊b × N / S⌋ No. Neither output exceeds the reserve. One may round to zero if the other is positive and both meet the caller’s minima. Failure example — Burning 1 of 2,000 LP units returns 2 of 3,000 Yes by rounding up. Lean definition · Model proof · Test · Dust exit test"
   },
   {
     "fragment": "router-custody",
     "heading": "Router custody",
     "path": "reference/trading/invariants.html",
-    "text": "Every successful router operation ends with the same Invalid, Yes, and No balances with which that operation began. This deliberately preserves any pre-existing balances while preventing the operation from accumulating new share residue."
+    "text": "The router relies on exact collateral transfers, accurate balance changes, no unrelated balance changes during the call and one-for-one WETH conversion where used. A finite purchase approval must decrease by the amount spent."
+  },
+  {
+    "fragment": "i-router-custody",
+    "heading": "I-ROUTER-CUSTODY Balances and settlement allowance",
+    "path": "reference/trading/invariants.html",
+    "text": "Transition. Compare balances before the incoming shares or ETH with balances after payout and refund. The router preserves its Invalid, Yes, No, collateral and native ETH balances. A purchase leaves zero collateral allowance to settlement when the token consumes the approval in full. Other calls leave that allowance unchanged. The pair’s share operator approval may persist. Failure example — A router that starts with 4 collateral units finishes with only 3, even though no new residue remains. Lean definition · Test · Existing balances test"
+  },
+  {
+    "fragment": "i-router-budget",
+    "heading": "I-ROUTER-BUDGET Purchase budget",
+    "path": "reference/trading/invariants.html",
+    "text": "Transition. For position entry or liquidity provision, spend equals positive purchase cash plus the quoted fee and cannot exceed the budget. Token funding pulls only that spend. Native funding requires a WETH pool and the full budget in ETH. The router wraps the spend and refunds all excess ETH to the caller. Failure example — A budget of 12 and a spend of 9 produce a refund of only 2. Lean definition · Model proof · Test · Native refund test"
+  },
+  {
+    "fragment": "i-redeem-payout",
+    "heading": "I-REDEEM-PAYOUT Redemption proceeds",
+    "path": "reference/trading/invariants.html",
+    "text": "Transition. For a transferred exit or complete-set redemption, the router forwards the positive increase in its collateral balance to the payout recipient. That increase must reach minEthOut in raw collateral units. WETH pays out as ETH. Other collateral pays out in the original token. Failure example — A balance that rises from 4 to 11 satisfies a minimum of 8 only if the router wrongly counts old funds. Lean definition · Test · Zero payout test"
   },
   {
     "fragment": "swaps",
     "heading": "Swaps",
     "path": "reference/trading/invariants.html",
-    "text": "For every successful exact-input or exact-output swap, k_after ≥ k_before , where k is the Yes balance multiplied by the No balance. For unchanged reserves, an exact-input swap delivers the quoted output and reverts when the requested minimum exceeds that quote. An exact-output swap delivers exactly the requested output amount. An exact-output swap never charges more than the caller's maxAmountIn . The product comparison starts from effective reserves so a donation cannot be mistaken for swap-created growth."
+    "text": "The swap uses the reserves at execution, including earlier donations. The pair uses the same fixed fee in both directions."
+  },
+  {
+    "fragment": "i-swap-limits",
+    "heading": "I-SWAP-LIMITS Quote and slippage limits",
+    "path": "reference/trading/invariants.html",
+    "text": "Transition. An exact-input swap takes the requested amount and delivers the quoted output, at least the caller’s minimum. An exact-output swap delivers the requested amount and charges the quoted input, at most the caller’s maximum. A limit violation reverts the call. Failure example — A trader caps input at 10 and the pair charges 11. Lean definition · Test · Exact output test"
+  },
+  {
+    "fragment": "i-swap-product",
+    "heading": "I-SWAP-PRODUCT Reserve product",
+    "path": "reference/trading/invariants.html",
+    "text": "Transition. After either swap, Y × N is at least its value immediately before the swap. The quote and slippage limits imply this bound for the traded amounts. Additional donations can only raise the final reserves. Failure example — Reserves move from 10 and 10 to 11 and 9, reducing the product from 100 to 99. Lean definition · Model proof · Test"
   },
   {
     "fragment": "lifecycle",
     "heading": "Lifecycle",
     "path": "reference/trading/invariants.html",
-    "text": "Once the question has ended, the question has resolved, or the universe has forked, initialization, liquidity addition, and both swap forms revert permanently. While the question ledger is not operational, the same operations also revert for as long as that state lasts. Proportional liquidity removal has no lifecycle guard."
+    "text": ""
+  },
+  {
+    "fragment": "i-trading-window",
+    "heading": "I-TRADING-WINDOW Opening and trading",
+    "path": "reference/trading/invariants.html",
+    "text": "Transition. At the pair’s lifecycle check , initialization, additions and both swap forms require an operational ledger, an unforked universe, no resolved outcome and a timestamp strictly before question end. A temporary pause blocks these operations while it lasts. Ended questions, final outcomes and forked universes stay closed. Failure example — The pair accepts a swap exactly at the question’s end time. Lean definition · Test · Fork test"
+  },
+  {
+    "fragment": "i-exit-window",
+    "heading": "I-EXIT-WINDOW Removal after closure",
+    "path": "reference/trading/invariants.html",
+    "text": "Conditional liveness. Changing only the market phase cannot disable a valid proportional LP withdrawal. The owner still needs enough LP tokens, a valid deadline, acceptable outputs and a recipient that accepts the shares. This describes call eligibility. Inclusion and a later redemption for collateral are separate claims. Failure example — An otherwise valid withdrawal reverts solely because the universe forked. Lean definition · Test · Fork withdrawal test"
   },
   {
     "fragment": "swap-and-price-arithmetic",
     "heading": "Swap and price arithmetic",
     "path": "reference/trading/invariants.html",
-    "text": "Comparison conditions Use effective reserves and a fixed fee. Sequential swap comparisons assume no intervening trades, liquidity changes or donations."
+    "text": "The integer quotes use a fixed fee below 10,000 basis points. Swap comparisons require positive reserves, representable inputs and successful quotes with no intervening transactions. All prices are conditional on a valid resolution."
   },
   {
     "fragment": "i-min-input",
     "heading": "I-MIN-INPUT Least sufficient input",
     "path": "reference/trading/invariants.html",
-    "text": "The exact-output input quote is the least gross input whose exact-input quote meets or exceeds the target. One raw unit less yields less than the target or rounds below the minimum valid output. For reserves 1 and 4 with zero fees, a target of 1 costs 1, and that input buys 2 under exact-input rules. tradingArithmetic.test.ts ."
+    "text": "Derived. For a target strictly between zero and the output reserve, the exact-output quote is the smallest gross input whose forward quote reaches the target. A zero input or an output rounded to zero cannot qualify. At zero fee with reserves 1 and 4, paying 1 buys 2 even when the target is only 1. Failure example — The exact-output quote asks for 2 when 1 already reaches the target. Lean definition · Model proof · Test"
   },
   {
     "fragment": "i-trade-split",
     "heading": "I-TRADE-SPLIT Splitting a trade",
     "path": "reference/trading/invariants.html",
-    "text": "Splitting a same-direction exact-input trade into two successful swaps cannot increase total output relative to a single trade with the same gross input. Each leg uses the updated reserves, including fees retained on the first leg. tradingArithmetic.test.ts ."
+    "text": "Derived. Two same-direction exact-input swaps deliver at most the output of one swap with the combined input. The second leg uses the first leg’s updated reserves, including the fee. Failure example — Splitting the input yields 6 shares when the combined quote is 5. Lean definition · Model proof · Test"
   },
   {
     "fragment": "i-reverse-trade",
     "heading": "I-REVERSE-TRADE Immediate reverse trade",
     "path": "reference/trading/invariants.html",
-    "text": "Sending all output from a successful exact-input swap straight back through the same pair yields at most the original input. Equality can occur in fee-free, exactly divisible examples. auditTradingMathFuzz.test.ts ."
+    "text": "Derived. Swapping all the output of an exact-input trade straight back through the same pair returns at most the initial input. Both legs preserve the reserve product . Equality is possible. Failure example — An immediate round trip starts with 5 shares and returns 6. Lean definition · Model proof · Test"
   },
   {
     "fragment": "i-price-symmetry",
     "heading": "I-PRICE-SYMMETRY Directional price symmetry",
     "path": "reference/trading/invariants.html",
-    "text": "For the two directional spot prices rounded down in basis points, their sum is either 9,999 or 10,000. It is exactly 10,000 iff the unrounded basis-point price is integral. Multiplying both reserves by the same positive integer leaves both displayed prices unchanged if the scaled reserves fit. tradingArithmetic.test.ts ."
+    "text": "Derived. For nonnegative reserves with a positive sum, the two spot prices rounded down in basis points sum to 10,000 if the exact price is integral in basis points, and 9,999 otherwise. Scaling both reserves by the same positive integer preserves both prices when the inputs fit. Failure example — A 1-to-2 reserve ratio displays prices of 3,333 and 6,667, rounding one side up. Lean definition · Model proof · Test"
   },
   {
     "fragment": "i-initial-price",
     "heading": "I-INITIAL-PRICE Initial price rounding",
     "path": "reference/trading/invariants.html",
-    "text": "On a successful initializer quote, reflecting the requested probability around 5,000 basis points exchanges the Yes and No amounts exactly. The resulting displayed Yes price rounds to the requested side of 50%, at or below the request for a request below 50%, and at or above it for a request above 50%. tradingArithmetic.test.ts ."
+    "text": "Derived. For a successful initial quote, replacing a requested Yes price of p basis points with 10,000 − p exchanges the two share amounts. Below 5,000 the displayed Yes price is at most the request. Above 5,000 it is at least the request. At 5,000 it is exact. Failure example — A request for 4,000 basis points produces a displayed price of 4,001. Lean definition · Model proof · Test"
   },
   {
     "fragment": "liquidity-and-position-accounting",
@@ -2680,37 +2818,37 @@ window.statoblastDocsSearch = [
     "fragment": "i-lp-backing",
     "heading": "I-LP-BACKING Backing per LP token",
     "path": "reference/trading/invariants.html",
-    "text": "Let Y,N be effective reserves and S outstanding LP tokens. Across successful swaps, liquidity additions, removals and ordinary donations to an initialized pair, Y_after × N_after × S_before² ≥ Y_before × N_before × S_after² . For a liquidity addition or removal, each reserve per outstanding LP token is individually nondecreasing. auditTradingMathFuzz.test.ts ."
+    "text": "Derived. After a swap, addition, withdrawal or ordinary donation to an initialized pair, Y′ × N′ × S² ≥ Y × N × S′² , where primes denote final values. On addition or withdrawal , each reserve per LP unit separately stays level or increases. Swaps preserve supply and the product bound . Failure example — Doubling LP supply while increasing each reserve by only half dilutes the original holders. Lean definition · Model proof · Test"
   },
   {
     "fragment": "i-locked-liquidity",
     "heading": "I-LOCKED-LIQUIDITY Permanently locked liquidity",
     "path": "reference/trading/invariants.html",
-    "text": "Once a pair initializes, at least 1,000 LP units remain at the lock address under the protocol’s ordinary transfer assumptions. Returning all circulating liquidity cannot reset initialization or permit a second initial-price selection. Additional LP tokens sent to the lock can increase its balance. See initial lock quantities and ownership . pairRouter.integration.test.ts ."
+    "text": "State. After initialization, at least 1,000 LP units remain at the lock address , assuming no one can transfer or authorize spending from that address. Other transfers to it may increase the balance. Burning all circulating LP units cannot reset the pair. Failure example — The last circulating LP withdrawal reduces total supply to zero and lets another user initialize the pair again. Lean definition · Test"
   },
   {
     "fragment": "i-entry-shares",
     "heading": "I-ENTRY-SHARES Directional entry",
     "path": "reference/trading/invariants.html",
-    "text": "A successful router entry that mints m complete sets sends the recipient m Invalid insurance shares and m + swapOut shares of the chosen direction. It sells exactly m opposite shares. Here m is the observed mint, which can differ from the cash amount. realCore.integration.test.ts ."
+    "text": "Transition. When the router observes m newly minted complete sets, it sells exactly m opposite shares. The recipient gets m Invalid shares and m + swapOut long shares, meeting the caller’s minimum. The mint can differ from the purchase cash. Failure example — Paying 10 for 8 sets gives the recipient 10 Invalid shares by consuming 2 from the router’s prior balance. Lean definition · Test · Mint scale test"
   },
   {
     "fragment": "i-exit-shares",
     "heading": "I-EXIT-SHARES Directional exit",
     "path": "reference/trading/invariants.html",
-    "text": "To exit m complete sets by transfer, the router consumes m Invalid shares and exactly m + quoteExactOutput(m) long shares at the unchanged pre-swap reserves. Supplied long shares above that amount go to the designated refund recipient. The minimum collateral output ( minEthOut ) applies to what redemption actually produces. realCore.integration.test.ts and pairRouter.integration.test.ts ."
+    "text": "Transition. To redeem m sets, the router consumes m Invalid shares and m + quoteExactOutput(m) long shares. It returns all excess long shares to the refund recipient. The payout minimum applies to redemption proceeds. Failure example — An exit needs 8 long shares, receives 10 and refunds only 1. Lean definition · Test · Callback test"
   },
   {
     "fragment": "i-initial-supply",
     "heading": "I-INITIAL-SUPPLY Predeployment shares and initial supply",
     "path": "reference/trading/invariants.html",
-    "text": "Canonical Invalid, Yes and No shares sent to the predicted pair before deployment move to the share sink during construction. They buy no LP supply. At initialization the scale is exactly the smaller of the two supplied reserves. Initialization mints 1,000 LP units to MINIMUM_LIQUIDITY_LOCK and the scale less 1,000 units to the designated recipient. The returned liquidity is the recipient-directed mint. The lock address is a valid recipient; when both mints target it, its balance increases by the full scale. The minimum lock remains intact. pairRouter.integration.test.ts ."
+    "text": "Transition. The constructor moves all three canonical share balances from the predicted pair address to the sink. Initialization sets LP supply to the smaller of the two supplied reserves, which must exceed 1,000. It mints 1,000 units to the lock and returns the remaining mint amount for the recipient. If the recipient is the lock, it receives both mints. Failure example — A predeployment donation increases the initial LP mint despite unchanged deposits. Lean definition · Model proof · Test · Lock recipient test"
   },
   {
     "fragment": "test-evidence",
     "heading": "Executable evidence",
     "path": "reference/trading/invariants.html",
-    "text": "Pair and router Stateful swaps compare effective reserve products, outcome balances and router residue. Separate cases check exact-output bounds, proportional removal, counterfactual donations, temporary inactivity and permanent closure. pairRouter.integration.test.ts . Arithmetic and collateral Integer-model checks exercise trading math across generated inputs. Router collateral checks verify that calls leave no wrapped collateral or settlement allowance. auditTradingMathFuzz.test.ts , audit4TradingRouterCollateralResidue.test.ts ."
+    "text": "The Lean module defines every property above. Proof links establish arithmetic results or implications between properties, such as the initial mint establishing the lock balance. They do not prove that EVM execution implements the model. The failure examples illustrate what each property excludes."
   },
   {
     "fragment": "",

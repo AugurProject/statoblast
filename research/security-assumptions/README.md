@@ -8,6 +8,23 @@ This grouping is not a proof of minimality. A narrower claim may need fewer prem
 
 The [Lean register](Statoblast/Register.lean) defines the 66 inputs in the `Statoblast.Register` namespace. Imported models may use earlier names or narrower definitions. From this directory, run `lake build` and then `lake env lean Audit.lean` to check the [signatures and theorem dependencies](Audit.lean).
 
+## Protocol and trading invariants
+
+The [protocol catalog](../../docs/reference/invariants.html) and [trading catalog](../../docs/reference/trading/invariants.html) give each property a scope, an example of a violation and links to the Lean predicate and executable evidence. The 66 inputs above describe the environment or the decision model. An invariant is a claim to establish under the applicable inputs. A failure example is hypothetical unless the cited test says otherwise.
+
+The following results explain which checks can share a proof and which require independent evidence.
+
+| Model | What follows | What still needs evidence |
+|---|---|---|
+| [Zoltar](Statoblast/Invariants/Zoltar.lean) | Child issuance, outstanding balances and burns determine unused mint capacity. The initial state and each modeled mint, transfer and burn preserve the supply equations. | Headroom alone permits inconsistent holder balances. The global mint cap must also follow from migration accounting. Deterministic truncation alone cannot establish A-NAMES. |
+| [Settlement](Statoblast/Invariants/Accounting.lean) | An arbitrary sequence of the listed custody movements preserves an opening surplus. Successive purchases using the same capacity cannot spend it twice. | The balances must cover all distinct claims exactly once. Solvency and correct demand are independent. In the model, 10 held against 7 active and 3 frozen is solvent even if demand is incorrectly 10. Correct demand of 7 alone permits custody of only 9. |
+| [Capital](Statoblast/Invariants/Capital.lean) | A new consumption preserves uniqueness exactly when the key was absent. Updates to one branch preserve other branches when their records are disjoint. | The implementation must assign the correct keys, including the original units behind partial claims, and separate sibling assets from shared state. |
+| [Auctions and reports](Statoblast/Invariants/Auction.lean) | Full assignment bounds branch rounding. The fixed award and per-lot rate determine claim payouts. The opening floor includes both rounding steps in the strict 1% test when more than one lot is offered. | Unassigned commitment can leave more than rounding dust. A new fee award changes the claim-order comparison. A single lot can exceed the rounding bound. |
+| [Records](Statoblast/Invariants/Records.lean) | Maturity deltas commute and cancel modulo 2²⁵⁶. Applying a replacement suffix to the common checkpoint agrees with replay from the beginning. | The event decoder, canonical ordering, duplicate removal and completeness of the projected fields need separate checks. |
+| [Trading](Statoblast/Invariants/Trading.lean) | Quote bounds imply reserve-product preservation. Liquidity rounding bounds imply backing per LP token. | Router custody also depends on the token’s transfer and approval behavior. A quote alone cannot prove delivery. |
+
+The audit checks every named predicate and prints the axioms used by supporting theorems. A definition can specify a requirement without a preservation proof. Model results quantify over the arguments and hypotheses in their signatures. A complete Solidity verification would also have to relate deployed storage and every relevant call, including callbacks and reverts, to those arguments and transitions.
+
 ## Topic index
 
 The 15 families group related evidence across the three roles. Each identifier appears once here. A proof can reuse an input across guarantees. The four refinements below specify the scope of existing claims. They do not impose four new requirements on every market.

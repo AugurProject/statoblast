@@ -322,14 +322,18 @@ def lotFloor (lot price multiplier : Nat) :=
 def lotSize (deficit requested minimum : Nat) :=
   max minimum (ceilDiv deficit requested)
 
+/-- At opening, compare the grid floor to 101% of the *unrounded* backing.
+Both the attoREP ceiling and the grid ceiling count against this limit. -/
+def roundingLimit (lot price multiplier : Nat) :=
+  ceilDiv (lot * multiplier * 101 * price) (10 ^ 18 * 10000 * 100)
+
 /-- Each resize at least halves the previous lot count. Recursing on a
     separate bound keeps this executable without trusting a loop invariant. -/
 def resize (deficit minimum price multiplier : Nat) : Nat → Nat → Nat
   | 0, lot => lot
   | fuel + 1, lot =>
     let count := ceilDiv deficit lot
-    let need := requiredRep lot price multiplier
-    if 1 < count ∧ need ≤ (lotFloor lot price multiplier - need) * 100
+    if 1 < count ∧ roundingLimit lot price multiplier ≤ lotFloor lot price multiplier
     then resize deficit minimum price multiplier fuel (lotSize deficit (count / 2) minimum)
     else lot
 
@@ -348,8 +352,7 @@ theorem resizeStep {deficit minimum requested : Nat}
 
 def sized (deficit price multiplier lot : Nat) : Prop :=
   ceilDiv deficit lot ≤ 1 ∨
-    (lotFloor lot price multiplier - requiredRep lot price multiplier) * 100 <
-      requiredRep lot price multiplier
+    lotFloor lot price multiplier < roundingLimit lot price multiplier
 
 theorem resizeStops {deficit minimum price multiplier fuel lot : Nat}
     (hm : 0 < minimum) (hl : minimum ≤ lot) (enough : ceilDiv deficit lot ≤ fuel) :
