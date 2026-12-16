@@ -259,12 +259,10 @@ const apply = (m: Model, op: Operation) => {
 			const spare = total > op.demand ? total - op.demand : 0n
 			if ((op.ownerExit || op.target !== 0n) && p.k - supported < op.minimum) return
 			const reduction = p.k - supported
-			const exact = supported !== 0n && reduction < op.minimum
 			let removed = min(p.k - op.target, min(reduction, spare))
-			if (exact && (supported < op.minimum || spare < reduction)) removed = 0n
-			if (!exact && removed < op.minimum && removed !== p.k) removed = 0n
+			if (removed < op.minimum && removed !== reduction) removed = 0n
 			const rest = p.k - op.target - removed
-			if (!exact && !op.ownerExit && rest !== 0n && rest < op.minimum) {
+			if (!op.ownerExit && rest !== 0n && rest < op.minimum) {
 				removed = removed >= op.minimum + (op.minimum - rest) ? removed - (op.minimum - rest) : 0n
 			}
 			if (p.rep !== 0n && removed === p.k) removed = 0n

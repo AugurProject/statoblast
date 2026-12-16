@@ -16,16 +16,12 @@ export function securityPoolTakeoverSource(
 	let removed = 0n
 	if (supported < position.commitment) {
 		const reduction = position.commitment - supported
-		if (supported !== 0n && reduction < minimum) {
-			// A deficit below the minimum is removed exactly or not at all. A larger cut would free supported REP (#2053).
-			if (supported >= minimum && spare >= reduction) removed = reduction
-		} else {
-			removed = reduction < spare ? reduction : spare
-			if (removed < minimum && removed !== position.commitment) removed = 0n
-			// What the cure leaves stays the owner's live commitment, so the cut shrinks to leave at least the minimum.
-			const rest = position.commitment - removed
-			if (rest !== 0n && rest < minimum) removed = removed >= 2n * minimum - rest ? removed - (minimum - rest) : 0n
-		}
+		removed = reduction < spare ? reduction : spare
+		// A cut below the minimum is allowed only when it covers the exact deficit (#2053).
+		if (removed < minimum && removed !== reduction) removed = 0n
+		// What the cure leaves stays the owner's live commitment, so the cut shrinks to leave at least the minimum.
+		const rest = position.commitment - removed
+		if (rest !== 0n && rest < minimum) removed = removed >= 2n * minimum - rest ? removed - (minimum - rest) : 0n
 	}
 	if (position.rep !== 0n && removed === position.commitment) removed = 0n
 	const commitment = position.commitment - removed
