@@ -15,9 +15,10 @@ test('inherited claim review rechecks the selected claims and wallet balance in 
 	let step: TransactionPlanStep | undefined
 	let wallet = 12n * rep
 	let consumed = false
+	const gasLimits: (bigint | undefined)[] = []
 	const client = asWriteClient(
 		createMockWriteClient(
-			() => undefined,
+			request => gasLimits.push(request.gas),
 			request => {
 				if (request.functionName === 'universeId') return 19n
 				if (request.functionName === 'repToken') return repToken
@@ -39,6 +40,8 @@ test('inherited claim review rechecks the selected claims and wallet balance in 
 	})
 
 	await withdrawForkedEscalationDeposits(client, question, 'yes', [claim])
+	await withdrawForkedEscalationDeposits(client, question, 'yes', [claim], 900_000n)
+	expect(gasLimits).toEqual([undefined, 900_000n])
 	if (step?.validateBeforeSubmit === undefined) throw new Error('Missing inherited claim review check')
 	expect(step.reviewTitle).toBe('Claim inherited reporting deposit')
 	await step.validateBeforeSubmit()

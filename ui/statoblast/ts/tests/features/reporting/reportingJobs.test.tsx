@@ -384,21 +384,3 @@ test('a page with an unavailable confirmed count preserves the saved search curs
 	await waitFor(() => expect(within(view.container).getByRole('button', { name: 'Search again' })).toBeDefined())
 	expect(cursors.read()).toEqual(cursor)
 })
-
-test('inherited claims quote only the next transaction and keep individual claims available', async () => {
-	const deposits = Array.from({ length: 54 }, (_, index) => {
-		const depositIndex = BigInt(index)
-		const identity = { escalationGame: game, outcome: 'yes' as const, originGame: parent, depositIndex, depositId: depositIndex, amountAttoRep: 10n ** 18n, cumulativeAmountAttoRep: (depositIndex + 1n) * 10n ** 18n, depositor: account }
-		return { ...identity, claimIdentity: identity }
-	})
-	const element = (start: number) => {
-		const carried = { ...side, balance: 54n * 10n ** 18n, importedUserDeposits: deposits.slice(start) }
-		return <InheritedReporterClaims parameters={{ ...callbacks, accountAddress: account }} accountState={createAccountState({ address: account })} details={{ ...details, bindingCapital: 0n, systemState: 'operational', settlementState: 'resolved', sides: [carried] }} onRefresh={callbacks.refreshState} />
-	}
-	const view = lifecycle.trackRendered(await renderIntoDocument(element(0)))
-	const buttons = () => [...view.container.querySelectorAll('button')].map(button => button.textContent)
-	expect(buttons()).toContain('Claim 40 REP (40 of 54 deposits)')
-	expect(buttons().filter(label => label === 'Claim REP')).toHaveLength(54)
-	await act(() => render(element(40), view.container))
-	expect(buttons()).toContain('Claim 14 REP (14 deposits)')
-})

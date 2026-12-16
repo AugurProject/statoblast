@@ -700,7 +700,7 @@ window.statoblastDocsSearch = [
     "fragment": "i-deferred-fees",
     "heading": "I-DEFERRED-FEES Deferred fee cash",
     "path": "reference/invariants.html",
-    "text": "Required property Only a universe’s canonical capital ledger can collect the earned fees settlement owes that universe. Before each positive collateral payout, the ledger collects the entire outstanding amount, even if it already holds enough cash. A zero payout triggers no collection. Collecting fees cannot consume another universe’s owed fees or any settlement claim cash. Deferred capital cash has an owner or a fixed burn destination. Flushing a pending burn pays only the burn address. If delivery reverts, the pending amount remains claimable and can be flushed after delivery resumes. Type Conservation Enforcement status Tested property Primary evidence securityPoolCollateral.test.ts , securityPoolSettlement.test.ts and auditForkFeeConservation.test.ts"
+    "text": "Required property Only a universe’s canonical capital ledger can collect the earned fees settlement owes that universe. Before each positive collateral payout, the ledger collects the entire outstanding amount, even if it already holds enough cash. A zero payout triggers no collection. Collecting fees cannot consume another universe’s owed fees or any settlement claim cash. Deferred capital cash has an owner or a fixed burn destination, except the unallocated auction-fee dust described in I-FEES-PER-LOT , which stays in the capital ledger without an owner. Flushing a pending burn pays only the burn address. If delivery reverts, the pending amount remains claimable and can be flushed after delivery resumes. Type Conservation Enforcement status Tested property Primary evidence securityPoolCollateral.test.ts , securityPoolSettlement.test.ts and auditForkFeeConservation.test.ts"
   },
   {
     "fragment": "fork-choices-and-recovery",
@@ -880,7 +880,7 @@ window.statoblastDocsSearch = [
     "fragment": "i-escrow-delivery",
     "heading": "I-ESCROW-DELIVERY Escrow delivery rights",
     "path": "reference/invariants.html",
-    "text": "Required property Anyone may deliver a released report token to its sponsor. Only the sponsor may redirect the delivery. When one report token cannot be delivered, independently withdrawing the other preserves both its recipient restriction and the unwithdrawn claim. Type Conservation Enforcement status Tested property Primary evidence securityPoolCollateral.test.ts"
+    "text": "Required property Only the sponsor can withdraw its released report tokens, to itself or to another recipient. When one report token cannot be withdrawn, the sponsor can still withdraw the other, and the balance left behind stays withdrawable by the sponsor. Type Conservation Enforcement status Tested property Primary evidence securityPoolCollateral.test.ts"
   },
   {
     "fragment": "rep-history-and-deployment",

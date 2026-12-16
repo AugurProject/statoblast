@@ -2,6 +2,7 @@ import { serializeStoredValue } from '@zoltar/ui-core-shared/lib/localEntityStor
 import type { ReadClient, ReportingOutcomeKey } from '@zoltar/ui-core-shared/types/contracts.js'
 import { lostNoActionNeeded } from '../../../copy/reportingClaims.js'
 import * as pageCopy from '../../../copy/reportingDeposits.js'
+import { createUserFacingError, getErrorMessage } from '@zoltar/ui-core-shared/lib/errors.js'
 import { formatCurrencyBalance } from '@zoltar/ui-core-shared/lib/formatters.js'
 import { getVisualRatio } from '@zoltar/ui-core-shared/lib/visualMetrics.js'
 import { usePageVisible } from '@zoltar/ui-core-shared/hooks/useDataRefresh.js'
@@ -21,14 +22,12 @@ import { getWalletActiveAppChainGuardState } from '@zoltar/ui-core-shared/transa
 import { isActiveAppChain } from '@zoltar/ui-core-shared/wallet/network.js'
 import { createConnectedReadClient, createWalletWriteClient } from '@zoltar/ui-core-shared/wallet/clients.js'
 import { loadForkCarriedEscalationDeposits, verifyForkCarriedEscalationClaims, withdrawForkedEscalationDeposits, type ParentClaimPreparation } from '../../../protocol/reportingCarriedClaims.js'
+import { sizeInheritedClaimBatch, type InheritedClaimBatch } from '../../../protocol/inheritedClaimBatch.js'
 import { loadReportingDetails } from '../../../protocol/reporting.js'
 import { withStatoblastRequestTimeout } from '../../../protocol/requestTimeout.js'
 import { useOldActionDataNotice } from '../../useStatoblastPageRefresh.js'
 import type { ActiveReportingDetails, CarriedDepositClaim, ReportingDetails } from '../../../types/contracts.js'
 import type { AccountState, WriteOperationsParameters } from '../../../types/app.js'
-
-// Two-ancestor claims used about 13.9M gas for 40 deposits against the 16.8M transaction cap.
-const maxClaimsPerTransaction = 40
 
 type Props = {
 	actionDataReadAt?: number | undefined
@@ -111,6 +110,7 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 	const checkpoint = useRef<{ selection: string; read: ReturnType<typeof createClaimCheckpoint> }>()
 	const singleFlight = useRef({ pending: false })
 	const [loaded, setLoaded] = useState<{ selection: string; claims: Awaited<ReturnType<typeof loadClaims>> }>()
+	const [sized, setSized] = useState<{ key: string; batch?: InheritedClaimBatch; failure?: string }>()
 	const visible = usePageVisible()
 	const oldActionData = useOldActionDataNotice(active?.settlementState === 'resolved' ? actionDataReadAt : undefined)
 	const wallet = accountState.address
@@ -166,6 +166,31 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 		}
 	}, [open, visible, canLoad, active?.escalationGameAddress, active?.parentQuestionLedgerAddress, wallet, selection, retry])
 	const claims = loaded?.selection === selection ? loaded.claims : (active?.sides.flatMap(side => side.importedUserDeposits.map(deposit => ({ side, deposit }))) ?? [])
+	const winningOutcome = active?.settlementState === 'resolved' ? active.questionOutcome : undefined
+	const winners = claims.flatMap(({ side, deposit }) => (side.key === winningOutcome && deposit.claimIdentity !== undefined ? [{ side, deposit, claimIdentity: deposit.claimIdentity }] : []))
+	const batchKey = winners.length > 1 && wallet !== undefined ? `${selection}:${winners.map(({ claimIdentity }) => `${claimIdentity.escalationGame}:${claimIdentity.depositId}`).join()}` : undefined
+	useEffect(() => {
+		const outcome = winners[0]?.claimIdentity.outcome
+		if (batchKey === undefined || loading || active === undefined || wallet === undefined || outcome === undefined) return
+		const abort = new AbortController()
+		setSized(undefined)
+		const client = withStatoblastRequestTimeout(createConnectedReadClient(), pageCopy.inheritedClaimTimeout, abort.signal)
+		void sizeInheritedClaimBatch(
+			client,
+			active.questionLedgerAddress,
+			wallet,
+			outcome,
+			winners.map(({ claimIdentity }) => claimIdentity),
+		).then(
+			batch => {
+				if (!abort.signal.aborted) setSized({ key: batchKey, batch })
+			},
+			failure => {
+				if (!abort.signal.aborted) setSized({ key: batchKey, failure: getErrorMessage(failure, pageCopy.inheritedClaimFailure) })
+			},
+		)
+		return () => abort.abort()
+	}, [batchKey, loaded, loading])
 	if (claims.length === 0 && !canLoad) return undefined
 	const walletReason = getWalletActiveAppChainGuardState({ accountAddress: accountState.address, isOnActiveAppChain: isActiveAppChain(accountState.chainId) })?.reason
 	const run = async (identities: readonly CarriedDepositClaim[]) => {
@@ -204,7 +229,14 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 					await verifyForkCarriedEscalationClaims(read, pool, account, claims)
 					context.assertActive()
 					assertSelection()
-					return await withdrawForkedEscalationDeposits(client, pool, identity.outcome, claims)
+					const batch = claims.length === 1 ? undefined : await sizeInheritedClaimBatch(read, pool, account, identity.outcome, claims)
+					context.assertActive()
+					assertSelection()
+					if (batch !== undefined && batch.count < claims.length) {
+						if (batchKey !== undefined) setSized({ key: batchKey, batch })
+						throw createUserFacingError(pageCopy.inheritedClaimBatchShrunk)
+					}
+					return await withdrawForkedEscalationDeposits(client, pool, identity.outcome, claims, batch?.gas)
 				},
 				copy.inheritedClaimSubmissionFailed,
 				async result => {
@@ -219,13 +251,15 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 			pending.value = undefined
 		}
 	}
-	const winners = active?.settlementState === 'resolved' ? claims.filter(({ side, deposit }) => side.key === active.questionOutcome && deposit.claimIdentity !== undefined) : []
 	const pendingReason = pending.value === undefined ? undefined : copy.claimPending
-	const batchReason = walletReason ?? (loading ? pageCopy.checkingInheritedClaims : pendingReason)
-	const batch = winners.slice(0, maxClaimsPerTransaction)
-	const batchClaims = batch.flatMap(({ deposit }) => (deposit.claimIdentity === undefined ? [] : [deposit.claimIdentity]))
+	const sizing = batchKey !== undefined && sized?.key === batchKey ? sized : undefined
+	const sizingReason = sizing === undefined ? pageCopy.sizingInheritedClaims : undefined
+	const batchReason = walletReason ?? (loading ? pageCopy.checkingInheritedClaims : (pendingReason ?? sizingReason))
+	const batch = winners.slice(0, sizing?.batch?.count ?? 0)
+	const batchClaims = batch.map(({ claimIdentity }) => claimIdentity)
+	const claimFailure = error.value ?? sizing?.failure
 	const batchPayout = batch.reduce((sum, { side, deposit }) => sum + (getImportedEscalationDepositClaimAmount(active, side.key, deposit) ?? 0n), 0n)
-	const claimDataNotice = batchClaims.length > 0 ? oldActionData : undefined
+	const claimDataNotice = winners.length > 0 ? oldActionData : undefined
 	const inspected = [...progress.values()].reduce((sum, item) => sum + item.done, 0n)
 	const total = [...progress.values()].reduce((sum, item) => sum + item.total, 0n)
 	const progressLabel = total > 0n ? pageCopy.formatInheritedClaimProgress(inspected, total) : undefined
@@ -245,15 +279,15 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 				</div>
 			)}
 			{open && !loading && loaded?.selection === selection && claims.length === 0 && <p>{pageCopy.emptyInheritedClaimsDetail}</p>}
-			{open && !loading && error.value !== undefined && (
+			{open && !loading && claimFailure !== undefined && (
 				<button type='button' onClick={() => setRetry(value => value + 1)}>
 					{pageCopy.tryAgain}
 				</button>
 			)}
-			<ErrorNotice message={error.value} />
-			{batchClaims.length > 1 && (
+			<ErrorNotice message={claimFailure} />
+			{winners.length > 1 && (sizing === undefined || batchClaims.length > 1) && (
 				<TransactionActionButton
-					idleLabel={pageCopy.formatClaimRepDeposits(formatCurrencyBalance(batchPayout), batchClaims.length, winners.length)}
+					idleLabel={sizing === undefined ? pageCopy.claimRepDeposits : pageCopy.formatClaimRepDeposits(formatCurrencyBalance(batchPayout), batchClaims.length, winners.length)}
 					pendingLabel={pageCopy.claimingDeposits}
 					pending={pending.value === 'batch'}
 					availability={{ disabled: batchReason !== undefined, reason: batchReason }}
