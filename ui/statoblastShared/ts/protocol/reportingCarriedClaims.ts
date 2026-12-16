@@ -118,15 +118,21 @@ export async function verifyForkCarriedEscalationClaims(client: Parameters<typeo
 	})
 }
 
-export async function withdrawForkedEscalationDeposits(client: WriteClient, questionLedgerAddress: Address, outcome: ReportingOutcomeKey, claims: readonly Pick<CarriedDepositClaim, 'depositor' | 'originGame' | 'depositIndex'>[]) {
-	const universeId = await readQuestionLedgerUniverseId(client, questionLedgerAddress)
-	const claim = {
+export function getForkedEscalationWithdrawal(questionLedgerAddress: Address, outcome: ReportingOutcomeKey, claims: readonly Pick<CarriedDepositClaim, 'originGame' | 'depositIndex'>[]) {
+	return {
 		address: questionLedgerAddress,
 		abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 		functionName: 'withdrawForkedEscalationDeposits',
-		reviewTitle: claims.length === 1 ? copy.settleInheritedClaim : copy.settleInheritedClaims,
 		args: [getReportingOutcomeValue(outcome), claims.map(({ originGame, depositIndex }) => ({ originGame, depositIndex }))],
 	} as const
+}
+
+export async function withdrawForkedEscalationDeposits(client: WriteClient, questionLedgerAddress: Address, outcome: ReportingOutcomeKey, claims: readonly Pick<CarriedDepositClaim, 'depositor' | 'originGame' | 'depositIndex'>[], gas?: bigint) {
+	const universeId = await readQuestionLedgerUniverseId(client, questionLedgerAddress)
+	const claim = {
+		...getForkedEscalationWithdrawal(questionLedgerAddress, outcome, claims),
+		reviewTitle: claims.length === 1 ? copy.settleInheritedClaim : copy.settleInheritedClaims,
+	}
 	let rows: readonly { label: string; value: string }[] = []
 	client.onTransactionPlan?.([
 		{
@@ -149,5 +155,5 @@ export async function withdrawForkedEscalationDeposits(client: WriteClient, ques
 			},
 		},
 	])
-	return await executeForkAuctionAction('settleForkedEscalation', questionLedgerAddress, universeId, async () => await writeContractAndWait(client, () => claim))
+	return await executeForkAuctionAction('settleForkedEscalation', questionLedgerAddress, universeId, async () => await writeContractAndWait(client, () => (gas === undefined ? claim : { ...claim, gas })))
 }
