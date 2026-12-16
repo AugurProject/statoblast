@@ -78,7 +78,7 @@ export function capitalWithdrawalReason(snapshot: SecurityPoolCapitalSnapshot, a
 	return copy.amountAboveWithdrawable
 }
 
-type RescueSnapshot = Pick<SecurityPoolCapitalSnapshot, 'ownerAccount' | 'positions' | 'liquidationPrice' | 'conservativePrice' | 'securityMultiplierBps' | 'priceValid'>
+type RescueSnapshot = Pick<SecurityPoolCapitalSnapshot, 'ownerAccount' | 'positions' | 'liquidationPrice' | 'conservativePrice' | 'securityMultiplierBps'>
 
 /** The ledger's floor-rounded health price for `rep` backing `commitment`. */
 const maximumHealthyPrice = (rep: bigint, commitment: bigint, securityMultiplierBps: bigint) => (((rep * 10_000n) / securityMultiplierBps) * 10n ** 18n) / commitment
@@ -101,7 +101,6 @@ function securityPoolRescueDepositAttoRep(snapshot: RescueSnapshot) {
 export function capitalDepositReason(snapshot: RescueSnapshot, amount: bigint | undefined) {
 	const rescue = securityPoolRescueDepositAttoRep(snapshot)
 	if (rescue === undefined) return undefined
-	if (!snapshot.priceValid) return copy.rescueNeedsCurrentPrice
 	// Rounding up keeps the shown minimum sufficient when entered as is.
 	if (amount === undefined || amount < rescue) return copy.depositRescueRequired(formatRoundedCurrencyBalance(rescue, 18, 2, 'up'))
 	return undefined

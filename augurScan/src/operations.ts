@@ -382,12 +382,12 @@ export const capitalPositionRisk = (state: Readonly<Record<string, unknown>>): C
 	if (state['frozen'] === true || state['universeForked'] === true || state['importing'] === true)
 		return { protocolState: 'frozen', scannerSeverity: 'unavailable', scannerReason: state['importing'] === true ? 'The ledger is importing fork choices and is not open yet' : 'The universe forked; the ledger accepts no owner operation and its positions await a branch choice' }
 	if (commitment === 0n) return { protocolState: 'uncommitted', scannerSeverity: 'healthy', scannerReason: 'No commitment is authorized, so no principal backs open interest' }
-	const stalePrice = state['priceValid'] === true ? '' : ' The accepted price has expired. Health uses the last accepted price and take-overs must wait for renewal.'
-	if (state['takeoverPreconditionsMet'] === true && state['priceValid'] === true)
+	const stalePrice = state['priceValid'] === true ? '' : ' The accepted price has expired. Health uses the last accepted price.'
+	if (state['takeoverPreconditionsMet'] === true)
 		return {
 			protocolState: 'takeover-preconditions-met',
 			scannerSeverity: 'critical',
-			scannerReason: `Pledged REP is below the requirement at the liquidation price and an adverse price observation has started the take-over clock. The ledger cures the position first and rejects the take-over while spare commitment covers the deficit.${stalePrice}`,
+			scannerReason: `Pledged REP is below the requirement at the liquidation price and an adverse price observation has started the take-over clock. The ledger first tries an unpaid cure. If it restores health, no commitment transfers.${stalePrice}`,
 		}
 	// A cohort holds the unclaimed winning bids of an auction; the ledger takes it over one claimed bid at a time.
 	if (state['belowLiquidationPrice'] === true && state['repairAuctionCohort'] === true)

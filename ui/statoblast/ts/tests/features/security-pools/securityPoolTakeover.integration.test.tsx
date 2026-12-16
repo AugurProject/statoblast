@@ -75,10 +75,7 @@ describe('manual takeover against native security pool contracts', () => {
 			}
 			const button = [...view.container.querySelectorAll('button')].find(candidate => candidate.textContent === 'Take over position')
 			if (button === undefined) throw new Error('Missing takeover action')
-			if (scenario === 'expired') {
-				await waitFor(() => expect(view.container.textContent).toContain('A new accepted REP price is required.'))
-				expect(button.disabled).toBe(true)
-			} else if (scenario === 'rejected-bounds') {
+			if (scenario === 'rejected-bounds') {
 				await waitFor(() => expect(view.container.textContent).toContain('The resulting pledged REP exceeds your limit.'))
 				expect(button.disabled).toBe(true)
 			} else await waitFor(() => expect(button.disabled).toBe(false))
@@ -86,7 +83,7 @@ describe('manual takeover against native security pool contracts', () => {
 			await act(() => {
 				button.click()
 			})
-			if (scenario !== 'success') {
+			if (scenario !== 'success' && scenario !== 'expired') {
 				if (scenario === 'changed-price') {
 					await waitFor(() => expect(failure).toBeDefined(), { timeout: 30_000 })
 					expect(String(failure)).toContain(changedSinceReview)

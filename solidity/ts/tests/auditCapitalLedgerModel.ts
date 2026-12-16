@@ -268,7 +268,7 @@ const indexReplace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigin
 const ledgerReplace = (m: Model, id: bigint, rep: bigint, k: bigint) => {
 	const price = maxHealthyPrice(rep, k)
 	indexReplace(m, id, rep, k, price)
-	if (k === 0n || (priceValid(m) && price >= m.liq)) clear(positionOf(m, id))
+	if (k === 0n || price >= m.liq) clear(positionOf(m, id))
 }
 const create = (m: Model, owner: number, batch: bigint, rep: bigint, k: bigint, price: bigint, remaining: bigint) => {
 	requireModel(k !== 0n, 'Invalid commitment position')
@@ -512,7 +512,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 		reinsert(existing)
 	}
 	ledgerReplace(m, receiverId, existingRep + received, existingK + k)
-	if (remainingK === 0n || (priceValid(m) && source.price >= m.liq)) clear(source)
+	if (remainingK === 0n || source.price >= m.liq) clear(source)
 	receiver.free -= free
 	m.totalFree -= free
 	if (source.owner !== ADAPTER) ownerOf(m, source.owner).free += debit - takeoverReward
@@ -645,11 +645,8 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				m.totalFree += op.amount
 			} else {
 				const p = positionOf(m, owner.positionId)
-				// An owner may rescue its liquidating position in place at a fresh price, restoring the repair price.
-				if (p.price < m.liq) {
-					requireFresh(m)
-					requireModel(maxHealthyPrice(p.rep + op.amount, p.k) >= m.cons, 'Deposit must fully rescue the liquidating position')
-				}
+				// An owner must fully restore backing at the last accepted conservative price.
+				if (p.price < m.liq) requireModel(maxHealthyPrice(p.rep + op.amount, p.k) >= m.cons, 'Deposit must fully rescue the liquidating position')
 				ledgerReplace(m, p.id, p.rep + op.amount, p.k)
 			}
 			requireModel(owner.walletRep >= op.amount, 'TOKEN')
@@ -749,14 +746,12 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireOpen(m)
 			checkpoint(m)
 			serve(m, 0n)
-			requireFresh(m)
 			return takeover(m, op.o, op.id, op.k, op.minimumTakeoverReward, op.maxOwn, op.bounds, op.sponsored === true)
 		case 'takeoverBid': {
 			requireOpen(m)
 			checkpoint(m)
 			const id = materialize(m, op.bid)
 			serve(m, 0n)
-			requireFresh(m)
 			return takeover(m, op.o, id, op.k, op.minimumTakeoverReward, op.maxOwn, op.bounds)
 		}
 		case 'fundEth': {

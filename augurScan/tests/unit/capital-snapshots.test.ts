@@ -287,10 +287,10 @@ test('a capital owner snapshot reads principal, commitment and the health of the
 	})
 })
 
-test('take-over eligibility requires a fresh price even after an adverse observation starts the clock', async () => {
+test('take-over eligibility survives price expiry only once an adverse observation starts the clock', async () => {
 	const sample = async (overrides: Outputs) => (await sampleEntityStateWithRead({ entityType: 'capital-owner', entityIdentity: 'position', address: ledger, ownerAddress: owner }, reader(overrides))).readResult
 	expect(await sample({ liquidationStarted: [0] })).toMatchObject({ belowLiquidationPrice: true, takeoverPreconditionsMet: false })
-	expect(await sample({ isPriceValid: [false] })).toMatchObject({ belowLiquidationPrice: true, takeoverPreconditionsMet: false })
+	expect(await sample({ isPriceValid: [false] })).toMatchObject({ priceValid: false, belowLiquidationPrice: true, takeoverPreconditionsMet: true })
 	expect(await sample({ isPriceValid: [false], liquidationStarted: [0] })).toMatchObject({ belowLiquidationPrice: true, takeoverPreconditionsMet: false })
 	expect(await sample({ importing: [true] })).toMatchObject({ belowLiquidationPrice: true, takeoverPreconditionsMet: false })
 	expect(await sample({ frozen: [true] })).toMatchObject({ belowLiquidationPrice: true, takeoverPreconditionsMet: false })
@@ -436,7 +436,10 @@ test('capital risk follows the ledger facts and adds only the scanner warning ba
 	expect(capitalPositionRisk({ ...base, healthFactorBps: undefined })).toMatchObject({ protocolState: 'unavailable', scannerSeverity: 'unavailable' })
 	expect(capitalPositionRisk({})).toMatchObject({ protocolState: 'unavailable', scannerSeverity: 'unavailable' })
 	expect(capitalPositionRisk({ ...base, priceValid: false }).scannerReason).toContain('accepted price has expired')
-	expect(capitalPositionRisk({ ...base, priceValid: false, belowLiquidationPrice: true, takeoverPreconditionsMet: true })).toMatchObject({ protocolState: 'under-collateralized', scannerSeverity: 'critical' })
+	const expired = capitalPositionRisk({ ...base, priceValid: false, belowLiquidationPrice: true, takeoverPreconditionsMet: true })
+	expect(expired).toMatchObject({ protocolState: 'takeover-preconditions-met', scannerSeverity: 'critical' })
+	expect(expired.scannerReason).toContain('last accepted price')
+	expect(expired.scannerReason).not.toContain('wait for renewal')
 })
 
 test('a rejected pool snapshot RPC propagates without an unhandled rejection', async () => {

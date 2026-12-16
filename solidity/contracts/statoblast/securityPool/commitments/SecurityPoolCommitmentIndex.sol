@@ -300,8 +300,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return observation == 0 ? 0 : block.timestamp - _auctionStart(id, observation);
 	}
 
-	/// @dev The controller calls only after an actual healthy mutation at a fresh
-	/// price, or full retirement. A stale-price deposit must not reset distress.
+	/// @dev The controller calls after full retirement or a mutation that restores
+	/// health at the last accepted price. The next adverse epoch starts a new auction.
 	function clearLiquidation(uint96 id) external onlyCapitalLedger {
 		positions[id].healthyMutationEpoch = healthObservationEpoch;
 	}
@@ -348,7 +348,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return _cure({ id: id, price: price, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, target: target, ownerExit: ownerExit });
 	}
 
-	// The ledger requires a fresh price before either an owner cure or a takeover.
+	// Owner cures require a fresh price. Takeover cures require an existing adverse observation.
 	function _cure(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) private returns (Cure memory result) {
 		Account memory account = accountOf(id);
 		require(account.owner != address(0) && account.commitment > target, 'Position is not live');

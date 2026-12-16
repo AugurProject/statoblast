@@ -53,7 +53,7 @@ for (const pendingState of ['waiting', 'deselected', 'over-budget', 'expired-tak
 					throw new Error('Unexpected earnings action')
 				},
 				takeover: async (_wallet, _settings, _state, _pool, observation) => {
-					if (observation === first && pendingState === 'expired-takeover') throw new SecurityPoolOpportunityExpired('Price expires before approval and deposit')
+					if (observation === first && pendingState === 'expired-takeover') throw new SecurityPoolOpportunityExpired('Accepted price epoch changed')
 					expect(observation).toBe(second)
 					calls.push('takeover')
 				},

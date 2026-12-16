@@ -322,10 +322,10 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 			remainingCommitmentAttoEth: quantity(indexed['remainingCommitment'], 'accountOf.remainingCommitment').toString(),
 			liquidationStartedAt: liquidationStartedAt.toString(),
 			belowLiquidationPrice,
-			// What a take-over needs before the ledger cures: an open universe, a current price and an adverse observation.
+			// What a take-over needs before the ledger cures: an open universe and a started clock, even after price expiry.
 			// The ledger first attempts an unpaid cure; if it restores health, the call succeeds with zero transfer.
 			// Cure eligibility also uses the public minimum commitment. A cohort is taken over per bid, never as a whole.
-			takeoverPreconditionsMet: cohortId === 0n && state.priceValid && belowLiquidationPrice && liquidationStartedAt !== 0n && !state.frozen && !state.importing && !state.universeForked,
+			takeoverPreconditionsMet: cohortId === 0n && belowLiquidationPrice && liquidationStartedAt !== 0n && !state.frozen && !state.importing && !state.universeForked,
 		}
 	} else if (pending !== undefined) {
 		// Before a claim the cohort holds the bids' commitment and shares out indexed fees per bid;

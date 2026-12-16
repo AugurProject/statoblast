@@ -156,10 +156,9 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 			totalFreeAttoRep += amount;
 		} else {
 			SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(account.positionId);
-			// An owner may rescue its liquidating position in place, as a takeover from another of its
-			// addresses could. The rescue must hold at the takeover repair price under a fresh price.
+			// Rescue remains available for the life of the auction. The last accepted
+			// conservative price sets the same full-repair floor as a funded takeover.
 			if (position.maxHealthyPrice < liquidationPrice) {
-				_requireFreshPrice();
 				require(CapitalMath.maximumHealthyPriceOf(position.rep + amount, position.commitment, securityMultiplierBps()) >= conservativePrice, 'Deposit must fully rescue the liquidating position');
 			}
 			_replace(account.positionId, position.rep + amount, position.commitment);
@@ -493,10 +492,9 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	}
 
 	/// @dev The caller has required an open universe and checkpointed fees. The
-	/// index requires an existing adverse observation. Expiry preserves the
-	/// auction history but blocks both the preliminary cure and transfer.
+	/// index requires an adverse observation before the preliminary cure. Both
+	/// cure and transfer use the last accepted prices even after expiry.
 	function _takeOver(address owner, EpochPolicy epochPolicy, uint96 id, TakeoverRequest memory request) private returns (uint96) {
-		_requireFreshPrice();
 		bytes memory operation = abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.takeOver, (owner, epochPolicy == EpochPolicy.AllowUnspecified, id, request.commitment, request.minimumReward, request.maximumOwnRep, request.bounds));
 		return abi.decode(_invokeLifecycle(operation), (uint96));
 	}

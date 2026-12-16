@@ -116,7 +116,7 @@ test('keeps a saved target readable while the pool is loading and makes no reads
 	expect(reader.reads).toHaveLength(requests)
 })
 
-test.each([true, false])('manual takeover requires a current price and consent bounds (fresh=%s)', async priceValid => {
+test.each([true, false])('manual takeover requires consent bounds even after price expiry (fresh=%s)', async priceValid => {
 	const snapshot = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 20n * unit, priceValid, ...(priceValid ? {} : { priceValidUntil: 1n }) })
 	snapshot.ownerPrincipalAttoRep = 40n * unit
 	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))
@@ -138,12 +138,6 @@ test.each([true, false])('manual takeover requires a current price and consent b
 	const fields = Array.from(view.container.querySelectorAll('input'))
 	for (const [offset, value] of ['2', '10', '20', '200', '100'].entries()) await fill(fields[offset], value)
 	await openTypedPosition(view)
-	if (!priceValid) {
-		await waitFor(() => expect(view.container.textContent).toContain('A new accepted REP price is required.'))
-		expect(button.disabled).toBe(true)
-		expect(requests).toHaveLength(0)
-		return
-	}
 	await waitFor(() => expect(button.disabled).toBe(false))
 	await act(() => {
 		button.click()
@@ -162,7 +156,7 @@ test.each([true, false])('manual takeover requires a current price and consent b
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.()).toEqual(rows)
 	reader.setRead('isPriceValid', false, capital)
-	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('A new accepted REP price is required.')
+	await request.validateBeforeSubmit?.()
 	reader.setRead('isPriceValid', true, capital)
 	reader.setRead('acceptedPriceEpoch', 5n, capital)
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
@@ -180,9 +174,9 @@ test.each([true, false])('manual takeover requires a current price and consent b
 	expect(button.disabled).toBe(true)
 })
 
-test('a position that unused pool commitment restores is offered as an unpaid cure, never as a paid takeover', async () => {
+test.each([true, false])('unused pool commitment enables an unpaid cure, never a paid takeover (fresh=%s)', async priceValid => {
 	// Half of the pool commitment is unused, which covers this position's deficit.
-	const snapshot = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 10n * unit })
+	const snapshot = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 10n * unit, priceValid })
 	const reader = capitalClient(snapshot)
 	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, ethFees: 0n, remainingCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)

@@ -9,7 +9,7 @@ export const newCommitment = 'New commitment'
 export const savedHealth = 'Health target'
 export const availableCapacity = 'Free capacity'
 export const priceValid = 'Price current'
-export const priceStale = 'New REP price required'
+export const priceStale = 'No current REP price'
 export const earnings = 'Your earnings'
 export const earningsHint = 'Claiming checkpoints newly earned fees. Purchase and resolution fees vest over the security pool’s fee periods.'
 export const ethEarnings = 'Accrued collateral earnings'
@@ -102,7 +102,6 @@ export const reportChanged = 'Report terms changed. Review the commitment again.
 export { readUnavailable } from './securityPool.js'
 
 export const depositRescueRequired = (amount: string) => `This position is liquidating. Deposit at least ${amount} REP to back it fully and end the liquidation.`
-export const rescueNeedsCurrentPrice = 'This position is liquidating. A new accepted REP price is required before a rescue deposit.'
 
 export const resubmitRetirement = 'Retry reduction'
 export const preview = 'Preview'

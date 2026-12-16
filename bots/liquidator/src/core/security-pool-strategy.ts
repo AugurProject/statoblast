@@ -10,7 +10,7 @@ import { securityPoolTarget, type SecurityPoolTarget } from '#monitoring/securit
 const UNIT = 10n ** 18n
 const BPS = 10_000n
 /** @internal Post-merge Ethereum slot length; converts the signed transaction's block validity into seconds. */
-export const SIGNED_TRANSACTION_SLOT_SECONDS = 12n
+const SIGNED_TRANSACTION_SLOT_SECONDS = 12n
 // Allow a slot each for inclusion and rescanning around each finality wait.
 const PREREQUISITE_BLOCKS = PRIVATE_INTENT_FINALITY_BLOCKS + 2n
 
@@ -142,14 +142,13 @@ function paidTakeoverPlan(
 	marketAllowed: boolean,
 	{ afterCure, requestedCommitment, allowance }: { afterCure: boolean; requestedCommitment?: bigint | undefined; allowance: bigint | undefined },
 ): { reason: string; plan?: SecurityPoolTakeover; healingCure?: bigint } {
-	const priceCovers = (funding: bigint) => snapshot.timestamp + takeoverWindowBlocks(afterCure, funding, allowance) * SIGNED_TRANSACTION_SLOT_SECONDS < snapshot.priceValidUntil
 	const { snapshot } = observation
 	const policy = settings.securityPoolPolicy
 	const reject = (reason: string) => ({ reason })
 	if (!observation.selected || !observation.approvedUniverse) return reject('Security pool and universe must both be selected')
 	if (!marketAllowed) return reject('Independent REP price evidence is unavailable or disagrees')
 	if (snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.exported) return reject('Security pool capital is inactive')
-	if (!snapshot.priceValid || !priceCovers(0n)) return reject('A current REP price is required through the signed takeover window')
+	if (snapshot.acceptedPrice === 0n || snapshot.ownerConservativePrice === 0n) return reject('An accepted REP price is required for takeover')
 	if (position.owner === snapshot.owner || position.commitment === 0n || position.maxHealthyPrice >= snapshot.liquidationPrice || position.liquidationStarted === 0n) return reject('Position is not an external takeover target')
 	if (snapshot.ownerAccount.targetHealthFactorBps !== policy.targetHealthFactorBps) return reject('Receiver health target does not match the configured target')
 	const receiver = snapshot.positions.find(position => position.commitment > 0n)
@@ -191,7 +190,6 @@ function paidTakeoverPlan(
 	if (policy.takeoverIncomeHorizonSeconds === 0 && takeoverReward === 0n) return reject('Repair earns future income; configure an income horizon before automation')
 	const { ownFunding, reservedCommitment, reservedReward } = projectTakeoverFunding({ snapshot, position, fill, maximumTakeoverCommitment: source.maximumTakeoverCommitment, afterCure, allowance })
 	if (snapshot.ownerCommitmentAttoEth + reservedCommitment > maximumOwnerCommitment) return reject('Owner commitment limit would be exceeded')
-	if (ownFunding > 0n && !priceCovers(ownFunding)) return reject('A current REP price is required through funding and the signed takeover window')
 	if (ownFunding > 0n && receiver !== undefined && receiver.maxHealthyPrice < snapshot.liquidationPrice) return reject('Receiver position is liquidating; principal top-ups are unavailable')
 	const poolPrincipalHeadroom = policy.maximumPrincipalAttoRep - (observation.managedPrincipalAttoRep ?? snapshot.ownerPrincipalAttoRep) + snapshot.ownerPrincipalAttoRep
 	if (totalPrincipal === undefined) return reject('Managed principal exposure is unknown')

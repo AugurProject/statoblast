@@ -218,12 +218,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'deposit', args: [3n * REP] }))
 		if (expired) await getAnvilWindowEthereum().advanceTime(61n)
 		const bounds = { maximumOwnerPrincipal: 5n * REP, maximumOwnerCommitment: LOT, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'acceptedPriceEpoch' }), expectedSourceBatch: 0n }
-		if (expired) {
-			await expect(caller.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeOverRepairAuctionBid', args: [1n, LOT, 0n, 3n * REP, bounds] })).rejects.toThrow('Capital price stale')
-			expect((await caller.readContract({ abi: adapterArtifact.abi, address: adapter, functionName: 'bidPosition', args: [1n] })).claimed).toBe(false)
-			await setPrice(6n * ATTO_ETH_PER_ETH)
-			bounds.expectedAcceptedPriceEpoch = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'acceptedPriceEpoch' })
-		}
+		expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'isPriceValid' })).toBe(!expired)
 		await expect(caller.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeOverRepairAuctionBid', args: [1n, LOT, 0n, 3n * REP, { ...bounds, maximumOwnerPrincipal: 3n * REP - 1n }] })).rejects.toThrow('Takeover owner principal exceeds limit')
 		expect((await owner(first.account.address)).positionId).toBe(0n)
 		expect((await caller.readContract({ abi: adapterArtifact.abi, address: adapter, functionName: 'bidPosition', args: [1n] })).claimed).toBe(false)

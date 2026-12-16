@@ -118,7 +118,7 @@
 				<p><a href="./fees.html">Fees</a> accrue separately from principal. Every outstanding commitment earns its proportional share regardless of the REP price. <a href="./liquidations.html">Liquidation repairs</a> move unsupported commitment to a funded receiver.</p>
 				<h3 id="rep-price-validity">When does the pool need a fresh REP price?</h3>
 				<p>Healthy commitment measures how much commitment the deposited REP backs at the last accepted conservative price. It is zero before the first accepted price. A price is fresh only until its expiry timestamp. Expiry alone leaves the measured amount unchanged, even if the market value of REP has fallen.</p>
-				<p>The table covers only the price requirement in an open pool. Funding, admission and other limits still apply. A takeover needs a fresh price even if the auction started earlier.</p>
+				<p>The table covers only the price requirement in an open pool. Funding, admission and other limits still apply.</p>
 				<div class="table-wrap" role="region" aria-labelledby="rep-price-validity" tabindex="0">
 					<table>
 						<thead>
@@ -167,7 +167,13 @@
 								<td>Queue only</td>
 							</tr>
 							<tr>
-								<th scope="row">Process queued retirements, rescue a liquidating position or execute a takeover</th>
+								<th scope="row">Rescue a liquidating position with a full REP deposit or execute a takeover (including its preliminary cure)</th>
+								<td>Blocked</td>
+								<td>Allowed</td>
+								<td>Allowed at the last accepted price</td>
+							</tr>
+							<tr>
+								<th scope="row">Process queued retirements</th>
 								<td>Blocked</td>
 								<td>Allowed</td>
 								<td>Blocked</td>

@@ -28,7 +28,7 @@ test('takeover expiry requires consistent final receipt-block evidence (#1372)',
 	expect(await explainTakeoverReceiptExpiry(intent, { ...receipt, gasUsed: 1_000_000n }, updatedReaders, 1)).toBeUndefined()
 })
 
-test('price expiry and an inactive universe can each explain a reverted auction fill', async () => {
+test('an inactive universe explains a reverted auction fill but price expiry alone does not', async () => {
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
@@ -38,8 +38,8 @@ test('price expiry and an inactive universe can each explain a reverted auction 
 	const timestamp = fresh.observation.snapshot.timestamp
 	expect(await explain({})).toBeUndefined()
 	expect(await explain({ priceValidUntil: timestamp + 1n })).toBeUndefined()
-	expect(await explain({ priceValidUntil: timestamp })).toBe('Capital price expired')
-	expect(await explain({ priceValidUntil: timestamp - 1n })).toBe('Capital price expired')
+	expect(await explain({ priceValidUntil: timestamp })).toBeUndefined()
+	expect(await explain({ priceValidUntil: timestamp - 1n })).toBeUndefined()
 	expect(await explain({ frozen: true })).toBe('Capital universe inactive')
 	expect(await explain({ importing: true })).toBe('Capital universe inactive')
 	expect(await explain({ getForkTime: 1n })).toBe('Capital universe inactive')

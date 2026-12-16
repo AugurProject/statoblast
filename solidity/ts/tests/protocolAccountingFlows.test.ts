@@ -43,8 +43,7 @@ describe('Accounting across liquidation fills', () => {
 		const fill = model.liquidation(owner.account.address, price, 20000n, unit)
 		const take = (amount: bigint, limit: bigint) => writeContractAndWait(receiver, async () => receiver.sendTransaction(await takeoverRequest(receiver, address, positionId, amount, 0n, limit)))
 		await mockWindow.setTime(start + 900n)
-		await expect(take(20n * unit, 0n)).rejects.toThrow('Capital price stale')
-		await fixture.refreshPrice(q, 4n * unit)
+		expect(await owner.readContract({ ...host, functionName: 'isPriceValid' })).toBe(false)
 		expect(() => fill(receiver.account.address, 20n * unit, 900n, 0n)).toThrow('Insufficient backing')
 		await expect(take(20n * unit, 0n)).rejects.toThrow('Receiver collateral insufficient')
 		expect(await chain.rep(root, address)).toBe(model.capital(root).rep)
@@ -57,7 +56,7 @@ describe('Accounting across liquidation fills', () => {
 			[4200n, 50n * unit, 0n],
 		] as const) {
 			await mockWindow.setTime(start + elapsed)
-			if (!(await owner.readContract({ ...host, functionName: 'isPriceValid' }))) await fixture.refreshPrice(q, 4n * unit)
+			expect(await owner.readContract({ ...host, functionName: 'isPriceValid' })).toBe(false)
 			await take(amount, idle)
 			const age = (await owner.getBlock()).timestamp - start
 			const expected = fill(receiver.account.address, amount, age, idle)
