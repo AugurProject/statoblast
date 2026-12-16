@@ -33,7 +33,7 @@
 			</section>
 			<section id="demand-before-price">
 				<h2>Purchases ahead of an adverse price</h2>
-				<p>Price reports are public while they are pending, and purchases keep using the last accepted price. Someone who expects an adverse report can therefore buy <a href="../reference/glossary.html#complete-set">complete sets</a> before it settles and use up the spare commitment. Once the price lands, a position can no longer be cured for free, so a takeover pays a reward unless the owner rescues the position first. The buyer can collect that reward and later redeem the sets. The purchase fee is the main protocol cost of holding the sets that long. The target loses more the longer the takeover takes, because the reward vests over the hour.</p>
+				<p>Price reports are public while they are pending, and purchases keep using the last accepted price. Someone who expects an adverse report can therefore buy <a href="../reference/glossary.html#complete-set">complete sets</a> before it settles and use up the spare commitment. If too little spare remains when the price lands, a position can no longer be fully cured for free, so a takeover pays a reward unless the owner rescues the position first. The buyer can collect that reward and later redeem the sets. The purchase fee is the main protocol cost of holding the sets that long. The target loses more the longer the takeover takes, because the reward vests over the hour.</p>
 				<p>The rule stays this way because the new sets are real claims that the pool must back. Releasing commitment as if those sets did not exist would leave them without underwriting. Keeping the commitment but paying no reward for it would leave it unhealthy, with nobody paid to take it over.</p>
 				<p>Providers can protect themselves:</p>
 				<ul>
@@ -42,7 +42,7 @@
 					<li>After it lands, make one deposit that fully rescues the position. This does not need spare commitment.</li>
 					<li>At a fresh price, add enough healthy commitment from any address to restore spare commitment, then have the position cured before someone else uses the spare. The addition must fit the <a href="../reference/open-oracle.html#shared-feed-rules">exposure that an accepted report covers</a>, so it may need a larger report.</li>
 				</ul>
-				<p>An owner’s own reduction or full exit is not always a defence. Any part that cannot be released at once joins the <a href="../reference/contracts/securitypoolfactory.html#withdrawals-and-retirement">retirement queue</a> and cannot be cancelled. It waits while healthy commitment does not cover demand, or while earlier requests reserve the spare.</p>
+				<p>An owner’s own reduction or full exit is not always a defence. Any part that cannot be released at once joins the <a href="../reference/contracts/securitypoolfactory.html#withdrawals-and-retirement">retirement queue</a> and cannot be cancelled. It waits there until the price is fresh and healthy commitment covers demand, earlier requests and, for a healthy position, its own reduction.</p>
 			</section>
 			<section id="receiver-approvals">
 				<h2>Receiver consent</h2>
