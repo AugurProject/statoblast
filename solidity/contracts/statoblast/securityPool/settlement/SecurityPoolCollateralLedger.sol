@@ -119,8 +119,10 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 	}
 
 	/// @dev The existing reserve a claim maturing now would join, or zero when it needs a new one.
-	function _joinableReserve(uint64 collateralStateId) private view returns (uint64) {
-		return isCashFunded(collateralStateId) ? 0 : repairableReserves[collateralStateId].frozenStateId;
+	/// Only an underfunded collateral state shares a reserve. Pricing and reserving both decide here.
+	function _joinableReserve(uint64 collateralStateId) private view returns (uint64 frozenStateId, bool funded) {
+		funded = isCashFunded(collateralStateId);
+		if (!funded) frozenStateId = repairableReserves[collateralStateId].frozenStateId;
 	}
 
 	/// @notice Raw collateral that fits the active collateral state's cash and claim-unit bounds.
@@ -372,7 +374,7 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 			uint256 reserveCash = result.activeRelease.cash;
 			uint256 reserveUnits = state.units;
 			// A claim that opens its own reserve is priced alone.
-			uint64 joinedId = _joinableReserve(collateralStateId);
+			(uint64 joinedId, ) = _joinableReserve(collateralStateId);
 			if (joinedId != 0) {
 				FrozenCollateralState storage joined = frozenStates[joinedId];
 				reserveCash += joined.rawCash;
@@ -615,15 +617,13 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 	/// must restore every one of them without iterating. They all leave the basket at its one runoff rate,
 	/// so sharing moves only raw-unit rounding between them.
 	function _reserveClaim(uint64 collateralStateId, UniverseCollateralState storage collateralState, ClaimUnits weight, DustPolicy policy) private returns (uint64 frozenStateId) {
-		if (isCashFunded(collateralStateId)) {
-			frozenStateId = _openReserve(collateralStateId);
-		} else {
-			frozenStateId = repairableReserves[collateralStateId].frozenStateId;
-			if (frozenStateId == 0) {
-				frozenStateId = _openReserve(collateralStateId);
-				// Releasing the last active unit resets the basket's own target, so save it first.
-				repairableReserves[collateralStateId] = RepairableReserve(frozenStateId, fundingTargets[collateralStateId]);
-			}
+		bool funded;
+		(frozenStateId, funded) = _joinableReserve(collateralStateId);
+		if (frozenStateId == 0) {
+			frozenStateId = ++lastFrozenStateId;
+			frozenStates[frozenStateId].sourceStateId = collateralStateId;
+			// Releasing the last active unit resets the basket's own target, so save it first.
+			if (!funded) repairableReserves[collateralStateId] = RepairableReserve(frozenStateId, fundingTargets[collateralStateId]);
 		}
 		SettlementMath.Release memory amount = SettlementMath.release(_backing(collateralStateId, collateralState), weight);
 		_applyRelease(collateralStateId, collateralState, amount, policy);
@@ -633,11 +633,6 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 		frozen.units += units;
 		_syncFeeMode(collateralStateId, collateralState);
 		emit FinalClaimsFrozen(collateralStateId, frozenStateId, collateralState.securityPoolTimestamp, SettlementMath.wholeUnits(units), amount.cash);
-	}
-
-	function _openReserve(uint64 collateralStateId) private returns (uint64 frozenStateId) {
-		frozenStateId = ++lastFrozenStateId;
-		frozenStates[frozenStateId].sourceStateId = collateralStateId;
 	}
 
 	/// @notice Claim units available to pay fees after reserving the rounded-up backing floor.

@@ -822,10 +822,10 @@ describe('Statoblast: central internal settlement units', () => {
 		}
 		const reserve = async (id: bigint) => [...(await client.readContract({ ...target(), functionName: 'frozenStates', args: [id] }))]
 		/** Questions 1 and 2 mature with 100 and 200 units; question 3 keeps 300 live units. The child holds half of par. */
-		const impair = async () => {
+		const impair = async (cash = 300n) => {
 			for (const id of [1n, 2n, 3n]) await mint(1n, id, id * 100n)
 			await seal(1n, 0)
-			await child(1n, 300n)
+			await child(1n, cash)
 			for (const id of [1n, 2n]) await schedule(2n, id, cutoff - 1)
 		}
 
@@ -864,6 +864,17 @@ describe('Statoblast: central internal settlement units', () => {
 		test('a repair before any finalization reports no reserve share', async () => {
 			await impair()
 			expect(await repairEvent(await repair(2n, 300n))).toEqual({ collateralStateId: 2n, rawCash: 300n, reserveRawCash: 0n })
+		})
+
+		test('a redemption is priced against the reserve it joins, not against its own release', async () => {
+			await impair(305n)
+			await finalize(1n)
+			// Question 1 released 50 for 100 units. Question 2 releases 102 for 200 units, so the joined
+			// reserve holds 152 for 300 units, and 200 of those are worth 101.
+			expect(await quote(2n, 2n, 200n)).toEqual([101n, 200n])
+			await redeem(2n, 2n, 200n, cutoff)
+			const [, reserveId] = await question(2n, 1n)
+			expect(await reserve(reserveId)).toEqual([51n, 100_000_000_000n, 2n])
 		})
 
 		test('a redemption previews exactly what joining the shared reserve pays', async () => {
