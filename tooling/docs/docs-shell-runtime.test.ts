@@ -181,7 +181,6 @@ test('documentation search loads on demand, normalizes Unicode, and links to the
 		input.dispatchEvent(new Event('input'))
 		expect(document.querySelector('.docs-search-results strong')?.textContent).toBe('Why Statoblast uses OpenOracle')
 		expect(document.querySelector<HTMLAnchorElement>('.docs-search-results a')?.href).toBe('http://localhost/docs/explanation/open-oracle.html')
-		expect(document.querySelector('.docs-search-result-snippet')?.textContent).toBe('Why a contestable REP/ETH price guards solvency-sensitive operations, and where it stops.')
 		expect(document.querySelector('.docs-search-status')?.textContent).toMatch(/^\d+ results$/)
 
 		const manifest: unknown = Reflect.get(shell.window, 'statoblastDocs')
@@ -189,6 +188,9 @@ test('documentation search loads on demand, normalizes Unicode, and links to the
 		if (!Array.isArray(pages)) throw new Error('Documentation manifest is missing')
 		const page = pages.find(entry => typeof entry === 'object' && entry !== null && Reflect.get(entry, 'path') === 'explanation/open-oracle.html')
 		if (typeof page !== 'object' || page === null) throw new Error('Search fixture page is missing')
+		const summary: unknown = Reflect.get(page, 'summary')
+		if (typeof summary !== 'string' || summary.length === 0) throw new Error('Search fixture summary is missing')
+		expect(document.querySelector('.docs-search-result-snippet')?.textContent).toBe(summary)
 		const keywords: unknown = Reflect.get(page, 'keywords')
 		if (!Array.isArray(keywords)) throw new Error('Search fixture keywords are missing')
 		keywords.push('Diátaxis')
