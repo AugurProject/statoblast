@@ -10,7 +10,7 @@ import {
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_tokens_ShareToken_ShareToken as shareArtifact,
 } from '../../types/contractArtifact'
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
@@ -45,9 +45,9 @@ describe('Statoblast: inherited activation delay and finality', () => {
 		expect(end).toBeLessThan(activation + 3n * DAY)
 		expect(end).toBe(activation + (await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'computeTimeSinceStartFromAttritionCostAttoRep', args: [bond + 1n] })) - 1n)
 		const engine = await owner.readContract({ ...p, functionName: 'settlement' })
-		const book = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' })
-		const bookId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [base.genesisUniverse] })
-		const [question] = await owner.readContract({ abi: bookArtifact.abi, address: book, functionName: 'question', args: [bookId, base.questionId] })
+		const collateralLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [base.genesisUniverse] })
+		const [question] = await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralStateId, base.questionId] })
 		const ledger = await owner.readContract({ ...p, functionName: 'reporters' })
 		const [reporter] = await owner.readContract({ abi: reporterArtifact.abi, address: ledger, functionName: 'question', args: [base.genesisUniverse, base.questionId] })
 		expect(reporter.finalAfter).toBe(question.finalAfter)
@@ -111,12 +111,12 @@ describe('Statoblast: inherited activation delay and finality', () => {
 		const gameEnd = await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'getEscalationGameEndDate' })
 		const resolution = await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'getFinalQuestionResolution' })
 		const engine = await owner.readContract({ ...p, functionName: 'settlement' })
-		const book = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' })
-		const bookId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [child] })
-		const [question, frozen] = await owner.readContract({ abi: bookArtifact.abi, address: book, functionName: 'question', args: [bookId, base.questionId] })
-		const bookEnd = await owner.readContract({ ...(await forkCoordinatorOf(owner, p.address)), functionName: 'nativeTimeForSecurityPoolTime', args: [child, question.finalAfter] })
+		const collateralLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [child] })
+		const [question, frozen] = await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralStateId, base.questionId] })
+		const collateralStateEnd = await owner.readContract({ ...(await forkCoordinatorOf(owner, p.address)), functionName: 'nativeTimeForSecurityPoolTime', args: [child, question.finalAfter] })
 
-		expect(gameEnd).toBe(bookEnd)
+		expect(gameEnd).toBe(collateralStateEnd)
 		expect(gameEnd).toBe(expectedEnd)
 		expect(resolution).toBe((materializationOffset ?? 0n) > 0n ? 1n : 3n)
 		expect(frozen !== 0n).toBe((materializationOffset ?? 0n) > 0n)
@@ -158,7 +158,7 @@ describe('Statoblast: inherited activation delay and finality', () => {
 			return
 		}
 		expect(secondFork).toBeLessThan(gameEnd)
-		expect(secondFork).toBeLessThan(bookEnd)
+		expect(secondFork).toBeLessThan(collateralStateEnd)
 		await writeContractAndWait(trader, () => trader.writeContract({ ...forker, functionName: 'initiateQuestionLedgerFork', args: [childPool] }))
 		const grandchild = getChildUniverseId(child, 1)
 		await base.mockWindow.setTime(secondFork + 63n * DAY)

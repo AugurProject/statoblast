@@ -25,7 +25,7 @@ const abi = [
 		'function resolutionFeePeriod() view returns (uint48)',
 		'function priceFeed(uint248 universeId) view returns (address)',
 		'function acceptedExposureLimitAttoEth() view returns (uint256)',
-		'function ledger() view returns (address)',
+		'function collateralLedger() view returns (address)',
 		'function minimumOutcomeExchangeRate() view returns (uint256)',
 		'function checkpoint()',
 		'function ownerAccount(address owner) view returns ((uint256 freeAttoRep,uint256 feesAttoEth,uint256 targetHealthFactorBps,uint96 positionId) account)',
@@ -291,8 +291,8 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 	}
 	const readOutcomeRate = async () => {
 		const settlement = decodeAddress(await read(securityPool, 'settlement'), 'Settlement contract')
-		const book = decodeAddress(await read(settlement, 'ledger'), 'Payout records')
-		return read(book, 'minimumOutcomeExchangeRate')
+		const collateralLedger = decodeAddress(await read(settlement, 'collateralLedger'), 'Payout records')
+		return read(collateralLedger, 'minimumOutcomeExchangeRate')
 	}
 	const readOracle = async () => {
 		const feedValue = await read(securityPool, 'priceFeed', [await universe])

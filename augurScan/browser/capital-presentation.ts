@@ -66,11 +66,12 @@ export const capitalLedgerSummary = (state: Readonly<Record<string, unknown>>, o
 	const collateral = collateralUnit(state)
 	const owners = integer(String(ownerCount ?? ''))
 	const acceptedPrice = integer(state['acceptedPrice'])
+	const hasAcceptedPrice = acceptedPrice !== undefined && acceptedPrice !== '0'
 	return [
 		`${amount(state['pledgedAttoRep'], 18, 'REP')} pledged`,
 		`${amount(state['commitmentAttoEth'], collateral.decimals, collateral.symbol)} committed`,
-		`${amount(state['healthyCommitmentAttoEth'], collateral.decimals, collateral.symbol)} healthy`,
-		acceptedPrice === undefined || acceptedPrice === '0' ? 'No accepted price' : `${exactUnit(acceptedPrice, collateralPriceDecimals(collateral.decimals), `REP/${collateral.symbol}`)} · ${state['priceValid'] === true ? 'price fresh' : 'price expired'}`,
+		`${amount(state['healthyCommitmentAttoEth'], collateral.decimals, collateral.symbol)} healthy${hasAcceptedPrice ? ' at the last accepted conservative price' : ''}`,
+		!hasAcceptedPrice ? 'No accepted price' : `${exactUnit(acceptedPrice, collateralPriceDecimals(collateral.decimals), `REP/${collateral.symbol}`)} accepted · ${state['priceValid'] === true ? 'price fresh' : 'price expired'}`,
 		...(owners === undefined ? [] : [`${exactNumber(owners)} ${owners === '1' ? 'owner' : 'owners'}`]),
 	].join(' · ')
 }
@@ -162,7 +163,7 @@ export const feeEconomicsSummary = (item: Readonly<Record<string, unknown>>): { 
 	}
 }
 
-/** Historical stream events contain claim-unit rates, not a cash rate without the book's cash index. */
+/** Historical stream events contain claim-unit rates, not a cash rate without the collateral state's cash index. */
 export const questionFeeStreamSummary = (item: Readonly<Record<string, unknown>>, asOfSeconds: bigint | undefined): string => {
 	const rate = integer(item['rate_claim_units_per_second'])
 	if (rate === undefined) return 'Fee stream unavailable'

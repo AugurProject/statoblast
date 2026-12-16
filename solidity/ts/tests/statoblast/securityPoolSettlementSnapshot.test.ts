@@ -6,7 +6,7 @@ import {
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
 } from '../../types/contractArtifact'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -14,11 +14,11 @@ import { useSecurityPoolFixture, unit } from './securityPoolFixture'
 
 describe('#1507 question settlement checkpoint semantics', () => {
 	const fixture = useSecurityPoolFixture()
-	test('mint settles old weights, reserves demand, updates the book and funds fees before delivering shares', async () => {
+	test('mint settles old weights, reserves demand, updates the collateral state and funds fees before delivering shares', async () => {
 		await fixture.prepare()
 		const client = fixture.owner()
 		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const book = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
+		const collateralLedger = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
 		const ledger = fixture.poolFor(fixture.base.questionId).questionLedger
 		const capital = fixture.capitalLedger
 		const hash = await fixture.mint()
@@ -27,12 +27,12 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		expect(calls).not.toContain(settlement.toLowerCase() + keccak256('checkpointCapitalFees(uint248)').slice(0, 10))
 		const expected = [
 			[settlement, 'mintCompleteSets(address,address,uint256,address,uint256,uint256)'],
-			[book, 'checkpointFees(uint64,uint48)'],
+			[collateralLedger, 'checkpointFees(uint64,uint48)'],
 			[capital, 'checkpointFromSettlement((bool,uint256,uint256))'],
 			[capital, 'setDemand(uint256)'],
-			[book, 'mint(uint64,uint256,uint256,uint48)'],
+			[collateralLedger, 'mint(uint64,uint256,uint256,uint48)'],
 			[capital, 'applySettlement(uint256,uint256)'],
-			[book, 'replaceFeeStream(uint64,uint256,uint128,uint48,uint48)'],
+			[collateralLedger, 'replaceFeeStream(uint64,uint256,uint128,uint48,uint48)'],
 			[capital, 'applySettlement(uint256,uint256)'],
 			[ledger, 'applyCompleteSetMint(uint256,uint256,(uint256,uint256,uint48))'],
 			[capital, 'fundVestedFees(uint256)'],
@@ -57,7 +57,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const token = await client.readContract({ abi: poolArtifact.abi, address: question, functionName: 'shareToken' })
 		const collateral = await client.readContract({ ...root, functionName: 'collateralToken' })
 		const settlement = await client.readContract({ ...root, functionName: 'settlement' })
-		const book = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
+		const collateralLedger = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
 		const hash = await redeemCompleteSet(client, question, 4n * unit)
 		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
 		const calls = traceCalls(trace)
@@ -66,20 +66,20 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const capital = fixture.capitalLedger
 		const expected = [
 			[settlement, 'checkpointQuestionSettlement(uint8)'],
-			[book, 'checkpointFees(uint64,uint48)'],
-			[book, 'collectFees(uint64,uint256)'],
+			[collateralLedger, 'checkpointFees(uint64,uint48)'],
+			[collateralLedger, 'collectFees(uint64,uint256)'],
 			[capital, 'checkpointFromSettlement((bool,uint256,uint256))'],
-			[book, 'finalizeQuestion(uint64,uint256,uint48)'],
+			[collateralLedger, 'finalizeQuestion(uint64,uint256,uint48)'],
 			[capital, 'applySettlement(uint256,uint256)'],
 			[token, 'burnCompleteSets(uint248,address,uint256)'],
 			[settlement, 'redeemQuestionSettlement(address,uint256)'],
-			[book, 'redeem(uint64,uint256,uint256,uint48)'],
+			[collateralLedger, 'redeem(uint64,uint256,uint256,uint48)'],
 			[collateral, 'transfer(address,uint256)'],
 			[capital, 'applySettlement(uint256,uint256)'],
 			[settlement, 'checkpointQuestionSettlement(uint8)'],
-			[book, 'checkpointFees(uint64,uint48)'],
+			[collateralLedger, 'checkpointFees(uint64,uint48)'],
 			[capital, 'checkpointFromSettlement((bool,uint256,uint256))'],
-			[book, 'replaceFeeStream(uint64,uint256,uint128,uint48,uint48)'],
+			[collateralLedger, 'replaceFeeStream(uint64,uint256,uint128,uint48,uint48)'],
 			[capital, 'applySettlement(uint256,uint256)'],
 		] as const
 		// Compare all occurrences, including repeats. An extra callback between
@@ -102,49 +102,51 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		await redeemCompleteSet(fixture.other(), ledger, unit)
 	})
 
-	test('a stale checkpoint advances finality with fees paused and credits the expiring stream once without callbacks', async () => {
+	test('a stale checkpoint advances finality and credits ongoing fees once without callbacks', async () => {
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
 		const client = fixture.owner()
 		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
 		const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }) }
-		const book = { abi: bookArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'ledger' }) }
+		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'collateralLedger' }) }
 		const expiry = BigInt(await client.readContract({ ...capital, functionName: 'priceValidUntil' }))
 		await fixture.base.mockWindow.setTime(expiry + 60n)
 		const checkpoint = () => writeContractAndWait(client, () => client.writeContract({ ...capital, functionName: 'checkpoint' }))
 		const hash = await checkpoint()
 		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
 		const call = (address: string, signature: string) => address.toLowerCase() + keccak256(signature).slice(0, 10)
-		const pause = call(book.address, 'setFeeAccrualEnabled(uint64,bool,uint48)')
-		const accrue = call(book.address, 'checkpointFees(uint64,uint48)')
+		const pause = call(collateralLedger.address, 'setFeeAccrualEnabled(uint64,bool,uint48)')
+		const accrue = call(collateralLedger.address, 'checkpointFees(uint64,uint48)')
 		const credit = call(capital.address, 'applySettlement(uint256,uint256)')
 		const sync = call(capital.address, 'synchronizeDemand(uint256)')
 		const index = await client.readContract({ ...capital, functionName: 'commitmentIndex' })
-		const allocate = call(index, 'creditProportionalFees(uint256,uint256)')
-		const collect = call(book.address, 'collectFees(uint64,uint256)')
+		const allocate = call(index, 'creditProportionalFees(uint256)')
+		const collect = call(collateralLedger.address, 'collectFees(uint64,uint256)')
 		const observed = [pause, accrue, collect, credit, sync, allocate]
 		// The ledger receives one result and applies the credit locally. Neither
 		// external credit nor external demand synchronization may reenter it.
 		expect(
 			traceCalls(trace)
 				.filter(entry => observed.includes(entry))
-				.slice(0, 4),
-		).toEqual([pause, accrue, collect, allocate])
+				.slice(0, 3),
+		).toEqual([accrue, collect, allocate])
+		expect(traceCalls(trace)).not.toContain(pause)
 		expect(traceCalls(trace)).not.toContain(credit)
 		expect(traceCalls(trace)).not.toContain(sync)
 
 		const balances = () => client.readContract({ ...settlement, functionName: 'universes', args: [fixture.base.genesisUniverse] })
-		const [bookId, , owed] = await balances()
-		const [cash, , escrow, clock, , enabled] = await client.readContract({ ...book, functionName: 'totals', args: [bookId] })
-		expect(enabled).toBe(false)
+		const [collateralStateId, , owed] = await balances()
+		const [cash, , escrow, clock, , enabled] = await client.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
+		expect(enabled).toBe(true)
 		expect(BigInt(clock)).toBeGreaterThan(expiry)
 		expect(escrow).toBe(0n)
 		expect(owed).toBeGreaterThan(0n)
 		expect(cash + owed).toBe(10n * unit)
 		await fixture.base.mockWindow.advanceTime(60n)
 		await checkpoint()
-		expect((await balances())[2]).toBe(owed)
-		expect(await client.readContract({ ...capital, functionName: 'demandAttoEth' })).toBe(cash)
+		const nextOwed = (await balances())[2]
+		expect(nextOwed).toBeGreaterThan(owed)
+		expect(await client.readContract({ ...capital, functionName: 'demandAttoEth' })).toBe(cash + owed - nextOwed)
 	})
 
 	test.each([{ siblingShares: 0n }, { siblingShares: 7n * unit }])('reconciles custody, demand and claim weights through the last burn with $siblingShares sibling shares', async ({ siblingShares }) => {
@@ -153,13 +155,13 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const { genesisUniverse, questionId } = fixture.base
 		const question = fixture.poolFor(questionId).questionLedger
 		const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }) }
-		const book = { abi: bookArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'ledger' }) }
+		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'collateralLedger' }) }
 		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
 		const reconcile = async (shares: bigint, remainingSiblingShares = siblingShares) => {
-			const [bookId, unassigned, owed] = await client.readContract({ ...settlement, functionName: 'universes', args: [genesisUniverse] })
-			const [cash, , escrow] = await client.readContract({ ...book, functionName: 'totals', args: [bookId] })
-			const [weights] = await client.readContract({ ...book, functionName: 'scaledQuestion', args: [bookId, questionId] })
-			const [sibling] = await client.readContract({ ...book, functionName: 'scaledQuestion', args: [bookId, fixture.secondQuestionId] })
+			const [collateralStateId, unassigned, owed] = await client.readContract({ ...settlement, functionName: 'universes', args: [genesisUniverse] })
+			const [cash, , escrow] = await client.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
+			const [weights] = await client.readContract({ ...collateralLedger, functionName: 'scaledQuestion', args: [collateralStateId, questionId] })
+			const [sibling] = await client.readContract({ ...collateralLedger, functionName: 'scaledQuestion', args: [collateralStateId, fixture.secondQuestionId] })
 			const demand = await client.readContract({ ...capital, functionName: 'demandAttoEth' })
 			expect(unassigned).toBe(0n)
 			expect(escrow).toBe(0n)
@@ -167,7 +169,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 			expect(await collateralBalance(client, fixture.securityPool, settlement.address)).toBe(cash + owed)
 			expect(weights.outcomeSupplyAttoShares).toBe(shares)
 			expect(sibling.outcomeSupplyAttoShares).toBe(remainingSiblingShares)
-			expect(weights.units + sibling.units).toBe(await client.readContract({ ...book, functionName: 'scaledUnits', args: [bookId] }))
+			expect(weights.units + sibling.units).toBe(await client.readContract({ ...collateralLedger, functionName: 'scaledUnits', args: [collateralStateId] }))
 			return { cash, owed }
 		}
 

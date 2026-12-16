@@ -99,6 +99,26 @@ test.each([false, true])('an unpaid cure refreshes the position it unlocks befor
 	expect(f.calls).toHaveLength(stillProfitable ? 1 : 0)
 })
 
+test('a cure can unlock a funded follow-up even if the price expires before approval', async () => {
+	const f = fixture()
+	const first = f.observation.positions[0]
+	if (first === undefined) throw new Error('Fixture position missing')
+	first.rep = 100n * unit
+	f.observation.positions.push({ ...first, id: 2n })
+	f.observation.snapshot.totalCommitmentAttoEth = 200n * unit
+	f.observation.snapshot.demandAttoEth = 195n * unit
+	f.observation.snapshot.priceValidUntil = f.observation.snapshot.timestamp + 1n
+	await f.run()
+	expect(f.calls).toHaveLength(1)
+})
+
+test('approval can proceed when the price expires during funding', async () => {
+	const f = fixture()
+	f.observation.snapshot.priceValidUntil = f.observation.snapshot.timestamp + 1n
+	await f.run()
+	expect(f.calls).toHaveLength(1)
+})
+
 test('security pool lifecycle needs only REP approval, deposit and bounded acquisition without ETH funding', async () => {
 	const fixtureValue = fixture()
 	await fixtureValue.run()

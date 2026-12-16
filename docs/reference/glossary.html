@@ -54,7 +54,7 @@
 					<dt id="origin-pool">Origin question ledger</dt>
 					<dd>A question ledger first registered in a security pool, before any child question ledger is prepared for its lineage.</dd>
 					<dt id="settlement-collateral">Settlement collateral</dt>
-					<dd>The question’s backing in the security pool settlement book. Complete sets and winning shares redeem their proportional value; holding fees reduce backing only above the configured floor.</dd>
+					<dd>The question’s backing in the security pool collateral ledger. Complete sets and winning shares redeem their proportional value; holding fees reduce backing only above the configured floor.</dd>
 					<dt id="open-interest">Open interest</dt>
 					<dd>The exposure created by outstanding question claims. Security pool settlement demand aggregates the obligations that healthy underwriting commitments must support.</dd>
 					<dt id="complete-set">Complete set</dt>
@@ -64,7 +64,7 @@
 					<dt id="vault">Vault</dt>
 					<dd>An owner’s capital account: its own REP principal, commitment and fee claims in the shared capital ledger. Claiming a winning repair-auction bid moves its lots into the bidder’s own vault.</dd>
 					<dt id="underwriting-commitment">Underwriting commitment</dt>
-					<dd>An owner’s authorized amount of collateral obligations. Healthy commitments contribute to shared security pool capacity and earn fees; losses from a distressed position stay with that owner.</dd>
+					<dd>An owner’s authorized amount of collateral obligations. Every outstanding commitment earns a proportional share of fees. Only active commitment backed at the <a href="../explanation/statoblast.html#rep-price-validity">last accepted conservative price</a> contributes to purchase capacity, even after that price expires. Losses from a distressed position stay with its owner.</dd>
 					<dt id="security-multiplier">Security multiplier</dt>
 					<dd>The security pool’s fixed protocol backing multiplier, expressed in basis points. Owners can select an additional personal health target; the two settings have different purposes.</dd>
 					<dt id="vault-health">Vault health</dt>
@@ -72,7 +72,7 @@
 					<dt id="health-factor">Health target</dt>
 					<dd>An owner-selected target of at least 100% relative to the protocol backing requirement. It constrains commitment changes and surplus withdrawals; falling below that personal buffer alone does not trigger liquidation.</dd>
 					<dt id="minting-capacity">Minting capacity</dt>
-					<dd>The healthy security pool commitment available to support additional settlement demand. Purchases also require a current funded price and an eligible question.</dd>
+					<dd>The amount of additional settlement demand a security pool can support at the last accepted conservative price. See <a href="./contracts/questionledger.html#settlement-accounting">settlement accounting</a> for the purchase limits.</dd>
 					<dt id="utilization">Utilization</dt>
 					<dd>The fraction of shared capacity already supporting settlement demand. The security pool’s configured annual holding-fee rate does not vary with utilization.</dd>
 					<dt id="fee-reserve">Fee reserve</dt>

@@ -31,7 +31,7 @@ describe('Statoblast: auction position materialization preserves cohort history'
 		return client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
 	}
 	const observe = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'observeHealthy', args: [price] }))
-	const credit = (eth: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditFees', args: [0n, eth] }))
+	const credit = (eth: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [eth] }))
 	const claim = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'claim', args: [id] }))
 	const request = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'requestRetirement', args: [id, 0n, 1n] }))
 

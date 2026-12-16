@@ -214,7 +214,7 @@ contract ShareToken is ERC1155, IShareToken {
 		if (address(source) == address(0) || zoltar.getForkTime(sourceUniverse) == 0) return securityPool;
 		securityPool = source.securityPool();
 		SecurityPoolSettlement settlement = securityPool.settlement();
-		if (!settlement.ledger().hasLiveForkRecoveryRight(settlement.bookIds(sourceUniverse), source.questionId(), securityPool.forkController().forkSecurityPoolTime(sourceUniverse))) securityPool = ISecurityPool(address(0));
+		if (!settlement.collateralLedger().hasLiveForkRecoveryRight(settlement.collateralStateIds(sourceUniverse), source.questionId(), securityPool.forkController().forkSecurityPoolTime(sourceUniverse))) securityPool = ISecurityPool(address(0));
 	}
 
 	/// @notice Transfer only the caller's recovery rights; all source and child share balances stay intact.

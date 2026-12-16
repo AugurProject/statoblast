@@ -8,7 +8,7 @@ import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
@@ -23,14 +23,14 @@ import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
 
 describe('Statoblast: child security pool price preparation', () => {
 	const fixture = useSecurityPoolFixture()
-	// A universe's settlement book records whether its holding fees accrue; a branch has no book before it activates.
+	// A universe's collateral ledger records whether its holding fees accrue; a branch has no collateral state before it activates.
 	const feesEnabled = async (universeId: bigint) => {
 		const client = fixture.owner()
 		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const bookId = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [universeId] })
-		if (bookId === 0n) return false
-		const book = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
-		return (await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'totals', args: [bookId] }))[5]
+		const collateralStateId = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [universeId] })
+		if (collateralStateId === 0n) return false
+		const collateralLedger = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		return (await client.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralStateId] }))[5]
 	}
 	const prepare = async (question = fixture.base.questionId, useSdk = false) => {
 		const owner = fixture.owner()
@@ -119,7 +119,7 @@ describe('Statoblast: child security pool price preparation', () => {
 		expect(await context.balance(context.token)).toBe(repBefore)
 	})
 
-	test('closing the fixed preparation window freezes its accepted quote and refunds a late candidate', async () => {
+	test('an expired preparation quote enables fees at activation and a late candidate is refunded', async () => {
 		const context = await prepare()
 		await context.start()
 		await fixture.base.mockWindow.setTime(context.deadline - 1_000n)
@@ -144,15 +144,15 @@ describe('Statoblast: child security pool price preparation', () => {
 		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'acceptedPrice' })).toBe(unit)
 		expect(await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'priceValidUntil' })).toBe(expiry)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'finalizeBranch', args: [context.child] }))
-		expect(await feesEnabled(context.child)).toBe(false)
+		expect(await feesEnabled(context.child)).toBe(true)
 	})
 
 	test('a still-fresh preparation quote enables holding fees when the branch actually activates', async () => {
 		const context = await prepare(fixture.secondQuestionId)
 		await context.start()
 		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const book = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
-		expect(await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [context.child] })).toBe(0n)
+		const collateralLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		expect(await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })).toBe(0n)
 		const before = (await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'branches', args: [context.child] })).parentCash
 		await fixture.base.mockWindow.setTime(context.deadline - 1_000n)
 		const report = await context.request()
@@ -160,9 +160,9 @@ describe('Statoblast: child security pool price preparation', () => {
 		await openOracleSettle(context.owner, report)
 		await fixture.base.mockWindow.setTime(context.deadline + 100n)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'finalizeBranch', args: [context.child] }))
-		const bookId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [context.child] })
-		expect(bookId).not.toBe(0n)
-		const cash = async () => (await context.owner.readContract({ abi: bookArtifact.abi, address: book, functionName: 'totals', args: [bookId] }))[0]
+		const collateralStateId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
+		expect(collateralStateId).not.toBe(0n)
+		const cash = async () => (await context.owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralStateId] }))[0]
 		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'isPriceValid' })).toBe(true)
 		expect(await feesEnabled(context.child)).toBe(true)
 		expect(await cash()).toBe(before)

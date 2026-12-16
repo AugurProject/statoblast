@@ -97,10 +97,10 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		const [reporter, finalReporterClaim] = await e2e.ledgerQuestion(A, q)
 		expect(finalReporterClaim).toBe(false)
 		expect(reporter.balanceAttoRep).toBe(0n)
-		// The inherited fixed deadline matured before A forked, so A's own book froze the shares' claim.
-		const [claim, frozenBookId] = await e2e.bookQuestion(A, q)
+		// The inherited fixed deadline matured before A forked, so A's own collateral state froze the shares' claim.
+		const [claim, frozenStateId] = await e2e.collateralStateQuestion(A, q)
 		expect(claim.outcomeSupplyAttoShares).toBeGreaterThan(0n)
-		expect(frozenBookId).not.toBe(0n)
+		expect(frozenStateId).not.toBe(0n)
 		await writeContractAndWait(r6, () => r6.writeContract({ ...e2e.forker(), functionName: 'prepare', args: [source, A], gas: BRANCH_GAS }))
 		const child = await e2e.poolOf(q, A)
 		const resolved = () => owner.readContract({ abi: poolArtifact.abi, address: child, functionName: 'isEscalationResolved' })
@@ -194,13 +194,13 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		await fixture.mint(10n * unit)
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		await e2e.forkOn(owner, U0, q)
-		// The branch fixes Yes when prepared. Without reporter escrow its reporter copy has no deadline, and its settlement book only exists once it activates.
+		// The branch fixes Yes when prepared. Without reporter escrow its reporter copy has no deadline, and its collateral ledger only exists once it activates.
 		const yes = await e2e.startBranch(U0, YES)
 		const [isFixed, fixedOutcome] = await owner.readContract({ ...(await forkCoordinatorOf(owner, e2e.securityPool().address)), functionName: 'inheritedFixedOutcome', args: [yes, q] })
 		expect(isFixed).toBe(true)
 		expect(fixedOutcome).toBe(BigInt(YES))
 		expect((await e2e.ledgerQuestion(yes, q))[0].finalAfter).toBe(0n)
-		expect(await e2e.bookId(yes)).toBe(0n)
+		expect(await e2e.collateralStateId(yes)).toBe(0n)
 		// Canonical ledgers cannot exist before activation, but getQuestionOutcome accepts any pool.
 		// One contract answers as an operational pool without a game and as its own factory.
 		const spoof: Address = '0x5e1f00000000000000000000000000000000f0c1'

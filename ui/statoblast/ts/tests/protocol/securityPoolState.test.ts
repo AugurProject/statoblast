@@ -17,7 +17,7 @@ test.each<CentralSecurityPoolMode>(['active', 'stale', 'runoff', 'sealed', 'disa
 	})
 	expect(await loadCentralSecurityPoolQuestion(client, owner, 99n)).toEqual({
 		centralSettlement: true,
-		priceValidUntil: 6000n,
+		priceValidUntil: mode === 'stale' ? 4999n : 6000n,
 		centralCheckpointTimestamp: 5_000n,
 		securityPoolAddress: securityPool,
 		settlementAddress: token,
@@ -27,9 +27,9 @@ test.each<CentralSecurityPoolMode>(['active', 'stale', 'runoff', 'sealed', 'disa
 		mintingCapacityAttoEth: 80n,
 		totalPoolHeldAttoRep: 300n,
 		totalUnderwritingLimitAttoEth: 200n,
-		feeEligibleUnderwritingLimitAttoEth: 120n,
+		healthyUnderwritingLimitAttoEth: 120n,
 		lastFeeCheckpointNativeTime: 1000n,
-		linearFee: { rateAttoEthPerSecond: mode === 'active' ? 2_000_000_000n : 0n, rateScale: 1_000_000_000n, endTime: 2000n },
+		linearFee: { rateAttoEthPerSecond: mode === 'active' || mode === 'stale' ? 2_000_000_000n : 0n, rateScale: 1_000_000_000n, endTime: 2000n },
 		feeEndTimestamp: 2000n,
 	})
 	expect(blocks).toEqual([99n, 99n, 99n, 99n])
@@ -43,9 +43,9 @@ test('cash funding is read from the ledger predicate independently of its intern
 		},
 		multicall: async request =>
 			request.contracts.map(call => {
-				if (call.functionName !== 'books') return centralSecurityPoolRead(call.functionName, 'active')
-				const state = centralSecurityPoolRead('books', 'active')
-				if (!Array.isArray(state)) throw new Error('Missing book fixture')
+				if (call.functionName !== 'collateralStates') return centralSecurityPoolRead(call.functionName, 'active')
+				const state = centralSecurityPoolRead('collateralStates', 'active')
+				if (!Array.isArray(state)) throw new Error('Missing collateralLedger fixture')
 				const indexed = [...state]
 				indexed[0] = 1n
 				indexed[1] = 10n ** 30n

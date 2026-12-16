@@ -21,7 +21,7 @@ function encodeSharedPoolPriceFeedArguments(weth: Address, openOracle: Address):
 	return encodeAbiParameters([{ type: 'address' }, { type: 'address' }, ...ORACLE_SETTLEMENT_PARAMETER_TYPES], [weth, openOracle, ...ORACLE_SETTLEMENT_PARAMETERS])
 }
 
-/** Fee-stream ends in every security pool settlement book round down to whole days. */
+/** Fee-stream ends in every security pool collateral ledger round down to whole days. */
 const SETTLEMENT_FEE_END_GRANULARITY_SECONDS = 86_400
 
 type BytecodeArtifact = Readonly<{ evm: Readonly<{ bytecode: Readonly<{ object: string }> }> }>
@@ -63,8 +63,9 @@ export function createStatoblastInitCodes(artifacts: StatoblastInfrastructureArt
 	/** Init code of the one shared price feed implementation every security pool feed clones. */
 	const getSharedPoolPriceFeedImplementationByteCode = (weth: Address, openOracle: Address) => concatHex([bytecodeOf(artifacts.sharedPoolPriceFeed), encodeSharedPoolPriceFeedArguments(weth, openOracle)])
 	const getQuestionForkerByteCode = (zoltar: Address) => encodeDeployData({ abi: artifacts.questionForker.abi, bytecode: bytecodeOf(artifacts.questionForker), args: [zoltar] })
-	/** Init code of a shared module implementation. Only the settlement book implementation takes an argument. */
-	const getSecurityPoolModuleByteCode = (id: SecurityPoolModuleId): Hex => (id === 'securityPoolSettlementBookImplementation' ? concatHex([bytecodeOf(artifacts.securityPoolModules[id]), encodeAbiParameters([{ type: 'uint48' }], [SETTLEMENT_FEE_END_GRANULARITY_SECONDS])]) : bytecodeOf(artifacts.securityPoolModules[id]))
+	/** Init code of a shared module implementation. Only the collateral ledger implementation takes an argument. */
+	const getSecurityPoolModuleByteCode = (id: SecurityPoolModuleId): Hex =>
+		id === 'securityPoolCollateralLedgerImplementation' ? concatHex([bytecodeOf(artifacts.securityPoolModules[id]), encodeAbiParameters([{ type: 'uint48' }], [SETTLEMENT_FEE_END_GRANULARITY_SECONDS])]) : bytecodeOf(artifacts.securityPoolModules[id])
 	const getSecurityPoolFactoryByteCode = (inputs: SecurityPoolFactoryInputs) =>
 		encodeDeployData({
 			abi: artifacts.securityPoolFactory.abi,

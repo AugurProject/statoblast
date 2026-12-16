@@ -116,7 +116,7 @@ test('keeps a saved target readable while the pool is loading and makes no reads
 	expect(reader.reads).toHaveLength(requests)
 })
 
-test.each([true, false])('an existing auction permits manual takeover with consent bounds after price expiry (fresh=%s)', async priceValid => {
+test.each([true, false])('manual takeover requires consent bounds even after price expiry (fresh=%s)', async priceValid => {
 	const snapshot = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 20n * unit, priceValid, ...(priceValid ? {} : { priceValidUntil: 1n }) })
 	snapshot.ownerPrincipalAttoRep = 40n * unit
 	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))
@@ -155,6 +155,9 @@ test.each([true, false])('an existing auction permits manual takeover with conse
 	reader.setRead('liquidationElapsed', 1800n, capital)
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.()).toEqual(rows)
+	reader.setRead('isPriceValid', false, capital)
+	await request.validateBeforeSubmit?.()
+	reader.setRead('isPriceValid', true, capital)
 	reader.setRead('acceptedPriceEpoch', 5n, capital)
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
 	const refreshedData = await request.refreshReviewData?.()
@@ -171,9 +174,9 @@ test.each([true, false])('an existing auction permits manual takeover with conse
 	expect(button.disabled).toBe(true)
 })
 
-test('a position that unused pool commitment restores is offered as an unpaid cure, never as a paid takeover', async () => {
+test.each([true, false])('unused pool commitment enables an unpaid cure, never a paid takeover (fresh=%s)', async priceValid => {
 	// Half of the pool commitment is unused, which covers this position's deficit.
-	const snapshot = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 10n * unit })
+	const snapshot = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 10n * unit, priceValid })
 	const reader = capitalClient(snapshot)
 	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, ethFees: 0n, remainingCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)

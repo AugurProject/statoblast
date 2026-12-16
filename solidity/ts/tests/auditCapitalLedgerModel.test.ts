@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { applyModel, newModel, WAD, MAX_UINT } from './auditCapitalLedgerModel'
 
-test('#1630 an observed takeover remains executable after the price expires', () => {
+test('#1630 an observed takeover can complete after expiry', () => {
 	const m = newModel(1n, 0n, 1000n * WAD, 11000000n * WAD)
 	applyModel(m, { c: 'price', price: WAD, until: 100n })
 	applyModel(m, { c: 'deposit', o: 1, amount: 100n * WAD })
@@ -15,7 +15,8 @@ test('#1630 an observed takeover remains executable after the price expires', ()
 	expect(result).toBeDefined()
 	expect(result?.takeoverReward).toBeGreaterThan(0n)
 })
-test('#1630 stale price cannot bypass the adverse observation requirement', () => {
+test('#1630 a fresh price cannot bypass the adverse observation requirement', () => {
 	const m = newModel(4000n, 0n, 1000n * WAD, 11000000n * WAD)
+	applyModel(m, { c: 'price', price: WAD, until: 5000n })
 	expect(() => applyModel(m, { c: 'takeover', o: 1, id: 1n, k: WAD, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: undefined })).toThrow('Adverse observation missing')
 })

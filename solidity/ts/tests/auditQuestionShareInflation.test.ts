@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as artifact } from '../types/contractArtifact'
-import { deploySettlementBook } from '../testSupport/boundClones'
+import { statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as artifact } from '../types/contractArtifact'
+import { deployCollateralLedger } from '../testSupport/boundClones'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
-import { createBookWithFees, forkChildFromSeededRoot, largestSingleShareCash as sharedLargestSingleShareCash } from './statoblast/settlementBookFees'
+import { createCollateralStateWithFees, forkChildFromSeededRoot, largestSingleShareCash as sharedLargestSingleShareCash } from './statoblast/collateralLedgerFees'
 
 const root = 1n
 const child = 2n
@@ -18,17 +18,17 @@ describe('Statoblast: question share value inflation (#1832)', () => {
 	let address: Address
 	const target = () => ({ abi: artifact.abi, address })
 	const write = async (request: Parameters<WriteClient['writeContract']>[0]) => await writeContractAndWait(client, () => client.writeContract(request))
-	const mint = async (book: bigint, question: bigint, cash: bigint, timestamp = hour) => {
-		const request = { ...target(), functionName: 'mint' as const, args: [book, question, cash, timestamp] as const }
+	const mint = async (collateralStateId: bigint, question: bigint, cash: bigint, timestamp = hour) => {
+		const request = { ...target(), functionName: 'mint' as const, args: [collateralStateId, question, cash, timestamp] as const }
 		const { result } = await client.simulateContract(request)
 		await writeContractAndWait(client, () => client.writeContract(request))
 		return result
 	}
-	const redeem = async (book: bigint, question: bigint, shares: bigint) => await write({ ...target(), functionName: 'redeem', args: [book, question, shares, hour] })
-	const question = async (book: bigint, questionId: bigint) => (await client.readContract({ ...target(), functionName: 'question', args: [book, questionId] }))[0]
-	const quoteMint = async (book: bigint, questionId: bigint, cash: bigint) => await client.readContract({ ...target(), functionName: 'quoteMint', args: [book, questionId, cash] })
-	const redemptionValue = async (book: bigint, questionId: bigint, shares: bigint) => (await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [book, questionId, shares] }))[0]
-	const totals = async (book: bigint) => await client.readContract({ ...target(), functionName: 'totals', args: [book] })
+	const redeem = async (collateralStateId: bigint, question: bigint, shares: bigint) => await write({ ...target(), functionName: 'redeem', args: [collateralStateId, question, shares, hour] })
+	const question = async (collateralStateId: bigint, questionId: bigint) => (await client.readContract({ ...target(), functionName: 'question', args: [collateralStateId, questionId] }))[0]
+	const quoteMint = async (collateralStateId: bigint, questionId: bigint, cash: bigint) => await client.readContract({ ...target(), functionName: 'quoteMint', args: [collateralStateId, questionId, cash] })
+	const redemptionValue = async (collateralStateId: bigint, questionId: bigint, shares: bigint) => (await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [collateralStateId, questionId, shares] }))[0]
+	const totals = async (collateralStateId: bigint) => await client.readContract({ ...target(), functionName: 'totals', args: [collateralStateId] })
 	const forkChild = async (cash: bigint) => await forkChildFromSeededRoot(client, address, node.getAnvilWindowEthereum(), root, cash)
 	// The issue's bootstrap: the first buyer keeps a single share, which holds the rounded-up units.
 	const bootstrap = async (questionId: bigint) => {
@@ -48,8 +48,8 @@ describe('Statoblast: question share value inflation (#1832)', () => {
 	beforeAll(async () => {
 		await setupTestAccounts(node.getAnvilWindowEthereum())
 		client = createWriteClient(node.getAnvilWindowEthereum(), TEST_ADDRESSES[0])
-		address = await deploySettlementBook(client, client.account.address, 1n, 1)
-		await createBookWithFees(client, address, 0)
+		address = await deployCollateralLedger(client, client.account.address, 1n, 1)
+		await createCollateralStateWithFees(client, address, 0)
 		await node.setBaselineSnapshot()
 	})
 
@@ -90,7 +90,7 @@ describe('Statoblast: question share value inflation (#1832)', () => {
 		expect(feesAfter - feesBefore).toBeLessThanOrEqual(valueBefore + 1n)
 	})
 
-	test('a single-question book carries the excess to fees without underflowing its cash', async () => {
+	test('a single-question collateral state carries the excess to fees without underflowing its cash', async () => {
 		await forkChild(1_000_000_000n)
 		// Leave the child with only this question's single share.
 		await redeem(child, 1n, (await question(child, 1n)).outcomeSupplyAttoShares)

@@ -7,7 +7,7 @@ import { SecurityPoolMaturityMap } from '../commitments/SecurityPoolMaturityMap.
 import { SecurityPoolFrozenHistory } from '../commitments/SecurityPoolFrozenHistory.sol';
 
 /// @dev Owns question snapshots and the mapping from a deadline to a reserve.
-/// The book moves backing. This index determines which claims it must move.
+/// The collateral ledger moves backing. This index determines which claims it must move.
 ///
 /// At pool time T past the child floor, newly mature weight equals
 /// prefix(T - 1) minus finalizedUnitsPrefix. Equality is still pending.
@@ -19,35 +19,35 @@ abstract contract SecurityPoolFinality is SecurityPoolSettlementState {
 	using SecurityPoolQuestionMap for SecurityPoolQuestionMap.Store;
 	using SecurityPoolFrozenHistory for SecurityPoolFrozenHistory.Store;
 
-	function _isMature(Book storage book, uint48 deadline, uint48 securityPoolTimestamp) internal view returns (bool) {
-		return deadline != 0 && deadline < securityPoolTimestamp && book.minimumFinalAfter < securityPoolTimestamp;
+	function _isMature(UniverseCollateralState storage collateralState, uint48 deadline, uint48 securityPoolTimestamp) internal view returns (bool) {
+		return deadline != 0 && deadline < securityPoolTimestamp && collateralState.minimumFinalAfter < securityPoolTimestamp;
 	}
 
-	function _takeMaturedWeight(Book storage book, uint48 securityPoolTimestamp) internal returns (ClaimUnits) {
-		if (securityPoolTimestamp <= book.minimumFinalAfter) return ClaimUnits.wrap(0);
-		(uint256 prefix, ) = maturities.prefix(book.finalityRoot, securityPoolTimestamp - 1);
+	function _takeMaturedWeight(UniverseCollateralState storage collateralState, uint48 securityPoolTimestamp) internal returns (ClaimUnits) {
+		if (securityPoolTimestamp <= collateralState.minimumFinalAfter) return ClaimUnits.wrap(0);
+		(uint256 prefix, ) = maturities.prefix(collateralState.finalityRoot, securityPoolTimestamp - 1);
 		uint256 units;
 		// Only pending deadlines can change. All newly matured scheduled units
-		// fit the live book, so a modular prefix difference is their exact amount.
+		// fit the live collateral state, so a modular prefix difference is their exact amount.
 		unchecked {
-			units = prefix - book.finalizedUnitsPrefix;
+			units = prefix - collateralState.finalizedUnitsPrefix;
 		}
-		book.finalizedUnitsPrefix = prefix;
+		collateralState.finalizedUnitsPrefix = prefix;
 		return ClaimUnits.wrap(units);
 	}
 
-	function _recordBulkFreeze(Book storage book, uint48 securityPoolTimestamp, uint64 frozenBookId) internal {
-		book.frozenRoot = frozenHistory.append(book.frozenRoot, securityPoolTimestamp - 1, frozenBookId);
+	function _recordBulkFreeze(UniverseCollateralState storage collateralState, uint48 securityPoolTimestamp, uint64 frozenStateId) internal {
+		collateralState.frozenRoot = frozenHistory.append(collateralState.frozenRoot, securityPoolTimestamp - 1, frozenStateId);
 	}
 
-	function _snapshot(Book storage book, uint256 questionId) internal view returns (StoredQuestionState storage) {
-		return questionStates[uint64(questionMap.get(book.questionRoot, questionId))];
+	function _snapshot(UniverseCollateralState storage collateralState, uint256 questionId) internal view returns (StoredQuestionState storage) {
+		return questionStates[uint64(questionMap.get(collateralState.questionRoot, questionId))];
 	}
 
-	function _frozenBookId(Book storage book, StoredQuestionState storage stored) internal view returns (uint64) {
-		uint64 frozenBookId = stored.frozenBookId;
-		if (frozenBookId != 0 || stored.question.finalAfter == 0) return frozenBookId;
-		return uint64(frozenHistory.ceiling(book.frozenRoot, stored.question.finalAfter));
+	function _frozenStateId(UniverseCollateralState storage collateralState, StoredQuestionState storage stored) internal view returns (uint64) {
+		uint64 frozenStateId = stored.frozenStateId;
+		if (frozenStateId != 0 || stored.question.finalAfter == 0) return frozenStateId;
+		return uint64(frozenHistory.ceiling(collateralState.frozenRoot, stored.question.finalAfter));
 	}
 
 	/// @dev Scheduled questions no longer accrue fees, so stored units match
@@ -62,15 +62,15 @@ abstract contract SecurityPoolFinality is SecurityPoolSettlementState {
 	}
 
 	/// @dev Publish a new immutable snapshot. Fork siblings keep the previous root.
-	function _storeQuestion(uint64 bookId, uint256 questionId, WeightedQuestion memory state, uint64 frozenBookId) internal {
-		Book storage book = books[bookId];
-		StoredQuestionState storage stored = _snapshot(book, questionId);
+	function _storeQuestion(uint64 collateralStateId, uint256 questionId, WeightedQuestion memory state, uint64 frozenStateId) internal {
+		UniverseCollateralState storage collateralState = collateralStates[collateralStateId];
+		StoredQuestionState storage stored = _snapshot(collateralState, questionId);
 		// Individual freezes remove the weight here. Bulk freezes leave it in
 		// the tree and advance finalizedUnitsPrefix. Neither changes on later burns.
-		if (_frozenBookId(book, stored) == 0) book.finalityRoot = _updateDeadline(book.finalityRoot, stored.question, state, frozenBookId != 0);
+		if (_frozenStateId(collateralState, stored) == 0) collateralState.finalityRoot = _updateDeadline(collateralState.finalityRoot, stored.question, state, frozenStateId != 0);
 		uint64 stateId = ++lastQuestionStateId;
-		questionStates[stateId] = StoredQuestionState({ question: state, frozenBookId: frozenBookId == 0 ? stored.frozenBookId : frozenBookId });
-		book.questionRoot = questionMap.set(book.questionRoot, questionId, stateId);
+		questionStates[stateId] = StoredQuestionState({ question: state, frozenStateId: frozenStateId == 0 ? stored.frozenStateId : frozenStateId });
+		collateralState.questionRoot = questionMap.set(collateralState.questionRoot, questionId, stateId);
 	}
 
 	enum ClaimSource {
@@ -83,9 +83,9 @@ abstract contract SecurityPoolFinality is SecurityPoolSettlementState {
 
 	/// @dev Resolve ownership before pricing. A seal closes only active claims.
 	/// A zero-weight mature question has no reserve but still loses fork recovery.
-	function _resolveClaim(uint64 bookId, Book storage book, uint64 frozenBookId, uint48 deadline, uint48 timestamp) internal view returns (ClaimSource) {
-		if (frozenBookId != 0) return frozenBooks[frozenBookId].sourceBookId == bookId ? ClaimSource.LocalReserve : ClaimSource.AncestorReserve;
-		if (_isMature(book, deadline, book.isSealed ? book.securityPoolTimestamp : timestamp)) return ClaimSource.Mature;
-		return book.isSealed ? ClaimSource.Sealed : ClaimSource.Active;
+	function _resolveClaim(uint64 collateralStateId, UniverseCollateralState storage collateralState, uint64 frozenStateId, uint48 deadline, uint48 timestamp) internal view returns (ClaimSource) {
+		if (frozenStateId != 0) return frozenStates[frozenStateId].sourceStateId == collateralStateId ? ClaimSource.LocalReserve : ClaimSource.AncestorReserve;
+		if (_isMature(collateralState, deadline, collateralState.isSealed ? collateralState.securityPoolTimestamp : timestamp)) return ClaimSource.Mature;
+		return collateralState.isSealed ? ClaimSource.Sealed : ClaimSource.Active;
 	}
 }

@@ -15,7 +15,7 @@ import { getRepTokenAddress } from '../../../../solidity/ts/testSupport/simulato
 
 describe('liquidator stale price integration', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
-	test('the production executor funds and fills a started auction after price expiry without sponsoring a report', async () => {
+	test('the production executor funds and fills a started auction after expiry without renewal', async () => {
 		await fixture.prepare(700n * unit, 100n * unit)
 		await fixture.mint(100n * unit)
 		await fixture.refreshPrice(fixture.base.questionId, 4n * unit)

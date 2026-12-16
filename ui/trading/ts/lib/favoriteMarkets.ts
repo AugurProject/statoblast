@@ -34,7 +34,7 @@ function decodeCachedLiveMarket(value: unknown) {
 					...(linearFee === undefined ? {} : { linearFee }),
 					settlementCollateralAttoEth: accounting.bigint('settlementCollateralAttoEth'),
 					totalUnderwritingLimitAttoEth: accounting.bigint('totalUnderwritingLimitAttoEth'),
-					feeEligibleUnderwritingLimitAttoEth: accounting.bigint('feeEligibleUnderwritingLimitAttoEth'),
+					healthyUnderwritingLimitAttoEth: accounting.optional('healthyUnderwritingLimitAttoEth', accounting.bigint) ?? accounting.bigint('feeEligibleUnderwritingLimitAttoEth'),
 					lastFeeCheckpointNativeTime: accounting.bigint('lastFeeCheckpointNativeTime'),
 				}
 			})
@@ -47,7 +47,7 @@ function decodeCachedLiveMarket(value: unknown) {
 			description: read.string('description'),
 			endTime: read.bigint('endTime'),
 			feeBps: read.bigint('feeBps'),
-			feeEligibleUnderwritingLimitAttoEth: read.bigint('feeEligibleUnderwritingLimitAttoEth'),
+			healthyUnderwritingLimitAttoEth: read.optional('healthyUnderwritingLimitAttoEth', read.bigint) ?? read.bigint('feeEligibleUnderwritingLimitAttoEth'),
 			initialReportPriorityFeeAttoEthPerGas: read.bigint('initialReportPriorityFeeAttoEthPerGas'),
 			lpTotalSupply: read.bigint('lpTotalSupply'),
 			mintingCapacityCeilingAttoEth: read.bigint('mintingCapacityCeilingAttoEth'),

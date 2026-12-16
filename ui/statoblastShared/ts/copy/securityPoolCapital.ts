@@ -9,7 +9,7 @@ export const newCommitment = 'New commitment'
 export const savedHealth = 'Health target'
 export const availableCapacity = 'Free capacity'
 export const priceValid = 'Price current'
-export const priceStale = 'New REP price required'
+export const priceStale = 'No current REP price'
 export const earnings = 'Your earnings'
 export const earningsHint = 'Claiming checkpoints newly earned fees. Purchase and resolution fees vest over the security pool’s fee periods.'
 export const ethEarnings = 'Accrued collateral earnings'
@@ -90,7 +90,7 @@ export const outcomeRate = 'Minimum collateral reserved per share'
 export const outcomeRateHint = 'Holding fees stop before reducing backing below this rate. Fixed at creation; fork recovery can pay less.'
 
 export const annualFee = 'Annual holding fee (%)'
-export const annualFeeHint = 'Fixed for this security pool. Accrues over time against question backing while the price is fresh and settlement is fully funded.'
+export const annualFeeHint = 'Fixed for this security pool. While settlement is fully funded, holding fees continue even if the REP price expires.'
 
 export const reportId = 'Funded report ID (optional)'
 export const reportHint = 'Use a finalized, funded report if the current report cannot back your larger commitment. Its REP price sets your collateral floor until the next fully funded report.'
@@ -102,7 +102,6 @@ export const reportChanged = 'Report terms changed. Review the commitment again.
 export { readUnavailable } from './securityPool.js'
 
 export const depositRescueRequired = (amount: string) => `This position is liquidating. Deposit at least ${amount} REP to back it fully and end the liquidation.`
-export const rescueNeedsCurrentPrice = 'This position is liquidating. A new accepted REP price is required before a rescue deposit.'
 
 export const resubmitRetirement = 'Retry reduction'
 export const preview = 'Preview'

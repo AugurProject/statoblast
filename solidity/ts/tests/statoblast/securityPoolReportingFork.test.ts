@@ -85,12 +85,19 @@ describe('Statoblast: native fork reporter registration', () => {
 		const token = getRepTokenAddress(fixture.base.genesisUniverse)
 		const keeperWallet = await getERC20Balance(owner, token, owner.account.address)
 		expect(before[1]).toBe(200n * unit)
+		// Holding fees released demand before reporting. The preliminary cure uses that
+		// spare commitment, so the fully vested reward is proportional to the residual.
+		const [, total] = await owner.readContract({ ...capital, functionName: 'totals' })
+		const demand = await owner.readContract({ ...capital, functionName: 'demandAttoEth' })
+		const outstanding = before[1] - (total - demand)
+		expect(outstanding).toBeGreaterThan(100n * unit)
+		expect(outstanding).toBeLessThan(before[1])
+		const reward = (before[0] * 100n * unit) / outstanding
 		await writeContractAndWait(owner, async () => owner.sendTransaction(await takeoverRequest(owner, capital.address, target.positionId, 100n * unit, 0n, 0n)))
 		const after = await readOwnerCollateral(owner, capital.address, reporter.account.address)
-		// A fully elapsed auction transfers half the pledged principal for this half-commitment fill.
-		expect(after[0]).toBe(before[0] / 2n)
-		expect(after[1]).toBe(100n * unit)
-		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(keeperPrincipal + before[0] / 2n)
+		expect(after[0]).toBe(before[0] - reward)
+		expect(after[1]).toBe(outstanding - 100n * unit)
+		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(keeperPrincipal + reward)
 		expect(await getERC20Balance(owner, token, owner.account.address)).toBe(keeperWallet)
 		expect(await escrow()).toBe(originalEscrow)
 		expect(await deposits()).toEqual(originalDeposits)
@@ -135,11 +142,19 @@ describe('Statoblast: native fork reporter registration', () => {
 		const keeperPrincipal = (await readOwnerCollateral(owner, capital.address, owner.account.address))[0]
 		const keeperWallet = await getERC20Balance(owner, token, owner.account.address)
 		expect(before[1]).toBe(200n * unit)
+		// Holding fees released demand before reporting. The preliminary cure uses that
+		// spare commitment, so the fully vested reward is proportional to the residual.
+		const [, total] = await owner.readContract({ ...capital, functionName: 'totals' })
+		const demand = await owner.readContract({ ...capital, functionName: 'demandAttoEth' })
+		const outstanding = before[1] - (total - demand)
+		expect(outstanding).toBeGreaterThan(100n * unit)
+		expect(outstanding).toBeLessThan(before[1])
+		const reward = (before[0] * 100n * unit) / outstanding
 		await writeContractAndWait(owner, async () => owner.sendTransaction(await takeoverRequest(owner, capital.address, target.positionId, 100n * unit, 0n, 0n)))
 		const after = await readOwnerCollateral(owner, capital.address, reporter.account.address)
-		expect(after[0]).toBe(before[0] / 2n)
-		expect(after[1]).toBe(100n * unit)
-		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(keeperPrincipal + before[0] / 2n)
+		expect(after[0]).toBe(before[0] - reward)
+		expect(after[1]).toBe(outstanding - 100n * unit)
+		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(keeperPrincipal + reward)
 		expect(await getERC20Balance(owner, token, owner.account.address)).toBe(keeperWallet)
 		expect(await deposits()).toEqual(local)
 		expect(await escrow()).toBe(totalEscrow)

@@ -22,7 +22,7 @@ library SecurityPoolFeePolicy {
 	}
 
 	function stream(ClaimUnits principal, uint256 annualBps, uint48 resolutionPeriod, ClaimUnits budget) internal pure returns (uint128 perSecond, uint256 spendable) {
-		// The book bounds principal below 2^128 and pool configuration caps the annual rate at 100%.
+		// The collateral state bounds principal below 2^128 and pool configuration caps the annual rate at 100%.
 		perSecond = uint128(_charge(ClaimUnits.unwrap(principal), annualBps));
 		uint256 reserve = ClaimUnits.unwrap(resolution(principal, annualBps * resolutionPeriod));
 		uint256 available = ClaimUnits.unwrap(budget);

@@ -13,6 +13,7 @@ export type TakeoverSnapshot = Pick<
 	NonNullable<ReturnType<typeof useSecurityPool>['snapshot']>,
 	| 'universeId'
 	| 'timestamp'
+	| 'priceValid'
 	| 'chainId'
 	| 'blockNumber'
 	| 'blockHash'

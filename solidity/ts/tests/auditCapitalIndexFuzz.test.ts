@@ -150,16 +150,19 @@ const retire = (m: Model, price: bigint, demand: bigint, id: bigint) => {
 	}
 }
 
-const credit = (m: Model, price: bigint, eth: bigint) => {
-	const recipients = live(m).filter(p => p.price >= price)
+const credit = (m: Model, eth: bigint) => {
+	const recipients = live(m)
 	const share = recipients.reduce((sum, p) => sum + p.k, 0n)
-	if (share === 0n) return false
+	if (share === 0n) {
+		m.unassignedEth += eth
+		return
+	}
+	operational(m)
 	for (const p of recipients) {
 		p.ethFees += (eth * p.k * SCALE) / share
 		p.dust += DUST_PER_CREDIT
 	}
 	m.creditedEth += eth
-	return true
 }
 
 type Operation =
@@ -171,7 +174,7 @@ type Operation =
 	| { c: 'transfer'; from: bigint; to: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint }
 	| { c: 'cure'; id: bigint; price: bigint; multiplier: bigint; minimum: bigint; demand: bigint; target: bigint; ownerExit: boolean }
 	| { c: 'observe'; first: bigint; second: bigint | undefined }
-	| { c: 'credit'; price: bigint; eth: bigint; proportional: boolean }
+	| { c: 'credit'; eth: bigint }
 	| { c: 'claim'; id: bigint }
 	| { c: 'initCohorts' }
 	| { c: 'import'; rep: bigint; k: bigint; price: bigint; batch: bigint; remaining: bigint }
@@ -281,22 +284,9 @@ const apply = (m: Model, op: Operation) => {
 				}
 			}
 			return
-		case 'credit': {
-			if (!op.proportional) {
-				operational(m)
-				requireModel(credit(m, op.price, op.eth), 'No eligible recipients')
-				return
-			}
-			const total = live(m).reduce((sum, p) => sum + p.k, 0n)
-			const share = op.price === 0n ? 0n : eligible(m, op.price)
-			const assignedEth = total === 0n ? 0n : (op.eth * share) / total
-			if (share !== 0n) {
-				operational(m)
-				credit(m, op.price, assignedEth)
-			}
-			m.unassignedEth += op.eth - assignedEth
+		case 'credit':
+			credit(m, op.eth)
 			return
-		}
 		case 'claim': {
 			operational(m)
 			const p = known(m, op.id)
@@ -343,7 +333,6 @@ const REVERTS = [
 	'Residual REP has no commitment',
 	'Same commitment position',
 	'Commitment cohorts differ',
-	'No eligible recipients',
 	'Commitment imports are open',
 	'Commitment imports are sealed',
 	'Commitment imports already initialized',
@@ -467,7 +456,7 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 		}
 	}
 	if (roll < 90) return { c: 'observe', first: price(), second: random.chance(0.25) ? price() : undefined }
-	if (roll < 96) return { c: 'credit', price: random.chance(0.15) ? 0n : price(), eth: BigInt(1 + random.int(1_000_000)) * 10n ** BigInt(random.int(12)), proportional: random.chance(0.5) }
+	if (roll < 96) return { c: 'credit', eth: BigInt(1 + random.int(1_000_000)) * 10n ** BigInt(random.int(12)) }
 	return { c: 'claim', id: anyId() }
 }
 
@@ -556,7 +545,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 				case 'observe':
 					return op.second === undefined ? encodeFunctionData({ abi, functionName: 'observeHealthy', args: [op.first] }) : encodeFunctionData({ abi, functionName: 'observeHealthyTwice', args: [op.first, op.second] })
 				case 'credit':
-					return encodeFunctionData({ abi, functionName: op.proportional ? 'creditProportional' : 'credit', args: [op.price, op.eth] })
+					return encodeFunctionData({ abi, functionName: 'credit', args: [op.eth] })
 				case 'claim':
 					return encodeFunctionData({ abi, functionName: 'claim', args: [op.id] })
 				case 'initCohorts':
