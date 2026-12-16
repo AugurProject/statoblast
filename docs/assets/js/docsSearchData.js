@@ -1030,31 +1030,31 @@ window.statoblastDocsSearch = [
     "fragment": "a-bindings",
     "heading": "A-BINDINGS Deployment identity",
     "path": "reference/security-model.html",
-    "text": "The chain, addresses, code, configuration and external versions match the specified release at every height used. Failure example — The token implementation changes after the version used in the analysis. Fundamental · Lean definition of A-BINDINGS"
+    "text": "Throughout the period covered by the security analysis, the blockchain, contract addresses, deployed code, configuration and versions of external dependencies match those specified in the analysis. Failure example — A token switches to a different implementation halfway through the period. Fundamental · Lean definition of A-BINDINGS"
   },
   {
     "fragment": "a-execution",
     "heading": "A-EXECUTION Transaction results",
     "path": "reference/security-model.html",
-    "text": "Each included transaction produces the EVM result for its actual starting state, including any revert. Failure example — An invalid state transition changes ownership. Fundamental · Lean definition of A-EXECUTION"
+    "text": "Each transaction included in a block produces the result the Ethereum Virtual Machine specifies for the state just before execution. This includes transactions that revert. Failure example — A transaction that should revert changes ownership. Fundamental · Lean definition of A-EXECUTION"
   },
   {
     "fragment": "a-finality",
     "heading": "A-FINALITY Durable records",
     "path": "reference/security-model.html",
-    "text": "Every record treated as irreversible agrees with the eventual canonical chain. Failure example — A recorded payment disappears. Fundamental · Lean definition of A-FINALITY"
+    "text": "Every record the analysis treats as irreversible matches the record on the chain the network ultimately accepts. Failure example — A payment disappears when the network replaces a block. Fundamental · Lean definition of A-FINALITY"
   },
   {
     "fragment": "a-names",
     "heading": "A-NAMES Distinct identifiers",
     "path": "reference/security-model.html",
-    "text": "Distinct names that must have separate state map to distinct keys. Failure example — Two different parent and outcome pairs map to the same child identifier. Fundamental · Lean definition of A-NAMES"
+    "text": "Whenever two items need separate records, the system uses different identifiers to store them. Failure example — Two different pairs of parent universe and outcome produce the same child identifier. Fundamental · Lean definition of A-NAMES"
   },
   {
     "fragment": "a-authority",
     "heading": "A-AUTHORITY Valid authorization",
     "path": "reference/security-model.html",
-    "text": "Each externally accepted authorization binds the real principal to the intended request, including domain, recipient, amount and expiry. Failure example — A verifier accepts an authorization for a different recipient. Fundamental · Lean definition of A-AUTHORITY"
+    "text": "An external verifier accepts a request only if the person or account it names authorized that exact request, including where it applies, the recipient, amount and expiry. Failure example — A verifier accepts an authorization for a different recipient. Fundamental · Lean definition of A-AUTHORITY"
   },
   {
     "fragment": "assets",
@@ -1064,21 +1064,21 @@ window.statoblastDocsSearch = [
   },
   {
     "fragment": "a-delta",
-    "heading": "A-DELTA Measured balance changes",
+    "heading": "A-DELTA Reported balance changes",
     "path": "reference/security-model.html",
-    "text": "For each checked transfer, the reported debit and credit equal the actual changes on both sides. Failure example — A token reports the requested change without delivering it. Fundamental · Lean definition of A-DELTA"
+    "text": "For each transfer the protocol checks, the reported decrease in the sender’s balance and increase in the recipient’s balance match the actual changes. Failure example — A token reports the requested change without delivering it. Fundamental · Lean definition of A-DELTA"
   },
   {
     "fragment": "a-buffer",
     "heading": "A-BUFFER Backing between transactions",
     "path": "reference/security-model.html",
-    "text": "At every step, the increase in outside debt is at most the proven spare backing plus the signed change in outside assets. Failure example — An intervening rebase makes an otherwise valid claim unpayable. Fundamental · Lean definition of A-BUFFER"
+    "text": "At each step, the proven surplus of assets over obligations plus any external gains or debt reductions covers any external losses or new debt. Failure example — A token reduces the pool’s balance by 3 units when only 2 units are available above what the pool owes. Fundamental · Lean definition of A-BUFFER"
   },
   {
     "fragment": "a-effects",
     "heading": "A-EFFECTS External call behavior",
     "path": "reference/security-model.html",
-    "text": "External calls produce only the allowed return data, state changes and nested actions, including any callbacks. Failure example — An extra action changes rights between two observations. Fundamental · Lean definition of A-EFFECTS"
+    "text": "External calls return only the data and cause only the changes and further calls that the analysis allows. Failure example — A token calls another contract during a transfer and changes who owns a claim. Fundamental · Lean definition of A-EFFECTS"
   },
   {
     "fragment": "conditional",
@@ -1096,7 +1096,7 @@ window.statoblastDocsSearch = [
     "fragment": "a-genesis",
     "heading": "A-GENESIS REP supply",
     "path": "reference/security-model.html",
-    "text": "The external gross REP supply used for a threshold matches the independently defined supply at that time. Failure example — The reported supply includes units excluded by the agreed supply definition. Conditional · Lean definition of A-GENESIS"
+    "text": "The external REP supply figure used to calculate a fork threshold matches the independently specified supply before subtracting the burns that Zoltar tracks. Failure example — The reported supply includes units excluded by the agreed supply definition. Conditional · Lean definition of A-GENESIS"
   },
   {
     "fragment": "a-retirement",
@@ -1108,25 +1108,25 @@ window.statoblastDocsSearch = [
     "fragment": "a-nonce",
     "heading": "A-NONCE Single use",
     "path": "reference/security-model.html",
-    "text": "An external verifier accepts each single-use authorization at most once in its domain. Failure example — The same external permit is consumed twice. Conditional · Lean definition of A-NONCE"
+    "text": "An external verifier accepts a single-use authorization at most once within the scope for which it was issued. Failure example — A verifier accepts the same permit twice. Conditional · Lean definition of A-NONCE"
   },
   {
     "fragment": "a-delivery",
     "heading": "A-DELIVERY Successful transfers",
     "path": "reference/security-model.html",
-    "text": "A supported, funded and authorized positive transfer succeeds with the specified debit and credit. Failure example — A frozen recipient blocks redemption. Conditional · Lean definition of A-DELIVERY"
+    "text": "For each supported transfer of a positive amount, sufficient funds and valid authorization result in the specified amounts leaving the sender and reaching the recipient. Failure example — A token blocks transfers to the intended recipient. Conditional · Lean definition of A-DELIVERY"
   },
   {
     "fragment": "a-receipts",
     "heading": "A-RECEIPTS Credits without a balance check",
     "path": "reference/security-model.html",
-    "text": "Where the protocol credits a transfer without measuring both sides, the recipient receives the booked amount. Failure example — An external adapter credits ten and delivers nine. Conditional · Lean definition of A-RECEIPTS"
+    "text": "When the protocol records a transfer without checking both balances, the recipient receives the amount recorded. Failure example — A service records a deposit of 10 tokens, but the pool receives only 9. Conditional · Lean definition of A-RECEIPTS"
   },
   {
     "fragment": "a-receiver",
     "heading": "A-RECEIVER ERC-1155 acceptance",
     "path": "reference/security-model.html",
-    "text": "The recipient contract accepts the specific hook and payload for each required mint or transfer. Failure example — A buyer accepts a batch but rejects a later single migration. Conditional · Lean definition of A-RECEIVER"
+    "text": "For each required mint or transfer, the receiving contract accepts the ERC-1155 notification with the data sent to it. Failure example — A contract accepts a batch of shares but rejects a later transfer of a single share. Conditional · Lean definition of A-RECEIVER"
   },
   {
     "fragment": "a-refund",
@@ -1150,61 +1150,61 @@ window.statoblastDocsSearch = [
     "fragment": "a-reads",
     "heading": "A-READS Timely observations",
     "path": "reference/security-model.html",
-    "text": "The decision maker receives the required canonical records by the cutoff. Failure example — A service consumes a stale view. Conditional · Lean definition of A-READS"
+    "text": "By the decision deadline, the decision maker receives the required records exactly as they appear on the chain the network accepts. Failure example — A service receives an outdated balance and misses the transfer that changed it. Conditional · Lean definition of A-READS"
   },
   {
     "fragment": "a-clock",
-    "heading": "A-CLOCK Progress of chain time",
+    "heading": "A-CLOCK Block timestamps",
     "path": "reference/security-model.html",
-    "text": "Chain timestamps never decrease and reach the required threshold within the specified range of steps. Failure example — The chain stops advancing before the market opens. Conditional · Lean definition of A-CLOCK"
+    "text": "Block timestamps never move backward. Within the steps specified by the analysis, a timestamp reaches or passes the required time. Failure example — The chain stops advancing before the market opens. Conditional · Lean definition of A-CLOCK"
   },
   {
     "fragment": "a-skew",
-    "heading": "A-SKEW Chain time versus wall time",
+    "heading": "A-SKEW Block timestamps and real time",
     "path": "reference/security-model.html",
-    "text": "At the relevant opportunity, chain time stays within the stated early and late allowances relative to wall time. Failure example — The block timestamp is 30 seconds ahead when the allowed lead is 10 seconds. Conditional · Lean definition of A-SKEW"
+    "text": "When the transaction can occur, the block timestamp is no further ahead of or behind real time than the analysis allows. Failure example — The block timestamp is 30 seconds ahead when the allowed lead is 10 seconds. Conditional · Lean definition of A-SKEW"
   },
   {
     "fragment": "a-confirm",
     "heading": "A-CONFIRM Confirmation delay",
     "path": "reference/security-model.html",
-    "text": "The included transaction reaches confirmation within the allowed delay after inclusion. Failure example — A payment receives confirmation after the application’s deadline. Conditional · Lean definition of A-CONFIRM"
+    "text": "Once a block includes a transaction, the transaction reaches the required level of confirmation within the allowed time. Failure example — A payment receives confirmation after the application’s deadline. Conditional · Lean definition of A-CONFIRM"
   },
   {
     "fragment": "a-blockspace",
     "heading": "A-BLOCKSPACE Gas and base fee",
     "path": "reference/security-model.html",
-    "text": "The specified attempt has enough gas for all required work, including callbacks, and the block’s base fee fits its ceiling. Failure example — The block’s base fee exceeds the ceiling for settling a report. Conditional · Lean definition of A-BLOCKSPACE"
+    "text": "The transaction has enough gas to finish the required work, including callbacks. The block’s base fee does not exceed the limit for that attempt. Failure example — The block’s base fee exceeds the ceiling for settling a report. Conditional · Lean definition of A-BLOCKSPACE"
   },
   {
     "fragment": "a-submission",
     "heading": "A-SUBMISSION Committed submission",
     "path": "reference/security-model.html",
-    "text": "A committed operator sends the specified funded call during its submission window. Failure example — The designated operator waits until the submission window has closed. Conditional · Lean definition of A-SUBMISSION"
+    "text": "An operator who has committed to send a funded transaction submits that specific transaction within the agreed time window. Failure example — The designated operator waits until the submission window has closed. Conditional · Lean definition of A-SUBMISSION"
   },
   {
     "fragment": "a-dispatch",
     "heading": "A-DISPATCH Acting on a decision",
     "path": "reference/security-model.html",
-    "text": "If an actor decides to send the call, the corresponding payload is submitted during its window. Failure example — A decision is never transmitted. Conditional · Lean definition of A-DISPATCH"
+    "text": "If a participant decides to submit a transaction, that exact transaction is sent within the specified time window. Failure example — A participant decides to submit a correction, but the transaction never leaves their wallet. Conditional · Lean definition of A-DISPATCH"
   },
   {
     "fragment": "a-inclusion",
     "heading": "A-INCLUSION Timely inclusion",
     "path": "reference/security-model.html",
-    "text": "If the transaction is sent on time, the canonical chain includes it no earlier than submission and by the last eligible time. Failure example — A call is censored until expiry. Conditional · Lean definition of A-INCLUSION"
+    "text": "For a transaction sent on time, the chain the network accepts includes it between submission and the last eligible time, inclusive. Failure example — A transaction is sent on time but first appears in a block after the deadline. Conditional · Lean definition of A-INCLUSION"
   },
   {
     "fragment": "a-run",
     "heading": "A-RUN External processing",
     "path": "reference/security-model.html",
-    "text": "The external program processes the specified snapshot by its deadline, regardless of the answer. Failure example — The external process finishes reading the snapshot after the deadline. Conditional · Lean definition of A-RUN"
+    "text": "The external program finishes processing the specified data by the deadline, regardless of which answer it produces. Failure example — The program finishes processing a report after the deadline. Conditional · Lean definition of A-RUN"
   },
   {
     "fragment": "a-traffic",
     "heading": "A-TRAFFIC Competing actions",
     "path": "reference/security-model.html",
-    "text": "In each specified interval, the sum of the positive weights assigned to competing external actions stays within its budget. Failure example — A third dispute occurs in a window budgeted for two unit-weight disputes. Conditional · Lean definition of A-TRAFFIC"
+    "text": "The analysis assigns each competing external action a positive weight. In each specified interval, the total weight of those actions stays within the stated limit. Failure example — Each dispute counts as one. Three occur in an interval that allows at most two. Conditional · Lean definition of A-TRAFFIC"
   },
   {
     "fragment": "assumptions-forks",
@@ -1216,13 +1216,13 @@ window.statoblastDocsSearch = [
     "fragment": "a-reference",
     "heading": "A-REFERENCE Correct answer",
     "path": "reference/security-model.html",
-    "text": "For each covered question and possible state of the world, the independent question terms identify exactly one acceptable result. Failure example — Two interpretations require different payments. Conditional · Lean definition of A-REFERENCE"
+    "text": "For each question covered, the question’s terms determine exactly one acceptable answer for each possible set of facts, independently of what participants report. Failure example — Two interpretations require different payments. Conditional · Lean definition of A-REFERENCE"
   },
   {
     "fragment": "a-evidence",
     "heading": "A-EVIDENCE Distinguishable outcomes",
     "path": "reference/security-model.html",
-    "text": "By the last effective decision, any two worlds with identical available evidence require the same answer. Failure example — Two election results require different answers, but only the same preliminary count is available. Conditional · Lean definition of A-EVIDENCE"
+    "text": "By the last moment a decision can affect the result, the available evidence distinguishes any two situations that require different answers. Failure example — Two election results require different answers, but only the same preliminary count is available. Conditional · Lean definition of A-EVIDENCE"
   },
   {
     "fragment": "a-compute",
@@ -1234,7 +1234,7 @@ window.statoblastDocsSearch = [
     "fragment": "a-link",
     "heading": "A-LINK Reliance on a public record",
     "path": "reference/security-model.html",
-    "text": "When an outside commitment is required, the actual action follows the agreed rule for the authenticated record, including missing or conflicting answers. Failure example — A payer privately corrects a payment despite a commitment to follow the public answer. Conditional · Lean definition of A-LINK"
+    "text": "When a party commits to act on a verified public record, it follows the agreed rule even when the record is missing or contains conflicting answers. Failure example — A payer privately corrects a payment despite a commitment to follow the public answer. Conditional · Lean definition of A-LINK"
   },
   {
     "fragment": "fork-selection",
@@ -1258,13 +1258,13 @@ window.statoblastDocsSearch = [
     "fragment": "a-control",
     "heading": "A-CONTROL Who controls each decision",
     "path": "reference/security-model.html",
-    "text": "The modeled control of accounts, rights, positions and delegated decisions matches actual control. Failure example — Two nominal competitors answer to one controller. Conditional · Lean definition of A-CONTROL"
+    "text": "The analysis correctly identifies who controls each account, right, financial position and delegated decision. Failure example — Two bidders modeled as independent take instructions from the same person. Conditional · Lean definition of A-CONTROL"
   },
   {
     "fragment": "a-access",
     "heading": "A-ACCESS Feasible alternatives",
     "path": "reference/security-model.html",
-    "text": "Every guaranteed action is feasible, and every feasible action is included among the modeled possibilities. Failure example — A challenger cannot submit, or an unmodeled private alternative pays better. Conditional · Lean definition of A-ACCESS"
+    "text": "At each decision, the participant can take every action the analysis counts on. The analysis also includes every action actually available to that participant. Failure example — A challenger cannot submit the correction the analysis assumes is available. Conditional · Lean definition of A-ACCESS"
   },
   {
     "fragment": "a-continuations",
@@ -1276,11 +1276,11 @@ window.statoblastDocsSearch = [
     "fragment": "a-resources",
     "heading": "A-RESOURCES Funding for simultaneous obligations",
     "path": "reference/security-model.html",
-    "text": "At each payment time, each controller has enough spendable funds in each asset to meet all simultaneous obligations of the proposed plan. Failure example — Two simultaneous bids need 6 and 5 units, but the bidder has only 10 available. Conditional · Lean definition of A-RESOURCES"
+    "text": "Whenever payments are due, each participant controlling funds has enough of each asset available to meet all obligations due together under the plan. Failure example — Two simultaneous bids need 6 and 5 units, but the bidder has only 10 available. Conditional · Lean definition of A-RESOURCES"
   },
   {
     "fragment": "a-bundles",
-    "heading": "A-BUNDLES Jointly feasible actions",
+    "heading": "A-BUNDLES Actions that can happen together",
     "path": "reference/security-model.html",
     "text": "All parts of a guaranteed plan can execute together. The model includes every combination that can actually occur. Failure example — Two orders each require the same indivisible lot. Either can fill alone, but both cannot fill together. Conditional · Lean definition of A-BUNDLES"
   },
@@ -1288,13 +1288,13 @@ window.statoblastDocsSearch = [
     "fragment": "a-pact",
     "heading": "A-PACT Feasible agreements",
     "path": "reference/security-model.html",
-    "text": "Every guaranteed joint change, transfer or veto arrangement is enforceable, and all feasible arrangements are included in the model. Failure example — A side payment assumed available cannot be enforced, or an excluded arrangement is possible. Conditional · Lean definition of A-PACT"
+    "text": "The parties can enforce every agreement the analysis relies on. The analysis also covers all agreements they can actually make, including side payments and veto rights. Failure example — A promised payment depends on a party that can refuse to pay. Conditional · Lean definition of A-PACT"
   },
   {
     "fragment": "a-consent",
     "heading": "A-CONSENT When consent can change",
     "path": "reference/security-model.html",
-    "text": "The model identifies who can accept, reject or withdraw from each agreement at each decision. Failure example — Members can veto a payment after a draw that the model treats as binding before the draw. Conditional · Lean definition of A-CONSENT"
+    "text": "At each decision, the analysis correctly identifies who can accept, reject or withdraw from each agreement. Failure example — The model treats a lottery as binding, but a member can withdraw after seeing the draw. Conditional · Lean definition of A-CONSENT"
   },
   {
     "fragment": "assumptions-oracle",
@@ -1304,21 +1304,21 @@ window.statoblastDocsSearch = [
   },
   {
     "fragment": "a-quote",
-    "heading": "A-QUOTE Executable benchmark",
+    "heading": "A-QUOTE Price available for the trade",
     "path": "reference/security-model.html",
-    "text": "An independent venue offers the specified trade in the given universe, asset, size and direction at the time in question. Failure example — A mark exists but there is no buyer for the lot. Conditional · Lean definition of A-QUOTE"
+    "text": "At the time in question, an independent market offers the stated price for the exact asset, universe, quantity and direction of trade. Failure example — A displayed price has no buyer willing to purchase the required quantity. Conditional · Lean definition of A-QUOTE"
   },
   {
     "fragment": "a-drift",
     "heading": "A-DRIFT Price movement",
     "path": "reference/security-model.html",
-    "text": "Executable values for the same lot at observation and use differ by at most the stated amount. Failure example — A lot quoted at 100 can fetch only 90 at use despite a movement bound of 5. Conditional · Lean definition of A-DRIFT"
+    "text": "For the same quantity and direction of trade, the price available when the quote is used differs from the original quote by at most the stated amount. Failure example — A sale quoted at 100 can fetch only 90 when the allowed change is 5. Conditional · Lean definition of A-DRIFT"
   },
   {
     "fragment": "a-sensor",
     "heading": "A-SENSOR Measurement error",
     "path": "reference/security-model.html",
-    "text": "The correction policy’s external signal stays within the stated error of the benchmark in every covered continuation. Failure example — A shared data error moves the observed price outside the allowed range. Conditional · Lean definition of A-SENSOR"
+    "text": "In every scenario covered, the observer’s price measurement differs from the independent reference price by no more than the stated error. Failure example — A shared data error moves the observed price outside the allowed range. Conditional · Lean definition of A-SENSOR"
   },
   {
     "fragment": "a-alert",
@@ -1330,25 +1330,25 @@ window.statoblastDocsSearch = [
     "fragment": "a-slot",
     "heading": "A-SLOT Opportunity to correct",
     "path": "reference/security-model.html",
-    "text": "The same observer and proposal have a possible inclusion time after preparation and before the dispute deadline. Failure example — The first possible block after preparation falls outside the dispute window. Conditional · Lean definition of A-SLOT"
+    "text": "Once the observer has prepared the proposed correction, there is an opportunity to include that observer’s transaction in a block before the dispute deadline. Failure example — The first possible block after preparation falls outside the dispute window. Conditional · Lean definition of A-SLOT"
   },
   {
     "fragment": "a-transport",
     "heading": "A-TRANSPORT Delivery of a correction",
     "path": "reference/security-model.html",
-    "text": "A launched correction reaches its assigned slot unless a verified earlier replacement preempts it. Failure example — The correction misses its slot and no earlier replacement took effect. Conditional · Lean definition of A-TRANSPORT"
+    "text": "Once submitted, the correction is included at the time identified for that observer and proposal, unless a verified earlier replacement has already taken effect. Failure example — The correction misses the planned block and no earlier replacement took effect. Conditional · Lean definition of A-TRANSPORT"
   },
   {
     "fragment": "a-orders",
     "heading": "A-ORDERS Simultaneous liquidity",
     "path": "reference/security-model.html",
-    "text": "Guaranteed bundles of outside orders can execute together, and the model includes every possible fill given size, priority, financing, slippage and competing supply. Failure example — Two guaranteed sales compete for the same buyer, who can fund only one. Conditional · Lean definition of A-ORDERS"
+    "text": "Orders the analysis relies on can execute together. The model covers all amounts that could trade given order size, priority, funding, price changes during execution and competing offers. Failure example — Two guaranteed sales compete for the same buyer, who can fund only one. Conditional · Lean definition of A-ORDERS"
   },
   {
     "fragment": "a-fill",
     "heading": "A-FILL Settled trades",
     "path": "reference/security-model.html",
-    "text": "Committed external trades counted as receipts settle on the agreed terms by their deadlines in the covered histories. Failure example — A promised sale fails to supply funds for the next action. Conditional · Lean definition of A-FILL"
+    "text": "Every committed external trade counted as a source of funds settles on the agreed terms by its deadline in each scenario covered. Failure example — A promised sale fails to supply funds for the next action. Conditional · Lean definition of A-FILL"
   },
   {
     "fragment": "correction-test",
@@ -1378,31 +1378,31 @@ window.statoblastDocsSearch = [
     "fragment": "a-costs",
     "heading": "A-COSTS Cost of acting",
     "path": "reference/security-model.html",
-    "text": "Effort, delay, financing, opportunity and failure costs for each plan fall within the stated bounds. Failure example — The model allows 3 units for evidence gathering, but obtaining the records costs 5. Conditional · Lean definition of A-COSTS"
+    "text": "The cost of each plan stays within the stated range, including effort, delays, financing, missed alternatives and failed attempts. Failure example — The model allows 3 units for evidence gathering, but obtaining the records costs 5. Conditional · Lean definition of A-COSTS"
   },
   {
     "fragment": "a-contracts",
     "heading": "A-CONTRACTS Outside payments",
     "path": "reference/security-model.html",
-    "text": "The net amounts each actor can collect under external agreements fall within the stated bounds after defaults and indemnities. Failure example — A provider defaults on an audit reward counted as guaranteed income. Conditional · Lean definition of A-CONTRACTS"
+    "text": "The net amount each participant can collect under outside agreements stays within the stated range after missed payments and any compensation for losses. Failure example — A provider defaults on an audit reward counted as guaranteed income. Conditional · Lean definition of A-CONTRACTS"
   },
   {
     "fragment": "a-recovery",
     "heading": "A-RECOVERY Retained rights after a fork",
     "path": "reference/security-model.html",
-    "text": "The joint value of retained rights and liabilities after each plan stays within bounds across all sibling branches, descendants and options. Failure example — A model assigns no value to a sibling branch where a retained claim can still be sold. Conditional · Lean definition of A-RECOVERY"
+    "text": "After each plan, the combined value of the rights and obligations that remain across all branches and their descendants, including options to act later, stays within the stated range. Failure example — A model assigns no value to a sibling branch where a retained claim can still be sold. Conditional · Lean definition of A-RECOVERY"
   },
   {
     "fragment": "a-exposure",
     "heading": "A-EXPOSURE Combined outside gains and losses",
     "path": "reference/security-model.html",
-    "text": "Net external gains and losses stay within bounds across simultaneous uses, hedges, recourse and losses shifted to others. Failure example — Two jointly collectible payouts of 5 and 7 exceed a combined cap of 10. Conditional · Lean definition of A-EXPOSURE"
+    "text": "The total gain or loss outside the protocol stays within the stated range after combining simultaneous positions, hedges, amounts recoverable from others and losses passed on to them. Failure example — Two jointly collectible payouts of 5 and 7 exceed a combined cap of 10. Conditional · Lean definition of A-EXPOSURE"
   },
   {
     "fragment": "a-horizon",
     "heading": "A-HORIZON Value beyond the forecast",
     "path": "reference/security-model.html",
-    "text": "Discounted consequences after the valuation period fall within the stated residual range. Failure example — A later liability exceeds the allowance for costs beyond the forecast. Conditional · Lean definition of A-HORIZON"
+    "text": "The present value of all gains and losses after the forecast ends stays within the stated range. Failure example — A later liability exceeds the allowance for costs beyond the forecast. Conditional · Lean definition of A-HORIZON"
   },
   {
     "fragment": "modeling",
@@ -1420,97 +1420,97 @@ window.statoblastDocsSearch = [
     "fragment": "a-infoset",
     "heading": "A-INFOSET Available information",
     "path": "reference/security-model.html",
-    "text": "An actor chooses the same action in histories they cannot distinguish, accounting for private messages and randomness. Failure example — The model lets a bidder change a sealed bid based on a later reveal. Modeling choice · Lean definition of A-INFOSET"
+    "text": "A participant makes the same choice whenever the information available to them is identical, including private messages and the results of any random draws. Failure example — The analysis lets a bidder use another bidder’s later disclosure to change a bid that was already sealed. Modeling choice · Lean definition of A-INFOSET"
   },
   {
     "fragment": "a-signals",
     "heading": "A-SIGNALS Joint observations",
     "path": "reference/security-model.html",
-    "text": "The joint pattern of signals, omissions, errors and shared failures falls within the specified distribution or set of possibilities. Failure example — Two sources fail together in a model that excludes simultaneous failures. Modeling choice · Lean definition of A-SIGNALS"
+    "text": "The specified probabilities or possible combinations of observations cover missing reports, measurement errors and failures that share a cause. Failure example — Two sources fail together in a model that excludes simultaneous failures. Modeling choice · Lean definition of A-SIGNALS"
   },
   {
     "fragment": "a-likelihoods",
     "heading": "A-LIKELIHOODS Shared signal likelihoods",
     "path": "reference/security-model.html",
-    "text": "For each possible state, every modeled participant assigns the actual conditional probabilities to the signals they could receive. They may disagree about how likely the state is. Failure example — A provider expects an audit to detect half of all errors when it detects only a quarter. Modeling choice · Lean definition of A-LIKELIHOODS"
+    "text": "For each possible situation, participants correctly estimate the chance of each signal they could receive in that situation. They may disagree about how likely the situation itself is. Failure example — A provider expects an audit to detect half of all errors when it detects only a quarter. Modeling choice · Lean definition of A-LIKELIHOODS"
   },
   {
     "fragment": "a-beliefs",
     "heading": "A-BELIEFS Subjective probabilities",
     "path": "reference/security-model.html",
-    "text": "At each decision, beliefs about what follows each alternative fall within the stated bounds and assign weight only to histories compatible with the actor’s information. Failure example — A participant assigns zero probability to an event for which the model requires positive weight. Modeling choice · Lean definition of A-BELIEFS"
+    "text": "At each decision, the probabilities a participant assigns to what follows each choice stay within the stated limits. The participant rules out events that contradict the information already available. Failure example — A participant assigns zero probability to an event for which the model requires positive weight. Modeling choice · Lean definition of A-BELIEFS"
   },
   {
     "fragment": "a-faults",
-    "heading": "A-FAULTS Unrestricted behavior",
+    "heading": "A-FAULTS Exceptions to the decision rules",
     "path": "reference/security-model.html",
-    "text": "Across all jobs and times, the controllers free to ignore the behavioral model fit a single permitted pattern. Failure example — Two designated observers ignore incentives together when the model allows only one. Modeling choice · Lean definition of A-FAULTS"
+    "text": "One of the patterns allowed by the analysis covers everyone who may ignore the assumed decision rules across all tasks and times. Failure example — Two designated observers ignore incentives together when the model allows only one. Modeling choice · Lean definition of A-FAULTS"
   },
   {
     "fragment": "a-revision",
     "heading": "A-REVISION Decision frequency",
     "path": "reference/security-model.html",
-    "text": "Each relevant controller updates within the specified interval and uses information no older than the allowed delay. Failure example — The next update occurs after the promised interval, too late to change the payment. Modeling choice · Lean definition of A-REVISION"
+    "text": "Each participant who must reconsider a decision does so within the stated interval, using information no older than the allowed limit. Failure example — The next update occurs after the promised interval, too late to change the payment. Modeling choice · Lean definition of A-REVISION"
   },
   {
     "fragment": "a-response",
     "heading": "A-RESPONSE Choice quality",
     "path": "reference/security-model.html",
-    "text": "At each discretionary decision, including later revisions, the chosen action is feasible and within the stated tolerance of the best perceived payoff. Ties permit either choice. Failure example — A participant chooses an action worth 5 fewer utility units by their own estimate when the tolerance is 2. Modeling choice · Lean definition of A-RESPONSE"
+    "text": "Each time a participant is free to choose or revise a decision, the chosen action is available and its perceived value is within the allowed margin of the best available choice. Ties are allowed. Failure example — A participant chooses an option they value 5 units below their best option when the allowed margin is 2. Modeling choice · Lean definition of A-RESPONSE"
   },
   {
     "fragment": "a-bargain",
     "heading": "A-BARGAIN Settled negotiations",
     "path": "reference/security-model.html",
-    "text": "At the prediction deadline, no offered agreement meets every member’s perceived minimum and strictly improves on at least one. Failure example — At the deadline an available offer still benefits both parties beyond their stated requirements. Modeling choice · Lean definition of A-BARGAIN"
+    "text": "At the deadline, no outstanding offer would leave every member at least as well off and at least one member better off, as judged by the members themselves. Failure example — An offer that benefits one member and costs the others nothing is still on the table. Modeling choice · Lean definition of A-BARGAIN"
   },
   {
     "fragment": "economic-models",
     "heading": "Preferences and valuation",
     "path": "reference/security-model.html",
-    "text": "Each comparison uses the same information, time horizon and unit of value for all alternatives. Each consequence counts once."
+    "text": "Utility measures how much a participant values an outcome. Each comparison uses the same information, period and unit of value for all alternatives. Each consequence counts once."
   },
   {
     "fragment": "a-needs",
     "heading": "A-NEEDS Value of the underlying decision",
     "path": "reference/security-model.html",
-    "text": "The effects of a correct, wrong or missing answer and the value of outside options fall within the stated ranges. Failure example — The model assigns a positive loss to a wrong answer that cannot affect the customer’s decision or payment. Modeling choice · Lean definition of A-NEEDS"
+    "text": "The analysis bounds the consequences of a correct, wrong or missing answer for the customer, including the value of alternatives outside the system. Failure example — The model assigns a positive loss to a wrong answer that cannot affect the customer’s decision or payment. Modeling choice · Lean definition of A-NEEDS"
   },
   {
     "fragment": "a-peers",
     "heading": "A-PEERS Effects of other users",
     "path": "reference/security-model.html",
-    "text": "The value of integration, switching, incompatible use or using both branches stays within bounds for each relevant combination of peer choices. Failure example — The model assumes a positive integration benefit even when every counterparty uses the other branch. Modeling choice · Lean definition of A-PEERS"
+    "text": "For each combination of other users’ choices, the benefits and costs of connecting to a branch, switching branches or using incompatible branches stay within the stated ranges. Failure example — The model assumes a positive integration benefit even when every counterparty uses the other branch. Modeling choice · Lean definition of A-PEERS"
   },
   {
     "fragment": "a-values",
     "heading": "A-VALUES Valuing alternatives",
     "path": "reference/security-model.html",
-    "text": "For every pair of plans, the independently estimated payoff difference matches the actor’s actual utility difference within the allowed error. Failure example — An unpriced outside position reverses a preference by more than the error allowance. Modeling choice · Lean definition of A-VALUES"
+    "text": "For any two plans, an independent estimate of the change in utility from switching between them is within the allowed error of the participant’s actual change in utility. Failure example — An unpriced outside position reverses a preference by more than the error allowance. Modeling choice · Lean definition of A-VALUES"
   },
   {
     "fragment": "a-perception",
-    "heading": "A-PERCEPTION Errors in judgment",
+    "heading": "A-PERCEPTION Errors in comparing choices",
     "path": "reference/security-model.html",
-    "text": "The difference between perceived and actual utility gains stays within the specified error for every comparison. Failure example — A participant perceives a loss of 4 as a gain of 1 when the allowed error is 2. Modeling choice · Lean definition of A-PERCEPTION"
+    "text": "For any two choices, the participant’s own estimate of the change in utility from switching between them is within the allowed error of the actual change. Failure example — A participant perceives a loss of 4 as a gain of 1 when the allowed error is 2. Modeling choice · Lean definition of A-PERCEPTION"
   },
   {
     "fragment": "a-money",
     "heading": "A-MONEY Preference for more wealth",
     "path": "reference/security-model.html",
-    "text": "With all other consequences fixed, the actor strictly prefers more spendable wealth within the supported range. Failure example — A monetary gain does not induce a strict preference. Modeling choice · Lean definition of A-MONEY"
+    "text": "With everything else unchanged, the participant strictly prefers more spendable wealth throughout the range covered. Failure example — A participant is indifferent between receiving 10 units and receiving 11. Modeling choice · Lean definition of A-MONEY"
   },
   {
     "fragment": "a-par",
     "heading": "A-PAR Constant value per unit",
     "path": "reference/security-model.html",
-    "text": "Each additional monetary unit adds one utility unit throughout the supported range and states, holding other consequences fixed. Failure example — The same monetary increment adds less utility at higher wealth. Modeling choice · Lean definition of A-PAR"
+    "text": "With everything else unchanged, each extra unit of money adds exactly one unit of value to the participant in every situation and wealth range covered. Failure example — An extra dollar matters less to the participant when they are wealthier. Modeling choice · Lean definition of A-PAR"
   },
   {
     "fragment": "a-expectation",
     "heading": "A-EXPECTATION Choices under uncertainty",
     "path": "reference/security-model.html",
-    "text": "Differences in plan scores match the probability-weighted differences in utility across states within the stated error. Failure example — With zero allowed error, a participant ranks the sure 5 above the gamble using its worst outcome. Modeling choice · Lean definition of A-EXPECTATION"
+    "text": "For each pair of plans, the difference in the participant’s scores is within the allowed error of the average difference in value across possible outcomes, weighted by their probabilities. Failure example — With no error allowed, a participant scores a plan with equal chances of 0 or 12 at its worst value of 0 instead of its average of 6. Modeling choice · Lean definition of A-EXPECTATION"
   },
   {
     "fragment": "uncertainty",
@@ -1528,13 +1528,13 @@ window.statoblastDocsSearch = [
     "fragment": "a-population",
     "heading": "A-POPULATION Potential customers",
     "path": "reference/security-model.html",
-    "text": "The count of distinct potential customers of each specified type falls within the stated range in each period. Failure example — The forecast requires ten potential buyers, but only two independent buyers control the ten observed accounts. Modeling choice · Lean definition of A-POPULATION"
+    "text": "In each period, the number of distinct potential customers of each specified type falls within the stated range. Failure example — The forecast requires ten potential buyers, but only two independent buyers control the ten observed accounts. Modeling choice · Lean definition of A-POPULATION"
   },
   {
     "fragment": "a-continuity",
     "heading": "A-CONTINUITY Forecasts from past behavior",
     "path": "reference/security-model.html",
-    "text": "Changes in operator quality, retention, recruitment and new evidence follow the stated range of conditional forecasts. Failure example — All experienced operators leave despite a forecast requiring half to stay. Modeling choice · Lean definition of A-CONTINUITY"
+    "text": "Given what has happened so far, the probabilities of changes in operator quality, customer retention, recruitment and new evidence fall within the forecast’s stated ranges. Failure example — All experienced operators leave despite a forecast requiring half to stay. Modeling choice · Lean definition of A-CONTINUITY"
   },
   {
     "fragment": "deterrence",

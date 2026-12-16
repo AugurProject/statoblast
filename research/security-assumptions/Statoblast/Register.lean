@@ -16,7 +16,7 @@ structure Range (X : Type) where
 def within (bounds : Range X) (real : X → Int) :=
   ∀ x, bounds.lower x ≤ real x ∧ real x ≤ bounds.upper x
 
-/-- At every relevant height, including updates to external dependencies.
+/-- Throughout the period analyzed, including changes to external dependencies.
 The expected side is an independently specified release configuration. -/
 def «A-BINDINGS» (actual expected : X → Y) := ∀ x, actual x = expected x
 

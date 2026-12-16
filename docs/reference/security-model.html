@@ -41,27 +41,27 @@
 				<ul class="assumption-grid">
 					<li id="a-bindings">
 						<h3><span class="assumption-id">A-BINDINGS</span> Deployment identity</h3>
-						<p>The chain, addresses, code, configuration and external versions match the specified release at every height used.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — The token implementation changes after the version used in the analysis. <a href="#fundamental">Fundamental</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L21">Lean definition of A-BINDINGS</a></p>
+						<p>Throughout the period covered by the security analysis, the blockchain, contract addresses, deployed code, configuration and versions of external dependencies match those specified in the analysis.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A token switches to a different implementation halfway through the period. <a href="#fundamental">Fundamental</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L21">Lean definition of A-BINDINGS</a></p>
 					</li>
 					<li id="a-execution">
 						<h3><span class="assumption-id">A-EXECUTION</span> Transaction results</h3>
-						<p>Each included transaction produces the EVM result for its actual starting state, including any revert.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — An invalid state transition changes ownership. <a href="#fundamental">Fundamental</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L23">Lean definition of A-EXECUTION</a></p>
+						<p>Each transaction included in a block produces the result the Ethereum Virtual Machine specifies for the state just before execution. This includes transactions that revert.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A transaction that should revert changes ownership. <a href="#fundamental">Fundamental</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L23">Lean definition of A-EXECUTION</a></p>
 					</li>
 					<li id="a-finality">
 						<h3><span class="assumption-id">A-FINALITY</span> Durable records</h3>
-						<p>Every record treated as irreversible agrees with the eventual canonical chain.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — A recorded payment disappears. <a href="#fundamental">Fundamental</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L24">Lean definition of A-FINALITY</a></p>
+						<p>Every record the analysis treats as irreversible matches the record on the chain the network ultimately accepts.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A payment disappears when the network replaces a block. <a href="#fundamental">Fundamental</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L24">Lean definition of A-FINALITY</a></p>
 					</li>
 					<li id="a-names">
 						<h3><span class="assumption-id">A-NAMES</span> Distinct identifiers</h3>
-						<p>Distinct names that must have separate state map to distinct keys.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — Two different parent and outcome pairs map to the same child identifier. <a href="#fundamental">Fundamental</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L25">Lean definition of A-NAMES</a></p>
+						<p>Whenever two items need separate records, the system uses different identifiers to store them.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — Two different pairs of parent universe and outcome produce the same child identifier. <a href="#fundamental">Fundamental</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L25">Lean definition of A-NAMES</a></p>
 					</li>
 					<li id="a-authority">
 						<h3><span class="assumption-id">A-AUTHORITY</span> Valid authorization</h3>
-						<p>Each externally accepted authorization binds the real principal to the intended request, including domain, recipient, amount and expiry.</p>
+						<p>An external verifier accepts a request only if the person or account it names authorized that exact request, including where it applies, the recipient, amount and expiry.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A verifier accepts an authorization for a different recipient. <a href="#fundamental">Fundamental</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L26">Lean definition of A-AUTHORITY</a></p>
 					</li>
 				</ul>
@@ -69,19 +69,19 @@
 				<p>An ERC-20 interface alone cannot establish what moved. The baseline uses measured changes and limits on external effects. Successful payment and credits without a balance check require <a href="#transfers">additional conditions</a>.</p>
 				<ul class="assumption-grid">
 					<li id="a-delta">
-						<h3><span class="assumption-id">A-DELTA</span> Measured balance changes</h3>
-						<p>For each checked transfer, the reported debit and credit equal the actual changes on both sides.</p>
+						<h3><span class="assumption-id">A-DELTA</span> Reported balance changes</h3>
+						<p>For each transfer the protocol checks, the reported decrease in the sender’s balance and increase in the recipient’s balance match the actual changes.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A token reports the requested change without delivering it. <a href="#fundamental">Fundamental</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L37">Lean definition of A-DELTA</a></p>
 					</li>
 					<li id="a-buffer">
 						<h3><span class="assumption-id">A-BUFFER</span> Backing between transactions</h3>
-						<p>At every step, the increase in outside debt is at most the proven spare backing plus the signed change in outside assets.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — An intervening rebase makes an otherwise valid claim unpayable. <a href="#fundamental">Fundamental</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L43">Lean definition of A-BUFFER</a></p>
+						<p>At each step, the proven surplus of assets over obligations plus any external gains or debt reductions covers any external losses or new debt.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A token reduces the pool’s balance by 3 units when only 2 units are available above what the pool owes. <a href="#fundamental">Fundamental</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L43">Lean definition of A-BUFFER</a></p>
 					</li>
 					<li id="a-effects">
 						<h3><span class="assumption-id">A-EFFECTS</span> External call behavior</h3>
-						<p>External calls produce only the allowed return data, state changes and nested actions, including any callbacks.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — An extra action changes rights between two observations. <a href="#fundamental">Fundamental</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L48">Lean definition of A-EFFECTS</a></p>
+						<p>External calls return only the data and cause only the changes and further calls that the analysis allows.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A token calls another contract during a transfer and changes who owns a claim. <a href="#fundamental">Fundamental</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L48">Lean definition of A-EFFECTS</a></p>
 					</li>
 				</ul>
 			</section>
@@ -93,7 +93,7 @@
 				<ul class="assumption-grid">
 					<li id="a-genesis">
 						<h3><span class="assumption-id">A-GENESIS</span> REP supply</h3>
-						<p>The external gross REP supply used for a threshold matches the independently defined supply at that time.</p>
+						<p>The external REP supply figure used to calculate a fork threshold matches the independently specified supply before subtracting the burns that Zoltar tracks.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — The reported supply includes units excluded by the agreed supply definition. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L35">Lean definition of A-GENESIS</a></p>
 					</li>
 					<li id="a-retirement">
@@ -103,23 +103,23 @@
 					</li>
 					<li id="a-nonce">
 						<h3><span class="assumption-id">A-NONCE</span> Single use</h3>
-						<p>An external verifier accepts each single-use authorization at most once in its domain.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — The same external permit is consumed twice. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L27">Lean definition of A-NONCE</a></p>
+						<p>An external verifier accepts a single-use authorization at most once within the scope for which it was issued.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A verifier accepts the same permit twice. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L27">Lean definition of A-NONCE</a></p>
 					</li>
 					<li id="a-delivery">
 						<h3><span class="assumption-id">A-DELIVERY</span> Successful transfers</h3>
-						<p>A supported, funded and authorized positive transfer succeeds with the specified debit and credit.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — A frozen recipient blocks redemption. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L38">Lean definition of A-DELIVERY</a></p>
+						<p>For each supported transfer of a positive amount, sufficient funds and valid authorization result in the specified amounts leaving the sender and reaching the recipient.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A token blocks transfers to the intended recipient. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L38">Lean definition of A-DELIVERY</a></p>
 					</li>
 					<li id="a-receipts">
 						<h3><span class="assumption-id">A-RECEIPTS</span> Credits without a balance check</h3>
-						<p>Where the protocol credits a transfer without measuring both sides, the recipient receives the booked amount.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — An external adapter credits ten and delivers nine. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L39">Lean definition of A-RECEIPTS</a></p>
+						<p>When the protocol records a transfer without checking both balances, the recipient receives the amount recorded.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A service records a deposit of 10 tokens, but the pool receives only 9. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L39">Lean definition of A-RECEIPTS</a></p>
 					</li>
 					<li id="a-receiver">
 						<h3><span class="assumption-id">A-RECEIVER</span> ERC-1155 acceptance</h3>
-						<p>The recipient contract accepts the specific hook and payload for each required mint or transfer.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — A buyer accepts a batch but rejects a later single migration. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L51">Lean definition of A-RECEIVER</a></p>
+						<p>For each required mint or transfer, the receiving contract accepts the ERC-1155 notification with the data sent to it.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A contract accepts a batch of shares but rejects a later transfer of a single share. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L51">Lean definition of A-RECEIVER</a></p>
 					</li>
 					<li id="a-refund">
 						<h3><span class="assumption-id">A-REFUND</span> Excess native currency</h3>
@@ -137,53 +137,53 @@
 				<ul class="assumption-grid">
 					<li id="a-reads">
 						<h3><span class="assumption-id">A-READS</span> Timely observations</h3>
-						<p>The decision maker receives the required canonical records by the cutoff.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — A service consumes a stale view. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L31">Lean definition of A-READS</a></p>
+						<p>By the decision deadline, the decision maker receives the required records exactly as they appear on the chain the network accepts.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A service receives an outdated balance and misses the transfer that changed it. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L31">Lean definition of A-READS</a></p>
 					</li>
 					<li id="a-clock">
-						<h3><span class="assumption-id">A-CLOCK</span> Progress of chain time</h3>
-						<p>Chain timestamps never decrease and reach the required threshold within the specified range of steps.</p>
+						<h3><span class="assumption-id">A-CLOCK</span> Block timestamps</h3>
+						<p>Block timestamps never move backward. Within the steps specified by the analysis, a timestamp reaches or passes the required time.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — The chain stops advancing before the market opens. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L56">Lean definition of A-CLOCK</a></p>
 					</li>
 					<li id="a-skew">
-						<h3><span class="assumption-id">A-SKEW</span> Chain time versus wall time</h3>
-						<p>At the relevant opportunity, chain time stays within the stated early and late allowances relative to wall time.</p>
+						<h3><span class="assumption-id">A-SKEW</span> Block timestamps and real time</h3>
+						<p>When the transaction can occur, the block timestamp is no further ahead of or behind real time than the analysis allows.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — The block timestamp is 30 seconds ahead when the allowed lead is 10 seconds. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L183">Lean definition of A-SKEW</a></p>
 					</li>
 					<li id="a-confirm">
 						<h3><span class="assumption-id">A-CONFIRM</span> Confirmation delay</h3>
-						<p>The included transaction reaches confirmation within the allowed delay after inclusion.</p>
+						<p>Once a block includes a transaction, the transaction reaches the required level of confirmation within the allowed time.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A payment receives confirmation after the application’s deadline. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L180">Lean definition of A-CONFIRM</a></p>
 					</li>
 					<li id="a-blockspace">
 						<h3><span class="assumption-id">A-BLOCKSPACE</span> Gas and base fee</h3>
-						<p>The specified attempt has enough gas for all required work, including callbacks, and the block’s base fee fits its ceiling.</p>
+						<p>The transaction has enough gas to finish the required work, including callbacks. The block’s base fee does not exceed the limit for that attempt.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — The block’s base fee exceeds the ceiling for settling a report. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L62">Lean definition of A-BLOCKSPACE</a></p>
 					</li>
 					<li id="a-submission">
 						<h3><span class="assumption-id">A-SUBMISSION</span> Committed submission</h3>
-						<p>A committed operator sends the specified funded call during its submission window.</p>
+						<p>An operator who has committed to send a funded transaction submits that specific transaction within the agreed time window.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — The designated operator waits until the submission window has closed. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L65">Lean definition of A-SUBMISSION</a></p>
 					</li>
 					<li id="a-dispatch">
 						<h3><span class="assumption-id">A-DISPATCH</span> Acting on a decision</h3>
-						<p>If an actor decides to send the call, the corresponding payload is submitted during its window.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — A decision is never transmitted. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L66">Lean definition of A-DISPATCH</a></p>
+						<p>If a participant decides to submit a transaction, that exact transaction is sent within the specified time window.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A participant decides to submit a correction, but the transaction never leaves their wallet. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L66">Lean definition of A-DISPATCH</a></p>
 					</li>
 					<li id="a-inclusion">
 						<h3><span class="assumption-id">A-INCLUSION</span> Timely inclusion</h3>
-						<p>If the transaction is sent on time, the canonical chain includes it no earlier than submission and by the last eligible time.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — A call is censored until expiry. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L67">Lean definition of A-INCLUSION</a></p>
+						<p>For a transaction sent on time, the chain the network accepts includes it between submission and the last eligible time, inclusive.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A transaction is sent on time but first appears in a block after the deadline. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L67">Lean definition of A-INCLUSION</a></p>
 					</li>
 					<li id="a-run">
 						<h3><span class="assumption-id">A-RUN</span> External processing</h3>
-						<p>The external program processes the specified snapshot by its deadline, regardless of the answer.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — The external process finishes reading the snapshot after the deadline. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L68">Lean definition of A-RUN</a></p>
+						<p>The external program finishes processing the specified data by the deadline, regardless of which answer it produces.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — The program finishes processing a report after the deadline. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L68">Lean definition of A-RUN</a></p>
 					</li>
 					<li id="a-traffic">
 						<h3><span class="assumption-id">A-TRAFFIC</span> Competing actions</h3>
-						<p>In each specified interval, the sum of the positive weights assigned to competing external actions stays within its budget.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — A third dispute occurs in a window budgeted for two unit-weight disputes. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L72">Lean definition of A-TRAFFIC</a></p>
+						<p>The analysis assigns each competing external action a positive weight. In each specified interval, the total weight of those actions stays within the stated limit.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — Each dispute counts as one. Three occur in an interval that allows at most two. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L72">Lean definition of A-TRAFFIC</a></p>
 					</li>
 				</ul>
 				<h3 id="assumptions-forks">Evidence and fork selection</h3>
@@ -191,12 +191,12 @@
 				<ul class="assumption-grid">
 					<li id="a-reference">
 						<h3><span class="assumption-id">A-REFERENCE</span> Correct answer</h3>
-						<p>For each covered question and possible state of the world, the independent question terms identify exactly one acceptable result.</p>
+						<p>For each question covered, the question’s terms determine exactly one acceptable answer for each possible set of facts, independently of what participants report.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — Two interpretations require different payments. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L75">Lean definition of A-REFERENCE</a></p>
 					</li>
 					<li id="a-evidence">
 						<h3><span class="assumption-id">A-EVIDENCE</span> Distinguishable outcomes</h3>
-						<p>By the last effective decision, any two worlds with identical available evidence require the same answer.</p>
+						<p>By the last moment a decision can affect the result, the available evidence distinguishes any two situations that require different answers.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — Two election results require different answers, but only the same preliminary count is available. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L76">Lean definition of A-EVIDENCE</a></p>
 					</li>
 					<li id="a-compute">
@@ -206,7 +206,7 @@
 					</li>
 					<li id="a-link">
 						<h3><span class="assumption-id">A-LINK</span> Reliance on a public record</h3>
-						<p>When an outside commitment is required, the actual action follows the agreed rule for the authenticated record, including missing or conflicting answers.</p>
+						<p>When a party commits to act on a verified public record, it follows the agreed rule even when the record is missing or contains conflicting answers.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A payer privately corrects a payment despite a commitment to follow the public answer. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L219">Lean definition of A-LINK</a></p>
 					</li>
 				</ul>
@@ -221,13 +221,13 @@
 				<ul class="assumption-grid">
 					<li id="a-control">
 						<h3><span class="assumption-id">A-CONTROL</span> Who controls each decision</h3>
-						<p>The modeled control of accounts, rights, positions and delegated decisions matches actual control.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — Two nominal competitors answer to one controller. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L91">Lean definition of A-CONTROL</a></p>
+						<p>The analysis correctly identifies who controls each account, right, financial position and delegated decision.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — Two bidders modeled as independent take instructions from the same person. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L91">Lean definition of A-CONTROL</a></p>
 					</li>
 					<li id="a-access">
 						<h3><span class="assumption-id">A-ACCESS</span> Feasible alternatives</h3>
-						<p>Every guaranteed action is feasible, and every feasible action is included among the modeled possibilities.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — A challenger cannot submit, or an unmodeled private alternative pays better. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L95">Lean definition of A-ACCESS</a></p>
+						<p>At each decision, the participant can take every action the analysis counts on. The analysis also includes every action actually available to that participant.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A challenger cannot submit the correction the analysis assumes is available. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L95">Lean definition of A-ACCESS</a></p>
 					</li>
 					<li id="a-continuations">
 						<h3><span class="assumption-id">A-CONTINUATIONS</span> Possible next events</h3>
@@ -236,41 +236,41 @@
 					</li>
 					<li id="a-resources">
 						<h3><span class="assumption-id">A-RESOURCES</span> Funding for simultaneous obligations</h3>
-						<p>At each payment time, each controller has enough spendable funds in each asset to meet all simultaneous obligations of the proposed plan.</p>
+						<p>Whenever payments are due, each participant controlling funds has enough of each asset available to meet all obligations due together under the plan.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — Two simultaneous bids need 6 and 5 units, but the bidder has only 10 available. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L100">Lean definition of A-RESOURCES</a></p>
 					</li>
 					<li id="a-bundles">
-						<h3><span class="assumption-id">A-BUNDLES</span> Jointly feasible actions</h3>
+						<h3><span class="assumption-id">A-BUNDLES</span> Actions that can happen together</h3>
 						<p>All parts of a guaranteed plan can execute together. The model includes every combination that can actually occur.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — Two orders each require the same indivisible lot. Either can fill alone, but both cannot fill together. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L362">Lean definition of A-BUNDLES</a></p>
 					</li>
 					<li id="a-pact">
 						<h3><span class="assumption-id">A-PACT</span> Feasible agreements</h3>
-						<p>Every guaranteed joint change, transfer or veto arrangement is enforceable, and all feasible arrangements are included in the model.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — A side payment assumed available cannot be enforced, or an excluded arrangement is possible. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L137">Lean definition of A-PACT</a></p>
+						<p>The parties can enforce every agreement the analysis relies on. The analysis also covers all agreements they can actually make, including side payments and veto rights.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A promised payment depends on a party that can refuse to pay. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L137">Lean definition of A-PACT</a></p>
 					</li>
 					<li id="a-consent">
 						<h3><span class="assumption-id">A-CONSENT</span> When consent can change</h3>
-						<p>The model identifies who can accept, reject or withdraw from each agreement at each decision.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — Members can veto a payment after a draw that the model treats as binding before the draw. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L356">Lean definition of A-CONSENT</a></p>
+						<p>At each decision, the analysis correctly identifies who can accept, reject or withdraw from each agreement.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — The model treats a lottery as binding, but a member can withdraw after seeing the draw. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L356">Lean definition of A-CONSENT</a></p>
 					</li>
 				</ul>
 				<h3 id="assumptions-oracle">Prices and correction</h3>
 				<p>A quote describes one trade. A claim about selling an entire portfolio needs evidence that the orders can execute together. A claim about spendable proceeds also needs actual receipts.</p>
 				<ul class="assumption-grid">
 					<li id="a-quote">
-						<h3><span class="assumption-id">A-QUOTE</span> Executable benchmark</h3>
-						<p>An independent venue offers the specified trade in the given universe, asset, size and direction at the time in question.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — A mark exists but there is no buyer for the lot. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L146">Lean definition of A-QUOTE</a></p>
+						<h3><span class="assumption-id">A-QUOTE</span> Price available for the trade</h3>
+						<p>At the time in question, an independent market offers the stated price for the exact asset, universe, quantity and direction of trade.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A displayed price has no buyer willing to purchase the required quantity. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L146">Lean definition of A-QUOTE</a></p>
 					</li>
 					<li id="a-drift">
 						<h3><span class="assumption-id">A-DRIFT</span> Price movement</h3>
-						<p>Executable values for the same lot at observation and use differ by at most the stated amount.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — A lot quoted at 100 can fetch only 90 at use despite a movement bound of 5. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L147">Lean definition of A-DRIFT</a></p>
+						<p>For the same quantity and direction of trade, the price available when the quote is used differs from the original quote by at most the stated amount.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A sale quoted at 100 can fetch only 90 when the allowed change is 5. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L147">Lean definition of A-DRIFT</a></p>
 					</li>
 					<li id="a-sensor">
 						<h3><span class="assumption-id">A-SENSOR</span> Measurement error</h3>
-						<p>The correction policy’s external signal stays within the stated error of the benchmark in every covered continuation.</p>
+						<p>In every scenario covered, the observer’s price measurement differs from the independent reference price by no more than the stated error.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A shared data error moves the observed price outside the allowed range. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L148">Lean definition of A-SENSOR</a></p>
 					</li>
 					<li id="a-alert">
@@ -280,22 +280,22 @@
 					</li>
 					<li id="a-slot">
 						<h3><span class="assumption-id">A-SLOT</span> Opportunity to correct</h3>
-						<p>The same observer and proposal have a possible inclusion time after preparation and before the dispute deadline.</p>
+						<p>Once the observer has prepared the proposed correction, there is an opportunity to include that observer’s transaction in a block before the dispute deadline.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — The first possible block after preparation falls outside the dispute window. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L186">Lean definition of A-SLOT</a></p>
 					</li>
 					<li id="a-transport">
 						<h3><span class="assumption-id">A-TRANSPORT</span> Delivery of a correction</h3>
-						<p>A launched correction reaches its assigned slot unless a verified earlier replacement preempts it.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — The correction misses its slot and no earlier replacement took effect. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L187">Lean definition of A-TRANSPORT</a></p>
+						<p>Once submitted, the correction is included at the time identified for that observer and proposal, unless a verified earlier replacement has already taken effect.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — The correction misses the planned block and no earlier replacement took effect. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L187">Lean definition of A-TRANSPORT</a></p>
 					</li>
 					<li id="a-orders">
 						<h3><span class="assumption-id">A-ORDERS</span> Simultaneous liquidity</h3>
-						<p>Guaranteed bundles of outside orders can execute together, and the model includes every possible fill given size, priority, financing, slippage and competing supply.</p>
+						<p>Orders the analysis relies on can execute together. The model covers all amounts that could trade given order size, priority, funding, price changes during execution and competing offers.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — Two guaranteed sales compete for the same buyer, who can fund only one. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L153">Lean definition of A-ORDERS</a></p>
 					</li>
 					<li id="a-fill">
 						<h3><span class="assumption-id">A-FILL</span> Settled trades</h3>
-						<p>Committed external trades counted as receipts settle on the agreed terms by their deadlines in the covered histories.</p>
+						<p>Every committed external trade counted as a source of funds settles on the agreed terms by its deadline in each scenario covered.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A promised sale fails to supply funds for the next action. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L176">Lean definition of A-FILL</a></p>
 					</li>
 				</ul>
@@ -311,27 +311,27 @@
 				<ul class="assumption-grid">
 					<li id="a-costs">
 						<h3><span class="assumption-id">A-COSTS</span> Cost of acting</h3>
-						<p>Effort, delay, financing, opportunity and failure costs for each plan fall within the stated bounds.</p>
+						<p>The cost of each plan stays within the stated range, including effort, delays, financing, missed alternatives and failed attempts.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — The model allows 3 units for evidence gathering, but obtaining the records costs 5. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L111">Lean definition of A-COSTS</a></p>
 					</li>
 					<li id="a-contracts">
 						<h3><span class="assumption-id">A-CONTRACTS</span> Outside payments</h3>
-						<p>The net amounts each actor can collect under external agreements fall within the stated bounds after defaults and indemnities.</p>
+						<p>The net amount each participant can collect under outside agreements stays within the stated range after missed payments and any compensation for losses.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A provider defaults on an audit reward counted as guaranteed income. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L105">Lean definition of A-CONTRACTS</a></p>
 					</li>
 					<li id="a-recovery">
 						<h3><span class="assumption-id">A-RECOVERY</span> Retained rights after a fork</h3>
-						<p>The joint value of retained rights and liabilities after each plan stays within bounds across all sibling branches, descendants and options.</p>
+						<p>After each plan, the combined value of the rights and obligations that remain across all branches and their descendants, including options to act later, stays within the stated range.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A model assigns no value to a sibling branch where a retained claim can still be sold. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L142">Lean definition of A-RECOVERY</a></p>
 					</li>
 					<li id="a-exposure">
 						<h3><span class="assumption-id">A-EXPOSURE</span> Combined outside gains and losses</h3>
-						<p>Net external gains and losses stay within bounds across simultaneous uses, hedges, recourse and losses shifted to others.</p>
+						<p>The total gain or loss outside the protocol stays within the stated range after combining simultaneous positions, hedges, amounts recoverable from others and losses passed on to them.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — Two jointly collectible payouts of 5 and 7 exceed a combined cap of 10. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L143">Lean definition of A-EXPOSURE</a></p>
 					</li>
 					<li id="a-horizon">
 						<h3><span class="assumption-id">A-HORIZON</span> Value beyond the forecast</h3>
-						<p>Discounted consequences after the valuation period fall within the stated residual range.</p>
+						<p>The present value of all gains and losses after the forecast ends stays within the stated range.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A later liability exceeds the allowance for costs beyond the forecast. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L144">Lean definition of A-HORIZON</a></p>
 					</li>
 				</ul>
@@ -344,82 +344,82 @@
 				<ul class="assumption-grid">
 					<li id="a-infoset">
 						<h3><span class="assumption-id">A-INFOSET</span> Available information</h3>
-						<p>An actor chooses the same action in histories they cannot distinguish, accounting for private messages and randomness.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — The model lets a bidder change a sealed bid based on a later reveal. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L234">Lean definition of A-INFOSET</a></p>
+						<p>A participant makes the same choice whenever the information available to them is identical, including private messages and the results of any random draws.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — The analysis lets a bidder use another bidder’s later disclosure to change a bid that was already sealed. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L234">Lean definition of A-INFOSET</a></p>
 					</li>
 					<li id="a-signals">
 						<h3><span class="assumption-id">A-SIGNALS</span> Joint observations</h3>
-						<p>The joint pattern of signals, omissions, errors and shared failures falls within the specified distribution or set of possibilities.</p>
+						<p>The specified probabilities or possible combinations of observations cover missing reports, measurement errors and failures that share a cause.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — Two sources fail together in a model that excludes simultaneous failures. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L88">Lean definition of A-SIGNALS</a></p>
 					</li>
 					<li id="a-likelihoods">
 						<h3><span class="assumption-id">A-LIKELIHOODS</span> Shared signal likelihoods</h3>
-						<p>For each possible state, every modeled participant assigns the actual conditional probabilities to the signals they could receive. They may disagree about how likely the state is.</p>
+						<p>For each possible situation, participants correctly estimate the chance of each signal they could receive in that situation. They may disagree about how likely the situation itself is.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A provider expects an audit to detect half of all errors when it detects only a quarter. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L348">Lean definition of A-LIKELIHOODS</a></p>
 					</li>
 					<li id="a-beliefs">
 						<h3><span class="assumption-id">A-BELIEFS</span> Subjective probabilities</h3>
-						<p>At each decision, beliefs about what follows each alternative fall within the stated bounds and assign weight only to histories compatible with the actor’s information.</p>
+						<p>At each decision, the probabilities a participant assigns to what follows each choice stay within the stated limits. The participant rules out events that contradict the information already available.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A participant assigns zero probability to an event for which the model requires positive weight. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L81">Lean definition of A-BELIEFS</a></p>
 					</li>
 					<li id="a-faults">
-						<h3><span class="assumption-id">A-FAULTS</span> Unrestricted behavior</h3>
-						<p>Across all jobs and times, the controllers free to ignore the behavioral model fit a single permitted pattern.</p>
+						<h3><span class="assumption-id">A-FAULTS</span> Exceptions to the decision rules</h3>
+						<p>One of the patterns allowed by the analysis covers everyone who may ignore the assumed decision rules across all tasks and times.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — Two designated observers ignore incentives together when the model allows only one. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L128">Lean definition of A-FAULTS</a></p>
 					</li>
 					<li id="a-revision">
 						<h3><span class="assumption-id">A-REVISION</span> Decision frequency</h3>
-						<p>Each relevant controller updates within the specified interval and uses information no older than the allowed delay.</p>
+						<p>Each participant who must reconsider a decision does so within the stated interval, using information no older than the allowed limit.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — The next update occurs after the promised interval, too late to change the payment. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L131">Lean definition of A-REVISION</a></p>
 					</li>
 					<li id="a-response">
 						<h3><span class="assumption-id">A-RESPONSE</span> Choice quality</h3>
-						<p>At each discretionary decision, including later revisions, the chosen action is feasible and within the stated tolerance of the best perceived payoff. Ties permit either choice.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — A participant chooses an action worth 5 fewer utility units by their own estimate when the tolerance is 2. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L124">Lean definition of A-RESPONSE</a></p>
+						<p>Each time a participant is free to choose or revise a decision, the chosen action is available and its perceived value is within the allowed margin of the best available choice. Ties are allowed.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A participant chooses an option they value 5 units below their best option when the allowed margin is 2. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L124">Lean definition of A-RESPONSE</a></p>
 					</li>
 					<li id="a-bargain">
 						<h3><span class="assumption-id">A-BARGAIN</span> Settled negotiations</h3>
-						<p>At the prediction deadline, no offered agreement meets every member’s perceived minimum and strictly improves on at least one.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — At the deadline an available offer still benefits both parties beyond their stated requirements. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L169">Lean definition of A-BARGAIN</a></p>
+						<p>At the deadline, no outstanding offer would leave every member at least as well off and at least one member better off, as judged by the members themselves.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — An offer that benefits one member and costs the others nothing is still on the table. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L169">Lean definition of A-BARGAIN</a></p>
 					</li>
 				</ul>
 				<h3 id="economic-models">Preferences and valuation</h3>
-				<p>Each comparison uses the same information, time horizon and unit of value for all alternatives. Each consequence counts once.</p>
+				<p>Utility measures how much a participant values an outcome. Each comparison uses the same information, period and unit of value for all alternatives. Each consequence counts once.</p>
 				<ul class="assumption-grid">
 					<li id="a-needs">
 						<h3><span class="assumption-id">A-NEEDS</span> Value of the underlying decision</h3>
-						<p>The effects of a correct, wrong or missing answer and the value of outside options fall within the stated ranges.</p>
+						<p>The analysis bounds the consequences of a correct, wrong or missing answer for the customer, including the value of alternatives outside the system.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — The model assigns a positive loss to a wrong answer that cannot affect the customer’s decision or payment. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L109">Lean definition of A-NEEDS</a></p>
 					</li>
 					<li id="a-peers">
 						<h3><span class="assumption-id">A-PEERS</span> Effects of other users</h3>
-						<p>The value of integration, switching, incompatible use or using both branches stays within bounds for each relevant combination of peer choices.</p>
+						<p>For each combination of other users’ choices, the benefits and costs of connecting to a branch, switching branches or using incompatible branches stay within the stated ranges.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — The model assumes a positive integration benefit even when every counterparty uses the other branch. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L114">Lean definition of A-PEERS</a></p>
 					</li>
 					<li id="a-values">
 						<h3><span class="assumption-id">A-VALUES</span> Valuing alternatives</h3>
-						<p>For every pair of plans, the independently estimated payoff difference matches the actor’s actual utility difference within the allowed error.</p>
+						<p>For any two plans, an independent estimate of the change in utility from switching between them is within the allowed error of the participant’s actual change in utility.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — An unpriced outside position reverses a preference by more than the error allowance. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L118">Lean definition of A-VALUES</a></p>
 					</li>
 					<li id="a-perception">
-						<h3><span class="assumption-id">A-PERCEPTION</span> Errors in judgment</h3>
-						<p>The difference between perceived and actual utility gains stays within the specified error for every comparison.</p>
+						<h3><span class="assumption-id">A-PERCEPTION</span> Errors in comparing choices</h3>
+						<p>For any two choices, the participant’s own estimate of the change in utility from switching between them is within the allowed error of the actual change.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A participant perceives a loss of 4 as a gain of 1 when the allowed error is 2. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L121">Lean definition of A-PERCEPTION</a></p>
 					</li>
 					<li id="a-money">
 						<h3><span class="assumption-id">A-MONEY</span> Preference for more wealth</h3>
-						<p>With all other consequences fixed, the actor strictly prefers more spendable wealth within the supported range.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — A monetary gain does not induce a strict preference. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L191">Lean definition of A-MONEY</a></p>
+						<p>With everything else unchanged, the participant strictly prefers more spendable wealth throughout the range covered.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A participant is indifferent between receiving 10 units and receiving 11. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L191">Lean definition of A-MONEY</a></p>
 					</li>
 					<li id="a-par">
 						<h3><span class="assumption-id">A-PAR</span> Constant value per unit</h3>
-						<p>Each additional monetary unit adds one utility unit throughout the supported range and states, holding other consequences fixed.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — The same monetary increment adds less utility at higher wealth. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L196">Lean definition of A-PAR</a></p>
+						<p>With everything else unchanged, each extra unit of money adds exactly one unit of value to the participant in every situation and wealth range covered.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — An extra dollar matters less to the participant when they are wealthier. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L196">Lean definition of A-PAR</a></p>
 					</li>
 					<li id="a-expectation">
 						<h3><span class="assumption-id">A-EXPECTATION</span> Choices under uncertainty</h3>
-						<p>Differences in plan scores match the probability-weighted differences in utility across states within the stated error.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — With zero allowed error, a participant ranks the sure 5 above the gamble using its worst outcome. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L289">Lean definition of A-EXPECTATION</a></p>
+						<p>For each pair of plans, the difference in the participant’s scores is within the allowed error of the average difference in value across possible outcomes, weighted by their probabilities.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — With no error allowed, a participant scores a plan with equal chances of 0 or 12 at its worst value of 0 instead of its average of 6. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L289">Lean definition of A-EXPECTATION</a></p>
 					</li>
 				</ul>
 				<h3 id="uncertainty">Certain and uncertain payments</h3>
@@ -429,12 +429,12 @@
 				<ul class="assumption-grid">
 					<li id="a-population">
 						<h3><span class="assumption-id">A-POPULATION</span> Potential customers</h3>
-						<p>The count of distinct potential customers of each specified type falls within the stated range in each period.</p>
+						<p>In each period, the number of distinct potential customers of each specified type falls within the stated range.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — The forecast requires ten potential buyers, but only two independent buyers control the ten observed accounts. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L163">Lean definition of A-POPULATION</a></p>
 					</li>
 					<li id="a-continuity">
 						<h3><span class="assumption-id">A-CONTINUITY</span> Forecasts from past behavior</h3>
-						<p>Changes in operator quality, retention, recruitment and new evidence follow the stated range of conditional forecasts.</p>
+						<p>Given what has happened so far, the probabilities of changes in operator quality, customer retention, recruitment and new evidence fall within the forecast’s stated ranges.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — All experienced operators leave despite a forecast requiring half to stay. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L158">Lean definition of A-CONTINUITY</a></p>
 					</li>
 				</ul>

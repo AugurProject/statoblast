@@ -58,7 +58,7 @@ If a branch needs a lot value of 6 to offer a service, has independent value 4 a
 
 Fix the release, dependencies, chain, market, question terms, eligible users, lineage, assets, valuation dates, clock units, deadlines, acceptable failure probability and promised service **before** observing outcomes. In the strict version an absent, conflicting or late required answer fails. Invalid is an answer if the independent rules say so. A payment must reach the right beneficiary. Completed redemptions use net book value, which can reflect impairment. A promise of full principal or restored backing adds an explicit floor. Exclusive adoption only matters when the job requires it.
 
-Rows describe inputs over every relevant history, including unsuccessful attempts, alternative plans and joint use of resources. Only external uncertainties go in the ranges. Known balances, contract constants, guards, rounding, auction clearing, validity and response thresholds are calculations. An external fact verified at one height can become a checked precondition for that height. Its persistence over a future interval needs separate justification. For a range [l,u], the asserted fact is l(x) ≤ actual(x) ≤ u(x) for each applicable x. Ranges, masks and allowed sets must be specified independently of the result. Unmeasured values remain unknown.
+Rows describe inputs over every relevant history, including unsuccessful attempts, alternative plans and joint use of resources. Only external uncertainties go in the ranges. Known balances, contract constants, guards, rounding, auction clearing, validity and response thresholds are calculations. Checking a fact in one block establishes it for that block. Relying on it in later blocks requires separate evidence. For a range [l,u], the asserted fact is l(x) ≤ actual(x) ≤ u(x) for each applicable x. Ranges, masks and allowed sets must be specified independently of the result. Unmeasured values remain unknown.
 
 The last column gives a failure case for a route that uses the premise and a way to narrow or replace it. A failure case establishes relevance for that route. It does not prove that the premise is necessary for every possible design.
 
@@ -72,11 +72,11 @@ The chain must execute the identified code. Proving that the code enforces the p
 
 | ID | Input | Failure case and narrower alternative |
 |---|---|---|
-| A-BINDINGS | The chain, addresses, runtime code, configuration and external dependency versions at each used height equal those identified by the analysis. | An upstream replacement changes semantics. A verified immutable snapshot removes the future-version condition on that component. |
-| A-EXECUTION | For each included transaction the chain gives the specified EVM result on that actual pre-state, including a possible revert. | An invalid state transition changes ownership. Restrict agreement to the projection actually used. Code correctness remains a proof. |
-| A-FINALITY | Records relied on as irreversible agree with the eventual canonical projection. | A recorded payment disappears. Only the consumed fields must persist. |
-| A-NAMES | Distinct relevant semantic names do not collide in keys that would alias their state. | Two histories share an identifier. Prove injectivity for explicit encodings and reserve this condition for residual hashes. |
-| A-AUTHORITY | An externally accepted authorization binds the real principal and complete intended request, including domain, recipient, amount and expiration. | An action has no mandate. Limit the claim to the external verification and key-control boundary. Internal access checks are code. |
+| A-BINDINGS | Throughout the period covered by the security analysis, the blockchain, contract addresses, deployed code, configuration and versions of external dependencies match those specified in the analysis. | An external token changes its behavior during the period. If its code and configuration cannot change, checking them once can suffice. |
+| A-EXECUTION | Each transaction included in a block produces the result the Ethereum Virtual Machine specifies for the state just before execution. This includes transactions that revert. | An invalid state transition changes ownership. Agreement is needed only for the parts of the result the guarantee uses. Whether the code is correct is a separate question. |
+| A-FINALITY | Every record the analysis treats as irreversible matches the record on the chain the network ultimately accepts. | A recorded payment disappears. Only the fields the application relies on must persist. |
+| A-NAMES | Whenever two items need separate records, the system uses different identifiers to store them. | Two child universes share an identifier. If the encoding gives every input a distinct identifier, only the possibility of a hash collision may remain. |
+| A-AUTHORITY | An external verifier accepts a request only if the person or account it names authorized that exact request, including where it applies, the recipient, amount and expiry. | A verifier accepts a different recipient from the one authorized. The assumption covers external verification and control of the signing key. Internal access checks are code. |
 
 ### Collateral accounting
 
@@ -84,9 +84,9 @@ An ERC-20 interface alone cannot establish what moved. The baseline uses measure
 
 | ID | Input | Failure case and narrower alternative |
 |---|---|---|
-| A-DELTA | On checked movements, the observed debit and credit differences equal real changes. | A token reports the requested change without delivering it. Constant balance offsets that cancel are harmless for this comparison. |
-| A-BUFFER | At each relevant prefix, outside debt increase is at most proven spare backing plus signed outside asset change. | An intervening rebase makes an otherwise valid claim unpayable. Permit losses within independently proved slack. |
-| A-EFFECTS | External calls, including callbacks, wrapping, burning and approvals when used, produce only the declared return data, external state changes and nested actions. | An extra action changes rights between two observations. Admit arbitrary behavior where the code proof covers it. |
+| A-DELTA | For each transfer the protocol checks, the reported decrease in the sender’s balance and increase in the recipient’s balance match the actual changes. | A token reports the requested change without delivering it. Constant balance offsets that cancel are harmless for this comparison. |
+| A-BUFFER | At each step, the proven surplus of assets over obligations plus any external gains or debt reductions covers any external losses or new debt. | A token reduces backing by 3 when only 2 units are spare. Losses up to the proven surplus are harmless for this comparison. |
+| A-EFFECTS | External calls return only the data and cause only the changes and further calls that the analysis allows. | An extra action changes rights between two observations. Admit arbitrary behavior where the code proof covers it. |
 
 ## Conditional assumptions
 
@@ -98,14 +98,14 @@ The required conditions vary with the asset, recipient and call. For example, an
 
 | ID | Input | Failure case and narrower alternative |
 |---|---|---|
-| A-GENESIS | External gross REP supply used for a threshold agrees with the independent supply definition at that point. | Reported supply overstates the intended voting base. Omit for a claim only about the contract’s own arithmetic. |
-| A-RETIREMENT | External units counted as retired stay out of circulation for the stated horizon. | Sink balances return to circulation. Bound the recoverable fraction instead. |
-| A-NONCE | Each single-use authorization handled by an external component is accepted at most once in its domain. | The same external permit is consumed twice. Omit for paths with no such component or a proved internal single-use rule. |
-| A-DELIVERY | A supported, funded and authorized positive transfer succeeds with the specified real debit and credit. | A frozen recipient blocks redemption. Omit for safety on accepted transfers alone. |
-| A-RECEIPTS | For credits booked without a two-sided measurement, actual receipt equals the amount booked. | An external adapter credits ten and delivers nine. A verified transfer check or a separately funded buffer may suffice. |
-| A-RECEIVER | The receiving contract accepts the specific ERC-1155 hook and payload on each required mint or transfer. | A buyer accepts a batch but rejects a later single migration. Omit for a recipient without code. |
-| A-REFUND | A required excess native-currency refund can be received, given adequate funding of the bounty. | A recipient rejects excess funds. Exact funding eliminates that callback. |
-| A-ADMISSION | The external admission policy returns approval at each necessary registration or purchase check. | A permitted registration is followed by a denied purchase. Restrict the offer to admitted requests at the actual check. |
+| A-GENESIS | The external REP supply figure used to calculate a fork threshold matches the independently specified supply before subtracting the burns that Zoltar tracks. | Reported supply overstates the intended voting base. Omit for a claim only about the contract’s own arithmetic. |
+| A-RETIREMENT | Units counted as retired remain out of circulation for the stated period. | Sink balances return to circulation. Bound the recoverable fraction instead. |
+| A-NONCE | An external verifier accepts a single-use authorization at most once within the scope for which it was issued. | The same external permit is consumed twice. Omit for paths with no such component or a proved internal single-use rule. |
+| A-DELIVERY | For each supported transfer of a positive amount, sufficient funds and valid authorization result in the specified amounts leaving the sender and reaching the recipient. | A frozen recipient blocks redemption. Omit for safety on accepted transfers alone. |
+| A-RECEIPTS | When the protocol records a transfer without checking both balances, the recipient receives the amount recorded. | An external adapter credits ten and delivers nine. A verified transfer check or a separately funded buffer may suffice. |
+| A-RECEIVER | For each required mint or transfer, the receiving contract accepts the ERC-1155 notification with the data sent to it. | A buyer accepts a batch but rejects a later single migration. Omit for a recipient without code. |
+| A-REFUND | When a funded bounty requires a refund, the recipient can accept the excess native currency. | A recipient rejects excess funds. Exact funding eliminates that callback. |
+| A-ADMISSION | The external policy approves each required registration or purchase at the time of the check. | A permitted registration is followed by a denied purchase. Restrict the offer to admitted requests at the actual check. |
 
 These conditions are asset-specific. No named settlement token is required. An ERC-20 interface alone cannot establish exact delivery, economic purchasing power or availability. All raw units and any cross-asset conversion must be explicit.
 
@@ -115,16 +115,16 @@ For each transaction, the submission and inclusion windows must refer to the sam
 
 | ID | Input | Failure case and narrower alternative |
 |---|---|---|
-| A-READS | Required external observations equal the specified canonical records and reach the decision process by its cutoff. | A service consumes a stale view. Restrict to actual fields and decision times or model the error explicitly. |
-| A-CLOCK | The canonical clock is nondecreasing and reaches the needed threshold between the stated trace indices. | An opening never arrives. For eventual service only, remove the finite index cutoff. |
-| A-SKEW | Chain time is no more than the given early or late allowance from external time at the relevant opportunity. | A block jumps over a close. A direct in-window canonical opportunity can replace the wall-time conversion. |
-| A-CONFIRM | The referenced inclusion becomes confirmed after inclusion and within the allotted delay, in a common time unit. | A correct record becomes reliable too late. Omit the bound for an eventual guarantee. |
-| A-BLOCKSPACE | The reserved transaction has its required gas, including callbacks, and the base fee fits the relevant ceiling on that attempt. | A transition defers despite inclusion. One compatible attempt in time may suffice. |
-| A-SUBMISSION | For a committed operator, the exact funded call is sent within its specified send interval. | All operators wait. A voluntary-choice proof plus dispatch can replace the commitment. |
-| A-DISPATCH | If an actor decides to send the named call, the corresponding payload is submitted within its send interval. | A decision is never transmitted. A signed automated submission path can discharge this fact. |
-| A-INCLUSION | The same timely transaction reaches the canonical chain after submission and before its last eligible time. | A call is censored until expiry. An independently established timely arrival can replace submission and inclusion together. |
-| A-RUN | The external program processes the specified snapshot by its deadline, regardless of which answer it produces. | The service never publishes. Omit for a ledger-only guarantee. |
-| A-TRAFFIC | Over each specified interval or prefix the sum of positive weights of the relevant competing external actions stays within its budget. | Repeated new disputes or forks exhaust a deadline. Prove a bound internally or analyze all interleavings if possible. |
+| A-READS | By the decision deadline, the decision maker receives the required records exactly as they appear on the chain the network accepts. | A service reads an outdated balance. Restrict to actual fields and decision times or model the error explicitly. |
+| A-CLOCK | Block timestamps never move backward. Within the steps specified by the analysis, a timestamp reaches or passes the required time. | The chain stops before the market opens. An eventual opening needs no fixed deadline. |
+| A-SKEW | When the transaction can occur, the block timestamp is no further ahead of or behind real time than the analysis allows. | A block timestamp skips past a deadline. An opportunity established directly in chain time needs no conversion to real time. |
+| A-CONFIRM | Once a block includes a transaction, the transaction reaches the required level of confirmation within the allowed time. | A correct record becomes reliable too late. Omit the bound for an eventual guarantee. |
+| A-BLOCKSPACE | The transaction has enough gas to finish the required work, including callbacks. The block’s base fee does not exceed the limit for that attempt. | A transaction runs out of gas. One compatible attempt in time may suffice. |
+| A-SUBMISSION | An operator who has committed to send a funded transaction submits that specific transaction within the agreed time window. | All operators wait. A voluntary-choice proof plus dispatch can replace the commitment. |
+| A-DISPATCH | If a participant decides to submit a transaction, that exact transaction is sent within the specified time window. | A decision is never transmitted. A signed automated submission path can discharge this fact. |
+| A-INCLUSION | For a transaction sent on time, the chain the network accepts includes it between submission and the last eligible time, inclusive. | A call is censored until expiry. An independently established timely arrival can replace submission and inclusion together. |
+| A-RUN | The external program finishes processing the specified data by the deadline, regardless of which answer it produces. | The program does not finish in time. Omit for a ledger-only guarantee. |
+| A-TRAFFIC | The analysis assigns each competing external action a positive weight. In each specified interval, the total weight of those actions stays within the stated limit. | Repeated new disputes or forks exhaust a deadline. Prove a bound internally or analyze all interleavings if possible. |
 
 These conditions apply to the **same** eligible task and caller. A progressing clock can skip a window. Separate time budgets are needed for observation, choice, evidence processing, queueing, finality and downstream action. The code defines pool time, pauses, carry and equality at cutoffs.
 
@@ -134,10 +134,10 @@ The question terms define truth independently of reports. Even when the answer i
 
 | ID | Input | Failure case and narrower alternative |
 |---|---|---|
-| A-REFERENCE | For each admitted question and evidence world the independent terms select exactly one acceptable result. | Two interpretations require different payments. A set of acceptable outputs works for a weaker service. |
-| A-EVIDENCE | At the last effective decision, worlds with the same available evidence require the same answer for a guaranteed decoder. | Opposite facts appear identical. Allow abstention or a bounded error rate, or obtain another signal. |
-| A-COMPUTE | The specified evidence-processing method is actually runnable on the relevant inputs within the budget. | The proof can be assembled only after closing. A precomputed witness can replace expensive processing. The method’s correctness is separate. |
-| A-LINK | When relying on an outside commitment, the effective action follows a specified rule of the authenticated public record, including absence and conflict. | A party privately corrects its own payment while a customer sees another answer. Explicitly include those alternatives instead. |
+| A-REFERENCE | For each question covered, the question’s terms determine exactly one acceptable answer for each possible set of facts, independently of what participants report. | Two interpretations require different payments. A set of acceptable outputs works for a weaker service. |
+| A-EVIDENCE | By the last moment a decision can affect the result, the available evidence distinguishes any two situations that require different answers. | Opposite facts appear identical. Allow abstention or a bounded error rate, or obtain another signal. |
+| A-COMPUTE | The specified method can process every relevant input within its budget. Its accuracy needs a separate proof. | The proof can be assembled only after closing. A precomputed witness can replace expensive processing. The method’s correctness is separate. |
+| A-LINK | When a party commits to act on a verified public record, it follows the agreed rule even when the record is missing or contains conflicting answers. | A party privately corrects its own payment while a customer sees another answer. Explicitly include those alternatives instead. |
 
 ### Does the truthful universe need a majority?
 
@@ -153,13 +153,13 @@ A controller can act through several addresses. A joint plan must be feasible fo
 
 | ID | Input | Failure case and narrower alternative |
 |---|---|---|
-| A-CONTROL | The external control relation for accounts, beneficiary rights, financed positions, delegated decisions and reporting identities matches the modeled one. | Two nominal competitors answer to one controller. Range over all compatible control assignments if identity is uncertain. |
-| A-ACCESS | At each decision every guaranteed alternative is implementable and every actual alternative lies in the modeled possible menu. | A challenger cannot submit, or an unmodeled private alternative pays better. Use only the appropriate inclusion for a one-sided argument. |
+| A-CONTROL | The analysis correctly identifies who controls each account, right, financial position and delegated decision. | Two nominal competitors answer to one controller. Range over all compatible control assignments if identity is uncertain. |
+| A-ACCESS | At each decision, the participant can take every action the analysis counts on. The analysis also includes every action actually available to that participant. | A challenger cannot submit, or an unmodeled private alternative pays better. A proof that excludes harmful choices only needs to cover all possible actions. |
 | A-CONTINUATIONS | After each attempted action, the model includes every possible external response, including silence, delay and failure. | A missed deadline disappears from the analysis because the model only includes successful calls. An exact transition model can establish coverage directly. |
-| A-RESOURCES | Spendable resources of each controller in each asset cover all simultaneous obligations of the proposed witness plan at every funding cut. | A later refund is counted against an earlier debit. Prove from starting balances and admissible flows where possible. |
+| A-RESOURCES | Whenever payments are due, each participant controlling funds has enough of each asset available to meet all obligations due together under the plan. | A later refund is counted against an earlier debit. Prove from starting balances and admissible flows where possible. |
 | A-BUNDLES | All parts of a guaranteed plan can execute together. The model includes every combination that can actually occur. | Two orders each require the same indivisible lot. Either can fill alone, but both cannot fill together. A proof that only excludes harmful combinations needs just the upper bound. |
-| A-PACT | Joint changes, binding transfers and veto arrangements are bounded above by the possible packages and below by the guaranteed packages. | A side payment assumed available cannot be enforced, or an excluded arrangement is possible. Enumerate weaker and stronger menus separately. |
-| A-CONSENT | The model identifies who can accept, reject or withdraw from each agreement at each decision. | Members can veto a payment after a draw that the model treats as binding before the draw. An enforceable commitment can remove later decisions. |
+| A-PACT | The parties can enforce every agreement the analysis relies on. The analysis also covers all agreements they can actually make, including side payments and veto rights. | A side payment assumed available cannot be enforced, or an excluded arrangement is possible. Enumerate weaker and stronger menus separately. |
+| A-CONSENT | At each decision, the analysis correctly identifies who can accept, reject or withdraw from each agreement. | Members can veto a payment after a draw that the model treats as binding before the draw. An enforceable commitment can remove later decisions. |
 
 ### Prices and correction
 
@@ -167,14 +167,14 @@ A quote describes one trade. A claim about selling an entire portfolio needs evi
 
 | ID | Input | Failure case and narrower alternative |
 |---|---|---|
-| A-QUOTE | An independent venue actually offers the named executable trade at that time, universe, asset, size and direction. | A mark exists but there is no buyer for the lot. Drop the mark comparison for a guarantee strictly in raw units. |
-| A-DRIFT | Independent executable values for the same lot at observation and use differ by at most the specified amount. | An accurate quote becomes obsolete. Observe at use or reprice every relevant scenario. |
-| A-SENSOR | The correction policy’s external signal is within its stated noise bound on every candidate continuation in scope. | A common bad source prevents detection. Replace with independent data or a weaker probabilistic claim. |
-| A-ALERT | On each specified discrepancy the designated monitor initiates the proposed correction. | An accurate observer does nothing. Derive action from incentives and dispatch if possible. |
-| A-SLOT | The same funded observer and proposal have a potential inclusion slot after preparation and before the dispute cutoff. | A quiet round masks the absence of a possible correction. A sufficiently strong scheduling proof can supply the slot. |
-| A-TRANSPORT | A launched correction reaches that slot unless a verified earlier replacement preempts it. | A planned slot is missed. Derive from ordinary transport with matching preemption semantics where available. |
-| A-ORDERS | The guaranteed and possible joint execution sets enclose actual outside orders, including size, priority, financing, slippage and competing supply. | Several trades rely on the same liquidity. A firm simultaneous bundle can replace a full book model. |
-| A-FILL | External committed trades used as receipts settle as agreed by their stated time in the specified histories. | A promised sale fails to supply funds for the next action. Use prefunded inventory or explicitly model failed execution. |
+| A-QUOTE | At the time in question, an independent market offers the stated price for the exact asset, universe, quantity and direction of trade. | No buyer will pay the quoted price for the required quantity. A guarantee in token units alone may need no price comparison. |
+| A-DRIFT | For the same quantity and direction of trade, the price available when the quote is used differs from the original quote by at most the stated amount. | An accurate quote becomes obsolete. Observe at use or reprice every relevant scenario. |
+| A-SENSOR | In every scenario covered, the observer’s price measurement differs from the independent reference price by no more than the stated error. | A common bad source prevents detection. Replace with independent data or a weaker probabilistic claim. |
+| A-ALERT | The designated monitor initiates the proposed correction for each discrepancy that meets the specified trigger. | An accurate observer does nothing. Derive action from incentives and dispatch if possible. |
+| A-SLOT | Once the observer has prepared the proposed correction, there is an opportunity to include that observer’s transaction in a block before the dispute deadline. | A quiet round masks the absence of a possible correction. A sufficiently strong scheduling proof can supply the slot. |
+| A-TRANSPORT | Once submitted, the correction is included at the time identified for that observer and proposal, unless a verified earlier replacement has already taken effect. | The correction arrives too late. A general inclusion guarantee can suffice if it covers the same transaction, timing and replacement rules. |
+| A-ORDERS | Orders the analysis relies on can execute together. The model covers all amounts that could trade given order size, priority, funding, price changes during execution and competing offers. | Several trades rely on the same liquidity. A firm simultaneous bundle can replace a full book model. |
+| A-FILL | Every committed external trade counted as a source of funds settles on the agreed terms by its deadline in each scenario covered. | A promised sale fails to supply funds for the next action. Use prefunded inventory or explicitly model failed execution. |
 
 A quote, a possible transaction, a received asset and a profitable trade are four distinct things. The OpenOracle path additionally uses clock, block, asset, resource and behavioral inputs. Internal acceptance and dispute arithmetic remain implementation obligations. For other price mechanisms replace the correction route with its actual external dependencies.
 
@@ -184,11 +184,11 @@ These bounds concern actual costs, collectible payments and retained rights. A c
 
 | ID | Input | Failure case and narrower alternative |
 |---|---|---|
-| A-COSTS | Costs by plan, including effort, delays, financing, opportunity costs and failure, lie in the assessed ranges. | Skipping investigation saves more than accuracy earns. Use a one-sided incremental bound where sufficient. |
-| A-CONTRACTS | External contingent payments actually collectible by each actor, including defaults and indemnities, lie in the documented ranges. | An audit reward is unpaid or a wrong output also qualifies. Exclude unfunded payments from lower bounds. |
-| A-RECOVERY | Joint value of retained rights and obligations after each policy, including all siblings, descendants and options, lies in the specified ranges. | A nominal loss is recoverable elsewhere. Bound the complete basket instead of assuming every false child worthless. |
-| A-EXPOSURE | External gains or losses from the whole policy across all simultaneous uses, hedges, recourse and loss shifting fit the assessed bounds. | Several benefits share one cost. A certified limit on collectible joint benefits suffices without knowing every private contract. |
-| A-HORIZON | Discounted continuation effects beyond the valuation horizon lie in the stated residual interval. | Later revenue or liabilities overturn a present margin. End at final extinguishment if that is provable. |
+| A-COSTS | The cost of each plan stays within the stated range, including effort, delays, financing, missed alternatives and failed attempts. | Skipping investigation saves more than accuracy earns. Use a one-sided incremental bound where sufficient. |
+| A-CONTRACTS | The net amount each participant can collect under outside agreements stays within the stated range after missed payments and any compensation for losses. | An audit reward is unpaid or a wrong output also qualifies. Exclude unfunded payments from lower bounds. |
+| A-RECOVERY | After each plan, the combined value of the rights and obligations that remain across all branches and their descendants, including options to act later, stays within the stated range. | A holder can sell rights on another branch. Include their value even when that branch gives the wrong answer. |
+| A-EXPOSURE | The total gain or loss outside the protocol stays within the stated range after combining simultaneous positions, hedges, amounts recoverable from others and losses passed on to them. | Several benefits share one cost. A certified limit on collectible joint benefits suffices without knowing every private contract. |
+| A-HORIZON | The present value of all gains and losses after the forecast ends stays within the stated range. | Later revenue or liabilities overturn a present margin. No later estimate is needed if all rights and obligations have ended. |
 
 Use one partition of consequences. For example, a hedge included under exposure cannot be counted again under contracts. A sale replaces the asset being sold. Costs borne by a coalition member can be offset by other members’ receipts. At-par conversion does not establish common beliefs, the ability to transfer or neutrality to arbitrary risk without a compatible model for aggregating states.
 
@@ -202,14 +202,14 @@ A policy defined entirely by observations satisfies A-INFOSET by construction. A
 
 | ID | Input | Failure case and narrower alternative |
 |---|---|---|
-| A-INFOSET | An actor uses the same policy decision at histories indistinguishable to that actor, with any available private random seed and messages included. | A calculation gives the actor future knowledge. Enforce this by constructing policies on observations. |
-| A-SIGNALS | The joint distribution or bounded support of timely signals, omissions, errors, audits and common causes lies in the stated class. | Trusted-looking sources fail together. A worst-case proof can include every coupling. |
-| A-LIKELIHOODS | For each possible state, every modeled participant assigns the actual conditional probabilities to the signals they could receive. They may disagree about how likely the state is. | A provider expects an audit to detect half of all errors when it detects only a quarter. Direct bounds on each participant’s comparisons can replace a shared signal model. |
-| A-BELIEFS | At each decision, beliefs about what follows each alternative assign weight only to compatible histories and lie in the declared class. | A provider expects an unlikely error to be impossible. Pointwise dominance can remove dependence on particular probabilities. |
-| A-FAULTS | The controllers free to ignore the specified behavioral restrictions fit one allowed pattern across all jobs and times. | All potential correctors can ignore incentives together. A proof robust to arbitrary choices needs no restriction for those actors. |
-| A-REVISION | Each relevant controller updates within the specified gap and reads a snapshot no older than the lag bound. | A favorable equilibrium is reached after irreversible payment. Use a known exact schedule or a finite application window. |
-| A-RESPONSE | The chosen action is feasible and within the named tolerance of the best perceived feasible action at that decision. | A participant passes on a strictly better opportunity. Fixed enforced behavior or an explicit error-probability guarantee are alternatives. |
-| A-BARGAIN | Only for a settled bargaining prediction, no offered package at the decision horizon clears all members’ perceived hurdles weakly and at least one strictly. | A mutually beneficial correction is never agreed. Prove a bargaining path with deadlines or report only whether the deal is possible. |
+| A-INFOSET | A participant makes the same choice whenever the information available to them is identical, including private messages and the results of any random draws. | A calculation gives the actor future knowledge. Enforce this by constructing policies on observations. |
+| A-SIGNALS | The specified probabilities or possible combinations of observations cover missing reports, measurement errors and failures that share a cause. | Trusted-looking sources fail together. A worst-case proof can include every coupling. |
+| A-LIKELIHOODS | For each possible situation, participants correctly estimate the chance of each signal they could receive in that situation. They may disagree about how likely the situation itself is. | A provider expects an audit to detect half of all errors when it detects only a quarter. Direct bounds on each participant’s comparisons can replace a shared signal model. |
+| A-BELIEFS | At each decision, the probabilities a participant assigns to what follows each choice stay within the stated limits. The participant rules out events that contradict the information already available. | A provider expects an unlikely error to be impossible. Pointwise dominance can remove dependence on particular probabilities. |
+| A-FAULTS | One of the patterns allowed by the analysis covers everyone who may ignore the assumed decision rules across all tasks and times. | All potential correctors can ignore incentives together. A proof robust to arbitrary choices needs no restriction for those actors. |
+| A-REVISION | Each participant who must reconsider a decision does so within the stated interval, using information no older than the allowed limit. | A favorable equilibrium is reached after irreversible payment. Use a known exact schedule or a finite application window. |
+| A-RESPONSE | Each time a participant is free to choose or revise a decision, the chosen action is available and its perceived value is within the allowed margin of the best available choice. Ties are allowed. | A participant passes on a strictly better opportunity. Fixed enforced behavior or an explicit error-probability guarantee are alternatives. |
+| A-BARGAIN | At the deadline, no outstanding offer would leave every member at least as well off and at least one member better off, as judged by the members themselves. | A mutually beneficial correction is never agreed. Prove a bargaining path with deadlines or report only whether the deal is possible. |
 
 A unique answer does not imply anybody observes it. Signal frequencies do not determine subjective beliefs. The integer-ticket definitions encode finite rational measures. A general stochastic model needs a justified approximation bound or a measure-theoretic extension. Evidence for a later audit can arrive after the customer’s decision.
 
@@ -221,13 +221,13 @@ Each comparison uses the same information, time horizon and unit of value for al
 
 | ID | Input | Failure case and narrower alternative |
 |---|---|---|
-| A-NEEDS | The external consequences of each underlying decision, including error, non-delivery and outside options, lie in the stated ranges. | A correct message never changes the customer’s decision. A binding pre-existing order can replace a demand forecast. |
-| A-PEERS | The value of integration, switching, incompatible or dual use lies in the stated ranges for every relevant peer profile. | Cooperative peers are overvalued when everyone else stays on the rival. A dominant action may require only the worst comparison. |
-| A-VALUES | Differences between independently priced consequences and the participant’s true utility differences are bounded on the menu. | Risk, ideology or unrelated positions reverse the ordering. Use ordinal comparisons where adequate. |
-| A-PERCEPTION | Errors in perceived utility differences relative to true differences are bounded at the decision. | An actor systematically misjudges the better option. A one-sided ranking bridge suffices where only large gaps matter. |
-| A-MONEY | Holding all else fixed, the actor strictly prefers more spendable wealth on the supported range. | A monetary gain does not induce a strict preference. Omit if using independently justified utility comparisons. |
-| A-PAR | Monetary increments translate one for one into the chosen utility ticks across supported wealth and states. | With diminishing marginal utility, adding expected cash at par misprices a lottery. Use state-dependent utilities or bounds. |
-| A-EXPECTATION | When using probability-weighted comparisons, the differences in the actor’s plan scores agree with the weighted differences in state utilities within a specified error. | A participant ranks a sure payment above a higher-mean gamble by using the worst outcome. Use direct plan valuations or robust statewise comparisons instead. |
+| A-NEEDS | The analysis bounds the consequences of a correct, wrong or missing answer for the customer, including the value of alternatives outside the system. | A correct message never changes the customer’s decision. A binding pre-existing order can replace a demand forecast. |
+| A-PEERS | For each combination of other users’ choices, the benefits and costs of connecting to a branch, switching branches or using incompatible branches stay within the stated ranges. | Cooperative peers are overvalued when everyone else stays on the rival. A dominant action may require only the worst comparison. |
+| A-VALUES | For any two plans, an independent estimate of the change in utility from switching between them is within the allowed error of the participant’s actual change in utility. | Risk, ideology or unrelated positions reverse the ordering. Use ordinal comparisons where adequate. |
+| A-PERCEPTION | For any two choices, the participant’s own estimate of the change in utility from switching between them is within the allowed error of the actual change. | An actor systematically misjudges the better option. A bound on overestimation alone can suffice when only gains in one direction matter. |
+| A-MONEY | With everything else unchanged, the participant strictly prefers more spendable wealth throughout the range covered. | A monetary gain does not induce a strict preference. Omit if using independently justified utility comparisons. |
+| A-PAR | With everything else unchanged, each extra unit of money adds exactly one unit of value to the participant in every situation and wealth range covered. | With diminishing marginal utility, adding expected cash at par misprices a lottery. Use state-dependent utilities or bounds. |
+| A-EXPECTATION | For each pair of plans, the difference in the participant’s scores is within the allowed error of the average difference in value across possible outcomes, weighted by their probabilities. | A participant ranks a sure payment above a higher-mean gamble by using the worst outcome. Use direct plan valuations or robust statewise comparisons instead. |
 
 ### How to compare uncertain payments
 
@@ -243,5 +243,5 @@ A forecast of future use may depend on recruitment and retention. A payment to a
 
 | ID | Input | Failure case and narrower alternative |
 |---|---|---|
-| A-POPULATION | The number of distinct potential customers of a specified type who can consider the offer in each period lies in the declared interval. | A profitable use has no customers. Omit a volume forecast for an already identified customer. |
-| A-CONTINUITY | For a forecast from history, the conditional transitions for operator quality, retention, recruitment and new evidence lie within the declared class. | The same team runs both children or replacements erase the premium. A direct current-use valuation avoids this forecast. |
+| A-POPULATION | In each period, the number of distinct potential customers of each specified type falls within the stated range. | A profitable use has no customers. Omit a volume forecast for an already identified customer. |
+| A-CONTINUITY | Given what has happened so far, the probabilities of changes in operator quality, customer retention, recruitment and new evidence fall within the forecast’s stated ranges. | The model expects half the team to stay but everyone leaves. Valuing current use alone avoids this forecast. |
