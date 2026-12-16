@@ -55,7 +55,7 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	...definitions('risk', 'reporter-ledger', ['ReporterBalanceChanged'], ['universeId']),
 	...definitions('auction', 'auction', ['RepairAuctionOpened', 'BidSubmitted', 'RepairAuctionFinalized', 'BidSettled', 'BidClaimed', 'RefundWithdrawn']),
 	...definitions('risk', 'pool', ['DeployQuestionLedger', 'CompleteSetCreated', 'CompleteSetRedeemed', 'EscalationGameSet', 'QuestionAccountingCheckpoint', 'SharesRedeemed', 'SystemStateSet'], ['questionLedger']),
-	...definitions('risk', 'vault', ['PrincipalDeposited', 'PrincipalWithdrawn', 'CommitmentAuthorized', 'HealthTargetSet', 'EarningsClaimed'], ['owner']),
+	...definitions('risk', 'vault', ['PrincipalDeposited', 'PrincipalWithdrawn', 'CommitmentAuthorized', 'FreePrincipalPledged', 'HealthTargetSet', 'EarningsClaimed'], ['owner']),
 	// Claiming a winning bid moves its lots into its bidder's own capital account, so the bidder is the owner.
 	...definitions('risk', 'vault', ['RepairAuctionBidClaimed'], ['bidder']),
 	...definitions('risk', 'capital-position', ['CommitmentCured', 'CommitmentTakenOver', 'RepairAuctionCohortInstalled'], ['positionId', 'sourceId']),

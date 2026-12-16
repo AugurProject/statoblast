@@ -383,9 +383,9 @@ describe('state projections', () => {
 	test('repair funding evidence keeps custody universes separate from collateral state IDs', () => {
 		const emitter = pool.toLowerCase()
 		const rawCash = atomic(5n)
-		const stateRepair = { ...log('CollateralStateRepaired', { collateralStateId: '7', rawCash }), contractKind: 'securityPoolCollateralLedger' as const }
+		const stateRepair = { ...log('CollateralStateRepaired', { collateralStateId: '7', rawCash, reserveRawCash: atomic(2n) }), contractKind: 'securityPoolCollateralLedger' as const }
 		const custodyRepair = { ...log('SettlementRepaired', { universeId: '3', sponsor: vault, rawCash }), contractKind: 'securityPoolSettlement' as const }
-		expect(projectionsFrom(stateRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'collateral-state', entityIdentity: `${emitter}:7`, data: { collateralStateId: '7', rawCash } })
+		expect(projectionsFrom(stateRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'collateral-state', entityIdentity: `${emitter}:7`, data: { collateralStateId: '7', rawCash, reserveRawCash: atomic(2n) } })
 		expect(projectionsFrom(custodyRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'security-pool-settlement', entityIdentity: `${emitter}:3`, data: { universeId: '3', sponsor: vault, rawCash } })
 	})
 
@@ -410,6 +410,11 @@ describe('state projections', () => {
 			entityIdentity: pool.toLowerCase(),
 		})
 		expect(projectionsFrom(log('CommitmentAuthorized', { owner: vault, positionId: '1' })).at(-1)).toMatchObject({
+			domain: 'risk',
+			entityType: 'vault',
+			entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}`,
+		})
+		expect(projectionsFrom(log('FreePrincipalPledged', { owner: vault, positionId: '1' })).at(-1)).toMatchObject({
 			domain: 'risk',
 			entityType: 'vault',
 			entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}`,

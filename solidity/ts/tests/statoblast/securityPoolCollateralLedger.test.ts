@@ -816,6 +816,10 @@ describe('Statoblast: central internal settlement units', () => {
 		const cutoff = 3 * 86_400 + 2
 		const finalize = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'finalizeQuestion', args: [2n, id, cutoff] }))
 		const deficit = () => client.readContract({ ...target(), functionName: 'repairDeficit', args: [2n] })
+		const repairEvent = async (hash: Hash) => {
+			const events = (await client.getTransactionReceipt({ hash })).logs.map(log => decodeEventLog({ abi: artifact.abi, data: log.data, topics: log.topics }))
+			return events.find(event => event.eventName === 'CollateralStateRepaired')?.args
+		}
 		const reserve = async (id: bigint) => [...(await client.readContract({ ...target(), functionName: 'frozenStates', args: [id] }))]
 		/** Questions 1 and 2 mature with 100 and 200 units; question 3 keeps 300 live units. The child holds half of par. */
 		const impair = async () => {
@@ -841,7 +845,8 @@ describe('Statoblast: central internal settlement units', () => {
 			await redeem(2n, 2n, 100n, cutoff)
 			expect(await quote(2n, 2n, 100n)).toEqual([50n, 100n])
 			expect(await deficit()).toBe(250n)
-			await repair(2n, 250n)
+			// The reserve still holds 200 units and the basket 300, both at half rate.
+			expect(await repairEvent(await repair(2n, 250n))).toEqual({ collateralStateId: 2n, rawCash: 250n, reserveRawCash: 100n })
 			expect(await deficit()).toBe(0n)
 			expect((await collateralState(2n)).slice(0, 2)).toEqual([300n, 300n])
 			for (const [id, shares] of [
@@ -854,6 +859,11 @@ describe('Statoblast: central internal settlement units', () => {
 			}
 			expect(await reserve(reserveId)).toEqual([0n, 0n, 2n])
 			expect((await collateralState(2n)).slice(0, 2)).toEqual([0n, 0n])
+		})
+
+		test('a repair before any finalization reports no reserve share', async () => {
+			await impair()
+			expect(await repairEvent(await repair(2n, 300n))).toEqual({ collateralStateId: 2n, rawCash: 300n, reserveRawCash: 0n })
 		})
 
 		test('a redemption previews exactly what joining the shared reserve pays', async () => {
@@ -881,7 +891,7 @@ describe('Statoblast: central internal settlement units', () => {
 			expect(fundedId).not.toBe(reserveId)
 			expect(await reserve(fundedId)).toEqual([70n, 70_000_000_000n, 2n])
 			expect(await deficit()).toBe(150n)
-			await repair(2n, 150n)
+			expect(await repairEvent(await repair(2n, 150n))).toEqual({ collateralStateId: 2n, rawCash: 150n, reserveRawCash: 150n })
 			expect(await quote(2n, 1n, 100n)).toEqual([100n, 100n])
 			expect(await quote(2n, 2n, 200n)).toEqual([200n, 200n])
 			expect((await collateralState(2n)).slice(0, 2)).toEqual([0n, 0n])

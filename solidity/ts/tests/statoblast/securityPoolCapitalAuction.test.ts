@@ -581,6 +581,13 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		const totals = () => caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'totals' })
 		const freeTotal = () => caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'totalFreeAttoRep' })
 
+		const ownerEvents = async (hash: Hash) =>
+			(await caller.getTransactionReceipt({ hash })).logs
+				.filter(log => log.address.toLowerCase() === capital.toLowerCase())
+				.map(log => decodeEventLog({ abi: capitalArtifact.abi, topics: log.topics, data: log.data }))
+				.filter(event => event.eventName === 'FreePrincipalPledged' || event.eventName === 'CommitmentAuthorized')
+				.map(({ eventName, args }) => ({ eventName, args }))
+
 		test('a deposit made before the claim protects the new position like one made after it', async () => {
 			await activate()
 			await deposit(second, 10n * REP)
@@ -589,8 +596,10 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 			await getAnvilWindowEthereum().advanceTime(3601n)
 			await setPrice(3n * ATTO_ETH_PER_ETH)
 			// Anyone can claim a winning bid, so the claim itself must count the idle REP.
-			await materialize(2n)
+			const hash = await materialize(2n)
 			const { positionId, freeAttoRep } = await owner(second.account.address)
+			// The bidder authorized nothing here, so the pledge has its own event.
+			expect(await ownerEvents(hash)).toEqual([{ eventName: 'FreePrincipalPledged', args: { owner: second.account.address, positionId, amountAttoRep: 10n * REP, rep: 11n * REP, commitment: LOT } }])
 			expect(freeAttoRep).toBe(0n)
 			expect(await freeTotal()).toBe(0n)
 			expect(await position(positionId)).toMatchObject({ rep: 11n * REP, commitment: LOT })
@@ -609,6 +618,23 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 			await expect(withdraw(10n * REP + 1n)).rejects.toThrow('Owner collateral too low')
 			await withdraw(10n * REP)
 			expect(await position((await owner(second.account.address)).positionId)).toMatchObject({ rep: REP, commitment: LOT })
+			expect(await custody()).toBe(3n * REP)
+		})
+
+		test('a stranger’s claim at a stale price pledges the REP, and the surplus waits for a fresh price', async () => {
+			await activate()
+			await deposit(second, 10n * REP)
+			await setPrice(ATTO_ETH_PER_ETH, 60n)
+			await getAnvilWindowEthereum().advanceTime(61n)
+			expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'isPriceValid' })).toBe(false)
+			await materialize(2n)
+			const { positionId, freeAttoRep } = await owner(second.account.address)
+			expect(freeAttoRep).toBe(0n)
+			expect(await position(positionId)).toMatchObject({ rep: 11n * REP, commitment: LOT })
+			await expect(withdraw(1n)).rejects.toThrow('Capital price stale')
+			await setPrice(ATTO_ETH_PER_ETH)
+			await withdraw(10n * REP)
+			expect(await position(positionId)).toMatchObject({ rep: REP, commitment: LOT })
 			expect(await custody()).toBe(3n * REP)
 		})
 
@@ -633,7 +659,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 			const free = REP / 10n
 			await deposit(second, free)
 			await setPrice(3n * ATTO_ETH_PER_ETH)
-			await materialize(2n)
+			expect(await ownerEvents(await materialize(2n))).toEqual([])
 			const account = await owner(second.account.address)
 			expect(account.freeAttoRep).toBe(free)
 			expect(await position(account.positionId)).toMatchObject({ rep: REP, commitment: LOT })
