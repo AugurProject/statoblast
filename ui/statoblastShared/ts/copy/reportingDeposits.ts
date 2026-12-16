@@ -8,6 +8,7 @@ export const sizingInheritedClaims = 'Checking how many deposits fit in one tran
 export const inheritedClaimBatchOfOne = 'Only one deposit fits in a transaction. Claim each deposit below.'
 export const inheritedClaimBatchRefused = 'These deposits cannot be claimed together now.'
 export const inheritedClaimBatchShrunk = 'Only a smaller batch fits now. Check the new amount and claim again.'
+export const inheritedClaimBatchUnchecked = 'The batch size could not be checked. Check the smaller amount and claim again.'
 export const claimingDeposits = 'Claiming deposits…'
 export const checkingInheritedClaims = 'Checking inherited claims.'
 export const locateDeposits = 'Locate deposits'

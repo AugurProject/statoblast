@@ -169,6 +169,59 @@ test('a batch that no longer fits when claimed is offered again at its new size 
 	expect(chain.sent).toEqual([])
 })
 
+test('a batch that shrinks to one deposit points to the single claims', async () => {
+	const chain = installChain()
+	const view = await renderClaims(chain)
+	await waitFor(() => expect(view.labels()).toContain('Claim 16 REP (16 of 54 deposits)'))
+	chain.gasPerClaim = 10_000_000n
+	await act(() => view.batch('Claim 16 REP (16 of 54 deposits)').click())
+	await waitFor(() => expectTransactionButtonDisabled(view.container, 'Claim REP deposits', 'Only one deposit fits in a transaction. Claim each deposit below.'))
+	expect(view.container.textContent).not.toContain('claim again')
+	expect(view.container.textContent?.split('Only one deposit fits')).toHaveLength(2)
+	expect(view.labels()).not.toContain('Try again')
+	expect(chain.sent).toEqual([])
+})
+
+test('an RPC failure when claiming offers a small batch without saying that the larger one does not fit', async () => {
+	const chain = installChain()
+	const view = await renderClaims(chain)
+	await waitFor(() => expect(view.labels()).toContain('Claim 16 REP (16 of 54 deposits)'))
+	chain.estimate = async () => {
+		throw new RpcError('Service unavailable', { code: -32_000 })
+	}
+	await act(() => view.batch('Claim 16 REP (16 of 54 deposits)').click())
+	await waitFor(() => expect(view.labels()).toContain('Claim 8 REP (8 of 54 deposits)'))
+	expect(view.container.textContent).toContain('The batch size could not be checked. Check the smaller amount and claim again.')
+	expect(view.container.textContent).not.toContain('Only a smaller batch fits now')
+	expect(view.labels()).not.toContain('Try again')
+	expect(chain.sent).toEqual([])
+})
+
+test('a late size for earlier claims does not replace the offer for reloaded claims', async () => {
+	const chain = installChain()
+	const view = await renderClaims(chain)
+	await waitFor(() => expect(view.labels()).toContain('Claim 16 REP (16 of 54 deposits)'))
+	const stalled = createDeferred<bigint>()
+	const estimates = chain.estimates.length
+	chain.estimate = async () => await stalled.promise
+	await act(() => view.batch('Claim 16 REP (16 of 54 deposits)').click())
+	await waitFor(() => expect(chain.estimates).toHaveLength(estimates + 1))
+	chain.estimate = async count => chain.gasPerClaim * BigInt(count)
+	chain.consumed.add(53n)
+	for (const hidden of [true, false]) {
+		Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+		await act(() => void document.dispatchEvent(new Event('visibilitychange')))
+	}
+	// The button still shows the pending claim, so the finished sizing is visible only in the estimates.
+	await waitFor(() => expect(chain.estimates.slice(estimates + 1)).toEqual([40, 20, 10, 15, 17, 16]))
+	await act(async () => {
+		stalled.resolve(20_000_000n)
+		await stalled.promise
+	})
+	await waitFor(() => expectTransactionButtonEnabled(view.container, 'Claim 16 REP (16 of 53 deposits)'))
+	expect(chain.sent).toEqual([])
+})
+
 test('the batch button stays in place with a reason when only one deposit fits', async () => {
 	const chain = installChain()
 	chain.gasPerClaim = 10_000_000n

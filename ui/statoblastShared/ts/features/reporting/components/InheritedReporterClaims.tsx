@@ -89,6 +89,9 @@ function createClaimCheckpoint() {
 	}
 }
 
+/** These notices come with a new offer, so there is nothing to load again. */
+const resizedBatchNotices: readonly string[] = [pageCopy.inheritedClaimBatchOfOne, pageCopy.inheritedClaimBatchShrunk, pageCopy.inheritedClaimBatchUnchecked]
+
 /** Inherited reporter claims are question claims, independent of underwriting ownership. */
 export function InheritedReporterClaims({ actionDataReadAt, parameters, accountState, details, onRefresh }: Props) {
 	const error = useSignal<string | undefined>(undefined)
@@ -233,8 +236,10 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 					context.assertActive()
 					assertSelection()
 					if (batch !== undefined && batch.count < claims.length) {
-						if (batchKey !== undefined) setSized({ key: batchKey, batch })
-						throw createUserFacingError(pageCopy.inheritedClaimBatchShrunk)
+						// The claims may have been reloaded and sized again meanwhile.
+						if (batchKey !== undefined) setSized(previous => (previous?.key === batchKey ? { key: batchKey, batch } : previous))
+						if (batch.count === 1) throw createUserFacingError(pageCopy.inheritedClaimBatchOfOne)
+						throw createUserFacingError(batch.gas === undefined ? pageCopy.inheritedClaimBatchUnchecked : pageCopy.inheritedClaimBatchShrunk)
 					}
 					return await withdrawForkedEscalationDeposits(client, pool, identity.outcome, claims, batch?.gas)
 				},
@@ -259,7 +264,9 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 	const batchReason = walletReason ?? (loading ? pageCopy.checkingInheritedClaims : (pendingReason ?? (offersBatch ? undefined : sizingReason)))
 	const batch = winners.slice(0, sizing?.batch?.count ?? 0)
 	const batchClaims = batch.map(({ claimIdentity }) => claimIdentity)
-	const claimFailure = error.value ?? sizing?.failure
+	const failure = error.value ?? sizing?.failure
+	const claimFailure = failure === batchReason ? undefined : failure
+	const canRetry = claimFailure !== undefined && !resizedBatchNotices.includes(claimFailure)
 	const batchPayout = batch.reduce((sum, { side, deposit }) => sum + (getImportedEscalationDepositClaimAmount(active, side.key, deposit) ?? 0n), 0n)
 	const claimDataNotice = winners.length > 0 ? oldActionData : undefined
 	const inspected = [...progress.values()].reduce((sum, item) => sum + item.done, 0n)
@@ -281,7 +288,7 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 				</div>
 			)}
 			{open && !loading && loaded?.selection === selection && claims.length === 0 && <p>{pageCopy.emptyInheritedClaimsDetail}</p>}
-			{open && !loading && claimFailure !== undefined && claimFailure !== pageCopy.inheritedClaimBatchShrunk && (
+			{open && !loading && canRetry && (
 				<button type='button' onClick={() => setRetry(value => value + 1)}>
 					{pageCopy.tryAgain}
 				</button>
