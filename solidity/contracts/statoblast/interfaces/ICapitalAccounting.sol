@@ -11,12 +11,6 @@ interface ICapitalFeeStreams {
 	function checkpoint() external returns (uint256 ethAmount);
 }
 
-interface ICapitalPriceExposure {
-	function validateExposure() external view;
-	function acceptedRepExposureLimitAttoRep() external view returns (uint256);
-	function reportAuthorization(uint256 reportId, uint256 newExposure) external view returns (uint256 conservativeReportPrice, uint256 epoch);
-}
-
 /// @dev Raw collateral reserved by settlement for the calling ledger.
 /// A sealed collateral state has no live demand update. Zero demand on an active collateral state
 /// must still release the last reservation.
