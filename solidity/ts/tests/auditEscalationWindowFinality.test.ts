@@ -182,7 +182,8 @@ describe("audit: a carried game's resumed curve keeps game, collateral ledger an
 		expect(late.activeUnits).toBe(0n)
 		expect(late.reserveUnits).toBeGreaterThan(0n)
 		expect(late.repairDeficit).toBeGreaterThan(0n)
-		expect((late.reserveCash + late.repairDeficit) * 10n ** 18n).toBeGreaterThanOrEqual(late.reserveUnits)
+		// Reserve units carry 1e9 fractional precision, and the source was funded at par.
+		expect(late.reserveCash + late.repairDeficit).toBe((late.reserveUnits + 10n ** 9n - 1n) / 10n ** 9n)
 		// The ledger clock stops at a fork, so a clock past the deadline proves no fork preceded this reservation.
 		expect(late.clock).toBeGreaterThan(late.deadline)
 		expect(await late.liveAt(late.clock)).toBe(false)
