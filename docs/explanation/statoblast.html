@@ -206,7 +206,7 @@
 				<ul>
 					<li>REP-backed incentives do not prove objective truth; users and applications decide which branches retain activity.</li>
 					<li>OpenOracle depends on <a href="../reference/security-model.html#correction-test">timely correction</a> of inaccurate REP/collateral reports.</li>
-					<li>A fork gives each child only the collateral that migrates to it (<a href="./zoltar.html#non-guarantees">Zoltar's non-guarantees</a>).</li>
+					<li>A fork gives each child only the collateral that migrates to it (<a href="./zoltar.html#non-guarantees">Zoltar's non-guarantees</a>), and <a href="../reference/security-model.html#excluded-guarantee-eg08">repeated forks</a> can keep a security pool's exits closed.</li>
 					<li>Tokens or native ETH pushed into a question ledger outside its accounting create no collateral claim. Steps that anyone may trigger, such as forking or starting an auction, still need someone to send the transaction.</li>
 					<li>Spot prices from trading pools are manipulable and are never protocol oracles.</li>
 					<li>A provider whose backing falls too low can lose all its pledged REP. Purchases made <a href="./liquidations.html#demand-before-price">ahead of an adverse price</a> can make that loss more likely.</li>
