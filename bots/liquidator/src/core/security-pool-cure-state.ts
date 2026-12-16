@@ -36,7 +36,8 @@ function restoresSource(source: ReturnType<typeof securityPoolTakeoverSource>, f
 /**
  * Adjusts a requested fill to one that stays legal for `seconds` while holding fees accrue and the takeover reward vests.
  * A partial may leave the source liquidatable. Lower demand frees spare commitment, so the cure removes more of the
- * source and can strand such a partial, while a growing reward only moves the remainder further below the liquidation price.
+ * source and can strand such a partial. Vesting is not modeled for it: the reward normally grows, which moves the remainder
+ * further below the liquidation price, but its share drops if vesting turns the full repair into the whole commitment.
  * A larger partial may instead restore the source's conservative backing. A growing reward takes REP from that source and
  * can strand it, while lower demand only helps.
  */
