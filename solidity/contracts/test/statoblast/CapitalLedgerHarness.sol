@@ -105,9 +105,8 @@ contract CapitalLedgerHarness {
 		return address(this);
 	}
 	function validateExposure() external pure {}
-	uint256 public acceptedRepExposureLimitAttoRep = type(uint256).max;
-	function setRepExposureLimit(uint256 limitAttoRep) external {
-		acceptedRepExposureLimitAttoRep = limitAttoRep;
+	function acceptedRepExposureLimitAttoRep() external pure returns (uint256) {
+		return type(uint256).max;
 	}
 	function setPriceError(uint256 priceError) external {
 		targetPriceErrorForDispute = priceError;

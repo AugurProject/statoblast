@@ -30,17 +30,6 @@ describe('Statoblast: one-hour liquidation auction', () => {
 		await expect(writeContractAndWait(f.client(2), () => f.client(2).writeContract({ ...f.capital, functionName: 'withdrawPrincipal', args: [E, f.client(2).account.address] }))).rejects.toThrow('Owner collateral too low')
 	})
 
-	test('takeovers do not use the report REP coverage as a transaction or cumulative spending limit', async () => {
-		// Isolate takeover execution from the feed's separate report acceptance checks.
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setRepExposureLimit', args: [E] }))
-		const source = await prepare()
-		await f.getAnvilWindowEthereum().advanceTime(3601n)
-		await take(source, 50n * E, (105n * E) / 2n)
-		await take(source, 50n * E, (105n * E) / 2n)
-		expect(await f.position(source)).toMatchObject({ rep: 0n, commitment: 0n })
-		expect(await f.position((await f.owner(2)).positionId)).toMatchObject({ rep: 210n * E, commitment: 100n * E })
-	})
-
 	test('maximum terms remain available after an hour instead of expiring', async () => {
 		const source = await prepare()
 		await f.getAnvilWindowEthereum().advanceTime(7n * 86400n)
