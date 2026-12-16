@@ -55,7 +55,8 @@ export const minimumCommitmentHint = 'The minimum collateral commitment; fork au
 const unclaimedAuctionBids = (count: bigint) => (count === 1n ? '1 repair auction bid to claim' : `${count} repair auction bids to claim`)
 const unclaimedAuctionBidsHint = 'Claim them in the branch’s repair auction. Winning lots join this position once claimed. Unclaimed bids block your next fork choice.'
 export const unclaimedAuctionBidsDetail = (count: bigint) => `${unclaimedAuctionBids(count)}. ${unclaimedAuctionBidsHint}`
-export const liquidationHint = (duration?: string) => `The liquidation penalty grows${duration === undefined ? '' : ` for ${duration}`} after liquidation starts. The new backer can receive up to all of your pledged REP. Add REP or reduce commitment to stay above the liquidation threshold.`
+const liquidationDefence = 'Keep extra REP as a buffer. Reducing your commitment may have to wait for free capacity.'
+export const liquidationHint = (duration?: string) => `The liquidation penalty grows${duration === undefined ? '' : ` for ${duration}`} after liquidation starts. The new backer can receive up to all of your pledged REP. ${liquidationDefence}`
 export const formatFeeVesting = (purchasePeriod: string, resolutionPeriod: string) => `More earnings vest over time: purchase fees over ${purchasePeriod}, resolution fees over ${resolutionPeriod}.`
 export const retire = 'Reduce commitment'
 export const retiring = 'Reducing commitment…'
@@ -119,7 +120,7 @@ export const queueFreeNow = (amount: string, total: string | undefined) => (tota
 export const releaseKeeping = (amount: string) => `Release reduction (keep ${amount})`
 export const walletBalanceHint = (amount: string) => `${amount} in your wallet`
 export const maximumWithdrawalHint = (amount: string) => `${amount} available to withdraw`
-export const takeoverThresholdNotice = (threshold: string, duration: string) => `Below ${threshold}% health, anyone can take over your commitment. The takeover reward can reach all your pledged REP within ${duration}.`
+export const takeoverThresholdNotice = (threshold: string, duration: string) => `Below ${threshold}% health, anyone can take over your commitment. The takeover reward can reach all your pledged REP within ${duration}. ${liquidationDefence}`
 
 export const releaseReduction = 'Release reduction'
 export const completedReductionCommitment = 'Commitment when reduction completes'
