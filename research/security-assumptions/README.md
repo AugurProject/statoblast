@@ -1,12 +1,12 @@
 # Statoblast security assumptions
 
-The 67 entries have three roles. Fundamental assumptions support durable accounting. Conditional assumptions depend on the service promised. Modeling choices describe how an analysis predicts decisions or values outcomes.
+The 66 entries have three roles. Fundamental assumptions support durable accounting. Conditional assumptions depend on the service promised. Modeling choices describe how an analysis predicts decisions or values outcomes.
 
-[Fundamental assumptions (8)](#fundamental-assumptions) · [Conditional assumptions (42)](#conditional-assumptions) · [Modeling choices (17)](#modeling-choices)
+[Fundamental assumptions (8)](#fundamental-assumptions) · [Conditional assumptions (41)](#conditional-assumptions) · [Modeling choices (17)](#modeling-choices)
 
 This grouping is not a proof of minimality. A narrower claim may need fewer premises, and a verified fact can replace an assumption.
 
-The [Lean register](Statoblast/Register.lean) defines the 67 inputs in the `Statoblast.Register` namespace. Imported models may use earlier names or narrower definitions. From this directory, run `lake build` and then `lake env lean Audit.lean` to check the [signatures and theorem dependencies](Audit.lean).
+The [Lean register](Statoblast/Register.lean) defines the 66 inputs in the `Statoblast.Register` namespace. Imported models may use earlier names or narrower definitions. From this directory, run `lake build` and then `lake env lean Audit.lean` to check the [signatures and theorem dependencies](Audit.lean).
 
 ## Topic index
 
@@ -28,7 +28,7 @@ The 15 families group related evidence across the three roles. Each identifier a
 | Economic exposure | A-COSTS, A-CONTRACTS, A-EXPOSURE, A-RECOVERY, A-HORIZON |
 | Trading and demand | A-ORDERS, A-FILL, A-QUOTE, A-DRIFT, A-NEEDS, A-PEERS, A-POPULATION, A-CONTINUITY |
 | Price correction | A-SENSOR, A-ALERT, A-SLOT, A-TRANSPORT |
-| Supply interpretation | A-GENESIS, A-RETIREMENT |
+| Supply interpretation | A-RETIREMENT |
 
 ## What the five guarantees require
 
@@ -45,6 +45,31 @@ A provider earns 1 for accepting work and pays 2 to deliver it. At delivery the 
 Information can change the decision to investigate. With rewards of 14 for truth and 8 for a wrong answer, perfect evidence costing 2 yields 12. An uninformed guess at equal odds yields 11. A free clue accurate 75% of the time makes guessing worth 12.5. A response bound based on the prior alone misses this change. A shared likelihood model is optional when direct comparisons cover all relevant continuations.
 
 If a branch needs a lot value of 6 to offer a service, has independent value 4 and earns 1 per customer, four customers can sustain it once active. If all prefer truth when both branches operate but will buy from either available branch, the false branch alone can attract all four. This example assumes independently funded customers and that availability depends only on the threshold. Neither a fixed price premium nor exclusive adoption follows from the contracts.
+
+### Genesis REP supply
+
+The [Lean model](Statoblast/GenesisSupply.lean) uses the genesis branch of REPv2. Its reference supply is REPv2 outstanding plus legacy balances outside addresses 0 and 1. This is a token accounting definition. It makes no claim that every holder can vote, migrate or sell.
+
+- `ledger_valid` proves that legacy issuance equals the sum of the three balance groups after any modeled sequence of mints, burns and transfers from an empty ledger. The model groups ordinary holders together and allows more transitions than a particular caller can make.
+- `gross_exact` proves that the getter’s checked addition and two subtractions produce the reference supply when the intermediate sum fits in 256 bits. `migration` proves that moving an ordinary holder’s legacy balance to address 1 and minting the same amount of REPv2 preserves this total. Other burns and transfers to excluded addresses can change it.
+- `recorded` uses a successful read within Zoltar’s cap and sufficient supply for the counted burns. In `supply_exact`, A-RETIREMENT connects those burns to actual retirement for an economic comparison. Computing the threshold on the recorded numbers alone needs no claim about recirculation.
+
+At Ethereum block **26,641,723**, REPv2 reported a zero parent universe and the legacy proxy below. The proxy’s controller resolved the key `ReputationToken` to the implementation below. Each runtime matched the on-chain bytes in its Sourcify record. The compiler matches exclude metadata differences.
+
+| Mainnet contract and source record | Runtime Keccak-256 at that block |
+|---|---|
+| [REPv2 `0x221657776846890989a759ba2973e427dff5c9bb`](https://sourcify.dev/server/v2/contract/1/0x221657776846890989a759ba2973e427dff5c9bb?fields=all) | `0xa75cc1804fa75f619fa67eee93ddf254251f9690bd78af4a2f59e6bf6a195331` |
+| [Legacy proxy `0x1985365e9f78359a9b6ad760e32412f4a445e862`](https://sourcify.dev/server/v2/contract/1/0x1985365e9f78359a9b6ad760e32412f4a445e862?fields=all) | `0xbd6265efae3b0b6cf14f65dc57a477eda80d8641dd31a7964f3d54f72c7ce4cf` |
+| [Legacy implementation `0x6c114b96b7a0e679c2594e3884f11526797e43d1`](https://sourcify.dev/server/v2/contract/1/0x6c114b96b7a0e679c2594e3884f11526797e43d1?fields=all) | `0x8f52fbc2dec7a2ac071715c208466485cdda3aae190aadb9f9292c53ff8b39ed` |
+| [Controller `0xb3337164e91b9f05c87c7662c7ac684e8e0ff3e7`](https://sourcify.dev/server/v2/contract/1/0xb3337164e91b9f05c87c7662c7ac684e8e0ff3e7?fields=all) | `0xdafc87e48ae61022b05ea88e3ed6dd271cd96b2f9d6089e670ddff8f12c40329` |
+
+The [block](https://etherscan.io/block/26641723) check used raw storage independently of the getter. REPv2 slot 0 held its supply. Legacy proxy slot 3 held issuance. For each excluded address, the balance slot was the Keccak-256 hash of the ABI-encoded address and mapping slot 4. In attoREP, `2,699,915,805,936,058,714,696,546 + 11,000,000,000,000,000,000,000,000 − 9,099,347,416,536,160,753,909,262 − 6,062,264,508,956,429,190,113 = 4,594,506,124,890,941,531,597,171`. This matched `getTotalTheoreticalSupply()` and is checked in `mainnet_sample`.
+
+This snapshot checks one deployment at one block. The Lean proof covers the ledger model. Applying it over time requires A-BINDINGS for the token, dependency addresses and proxy resolution, A-EXECUTION, and evidence that each deployed state transition implements the modeled accounting. A machine-checked proof from EVM bytecode to these transitions remains open. A different token or a different definition of eligible supply needs its own justification.
+
+### When one input replaces another
+
+[Transfer proofs](Statoblast/ReleaseInputs.lean) derive A-RECEIPTS from A-DELIVERY for the same transfer and booked amount, or from a passed two-sided check with A-DELTA. An unchecked credit without delivery evidence still needs its own justification. A-RECEIVER drops out for an address without code at the call. A-REFUND drops out when the payment exactly funds the bounty. The [preference proof](Statoblast/Register.lean) derives A-MONEY from A-PAR on the same wealth range. Strict preference alone still allows diminishing returns.
 
 ### Contract boundaries
 
@@ -98,7 +123,6 @@ The required conditions vary with the asset, recipient and call. For example, an
 
 | ID | Input | Failure case and narrower alternative |
 |---|---|---|
-| A-GENESIS | The external REP supply figure used to calculate a fork threshold matches the independently specified supply before subtracting the burns that Zoltar tracks. | Reported supply overstates the intended voting base. Omit for a claim only about the contract’s own arithmetic. |
 | A-RETIREMENT | Units counted as retired remain out of circulation for the stated period. | Sink balances return to circulation. Bound the recoverable fraction instead. |
 | A-NONCE | An external verifier accepts a single-use authorization at most once within the scope for which it was issued. | The same external permit is consumed twice. Omit for paths with no such component or a proved internal single-use rule. |
 | A-DELIVERY | For each supported transfer of a positive amount, sufficient funds and valid authorization result in the specified amounts leaving the sender and reaching the recipient. | A frozen recipient blocks redemption. Omit for safety on accepted transfers alone. |

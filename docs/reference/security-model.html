@@ -11,10 +11,10 @@
 		<main>
 			<header>
 				<h1>Statoblast security model</h1>
-				<p class="security-model-lede">The 67 entries distinguish what durable accounting requires, what a particular service depends on and how an analysis models decisions. No single guarantee requires every entry.</p>
+				<p class="security-model-lede">The 66 entries distinguish what durable accounting requires, what a particular service depends on and how an analysis models decisions. No single guarantee requires every entry.</p>
 				<nav class="assumption-nav" aria-label="Security assumption groups">
 					<a href="#fundamental">Fundamental assumptions (8)</a>
-					<a href="#conditional">Conditional assumptions (42)</a>
+					<a href="#conditional">Conditional assumptions (41)</a>
 					<a href="#modeling">Modeling choices (17)</a>
 					<a href="#deterrence">Deterrence</a>
 					<a href="#excluded-guarantees">Limits</a>
@@ -89,13 +89,9 @@
 				<h2>Conditional assumptions</h2>
 				<p class="assumption-group-intro">Each group applies when a claim depends on the named operation or outcome. A claim about truthful resolution needs an independent answer. A claim about timely payment also needs a funded transaction, a willing or obligated sender and delivery to the beneficiary.</p>
 				<h3 id="transfers">Asset supply, permissions and delivery</h3>
-				<p>The required conditions vary with the asset, recipient and call. For example, an exact bounty payment needs no excess refund.</p>
+				<p>For the original universe, REPv2 counts its own supply plus legacy REP held outside addresses 0 and 1. Moving legacy REP from an ordinary holder to address 1 and minting the same amount of REPv2 leaves that total unchanged. Zoltar subtracts the burns it tracks. The <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/README.md#genesis-rep-supply">Lean proof and deployment checks</a> cover this calculation. Whether burned REP stays out of circulation is a separate question.</p>
+				<p>For a given transfer, proven delivery or a successful balance check with accurate changes establishes the amount received. A recipient without code needs no ERC-1155 callback. Exact bounty funding needs no refund.</p>
 				<ul class="assumption-grid">
-					<li id="a-genesis">
-						<h3><span class="assumption-id">A-GENESIS</span> REP supply</h3>
-						<p>The external REP supply figure used to calculate a fork threshold matches the independently specified supply before subtracting the burns that Zoltar tracks.</p>
-						<p class="assumption-failure"><strong>Failure example</strong> — The reported supply includes units excluded by the agreed supply definition. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L35">Lean definition of A-GENESIS</a></p>
-					</li>
 					<li id="a-retirement">
 						<h3><span class="assumption-id">A-RETIREMENT</span> Retired REP</h3>
 						<p>Units counted as retired remain out of circulation for the stated period.</p>

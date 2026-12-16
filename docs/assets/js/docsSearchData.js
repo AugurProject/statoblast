@@ -1006,7 +1006,7 @@ window.statoblastDocsSearch = [
     "fragment": "",
     "heading": "",
     "path": "reference/security-model.html",
-    "text": "The 67 entries distinguish what durable accounting requires, what a particular service depends on and how an analysis models decisions. No single guarantee requires every entry. Fundamental assumptions (8) Conditional assumptions (42) Modeling choices (17) Deterrence Limits"
+    "text": "The 66 entries distinguish what durable accounting requires, what a particular service depends on and how an analysis models decisions. No single guarantee requires every entry. Fundamental assumptions (8) Conditional assumptions (41) Modeling choices (17) Deterrence Limits"
   },
   {
     "fragment": "scope",
@@ -1090,13 +1090,7 @@ window.statoblastDocsSearch = [
     "fragment": "transfers",
     "heading": "Asset supply, permissions and delivery",
     "path": "reference/security-model.html",
-    "text": "The required conditions vary with the asset, recipient and call. For example, an exact bounty payment needs no excess refund."
-  },
-  {
-    "fragment": "a-genesis",
-    "heading": "A-GENESIS REP supply",
-    "path": "reference/security-model.html",
-    "text": "The external REP supply figure used to calculate a fork threshold matches the independently specified supply before subtracting the burns that Zoltar tracks. Failure example — The reported supply includes units excluded by the agreed supply definition. Conditional · Lean definition of A-GENESIS"
+    "text": "For the original universe, REPv2 counts its own supply plus legacy REP held outside addresses 0 and 1. Moving legacy REP from an ordinary holder to address 1 and minting the same amount of REPv2 leaves that total unchanged. Zoltar subtracts the burns it tracks. The Lean proof and deployment checks cover this calculation. Whether burned REP stays out of circulation is a separate question. For a given transfer, proven delivery or a successful balance check with accurate changes establishes the amount received. A recipient without code needs no ERC-1155 callback. Exact bounty funding needs no refund."
   },
   {
     "fragment": "a-retirement",

@@ -112,4 +112,19 @@ theorem aligned :
     run 33 [⟨.advance, 34⟩, ⟨.reject, 33⟩] = .retire ∧
     run 33 [⟨.canonical, 34⟩] = .defer := by decide
 
+/-- All premises below refer to the same invocation and booked amount. -/
+theorem receipt_of_delivery {m : Settlement.Movement} {n : Nat}
+    (paid : Settlement.ADelivery m n) (debt cash : Int) :
+    External.AReceipts ⟨n, m.realCredit, debt, cash⟩ := paid.2.2
+
+theorem receipt_of_check {m : Settlement.Movement} {n : Nat}
+    (accurate : Settlement.ADelta m) (passed : Settlement.passes m n = true)
+    (debt cash : Int) : External.AReceipts ⟨n, m.realCredit, debt, cash⟩ :=
+  receipt_of_delivery ((Settlement.checked_iff accurate).mp passed) debt cash
+
+theorem no_hook (r : Receiver) (h : Hook) (empty : r.code = false) : receives r h := by
+  simp [receives, Assumptions.«A-RECEIVER», Capital.AReceiver, empty]
+
+theorem no_refund (n : Nat) (acceptsEth : Bool) : refund n n acceptsEth := Or.inl rfl
+
 end Statoblast.ReleaseInputs

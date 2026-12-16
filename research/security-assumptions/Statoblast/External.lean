@@ -104,7 +104,6 @@ structure Genesis where
   countedBurns : Nat
   retired : Nat
 
-def AGenesis (g : Genesis) : Prop := g.grossRead = g.grossReference
 def ARetired (g : Genesis) : Prop := g.retired = g.countedBurns
 
 def supply (g : Genesis) := g.grossRead - g.countedBurns
@@ -112,9 +111,6 @@ def reference (g : Genesis) := g.grossReference - g.retired
 
 def threshold (s divisor : Nat) :=
   s / divisor + if s % divisor = 0 then 0 else 1
-
-theorem supply_exact {g : Genesis} (read : AGenesis g) (burn : ARetired g) :
-    supply g = reference g := by rw [supply, reference, read, burn]
 
 theorem threshold_iff {d : Nat} (positive : 0 < d) (s wallet : Nat) :
     threshold s d ≤ wallet ↔ s ≤ wallet * d := by

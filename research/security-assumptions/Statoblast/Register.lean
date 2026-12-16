@@ -32,7 +32,7 @@ def «A-READS» (requested : X → Prop) (actual : X → Option Y)
     (canonical : X → Y) (seen due : X → Nat) :=
   ∀ x, requested x → actual x = some (canonical x) ∧ seen x ≤ due x
 
-abbrev «A-GENESIS» := External.AGenesis
+-- The genesis REP calculation is derived in Statoblast.GenesisSupply.
 abbrev «A-RETIREMENT» := External.ARetired
 abbrev «A-DELTA» := Settlement.ADelta
 abbrev «A-DELIVERY» := Settlement.ADelivery

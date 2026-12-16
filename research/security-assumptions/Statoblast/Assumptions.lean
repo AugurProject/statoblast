@@ -21,7 +21,6 @@ abbrev «A-DELIVERY» := Settlement.ADelivery
 abbrev «A-RECEIPTS» := External.AReceipts
 abbrev «A-OTHER-BACKING» := External.AOtherEffects
 abbrev «A-RECEIVER» := Capital.AReceiver
-abbrev «A-GENESIS» := External.AGenesis
 abbrev «A-RETIREMENT» := External.ARetired
 
 def «A-BUFFER» (spare : Nat) (externalChange : Int) : Prop :=

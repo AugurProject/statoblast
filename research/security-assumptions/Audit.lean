@@ -6,7 +6,6 @@ import Statoblast
 #check Statoblast.Register.«A-AUTHORITY»
 #check Statoblast.Register.«A-NONCE»
 #check Statoblast.Register.«A-READS»
-#check Statoblast.Register.«A-GENESIS»
 #check Statoblast.Register.«A-RETIREMENT»
 #check Statoblast.Register.«A-DELTA»
 #check Statoblast.Register.«A-DELIVERY»
@@ -141,3 +140,14 @@ end Statoblast.Forks.Examples
 #print axioms Statoblast.RepeatedForks.inverse_iff
 #print axioms Statoblast.RepeatedForks.required_iff
 #print axioms Statoblast.RepeatedForks.two_edges
+#print axioms Statoblast.GenesisSupply.ledger_valid
+#print axioms Statoblast.GenesisSupply.gross_exact
+#print axioms Statoblast.GenesisSupply.migration
+#print axioms Statoblast.GenesisSupply.recorded
+#print axioms Statoblast.GenesisSupply.supply_exact
+#print axioms Statoblast.GenesisSupply.overflow
+#print axioms Statoblast.GenesisSupply.mainnet_sample
+#print axioms Statoblast.ReleaseInputs.receipt_of_delivery
+#print axioms Statoblast.ReleaseInputs.receipt_of_check
+#print axioms Statoblast.ReleaseInputs.no_hook
+#print axioms Statoblast.ReleaseInputs.no_refund
