@@ -411,6 +411,10 @@
 					</li>
 					<li id="excluded-guarantee-eg07">
 						<strong>EG07.</strong>
+						Shared security pools do not reserve spare commitment for distressed positions. <a href="../explanation/liquidations.html#demand-before-price">Purchases ahead of an adverse price</a> can use it up, so a takeover can take pledged REP from a provider whose position would otherwise be cured for free.
+					</li>
+					<li id="excluded-guarantee-eg08">
+						<strong>EG08.</strong>
 						A security pool has no guaranteed exit window between forks. From a fork until the child branch activates, holders cannot redeem <a href="./glossary.html#complete-set">complete sets</a>, and owners cannot withdraw pledged REP or reduce commitments. Anyone able to pay the <a href="./glossary.html#fork-threshold">fork threshold</a> can fork the child before it activates. Each such fork costs one <a href="./glossary.html#fork-haircut">fork haircut</a>, keeps these exits closed for at least nine more weeks, and can be repeated in the next generation. Owners can still withdraw unpledged REP, and holders can still redeem winning shares of final questions. Once the <a href="./glossary.html#branch-choice-cutoff">branch-choice window</a> closes, holders can also <a href="../how-to/trading-handle-a-fork.html#recover-unchosen-collateral">recover collateral left unassigned to any branch</a>.
 					</li>
 				</ul>
