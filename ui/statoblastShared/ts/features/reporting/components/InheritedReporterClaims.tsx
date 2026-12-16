@@ -253,8 +253,10 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 	}
 	const pendingReason = pending.value === undefined ? undefined : copy.claimPending
 	const sizing = batchKey !== undefined && sized?.key === batchKey ? sized : undefined
-	const sizingReason = sizing === undefined ? pageCopy.sizingInheritedClaims : undefined
-	const batchReason = walletReason ?? (loading ? pageCopy.checkingInheritedClaims : (pendingReason ?? sizingReason))
+	const offersBatch = (sizing?.batch?.count ?? 0) > 1
+	const unsizedReason = sizing?.failure === undefined ? pageCopy.sizingInheritedClaims : pageCopy.inheritedClaimBatchRefused
+	const sizingReason = sizing?.batch === undefined ? unsizedReason : pageCopy.inheritedClaimBatchOfOne
+	const batchReason = walletReason ?? (loading ? pageCopy.checkingInheritedClaims : (pendingReason ?? (offersBatch ? undefined : sizingReason)))
 	const batch = winners.slice(0, sizing?.batch?.count ?? 0)
 	const batchClaims = batch.map(({ claimIdentity }) => claimIdentity)
 	const claimFailure = error.value ?? sizing?.failure
@@ -279,15 +281,15 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 				</div>
 			)}
 			{open && !loading && loaded?.selection === selection && claims.length === 0 && <p>{pageCopy.emptyInheritedClaimsDetail}</p>}
-			{open && !loading && claimFailure !== undefined && (
+			{open && !loading && claimFailure !== undefined && claimFailure !== pageCopy.inheritedClaimBatchShrunk && (
 				<button type='button' onClick={() => setRetry(value => value + 1)}>
 					{pageCopy.tryAgain}
 				</button>
 			)}
 			<ErrorNotice message={claimFailure} />
-			{winners.length > 1 && (sizing === undefined || batchClaims.length > 1) && (
+			{winners.length > 1 && (
 				<TransactionActionButton
-					idleLabel={sizing === undefined ? pageCopy.claimRepDeposits : pageCopy.formatClaimRepDeposits(formatCurrencyBalance(batchPayout), batchClaims.length, winners.length)}
+					idleLabel={offersBatch ? pageCopy.formatClaimRepDeposits(formatCurrencyBalance(batchPayout), batchClaims.length, winners.length) : pageCopy.claimRepDeposits}
 					pendingLabel={pageCopy.claimingDeposits}
 					pending={pending.value === 'batch'}
 					availability={{ disabled: batchReason !== undefined, reason: batchReason }}

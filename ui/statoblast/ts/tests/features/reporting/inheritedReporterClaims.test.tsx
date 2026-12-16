@@ -8,7 +8,7 @@ import { createDeferred } from '@zoltar/ui-core-shared/tests/testUtils/deferred.
 import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
 import { createFakeBackend } from '@zoltar/ui-core-shared/tests/testUtils/fakeBackend.js'
 import { asWriteClient, createBlockWithTimestamp, createMockWriteClient, createMulticallStub, createReadContractStub, getContractFunctionName } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
-import { expectTransactionButtonDisabled } from '@zoltar/ui-core-shared/tests/testUtils/transactionActionButton.js'
+import { expectTransactionButtonDisabled, expectTransactionButtonEnabled } from '@zoltar/ui-core-shared/tests/testUtils/transactionActionButton.js'
 import { waitFor, within } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
 import { testDouble } from '@zoltar/ui-core-shared/tests/testUtils/testDouble.js'
@@ -164,7 +164,17 @@ test('a batch that no longer fits when claimed is offered again at its new size 
 	await act(() => view.batch('Claim 16 REP (16 of 54 deposits)').click())
 	await waitFor(() => expect(view.labels()).toContain('Claim 12 REP (12 of 54 deposits)'))
 	expect(view.container.textContent).toContain('Only a smaller batch fits now. Check the new amount and claim again.')
+	expect(view.labels()).not.toContain('Try again')
+	expectTransactionButtonEnabled(view.container, 'Claim 12 REP (12 of 54 deposits)')
 	expect(chain.sent).toEqual([])
+})
+
+test('the batch button stays in place with a reason when only one deposit fits', async () => {
+	const chain = installChain()
+	chain.gasPerClaim = 10_000_000n
+	const view = await renderClaims(chain)
+	await waitFor(() => expectTransactionButtonDisabled(view.container, 'Claim REP deposits', 'Only one deposit fits in a transaction. Claim each deposit below.'))
+	expect(view.labels().filter(label => label === 'Claim REP')).toHaveLength(54)
 })
 
 test('an estimate for another question is discarded', async () => {
@@ -201,7 +211,7 @@ test('a contract refusal is shown with single claims still available, and an RPC
 	const view = await renderClaims(chain)
 	await waitFor(() => expect(view.container.textContent).toContain('Deposit settled'))
 	expect(view.labels().filter(label => label === 'Claim REP')).toHaveLength(54)
-	expect(view.labels().some(label => label?.includes('deposits'))).toBe(false)
+	expectTransactionButtonDisabled(view.container, 'Claim REP deposits', 'These deposits cannot be claimed together now.')
 	chain.estimate = async () => {
 		throw new RpcError('Service unavailable', { code: -32_000 })
 	}
