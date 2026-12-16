@@ -398,6 +398,7 @@ contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinal
 		require(frozenStateId != 0 || !collateralState.isSealed, 'Use child collateral state');
 		Redemption memory result = _priceRedemption(collateralStateId, source, frozenStateId, state, outcomeShares, _backing(collateralStateId, collateralState));
 		if (source == ClaimSource.Mature && state.units != 0) {
+			// Nothing has changed the backing or the claim since pricing, so this reserves exactly the release priced above.
 			frozenStateId = _reserveClaim(collateralStateId, collateralState, ClaimUnits.wrap(state.units), DustPolicy.CreditToFees);
 			_storeQuestion(collateralStateId, questionId, state, frozenStateId);
 		}
