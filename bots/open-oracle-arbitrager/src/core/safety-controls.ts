@@ -30,10 +30,14 @@ export function plannedGasPriceAttoEth(baseFeePerGas: bigint) {
 
 export const SETTLEMENT_AND_WITHDRAWAL_GAS = 900_000n
 
-/** The shared feed's base callback fits the atomic lifecycle. Leave larger callbacks to an
+/** EIP-7825 rejects any transaction whose gas limit is above this. */
+const MAX_TRANSACTION_GAS = 16_777_216n
+
+/** The bot settles every callback whose padded settle-and-withdraw transaction fits one transaction. The largest is
+ * 13,072,680 gas, above the 10,000,000 a shared feed allows with sponsor operations. Leave anything larger to an
  * independent settler and reserve the full signed gas limit for a withdrawal without a reward. */
 export function requiresIndependentSettlement(callbackGasLimit: bigint) {
-	return callbackGasLimit > 4_000_000n
+	return paddedTransactionGas(SETTLEMENT_AND_WITHDRAWAL_GAS + callbackGasLimit) > MAX_TRANSACTION_GAS
 }
 
 export function independentSettlementMismatch(callbackGasLimit: bigint, consent: boolean | undefined) {

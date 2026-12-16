@@ -263,7 +263,7 @@ describe('report inspection over batched pool evaluations', () => {
 		try {
 			const client = poolQuoterClient(fee => (fee === 3000 ? { buyIn: 132n * 10n ** 16n, replacementOut: 88n * 10n ** 18n, sellOut: 13n * 10n ** 17n } : { buyIn: 9n * 10n ** 17n, replacementOut: undefined, sellOut: 11n * 10n ** 17n }))
 			const decisions: string[] = []
-			const evaluated = await inspectReport(client, undefined, inspectionConfig, report, [otherPool, pool], 100n, marketBlock.hash, blockTimestamp, 10n ** 9n, undefined, metadata, true, true, false, [policy], message => decisions.push(message))
+			const evaluated = await inspectReport(client, undefined, inspectionConfig, report, [{ ...otherPool, spotTick: -43400n, twapTick: -43400n }, pool], 100n, marketBlock.hash, blockTimestamp, 10n ** 9n, undefined, metadata, true, true, false, [policy], message => decisions.push(message))
 			expect(evaluated?.opportunity).toMatchObject({ decision: 'dry-run-opportunity', pool: pool.address })
 			expect(decisions).toEqual([])
 		} finally {
@@ -437,19 +437,19 @@ for (const venue of ['uniswap-v2', 'uniswap-v4'] as const) {
 		const saved = parseOperatorSettings(await Bun.file(new URL('../../config/operator.example.json', import.meta.url)).json())
 		const execution = { ...enabled, connectivity: saved.connectivity, quorumRpcUrls: ['https://second.example'], rpcQuorum: 1 as const, executor: reporter, openOracle: oracle, twapSeconds: 60 }
 		expect(reader.calls.every(call => call.to.toLowerCase() !== poolAddress.toLowerCase())).toBeTrue()
-		await expect(executionReadQuorum([reader.client], execution, report, unanchored, venue, 3000, 100n, reporter)).rejects.toThrow('Missing V3 TWAP')
+		await expect(executionReadQuorum([reader.client], execution, report, unanchored, venue, 3000, 100n, reporter, 'full')).rejects.toThrow('Missing V3 TWAP')
 		const selected: Pool = { ...unanchored, reference: pool }
-		await expect(executionReadQuorum([independentClient(venue, { referenceTick: -44000n }).client], execution, report, selected, venue, 3000, 100n, reporter)).rejects.toThrow('final V3 TWAP')
-		const snapshot = await executionReadQuorum([reader.client, independentClient(venue).client], execution, report, selected, venue, 3000, 100n, reporter)
+		await expect(executionReadQuorum([independentClient(venue, { referenceTick: -44000n }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow('final V3 TWAP')
+		const snapshot = await executionReadQuorum([reader.client, independentClient(venue).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')
 		expect(snapshot.v3State.twapTick).toBe(-43400n)
 		expect(snapshot.replacementAmount2).toBe(venue === 'uniswap-v2' ? (calculateNextAmount1(report.game) * reserveToken) / reserveWeth : marginalReplacement(replacement, true))
 		expect(snapshot.sellHedgeQuote).toBe(venue === 'uniswap-v2' ? constantProductExactInput(report.game.currentAmount2, reserveToken, reserveWeth) : 13n * 10n ** 17n)
 		if (venue === 'uniswap-v2') expect(snapshot.buyHedgeQuote).toBe(constantProductExactOutput(report.game.currentAmount2 + calculateFee(report.game.currentAmount2, report.game.feePercentage) + calculateFee(report.game.currentAmount2, report.game.protocolFee), reserveWeth, reserveToken))
 		expect(reader.calls.every(call => call.blockTag === '0x64' && call.to.toLowerCase() !== network.quoter.toLowerCase())).toBeTrue()
-		await expect(executionReadQuorum([reader.client, independentClient(venue, { empty: true }).client], execution, report, selected, venue, 3000, 100n, reporter)).rejects.toThrow()
+		await expect(executionReadQuorum([reader.client, independentClient(venue, { empty: true }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow()
 		if (venue === 'uniswap-v4') {
-			await expect(executionReadQuorum([reader.client, independentClient(venue, { replacement: replacement + 1n }).client], execution, report, selected, venue, 3000, 100n, reporter)).rejects.toThrow()
-			await expect(executionReadQuorum([independentClient(venue, { failReplacement: true }).client], execution, report, selected, venue, 3000, 100n, reporter)).rejects.toThrow()
+			await expect(executionReadQuorum([reader.client, independentClient(venue, { replacement: replacement + 1n }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow()
+			await expect(executionReadQuorum([independentClient(venue, { failReplacement: true }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow()
 		}
 		const disabled = await evaluate(reader.client, { ...enabled, v2Router: undefined, v4PoolManager: undefined, v4Quoter: undefined }, report, selected, 1n, marketBlock, WETH_VALUATION)
 		expect(disabled.candidate).toBeUndefined()
@@ -460,10 +460,10 @@ test('V3 retains its own liquidity and TWAP reads in the final quorum', async ()
 	const saved = parseOperatorSettings(await Bun.file(new URL('../../config/operator.example.json', import.meta.url)).json())
 	const execution = { ...config, connectivity: saved.connectivity, quorumRpcUrls: ['https://second.example'], rpcQuorum: 1 as const, executor: reporter, openOracle: oracle, twapSeconds: 60 }
 	const reader = independentClient('uniswap-v3')
-	const snapshot = await executionReadQuorum([reader.client, independentClient('uniswap-v3').client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter)
+	const snapshot = await executionReadQuorum([reader.client, independentClient('uniswap-v3').client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter, 'full')
 	expect(snapshot.v3State).toMatchObject({ liquidity: 10n ** 24n, spotTick: 5n, twapTick: 5n })
 	expect(snapshot.replacementAmount2).toBe(marginalReplacement(replacement))
-	await expect(executionReadQuorum([independentClient('uniswap-v3', { empty: true }).client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter)).rejects.toThrow()
+	await expect(executionReadQuorum([independentClient('uniswap-v3', { empty: true }).client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter, 'full')).rejects.toThrow()
 })
 
 test('selects a profitable direction consistent with the same venue replacement ratio', async () => {
@@ -481,12 +481,12 @@ test('a higher-profit sell with a missing buy quote cannot block an executable a
 	expect(raw.buy).toBeUndefined()
 	const saved = parseOperatorSettings(await Bun.file(new URL('../../config/operator.example.json', import.meta.url)).json())
 	const execution = { ...config, connectivity: saved.connectivity, quorumRpcUrls: [], rpcQuorum: 1 as const, executor: reporter, openOracle: oracle, twapSeconds: 60 }
-	await expect(executionReadQuorum([quoter.client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter)).rejects.toThrow('Selected venue quote failed')
+	await expect(executionReadQuorum([quoter.client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter, 'full')).rejects.toThrow('Selected venue quote failed')
 	const inspection: ReportInspectionConfiguration = { ...config, execute: false, maxSpotTwapTicks: 100n, minimumProfitAttoWeth: 0n, minimumProfitBps: 0n, minimumRemainingBlocks: 1n, minimumRemainingSeconds: 1n, openOracle: oracle }
 	const alternative: Pool = { venue: 'uniswap-v4', address: v4PoolManager, fee: 3000, quoteToken: network.weth, token: rep }
 	const evaluated = await inspectReport(quoter.client, undefined, inspection, report, [pool, alternative], 100n, marketBlock.hash, 101n, 1n, undefined, { decimals: 18, symbol: 'REP' }, true, true, false, [{ ...report.game, coordinator: reporter, openOracle: oracle }], () => {})
 	expect(evaluated?.opportunity).toMatchObject({ decision: 'dry-run-opportunity', venue: 'uniswap-v4' })
-	const final = await executionReadQuorum([independentClient('uniswap-v4').client], execution, report, { ...alternative, reference: pool }, 'uniswap-v4', 3000, 100n, reporter)
+	const final = await executionReadQuorum([independentClient('uniswap-v4').client], execution, report, { ...alternative, reference: pool }, 'uniswap-v4', 3000, 100n, reporter, 'full')
 	expect(final.replacementAmount2).toBe(marginalReplacement(replacement, true))
 })
 
@@ -525,7 +525,7 @@ test('#1483: final execution rejects excessive impact even when a pool passed ea
 	const execution = { ...config, connectivity: saved.connectivity, quorumRpcUrls: [], rpcQuorum: 1 as const, executor: reporter, openOracle: oracle, twapSeconds: 60 }
 	for (const venue of ['uniswap-v3', 'uniswap-v4'] as const) {
 		const selected: Pool = venue === 'uniswap-v3' ? pool : { venue, address: v4PoolManager, quoteToken: network.weth, token: rep, fee: 3000 }
-		await expect(executionReadQuorum([independentClient(venue, { replacement: 10n ** 18n }).client], execution, report, selected, venue, 3000, 100n, reporter)).rejects.toThrow('maximum price impact')
+		await expect(executionReadQuorum([independentClient(venue, { replacement: 10n ** 18n }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow('maximum price impact')
 	}
 })
 
@@ -689,12 +689,12 @@ describe('#1274: reports collateralized in an allowlisted non-WETH token', () =>
 		const saved = parseOperatorSettings(await Bun.file(new URL('../../config/operator.example.json', import.meta.url)).json())
 		const execution = { ...config, collateralTokens, connectivity: saved.connectivity, quorumRpcUrls: ['https://second.example'], rpcQuorum: 1 as const, executor: reporter, openOracle: oracle }
 		const reader = usdcClient()
-		const snapshot = await executionReadQuorum([reader.client, usdcClient().client], execution, usdcReport, usdcPool, 'uniswap-v3', 3000, 100n, account)
+		const snapshot = await executionReadQuorum([reader.client, usdcClient().client], execution, usdcReport, usdcPool, 'uniswap-v3', 3000, 100n, account, 'full')
 		expect(snapshot).toMatchObject({ sellHedgeQuote: sellOut, buyHedgeQuote: buyIn, token1: usdcBalance, valuation })
 		expect(reader.balanceReads).toContain(usdc.toLowerCase())
 		expect(reader.balanceReads).not.toContain(network.weth.toLowerCase())
-		await expect(executionReadQuorum([usdcClient().client], { ...execution, collateralTokens: [] }, usdcReport, usdcPool, 'uniswap-v3', 3000, 100n, account)).rejects.toThrow('neither WETH nor an allowlisted collateral token')
-		await expect(executionReadQuorum([usdcClient().client], execution, usdcReport, pool, 'uniswap-v3', 3000, 100n, account)).rejects.toThrow('does not trade the report collateral')
+		await expect(executionReadQuorum([usdcClient().client], { ...execution, collateralTokens: [] }, usdcReport, usdcPool, 'uniswap-v3', 3000, 100n, account, 'full')).rejects.toThrow('neither WETH nor an allowlisted collateral token')
+		await expect(executionReadQuorum([usdcClient().client], execution, usdcReport, pool, 'uniswap-v3', 3000, 100n, account, 'full')).rejects.toThrow('does not trade the report collateral')
 	})
 
 	test('V4 native-ETH pools cannot hedge non-WETH collateral', async () => {
@@ -720,7 +720,7 @@ test('#1910: a one-base-unit buy remains funded when the unused sell rounds to z
 	expect(result?.candidate?.capitalAtRiskAttoWeth).toBeGreaterThan(calculateNextAmount1(report.game))
 	const saved = parseOperatorSettings(await Bun.file(new URL('../../config/operator.example.json', import.meta.url)).json())
 	const execution = { ...config, connectivity: saved.connectivity, quorumRpcUrls: [], rpcQuorum: 1 as const, executor: reporter, openOracle: oracle }
-	const snapshot = await executionReadQuorum([independentClient('uniswap-v3', { dust: true }).client], execution, { ...report, game: { ...report.game, currentAmount2: 1n } }, pool, 'uniswap-v3', 3000, 100n, reporter)
+	const snapshot = await executionReadQuorum([independentClient('uniswap-v3', { dust: true }).client], execution, { ...report, game: { ...report.game, currentAmount2: 1n } }, pool, 'uniswap-v3', 3000, 100n, reporter, 'full')
 	expect(snapshot.buyHedgeQuote).toBe(1n)
 	expect(snapshot.sellHedgeQuote).toBeUndefined()
 })
@@ -742,24 +742,23 @@ for (const venue of ['uniswap-v2', 'uniswap-v4'] as const) {
 	})
 }
 
-test('live disputes require explicit consent above the self-settlement limit', async () => {
+test('#2035: a sponsor operation batch does not switch off live disputes', async () => {
 	const reader = independentClient('uniswap-v3')
-	const game = { ...report.game, callbackGasLimit: 4_000_001n }
-	expect(await inspectFunded(reader.client, game, [pool])).toMatchObject({ candidate: undefined, opportunity: { decision: 'skipped', reason: expect.stringContaining('allowIndependentSettlement') } })
-	expect((await inspectFunded(reader.client, { ...game, callbackGasLimit: 4_000_000n }, [pool]))?.candidate).toBeDefined()
+	// A shared feed allows 4 million gas plus the batch, up to 10 million in total.
+	for (const callbackGasLimit of [4_000_000n, 4_000_001n, 4_600_000n, 10_000_000n]) expect((await inspectFunded(reader.client, { ...report.game, callbackGasLimit }, [pool]))?.candidate).toBeDefined()
 })
 
-test.each([4_000_000n, 10_000_000n])('#1915: only self-settled callbacks affect gross gas and reward credit at %s gas', async callbackGasLimit => {
+test.each([4_000_000n, 4_600_000n, 10_000_000n])('#1915 #2035: the whole self-settled callback counts toward gross gas and the profit reserve at %s gas', async callbackGasLimit => {
 	const reader = independentClient('uniswap-v3')
 	const gasPrice = 6n * 10n ** 9n
 	const game = { ...report.game, callbackGasLimit, settlerRewardAttoEth: 0n }
 	const unpaid = (await inspectFunded(reader.client, game, [pool], gasPrice, true))?.candidate
 	const paid = (await inspectFunded(reader.client, { ...game, settlerRewardAttoEth: 10n ** 18n }, [pool], gasPrice, true))?.candidate
 	if (!paid || !unpaid) throw new Error('Expected profitable hedges')
-	const external = callbackGasLimit > 4_000_000n
-	expect(paid.projectedGasCostAttoWeth).toBe(1_200_000n * gasPrice + (external ? riskLimits.lifecycleGasReserveAttoWeth : 4_900_000n * gasPrice))
+	const lifecycleGas = 900_000n + callbackGasLimit
+	expect(paid.projectedGasCostAttoWeth).toBe((1_200_000n + lifecycleGas) * gasPrice)
 	expect(paid.projectedGasCostAttoWeth).toBe(unpaid.projectedGasCostAttoWeth)
-	expect(paid.quote.netProfitAttoWeth - unpaid.quote.netProfitAttoWeth).toBe(external ? 0n : 4_900_000n * gasPrice - riskLimits.lifecycleGasReserveAttoWeth)
+	expect(paid.quote.netProfitAttoWeth - unpaid.quote.netProfitAttoWeth).toBe(lifecycleGas * gasPrice - riskLimits.lifecycleGasReserveAttoWeth)
 })
 
 test('V2 permits a bounded sale when only the fee-inclusive reverse buy exceeds impact', async () => {
@@ -794,6 +793,7 @@ test('execution quorum tolerates a lagging or offline venue reader but rejects a
 			3000,
 			100n,
 			reporter,
+			'full',
 		)
 	for (const error of [new RpcError('header not found', { code: -32000 }), new TypeError('fetch failed')]) expect((await snapshot(error)).replacementAmount2).toBe(marginalReplacement(replacement))
 	await expect(snapshot(new RpcError('execution reverted', { code: -32000 }))).rejects.toThrow('Selected venue quote failed')
@@ -818,7 +818,7 @@ test('#1914: oversized sale funds only the replacement stake, discounts surplus 
 	expect((await inspect(game.currentAmount2, { ...pool, twapTick: 500n, spotTick: 500n }))?.candidate).toBeUndefined()
 	const saved = parseOperatorSettings(await Bun.file(new URL('../../config/operator.example.json', import.meta.url)).json())
 	const execution = { ...config, v2Router: pair, connectivity: saved.connectivity, quorumRpcUrls: [], rpcQuorum: 1 as const, executor: reporter, openOracle: oracle }
-	const refresh = (referenceTick: bigint) => executionReadQuorum([independentClient('uniswap-v2', { depth, referenceTick }).client], execution, { ...report, game }, { ...selected, reference: pool }, selected.venue, 3000, 100n, reporter)
+	const refresh = (referenceTick: bigint) => executionReadQuorum([independentClient('uniswap-v2', { depth, referenceTick }).client], execution, { ...report, game }, { ...selected, reference: pool }, selected.venue, 3000, 100n, reporter, 'full')
 	expect((await refresh(0n)).sellHedgeQuote).toBe(proceeds)
 	await expect(refresh(500n)).rejects.toThrow('final V3 TWAP')
 })

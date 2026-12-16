@@ -72,6 +72,7 @@ export async function inspectActiveReports(runtime: OperatorRuntime, context: Op
 							}),
 						collateralMetadata,
 						hasTrackedReportPosition(runtime.positions, runtime.wallet?.account.address, report.latest.helper.reportId),
+						runtime.positions,
 					)
 					return { evaluated, report }
 				} catch (error) {
