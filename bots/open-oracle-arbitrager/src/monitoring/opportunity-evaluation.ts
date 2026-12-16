@@ -125,7 +125,7 @@ export async function executionReadQuorum(
 	blockNumber: bigint,
 	account: Address,
 	/** The size the scan selected: a partial sale chosen to fit the risk limits must not grow back to the full sale. */
-	size: SaleSize = 'full',
+	size: SaleSize,
 ) {
 	const endpoints = [config.connectivity.readRpcUrl, ...config.quorumRpcUrls]
 	const executor = config.executor

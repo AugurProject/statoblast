@@ -182,7 +182,7 @@ async function inspect(report: OpenOracleStatePreimage, market: { tiers: readonl
 	return { candidate, inspection, risk: candidate === undefined ? undefined : candidateRiskMismatch(candidate, overrides.positions ?? [], limits) }
 }
 
-const refresh = (report: OpenOracleStatePreimage, tiers: readonly Tier[], pool: Pool, size?: 'full' | 'replacement-stake', v2DepthWeth?: bigint) => executionReadQuorum([marketClient(tiers, v2DepthWeth)], config, report, pool, pool.venue, pool.fee, 1_000n, account.address, size)
+const refresh = (report: OpenOracleStatePreimage, tiers: readonly Tier[], pool: Pool, size: 'full' | 'replacement-stake' = 'full', v2DepthWeth?: bigint) => executionReadQuorum([marketClient(tiers, v2DepthWeth)], config, report, pool, pool.venue, pool.fee, 1_000n, account.address, size)
 
 const deepV3: Tier = { fee: 3000, depthWeth: 3_000n * unit }
 const replacementWeth = (reportWeth * 115n) / 100n
