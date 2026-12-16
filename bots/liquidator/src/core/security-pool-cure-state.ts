@@ -26,15 +26,26 @@ function demandAfterHoldingFees({ snapshot, holdingFees }: SecurityPoolObservati
 	return demand > fees ? demand - fees : 0n
 }
 
+/** Whether a partial restores the source's conservative backing after its share of the takeover reward leaves. */
+function restoresSource(source: ReturnType<typeof securityPoolTakeoverSource>, fill: bigint) {
+	if (source.maximumTakeoverCommitment === 0n) return false
+	const backing = ((source.rep - (source.maximumTakeoverReward * fill) / source.maximumTakeoverCommitment) * 10_000n) / source.securityMultiplierBps
+	return source.commitment - fill <= (backing * 10n ** 18n) / source.conservativePrice
+}
+
 /**
- * Adjusts a requested fill to one that stays legal while holding fees accrue for `seconds`. Lower demand frees spare
- * commitment, so the cure removes more of the source and a partial sized from stored demand can strand it. Keeping
- * today's takeover reward is conservative: a growing reward only moves the remainder further below the liquidation price.
- * Larger partials that restore the source's conservative backing are legal too and must not shrink to that boundary.
+ * Adjusts a requested fill to one that stays legal for `seconds` while holding fees accrue and the takeover reward vests.
+ * A partial may leave the source liquidatable. Lower demand frees spare commitment, so the cure removes more of the
+ * source and can strand such a partial, while a growing reward only moves the remainder further below the liquidation price.
+ * A larger partial may instead restore the source's conservative backing. A growing reward takes REP from that source and
+ * can strand it, while lower demand only helps.
  */
 export function securityPoolLegalFill(observation: SecurityPoolObservation, position: SecurityPoolPosition, seconds: bigint) {
+	const { snapshot } = observation
+	const elapsed = position.liquidationElapsed ?? (snapshot.timestamp > position.liquidationStarted ? snapshot.timestamp - position.liquidationStarted : 0n)
 	const stored = securityPoolCureOutcome(observation, position)
-	const projected = securityPoolTakeoverSource({ ...observation.snapshot, demandAttoEth: demandAfterHoldingFees(observation, seconds) }, position)
+	const projected = securityPoolTakeoverSource({ ...snapshot, demandAttoEth: demandAfterHoldingFees(observation, seconds) }, position)
+	const vested = securityPoolTakeoverSource(snapshot, { ...position, liquidationElapsed: elapsed + seconds })
 	const boundary = projected.maximumPartialCommitment < stored.maximumPartialCommitment ? projected.maximumPartialCommitment : stored.maximumPartialCommitment
 	return (requested: bigint) => {
 		const allowed = securityPoolTakeoverTransfer(stored, requested)
@@ -44,6 +55,7 @@ export function securityPoolLegalFill(observation: SecurityPoolObservation, posi
 		const largest = projected.commitment - projected.minimumCommitment
 		const restoring = allowed < largest ? allowed : largest
 		if (restoring <= stored.maximumPartialCommitment || restoring >= projected.maximumTakeoverCommitment) return boundary
-		return [stored, projected].every(source => securityPoolTakeoverTransfer(source, restoring) === restoring) ? restoring : boundary
+		const legal = [stored, projected].every(source => securityPoolTakeoverTransfer(source, restoring) === restoring)
+		return legal && restoresSource(vested, restoring) ? restoring : boundary
 	}
 }

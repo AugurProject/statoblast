@@ -600,3 +600,27 @@ test('#2045 a partial that restores conservative backing leaves the minimum comm
 		expect(securityPoolTakeoverTransfer(source, plan.commitment)).toBe(plan.commitment)
 	}
 })
+
+test('#2045 a partial that restores conservative backing stays legal while the takeover reward vests', () => {
+	const settings = securityPoolSettings()
+	let restoring = 0
+	for (const annualFeeBps of [0n, 100n, 1_000n]) {
+		for (const principal of [(33n * unit) / 10n, 4n * unit, 5n * unit]) {
+			for (let elapsed = 2_100n; elapsed <= 3_600n; elapsed += 25n) {
+				const { observation, target } = healingPartialObservation(annualFeeBps)
+				observation.snapshot.ownerPrincipalAttoRep = principal
+				target.liquidationElapsed = elapsed
+				const { plan } = securityPoolTakeoverPlan(observation, target, settings, 0n, true)
+				const planned = securityPoolCureOutcome(observation, target)
+				if (plan === undefined || plan.commitment === planned.maximumTakeoverCommitment) continue
+				if (plan.commitment > planned.maximumPartialCommitment) restoring++
+				for (let seconds = 0n; seconds <= 300n; seconds += 12n) {
+					const fees = (observation.snapshot.demandAttoEth * annualFeeBps * seconds) / 10_000n / 31_536_000n
+					const source = securityPoolTakeoverSource({ ...observation.snapshot, demandAttoEth: observation.snapshot.demandAttoEth - fees }, { ...target, liquidationElapsed: elapsed + seconds })
+					expect(securityPoolTakeoverTransfer(source, plan.commitment)).toBe(plan.commitment)
+				}
+			}
+		}
+	}
+	expect(restoring).toBeGreaterThan(0)
+})
