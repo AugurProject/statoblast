@@ -1,9 +1,9 @@
 import { serializeStoredValue } from '@zoltar/ui-core-shared/lib/localEntityStore.js'
 import type { ReadClient, ReportingOutcomeKey } from '@zoltar/ui-core-shared/types/contracts.js'
-import { lostNoActionNeeded } from '../../../copy/reportingClaims.js'
+import * as claimsCopy from '../../../copy/reportingClaims.js'
 import * as pageCopy from '../../../copy/reportingDeposits.js'
 import { createUserFacingError, getErrorMessage } from '@zoltar/ui-core-shared/lib/errors.js'
-import { formatCurrencyBalance } from '@zoltar/ui-core-shared/lib/formatters.js'
+import { formatAmountDisplay, formatValueWithUnit } from '@zoltar/ui-core-shared/lib/formatters.js'
 import { getVisualRatio } from '@zoltar/ui-core-shared/lib/visualMetrics.js'
 import { usePageVisible } from '@zoltar/ui-core-shared/hooks/useDataRefresh.js'
 import { zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
@@ -16,7 +16,7 @@ import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
 import { AddressValue } from '@zoltar/ui-core-shared/components/AddressValue.js'
 import { CurrencyValue } from '@zoltar/ui-core-shared/components/CurrencyValue.js'
 import { ErrorNotice } from '@zoltar/ui-core-shared/components/ErrorNotice.js'
-import { TransactionActionButton } from '@zoltar/ui-core-shared/components/TransactionActionButton.js'
+import { TransactionActionButton, TransactionActionGroup } from '@zoltar/ui-core-shared/components/TransactionActionButton.js'
 import { buildWriteActionConfig, runWriteAction } from '@zoltar/ui-core-shared/transactions/writeAction.js'
 import { getWalletActiveAppChainGuardState } from '@zoltar/ui-core-shared/transactions/actionGuards.js'
 import { isActiveAppChain } from '@zoltar/ui-core-shared/wallet/network.js'
@@ -57,7 +57,11 @@ async function loadClaims(active: ActiveReportingDetails, wallet: Address, signa
 		)
 		return read
 	}
-	const reads: Pick<ReadClient, 'readContract' | 'getBlock' | 'getBlockNumber'> = { readContract, getBlock: args => client.getBlock(args), getBlockNumber: () => client.getBlockNumber() }
+	const reads: Pick<ReadClient, 'readContract' | 'getBlock' | 'getBlockNumber'> = {
+		readContract,
+		getBlock: args => client.getBlock(args),
+		getBlockNumber: () => client.getBlockNumber(),
+	}
 	const claims = []
 	for (const side of active.sides) {
 		const deposits = await loadForkCarriedEscalationDeposits(reads, active.escalationGameAddress, side.key, wallet, preparation)
@@ -89,13 +93,22 @@ function createClaimCheckpoint() {
 	}
 }
 
-/** These notices come with a new offer, so there is nothing to load again. */
-const resizedBatchNotices: readonly string[] = [pageCopy.inheritedClaimBatchOfOne, pageCopy.inheritedClaimBatchShrunk, pageCopy.inheritedClaimBatchUnchecked]
+const claimKey = ({ escalationGame, depositId }: CarriedDepositClaim) => `${escalationGame}:${depositId}`
+
+/** Ticking several deposits in a row needs only one estimate. */
+const SIZING_DELAY_MILLISECONDS = 250
+
+/** Why the whole selection cannot be sent, or undefined when it fits. */
+function getSelectionLimitReason(batch: InheritedClaimBatch, selected: number) {
+	if (batch.count >= selected) return undefined
+	return batch.gas === undefined && batch.count > 1 ? pageCopy.formatUncheckedSelection(batch.count) : pageCopy.formatOversizedSelection(batch.count, selected)
+}
 
 /** Inherited reporter claims are question claims, independent of underwriting ownership. */
 export function InheritedReporterClaims({ actionDataReadAt, parameters, accountState, details, onRefresh }: Props) {
 	const error = useSignal<string | undefined>(undefined)
-	const pending = useSignal<string | undefined>(undefined)
+	const loadError = useSignal<string | undefined>(undefined)
+	const pending = useSignal(false)
 	const selection = `${details?.questionLedgerAddress ?? ''}:${accountState.address ?? ''}:${accountState.chainId ?? ''}:${details?.universeId ?? ''}`
 	const current = useRef(selection)
 	current.current = selection
@@ -110,10 +123,24 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 	const [loading, setLoading] = useState(false)
 	const [retry, setRetry] = useState(0)
 	const [progress, setProgress] = useState<ReadonlyMap<ReportingOutcomeKey, { done: bigint; total: bigint }>>(new Map())
-	const checkpoint = useRef<{ selection: string; read: ReturnType<typeof createClaimCheckpoint> }>()
+	const checkpoint = useRef<{
+		selection: string
+		read: ReturnType<typeof createClaimCheckpoint>
+	}>()
 	const singleFlight = useRef({ pending: false })
-	const [loaded, setLoaded] = useState<{ selection: string; claims: Awaited<ReturnType<typeof loadClaims>> }>()
-	const [sized, setSized] = useState<{ key: string; batch?: InheritedClaimBatch; failure?: string }>()
+	const [loaded, setLoaded] = useState<{
+		selection: string
+		claims: Awaited<ReturnType<typeof loadClaims>>
+	}>()
+	const [picked, setPicked] = useState<{
+		selection: string
+		keys: ReadonlySet<string>
+	}>()
+	const [sized, setSized] = useState<{
+		key: string
+		batch?: InheritedClaimBatch
+		failure?: string
+	}>()
 	const visible = usePageVisible()
 	const oldActionData = useOldActionDataNotice(active?.settlementState === 'resolved' ? actionDataReadAt : undefined)
 	const wallet = accountState.address
@@ -132,6 +159,7 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 			abort.signal.addEventListener('abort', () => job.abort(), { once: true })
 			setLoading(true)
 			error.value = undefined
+			loadError.value = undefined
 			void loadClaims(
 				active,
 				wallet,
@@ -156,7 +184,7 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 					const delay = [500, 2000, 5000][attempt]
 					if (delay !== undefined) pendingRetry = setTimeout(() => prepare(attempt + 1), delay)
 					else {
-						error.value = failure instanceof Error ? failure.message : pageCopy.inheritedClaimFailure
+						loadError.value = failure instanceof Error ? failure.message : pageCopy.inheritedClaimFailure
 						setLoading(false)
 					}
 				},
@@ -171,49 +199,72 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 	const claims = loaded?.selection === selection ? loaded.claims : (active?.sides.flatMap(side => side.importedUserDeposits.map(deposit => ({ side, deposit }))) ?? [])
 	const winningOutcome = active?.settlementState === 'resolved' ? active.questionOutcome : undefined
 	const winners = claims.flatMap(({ side, deposit }) => (side.key === winningOutcome && deposit.claimIdentity !== undefined ? [{ side, deposit, claimIdentity: deposit.claimIdentity }] : []))
-	const batchKey = winners.length > 1 && wallet !== undefined ? `${selection}:${winners.map(({ claimIdentity }) => `${claimIdentity.escalationGame}:${claimIdentity.depositId}`).join()}` : undefined
+	const selectedKeys = picked?.selection === selection ? picked.keys : undefined
+	const selected = winners.filter(({ claimIdentity }) => selectedKeys?.has(claimKey(claimIdentity)) === true)
+	const selectedClaims = selected.map(({ claimIdentity }) => claimIdentity)
+	const select = (keys: Iterable<string>) => {
+		error.value = undefined
+		setPicked({ selection, keys: new Set(keys) })
+	}
+	// One deposit needs no estimate, so it stays claimable when the RPC cannot answer.
+	const batchKey = selected.length > 1 && wallet !== undefined ? `${selection}:${selectedClaims.map(claimKey).join()}` : undefined
 	useEffect(() => {
-		const outcome = winners[0]?.claimIdentity.outcome
+		const outcome = selectedClaims[0]?.outcome
 		if (batchKey === undefined || loading || active === undefined || wallet === undefined || outcome === undefined) return
 		const abort = new AbortController()
 		setSized(undefined)
-		const client = withStatoblastRequestTimeout(createConnectedReadClient(), pageCopy.inheritedClaimTimeout, abort.signal)
-		void sizeInheritedClaimBatch(
-			client,
-			active.questionLedgerAddress,
-			wallet,
-			outcome,
-			winners.map(({ claimIdentity }) => claimIdentity),
-		).then(
-			batch => {
-				if (!abort.signal.aborted) setSized({ key: batchKey, batch })
-			},
-			failure => {
-				if (!abort.signal.aborted) setSized({ key: batchKey, failure: getErrorMessage(failure, pageCopy.inheritedClaimFailure) })
-			},
-		)
-		return () => abort.abort()
+		const delay = setTimeout(() => {
+			const client = withStatoblastRequestTimeout(createConnectedReadClient(), pageCopy.inheritedClaimTimeout, abort.signal)
+			void sizeInheritedClaimBatch(client, active.questionLedgerAddress, wallet, outcome, selectedClaims).then(
+				batch => {
+					if (!abort.signal.aborted) setSized({ key: batchKey, batch })
+				},
+				failure => {
+					if (!abort.signal.aborted)
+						setSized({
+							key: batchKey,
+							failure: getErrorMessage(failure, pageCopy.inheritedClaimFailure),
+						})
+				},
+			)
+		}, SIZING_DELAY_MILLISECONDS)
+		return () => {
+			clearTimeout(delay)
+			abort.abort()
+		}
 	}, [batchKey, loaded, loading])
 	if (claims.length === 0 && !canLoad) return undefined
-	const walletReason = getWalletActiveAppChainGuardState({ accountAddress: accountState.address, isOnActiveAppChain: isActiveAppChain(accountState.chainId) })?.reason
+	const walletReason = getWalletActiveAppChainGuardState({
+		accountAddress: accountState.address,
+		isOnActiveAppChain: isActiveAppChain(accountState.chainId),
+	})?.reason
 	const run = async (identities: readonly CarriedDepositClaim[]) => {
 		const identity = identities[0]
-		if (pending.value !== undefined || active === undefined || identity === undefined) return
+		if (pending.value || active === undefined || identity === undefined) return
 		const pool = active.questionLedgerAddress
-		const key = identities.length === 1 ? `${identity.outcome}:${identity.depositId}` : 'batch'
-		pending.value = key
+		pending.value = true
 		error.value = undefined
 		const assertSelection = () => {
 			if (current.current !== selection) throw new Error(copy.inheritedClaimContextChanged)
 		}
 		try {
 			await runWriteAction(
-				buildWriteActionConfig({ ...parameters, onTransactionCanceled: parameters.onTransactionCanceled, onTransactionFailed: parameters.onTransactionFailed, onTransactionPrepared: parameters.onTransactionPrepared }, error, commonCopy.formatConnectWalletBefore(copy.claimWalletAction), {
-					action: 'settleForkedEscalation',
-					source: copy.recoverySource,
-					submittedTitle: copy.settleInheritedClaim,
-					universeId: active.universeId,
-				}),
+				buildWriteActionConfig(
+					{
+						...parameters,
+						onTransactionCanceled: parameters.onTransactionCanceled,
+						onTransactionFailed: parameters.onTransactionFailed,
+						onTransactionPrepared: parameters.onTransactionPrepared,
+					},
+					error,
+					commonCopy.formatConnectWalletBefore(copy.claimWalletAction),
+					{
+						action: 'settleForkedEscalation',
+						source: copy.recoverySource,
+						submittedTitle: copy.settleInheritedClaim,
+						universeId: active.universeId,
+					},
+				),
 				async (account, context) => {
 					assertSelection()
 					const read = withStatoblastRequestTimeout(createConnectedReadClient(), pageCopy.inheritedClaimTimeout, context.reviewSignal)
@@ -228,46 +279,66 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 						if (deposit?.claimIdentity === undefined || item.outcome !== identity.outcome || deposit.claimIdentity.escalationGame !== item.escalationGame || deposit.depositor.toLowerCase() !== account.toLowerCase()) throw new Error(copy.inheritedClaimDepositChanged)
 						return deposit.claimIdentity
 					})
-					const client = createWalletWriteClient(account, { reviewSignal: context.reviewSignal, onTransactionPrepared: parameters.onTransactionPrepared, onTransactionSubmitted: parameters.onTransactionSubmitted })
+					const client = createWalletWriteClient(account, {
+						reviewSignal: context.reviewSignal,
+						onTransactionPrepared: parameters.onTransactionPrepared,
+						onTransactionSubmitted: parameters.onTransactionSubmitted,
+					})
 					await verifyForkCarriedEscalationClaims(read, pool, account, claims)
 					context.assertActive()
 					assertSelection()
 					const batch = claims.length === 1 ? undefined : await sizeInheritedClaimBatch(read, pool, account, identity.outcome, claims)
 					context.assertActive()
 					assertSelection()
-					if (batch !== undefined && batch.count < claims.length) {
+					const limitReason = batch === undefined ? undefined : getSelectionLimitReason(batch, claims.length)
+					if (batch !== undefined && limitReason !== undefined) {
 						// The claims may have been reloaded and sized again meanwhile.
 						if (batchKey !== undefined) setSized(previous => (previous?.key === batchKey ? { key: batchKey, batch } : previous))
-						if (batch.count === 1) throw createUserFacingError(pageCopy.inheritedClaimBatchOfOne)
-						throw createUserFacingError(batch.gas === undefined ? pageCopy.inheritedClaimBatchUnchecked : pageCopy.inheritedClaimBatchShrunk)
+						throw createUserFacingError(limitReason)
 					}
 					return await withdrawForkedEscalationDeposits(client, pool, identity.outcome, claims, batch?.gas)
 				},
 				copy.inheritedClaimSubmissionFailed,
 				async result => {
-					parameters.onTransactionPresented({ hash: result.hash, title: copy.claimSettled, tone: 'success', showStatusDialog: false, universeId: active.universeId })
+					parameters.onTransactionPresented({
+						hash: result.hash,
+						title: copy.claimSettled,
+						tone: 'success',
+						showStatusDialog: false,
+						universeId: active.universeId,
+					})
 					if (current.current === selection) {
+						setPicked(undefined)
 						setRetry(value => value + 1)
 						await onRefresh()
 					}
 				},
 			)
 		} finally {
-			pending.value = undefined
+			pending.value = false
 		}
 	}
-	const pendingReason = pending.value === undefined ? undefined : copy.claimPending
 	const sizing = batchKey !== undefined && sized?.key === batchKey ? sized : undefined
-	const offersBatch = (sizing?.batch?.count ?? 0) > 1
-	const unsizedReason = sizing?.failure === undefined ? pageCopy.sizingInheritedClaims : pageCopy.inheritedClaimBatchRefused
-	const sizingReason = sizing?.batch === undefined ? unsizedReason : pageCopy.inheritedClaimBatchOfOne
-	const batchReason = walletReason ?? (loading ? pageCopy.checkingInheritedClaims : (pendingReason ?? (offersBatch ? undefined : sizingReason)))
-	const batch = winners.slice(0, sizing?.batch?.count ?? 0)
-	const batchClaims = batch.map(({ claimIdentity }) => claimIdentity)
-	const failure = error.value ?? sizing?.failure
-	const claimFailure = failure === batchReason ? undefined : failure
-	const canRetry = claimFailure !== undefined && !resizedBatchNotices.includes(claimFailure)
-	const batchPayout = batch.reduce((sum, { side, deposit }) => sum + (getImportedEscalationDepositClaimAmount(active, side.key, deposit) ?? 0n), 0n)
+	const limitReason = sizing?.batch === undefined ? undefined : getSelectionLimitReason(sizing.batch, selected.length)
+	const selectionReason = (() => {
+		if (selected.length === 0) return claimsCopy.selectDepositToClaim
+		if (batchKey === undefined) return undefined
+		if (sizing === undefined) return pageCopy.sizingInheritedClaims
+		return sizing.failure === undefined ? limitReason : pageCopy.inheritedClaimBatchRefused
+	})()
+	const stateReason = (() => {
+		if (winningOutcome === undefined) return copy.claimResolutionRequired
+		if (loading) return pageCopy.checkingInheritedClaims
+		if (pending.value) return copy.claimPending
+		return winners.length === 0 ? copy.claimAuthenticationRequired : undefined
+	})()
+	const claimReason = walletReason ?? stateReason ?? selectionReason
+	const selectionLocked = walletReason !== undefined || stateReason !== undefined
+	const hasOpenClaims = claims.some(({ side }) => winningOutcome === undefined || side.key === winningOutcome)
+	const fittingCount = limitReason === undefined || selectionLocked ? undefined : sizing?.batch?.count
+	const failure = error.value ?? loadError.value ?? sizing?.failure
+	const claimFailure = failure === claimReason ? undefined : failure
+	const selectedPayout = formatValueWithUnit(formatAmountDisplay(selected.reduce((sum, { side, deposit }) => sum + (getImportedEscalationDepositClaimAmount(active, side.key, deposit) ?? 0n), 0n)), commonCopy.rep)
 	const claimDataNotice = winners.length > 0 ? oldActionData : undefined
 	const inspected = [...progress.values()].reduce((sum, item) => sum + item.done, 0n)
 	const total = [...progress.values()].reduce((sum, item) => sum + item.total, 0n)
@@ -288,50 +359,85 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 				</div>
 			)}
 			{open && !loading && loaded?.selection === selection && claims.length === 0 && <p>{pageCopy.emptyInheritedClaimsDetail}</p>}
-			{open && !loading && canRetry && (
+			{open && !loading && claimFailure !== undefined && (
 				<button type='button' onClick={() => setRetry(value => value + 1)}>
 					{pageCopy.tryAgain}
 				</button>
 			)}
 			<ErrorNotice message={claimFailure} />
-			{winners.length > 1 && (
-				<TransactionActionButton
-					idleLabel={offersBatch ? pageCopy.formatClaimRepDeposits(formatCurrencyBalance(batchPayout), batchClaims.length, winners.length) : pageCopy.claimRepDeposits}
-					pendingLabel={pageCopy.claimingDeposits}
-					pending={pending.value === 'batch'}
-					availability={{ disabled: batchReason !== undefined, reason: batchReason }}
-					onClick={() => void run(batchClaims)}
-				/>
+			{claims.length > 0 && (
+				<table className='statoblast-claim-table statoblast-claim-table--inherited' aria-label={copy.inheritedClaims}>
+					<thead>
+						<tr>
+							<th scope='col'>
+								<span className='visually-hidden'>{claimsCopy.selectDeposits}</span>
+							</th>
+							<th scope='col'>{claimsCopy.deposit}</th>
+							<th scope='col'>{claimsCopy.youReceive}</th>
+						</tr>
+					</thead>
+					<tbody>
+						{claims.map(({ side, deposit }) => {
+							const lost = winningOutcome !== undefined && winningOutcome !== side.key
+							const key = deposit.claimIdentity === undefined ? undefined : claimKey(deposit.claimIdentity)
+							const checked = !lost && key !== undefined && selectedKeys?.has(key) === true
+							return (
+								<tr key={`${side.key}:${deposit.depositId}`} data-selected={checked || undefined}>
+									<td>
+										{lost ? undefined : (
+											<input
+												type='checkbox'
+												aria-label={pageCopy.formatInheritedDepositCheckbox(claimsCopy.depositCheckboxLabel(deposit.depositIndex, side.label), deposit.originGame)}
+												checked={checked}
+												disabled={selectionLocked || key === undefined}
+												onChange={event => {
+													if (key === undefined) return
+													const others = selectedClaims.map(claimKey).filter(candidate => candidate !== key)
+													select(event.currentTarget.checked ? [...others, key] : others)
+												}}
+											/>
+										)}
+									</td>
+									<th scope='row'>
+										{claimsCopy.depositLabel(deposit.depositIndex, side.label)}
+										<small>
+											{pageCopy.game} <AddressValue address={deposit.originGame} abbreviated />
+										</small>
+									</th>
+									<td className={lost ? undefined : 'statoblast-claim-winning-value'}>
+										<CurrencyValue value={lost ? 0n : getImportedEscalationDepositClaimAmount(active, side.key, deposit)} suffix={copy.repUnit} />
+										{lost && <small>{claimsCopy.lostNoActionNeeded}</small>}
+										{!lost && key === undefined && winners.length > 0 && <small>{copy.claimAuthenticationRequired}</small>}
+									</td>
+								</tr>
+							)
+						})}
+					</tbody>
+				</table>
 			)}
-
-			{claims.map(({ side, deposit }) => {
-				const identity = deposit.claimIdentity
-				const baseReason = walletReason ?? (pending.value === undefined ? undefined : copy.claimPending) ?? (identity === undefined ? copy.claimAuthenticationRequired : undefined)
-				const lost = active?.settlementState === 'resolved' && active.questionOutcome !== side.key
-				const settleReason = baseReason ?? (active?.settlementState === 'resolved' ? undefined : copy.claimResolutionRequired)
-				return (
-					<div key={`${side.key}:${deposit.depositId}`} className='workflow-subsection'>
-						<p>
-							{copy.inheritedClaimIdentity(side.label, deposit.depositIndex.toString())} <AddressValue address={deposit.originGame} abbreviated /> · <CurrencyValue value={getImportedEscalationDepositClaimAmount(active, side.key, deposit)} suffix={copy.repUnit} />
-						</p>
-						{lost ? (
-							<p className='detail'>{lostNoActionNeeded}</p>
-						) : (
-							<div className='actions'>
-								<TransactionActionButton
-									idleLabel={copy.settleClaim}
-									pendingLabel={copy.settlingClaim}
-									pending={pending.value === `${side.key}:${deposit.depositId}`}
-									availability={{ disabled: settleReason !== undefined, reason: settleReason }}
-									onClick={() => {
-										if (identity !== undefined) void run([identity])
-									}}
-								/>
-							</div>
+			{hasOpenClaims && (
+				<div className='statoblast-inherited-claim-actions'>
+					<TransactionActionGroup message={claimReason}>
+						{winners.length > 1 && (
+							<button type='button' className='secondary' disabled={selectionLocked} onClick={() => select(selected.length === winners.length ? [] : winners.map(({ claimIdentity }) => claimKey(claimIdentity)))}>
+								{selected.length === winners.length ? pageCopy.clearSelection : pageCopy.formatSelectAll(winners.length)}
+							</button>
 						)}
-					</div>
-				)
-			})}
+						{fittingCount !== undefined && (
+							<button type='button' className='secondary' onClick={() => select(selectedClaims.slice(0, fittingCount).map(claimKey))}>
+								{pageCopy.formatKeepFitting(fittingCount)}
+							</button>
+						)}
+						<TransactionActionButton
+							idleLabel={selected.length === 0 ? pageCopy.claimRepDeposits : pageCopy.formatClaimRepDeposits(selectedPayout, selected.length)}
+							pendingLabel={pageCopy.claimingDeposits}
+							pending={pending.value}
+							availability={{ disabled: claimReason !== undefined, reason: claimReason }}
+							onClick={() => void run(selectedClaims)}
+						/>
+					</TransactionActionGroup>
+				</div>
+			)}
 		</SectionBlock>
 	)
 }

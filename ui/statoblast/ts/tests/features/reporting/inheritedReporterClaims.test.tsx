@@ -132,144 +132,204 @@ async function renderClaims(chain: ReturnType<typeof installChain>) {
 	await act(() => within(view.container).getByRole('button', { name: 'Prepare inherited claims' }).click())
 	return {
 		container: view.container,
-		batch: (name: string) => within(view.container).getByRole('button', { name }),
+		toggle: async (index: number) => await act(() => view.container.querySelectorAll('input')[index]?.click()),
+		checked: () => [...view.container.querySelectorAll('input')].flatMap((input, index) => (input.checked ? [index] : [])),
+		press: async (name: string) => await act(() => within(view.container).getByRole('button', { name }).click()),
 		labels: () => [...view.container.querySelectorAll('button')].map(button => button.textContent),
+		ready: async () => await waitFor(() => expect(view.container.querySelector('input')?.disabled).toBe(false)),
 		update: async (current: ActiveReportingDetails) => await act(() => render(element(current), view.container)),
 	}
 }
 
-test('the batch button, its payout and the transaction use the batch that fits, and the rest stays claimable', async () => {
-	const chain = installChain()
+const first = (count: number) => Array.from({ length: count }, (_, index) => index)
+const indexes = (count: number) => first(count).map(BigInt)
+const oversized = (fitting: number, selected: number) => `Only ${fitting} of the ${selected} selected deposits fit in one transaction.`
+const claim = (count: number) => (count === 1 ? 'Claim 1.00 REP' : `Claim ${count}.00 REP (${count} deposits)`)
+const sizing = 'Checking that the selected deposits fit in one transaction.'
+
+async function renderReady(chain: ReturnType<typeof installChain>) {
 	const view = await renderClaims(chain)
-	await waitFor(() => expect(view.labels()).toContain('Claim 16 REP (16 of 54 deposits)'))
-	expect(view.labels().filter(label => label === 'Claim REP')).toHaveLength(54)
-	expect(chain.estimates.length).toBeLessThanOrEqual(7)
+	await view.ready()
+	return view
+}
 
-	await act(() => view.batch('Claim 16 REP (16 of 54 deposits)').click())
-	await waitFor(() => expect(view.labels()).toContain('Claim 16 REP (16 of 38 deposits)'))
-	expect(chain.sent).toEqual([{ gas: (900_000n * 16n * 8n + 6n) / 7n, indexes: Array.from({ length: 16 }, (_, index) => BigInt(index)) }])
+/** Every deposit selected and trimmed to the 16 that fit at the default gas. */
+async function renderFitting(chain: ReturnType<typeof installChain>) {
+	const view = await renderReady(chain)
+	await view.press('Select all 54')
+	await waitFor(() => expectTransactionButtonDisabled(view.container, claim(54), oversized(16, 54)))
+	await view.press('Keep first 16')
+	await waitFor(() => expectTransactionButtonEnabled(view.container, claim(16)))
+	return view
+}
 
-	await act(() => view.batch('Claim 16 REP (16 of 38 deposits)').click())
-	await waitFor(() => expect(view.labels()).toContain('Claim 16 REP (16 of 22 deposits)'))
-	await act(() => view.batch('Claim 16 REP (16 of 22 deposits)').click())
-	await waitFor(() => expect(view.labels()).toContain('Claim 6 REP (6 deposits)'))
-	expect(chain.sent.flatMap(transaction => transaction.indexes)).toEqual(Array.from({ length: 48 }, (_, index) => BigInt(index)))
+test('only the selected deposits are claimed, and claimed deposits leave the list and the selection', async () => {
+	const chain = installChain()
+	const view = await renderReady(chain)
+	expect(view.checked()).toEqual([])
+	expectTransactionButtonDisabled(view.container, 'Claim REP', 'Select a deposit to claim.')
+	for (const index of [9, 2, 5, 30]) await view.toggle(index)
+	await view.toggle(5)
+	await waitFor(() => expectTransactionButtonEnabled(view.container, claim(3)))
+	// Selecting several deposits in a row estimates only the finished selection.
+	expect(chain.estimates).toEqual([3])
+	await view.press(claim(3))
+	await waitFor(() => expect(view.labels()).toContain('Select all 51'))
+	expect(chain.sent).toEqual([{ gas: (900_000n * 3n * 8n + 6n) / 7n, indexes: [2n, 9n, 30n] }])
+	expect(view.checked()).toEqual([])
+	expect(view.container.textContent).not.toContain('#9 · Yes')
 })
 
-test('a batch that no longer fits when claimed is offered again at its new size instead of being sent', async () => {
+test('one deposit needs no estimate and stays claimable when the RPC cannot answer', async () => {
 	const chain = installChain()
-	const view = await renderClaims(chain)
-	await waitFor(() => expect(view.labels()).toContain('Claim 16 REP (16 of 54 deposits)'))
+	chain.estimate = async () => await createDeferred<bigint>().promise
+	const view = await renderReady(chain)
+	await view.toggle(7)
+	expectTransactionButtonEnabled(view.container, claim(1))
+	await view.press(claim(1))
+	await waitFor(() => expect(chain.sent).toEqual([{ gas: undefined, indexes: [7n] }]))
+	expect(chain.estimates).toEqual([])
+})
+
+test('a selection that does not fit says how many do and can be trimmed to them', async () => {
+	const chain = installChain()
+	const view = await renderFitting(chain)
+	expect(view.checked()).toEqual(first(16))
+	expect(view.labels()).not.toContain('Keep first 16')
+	await view.press(claim(16))
+	await waitFor(() => expect(view.labels()).toContain('Select all 38'))
+	expect(chain.sent).toEqual([{ gas: (900_000n * 16n * 8n + 6n) / 7n, indexes: indexes(16) }])
+})
+
+test('all deposits can be selected and cleared', async () => {
+	const view = await renderReady(installChain())
+	await view.press('Select all 54')
+	expect(view.checked()).toEqual(first(54))
+	await view.press('Clear')
+	expect(view.checked()).toEqual([])
+	expectTransactionButtonDisabled(view.container, 'Claim REP', 'Select a deposit to claim.')
+})
+
+test('a selection that no longer fits when claimed is kept and not sent', async () => {
+	const chain = installChain()
+	const view = await renderFitting(chain)
 	chain.gasPerClaim = 1_200_000n
-	await act(() => view.batch('Claim 16 REP (16 of 54 deposits)').click())
-	await waitFor(() => expect(view.labels()).toContain('Claim 12 REP (12 of 54 deposits)'))
-	expect(view.container.textContent).toContain('Only a smaller batch fits now. Check the new amount and claim again.')
+	await view.press(claim(16))
+	await waitFor(() => expectTransactionButtonDisabled(view.container, claim(16), oversized(12, 16)))
+	expect(view.container.textContent?.split(oversized(12, 16))).toHaveLength(2)
+	expect(view.checked()).toEqual(first(16))
 	expect(view.labels()).not.toContain('Try again')
-	expectTransactionButtonEnabled(view.container, 'Claim 12 REP (12 of 54 deposits)')
 	expect(chain.sent).toEqual([])
+	await view.press('Keep first 12')
+	await waitFor(() => expectTransactionButtonEnabled(view.container, claim(12)))
 })
 
-test('a batch that shrinks to one deposit points to the single claims', async () => {
+test('a selection of which only one deposit fits can be trimmed to it', async () => {
 	const chain = installChain()
-	const view = await renderClaims(chain)
-	await waitFor(() => expect(view.labels()).toContain('Claim 16 REP (16 of 54 deposits)'))
 	chain.gasPerClaim = 10_000_000n
-	await act(() => view.batch('Claim 16 REP (16 of 54 deposits)').click())
-	await waitFor(() => expectTransactionButtonDisabled(view.container, 'Claim REP deposits', 'Only one deposit fits in a transaction. Claim each deposit below.'))
-	expect(view.container.textContent).not.toContain('claim again')
-	expect(view.container.textContent?.split('Only one deposit fits')).toHaveLength(2)
-	expect(view.labels()).not.toContain('Try again')
-	expect(chain.sent).toEqual([])
+	const view = await renderReady(chain)
+	await view.toggle(3)
+	await view.toggle(4)
+	await waitFor(() => expectTransactionButtonDisabled(view.container, claim(2), 'Only 1 of the 2 selected deposits fits in one transaction.'))
+	await view.press('Keep first deposit')
+	expect(view.checked()).toEqual([3])
+	expectTransactionButtonEnabled(view.container, claim(1))
 })
 
-test('an RPC failure when claiming offers a small batch without saying that the larger one does not fit', async () => {
+test('an RPC that cannot estimate allows a small selection without saying that the larger one does not fit', async () => {
 	const chain = installChain()
-	const view = await renderClaims(chain)
-	await waitFor(() => expect(view.labels()).toContain('Claim 16 REP (16 of 54 deposits)'))
+	const view = await renderFitting(chain)
 	chain.estimate = async () => {
 		throw new RpcError('Service unavailable', { code: -32_000 })
 	}
-	await act(() => view.batch('Claim 16 REP (16 of 54 deposits)').click())
-	await waitFor(() => expect(view.labels()).toContain('Claim 8 REP (8 of 54 deposits)'))
-	expect(view.container.textContent).toContain('The batch size could not be checked. Check the smaller amount and claim again.')
-	expect(view.container.textContent).not.toContain('Only a smaller batch fits now')
+	await view.press(claim(16))
+	await waitFor(() => expectTransactionButtonDisabled(view.container, claim(16), 'Could not check the transaction size. Claim up to 8 deposits at a time.'))
 	expect(view.labels()).not.toContain('Try again')
 	expect(chain.sent).toEqual([])
+	await view.press('Keep first 8')
+	await waitFor(() => expectTransactionButtonEnabled(view.container, claim(8)))
+	await view.press(claim(8))
+	await waitFor(() => expect(chain.sent).toEqual([{ gas: undefined, indexes: indexes(8) }]))
 })
 
-test('a late size for earlier claims does not replace the offer for reloaded claims', async () => {
+test('a late size for an earlier selection is discarded', async () => {
 	const chain = installChain()
-	const view = await renderClaims(chain)
-	await waitFor(() => expect(view.labels()).toContain('Claim 16 REP (16 of 54 deposits)'))
 	const stalled = createDeferred<bigint>()
-	const estimates = chain.estimates.length
 	chain.estimate = async () => await stalled.promise
-	await act(() => view.batch('Claim 16 REP (16 of 54 deposits)').click())
-	await waitFor(() => expect(chain.estimates).toHaveLength(estimates + 1))
+	const view = await renderReady(chain)
+	for (const index of [0, 1, 2]) await view.toggle(index)
+	await waitFor(() => expect(chain.estimates).toEqual([3]))
+	expectTransactionButtonDisabled(view.container, claim(3), sizing)
 	chain.estimate = async count => chain.gasPerClaim * BigInt(count)
-	chain.consumed.add(53n)
-	for (const hidden of [true, false]) {
-		Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
-		await act(() => void document.dispatchEvent(new Event('visibilitychange')))
-	}
-	// The button still shows the pending claim, so the finished sizing is visible only in the estimates.
-	await waitFor(() => expect(chain.estimates.slice(estimates + 1)).toEqual([40, 20, 10, 15, 17, 16]))
+	await view.toggle(3)
+	await waitFor(() => expectTransactionButtonEnabled(view.container, claim(4)))
 	await act(async () => {
 		stalled.resolve(20_000_000n)
 		await stalled.promise
 	})
-	await waitFor(() => expectTransactionButtonEnabled(view.container, 'Claim 16 REP (16 of 53 deposits)'))
-	expect(chain.sent).toEqual([])
+	expectTransactionButtonEnabled(view.container, claim(4))
 })
 
-test('the batch button stays in place with a reason when only one deposit fits', async () => {
-	const chain = installChain()
-	chain.gasPerClaim = 10_000_000n
-	const view = await renderClaims(chain)
-	await waitFor(() => expectTransactionButtonDisabled(view.container, 'Claim REP deposits', 'Only one deposit fits in a transaction. Claim each deposit below.'))
-	expect(view.labels().filter(label => label === 'Claim REP')).toHaveLength(54)
-})
-
-test('an estimate for another question is discarded', async () => {
-	const chain = installChain()
-	const stalled = createDeferred<bigint>()
-	chain.estimate = async () => await stalled.promise
-	const view = await renderClaims(chain)
-	await waitFor(() => expect(chain.estimates).toEqual([40]))
-	expectTransactionButtonDisabled(view.container, 'Claim REP deposits', 'Checking how many deposits fit in one transaction.')
-	chain.estimate = async count => 1_200_000n * BigInt(count)
+test('a selection does not carry over to another question', async () => {
+	const view = await renderReady(installChain())
+	await view.toggle(0)
+	expect(view.checked()).toEqual([0])
 	await view.update({ ...details, universeId: 4n })
-	await waitFor(() => expect(view.labels()).toContain('Claim 12 REP (12 of 54 deposits)'))
-	await act(async () => {
-		stalled.resolve(1n)
-		await stalled.promise
-	})
-	expect(view.labels()).toContain('Claim 12 REP (12 of 54 deposits)')
+	await waitFor(() => expectTransactionButtonDisabled(view.container, 'Claim REP', 'Select a deposit to claim.'))
+	expect(view.checked()).toEqual([])
 })
 
-test('a new block does not estimate the same batch again', async () => {
+test('a new block keeps the selection and does not estimate it again', async () => {
 	const chain = installChain()
-	const view = await renderClaims(chain)
-	await waitFor(() => expect(view.labels()).toContain('Claim 16 REP (16 of 54 deposits)'))
+	const view = await renderFitting(chain)
 	const estimates = chain.estimates.length
 	await view.update({ ...details, currentTime: 2n })
+	expect(view.checked()).toEqual(first(16))
 	expect(chain.estimates).toHaveLength(estimates)
 })
 
-test('a contract refusal is shown with single claims still available, and an RPC failure offers a small batch', async () => {
+test('a contract refusal is shown and another selection can be tried', async () => {
 	const chain = installChain()
 	chain.estimate = async () => {
 		throw new RpcError('execution reverted: Deposit settled', { code: 3 })
 	}
-	const view = await renderClaims(chain)
+	const view = await renderReady(chain)
+	await view.toggle(0)
+	await view.toggle(1)
 	await waitFor(() => expect(view.container.textContent).toContain('Deposit settled'))
-	expect(view.labels().filter(label => label === 'Claim REP')).toHaveLength(54)
-	expectTransactionButtonDisabled(view.container, 'Claim REP deposits', 'These deposits cannot be claimed together now.')
-	chain.estimate = async () => {
-		throw new RpcError('Service unavailable', { code: -32_000 })
-	}
-	await act(() => view.batch('Try again').click())
-	await waitFor(() => expect(view.labels()).toContain('Claim 8 REP (8 of 54 deposits)'))
-	await act(() => view.batch('Claim 8 REP (8 of 54 deposits)').click())
-	await waitFor(() => expect(chain.sent).toEqual([{ gas: undefined, indexes: Array.from({ length: 8 }, (_, index) => BigInt(index)) }]))
+	expectTransactionButtonDisabled(view.container, claim(2), 'These deposits cannot be claimed together now.')
+	expect(view.labels()).toContain('Try again')
+	await view.toggle(0)
+	expect(view.container.textContent).not.toContain('Deposit settled')
+	expectTransactionButtonEnabled(view.container, claim(1))
+})
+
+test('a deposit can be selected only once it is verified and wins', async () => {
+	const { backend } = installChain()
+	const deposit = { originGame: origin, depositIndex: 7n, depositId: 7n, amountAttoRep: rep, cumulativeAmountAttoRep: rep, depositor: account }
+	const verified = { ...deposit, claimIdentity: { ...deposit, escalationGame: game, outcome: 'yes' as const } }
+	const element = (importedUserDeposits: EscalationSide['importedUserDeposits'], changes: Partial<ActiveReportingDetails> = {}, wallet: { address: Address | undefined } = { address: account }) => (
+		<InheritedReporterClaims
+			parameters={{ ...callbacks, accountAddress: account }}
+			accountState={createAccountState({ ...wallet, chainId: backend.profile.chainIdHex })}
+			details={testDouble<ActiveReportingDetails>({ ...details, forkContinuation: false, ...changes, sides: [{ ...side('yes', 'Yes'), importedUserDeposits }] })}
+			onRefresh={callbacks.refreshState}
+		/>
+	)
+	const view = lifecycle.trackRendered(await renderIntoDocument(element([verified], { settlementState: 'locked' })))
+	const locked = () => view.container.querySelector('input')?.disabled
+	expectTransactionButtonDisabled(view.container, 'Claim REP', 'Wait for branch resolution.')
+	expect(locked()).toBe(true)
+	await act(() => render(element([deposit]), view.container))
+	expectTransactionButtonDisabled(view.container, 'Claim REP', 'Refresh to check this deposit.')
+	expect(locked()).toBe(true)
+	await act(() => render(element([verified], { questionOutcome: 'no' }), view.container))
+	expect([view.container.querySelector('input'), within(view.container).queryByRole('button', { name: 'Claim REP' }), within(view.container).queryByText('Lost, no action needed')?.textContent]).toEqual([null, null, 'Lost, no action needed'])
+	await act(() => render(element([verified]), view.container))
+	expectTransactionButtonDisabled(view.container, 'Claim REP', 'Select a deposit to claim.')
+	expect(locked()).toBe(false)
+	await act(() => view.container.querySelector('input')?.click())
+	expectTransactionButtonEnabled(view.container, claim(1))
+	await act(() => render(element([verified], {}, { address: undefined }), view.container))
+	expectTransactionButtonDisabled(view.container, 'Claim REP')
 })

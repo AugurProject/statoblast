@@ -39,8 +39,8 @@ test('carried deposits with the same index in different ancestor games get disti
 	const deposit = (originGame: `0x${string}`) => ({ originGame, depositIndex: 3n, depositId: (BigInt(originGame) << 96n) | (1n << 88n) | 3n, amountAttoRep: 1n, cumulativeAmountAttoRep: 1n, depositor: account })
 	const carried = { ...side, importedUserDeposits: [deposit('0x1111111111111111111111111111111111111111'), deposit('0x2222222222222222222222222222222222222222')] }
 	const view = lifecycle.trackRendered(await renderIntoDocument(<InheritedReporterClaims parameters={{ ...callbacks, accountAddress: account }} accountState={createAccountState({ address: account })} details={{ ...details, sides: [carried] }} onRefresh={callbacks.refreshState} />))
-	const rows = [...view.container.querySelectorAll('.workflow-subsection p')]
-	expect(rows.map(row => row.textContent?.startsWith('Yes · Deposit #3 in game'))).toEqual([true, true])
+	const rows = [...view.container.querySelectorAll('tbody tr')]
+	expect(rows.map(row => row.querySelector('th')?.textContent?.startsWith('#3 · Yes'))).toEqual([true, true])
 	expect(rows.map(row => row.querySelector('[title]')?.getAttribute('title'))).toEqual(['0x1111111111111111111111111111111111111111', '0x2222222222222222222222222222222222222222'])
 })
 

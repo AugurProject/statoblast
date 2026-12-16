@@ -3012,6 +3012,30 @@
 	justify-content: end;
 }
 
+.statoblast-claim-table--inherited th,
+.statoblast-claim-table--inherited td {
+	vertical-align: middle;
+}
+
+.statoblast-claim-table--inherited th > small {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0 var(--space-1);
+	color: var(--text-secondary);
+	font-weight: normal;
+}
+
+/* An inherited claim list can be dozens of rows long, so its actions stay in view while deposits are selected. */
+.statoblast-inherited-claim-actions {
+	position: sticky;
+	z-index: var(--z-sticky);
+	inset-block-end: 0;
+	padding-block: var(--space-2);
+	border-block-start: 1px solid var(--divider-strong);
+	background: var(--surface-section-opaque);
+}
+
 @media (max-width: 40rem) {
 	.statoblast-claim-table th,
 	.statoblast-claim-table td {
