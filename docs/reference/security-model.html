@@ -11,11 +11,11 @@
 		<main>
 			<header>
 				<h1>Statoblast security model</h1>
-				<p class="security-model-lede">The 63 entries have three roles. Fundamental assumptions support durable accounting. Conditional assumptions depend on the service promised. Modeling choices describe how an analysis predicts decisions or values outcomes.</p>
+				<p class="security-model-lede">The 67 entries distinguish what durable accounting requires, what a particular service depends on and how an analysis models decisions. No single guarantee requires every entry.</p>
 				<nav class="assumption-nav" aria-label="Security assumption groups">
 					<a href="#fundamental">Fundamental assumptions (8)</a>
-					<a href="#conditional">Conditional assumptions (39)</a>
-					<a href="#modeling">Modeling choices (16)</a>
+					<a href="#conditional">Conditional assumptions (42)</a>
+					<a href="#modeling">Modeling choices (17)</a>
 					<a href="#deterrence">Deterrence</a>
 					<a href="#excluded-guarantees">Limits</a>
 				</nav>
@@ -24,7 +24,14 @@
 				<h2>Which inputs apply?</h2>
 				<p>Statoblast uses <a href="./glossary.html#rep">REP</a> to back markets in a Zoltar <a href="./glossary.html#universe">universe</a>. After a <a href="../explanation/statoblast.html#forks-migration">fork</a>, child universes can give different answers to the same question.</p>
 				<p>A guarantee fixes the release, market, question, asset, beneficiary, allowed branches, amount and deadline before the outcome is known. The same history must support every step from purchase to redemption. Payment means the beneficiary receives the amount due, which may be less than the original principal.</p>
-				<p>A stated bound needs independent evidence. Contract arithmetic, the amount a bidder can win and whether a deviation pays are results to establish. The <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean">Lean register</a> defines each input. The <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/README.md">research notes</a> describe weaker alternatives and the <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Audit.lean">Lean audit</a> checks the definitions. This grouping is not a proof of minimality. A narrower claim may need fewer premises, and a verified fact can replace an assumption. Equivalence to deployed code requires a separate proof.</p>
+				<ul>
+					<li><strong>Accounting</strong> covers authorized changes and backing even if a participant acts against their interests.</li>
+					<li><strong>Timely service</strong> needs <a href="#assumptions-participation">execution opportunities</a> and a <a href="#decisions">feasible plan</a> through every required step, including delivery.</li>
+					<li><strong>Truthful resolution</strong> compares the answer actually used with the <a href="#assumptions-forks">independent question terms</a>. A missing answer fails a promise to resolve.</li>
+					<li><strong>Economic security</strong> compares the <a href="#deterrence">payoffs of feasible alternatives</a> for every relevant controller or coalition.</li>
+					<li><strong>Fork recovery</strong> requires the <a href="#fork-selection">correct branch</a> to activate with the promised backing by its deadline. A payout is a separate promise.</li>
+				</ul>
+				<p>The <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/README.md#topic-index">topic index</a> maps the entries to 15 families. The <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean">Lean register</a> defines each input and the <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Audit.lean">audit</a> checks the definitions. The bounds need independent evidence. These models establish neither global minimality nor equivalence to deployed code.</p>
 			</section>
 			<section class="assumption-group" id="fundamental">
 				<h2>Fundamental assumptions</h2>
@@ -206,10 +213,11 @@
 				<h3 id="fork-selection">Does the truthful universe need a majority?</h3>
 				<p>No majority of users, REP or <a href="./glossary.html#underwriting-commitment">underwriting commitments</a> is assumed. <a href="../explanation/zoltar.html#migration-turnout">Zoltar migration</a> lets the same credit mint REP in multiple children. For a truthful service, the application must use the correct answer by its deadline even if another branch attracts more activity. A lying universe can retain value.</p>
 				<p>In the <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Audit.lean">minorityRecovery example</a>, the application uses the truthful branch. With 4 of 10 commitment units and 8 of 40 REP units, that branch reaches its 10-unit cash target with demand for six lots in the <a href="./glossary.html#collateral-repair-auction">Collateral Repair Auction</a>. Without bids it falls short. Having enough cash when the branch <a href="../explanation/statoblast.html#security-pool-shared-forks">becomes operational</a> does not establish that the beneficiary receives it.</p>
+				<p>Repeated forks can reduce backing even when each child receives most of its parent’s cash. With no other cash flows, two successive allocations of 80% take 100 units to 80 and then 64. A floor of 75 holds only at the first activation.</p>
 				<h3 id="configuration-check">Configuration check</h3>
 				<p>A fork threshold is a separate constraint. A child with only 40 minted REP cannot meet a 50 REP threshold until more REP migrates.</p>
 				<h3 id="decisions">Feasible actions and funding</h3>
-				<p>A controller can act through several addresses. A joint plan must be feasible for all members at the same time. Available balances and dated cash flows can sometimes establish A-RESOURCES directly.</p>
+				<p>One controller can act through several addresses. A plan must fit the same balances and deadlines in the same order. For example, an <a href="./glossary.html#open-oracle">OpenOracle</a> credit can fund a new wallet payment only after withdrawal.</p>
 				<ul class="assumption-grid">
 					<li id="a-control">
 						<h3><span class="assumption-id">A-CONTROL</span> Who controls each decision</h3>
@@ -221,15 +229,30 @@
 						<p>Every guaranteed action is feasible, and every feasible action is included among the modeled possibilities.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A challenger cannot submit, or an unmodeled private alternative pays better. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L95">Lean definition of A-ACCESS</a></p>
 					</li>
+					<li id="a-continuations">
+						<h3><span class="assumption-id">A-CONTINUATIONS</span> Possible next events</h3>
+						<p>After each attempted action, the model includes every possible external response, including silence, delay and failure.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A missed deadline disappears from the analysis because the model only includes successful calls. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L342">Lean definition of A-CONTINUATIONS</a></p>
+					</li>
 					<li id="a-resources">
 						<h3><span class="assumption-id">A-RESOURCES</span> Funding for simultaneous obligations</h3>
 						<p>At each payment time, each controller has enough spendable funds in each asset to meet all simultaneous obligations of the proposed plan.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — Two simultaneous bids need 6 and 5 units, but the bidder has only 10 available. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L100">Lean definition of A-RESOURCES</a></p>
 					</li>
+					<li id="a-bundles">
+						<h3><span class="assumption-id">A-BUNDLES</span> Jointly feasible actions</h3>
+						<p>All parts of a guaranteed plan can execute together. The model includes every combination that can actually occur.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — Two orders each require the same indivisible lot. Either can fill alone, but both cannot fill together. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L362">Lean definition of A-BUNDLES</a></p>
+					</li>
 					<li id="a-pact">
 						<h3><span class="assumption-id">A-PACT</span> Feasible agreements</h3>
 						<p>Every guaranteed joint change, transfer or veto arrangement is enforceable, and all feasible arrangements are included in the model.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A side payment assumed available cannot be enforced, or an excluded arrangement is possible. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L137">Lean definition of A-PACT</a></p>
+					</li>
+					<li id="a-consent">
+						<h3><span class="assumption-id">A-CONSENT</span> When consent can change</h3>
+						<p>The model identifies who can accept, reject or withdraw from each agreement at each decision.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — Members can veto a payment after a draw that the model treats as binding before the draw. <a href="#conditional">Conditional</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L356">Lean definition of A-CONSENT</a></p>
 					</li>
 				</ul>
 				<h3 id="assumptions-oracle">Prices and correction</h3>
@@ -278,6 +301,7 @@
 				</ul>
 				<h3 id="correction-test">When can an inaccurate report be corrected?</h3>
 				<p>A funded observer needs <a href="#a-resources">available resources</a>, an accurate signal, a reason or obligation to act and a timely opportunity for the same proposal. The transaction must also satisfy the <a href="./open-oracle.html">feed rules</a>. A quiet round alone establishes none of these conditions.</p>
+				<p>A repair auction must open at least one day before close. Its closing observation must come from the final day. A single observation can satisfy both timing rules only if the observation and opening occur exactly one day before close. An earlier observation requires a later qualifying update.</p>
 				<h3 id="incentive-analysis">Would the observer act?</h3>
 				<p>Suppose a successful correction protects 10 units of the observer’s collateral and costs 3. If nobody else acts and there are no other payoffs, acting gains 7. If someone else will certainly correct in time, acting still costs 3 but protects no additional collateral. A forecast based on <a href="#a-response">A-RESPONSE</a> compares the perceived gain over the best alternative with the allowed decision error.</p>
 				<h3 id="eligibility-proof">Time until settlement eligibility</h3>
@@ -328,9 +352,14 @@
 						<p>The joint pattern of signals, omissions, errors and shared failures falls within the specified distribution or set of possibilities.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — Two sources fail together in a model that excludes simultaneous failures. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L88">Lean definition of A-SIGNALS</a></p>
 					</li>
+					<li id="a-likelihoods">
+						<h3><span class="assumption-id">A-LIKELIHOODS</span> Shared signal likelihoods</h3>
+						<p>For each possible state, every modeled participant assigns the actual conditional probabilities to the signals they could receive. They may disagree about how likely the state is.</p>
+						<p class="assumption-failure"><strong>Failure example</strong> — A provider expects an audit to detect half of all errors when it detects only a quarter. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L348">Lean definition of A-LIKELIHOODS</a></p>
+					</li>
 					<li id="a-beliefs">
 						<h3><span class="assumption-id">A-BELIEFS</span> Subjective probabilities</h3>
-						<p>Each actor’s beliefs after observing evidence fall within the stated bounds and assign weight only to compatible histories.</p>
+						<p>At each decision, beliefs about what follows each alternative fall within the stated bounds and assign weight only to histories compatible with the actor’s information.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A participant assigns zero probability to an event for which the model requires positive weight. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L81">Lean definition of A-BELIEFS</a></p>
 					</li>
 					<li id="a-faults">
@@ -345,7 +374,7 @@
 					</li>
 					<li id="a-response">
 						<h3><span class="assumption-id">A-RESPONSE</span> Choice quality</h3>
-						<p>The chosen action is feasible and its perceived payoff falls within the stated tolerance of the best feasible payoff.</p>
+						<p>At each discretionary decision, including later revisions, the chosen action is feasible and within the stated tolerance of the best perceived payoff. Ties permit either choice.</p>
 						<p class="assumption-failure"><strong>Failure example</strong> — A participant chooses an action worth 5 fewer utility units by their own estimate when the tolerance is 2. <a href="#modeling">Modeling choice</a> · <a href="https://github.com/AugurProject/statoblast/blob/main/research/security-assumptions/Statoblast/Register.lean#L124">Lean definition of A-RESPONSE</a></p>
 					</li>
 					<li id="a-bargain">
@@ -415,6 +444,7 @@
 				<p>Compare the coalition’s honest plan with each feasible joint deviation over the same period. Count a shared cost once, even if several markets benefit. Two collectible gains of 5 and 7 exceed one shared cost of 10. Either market considered alone would hide the gain.</p>
 				<p>A lower bound on the loss from deviating equals the minimum gross loss minus the maximum protocol gain, outside gain and loss relief. <a href="#a-recovery">Retained rights</a> and <a href="#a-exposure">outside exposures</a> must cover all branches and simultaneous positions without double counting. Transfers within the coalition cancel when comparing total money.</p>
 				<p>A strictly positive bound for every feasible deviation rules out a monetary profit under those bounds. A positive joint gain alone cannot establish that members agree, can transfer the proceeds or will act. A truthful equilibrium can coexist with an incorrect one.</p>
+				<p>Consent can change the result. Suppose one agreement gives two members gains of 3 and −1, and another gives them −1 and 3. Either agreement faces a veto. If the members value expected gains and can commit before a fair draw, each gains 1 on average. A veto after the draw changes which agreements are feasible.</p>
 			</section>
 			<section id="excluded-guarantees">
 				<h2>Guarantees deliberately not made</h2>

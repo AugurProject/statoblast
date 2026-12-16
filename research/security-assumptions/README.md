@@ -1,12 +1,58 @@
 # Statoblast security assumptions
 
-The 63 entries have three roles. Fundamental assumptions support durable accounting. Conditional assumptions depend on the service promised. Modeling choices describe how an analysis predicts decisions or values outcomes.
+The 67 entries have three roles. Fundamental assumptions support durable accounting. Conditional assumptions depend on the service promised. Modeling choices describe how an analysis predicts decisions or values outcomes.
 
-[Fundamental assumptions (8)](#fundamental-assumptions) · [Conditional assumptions (39)](#conditional-assumptions) · [Modeling choices (16)](#modeling-choices)
+[Fundamental assumptions (8)](#fundamental-assumptions) · [Conditional assumptions (42)](#conditional-assumptions) · [Modeling choices (17)](#modeling-choices)
 
 This grouping is not a proof of minimality. A narrower claim may need fewer premises, and a verified fact can replace an assumption.
 
-The [Lean register](Statoblast/Register.lean) defines the 63 inputs in the `Statoblast.Register` namespace. Imported models may use earlier names or narrower definitions. From this directory, run `lake build` and then `lake env lean Audit.lean` to check the [signatures and theorem dependencies](Audit.lean).
+The [Lean register](Statoblast/Register.lean) defines the 67 inputs in the `Statoblast.Register` namespace. Imported models may use earlier names or narrower definitions. From this directory, run `lake build` and then `lake env lean Audit.lean` to check the [signatures and theorem dependencies](Audit.lean).
+
+## Topic index
+
+The 15 families group related evidence across the three roles. Each identifier appears once here. A proof can reuse an input across guarantees. The four refinements below specify the scope of existing claims. They do not impose four new requirements on every market.
+
+| Family | Entries |
+|---|---|
+| Execution | A-BINDINGS, A-EXECUTION, A-FINALITY |
+| Rights | A-NAMES, A-AUTHORITY, A-NONCE |
+| Custody | A-EFFECTS, A-DELTA, A-RECEIPTS, A-BUFFER |
+| Asset access | A-DELIVERY, A-RECEIVER, A-ADMISSION, A-REFUND |
+| Execution windows | A-CLOCK, A-SKEW, A-BLOCKSPACE, A-INCLUSION, A-CONFIRM, A-TRAFFIC |
+| Action and reliance | A-READS, A-RUN, A-REVISION, A-SUBMISSION, A-DISPATCH, A-LINK |
+| Joint feasibility | A-RESOURCES, A-ACCESS, A-BUNDLES, A-CONTINUATIONS |
+| Meaning and evidence | A-REFERENCE, A-EVIDENCE, A-COMPUTE |
+| Information and beliefs | A-SIGNALS, A-BELIEFS, A-INFOSET, A-LIKELIHOODS |
+| Control and agreement | A-CONTROL, A-FAULTS, A-PACT, A-CONSENT |
+| Voluntary conduct | A-VALUES, A-PERCEPTION, A-RESPONSE, A-BARGAIN, A-MONEY, A-PAR, A-EXPECTATION |
+| Economic exposure | A-COSTS, A-CONTRACTS, A-EXPOSURE, A-RECOVERY, A-HORIZON |
+| Trading and demand | A-ORDERS, A-FILL, A-QUOTE, A-DRIFT, A-NEEDS, A-PEERS, A-POPULATION, A-CONTINUITY |
+| Price correction | A-SENSOR, A-ALERT, A-SLOT, A-TRANSPORT |
+| Supply interpretation | A-GENESIS, A-RETIREMENT |
+
+## What the five guarantees require
+
+- **Accounting** covers all actions, regardless of incentives. A checked transition must preserve the right holder, backing and single use of each entitlement. The [sequential model](Statoblast/Sequential.lean) separates this invariant from voluntary behavior.
+- **Liveness** requires a nonempty path for each offered service and completion on every admitted continuation of a triggered job. A policy can depend only on available observations. A fixed strategy suffices for a binding commitment. For discretionary service, every supported revision, tie, delay and omission must be covered.
+- **Truth** compares each effective answer to an independent reference. The existence of a truthful equilibrium leaves open whether a second equilibrium permits a lie. A model covering every equilibrium must include the information and alternatives available when each participant acts.
+- **Economic security** compares complete feasible changes against a specified honest baseline. With individual vetoes, one test excludes every harmful package that makes all members weakly better off and one strictly better off. The [strategy model](Statoblast/Strategy.lean) includes randomized agreements and distinguishes profitable deviations from predictions of actual behavior.
+- **Fork recovery** requires the correct lineage to activate with the promised amount by the deadline. The [repeated fork model](Statoblast/RepeatedForks.lean) calculates the opening cash needed for fixed allocations and proceeds. A new sealed snapshot is needed when fees, purchases, repairs or redemptions intervene. The final receipt must follow the same entitlement, including transfers and protected ancestor claims.
+
+### What changes the result?
+
+A provider earns 1 for accepting work and pays 2 to deliver it. At delivery the initial payment is sunk. With exact best responses and no other costs or benefits, every permissible choice delivers exactly when a collectible delivery bonus exceeds 2. At equality the provider may decline. The theorem `Sequential.deliveryThreshold` uses hypothetical payoffs.
+
+Information can change the decision to investigate. With rewards of 14 for truth and 8 for a wrong answer, perfect evidence costing 2 yields 12. An uninformed guess at equal odds yields 11. A free clue accurate 75% of the time makes guessing worth 12.5. A response bound based on the prior alone misses this change. A shared likelihood model is optional when direct comparisons cover all relevant continuations.
+
+If a branch needs a lot value of 6 to offer a service, has independent value 4 and earns 1 per customer, four customers can sustain it once active. If all prefer truth when both branches operate but will buy from either available branch, the false branch alone can attract all four. This example assumes independently funded customers and that availability depends only on the threshold. Neither a fixed price premium nor exclusive adoption follows from the contracts.
+
+### Contract boundaries
+
+- [Genesis migration](../../solidity/contracts/Zoltar.sol) uses gross supply captured at the fork. Prior counted burns plus all further required burns, including competing conversions, must fit that baseline. A zero remaining balance and a reverting subtraction are different cases.
+- [Auction opening](../../solidity/contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol) needs an available feed and a fresh funded observation. Automatic feed creation at activation is too late for earlier bidding. Closing checks the canonical observation timestamp. An equal-time candidate need not change the canonical price or limits.
+- [Child activation](../../solidity/contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol) approves settlement even for zero raised collateral. A nonzero auction surplus must reach the burn address. [Report recovery](../../solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol) excludes collateral with transfer hooks. Sponsor credit remains internal until withdrawn or spent through a supported path.
+- [Settlement repair](../../solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlement.sol) computes the deficit before freezing unpaid mature claims. Parent cash moves within settlement custody. Only auction cash enters from outside on child creation. Remaining available source cash and the historical sealed balance must not be counted twice.
+- [Winning-share redemption](../../solidity/contracts/statoblast/questions/QuestionLedger.sol) burns the caller’s full winning balance and pays the caller. The minimum checks gross token payout. A separate net floor needs evidence of external costs and actual delivery.
 
 ## Interpretation
 
@@ -109,8 +155,11 @@ A controller can act through several addresses. A joint plan must be feasible fo
 |---|---|---|
 | A-CONTROL | The external control relation for accounts, beneficiary rights, financed positions, delegated decisions and reporting identities matches the modeled one. | Two nominal competitors answer to one controller. Range over all compatible control assignments if identity is uncertain. |
 | A-ACCESS | At each decision every guaranteed alternative is implementable and every actual alternative lies in the modeled possible menu. | A challenger cannot submit, or an unmodeled private alternative pays better. Use only the appropriate inclusion for a one-sided argument. |
+| A-CONTINUATIONS | After each attempted action, the model includes every possible external response, including silence, delay and failure. | A missed deadline disappears from the analysis because the model only includes successful calls. An exact transition model can establish coverage directly. |
 | A-RESOURCES | Spendable resources of each controller in each asset cover all simultaneous obligations of the proposed witness plan at every funding cut. | A later refund is counted against an earlier debit. Prove from starting balances and admissible flows where possible. |
+| A-BUNDLES | All parts of a guaranteed plan can execute together. The model includes every combination that can actually occur. | Two orders each require the same indivisible lot. Either can fill alone, but both cannot fill together. A proof that only excludes harmful combinations needs just the upper bound. |
 | A-PACT | Joint changes, binding transfers and veto arrangements are bounded above by the possible packages and below by the guaranteed packages. | A side payment assumed available cannot be enforced, or an excluded arrangement is possible. Enumerate weaker and stronger menus separately. |
+| A-CONSENT | The model identifies who can accept, reject or withdraw from each agreement at each decision. | Members can veto a payment after a draw that the model treats as binding before the draw. An enforceable commitment can remove later decisions. |
 
 ### Prices and correction
 
@@ -155,7 +204,8 @@ A policy defined entirely by observations satisfies A-INFOSET by construction. A
 |---|---|---|
 | A-INFOSET | An actor uses the same policy decision at histories indistinguishable to that actor, with any available private random seed and messages included. | A calculation gives the actor future knowledge. Enforce this by constructing policies on observations. |
 | A-SIGNALS | The joint distribution or bounded support of timely signals, omissions, errors, audits and common causes lies in the stated class. | Trusted-looking sources fail together. A worst-case proof can include every coupling. |
-| A-BELIEFS | At each information set the actor’s posterior is supported on compatible histories and lies in the declared class. | A provider expects an unlikely error to be impossible. Pointwise dominance can remove dependence on particular probabilities. |
+| A-LIKELIHOODS | For each possible state, every modeled participant assigns the actual conditional probabilities to the signals they could receive. They may disagree about how likely the state is. | A provider expects an audit to detect half of all errors when it detects only a quarter. Direct bounds on each participant’s comparisons can replace a shared signal model. |
+| A-BELIEFS | At each decision, beliefs about what follows each alternative assign weight only to compatible histories and lie in the declared class. | A provider expects an unlikely error to be impossible. Pointwise dominance can remove dependence on particular probabilities. |
 | A-FAULTS | The controllers free to ignore the specified behavioral restrictions fit one allowed pattern across all jobs and times. | All potential correctors can ignore incentives together. A proof robust to arbitrary choices needs no restriction for those actors. |
 | A-REVISION | Each relevant controller updates within the specified gap and reads a snapshot no older than the lag bound. | A favorable equilibrium is reached after irreversible payment. Use a known exact schedule or a finite application window. |
 | A-RESPONSE | The chosen action is feasible and within the named tolerance of the best perceived feasible action at that decision. | A participant passes on a strictly better opportunity. Fixed enforced behavior or an explicit error-probability guarantee are alternatives. |

@@ -93,3 +93,51 @@ theorem minorityRecovery :
 
 #print axioms minorityRecovery
 end Statoblast.Forks.Examples
+
+#check Statoblast.Register.«A-BUNDLES»
+#check Statoblast.Register.«A-CONTINUATIONS»
+#check Statoblast.Register.«A-CONSENT»
+#check Statoblast.Register.«A-LIKELIHOODS»
+
+#print axioms Statoblast.Strategy.swap
+#print axioms Statoblast.Strategy.nonpos
+#print axioms Statoblast.Strategy.strict
+#print axioms Statoblast.Strategy.eliminate
+#print axioms Statoblast.Strategy.veto
+#print axioms Statoblast.Strategy.upper
+#print axioms Statoblast.Strategy.common
+#print axioms Statoblast.Strategy.clue
+#print axioms Statoblast.Strategy.least
+#print axioms Statoblast.Strategy.necessaryBid
+#print axioms Statoblast.Strategy.distinguish
+#print axioms Statoblast.Strategy.jointExclusion
+#print axioms Statoblast.Strategy.nonempty
+#print axioms Statoblast.Strategy.cancellation
+#print axioms Statoblast.Strategy.pooling
+#print axioms Statoblast.Strategy.startup
+#print axioms Statoblast.Strategy.transport
+#print axioms Statoblast.Strategy.envelope
+#print axioms Statoblast.Strategy.doubleCount
+#print axioms Statoblast.Strategy.finish
+#print axioms Statoblast.Strategy.stalled
+
+#print axioms Statoblast.Sequential.survives
+#print axioms Statoblast.Sequential.service
+#print axioms Statoblast.Sequential.accounting
+#print axioms Statoblast.Sequential.promised
+#print axioms Statoblast.Sequential.later
+#print axioms Statoblast.Sequential.deliveryThreshold
+#print axioms Statoblast.Sequential.frozenLimit
+#print axioms Statoblast.Sequential.saturation
+#print axioms Statoblast.Sequential.oneObservation
+#print axioms Statoblast.Sequential.secondObservation
+#print axioms Statoblast.Sequential.lockedCredit
+
+#print axioms Statoblast.RepeatedForks.delay
+#print axioms Statoblast.RepeatedForks.cutoff
+#print axioms Statoblast.RepeatedForks.current_runoff
+#print axioms Statoblast.RepeatedForks.donor
+#print axioms Statoblast.RepeatedForks.across_generations
+#print axioms Statoblast.RepeatedForks.inverse_iff
+#print axioms Statoblast.RepeatedForks.required_iff
+#print axioms Statoblast.RepeatedForks.two_edges

@@ -1006,13 +1006,13 @@ window.statoblastDocsSearch = [
     "fragment": "",
     "heading": "",
     "path": "reference/security-model.html",
-    "text": "The 63 entries have three roles. Fundamental assumptions support durable accounting. Conditional assumptions depend on the service promised. Modeling choices describe how an analysis predicts decisions or values outcomes. Fundamental assumptions (8) Conditional assumptions (39) Modeling choices (16) Deterrence Limits"
+    "text": "The 67 entries distinguish what durable accounting requires, what a particular service depends on and how an analysis models decisions. No single guarantee requires every entry. Fundamental assumptions (8) Conditional assumptions (42) Modeling choices (17) Deterrence Limits"
   },
   {
     "fragment": "scope",
     "heading": "Which inputs apply?",
     "path": "reference/security-model.html",
-    "text": "Statoblast uses REP to back markets in a Zoltar universe . After a fork , child universes can give different answers to the same question. A guarantee fixes the release, market, question, asset, beneficiary, allowed branches, amount and deadline before the outcome is known. The same history must support every step from purchase to redemption. Payment means the beneficiary receives the amount due, which may be less than the original principal. A stated bound needs independent evidence. Contract arithmetic, the amount a bidder can win and whether a deviation pays are results to establish. The Lean register defines each input. The research notes describe weaker alternatives and the Lean audit checks the definitions. This grouping is not a proof of minimality. A narrower claim may need fewer premises, and a verified fact can replace an assumption. Equivalence to deployed code requires a separate proof."
+    "text": "Statoblast uses REP to back markets in a Zoltar universe . After a fork , child universes can give different answers to the same question. A guarantee fixes the release, market, question, asset, beneficiary, allowed branches, amount and deadline before the outcome is known. The same history must support every step from purchase to redemption. Payment means the beneficiary receives the amount due, which may be less than the original principal. Accounting covers authorized changes and backing even if a participant acts against their interests. Timely service needs execution opportunities and a feasible plan through every required step, including delivery. Truthful resolution compares the answer actually used with the independent question terms . A missing answer fails a promise to resolve. Economic security compares the payoffs of feasible alternatives for every relevant controller or coalition. Fork recovery requires the correct branch to activate with the promised backing by its deadline. A payout is a separate promise. The topic index maps the entries to 15 families. The Lean register defines each input and the audit checks the definitions. The bounds need independent evidence. These models establish neither global minimality nor equivalence to deployed code."
   },
   {
     "fragment": "fundamental",
@@ -1240,7 +1240,7 @@ window.statoblastDocsSearch = [
     "fragment": "fork-selection",
     "heading": "Does the truthful universe need a majority?",
     "path": "reference/security-model.html",
-    "text": "No majority of users, REP or underwriting commitments is assumed. Zoltar migration lets the same credit mint REP in multiple children. For a truthful service, the application must use the correct answer by its deadline even if another branch attracts more activity. A lying universe can retain value. In the minorityRecovery example , the application uses the truthful branch. With 4 of 10 commitment units and 8 of 40 REP units, that branch reaches its 10-unit cash target with demand for six lots in the Collateral Repair Auction . Without bids it falls short. Having enough cash when the branch becomes operational does not establish that the beneficiary receives it."
+    "text": "No majority of users, REP or underwriting commitments is assumed. Zoltar migration lets the same credit mint REP in multiple children. For a truthful service, the application must use the correct answer by its deadline even if another branch attracts more activity. A lying universe can retain value. In the minorityRecovery example , the application uses the truthful branch. With 4 of 10 commitment units and 8 of 40 REP units, that branch reaches its 10-unit cash target with demand for six lots in the Collateral Repair Auction . Without bids it falls short. Having enough cash when the branch becomes operational does not establish that the beneficiary receives it. Repeated forks can reduce backing even when each child receives most of its parent’s cash. With no other cash flows, two successive allocations of 80% take 100 units to 80 and then 64. A floor of 75 holds only at the first activation."
   },
   {
     "fragment": "configuration-check",
@@ -1252,7 +1252,7 @@ window.statoblastDocsSearch = [
     "fragment": "decisions",
     "heading": "Feasible actions and funding",
     "path": "reference/security-model.html",
-    "text": "A controller can act through several addresses. A joint plan must be feasible for all members at the same time. Available balances and dated cash flows can sometimes establish A-RESOURCES directly."
+    "text": "One controller can act through several addresses. A plan must fit the same balances and deadlines in the same order. For example, an OpenOracle credit can fund a new wallet payment only after withdrawal."
   },
   {
     "fragment": "a-control",
@@ -1267,16 +1267,34 @@ window.statoblastDocsSearch = [
     "text": "Every guaranteed action is feasible, and every feasible action is included among the modeled possibilities. Failure example — A challenger cannot submit, or an unmodeled private alternative pays better. Conditional · Lean definition of A-ACCESS"
   },
   {
+    "fragment": "a-continuations",
+    "heading": "A-CONTINUATIONS Possible next events",
+    "path": "reference/security-model.html",
+    "text": "After each attempted action, the model includes every possible external response, including silence, delay and failure. Failure example — A missed deadline disappears from the analysis because the model only includes successful calls. Conditional · Lean definition of A-CONTINUATIONS"
+  },
+  {
     "fragment": "a-resources",
     "heading": "A-RESOURCES Funding for simultaneous obligations",
     "path": "reference/security-model.html",
     "text": "At each payment time, each controller has enough spendable funds in each asset to meet all simultaneous obligations of the proposed plan. Failure example — Two simultaneous bids need 6 and 5 units, but the bidder has only 10 available. Conditional · Lean definition of A-RESOURCES"
   },
   {
+    "fragment": "a-bundles",
+    "heading": "A-BUNDLES Jointly feasible actions",
+    "path": "reference/security-model.html",
+    "text": "All parts of a guaranteed plan can execute together. The model includes every combination that can actually occur. Failure example — Two orders each require the same indivisible lot. Either can fill alone, but both cannot fill together. Conditional · Lean definition of A-BUNDLES"
+  },
+  {
     "fragment": "a-pact",
     "heading": "A-PACT Feasible agreements",
     "path": "reference/security-model.html",
     "text": "Every guaranteed joint change, transfer or veto arrangement is enforceable, and all feasible arrangements are included in the model. Failure example — A side payment assumed available cannot be enforced, or an excluded arrangement is possible. Conditional · Lean definition of A-PACT"
+  },
+  {
+    "fragment": "a-consent",
+    "heading": "A-CONSENT When consent can change",
+    "path": "reference/security-model.html",
+    "text": "The model identifies who can accept, reject or withdraw from each agreement at each decision. Failure example — Members can veto a payment after a draw that the model treats as binding before the draw. Conditional · Lean definition of A-CONSENT"
   },
   {
     "fragment": "assumptions-oracle",
@@ -1336,7 +1354,7 @@ window.statoblastDocsSearch = [
     "fragment": "correction-test",
     "heading": "When can an inaccurate report be corrected?",
     "path": "reference/security-model.html",
-    "text": "A funded observer needs available resources , an accurate signal, a reason or obligation to act and a timely opportunity for the same proposal. The transaction must also satisfy the feed rules . A quiet round alone establishes none of these conditions."
+    "text": "A funded observer needs available resources , an accurate signal, a reason or obligation to act and a timely opportunity for the same proposal. The transaction must also satisfy the feed rules . A quiet round alone establishes none of these conditions. A repair auction must open at least one day before close. Its closing observation must come from the final day. A single observation can satisfy both timing rules only if the observation and opening occur exactly one day before close. An earlier observation requires a later qualifying update."
   },
   {
     "fragment": "incentive-analysis",
@@ -1411,10 +1429,16 @@ window.statoblastDocsSearch = [
     "text": "The joint pattern of signals, omissions, errors and shared failures falls within the specified distribution or set of possibilities. Failure example — Two sources fail together in a model that excludes simultaneous failures. Modeling choice · Lean definition of A-SIGNALS"
   },
   {
+    "fragment": "a-likelihoods",
+    "heading": "A-LIKELIHOODS Shared signal likelihoods",
+    "path": "reference/security-model.html",
+    "text": "For each possible state, every modeled participant assigns the actual conditional probabilities to the signals they could receive. They may disagree about how likely the state is. Failure example — A provider expects an audit to detect half of all errors when it detects only a quarter. Modeling choice · Lean definition of A-LIKELIHOODS"
+  },
+  {
     "fragment": "a-beliefs",
     "heading": "A-BELIEFS Subjective probabilities",
     "path": "reference/security-model.html",
-    "text": "Each actor’s beliefs after observing evidence fall within the stated bounds and assign weight only to compatible histories. Failure example — A participant assigns zero probability to an event for which the model requires positive weight. Modeling choice · Lean definition of A-BELIEFS"
+    "text": "At each decision, beliefs about what follows each alternative fall within the stated bounds and assign weight only to histories compatible with the actor’s information. Failure example — A participant assigns zero probability to an event for which the model requires positive weight. Modeling choice · Lean definition of A-BELIEFS"
   },
   {
     "fragment": "a-faults",
@@ -1432,7 +1456,7 @@ window.statoblastDocsSearch = [
     "fragment": "a-response",
     "heading": "A-RESPONSE Choice quality",
     "path": "reference/security-model.html",
-    "text": "The chosen action is feasible and its perceived payoff falls within the stated tolerance of the best feasible payoff. Failure example — A participant chooses an action worth 5 fewer utility units by their own estimate when the tolerance is 2. Modeling choice · Lean definition of A-RESPONSE"
+    "text": "At each discretionary decision, including later revisions, the chosen action is feasible and within the stated tolerance of the best perceived payoff. Ties permit either choice. Failure example — A participant chooses an action worth 5 fewer utility units by their own estimate when the tolerance is 2. Modeling choice · Lean definition of A-RESPONSE"
   },
   {
     "fragment": "a-bargain",
@@ -1516,7 +1540,7 @@ window.statoblastDocsSearch = [
     "fragment": "deterrence",
     "heading": "When is corruption unprofitable?",
     "path": "reference/security-model.html",
-    "text": "Compare the coalition’s honest plan with each feasible joint deviation over the same period. Count a shared cost once, even if several markets benefit. Two collectible gains of 5 and 7 exceed one shared cost of 10. Either market considered alone would hide the gain. A lower bound on the loss from deviating equals the minimum gross loss minus the maximum protocol gain, outside gain and loss relief. Retained rights and outside exposures must cover all branches and simultaneous positions without double counting. Transfers within the coalition cancel when comparing total money. A strictly positive bound for every feasible deviation rules out a monetary profit under those bounds. A positive joint gain alone cannot establish that members agree, can transfer the proceeds or will act. A truthful equilibrium can coexist with an incorrect one."
+    "text": "Compare the coalition’s honest plan with each feasible joint deviation over the same period. Count a shared cost once, even if several markets benefit. Two collectible gains of 5 and 7 exceed one shared cost of 10. Either market considered alone would hide the gain. A lower bound on the loss from deviating equals the minimum gross loss minus the maximum protocol gain, outside gain and loss relief. Retained rights and outside exposures must cover all branches and simultaneous positions without double counting. Transfers within the coalition cancel when comparing total money. A strictly positive bound for every feasible deviation rules out a monetary profit under those bounds. A positive joint gain alone cannot establish that members agree, can transfer the proceeds or will act. A truthful equilibrium can coexist with an incorrect one. Consent can change the result. Suppose one agreement gives two members gains of 3 and −1, and another gives them −1 and 3. Either agreement faces a veto. If the members value expected gains and can commit before a fair draw, each gains 1 on average. A veto after the draw changes which agreements are feasible."
   },
   {
     "fragment": "excluded-guarantees",

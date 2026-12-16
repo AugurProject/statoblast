@@ -72,7 +72,7 @@ theorem order_independent {xs ys : List Nat} (perm : xs.Perm ys)
     same_sum perm]
 
 /-- Two top-ups on distinct impaired active books paid by one sponsor.
-    Inputs are the post-freeze required and active cash reads at each call. -/
+    Inputs are the checkpointed required and active cash reads before repair and freeze. -/
 structure Repair where
   target : Nat
   active : Nat

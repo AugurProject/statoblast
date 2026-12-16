@@ -330,3 +330,36 @@ theorem reversal :
     cases a <;> cases b <;> simp [weighted,receipts,worstScore] <;> omega
 
 end Statoblast.Register
+
+namespace Statoblast.Register
+/- Data about the environment. Index by a complete observable prefix,
+   including counterfactual moves, retained rights and available messages.
+   Use subtypes to restrict the domain to possible inputs. -/
+variable {X Y S A O I : Type}
+
+/-- Joint successor correspondence after any legal attempted move. A
+    transition includes silence or failed delivery when possible. -/
+def «A-CONTINUATIONS» (real allowed : X → A → Y → Prop) :=
+  ∀ x a y, real x a y → allowed x a y
+
+/-- Independently observed masses, including omissions, conditional on
+    the same state. The positive denominator is supplied for each row.
+    The use of rational masses is an explicit modeling restriction. -/
+def «A-LIKELIHOODS» (actual : S → O → Nat) (belief : I → S → O → Nat)
+    (denom : S → Nat) (signals : List O) :=
+  signals.Nodup ∧ (∀ o, o ∈ signals) ∧
+  (∀ s, 0 < denom s ∧ (signals.map (actual s)).sum = denom s) ∧
+  ∀ i s o, belief i s o = actual s o
+
+/-- Scope of every opportunity for consent, exit and revision. A response
+    can be required only at real decisions. An unmodeled release is unsafe. -/
+def «A-CONSENT» (real modeled : X → I → A → Prop) :=
+  ∀ x i a, real x i a ↔ modeled x i a
+
+/-- A lower bound must be jointly executable at the prefix, not merely a
+    collection of independent balance or price bounds. A bundle records
+    all legs together, including callbacks, fees and mutually exclusive uses. -/
+def «A-BUNDLES» (lower real upper : X → Y → Prop) :=
+  ∀ x y, (lower x y → real x y) ∧ (real x y → upper x y)
+
+end Statoblast.Register
