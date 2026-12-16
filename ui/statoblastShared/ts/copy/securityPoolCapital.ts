@@ -78,8 +78,7 @@ export const reductionWithCure = (covered: string, keepsCoveredCommitment: boole
 	if (keepsCoveredCommitment) return `${coverage} The reduction can happen at once if there is enough free capacity. Any remainder goes in queue.`
 	return `${coverage} The uncovered part can be removed at once if there is enough free capacity. The rest waits in queue.`
 }
-/** `safeCommitment` is the largest choice that removes the uncovered part in one step, or undefined when only zero does. */
-export const removeUncoveredAtOnce = (safeCommitment: string | undefined) => `To remove it all at once, ${safeCommitment === undefined ? 'reduce to zero' : `choose ${safeCommitment} or less`}. That needs enough free capacity.`
+export const removeUncoveredAtOnce = (safeCommitment: string) => `To remove it all at once, choose ${safeCommitment} or less. That needs enough free capacity.`
 export const reductionJustBelowCovered = (covered: string) => `Your REP covers only ${covered} at the current price. Your new commitment is just below that, so some or all of the uncovered part may wait in queue.`
 export const requestReductionReview = (positionId: bigint, releasesPledgedRep: boolean, queue: string) => {
 	const consequence = releasesPledgedRep ? 'Reducing to zero releases its pledged REP.' : 'REP stays pledged to the remaining commitment.'
