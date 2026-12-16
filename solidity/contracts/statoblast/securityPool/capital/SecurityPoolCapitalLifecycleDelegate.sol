@@ -35,7 +35,7 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalState {
 		uint256 remainingMaxPrice;
 	}
 
-	/// @dev The ledger checkpoints old-price income and settles the owner first.
+	/// @dev The ledger checkpoints accrued fees and settles the owner first.
 	function setHealthTarget(address ownerAddress, uint256 targetHealthFactorBps) external onlyDelegateCall {
 		require(targetHealthFactorBps >= SecurityPoolUtils.BPS_DENOMINATOR, 'Health below protocol floor');
 		Owner storage owner = owners[ownerAddress].account;
@@ -58,7 +58,7 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalState {
 	}
 
 	/// @dev The ledger has authenticated the canonical feed, which validated the price (open
-	/// reporting, fresh report, nonzero liquidation price), and checkpointed all old-price income.
+	/// reporting, fresh report, nonzero liquidation price), and checkpointed accrued fees.
 	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty) external onlyDelegateCall {
 		acceptedPriceEpoch = epoch;
 		acceptedPrice = price;
@@ -154,7 +154,7 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalState {
 	function takeOver(address receiverOwner, bool allowUnspecifiedEpoch, uint96 id, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnRep, TakeoverBounds calldata bounds) external onlyDelegateCall returns (uint96 receiverId) {
 		uint256 multiplier = securityMultiplierBps();
 		uint256 minimumCommitment = minimumCommitmentAttoEth();
-		(SecurityPoolCommitmentIndex.Cure memory cured, SecurityPoolCommitmentIndex.Account memory source, uint256 transferredCommitment, uint256 takeoverReward, uint256 sourceDebitAttoRep) = commitmentIndex.takeover({ id: id, cohort: repairAuctionCohort.positionId, receiver: receiverOwner, requested: commitment, minimumCommitment: minimumCommitment, demand: demandAttoEth, price: liquidationPrice, repairPrice: conservativePrice, multiplier: multiplier, priceValid: isPriceValid() });
+		(SecurityPoolCommitmentIndex.Cure memory cured, SecurityPoolCommitmentIndex.Account memory source, uint256 transferredCommitment, uint256 takeoverReward, uint256 sourceDebitAttoRep) = commitmentIndex.takeover({ id: id, cohort: repairAuctionCohort.positionId, receiver: receiverOwner, requested: commitment, minimumCommitment: minimumCommitment, demand: demandAttoEth, price: liquidationPrice, repairPrice: conservativePrice, multiplier: multiplier });
 		require(takeoverReward >= minimumTakeoverReward, 'Takeover reward below minimum');
 		_recordCure(id, cured);
 		// A cure that alone repairs the source leaves nothing to take over.
@@ -172,7 +172,7 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalState {
 		_checkAndPriceTransfer(plan, source, receiverOwner, existing, maximumOwnRep, multiplier, minimumCommitment, bounds);
 		receiverId = _transferTakeoverPosition(id, receiver, plan, receiverOwner, minimumCommitment);
 		// A fully transferred source has the maximum sentinel price.
-		if (isPriceValid() && plan.remainingMaxPrice >= liquidationPrice) commitmentIndex.clearLiquidation(id);
+		if (plan.remainingMaxPrice >= liquidationPrice) commitmentIndex.clearLiquidation(id);
 		_reconcilePrincipal(receiver, source.owner, plan);
 		emit CommitmentTakenOver(id, receiverId, plan.commitment, plan.reward);
 	}

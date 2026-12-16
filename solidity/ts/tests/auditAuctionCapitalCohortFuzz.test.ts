@@ -189,8 +189,8 @@ describe('audit fuzz: capital auction cohort owned by bidders', () => {
 				const [ledgerCash, deferredCash] = await Promise.all([capital, harness].map(address => caller.readContract({ abi: wethArtifact.abi, address: weth, functionName: 'balanceOf', args: [address] })))
 				if (ledgerCash === undefined || deferredCash === undefined) throw new Error('Missing capital fee custody balances')
 				const wethBalanceAttoEth = ledgerCash + deferredCash
-				// Healthy cohorts keep every credited attoETH; fees of unhealthy intervals are burned by design.
-				if (exactFees ? wethBalanceAttoEth !== credited : wethBalanceAttoEth > credited || wethBalanceAttoEth < earned) throw new Error(`${label}: ledger holds ${wethBalanceAttoEth} collateral for ${credited} credited and ${earned} owed fees: ${context()}`)
+				// Fees stay in custody until payout, even when a price change puts a cohort in distress.
+				if (wethBalanceAttoEth !== credited) throw new Error(`${label}: ledger holds ${wethBalanceAttoEth} collateral for ${credited} credited and ${earned} owed fees: ${context()}`)
 				const totals = await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'totals' })
 				const free = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'totalFreeAttoRep' })
 				const retirement = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'retirementCashAttoRep' })

@@ -6,7 +6,7 @@ const minimum = (a: bigint, b: bigint) => (a < b ? a : b)
 type Economics = { annualBps: bigint; purchasePeriod: bigint }
 type Stream = { weight: bigint; principal: bigint; rate: bigint }
 type Position = { rep: bigint; commitment: bigint }
-type Book = { cash: bigint; shares: Map<bigint, bigint>; positions: Map<string, Position> }
+type UniverseCollateralState = { cash: bigint; shares: Map<bigint, bigint>; positions: Map<string, Position> }
 const sum = (values: Iterable<bigint>) => Array.from(values).reduce((a, b) => a + b, 0n)
 function required<T>(value: T | undefined) {
 	if (value === undefined) throw new Error('Missing accounting entry')
@@ -19,9 +19,9 @@ function spend(shares: Map<bigint, bigint>, question: bigint, amount: bigint) {
 }
 
 export function accountingModel(origin: bigint, purchaseFee: bigint, economics?: Economics) {
-	const root: Book = { cash: 0n, shares: new Map(), positions: new Map() }
-	const books = new Map([[origin, root]])
-	const book = (id: bigint) => required(books.get(id))
+	const root: UniverseCollateralState = { cash: 0n, shares: new Map(), positions: new Map() }
+	const collateralStates = new Map([[origin, root]])
+	const collateralState = (id: bigint) => required(collateralStates.get(id))
 	const recoveries = new Map<bigint, { cash: bigint; shares: Map<bigint, bigint>; paid: bigint }>()
 	let fees = 0n
 	let purchases = 0n
@@ -31,8 +31,8 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 		if (recoveries.has(origin) || root.positions.has(owner)) throw new Error('Invalid origin position')
 		root.positions.set(owner, { rep, commitment })
 	}
-	// For funded origin books one weight unit is 1e-9 raw collateral units.
-	// Keep the fraction until the whole book crosses a cash boundary. Traces
+	// For funded origin collateral states one weight unit is 1e-9 raw collateral units.
+	// Keep the fraction until the whole collateral state crosses a cash boundary. Traces
 	// stay inside the stream budget and supply only price-valid elapsed time.
 	const streams = new Map<bigint, Stream>()
 	let holdingFees = 0n
@@ -83,8 +83,8 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 		return minted
 	}
 	const redeem = (id: bigint, question: bigint, amount: bigint) => {
-		if (recoveries.has(id)) throw new Error('Frozen book')
-		const live = book(id)
+		if (recoveries.has(id)) throw new Error('Frozen collateral state')
+		const live = collateralState(id)
 		const total = sum(live.shares.values())
 		const supply = required(live.shares.get(question))
 		spend(live.shares, question, amount)
@@ -127,20 +127,20 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 		}
 	}
 	const capital = (id: bigint) => {
-		const positions = [...book(id).positions.values()]
+		const positions = [...collateralState(id).positions.values()]
 		return { rep: sum(positions.map(p => p.rep)), commitment: sum(positions.map(p => p.commitment)) }
 	}
 	// Child REP is reusable across siblings. Cash is partitioned once by
 	// commitment, with all unassigned amounts (including dust) left at source.
 	const fork = (source: bigint, choices: Map<bigint, string[]>) => {
 		if (economics) throw new Error('Fork allocation requires equal share weights')
-		const parent = book(source)
+		const parent = collateralState(source)
 		if (recoveries.has(source)) throw new Error('Already frozen')
 		const remaining = new Map(parent.positions)
-		const children = new Map<bigint, Book>()
+		const children = new Map<bigint, UniverseCollateralState>()
 		let neutral = parent.cash
 		for (const [id, owners] of choices) {
-			if (books.has(id)) throw new Error('Duplicate branch')
+			if (collateralStates.has(id)) throw new Error('Duplicate branch')
 			const positions = new Map<string, Position>()
 			for (const owner of owners) {
 				positions.set(owner, required(remaining.get(owner)))
@@ -151,13 +151,13 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 			child.cash = (parent.cash * sum([...positions.values()].map(position => position.commitment))) / capital(source).commitment
 			neutral -= child.cash
 		}
-		for (const [id, child] of children) books.set(id, child)
+		for (const [id, child] of children) collateralStates.set(id, child)
 		recoveries.set(source, { cash: neutral, shares: new Map(parent.shares), paid: 0n })
 	}
 	const recover = (id: bigint, question: bigint, amount: bigint) => {
 		const basket = required(recoveries.get(id))
 		spend(basket.shares, question, amount)
-		const total = sum(book(id).shares.values())
+		const total = sum(collateralState(id).shares.values())
 		const cumulative = (basket.cash * (total - sum(basket.shares.values()))) / total
 		const cash = cumulative - basket.paid
 		basket.paid = cumulative
@@ -167,7 +167,7 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 	// Uniform lots, one bid per new provider. Enumerate affordable lots in
 	// stable price order instead of reproducing the on-chain auction tree.
 	const repair = (id: bigint, inventory: bigint, lot: bigint, floor: bigint, bids: { owner: string; lots: bigint; limit: bigint }[]) => {
-		const child = book(id)
+		const child = collateralState(id)
 		if (lot <= 0n || recoveries.has(id)) throw new Error('Invalid repair')
 		const deficit = sum(child.shares.values()) - child.cash
 		const fills = new Map<string, bigint>()
@@ -194,7 +194,7 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 	const custody = () => {
 		let settlement = holdingFees
 		let coordinator = 0n
-		for (const [id, current] of books) {
+		for (const [id, current] of collateralStates) {
 			const basket = recoveries.get(id)
 			if (!basket) settlement += current.cash
 			else if (sum(basket.shares.values()) === sum(current.shares.values())) settlement += basket.cash
@@ -203,6 +203,6 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 		if (settlement + coordinator + payouts !== purchases + repairs) throw new Error('Unbalanced settlement')
 		return { settlement, coordinator, fees, traderDelta: payouts - purchases - fees }
 	}
-	const position = (id: bigint, owner: string) => book(id).positions.get(owner) ?? { rep: 0n, commitment: 0n }
-	return { unvested, accrue, holdingFees: () => holdingFees, liquidation, position, underwrite, mint, redeem, capital, fork, recover, repair, custody, shares: (id: bigint, q: bigint) => required(book(id).shares.get(q)), cash: (id: bigint) => book(id).cash }
+	const position = (id: bigint, owner: string) => collateralState(id).positions.get(owner) ?? { rep: 0n, commitment: 0n }
+	return { unvested, accrue, holdingFees: () => holdingFees, liquidation, position, underwrite, mint, redeem, capital, fork, recover, repair, custody, shares: (id: bigint, q: bigint) => required(collateralState(id).shares.get(q)), cash: (id: bigint) => collateralState(id).cash }
 }

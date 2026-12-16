@@ -74,7 +74,6 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 			const stranded = await newlyStranded(client, request, intent.submissionBlock, blockNumber)
 			const [receiptCheck, submissionCheck] = await Promise.all([client.getBlock({ blockNumber }), client.getBlock({ blockNumber: intent.submissionBlock })])
 			if (receiptCheck.hash !== confirmed.hash || submissionCheck.hash !== submission.hash) throw new Error('Takeover evidence changed during reconciliation')
-			// Price expiry cannot invalidate an existing auction. Universe lifecycle guards still apply.
 			const inactive = importing || frozen || forkTime !== 0n
 			return { endpoint, value: { stranded, epoch, oldDemand, demand, position, priorPosition, liquidationStarted, priorLiquidationStarted, inactive, submissionHash: submission.hash } }
 		}),

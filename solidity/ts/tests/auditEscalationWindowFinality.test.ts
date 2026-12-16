@@ -9,7 +9,7 @@ import {
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_tokens_ShareToken_ShareToken as shareArtifact,
 } from '../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
@@ -23,7 +23,7 @@ import { forkCoordinatorOf } from '../testSupport/securityPoolModules'
 
 // A late flip must extend all three schedules together: game, settlement and reporter
 // custody. No ledger may freeze claims before the honest side's curve-based reply.
-describe("audit: a carried game's resumed curve keeps game, settlement book and reporter ledger in agreement", () => {
+describe("audit: a carried game's resumed curve keeps game, collateral ledger and reporter ledger in agreement", () => {
 	const fixture = useSecurityPoolFixture()
 	const YES = 1
 	const NO = 2
@@ -70,15 +70,15 @@ describe("audit: a carried game's resumed curve keeps game, settlement book and 
 	const schedules = async (game: Address, universe: bigint) => {
 		const owner = fixture.owner()
 		const engine = await owner.readContract({ ...securityPool(), functionName: 'settlement' })
-		const book = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' })
-		const bookId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [universe] })
-		const [question, frozen] = await owner.readContract({ abi: bookArtifact.abi, address: book, functionName: 'question', args: [bookId, fixture.base.questionId] })
+		const collateralLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [universe] })
+		const [question, frozen] = await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] })
 		const reporterLedger = await owner.readContract({ ...securityPool(), functionName: 'reporters' })
 		const [reporter, reporterFinal] = await owner.readContract({ abi: reporterArtifact.abi, address: reporterLedger, functionName: 'question', args: [universe, fixture.base.questionId] })
 		const gameEnd = await readGame(game, 'getEscalationGameEndDate')
 		const native = async (value: bigint | number) => (BigInt(value) === 0n ? 0n : owner.readContract({ ...(await forkCoordinatorOf(owner, securityPool().address)), functionName: 'nativeTimeForSecurityPoolTime', args: [universe, Number(value)] }))
-		const liveAt = (timestamp: number) => owner.readContract({ abi: bookArtifact.abi, address: book, functionName: 'hasLiveForkRecoveryRight', args: [bookId, fixture.base.questionId, timestamp] })
-		return { liveAt, deadline: Number(question.finalAfter), gameEnd, bookEnd: BigInt(await native(question.finalAfter)), reporterEnd: BigInt(await native(reporter.finalAfter)), frozen, reporterFinal, supply: question.outcomeSupplyAttoShares }
+		const liveAt = (timestamp: number) => owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'hasLiveForkRecoveryRight', args: [collateralStateId, fixture.base.questionId, timestamp] })
+		return { liveAt, deadline: Number(question.finalAfter), gameEnd, collateralStateEnd: BigInt(await native(question.finalAfter)), reporterEnd: BigInt(await native(reporter.finalAfter)), frozen, reporterFinal, supply: question.outcomeSupplyAttoShares }
 	}
 
 	test('a last-second flip extends every schedule and the honest side can reply', async () => {
@@ -94,7 +94,7 @@ describe("audit: a carried game's resumed curve keeps game, settlement book and 
 		await fixture.base.mockWindow.setTime(parentEnd - 600n)
 		const child = await forkUnrelatedAndMaterializeYesChild(sourcePool())
 		const initial = await schedules(child.game, child.universe)
-		expect(initial.bookEnd).toBe(initial.gameEnd)
+		expect(initial.collateralStateEnd).toBe(initial.gameEnd)
 		expect(initial.reporterEnd).toBe(initial.gameEnd)
 		await approveToken(honest, getRepTokenAddress(fixture.base.genesisUniverse), getZoltarAddress())
 		await addRepToMigrationBalance(honest, fixture.base.genesisUniverse, 1_000n * unit)
@@ -108,14 +108,14 @@ describe("audit: a carried game's resumed curve keeps game, settlement book and 
 		// Raising the median preserves a real reply interval in every ledger.
 		expect(afterFlip.gameEnd).toBeGreaterThan(initial.gameEnd + DAY)
 		expect(flippedAt).toBe(initial.gameEnd)
-		expect(afterFlip.bookEnd).toBe(afterFlip.gameEnd)
+		expect(afterFlip.collateralStateEnd).toBe(afterFlip.gameEnd)
 		expect(afterFlip.reporterEnd).toBe(afterFlip.gameEnd)
 		expect(afterFlip.frozen).toBe(0n)
 		expect(afterFlip.reporterFinal).toBe(false)
 		const reporterLedger = await honest.readContract({ ...securityPool(), functionName: 'reporters' })
 		await depositRaw(honest, child.pool, YES, 77n * unit)
 		const afterReply = await schedules(child.game, child.universe)
-		expect(afterReply.bookEnd).toBe(afterReply.gameEnd)
+		expect(afterReply.collateralStateEnd).toBe(afterReply.gameEnd)
 		expect(afterReply.reporterEnd).toBe(afterReply.gameEnd)
 		expect(afterReply.frozen).toBe(0n)
 		expect(afterReply.reporterFinal).toBe(false)
@@ -135,8 +135,8 @@ describe("audit: a carried game's resumed curve keeps game, settlement book and 
 	})
 
 	// #1954: the branch clock runs from activation, so a continuation materialized after its inherited deadline has
-	// passed there must be final in the game, the settlement book and the reporter ledger alike, at one deadline.
-	test('a late materialization finalizes the game, settlement book and reporter ledger at one deadline', async () => {
+	// passed there must be final in the game, the collateral ledger and the reporter ledger alike, at one deadline.
+	test('a late materialization finalizes the game, collateral ledger and reporter ledger at one deadline', async () => {
 		const honest = fixture.other()
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
@@ -150,7 +150,7 @@ describe("audit: a carried game's resumed curve keeps game, settlement book and 
 		await writeContractAndWait(honest, () => honest.writeContract({ abi: reporterArtifact.abi, address: reporterLedger, functionName: 'checkpoint', args: [child.universe] }))
 		const late = await schedules(child.game, child.universe)
 		expect(await readGame(child.game, 'forkResumed')).toBe(true)
-		expect(late.bookEnd).toBe(late.gameEnd)
+		expect(late.collateralStateEnd).toBe(late.gameEnd)
 		expect(late.reporterEnd).toBe(late.gameEnd)
 		expect(late.gameEnd).toBeLessThan(await latestBlockTimestamp())
 		expect(await readGame(child.game, 'getFinalQuestionResolution')).toBe(BigInt(YES))

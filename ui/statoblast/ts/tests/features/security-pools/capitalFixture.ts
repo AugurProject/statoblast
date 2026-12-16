@@ -77,13 +77,13 @@ export function capitalSnapshot(overrides: Partial<SecurityPoolAccountSnapshot> 
 	}
 }
 export type CentralSecurityPoolMode = 'active' | 'stale' | 'runoff' | 'sealed' | 'disabled' | 'frozen'
-// Central security pool, question and book reads for a capital ledger bound to `securityPool` at universe 42, question 7.
+// Central security pool, question and collateral state reads for a capital ledger bound to `securityPool` at universe 42, question 7.
 export function centralSecurityPoolRead(name: string, mode: CentralSecurityPoolMode) {
 	switch (name) {
 		case 'refreshSecurityPoolFees':
 			return undefined
 		case 'priceValidUntil':
-			return 6000n
+			return mode === 'stale' ? 4999n : 6000n
 		case 'getCurrentBlockTimestamp':
 			return 5_000n
 		case 'securityPool':
@@ -98,9 +98,9 @@ export function centralSecurityPoolRead(name: string, mode: CentralSecurityPoolM
 			return 7n
 		case 'isPriceValid':
 			return mode !== 'stale'
-		case 'ledger':
+		case 'collateralLedger':
 			return token
-		case 'bookIds':
+		case 'collateralStateIds':
 			return 1n
 		case 'feeTimestamp':
 			return 1000n
@@ -108,7 +108,7 @@ export function centralSecurityPoolRead(name: string, mode: CentralSecurityPoolM
 			return [{ wholeUnits: 60n, outcomeSupplyAttoShares: 100n, finalAfter: 0n, resolutionFeeCharged: false, scaledFeeCashPerSecond: 2_000_000_000n, feeStart: 1000n, feeEnd: 2000n, feePrincipalCash: 100n }, mode === 'frozen' ? 1n : 0n]
 		case 'isCashFunded':
 			return mode !== 'runoff'
-		case 'books':
+		case 'collateralStates':
 			return [mode === 'runoff' ? 50n : 100n, 100_000_000_000n, 0n, 1n, 0n, 0n, 123n, mode === 'sealed', 1n, 1n, mode !== 'disabled', 0n, 877n, 40n]
 		case 'settlement':
 		case 'settlement':

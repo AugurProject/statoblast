@@ -17,7 +17,7 @@ import { IQuestionLedger } from '../../statoblast/interfaces/IQuestionLedger.sol
 import { SecurityPoolCapitalLedger } from '../../statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol';
 import { ICapitalFeeStreams } from '../../statoblast/interfaces/ICapitalAccounting.sol';
 import { SecurityPoolSettlementHarness as SecurityPoolSettlement } from './SecurityPoolSettlementHarness.sol';
-import { SecurityPoolSettlementBook } from '../../statoblast/securityPool/settlement/SecurityPoolSettlementBook.sol';
+import { SecurityPoolCollateralLedger } from '../../statoblast/securityPool/settlement/SecurityPoolCollateralLedger.sol';
 import { SecurityPoolReporterLedger } from '../../statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol';
 import { CapitalLedgerTestComponents } from './CapitalLedgerHarness.sol';
 
@@ -141,12 +141,12 @@ contract SecurityPoolForkHarness {
 		capitalLedger[u].applySettlement(amount, capitalLedger[u].demandAttoEth());
 	}
 
-	function initialize(SecurityPoolSettlement engine, SecurityPoolSettlementBook book, SecurityPoolReporterLedger reporter, address coordinator) external {
+	function initialize(SecurityPoolSettlement engine, SecurityPoolCollateralLedger collateralLedger, SecurityPoolReporterLedger reporter, address coordinator) external {
 		require(forkController == address(0), 'Already initialized');
 		settlement = engine;
 		reporters = reporter;
 		forkController = coordinator;
-		settlement.initialize(book, 0, uint48(block.timestamp));
+		settlement.initialize(collateralLedger, 0, uint48(block.timestamp));
 		reporters.initialize(0);
 		_createCapital(0);
 		ITestForkInitializer(coordinator).activateOrigin();
@@ -187,13 +187,11 @@ contract SecurityPoolForkHarness {
 		settlement.setFeesEnabled(u, true, securityPoolTime(u));
 		settlement.replaceFeeStream(address(pools[u][q]), rate, end, securityPoolTime(u));
 	}
-	/// @dev Settlement activation stub; tests enable accrual explicitly with `setQuestionFee`.
-	function activateFees(uint248) external {}
 	function checkpointCapitalFees(uint248 u) external returns (HoldingFeeCheckpoint memory result) {
 		require(msg.sender == address(capitalLedger[u]), 'Only capital');
-		uint64 book = settlement.bookIds(u);
-		if (book == 0) return result;
-		(, , , , bool isSealed, ) = settlement.ledger().totals(book);
+		uint64 collateralStateId = settlement.collateralStateIds(u);
+		if (collateralStateId == 0) return result;
+		(, , , , bool isSealed, ) = settlement.collateralLedger().totals(collateralStateId);
 		if (isSealed) return result;
 		result.active = true;
 		(result.earnedFees, result.demand) = settlement.checkpointUniverse(u, securityPoolTime(u));

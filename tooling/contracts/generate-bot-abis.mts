@@ -56,7 +56,7 @@ const SECURITY_POOL_RUNTIME_CONTRACTS = [
 	'securityPool/commitments/SecurityPoolCommitmentIndex',
 	'securityPool/capital/SecurityPoolCapitalFeeStreams',
 	'securityPool/settlement/SecurityPoolSettlement',
-	'securityPool/settlement/SecurityPoolSettlementBook',
+	'securityPool/settlement/SecurityPoolCollateralLedger',
 	'securityPool/reporting/SecurityPoolReporterLedger',
 	'securityPool/fork/SecurityPoolForkCoordinator',
 	'securityPool/capital/SecurityPoolCapitalLifecycleDelegate',

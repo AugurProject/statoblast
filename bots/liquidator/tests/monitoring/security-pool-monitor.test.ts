@@ -51,7 +51,7 @@ test('rejects a security pool the approved factory did not deploy before reading
 	// A lookalike pool can name the approved factory and clone lookalike implementations whose masked immutables pass runtime identity.
 	fixture.values['isSecurityPool'] = false
 	await expect(loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, fixture.observation.nextScope, 123n)).rejects.toThrow('not deployed by the approved factory')
-	expect(fixture.reads.some(read => read.functionName === 'settlement' || read.functionName === 'ledger')).toBe(false)
+	expect(fixture.reads.some(read => read.functionName === 'settlement' || read.functionName === 'collateralLedger')).toBe(false)
 	const registration = fixture.reads.find(read => read.functionName === 'isSecurityPool')
 	expect(registration).toMatchObject({ address: fixture.settings.deployment.securityPoolFactory, blockNumber: 123n, args: [fixture.observation.snapshot.securityPool] })
 })

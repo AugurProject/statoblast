@@ -24,7 +24,7 @@ export const securityPoolComponentKinds = {
 	securityPool: { kind: 'securityPool', label: 'Security Pool' },
 	forkCoordinator: { kind: 'securityPoolForkCoordinator', label: 'Security Pool Fork Coordinator' },
 	settlement: { kind: 'securityPoolSettlement', label: 'Security Pool Settlement' },
-	settlementBook: { kind: 'securityPoolSettlementBook', label: 'Security Pool Settlement Book' },
+	collateralLedger: { kind: 'securityPoolCollateralLedger', label: 'Collateral Ledger' },
 	reporterLedger: { kind: 'securityPoolReporterLedger', label: 'Security Pool Reporter Ledger' },
 	capitalLedger: { kind: 'securityPoolCapitalLedger', label: 'Security Pool Capital Ledger' },
 	commitmentIndex: { kind: 'securityPoolCommitmentIndex', label: 'Capital Commitment Index' },

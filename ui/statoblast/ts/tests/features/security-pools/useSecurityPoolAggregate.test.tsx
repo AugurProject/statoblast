@@ -493,8 +493,8 @@ test('the shown rescue minimum rounds up so entering it as shown rescues the pos
 	expect(hook.state().depositReason).toBeUndefined()
 })
 
-test('a liquidating owner can rescue in place only with a full rescue deposit', async () => {
-	const { hook, requests } = await setup(liquidating())
+test.each([true, false])('a liquidating owner can rescue in place only with a full rescue deposit (fresh=%s)', async priceValid => {
+	const { hook, requests } = await setup(liquidating(priceValid))
 	await act(() => {
 		hook.state().setDepositAmount('0.5')
 		hook.state().setHealthDepositAmount('0.5')
@@ -508,14 +508,7 @@ test('a liquidating owner can rescue in place only with a full rescue deposit', 
 	expect(hook.state().depositReason).toBeUndefined()
 	await act(() => hook.state().deposit())
 	expect(requests).toHaveLength(1)
-})
-
-test('a stale price blocks a rescue deposit of any size', async () => {
-	const { hook, requests } = await setup(liquidating(false))
-	await act(() => hook.state().setDepositAmount('50'))
-	expect(hook.state().depositReason).toBe('This position is liquidating. A new accepted REP price is required before a rescue deposit.')
-	await expect(hook.state().deposit()).rejects.toThrow('A new accepted REP price is required before a rescue deposit.')
-	expect(requests).toEqual([])
+	await requests[0]?.validateBeforeSubmit?.()
 })
 
 test('a position that enters liquidation during review blocks an already planned deposit too small to rescue it', async () => {

@@ -30,7 +30,7 @@ export type LiveMarket = Readonly<{
 	settlementCollateralAttoEth: bigint
 	valuation?: Readonly<{ timestamp: bigint; feeEndTime: bigint; projectedCollateralAttoEth: bigint; feeAccounting?: FeeAccounting }>
 	totalUnderwritingLimitAttoEth: bigint
-	feeEligibleUnderwritingLimitAttoEth: bigint
+	healthyUnderwritingLimitAttoEth: bigint
 	mintingCapacityCeilingAttoEth: bigint
 	availableMintingCapacityAttoEth: bigint
 	feeBps: bigint

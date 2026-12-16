@@ -21,7 +21,7 @@ export const CONSERVATIVE_DEPLOYMENT_GAS: Readonly<Record<string, bigint>> = {
 	securityPoolCapitalLifecycleDelegate: 6_000_000n,
 	securityPoolCommitmentIndexImplementation: 6_750_000n,
 	securityPoolCapitalFeeStreamsImplementation: 1_250_000n,
-	securityPoolSettlementBookImplementation: 9_000_000n,
+	securityPoolCollateralLedgerImplementation: 9_000_000n,
 	securityPoolSettlementImplementation: 7_750_000n,
 	securityPoolReporterLedgerImplementation: 5_250_000n,
 	securityPoolForkCoordinatorImplementation: 6_500_000n,

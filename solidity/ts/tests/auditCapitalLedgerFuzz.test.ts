@@ -914,7 +914,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	check('FROZEN', a.frozen, m.frozen)
 	check('INDEX.rep', a.indexTotals[0], totalRep(m))
 	check('INDEX.commitment', a.indexTotals[1], totalCommitment(m))
-	check('TOTALS.healthy', a.totals[2], priceValid(m) ? eligible(m, m.cons) : 0n)
+	check('TOTALS.healthy', a.totals[2], m.accepted === 0n ? 0n : eligible(m, m.cons))
 	check('ELIGIBLE', a.eligibleCommitment, eligible(m, m.cons))
 	check('ELIGIBLE.active', a.eligibleActiveCommitment, eligibleActive(m, m.cons))
 	check('POSITIONS.count', a.lastPositionId, BigInt(m.positions.length))
@@ -1092,7 +1092,8 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 		if (op.c !== 'withdraw' && op.c !== 'commit' && op.c !== 'target' && op.c !== 'depositTarget' && op.c !== 'takeover' && op.c !== 'takeoverBid') continue
 		const account = stored.positionId === 0n ? undefined : after.accounts[Number(stored.positionId) - 1]
 		const accountBefore = storedBefore.positionId === 0n ? undefined : before.accounts[Number(storedBefore.positionId) - 1]
-		if (account === undefined || account.commitment === 0n || after.timestamp >= after.validUntil) continue
+		// Paid receivers must meet their target at the last accepted conservative price even after expiry.
+		if (account === undefined || account.commitment === 0n || (paid === undefined && after.timestamp >= after.validUntil)) continue
 		const health = stored.targetHealthFactorBps === 0n ? BPS : stored.targetHealthFactorBps
 		const healthBefore = storedBefore.targetHealthFactorBps === 0n ? BPS : storedBefore.targetHealthFactorBps
 		const riskier = accountBefore === undefined || account.rep < accountBefore.rep || account.commitment > accountBefore.commitment || health > healthBefore

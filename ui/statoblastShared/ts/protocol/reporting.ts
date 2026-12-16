@@ -169,7 +169,7 @@ export async function loadReportingDetails(client: ReadClient, questionLedgerAdd
 	if (escalationGameAddress === zeroAddress || escalationGameCode === undefined || escalationGameCode === '0x') {
 		const nonDecisionThresholdAttoRep = forkThresholdAttoRep / 2n + (forkThresholdAttoRep % 2n)
 		const startBondAttoRep = nonDecisionThresholdAttoRep > 1n && initialEscalationGameDepositAttoRep >= nonDecisionThresholdAttoRep ? nonDecisionThresholdAttoRep - 1n : initialEscalationGameDepositAttoRep
-		const inheritedOutcome = parentQuestionLedgerAddress !== zeroAddress && (await client.readContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'isEscalationResolved', ...at }))
+		const inheritedOutcome = parentQuestionLedgerAddress !== zeroAddress && (await client.readContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'hasInheritedForkOutcome', ...at }))
 		const walletReportingState = await loadViewerReportingWalletState(client, questionLedgerAddress, accountAddress, blockNumber)
 		return {
 			...(inheritedOutcome ? { reportingBlockedReason: reportingCopy.inheritedOutcomeReportingClosed } : {}),

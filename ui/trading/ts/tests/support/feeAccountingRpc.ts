@@ -35,7 +35,7 @@ export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp:
 	const rate = ((accounting?.linearFee?.rateAttoEthPerSecond ?? 0n) * 1_000_000_000n) / (accounting?.linearFee?.rateScale ?? 1n)
 	const requestedEnd = accounting?.linearFee?.endTime ?? market.endTime
 	const end = requestedEnd < 2n ** 48n ? requestedEnd : 2n ** 48n - 1n
-	if (['questionData()', 'securityPool()', 'capitalLedger(uint248)', 'settlement()', 'services()', 'ledger()'].some(name => signature === selector(name))) return encodeAbiParameters([address], [market.pool])
+	if (['questionData()', 'securityPool()', 'capitalLedger(uint248)', 'settlement()', 'services()', 'collateralLedger()'].some(name => signature === selector(name))) return encodeAbiParameters([address], [market.pool])
 	const integers: ReadonlyArray<readonly [string, bigint]> = [
 		['getCurrentBlockTimestamp()', timestamp],
 		['priceValidUntil()', accounting?.priceValidUntil ?? 2n ** 48n - 1n],
@@ -43,7 +43,7 @@ export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp:
 		['shareTokenSupplyAttoShares()', supply],
 		['universeId()', market.universeId],
 		['questionId()', market.questionId],
-		['bookIds(uint248)', 1n],
+		['collateralStateIds(uint248)', 1n],
 		['feeTimestamp(uint248)', timestamp],
 		['additionalMintCapacityAttoEth()', questionCapacityAttoEth ?? market.availableMintingCapacityAttoEth],
 		['statoblastSecurityMultiplierBps()', market.statoblastSecurityMultiplierBps],
@@ -61,10 +61,10 @@ export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp:
 		const fee = purchaseFeeAttoEth ?? (fees === undefined ? 0n : securityPoolMintFee(cash, { ...fees, cashAttoEth: market.settlementCollateralAttoEth, outcomeSupplyAttoShares: supply }))
 		return encodeAbiParameters([uint256], [fee])
 	}
-	if (signature === selector('totals()')) return encodeAbiParameters([uint256, uint256, uint256], [100n, market.totalUnderwritingLimitAttoEth, market.feeEligibleUnderwritingLimitAttoEth])
+	if (signature === selector('totals()')) return encodeAbiParameters([uint256, uint256, uint256], [100n, market.totalUnderwritingLimitAttoEth, market.healthyUnderwritingLimitAttoEth])
 	if (signature === selector('snapshotQuestion(address)')) return encodeAbiParameters([{ type: 'tuple', components: Array.from({ length: 3 }, () => uint256) }], [[supply, cash, timestamp]])
 	if (signature === selector('question(uint64,uint256)')) return encodeAbiParameters([{ type: 'tuple', components: Array.from({ length: 8 }, () => uint256) }, uint256], [[cash, supply, 0n, 0n, rate, timestamp, end, market.mintFees?.feePrincipalAttoEth ?? cash], 0n])
-	if (signature === selector('books(uint64)')) return encodeAbiParameters([uint256, uint256, uint256, uint256, uint256, uint256, uint256, boolean, uint256, uint256, boolean, uint256, uint256, uint256], [cash, cash * 1_000_000_000n, 0n, 0n, 0n, 0n, timestamp, false, 0n, 0n, true, 0n, 0n, 0n])
+	if (signature === selector('collateralStates(uint64)')) return encodeAbiParameters([uint256, uint256, uint256, uint256, uint256, uint256, uint256, boolean, uint256, uint256, boolean, uint256, uint256, uint256], [cash, cash * 1_000_000_000n, 0n, 0n, 0n, 0n, timestamp, false, 0n, 0n, true, 0n, 0n, 0n])
 	if (signature === selector('attoSharesToAttoEth(uint256)')) {
 		const shares = BigInt(`0x${data.slice(10)}`)
 		return encodeAbiParameters([uint256], [redemptionAttoEth ?? (supply === 0n ? shares : (shares * cash) / supply)])

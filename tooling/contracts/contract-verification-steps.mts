@@ -1,4 +1,4 @@
-export type CompilerProfile = 'main' | 'openOracle' | 'settlementBook'
+export type CompilerProfile = 'main' | 'openOracle' | 'collateralLedger'
 
 type StepDefinition = {
 	artifactPath: string
@@ -65,10 +65,10 @@ export const STEP_DEFINITIONS: Readonly<Record<string, StepDefinition>> = {
 		compilerProfile: 'main',
 		contractName: 'SecurityPoolCapitalFeeStreams',
 	},
-	securityPoolSettlementBookImplementation: {
-		artifactPath: 'contracts/statoblast/securityPool/settlement/SecurityPoolSettlementBook.sol',
-		compilerProfile: 'settlementBook',
-		contractName: 'SecurityPoolSettlementBook',
+	securityPoolCollateralLedgerImplementation: {
+		artifactPath: 'contracts/statoblast/securityPool/settlement/SecurityPoolCollateralLedger.sol',
+		compilerProfile: 'collateralLedger',
+		contractName: 'SecurityPoolCollateralLedger',
 	},
 	securityPoolSettlementImplementation: {
 		artifactPath: 'contracts/statoblast/securityPool/settlement/SecurityPoolSettlement.sol',

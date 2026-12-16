@@ -116,7 +116,7 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 		const [state0] = await e2e.ledgerQuestion(U0, q)
 		expect(state0.balanceAttoRep).toBe(liveBefore - haircut)
 		expect(state0.winnerHaircutPaidByFork).toBe(variant === 'own-fork')
-		expect((await e2e.ledgerBook(U0)).isSealed).toBe(true)
+		expect((await e2e.ledgerState(U0)).isSealed).toBe(true)
 
 		// The parent pays nothing after its universe forked.
 		const parentLeaves = { [INVALID]: await e2e.lineageLeaves([game0], INVALID), [YES]: await e2e.lineageLeaves([game0], YES), [NO]: await e2e.lineageLeaves([game0], NO) }

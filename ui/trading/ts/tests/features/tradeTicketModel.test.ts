@@ -51,7 +51,7 @@ function feeTicketMarket(timestamp: bigint, feeRateAttoEthPerSecond: bigint, fee
 			feeAccounting: {
 				settlementCollateralAttoEth: eth,
 				totalUnderwritingLimitAttoEth: eth,
-				feeEligibleUnderwritingLimitAttoEth: eth,
+				healthyUnderwritingLimitAttoEth: eth,
 				lastFeeCheckpointNativeTime: timestamp,
 				linearFee: { rateAttoEthPerSecond: feeRateAttoEthPerSecond, endTime: feeEndTime },
 			},

@@ -100,8 +100,8 @@ describe('audit: the unpaid cure never leaves a commitment below the minimum', (
 
 	// Design property, not a defect: between the liquidation price (accepted / (1 + error)) and
 	// the conservative price (accepted / (1 - error)) a position is neither healthy capacity nor
-	// in distress. It earns no fees, its share is burned, and only its owner can remove it.
-	test('commitment inside the price error band earns no fees and cannot be cured or taken over', async () => {
+	// in distress. It still underwrites existing demand and earns its proportional fees.
+	test('commitment inside the price error band earns fees and cannot be cured or taken over', async () => {
 		await fixture.fundOwners()
 		await harnessWrite('setPriceError', 200_000n)
 		await fixture.price(E)
@@ -128,14 +128,11 @@ describe('audit: the unpaid cure never leaves a commitment below the minimum', (
 		await writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.capital, functionName: 'checkpoint' }))
 		const earnedByAlice = (await fixture.position(a)).ethFees
 		const earnedByBob = (await fixture.position(b)).ethFees
-		expect(earnedByBob).toBe(0n)
-		// Alice receives her share of total commitment, not of healthy commitment: half is burned.
-		expect(earnedByAlice).toBeGreaterThan((499n * E) / 1000n)
-		expect(earnedByAlice).toBeLessThanOrEqual(E / 2n)
-		const quarantined = await admin().readContract({ ...fixture.capital, functionName: 'pendingBurnCash' })
-		expect(earnedByAlice + quarantined + (await burned())).toBe(E)
+		expect(earnedByBob).toBe(E / 2n)
+		expect(earnedByAlice).toBe(E / 2n)
+		expect(await admin().readContract({ ...fixture.capital, functionName: 'pendingBurnCash' })).toBe(0n)
 		await writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.capital, functionName: 'flushBurn' }))
-		expect(earnedByAlice + (await burned())).toBe(E)
+		expect(await burned()).toBe(0n)
 
 		// Bob keeps every unit of principal: an unhealthy exit needs no spare and no keeper.
 		await setCommitment(bob, 0n)

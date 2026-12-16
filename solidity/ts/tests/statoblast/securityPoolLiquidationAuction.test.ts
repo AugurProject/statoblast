@@ -65,10 +65,11 @@ describe('Statoblast: one-hour liquidation auction', () => {
 		expect(healed.maxHealthyPrice).toBeGreaterThanOrEqual(2n * E)
 	})
 
-	test('an auction triggered by a fresh report remains executable after that report expires', async () => {
+	test('a started auction can be fully taken over after expiry', async () => {
 		const source = await prepare()
 		await writeContractAndWait(f.client(), async () => f.client().writeContract({ ...f.harness, functionName: 'setPrice', args: [2n * E, Number((await f.client().getBlock()).timestamp + 60n)] }))
 		await f.getAnvilWindowEthereum().advanceTime(7200n)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'isPriceValid' })).toBe(false)
 		await take(source, 100n * E, 105n * E)
 		expect(await f.position(source)).toMatchObject({ rep: 0n, commitment: 0n })
 	})
@@ -95,17 +96,23 @@ describe('Statoblast: one-hour liquidation auction', () => {
 		expect(await f.position(source)).toMatchObject({ rep: 105n * E, commitment: 100n * E })
 	})
 
-	test('stale time advances the auction and permits another fill without a renewal or repeated partial takeover rewards', async () => {
+	test('a renewal preserves elapsed time and earlier partial takeover rewards', async () => {
 		const source = await prepare()
 		await f.deposit(2, 10n)
-		await writeContractAndWait(f.client(), async () => f.client().writeContract({ ...f.harness, functionName: 'setPrice', args: [2n * E, Number((await f.client().getBlock()).timestamp + 1800n)] }))
+		await writeContractAndWait(f.client(), async () => f.client().writeContract({ ...f.harness, functionName: 'setPrice', args: [2n * E, Number((await f.client().getBlock()).timestamp + 60n)] }))
+		const started = await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })
 		await f.getAnvilWindowEthereum().advanceTime(900n)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'isPriceValid' })).toBe(false)
 		await take(source, 25n * E, 0n)
 		const paid = await f.client().readContract({ ...f.capital, functionName: 'liquidationPenaltyPaid', args: [source] })
+		expect(paid).toBeGreaterThan(0n)
+		expect(paid).toBe(105n * E - (await f.position(source)).rep)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(started)
 		await f.getAnvilWindowEthereum().advanceTime(1000n)
 		const beforeGap = await f.client().readContract({ ...f.capital, functionName: 'liquidationElapsed', args: [source] })
 		await f.getAnvilWindowEthereum().advanceTime(7200n)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationElapsed', args: [source] })).toBeGreaterThanOrEqual(beforeGap + 7200n)
+		await f.price(2n * E)
 		const resumed = await f.client().readContract({ ...f.capital, functionName: 'liquidationElapsed', args: [source] })
 		expect(resumed).toBeGreaterThanOrEqual(beforeGap + 7200n)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationPenaltyPaid', args: [source] })).toBe(paid)

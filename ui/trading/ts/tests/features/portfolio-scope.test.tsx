@@ -246,6 +246,13 @@ describe('live portfolio scope', () => {
 		})
 	}
 
+	test('zero healthy commitment does not imply a REP price was accepted', async () => {
+		const rendered = await renderIntoDocument(<LiveQuestionLedgerDetails market={{ ...market, healthyUnderwritingLimitAttoEth: 0n }} retry={() => undefined} workflowLocked={false} nowSeconds={market.endTime - 1n} />)
+		cleanupRendered = rendered.cleanup
+		expect(rendered.container.textContent).toContain('Total / healthy commitment')
+		expect(rendered.container.textContent).not.toContain('last accepted conservative REP price')
+	})
+
 	test('keeps live pool identifiers and operational details in the question ledger view', async () => {
 		const rendered = await renderIntoDocument(<LiveQuestionLedgerDetails market={{ ...market, feeBps: 47n, initialReportPriorityFeeAttoEthPerGas: 2_000_000_000n }} retry={() => undefined} workflowLocked={false} nowSeconds={market.endTime - 1n} />)
 		cleanupRendered = rendered.cleanup
@@ -254,6 +261,7 @@ describe('live portfolio scope', () => {
 		expect(rendered.container.textContent).toContain('Outcome token IDs')
 		expect(rendered.container.textContent).toContain('Question stateOperational')
 		expect(rendered.container.textContent).toContain('Security multiplier2×')
+		expect(rendered.container.textContent).toContain('last accepted conservative REP price')
 		expect(rendered.container.querySelector('details')?.open).toBe(false)
 		const capacity = Array.from(rendered.container.querySelectorAll('.metric-label')).find(field => field.textContent?.includes('Minting capacity'))
 		expect(capacity).toBeDefined()

@@ -1023,7 +1023,7 @@
 					<details class="invariant-entry" id="i-pool-custody">
 						<summary><code>I-POOL-CUSTODY</code><span class="invariant-title">Separate capital, settlement and reporter custody</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Provider REP and commitments belong to the capital ledger; question cash and outcome supply belong to the settlement book; reporter REP belongs to the reporter ledger. A reporting deposit does not acquire underwriting rights, and a trader purchase does not create a provider position.</div>
+							<div class="invariant-property">Provider REP and commitments belong to the capital ledger; question cash and outcome supply belong to the collateral ledger; reporter REP belongs to the reporter ledger. A reporting deposit does not acquire underwriting rights, and a trader purchase does not create a provider position.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1069,7 +1069,7 @@
 					<details class="invariant-entry" id="i-capital-exit">
 						<summary><code>I-CAPITAL-EXIT</code><span class="invariant-title">Retirement and withdrawal accounting</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">An owner cannot withdraw principal needed by its live commitment or pending risk. Retirement immediately removes capacity available to new purchases while the settlement book tracks when the old demand becomes releasable. Owners do not claim separately for every question.</div>
+							<div class="invariant-property">An owner cannot withdraw principal needed by its live commitment or pending risk. Retirement immediately removes capacity available to new purchases while the collateral ledger tracks when the old demand becomes releasable. Owners do not claim separately for every question.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1105,8 +1105,8 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlementBook.sol"><code>SecurityPoolSettlementBook.sol</code></a>
-										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/settlement/SecurityPoolCollateralLedger.sol"><code>SecurityPoolCollateralLedger.sol</code></a>
+										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1138,7 +1138,7 @@
 					<details class="invariant-entry" id="i-fork-choice">
 						<summary><code>I-FORK-CHOICE</code><span class="invariant-title">Shared fork choices and lazy questions</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each owner records one branch choice before the fixed cutoff. Shared books snapshot the branch once; question ledgers and reporter snapshots are materialized on demand. Materialization cannot extend the fixed choice, auction or activation deadlines.</div>
+							<div class="invariant-property">Each owner records one branch choice before the fixed cutoff. Shared ledgers snapshot the branch once; question ledgers and reporter snapshots are materialized on demand. Materialization cannot extend the fixed choice, auction or activation deadlines.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1353,7 +1353,7 @@
 					<details class="invariant-entry" id="i-distress-age">
 						<summary><code>I-DISTRESS-AGE</code><span class="invariant-title">Distress age after a bid claim</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Claiming a winning bid for a bidder without a position transfers the auction position’s adverse-observation history to the new position. Merging the bid’s lots into the bidder’s live position never gives the receiving position the lots’ distress age, because anyone can claim a bid. A receiver with an open liquidation keeps its own clock, which a merge that leaves it distressed can neither reset nor shorten, and a liquidation penalty it already paid in that liquidation keeps counting. A receiver healthy at the latest observation that the lots make distressed starts a fresh one-hour auction at the merge, so a takeover cannot vest faster than if the bidder had claimed the lots itself. A merge that leaves the position healthy at a fresh price clears its liquidation clock, like any other healthy mutation. Ordinary new owners and imported positions have their own first applicable observation. A later return to the same price does not reconstruct the prior distress age.</div>
+							<div class="invariant-property">Claiming a winning bid for a bidder without a position transfers the auction position’s adverse-observation history to the new position. Merging the bid’s lots into the bidder’s live position never gives the receiving position the lots’ distress age, because anyone can claim a bid. A receiver with an open liquidation keeps its own clock, which a merge that leaves it distressed can neither reset nor shorten, and a liquidation penalty it already paid in that liquidation keeps counting. A receiver healthy at the latest observation that the lots make distressed starts a fresh one-hour auction at the merge, so a takeover cannot vest faster than if the bidder had claimed the lots itself. A merge that restores health at a fresh price clears the liquidation clock. Ordinary new owners and imported positions have their own first applicable observation. A later return to the same price does not reconstruct the prior distress age.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1398,7 +1398,7 @@
 					<details class="invariant-entry" id="i-self-rescue">
 						<summary><code>I-SELF-RESCUE</code><span class="invariant-title">In-place liquidation rescue</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">An owner’s REP deposit into its own position below the liquidation price succeeds only at a fresh price and only when the resulting backing holds at the conservative repair price; a smaller deposit, or any deposit at a stale price, reverts and leaves the liquidation clock unchanged. A successful rescue clears the liquidation clock and moves no REP to any other owner.</div>
+							<div class="invariant-property">An owner can rescue a liquidating position with a single REP deposit that fully restores backing at the last accepted conservative repair price, even after expiry. A smaller deposit reverts and leaves the liquidation clock unchanged. A successful rescue clears the clock and moves no REP to any other owner.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1426,7 +1426,7 @@
 					<details class="invariant-entry" id="i-fee-unit-limit">
 						<summary><code>I-FEE-UNIT-LIMIT</code><span class="invariant-title">Maximum removable fee units</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For an already funded question with nonzero net cash and total book units, the fee budget is the largest unit removal that preserves its rounded minimum backing at the quoted book price. Removing the next unit breaks that floor when another unit exists and the required floor is positive. An underfunded question has zero fee budget.</div>
+							<div class="invariant-property">For an already funded question with nonzero net cash and total claim units, the fee budget is the largest unit removal that preserves its rounded minimum backing at the quoted price per claim unit. Removing the next unit breaks that floor when another unit exists and the required floor is positive. An underfunded question has zero fee budget.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1449,7 +1449,7 @@
 						<summary><code>I-MIN-CASH</code><span class="invariant-title">Minimum required cash</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">For a positive target denominator <code>d</code> and nonnegative inputs with <code>⌈u × n / d⌉ + r ≤ 2²⁵⁶ − 1</code>, required cash is the least raw amount <code>c</code> such that <code>(c × S − r) × d ≥ u × n</code>, where <code>S = 10⁹</code>, <code>r</code> is the carried fee remainder, <code>u</code> the units, and <code>n/d</code> the target ratio. Computing this without the carried remainder can change admission by one raw unit. A representable raw answer alone does not ensure that the scaled intermediate fits.</div>
-							<p>Production books keep <code>u × n / d ≤ (2¹²⁸ − 1) × S</code> and <code>0 ≤ r &lt; S</code>. Targets start at 1:1. Forks copy the parent’s units and either snapshot a nonempty funded parent’s cash times <code>S</code> over units or inherit its target. Minting requires funded backing and rounds added units down, keeping the target allocation no greater than the new cash times <code>S</code>, with cash below <code>2¹²⁸</code>. Fee burns, redemptions, and finalization only decrease units; empty books reset the target. These transitions bound the rounded allocation plus carry below <code>2¹⁵⁹</code> for both ordinary and fork cash queries; fork queries use zero carry.</p>
+							<p>The collateral ledger keeps each universe’s state within the bounds <code>u × n / d ≤ (2¹²⁸ − 1) × S</code> and <code>0 ≤ r &lt; S</code>. Targets start at 1:1. Forks copy the parent’s units and either snapshot a nonempty funded parent’s cash times <code>S</code> over units or inherit its target. Minting requires funded backing and rounds added units down, keeping the target allocation no greater than the new cash times <code>S</code>, with cash below <code>2¹²⁸</code>. Fee burns, redemptions, and finalization only decrease units; the target resets when no units remain. These transitions bound the rounded allocation plus carry below <code>2¹⁵⁹</code> for both ordinary and fork cash queries; fork queries use zero carry.</p>
 							<p>The <a href="https://github.com/AugurProject/statoblast/commit/d11e4d81b7be977704ac564ee8ea084446c0a7a5">generated-model proof and compiled-contract witness</a> establish that unrestricted uint256 inputs can overflow before conversion to raw cash. That witness is outside this domain and remains an expected revert.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1472,7 +1472,7 @@
 					<details class="invariant-entry" id="i-incumbent-value">
 						<summary><code>I-INCUMBENT-VALUE</code><span class="invariant-title">Incumbent value on issuance</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Minting units against a funded book with positive pre-mint units <code>openingUnits &gt; 0</code> and positive net scaled cash <code>openingNetCash &gt; 0</code> weakly increases the incumbent net cash per unit. For a deposit <code>depositCash</code> in raw cash units and settlement scale <code>settlementScale = 10⁹</code>, the helper returns <code>purchasedUnits = ⌊depositCash × settlementScale × openingUnits / openingNetCash⌋</code>. These are the purchased units before conversion into outcome shares and credited claim units. The exact rounding residual satisfies <code>0 ≤ depositCash × settlementScale × openingUnits − purchasedUnits × openingNetCash &lt; openingNetCash</code>. First issuance into an empty book uses <code>purchasedUnits = depositCash × settlementScale</code>; there are no incumbent holders, and the strict residual bound does not apply.</div>
+							<div class="invariant-property">Minting units in a fully funded universe with positive pre-mint units <code>openingUnits &gt; 0</code> and positive net scaled cash <code>openingNetCash &gt; 0</code> weakly increases the incumbent net cash per unit. For a deposit <code>depositCash</code> in raw cash units and settlement scale <code>settlementScale = 10⁹</code>, the helper returns <code>purchasedUnits = ⌊depositCash × settlementScale × openingUnits / openingNetCash⌋</code>. These are the purchased units before conversion into outcome shares and credited claim units. The exact rounding residual satisfies <code>0 ≤ depositCash × settlementScale × openingUnits − purchasedUnits × openingNetCash &lt; openingNetCash</code>. First issuance in a universe with no outstanding units uses <code>purchasedUnits = depositCash × settlementScale</code>; there are no incumbent holders, and the strict residual bound does not apply.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1494,7 +1494,7 @@
 					<details class="invariant-entry" id="i-unit-redemption">
 						<summary><code>I-UNIT-REDEMPTION</code><span class="invariant-title">Immediate unit redemption</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Immediately redeeming exactly the new units from a successful funded-book mint returns either <code>depositCash</code> or <code>depositCash − 1</code> raw units, where <code>depositCash</code> is the deposited raw cash, holding fee remainder and book composition otherwise fixed. This bound applies to the two unit-conversion functions. A full user transaction can also pay fees or acquire other rights.</div>
+							<div class="invariant-property">Immediately redeeming exactly the new units from a successful mint in a fully funded universe returns either <code>depositCash</code> or <code>depositCash − 1</code> raw units, where <code>depositCash</code> is the deposited raw cash, holding fee remainder and the mix of outstanding claims otherwise fixed. This bound applies to the two unit-conversion functions. A full user transaction can also pay fees or acquire other rights.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1516,7 +1516,7 @@
 					<details class="invariant-entry" id="i-backing-floor">
 						<summary><code>I-BACKING-FLOOR</code><span class="invariant-title">Remaining backing after redemption</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A partial redemption can only increase or preserve net backing per unit for the remaining book. For pre-redemption units <code>openingUnits</code>, burned units <code>burnedUnits &lt; openingUnits</code>, and settlement scale <code>settlementScale = 10⁹</code>, the amount paid is rounded down and the scaled rounding residue is strictly below <code>openingUnits × settlementScale</code> in the cross-multiplied comparison. The last burn returns all remaining raw cash.</div>
+							<div class="invariant-property">A partial redemption can only increase or preserve net backing per unit for the remaining claims. For pre-redemption units <code>openingUnits</code>, burned units <code>burnedUnits &lt; openingUnits</code>, and settlement scale <code>settlementScale = 10⁹</code>, the amount paid is rounded down and the scaled rounding residue is strictly below <code>openingUnits × settlementScale</code> in the cross-multiplied comparison. The last burn returns all remaining raw cash.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1561,9 +1561,9 @@
 					<details class="invariant-entry" id="i-set-round-trip">
 						<summary><code>I-SET-ROUND-TRIP</code><span class="invariant-title">No profit from complete-set round trips</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Any sequence of complete-set mints and redemptions by one actor on one settlement book, starting when the actor holds no attoshares on that book, returns at most the raw collateral the actor deposited during the sequence, provided nothing else happens in between: no other actor’s operation, no fee accrual and no fork (which seals the book). After each step, the actor’s withdrawn collateral plus the redemption value of the attoshares it still holds is at most its deposits since the sequence began. This holds whether the actor holds a question alone or beside other holders, and when it redeems the last units of a book.</div>
+							<div class="invariant-property">Any sequence of complete-set mints and redemptions by one actor in one pool and universe, starting when the actor holds no attoshares there, returns at most the raw collateral the actor deposited during the sequence, provided nothing else happens in between: no other actor’s operation, no fee accrual and no fork (which seals the universe’s collateral state). After each step, the actor’s withdrawn collateral plus the redemption value of the attoshares it still holds is at most its deposits since the sequence began. This holds whether the actor holds a question alone or beside other holders, and when it redeems the last units in a universe.</div>
 							<p>A sequence that begins with existing holdings is outside this property: redeeming them can pay collateral deposited before the sequence began.</p>
-							<p>Every rounding in the actor’s own mints and redemptions favours the book. A mint into a question with existing supply rounds minted attoshares down and charges the credited claim units rounded up (<a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>); a mint into a question with no supply mints attoshares one-for-one and rounds its purchased units down (<a href="#i-incumbent-value"><code>I-INCUMBENT-VALUE</code></a>). A partial redemption rounds burned units down (<a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>) and paid collateral down (<a href="#i-backing-floor"><code>I-BACKING-FLOOR</code></a>). On a cash-funded book, whole raw units of rounding dust move to fee escrow and the sub-unit carry stays with the book. Only a final redemption that empties the book takes that carry, and within such a sequence the carry is residue of the actor’s own deposits. Mints require a cash-funded book, and the actor’s own mints and redemptions keep it funded, so runoff, where redemption dust stays with the remaining units, cannot begin within the sequence. The excluded events can each leave a rounding residue with every remaining unit, the actor’s included: another actor’s mint or redemption (<a href="#i-incumbent-value"><code>I-INCUMBENT-VALUE</code></a>, <a href="#i-backing-floor"><code>I-BACKING-FLOOR</code></a>, <a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>), and a fee checkpoint inside the actor’s own operation, which removes other holders’ fees rounded down. Each such residue is on the order of one scaled cash unit, a billionth of a raw unit. A fork moves holdings to a child book funded at its own rounded requirement. A full purchase transaction also pays the purchase fee, which only lowers the actor’s return.</p>
+							<p>The ledger rounds each mint and redemption to avoid overpaying the actor. A mint into a question with existing supply rounds minted attoshares down and charges the credited claim units rounded up (<a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>); a mint into a question with no supply mints attoshares one-for-one and rounds its purchased units down (<a href="#i-incumbent-value"><code>I-INCUMBENT-VALUE</code></a>). A partial redemption rounds burned units down (<a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>) and paid collateral down (<a href="#i-backing-floor"><code>I-BACKING-FLOOR</code></a>). In a fully funded universe, whole raw units of rounding dust move to fee escrow and the sub-unit carry stays in the collateral ledger. Only a final redemption that burns the last units takes that carry, and within such a sequence the carry is residue of the actor’s own deposits. Mints require a fully funded universe, and the actor’s own mints and redemptions keep it funded, so runoff, where redemption dust stays with the remaining units, cannot begin within the sequence. The excluded events can each leave a rounding residue with every remaining unit, the actor’s included: another actor’s mint or redemption (<a href="#i-incumbent-value"><code>I-INCUMBENT-VALUE</code></a>, <a href="#i-backing-floor"><code>I-BACKING-FLOOR</code></a>, <a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>), and a fee checkpoint inside the actor’s own operation, which removes other holders’ fees rounded down. Each such residue is on the order of one scaled cash unit, a billionth of a raw unit. A fork moves holdings to a child universe funded at its own rounded requirement. A full purchase transaction also pays the purchase fee, which only lowers the actor’s return.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1607,7 +1607,7 @@
 					<details class="invariant-entry" id="i-runoff-target">
 						<summary><code>I-RUNOFF-TARGET</code><span class="invariant-title">Funding target through runoff</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Forking an underfunded settlement book with live units preserves its funding target. Repeated partial or zero funding cannot lower the amount required for those same liabilities. A book with unchanged units is still in runoff at one raw unit below the target and is funded at equality.</div>
+							<div class="invariant-property">Forking an underfunded universe with live units preserves its funding target. Repeated partial or zero funding cannot lower the amount required for those same liabilities. A universe with unchanged units is still in runoff at one raw unit below the target and is funded at equality.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1620,7 +1620,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1814,7 +1814,7 @@
 					<details class="invariant-entry" id="i-resolution-fee">
 						<summary><code>I-RESOLUTION-FEE</code><span class="invariant-title">One resolution fee</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A question pays one resolution fee when reporting first schedules it with a positive fee while its book is funded: the configured resolution-fee period of the annual fee on its principal, capped by its budget above the backing floor. Later schedules, ties and forks never charge it again, and a descendant inherits that it was charged. A schedule that requests no fee leaves the question uncharged. A book in runoff neither debits collateral nor marks the question charged, so the first positive schedule after the book is funded again charges it. The charge’s scaled value is added to the book’s carried fee remainder (<code>feeRemainders</code>). The whole raw units of that sum move to fee escrow and vest over the resolution-fee period whatever the resolution time, and the holding-fee stream keeps them in reserve. The sub-unit leftover stays in the remainder, which records no question or fee kind, and is not part of this question’s vested resolution fee.</div>
+							<div class="invariant-property">A question pays one resolution fee when reporting first schedules it with a positive fee while its universe is fully funded: the configured resolution-fee period of the annual fee on its principal, capped by its budget above the backing floor. Later schedules, ties and forks never charge it again, and a descendant inherits that it was charged. A schedule that requests no fee leaves the question uncharged. A universe in runoff neither debits collateral nor marks the question charged, so the first positive schedule after the universe is fully funded again charges it. The charge’s scaled value is added to the universe’s carried fee remainder (<code>feeRemainders</code>). The whole raw units of that sum move to fee escrow and vest over the resolution-fee period whatever the resolution time, and the holding-fee stream keeps them in reserve. The sub-unit leftover stays in the remainder, which records no question or fee kind, and is not part of this question’s vested resolution fee.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1828,7 +1828,7 @@
 									<dt>Primary evidence</dt>
 									<dd>
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolResolutionEconomics.test.ts"><code>securityPoolResolutionEconomics.test.ts</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolFeePeriods.test.ts"><code>securityPoolFeePeriods.test.ts</code></a> and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a>
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolFeePeriods.test.ts"><code>securityPoolFeePeriods.test.ts</code></a> and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -2361,7 +2361,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -2450,7 +2450,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -2587,6 +2587,11 @@
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalSetCommitment.test.ts"><code>securityPoolCapitalSetCommitment.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLifecycle.test.ts"><code>securityPoolCapitalLifecycle.test.ts</code></a>
 					</dd>
+					<dt>Auction continuity</dt>
+					<dd>
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalIssueRegressions.test.ts"><code>securityPoolCapitalIssueRegressions.test.ts</code></a
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLedger.test.ts"><code>securityPoolCapitalLedger.test.ts</code></a>
+					</dd>
 					<dt>Loss isolation</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCapitalLedgerFuzz.test.ts"><code>auditCapitalLedgerFuzz.test.ts</code></a
@@ -2618,16 +2623,16 @@
 					</dd>
 					<dt>Backing floor</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a>
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
 					</dd>
 					<dt>Settlement finality</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/ordinarySettlementRecovery.test.ts"><code>ordinarySettlementRecovery.test.ts</code></a>
 					</dd>
 					<dt>Rounding</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditSettlementRecoveryFuzz.test.ts"><code>auditSettlementRecoveryFuzz.test.ts</code></a>
 					</dd>
 					<dt>Recovery rights</dt>
@@ -2671,7 +2676,7 @@
 					<dt>Frozen snapshots</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts"><code>securityPoolSettlementSnapshot.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementBook.test.ts"><code>securityPoolSettlementBook.test.ts</code></a
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/claimCheckpointFreeze.test.ts"><code>claimCheckpointFreeze.test.ts</code></a>
 					</dd>
 					<dt>Lazy materialization</dt>
@@ -2731,7 +2736,7 @@
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCapitalIndexFuzz.test.ts"><code>auditCapitalIndexFuzz.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolMaturityMap.test.ts"><code>securityPoolMaturityMap.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditSettlementBookFuzz.test.ts"><code>auditSettlementBookFuzz.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCollateralLedgerFuzz.test.ts"><code>auditCollateralLedgerFuzz.test.ts</code></a>
 					</dd>
 					<dt>Numeric boundaries</dt>
 					<dd>

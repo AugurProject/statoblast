@@ -109,7 +109,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		expect(await e2e.supply(C)).toBe(supplyBeforeClose - (inventory - sold))
 		// One settlement engine holds every universe: 20 sealed in the origin (10 assigned here, 10 still neutral) plus 10 raised.
 		expect(await e2e.cash(settlement)).toBe(30n * unit)
-		expect((await e2e.bookTotals(C))[0]).toBe(20n * unit)
+		expect((await e2e.collateralStateTotals(C))[0]).toBe(20n * unit)
 
 		// ---- lazy materialization: a keeper materializes b3; b4 and b5 stay in the shared cohort ----
 		await writeContractAndWait(forker, () => forker.writeContract({ ...capitalC, functionName: 'claimRepairAuctionBids', args: [[best.id]] }))
