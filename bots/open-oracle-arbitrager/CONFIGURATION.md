@@ -106,7 +106,7 @@ Every listed key except `maxPriceImpactBps` is required. `historyFile`, `positio
 | `pollMilliseconds` | number | 1,000–3,600,000 | `1000` | Longest idle wait between scans, and the centralized-exchange sampling cadence. |
 | `riskLimits.lifecycleGasReserveWeth` | decimal string | ≥ 0 | `"0.01"` | Minimum lifecycle gas reserve subtracted from modeled profit. |
 | `riskLimits.maxConcurrentPositions` | number | 1–1,000 | `1` | Cap on durable positions other than `closed` and `expired-not-included`. |
-| `riskLimits.maxDailyGasSpendWeth` | decimal string | ≥ 0 | `"0.05"` | UTC-day gas budget shared by positions and settlements. |
+| `riskLimits.maxDailyGasSpendWeth` | decimal string | ≥ 0 | `"0.05"` | UTC-day gas budget shared by positions and settlements. It also limits [the base fee at which a report can be corrected](#adjust-the-strategy). |
 | `riskLimits.maxPositionNotionalWeth` | decimal string | not above `maxTotalLockedWeth` | `"5"` | Largest notional of one position. |
 | `riskLimits.maxTotalLockedWeth` | decimal string | ≥ 0 | `"10"` | Largest total notional of all positions other than `closed` and `expired-not-included`. |
 
@@ -118,7 +118,7 @@ Every setting below can be changed in the dashboard and takes effect on the next
 | --- | --- | --- | --- | ---: | --- |
 | Minimum profit | `minimumProfitWeth` | decimal string | 0–1,000 WETH | `"0.01"` | Rejects opportunities below an absolute modeled net profit. |
 | Minimum return | `minimumProfitBps` | number | 0–100,000 | `100` | Requires modeled net profit relative to the direction-specific return basis. |
-| Spot/TWAP distance | `maxSpotTwapTicks` | integer string | 0–100,000 | `"100"` | Bounds V3 spot ticks and V2/V4 replacement prices against the V3 TWAP. |
+| Spot/TWAP distance | `maxSpotTwapTicks` | integer string | 0–100,000 | `"100"` | Bounds V3 spot ticks against each pool’s own TWAP, and replacement prices from V2, V4 and other V3 fee tiers against the reference V3 TWAP. |
 | TWAP window | `twapSeconds` | number | 60–86,400 | `1800` | Controls the V3 manipulation-resistance window. |
 | Remaining time | `minimumRemainingSeconds` | integer string | 1–86,400 | `"36"` | Inclusion buffer for timestamp-based games. |
 | Remaining blocks | `minimumRemainingBlocks` | integer string | 1–1,000 | `"3"` | Inclusion buffer for block-based games. |
@@ -135,6 +135,10 @@ Immediately before journal write and delivery, the bot rechecks that notional, t
 
 Actual gas is assigned to the UTC day of each receipt's quorum-confirmed canonical block timestamp, not the local time at which the transaction was staged or later recovered. The durable position stores one dated gas expenditure per confirmed receipt, and both the execution limit and dashboard use that same ledger.
 
+The bot settles its own report when settlement and withdrawal fit one transaction. With padding, that covers callback limits up to 13,072,680 gas. Every approved shared feed report fits, because the bot rejects callback limits above 10,000,000 gas. `runtime.allowIndependentSettlement` applies only above what fits, so it has no effect on current reports. Leave it `false`.
+
+A sponsor who attaches operations to a price request sets the callback limit, from 4 million up to 10 million gas, and so raises the gas the bot must budget. Entry and lifecycle gas must fit `runtime.riskLimits.maxDailyGasSpendWeth`. With the example budget of 0.05 WETH, public delivery and no other gas spent that day, the bot can correct a report up to a base fee of about 3.1 nanoETH at 4 million callback gas, and about 1.07 nanoETH at 10 million. Above that, a report that still meets the profit thresholds shows **risk limit** and stays uncorrected. Raise the budget if you want cover at higher base fees.
+
 ## Third-party settlement
 
 The bot can also settle reports it never disputed. Every approved-coordinator report that is past its settlement deadline and still unsettled appears in the dashboard's **Settlement queue** with the settler reward the coordinator escrowed, the projected gas for `settle` (the callback gas limit plus the 1/63 slack OpenOracle requires after the callback, plus a fixed base and an amortised reward withdrawal, each padded the way the signer pads its gas limit), and the projected net. Settlement is off until it is enabled in the dashboard's **Settlement** form or under `settlement` in the operator file:
@@ -148,9 +152,7 @@ The bot can also settle reports it never disputed. Every approved-coordinator re
 
 The defaults apply when the `settlement` section is absent; a present section must contain all four fields.
 
-The bot skips new live disputes with callback limits above 4 million gas by default. Only after arranging a separate settler, set `runtime.allowIndependentSettlement` to `true` in the operator JSON file and restart. Turning it off leaves recovery of existing positions active. Dry runs still evaluate these reports.
-
-The queue excludes the wallet’s own reports. For [callbacks above 4 million gas](./RECOVERY.md#durable-position-journal), another account must settle before this wallet can withdraw. Reports off their coordinator template are never settled. Each scan spends at most one transaction: a dispute attempt takes precedence, then the eligible settlement with the highest projected net, then a due reward withdrawal. Both wait (`history-unavailable`) whenever a position's history or receipt recovery has failed, the same gate that blocks disputes, because the shared daily gas budget cannot include that position's gas until recovery completes. The bot simulates `settle` at the scan head before signing, so a report settled by someone else costs nothing. Projected gas, the minimum net, and the daily budget are all judged at the fee ceiling the transaction is signed with (the 25-block validity maximum, bounded by the gas price cap), not at the lower price expected at submission, so the queue's net is the worst case the signature can pay.
+The queue excludes the wallet’s own reports, which [position recovery](./RECOVERY.md#durable-position-journal) settles. Reports off their coordinator template are never settled. Each scan spends at most one transaction: a dispute attempt takes precedence, then the eligible settlement with the highest projected net, then a due reward withdrawal. Both wait (`history-unavailable`) whenever a position's history or receipt recovery has failed, the same gate that blocks disputes, because the shared daily gas budget cannot include that position's gas until recovery completes. The bot simulates `settle` at the scan head before signing, so a report settled by someone else costs nothing. Projected gas, the minimum net, and the daily budget are all judged at the fee ceiling the transaction is signed with (the 25-block validity maximum, bounded by the gas price cap), not at the lower price expected at submission, so the queue's net is the worst case the signature can pay.
 
 Settlement gas is charged to the UTC day of its receipt block and shares the daily gas budget with positions in both directions: it blocks further settlements and dispute entries once the budget is spent, and an attempt that is still pending charges its signed exposure to whichever day is being judged until its outcome is known. A report or reward withdrawal with an attempt that may still be included is never re-sent; that hold is scoped to the OpenOracle the attempt was sent to (and, for withdrawals, to the signing wallet), so an attempt journaled before a contract or signer change keeps its recovery and gas accounting without blocking the new contract's report of the same id or the new wallet's withdrawals. Pausing blocks new settlements and withdrawals.
 

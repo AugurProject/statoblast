@@ -803,15 +803,113 @@ describe('Statoblast: central internal settlement units', () => {
 		const cutoff = 3 * 86_400 + 2
 		await schedule(2n, 1n, cutoff - 1)
 		await redeem(2n, 1n, 20n, cutoff)
-		expect((await collateralState(2n))[0]).toBe(40n)
-		expect((await question(2n, 1n))[1]).toBe(0n)
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'topUp', args: [2n, 40n] }))
-		await freeze(2n, cutoff)
+		// The unpaid shares leave the underwritten basket but keep their claim on a donation.
+		expect((await collateralState(2n))[0]).toBe(0n)
+		expect((await question(2n, 1n))[1]).not.toBe(0n)
+		expect(await quote(2n, 1n, 80n)).toEqual([40n, 80n])
+		await repair(2n, 40n)
 		expect(await quote(2n, 1n, 80n)).toEqual([80n, 80n])
 		expect((await collateralState(2n))[0]).toBe(0n)
 	})
 
-	test('runoff redemptions round once across maturity and conserve the residual', async () => {
+	describe('#2039 mature claims in an underfunded collateral state', () => {
+		const cutoff = 3 * 86_400 + 2
+		const finalize = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'finalizeQuestion', args: [2n, id, cutoff] }))
+		const deficit = () => client.readContract({ ...target(), functionName: 'repairDeficit', args: [2n] })
+		const reserve = async (id: bigint) => [...(await client.readContract({ ...target(), functionName: 'frozenStates', args: [id] }))]
+		/** Questions 1 and 2 mature with 100 and 200 units; question 3 keeps 300 live units. The child holds half of par. */
+		const impair = async () => {
+			for (const id of [1n, 2n, 3n]) await mint(1n, id, id * 100n)
+			await seal(1n, 0)
+			await child(1n, 300n)
+			for (const id of [1n, 2n]) await schedule(2n, id, cutoff - 1)
+		}
+
+		test('each finalization leaves the active basket at the current rate and joins one repairable reserve', async () => {
+			await impair()
+			await finalize(1n)
+			expect((await collateralState(2n)).slice(0, 2)).toEqual([250n, 500n])
+			const [, reserveId] = await question(2n, 1n)
+			await finalize(2n)
+			expect((await collateralState(2n)).slice(0, 2)).toEqual([150n, 300n])
+			expect((await question(2n, 2n))[1]).toBe(reserveId)
+			expect(await reserve(reserveId)).toEqual([150n, 300_000_000_000n, 2n])
+			// A repeated call changes nothing, and the donation owed is unchanged throughout.
+			await finalize(1n)
+			expect(await reserve(reserveId)).toEqual([150n, 300_000_000_000n, 2n])
+			expect(await deficit()).toBe(300n)
+			await redeem(2n, 2n, 100n, cutoff)
+			expect(await quote(2n, 2n, 100n)).toEqual([50n, 100n])
+			expect(await deficit()).toBe(250n)
+			await repair(2n, 250n)
+			expect(await deficit()).toBe(0n)
+			expect((await collateralState(2n)).slice(0, 2)).toEqual([300n, 300n])
+			for (const [id, shares] of [
+				[1n, 100n],
+				[2n, 100n],
+				[3n, 300n],
+			] as const) {
+				expect(await quote(2n, id, shares)).toEqual([shares, shares])
+				await redeem(2n, id, shares, cutoff)
+			}
+			expect(await reserve(reserveId)).toEqual([0n, 0n, 2n])
+			expect((await collateralState(2n)).slice(0, 2)).toEqual([0n, 0n])
+		})
+
+		test('a redemption previews exactly what joining the shared reserve pays', async () => {
+			await impair()
+			await finalize(1n)
+			for (const shares of [1n, 33n, 67n, 199n, 200n]) {
+				const preview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [2n, 2n, shares, cutoff, cutoff] })
+				const { result } = await client.simulateContract({ ...target(), functionName: 'redeem', args: [2n, 2n, shares, cutoff] })
+				expect([...preview]).toEqual(result.slice(0, 2))
+			}
+		})
+
+		test('an emptied basket reopens at par while the reserve stays repairable', async () => {
+			await impair()
+			for (const id of [1n, 2n]) await finalize(id)
+			const [, reserveId] = await question(2n, 1n)
+			await redeem(2n, 3n, 300n, cutoff)
+			expect((await collateralState(2n)).slice(0, 2)).toEqual([0n, 0n])
+			expect(await deficit()).toBe(150n)
+			await mint(2n, 4n, 70n)
+			await schedule(2n, 4n, cutoff)
+			// A funded claim keeps its own par reserve, so it never shares the earlier loss.
+			await freeze(2n, cutoff + 1)
+			const [, fundedId] = await question(2n, 4n)
+			expect(fundedId).not.toBe(reserveId)
+			expect(await reserve(fundedId)).toEqual([70n, 70_000_000_000n, 2n])
+			expect(await deficit()).toBe(150n)
+			await repair(2n, 150n)
+			expect(await quote(2n, 1n, 100n)).toEqual([100n, 100n])
+			expect(await quote(2n, 2n, 200n)).toEqual([200n, 200n])
+			expect((await collateralState(2n)).slice(0, 2)).toEqual([0n, 0n])
+		})
+
+		test('a fork seal leaves the reserve at its source and passes children only the live claims', async () => {
+			await impair()
+			await finalize(1n)
+			const [, reserveId] = await question(2n, 1n)
+			await seal(2n, cutoff)
+			// The bulk freeze adds the other mature claim to the same reserve.
+			expect((await question(2n, 2n))[1]).toBe(reserveId)
+			expect(await reserve(reserveId)).toEqual([150n, 300_000_000_000n, 2n])
+			expect(await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [2n] })).toBe(300n)
+			await child(2n, 150n)
+			expect((await collateralState(3n)).slice(0, 2)).toEqual([150n, 300n])
+			for (const id of [1n, 2n]) {
+				expect(await quote(3n, id, 100n)).toEqual([0n, 0n])
+				expect(await client.readContract({ ...target(), functionName: 'hasLiveForkRecoveryRight', args: [2n, id, cutoff] })).toBe(false)
+			}
+			expect(await client.readContract({ ...target(), functionName: 'repairDeficit', args: [3n] })).toBe(150n)
+			await redeem(2n, 1n, 100n, cutoff)
+			await redeem(2n, 2n, 200n, cutoff)
+			expect(await reserve(reserveId)).toEqual([0n, 0n, 2n])
+		})
+	})
+
+	test('runoff redemptions preview exactly and conserve the residual through maturity', async () => {
 		await mint(1n, 1n, 3n)
 		await mint(1n, 2n, 1n)
 		await seal(1n, 0)
@@ -824,16 +922,19 @@ describe('Statoblast: central internal settlement units', () => {
 				const preview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [2n, 1n, shares, timestamp, timestamp] })
 				const { result } = await client.simulateContract({ ...target(), functionName: 'redeem', args: [2n, 1n, shares, timestamp] })
 				expect([...preview]).toEqual(result.slice(0, 2))
-				if (shares === 2n) expect(preview[0]).toBe(1n)
+				// Maturity first reserves floor(1.5) raw units, so a partial burn can round down once more.
+				if (shares === 2n) expect(preview[0]).toBe(timestamp === cutoff ? 0n : 1n)
+				if (shares === 3n) expect(preview[0]).toBe(1n)
 			}
 		}
 		const [cash] = await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [2n, 1n, 2n] })
-		expect(cash).toBe(1n)
+		expect(cash).toBe(0n)
 		await redeem(2n, 1n, 2n, cutoff)
 		const [residual] = await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [2n, 1n, 1n] })
 		const [remainingCash] = await collateralState(2n)
-		expect(residual).toBe(0n)
-		expect(cash + remainingCash).toBe(2n)
+		// The last burn takes the whole reserve, so no rounding stays behind.
+		expect(residual).toBe(1n)
+		expect(cash + residual + remainingCash).toBe(2n)
 	})
 
 	test('named and fork-bulk finality preserve custody with bounded rounding dust', async () => {
@@ -863,8 +964,9 @@ describe('Statoblast: central internal settlement units', () => {
 		const named = await settle(true)
 		await ethereum.anvilRevert(prior)
 		const bulk = await settle(false)
-		// Named checkpoints cannot freeze impaired claims before the fork seal.
-		expect(named.liveCash).toBe(bulk.liveCash)
+		// Each named checkpoint leaves at most one more raw unit of rounding with the live claims.
+		expect(named.liveCash - bulk.liveCash).toBeLessThanOrEqual(1n)
+		expect(named.liveCash).toBeGreaterThanOrEqual(bulk.liveCash)
 		expect(bulk.liveCash).toBe(1_001n)
 	})
 

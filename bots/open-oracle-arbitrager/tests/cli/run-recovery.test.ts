@@ -921,7 +921,10 @@ test.each(['disagree', 'disconnect'] as const)('#1523 keeps a durable position t
 	}
 })
 
-test('#1915 waits for independent settlement of a sponsored callback before signing an exact withdrawal', async () => {
+test.each([
+	{ callbackGasLimit: 10_000_000, selfSettled: true },
+	{ callbackGasLimit: 13_072_681, selfSettled: false },
+])('#1915 #2035 settles a $callbackGasLimit gas callback itself: $selfSettled', async ({ callbackGasLimit, selfSettled }) => {
 	const account = privateKeyToAccount(`0x${'11'.repeat(32)}`)
 	const storedGame = openOracleAbi.find(item => item.type === 'function' && item.name === 'storedGame')
 	const storedHelper = openOracleAbi.find(item => item.type === 'function' && item.name === 'storedHelper')
@@ -946,7 +949,7 @@ test('#1915 waits for independent settlement of a sponsored callback before sign
 						if (typeof data !== 'string' || !data.startsWith('0x')) throw new Error('Missing call data')
 						if (data.startsWith('0x313ce567')) return encodeAbiParameters([{ type: 'uint8' }], [18])
 						const { functionName } = decodeFunctionData({ abi: openOracleAbi, data: data as Hex })
-						if (functionName === 'storedGame') return encodeAbiParameters(storedGame.outputs, [amount, 2n * amount, account.address, 100, settledAt, config.network.weth, 0, 10, 0n, zeroAddress, amount, token, 1, 0, 0, 100, executor, 10_000_000, 0, 0])
+						if (functionName === 'storedGame') return encodeAbiParameters(storedGame.outputs, [amount, 2n * amount, account.address, 100, settledAt, config.network.weth, 0, 10, 0n, zeroAddress, amount, token, 1, 0, 0, 100, executor, callbackGasLimit, 0, 0])
 						if (functionName === 'storedHelper') return encodeAbiParameters(storedHelper.outputs, [account.address, 0n, 100])
 						if (functionName === 'tokenHolder' || functionName === 'internalAllowance') return encodeAbiParameters([{ type: 'uint256' }], [3n * amount])
 						throw new Error(`Unexpected call ${functionName}`)
@@ -984,6 +987,12 @@ test('#1915 waits for independent settlement of a sponsored callback before sign
 				waiting => overdue.push(waiting),
 			)
 		expect(await run(109n)).toBe('waiting')
+		if (selfSettled) {
+			await expect(run(110n)).rejects.toThrow('Stop before broadcasting')
+			expect(overdue).toEqual([false, false])
+			expect(signatures.map(({ gas }) => gas)).toEqual([13_090_000n])
+			return
+		}
 		expect(await run(110n)).toBe('waiting')
 		expect(await run(500n)).toBe('waiting')
 		expect(overdue).toEqual([false, true, true])

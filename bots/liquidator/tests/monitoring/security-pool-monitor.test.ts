@@ -271,6 +271,21 @@ test('#1643 projects passive claimable earnings at the pinned execution block', 
 	expect(f.reads.every(read => read.blockNumber === 123n)).toBe(true)
 })
 
+test('#2030 measures uncheckpointed holding fees in the simulated checkpoint', async () => {
+	const f = securityPoolClient()
+	const demand = f.observation.snapshot.demandAttoEth
+	const load = () => loadSecurityPoolObservation(f.client, f.settings, f.observation.snapshot.owner, f.observation.nextScope, 123n)
+	expect((await load()).holdingFees).toEqual({ accruedAttoEth: 0n, elapsedSeconds: 0n })
+	f.values['projected:demandAttoEth'] = demand - 7n
+	f.values['projected:feeTimestamp'] = [1_000n, 1_250n]
+	const result = await load()
+	expect(result.holdingFees).toEqual({ accruedAttoEth: 7n, elapsedSeconds: 250n })
+	// The displayed demand stays the ledger's stored value.
+	expect(result.snapshot.demandAttoEth).toBe(demand)
+	f.values['projected:demandAttoEth'] = demand + 1n
+	await expect(load()).rejects.toThrow('Holding-fee checkpoint increased security pool demand')
+})
+
 test('#1638 failed prospective selections never enter durable managed history', async () => {
 	const f = securityPoolClient()
 	const state = initialRuntimeState(false, f.observation.snapshot.owner, 1)

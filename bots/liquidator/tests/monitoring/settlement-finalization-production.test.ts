@@ -4,7 +4,7 @@ import { privateKeyToAccount } from '@zoltar/bot-shared/ethereum'
 import { escalationGameAbi, questionLedgerAbi, securityPoolCapitalLedgerAbi, securityPoolAbi } from '@zoltar/bot-shared/contracts/abi'
 import { writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
 import { DAY } from '../../../../solidity/ts/testSupport/simulator/utils/constants'
-import { statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact } from '../../../../solidity/ts/types/contractArtifact'
+import { ReputationToken_ReputationToken as tokenArtifact, statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact } from '../../../../solidity/ts/types/contractArtifact'
 import { getRepTokenAddress } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/zoltar'
 import { approveToken } from '../../../../solidity/ts/testSupport/simulator/utils/utilities'
 import { unit, useSecurityPoolFixture } from '../../../../solidity/ts/tests/statoblast/securityPoolFixture'
@@ -62,6 +62,36 @@ describe('security pool settlement finalizer', () => {
 		expect(await scan(1n)).toEqual([])
 		await writeContractAndWait(finalizer, () => finalizer.writeContract(finalizationRequest(candidate)))
 		expect(await demand()).toBe(before - 10n * unit)
+	})
+
+	test('#2040 finalizes an underfunded claim once and then finds nothing to submit', async () => {
+		const owner = fixture.owner()
+		const finalizer = fixture.other()
+		await fixture.prepare()
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(fixture.base.genesisUniverse), functionName: 'transfer', args: [finalizer.account.address, 1_000n * unit] }))
+		// The second provider never chooses the branch, so the child activates with a collateral deficit.
+		await fixture.deposit(1_000n * unit, finalizer)
+		await fixture.authorize(200n * unit, finalizer)
+		await fixture.mint(100n * unit)
+		const { child, forks, forkTime } = await fixture.forkAndStartYesBranch()
+		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
+		await writeContractAndWait(owner, () => owner.writeContract({ address: forks, abi: forkArtifact.abi, functionName: 'finalizeBranch', args: [child] }))
+		const scan = async () => {
+			const matches = []
+			for await (const candidate of scanSettlementFinalizations(finalizer, fixture.securityPool, 1n)) if (candidate.universeId === child) matches.push(candidate)
+			return matches
+		}
+		const capitalLedger = await owner.readContract({ address: fixture.securityPool, abi: securityPoolAbi, functionName: 'capitalLedger', args: [child] })
+		const demand = () => finalizer.readContract({ address: capitalLedger, abi: securityPoolCapitalLedgerAbi, functionName: 'demandAttoEth' })
+		const [candidate, ...others] = await scan()
+		if (candidate === undefined) throw new Error('Missing underfunded finalization candidate')
+		expect(others).toEqual([])
+		expect(candidate.cash).toBeGreaterThan(0n)
+		expect(candidate.cash).toBeLessThan(100n * unit)
+		expect(await demand()).toBe(candidate.cash)
+		await writeContractAndWait(finalizer, () => finalizer.writeContract(finalizationRequest(candidate)))
+		expect(await demand()).toBe(0n)
+		expect(await scan()).toEqual([])
 	})
 
 	test('only selects funded claims past the strict deadline and releases demand permissionlessly', async () => {

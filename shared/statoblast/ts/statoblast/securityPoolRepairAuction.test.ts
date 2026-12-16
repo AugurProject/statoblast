@@ -430,3 +430,11 @@ test('#1634 final coverage also reserves the branch chosen commitment', async ()
 	)
 	expect(securityPoolAuctionOpeningReason(snapshot)).toContain('final auction collateral exposure')
 })
+
+test('#2029 opening counts rounding to whole REP units when it resizes dust lots', async () => {
+	// Each 19,001-unit lot needs 19.95105 REP units at 0.001 REP per token, so a
+	// 21-unit floor already exceeds 1%. The contract merges both lots, which then need 42.
+	const terms = { shortfallAttoEth: 38_002n, minimumCommitmentAttoEth: 19_001n, lotAttoEth: 19_001n, targetLots: 2n, securityMultiplierBps: 10_500n, repGrid: 21n, conservativePrice: unit / 1_000n }
+	expect(securityPoolAuctionOpeningReason(await load(fixture({ ...terms, inventoryAttoRep: 41n }, { opened: false })))).toContain('cannot back one collateral lot')
+	expect(securityPoolAuctionOpeningReason(await load(fixture({ ...terms, inventoryAttoRep: 42n }, { opened: false })))).toBeUndefined()
+})

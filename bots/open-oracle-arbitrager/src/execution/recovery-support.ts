@@ -8,7 +8,8 @@ import { requiredBigint, requiredRpcAddress, requiredTuple } from '#core/rpc-val
 import { batchRead, batchValue, type BatchReader } from '#core/batch-read'
 import type { ActiveReport } from '#monitoring/oracle-log-state'
 import { endpointLabel } from '@zoltar/bot-shared/monitoring/connectivity'
-import { settledQuorumValue } from '@zoltar/bot-shared/monitoring/read-quorum'
+import { availableSettledValues, settledQuorumValue, sharedQuorumBlockNumber } from '@zoltar/bot-shared/monitoring/read-quorum'
+import { ConnectivityDegradedError } from '@zoltar/bot-shared/monitoring/resilience'
 import type { DurableTransactionIntent, PositionRecord } from '#state/position-store'
 import { decimalWeth } from '#state/operator-state'
 import type { OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
@@ -155,14 +156,17 @@ export async function confirmedNonceWithQuorum(clients: readonly ReadClient[], c
 	)
 }
 
-export async function currentBlockNumberWithQuorum(clients: readonly ReadClient[], config: Configuration, label: string) {
+/**
+ * The newest head the required number of readers has reached. A reader that is behind is lag, not a conflict. Callers
+ * compare the result with their quote block and then require agreement on that block's hash, which rejects a fork.
+ */
+export async function currentBlockNumberWithQuorum(clients: readonly Pick<ReadClient, 'getBlockNumber'>[], config: Pick<Configuration, 'connectivity' | 'quorumRpcUrls' | 'rpcQuorum'>, label: string) {
 	const endpoints = [config.connectivity.readRpcUrl, ...config.quorumRpcUrls]
-	return settledQuorumValue(
-		label,
-		clients.map(async (client, index) => ({
-			endpoint: endpointLabel(endpoints[index] ?? ''),
-			value: await client.getBlockNumber(),
-		})),
+	const settled = await Promise.allSettled(clients.map(async (client, index) => ({ endpoint: endpointLabel(endpoints[index] ?? ''), head: await client.getBlockNumber() })))
+	const available = availableSettledValues(settled, { requirement: config.rpcQuorum, endpointOf: observation => observation.endpoint })
+	if (new Set(available.map(observation => observation.endpoint)).size < config.rpcQuorum) throw new ConnectivityDegradedError(`${label} requires more available independent RPC endpoints`)
+	return sharedQuorumBlockNumber(
+		available.map(observation => observation.head),
 		config.rpcQuorum,
 	)
 }

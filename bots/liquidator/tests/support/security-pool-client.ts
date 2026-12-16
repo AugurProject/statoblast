@@ -178,9 +178,17 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 			if (property === 'multicall')
 				return async (parameters: { contracts: readonly { address: string; functionName: string }[]; blockNumber: bigint; allowFailure: boolean }) => {
 					if (parameters.allowFailure || parameters.blockNumber !== snapshot.blockNumber) throw new Error('Expected pinned required multicall')
+					let checkpointed = false
 					return parameters.contracts.map(call => {
 						reads.push({ ...call, blockNumber: parameters.blockNumber })
-						if (call.functionName === 'checkpoint') return undefined
+						if (call.functionName === 'checkpoint') {
+							checkpointed = true
+							return undefined
+						}
+						if (call.functionName === 'feeTimestamp') {
+							const projected = values['projected:feeTimestamp']
+							return Array.isArray(projected) ? projected[checkpointed ? 1 : 0] : snapshot.timestamp
+						}
 						return values[`projected:${call.functionName}`] ?? values[call.functionName]
 					})
 				}

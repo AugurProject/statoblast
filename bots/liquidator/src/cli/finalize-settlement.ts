@@ -16,7 +16,7 @@ function positiveInteger(name: string) {
 const args = process.argv.slice(2)
 if (args.length > 0 && (args.length !== 1 || args[0] !== '--help')) throw new Error('Expected no arguments or --help')
 if (args[0] === '--help') {
-	console.log(`Settlement finalizer: scan a Statoblast security pool once for funded final questions.
+	console.log(`Settlement finalizer: scan a Statoblast security pool once for unreserved claims of final questions, including underfunded universes.
 Set SETTLEMENT_RPC_URL, SETTLEMENT_CHAIN_ID, SETTLEMENT_SECURITY_POOL and
 SETTLEMENT_MINIMUM_CASH (raw collateral units).
 

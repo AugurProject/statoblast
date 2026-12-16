@@ -1,12 +1,13 @@
 import { loadSponsoredOperationReport, type SponsoredReportCursor } from './security-pool-report.ts'
 import { loadPendingSecurityPoolAuctionExposure } from './security-pool-pending-auction.ts'
+import { loadSecurityPoolCheckpoint, type SecurityPoolHoldingFees } from './security-pool-checkpoint.ts'
 import { verifySecurityPoolCustody } from './security-pool-identity.ts'
 import { authenticateSecurityPoolAuction, loadSecurityPoolAuctionPosition, securityPoolAuctionPage, type SecurityPoolAuctionTarget, type SecurityPoolTarget } from './security-pool-auction.ts'
 import type { OperatorSettings } from '#config/settings'
 import type { SecurityPoolSelection } from '#config/security-pool-policy'
 import { erc20Abi, securityPoolCapitalLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
 import { getAddress, parseAbiItem, zeroAddress, type Address } from '@zoltar/bot-shared/ethereum'
-import { loadSecurityPoolClaimableEarnings, loadSecurityPoolCapitalSnapshot, type SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { loadSecurityPoolCapitalSnapshot, type SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import type { ReadClient } from './read-client.ts'
 import { record } from '@zoltar/bot-shared/infrastructure/json-validation'
 
@@ -67,6 +68,8 @@ export type SecurityPoolObservation = {
 	chosenChildUniverseId?: bigint
 	approvedUniverse: boolean
 	snapshot: SecurityPoolCapitalSnapshot
+	/** Fees the next ledger call deducts from `snapshot.demandAttoEth`, which stays the stored value. */
+	holdingFees: SecurityPoolHoldingFees
 	acceptedPriceEpoch: bigint
 	knownPositionCount: bigint
 	knownAuctionBidCount?: bigint
@@ -146,8 +149,8 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 	const owner = wallet ?? getAddress('0x0000000000000000000000000000000000000001')
 	const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool: scope.address, universeId: scope.universeId, owner, blockNumber })
 	await verifySecurityPoolCustody(client, snapshot, settings.deployment.zoltar)
-	const earnings = await loadSecurityPoolClaimableEarnings(snapshot, async (contracts, blockNumber) => await client.multicall({ contracts, allowFailure: false, blockNumber, multicallAddress: settings.deployment.multicall3 }))
-	snapshot.accruedFeesAttoEth = earnings.attoEth
+	const { claimableAttoEth, holdingFees } = await loadSecurityPoolCheckpoint(client, snapshot, settings.deployment.multicall3)
+	snapshot.accruedFeesAttoEth = claimableAttoEth
 	let chosenChildUniverseId: bigint | undefined
 	if (snapshot.exported) {
 		const controller = address(await client.readContract({ address: scope.address, abi: securityPoolMonitorAbi, functionName: 'forkController', blockNumber }))
@@ -222,6 +225,7 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 		selected: settings.selectedSecurityPools.some(selection => selection.address === scope.address && selection.universeId === scope.universeId),
 		approvedUniverse: settings.approvedUniverses.includes(scope.universeId),
 		snapshot,
+		holdingFees,
 		acceptedPriceEpoch: uint(epoch),
 		knownPositionCount: uint(lastPositionId),
 		knownAuctionBidCount,

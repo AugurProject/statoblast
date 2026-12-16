@@ -652,6 +652,9 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		uint96 id = _moveWinningLots(cohort.positionId, bidder, account.positionId, principal, commitment);
 		account.positionId = id;
 		account.feesAttoEth += fees;
+		// Free REP backs the whole commitment, as it does for a deposit. After a fork it stays
+		// claimable in this universe, because the fork froze how much REP backs commitments.
+		if (account.freeAttoRep != 0 && zoltar().getForkTime(universeId()) == 0) _invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.pledgeFreePrincipal, (bidder)));
 		emit RepairAuctionBidClaimed(bidId, bidder, id, principal, commitment);
 		return id;
 	}
