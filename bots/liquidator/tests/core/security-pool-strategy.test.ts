@@ -247,7 +247,7 @@ test('a plan cannot turn from a cure into a takeover, or back, between quote and
 	expect(() => assertSecurityPoolPlanStillAllowed({ ...cure, unpaidCure: false }, cure, 'takeover')).toThrow('terms changed')
 })
 
-test('the preliminary cure is unpaid and removes exactly the rounded-up deficit, floored and capped like the index', () => {
+test('the preliminary cure is unpaid and removes exactly the rounded-up deficit, limited like the index', () => {
 	const observation = securityPoolObservation()
 	const position = observation.positions[0]
 	if (position === undefined) throw new Error('Fixture position missing')
@@ -255,8 +255,9 @@ test('the preliminary cure is unpaid and removes exactly the rounded-up deficit,
 	const supported = (((position.rep * 10_000n) / observation.snapshot.securityMultiplierBps) * unit) / observation.snapshot.liquidationPrice
 	expect(securityPoolCureOutcome(observation, position)).toMatchObject({ removed: position.commitment - supported, commitment: supported, rep: position.rep, healthy: true })
 	observation.snapshot.economics.minimumCommitmentAttoEth = 10n * unit
-	expect(securityPoolCureOutcome(observation, position)).toMatchObject({ removed: 10n * unit, commitment: 90n * unit, rep: position.rep, healthy: true })
-	observation.snapshot.demandAttoEth = 95n * unit
+	// A deficit below the minimum is not rounded up, which would free supported REP (#2053).
+	expect(securityPoolCureOutcome(observation, position)).toMatchObject({ removed: position.commitment - supported, commitment: supported, rep: position.rep, healthy: true })
+	observation.snapshot.demandAttoEth = supported + 1n
 	expect(securityPoolCureOutcome(observation, position)).toMatchObject({ removed: 0n, commitment: 100n * unit, rep: position.rep, healthy: false })
 })
 
@@ -265,14 +266,15 @@ test('the preliminary cure respects minimum commitments without freeing backed R
 	const position = observation.positions[0]
 	if (position === undefined) throw new Error('Fixture position missing')
 	const principalAttoRep = position.rep
-	// A 60 ETH minimum: the cut rounds up to 60 and would leave 40.
-	observation.snapshot.economics.minimumCommitmentAttoEth = 60n * unit
+	const supported = (((principalAttoRep * 10_000n) / observation.snapshot.securityMultiplierBps) * unit) / observation.snapshot.conservativePrice
+	// With a minimum above the supported commitment, curing the deficit would leave less than the minimum.
+	observation.snapshot.economics.minimumCommitmentAttoEth = supported + 1n
 	// Even with spare for the whole commitment, a cure cannot free REP that still backs it.
 	observation.snapshot.demandAttoEth = 0n
 	expect(securityPoolCureOutcome(observation, position)).toMatchObject({ removed: 0n, commitment: 100n * unit, rep: principalAttoRep, healthy: false })
-	// Spare of 70 cannot finish the commitment and no smaller cut leaves a whole minimum: nothing is removed.
-	observation.snapshot.demandAttoEth = 30n * unit
-	expect(securityPoolCureOutcome(observation, position)).toMatchObject({ removed: 0n, commitment: 100n * unit, healthy: false })
+	// At exactly the supported commitment the same cut leaves a whole minimum.
+	observation.snapshot.economics.minimumCommitmentAttoEth = supported
+	expect(securityPoolCureOutcome(observation, position)).toMatchObject({ removed: 100n * unit - supported, commitment: supported, rep: principalAttoRep, healthy: true })
 	// A deep deficit (10.5 REP back 10 ETH) with a 30 ETH minimum and spare of 95: the uncovered 90 would
 	// leave 10, so the cut shrinks to 70 and exactly the minimum remains. The auction can replace
 	// this underbacked minimum; any principal not paid as a takeover reward remains credited to the source owner.

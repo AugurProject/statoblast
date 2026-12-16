@@ -343,7 +343,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// otherwise grows to that minimum. `ownerExit` waives this for an owner
 	/// leaving entirely, whose rest is queued for retirement whatever its size.
 	/// An owner's own reduction (`ownerExit` or a nonzero target) whose deficit is
-	/// below the minimum cuts nothing and queues instead; only a takeover cures it.
+	/// below the minimum cuts nothing and queues instead; only a takeover cures it,
+	/// by removing exactly that deficit.
 	function cure(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) public onlyCapitalLedger operational returns (Cure memory result) {
 		return _cure({ id: id, price: price, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, target: target, ownerExit: ownerExit });
 	}

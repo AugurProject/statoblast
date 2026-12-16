@@ -258,10 +258,13 @@ const apply = (m: Model, op: Operation) => {
 			const total = live(m).reduce((sum, q) => sum + q.k, 0n)
 			const spare = total > op.demand ? total - op.demand : 0n
 			if ((op.ownerExit || op.target !== 0n) && p.k - supported < op.minimum) return
-			let removed = min(p.k - op.target, min(max(p.k - supported, op.minimum), spare))
-			if (removed < op.minimum && removed !== p.k) removed = 0n
+			const reduction = p.k - supported
+			const exact = supported !== 0n && reduction < op.minimum
+			let removed = min(p.k - op.target, min(reduction, spare))
+			if (exact && (supported < op.minimum || spare < reduction)) removed = 0n
+			if (!exact && removed < op.minimum && removed !== p.k) removed = 0n
 			const rest = p.k - op.target - removed
-			if (!op.ownerExit && rest !== 0n && rest < op.minimum) {
+			if (!exact && !op.ownerExit && rest !== 0n && rest < op.minimum) {
 				if (removed >= op.minimum && p.k - op.target <= spare) removed = p.k - op.target
 				else removed = removed >= op.minimum + (op.minimum - rest) ? removed - (op.minimum - rest) : 0n
 			}

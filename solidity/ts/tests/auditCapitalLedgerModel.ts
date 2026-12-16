@@ -344,10 +344,13 @@ export const cure = (m: Model, id: bigint, target: bigint, ownerExit: boolean, p
 	const reduction = p.k - supported
 	// An owner-initiated reduction with a sub-minimum deficit queues instead of cutting a whole minimum (#1364, #1449).
 	if ((ownerExit || target !== 0n) && reduction < MINC) return 0n
-	let removed = min(p.k - target, min(max(reduction, MINC), spare))
-	if (removed < MINC && removed !== p.k) removed = 0n
+	// A takeover cures a smaller deficit exactly, or leaves the position to a paid takeover (#2053).
+	const exact = supported !== 0n && reduction < MINC
+	let removed = min(p.k - target, min(reduction, spare))
+	if (exact && (supported < MINC || spare < reduction)) removed = 0n
+	if (!exact && removed < MINC && removed !== p.k) removed = 0n
 	const rest = p.k - target - removed
-	if (!ownerExit && rest !== 0n && rest < MINC) {
+	if (!exact && !ownerExit && rest !== 0n && rest < MINC) {
 		if (removed >= MINC && p.k - target <= spare) removed = p.k - target
 		else {
 			const shortfall = MINC - rest

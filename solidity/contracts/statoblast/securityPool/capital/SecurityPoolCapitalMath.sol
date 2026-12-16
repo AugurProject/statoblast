@@ -40,7 +40,11 @@ library SecurityPoolCapitalMath {
 		uint256 reduction = commitment - supported;
 		// Preserve supported commitment when an owner's reduction queues for retirement (#1364, #1449).
 		if ((ownerExit || target != 0) && reduction < minimumCommitment) return 0;
-		removed = Math.min(requested, Math.min(Math.max(reduction, minimumCommitment), spare));
+		// A takeover removes only the deficit: rounding it up to the minimum would let an owner's second
+		// address free supported REP ahead of the queue (#2053). The cut must repair the position in full
+		// and leave at least the minimum. Otherwise the position stays open to a paid takeover.
+		if (supported != 0 && reduction < minimumCommitment) return supported >= minimumCommitment && spare >= reduction ? reduction : 0;
+		removed = Math.min(requested, Math.min(reduction, spare));
 		if (removed < minimumCommitment && removed != commitment) removed = 0;
 		// A rest above the target must be at least the minimum: it is either queued
 		// as a partial retirement request or, on a takeover with a zero target, left
