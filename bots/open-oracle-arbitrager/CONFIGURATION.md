@@ -137,7 +137,7 @@ Actual gas is assigned to the UTC day of each receipt's quorum-confirmed canonic
 
 The bot settles its own report when settlement and withdrawal fit one transaction. With padding, that covers callback limits up to 13,072,680 gas. Every approved shared feed report fits, because the bot rejects callback limits above 10,000,000 gas. `runtime.allowIndependentSettlement` applies only above what fits, so it has no effect on current reports. Leave it `false`.
 
-A sponsor who attaches operations to a price request sets the callback limit, from 4 million up to 10 million gas, and so raises the gas the bot must budget. Entry and lifecycle gas must fit `runtime.riskLimits.maxDailyGasSpendWeth`. With the example budget of 0.05 WETH, public delivery and no other gas spent that day, the bot can correct a report up to a base fee of about 3.1 nanoETH at 4 million callback gas, and about 1.07 nanoETH at 10 million. Above that, the dashboard shows **risk limit** and the report stays uncorrected. Raise the budget if you want cover at higher base fees.
+A sponsor who attaches operations to a price request sets the callback limit, from 4 million up to 10 million gas, and so raises the gas the bot must budget. Entry and lifecycle gas must fit `runtime.riskLimits.maxDailyGasSpendWeth`. With the example budget of 0.05 WETH, public delivery and no other gas spent that day, the bot can correct a report up to a base fee of about 3.1 nanoETH at 4 million callback gas, and about 1.07 nanoETH at 10 million. Above that, a report that still meets the profit thresholds shows **risk limit** and stays uncorrected. Raise the budget if you want cover at higher base fees.
 
 ## Third-party settlement
 
