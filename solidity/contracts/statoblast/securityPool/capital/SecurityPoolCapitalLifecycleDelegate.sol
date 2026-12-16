@@ -117,7 +117,7 @@ contract SecurityPoolCapitalLifecycleDelegate is SecurityPoolCapitalState {
 		owner.freeAttoRep = 0;
 		totalFreeAttoRep -= free;
 		_replaceAndClear(id, rep, position.commitment, maxPrice);
-		emit CommitmentAuthorized(ownerAddress, id, rep, position.commitment, _target(owner));
+		emit FreePrincipalPledged(ownerAddress, id, free, rep, position.commitment);
 	}
 
 	/// @dev These owner operations run after the ledger checkpoints old income.

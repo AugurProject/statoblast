@@ -31,6 +31,8 @@ abstract contract SecurityPoolCapitalState {
 	event PrincipalWithdrawn(address indexed owner, address indexed recipient, uint256 amountAttoRep);
 	event EarningsClaimed(address indexed owner, uint256 ethAmount);
 	event CommitmentAuthorized(address indexed owner, uint96 indexed positionId, uint256 rep, uint256 commitment, uint256 targetHealthFactorBps);
+	/// @dev Claiming a winning auction bid pledged the owner's free REP. Anyone can claim, so the owner may not have called.
+	event FreePrincipalPledged(address indexed owner, uint96 indexed positionId, uint256 amountAttoRep, uint256 rep, uint256 commitment);
 	event CapitalPriceAccepted(uint256 price, uint48 validUntil);
 	event UnbackedCommitmentRemoved(uint96 indexed positionId, uint256 removedCommitment);
 	event CommitmentTakenOver(uint96 indexed sourceId, uint96 indexed receiverId, uint256 commitment, uint256 takeoverRewardAttoRep);

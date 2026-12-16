@@ -80,6 +80,7 @@ const capitalEventTitles: Readonly<Record<string, string>> = {
 	PrincipalDeposited: 'Principal deposit',
 	PrincipalWithdrawn: 'Principal withdrawal',
 	CommitmentAuthorized: 'Commitment authorized',
+	FreePrincipalPledged: 'Free principal pledged',
 	EarningsClaimed: 'Earnings claim',
 	RepairAuctionBidClaimed: 'Auction bid claimed',
 }
@@ -95,6 +96,7 @@ export const capitalEventPresentation = (item: Readonly<Record<string, unknown>>
 		PrincipalDeposited: () => amount(data['amountAttoRep'], 18, 'REP'),
 		PrincipalWithdrawn: () => `${amount(data['amountAttoRep'], 18, 'REP')} to ${account(data['recipient']) ?? 'unknown recipient'}`,
 		CommitmentAuthorized: () => `position ${integer(data['positionId']) ?? '—'} · ${amount(data['rep'], 18, 'REP')} backing ${commitment(data['commitment'])} · target health ${capitalHealthText(data['targetHealthFactorBps'])}`,
+		FreePrincipalPledged: () => `${amount(data['amountAttoRep'], 18, 'REP')} pledged to position ${integer(data['positionId']) ?? '—'} · ${amount(data['rep'], 18, 'REP')} backing ${commitment(data['commitment'])}`,
 		EarningsClaimed: () => commitment(data['ethAmount']),
 		RepairAuctionBidClaimed: () => `bid ${integer(data['bidId']) ?? '—'} claimed into position ${integer(data['positionId']) ?? '—'} · ${amount(data['principal'], 18, 'REP')} principal · ${commitment(data['commitment'])} commitment`,
 	}
