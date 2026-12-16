@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { adjustedNetProfitWeth, lifecycleProfitReserveAttoWeth, plannedGasPriceAttoEth, positionConsumesRisk, positionRiskLimitMismatch, projectedLifecycleGasReserveAttoWeth, type RiskLimits } from '#core/safety-controls'
-import { MAX_PRIORITY_FEE_PER_GAS, maximumFeePerGas } from '@zoltar/bot-shared/execution/transaction-submission'
+import { adjustedNetProfitWeth, independentSettlementMismatch, lifecycleProfitReserveAttoWeth, plannedGasPriceAttoEth, positionConsumesRisk, positionRiskLimitMismatch, projectedLifecycleGasReserveAttoWeth, requiresIndependentSettlement, SETTLEMENT_AND_WITHDRAWAL_GAS, type RiskLimits } from '#core/safety-controls'
+import { MAX_PRIORITY_FEE_PER_GAS, maximumFeePerGas, paddedTransactionGas } from '@zoltar/bot-shared/execution/transaction-submission'
 
 const DEFAULT_RISK_LIMITS: RiskLimits = {
 	lifecycleGasReserveAttoWeth: 10n ** 16n,
@@ -131,10 +131,25 @@ test('callback rewards cover at most the callback and never reduce the withdrawa
 	expect(lifecycleProfitReserveAttoWeth(4_000_000n, 2n, 10_000_000n, 2_000_000n)).toBe(2_000_000n)
 })
 
-test('#1915: sponsored callbacks reserve a padded withdrawal without relying on the settler reward or increasing the daily limit', () => {
+test('#2035: the bot settles every callback that fits one transaction and budgets all of it', () => {
+	// 900,000 gas for the withdrawal plus the callback, padded, reaches the 16,777,216 transaction cap here.
+	const largest = 13_072_680n
+	expect(paddedTransactionGas(SETTLEMENT_AND_WITHDRAWAL_GAS + largest)).toBeLessThanOrEqual(2n ** 24n)
+	expect(paddedTransactionGas(SETTLEMENT_AND_WITHDRAWAL_GAS + largest + 1n)).toBeGreaterThan(2n ** 24n)
+	for (const callbackGasLimit of [0n, 4_000_000n, 4_000_001n, 4_600_000n, 10_000_000n, largest]) {
+		expect(requiresIndependentSettlement(callbackGasLimit)).toBeFalse()
+		expect(independentSettlementMismatch(callbackGasLimit, false)).toBeUndefined()
+		expect(projectedLifecycleGasReserveAttoWeth({ callbackGasLimit, configuredReserveAttoWeth: 0n, gasPrice: 3n, submissionMode: 'public' })).toBe((900_000n + callbackGasLimit) * 3n)
+	}
+	expect(requiresIndependentSettlement(largest + 1n)).toBeTrue()
+	for (const consent of [undefined, false]) expect(independentSettlementMismatch(largest + 1n, consent)).toContain('allowIndependentSettlement')
+	expect(independentSettlementMismatch(largest + 1n, true)).toBeUndefined()
+})
+
+test('#1915: callbacks that need another settler reserve a padded withdrawal without relying on the settler reward or increasing the daily limit', () => {
 	const gasPrice = plannedGasPriceAttoEth(2n * 10n ** 9n)
 	const configuredReserveAttoWeth = DEFAULT_RISK_LIMITS.lifecycleGasReserveAttoWeth
-	for (const callbackGasLimit of [4_000_001n, 10_000_000n]) {
+	for (const callbackGasLimit of [13_072_681n, 20_000_000n]) {
 		for (const submissionMode of ['public', 'private'] as const) {
 			const parameters = { callbackGasLimit, configuredReserveAttoWeth, gasPrice, submissionMode }
 			const reserve = projectedLifecycleGasReserveAttoWeth(parameters)

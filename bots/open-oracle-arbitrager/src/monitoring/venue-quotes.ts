@@ -19,6 +19,16 @@ function withinImpact(actual: bigint, expected: bigint, maximumBps: bigint) {
 	return expected > 0n && (actual > expected ? actual - expected : expected - actual) * 10_000n <= expected * maximumBps
 }
 
+/** V3 rounds the swap input and its fee up separately. Those two base units are rounding, not price impact, but exceed
+ * any percentage bound on a dust purchase. */
+const BUY_ROUNDING_BASE_UNITS = 2n
+
+function buyWithinImpact(actual: bigint, expected: bigint, maximumBps: bigint) {
+	if (actual <= expected) return withinImpact(actual, expected, maximumBps)
+	const excess = actual - expected
+	return withinImpact(expected + (excess > BUY_ROUNDING_BASE_UNITS ? excess - BUY_ROUNDING_BASE_UNITS : 0n), expected, maximumBps)
+}
+
 function sqrtRatio(sqrtPriceX96: bigint, tokenIsFirst: boolean) {
 	if (sqrtPriceX96 <= 0n) throw new Error('Venue marginal price is unavailable')
 	const squared = sqrtPriceX96 * sqrtPriceX96
@@ -117,7 +127,7 @@ export async function quoteVenue(client: BatchReader, config: QuoteConfiguration
 	if (ratio !== undefined && ratio.quoteUnits > 0n && ratio.tokenUnits > 0n) replacement = settle(() => (amounts.replacementAmount1 * ratio.tokenUnits) / ratio.quoteUnits)
 	const replacementValid = replacement !== undefined && replacementSwap !== undefined && withinImpact(replacementSwap, replacement, maximumBps)
 	const sellValid = replacementValid && ratio !== undefined && sell !== undefined && withinImpact(sell, (amounts.sellAmount * ratio.quoteUnits) / ratio.tokenUnits, maximumBps)
-	const buyValid = replacementValid && ratio !== undefined && buy !== undefined && withinImpact(buy, (amounts.buyAmount * ratio.quoteUnits + ratio.tokenUnits - 1n) / ratio.tokenUnits, maximumBps)
+	const buyValid = replacementValid && ratio !== undefined && buy !== undefined && buyWithinImpact(buy, (amounts.buyAmount * ratio.quoteUnits + ratio.tokenUnits - 1n) / ratio.tokenUnits, maximumBps)
 	if (failure === undefined && (!sellValid || !buyValid)) failure = 'Venue full-size quote exceeds maximum price impact from marginal price'
 	let failureSummary = failure === undefined ? undefined : 'Venue quote unavailable'
 	if (failure?.includes('PoolNotInitialized()')) failureSummary = 'Pool is not initialized'

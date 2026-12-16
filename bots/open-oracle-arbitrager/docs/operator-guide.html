@@ -178,7 +178,7 @@ bun run run</code></pre>
 					<p class="equation-caption"><span class="equation-label">OpenOracle fee</span>The bot does not replace integer rounding with floating-point arithmetic.</p>
 				</div>
 				<p>The next WETH-side report amount is the current amount multiplied by the game multiplier and capped at <code>escalationHalt</code>. Once the halt has been reached, OpenOracle advances by one attoETH. The token-side amount uses the selected venue’s marginal reserve or slot0 price. The selected hedge and replacement swap quotes must remain within <code>runtime.maxPriceImpactBps</code> of that price (default 100 basis points, including venue fees), both during selection and before submission. Thin-pool opportunities outside this bound are skipped.</p>
-				<p><strong>Sell-token direction.</strong> If a full sale fails the depth check, the bot can sell exactly the smaller replacement stake. The same impact and V3 history checks apply. The extra tokens credited by OpenOracle add to inventory after withdrawal and count for zero in this calculation.</p>
+				<p><strong>Sell-token direction.</strong> If a full sale fails the depth check or exceeds a position or locked-capital limit, the bot can sell exactly the smaller replacement stake. The same impact, V3 history, profit and risk checks apply. The extra tokens credited by OpenOracle add to inventory after withdrawal and count for zero in this calculation.</p>
 				<div class="equation" id="eq-arbitrager-sell-profit" tabindex="0">
 					<math display="block" aria-label="sell profit equals WETH output minus report WETH minus reporter fee minus protocol fee" data-source="P_sell = WETH_out - WETH_report - fee_reporter - fee_protocol">
 						<mrow>
@@ -236,8 +236,8 @@ bun run run</code></pre>
 				<ul>
 					<li>Entry gas reserves <code>1,200,000 × gas price</code>; private mode replaces the gas amount with the largest successful relay simulation.</li>
 					<li>The slippage reserve is the complete distance between the quote and the signed Uniswap limit, not merely expected slippage.</li>
-					<li>For callback limits up to 4 million gas, reserve <code>900,000 × gas price</code> plus any callback cost above the settler reward. The configured lifecycle floor still applies. The daily gas budget counts the full callback cost for these reports.</li>
-					<li>Above 4 million gas, the bot skips new live disputes by default. Arrange an independent settler before setting <code>runtime.allowIndependentSettlement</code> to <code>true</code> in the operator JSON file and restarting. If the settlement window ends without settlement, <strong>Settlement overdue</strong> lists the affected reports. The position stays open until someone settles or replaces it. The bot budgets 1,090,000 gas for withdrawal, subject to the same floor, and counts no reward.</li>
+					<li>Settlement and withdrawal reserve <code>900,000 × gas price</code> plus any callback cost above the settler reward. The configured lifecycle floor still applies. The daily gas budget counts the full callback cost.</li>
+					<li>A sponsor who attaches operations can raise the callback limit from 4 million to 10 million gas. The bot still settles these reports itself, but the larger projection can exceed the daily gas budget at a lower base fee. The report then shows <code>risk-limit</code> and stays uncorrected.</li>
 					<li>Open hedged net uses actual executor hedge evidence and gas recorded so far. Realized net adds the exact ETH settler reward emitted by the lifecycle executor and requires exact withdrawal evidence. It closes only when the configured reader requirement returns the same twelfth-descendant finality evidence and every available response agrees. The primary reader is sufficient by default; quorum 2 requires at least two available readers.</li>
 				</ul>
 			</section>

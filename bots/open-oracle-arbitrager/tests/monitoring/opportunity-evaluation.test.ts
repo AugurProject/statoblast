@@ -263,7 +263,7 @@ describe('report inspection over batched pool evaluations', () => {
 		try {
 			const client = poolQuoterClient(fee => (fee === 3000 ? { buyIn: 132n * 10n ** 16n, replacementOut: 88n * 10n ** 18n, sellOut: 13n * 10n ** 17n } : { buyIn: 9n * 10n ** 17n, replacementOut: undefined, sellOut: 11n * 10n ** 17n }))
 			const decisions: string[] = []
-			const evaluated = await inspectReport(client, undefined, inspectionConfig, report, [otherPool, pool], 100n, marketBlock.hash, blockTimestamp, 10n ** 9n, undefined, metadata, true, true, false, [policy], message => decisions.push(message))
+			const evaluated = await inspectReport(client, undefined, inspectionConfig, report, [{ ...otherPool, spotTick: -43400n, twapTick: -43400n }, pool], 100n, marketBlock.hash, blockTimestamp, 10n ** 9n, undefined, metadata, true, true, false, [policy], message => decisions.push(message))
 			expect(evaluated?.opportunity).toMatchObject({ decision: 'dry-run-opportunity', pool: pool.address })
 			expect(decisions).toEqual([])
 		} finally {
@@ -742,24 +742,23 @@ for (const venue of ['uniswap-v2', 'uniswap-v4'] as const) {
 	})
 }
 
-test('live disputes require explicit consent above the self-settlement limit', async () => {
+test('#2035: a sponsor operation batch does not switch off live disputes', async () => {
 	const reader = independentClient('uniswap-v3')
-	const game = { ...report.game, callbackGasLimit: 4_000_001n }
-	expect(await inspectFunded(reader.client, game, [pool])).toMatchObject({ candidate: undefined, opportunity: { decision: 'skipped', reason: expect.stringContaining('allowIndependentSettlement') } })
-	expect((await inspectFunded(reader.client, { ...game, callbackGasLimit: 4_000_000n }, [pool]))?.candidate).toBeDefined()
+	// A shared feed allows 4 million gas plus the batch, up to 10 million in total.
+	for (const callbackGasLimit of [4_000_000n, 4_000_001n, 4_600_000n, 10_000_000n]) expect((await inspectFunded(reader.client, { ...report.game, callbackGasLimit }, [pool]))?.candidate).toBeDefined()
 })
 
-test.each([4_000_000n, 10_000_000n])('#1915: only self-settled callbacks affect gross gas and reward credit at %s gas', async callbackGasLimit => {
+test.each([4_000_000n, 4_600_000n, 10_000_000n])('#1915 #2035: the whole self-settled callback counts toward gross gas and the profit reserve at %s gas', async callbackGasLimit => {
 	const reader = independentClient('uniswap-v3')
 	const gasPrice = 6n * 10n ** 9n
 	const game = { ...report.game, callbackGasLimit, settlerRewardAttoEth: 0n }
 	const unpaid = (await inspectFunded(reader.client, game, [pool], gasPrice, true))?.candidate
 	const paid = (await inspectFunded(reader.client, { ...game, settlerRewardAttoEth: 10n ** 18n }, [pool], gasPrice, true))?.candidate
 	if (!paid || !unpaid) throw new Error('Expected profitable hedges')
-	const external = callbackGasLimit > 4_000_000n
-	expect(paid.projectedGasCostAttoWeth).toBe(1_200_000n * gasPrice + (external ? riskLimits.lifecycleGasReserveAttoWeth : 4_900_000n * gasPrice))
+	const lifecycleGas = 900_000n + callbackGasLimit
+	expect(paid.projectedGasCostAttoWeth).toBe((1_200_000n + lifecycleGas) * gasPrice)
 	expect(paid.projectedGasCostAttoWeth).toBe(unpaid.projectedGasCostAttoWeth)
-	expect(paid.quote.netProfitAttoWeth - unpaid.quote.netProfitAttoWeth).toBe(external ? 0n : 4_900_000n * gasPrice - riskLimits.lifecycleGasReserveAttoWeth)
+	expect(paid.quote.netProfitAttoWeth - unpaid.quote.netProfitAttoWeth).toBe(lifecycleGas * gasPrice - riskLimits.lifecycleGasReserveAttoWeth)
 })
 
 test('V2 permits a bounded sale when only the fee-inclusive reverse buy exceeds impact', async () => {

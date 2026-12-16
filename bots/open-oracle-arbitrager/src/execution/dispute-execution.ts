@@ -113,7 +113,7 @@ export async function executeDispute(
 	const quoteBlockNumber = quoteBlock.number
 	const signMessage = account.signMessage
 	const signTransaction = account.signTransaction
-	const executionSnapshot = await executionReadQuorum(readClients, config, report, pool, hedgeVenue, hedgeFee, quoteBlockNumber, account.address)
+	const executionSnapshot = await executionReadQuorum(readClients, config, report, pool, hedgeVenue, hedgeFee, quoteBlockNumber, account.address, quote.partialSell ? 'replacement-stake' : 'full')
 	assertCanonicalExecutionSnapshot({
 		expectedReportStateHash: hashOpenOracleStatePreimage(report),
 		localBlockHash: quoteBlock.hash,

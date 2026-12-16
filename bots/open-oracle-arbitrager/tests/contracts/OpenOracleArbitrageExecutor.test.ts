@@ -1,6 +1,8 @@
+import { SETTLEMENT_AND_WITHDRAWAL_GAS } from '#core/safety-controls'
 import { hedgeExecutionFromLogs } from '#execution/recovery-support'
 import { publicDisputeSimulation } from '#execution/execution-orchestration'
 import { encodeAbiParameters, encodeDeployData, getAddress, type Address } from '@zoltar/bot-shared/ethereum'
+import { paddedTransactionGas } from '@zoltar/bot-shared/execution/transaction-submission'
 import { beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { useIsolatedAnvilNode } from '../../../../solidity/ts/testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, type WriteClient, writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
@@ -481,6 +483,44 @@ describe('OpenOracle arbitrage executor', () => {
 		expect(await tokenBalance(token, target)).toBe(2_300n)
 		expect(await client.getBalance({ address: executor })).toBe(0n)
 	})
+
+	// 10,000,000 is the most a shared feed allows; 13,072,680 is the most the bot settles itself.
+	for (const callbackGasLimit of [10_000_000, 13_072_680]) {
+		test(`#2035: one padded transaction settles and withdraws when a ${callbackGasLimit} gas callback burns all of its gas`, async () => {
+			const [token1, token2] = await deployTokenPair()
+			for (const token of [token1, token2]) {
+				await mintToken(token, client.account.address, 1_000n)
+				await approveToken(token, openOracle, 1_000n)
+				await writeContractAndWait(client, () => client.writeContract({ abi: openOracleArtifact.abi, address: openOracle, functionName: 'approveInternal', args: [executor, token, 1_000n] }))
+			}
+			const anvil = getAnvilWindowEthereum()
+			const callbackContract = getAddress('0x00000000000000000000000000000000000ca11b')
+			// JUMPDEST PUSH0 JUMP loops until the callback runs out of gas.
+			await anvil.request({ method: 'anvil_setCode', params: [callbackContract, '0x5b5f56'] })
+			const report = { ...game(token1, token2), callbackContract, callbackGasLimit, currentReporter: client.account.address, reportTimestamp: 0, settlementTime: 1 }
+			await writeContractAndWait(client, () => client.writeContract({ abi: openOracleArtifact.abi, address: openOracle, functionName: 'report', args: [{ ...report, settlerReward: 0n }, false, false, timing] }))
+			const reported = await parentBlock()
+			await anvil.request({ method: 'evm_mine', params: [] })
+			const parent = await parentBlock()
+			const gas = paddedTransactionGas(SETTLEMENT_AND_WITHDRAWAL_GAS + BigInt(callbackGasLimit))
+			expect(gas).toBeLessThanOrEqual(2n ** 24n)
+			const hash = await client.writeContract({
+				abi: executorArtifact.abi,
+				address: executor,
+				functionName: 'settleAndWithdraw',
+				args: [
+					{ amount1: 1_000n, amount2: 1_000n, expectedParentBlockHash: parent.hash, openOracle, parentBlockNumber: parent.number },
+					{ ...report, reportTimestamp: Number(reported.number), lastReportOppoTime: Number(reported.timestamp) },
+					{ blockNumber: reported.number, blockTimestamp: reported.timestamp, creator: client.account.address, reportId: 1n },
+				],
+				gas,
+			})
+			const receipt = await client.waitForTransactionReceipt({ hash })
+			expect(receipt.status).toBe('success')
+			expect(receipt.gasUsed).toBeGreaterThan(BigInt(callbackGasLimit))
+			for (const token of [token1, token2]) expect(await tokenBalance(token, client.account.address)).toBe(1_000n)
+		})
+	}
 
 	test('#1496: the executor collects a nonzero native settler reward through the real sentinel rules', async () => {
 		const [token1, token2] = await deployTokenPair()
