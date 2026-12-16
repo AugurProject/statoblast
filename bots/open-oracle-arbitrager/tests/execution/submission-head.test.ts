@@ -46,6 +46,12 @@ describe('#2036: the head checked before a private submission', () => {
 		expect(await submissionHead([reader(100n), reader(99n), reader(99n)])).toBe(99n)
 	})
 
+	test('follows the newest reader when the quorum is one', async () => {
+		const single = (readers: readonly ReturnType<typeof reader>[]) => currentBlockNumberWithQuorum(readers, { ...config, rpcQuorum: 1 }, 'execution submission head')
+		expect(await single([reader(100n), reader(99n)])).toBe(quoteBlock)
+		expect(await single([reader(100n), reader(101n)])).toBe(101n)
+	})
+
 	test('keeps working without one reader and fails closed without the quorum', async () => {
 		expect(await submissionHead([reader(100n), reader(undefined), reader(100n)])).toBe(quoteBlock)
 		await expect(submissionHead([reader(100n), reader(undefined), reader(undefined)])).rejects.toThrow('execution submission head')
