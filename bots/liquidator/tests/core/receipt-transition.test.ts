@@ -28,7 +28,7 @@ test('takeover expiry requires consistent final receipt-block evidence (#1372)',
 	expect(await explainTakeoverReceiptExpiry(intent, { ...receipt, gasUsed: 1_000_000n }, updatedReaders, 1)).toBeUndefined()
 })
 
-test('price expiry alone cannot explain a reverted auction fill; an inactive universe can', async () => {
+test('an inactive universe explains a reverted auction fill but price expiry alone does not', async () => {
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n

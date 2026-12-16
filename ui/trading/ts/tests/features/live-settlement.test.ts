@@ -83,7 +83,7 @@ function activeFeeValuation(unit: bigint, rate = unit / 1000n) {
 		feeAccounting: {
 			settlementCollateralAttoEth: unit,
 			totalUnderwritingLimitAttoEth: unit,
-			feeEligibleUnderwritingLimitAttoEth: unit,
+			healthyUnderwritingLimitAttoEth: unit,
 			lastFeeCheckpointNativeTime: 1n,
 			centralSettlement: true,
 			centralCheckpointTimestamp: 1n,
@@ -185,7 +185,7 @@ describe('live settlement contract encoding', () => {
 			shareTokenSupplyAttoShares: unit,
 			settlementCollateralAttoEth: unit,
 			totalUnderwritingLimitAttoEth: unit,
-			feeEligibleUnderwritingLimitAttoEth: unit,
+			healthyUnderwritingLimitAttoEth: unit,
 			valuation: activeFeeValuation(unit),
 		}
 		const { client, counts } = recordingSettlementClient(child)
@@ -204,7 +204,7 @@ describe('live settlement contract encoding', () => {
 
 	test('allows the minimum slippage after fee end but blocks new accrual before submission', async () => {
 		const unit = 10n ** 18n
-		const ended = { ...market, pair: account, shareTokenSupplyAttoShares: unit, settlementCollateralAttoEth: unit, totalUnderwritingLimitAttoEth: unit, feeEligibleUnderwritingLimitAttoEth: unit }
+		const ended = { ...market, pair: account, shareTokenSupplyAttoShares: unit, settlementCollateralAttoEth: unit, totalUnderwritingLimitAttoEth: unit, healthyUnderwritingLimitAttoEth: unit }
 		const { client, chain, counts } = recordingSettlementClient(ended)
 		const quote = await simulateSettlement(client, configuration, ended, account, 'redeem-complete-set', { amount: unit, slippageBps: MINIMUM_SLIPPAGE_BPS })
 		expect(await submitFreshSettlement(client, configuration, account, quote, async write => await write())).toBe(transactionHash)
@@ -215,7 +215,7 @@ describe('live settlement contract encoding', () => {
 
 	test('checks the retained approved minimum through expiry even when the refreshed slippage minimum is safe', async () => {
 		const unit = 10n ** 18n
-		const ended = { ...market, pair: account, shareTokenSupplyAttoShares: unit, settlementCollateralAttoEth: unit, totalUnderwritingLimitAttoEth: unit, feeEligibleUnderwritingLimitAttoEth: unit }
+		const ended = { ...market, pair: account, shareTokenSupplyAttoShares: unit, settlementCollateralAttoEth: unit, totalUnderwritingLimitAttoEth: unit, healthyUnderwritingLimitAttoEth: unit }
 		const { client, chain, counts } = recordingSettlementClient(ended)
 		const quote = await simulateSettlement(client, configuration, ended, account, 'redeem-complete-set', { amount: unit, slippageBps: 500n })
 		if (quote.operation !== 'redeem-complete-set') throw new Error('Expected complete-set quote')
@@ -226,7 +226,7 @@ describe('live settlement contract encoding', () => {
 
 	test('rechecks holding fees and expiry inside the final wallet guard without sending', async () => {
 		const unit = 10n ** 18n
-		const ended = { ...market, pair: account, shareTokenSupplyAttoShares: unit, settlementCollateralAttoEth: unit, totalUnderwritingLimitAttoEth: unit, feeEligibleUnderwritingLimitAttoEth: unit }
+		const ended = { ...market, pair: account, shareTokenSupplyAttoShares: unit, settlementCollateralAttoEth: unit, totalUnderwritingLimitAttoEth: unit, healthyUnderwritingLimitAttoEth: unit }
 		const { client, chain, counts } = recordingSettlementClient(ended)
 		const quote = await simulateSettlement(client, configuration, ended, account, 'redeem-complete-set', { amount: unit, slippageBps: MINIMUM_SLIPPAGE_BPS })
 		if (quote.operation !== 'redeem-complete-set') throw new Error('Expected complete-set quote')
@@ -264,7 +264,7 @@ describe('live settlement contract encoding', () => {
 
 test('complete-set redemption that pays no collateral is refused before signing', async () => {
 	const unit = 10n ** 18n
-	const unbacked = { ...market, shareTokenSupplyAttoShares: 10n * unit, settlementCollateralAttoEth: 0n, feeEligibleUnderwritingLimitAttoEth: 0n }
+	const unbacked = { ...market, shareTokenSupplyAttoShares: 10n * unit, settlementCollateralAttoEth: 0n, healthyUnderwritingLimitAttoEth: 0n }
 	const fixture = recordingSettlementClient(unbacked)
 	await expect(simulateSettlement(fixture.client, configuration, unbacked, account, 'redeem-complete-set', { amount: 2n * unit })).rejects.toThrow('Holding fees exceed these limits before expiry.')
 	expect(fixture.counts.sends).toBe(0)

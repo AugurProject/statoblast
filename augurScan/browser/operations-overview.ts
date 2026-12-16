@@ -162,7 +162,7 @@ export const renderOperationsOverview = (deps: OperationsOverviewDeps, response:
 		else if (item['event_name'] === 'ReportOperationAttempted' && typeof sponsor === 'string') href = operationsHref(`/address/${encodeURIComponent(sponsor.toLowerCase())}`)
 		return operationRow(liquidationTitle(item), liquidationSummary(item), String(item['tx_hash'] ?? ''), item['block_number'], href)
 	})
-	// Fees are accounted per universe: the settlement book accrues the annual fee, purchases fund the owners' vesting stream.
+	// Fees are accounted per universe: the collateral ledger accrues the annual fee, purchases fund the owners' vesting stream.
 	const feeRows = operationRecords(risk['feeEconomics'] ?? data['feeEconomics']).flatMap(item => {
 		const summary = feeEconomicsSummary(item)
 		const universe = `Universe ${shortUniverseId(String(item['universe_id'] ?? 'unread'))}`

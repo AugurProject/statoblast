@@ -88,7 +88,7 @@ describe('trading against authoritative Zoltar contracts', () => {
 		expect(poolSettings.shareTokenSupplyAttoShares).toBeGreaterThan(0n)
 		expect(poolSettings.accounting.settlementCollateralAttoEth).toBe(unit)
 		expect(poolSettings.accounting.totalUnderwritingLimitAttoEth).toBeGreaterThan(0n)
-		expect(poolSettings.accounting.feeEligibleUnderwritingLimitAttoEth).toBeGreaterThan(0n)
+		expect(poolSettings.accounting.healthyUnderwritingLimitAttoEth).toBeGreaterThan(0n)
 		expect(poolSettings.mintingCapacityCeilingAttoEth).toBeGreaterThan(0n)
 		expect(poolSettings.mintingCapacityCeilingAttoEth - poolSettings.accounting.settlementCollateralAttoEth).toBeGreaterThan(0n)
 		expect(await shareBalance(pair, 0n)).toBe(0n)

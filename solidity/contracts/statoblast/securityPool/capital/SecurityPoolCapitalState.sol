@@ -155,11 +155,11 @@ abstract contract SecurityPoolCapitalState {
 
 	RepairAuctionCohort public repairAuctionCohort;
 
-	/// @dev Preserve the liquidation clock across deposits, withdrawals, takeovers
-	/// and partial exits. Only an empty position or fresh proof of health resets it.
+	/// @dev A full repair at the last accepted price ends distress even after
+	/// expiry. A partial repair preserves the clock and previously paid rewards.
 	function _replaceAndClear(uint96 id, uint256 rep, uint256 commitment, uint256 maxPrice) internal {
 		commitmentIndex.replace(id, rep, commitment, maxPrice);
-		if (commitment == 0 || (isPriceValid() && maxPrice >= liquidationPrice)) commitmentIndex.clearLiquidation(id);
+		if (commitment == 0 || maxPrice >= liquidationPrice) commitmentIndex.clearLiquidation(id);
 	}
 
 	function _settleOwner(address owner) internal {

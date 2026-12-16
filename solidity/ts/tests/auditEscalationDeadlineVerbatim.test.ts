@@ -27,7 +27,7 @@ describe('audit: escalation deposits schedule the game deadline verbatim', () =>
 		const game = e2e.game(await e2e.gameOf(source))
 		const deadlines = async () => {
 			const [reporter] = await e2e.ledgerQuestion(U0, q)
-			const [settlement] = await e2e.bookQuestion(U0, q)
+			const [settlement] = await e2e.collateralStateQuestion(U0, q)
 			return { game: await owner.readContract({ ...game, functionName: 'finalAfter' }), reporter: BigInt(reporter.finalAfter), settlement: BigInt(settlement.finalAfter) }
 		}
 		const before = await deadlines()

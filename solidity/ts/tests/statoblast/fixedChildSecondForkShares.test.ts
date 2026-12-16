@@ -89,7 +89,7 @@ describe('Statoblast: fork-question shares through a second fork of a fixed-outc
 		const paid = await e2e.redeemShares(trader, C_Q)
 		expect(paid.cash).toBe(minted)
 		expect(await e2e.shareBalance(trader.account.address, C, YES)).toBe(0n)
-		const [claim] = await e2e.bookQuestion(C, base.questionId)
+		const [claim] = await e2e.collateralStateQuestion(C, base.questionId)
 		expect(claim.outcomeSupplyAttoShares).toBe(0n)
 		expect(await e2e.shareBalance(trader.account.address, G, YES)).toBe(0n)
 		if (!reports) return

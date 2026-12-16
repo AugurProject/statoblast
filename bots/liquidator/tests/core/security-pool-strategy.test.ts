@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test'
 import { securityPoolCureOutcome } from '../../src/core/security-pool-cure-state.ts'
-import { SIGNED_TRANSACTION_SLOT_SECONDS, securityPoolTakeoverPlan } from '../../src/core/security-pool-strategy.ts'
-import { DEFAULT_TRANSACTION_VALIDITY_BLOCKS } from '@zoltar/bot-shared/execution/transaction-submission'
+import { securityPoolTakeoverPlan } from '../../src/core/security-pool-strategy.ts'
 import { assertSecurityPoolPlanStillAllowed } from '../../src/execution/security-pool-executor.ts'
 import { initialRuntimeState, operatorSnapshot } from '../../src/state/operator-state.ts'
 import { securityPoolScanMetrics } from '../../src/state/security-pool-view.ts'
@@ -62,21 +61,55 @@ test('unapproved, deselected, forked and independent-price failures cannot produ
 	expect(evaluate(securityPoolObservation(), securityPoolSettings(), 0n, false).plan).toBeUndefined()
 })
 
-test('an already-started auction remains actionable across price expiry and the signed validity window', () => {
-	const horizon = DEFAULT_TRANSACTION_VALIDITY_BLOCKS * SIGNED_TRANSACTION_SLOT_SECONDS
-	for (const offset of [-1n, 0n, 1n, horizon]) {
+test('an auction with an expired price still needs independent market evidence in advisory mode', () => {
+	const settings = securityPoolSettings()
+	settings.centralizedMarkets.requiredForExecution = false
+	const state = initialRuntimeState(true, ownerAddress, settings.network.chainId)
+	const observation = securityPoolObservation()
+	observation.snapshot.repToken = settings.centralizedMarkets.assetAddress
+	state.securityPools = [observation]
+	expect(securityPoolScanMetrics(state, settings).candidateCount).toBe(1)
+	observation.snapshot.priceValidUntil = observation.snapshot.timestamp
+	observation.snapshot.priceValid = false
+	expect(securityPoolScanMetrics(state, settings).candidateCount).toBe(0)
+})
+
+test.each([-1n, 0n, 1n])('only a started auction can be funded across price expiry (seconds left: %s)', offset => {
+	const observation = securityPoolObservation()
+	observation.snapshot.priceValidUntil = observation.snapshot.timestamp + offset
+	observation.snapshot.priceValid = offset > 0n
+	expect(evaluate(observation).plan?.ownFunding).toBeGreaterThan(0n)
+	observation.snapshot.ownerPrincipalAttoRep = 100n * unit
+	expect(evaluate(observation).plan?.ownFunding).toBe(0n)
+	expect(evaluate(observation, securityPoolSettings(), 100n * unit, false).plan).toBeUndefined()
+	const position = observation.positions[0]
+	if (position === undefined) throw new Error('Fixture target missing')
+	position.liquidationStarted = 0n
+	expect(evaluate(observation).plan).toBeUndefined()
+})
+
+test('a liquidation timestamp cannot substitute for missing price data', () => {
+	for (const field of ['acceptedPrice', 'ownerConservativePrice'] as const) {
 		const observation = securityPoolObservation()
-		observation.snapshot.timestamp = observation.snapshot.priceValidUntil - offset
-		observation.snapshot.priceValid = offset > 0n
-		expect(evaluate(observation).plan).toBeDefined()
-		const position = observation.positions[0]
-		if (position === undefined) throw new Error('Fixture target missing')
-		position.liquidationStarted = 0n
+		observation.snapshot[field] = 0n
 		expect(evaluate(observation).plan).toBeUndefined()
 	}
+})
+
+test('a growing full repair can require an approval only after projecting the deposit delay', () => {
 	const observation = securityPoolObservation()
-	observation.snapshot.timestamp = observation.snapshot.priceValidUntil - horizon - 1n
-	expect(evaluate(observation).plan).toBeDefined()
+	const position = observation.positions[0]
+	if (position === undefined) throw new Error('Fixture target missing')
+	position.rep = (945n * unit) / 10n
+	position.liquidationStarted = observation.snapshot.timestamp - 900n
+	// After 300 seconds the 31.50 REP deficit fits the allowance. After the deposit
+	// wait it reaches 33.705 REP, so include approval and project again to 35.91 REP.
+	const plan = (allowance: bigint) => securityPoolTakeoverPlan(observation, position, securityPoolSettings(), 0n, true, undefined, allowance).plan
+	const depositFunding = (33705n * unit) / 1000n
+	expect(plan(depositFunding)?.ownFunding).toBe(depositFunding)
+	observation.snapshot.priceValidUntil = observation.snapshot.timestamp
+	observation.snapshot.priceValid = false
+	expect(plan(32n * unit)?.ownFunding).toBe((3591n * unit) / 100n)
 })
 
 test('receiver cohort and exact health consent are required; dust spare capacity cannot block takeover', () => {
@@ -156,6 +189,14 @@ function deadlocked() {
 	observation.snapshot.demandAttoEth = 195n * unit
 	return observation
 }
+
+test.each([false, true])('price expiry allows the unpaid cure and follow-up (needs deposit: %s)', needsDeposit => {
+	const observation = deadlocked()
+	if (!needsDeposit) observation.snapshot.ownerPrincipalAttoRep = 500n * unit
+	observation.snapshot.priceValidUntil = observation.snapshot.timestamp
+	observation.snapshot.priceValid = false
+	expect(evaluate(observation).plan?.unpaidCure).toBe(true)
+})
 
 test('a healing cure is submitted without a takeover reward only when it opens another position to a profitable takeover', () => {
 	const observation = deadlocked()

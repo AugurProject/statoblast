@@ -16,7 +16,7 @@ export const inventory = [
 	},
 	{
 		property: 'Redemption quotes match execution through fee accrual, expiry and fork pauses',
-		suites: ['statoblast/securityPoolSettlementBook', 'statoblast/securityPoolSettlementSnapshot'],
+		suites: ['statoblast/securityPoolCollateralLedger', 'statoblast/securityPoolSettlementSnapshot'],
 	},
 	{
 		property: 'Replayed question checkpoints match on-chain balances and time without duplicate refresh events',

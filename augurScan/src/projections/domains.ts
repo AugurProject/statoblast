@@ -65,11 +65,11 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	...definitions('fork', 'security-pool-branch', ['ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'NeutralCashRecovered', 'ReporterForkFrozen'], ['universeId']),
 	// The reporter ledger creates a child's reporter escrow under the forked source universe.
 	...definitions('fork', 'security-pool-branch', ['ReporterChildCreated'], ['sourceUniverseId']),
-	// One settlement book contract serves a security pool; each universe owns one numbered book in it.
-	...definitions('risk', 'settlement-book', ['BookCreated', 'SettlementMinted', 'SettlementRedeemed', 'FinalityScheduled', 'FinalClaimsFrozen', 'FeeStreamReplaced', 'AggregateFeesAccrued'], ['bookId']),
+	// One collateral ledger serves a security pool; each universe owns one numbered collateral state in it.
+	...definitions('risk', 'collateral-state', ['CollateralStateCreated', 'SettlementMinted', 'SettlementRedeemed', 'FinalityScheduled', 'FinalClaimsFrozen', 'FeeStreamReplaced', 'AggregateFeesAccrued'], ['collateralStateId']),
 	...definitions('risk', 'security-pool-settlement', ['ResolutionFeeCharged'], ['universeId']),
 	...definitions('risk', 'security-pool-settlement', ['SettlementRepaired'], ['universeId']),
-	...definitions('risk', 'settlement-book', ['SettlementBookRepaired'], ['bookId']),
+	...definitions('risk', 'collateral-state', ['CollateralStateRepaired'], ['collateralStateId']),
 	...definitions('trading', 'amm', ['PositionExitedByTransfer', 'PairCreated', 'LiquidityAdded', 'LiquidityInitialized', 'LiquidityRemoved', 'PredeploymentSharesQuarantined', 'Swap', 'Sync', 'Transfer', 'Approval'], ['pair']),
 	...definitions('fork', 'fork', ['UniverseInitialized', 'UniverseForked', 'DeployChild', 'MigrationRepAdded', 'MigrationRepSplit', 'RepBurned'], ['universeId']),
 }
@@ -117,7 +117,7 @@ const unclassifiedEventNames = taxonomyContractKinds.flatMap(kind => {
 if (unclassifiedEventNames.length > 0) throw new Error(`Semantic event taxonomy is missing events emitted by indexed contracts: ${unclassifiedEventNames.join(', ')}`)
 
 // Entities numbered or keyed inside one contract: the identity is the emitter followed by that key.
-const addressScopedEntityTypes: ReadonlySet<string> = new Set(['vault', 'capital-position', 'security-pool-branch', 'settlement-book', 'reporter-ledger', 'security-pool-settlement'])
+const addressScopedEntityTypes: ReadonlySet<string> = new Set(['vault', 'capital-position', 'security-pool-branch', 'collateral-state', 'reporter-ledger', 'security-pool-settlement'])
 
 const domainEntityIdentity = (definition: { readonly domain: string; readonly entityType: string }, address: string, identity: { identitySuffix: string | undefined; reportId: unknown }): string => {
 	if (definition.domain === 'report' && typeof identity.reportId === 'string') return `${address}:${identity.reportId}`
@@ -129,7 +129,7 @@ const domainProjectionFrom = (log: StoredLog): DomainEventProjection | undefined
 	const eventName = log.decoded.name
 	const data = log.decoded.arguments
 	if (eventName === undefined || data === undefined || log.decoded.status !== 'decoded') return undefined
-	// The custody contract identifies repairs by universe; its book identifies them by book ID.
+	// The custody contract identifies repairs by universe; the collateral ledger uses a collateral state ID.
 	const definition = eventDomains[eventName]
 	if (definition === undefined) return undefined
 	if (eventName === 'PriceCandidateAccepted' && log.contractKind !== 'sharedPoolPriceFeed') return undefined

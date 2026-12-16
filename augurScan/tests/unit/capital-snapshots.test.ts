@@ -17,7 +17,7 @@ const zoltar = getAddress('0x8888888888888888888888888888888888888888')
 const streams = getAddress('0x9999999999999999999999999999999999999999')
 const controller = getAddress('0x1212121212121212121212121212121212121212')
 const settlement = getAddress('0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa')
-const book = getAddress('0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB')
+const collateralLedger = getAddress('0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB')
 const services = getAddress('0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC')
 const kinds: Readonly<Record<string, string>> = {
 	[ledger]: 'securityPoolCapitalLedger',
@@ -29,7 +29,7 @@ const kinds: Readonly<Record<string, string>> = {
 	[controller]: 'securityPoolForkCoordinator',
 	[settlement]: 'securityPoolSettlement',
 	[other]: 'securityPoolRepairAuction',
-	[book]: 'securityPoolSettlementBook',
+	[collateralLedger]: 'securityPoolCollateralLedger',
 }
 
 type Outputs = Readonly<Record<string, readonly unknown[] | ((args: readonly unknown[]) => readonly unknown[])>>
@@ -74,9 +74,9 @@ const ledgerOutputs: Outputs = {
 	outstandingEth: args => [args[0] === 0n ? 700n : 50n],
 	releasedThrough: [1_700_000_100],
 	rewardDuration: args => [args[0] === 0n ? 86_400 : 259_200],
-	ledger: [book],
-	bookIds: [4n],
-	books: [5_000n, 4_900n, 60n, 0n, 0n, 0n, 1_700_000_000, false, 0n, 0n, true, 0, 0, 0n],
+	collateralLedger: [collateralLedger],
+	collateralStateIds: [4n],
+	collateralStates: [5_000n, 4_900n, 60n, 0n, 0n, 0n, 1_700_000_000, false, 0n, 0n, true, 0, 0, 0n],
 	liquidationStarted: [1_700_000_000],
 	requiredRep: [400n],
 	accountOf: args => [{ owner: args[0] === 7n ? owner : other, batch: 0n, rep: 500n, commitment: 10n, maxHealthyPrice: 180n * 10n ** 18n, releasedRep: 0n, ethFees: 1n, remainingCommitment: 0n }],
@@ -189,27 +189,27 @@ test('a capital ledger snapshot reads its price, totals, feed and last position 
 			resolutionVestingOutstandingAttoEth: '50',
 			resolutionVestingReleasedThrough: '1700000100',
 			resolutionVestingDurationSeconds: '259200',
-			settlementBook: book.toLowerCase(),
-			bookId: '4',
-			bookCashAttoEth: '5000',
-			bookFeeCashAttoEth: '60',
-			bookFeesEnabled: true,
+			collateralLedger: collateralLedger.toLowerCase(),
+			collateralStateId: '4',
+			collateralCashAttoEth: '5000',
+			escrowedFeesAttoEth: '60',
+			feesEnabled: true,
 		},
 		collateral: { address: token.toLowerCase(), symbol: 'USDC', decimals: 6 },
 	})
 })
 
-test('fee reads are optional beside the ledger state and skip an unregistered book', async () => {
+test('fee reads are optional beside the ledger state and skip an unregistered collateral state', async () => {
 	const sample = async (overrides: Outputs) => (await sampleEntityStateWithRead({ entityType: 'capital-ledger', entityIdentity: ledger.toLowerCase(), address: ledger }, reader(overrides))).readResult
-	// A universe without a registered settlement book has id 0. Its public getter returns zeros; skip that absent book.
+	// ID zero means the universe has no collateral state, even though its ledger exists.
 	const unregistered = await sample({
-		bookIds: [0n],
-		books: () => {
-			throw new Error('Unregistered book must not be read')
+		collateralStateIds: [0n],
+		collateralStates: () => {
+			throw new Error('Unregistered collateral state must not be read')
 		},
 	})
-	expect(unregistered?.['fees']).toMatchObject({ bookId: '0', annualFeeBps: '200' })
-	expect(unregistered?.['fees']).not.toHaveProperty('bookCashAttoEth')
+	expect(unregistered?.['fees']).toMatchObject({ collateralStateId: '0', annualFeeBps: '200' })
+	expect(unregistered?.['fees']).not.toHaveProperty('collateralCashAttoEth')
 	// A failed fee read leaves the ledger's price and totals in place and records the reason.
 	const failed = await sample({
 		outstandingEth: () => {
@@ -287,10 +287,10 @@ test('a capital owner snapshot reads principal, commitment and the health of the
 	})
 })
 
-test('take-over eligibility persists after price expiry once an adverse observation starts the clock', async () => {
+test('take-over eligibility survives price expiry only once an adverse observation starts the clock', async () => {
 	const sample = async (overrides: Outputs) => (await sampleEntityStateWithRead({ entityType: 'capital-owner', entityIdentity: 'position', address: ledger, ownerAddress: owner }, reader(overrides))).readResult
 	expect(await sample({ liquidationStarted: [0] })).toMatchObject({ belowLiquidationPrice: true, takeoverPreconditionsMet: false })
-	expect(await sample({ isPriceValid: [false] })).toMatchObject({ belowLiquidationPrice: true, takeoverPreconditionsMet: true })
+	expect(await sample({ isPriceValid: [false] })).toMatchObject({ priceValid: false, belowLiquidationPrice: true, takeoverPreconditionsMet: true })
 	expect(await sample({ isPriceValid: [false], liquidationStarted: [0] })).toMatchObject({ belowLiquidationPrice: true, takeoverPreconditionsMet: false })
 	expect(await sample({ importing: [true] })).toMatchObject({ belowLiquidationPrice: true, takeoverPreconditionsMet: false })
 	expect(await sample({ frozen: [true] })).toMatchObject({ belowLiquidationPrice: true, takeoverPreconditionsMet: false })
@@ -436,6 +436,10 @@ test('capital risk follows the ledger facts and adds only the scanner warning ba
 	expect(capitalPositionRisk({ ...base, healthFactorBps: undefined })).toMatchObject({ protocolState: 'unavailable', scannerSeverity: 'unavailable' })
 	expect(capitalPositionRisk({})).toMatchObject({ protocolState: 'unavailable', scannerSeverity: 'unavailable' })
 	expect(capitalPositionRisk({ ...base, priceValid: false }).scannerReason).toContain('accepted price has expired')
+	const expired = capitalPositionRisk({ ...base, priceValid: false, belowLiquidationPrice: true, takeoverPreconditionsMet: true })
+	expect(expired).toMatchObject({ protocolState: 'takeover-preconditions-met', scannerSeverity: 'critical' })
+	expect(expired.scannerReason).toContain('last accepted price')
+	expect(expired.scannerReason).not.toContain('wait for renewal')
 })
 
 test('a rejected pool snapshot RPC propagates without an unhandled rejection', async () => {

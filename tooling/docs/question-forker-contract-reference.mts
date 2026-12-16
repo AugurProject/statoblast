@@ -63,14 +63,14 @@ export const questionForkerContractReference: ContractReference = {
 	],
 	interactionNotes: 'Child question ledgers and their fixed-size reporter snapshots are prepared lazily. See [shared fork accounting](#branch-activation) for capital and reporter migration.',
 	securityBoundaryHeading: 'Child-game trust boundary',
-	securityBoundary: 'The forker binds Zoltar immutably at deployment. Security pool paths authenticate the source question through its factory namespace and central books before changing capital or installing claims. Fork preparation executes in the forker itself without delegate dispatch.',
+	securityBoundary: 'The forker binds Zoltar immutably at deployment. Security pool paths authenticate the source question through its factory namespace and central ledgers before changing capital or installing claims. Fork preparation executes in the forker itself without delegate dispatch.',
 	sourcePath: 'solidity/contracts/statoblast/questions/QuestionForker.sol',
 	interactions: [
 		{
 			call: '`materialize(questionLedger, targetUniverse, requireActivation)`',
 			caller: 'Anyone',
 			effect:
-				'Deploys the canonical target question contract when it is absent and activates it. `questionLedger` is any canonical ledger of the question and only names the security pool and question; the target’s parent is derived, never supplied: the ledger of the game the target’s reporter book continues, otherwise the ledger in the nearest ancestor universe. With inherited reporting, deploys the continuation game started with the source game’s per-outcome carried totals and balances, activates the question, and resumes reporting from the child branch activation timestamp, all in one call. Without reporter history, activates immediately. Late installation does not postpone finality: the continuation keeps its source game’s start, so its deadline is the inherited reporter and outstanding-share settlement deadline.',
+				'Deploys the canonical target question contract when it is absent and activates it. `questionLedger` is any canonical ledger of the question and only names the security pool and question; the target’s parent is derived, never supplied: the ledger of the game whose reporter balances the target inherits, otherwise the ledger in the nearest ancestor universe. With inherited reporting, deploys the continuation game started with the source game’s per-outcome carried totals and balances, activates the question, and resumes reporting from the child branch activation timestamp, all in one call. Without reporter history, activates immediately. Late installation does not postpone finality: the continuation keeps its source game’s start, so its deadline is the inherited reporter and outstanding-share settlement deadline.',
 			declarations: [
 				{
 					name: 'materialize',
@@ -96,7 +96,7 @@ export const questionForkerContractReference: ContractReference = {
 		{
 			call: '`initiateQuestionLedgerFork(questionLedger)`',
 			caller: 'Anyone',
-			effect: 'Marks the unresolved question forked and freezes its shared books.',
+			effect: 'Marks the unresolved question forked and freezes its shared ledgers.',
 			declarations: [
 				{
 					name: 'initiateQuestionLedgerFork',

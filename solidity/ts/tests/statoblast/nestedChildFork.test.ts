@@ -120,7 +120,7 @@ describe('nested child fork during the parent fork phases', () => {
 		await base.mockWindow.setTime(fork0 + DAY)
 		await e2e.forkOn(reporter, C, await e2e.unrelatedQuestion('nested child fork: child fork before activation'))
 		await e2e.finalizeBranch(U0, YES)
-		// The game, the reporter ledger and the settlement book agree that the question is final in C.
+		// The game, the reporter ledger and the collateral ledger agree that the question is final in C.
 		const child = await e2e.materialize(source, C)
 		expect(await owner.readContract({ ...e2e.game(child.game), functionName: 'getFinalQuestionResolution' })).toBe(BigInt(YES))
 		expect(await owner.readContract({ ...e2e.forker(), functionName: 'getQuestionOutcome', args: [child.pool] })).toBe(BigInt(YES))
@@ -279,10 +279,9 @@ describe('nested child fork during the parent fork phases', () => {
 		expect(await owner.readContract({ ...target, functionName: 'isReady', args: [A] })).toBe(true)
 		const activation = await e2e.activationTime(A)
 		expect(await e2e.forkTime(A)).toBe(activation)
-		// The order inside the block shows in A's fee clock: an already forked child starts it at its native fork,
-		// an unforked one a second before activation.
+		// Both block orderings leave the fee clock at activation without charging the paused interval.
 		const settlement = { abi: settlementArtifact.abi, address: await e2e.settlement() }
-		expect(await owner.readContract({ ...settlement, functionName: 'feeTimestamp', args: [A] })).toBe(first === 'fork' ? activation : activation - 1n)
+		expect(await owner.readContract({ ...settlement, functionName: 'feeTimestamp', args: [A] })).toBe(activation)
 		// Either order leaves A frozen in its first second of security pool time, with a full choice window from activation.
 		expect(await owner.readContract({ ...target, functionName: 'securityPoolTime', args: [A] })).toBe(fork0 + 1n)
 		expect(await owner.readContract({ ...target, functionName: 'getForkChoiceDeadline', args: [A] })).toBe(activation + 8n * WEEK)
@@ -292,8 +291,8 @@ describe('nested child fork during the parent fork phases', () => {
 		expect(await owner.readContract({ ...target, functionName: 'isReady', args: [grandchild] })).toBe(true)
 		const [, , chosenBacking] = await owner.readContract({ ...target, functionName: 'branches', args: [grandchild] })
 		expect(chosenBacking).toBeGreaterThan(0n)
-		// The grandchild's fee clock starts one second before its own activation, whichever way A's block was ordered.
-		expect(await owner.readContract({ ...settlement, functionName: 'feeTimestamp', args: [grandchild] })).toBe((await e2e.activationTime(grandchild)) - 1n)
+		// The grandchild's fee clock starts at its own activation, whichever way A's block was ordered.
+		expect(await owner.readContract({ ...settlement, functionName: 'feeTimestamp', args: [grandchild] })).toBe(await e2e.activationTime(grandchild))
 	})
 
 	test('owners who split across branches in both generations keep their backing and the cash stays conserved', async () => {

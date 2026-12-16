@@ -5,7 +5,7 @@ export function formatRoundedUnits(value: bigint, decimals = 18, maximumFraction
 	return formatAmountDisplay(value, { units: decimals, decimals: maximumFractionDigits })
 }
 
-/** Formats two ETH amounts as `first / second ETH`, e.g. minted against maximum capacity or total against fee-eligible limits. Both round the same way, so their order is preserved. */
+/** Formats two ETH amounts as `first / second ETH`, e.g. minted against maximum capacity or total against healthy commitment limits. Both round the same way, so their order is preserved. */
 export function formatEthAmountPair(firstAttoEth: bigint, secondAttoEth: bigint, asset = { decimals: 18, symbol: 'ETH' }) {
 	return `${formatRoundedUnits(firstAttoEth, asset.decimals)} / ${formatRoundedUnits(secondAttoEth, asset.decimals)} ${asset.symbol}`
 }

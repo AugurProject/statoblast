@@ -56,7 +56,7 @@ export async function loadQuestionLedgerDetails(client: ReadClient, questionLedg
 			feeEndTimestamp: central.feeEndTimestamp,
 			lastFeeCheckpointNativeTime: central.lastFeeCheckpointNativeTime,
 		},
-		feeEligibleUnderwritingLimitAttoEth: central.feeEligibleUnderwritingLimitAttoEth,
+		healthyUnderwritingLimitAttoEth: central.healthyUnderwritingLimitAttoEth,
 		ordinaryEscalationGameStarted: escalationGameAddress !== zeroAddress && !hasForkContinuationEscalationGame,
 		initialReportingResponseWindow,
 		oraclePriceValidUntilTimestamp: central.priceValidUntil > 0n ? central.priceValidUntil : undefined,

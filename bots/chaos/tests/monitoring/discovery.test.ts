@@ -536,7 +536,7 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 					return address(92)
 				case 'settlement':
 					return address(93)
-				case 'ledger':
+				case 'collateralLedger':
 					return address(94)
 				case 'forkController':
 				case 'forkAuthority':

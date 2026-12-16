@@ -78,7 +78,7 @@ function createMintCapacity(overrides: Partial<MintCapacity> = {}): MintCapacity
 	return {
 		currentTimestamp: 100n,
 		settlementCollateralAttoEth: ATTO_ETH_PER_ETH,
-		feeEligibleUnderwritingLimitAttoEth: 2n * ATTO_ETH_PER_ETH,
+		healthyUnderwritingLimitAttoEth: 2n * ATTO_ETH_PER_ETH,
 		mintingCapacityAttoEth: 2n * ATTO_ETH_PER_ETH,
 		shareTokenSupplyAttoShares: ATTO_ETH_PER_ETH,
 		totalPoolHeldAttoRep: 20n * ATTO_ETH_PER_ETH,
@@ -273,9 +273,9 @@ describe('useTradingOperations', () => {
 			name: 'latest pool capacity has no collateral exchange rate',
 		},
 		{
-			capacity: createMintCapacity({ settlementCollateralAttoEth: 0n, feeEligibleUnderwritingLimitAttoEth: 0n, mintingCapacityAttoEth: 0n, shareTokenSupplyAttoShares: 0n }),
+			capacity: createMintCapacity({ settlementCollateralAttoEth: 0n, healthyUnderwritingLimitAttoEth: 0n, mintingCapacityAttoEth: 0n, shareTokenSupplyAttoShares: 0n }),
 			expectedMessage: 'No mint capacity. No position has an active commitment.',
-			name: 'total underwriting commitments exists but none is fee eligible',
+			name: 'outstanding underwriting exists but none is healthy',
 		},
 		{
 			capacity: createMintCapacity({ escalationGameActive: true, mintingCapacityAttoEth: 0n }),
@@ -314,7 +314,7 @@ describe('useTradingOperations', () => {
 					createMintCapacity({
 						linearFee: { rateAttoEthPerSecond: ATTO_ETH_PER_ETH, endTime: 100n },
 						currentTimestamp: 2n,
-						feeEligibleUnderwritingLimitAttoEth: 3n * ATTO_ETH_PER_ETH,
+						healthyUnderwritingLimitAttoEth: 3n * ATTO_ETH_PER_ETH,
 						feeEndTimestamp: 100n,
 						lastFeeCheckpointNativeTime: 1n,
 						mintingCapacityAttoEth: 3n * ATTO_ETH_PER_ETH,

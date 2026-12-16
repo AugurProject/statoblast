@@ -74,7 +74,7 @@ async function loadLiveQuestionLedgerSettings(client: PublicClient, pool: Addres
 		settlementCollateralAttoEth: current.settlementCollateralAfterFeesAttoEth,
 		valuation: { timestamp: block.timestamp, feeEndTime, projectedCollateralAttoEth: projected.settlementCollateralAfterFeesAttoEth, feeAccounting },
 		totalUnderwritingLimitAttoEth: central.totalUnderwritingLimitAttoEth,
-		feeEligibleUnderwritingLimitAttoEth: central.feeEligibleUnderwritingLimitAttoEth,
+		healthyUnderwritingLimitAttoEth: central.healthyUnderwritingLimitAttoEth,
 		mintingCapacityCeilingAttoEth,
 		availableMintingCapacityAttoEth: BigInt(escalationGame) === 0n && mintingCapacityCeilingAttoEth > current.settlementCollateralAfterFeesAttoEth ? mintingCapacityCeilingAttoEth - current.settlementCollateralAfterFeesAttoEth : 0n,
 		systemState,
@@ -175,7 +175,7 @@ export function unavailableMarket(deployment: QuestionLedgerDeployment, error: u
 		shareTokenSupplyAttoShares: 0n,
 		settlementCollateralAttoEth: 0n,
 		totalUnderwritingLimitAttoEth: 0n,
-		feeEligibleUnderwritingLimitAttoEth: 0n,
+		healthyUnderwritingLimitAttoEth: 0n,
 		mintingCapacityCeilingAttoEth: 0n,
 		availableMintingCapacityAttoEth: 0n,
 		feeBps: BigInt(feeBps),
@@ -193,7 +193,7 @@ export async function loadLiveMarket(client: PublicClient, configuration: Deploy
 	const shareToken = getAddress(shareTokenAddress)
 	const factoryArtifact = tradingContracts['contracts/trading/TwoWayConstantProductFactory.sol'].TwoWayConstantProductFactory
 	const [poolSettings, pairAddress] = await Promise.all([loadLiveQuestionLedgerSettings(client, pool, configuration.securityPoolFactory), client.readContract({ abi: factoryArtifact.abi, address: configuration.factory, functionName: 'getPair', args: [pool] })])
-	const { questionData, zoltar, parent, shareTokenSupplyAttoShares, settlementCollateralAttoEth, totalUnderwritingLimitAttoEth, feeEligibleUnderwritingLimitAttoEth, mintingCapacityCeilingAttoEth, availableMintingCapacityAttoEth, systemState, forker } = poolSettings
+	const { questionData, zoltar, parent, shareTokenSupplyAttoShares, settlementCollateralAttoEth, totalUnderwritingLimitAttoEth, healthyUnderwritingLimitAttoEth, mintingCapacityCeilingAttoEth, availableMintingCapacityAttoEth, systemState, forker } = poolSettings
 	const [question, questionOutcome, universeForkTime, originUniverseId] = await Promise.all([
 		client.readContract({ abi: questionDataAbi, address: getAddress(questionData), functionName: 'questions', args: [questionId] }),
 		client.readContract({ abi: QUESTION_LEDGER_QUESTION_OUTCOME_ABI, address: getAddress(forker), functionName: 'getQuestionOutcome', args: [pool] }),
@@ -242,7 +242,7 @@ export async function loadLiveMarket(client: PublicClient, configuration: Deploy
 		requiresMintQuote: poolSettings.requiresMintQuote,
 		mintQuoteEpoch: poolSettings.mintQuoteEpoch,
 		totalUnderwritingLimitAttoEth,
-		feeEligibleUnderwritingLimitAttoEth,
+		healthyUnderwritingLimitAttoEth,
 		mintingCapacityCeilingAttoEth,
 		availableMintingCapacityAttoEth,
 		feeBps,

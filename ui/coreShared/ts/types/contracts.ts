@@ -16,7 +16,7 @@ export type DeploymentStepId =
 	| 'securityPoolCapitalRepairAuctionDelegate'
 	| 'securityPoolCommitmentIndexImplementation'
 	| 'securityPoolCapitalFeeStreamsImplementation'
-	| 'securityPoolSettlementBookImplementation'
+	| 'securityPoolCollateralLedgerImplementation'
 	| 'securityPoolSettlementImplementation'
 	| 'securityPoolReporterLedgerImplementation'
 	| 'securityPoolForkCoordinatorImplementation'

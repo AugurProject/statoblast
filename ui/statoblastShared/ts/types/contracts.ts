@@ -131,7 +131,7 @@ export type ListedQuestionLedger = {
 		feeEndTimestamp: bigint
 		lastFeeCheckpointNativeTime: bigint
 	}
-	feeEligibleUnderwritingLimitAttoEth: bigint
+	healthyUnderwritingLimitAttoEth: bigint
 	hasEscalationGame: boolean
 	hasReachedNonDecision?: boolean | undefined
 	initialReportingResponseWindow?: bigint | undefined

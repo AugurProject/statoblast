@@ -196,7 +196,7 @@ export const demoFeeEconomics = (blockNumber: string) => [
 		universe_id: '0',
 		collateral: usdc,
 		block_number: blockNumber,
-		fees: { annualFeeBps: '200', purchaseFeePeriod: '86400', resolutionFeePeriod: '259200', vestingOutstandingAttoEth: usdcUnits(700n), resolutionVestingOutstandingAttoEth: usdcUnits(50n), settlementBook: `0x${'8'.repeat(40)}`, bookId: '1', bookFeesEnabled: true },
+		fees: { annualFeeBps: '200', purchaseFeePeriod: '86400', resolutionFeePeriod: '259200', vestingOutstandingAttoEth: usdcUnits(700n), resolutionVestingOutstandingAttoEth: usdcUnits(50n), collateralLedger: `0x${'8'.repeat(40)}`, collateralStateId: '1', feesEnabled: true },
 		accrued_atto_eth: usdcUnits(1_250n),
 		accrual_count: 41,
 		purchase_fees_atto_eth: usdcUnits(960n),

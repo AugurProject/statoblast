@@ -203,27 +203,6 @@ abstract contract SecurityPoolCommitmentTree {
 		}
 	}
 
-	function _credit(uint256 cursor, uint256 price, uint256 eligible, uint256 fees) internal {
-		while (cursor != 0) {
-			Node storage node = nodes[cursor];
-			if (node.price >= price) {
-				_addFees(node, fees);
-				return;
-			}
-			if (nodes[node.right].price < price) {
-				cursor = node.right;
-			} else {
-				Node storage right = nodes[node.right];
-				uint256 rightFees = Math.mulDiv(fees, right.commitment, eligible);
-				_addFees(right, rightFees);
-				eligible -= right.commitment;
-				fees -= rightFees;
-				if (eligible == 0) return;
-				cursor = node.left;
-			}
-		}
-	}
-
 	/// @dev Move pending tags and exact fee balances one level down before changing a branch.
 	/// The right child receives division remainders so both child credits sum to the parent.
 	function _push(uint256 id) private {
@@ -244,7 +223,7 @@ abstract contract SecurityPoolCommitmentTree {
 		}
 	}
 
-	function _addFees(Node storage node, uint256 fees) private {
+	function _addFees(Node storage node, uint256 fees) internal {
 		uint256 totalFees = uint256(node.collateralFees) + fees;
 		require(totalFees <= type(uint128).max, 'Fee budget exceeds token domain');
 		node.collateralFees = uint128(totalFees);

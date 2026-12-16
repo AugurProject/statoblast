@@ -6,14 +6,6 @@ import { SecurityPoolCapitalMath as CapitalMath } from '../../statoblast/securit
 import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 
 contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
-	/// @notice Credits fees to eligible commitment only; production credits proportionally.
-	/// @return assigned False when there are no healthy commitments.
-	function creditFees(uint256 acceptedPrice, uint256 ethAmount) external onlyCapitalLedger operational returns (bool assigned) {
-		uint256 total = eligibleCommitment(acceptedPrice);
-		if (total == 0) return false;
-		_creditFees(acceptedPrice, total, ethAmount);
-		return true;
-	}
 	/// @notice The maximum backing price; a zero commitment returns the uint256 maximum sentinel and
 	/// overflow reverts rather than saturating.
 	function maximumHealthyPrice(uint256 rep, uint256 commitment, uint256 multiplier) external pure returns (uint256) {
@@ -141,11 +133,8 @@ contract CommitmentIndexHarness {
 	function cure(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) external {
 		index.cure(id, price, multiplier, minimumCommitment, demand, target, ownerExit);
 	}
-	function credit(uint256 price, uint256 ethAmount) external {
-		require(index.creditFees(price, ethAmount), 'No eligible recipients');
-	}
-	function creditProportional(uint256 price, uint256 ethAmount) external {
-		unassignedEth += index.creditProportionalFees(price, ethAmount);
+	function credit(uint256 ethAmount) external {
+		unassignedEth += index.creditProportionalFees(ethAmount);
 	}
 	function retire(uint256 price, uint256 demand) external {
 		_recordRetirement(index.retire(price, demand, 0));
@@ -163,8 +152,8 @@ contract CommitmentIndexHarness {
 		paidRep[id] += rep;
 		paidEthFees[id] += ethFees;
 	}
-	function creditAndClaim(uint256 price, uint256 ethAmount, uint96[3] calldata ids) external {
-		require(index.creditFees(price, ethAmount), 'No eligible recipients');
+	function creditAndClaim(uint256 ethAmount, uint96[3] calldata ids) external {
+		unassignedEth += index.creditProportionalFees(ethAmount);
 		for (uint256 i; i < 3; i++) {
 			(uint256 rep, uint256 ethFees, ) = index.claim(ids[i]);
 			paidRep[ids[i]] += rep;

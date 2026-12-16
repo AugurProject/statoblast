@@ -18,7 +18,7 @@ interface ICapitalPriceExposure {
 }
 
 /// @dev Raw collateral reserved by settlement for the calling ledger.
-/// A sealed book has no live demand update. Zero demand on an active book
+/// A sealed collateral state has no live demand update. Zero demand on an active collateral state
 /// must still release the last reservation.
 struct HoldingFeeCheckpoint {
 	bool active;
@@ -27,9 +27,7 @@ struct HoldingFeeCheckpoint {
 }
 
 interface ICapitalSettlementAccounting {
-	/// @dev Reserve holding fees through price expiry. The ledger applies the
+	/// @dev Reserve holding fees through fork-aware pool time. The ledger applies the
 	/// returned credit and demand before changing underwriting weights.
 	function checkpointCapitalFees(uint248 universeId) external returns (HoldingFeeCheckpoint memory);
-	/// @dev Enable fee accrual, once the universe is ready, after its capital accepted a price.
-	function activateFees(uint248 universeId) external;
 }

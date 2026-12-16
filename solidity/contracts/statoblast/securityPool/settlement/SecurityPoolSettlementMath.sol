@@ -4,7 +4,7 @@ pragma solidity 0.8.39;
 import { SecurityPoolSettlementState as State, ClaimUnits, ScaledNetCash } from './SecurityPoolSettlementState.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
-/// @dev Claim weights trade at the book's net cash per unit; rounding dust joins the fee carry.
+/// @dev Claim weights trade at the collateral state's net cash per unit; rounding dust joins the fee carry.
 library SecurityPoolSettlementMath {
 	uint256 internal constant SCALE = 1e9;
 	uint256 internal constant LIMIT = 1 << 128;
@@ -19,7 +19,7 @@ library SecurityPoolSettlementMath {
 	}
 
 	/// @dev One purchase priced against one pre-deposit snapshot. The principal
-	/// preview and the write both consume this quote before the book adds cash.
+	/// preview and the write both consume this quote before the collateral state adds cash.
 	struct MintQuote {
 		Backing backing;
 		State.WeightedQuestion question;
@@ -98,7 +98,7 @@ library SecurityPoolSettlementMath {
 		return ClaimUnits.wrap(Math.mulDiv(principal, quote.shares, supply, Math.Rounding.Ceil));
 	}
 
-	/// @dev Mutate the in-memory claim only. The book carries dust after recording the deposit.
+	/// @dev Mutate the in-memory claim only. The collateral state carries dust after recording the deposit.
 	function applyMint(MintQuote memory quote) internal pure {
 		State.WeightedQuestion memory state = quote.question;
 		uint256 principal = ClaimUnits.unwrap(state.principalUnits) + ClaimUnits.unwrap(_mintPrincipal(quote));
@@ -159,6 +159,15 @@ library SecurityPoolSettlementMath {
 		return ClaimUnits.wrap(unitsForRedeemedShares(state.units, state.outcomeSupplyAttoShares, outcomeShares));
 	}
 
+	/// @dev Invert checkedMintUnits at a funded checkpoint. Minting rounds down,
+	/// so the first rejected deposit is the ceiling of the remaining units' value.
+	function mintCapacity(Backing memory backing) internal pure returns (uint256) {
+		uint256 cashRoom = LIMIT - 1 - backing.cash;
+		if (backing.units == 0) return Math.min(cashRoom, (LIMIT - 1) / SCALE);
+		uint256 firstRejected = rawValue(LIMIT - backing.units, netCash(backing.cash, backing.remainder), backing.units, Math.Rounding.Ceil);
+		return Math.min(cashRoom, firstRejected - 1);
+	}
+
 	/// @dev Check the cash bound before scaling and the unit bound after pricing.
 	function checkedMintUnits(uint256 cash, Backing memory backing) internal pure returns (uint256 added) {
 		require(cash < LIMIT - backing.cash, 'Settlement cash too large');
@@ -174,7 +183,7 @@ library SecurityPoolSettlementMath {
 		return (rate, uint48(last));
 	}
 
-	/// @dev An empty book starts at par. Otherwise price the added weight
+	/// @dev An empty collateral state starts at par. Otherwise price the added weight
 	/// at the existing net cash index, rounded up to raw collateral units.
 	function quoteMintPrincipal(MintQuote memory quote) internal pure returns (uint256) {
 		uint256 increment = ClaimUnits.unwrap(_mintPrincipal(quote));

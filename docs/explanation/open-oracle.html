@@ -13,7 +13,7 @@
 			<header>
 				<p class="kicker">Explanation</p>
 				<h1>Why Statoblast uses OpenOracle</h1>
-				<p>Statoblast needs a fresh REP/collateral exchange rate (quoted as REP per collateral token) when it measures whether REP adequately secures collateral obligations. <a href="../reference/glossary.html#open-oracle">OpenOracle</a> supplies an economically contestable price. A reporter posts a collateral/REP position at the claimed price, and anyone who believes the price is wrong can replace the report by trading against that position. Whether the trade is <a href="../reference/security-model.html#incentive-analysis">profitable</a> depends on the price difference and the cost of disputing. OpenOracle never decides whether a prediction-market answer is Yes, No, or Invalid.</p>
+				<p>Statoblast uses a REP/collateral exchange rate (quoted as REP per collateral token) to measure whether REP adequately secures collateral obligations. <a href="../reference/glossary.html#open-oracle">OpenOracle</a> supplies an economically contestable price. A reporter posts a collateral/REP position at the claimed price, and anyone who believes the price is wrong can replace the report by trading against that position. Whether the trade is <a href="../reference/security-model.html#incentive-analysis">profitable</a> depends on the price difference and the cost of disputing. OpenOracle never decides whether a prediction-market answer is Yes, No, or Invalid.</p>
 			</header>
 			<section id="protected-operations">
 				<h2>Protected operations</h2>
@@ -21,7 +21,7 @@
 			</section>
 			<section id="cached-and-fresh">
 				<h2>Cached and fresh prices</h2>
-				<p>An accepted report supplies a shared price for a limited freshness window. A sponsor can fund a new independent candidate when it expires. Child universes need their own accepted reports; a copied numeric price is not fresh evidence.</p>
+				<p>An accepted report supplies a shared price for a limited freshness window. After expiry, the pool still uses the last accepted price for <a href="./statoblast.html#rep-price-validity">purchases and ongoing liquidations</a>. A sponsor can fund a new independent candidate. Child universes need their own accepted reports; a copied numeric price is not fresh evidence.</p>
 			</section>
 			<section id="example">
 				<h2>One request, dispute, and settlement</h2>

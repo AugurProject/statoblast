@@ -300,8 +300,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return observation == 0 ? 0 : block.timestamp - _auctionStart(id, observation);
 	}
 
-	/// @dev The controller calls only after an actual healthy mutation at a fresh
-	/// price, or full retirement. A stale-price deposit must not reset distress.
+	/// @dev The controller calls after full retirement or a mutation that restores
+	/// health at the last accepted price. The next adverse epoch starts a new auction.
 	function clearLiquidation(uint96 id) external onlyCapitalLedger {
 		positions[id].healthyMutationEpoch = healthObservationEpoch;
 	}
@@ -345,18 +345,17 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// An owner's own reduction (`ownerExit` or a nonzero target) whose deficit is
 	/// below the minimum cuts nothing and queues instead; only a takeover cures it.
 	function cure(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) public onlyCapitalLedger operational returns (Cure memory result) {
-		return _cure({ id: id, price: price, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, target: target, ownerExit: ownerExit, priceValid: true });
+		return _cure({ id: id, price: price, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, target: target, ownerExit: ownerExit });
 	}
 
-	// Owner cures require a fresh price at the ledger. Takeovers may use an expired
-	// price to reduce commitment, but cannot certify a recovery from that price.
-	function _cure(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit, bool priceValid) private returns (Cure memory result) {
+	// Owner cures require a fresh price. Takeover cures require an existing adverse observation.
+	function _cure(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) private returns (Cure memory result) {
 		Account memory account = accountOf(id);
 		require(account.owner != address(0) && account.commitment > target, 'Position is not live');
 		uint256 supported = CapitalMath.repBackedAmount(account.rep, multiplier, price);
 		result.owner = account.owner;
 		if (supported >= account.commitment) {
-			if (priceValid) positions[id].healthyMutationEpoch = healthObservationEpoch;
+			positions[id].healthyMutationEpoch = healthObservationEpoch;
 			return result;
 		}
 		(, uint256 totalCommitment) = totals();
@@ -372,13 +371,13 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 				replace(id, account.rep, remaining, CapitalMath.repBackedAmount(account.rep, multiplier, remaining));
 			}
 		}
-		if (priceValid && remaining <= supported) positions[id].healthyMutationEpoch = healthObservationEpoch;
+		if (remaining <= supported) positions[id].healthyMutationEpoch = healthObservationEpoch;
 	}
 
 	/// @notice Cure at the conservative price, then quote a repair funded by the takeover reward.
 	/// The pre-cure observation retains liquidation auction age even if a spare-limited cure
 	/// temporarily brings the source between the liquidation and repair prices.
-	function takeover(uint96 id, uint96 cohort, address receiver, uint256 requested, uint256 minimumCommitment, uint256 demand, uint256 price, uint256 repairPrice, uint256 multiplier, bool priceValid) external onlyCapitalLedger operational returns (Cure memory cured, Account memory source, uint256 commitment, uint256 takeoverReward, uint256 debit) {
+	function takeover(uint96 id, uint96 cohort, address receiver, uint256 requested, uint256 minimumCommitment, uint256 demand, uint256 price, uint256 repairPrice, uint256 multiplier) external onlyCapitalLedger operational returns (Cure memory cured, Account memory source, uint256 commitment, uint256 takeoverReward, uint256 debit) {
 		uint64 observation = _distressObservation(id);
 		require(observation != 0, 'Adverse observation missing');
 		uint256 elapsed = block.timestamp - _auctionStart(id, observation);
@@ -390,7 +389,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			require(requested > 0 && requested <= leaf.commitment, 'Invalid takeover commitment');
 		}
 		require(id != cohort, 'Claim an individual repair auction bid');
-		cured = _cure({ id: id, price: repairPrice, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, target: 0, ownerExit: false, priceValid: priceValid });
+		cured = _cure({ id: id, price: repairPrice, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, target: 0, ownerExit: false });
 		source = accountOf(id);
 		// Minimum-size commitments can be replaced: REP not paid as a takeover reward returns to
 		// the source owner's free principal rather than transferred to the receiver.
@@ -421,7 +420,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return CapitalMath.requiredRepOf(commitment, price, multiplier, health);
 	}
 
-	/// @notice Existing demand and fee allocation count all healthy commitment until exit.
+	/// @notice Existing demand counts all healthy commitment until exit.
 	function eligibleCommitment(uint256 acceptedPrice) public view returns (uint256) {
 		return _eligibleAmount(roots[ACTIVE_BATCH], acceptedPrice, FULL_COMMITMENT) + _eligibleAmount(_currentRoot(), acceptedPrice, FULL_COMMITMENT) + _eligibleAmount(roots[nextBatch], acceptedPrice, FULL_COMMITMENT);
 	}
@@ -438,32 +437,25 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return (active.rep + current.rep + next.rep, active.commitment + current.commitment + next.commitment);
 	}
 
-	/// @dev Each batch takes a floored share of the remaining fees. The last
-	/// eligible batch gets the balance. Root order affects rounding.
-	function _creditFees(uint256 acceptedPrice, uint256 remainingCommitment, uint256 remainingFees) internal {
+	/// @notice Every outstanding commitment earns its share until it leaves the index.
+	/// @dev Credit each batch root before lazy propagation to its owners. Each batch
+	/// takes a floored share of the remaining fees, so the last nonempty batch
+	/// receives the balance. Only an empty index leaves fees unassigned.
+	function creditProportionalFees(uint256 ethAmount) external onlyCapitalLedger returns (uint256 unassignedEth) {
+		(, uint256 remainingCommitment) = totals();
+		if (remainingCommitment == 0) return ethAmount;
+		require(!importsOpen, 'Commitment imports are open');
 		uint256[3] memory batchRoots = [roots[ACTIVE_BATCH], _currentRoot(), roots[nextBatch]];
 		for (uint256 i; i < 3; i++) {
-			uint256 root = batchRoots[i];
-			uint256 eligible = _eligibleAmount(root, acceptedPrice, FULL_COMMITMENT);
-			if (eligible == 0) continue;
-			uint256 batchFees = Math.mulDiv(remainingFees, eligible, remainingCommitment);
-			_credit(root, acceptedPrice, eligible, batchFees);
-			remainingCommitment -= eligible;
-			remainingFees -= batchFees;
+			Node storage root = nodes[batchRoots[i]];
+			uint256 commitment = root.commitment;
+			if (commitment == 0) continue;
+			uint256 batchFees = Math.mulDiv(ethAmount, commitment, remainingCommitment);
+			_addFees(root, batchFees);
+			remainingCommitment -= commitment;
+			ethAmount -= batchFees;
 		}
-	}
-
-	/// @notice Unhealthy commitment remains in the earnings denominator. The
-	/// controller handles the unassigned funds without scanning their owners.
-	function creditProportionalFees(uint256 acceptedPrice, uint256 ethAmount) external onlyCapitalLedger returns (uint256 unassignedEth) {
-		(, uint256 total) = totals();
-		uint256 eligible = acceptedPrice == 0 ? 0 : eligibleCommitment(acceptedPrice);
-		uint256 assignedFees = total == 0 ? 0 : Math.mulDiv(ethAmount, eligible, total);
-		if (eligible != 0) {
-			require(!importsOpen, 'Commitment imports are open');
-			_creditFees(acceptedPrice, eligible, assignedFees);
-		}
-		return ethAmount - assignedFees;
+		return 0;
 	}
 
 	// Retirement requests and service

@@ -86,7 +86,7 @@ describe('Trading: security-pool-funded complete sets', () => {
 		}
 	})
 
-	test('#1640 exact budgets use checkpointed fees with fractional book remainders', async () => {
+	test('#1640 exact budgets use checkpointed fees with fractional collateral state remainders', async () => {
 		await fixture.prepare()
 		await fixture.mint(1_000_000n)
 		await fixture.base.mockWindow.advanceTime(631n)
