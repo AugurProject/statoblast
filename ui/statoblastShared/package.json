@@ -233,6 +233,10 @@
 			"bun": "./ts/protocol/reporting.ts",
 			"default": "./js/protocol/reporting.js"
 		},
+		"./protocol/inheritedClaimBatch.js": {
+			"bun": "./ts/protocol/inheritedClaimBatch.ts",
+			"default": "./js/protocol/inheritedClaimBatch.js"
+		},
 		"./protocol/reportingCarriedClaims.js": {
 			"bun": "./ts/protocol/reportingCarriedClaims.ts",
 			"default": "./js/protocol/reportingCarriedClaims.js"

@@ -1653,7 +1653,10 @@
 					<details class="invariant-entry" id="i-deferred-fees">
 						<summary><code>I-DEFERRED-FEES</code><span class="invariant-title">Deferred fee cash</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Only a universe’s canonical capital ledger can collect the earned fees settlement owes that universe. Before each positive collateral payout, the ledger collects the entire outstanding amount, even if it already holds enough cash. A zero payout triggers no collection. Collecting fees cannot consume another universe’s owed fees or any settlement claim cash. Deferred capital cash has an owner or a fixed burn destination. Flushing a pending burn pays only the burn address. If delivery reverts, the pending amount remains claimable and can be flushed after delivery resumes.</div>
+							<div class="invariant-property">
+								Only a universe’s canonical capital ledger can collect the earned fees settlement owes that universe. Before each positive collateral payout, the ledger collects the entire outstanding amount, even if it already holds enough cash. A zero payout triggers no collection. Collecting fees cannot consume another universe’s owed fees or any settlement claim cash. Deferred capital cash has an owner or a fixed burn destination, except the unallocated auction-fee dust described in <a href="#i-fees-per-lot"><code>I-FEES-PER-LOT</code></a
+								>, which stays in the capital ledger without an owner. Flushing a pending burn pays only the burn address. If delivery reverts, the pending amount remains claimable and can be flushed after delivery resumes.
+							</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2277,7 +2280,7 @@
 					<details class="invariant-entry" id="i-escrow-delivery">
 						<summary><code>I-ESCROW-DELIVERY</code><span class="invariant-title">Escrow delivery rights</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Anyone may deliver a released report token to its sponsor. Only the sponsor may redirect the delivery. When one report token cannot be delivered, independently withdrawing the other preserves both its recipient restriction and the unwithdrawn claim.</div>
+							<div class="invariant-property">Only the sponsor can withdraw its released report tokens, to itself or to another recipient. When one report token cannot be withdrawn, the sponsor can still withdraw the other, and the balance left behind stays withdrawable by the sponsor.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
