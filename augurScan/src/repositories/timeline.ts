@@ -60,7 +60,7 @@ export const timelineCatalogRows = async (sql: SQL, filters: TimelineFilters) =>
 					WHERE ledger.read_result->'collateral' IS NOT NULL AND lower(ledger.read_result->>'priceFeed') = lower(timeline.entity_identity)
 					LIMIT 1)
 				-- SecurityPool amounts are in the securityPool's collateral token, which its capital ledgers' tagged reads sample.
-				-- Each of these identities starts with the ledger, securityPool, services or settlement-book address.
+				-- Each of these identities starts with the capital ledger, security pool, services or collateral ledger address.
 				WHEN timeline.entity_type IN ('pool', 'price-coordinator') AND timeline.canonical THEN (
                     SELECT sample.read_result->'collateral' FROM pools pool
                     JOIN entity_state_snapshots sample ON sample.chain_id = pool.chain_id AND sample.entity_type = 'pool'
@@ -70,10 +70,10 @@ export const timelineCatalogRows = async (sql: SQL, filters: TimelineFilters) =>
                             (timeline.entity_type = 'price-coordinator' AND pool.coordinator_address = timeline.entity_identity))
                         AND jsonb_typeof(sample.read_result->'collateral') = 'object'
                     ORDER BY sample.block_number DESC, sample.observed_at DESC LIMIT 1)
-                WHEN timeline.entity_type IN ('vault', 'capital-position', 'security-pool', 'security-pool-settlement', 'settlement-book') THEN (
+                WHEN timeline.entity_type IN ('vault', 'capital-position', 'security-pool', 'security-pool-settlement', 'collateral-state') THEN (
 					SELECT ledger.read_result->'collateral' FROM ledgers ledger
 					WHERE ledger.read_result->'collateral' IS NOT NULL AND lower(split_part(timeline.entity_identity, ':', 1)) IN (
-						ledger.ledger_address, lower(ledger.read_result->>'securityPool'), lower(ledger.read_result->'fees'->>'settlement'), lower(ledger.read_result->'fees'->>'settlementBook'))
+						ledger.ledger_address, lower(ledger.read_result->>'securityPool'), lower(ledger.read_result->'fees'->>'settlement'), lower(ledger.read_result->'fees'->>'collateralLedger'))
 					LIMIT 1) END AS collateral
 			FROM (SELECT timeline.* FROM protocol_timeline_entries timeline ${timelineFilter()}
 			 AND (timeline.block_number, timeline.log_index, timeline.tx_hash, timeline.block_hash, timeline.entity_type, timeline.entity_identity) <

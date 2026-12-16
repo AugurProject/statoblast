@@ -9,7 +9,7 @@ import {
 	statoblast_factories_EscalationGameFactory_EscalationGameFactory as gameFactoryArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as coordinatorArtifact,
 	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
 	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
@@ -37,10 +37,10 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 	const settlementState = async () => {
 		const client = fixture.owner()
 		const engine = await client.readContract({ ...securityPool(), functionName: 'settlement' })
-		const book = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' })
-		const bookId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [fixture.base.genesisUniverse] })
-		const [question, frozenBookId] = await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'question', args: [bookId, fixture.base.questionId] })
-		return { engine, book, bookId, question, frozenBookId }
+		const collateralLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const collateralStateId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
+		const [question, frozenStateId] = await client.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] })
+		return { engine, collateralLedger, collateralStateId, question, frozenStateId }
 	}
 	const prepareReportedQuestion = async (additional: readonly bigint[] = []) => {
 		await fixture.prepare()
@@ -58,7 +58,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 	const secondCash = async () => fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'previewRedemptionNow', args: [fixture.poolFor(fixture.secondQuestionId).questionLedger, 20n * unit] })
 	const questionCash = async (questionId: bigint) => {
 		const state = await settlementState()
-		const [question] = await fixture.owner().readContract({ abi: bookArtifact.abi, address: state.book, functionName: 'question', args: [state.bookId, questionId] })
+		const [question] = await fixture.owner().readContract({ abi: collateralLedgerArtifact.abi, address: state.collateralLedger, functionName: 'question', args: [state.collateralStateId, questionId] })
 		return fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'previewRedemptionNow', args: [fixture.poolFor(questionId).questionLedger, question.outcomeSupplyAttoShares] })
 	}
 
@@ -66,7 +66,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const deadline = await prepareReportedQuestion()
 		await fixture.base.mockWindow.setTime(deadline + 1n)
 		if (checkpointed) await refresh()
-		expect((await settlementState()).frozenBookId !== 0n).toBe(checkpointed)
+		expect((await settlementState()).frozenStateId !== 0n).toBe(checkpointed)
 		await approveToken(fixture.owner(), getRepTokenAddress(fixture.base.genesisUniverse), getZoltarAddress())
 		await fixture.base.mockWindow.setTime(fixture.secondEndTime + 1n)
 		await forkUniverse(fixture.owner(), fixture.base.genesisUniverse, fixture.secondQuestionId)
@@ -124,19 +124,19 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		await fixture.base.mockWindow.setTime(cutoff)
 
 		const state = await settlementState()
-		const secondFrozenId = async () => (await owner.readContract({ abi: bookArtifact.abi, address: state.book, functionName: 'question', args: [state.bookId, fixture.secondQuestionId] }))[1]
-		expect(state.frozenBookId).toBe(0n)
+		const secondFrozenId = async () => (await owner.readContract({ abi: collateralLedgerArtifact.abi, address: state.collateralLedger, functionName: 'question', args: [state.collateralStateId, fixture.secondQuestionId] }))[1]
+		expect(state.frozenStateId).toBe(0n)
 		expect(await secondFrozenId()).toBe(0n)
 		const keeper = fixture.other()
 		const hash = await writeContractAndWait(keeper, () => keeper.writeContract({ ...pool(), functionName: 'updateSettlementCollateral' }))
 		const gas = (await keeper.getTransactionReceipt({ hash })).gasUsed
 		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ additionalCount, finalizeOneQuestionGas: gas })
 		expect(gas).toBeLessThan(1_500_000n)
-		const firstFrozenId = (await settlementState()).frozenBookId
+		const firstFrozenId = (await settlementState()).frozenStateId
 		expect(firstFrozenId).not.toBe(0n)
 		expect(await secondFrozenId()).toBe(0n)
 		await writeContractAndWait(keeper, () => keeper.writeContract({ ...pool(), functionName: 'updateSettlementCollateral' }))
-		expect((await settlementState()).frozenBookId).toBe(firstFrozenId)
+		expect((await settlementState()).frozenStateId).toBe(firstFrozenId)
 		expect(await secondFrozenId()).toBe(0n)
 		const genesis = fixture.base.genesisUniverse
 		await approveToken(owner, getRepTokenAddress(genesis), getZoltarAddress())
@@ -148,8 +148,8 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		expect(forkFreezeGas).toBeLessThan(1_200_000n)
 		expect((await secondFrozenId()) === 0n).toBe(additionalCount !== 0)
 		for (const { id } of additional) {
-			const [, frozenBookId] = await owner.readContract({ abi: bookArtifact.abi, address: state.book, functionName: 'question', args: [state.bookId, id] })
-			expect(frozenBookId).not.toBe(0n)
+			const [, frozenStateId] = await owner.readContract({ abi: collateralLedgerArtifact.abi, address: state.collateralLedger, functionName: 'question', args: [state.collateralStateId, id] })
+			expect(frozenStateId).not.toBe(0n)
 		}
 	})
 
@@ -160,12 +160,12 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const forkQuestion = fixture.secondQuestionId
 		const forkAt = fixture.secondEndTime + 1n
 		const engine = await owner.readContract({ ...securityPool(), functionName: 'settlement' })
-		const ledger = { abi: bookArtifact.abi, address: await owner.readContract({ address: engine, abi: settlementArtifact.abi, functionName: 'ledger' }) }
+		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await owner.readContract({ address: engine, abi: settlementArtifact.abi, functionName: 'collateralLedger' }) }
 		const reporters = { abi: reporterArtifact.abi, address: await owner.readContract({ ...securityPool(), functionName: 'reporters' }) }
 		const forks = { abi: coordinatorArtifact.abi, address: await owner.readContract({ ...securityPool(), functionName: 'forkController' }) }
 		const rep = getRepTokenAddress(genesisUniverse)
-		const bookId = (universeId: bigint) => owner.readContract({ address: engine, abi: settlementArtifact.abi, functionName: 'bookIds', args: [universeId] })
-		const parentBook = await bookId(genesisUniverse)
+		const collateralStateId = (universeId: bigint) => owner.readContract({ address: engine, abi: settlementArtifact.abi, functionName: 'collateralStateIds', args: [universeId] })
+		const parentCollateralStateId = await collateralStateId(genesisUniverse)
 		const register = async (title: string, end: bigint) => {
 			const data = makeQuestion(title, end)
 			const id = getQuestionId(data, outcomes)
@@ -195,7 +195,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		}
 		const feeEnds = new Set<bigint>()
 		for (const id of streams) {
-			const [state] = await owner.readContract({ ...ledger, functionName: 'scaledQuestion', args: [parentBook, id] })
+			const [state] = await owner.readContract({ ...collateralLedger, functionName: 'scaledQuestion', args: [parentCollateralStateId, id] })
 			expect(BigInt(state.feeEnd)).toBeGreaterThan(forkAt)
 			expect(state.unitsPerSecond).toBeGreaterThan(0n)
 			feeEnds.add(BigInt(state.feeEnd))
@@ -211,7 +211,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 			await approveToken(owner, rep, address)
 			await mockWindow.setTime(end + 1n)
 			await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address, functionName: 'depositWalletRepToEscalationGame', args: [1, 100n * unit] }))
-			const [settlement] = await owner.readContract({ ...ledger, functionName: 'scaledQuestion', args: [parentBook, id] })
+			const [settlement] = await owner.readContract({ ...collateralLedger, functionName: 'scaledQuestion', args: [parentCollateralStateId, id] })
 			const [reporter] = await owner.readContract({ ...reporters, functionName: 'question', args: [genesisUniverse, id] })
 			expect(BigInt(settlement.finalAfter)).toBeGreaterThan(forkAt)
 			expect(reporter.balanceAttoRep).toBeGreaterThan(0n)
@@ -229,7 +229,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		expect((await owner.getTransactionReceipt({ hash: purchaseHash })).gasUsed).toBeLessThan(8_000_000n)
 		const feePool = fixture.poolFor(purchaseTarget).questionLedger
 		const refreshHash = await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: feePool, functionName: 'refreshSecurityPoolFees', gas: 6_000_000n }))
-		// Use the canonical book authorities to seed distant keys that the fixture's
+		// Use the canonical collateral state authorities to seed distant keys that the fixture's
 		// question and reporting windows cannot produce. Measurements use ordinary entry points.
 		const stressSnapshot = await mockWindow.anvilSnapshot()
 		const settlementAuthority = createWriteClient(mockWindow, BigInt(engine))
@@ -243,20 +243,20 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 			if (id === undefined) throw new Error('Missing fee seed question')
 			const bucket = level === 17 ? feeBucket : feeBucket ^ (1n << BigInt(level))
 			const end = Number(bucket * DAY)
-			await writeContractAndWait(settlementAuthority, () => settlementAuthority.writeContract({ ...ledger, functionName: 'replaceFeeStream', args: [parentBook, id, 10n ** 9n, end, stressTime] }))
-			const [state] = await owner.readContract({ ...ledger, functionName: 'scaledQuestion', args: [parentBook, id] })
+			await writeContractAndWait(settlementAuthority, () => settlementAuthority.writeContract({ ...collateralLedger, functionName: 'replaceFeeStream', args: [parentCollateralStateId, id, 10n ** 9n, end, stressTime] }))
+			const [state] = await owner.readContract({ ...collateralLedger, functionName: 'scaledQuestion', args: [parentCollateralStateId, id] })
 			expect(state.feeEnd).toBe(BigInt(end))
 		}
 		for (const [level, { id }] of reported.entries()) {
 			const key = level === 24 ? cutoff : Number(BigInt(cutoff) ^ (1n << BigInt(2 * level + 1)))
 			const game = await owner.readContract({ abi: poolArtifact.abi, address: fixture.poolFor(id).questionLedger, functionName: 'escalationGame' })
-			await writeContractAndWait(settlementAuthority, () => settlementAuthority.writeContract({ ...ledger, functionName: 'scheduleFinality', args: [parentBook, id, key, stressTime, 0n] }))
+			await writeContractAndWait(settlementAuthority, () => settlementAuthority.writeContract({ ...collateralLedger, functionName: 'scheduleFinality', args: [parentCollateralStateId, id, key, stressTime, 0n] }))
 			// The reporter ledger accepts schedules only from the canonical game itself.
 			const reporterAuthority = createWriteClient(mockWindow, BigInt(game))
 			await mockWindow.setBalance(game, unit)
 			await mockWindow.impersonateAccount(game)
 			await writeContractAndWait(reporterAuthority, () => reporterAuthority.writeContract({ ...reporters, functionName: 'scheduleFinality', args: [game, key] }))
-			expect((await owner.readContract({ ...ledger, functionName: 'scaledQuestion', args: [parentBook, id] }))[0].finalAfter).toBe(BigInt(key))
+			expect((await owner.readContract({ ...collateralLedger, functionName: 'scaledQuestion', args: [parentCollateralStateId, id] }))[0].finalAfter).toBe(BigInt(key))
 			expect((await owner.readContract({ ...reporters, functionName: 'question', args: [genesisUniverse, id] }))[0].finalAfter).toBe(BigInt(key))
 		}
 		const victim = streams[17]
@@ -299,7 +299,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		await forkUniverse(owner, genesisUniverse, forkQuestion)
 		const { forkTime } = await getUniverseData(owner, genesisUniverse)
 		const freezeHash = await writeContractAndWait(owner, () => owner.writeContract({ ...forks, functionName: 'freeze', args: [genesisUniverse], gas: 1_500_000n }))
-		expect((await settlementState()).frozenBookId).not.toBe(0n)
+		expect((await settlementState()).frozenStateId).not.toBe(0n)
 		await writeContractAndWait(owner, () => writeForkChoice(owner, forks.address, genesisUniverse, 1n))
 		const child = getChildUniverseId(genesisUniverse, 1)
 		await mockWindow.setTime(forkTime + 56n * DAY)
@@ -307,7 +307,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const priceFeedHash = await writeContractAndWait(owner, () => owner.writeContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, child], gas: 200_000n }))
 		await mockWindow.setTime(forkTime + 63n * DAY)
 		const activateHash = await writeContractAndWait(owner, () => owner.writeContract({ ...forks, functionName: 'finalizeBranch', args: [child], gas: 4_000_000n }))
-		const childBook = await bookId(child)
+		const childCollateralStateId = await collateralStateId(child)
 		const reportTarget = streams[0]
 		if (reportTarget === undefined) throw new Error('Missing child report target')
 		await addRepToMigrationBalance(owner, genesisUniverse, 1_000n * unit)
@@ -316,13 +316,13 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forker, functionName: 'materialize', args: [fixture.poolFor(reportTarget).questionLedger, child, true] }))
 		const childPool = await owner.readContract({ ...securityPool(), functionName: 'getQuestionLedger', args: [reportTarget, child] })
 		await approveToken(owner, getRepTokenAddress(child), childPool)
-		const beforeReport = await owner.readContract({ ...ledger, functionName: 'scaledQuestion', args: [childBook, reportTarget] })
+		const beforeReport = await owner.readContract({ ...collateralLedger, functionName: 'scaledQuestion', args: [childCollateralStateId, reportTarget] })
 		expect(BigInt(beforeReport[0].finalAfter)).toBe(0n)
 		expect(beforeReport[1]).toBe(0n)
 		const reportHash = await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'depositWalletRepToEscalationGame', args: [1, 100n * unit], gas: 14_000_000n }))
-		const [firstReport] = await owner.readContract({ ...ledger, functionName: 'scaledQuestion', args: [childBook, reportTarget] })
-		// The child book is still in runoff, so its first report skips the resolution fee and leaves it uncharged (#1877).
-		expect(await owner.readContract({ ...ledger, functionName: 'isCashFunded', args: [childBook] })).toBe(false)
+		const [firstReport] = await owner.readContract({ ...collateralLedger, functionName: 'scaledQuestion', args: [childCollateralStateId, reportTarget] })
+		// The child collateral state is still in runoff, so its first report skips the resolution fee and leaves it uncharged (#1877).
+		expect(await owner.readContract({ ...collateralLedger, functionName: 'isCashFunded', args: [childCollateralStateId] })).toBe(false)
 		expect(beforeReport[0].resolutionFeeCharged).toBe(false)
 		expect(firstReport.resolutionFeeCharged).toBe(false)
 		const childGame = await owner.readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'escalationGame' })
@@ -330,22 +330,22 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		await mockWindow.setTime(activation - 1n)
 		const disputeHash = await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'depositWalletRepToEscalationGame', args: [2, 200n * unit], gas: 10_000_000n }))
 		expect((await owner.getTransactionReceipt({ hash: disputeHash })).gasUsed).toBeLessThan(10_000_000n)
-		const [childQuestion] = await owner.readContract({ ...ledger, functionName: 'scaledQuestion', args: [childBook, reportTarget] })
+		const [childQuestion] = await owner.readContract({ ...collateralLedger, functionName: 'scaledQuestion', args: [childCollateralStateId, reportTarget] })
 		const [childReporter] = await owner.readContract({ ...reporters, functionName: 'question', args: [child, reportTarget] })
 		expect(childQuestion.finalAfter).toBeGreaterThan(firstReport.finalAfter)
 		expect(childReporter.finalAfter).toBe(childQuestion.finalAfter)
 		const disputeEnd = await owner.readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'getEscalationGameEndDate' })
 		await mockWindow.setTime(disputeEnd + 1n)
 		expect(BigInt(childQuestion.finalAfter)).toBeLessThan(BigInt(await owner.readContract({ ...(await forkCoordinatorOf(owner, securityPool().address)), functionName: 'securityPoolTime', args: [child] })))
-		const [cash] = await owner.readContract({ ...ledger, functionName: 'totals', args: [childBook] })
-		const deficit = (await owner.readContract({ ...ledger, functionName: 'requiredCash', args: [childBook] })) - cash
+		const [cash] = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [childCollateralStateId] })
+		const deficit = (await owner.readContract({ ...collateralLedger, functionName: 'requiredCash', args: [childCollateralStateId] })) - cash
 		expect(deficit).toBeGreaterThan(0n)
 		const collateral = await owner.readContract({ ...securityPool(), functionName: 'collateralToken' })
 		await approveToken(donor, collateral, engine)
 		const repairAbi = parseAbi(['function topUp(uint248 universeId, uint256 maximumCashAttoEth) returns (uint256)'])
 		const repairHash = await writeContractAndWait(donor, () => donor.writeContract({ abi: repairAbi, address: engine, functionName: 'topUp', args: [child, deficit], gas: 1_500_000n }))
-		expect(await owner.readContract({ ...ledger, functionName: 'isCashFunded', args: [childBook] })).toBe(true)
-		const [, frozenChildClaim] = await owner.readContract({ ...ledger, functionName: 'scaledQuestion', args: [childBook, reportTarget] })
+		expect(await owner.readContract({ ...collateralLedger, functionName: 'isCashFunded', args: [childCollateralStateId] })).toBe(true)
+		const [, frozenChildClaim] = await owner.readContract({ ...collateralLedger, functionName: 'scaledQuestion', args: [childCollateralStateId, reportTarget] })
 		expect(frozenChildClaim).not.toBe(0n)
 		if (process.env['COMMITMENT_REPORT_GAS'] === '1') {
 			const [purchase, refresh, freeze, priceFeed, activate, report, dispute, repair] = await Promise.all([purchaseHash, refreshHash, freezeHash, priceFeedHash, activateHash, reportHash, disputeHash, repairHash].map(hash => owner.getTransactionReceipt({ hash })))
@@ -371,7 +371,10 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const redemptionTime = deadline + BigInt(offset) + 1n
 		await fixture.base.mockWindow.setTime(redemptionTime - 1n)
 		const beforeRedemption = await fixture.base.mockWindow.anvilSnapshot()
-		await fixture.base.mockWindow.setTime(redemptionTime)
+		// Project the sibling's accrued fees into the payable balance at the quoted
+		// second. Revert this checkpoint before testing the actual first redemption.
+		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: parseAbi(['function checkpoint()']), address: fixture.capitalLedger, functionName: 'checkpoint' }))
+		expect((await fixture.owner().getBlock()).timestamp).toBe(redemptionTime)
 		const beforeShares = await shares()
 		const expectedCash = await fixture.other().readContract({ ...(await settlementOf(fixture.other(), securityPool().address)), functionName: 'previewRedemptionNow', args: [pool().address, beforeShares[1]] })
 		const otherCash = await secondCash()
@@ -394,7 +397,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		expect(await collateralBalance(fixture.other(), fixture.securityPool, fixture.other().account.address)).toBe(balance + expectedCash)
 		expect(await shares()).toEqual([beforeShares[0], 0n, beforeShares[2]])
 		const state = await settlementState()
-		expect(state.frozenBookId).not.toBe(0n)
+		expect(state.frozenStateId).not.toBe(0n)
 		expect(state.question.outcomeSupplyAttoShares).toBe(0n)
 		expect(state.question.scaledFeeCashPerSecond).toBe(0n)
 		// Removing the finalized question can move a whole raw unit of fractional fee carry
@@ -408,18 +411,22 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		expect(await collateralBalance(fixture.owner(), fixture.securityPool, state.engine)).toBe((await questionCash(fixture.base.questionId)) + (await questionCash(fixture.secondQuestionId)) + pendingAfter)
 		await refresh()
 		await refresh()
-		expect(await secondCash()).toBe(settledOtherCash)
+		const refreshedCash = await secondCash()
+		expect(refreshedCash).toBeLessThan(settledOtherCash)
 		expect((await settlementState()).question.outcomeSupplyAttoShares).toBe(0n)
-		expect(await owedCapitalFees(state.engine)).toBe(pendingAfter)
-		expect(await collateralBalance(fixture.owner(), fixture.securityPool, state.engine)).toBe((await questionCash(fixture.secondQuestionId)) + pendingAfter)
+		const refreshedFees = await owedCapitalFees(state.engine)
+		expect(refreshedFees - pendingAfter).toBe(settledOtherCash - refreshedCash)
+		expect(await collateralBalance(fixture.owner(), fixture.securityPool, state.engine)).toBe((await questionCash(fixture.secondQuestionId)) + refreshedFees)
 		const secondPool = fixture.poolFor(fixture.secondQuestionId)
 		const remainingShares = await balanceOfShares(fixture.other(), secondPool.shareToken, fixture.base.genesisUniverse, fixture.other().account.address)
 		const beforeFinalPayout = await collateralBalance(fixture.other(), fixture.securityPool, fixture.other().account.address)
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: poolArtifact.abi, address: secondPool.questionLedger, functionName: 'redeemCompleteSet', args: [remainingShares[0], 0n, MAX_UINT256] }))
-		expect(await collateralBalance(fixture.other(), fixture.securityPool, fixture.other().account.address)).toBe(beforeFinalPayout + settledOtherCash)
-		expect(await collateralBalance(fixture.other(), fixture.securityPool, fixture.other().account.address)).toBe(balance + custodyBefore - pendingAfter)
-		expect(await collateralBalance(fixture.owner(), fixture.securityPool, state.engine)).toBe(pendingAfter)
-		expect(await owedCapitalFees(state.engine)).toBe(pendingAfter)
+		const finalFees = await owedCapitalFees(state.engine)
+		expect(finalFees).toBeGreaterThan(refreshedFees)
+		const finalPayout = refreshedCash - (finalFees - refreshedFees)
+		expect(await collateralBalance(fixture.other(), fixture.securityPool, fixture.other().account.address)).toBe(beforeFinalPayout + finalPayout)
+		expect(await collateralBalance(fixture.other(), fixture.securityPool, fixture.other().account.address)).toBe(balance + custodyBefore - finalFees)
+		expect(await collateralBalance(fixture.owner(), fixture.securityPool, state.engine)).toBe(finalFees)
 		expect(await questionCash(fixture.base.questionId)).toBe(0n)
 		expect(await questionCash(fixture.secondQuestionId)).toBe(0n)
 	})
@@ -486,15 +493,15 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		expect(await shares()).toEqual([beforeShares[0] - amount, beforeShares[1] - amount, beforeShares[2] - amount])
 		expect(await collateralBalance(fixture.owner(), fixture.securityPool, before.engine)).toBe(balance - expectedCash)
 		const after = await settlementState()
-		expect(after.frozenBookId).toBe(before.frozenBookId)
+		expect(after.frozenStateId).toBe(before.frozenStateId)
 		expect(after.question.scaledFeeCashPerSecond).toBe(0n)
 		expect(after.question.outcomeSupplyAttoShares).toBe(before.question.outcomeSupplyAttoShares - amount)
 		await fixture.base.mockWindow.advanceTime(86_400n)
 		await refresh()
 		expect((await settlementState()).question).toEqual(after.question)
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...pool(), functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
-		expect(await secondCash()).toBe(otherCash)
 		const pendingFees = await owedCapitalFees(before.engine)
+		expect(await secondCash()).toBeLessThan(otherCash)
 		expect(await collateralBalance(fixture.owner(), fixture.securityPool, before.engine)).toBe((await questionCash(fixture.base.questionId)) + (await questionCash(fixture.secondQuestionId)) + pendingFees)
 	})
 

@@ -12,7 +12,7 @@ import { capitalSnapshot, owner, securityPool, capital, token, index } from './c
 export const modules = {
 	fees: getAddress('0x0000000000000000000000000000000000000061'),
 	engine: getAddress('0x0000000000000000000000000000000000000062'),
-	book: getAddress('0x0000000000000000000000000000000000000063'),
+	collateralLedger: getAddress('0x0000000000000000000000000000000000000063'),
 	reporters: getAddress('0x0000000000000000000000000000000000000064'),
 	fork: getAddress('0x0000000000000000000000000000000000000066'),
 }
@@ -81,8 +81,8 @@ export function capitalClient(initial = capitalSnapshot()) {
 				return boundCloneRuntimeCode(infra.securityPoolCapitalFeeStreamsImplementation, feeStreamsCloneBindings({ capitalLedger: capital, purchaseFeePeriod: snapshot.economics.purchaseFeePeriod, resolutionFeePeriod: snapshot.economics.resolutionFeePeriod }))
 			case modules.engine:
 				return boundCloneRuntimeCode(infra.securityPoolSettlementImplementation, words('address, address', [securityPool, snapshot.collateralToken]))
-			case modules.book:
-				return boundCloneRuntimeCode(infra.securityPoolSettlementBookImplementation, words('address, uint256', [modules.engine, snapshot.economics.minimumOutcomeRate]))
+			case modules.collateralLedger:
+				return boundCloneRuntimeCode(infra.securityPoolCollateralLedgerImplementation, words('address, uint256', [modules.engine, snapshot.economics.minimumOutcomeRate]))
 			case modules.reporters:
 				return boundCloneRuntimeCode(infra.securityPoolReporterLedgerImplementation, words('address, address', [securityPool, infra.zoltar]))
 			case modules.fork:
@@ -129,7 +129,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 				commitmentIndex: index,
 				repToken: token,
 				getRepToken: token,
-				ledger: modules.book,
+				collateralLedger: modules.collateralLedger,
 				lifecycleDelegate: infrastructure?.securityPoolCapitalLifecycleDelegate,
 				repairAuctionImplementation: infrastructure?.securityPoolRepairAuctionImplementation,
 				forkAuthority: modules.fork,
@@ -198,7 +198,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 				})
 			}
 			if (request.functionName === 'securityPool') {
-				if (request.address === modules.book) return modules.engine
+				if (request.address === modules.collateralLedger) return modules.engine
 				return securityPool
 			}
 			if (request.functionName === 'accountOf' || request.functionName === 'liquidationStarted' || request.functionName === 'liquidationPenaltyPaid' || request.functionName === 'liquidationElapsed') {

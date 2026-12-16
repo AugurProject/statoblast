@@ -10,7 +10,7 @@ import {
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_tokens_ShareToken_ShareToken as shareArtifact,
 	Zoltar_Zoltar as zoltarArtifact,
 } from '../types/contractArtifact'
@@ -86,10 +86,10 @@ export function createE2E(fixture: Fixture) {
 	const capital = (universe: bigint) => owner().readContract({ ...securityPool(), functionName: 'capitalLedger', args: [universe] })
 	const settlement = () => owner().readContract({ ...securityPool(), functionName: 'settlement' })
 	const collateral = () => owner().readContract({ ...securityPool(), functionName: 'collateralToken' })
-	const book = async () => ({ abi: bookArtifact.abi, address: await owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'ledger' }) })
-	const bookId = async (universe: bigint) => owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'bookIds', args: [universe] })
-	const bookQuestion = async (universe: bigint, questionId: bigint) => owner().readContract({ ...(await book()), functionName: 'question', args: [await bookId(universe), questionId] })
-	const bookTotals = async (universe: bigint) => owner().readContract({ ...(await book()), functionName: 'totals', args: [await bookId(universe)] })
+	const collateralLedger = async () => ({ abi: collateralLedgerArtifact.abi, address: await owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'collateralLedger' }) })
+	const collateralStateId = async (universe: bigint) => owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'collateralStateIds', args: [universe] })
+	const collateralStateQuestion = async (universe: bigint, questionId: bigint) => owner().readContract({ ...(await collateralLedger()), functionName: 'question', args: [await collateralStateId(universe), questionId] })
+	const collateralStateTotals = async (universe: bigint) => owner().readContract({ ...(await collateralLedger()), functionName: 'totals', args: [await collateralStateId(universe)] })
 	const rep = (universe: bigint, holder: Address) => getERC20Balance(owner(), getRepTokenAddress(universe), holder)
 	const cash = async (holder: Address) => getERC20Balance(owner(), await collateral(), holder)
 	const supply = (universe: bigint) => owner().readContract({ ...zoltar(), functionName: 'getUniverseTheoreticalSupplyAttoRep', args: [universe] })
@@ -99,7 +99,7 @@ export function createE2E(fixture: Fixture) {
 	const poolOf = (questionId: bigint, universe: bigint) => owner().readContract({ ...securityPool(), functionName: 'getQuestionLedger', args: [questionId, universe] })
 	const game = (address: Address) => ({ abi: gameArtifact.abi, address })
 	const ledgerQuestion = async (universe: bigint, questionId: bigint) => owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(), functionName: 'question', args: [universe, questionId] })
-	const ledgerBook = async (universe: bigint) => {
+	const ledgerState = async (universe: bigint) => {
 		const [liveAttoRep, finalAttoRep, , , , , exists, isSealed] = await owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(), functionName: 'books', args: [universe] })
 		return { liveAttoRep, finalAttoRep, exists, isSealed }
 	}
@@ -263,10 +263,10 @@ export function createE2E(fixture: Fixture) {
 		capital,
 		settlement,
 		collateral,
-		book,
-		bookId,
-		bookQuestion,
-		bookTotals,
+		collateralLedger,
+		collateralStateId,
+		collateralStateQuestion,
+		collateralStateTotals,
 		rep,
 		cash,
 		supply,
@@ -276,7 +276,7 @@ export function createE2E(fixture: Fixture) {
 		poolOf,
 		game,
 		ledgerQuestion,
-		ledgerBook,
+		ledgerState,
 		gameBalance,
 		balances,
 		unrelatedQuestion,

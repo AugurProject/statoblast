@@ -26,7 +26,7 @@ test('the model rejects duplicate commitments and separates source recovery from
 		),
 	).toThrow('Missing accounting entry')
 	model.fork(0n, new Map([[1n, ['a']]]))
-	expect(() => model.redeem(0n, 9n, 1n)).toThrow('Frozen book')
+	expect(() => model.redeem(0n, 9n, 1n)).toThrow('Frozen collateral state')
 	expect(model.recover(0n, 9n, 5n)).toBe(1n)
 	expect(model.recover(0n, 9n, 6n)).toBe(3n)
 	expect(() => model.recover(0n, 9n, 1n)).toThrow('Claim exceeds entitlement')
@@ -64,12 +64,12 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				expect(await chain.cash(coordinator.address)).toBe(expected.coordinator)
 				expect((await chain.cash(trader.account.address)) - initialCash).toBe(expected.traderDelta)
 			}
-			const verifyBook = async (id: bigint) => {
+			const verifyCollateralLedger = async (id: bigint) => {
 				const address = await chain.capital(id)
 				const { rep, commitment } = model.capital(id)
 				expect(await chain.rep(id, address)).toBe(rep)
 				expect((await owner.readContract({ abi: capital.abi, address, functionName: 'totals' })).slice(0, 2)).toEqual([rep, commitment])
-				expect((await chain.bookTotals(id))[0]).toBe(model.cash(id))
+				expect((await chain.collateralStateTotals(id))[0]).toBe(model.cash(id))
 				await reconcile()
 			}
 			const redeem = async (id: bigint, q: bigint, amount: bigint) => {
@@ -77,7 +77,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				await writeContractAndWait(trader, () => trader.writeContract({ abi: ledger.abi, address, functionName: 'redeemCompleteSet', args: [amount, 0n, MAX_UINT256], gas: BRANCH_GAS }))
 				model.redeem(id, q, amount)
 				for (const outcome of OUTCOMES) expect(await chain.shareBalance(trader.account.address, id, outcome, q)).toBe(model.shares(id, q))
-				await verifyBook(id)
+				await verifyCollateralLedger(id)
 			}
 			const migrate = async (source: bigint, targets: number[]) => {
 				const rep = model.capital(source).rep
@@ -93,7 +93,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 						for (const id of ids) expect(await chain.shareBalance(trader.account.address, id, outcome, q)).toBe(model.shares(id, q))
 					}
 				}
-				for (const id of ids) await verifyBook(id)
+				for (const id of ids) await verifyCollateralLedger(id)
 			}
 			const freeze = async (id: bigint) => {
 				const initiator = id === root ? owner : forker
@@ -119,7 +119,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			] as const) {
 				await fixture.mint(amount, q)
 				model.mint(q, amount)
-				await verifyBook(root)
+				await verifyCollateralLedger(root)
 			}
 			await redeem(root, first, extra)
 			const burnAddress = addressString(BURN_ADDRESS)

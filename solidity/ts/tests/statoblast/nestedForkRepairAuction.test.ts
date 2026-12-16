@@ -113,12 +113,12 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 			expect(filled?.filledLots).toBe(2n)
 			expect(sold).toBeGreaterThan(0n)
 		} else if (filled !== undefined) expect(filled.filledLots).toBe(0n)
-		// Whatever the sale did not sell is burned, and the child's book holds its assigned cash plus what was raised.
+		// Whatever the sale did not sell is burned, and the child's collateral state holds its assigned cash plus what was raised.
 		expect(await supply(context)).toBe(supplyBefore - (inventory - sold))
 		expect(await e2e.rep(context.child, context.auction)).toBe(0n)
 		expect(await e2e.rep(context.child, context.forks)).toBe(0n)
-		const [bookCash] = await e2e.bookTotals(context.child)
-		expect(bookCash).toBe(5n * unit + (ending === 'partly filled' ? 2n * lot : 0n))
+		const [collateralStateCash] = await e2e.collateralStateTotals(context.child)
+		expect(collateralStateCash).toBe(5n * unit + (ending === 'partly filled' ? 2n * lot : 0n))
 		if (bid !== undefined && ending === 'without a closing quote') {
 			// An unfilled bid is refunded in full in the forked child.
 			await writeContractAndWait(context.other, () => context.other.writeContract({ ...auction, functionName: 'refundBid', args: [bid.id, context.other.account.address] }))
@@ -189,7 +189,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		expect(won.filledLots).toBe(firstLots)
 		const activation = await expectChildForkScheduled(context)
 		expect(activation).toBeGreaterThanOrEqual(context.deadline)
-		const childCash = (await e2e.bookTotals(child))[0]
+		const childCash = (await e2e.collateralStateTotals(child))[0]
 		expect(childCash).toBe((await branch(context, child)).parentCash + firstLots * firstLot)
 		// ---- the child's fork: only the first auction's winner chooses, so the owner's backing is left to sell ----
 		await claim(context, [first.id])
@@ -220,9 +220,9 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		expect(secondFill.filledLots).toBe(lots)
 		const finished = await branch(context, grandchild)
 		expect(finished.ready).toBe(true)
-		// The second sale raised the grandchild's whole shortfall: its book is as funded as the child's was. Equal lots
-		// round the shortfall up by less than one attoETH each, and that excess never enters the book.
-		const grandchildCash = (await e2e.bookTotals(grandchild))[0]
+		// The second sale raised the grandchild's whole shortfall: its collateral state is as funded as the child's was. Equal lots
+		// round the shortfall up by less than one attoETH each, and that excess never enters the collateral state.
+		const grandchildCash = (await e2e.collateralStateTotals(grandchild))[0]
 		expect(grandchildCash).toBe(childCash)
 		const excess = finished.parentCash + lots * lot - grandchildCash
 		expect(excess).toBeGreaterThanOrEqual(0n)

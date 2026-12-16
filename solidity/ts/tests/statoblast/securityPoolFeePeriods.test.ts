@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streamsArtifact,
@@ -22,9 +22,9 @@ const yearBps = 10_000n * 365n * DAY
 const useQuestionState = (fixture: ReturnType<typeof useSecurityPoolFixture>) => async () => {
 	const client = fixture.owner()
 	const engine = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-	const book = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'ledger' })
-	const bookId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'bookIds', args: [fixture.base.genesisUniverse] })
-	return (await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'question', args: [bookId, fixture.base.questionId] }))[0]
+	const collateralLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+	const collateralStateId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
+	return (await client.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] }))[0]
 }
 
 // One fee streams module vests purchase fees (schedule 0) and resolution fees (schedule 1).

@@ -121,7 +121,7 @@ export function StatoblastPoolHead({ page, model, wallet, priceChecking, fundsRe
 				</details>
 			</header>
 			<div className='statoblast-pool-facts'>
-				<MetricField label={pageCopy.capacityInUse}>
+				<MetricField label={snapshot !== undefined && snapshot.acceptedPrice > 0n ? pageCopy.capacityAtAcceptedPrice : pageCopy.capacityInUse}>
 					{snapshot === undefined ? undefined : (
 						<>
 							{collateral(snapshot.demandAttoEth)}

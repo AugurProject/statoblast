@@ -41,7 +41,7 @@ export const CANONICAL_MUTATING_CONTRACT_MANIFEST: readonly CanonicalMutatingCon
 	{ artifactSource: 'contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol', contract: 'SecurityPoolForkCoordinator', exposure: 'dynamic-endpoint' },
 	{ artifactSource: 'contracts/statoblast/securityPool/settlement/SecurityPoolSettlement.sol', contract: 'SecurityPoolSettlement', exposure: 'dynamic-endpoint' },
 	{ artifactSource: 'contracts/statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol', contract: 'SecurityPoolReporterLedger', exposure: 'dynamic-endpoint' },
-	{ artifactSource: 'contracts/statoblast/securityPool/settlement/SecurityPoolSettlementBook.sol', contract: 'SecurityPoolSettlementBook', exposure: 'dynamic-endpoint' },
+	{ artifactSource: 'contracts/statoblast/securityPool/settlement/SecurityPoolCollateralLedger.sol', contract: 'SecurityPoolCollateralLedger', exposure: 'dynamic-endpoint' },
 ] as const
 
 export function classifiedMethod(contract: string, method: string, abiEntryKind: ContractAbiEntryKind = 'function') {

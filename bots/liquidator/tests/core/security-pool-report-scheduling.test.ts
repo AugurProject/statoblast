@@ -5,10 +5,11 @@ import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import { chainFor } from '../../src/monitoring/operator-chain.ts'
 import { initialRuntimeState } from '../../src/state/operator-state.ts'
 import { securityPoolObservation, securityPoolSettings, unit } from '../support/security-pool-observation.ts'
-import { SecurityPoolGasBudgetExceeded } from '../../src/execution/security-pool-executor.ts'
+import { SecurityPoolGasBudgetExceeded, SecurityPoolOpportunityExpired } from '../../src/execution/security-pool-executor.ts'
 
-for (const pendingState of ['waiting', 'deselected', 'over-budget'] as const) {
+for (const pendingState of ['waiting', 'deselected', 'over-budget', 'expired-takeover'] as const) {
 	for (const action of ['takeover', 'recovery'] as const) {
+		if (pendingState === 'expired-takeover' && action === 'recovery') continue
 		test(`a pending ${pendingState} report does not block another security pool's ${action}`, async () => {
 			const first = securityPoolObservation()
 			first.selected = pendingState !== 'deselected'
@@ -44,7 +45,7 @@ for (const pendingState of ['waiting', 'deselected', 'over-budget'] as const) {
 			const calls: string[] = []
 			const actions: Parameters<typeof executeSecurityPoolAutomation>[3] = {
 				pendingReport: async (_wallet, _settings, _state, _pool, observation) => {
-					if (observation !== first) return 'none'
+					if (observation !== first || pendingState === 'expired-takeover') return 'none'
 					if (pendingState === 'over-budget') throw new SecurityPoolGasBudgetExceeded('Report settlement exceeds gas budget')
 					return 'waiting'
 				},
@@ -52,6 +53,7 @@ for (const pendingState of ['waiting', 'deselected', 'over-budget'] as const) {
 					throw new Error('Unexpected earnings action')
 				},
 				takeover: async (_wallet, _settings, _state, _pool, observation) => {
+					if (observation === first && pendingState === 'expired-takeover') throw new SecurityPoolOpportunityExpired('Accepted price epoch changed')
 					expect(observation).toBe(second)
 					calls.push('takeover')
 				},

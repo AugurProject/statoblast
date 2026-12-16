@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import {
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as artifact,
 	test_statoblast_CollateralTestToken_CollateralTestToken as collateralArtifact,
 	test_statoblast_SettlementSecurityPoolStub_SettlementSecurityPoolStub as poolStubArtifact,
 } from '../../types/contractArtifact'
-import { deploySettlement, deploySettlementBook } from '../../testSupport/boundClones'
+import { deploySettlement, deployCollateralLedger } from '../../testSupport/boundClones'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
@@ -17,7 +17,7 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 	const { getAnvilWindowEthereum, setBaselineSnapshot } = useIsolatedAnvilNode()
 	let client: WriteClient
 	let address: Address
-	let book: Address
+	let collateralLedger: Address
 	let collateral: Address
 	const collateralBalance = (account: Address) => client.readContract({ abi: collateralArtifact.abi, address: collateral, functionName: 'balanceOf', args: [account] })
 	const target = () => ({ abi: artifact.abi, address })
@@ -71,8 +71,8 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 
 		address = await deploySettlement(client, client.account.address, collateral)
 		await writeContractAndWait(client, () => client.writeContract({ abi: collateralArtifact.abi, address: collateral, functionName: 'approve', args: [address, 2n ** 256n - 1n] }))
-		book = await deploySettlementBook(client, address, 1n, 1)
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'initialize', args: [book, 0n, 0] }))
+		collateralLedger = await deployCollateralLedger(client, address, 1n, 1)
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'initialize', args: [collateralLedger, 0n, 0] }))
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeesEnabled', args: [0n, true, 0] }))
 		await register(nativePool, 0n, 1n)
 		await setBaselineSnapshot()
@@ -83,7 +83,7 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [nativePool, 2n * 1_000_000_000n, 10, 0] }))
 		await serviceCheckpoint(0n, 5)
 		expect(await owedCapitalFees()).toBe(10n)
-		expect((await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'totals', args: [1n] })).slice(0, 3)).toEqual([90n, 90n, 0n])
+		expect((await client.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [1n] })).slice(0, 3)).toEqual([90n, 90n, 0n])
 		const before = await collateralBalance(addressString(TEST_ADDRESSES[1]))
 		await redeem(nativePool, 50n, 5)
 		expect(await collateralBalance(addressString(TEST_ADDRESSES[1]))).toBe(before + 45n)
@@ -106,8 +106,8 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 
 	test('only authenticated accounting collects fees and only the universe capital ledger withdraws them, once', async () => {
 		const service = createWriteClient(getAnvilWindowEthereum(), TEST_ADDRESSES[1])
-		await expect(writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'initialize', args: [book, 0n, 0] }))).rejects.toThrow('Settlement ledger initialized')
-		await expect(writeContractAndWait(service, () => service.writeContract({ ...target(), functionName: 'initialize', args: [book, 0n, 0] }))).rejects.toThrow('Only security pool')
+		await expect(writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'initialize', args: [collateralLedger, 0n, 0] }))).rejects.toThrow('Settlement ledger initialized')
+		await expect(writeContractAndWait(service, () => service.writeContract({ ...target(), functionName: 'initialize', args: [collateralLedger, 0n, 0] }))).rejects.toThrow('Only security pool')
 		await writeContractAndWait(service, () => service.writeContract({ abi: collateralArtifact.abi, address: collateral, functionName: 'transfer', args: [address, 100n] }))
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'mint', args: [nativePool, 100n, 0] }))
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [nativePool, 2n * 1_000_000_000n, 10, 0] }))
@@ -144,12 +144,12 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildUniverse', args: [{ sourceUniverseId: 0n, childUniverseId: 1n, parentCash: 200n, auctionCash: 0n, nativeFeeStart: 100, fixedQuestionId: 0n, finalAfter: 0 }] }))
 		await register(childPool, 1n, 1n)
 		await register(addressString(TEST_ADDRESSES[6]), 1n, 2n)
-		expect((await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'totals', args: [2n] }))[0]).toBe(200n)
+		expect((await client.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [2n] }))[0]).toBe(200n)
 		await expect(writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildUniverse', args: [{ sourceUniverseId: 0n, childUniverseId: 2n, parentCash: 301n, auctionCash: 0n, nativeFeeStart: 100, fixedQuestionId: 0n, finalAfter: 0 }] }))).rejects.toThrow(
 			'Fork settlement cash insufficient',
 		)
 		await redeem(childPool, 200n, 100)
-		expect((await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'totals', args: [2n] }))[0]).toBe(120n)
+		expect((await client.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [2n] }))[0]).toBe(120n)
 		expect(await collateralBalance(address)).toBe(520n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'withdrawForkRecoveryCash', args: [0n, 300n] }))
 		await redeem(finalPool, 100n, 100)
@@ -167,12 +167,12 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 		// The child creation also fixes the fork question's inherited deadline.
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildUniverse', args: [{ sourceUniverseId: 0n, childUniverseId: 1n, parentCash: 100n, auctionCash: 0n, nativeFeeStart: 100, fixedQuestionId: 1n, finalAfter: deadline }] }))
 		await checkpoint(1n, deadline)
-		expect((await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'totals', args: [2n] })).slice(0, 2)).toEqual([100n, 100n])
+		expect((await client.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [2n] })).slice(0, 2)).toEqual([100n, 100n])
 		await checkpoint(1n, deadline + 1)
-		expect((await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'totals', args: [2n] })).slice(0, 2)).toEqual([100n, 100n])
+		expect((await client.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [2n] })).slice(0, 2)).toEqual([100n, 100n])
 		await register(childPool, 1n, 1n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'checkpointQuestion', args: [childPool, deadline + 1] }))
-		expect((await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'totals', args: [2n] })).slice(0, 2)).toEqual([0n, 0n])
+		expect((await client.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [2n] })).slice(0, 2)).toEqual([0n, 0n])
 		expect(await client.readContract({ ...target(), functionName: 'snapshotQuestion', args: [childPool] })).toMatchObject({ questionCash: 100n, outcomeSupplyAttoShares: 100n })
 		await redeem(childPool, 100n, deadline + 1)
 		expect(await collateralBalance(address)).toBe(0n)
@@ -195,12 +195,12 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 		const shares = 10n ** 18n
 		await mint(nativePool, shares)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [nativePool, (shares - 1n) * 1_000_000_000n, 1, 0] }))
-		// Capital checkpoints, collecting every fee, before the fork seals the book.
+		// Capital checkpoints, collecting every fee, before the fork seals the collateral state.
 		await serviceCheckpoint(0n, 1)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealUniverse', args: [0n, 1] }))
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildUniverse', args: [{ sourceUniverseId: 0n, childUniverseId: 1n, parentCash: 0n, auctionCash: 0n, nativeFeeStart: 1, fixedQuestionId: 0n, finalAfter: 0 }] }))
 		await register(childPool, 1n, 1n)
-		expect((await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'totals', args: [2n] }))[0]).toBe(0n)
+		expect((await client.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [2n] }))[0]).toBe(0n)
 		expect(await client.readContract({ ...target(), functionName: 'snapshotQuestion', args: [childPool] })).toMatchObject({ outcomeSupplyAttoShares: shares, questionCash: 0n })
 		const recipientBefore = await collateralBalance(addressString(TEST_ADDRESSES[1]))
 		await redeem(childPool, shares / 2n, 1)

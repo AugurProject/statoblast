@@ -9,7 +9,7 @@ import { EscalationGame } from '../escalation/EscalationGame.sol';
 import { ISecurityPoolForkCoordinator } from '../interfaces/ISecurityPoolForkCoordinator.sol';
 import { BinaryOutcomes } from '../libraries/BinaryOutcomes.sol';
 import { SecurityPoolSettlement } from '../securityPool/settlement/SecurityPoolSettlement.sol';
-import { SecurityPoolSettlementBook } from '../securityPool/settlement/SecurityPoolSettlementBook.sol';
+import { SecurityPoolCollateralLedger } from '../securityPool/settlement/SecurityPoolCollateralLedger.sol';
 
 /// @notice Materialize one question directly from its last live source game.
 /// @dev Security pool assets already migrated at branch level. No per-question collateral
@@ -131,12 +131,12 @@ contract QuestionForker {
 
 	function _hasProtectedQuestionCash(ISecurityPool securityPool, uint248 universe, uint256 questionId) private view returns (bool) {
 		SecurityPoolSettlement settlement = securityPool.settlement();
-		SecurityPoolSettlementBook ledger = settlement.ledger();
-		uint64 bookId = settlement.bookIds(universe);
-		(SecurityPoolSettlementBook.WeightedQuestion memory question, uint64 frozenBookId) = ledger.scaledQuestion(bookId, questionId);
-		if (frozenBookId == 0 || question.outcomeSupplyAttoShares == 0) return false;
-		(, , uint64 sourceBookId) = ledger.frozenBooks(frozenBookId);
-		return sourceBookId == bookId;
+		SecurityPoolCollateralLedger collateralLedger = settlement.collateralLedger();
+		uint64 collateralStateId = settlement.collateralStateIds(universe);
+		(SecurityPoolCollateralLedger.WeightedQuestion memory question, uint64 frozenStateId) = collateralLedger.scaledQuestion(collateralStateId, questionId);
+		if (frozenStateId == 0 || question.outcomeSupplyAttoShares == 0) return false;
+		(, , uint64 sourceStateId) = collateralLedger.frozenStates(frozenStateId);
+		return sourceStateId == collateralStateId;
 	}
 
 	function _canActivateInForkedUniverse(ISecurityPool securityPool, uint248 targetUniverse, uint256 questionId) private view returns (bool) {

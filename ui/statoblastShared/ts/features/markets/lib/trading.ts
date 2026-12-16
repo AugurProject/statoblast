@@ -52,7 +52,6 @@ export function getMaximumMintAmount(walletEthBalanceAttoEth: bigint | undefined
 export function estimateMintCheckpoint({
 	centralSettlement,
 	centralCheckpointTimestamp,
-	priceValidUntil,
 	linearFee,
 	currentTimestamp,
 	feeEndTimestamp,
@@ -60,7 +59,6 @@ export function estimateMintCheckpoint({
 	settlementCollateralAttoEth,
 }: {
 	centralCheckpointTimestamp?: bigint | undefined
-	priceValidUntil?: bigint | undefined
 	centralSettlement?: boolean | undefined
 	linearFee?: LinearFeeState | undefined
 	currentTimestamp: bigint | undefined
@@ -73,8 +71,7 @@ export function estimateMintCheckpoint({
 		if (centralCheckpointTimestamp === undefined) return undefined
 		// The simulated checkpoint includes historical pauses. Only future elapsed time
 		// can accrue again, bounded by the stream's remaining duration in native time.
-		const projectionEnd = priceValidUntil !== undefined && priceValidUntil < currentTimestamp ? priceValidUntil : currentTimestamp
-		const elapsed = projectionEnd > centralCheckpointTimestamp ? projectionEnd - centralCheckpointTimestamp : 0n
+		const elapsed = currentTimestamp > centralCheckpointTimestamp ? currentTimestamp - centralCheckpointTimestamp : 0n
 		const remaining = linearFee.endTime > lastFeeCheckpointNativeTime ? linearFee.endTime - lastFeeCheckpointNativeTime : 0n
 		const scale = linearFee.rateScale ?? 1n
 		if (scale <= 0n) return undefined
@@ -85,8 +82,8 @@ export function estimateMintCheckpoint({
 	return previewLinearFeeCheckpoint({ linearFee, currentTimestamp, feeEndTimestamp, lastFeeCheckpointNativeTime, settlementCollateralAttoEth })
 }
 
-export function hasRepBackedPoolWithNoActiveCapacityOwnership(totalPoolHeldAttoRep: bigint | undefined, feeEligibleUnderwritingLimitAttoEth: bigint | undefined) {
-	return (totalPoolHeldAttoRep ?? 0n) > 0n && (feeEligibleUnderwritingLimitAttoEth ?? 0n) === 0n
+export function hasRepBackedPoolWithNoActiveCapacityOwnership(totalPoolHeldAttoRep: bigint | undefined, healthyUnderwritingLimitAttoEth: bigint | undefined) {
+	return (totalPoolHeldAttoRep ?? 0n) > 0n && (healthyUnderwritingLimitAttoEth ?? 0n) === 0n
 }
 
 function getMaxRedeemableCompleteSets(shareBalances: TradingShareBalances | undefined) {

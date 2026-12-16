@@ -15,6 +15,14 @@ contract InvariantMathHarness {
 		return SecurityPoolSettlementMath.mintUnits(deposit, units, ScaledNetCash.wrap(netCash));
 	}
 
+	function mintCapacity(uint256 cash, uint256 units, uint256 remainder) external pure returns (uint256) {
+		return SecurityPoolSettlementMath.mintCapacity(SecurityPoolSettlementMath.Backing({ cash: cash, units: units, remainder: remainder }));
+	}
+
+	function checkedMintUnits(uint256 deposit, uint256 cash, uint256 units, uint256 remainder) external pure returns (uint256) {
+		return SecurityPoolSettlementMath.checkedMintUnits(deposit, SecurityPoolSettlementMath.Backing({ cash: cash, units: units, remainder: remainder }));
+	}
+
 	function cashForUnits(uint256 cash, uint256 units, uint256 remainder, uint256 burned) external pure returns (uint256) {
 		return SecurityPoolSettlementMath.cashForUnits(cash, units, remainder, burned);
 	}

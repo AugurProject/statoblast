@@ -4,7 +4,7 @@ import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { burnedCollateralBalance, collateralBalance } from './burnEvidence'
@@ -50,9 +50,9 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		// The fork coordinator keeps the inventory until the branch settles; the auction holds no REP.
 		expect(forksRepBefore).toBe(inventory)
 		expect(await context.balance(context.auction)).toBe(0n)
-		const book = await read({ abi: settlementArtifact.abi, address: settlement, functionName: 'ledger' })
-		const parentBookId = await read({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [context.source] })
-		const targetCash = await read({ abi: bookArtifact.abi, address: book, functionName: 'requiredForkCash', args: [parentBookId] })
+		const collateralLedger = await read({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const parentCollateralStateId = await read({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.source] })
+		const targetCash = await read({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'requiredForkCash', args: [parentCollateralStateId] })
 
 		const preview = await read({ ...auction, functionName: 'previewSettlement' })
 		expect(preview).toMatchObject({ quoteEligible: true, gross: { filledLots: lots, raisedAttoEth: lots * lot, soldAttoRep: price * lots, raiseLimitReached: true }, burnedAttoRep: inventory - price * lots, netAttoEth: shortfall, surplusAttoEth: lots * lot - shortfall, remainingShortfallAttoEth: 0n })
@@ -67,10 +67,10 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		expect(fills.map(fill => fill.filledLots)).toEqual([ownerLots, firstOtherLots, secondOtherLots])
 		expect(fills.reduce((sum, fill) => sum + fill.usedAttoEth, 0n)).toBe(raisedAttoEth)
 
-		// Collateral: exactly the deficit reaches the child book; the sub-lot surplus is burned.
-		const childBookId = await read({ abi: settlementArtifact.abi, address: settlement, functionName: 'bookIds', args: [context.child] })
-		expect((await read({ abi: bookArtifact.abi, address: book, functionName: 'totals', args: [childBookId] }))[0]).toBe(targetCash)
-		expect(await read({ abi: bookArtifact.abi, address: book, functionName: 'isCashFunded', args: [childBookId] })).toBe(true)
+		// Collateral: exactly the deficit reaches the child collateral state; the sub-lot surplus is burned.
+		const childCollateralStateId = await read({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
+		expect((await read({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [childCollateralStateId] }))[0]).toBe(targetCash)
+		expect(await read({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'isCashFunded', args: [childCollateralStateId] })).toBe(true)
 		expect(await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'demandAttoEth' })).toBe(targetCash)
 		expect((await burnedCollateralBalance(context.owner, fixture.securityPool)) - burnedBefore).toBe(raisedAttoEth - shortfall)
 		expect(await collateralBalance(context.owner, fixture.securityPool, context.forks)).toBe(forksBefore)

@@ -66,7 +66,7 @@ describe('trading profit and loss', () => {
 	})
 
 	test('realizes losses only after settlement leaves no winning shares or outstanding LP tokens', () => {
-		const claim = { outcome: '2' as const, supply: 1100n, questionUnits: 1100n, bookUnits: 1100n, bookCash: 1100n }
+		const claim = { outcome: '2' as const, supply: 1100n, questionUnits: 1100n, collateralUnits: 1100n, collateralCash: 1100n }
 		const market = { feeBps: 30n, lpTotalSupply: 1000n }
 		const loser = holdings(100n, 190n, 0n)
 		const redeemed = holdings(100n, 0n, 0n)

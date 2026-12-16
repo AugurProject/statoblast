@@ -121,7 +121,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect(await position(id)).toMatchObject({ rep: 210n * E, commitment: 100n * E, remainingCommitment: 0n })
 	})
 
-	test('oracle recovery checkpoints old fee eligibility and earns only later healthy income', async () => {
+	test('oracle recovery preserves equal underwriting income before and after the price change', async () => {
 		await deposit(alice, 105n * E)
 		await deposit(bob, 210n * E)
 		const a = await authorize(alice, 100n * E)
@@ -136,8 +136,8 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		const restoredAt = (await alice.getBlock()).timestamp
 		const priorAlice = await earnedEth(alice, a)
 		const priorBob = await earnedEth(bob, b)
-		expect(priorAlice).toBe(0n)
-		// Bob earns his half of total commitment, never Alice's unhealthy share.
+		expect(priorAlice).toBe(((restoredAt - fundedAt) * E) / 2n)
+		// Both vaults underwrite the same amount despite different collateral health.
 		expect(priorBob).toBe(((restoredAt - fundedAt) * E) / 2n)
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'checkpoint' }))

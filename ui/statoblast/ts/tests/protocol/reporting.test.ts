@@ -94,19 +94,23 @@ describe('reporting protocol client', () => {
 		expect(resumed.reportingBlockedReason).toBeUndefined()
 	})
 
-	test('blocks the first report when a child inherits its fixed outcome before finalization', async () => {
+	test.each([0, 1, 2])('blocks the first report for an inherited fixed outcome before finalization in ledger state %i', async systemState => {
 		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
 			getBlockNumber: async () => 88n,
 			multicall: createMulticallStub(async request => {
-				if (getContractFunctionName(request.contracts[0]) === 'questionId') return [1n, zeroAddress, 20n, 3n, zoltarAddress, 5n, 0n, 3n, alternateQuestionLedgerAddress]
+				if (getContractFunctionName(request.contracts[0]) === 'questionId') return [1n, zeroAddress, 20n, 3n, zoltarAddress, 5n, systemState, 3n, alternateQuestionLedgerAddress]
 				return [questionTuple, 10n]
 			}),
 			readContract: createReadContractStub(async request => {
 				if (request.functionName === 'getForkThresholdAttoRep') return 100n
 				if (request.functionName === 'getOutcomeLabels') return ['Yes', 'No']
-				if (request.functionName === 'isEscalationResolved') return true
+				if (request.functionName === 'hasInheritedForkOutcome') {
+					expect(request.address).toBe(questionLedgerAddress)
+					expect('blockNumber' in request && request.blockNumber).toBe(88n)
+					return true
+				}
 				throw new Error(`Unexpected read ${request.functionName}`)
 			}),
 		})

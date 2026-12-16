@@ -106,7 +106,7 @@ const expectedCanonicalManifest = [
 	'SecurityPoolForkCoordinator:contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol:dynamic-endpoint',
 	'SecurityPoolSettlement:contracts/statoblast/securityPool/settlement/SecurityPoolSettlement.sol:dynamic-endpoint',
 	'SecurityPoolReporterLedger:contracts/statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol:dynamic-endpoint',
-	'SecurityPoolSettlementBook:contracts/statoblast/securityPool/settlement/SecurityPoolSettlementBook.sol:dynamic-endpoint',
+	'SecurityPoolCollateralLedger:contracts/statoblast/securityPool/settlement/SecurityPoolCollateralLedger.sol:dynamic-endpoint',
 ] as const
 
 const artifactPath = path.resolve(import.meta.dir, '../../../../solidity/artifacts/Contracts.json')

@@ -16,4 +16,4 @@ The `statoblast` path is canonical because Solidity source paths are embedded in
 - `factories/`, `interfaces/`, and `tokens/`: deployment factories, consumer-facing contracts, and share-token implementation and encoding.
 - `openOracle/`: the imported OpenOracle tree; `WETH9.sol` and `Multicall3.sol` also retain their compatibility paths at the root.
 
-Capital and settlement storage stay beside their ledgers, books, and delegates so shared-storage boundaries remain visible.
+Capital and settlement storage stay beside their ledgers and delegates so shared-storage boundaries remain visible.

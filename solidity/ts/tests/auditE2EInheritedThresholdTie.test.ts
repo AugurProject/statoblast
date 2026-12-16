@@ -55,6 +55,8 @@ describe('auditE2E: an inherited threshold tie resolves through a second-generat
 
 		// ---- generation one: an unrelated question forks the universe ----
 		const fork0 = await e2e.forkOn(thirdParty, U0, await e2e.unrelatedQuestion('auditE2E tie: first unrelated fork'))
+		expect(await owner.readContract({ ...e2e.game(game0), functionName: 'hasReachedNonDecision' })).toBe(true)
+		expect(await owner.readContract({ ...e2e.game(game0), functionName: 'canTriggerOwnFork' })).toBe(false)
 		await e2e.choose(owner, U0, YES)
 		const A = await e2e.activateBranch(U0, YES)
 		const B = await e2e.activateBranch(U0, NO)
@@ -93,6 +95,8 @@ describe('auditE2E: an inherited threshold tie resolves through a second-generat
 		const supplyA = await e2e.supply(A)
 		const walletA = await e2e.rep(A, thirdParty.account.address)
 		await writeContractAndWait(thirdParty, () => thirdParty.writeContract({ ...ownFork, args: [childA.pool], gas: BRANCH_GAS }))
+		expect(await owner.readContract({ ...e2e.game(childA.game), functionName: 'hasReachedNonDecision' })).toBe(true)
+		expect(await owner.readContract({ ...e2e.game(childA.game), functionName: 'canTriggerOwnFork' })).toBe(false)
 		const haircut = thresholdA / burnDivisor
 		expect(await e2e.rep(A, thirdParty.account.address)).toBe(walletA)
 		expect(await e2e.rep(A, ledger)).toBe(0n)

@@ -227,7 +227,7 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 		expect(transferPnl).not.toHaveProperty('cost_basis_atto_eth')
 		expect(transferPnl).not.toHaveProperty('realized_pnl_atto_eth')
 
-		const settledClaim = { outcome: '1', supply: '1000', questionUnits: '999', bookUnits: '1001', bookCash: '1000' }
+		const settledClaim = { outcome: '1', supply: '1000', questionUnits: '999', collateralUnits: '1001', collateralCash: '1000' }
 		await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, read_status, read_result, canonical, observed_at)
 			VALUES (${chainId}, 'pool', ${pool}, 3, ${blocks[2].hash}, 'success', ${JSON.stringify({ systemState: '0', escalationResolved: true, settlementClaim: settledClaim })}::text::jsonb, true, now())`
 		const settledPnl = (await securityPoolFor(trader)).items[0]
