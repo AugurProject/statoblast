@@ -3026,6 +3026,13 @@
 	font-weight: normal;
 }
 
+.statoblast-claim-select {
+	display: grid;
+	place-items: center;
+	min-block-size: 2.75rem;
+	cursor: pointer;
+}
+
 /* An inherited claim list can be dozens of rows long, so its actions stay in view while deposits are selected. */
 .statoblast-inherited-claim-actions {
 	position: sticky;
@@ -3034,6 +3041,11 @@
 	padding-block: var(--space-2);
 	border-block-start: 1px solid var(--divider-strong);
 	background: var(--surface-section-opaque);
+}
+
+/* Keeps a row control reached with the keyboard above those actions. */
+.statoblast-claim-table--inherited :is(input, a, button) {
+	scroll-margin-block-end: 14rem;
 }
 
 @media (max-width: 40rem) {

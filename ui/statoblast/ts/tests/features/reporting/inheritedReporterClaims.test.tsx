@@ -8,6 +8,9 @@ import { createDeferred } from '@zoltar/ui-core-shared/tests/testUtils/deferred.
 import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
 import { createFakeBackend } from '@zoltar/ui-core-shared/tests/testUtils/fakeBackend.js'
 import { asWriteClient, createBlockWithTimestamp, createMockWriteClient, createMulticallStub, createReadContractStub, getContractFunctionName } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
+import { TransactionActionButtonLockProvider, TransactionScopeProvider } from '@zoltar/ui-core-shared/components/TransactionActionButton.js'
+import { waitingForPendingTransaction } from '@zoltar/ui-core-shared/copy/transaction.js'
+import { questionLedgerTransactionScope } from '@zoltar/ui-core-shared/transactions/transactionScope.js'
 import { expectTransactionButtonDisabled, expectTransactionButtonEnabled } from '@zoltar/ui-core-shared/tests/testUtils/transactionActionButton.js'
 import { waitFor, within } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
@@ -159,6 +162,8 @@ async function renderFitting(chain: ReturnType<typeof installChain>) {
 	await view.press('Select all 54')
 	await waitFor(() => expectTransactionButtonDisabled(view.container, claim(54), oversized(16, 54)))
 	await view.press('Keep first 16')
+	// The pressed button goes away, so focus moves to a neighbour that stays.
+	expect(document.activeElement?.textContent).toBe('Clear')
 	await waitFor(() => expectTransactionButtonEnabled(view.container, claim(16)))
 	return view
 }
@@ -201,8 +206,11 @@ test('a selection that does not fit says how many do and can be trimmed to them'
 	expect(chain.sent).toEqual([{ gas: (900_000n * 16n * 8n + 6n) / 7n, indexes: indexes(16) }])
 })
 
-test('all deposits can be selected and cleared', async () => {
+test('all deposits can be selected, and any selection can be cleared', async () => {
 	const view = await renderReady(installChain())
+	await view.toggle(4)
+	await view.press('Clear')
+	expect(view.checked()).toEqual([])
 	await view.press('Select all 54')
 	expect(view.checked()).toEqual(first(54))
 	await view.press('Clear')
@@ -260,6 +268,8 @@ test('a late size for an earlier selection is discarded', async () => {
 	for (const index of [0, 1, 2]) await view.toggle(index)
 	await waitFor(() => expect(chain.estimates).toEqual([3]))
 	expectTransactionButtonDisabled(view.container, claim(3), sizing)
+	// Each tick would otherwise be followed by a spoken progress message.
+	expect(view.container.querySelector('.tx-action-feedback')?.getAttribute('aria-live')).toBe('off')
 	chain.estimate = async count => chain.gasPerClaim * BigInt(count)
 	await view.toggle(3)
 	await waitFor(() => expectTransactionButtonEnabled(view.container, claim(4)))
@@ -296,8 +306,7 @@ test('a contract refusal is shown and another selection can be tried', async () 
 	const view = await renderReady(chain)
 	await view.toggle(0)
 	await view.toggle(1)
-	await waitFor(() => expect(view.container.textContent).toContain('Deposit settled'))
-	expectTransactionButtonDisabled(view.container, claim(2), 'These deposits cannot be claimed together now.')
+	await waitFor(() => expectTransactionButtonDisabled(view.container, claim(2), 'These deposits cannot be claimed together now. Reason: Deposit settled.'))
 	expect(view.labels()).toContain('Try again')
 	await view.toggle(0)
 	expect(view.container.textContent).not.toContain('Deposit settled')
@@ -332,4 +341,26 @@ test('a deposit can be selected only once it is verified and wins', async () => 
 	expectTransactionButtonEnabled(view.container, claim(1))
 	await act(() => render(element([verified], {}, { address: undefined }), view.container))
 	expectTransactionButtonDisabled(view.container, 'Claim REP')
+})
+
+test('a transaction that still waits for its receipt is named as the reason', async () => {
+	const { backend } = installChain()
+	const deposit = { originGame: origin, depositIndex: 7n, depositId: 7n, amountAttoRep: rep, cumulativeAmountAttoRep: rep, depositor: account }
+	const importedUserDeposits = [{ ...deposit, claimIdentity: { ...deposit, escalationGame: game, outcome: 'yes' as const } }]
+	const view = lifecycle.trackRendered(
+		await renderIntoDocument(
+			<TransactionActionButtonLockProvider lock={{ lockedScopes: [questionLedgerTransactionScope(ledger)], promptOpen: false }}>
+				<TransactionScopeProvider scope={questionLedgerTransactionScope(ledger)}>
+					<InheritedReporterClaims
+						parameters={{ ...callbacks, accountAddress: account }}
+						accountState={createAccountState({ address: account, chainId: backend.profile.chainIdHex })}
+						details={{ ...details, forkContinuation: false, sides: [{ ...side('yes', 'Yes'), importedUserDeposits }] }}
+						onRefresh={callbacks.refreshState}
+					/>
+				</TransactionScopeProvider>
+			</TransactionActionButtonLockProvider>,
+		),
+	)
+	await act(() => view.container.querySelector('input')?.click())
+	expectTransactionButtonDisabled(view.container, claim(1), waitingForPendingTransaction)
 })
