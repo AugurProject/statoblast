@@ -531,7 +531,7 @@ for (const scenario of productionBrowserScenarios) {
 
 async function checkStatoblastForkAuction(driver: ProductionBrowserDriver) {
 	await openSavedStatoblastItem(driver, 'pool')
-	const forkTab = `Array.from(document.querySelectorAll('a')).find(link => /^Fork(?: ·|$)/u.test(link.textContent.trim()))`
+	const forkTab = `Array.from(document.querySelectorAll('a')).find(link => /^#\\/pool\\/[^/]+\\/fork(?:\\?|$)/u.test(link.hash))`
 	await driver.waitForExpression(`Boolean(${forkTab})`)
 	await driver.evaluate(`${forkTab}.click()`)
 	const yesChoice = `Array.from(document.querySelectorAll('.statoblast-branch-choices label')).find(label => label.textContent.trim() === 'Yes')?.querySelector('input')`
