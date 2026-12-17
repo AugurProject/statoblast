@@ -412,7 +412,7 @@ export function useSecurityPoolAggregate(
 				selected => {
 					if (commitmentAttoEth === undefined) throw new Error(transactionCopy.commitmentRequired)
 					return {
-						...buildSecurityPoolCapitalSetCommitmentRequest({ ...base(selected), expectedCommitment: selected.ownerCommitmentAttoEth, commitment: commitmentAttoEth, ...(reportId === undefined ? {} : { reportId }) }),
+						...buildSecurityPoolCapitalSetCommitmentRequest({ ...base(selected), commitment: commitmentAttoEth, ...(reportId === undefined ? {} : { reportId }) }),
 						reviewDescription: transactionCopy.reviewCommitment(
 							`${formatCurrencyBalance(commitmentAttoEth, selected.collateral.decimals)} ${selected.collateral.symbol}`,
 							formatCurrencyBalance(selected.ownerPrincipalAttoRep),
@@ -473,7 +473,7 @@ export function useSecurityPoolAggregate(
 					const position = selected.positions.find(item => item.id === id && item.commitment > 0n)
 					const queue = retirementQueueDescription(selected, position, requestedCommitment, selected.collateral)
 					return {
-						...buildSecurityPoolCapitalSetCommitmentRequest({ ...base(selected), expectedCommitment: selected.ownerCommitmentAttoEth, commitment: requestedCommitment }),
+						...buildSecurityPoolCapitalSetCommitmentRequest({ ...base(selected), commitment: requestedCommitment }),
 						reviewDescription: capitalCopy.requestReductionReview(id, requestedCommitment === 0n, queue),
 					}
 				},

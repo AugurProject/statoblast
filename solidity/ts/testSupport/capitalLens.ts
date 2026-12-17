@@ -1,10 +1,6 @@
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact, statoblast_securityPool_SecurityPool_SecurityPool as poolArtifact } from '../types/contractArtifact'
-import {
-	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as ledgerArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLens_SecurityPoolCapitalLens as lensArtifact,
-} from '../types/contractArtifact'
+import { statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as ledgerArtifact, statoblast_securityPool_capital_SecurityPoolCapitalLens_SecurityPoolCapitalLens as lensArtifact } from '../types/contractArtifact'
 import type { ReadClient, WriteClient } from './simulator/utils/clients'
 
 export async function readCapitalPoolState(client: Pick<ReadClient, 'readContract'>, ledger: Address) {
@@ -32,12 +28,4 @@ export async function writeForkChoice(client: WriteClient, address: Address, sou
 	const lens = await client.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'lens' })
 	const { position } = await client.readContract({ abi: lensArtifact.abi, address: lens, functionName: 'ownerState', args: [ledger, client.account.address] })
 	return client.writeContract({ abi: forkArtifact.abi, address, functionName: 'choose', args: [source, outcome, position.rep, position.commitment, block.timestamp + 600n], ...(gas === undefined ? {} : { gas }) })
-}
-
-export async function currentCommitment(client: WriteClient, ledger: Address, owner = client.account.address) {
-	const target = { abi: ledgerArtifact.abi, address: ledger }
-	const { positionId } = await client.readContract({ ...target, functionName: 'ownerAccount', args: [owner] })
-	if (positionId === 0n) return 0n
-	const address = await client.readContract({ ...target, functionName: 'commitmentIndex' })
-	return (await client.readContract({ abi: indexArtifact.abi, address, functionName: 'accountOf', args: [positionId] })).commitment
 }

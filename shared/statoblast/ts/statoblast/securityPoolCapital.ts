@@ -34,7 +34,7 @@ const abi = [
 		'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
 		'function withdrawPrincipal(uint256 amount,address recipient)',
 		'function setHealthTarget(uint256 targetHealthFactorBps)',
-		'function setCommitment(uint256 expectedCommitment,uint256 commitment) returns (uint96)',
+		'function setCommitment(uint256 commitment) returns (uint96)',
 		'function setCommitmentWithReport(uint256 reportId,uint256 commitment) returns (uint96)',
 		'function serveRetirement(uint96 id)',
 		'function claimEarnings(address recipient)',
@@ -206,9 +206,9 @@ export function buildSecurityPoolCapitalDepositAndSetHealthRequest(parameters: C
  * immediately at a fresh price when it meets the economic minimum and capacity permits; a smaller deficit queues the
  * whole reduction, for partial and full exits alike. A report id prices growth only.
  */
-export function buildSecurityPoolCapitalSetCommitmentRequest(parameters: CapitalRequest & { expectedCommitment: bigint; commitment: bigint; reportId?: bigint }) {
+export function buildSecurityPoolCapitalSetCommitmentRequest(parameters: CapitalRequest & { commitment: bigint; reportId?: bigint }) {
 	const commitment = decodeUint(parameters.commitment, 'Commitment')
-	return parameters.reportId === undefined ? request(parameters, 'setCommitment', [decodeUint(parameters.expectedCommitment, 'Expected commitment'), commitment]) : request(parameters, 'setCommitmentWithReport', [decodeUint(parameters.reportId, 'Report ID'), positive(commitment, 'Commitment')])
+	return parameters.reportId === undefined ? request(parameters, 'setCommitment', [commitment]) : request(parameters, 'setCommitmentWithReport', [decodeUint(parameters.reportId, 'Report ID'), positive(commitment, 'Commitment')])
 }
 export function buildSecurityPoolCapitalServeRetirementRequest(parameters: CapitalRequest & { positionId: bigint }) {
 	return request(parameters, 'serveRetirement', [positive(decodeUint(parameters.positionId, 'Position ID', 96), 'Position ID')])

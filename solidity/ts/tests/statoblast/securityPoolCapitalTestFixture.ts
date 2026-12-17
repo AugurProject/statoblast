@@ -1,4 +1,3 @@
-import { currentCommitment } from '../../testSupport/capitalLens'
 import { beforeAll } from 'bun:test'
 import { encodeDeployData, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -40,7 +39,7 @@ export function useCapitalTestFixture() {
 	const position = (id: bigint) => client().readContract({ abi: commitments.abi, address: index, functionName: 'accountOf', args: [id] })
 	const deposit = (offset: number, amount: bigint) => writeContractAndWait(client(offset), () => client(offset).writeContract({ abi: capital.abi, address: ledger, functionName: 'deposit', args: [amount] }))
 	const authorize = async (offset: number, amount: bigint) => {
-		await writeContractAndWait(client(offset), async () => client(offset).writeContract({ abi: capital.abi, address: ledger, functionName: 'setCommitment', args: [await currentCommitment(client(offset), ledger), amount] }))
+		await writeContractAndWait(client(offset), () => client(offset).writeContract({ abi: capital.abi, address: ledger, functionName: 'setCommitment', args: [amount] }))
 		return (await owner(offset)).positionId
 	}
 	beforeAll(async () => {

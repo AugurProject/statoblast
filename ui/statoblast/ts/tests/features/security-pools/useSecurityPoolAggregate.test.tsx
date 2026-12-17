@@ -13,7 +13,7 @@ const abi = parseAbi([
 	'function approve(address spender,uint256 amount)',
 	'function deposit(uint256 amount)',
 	'function withdrawPrincipal(uint256 amount,address recipient)',
-	'function setCommitment(uint256 expectedCommitment,uint256 commitment)',
+	'function setCommitment(uint256 commitment)',
 	'function setCommitmentWithReport(uint256 reportId,uint256 commitment)',
 	'function setHealthTarget(uint256 targetHealthFactorBps)',
 	'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
@@ -109,7 +109,7 @@ test('authorizing backed capacity sends zero ETH without a separate funding acti
 	const request = requests[0]
 	if (request === undefined) throw new Error('Missing authorization request')
 	expect(request.value).toBe(0n)
-	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitment', args: [10n * unit, 11n * unit] })
+	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitment', args: [11n * unit] })
 	await request.validateBeforeSubmit?.()
 	expect(requests).toHaveLength(1)
 })
@@ -185,7 +185,7 @@ test('target-sized retirement sends a fixed residual without silently saving an 
 	expect(requests).toHaveLength(1)
 	const request = requests[0]
 	if (request === undefined) throw new Error('Missing partial retirement request')
-	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitment', args: [10n * unit, 7_142_857_142_857_142_857n] })
+	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitment', args: [7_142_857_142_857_142_857n] })
 	expect(request.reviewDescription).toContain('saved health target stays unchanged')
 	expect(request.reviewDescription).toContain('change or cancel the queued reduction')
 	expect(request.reviewDescription).toContain('Your full current commitment stays active and can be liquidated until the reduction is released.')
@@ -314,7 +314,7 @@ test('personal health and exact commitment consent are rechecked after the revie
 	await act(() => hook.state().authorize())
 	const request = requests[0]
 	if (request === undefined) throw new Error('Missing authorization')
-	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitment', args: [10n * unit, 10n * unit] })
+	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitment', args: [10n * unit] })
 	await request.validateBeforeSubmit?.()
 	transport.setSnapshot(capitalSnapshot({ ownerAccount: { ...capitalSnapshot().ownerAccount, targetHealthFactorBps: 15_000n } }))
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('health target changed')
@@ -344,7 +344,7 @@ test('single owner position retains its retirement cohort and account changes cl
 	await act(() => hook.state().retire(1n))
 	const request = requests[0]
 	if (request === undefined) throw new Error('Missing retirement')
-	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitment', args: [10n * unit, 0n] })
+	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitment', args: [0n] })
 	await act(() => hook.state().setDepositAmount('5'))
 	await hook.setProps({ snapshot: capitalSnapshot({ universeId: 2n }) })
 	expect(hook.state().depositAmount).toBe('')
@@ -563,7 +563,7 @@ test('re-submits the saved pending target while keeping other retirement values 
 	})
 	const request = requests[0]
 	if (request === undefined) throw new Error('Missing repeated retirement request')
-	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitment', args: [10n * unit, 5n * unit] })
+	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitment', args: [5n * unit] })
 })
 
 test('#1677 another connected signer can serve a selected owners ready retirement', async () => {

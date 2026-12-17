@@ -1,4 +1,3 @@
-import { currentCommitment } from '../testSupport/capitalLens'
 import { statoblast_securityPool_capital_SecurityPoolCapitalLens_SecurityPoolCapitalLens as lensArtifact } from '../types/contractArtifact'
 import { readOwnerCollateral } from '../testSupport/capitalLens'
 import { takeoverRequest } from '../testSupport/simulator/utils/contracts/takeover'
@@ -636,7 +635,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			case 'target':
 				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'setHealthTarget', args: [op.target] }))]
 			case 'commit':
-				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'setCommitment', args: [await currentCommitment(adminClient(), ledger, ownerAddress(op.o)), op.value] }))]
+				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'setCommitment', args: [op.value] }))]
 			case 'serve':
 				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'serveRetirement', args: [op.id] }))]
 			case 'claim':

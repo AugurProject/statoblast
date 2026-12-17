@@ -1,4 +1,3 @@
-import { currentCommitment } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { parseAbi, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -283,7 +282,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		const { positionId } = await owner.readContract({ ...capital, functionName: 'ownerAccount', args: [owner.account.address] })
 		const { rep } = await owner.readContract({ abi: indexArtifact.abi, address: auction.index, functionName: 'accountOf', args: [positionId] })
 		const before = await e2e.rep(child, owner.account.address)
-		await writeContractAndWait(owner, async () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [await currentCommitment(owner, capital.address), 0n] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [0n] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [rep, owner.account.address] }))
 		expect((await e2e.rep(child, owner.account.address)) - before).toBe(rep)
 		// The donation needs no commitment, because only claims already final receive it.

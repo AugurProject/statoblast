@@ -211,21 +211,19 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	/// when it meets the economic minimum and capacity permits; a smaller deficit
 	/// queues the whole reduction for partial and full exits alike. A pending
 	/// request accepts only its saved value, which may remove unbacked commitment in place.
-	/// @dev Bind the absolute target to the reviewed position, including claims mined before this call.
-	function setCommitment(uint256 expectedCommitment, uint256 commitment) external nonReentrant returns (uint96 id) {
-		return _setCommitment(msg.sender, expectedCommitment, commitment, 0, USE_ACCEPTED_PRICE);
+	function setCommitment(uint256 commitment) external nonReentrant returns (uint96 id) {
+		return _setCommitment(msg.sender, commitment, 0, USE_ACCEPTED_PRICE);
 	}
 
 	/// @notice Raise the commitment under a funded growth report's price floor.
 	function setCommitmentWithReport(uint256 reportId, uint256 commitment) external nonReentrant returns (uint96 id) {
-		return _setCommitment(msg.sender, 0, commitment, reportId, USE_FUNDED_REPORT);
+		return _setCommitment(msg.sender, commitment, reportId, USE_FUNDED_REPORT);
 	}
 
-	function _setCommitment(address owner, uint256 expectedCommitment, uint256 commitment, uint256 reportId, bool useReport) private returns (uint96 id) {
+	function _setCommitment(address owner, uint256 commitment, uint256 reportId, bool useReport) private returns (uint96 id) {
 		_prepareOwnerOperation(owner);
 		id = owners[owner].account.positionId;
 		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
-		require(useReport || position.commitment == expectedCommitment, 'Commitment changed');
 		bool pending = position.batch != 0;
 		require(!pending || commitment == position.remainingCommitment, 'Retirement pending');
 		if (commitment >= position.commitment) {
@@ -459,11 +457,10 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		} else if (selector == this.setHealthTarget.selector) {
 			_changeHealthTarget(sponsor, abi.decode(arguments, (uint256)));
 		} else if (selector == this.setCommitment.selector) {
-			(uint256 expectedCommitment, uint256 commitment) = abi.decode(arguments, (uint256, uint256));
-			_setCommitment(sponsor, expectedCommitment, commitment, 0, USE_ACCEPTED_PRICE);
+			_setCommitment(sponsor, abi.decode(arguments, (uint256)), 0, USE_ACCEPTED_PRICE);
 		} else if (selector == this.setCommitmentWithReport.selector) {
 			(uint256 reportId, uint256 commitment) = abi.decode(arguments, (uint256, uint256));
-			_setCommitment(sponsor, 0, commitment, reportId, USE_FUNDED_REPORT);
+			_setCommitment(sponsor, commitment, reportId, USE_FUNDED_REPORT);
 		} else if (selector == this.claimEarnings.selector) {
 			_claimEarnings(sponsor, abi.decode(arguments, (address)));
 		} else if (selector == this.serveRetirement.selector) {

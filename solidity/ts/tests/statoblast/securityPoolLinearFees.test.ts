@@ -1,4 +1,3 @@
-import { currentCommitment } from '../../testSupport/capitalLens'
 import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { loadCompleteSetRedemptionQuote } from '../../../../ui/statoblastShared/ts/protocol/redemptionQuote.js'
 import { describe, expect, test } from 'bun:test'
@@ -120,7 +119,7 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		await fixture.authorize(200n * unit, fixture.other())
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: poolArtifact.abi, address: fixture.poolFor(fixture.base.questionId).questionLedger, functionName: 'refreshSecurityPoolFees' }))
 		expect((await question()).scaledFeeCashPerSecond).toBe(initial.scaledFeeCashPerSecond)
-		await writeContractAndWait(fixture.other(), async () => fixture.other().writeContract({ ...capital(), functionName: 'setCommitment', args: [await currentCommitment(fixture.other(), capital().address), 0n] }))
+		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...capital(), functionName: 'setCommitment', args: [0n] }))
 		expect((await question()).scaledFeeCashPerSecond).toBe(initial.scaledFeeCashPerSecond)
 		// #1827: the stream rounds its claim-unit rate up.
 		const denominator = 10_000n * 365n * 86_400n

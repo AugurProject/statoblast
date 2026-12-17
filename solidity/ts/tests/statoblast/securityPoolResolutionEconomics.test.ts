@@ -1,4 +1,3 @@
-import { currentCommitment } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
@@ -244,7 +243,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		const game = await report(fixture.owner(), 1)
 		await mature(game)
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'checkpoint' }))
-		await writeContractAndWait(fixture.owner(), async () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'setCommitment', args: [await currentCommitment(fixture.owner(), fixture.capitalLedger), 0n] }))
+		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'setCommitment', args: [0n] }))
 		await fixture.refreshPrice()
 		await fixture.deposit(10n * unit, fixture.other())
 		await fixture.authorize(unit, fixture.other())

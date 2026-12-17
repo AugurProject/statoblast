@@ -1,4 +1,3 @@
-import { currentCommitment } from '../../testSupport/capitalLens'
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { beforeAll, expect } from 'bun:test'
@@ -81,7 +80,7 @@ export function useSecurityPoolFixture(economicsOverrides: Partial<SecurityPoolE
 	}
 	const authorize = async (commitment = 100n * unit, sender = owner(), namespace = securityPool) => {
 		const capital = await capitalFor(namespace)
-		return writeContractAndWait(sender, async () => sender.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'setCommitment', args: [await currentCommitment(sender, capital), commitment] }))
+		return writeContractAndWait(sender, () => sender.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'setCommitment', args: [commitment] }))
 	}
 	const prepare = async (rep = 1_000n * unit, commitment = 200n * unit) => {
 		await deposit(rep)

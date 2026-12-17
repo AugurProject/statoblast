@@ -1,4 +1,3 @@
-import { currentCommitment } from '../../testSupport/capitalLens'
 import { join } from 'node:path'
 import { getContractOutput, loadContractsJson, normalizeStorageLayout } from '../contractArtifactHelpers'
 import { loadSecurityPoolPriceSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
@@ -634,7 +633,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		const reportId = await getPendingReportId(owner, coordinator)
 		await fixture.authorize(200n * unit)
 		await fixture.deposit(unit)
-		await writeContractAndWait(owner, async () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [await currentCommitment(owner, capital.address), 0n] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [0n] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [1_001n * unit, owner.account.address] }))
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, reportId)

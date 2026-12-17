@@ -1,4 +1,3 @@
-import { currentCommitment } from '../testSupport/capitalLens'
 import { takeoverRequest } from '../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
 import { statoblast_WETH9_WETH9 as wethArtifact } from '../types/contractArtifact'
@@ -23,7 +22,7 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 	const totals = () => admin().readContract({ ...fixture.capital, functionName: 'totals' })
 	const started = (id: bigint) => admin().readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
 	const takeOver = (id: bigint, commitment: bigint) => writeContractAndWait(fixture.client(keeper), async () => fixture.client(keeper).sendTransaction(await takeoverRequest(fixture.client(keeper), fixture.capital.address, id, commitment, 0n, 10_000n * E)))
-	const setCommitment = (offset: number, commitment: bigint) => writeContractAndWait(fixture.client(offset), async () => fixture.client(offset).writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [await currentCommitment(fixture.client(offset), fixture.capital.address), commitment] }))
+	const setCommitment = (offset: number, commitment: bigint) => writeContractAndWait(fixture.client(offset), () => fixture.client(offset).writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [commitment] }))
 
 	/** Bob commits `commitment` with exactly the required REP, then REP falls to `price` REP per ETH. */
 	const underwater = async (commitment: bigint, demand: bigint, price: bigint) => {

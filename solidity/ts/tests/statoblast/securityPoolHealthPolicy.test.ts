@@ -1,4 +1,3 @@
-import { currentCommitment } from '../../testSupport/capitalLens'
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { minimumSecurityPoolHealthFactorBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
@@ -36,7 +35,7 @@ describe('Statoblast: owner health policy', () => {
 	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemand', args: [amount] }))
 	const deposit = (client: WriteClient, amount: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'deposit', args: [amount] }))
 	const authorize = async (client: WriteClient, commitment: bigint) => {
-		await writeContractAndWait(client, async () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [await currentCommitment(client, ledger), commitment] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment] }))
 		const owner = await account(client)
 		if (owner.positionId === 0n) throw new Error('Authorized position missing')
 		return owner.positionId
@@ -61,7 +60,7 @@ describe('Statoblast: owner health policy', () => {
 
 	const target = (client: WriteClient, health: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setHealthTarget', args: [health] }))
 	const collateral = (client: WriteClient) => readOwnerCollateral(alice, ledger, client.account.address)
-	const retire = (client: WriteClient) => writeContractAndWait(client, async () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [await currentCommitment(client, ledger), 0n] }))
+	const retire = (client: WriteClient) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [0n] }))
 
 	test('withdrawal quote preserves the saved target and excludes earned income', async () => {
 		await target(alice, 12_000n)
@@ -210,7 +209,7 @@ describe('Statoblast: owner health policy', () => {
 		await deposit(alice, 126n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
-		await writeContractAndWait(alice, async () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [await currentCommitment(alice, ledger), 80n * E] }))
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [80n * E] }))
 		expect(await position(id)).toMatchObject({ commitment: 100n * E, remainingCommitment: 80n * E })
 		await expect(target(alice, 15_000n)).rejects.toThrow('Chosen health target unmet')
 		await demand(80n * E)
@@ -229,7 +228,7 @@ describe('Statoblast: owner health policy', () => {
 		await deposit(alice, 126n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
-		const request = (remaining: bigint) => writeContractAndWait(alice, async () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [await currentCommitment(alice, ledger), remaining] }))
+		const request = (remaining: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [remaining] }))
 		// Keeping the current commitment is not a reduction and queues nothing.
 		await request(100n * E)
 		expect(await position(id)).toMatchObject({ commitment: 100n * E, batch: 0n })
@@ -245,7 +244,7 @@ describe('Statoblast: owner health policy', () => {
 		const first = await authorize(alice, 100n * E)
 		const second = await authorize(bob, 100n * E)
 		await demand(200n * E)
-		for (const client of [alice, bob]) await writeContractAndWait(client, async () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [await currentCommitment(client, ledger), 80n * E] }))
+		for (const client of [alice, bob]) await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [80n * E] }))
 		await deposit(keeper, 42n * E)
 		await authorize(keeper, 40n * E)
 		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'serveRetirement', args: [second] }))
@@ -262,7 +261,7 @@ describe('Statoblast: owner health policy', () => {
 		const first = await authorize(alice, 100n * E)
 		const second = await authorize(bob, 100n * E)
 		await demand(200n * E)
-		for (const client of [alice, bob]) await writeContractAndWait(client, async () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [await currentCommitment(client, ledger), 80n * E] }))
+		for (const client of [alice, bob]) await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [80n * E] }))
 		await deposit(keeper, 21n * E)
 		await authorize(keeper, 20n * E)
 		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'serveRetirement', args: [second] }))

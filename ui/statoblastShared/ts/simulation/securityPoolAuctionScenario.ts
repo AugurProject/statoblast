@@ -89,7 +89,7 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolCapitalDepositRequest({ owner: rival, capitalLedger, amountAttoRep: rivalRep }), auctionSetup.depositRivalRep)
 	await reportStep(auctionSetup.repDeposited)
 	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolCapitalSetHealthRequest({ owner: rival, capitalLedger, targetHealthFactorBps: 12_000n }), auctionSetup.rivalHealth)
-	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolCapitalSetCommitmentRequest({ expectedCommitment: 0n, owner: rival, capitalLedger, commitment: 10n * unit }), auctionSetup.rivalCommitment)
+	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolCapitalSetCommitmentRequest({ owner: rival, capitalLedger, commitment: 10n * unit }), auctionSetup.rivalCommitment)
 	await reportStep(auctionSetup.rivalFunded)
 
 	// Forcing a fork burns the threshold from the caller; the fixture mints it to the owner first.

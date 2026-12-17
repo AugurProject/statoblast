@@ -107,7 +107,7 @@ async function capitalInstructionRequest(context: Context, instruction: CapitalI
 			return { completes: true, request: buildSecurityPoolCapitalSetHealthRequest({ ...base, targetHealthFactorBps: instruction.targetHealthFactorBps }) }
 		case 'capital-retire':
 			if (instruction.commitmentAttoEth > snapshot.ownerCommitmentAttoEth) throw new Error('Capital retirement cannot increase commitment')
-			return { completes: true, request: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, expectedCommitment: snapshot.ownerCommitmentAttoEth, commitment: instruction.commitmentAttoEth }) }
+			return { completes: true, request: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: instruction.commitmentAttoEth }) }
 		case 'capital-withdraw':
 			if (instruction.amountAttoRep > snapshot.withdrawableAttoRep) throw new SecurityPoolOpportunityExpired('Capital principal is not yet withdrawable')
 			return { completes: true, request: buildSecurityPoolCapitalWithdrawPrincipalRequest({ ...base, amountAttoRep: instruction.amountAttoRep }) }

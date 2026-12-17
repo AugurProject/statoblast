@@ -41,7 +41,7 @@ export async function distressedSecondWinner(context: RepairAuction, keeperOpera
 	const ownerPosition = await reader.readContract({ address: context.capital, abi: capitalAbi, functionName: 'ownerAccount', args: [context.owner.account.address] })
 	const ownerIndexCommitment = await reader.readContract({ address: context.index, abi: indexAbi, functionName: 'accountOf', args: [ownerPosition.positionId] })
 	const ownerWinningCommitment = ownerCommitment - ownerIndexCommitment.commitment
-	await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.capital, abi: capitalAbi, functionName: 'setCommitment', args: [ownerCommitment, 5n * unit + ownerWinningCommitment] }))
+	await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.capital, abi: capitalAbi, functionName: 'setCommitment', args: [5n * unit + ownerWinningCommitment] }))
 	await context.report(4n * unit)
 	const distressed = await loadSecurityPoolObservation(reader, settings, account.address, scope, await reader.getBlockNumber())
 	const initialWinner = distressed.positions.find(position => position.auctionTarget?.bidId === secondBidId)

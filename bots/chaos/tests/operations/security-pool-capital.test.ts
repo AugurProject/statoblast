@@ -71,8 +71,7 @@ for (const [kind, method, args] of [
 		expect(step.to).toBe(capital.capitalLedger)
 		const decoded = decodeFunctionData({ abi: securityPoolCapitalLedgerAbi, data: step.data })
 		expect(decoded.functionName).toBe(method)
-		if (kind === 'retire') expect(decoded.args).toEqual([BigInt(capital.commitmentAttoEth), 0n])
-		else expect(decoded.args ?? []).toEqual(kind === 'withdraw' || kind === 'claim' ? [...args, snapshot.wallet.address] : [...args])
+		expect(decoded.args ?? []).toEqual(kind === 'withdraw' || kind === 'claim' ? [...args, snapshot.wallet.address] : [...args])
 		capital.owner = address(998)
 		expect(operation.evaluate(snapshot, options).eligible).toBe(false)
 	})
@@ -90,6 +89,16 @@ test('commitment changes respect owner health, protocol minimum, fresh prices an
 	capital.retirementPending = true
 	expect(operation.evaluate(snapshot, options).eligible).toBe(false)
 	expect(capitalAction('retire').evaluate(snapshot, options).eligible).toBe(false)
+})
+
+test('a commitment plan sends only the new total', () => {
+	const { snapshot, capital, options } = fixture()
+	const target = 500_000_000_000_000n
+	expect(BigInt(capital.commitmentAttoEth)).not.toBe(target)
+	const plan = capitalPolicy('commitment').buildPlan(snapshot, { ...options, operationInputs: { commitmentAttoEth: target.toString() } })
+	const step = plan?.steps[0]
+	if (step === undefined) throw new Error('Missing commitment step')
+	expect(decodeFunctionData({ abi: securityPoolCapitalLedgerAbi, data: step.data })).toEqual({ functionName: 'setCommitment', args: [target] })
 })
 
 test('owner can choose a lower voluntary health target without a fresh price', () => {
