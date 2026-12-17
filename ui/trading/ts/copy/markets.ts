@@ -59,7 +59,7 @@ export const marketsCopy = {
 	noQuestionDescription: 'This question has no description.',
 	contracts: 'Contracts',
 	yourPosition: 'Your position',
-	/** Source shares remain held when migration or source-backed recovery locks transfers. */
+	/** Source shares remain held when migration locks transfers. */
 	transfersLocked: 'Transfers locked',
 	connectToSeePosition: 'Connect a wallet to see your position',
 	allMarkets: 'All markets',
