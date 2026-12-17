@@ -53,7 +53,7 @@ export const reductionRequested = 'A commitment reduction is already in queue.'
 export const minimumCommitment = 'Minimum commitment (collateral)'
 export const minimumCommitmentHint = 'The minimum collateral commitment; fork auction lots may be larger.'
 const unclaimedAuctionBids = (count: bigint) => (count === 1n ? '1 repair auction bid to claim' : `${count} repair auction bids to claim`)
-const unclaimedAuctionBidsHint = 'Claim them in the branch’s repair auction. Liquidating lots can stay separate and need another claim after repair. Unclaimed bids block your next fork choice.'
+const unclaimedAuctionBidsHint = 'Claim them in the branch’s repair auction. If lots stay separate, claim them again when liquidation ends or the universe forks. Unclaimed bids block your next fork choice.'
 export const unclaimedAuctionBidsDetail = (count: bigint) => `${unclaimedAuctionBids(count)}. ${unclaimedAuctionBidsHint}`
 const liquidationDefence = 'Deposit extra REP before an adverse price is accepted. Later deposits and price recovery cannot stop liquidation.'
 export const liquidationHint = (duration?: string) => `The liquidation penalty grows${duration === undefined ? '' : ` for ${duration}`} after liquidation starts. The new backer can receive up to all of your pledged REP. ${liquidationDefence}`

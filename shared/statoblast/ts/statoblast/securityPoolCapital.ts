@@ -383,7 +383,7 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 			let liquidationTerms: SecurityPoolCapitalPosition['liquidationTerms']
 			if (liquidationStarted !== 0n) {
 				const [trigger, repair, spare] = decodeFields(await read(commitmentIndex, 'liquidationTerms', [account.positionId]), ['liquidation', 'conservative', 'spare'], 'Invalid liquidation terms')
-				liquidationTerms = [decodeUint(trigger, 'Liquidation price'), decodeUint(repair, 'Repair price'), decodeUint(spare, 'Spare commitment')]
+				liquidationTerms = [decodeUint(trigger, 'Liquidation price'), decodeUint(repair, 'Price for required backing'), decodeUint(spare, 'Spare commitment')]
 			}
 			positions.push({
 				id: account.positionId,
