@@ -67,7 +67,7 @@ describe('Escalation Game: lifecycle and guards', () => {
 
 	test('a minimum opening stake leaves a day at activation without restarting the clock', async () => {
 		const { escalationGameAddress: game, testQuestionLedgerAddress: pool } = await deployEscalationGameTestQuestionLedger()
-		const opening = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'computeIterativeAttritionCostAttoRep', args: [86_400n] })
+		const opening = (reportBond * 13n + 9n) / 10n
 		await depositOnOutcomeViaTestQuestionLedger(pool, client.account.address, QuestionOutcome.Yes, opening)
 		const activation = await getActivationTime(client, game)
 		assert.strictEqual(await readEscalationGameEndDate(client, game), activation)
@@ -180,11 +180,12 @@ describe('Escalation Game: lifecycle and guards', () => {
 
 	test('deposit preview rejects a tie trim that accepts zero REP (#1413)', async () => {
 		const { escalationGameAddress, testQuestionLedgerAddress } = await deployEscalationGameWithProofPool()
-		await startEscalation(escalationGameAddress, 1n, 2n)
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 1n)
+		await startEscalation(escalationGameAddress, 1n, 3n)
+		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n)
+		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 1n)
 		const preview = (amount: bigint) => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'previewDepositOnOutcome', args: [QuestionOutcome.No, amount] })
 		await assert.rejects(preview(1n), /Invalid deposit preview/)
-		assert.deepStrictEqual(await preview(2n), [2n, 2n])
+		assert.deepStrictEqual(await preview(2n), [2n, 3n])
 	})
 
 	test('deposit preview and recording guards cover resolved and full outcomes', async () => {

@@ -53,7 +53,7 @@ describe('Audit PoC: escalation logarithm precision liveness', () => {
 		await mockWindow.setTime(questionData.endTime + 1n)
 		await approveToken(client, token, pool)
 		for (const [outcome, amount] of [
-			[QuestionOutcome.Yes, reportBond + 2n],
+			[QuestionOutcome.Yes, threshold],
 			[QuestionOutcome.No, reportBond + 1n],
 		] as const) {
 			await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [outcome, amount] }))
@@ -70,7 +70,7 @@ describe('Audit PoC: escalation logarithm precision liveness', () => {
 		assert.strictEqual(await getQuestionOutcome(client, pool), QuestionOutcome.Yes, 'the strict leader must finalize after the terminal deadline')
 		const walletBeforeClaim = await getERC20Balance(client, token, client.account.address)
 		await withdrawFromEscalationGame(client, pool, QuestionOutcome.Yes, [0n])
-		assert.ok((await getERC20Balance(client, token, client.account.address)) - walletBeforeClaim > reportBond + 2n, 'the winning deposit must unlock its principal and reward')
+		assert.ok((await getERC20Balance(client, token, client.account.address)) - walletBeforeClaim > threshold, 'the winning deposit must unlock its principal and reward')
 		await withdrawFromEscalationGame(client, pool, QuestionOutcome.No, [0n])
 		// Settled claims leave only the unclaimable rounding residual, which the sweep burns.
 		await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'sweepResidualRepToQuestionLedger' }))

@@ -300,7 +300,7 @@ describe('reportingDomain', () => {
 
 	test('getReportingMinimumOutcomeChangeContribution returns the first-report minimum before the escalation game exists', () => {
 		expect(getReportingMinimumOutcomeChangeContribution(createNotStartedReportingDetails(), 'yes')).toEqual({
-			amountAttoRep: 3177285000000000000n,
+			amountAttoRep: 3900000000000000000n,
 			reason: undefined,
 		})
 	})
@@ -330,7 +330,7 @@ describe('reportingDomain', () => {
 	test('previewReportingContribution rejects a pre-start amount below the first-report minimum', () => {
 		expect(previewReportingContribution(createNotStartedReportingDetails(), 'yes', rep(2n))).toEqual({
 			actualDepositAmount: undefined,
-			reason: 'Enter at least 3.177285\u00a0REP to start the reporting game.',
+			reason: 'Enter at least 3.9\u00a0REP to start the reporting game.',
 		})
 	})
 
@@ -448,15 +448,24 @@ test('display leaders exclude all-zero balances but retain unique positive leade
 })
 
 describe('time to reply after a last-second overtake', () => {
-	test('the first report targets the exact curve second without extending activation', () => {
+	test('the opening minimum can exceed the one-day target without extending activation', () => {
 		const details = createNotStartedReportingDetails({ startBondAttoRep: rep(11n) / 10n, nonDecisionThresholdAttoRep: rep(275000n) })
 		const window = reportingReplyWindow(details, 'yes')
 		if (window?.day === undefined) throw new Error('Expected a one-day preset')
-		expect(window.day).toBe(1417599700000000000n)
-		expect(window.preview(window.day)).toEqual({ seconds: 86400n, extra: 0n })
+		expect(window.day).toBe(1430000000000000000n)
+		expect(window.preview(window.day)).toEqual({ seconds: 89366n, extra: 0n })
 		expect(window.preview(window.day - 1n)).toBeUndefined()
 		expect(window.preview(details.startBondAttoRep)).toBeUndefined()
 		expect(previewReportingDeadline(details, 'yes', window.day)?.deadline).toBe(details.currentTime + 259200n)
+	})
+	test('the one-day preset can exceed the fixed opening minimum on a steeper curve', () => {
+		const details = createNotStartedReportingDetails({ startBondAttoRep: rep(1n), nonDecisionThresholdAttoRep: rep(1_000_000n) })
+		const window = reportingReplyWindow(details, 'yes')
+		if (window?.day === undefined) throw new Error('Expected a one-day preset')
+		expect(window.minimum).toBe(rep(13n) / 10n)
+		expect(window.day).toBeGreaterThan(window.minimum)
+		expect(window.preview(window.minimum)?.seconds).toBeLessThan(86400n)
+		expect(window.preview(window.day)?.seconds).toBeGreaterThanOrEqual(86400n)
 	})
 	test('a challenger funds only the difference from existing support and gets time after taking the lead', () => {
 		const details = createReportingDetails()

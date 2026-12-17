@@ -20,7 +20,6 @@ import { ISecurityPoolReporterLedger } from '../interfaces/ISecurityPoolReporter
 contract EscalationGame is IEscalationGameEvents {
 	// Storage and accounting state
 	uint256 internal constant ACTIVATION_DELAY = Constants.FORK_RESPONSE_DELAY;
-	uint256 private constant FIRST_REPORT_REPLY_TIME = 1 days;
 	// Every time below is security pool time (`ISecurityPoolForkCoordinator.securityPoolTime`), which pauses at
 	// forks; a continuation shares its source game's timeline. The curve starts at `startTime`.
 	uint256 public startTime;
@@ -637,11 +636,13 @@ contract EscalationGame is IEscalationGameEvents {
 		_resumeFromFork();
 	}
 
-	// If the first challenger overtakes at activation, the opening stake becomes the
-	// median. Fund one day of that same curve without moving the unopposed deadline.
 	function _minimumDepositAttoRep() private view returns (uint256) {
-		if (_isFirstOrdinaryDeposit()) return computeIterativeAttritionCostAttoRep(FIRST_REPORT_REPLY_TIME);
-		return startBondAttoRep;
+		if (!_isFirstOrdinaryDeposit()) return startBondAttoRep;
+		// At the reference 1.1 REP bond and 275,000 REP threshold, one day on the 49-day
+		// curve costs (275,000 / 1.1)^(1/49) ≈ 1.289 bonds. Round to a fixed 1.3×.
+		// Round up to whole attoREP, capped at the most an outcome can accept.
+		uint256 openingMinimum = (startBondAttoRep * 13 + 9) / 10;
+		return openingMinimum < nonDecisionThresholdAttoRep ? openingMinimum : nonDecisionThresholdAttoRep;
 	}
 
 	function previewDepositOnOutcome(BinaryOutcomes.BinaryOutcome outcome, uint256 amountAttoRep) public view returns (uint256 acceptedAmountAttoRep, uint256 resultingCumulativeAmountAttoRep) {

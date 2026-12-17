@@ -94,7 +94,7 @@ export function replyWarning<Amount>(seconds: bigint, topUp: Amount | undefined)
 }
 export const replyUnavailable = 'The requested reply time is unavailable before non-decision.'
 export const replyLabel = 'Time to reply if overtaken at the deadline'
-export const replyFirst = 'The first report must allow at least 24h to reply if overtaken at the initial deadline. This does not delay an unchallenged report.'
+export const replyFirst = 'The first report normally requires 1.3 times the start bond. The time to reply depends on the curve. An unchallenged report still ends at the initial deadline.'
 export const replyStake = <Amount>(minimum: Amount, extra: Amount): CopyParts<Amount> => ['Minimum to lead ', minimum, ' · Above minimum ', extra]
 const minimumPresetLabels = { day: '+24h', twoDays: '+48h', min: 'Min', takeLead: 'Take the lead' } as const
 /** The reporting presets fill the minimum report or the smallest amount needed to take the lead. */
@@ -115,7 +115,7 @@ export const claimedDeposits = (outcome: string, amount: string) => `Claimed ${a
 
 export const explainerTitle = 'How reporting works'
 export const explainerFirstReport = (bond: string) => `Put REP behind the outcome you believe is correct. The first report must be at least ${bond} REP.`
-export const explainerCompetition = 'The first report must cover 24h of reply time at the initial deadline. Later reports can leave less time to reply if your side is overtaken.'
+export const explainerCompetition = 'The first report targets about 24h to reply if overtaken at the initial deadline. The actual time varies. Later reports can leave less time to reply.'
 export const explainerResolution = 'When the response window ends, the side with the most REP wins. Winning deposits get their REP back, and eligible early deposits may also earn a reward; losing deposits are lost.'
 export const explainerForkLead = 'If two sides both reach the '
 export const formatExplainerForkThresholdSeparator = (threshold: string) => ` (${threshold} REP), the game stops and a `

@@ -39,7 +39,7 @@ const accountingExamplesByContract: ReadonlyMap<string, readonly AccountingExamp
 						`The contract waits \`ACTIVATION_DELAY\` (${activationDay} days) after \`start()\` before the escalation clock begins. From day ${activationDay} the cumulative binding-capital requirement rises from the configured start bond \`S\` to the non-decision threshold \`T\` over the ${escalationDays}-day \`ESCALATION_TIME_LENGTH\`, reaching \`T\` on day ${finalDay}. The contract evaluates a fixed-point curve; this expression is its readable idealization.`,
 					),
 					paragraph(
-						'The first offer in an ordinary game must reach `computeIterativeAttritionCostAttoRep(86400)`. The factory caps the configured start bond at one attoREP below the live non-decision threshold before computing this minimum. Later offers and resumed continuations use the start bond. The opening rule leaves the unopposed deadline unchanged.',
+						'The factory caps the configured start bond at one attoREP below the live non-decision threshold. The first offer in an ordinary game must cover 1.3 times that effective bond, rounded up to the nearest attoREP and capped at the threshold. Later offers and resumed continuations use the start bond. The opening rule leaves the unopposed deadline unchanged.',
 					),
 					equation(
 						'eq-escalation-required-support',

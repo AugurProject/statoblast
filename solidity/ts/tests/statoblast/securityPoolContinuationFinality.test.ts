@@ -1,4 +1,3 @@
-import { computeEscalationAttritionCostAttoRep, nonDecisionThresholdAttoRep } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { collateralBalance } from './burnEvidence'
 import { describe, expect, test } from 'bun:test'
@@ -18,7 +17,7 @@ import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
-import { addRepToMigrationBalance, splitMigrationRep, forkUniverse, getRepTokenAddress, getZoltarForkThreshold, getUniverseData, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
+import { addRepToMigrationBalance, splitMigrationRep, forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
@@ -33,7 +32,7 @@ describe('Statoblast: inherited activation delay and finality', () => {
 		const pool = fixture.poolFor(base.questionId).questionLedger
 		const p = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
 		const bond = await owner.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'initialEscalationGameDepositAttoRep' })
-		const opening = computeEscalationAttritionCostAttoRep(bond, nonDecisionThresholdAttoRep(await getZoltarForkThreshold(owner, base.genesisUniverse)), DAY)
+		const opening = (bond * 13n + 9n) / 10n
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		await approveToken(owner, getRepTokenAddress(base.genesisUniverse), pool)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [1, opening] }))

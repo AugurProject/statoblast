@@ -41,7 +41,7 @@ test('the fork step follows an undecided deadline read from chain', async () => 
 	installStatoblastRouting()
 	const reporting = testDouble<ActiveReportingDetails>({ ...reportingCurve, status: 'active', settlementState: 'locked', hasReachedNonDecision: true, escalationEndTime: 3_700n, sides: [] })
 	const view = lifecycle.trackRendered(await renderIntoDocument(<StatoblastQuestionHead page={{ kind: 'question', pool, questionId: 1n, tab: 'reporting' }} question={{ ...question, questionOutcome: 'none', universeHasForked: false }} reporting={reporting} now={4_000n} hasShares={false} presentationOnly />))
-	expect(view.container.querySelector('.statoblast-question-details')?.textContent).toMatch(/Minimum first report.*1\.42/)
+	expect(view.container.querySelector('.statoblast-question-details')?.textContent).toMatch(/Minimum first report.*1\.43/)
 	const end = view.container.querySelector('.statoblast-question-progress li[data-danger=true]')
 	expect(end?.textContent).toContain('Ended undecided')
 	expect(end?.querySelector('time')?.getAttribute('datetime')).toBe('1970-01-01T01:01:40.000Z')

@@ -32,6 +32,19 @@ describe('Escalation Game: deposits and entry-point guards', () => {
 		client = fixture.client
 	})
 
+	test('the opening minimum rounds up to whole attoREP and never exceeds the outcome cap', async () => {
+		for (const [threshold, minimum] of [
+			[100n, 15n],
+			[12n, 12n],
+		] as const) {
+			const { escalationGameAddress } = await deployEscalationGameWithProofPool()
+			await startEscalation(escalationGameAddress, 11n, threshold)
+			const preview = (amount: bigint) => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'previewDepositOnOutcome', args: [QuestionOutcome.Yes, amount] })
+			await assert.rejects(preview(minimum - 1n), /Invalid deposit preview/)
+			assert.deepStrictEqual(await preview(minimum), [minimum, minimum])
+		}
+	})
+
 	test('escrow and settlement entry points cover authorization, argument, lifecycle, and residual-state guards', async () => {
 		const deployment = await deployEscalationGameTestQuestionLedger()
 		await assert.rejects(

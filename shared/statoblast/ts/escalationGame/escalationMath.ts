@@ -7,7 +7,6 @@ export type ProjectedEscalationDeposit = {
 	tieAdjusted: boolean
 }
 
-export const FIRST_REPORT_REPLY_SECONDS = 86_400n
 export const ESCALATION_TIME_LENGTH = 4233600n
 /** Delay between the first report and the start of the curve, and the fixed response period a resumed fork continuation guarantees. */
 export const ESCALATION_ACTIVATION_DELAY = 259200n
@@ -75,7 +74,8 @@ export function computeEscalationAttritionCostAttoRep(startBondAttoRep: bigint, 
 export function minimumFirstReportAttoRep(startBondAttoRep: bigint, nonDecisionThresholdAttoRep: bigint) {
 	if (nonDecisionThresholdAttoRep <= 1n || startBondAttoRep <= 0n) return undefined
 	const bond = startBondAttoRep >= nonDecisionThresholdAttoRep ? nonDecisionThresholdAttoRep - 1n : startBondAttoRep
-	return computeEscalationAttritionCostAttoRep(bond, nonDecisionThresholdAttoRep, FIRST_REPORT_REPLY_SECONDS)
+	const openingMinimum = (bond * 13n + 9n) / 10n
+	return openingMinimum < nonDecisionThresholdAttoRep ? openingMinimum : nonDecisionThresholdAttoRep
 }
 
 /** The contract's `totalCostAttoRep`: zero until the curve starts, then the forward curve. */
@@ -146,7 +146,7 @@ function setBalanceAtIndex(balancesAttoRep: EscalationBalanceTuple, index: numbe
 
 /**
  * Projects the deposit an open game accepts, or undefined when it rejects the amount.
- * Only the first ordinary deposit must fund a day of the curve.
+ * The first ordinary offer must cover 1.3 times the effective start bond, rounded up to whole attoREP and capped at the threshold.
  */
 export function projectEscalationDeposit({
 	forkContinuation = false,

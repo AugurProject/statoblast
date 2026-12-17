@@ -5,7 +5,6 @@ import {
 	getWinningImportedEscalationDepositClaimAmount as computeWinningImportedEscalationDepositClaimAmount,
 	ESCALATION_ACTIVATION_DELAY,
 	minimumFirstReportAttoRep,
-	FIRST_REPORT_REPLY_SECONDS,
 	computeEscalationAttritionCostAttoRep,
 	computeEscalationFinalityElapsed,
 	ESCALATION_TIME_LENGTH,
@@ -316,7 +315,7 @@ export function previewReportingDeadline(details: ReportingDetails, outcome: Rep
 	return { deadline, extension: deadline - details.escalationEndTime, reachesNonDecision: false }
 }
 
-export const REPORT_REPLY_DAY = FIRST_REPORT_REPLY_SECONDS
+export const REPORT_REPLY_DAY = 86_400n
 
 /** Once this side leads, the strongest other side sets the deadline. A later
  * overtake makes our entire side the median, regardless of the challenger's size. */

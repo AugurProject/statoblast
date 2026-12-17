@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { parseAbiItem, toFunctionSelector, type Address } from '@zoltar/core-shared/evm/ethereum'
-import { computeEscalationAttritionCostAttoRep, nonDecisionThresholdAttoRep, ESCALATION_TIME_LENGTH } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
+import { ESCALATION_TIME_LENGTH } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
 import * as contractArtifacts from '../types/contractArtifact'
 import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_escalation_EscalationGame_EscalationGame as gameArtifact } from '../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
-import { getRepTokenAddress, getZoltarForkThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
+import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zoltar'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 // The game's deadline is the last second the forward attrition curve is at or below the
@@ -42,17 +42,16 @@ describe('escalation game: pure attrition curve', () => {
 		return end
 	}
 
-	test('the opening report must fund a full day after a last-second first challenge', async () => {
+	test('a 1.3x opening report funds a full day after a last-second first challenge at the standard threshold', async () => {
 		await prepare()
 		const leader = fixture.other()
 		const bond = await leader.readContract({ abi: poolArtifact.abi, address: pool(), functionName: 'initialEscalationGameDepositAttoRep' })
-		const threshold = nonDecisionThresholdAttoRep(await getZoltarForkThreshold(leader, fixture.base.genesisUniverse))
-		const minimum = computeEscalationAttritionCostAttoRep(bond, threshold, 86_400n)
+		const minimum = (bond * 13n + 9n) / 10n
 		await expect(leader.simulateContract({ abi: poolArtifact.abi, address: pool(), functionName: 'depositWalletRepToEscalationGame', args: [YES, minimum - 1n] })).rejects.toThrow('Invalid deposit preview')
 		await depositRaw(leader, YES, minimum)
 		const game = await gameFor(pool())
 		expect(await readGame(game, 'startBondAttoRep')).toBe(bond)
-		expect(await curveAt(game, 86_400n)).toBe(minimum)
+		expect(await curveAt(game, 86_400n)).toBeLessThanOrEqual(minimum)
 		const end = await readGame(game, 'getEscalationGameEndDate')
 		expect(end).toBe((await latestBlockTimestamp()) + 3n * 86_400n)
 		await fixture.base.mockWindow.setTime(end - 1n)
