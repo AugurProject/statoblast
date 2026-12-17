@@ -57,7 +57,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		expect(await owner.readContract({ ...root, functionName: 'oracleExposure', args: [child] })).toBe(exposure)
 	})
 
-	test('#1247 a minimum non-chooser cannot leave a supported child permanently in runoff', async () => {
+	test('#1247 a minimum provider on another branch cannot leave a supported child permanently in runoff', async () => {
 		const owner = fixture.owner()
 		const other = fixture.other()
 		const freshQuestion = makeQuestion('A fresh question in the repaired branch', fixture.secondEndTime)
@@ -70,9 +70,9 @@ describe('Statoblast: permissionless settlement repair', () => {
 		const minimum = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'minimumCommitmentRawCollateral' })
 		await fixture.authorize(minimum, other)
 		await fixture.mint(10n * unit, fixture.secondQuestionId)
-		const { forks, forkTime, child } = await fixture.forkAndStartYesBranch()
+		const { forks, forkTime, child } = await fixture.forkAndStartContestedYesBranch()
 		expect(await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'repairAuctions', args: [child] })).toBe(zeroAddress)
-		// The shortfall is below the minimum commitment, so no auction sells the unchosen backing: starting the branch burns it.
+		// The shortfall is below the minimum commitment, so no auction sells the backing that chose No: starting the branch burns it.
 		const rep = { abi: tokenArtifact.abi, address: getRepTokenAddress(child) }
 		const childRep = (holder: Address) => owner.readContract({ ...rep, functionName: 'balanceOf', args: [holder] })
 		const capitalAddress = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'underwriterLedger', args: [child] })
@@ -167,7 +167,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		await fixture.mint(matureAmount, fixture.base.questionId)
 		if (!allMature) await fixture.mint(10n * unit, fixture.secondQuestionId)
 		for (const id of additional) await fixture.mint(unit, id)
-		const { forks, forkTime, child } = await fixture.forkAndStartYesBranch()
+		const { forks, forkTime, child } = await fixture.forkAndStartContestedYesBranch()
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
 		let cutoff = forkTime + 67n * DAY
@@ -262,8 +262,8 @@ describe('Statoblast: permissionless settlement repair', () => {
 		await fixture.deposit(1_000n * unit, other)
 		await fixture.authorize(200n * unit, other)
 		await fixture.mint(100n * unit, question)
-		// Only the first provider follows the branch, so the auction cannot raise the whole deficit.
-		const { forks, forkTime } = await fixture.forkAndStartYesBranch()
+		// The other provider follows No, so the auction cannot raise the whole deficit.
+		const { forks, forkTime } = await fixture.forkAndStartContestedYesBranch()
 		const auction = await repairAuctionControls(fixture, { forks, parent: source, outcome: 1, deadline: forkTime + 63n * DAY })
 		await auction.report(unit)
 		await auction.open()
@@ -304,7 +304,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		const minimum = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'minimumCommitmentRawCollateral' })
 		await fixture.authorize(minimum, other)
 		await fixture.mint(10n * unit, fixture.secondQuestionId)
-		const { forks, forkTime, child } = await fixture.forkAndStartYesBranch()
+		const { forks, forkTime, child } = await fixture.forkAndStartContestedYesBranch()
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })

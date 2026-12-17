@@ -1114,7 +1114,7 @@ describe('ReportingSection', () => {
 		expect(triggerZoltarForkCalls).toBe(1)
 	})
 
-	test('keeps only Open Fork & recovery visible after a fork-triggered pool has already entered its fork workflow', async () => {
+	test('keeps only Open Fork tab visible after a fork-triggered pool has already entered its fork workflow', async () => {
 		const renderedComponent = await renderIntoDocument(
 			h(
 				ReportingSection,
@@ -1132,7 +1132,7 @@ describe('ReportingSection', () => {
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.queryByRole('button', { name: 'Trigger universe fork' })).toBeNull()
-		expect(documentQueries.getByRole('button', { name: 'Open Fork & recovery' })).not.toBeNull()
+		expect(documentQueries.getByRole('button', { name: 'Open Fork tab' })).not.toBeNull()
 		expect(documentQueries.queryByRole('textbox', { name: /^Report amount/ })).toBeNull()
 	})
 

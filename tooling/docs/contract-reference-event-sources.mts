@@ -4,8 +4,6 @@ export const eventSourceByName: Record<string, string> = {
 	PriceReportRejected: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 	PriceReportDeferred: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 	ReportOperationAttempted: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
-	SecurityPoolRecoveryRightsConsumed: 'solidity/contracts/statoblast/tokens/ShareToken.sol',
-	SecurityPoolRecoveryRightsTransferred: 'solidity/contracts/statoblast/tokens/ShareToken.sol',
 	ReportFundingAssigned: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 	Approval: 'solidity/contracts/IERC20.sol',
 	ApprovalForAll: 'solidity/contracts/statoblast/interfaces/IERC1155.sol',

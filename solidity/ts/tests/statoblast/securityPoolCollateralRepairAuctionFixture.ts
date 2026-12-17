@@ -24,7 +24,7 @@ export async function repairAuctionPositionOf(client: WriteClient, capital: Addr
 	return position
 }
 
-/** `questionId` holds the minted claims; the default is the question the source universe forks on. `beforeStart` runs after the owner chose the Yes child and before that branch starts. */
+/** `questionId` holds the minted claims; the default is the question the source universe forks on. The other provider chooses No, which leaves the Yes child half of the collateral and an auction for the rest. `beforeStart` runs after both choices and before the Yes branch starts. */
 export async function prepareSecurityPoolCollateralRepairAuction(fixture: ReturnType<typeof useSecurityPoolFixture>, mintRawCollateral = 10n * unit, questionId = fixture.base.questionId, beforeStart?: (child: bigint) => Promise<void>) {
 	const owner = fixture.owner()
 	const other = fixture.other()
@@ -34,7 +34,7 @@ export async function prepareSecurityPoolCollateralRepairAuction(fixture: Return
 	await fixture.deposit(1_000n * unit, other)
 	await fixture.authorize(200n * unit, other)
 	await fixture.mint(mintRawCollateral, questionId)
-	const { forks, forkTime } = await fixture.forkAndStartYesBranch(beforeStart)
+	const { forks, forkTime } = await fixture.forkAndStartContestedYesBranch(beforeStart)
 	return { source, ...(await repairAuctionControls(fixture, { forks, parent: source, outcome: 1, deadline: forkTime + 63n * DAY })) }
 }
 

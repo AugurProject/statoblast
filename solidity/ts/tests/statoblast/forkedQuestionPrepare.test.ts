@@ -7,7 +7,7 @@ import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { BRANCH_GAS, createE2E, YES } from '../auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
-// Collateral recovery in a forked universe needs the question's ledger there, not an operational one:
+// Shares that migrate onward through a forked universe need the question's ledger there, not an operational one:
 // `prepare` deploys it forked, never activating it or deploying an escalation continuation.
 describe('QuestionForker.prepare', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })

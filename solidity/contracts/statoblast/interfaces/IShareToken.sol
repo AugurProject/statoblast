@@ -5,7 +5,6 @@ import { IQuestionLedger } from './IQuestionLedger.sol';
 import { BinaryOutcomes } from '../libraries/BinaryOutcomes.sol';
 
 interface IShareToken {
-	function consumeSecurityPoolRecoveryCompleteSets(uint248 sourceUniverse, address holder, uint256 amountAttoShares) external returns (uint256 cumulativeClaimedAttoShares);
 	function registerQuestionLedger(uint248 universeId, IQuestionLedger questionLedger) external;
 	function canonicalQuestionLedgerByUniverse(uint248 universeId) external view returns (IQuestionLedger);
 	function mintCompleteSets(uint248 _universeId, address _account, uint256 amountAttoShares) external;

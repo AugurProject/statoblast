@@ -4,7 +4,7 @@ import { formatScalarOutcomeLabel, getScalarOutcomeIndex, getScalarOutcomeIndexD
 import { ScalarOutcomePicker } from '@zoltar/ui-core-shared/components/ScalarOutcomePicker.js'
 import type { ComponentChildren } from 'preact'
 import type { MarketDetails, ZoltarChildUniverseSummary } from '@zoltar/ui-core-shared/types/contracts.js'
-import * as pageCopy from '../../../copy/forkRecovery.js'
+import * as pageCopy from '../../../copy/securityPoolForkPage.js'
 import { addToCalendar, deadlineChecking } from '../../../copy/questionPage.js'
 import { buildStatoblastCalendarEvent, downloadStatoblastCalendarEvent, LAST_CALENDAR_START } from '../../reporting/lib/escalationReminder.js'
 import { useOldActionDataNotice, useStatoblastRefreshError, type RegisterStatoblastPageRefresh } from '../../useStatoblastPageRefresh.js'
@@ -19,7 +19,7 @@ import { OnChainText } from '@zoltar/ui-core-shared/components/OnChainText.js'
 import { SecurityPoolButton } from './SecurityPoolControls.js'
 import { useSecurityPoolSharedFork, type SecurityPoolSharedForkParameters } from '../hooks/useSecurityPoolSharedFork.js'
 import { useSecurityPoolDeadline } from '../hooks/useSecurityPoolDeadline.js'
-import { SecurityPoolShareRecovery } from './SecurityPoolShareRecovery.js'
+import { SecurityPoolForkShares } from './SecurityPoolForkShares.js'
 import { SecurityPoolForkDiagram } from './SecurityPoolForkDiagram.js'
 import { SecurityPoolPriceReport } from './SecurityPoolPriceReport.js'
 import { branchPriceTarget } from '../hooks/useSecurityPoolPrice.js'
@@ -236,7 +236,7 @@ export function SecurityPoolSharedFork({
 					<ForkStep title={copy.open} done={opened} action={openBranch} />
 				</ol>
 			</SectionBlock>
-			<SecurityPoolShareRecovery model={model} actions={parameters.actions} snapshot={shownPool} forkQuestion={forkQuestion} />
+			<SecurityPoolForkShares model={model} actions={parameters.actions} snapshot={shownPool} forkQuestion={forkQuestion} />
 		</div>
 	)
 }

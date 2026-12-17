@@ -33,7 +33,8 @@ describe('holding fee budget', () => {
 		await fixture.deposit(1_000n * unit, passive)
 		await fixture.authorize(200n * unit, passive)
 		await fixture.mint(100n * unit, q, { sender: trader })
-		await fixture.forkAndStartYesBranch()
+		// The passive owner takes its collateral to another branch, so this child opens in runoff.
+		await fixture.forkAndStartContestedYesBranch()
 		const child = await e2e.activateBranch(U0, 1)
 		const settlement = { abi: settlementArtifact.abi, address: await e2e.settlement() }
 		const materialize = () => e2e.materialize(fixture.poolFor(q).questionLedger, child, trader)
@@ -41,10 +42,12 @@ describe('holding fee budget', () => {
 			await approveToken(sponsor, await e2e.collateral(), settlement.address)
 			await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...settlement, functionName: 'topUp', args: [child, MAX_UINT256], gas: BRANCH_GAS }))
 		}
-		await materialize()
-		await topUp()
 		const ledger = await e2e.claimLedger()
-		expect(await owner.readContract({ ...ledger, functionName: 'isCashFunded', args: [await e2e.collateralStateId(child)] })).toBe(true)
+		const isCashFunded = async () => owner.readContract({ ...ledger, functionName: 'isCashFunded', args: [await e2e.collateralStateId(child)] })
+		await materialize()
+		expect(await isCashFunded()).toBe(false)
+		await topUp()
+		expect(await isCashFunded()).toBe(true)
 		const now = await fixture.base.mockWindow.getTime()
 		const capital = { abi: capitalArtifact.abi, address: await e2e.capital(child) }
 		await fixture.base.mockWindow.setTime(now + 365n * DAY)

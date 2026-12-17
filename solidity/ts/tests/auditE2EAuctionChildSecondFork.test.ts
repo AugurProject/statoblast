@@ -107,7 +107,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		expect(await e2e.rep(C, context.capital)).toBe(2_000n * unit + sold)
 		expect(await e2e.rep(C, settlement)).toBe(0n)
 		expect(await e2e.supply(C)).toBe(supplyBeforeClose - (inventory - sold))
-		// One settlement engine holds every universe: 20 sealed in the origin (10 assigned here, 10 still neutral) plus 10 raised.
+		// One settlement engine holds every universe: 20 sealed in the origin (10 carried here, 10 reserved for the No child) plus 10 raised.
 		expect(await e2e.cash(settlement)).toBe(30n * unit)
 		expect((await e2e.collateralStateTotals(C))[0]).toBe(20n * unit)
 
@@ -217,32 +217,23 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 			q2Cash += got.cash
 			cashTable.push({ branch: name, ...got, settlementRepLeft: await e2e.rep(universe, settlement) })
 		}
-		// Cash no provider carried into a branch is recovered at the source with complete sets.
-		const before = await e2e.cash(trader.account.address)
-		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [C, q2, 10n * unit, 0n, MAX_UINT256], gas: BRANCH_GAS }))
-		const neutralC = (await e2e.cash(trader.account.address)) - before
-		expect(g1.parentCash + g2.parentCash + neutralC).toBeLessThanOrEqual(cash)
-		expect(cash - (g1.parentCash + g2.parentCash + neutralC)).toBeLessThanOrEqual(4n)
+		// The idle winner's lots leave nothing behind: the chosen commitment carries their cash within its limit.
+		const locked = await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [C] })
+		expect(locked).toBeLessThanOrEqual(1n)
+		expect(g1.parentCash + g2.parentCash + locked).toBeLessThanOrEqual(cash)
+		expect(cash - (g1.parentCash + g2.parentCash + locked)).toBeLessThanOrEqual(2n)
 		expect(await e2e.shareBalance(trader.account.address, G1, YES, q2)).toBe(0n)
 		expect(q2Cash).toBe(g1.parentCash + g2.parentCash)
 
-		// ---- origin: the provider who never chose left half of the sealed cash neutral ----
+		// ---- origin: both providers chose, so each child has its half and nothing is locked ----
 		const capital0 = await e2e.capital(U0)
-		const neutral: bigint[] = []
-		for (const questionId of [q1, q2]) {
-			const start = await e2e.cash(trader.account.address)
-			await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [U0, questionId, 10n * unit, 0n, MAX_UINT256], gas: BRANCH_GAS }))
-			neutral.push((await e2e.cash(trader.account.address)) - start)
-			await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [U0, questionId, 1n, 0n, MAX_UINT256] })).rejects.toThrow()
-		}
-		expect(neutral).toEqual([5n * unit, 5n * unit])
-		await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [C, q2, 1n, 0n, MAX_UINT256] })).rejects.toThrow()
-		// The finalized fork question had no live recovery right in the forked child.
-		await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [C, q1, 1n, 0n, MAX_UINT256] })).rejects.toThrow()
+		expect(await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [U0] })).toBe(0n)
+		const reservedForNo = (await branch(getChildUniverseId(U0, NO))).parentCash
+		expect(reservedForNo).toBe(10n * unit)
 		const custody = await cashOf({ settlement, coordinator: coordinator.address, auction: context.auction, capitalC: context.capital, capitalG1, capitalG2 })
-		// Settlement custody ends at the rounding dust of the three-way split.
-		expect(custody['settlement']).toBe(cash - g1.parentCash - g2.parentCash - neutralC)
-		expect(sum(custody)).toBeLessThanOrEqual(4n)
+		// Settlement custody ends at the cash the unstarted No child still has to receive plus rounding dust.
+		expect(custody['settlement']).toBe(reservedForNo + cash - g1.parentCash - g2.parentCash)
+		expect(sum(custody)).toBeLessThanOrEqual(reservedForNo + 3n)
 
 		// The origin's purchase-fee stream kept vesting for the providers who earned it and pays out completely.
 		for (const claimant of [owner, trader]) await writeContractAndWait(claimant, () => claimant.writeContract({ abi: capitalArtifact.abi, address: capital0, functionName: 'claimEarnings', args: [claimant.account.address] }))

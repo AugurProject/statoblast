@@ -122,9 +122,9 @@ test('walletless fork page shows public context and keeps personal reads and tra
 		expect(step.textContent).toContain('Connect a wallet')
 		expect(step.querySelector('button')?.disabled).toBe(true)
 	}
-	const input = view.container.querySelector<HTMLInputElement>('.statoblast-recovery-picker input')
+	const input = view.container.querySelector<HTMLInputElement>('.statoblast-fork-question-picker input')
 	const form = input?.form
-	if (input === null || form === null || form === undefined) throw new Error('Recovery question ID input unavailable')
+	if (input === null || form === null || form === undefined) throw new Error('Question ID input unavailable')
 	await act(() => {
 		input.value = '7'
 		input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -132,9 +132,9 @@ test('walletless fork page shows public context and keeps personal reads and tra
 	await act(() => {
 		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
 	})
-	expect(view.container.textContent).toContain('Recovery for share holders')
-	expect(view.container.textContent).not.toContain('Checking recovery rights…')
-	expect(source.reads.some(read => read.args?.includes(zeroAddress) || read.name === 'choices' || read.name === 'balanceOfSecurityPoolRecoveryRights')).toBe(false)
+	expect(view.container.textContent).toContain('Shares and collateral')
+	expect(view.container.textContent).not.toContain('Checking this question…')
+	expect(source.reads.some(read => read.args?.includes(zeroAddress) || read.name === 'choices')).toBe(false)
 })
 const reduction = (container: Element) => {
 	const section = container.querySelector('section:has([id$="-commitment"])')
@@ -393,7 +393,7 @@ test.each([undefined, owner] as const)('a forked pool on Capital flags only the 
 		return
 	}
 	await waitFor(() => expect(priceTab()?.textContent).toContain(returnFundsOnly))
-	expect([...view.container.querySelectorAll('.statoblast-pool-tab-select option')].map(option => option.textContent)).toEqual(['Capital · Limited', 'Questions · Minting closed', 'Return funds only', 'Fork & recovery · Action'])
+	expect([...view.container.querySelectorAll('.statoblast-pool-tab-select option')].map(option => option.textContent)).toEqual(['Capital · Limited', 'Questions · Minting closed', 'Return funds only', 'Fork · Action'])
 
 	failFundingRead = true
 	await act(() => invalidateAppData())

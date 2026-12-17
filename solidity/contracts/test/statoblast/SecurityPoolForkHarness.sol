@@ -92,25 +92,8 @@ contract SecurityPoolForkZoltarMock {
 	}
 }
 
-contract SecurityPoolForkRecoverySharesMock {
-	mapping(uint248 => mapping(address => uint256)) public holdings;
-	mapping(uint248 => mapping(address => uint256)) public claimed;
-	function setHolding(uint248 u, address owner, uint256 amount) external {
-		holdings[u][owner] = amount;
-	}
-	function consumeSecurityPoolRecoveryCompleteSets(uint248 u, address owner, uint256 amount) external returns (uint256 total) {
-		require(amount != 0, 'Recovery amount is zero');
-		total = claimed[u][owner] + amount;
-		require(total <= holdings[u][owner], 'Recovery exceeds holdings');
-		claimed[u][owner] = total;
-	}
-}
-contract SecurityPoolForkQuestionMock {
-	SecurityPoolForkRecoverySharesMock public immutable shareToken;
-	constructor(SecurityPoolForkRecoverySharesMock token) {
-		shareToken = token;
-	}
-}
+/// @dev Registered as a question ledger; these tests only need its address.
+contract SecurityPoolForkQuestionMock {}
 
 contract SecurityPoolForkHarness {
 	WETH9 public collateralToken;

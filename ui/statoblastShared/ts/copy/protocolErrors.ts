@@ -121,7 +121,6 @@ export const auctionErrors = {
 export const forkErrors = {
 	forkChanged: 'The fork state changed. Refresh and retry.',
 	questionUnregistered: 'Question is not registered in this security pool.',
-	collateralRecovery: 'Could not verify how much collateral can be recovered.',
 }
 
 export const entryErrors = {

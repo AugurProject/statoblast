@@ -25,7 +25,7 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	...definitions('system', 'question', ['QuestionCreated'], ['questionId']),
 	...definitions('system', 'deployment', ['DeploymentAddressesSet']),
 	...definitions('system', 'reputation-token', ['ReputationTokenInitialized', 'Burn']),
-	...definitions('system', 'share-token', ['ApprovalForAll', 'TransferSingle', 'TransferBatch', 'Migrate', 'SecurityPoolRecoveryRightsTransferred', 'SecurityPoolRecoveryRightsConsumed']),
+	...definitions('system', 'share-token', ['ApprovalForAll', 'TransferSingle', 'TransferBatch', 'Migrate']),
 	...definitions('risk', 'pool', ['CompleteSetRedeemedByTransfer'], ['questionLedger']),
 	...definitions('system', 'token-authorization', ['AuthorizationUsed', 'AuthorizationCanceled']),
 	...definitions('system', 'weth', ['Deposit', 'Withdrawal']),
@@ -62,7 +62,7 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	...definitions('risk', 'security-pool', ['QuestionRegistered', 'CompleteSetsFunded', 'UniversePrepared', 'ReductionExecuted', 'CapitalPriceAccepted', 'UnassignedFeesBurned']),
 	...definitions('risk', 'security-pool', ['SecurityPoolDeployed'], ['securityPool']),
 	...definitions('oracle', 'price-feed', ['SharedPriceFeedRegistered'], ['priceFeed']),
-	...definitions('fork', 'security-pool-branch', ['ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'UnassignedCashRecovered', 'ReporterForkFrozen'], ['universeId']),
+	...definitions('fork', 'security-pool-branch', ['ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'ReporterForkFrozen'], ['universeId']),
 	// The reporter ledger creates a child's reporter escrow under the forked source universe.
 	...definitions('fork', 'security-pool-branch', ['ReporterChildCreated'], ['sourceUniverseId']),
 	// One claim ledger serves a security pool; each universe owns one numbered collateral state in it.
