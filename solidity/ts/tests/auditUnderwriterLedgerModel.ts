@@ -1,4 +1,4 @@
-// Naive reference model of the capital layer, shared with auditCapitalLedgerFuzz.test.ts.
+// Naive reference model of the capital layer, shared with auditUnderwriterLedgerFuzz.test.ts.
 // It keeps a flat list of positions and recomputes every aggregate by scanning it.
 
 export const BPS = 10_000n

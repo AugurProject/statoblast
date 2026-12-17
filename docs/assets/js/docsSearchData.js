@@ -622,7 +622,7 @@ window.statoblastDocsSearch = [
     "fragment": "i-self-rescue",
     "heading": "I-SELF-RESCUE In-place liquidation rescue",
     "path": "reference/invariants.html",
-    "text": "An owner can rescue a liquidating position with a single REP deposit that fully restores backing at the last accepted conservative repair price, even after expiry. A smaller deposit reverts and leaves the liquidation clock unchanged. A successful rescue clears the clock and moves no REP to any other owner. Type Safety Enforcement status Tested property Primary evidence securityPoolUnderwriterLedger.test.ts , auditCapitalLedgerFuzz.test.ts"
+    "text": "An owner can rescue a liquidating position with a single REP deposit that fully restores backing at the last accepted conservative repair price, even after expiry. A smaller deposit reverts and leaves the liquidation clock unchanged. A successful rescue clears the clock and moves no REP to any other owner. Type Safety Enforcement status Tested property Primary evidence securityPoolUnderwriterLedger.test.ts , auditUnderwriterLedgerFuzz.test.ts"
   },
   {
     "fragment": "settlement-units-and-fees",
@@ -958,7 +958,7 @@ window.statoblastDocsSearch = [
     "fragment": "test-evidence",
     "heading": "Capital and underwriting",
     "path": "reference/invariants.html",
-    "text": "Custody domains escalationGameForkThreshold.test.ts , statoblastInvariant.test.ts , auditReporterLedgerFuzz.test.ts Owner totals auditCapitalLedgerFuzz.test.ts , securityPoolCapitalAuction.test.ts Health securityPoolHealthPolicy.test.ts , securityPoolCapitalTakeoverBounds.test.ts Shared capacity statoblastInvariant.test.ts Commitment reduction securityPoolCapitalSetCommitment.test.ts , securityPoolCapitalLifecycle.test.ts Auction continuity securityPoolCapitalIssueRegressions.test.ts , securityPoolUnderwriterLedger.test.ts Loss isolation auditCapitalLedgerFuzz.test.ts , securityPoolCapitalTakeoverBounds.test.ts Fees securityPoolCapitalFeeStreams.test.ts , auditForkFeeConservation.test.ts , auditChildPoolFeeEpoch.test.ts Donations statoblastInvariant.test.ts , pairRouter.integration.test.ts"
+    "text": "Custody domains escalationGameForkThreshold.test.ts , statoblastInvariant.test.ts , auditReporterLedgerFuzz.test.ts Owner totals auditUnderwriterLedgerFuzz.test.ts , securityPoolCapitalAuction.test.ts Health securityPoolHealthPolicy.test.ts , securityPoolCapitalTakeoverBounds.test.ts Shared capacity statoblastInvariant.test.ts Commitment reduction securityPoolCapitalSetCommitment.test.ts , securityPoolCapitalLifecycle.test.ts Auction continuity securityPoolCapitalIssueRegressions.test.ts , securityPoolUnderwriterLedger.test.ts Loss isolation auditUnderwriterLedgerFuzz.test.ts , securityPoolCapitalTakeoverBounds.test.ts Fees securityPoolCapitalFeeStreams.test.ts , auditForkFeeConservation.test.ts , auditChildPoolFeeEpoch.test.ts Donations statoblastInvariant.test.ts , pairRouter.integration.test.ts"
   },
   {
     "fragment": "test-evidence",

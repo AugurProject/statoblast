@@ -74,7 +74,7 @@ import {
 // list of streams integrated directly. Every step is executed on-chain and in the model, the
 // complete observable state is compared, and independent conservation, health, liquidation
 // and liveness properties are asserted on top.
-// Long run: AUDIT_FUZZ_SEEDS=<n> AUDIT_FUZZ_SEED_START=1 AUDIT_FUZZ_STEPS=70 AUDIT_FUZZ_SHRINK=0 (skip shrinking) AUDIT_FUZZ_MAX_FAILURES=3 bun ./tooling/testing/bun-test.mts --timeout 3600000 solidity/ts/tests/auditCapitalLedgerFuzz.test.ts
+// Long run: AUDIT_FUZZ_SEEDS=<n> AUDIT_FUZZ_SEED_START=1 AUDIT_FUZZ_STEPS=70 AUDIT_FUZZ_SHRINK=0 (skip shrinking) AUDIT_FUZZ_MAX_FAILURES=3 bun ./tooling/testing/bun-test.mts --timeout 3600000 solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts
 
 // ---------------------------------------------------------------- deterministic generator
 
@@ -1348,7 +1348,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 			const report = [
 				original,
 				...(minimizationError === undefined ? [] : [minimizationError]),
-				`Replay: AUDIT_FUZZ_SEEDS=1 AUDIT_FUZZ_SEED_START=${seed} AUDIT_FUZZ_STEPS=${steps} bun ./tooling/testing/bun-test.mts solidity/ts/tests/auditCapitalLedgerFuzz.test.ts`,
+				`Replay: AUDIT_FUZZ_SEEDS=1 AUDIT_FUZZ_SEED_START=${seed} AUDIT_FUZZ_STEPS=${steps} bun ./tooling/testing/bun-test.mts solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts`,
 				`minimal sequence (${minimal.length} operations, owners ${createScenario(createRandom(seed), steps, genesis).owners}):`,
 				...minimal.map((op, position) => `  ${position}: ${stringify(op)}`),
 				'issues on the minimal sequence:',
