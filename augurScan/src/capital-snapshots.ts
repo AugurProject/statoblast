@@ -194,7 +194,7 @@ export const underwriterLedgerSnapshot = async (ledger: Address, read: StateRead
 	const pendingCredit = pool['pendingCreditAttoRep']
 	const lastPositionId = pool['lastPositionId']
 	// The fork coordinator keeps the pledged backing and commitment the ledger froze at the universe's fork.
-	const fork = tuple(await call(address(controller, 'forkController'), 'securityPoolForkCoordinator', 'forks', [state.universeId]), 10, 'forks')
+	const fork = tuple(await call(address(controller, 'forkController'), 'securityPoolForkCoordinator', 'forks', [state.universeId]), 7, 'forks')
 	return {
 		...ledgerFields(state),
 		commitmentIndex: state.index.toLowerCase(),

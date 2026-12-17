@@ -126,7 +126,7 @@
 		{
 			"path": "reference/contracts/sharetoken.html",
 			"title": "ShareToken",
-			"summary": "ERC-1155 transfers, approvals, migration, source recovery rights and complete sets.",
+			"summary": "ERC-1155 transfers, approvals, migration and complete sets.",
 			"section": "reference",
 			"topic": "Contracts",
 			"keywords": ["shares", "ERC-1155", "migrate", "outcome"]

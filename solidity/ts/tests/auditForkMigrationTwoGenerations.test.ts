@@ -34,7 +34,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		return getQuestionId(data, base.outcomes)
 	}
 
-	test('lazy second-generation migration, recovery and collateral conservation', async () => {
+	test('lazy second-generation migration and collateral conservation', async () => {
 		const { base } = fixture
 		const owner = fixture.owner()
 		const trader = fixture.other()
@@ -117,16 +117,11 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		let before = await cash(trader.account.address)
 		await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: pool2A1, functionName: 'redeemCompleteSet', args: [10n * unit, 0n, MAX_UINT256] }))
 		const q2FromA1 = (await cash(trader.account.address)) - before
-		expect(q2FromA1).toBe(quoteA1)
-		// Recovery of unassigned cash at both generations.
-		const originRecovery = await trader.simulateContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [U0, q2, 10n * unit, 0n, MAX_UINT256] })
-		before = await cash(trader.account.address)
-		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [U0, q2, 10n * unit, 0n, MAX_UINT256] }))
-		const q2FromU0 = (await cash(trader.account.address)) - before
-		expect(originRecovery.result).toBe(q2FromU0)
-		before = await cash(trader.account.address)
-		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [A, q2, 10n * unit, 0n, MAX_UINT256] }))
-		const q2FromA = (await cash(trader.account.address)) - before
+		// The fully backed grandchild keeps charging the holding fee until the redemption's own block.
+		expect(q2FromA1).toBeLessThanOrEqual(quoteA1)
+		expect(quoteA1 - q2FromA1).toBeLessThan(quoteA1 / 1_000_000n)
+		// The passive provider's collateral followed the chosen commitment through both generations.
+		for (const universe of [U0, A]) expect(await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [universe] })).toBe(0n)
 
 		// ---- Q1 (final in the forked, never materialized A) ----
 		await writeContractAndWait(trader, () => trader.writeContract({ ...shares1, functionName: 'migrate', args: [U0 * 256n + 1n, [1n]] }))
@@ -141,10 +136,6 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		before = await cash(trader.account.address)
 		await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: pool1A, functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 		const q1FromA = (await cash(trader.account.address)) - before
-		before = await cash(trader.account.address)
-		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [U0, q1, 10n * unit, 0n, MAX_UINT256] }))
-		const q1FromU0 = (await cash(trader.account.address)) - before
-		await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [A, q1, 10n * unit, 0n, MAX_UINT256] })).rejects.toThrow()
 
 		const engineAfter = await cash(engine)
 		const coordinatorCash = await cash(coordinator.address)
@@ -155,7 +146,8 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		expect(engineAfter).toBeGreaterThanOrEqual(pendingFees)
 		expect(engineAfter - pendingFees).toBeLessThanOrEqual(8n)
 		expect(coordinatorCash).toBeLessThanOrEqual(8n)
-		expect(q2FromA1 + q2FromU0 + q2FromA + q1FromA + q1FromU0).toBeGreaterThanOrEqual(sealed0[0] - 16n)
+		const paidFees = (await cash(await owner.readContract({ ...p, functionName: 'underwriterLedger', args: [A] }))) + (await cash(await owner.readContract({ ...p, functionName: 'underwriterLedger', args: [A1] })))
+		expect(q2FromA1 + q1FromA + paidFees + pendingFees).toBeGreaterThanOrEqual(sealed0[0] - 16n)
 	})
 
 	// QuestionForker's 'Final reporter game cannot export live carry' guard is defense in depth: a reporter

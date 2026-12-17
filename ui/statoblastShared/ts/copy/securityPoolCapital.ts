@@ -90,7 +90,7 @@ export const purchaseFeePeriodHint = 'Each purchase pays the holding fee for thi
 export const resolutionFeePeriod = 'Resolution fee period (days)'
 export const resolutionFeePeriodHint = 'When reporting starts, each question pays the holding fee for this many days once, from collateral above its minimum backing. It vests over the same period.'
 export const outcomeRate = 'Minimum collateral reserved per share'
-export const outcomeRateHint = 'Holding fees stop before reducing backing below this rate. Fixed at creation; fork recovery can pay less.'
+export const outcomeRateHint = 'Holding fees stop before reducing backing below this rate. Fixed at creation; shares can pay less after a fork.'
 
 export const annualFee = 'Annual holding fee (%)'
 export const annualFeeHint = 'Fixed for this security pool. While settlement is fully funded, holding fees continue even if the REP price expires.'

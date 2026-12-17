@@ -1,15 +1,12 @@
-import { statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact } from '../../../contractArtifact.js'
 import { fork as transactionCopy } from '../../../copy/securityPoolTransactions.js'
 import { useSignal } from '@preact/signals'
 import { useEffect, useMemo, useRef } from 'preact/hooks'
-import { formatUnits, getAddress, isAddress, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
+import { zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
 	buildSecurityPoolForkChoiceRequest,
 	buildSecurityPoolForkPreparationRequest,
 	buildSecurityPoolForkStartRequest,
 	buildSecurityPoolForkFinalizeRequest,
-	buildSecurityPoolForkRecoveryRequest,
-	buildSecurityPoolRecoveryRightsTransferRequest,
 	loadSecurityPoolCapitalSnapshot,
 	loadSecurityPoolForkSnapshot,
 	loadSecurityPoolUnclaimedRepairAuctionBids,
@@ -21,30 +18,22 @@ import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients
 import { getActiveBackend, getActiveNetworkProfile } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { getErrorMessage } from '@zoltar/ui-core-shared/lib/errors.js'
 import { currentStateCheckFailed } from '@zoltar/ui-core-shared/copy/transaction.js'
-import { formatQuestionIdHex } from '@zoltar/ui-core-shared/lib/questionId.js'
 import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { decodeStoredValue } from '@zoltar/ui-core-shared/lib/storedValueReader.js'
 import { withStatoblastRequestTimeout } from '../../../protocol/requestTimeout.js'
 import { securityPoolReadClient, type SecurityPoolAccountSnapshot, type SecurityPoolTransaction } from '../../../protocol/securityPool.js'
-import { loadNewRecoveryLocks, loadSharedForkOutcome, loadSecurityPoolSourceRecovery, buildSecurityPoolRecoveryPreparation } from '../../../protocol/securityPoolSharedFork.js'
+import { loadSharedForkOutcome, loadForkQuestionSource, buildForkQuestionPreparationRequest } from '../../../protocol/securityPoolSharedFork.js'
 import { validateAuctionClaimBatch, loadSecurityPoolBranchAuction } from '../../../protocol/securityPoolRepairAuction.js'
-import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/draft.js'
-import { reviewBalance, type ReviewRow } from '../lib/reviewRows.js'
+import { securityPoolUnsignedId } from '../lib/draft.js'
+import type { ReviewRow } from '../lib/reviewRows.js'
 import type { SecurityPoolActions } from '../components/SecurityPoolControls.js'
 import * as copy from '../../../copy/securityPoolSharedFork.js'
 import { connect } from '../../../copy/securityPool.js'
-import * as recoveryCopy from '../../../copy/forkRecovery.js'
+import * as pageCopy from '../../../copy/securityPoolForkPage.js'
 import { branchPriceTarget } from './useSecurityPoolPrice.js'
 import { statoblastDisplayCache } from '../../../protocol/statoblastPageCache.js'
-import { forkDisplayCache, recoveryDisplayCache, storedRecoverySnapshot } from '../../../protocol/forkDisplayCache.js'
+import { forkDisplayCache } from '../../../protocol/forkDisplayCache.js'
 import type { NetworkProfile } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
-
-async function quoteRecovery(client: ReadClient, snapshot: SecurityPoolForkSnapshot, questionId: bigint, shares: bigint) {
-	const deadline = snapshot.timestamp + 1200n
-	const { result: minimumCash } = await client.simulateContract({ abi: forkArtifact.abi, address: snapshot.controller, account: snapshot.owner, functionName: 'recoverUnassignedCash', args: [snapshot.universeId, questionId, shares, 0n, deadline], blockNumber: snapshot.blockNumber })
-	if (minimumCash === 0n) throw new Error(snapshot.fork.cash === snapshot.fork.assignedCash ? recoveryCopy.emptyRecovery : recoveryCopy.roundedRecovery)
-	return { minimumCash, deadline }
-}
 
 export type SecurityPoolSharedForkParameters = {
 	snapshot: SecurityPoolAccountSnapshot | undefined
@@ -67,23 +56,11 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 	const sourceInput = useSignal('')
 	const outcomeInput = useSignal('')
 	const questionInput = useSignal('')
-	const sharesInput = useSignal('')
-	const recipientInput = useSignal('')
-	const invalidRightsInput = useSignal('0')
-	const yesRightsInput = useSignal('0')
-	const noRightsInput = useSignal('0')
 	const loaded = useSignal<{ backend: typeof backend; key: string; state?: SecurityPoolForkSnapshot; readAt?: number; outcome?: Awaited<ReturnType<typeof loadSharedForkOutcome>>; claims?: SourceAuctionClaims; error?: string } | undefined>(undefined)
 	const savedFork = useSignal<{ backend: typeof backend; key: string; state: SecurityPoolForkSnapshot; readAt: number } | undefined>(undefined)
 	const retry = useSignal(0)
-	const recovered = useSignal<{ backend: typeof backend; scope: string; key: string; source?: Awaited<ReturnType<typeof loadSecurityPoolSourceRecovery>> | undefined; readAt?: number | undefined; error?: string } | undefined>(undefined)
-	const recoveryRetry = useSignal(0)
-	const clearRecoveryDraft = () => {
-		sharesInput.value = ''
-		recipientInput.value = ''
-		invalidRightsInput.value = '0'
-		yesRightsInput.value = '0'
-		noRightsInput.value = '0'
-	}
+	const questionRead = useSignal<{ backend: typeof backend; key: string; source?: Awaited<ReturnType<typeof loadForkQuestionSource>> | undefined; error?: string } | undefined>(undefined)
+	const questionRetry = useSignal(0)
 	const draftIdentity = useRef<{ backend: typeof backend; key: string } | undefined>(undefined)
 	useEffect(() => {
 		const identity = presentationSnapshot === undefined ? undefined : `${presentationSnapshot.securityPool}:${presentationSnapshot.owner}:${presentationSnapshot.universeId}`
@@ -93,17 +70,10 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		sourceInput.value = presentationSnapshot?.universeId.toString() ?? ''
 		outcomeInput.value = ''
 		questionInput.value = ''
-		clearRecoveryDraft()
 	}, [backend, presentationSnapshot?.securityPool, presentationSnapshot?.owner, presentationSnapshot?.universeId])
 	const universeId = securityPoolUnsignedId(sourceInput.value, 248)
 	const outcomeIndex = securityPoolUnsignedId(outcomeInput.value)
 	const questionId = securityPoolUnsignedId(questionInput.value)
-	const shares = securityPoolAmountOrUndefined(sharesInput.value, securityPool?.collateral.decimals ?? 18)
-	const recipient = isAddress(recipientInput.value.trim()) ? getAddress(recipientInput.value.trim()) : undefined
-	const invalidRights = securityPoolAmountOrUndefined(invalidRightsInput.value, securityPool?.collateral.decimals ?? 18)
-	const yesRights = securityPoolAmountOrUndefined(yesRightsInput.value, securityPool?.collateral.decimals ?? 18)
-	const noRights = securityPoolAmountOrUndefined(noRightsInput.value, securityPool?.collateral.decimals ?? 18)
-	const transferAmounts = invalidRights === undefined || yesRights === undefined || noRights === undefined ? undefined : ([invalidRights, yesRights, noRights] satisfies readonly [bigint, bigint, bigint])
 	const branchCache = useMemo(() => {
 		if (presentationSnapshot === undefined || presentationSnapshot.owner === zeroAddress || universeId === undefined) return undefined
 		const { securityPool: pool, owner } = presentationSnapshot
@@ -165,34 +135,26 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 	const state = current?.state
 	const savedState = savedFork.value?.backend === backend && savedFork.value.key === presentationKey ? savedFork.value : undefined
 	const restoredState = useMemo(() => (state === undefined && savedState === undefined ? displayCache?.read() : undefined), [displayCache, state, savedState])
+	const lockedFork = state ?? savedState?.state
 	const displayedState = state ?? savedState?.state ?? restoredState?.value
 	const savedBranch = useMemo(() => (state === undefined ? branchCache?.read()?.value : undefined), [branchCache, key, state])
-	const recoveryScope = `${presentationSnapshot?.securityPool}:${presentationSnapshot?.owner}:${universeId}:${questionId}`
-	const recoveryCache = useMemo(() => {
-		if (presentationSnapshot === undefined || presentationSnapshot.owner === zeroAddress || universeId === undefined || questionId === undefined) return undefined
-		return recoveryDisplayCache(profile, presentationSnapshot.securityPool, presentationSnapshot.owner, universeId, questionId)
-	}, [profile, recoveryScope])
-	const recoveryKey = `${securityPool?.blockHash}:${state?.blockHash}:${retry.value}:${recoveryRetry.value}`
-	const displayedRecovery = recovered.value?.backend === backend && recovered.value.scope === recoveryScope ? recovered.value : undefined
-	const restoredRecovery = useMemo(() => recoveryCache?.read(), [recoveryCache])
-	const recoveryState = state !== undefined && displayedRecovery?.key === recoveryKey ? displayedRecovery : undefined
+	const questionKey = `${state?.blockHash}:${universeId}:${questionId}:${retry.value}:${questionRetry.value}`
 	useEffect(() => {
 		const abort = new AbortController()
 		if (state !== undefined && state.forkTime > 0n && questionId !== undefined) {
-			const client = withStatoblastRequestTimeout(createConnectedReadClient(), recoveryCopy.recoveryReadTimeout, abort.signal)
-			void loadSecurityPoolSourceRecovery(client, state, questionId)
+			const client = withStatoblastRequestTimeout(createConnectedReadClient(), pageCopy.questionReadTimeout, abort.signal)
+			void loadForkQuestionSource(client, state, questionId)
 				.then(source => {
-					if (abort.signal.aborted || getActiveBackend() !== backend) return
-					recoveryCache?.write(storedRecoverySnapshot(source), { number: state.blockNumber, timestamp: state.timestamp })
-					recovered.value = { backend, scope: recoveryScope, key: recoveryKey, source, readAt: Date.now() }
+					if (!abort.signal.aborted && getActiveBackend() === backend) questionRead.value = { backend, key: questionKey, source }
 				})
 				.catch(error => {
-					if (!abort.signal.aborted && getActiveBackend() === backend) recovered.value = { backend, scope: recoveryScope, key: recoveryKey, source: displayedRecovery?.source, readAt: displayedRecovery?.readAt, error: getErrorMessage(error, recoveryCopy.recoveryReadFailed) }
+					if (!abort.signal.aborted && getActiveBackend() === backend) questionRead.value = { backend, key: questionKey, error: getErrorMessage(error, pageCopy.questionReadFailed) }
 				})
 		}
 		return () => abort.abort()
-	}, [backend, recoveryScope, recoveryKey, recoveryCache])
-	const recovery = recoveryState?.source
+	}, [backend, questionKey])
+	const questionState = questionRead.value?.backend === backend && questionRead.value.key === questionKey ? questionRead.value : undefined
+	const questionSource = questionState?.source
 	const pendingReason = universeId === undefined ? transactionCopy.sourceRequired : transactionCopy.checkingStatus
 	const walletReason = bidder === undefined ? connect : undefined
 	const ownerReason = walletReason ?? actions.ownerReason
@@ -239,29 +201,15 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		return selected.branch.ready ? transactionCopy.branchActive : undefined
 	}
 	const finalizeReason = publicBranchReason ?? (state && activationReason(state))
-	const sourceReason =
+	const prepareReason =
 		ownerReason ??
 		forkReason ??
-		(questionId === undefined ? recoveryCopy.selectRecoveryQuestion : undefined) ??
-		recoveryState?.error ??
-		(recovery === undefined ? recoveryCopy.loadingRecoveryRights : undefined) ??
-		(recovery !== undefined && recovery.pool !== zeroAddress && !recovery.eligible ? recoveryCopy.closedRecovery : undefined)
-	const recoveryDeadlineReason = state === undefined ? undefined : (scheduleReason(state) ?? (state.phase === 'choosing' ? recoveryCopy.waitForRecovery : undefined))
-	const prepareReason = sourceReason ?? recoveryDeadlineReason ?? (recovery?.pool !== zeroAddress ? recoveryCopy.recoveryAlreadyPrepared : undefined)
-	const emptyBasket = state?.fork.frozen && state.fork.cash === state.fork.assignedCash
-	const recoverReason =
-		sourceReason ??
-		(recovery?.pool === zeroAddress ? recoveryCopy.prepareRecoveryFirst : undefined) ??
-		recoveryDeadlineReason ??
-		(emptyBasket ? recoveryCopy.emptyRecovery : undefined) ??
-		(shares === undefined || shares === 0n ? recoveryCopy.enterRecoveryAmount : undefined) ??
-		(recovery !== undefined && shares !== undefined && shares > recovery.availableShares ? recoveryCopy.insufficientRecovery : undefined)
-	const transferReason =
-		sourceReason ??
-		(recovery?.pool === zeroAddress ? recoveryCopy.prepareRecoveryFirst : undefined) ??
-		(recipient === undefined || recipient === zeroAddress || recipient === state?.owner ? recoveryCopy.enterRecoveryRecipient : undefined) ??
-		(transferAmounts === undefined || transferAmounts.every(amount => amount === 0n) || transferAmounts.some(amount => amount >= 1n << 256n) ? recoveryCopy.enterTransferAmounts : undefined) ??
-		(recovery !== undefined && transferAmounts?.some((amount, index) => amount > (recovery.rights[index] ?? 0n)) ? recoveryCopy.insufficientTransferRights : undefined)
+		(questionId === undefined ? pageCopy.selectForkQuestion : undefined) ??
+		questionState?.error ??
+		(questionSource === undefined ? pageCopy.loadingQuestion : undefined) ??
+		(state === undefined ? undefined : scheduleReason(state)) ??
+		(state?.phase === 'choosing' ? pageCopy.waitForChoiceDeadline : undefined) ??
+		(questionSource?.pool !== zeroAddress ? pageCopy.questionAlreadyPrepared : undefined)
 
 	let claimBidsReason = forkReason ?? (unclaimedBids === 0n ? copy.noBidsToClaim : undefined) ?? claims?.error ?? (claims?.auction === undefined || claims.auction.claimableBidIds.length === 0 ? (claims?.auction?.auction?.mergeReason ?? copy.claimAfterClose) : undefined)
 	if (claimBidsReason === undefined && claims?.auction !== undefined) {
@@ -301,11 +249,10 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		forkError: current?.error,
 		retryFork: () => retry.value++,
 		savedBranch,
-		recovery: displayedRecovery?.source ?? restoredRecovery?.value,
-		recoveryError: recoveryState?.error,
-		recoveryReadAt: displayedRecovery?.readAt ?? restoredRecovery?.savedAt,
-		recoveryLoading: questionId !== undefined && presentationSnapshot?.owner !== zeroAddress && (state === undefined ? current?.error === undefined : state.forkTime > 0n && recoveryState === undefined),
-		retryRecovery: () => recoveryRetry.value++,
+		lockedCollateral: lockedFork?.fork.frozen ? lockedFork.fork.lockedCash : undefined,
+		lockedCollateralFinal: lockedFork !== undefined && lockedFork.phase !== 'choosing' && lockedFork.phase !== 'inactive',
+		questionError: questionState?.error,
+		retryQuestion: () => questionRetry.value++,
 		outcome: current?.outcome,
 		error: current?.error,
 		loading: current === undefined,
@@ -319,30 +266,8 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		},
 		questionInput: questionInput.value,
 		setQuestion: (v: string) => {
-			if (securityPoolUnsignedId(v) !== questionId) clearRecoveryDraft()
 			questionInput.value = v
 		},
-		sharesInput: sharesInput.value,
-		setShares: (v: string) => {
-			sharesInput.value = v
-		},
-		recipientInput: recipientInput.value,
-		setRecipient: (v: string) => {
-			recipientInput.value = v
-		},
-		invalidRightsInput: invalidRightsInput.value,
-		setInvalidRights: (v: string) => {
-			invalidRightsInput.value = v
-		},
-		yesRightsInput: yesRightsInput.value,
-		setYesRights: (v: string) => {
-			yesRightsInput.value = v
-		},
-		noRightsInput: noRightsInput.value,
-		setNoRights: (v: string) => {
-			noRightsInput.value = v
-		},
-		transferReason,
 		chooseReason,
 		unclaimedBids,
 		claimBidsReason,
@@ -366,7 +291,6 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		startReason,
 		finalizeReason,
 		prepareReason,
-		recoverReason,
 		openReason: walletReason ?? (state?.branch?.ready ? undefined : copy.openAfterActivation),
 		open: () => {
 			if (state?.branch?.ready) openUniverse(state.branch.universeId)
@@ -430,71 +354,18 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 			),
 		prepare: () =>
 			run(
-				'prepareSecurityPoolRecovery',
+				'prepareSecurityPoolForkQuestion',
 				copy.prepare,
 				prepareReason,
 				selected => {
-					if (recovery === undefined) throw new Error(recoveryCopy.questionUnavailable)
-					return { ...buildSecurityPoolRecoveryPreparation(selected, recovery), reviewDescription: recoveryCopy.prepareRecoveryReview }
+					if (questionSource === undefined) throw new Error(pageCopy.questionUnavailable)
+					return { ...buildForkQuestionPreparationRequest(selected, questionSource), reviewDescription: pageCopy.prepareQuestionReview }
 				},
 				async (latest, client) => {
-					if (questionId === undefined || recovery === undefined) throw new Error(recoveryCopy.questionUnavailable)
-					const fresh = await loadSecurityPoolSourceRecovery(client, latest, questionId)
-					if (latest.forkTime === 0n || scheduleReason(latest) !== undefined || latest.phase === 'choosing' || fresh.pool !== zeroAddress || fresh.source !== recovery.source) throw new Error(recoveryCopy.prepareRecoveryChanged)
-					return [{ label: copy.recoveryPreparation, value: `${copy.branchStates.unprepared} → ${copy.recoveryPrepared}` }]
-				},
-			),
-		transfer: () =>
-			run(
-				'transferSecurityPoolRecoveryRights',
-				copy.transfer,
-				transferReason,
-				selected => {
-					if (questionId === undefined || recovery === undefined || recipient === undefined || transferAmounts === undefined) throw new Error(recoveryCopy.enterTransferDraft)
-					const decimals = securityPool?.collateral.decimals ?? 18
-					return {
-						...buildSecurityPoolRecoveryRightsTransferRequest({ owner: selected.owner, shareToken: recovery.shareToken, universeId: selected.universeId, recipient, amountsAttoShares: transferAmounts }),
-						reviewDescription: recoveryCopy.reviewRecoveryTransfer({ invalid: formatUnits(transferAmounts[0], decimals), yes: formatUnits(transferAmounts[1], decimals), no: formatUnits(transferAmounts[2], decimals), question: formatQuestionIdHex(questionId), universe: selected.universeId, recipient }),
-					}
-				},
-				async (latest, client) => {
-					if (questionId === undefined || recovery === undefined || transferAmounts === undefined) throw new Error(recoveryCopy.transferUnavailable)
-					const fresh = await loadSecurityPoolSourceRecovery(client, latest, questionId)
-					if (latest.forkTime === 0n || !fresh.eligible || fresh.pool === zeroAddress || fresh.shareToken !== recovery.shareToken || transferAmounts.some((amount, index) => amount > (fresh.rights[index] ?? 0n))) throw new Error(recoveryCopy.transferChanged)
-					return [copy.invalidAvailable, copy.yesAvailable, copy.noAvailable].flatMap((label, index) => {
-						const before = fresh.rights[index] ?? 0n
-						const amount = transferAmounts[index] ?? 0n
-						return amount === 0n ? [] : [reviewBalance(label, before, before - amount, securityPool?.collateral.decimals ?? 18)]
-					})
-				},
-			),
-
-		recover: () =>
-			run(
-				'recoverSecurityPoolSource',
-				copy.recover,
-				recoverReason,
-				async selected => {
-					if (questionId === undefined || shares === undefined) throw new Error(recoveryCopy.enterRecoveryAmount)
-					const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
-					const { minimumCash, deadline } = await quoteRecovery(client, selected, questionId, shares)
-					return {
-						...buildSecurityPoolForkRecoveryRequest({ ...base(selected), questionId, shares, minimumCash, deadline }),
-						reviewDescription: recoveryCopy.reviewRecoveryClaim(formatUnits(shares, securityPool?.collateral.decimals ?? 18), formatQuestionIdHex(questionId)),
-					}
-				},
-				async (latest, client) => {
-					if (questionId === undefined || recovery === undefined || shares === undefined) throw new Error(recoveryCopy.recoveryAmountUnavailable)
-					const fresh = await loadSecurityPoolSourceRecovery(client, latest, questionId)
-					if (latest.forkTime === 0n || scheduleReason(latest) !== undefined || latest.phase === 'choosing' || !fresh.eligible || fresh.availableShares < shares || fresh.pool === zeroAddress || fresh.shareToken !== recovery.shareToken) throw new Error(recoveryCopy.recoveryChanged)
-					if (securityPool === undefined) throw new Error(recoveryCopy.recoveryChanged)
-					const { decimals, symbol } = securityPool.collateral
-					const [locks, { minimumCash: payout }] = await Promise.all([loadNewRecoveryLocks(client, latest, fresh, shares), quoteRecovery(client, latest, questionId, shares)])
-					return [
-						{ label: recoveryCopy.expectedCollateral, value: `${formatUnits(payout, decimals)} ${symbol}` },
-						reviewBalance(copy.available, fresh.availableShares, fresh.availableShares - shares, decimals),
-						{ label: recoveryCopy.newLocks, value: locks.map(({ index, balance }) => `${formatUnits(balance, decimals)} ${recoveryCopy.lockOutcomes[index]}`).join(', ') || recoveryCopy.noLocks },
-					]
+					if (questionId === undefined || questionSource === undefined) throw new Error(pageCopy.questionUnavailable)
+					const fresh = await loadForkQuestionSource(client, latest, questionId)
+					if (latest.forkTime === 0n || scheduleReason(latest) !== undefined || latest.phase === 'choosing' || fresh.pool !== zeroAddress || fresh.source !== questionSource.source) throw new Error(pageCopy.prepareQuestionChanged)
+					return [{ label: copy.questionPreparation, value: `${copy.branchStates.unprepared} → ${copy.questionPrepared}` }]
 				},
 			),
 	}

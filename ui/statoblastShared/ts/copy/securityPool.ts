@@ -61,7 +61,7 @@ export const formatRegisterQuestionReview = (questionId: string) => `Add questio
 export const questionPoolVerificationFailed = 'Could not verify that this question belongs to this security pool.'
 export const mintingAfterReportingStarts = 'Minting closes once reporting starts.'
 export const creationInvalid = 'Check the security pool configuration.'
-export const unsupportedAdmission = 'These question rules are unsupported. Withdrawals and fork recovery remain available.'
+export const unsupportedAdmission = 'These question rules are unsupported. Withdrawals and fork migration remain available.'
 export const admissionChecking = 'Checking question rules…'
 export const admissionCheckFailed = 'Could not verify the question rules.'
 
@@ -71,7 +71,7 @@ export const transactionOwnerRequired = 'Connect the wallet sending this transac
 
 export const triggerUniverseFork = 'Trigger universe fork'
 
-export const triggerUniverseForkDescription = 'This unresolved question forks its universe. Security pool owners choose a recovery branch. Reporter balances are copied into every child branch.'
+export const triggerUniverseForkDescription = 'This unresolved question forks its universe. Security pool owners choose a branch. Reporter balances are copied into every child branch.'
 
 export const registrationOriginRequired = 'Register questions in the unforked origin universe.'
 export const forkAdmission = 'Fork the universe'

@@ -56,10 +56,10 @@ export function formatAcceptedAmountTail(trimmedByTie: boolean) {
 	if (trimmedByTie) return acceptedTieAmountTail
 	return acceptedWalletAmountTail
 }
-export const openForkAndMigration = 'Open Fork & recovery'
+export const openForkAndMigration = 'Open Fork tab'
 export const managePoolPrice = 'Manage security pool price'
 export const currentOraclePriceRequired = 'A current security pool oracle price is required before reporting.'
-export const forkMigrationRequiredDetail = 'Set up the child questions in Fork & recovery. Your deposits carry to the child universes. Claim winning deposits there after resolution.'
+export const forkMigrationRequiredDetail = 'Set up the child questions in the Fork tab. Your deposits carry to the child universes. Claim winning deposits there after resolution.'
 export const parentUniverseForked = 'Universe forked'
 export const submittingReportTitle = 'Submitting report'
 export const approvingRepTitle = 'Approving REP'
@@ -83,7 +83,7 @@ export const selectedSideIsUnavailable = 'Selected side is unavailable.'
 export const selectedSide = 'Selected side'
 export const triggeringZoltarFork = 'Triggering universe fork…'
 export const walletUnsettledDepositsEmpty = 'This wallet has no remaining reporting deposits.'
-export const forkCarriedSettlementRedirectDetail = 'Claim deposits carried from the parent universe in Fork & recovery.'
+export const forkCarriedSettlementRedirectDetail = 'Claim deposits carried from the parent universe in the Fork tab.'
 
 export const takeLeadBeforeFirstReport = 'Take the lead is available after the first report.'
 export const takeLeadForkReason = 'Two outcomes would reach the threshold and end reporting without a decision.'
@@ -119,7 +119,7 @@ export const explainerCompetition = 'The first report targets about 24h to reply
 export const explainerResolution = 'When the response window ends, the side with the most REP wins. Winning deposits get their REP back, and eligible early deposits may also earn a reward; losing deposits are lost.'
 export const explainerForkLead = 'If two sides both reach the '
 export const formatExplainerForkThresholdSeparator = (threshold: string) => ` (${threshold} REP), the game stops and a `
-export const explainerForkTail = ' can be triggered. Your REP then follows the outcome you backed through Fork & recovery.'
+export const explainerForkTail = ' can be triggered. Your REP then follows the outcome you backed through the Fork tab.'
 export const fullExplanation = 'Read the full explanation'
 export const tiedPosition = 'Tied'
 

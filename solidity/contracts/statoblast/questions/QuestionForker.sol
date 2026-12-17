@@ -77,7 +77,7 @@ contract QuestionForker {
 	}
 
 	/// @notice Deploys `questionLedger`'s question in an already forked `targetUniverse` without activating it, so its
-	/// shares can migrate or recover unassigned cash; callable by anyone.
+	/// shares can migrate; callable by anyone.
 	/// @dev A live universe has no prepare-only state: `materialize` activates the child there in the same call.
 	function prepare(IQuestionLedger questionLedger, uint248 targetUniverse) external returns (IQuestionLedger child) {
 		require(zoltar.getForkTime(targetUniverse) != 0, 'Only a forked universe prepares without activation');

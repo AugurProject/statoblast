@@ -117,6 +117,13 @@ export function useSecurityPoolFixture(economicsOverrides: Partial<SecurityPoolE
 		await writeContractAndWait(owner(), () => owner().writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'startBranch', args: [source, 1n] }))
 		return { forks, forkTime, child }
 	}
+	/** The other provider chooses No, which takes its proportional collateral away from Yes. A passive provider would leave no shortfall, because the chosen commitment carries its collateral. */
+	const forkAndStartContestedYesBranch = (beforeStart?: (child: bigint) => Promise<void>) =>
+		forkAndStartYesBranch(async child => {
+			const forks = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'forkController' })
+			await writeContractAndWait(other(), () => writeForkChoice(other(), forks, base.genesisUniverse, 2n))
+			await beforeStart?.(child)
+		})
 	beforeAll(async () => {
 		await wrapWeth(owner(), 10_000n * unit)
 		await wrapWeth(other(), 10_000n * unit)
@@ -145,6 +152,7 @@ export function useSecurityPoolFixture(economicsOverrides: Partial<SecurityPoolE
 		prepare,
 		mint,
 		forkAndStartYesBranch,
+		forkAndStartContestedYesBranch,
 		get securityPool() {
 			return securityPool
 		},

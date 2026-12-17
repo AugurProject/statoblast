@@ -870,7 +870,7 @@ describe('Statoblast: central internal settlement units', () => {
 			expect((await collateralState(3n)).slice(0, 2)).toEqual([150n, 300n])
 			for (const id of [1n, 2n]) {
 				expect(await quote(3n, id, 100n)).toEqual([0n, 0n])
-				expect(await client.readContract({ ...target(), functionName: 'hasLiveForkRecoveryRight', args: [2n, id, cutoff] })).toBe(false)
+				expect(await client.readContract({ ...target(), functionName: 'isLiveAtFork', args: [2n, id, cutoff] })).toBe(false)
 			}
 			await redeem(2n, 1n, 100n, cutoff)
 			await redeem(2n, 2n, 200n, cutoff)
@@ -1009,15 +1009,15 @@ describe('Statoblast: central internal settlement units', () => {
 		await mint(1n, 1n, 100n)
 		await redeem(1n, 1n, 100n)
 		await schedule(1n, 1n, 99)
-		expect(await client.readContract({ ...target(), functionName: 'hasLiveForkRecoveryRight', args: [1n, 1n, 100] })).toBe(false)
+		expect(await client.readContract({ ...target(), functionName: 'isLiveAtFork', args: [1n, 1n, 100] })).toBe(false)
 		await seal(1n, 100)
 		expect((await question(1n, 1n))[1]).toBe(0n)
-		expect(await client.readContract({ ...target(), functionName: 'hasLiveForkRecoveryRight', args: [1n, 1n, 0] })).toBe(false)
+		expect(await client.readContract({ ...target(), functionName: 'isLiveAtFork', args: [1n, 1n, 0] })).toBe(false)
 	})
 
-	test('fork recovery eligibility preserves exact cutoffs without adding a child response floor', async () => {
+	test('liveness at a fork preserves exact cutoffs without adding a child response floor', async () => {
 		const live = (collateralStateId: bigint, questionId: bigint, timestamp: number) =>
-			client.readContract({ address, abi: parseAbi(['function hasLiveForkRecoveryRight(uint64 collateralStateId,uint256 questionId,uint48 forkTimestamp) view returns(bool)']), functionName: 'hasLiveForkRecoveryRight', args: [collateralStateId, questionId, timestamp] })
+			client.readContract({ address, abi: parseAbi(['function isLiveAtFork(uint64 collateralStateId,uint256 questionId,uint48 forkTimestamp) view returns(bool)']), functionName: 'isLiveAtFork', args: [collateralStateId, questionId, timestamp] })
 		await mint(1n, 1n, 100n)
 		await mint(1n, 2n, 200n)
 		await mint(1n, 3n, 300n)

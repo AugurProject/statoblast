@@ -78,7 +78,7 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 
 	entry('QuestionForker', 'initiateQuestionLedgerFork', 'selectable', 'statoblast.fork.initiate'),
 	entry('QuestionForker', 'materialize', 'lifecycle-obligation', 'statoblast.fork.create-child'),
-	entry('QuestionForker', 'prepare', 'excluded-dangerous', undefined, 'Prepares a forked universe ledger only for collateral recovery, which the chaos bot does not exercise; materialize already deploys and activates every live child.'),
+	entry('QuestionForker', 'prepare', 'excluded-dangerous', undefined, 'Prepares a forked universe ledger only so that shares can migrate onward through it, which the chaos bot does not exercise; materialize already deploys and activates every live child.'),
 	entry('QuestionForker', 'forkZoltarWithOwnEscalationGame', 'selectable', 'statoblast.fork.own-question'),
 
 	entry('EscalationGameFactory', 'deployEscalationGame', 'excluded-dangerous', undefined, 'A direct caller would deploy an orphan game whose security-pool identity is not registered by SecurityPoolFactory.'),
@@ -114,8 +114,6 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 
 	entry('ShareToken', 'setApprovalForAll', 'prerequisite', 'token.shares.approve'),
 	entry('ShareToken', 'migrate', 'selectable', 'trading.shares.migrate'),
-	entry('ShareToken', 'transferSecurityPoolRecoveryRights', 'excluded-dangerous', undefined, 'Separating source cash rights requires explicit owner intent and a chosen recipient; random transfers can strand recovery claims.'),
-	entry('ShareToken', 'consumeSecurityPoolRecoveryCompleteSets', 'role-restricted', undefined, 'Only the canonical security pool fork coordinator may consume independent complete-set cash recovery rights.'),
 	entry('ShareToken', 'registerQuestionLedger', 'role-restricted', undefined, 'Only the security pool factory that created the token registers a canonical QuestionLedger, once per universe.'),
 	entry('ShareToken', 'mintCompleteSets', 'role-restricted', undefined, "Only the universe's canonical QuestionLedger mints complete sets."),
 	entry('ShareToken', 'burnCompleteSets', 'role-restricted', undefined, "Only the universe's canonical QuestionLedger burns complete sets."),
@@ -223,7 +221,6 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('SecurityPoolForkCoordinator', 'freeze', 'excluded-dangerous', undefined, 'Fork freeze belongs to the shared owner branch workflow, not a standalone randomized mutation.'),
 	entry('SecurityPoolForkCoordinator', 'prepareSourceMigration', 'excluded-dangerous', undefined, 'Early source REP admission is an explicit frozen-pool migration step; randomized preparation must not choose when custody REP is burned into migration credit.'),
 	entry('SecurityPoolForkCoordinator', 'prepareBranch', 'excluded-dangerous', undefined, 'Shared branch deployment is a bounded owner fork workflow coordinated before recording a branch choice.'),
-	entry('SecurityPoolForkCoordinator', 'recoverUnassignedCash', 'excluded-dangerous', undefined, 'Unassigned cash recovery consumes independent share recovery rights and requires an explicit amount and source-owner intent.'),
 	entry('SecurityPoolForkCoordinator', 'startBranch', 'excluded-dangerous', undefined, 'Branch opening requires the completed owner-choice window and shared capital import; use the security pool fork workflow.'),
 	entry('SecurityPoolCollateralCustody', 'activateFees', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolCollateralCustody', 'checkpointCapitalFees', 'role-restricted', undefined, 'Only the underwriter ledger for this universe can checkpoint its holding fees.'),
@@ -237,7 +234,6 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('SecurityPoolCollateralCustody', 'initialize', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolCollateralCustody', 'registerQuestion', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolCollateralCustody', 'sealUniverse', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
-	entry('SecurityPoolCollateralCustody', 'withdrawUnassignedCash', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolReporterLedger', 'checkpoint', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolReporterLedger', 'createChild', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolReporterLedger', 'depositAndScheduleFinality', 'role-restricted', undefined, 'Only an authenticated reporter game may credit funded REP and schedule its resulting finality.'),

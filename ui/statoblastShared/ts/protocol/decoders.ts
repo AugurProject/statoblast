@@ -17,16 +17,6 @@ export function requireBigintValue(value: unknown, context: string) {
 	throw new Error(unexpectedResponse(context))
 }
 
-export function requireBigintArray(value: unknown, context: string) {
-	if (!Array.isArray(value)) throw new Error(unexpectedResponse(context))
-	const result: bigint[] = []
-	for (const item of value) {
-		if (typeof item !== 'bigint') throw new Error(unexpectedResponse(context))
-		result.push(item)
-	}
-	return result
-}
-
 export function requireIntegerLikeValue(value: unknown, context: string) {
 	if (typeof value === 'bigint') return value
 	if (typeof value === 'number' && Number.isInteger(value)) return value

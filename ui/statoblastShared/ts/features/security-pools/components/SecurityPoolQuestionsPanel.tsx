@@ -200,7 +200,7 @@ export function SecurityPoolQuestionsPanel({
 				{selected?.status === 'unprepared-question' && (
 					<p>
 						{pageCopy.unpreparedQuestionLead}
-						<a href={statoblastPageHref({ kind: 'pool', pool, tab: 'fork' }, universeId)}>{pageCopy.forkRecovery}</a>
+						<a href={statoblastPageHref({ kind: 'pool', pool, tab: 'fork' }, universeId)}>{pageCopy.forkTab}</a>
 					</p>
 				)}
 				{selected?.status === 'unregistered-question' && (

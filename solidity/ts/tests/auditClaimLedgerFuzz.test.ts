@@ -745,12 +745,10 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 				if (quotes) {
 					// Would sealing at `cutoff` copy this question to children as a live liability?
 					for (const cutoff of expected.isSealed ? [expected.ts] : [expected.ts, expected.ts + 1, expected.ts + RESPONSE + 1]) {
-						const right = await client.readContract({ ...target, functionName: 'hasLiveForkRecoveryRight', args: [BigInt(collateralStateId), BigInt(id), cutoff] })
+						const live = await client.readContract({ ...target, functionName: 'isLiveAtFork', args: [BigInt(collateralStateId), BigInt(id), cutoff] })
 						const matures = cutoff > expected.minimumFinalAfter && want.finalAfter !== 0 && want.finalAfter <= cutoff - 1
-						const wantRight = want.frozen === 0 && want.supply !== 0n && !(expected.isSealed ? false : matures)
-						if (right !== wantRight) return `${label}: hasLiveForkRecoveryRight(${cutoff}) ${right} != model ${wantRight}`
-						const [supply, units] = await client.readContract({ ...target, functionName: 'forkRecoveryTerms', args: [BigInt(collateralStateId), BigInt(id), cutoff] })
-						if (supply !== (wantRight ? want.supply : 0n) || units !== (wantRight ? want.units : 0n)) return `${label}: unexpected recovery terms at ${cutoff} (${supply}, ${units})`
+						const wantLive = want.frozen === 0 && want.supply !== 0n && !(expected.isSealed ? false : matures)
+						if (live !== wantLive) return `${label}: isLiveAtFork(${cutoff}) ${live} != model ${wantLive}`
 					}
 				}
 			}

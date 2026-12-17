@@ -253,24 +253,18 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		emit CollateralStateCreated(collateralStateId, sourceStateId, fundedCash, SettlementMath.wholeUnits(source.units));
 	}
 
-	/// @notice Full-precision claim weights for fork recovery and conservation checks.
+	/// @notice Full-precision claim weights for fork auctions and conservation checks.
 	function scaledUnits(uint64 collateralStateId) external view returns (uint256) {
 		return _collateralState(collateralStateId).units;
 	}
 
-	/// @notice Whether sealing at the fork clock preserves this question as a live source liability.
-	function hasLiveForkRecoveryRight(uint64 collateralStateId, uint256 questionId, uint48 forkTimestamp) external view returns (bool) {
-		(uint256 supply, ) = forkRecoveryTerms(collateralStateId, questionId, forkTimestamp);
-		return supply != 0;
-	}
-
-	/// @dev Only live source shares participate. Their units can be zero, so supply determines eligibility.
-	function forkRecoveryTerms(uint64 collateralStateId, uint256 questionId, uint48 forkTimestamp) public view returns (uint256 supply, uint256 units) {
+	/// @notice Whether sealing at the fork clock keeps this question a live source liability, whose shares migrate to children.
+	/// @dev Units can be zero, so supply determines whether live shares exist.
+	function isLiveAtFork(uint64 collateralStateId, uint256 questionId, uint48 forkTimestamp) external view returns (bool) {
 		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
 		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
 		ClaimSource source = _resolveClaim(collateralStateId, collateralState, frozenStateId, state.finalAfter, forkTimestamp);
-		if (state.outcomeSupplyAttoShares == 0 || (source != ClaimSource.Active && source != ClaimSource.Sealed)) return (0, 0);
-		return (state.outcomeSupplyAttoShares, state.units);
+		return state.outcomeSupplyAttoShares != 0 && (source == ClaimSource.Active || source == ClaimSource.Sealed);
 	}
 
 	function feeTimestamp(uint64 collateralStateId) external view returns (uint48) {

@@ -77,7 +77,7 @@ describe("audit: a carried game's resumed curve keeps game, claim ledger and rep
 		const [reporter, reporterFinal] = await owner.readContract({ abi: reporterArtifact.abi, address: reporterLedger, functionName: 'question', args: [universe, fixture.base.questionId] })
 		const gameEnd = await readGame(game, 'getEscalationGameEndDate')
 		const native = async (value: bigint | number) => (BigInt(value) === 0n ? 0n : owner.readContract({ ...(await forkCoordinatorOf(owner, securityPool().address)), functionName: 'nativeTimeForSecurityPoolTime', args: [universe, Number(value)] }))
-		const liveAt = (timestamp: number) => owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'hasLiveForkRecoveryRight', args: [collateralStateId, fixture.base.questionId, timestamp] })
+		const liveAt = (timestamp: number) => owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'isLiveAtFork', args: [collateralStateId, fixture.base.questionId, timestamp] })
 		const [, activeUnits, , clock] = await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [collateralStateId] })
 		const [reserveCash, reserveUnits] = await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'frozenStates', args: [frozen] })
 		return {
