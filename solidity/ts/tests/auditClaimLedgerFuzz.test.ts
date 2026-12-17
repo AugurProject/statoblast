@@ -138,7 +138,8 @@ const repairDeficit = (model: Model, collateralState: ModelCollateralState) => {
 }
 const isFunded = (collateralState: ModelCollateralState) => isCashFunded(collateralState) && collateralState.enabled
 const feeBudget = (model: Model, collateralState: ModelCollateralState, state: ModelQuestion) => {
-	const net = netCash(collateralState)
+	// A paused stream starts earning only after the active shortfall has been filled.
+	const net = netCash(collateralState) + repairDeficit(model, collateralState).active * UNIT_SCALE
 	if (net === 0n || collateralState.units === 0n) return 0n
 	const floor = reserved(model, state.supply)
 	if (floor > (state.units * net) / (collateralState.units * UNIT_SCALE)) return 0n

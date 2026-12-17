@@ -1,4 +1,5 @@
 import { estimatePurchaseCharges } from '../protocol/minting.js'
+import { formatResolutionFee } from './live/resolutionFee.js'
 import { ETH_GAS_RESERVE_ATTO_ETH } from '@zoltar/ui-core-shared/lib/ethGasReserve.js'
 import * as collateralCopy from '../copy/collateral.js'
 import { walletConnectionRequired } from '@zoltar/ui-core-shared/copy/common.js'
@@ -265,6 +266,7 @@ function LiquidityPreviewSection({ preview, bounds, market, connected, protectio
 							{formatCollateralAmount(charges.fee, market, collateralAsset(market).decimals, 'down')} ({liquidityCopy.purchaseFeeRateBasis(`${charges.cash === 0n ? '0' : formatSlippagePercent((charges.fee * 10_000n) / charges.cash)}%`, charges.fee > 0n)})
 						</MetricField>
 						<MetricField label={liquidityCopy.totalSpend}>{formatCollateralAmount(charges.spent, market, collateralAsset(market).decimals, 'down')}</MetricField>
+						{charges.estimatedResolutionFee === 0n ? undefined : <MetricField label={liquidityCopy.estimatedResolutionFee}>{formatResolutionFee(charges, market)}</MetricField>}
 					</>
 				)}
 				{preview.operation !== 'initialize' ? undefined : (

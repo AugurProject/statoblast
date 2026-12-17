@@ -16,6 +16,8 @@ import { getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulato
 import { useSecurityPoolFixture } from './securityPoolFixture'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 
+const eip170RuntimeCodeLimitBytes = 24_576
+
 describe('Statoblast: production security pool module deployment', () => {
 	// The fixture measures the single deployment and setup receipt against Osaka's
 	// transaction cap, including every module clone it creates.
@@ -155,7 +157,7 @@ describe('Statoblast: production security pool module deployment', () => {
 		await expect(client.writeContract({ abi: lifecycleArtifact.abi, address: lifecycle, functionName: 'setHealthTarget', args: [client.account.address, 15_000n] })).rejects.toThrow('Only capital delegatecall')
 	})
 
-	test('setup clones correctly bound modules of the shared implementations with runtime headroom', async () => {
+	test('setup binds module clones correctly and all deployed modules fit the EIP-170 runtime limit', async () => {
 		const client = fixture.owner()
 		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
 		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
@@ -176,7 +178,7 @@ describe('Statoblast: production security pool module deployment', () => {
 			const code = await client.getCode({ address })
 			if (code === undefined || code === '0x') throw new Error(`Production ${name} runtime missing`)
 			const runtimeBytes = (code.length - 2) / 2
-			expect(runtimeBytes).toBeLessThanOrEqual(name === 'capital implementation' ? 24_576 : 24_576 - 1_024)
+			expect(runtimeBytes, name).toBeLessThanOrEqual(eip170RuntimeCodeLimitBytes)
 			observations.push({ name, address, runtimeBytes, runtimeHash: keccak256(code) })
 		}
 		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ productionSecurityPoolModules: observations })

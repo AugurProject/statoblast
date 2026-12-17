@@ -241,6 +241,7 @@ export function useSecurityPoolAggregate(
 							if (reason !== undefined) throw new Error(reason)
 						}
 						await validate?.(latest)
+						if ((action === 'authorizeSecurityPoolCommitment' || action.startsWith('reduceSecurityPool-')) && latest.ownerCommitmentRawCollateral !== selected.ownerCommitmentRawCollateral) throw new Error(capitalCopy.commitmentChanged)
 						await request.validateBeforeSubmit?.()
 						freshReviewSnapshot = latest
 					},

@@ -67,7 +67,7 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 		for (const questionId of [previous, 999n]) {
 			for (const amount of [3n, 999n, 10n ** 9n, 10n ** 18n]) {
 				expect(await client.readContract({ ...target(), functionName: 'quoteMint', args: [collateralStateId, questionId, amount] })).toBeGreaterThan(0n)
-				expect(await client.readContract({ ...target(), functionName: 'quoteMintPrincipal', args: [collateralStateId, questionId, amount] })).toBeGreaterThan(0n)
+				expect((await client.readContract({ ...target(), functionName: 'quoteMintPrincipal', args: [collateralStateId, questionId, amount] }))[0]).toBeGreaterThan(0n)
 			}
 		}
 	})

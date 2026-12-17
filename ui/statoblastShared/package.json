@@ -129,6 +129,10 @@
 			"bun": "./ts/types/contracts.ts",
 			"default": "./js/types/contracts.js"
 		},
+		"./copy/protocolErrors.js": {
+			"bun": "./ts/copy/protocolErrors.ts",
+			"default": "./js/copy/protocolErrors.js"
+		},
 		"./copy/openOracle.js": {
 			"bun": "./ts/copy/openOracle.ts",
 			"default": "./js/copy/openOracle.js"

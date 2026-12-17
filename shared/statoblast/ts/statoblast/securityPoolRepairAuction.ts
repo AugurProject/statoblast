@@ -26,6 +26,18 @@ function requireAuction(snapshot: SecurityPoolAuctionSnapshot) {
 	return snapshot.auction
 }
 
+type AuctionBackingTerms = Pick<NonNullable<SecurityPoolAuctionSnapshot['auction']>, 'lotRawCollateral' | 'securityMultiplierBps' | 'repGrid'>
+/** REP that backs one lot at `conservativePrice`, rounded up to the REP grid as the contract does. */
+function backingAttoRepPerLot({ lotRawCollateral, securityMultiplierBps, repGrid }: AuctionBackingTerms, conservativePrice: bigint) {
+	return ceilDiv(ceilDiv(ceilDiv(lotRawCollateral * conservativePrice, ATTO_UNITS) * securityMultiplierBps, BPS), repGrid) * repGrid
+}
+/** The least REP a winning lot would receive if the auction closed at the latest accepted price. A later report can change it. */
+export function securityPoolAuctionCurrentBackingPerLot(snapshot: SecurityPoolAuctionSnapshot) {
+	const auction = requireAuction(snapshot)
+	const price = auction.price?.conservativePrice
+	return price === undefined || price === 0n ? undefined : backingAttoRepPerLot(auction, price)
+}
+
 /** Opening requires a funded observation; it cannot guarantee later profitability. */
 export function securityPoolAuctionOpeningReason(snapshot: SecurityPoolAuctionSnapshot): string | undefined {
 	const auction = snapshot.auction
@@ -40,7 +52,7 @@ export function securityPoolAuctionOpeningReason(snapshot: SecurityPoolAuctionSn
 	if (price.exposureLimitRawCollateral < price.requiredExposureRawCollateral || price.exposureLimitAttoRep < auction.inventoryAttoRep) return 'The price report must cover the branch collateral exposure and auction REP inventory.'
 	let targetLots = auction.targetLots
 	let lot = auction.lotRawCollateral
-	const floorForLot = () => ceilDiv(ceilDiv(ceilDiv(lot * price.conservativePrice, ATTO_UNITS) * auction.securityMultiplierBps, BPS), auction.repGrid) * auction.repGrid
+	const floorForLot = () => backingAttoRepPerLot({ ...auction, lotRawCollateral: lot }, price.conservativePrice)
 	// Measure all rounding against the lot's exact backing, as the contract does.
 	const roundingIsExcessive = (floor: bigint) => floor * ATTO_UNITS * BPS * 100n >= lot * price.conservativePrice * auction.securityMultiplierBps * 101n
 	let requiredCollateral = floorForLot()
@@ -74,11 +86,10 @@ export function quoteSecurityPoolAuctionBid(snapshot: SecurityPoolAuctionSnapsho
 	const minimumAttoRepPerLot = uint(terms.minimumAttoRepPerLot, 'Minimum REP per lot')
 	if (lots === 0n || minimumAttoRepPerLot === 0n || minimumAttoRepPerLot % auction.repGrid !== 0n) throw new Error('Use positive whole lots and an exact REP price-grid multiple.')
 	if (minimumAttoRepPerLot > auction.maximumBidAttoRepPerLot) throw new Error('The minimum REP per lot exceeds the auction inventory.')
-	const requiredPrincipalPerLotAttoRep = auction.minimumCollateralAttoRepPerLot
+	const requiredPrincipalPerLotAttoRep = auction.repGrid
 	const bidRawCollateral = uint(lots * auction.lotRawCollateral, 'Bid collateral', 128)
 	uint(auction.depositedRawCollateral + bidRawCollateral, 'Total bid collateral', 128)
 	if (auction.maximumAdmissibleBidAttoRepPerLot < requiredPrincipalPerLotAttoRep) throw new Error('Better funded bids leave no admissible new limit.')
-	if (minimumAttoRepPerLot < requiredPrincipalPerLotAttoRep) throw new Error(`Increase the minimum REP per lot to at least ${formatEther(requiredPrincipalPerLotAttoRep)} REP to back each lot.`)
 	if (minimumAttoRepPerLot > auction.maximumAdmissibleBidAttoRepPerLot) throw new Error(auction.maximumAdmissibleBidAttoRepPerLot === 0n ? 'Better funded bids leave no admissible new limit.' : `Better funded bids exclude this limit. Use at most ${formatEther(auction.maximumAdmissibleBidAttoRepPerLot)} REP per lot.`)
 	return {
 		...terms,
