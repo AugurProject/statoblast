@@ -18,7 +18,7 @@ export const questionLedgerContractReference: ContractReference = {
 			title: 'Mature claims',
 			paragraphs: [
 				'Redemption and `SecurityPoolCollateralCustody.finalizeQuestion(universeId, questionId)` first reserve a mature question’s payout, which removes it from underwriting demand. Anyone may finalize. Every [takeover](./contracts/securitypoolfactory.html#liquidation-bounds) reserves all mature questions in its universe together before it measures spare commitment. A fully funded universe reserves mature questions at par. Below the inherited funding target, purchases and ordinary holding fees stop, and each reserve takes the current rate. A fork seals mature claims at the source’s current rate.',
-				'A reserve keeps the rate it was made at. Within a universe, no call adds collateral for existing claims; a later fork’s child can still be funded up to the inherited target. Tokens sent directly to the contracts change neither payouts nor demand. Purchases reopen in an underfunded universe once no live claims remain.',
+				'A reserve keeps the rate it was made at. Within a universe, no call adds collateral for existing claims; a later fork’s child can still be funded up to the inherited target. Tokens sent directly to the contracts change neither payouts nor demand. Purchases reopen in an underfunded universe once every remaining claim has been redeemed or reserved.',
 			],
 		},
 		{
