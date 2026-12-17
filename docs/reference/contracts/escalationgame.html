@@ -85,9 +85,9 @@
 						<tr>
 							<td><code>sweepResidualRepToQuestionLedger()</code></td>
 							<td>Anyone</td>
-							<td>Final outcome and positive releasable surplus (<code>No sweepable REP</code> for an ordinary no-op), or terminal continuation escrow needing reconciliation even when custody is exactly exhausted. Ordinary settlement preserves all unclaimed winning liabilities. Continuations require no effective unresolved principal and, after retiring inherited aggregate escrow, no remaining local stake or vault escrow.</td>
+							<td>A final outcome is required. Ordinary games need surplus above the winning reserve. Continuations require zero unresolved local principal across all outcomes and zero unresolved inherited principal on the winning outcome (<code>Principal remains</code> otherwise). With no surplus or no residual continuation REP, the sweep reverts with <code>No sweepable REP</code>.</td>
 							<td>Applies ordinary winner-reserve settlement when applicable. Sends terminal surplus through the question ledger to burn it, with no credit to capital owners.</td>
-							<td><code>OrdinarySettlementInitialized</code> if first ordinary settlement, then <code>OrdinaryResidualRepBurned</code>; <code>ForkContinuationResidualRepBurned</code> only for positive continuation residual REP. Zero-token continuation reconciliation emits no burn event.</td>
+							<td>An ordinary sweep emits <code>OrdinarySettlementInitialized</code> if it initializes settlement, then <code>OrdinaryResidualRepBurned</code>. A successful continuation sweep emits <code>ForkContinuationResidualRepBurned</code>.</td>
 						</tr>
 					</tbody>
 				</table>
