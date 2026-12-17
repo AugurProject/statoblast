@@ -1,7 +1,7 @@
 import type { OperatorSettings } from '#config/settings'
 import type { CapitalInstruction, SecurityPoolInstruction } from '#config/security-pool-instructions'
 import type { SecurityPoolExecutionContext } from './security-pool-execution-snapshot.ts'
-import { erc20Abi, zoltarAbi, securityPoolCapitalLedgerAbi as capitalAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, zoltarAbi, securityPoolUnderwriterLedgerAbi as capitalAbi } from '@zoltar/bot-shared/contracts/abi'
 import { encodeFunctionData, type Address, type Hex } from '@zoltar/bot-shared/ethereum'
 import {
 	buildSecurityPoolAuctionBidRequest,
@@ -44,7 +44,7 @@ async function unclaimedOperatorBids(client: PinnedClient, securityPool: Address
 	return { claimable, waiting }
 }
 
-const claimRequest = (owner: Address, capitalLedger: Address, bidIds: readonly bigint[]): Request => ({ account: owner, to: capitalLedger, value: 0n, data: encodeFunctionData({ abi: capitalAbi, functionName: 'claimRepairAuctionBids', args: [bidIds] }) })
+const claimRequest = (owner: Address, underwriterLedger: Address, bidIds: readonly bigint[]): Request => ({ account: owner, to: underwriterLedger, value: 0n, data: encodeFunctionData({ abi: capitalAbi, functionName: 'claimRepairAuctionBids', args: [bidIds] }) })
 
 /**
  * A bidder cannot export a fork choice while any of its repair auction bids in this universe is unclaimed, winning or
@@ -56,13 +56,13 @@ async function forkChoiceRequest(context: Context, owner: Address, outcome: bigi
 	const { snapshot, selection } = observation
 	const child = await client.readContract({ address: settings.deployment.zoltar, abi: zoltarAbi, functionName: 'getChildUniverseId', args: [selection.universeId, outcome], blockNumber })
 	if (!settings.approvedUniverses.includes(child) || !settings.selectedSecurityPools.some(scope => scope.address === selection.address && scope.universeId === child)) throw new Error('Select and approve the chosen child universe before recording an irreversible fork choice')
-	const unclaimed = await client.readContract({ address: snapshot.capitalLedger, abi: capitalAbi, functionName: 'unclaimedRepairAuctionBids', args: [owner], blockNumber })
+	const unclaimed = await client.readContract({ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'unclaimedRepairAuctionBids', args: [owner], blockNumber })
 	if (unclaimed > 0n) {
 		const bids = await unclaimedOperatorBids(pinned(context), selection.address, selection.universeId, owner)
-		if (bids.claimable.length > 0) return { completes: false, request: claimRequest(owner, snapshot.capitalLedger, securityPoolAuctionClaimBatch(bids.claimable).bidIds) }
+		if (bids.claimable.length > 0) return { completes: false, request: claimRequest(owner, snapshot.underwriterLedger, securityPoolAuctionClaimBatch(bids.claimable).bidIds) }
 		return { disposition: 'retry', reason: 'Claim repair auction bids before choosing; the auction has not settled every unclaimed bid yet' }
 	}
-	const controller = await client.readContract({ address: snapshot.capitalLedger, abi: capitalAbi, functionName: 'forkAuthority', blockNumber })
+	const controller = await client.readContract({ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'forkAuthority', blockNumber })
 	const position = snapshot.positions.find(item => item.owner === owner && item.commitment > 0n)
 	if (position === undefined) throw new SecurityPoolOpportunityExpired('No pledged fork position')
 	return { completes: true, request: buildSecurityPoolForkChoiceRequest({ owner, controller, universeId: selection.universeId, outcomeIndex: outcome, position, deadline: snapshot.timestamp + 1200n }) }
@@ -77,7 +77,7 @@ async function auctionClaimRequest(context: Context, instruction: Extract<Securi
 	if (pending.some(bidId => bids.waiting.includes(bidId))) return { disposition: 'retry', reason: 'Auction is still open for a listed bid' }
 	// Each transaction claims at most one batch; the instruction stays open until every listed bid is claimed.
 	const batch = securityPoolAuctionClaimBatch(pending)
-	return { completes: batch.completes, request: claimRequest(snapshot.owner, snapshot.capitalLedger, batch.bidIds) }
+	return { completes: batch.completes, request: claimRequest(snapshot.owner, snapshot.underwriterLedger, batch.bidIds) }
 }
 
 const isCapitalInstruction = (instruction: SecurityPoolInstruction): instruction is CapitalInstruction => instruction.action.startsWith('capital-')
@@ -87,7 +87,7 @@ async function capitalInstructionRequest(context: Context, instruction: CapitalI
 	const { client, settings, observation, totalPrincipal, blockNumber } = context
 	const snapshot = observation.snapshot
 	const owner = snapshot.owner
-	const base = { owner, capitalLedger: snapshot.capitalLedger }
+	const base = { owner, underwriterLedger: snapshot.underwriterLedger }
 	switch (instruction.action) {
 		case 'capital-deposit': {
 			if (
@@ -97,17 +97,17 @@ async function capitalInstructionRequest(context: Context, instruction: CapitalI
 				observation.walletRep < instruction.amountAttoRep + settings.strategy.walletAttoRepReserve
 			)
 				throw new SecurityPoolOpportunityExpired('Capital funding exceeds exposure or wallet reserve limits')
-			const allowance = await client.readContract({ address: snapshot.repToken, abi: erc20Abi, functionName: 'allowance', args: [owner, snapshot.capitalLedger], blockNumber })
-			if (allowance < instruction.amountAttoRep) return { completes: false, request: { account: owner, to: snapshot.repToken, value: 0n, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [snapshot.capitalLedger, instruction.amountAttoRep] }) } }
+			const allowance = await client.readContract({ address: snapshot.repToken, abi: erc20Abi, functionName: 'allowance', args: [owner, snapshot.underwriterLedger], blockNumber })
+			if (allowance < instruction.amountAttoRep) return { completes: false, request: { account: owner, to: snapshot.repToken, value: 0n, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [snapshot.underwriterLedger, instruction.amountAttoRep] }) } }
 			return { completes: true, request: buildSecurityPoolCapitalDepositAndSetHealthRequest({ ...base, amountAttoRep: instruction.amountAttoRep, targetHealthFactorBps: instruction.targetHealthFactorBps }) }
 		}
 		case 'capital-earnings':
 			return { completes: true, request: buildSecurityPoolCapitalClaimEarningsRequest(base) }
 		case 'capital-health':
 			return { completes: true, request: buildSecurityPoolCapitalSetHealthRequest({ ...base, targetHealthFactorBps: instruction.targetHealthFactorBps }) }
-		case 'capital-retire':
-			if (instruction.commitmentAttoEth > snapshot.ownerCommitmentAttoEth) throw new Error('Capital retirement cannot increase commitment')
-			return { completes: true, request: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: instruction.commitmentAttoEth }) }
+		case 'capital-reduce':
+			if (instruction.commitmentRawCollateral > snapshot.ownerCommitmentRawCollateral) throw new Error('Capital reduction cannot increase commitment')
+			return { completes: true, request: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: instruction.commitmentRawCollateral }) }
 		case 'capital-withdraw':
 			if (instruction.amountAttoRep > snapshot.withdrawableAttoRep) throw new SecurityPoolOpportunityExpired('Capital principal is not yet withdrawable')
 			return { completes: true, request: buildSecurityPoolCapitalWithdrawPrincipalRequest({ ...base, amountAttoRep: instruction.amountAttoRep }) }
@@ -132,10 +132,11 @@ async function auctionInstructionRequest(context: Context, instruction: AuctionI
 		const incrementalPrincipal = auction.inventoryAttoRep > reserved ? auction.inventoryAttoRep - reserved : 0n
 		if (totalPrincipal === undefined || totalPrincipal + incrementalPrincipal > settings.securityPoolPolicy.maximumTotalPrincipalAttoRep || (observation.managedPrincipalAttoRep ?? snapshot.ownerPrincipalAttoRep) + incrementalPrincipal > settings.securityPoolPolicy.maximumPrincipalAttoRep)
 			return { disposition: 'retry', reason: 'Auction award could exceed managed REP exposure limits' }
-		if (quote.bidAttoEth > instruction.maximumValueAttoEth || (observation.managedCommitmentAttoEth ?? snapshot.ownerCommitmentAttoEth) + quote.bidAttoEth > settings.securityPoolPolicy.maximumCommitmentAttoEth) return { disposition: 'retry', reason: 'Auction bid exceeds collateral or commitment limits' }
-		if (auctionSnapshot.walletCollateral < quote.bidAttoEth) return { disposition: 'retry', reason: 'Insufficient wallet collateral for the bid' }
-		if (auctionSnapshot.collateralAllowance < quote.bidAttoEth)
-			return { completes: false, request: { account: snapshot.owner, to: auctionSnapshot.collateralToken, value: 0n, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [auction.address, auctionSnapshot.collateralAllowance === 0n ? quote.bidAttoEth : 0n] }) } }
+		if (quote.bidRawCollateral > instruction.maximumRawCollateral || (observation.managedCommitmentRawCollateral ?? snapshot.ownerCommitmentRawCollateral) + quote.bidRawCollateral > settings.securityPoolPolicy.maximumCommitmentRawCollateral)
+			return { disposition: 'retry', reason: 'Auction bid exceeds collateral or commitment limits' }
+		if (auctionSnapshot.walletCollateral < quote.bidRawCollateral) return { disposition: 'retry', reason: 'Insufficient wallet collateral for the bid' }
+		if (auctionSnapshot.collateralAllowance < quote.bidRawCollateral)
+			return { completes: false, request: { account: snapshot.owner, to: auctionSnapshot.collateralToken, value: 0n, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [auction.address, auctionSnapshot.collateralAllowance === 0n ? quote.bidRawCollateral : 0n] }) } }
 		return { request: buildSecurityPoolAuctionBidRequest(auctionSnapshot, instruction), completes: true }
 	}
 	while (!auctionSnapshot.auction?.bids.some(bid => bid.id === instruction.bidId)) {

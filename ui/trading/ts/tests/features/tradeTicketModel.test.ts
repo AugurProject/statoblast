@@ -33,27 +33,27 @@ const ready: TradeTicketInputs = {
 	balanceState: 'ready',
 	walletConnected: true,
 	networkMismatchReason: undefined,
-	walletEthAttoEth: 5n * eth,
-	walletEthState: 'ready',
+	fundingBalanceRawCollateral: 5n * eth,
+	fundingBalanceState: 'ready',
 	marketClosed: false,
 	nowSeconds: 1n,
 	acknowledgedImpactBps: undefined,
 	workflowLocked: false,
 }
 
-function feeTicketMarket(timestamp: bigint, feeRateAttoEthPerSecond: bigint, feeEndTime: bigint) {
+function feeTicketMarket(timestamp: bigint, feeRateRawCollateralPerSecond: bigint, feeEndTime: bigint) {
 	return {
 		...market,
 		valuation: {
 			timestamp,
 			feeEndTime,
-			projectedCollateralAttoEth: eth,
+			projectedRawCollateral: eth,
 			feeAccounting: {
-				settlementCollateralAttoEth: eth,
-				totalUnderwritingLimitAttoEth: eth,
-				healthyUnderwritingLimitAttoEth: eth,
+				settlementRawCollateral: eth,
+				totalUnderwritingLimitRawCollateral: eth,
+				healthyUnderwritingLimitRawCollateral: eth,
 				lastFeeCheckpointNativeTime: timestamp,
-				linearFee: { rateAttoEthPerSecond: feeRateAttoEthPerSecond, endTime: feeEndTime },
+				linearFee: { rateRawCollateralPerSecond: feeRateRawCollateralPerSecond, endTime: feeEndTime },
 			},
 		},
 	}
@@ -105,8 +105,8 @@ describe('trade ticket estimate', () => {
 		const estimate = ticketEstimateFor(market, 'exit', '2', { ...balances, invalid: 10n * shares })
 		if (estimate.kind !== 'exit') throw new Error('Expected a sell estimate')
 		expect(estimate.quote.totalLongShares).toBeLessThanOrEqual(2n * shares)
-		expect(estimate.receiveAttoEth).toBe(estimate.quote.completeSetShares)
-		expect(estimate.minimumAttoEth).toBe((estimate.receiveAttoEth * 9_950n) / 10_000n)
+		expect(estimate.receiveRawCollateral).toBe(estimate.quote.completeSetShares)
+		expect(estimate.minimumRawCollateral).toBe((estimate.receiveRawCollateral * 9_950n) / 10_000n)
 		expect(estimate.maximumLongShares).toBeLessThanOrEqual(balances.yes)
 		// The router takes up to the signed maximum from the wallet, so the slippage allowance comes out of the typed amount, never on top of it.
 		expect(estimate.maximumLongShares).toBeLessThanOrEqual(2n * shares)
@@ -128,11 +128,11 @@ describe('trade ticket estimate', () => {
 	test('reports the profit a buy makes if its outcome wins, the nominal input-share fee, and the holding after the trade', () => {
 		const buy = ticketEstimateFor(market, 'entry', '1')
 		if (buy.kind !== 'entry') throw new Error('Expected a buy estimate')
-		const { payoutAttoEth, profitAttoEth, returnBps } = buyReturn(buy, market)
-		// One ETH backs one share here, so the payout is the Yes received and the profit is what it exceeds the ETH paid by.
-		expect(payoutAttoEth).toBe(buy.quote.totalLongShares)
-		expect(profitAttoEth).toBe(buy.quote.totalLongShares - eth)
-		expect(returnBps).toBe((profitAttoEth * 10_000n) / eth)
+		const { payoutRawCollateral, profitRawCollateral, returnBps } = buyReturn(buy, market)
+		// One ETH backs one share here, so the payout is the Yes received and the profit is what it exceeds the collateral paid by.
+		expect(payoutRawCollateral).toBe(buy.quote.totalLongShares)
+		expect(profitRawCollateral).toBe(buy.quote.totalLongShares - eth)
+		expect(returnBps).toBe((profitRawCollateral * 10_000n) / eth)
 		// A buy pays the nominal fee in the opposite outcome, retaining fractional precision.
 		expect(buy.quote.feeNumerator).toBe(buy.quote.completeSetShares * market.feeBps)
 		expect(buy.quote.feeDenominator).toBe(10_000n)
@@ -147,7 +147,7 @@ describe('trade ticket estimate', () => {
 	})
 
 	test('reports amounts too small to trade instead of an estimate', () => {
-		const expensive = liveMarketFixture({ shareTokenSupplyAttoShares: 1n, settlementCollateralAttoEth: eth })
+		const expensive = liveMarketFixture({ shareTokenSupplyAttoShares: 1n, settlementRawCollateral: eth })
 		expect(ticketModelFor(expensive, 'entry', '0.000000000000000001')).toMatchObject({ estimate: undefined, estimateProblem: ticketCopy.amountTooSmall })
 		expect(ticketModelFor(market, 'exit', '0.000000000000000001', balances)).toMatchObject({ estimate: undefined, estimateProblem: ticketCopy.amountTooSmall })
 		expect(ticketModelFor(market, 'entry', '0')).toMatchObject({ estimate: undefined, estimateProblem: undefined })
@@ -219,7 +219,7 @@ describe('trade ticket inputs', () => {
 	})
 
 	test('offers buy shortcuts for 25%, 50%, and all of the wallet ETH less the gas reserve', () => {
-		const buyShortcuts = (walletEthAttoEth: bigint | undefined) => tradeTicketModel({ ...ready, amount: '', walletEthAttoEth }).shortcuts
+		const buyShortcuts = (fundingBalanceRawCollateral: bigint | undefined) => tradeTicketModel({ ...ready, amount: '', fundingBalanceRawCollateral }).shortcuts
 		const spendable = 5n * eth - ETH_GAS_RESERVE_ATTO_ETH
 		const expected = [
 			{ label: ticketCopy.quarter, value: spendable / 4n },
@@ -234,7 +234,7 @@ describe('trade ticket inputs', () => {
 	})
 
 	test('caps the buy shortcuts where the price impact would be refused, so none fills a blocked trade', () => {
-		const shortcuts = tradeTicketModel({ ...ready, amount: '', walletEthAttoEth: 10_000n * eth }).shortcuts
+		const shortcuts = tradeTicketModel({ ...ready, amount: '', fundingBalanceRawCollateral: 10_000n * eth }).shortcuts
 		expect(shortcuts.map(shortcut => shortcut.label)).toEqual([ticketCopy.quarter, ticketCopy.half, ticketCopy.max])
 		const maximum = shortcuts[2]?.value
 		if (maximum === undefined) throw new Error('Missing Max shortcut')
@@ -245,7 +245,7 @@ describe('trade ticket inputs', () => {
 	})
 
 	test('caps the buy shortcuts at what the question ledger can still mint and states that limit above it', () => {
-		const limited = { ...market, availableMintingCapacityAttoEth: 2n * eth }
+		const limited = { ...market, availableMintingCapacityRawCollateral: 2n * eth }
 		const shortcuts = tradeTicketModel({ ...ready, market: limited, amount: '' }).shortcuts
 		expect(shortcuts).toEqual([
 			{ label: ticketCopy.quarter, value: eth / 2n },
@@ -254,7 +254,7 @@ describe('trade ticket inputs', () => {
 		])
 		expect(tradeTicketModel({ ...ready, market: limited, amount: '2' }).availability).toEqual({ disabled: false, reason: undefined })
 		expect(tradeTicketModel({ ...ready, market: limited, amount: '2.5' }).availability).toEqual({ disabled: true, reason: ticketCopy.formatMintingCapacityReason('2') })
-		const exhausted = { ...market, availableMintingCapacityAttoEth: 0n }
+		const exhausted = { ...market, availableMintingCapacityRawCollateral: 0n }
 		expect(tradeTicketModel({ ...ready, market: exhausted, amount: '' }).shortcuts).toEqual([])
 		expect(tradeTicketModel({ ...ready, market: exhausted, amount: '1' }).availability.reason).toBe(ticketCopy.mintingCapacityExhaustedReason)
 		// Selling burns complete sets instead of minting them, so the capacity never limits a sale.
@@ -263,22 +263,22 @@ describe('trade ticket inputs', () => {
 
 	test('allows a fee-inclusive buy above the limit when the mint cash fits', () => {
 		if (market.mintFees === undefined) throw new Error('Missing mint fee fixture')
-		const limited = { ...market, availableMintingCapacityAttoEth: 2n * eth, mintFees: { ...market.mintFees, minimumPurchaseFeeAttoEth: eth / 10n } }
+		const limited = { ...market, availableMintingCapacityRawCollateral: 2n * eth, mintFees: { ...market.mintFees, minimumPurchaseFeeRawCollateral: eth / 10n } }
 		expect(tradeTicketModel({ ...ready, market: limited, amount: '2.1' }).availability.disabled).toBe(false)
 		expect(tradeTicketModel({ ...ready, market: limited, amount: '2.2' }).availability.reason).toContain('cannot mint more')
 	})
 
 	test('states the price-impact limit instead of the minting capacity when the capacity itself would be refused for impact', () => {
 		// The pool could mint far more than this market absorbs within the 15% impact limit.
-		const deepCapacity = { ...market, availableMintingCapacityAttoEth: 500n * eth }
-		const overCapacity = tradeTicketModel({ ...ready, market: deepCapacity, amount: '600', walletEthAttoEth: 1_000n * eth, acknowledgedImpactBps: 10_000n })
-		const largest = tradeTicketModel({ ...ready, market: deepCapacity, amount: '', walletEthAttoEth: 1_000n * eth }).shortcuts[2]?.value
+		const deepCapacity = { ...market, availableMintingCapacityRawCollateral: 500n * eth }
+		const overCapacity = tradeTicketModel({ ...ready, market: deepCapacity, amount: '600', fundingBalanceRawCollateral: 1_000n * eth, acknowledgedImpactBps: 10_000n })
+		const largest = tradeTicketModel({ ...ready, market: deepCapacity, amount: '', fundingBalanceRawCollateral: 1_000n * eth }).shortcuts[2]?.value
 		if (largest === undefined) throw new Error('Missing Max shortcut')
 		expect(largest).toBeLessThan(500n * eth)
 		const largestText = formatTrimmedUnits(largest, 18, 6)
 		expect(overCapacity.availability.reason).toBe(ticketCopy.formatPriceImpactBlockedReason(`${largestText} ETH`))
 		// Following the stated amount is accepted.
-		expect(tradeTicketModel({ ...ready, market: deepCapacity, amount: largestText, walletEthAttoEth: 1_000n * eth, acknowledgedImpactBps: 10_000n }).availability.disabled).toBeFalse()
+		expect(tradeTicketModel({ ...ready, market: deepCapacity, amount: largestText, fundingBalanceRawCollateral: 1_000n * eth, acknowledgedImpactBps: 10_000n }).availability.disabled).toBeFalse()
 	})
 
 	test('names an empty or zero amount as the reason the action is disabled', () => {
@@ -303,7 +303,7 @@ describe('trade ticket inputs', () => {
 
 describe('trade ticket model', () => {
 	test('prices without a wallet and steps the button through connect, network, and the action', () => {
-		const disconnected = tradeTicketModel({ ...ready, walletConnected: false, balances: undefined, balanceState: 'disconnected', walletEthAttoEth: undefined })
+		const disconnected = tradeTicketModel({ ...ready, walletConnected: false, balances: undefined, balanceState: 'disconnected', fundingBalanceRawCollateral: undefined })
 		expect(disconnected.estimate).toBeDefined()
 		expect(disconnected.primaryStep).toBe('connect')
 		expect(tradeTicketModel({ ...ready, networkMismatchReason: 'Switch to Local.' }).primaryStep).toBe('switch-network')
@@ -326,10 +326,10 @@ describe('trade ticket model', () => {
 	})
 
 	test('waits for an unknown wallet ETH balance instead of skipping the funds check', () => {
-		expect(tradeTicketModel({ ...ready, walletEthAttoEth: undefined, walletEthState: 'loading' }).availability).toEqual({ disabled: true, loading: true, reason: availabilityCopy.balancesLoadingReason })
-		expect(tradeTicketModel({ ...ready, walletEthAttoEth: undefined, walletEthState: 'error' }).availability).toEqual({ disabled: true, reason: availabilityCopy.balancesUnavailableReason })
+		expect(tradeTicketModel({ ...ready, fundingBalanceRawCollateral: undefined, fundingBalanceState: 'loading' }).availability).toEqual({ disabled: true, loading: true, reason: availabilityCopy.balancesLoadingReason })
+		expect(tradeTicketModel({ ...ready, fundingBalanceRawCollateral: undefined, fundingBalanceState: 'error' }).availability).toEqual({ disabled: true, reason: availabilityCopy.balancesUnavailableReason })
 		// A sale pays ETH out, so it does not wait for the ETH balance.
-		expect(tradeTicketModel({ ...ready, mode: 'exit', walletEthAttoEth: undefined, walletEthState: 'loading' }).availability).toEqual({ disabled: false, reason: undefined })
+		expect(tradeTicketModel({ ...ready, mode: 'exit', fundingBalanceRawCollateral: undefined, fundingBalanceState: 'loading' }).availability).toEqual({ disabled: false, reason: undefined })
 	})
 
 	test('keeps the gas reserve in the wallet when a buy would spend the whole ETH balance', () => {
@@ -349,25 +349,25 @@ describe('trade ticket model', () => {
 
 	test('cautions above 2% impact, asks for acknowledgment above 5%, and refuses above 15%', () => {
 		expect(tradeTicketModel({ ...ready, amount: '1' }).impactTier).toBe('low')
-		expect(tradeTicketModel({ ...ready, amount: '8', walletEthAttoEth: 1_000n * eth }).impactTier).toBe('caution')
-		const warning = tradeTicketModel({ ...ready, amount: '20', walletEthAttoEth: 1_000n * eth })
+		expect(tradeTicketModel({ ...ready, amount: '8', fundingBalanceRawCollateral: 1_000n * eth }).impactTier).toBe('caution')
+		const warning = tradeTicketModel({ ...ready, amount: '20', fundingBalanceRawCollateral: 1_000n * eth })
 		expect(warning.impactTier).toBe('warning')
 		expect(warning.availability.reason).toBe(ticketCopy.acknowledgeImpactReason)
 		const accepted = warning.estimate?.impactBps
-		expect(tradeTicketModel({ ...ready, amount: '20', walletEthAttoEth: 1_000n * eth, acknowledgedImpactBps: accepted }).availability.disabled).toBeFalse()
+		expect(tradeTicketModel({ ...ready, amount: '20', fundingBalanceRawCollateral: 1_000n * eth, acknowledgedImpactBps: accepted }).availability.disabled).toBeFalse()
 		// An acknowledgment covers only the impact it named: a larger trade or a moved pool asks again.
-		const larger = tradeTicketModel({ ...ready, amount: '25', walletEthAttoEth: 1_000n * eth, acknowledgedImpactBps: accepted })
+		const larger = tradeTicketModel({ ...ready, amount: '25', fundingBalanceRawCollateral: 1_000n * eth, acknowledgedImpactBps: accepted })
 		expect(larger.impactTier).toBe('warning')
 		expect(larger.impactAcknowledged).toBeFalse()
 		expect(larger.availability.reason).toBe(ticketCopy.acknowledgeImpactReason)
-		const blocked = tradeTicketModel({ ...ready, amount: '80', walletEthAttoEth: 1_000n * eth, acknowledgedImpactBps: 10_000n })
+		const blocked = tradeTicketModel({ ...ready, amount: '80', fundingBalanceRawCollateral: 1_000n * eth, acknowledgedImpactBps: 10_000n })
 		expect(blocked.impactTier).toBe('blocked')
 		// The reason names the largest amount this pool takes within the limit, the same amount Max fills.
-		const largest = tradeTicketModel({ ...ready, amount: '', walletEthAttoEth: 1_000n * eth }).shortcuts[2]?.value
+		const largest = tradeTicketModel({ ...ready, amount: '', fundingBalanceRawCollateral: 1_000n * eth }).shortcuts[2]?.value
 		if (largest === undefined) throw new Error('Missing Max shortcut')
 		const largestText = formatTrimmedUnits(largest, 18, 6)
 		expect(blocked.availability.reason).toBe(ticketCopy.formatPriceImpactBlockedReason(`${largestText} ETH`))
-		expect(tradeTicketModel({ ...ready, amount: largestText, walletEthAttoEth: 1_000n * eth, acknowledgedImpactBps: 10_000n }).impactTier).not.toBe('blocked')
+		expect(tradeTicketModel({ ...ready, amount: largestText, fundingBalanceRawCollateral: 1_000n * eth, acknowledgedImpactBps: 10_000n }).impactTier).not.toBe('blocked')
 		const blockedSale = tradeTicketModel({ ...ready, mode: 'exit', amount: '80', balances: { ...balances, yes: 1_000n * shares, invalid: 1_000n * shares } })
 		expect(blockedSale.impactTier).toBe('blocked')
 		const sellable = blockedSale.sellable
@@ -378,7 +378,7 @@ describe('trade ticket model', () => {
 
 test('USDC buys parse collateral decimals without subtracting an ETH gas reserve from tokens', () => {
 	const collateral = { token: '0x00000000000000000000000000000000000000aa' as const, symbol: 'USDC', decimals: 6, native: false }
-	const result = tradeTicketModel({ ...ready, amount: '1.000001', market: { ...market, collateral }, walletEthAttoEth: 2_000_000n })
+	const result = tradeTicketModel({ ...ready, amount: '1.000001', market: { ...market, collateral }, fundingBalanceRawCollateral: 2_000_000n })
 	expect(result.parsedAmount).toBe(1_000_001n)
 	expect(result.insufficientReason).toBeUndefined()
 	expect(tradeTicketModel({ ...ready, amount: '1.0000001', market: { ...market, collateral } }).amountError).toBeDefined()
@@ -387,10 +387,10 @@ test('USDC buys parse collateral decimals without subtracting an ETH gas reserve
 test('a sale bounds its collateral output by slippage', () => {
 	const sell = ticketEstimateFor(market, 'exit', '2', balances)
 	if (sell.kind !== 'exit') throw new Error('Expected a sale estimate')
-	expect(sell.minimumAttoEth).toBe(minimumAfterSlippage(sell.receiveAttoEth, DEFAULT_TRADE_SETTINGS.slippageBps))
+	expect(sell.minimumRawCollateral).toBe(minimumAfterSlippage(sell.receiveRawCollateral, DEFAULT_TRADE_SETTINGS.slippageBps))
 	// A chain quote whose collateral falls below the displayed minimum stops the submission.
-	expect(authoritativeQuoteMoved(sell, sell.quote.totalLongShares, sell.minimumAttoEth)).toBeFalse()
-	expect(authoritativeQuoteMoved(sell, sell.quote.totalLongShares, sell.minimumAttoEth - 1n)).toBeTrue()
+	expect(authoritativeQuoteMoved(sell, sell.quote.totalLongShares, sell.minimumRawCollateral)).toBeFalse()
+	expect(authoritativeQuoteMoved(sell, sell.quote.totalLongShares, sell.minimumRawCollateral - 1n)).toBeTrue()
 })
 
 test('small-unit sale impact retains the fractional spot cost', () => {
@@ -400,7 +400,7 @@ test('small-unit sale impact retains the fractional spot cost', () => {
 })
 
 test('an exhausted pool has no buy estimate or purchase shortcuts', () => {
-	const pool = { ...market, settlementCollateralAttoEth: 0n, shareTokenSupplyAttoShares: eth }
+	const pool = { ...market, settlementRawCollateral: 0n, shareTokenSupplyAttoShares: eth }
 	const ticket = tradeTicketModel({ ...ready, market: pool })
 	expect(ticket.estimate).toBeUndefined()
 	expect(ticket.shortcuts).toEqual([])
@@ -408,19 +408,19 @@ test('an exhausted pool has no buy estimate or purchase shortcuts', () => {
 
 test('token entry needs expected spend rather than the unused budget ceiling (#1768)', () => {
 	const collateral = { token: '0x00000000000000000000000000000000000000aa' as const, symbol: 'USDC', decimals: 6, native: false }
-	const tokenMarket = { ...market, collateral, mintFees: { minimumPurchaseFeeAttoEth: 20_000n, annualFeeBps: 0n, purchaseFeePeriod: 7n * 86_400n, feePrincipalAttoEth: 0n } }
-	const result = tradeTicketModel({ ...ready, amount: '1', market: tokenMarket, walletEthAttoEth: 999_950n })
+	const tokenMarket = { ...market, collateral, mintFees: { minimumPurchaseFeeRawCollateral: 20_000n, annualFeeBps: 0n, purchaseFeePeriod: 7n * 86_400n, feePrincipalRawCollateral: 0n } }
+	const result = tradeTicketModel({ ...ready, amount: '1', market: tokenMarket, fundingBalanceRawCollateral: 999_950n })
 	expect(result.insufficientReason).toBeUndefined()
 })
 
 test('#1757 buy economics use expected spend while retaining the funding ceiling', () => {
-	const chargedMarket = { ...market, mintFees: { annualFeeBps: 10_000n, purchaseFeePeriod: 30n * 86_400n, minimumPurchaseFeeAttoEth: 1n, feePrincipalAttoEth: 10n ** 18n, feeEndTimestamp: market.endTime, currentTimestamp: 1n } }
+	const chargedMarket = { ...market, mintFees: { annualFeeBps: 10_000n, purchaseFeePeriod: 30n * 86_400n, minimumPurchaseFeeRawCollateral: 1n, feePrincipalRawCollateral: 10n ** 18n, feeEndTimestamp: market.endTime, currentTimestamp: 1n } }
 	const estimate = ticketEstimateFor(chargedMarket, 'entry', '1')
 	if (estimate.kind !== 'entry') throw new Error('Expected buy')
-	const spend = estimateBudgetSpend(chargedMarket, estimate.payAttoEth)
+	const spend = estimateBudgetSpend(chargedMarket, estimate.payRawCollateral)
 	if (spend === undefined) throw new Error('Expected spend')
-	expect(spend).toBeLessThan(estimate.payAttoEth)
-	expect(buyReturn(estimate, chargedMarket).profitAttoEth).toBe(buyReturn(estimate, chargedMarket).payoutAttoEth - spend)
+	expect(spend).toBeLessThan(estimate.payRawCollateral)
+	expect(buyReturn(estimate, chargedMarket).profitRawCollateral).toBe(buyReturn(estimate, chargedMarket).payoutRawCollateral - spend)
 })
 
 test('#1773 unvalidated live mint output is withheld until the input-specific purchase quote passes', () => {
@@ -433,10 +433,10 @@ test('#1773 unvalidated live mint output is withheld until the input-specific pu
 
 test('a refused buy names the same price-impact limit when the live market quotes only the entered budget', () => {
 	const budget = 80n * eth
-	const unquoted = tradeTicketModel({ ...ready, amount: '80', walletEthAttoEth: 1_000n * eth, acknowledgedImpactBps: 10_000n })
+	const unquoted = tradeTicketModel({ ...ready, amount: '80', fundingBalanceRawCollateral: 1_000n * eth, acknowledgedImpactBps: 10_000n })
 	const cash = estimateBudgetMint(market, budget)
 	if (cash === undefined) throw new Error('Expected mint cash')
-	const quoted = tradeTicketModel({ ...ready, market: { ...market, requiresMintQuote: true, mintQuote: { budget, cash, fee: 0n, estimatedResolutionFee: 0n } }, amount: '80', walletEthAttoEth: 1_000n * eth, acknowledgedImpactBps: 10_000n })
+	const quoted = tradeTicketModel({ ...ready, market: { ...market, requiresMintQuote: true, mintQuote: { budget, cash, fee: 0n, estimatedResolutionFee: 0n } }, amount: '80', fundingBalanceRawCollateral: 1_000n * eth, acknowledgedImpactBps: 10_000n })
 	expect(quoted.impactTier).toBe('blocked')
 	expect(quoted.availability.reason).toBe(unquoted.availability.reason)
 })

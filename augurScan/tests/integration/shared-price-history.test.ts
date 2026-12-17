@@ -15,7 +15,7 @@ test.skipIf(postgresUrl === undefined)('member ledgers share canonical feed hist
 			await connection`CREATE TEMP TABLE pools (LIKE public.pools INCLUDING DEFAULTS)`
 			await connection`CREATE TEMP TABLE blocks (LIKE public.blocks INCLUDING DEFAULTS)`
 			await connection`CREATE TEMP TABLE logs (LIKE public.logs INCLUDING DEFAULTS)`
-			await connection`CREATE TEMP TABLE rep_eth_price_snapshots (LIKE public.rep_eth_price_snapshots INCLUDING DEFAULTS)`
+			await connection`CREATE TEMP TABLE rep_collateral_price_snapshots (LIKE public.rep_collateral_price_snapshots INCLUDING DEFAULTS)`
 			await connection`CREATE TEMP TABLE pool_state_events (LIKE public.pool_state_events INCLUDING DEFAULTS)`
 			const chainId = 399_951
 			const blockHash = `0x${'ab'.repeat(32)}`
@@ -52,23 +52,23 @@ test.skipIf(postgresUrl === undefined)('member ledgers share canonical feed hist
 				[7, orphanFeed, '999', true],
 				[8, feed, '999', false],
 			] as const) {
-				await connection`INSERT INTO rep_eth_price_snapshots (chain_id, block_hash, tx_hash, log_index, block_number, coordinator_address, event_name, report_id, rep_per_eth_1e18, settlement_timestamp, canonical)
+				await connection`INSERT INTO rep_collateral_price_snapshots (chain_id, block_hash, tx_hash, log_index, block_number, coordinator_address, event_name, report_id, rep_per_collateral_scaled, settlement_timestamp, canonical)
 					VALUES (${chainId}, ${blockHash}, ${blockHash}, ${index}, 10, ${source}, 'PriceReported', ${index}, ${price}, now(), ${canonical})`
 			}
-			for (const [pool, settlementCollateralAttoEth] of [
+			for (const [pool, settlementRawCollateral] of [
 				[poolA, '11'],
 				[poolB, '22'],
 			]) {
 				await connection`INSERT INTO pool_state_events (chain_id, block_hash, tx_hash, log_index, block_number, pool_address, event_name, state)
-					VALUES (${chainId}, ${blockHash}, ${blockHash}, 9, 10, ${pool}, 'CompleteSetCreated', (${JSON.stringify({ resultingSettlementCollateralAttoEth: settlementCollateralAttoEth })}::text)::jsonb)`
+					VALUES (${chainId}, ${blockHash}, ${blockHash}, 9, 10, ${pool}, 'CompleteSetCreated', (${JSON.stringify({ resultingSettlementRawCollateral: settlementRawCollateral })}::text)::jsonb)`
 			}
 			const query = { chainId, fromBlock: '0', toBlock: '10', queryLimit: 20, offset: 0 }
 			const historyA = await poolStateHistory(connection, poolA, query)
 			const historyB = await poolStateHistory(connection, poolB, query)
 			const ordinary = await poolStateHistory(connection, standalonePool, query)
 			for (const history of [historyA, historyB]) {
-				expect(history.repEthPrices).toHaveLength(1)
-				expect(history.repEthPrices[0]).toMatchObject({ coordinator_address: feed, rep_per_eth_1e18: '100' })
+				expect(history.repCollateralPrices).toHaveLength(1)
+				expect(history.repCollateralPrices[0]).toMatchObject({ coordinator_address: feed, rep_per_collateral_scaled: '100' })
 				expect(history.openOracleHistory.filter((row: { event_name: string }) => row.event_name === 'PriceReported')).toHaveLength(1)
 				expect(history.openOracleHistory.filter((row: { event_name: string }) => row.event_name === 'ReportFundingAssigned')).toHaveLength(1)
 				expect(history.openOracleHistory.filter((row: { event_name: string }) => row.event_name === 'PriceCandidateAccepted')).toEqual([
@@ -77,14 +77,14 @@ test.skipIf(postgresUrl === undefined)('member ledgers share canonical feed hist
 				])
 			}
 			expect(historyA.events).toHaveLength(1)
-			expect(historyA.events[0]).toMatchObject({ pool_address: poolA, state: { resultingSettlementCollateralAttoEth: 11n.toString() } })
+			expect(historyA.events[0]).toMatchObject({ pool_address: poolA, state: { resultingSettlementRawCollateral: 11n.toString() } })
 			expect(historyB.events).toHaveLength(1)
-			expect(historyB.events[0]).toMatchObject({ pool_address: poolB, state: { resultingSettlementCollateralAttoEth: 22n.toString() } })
-			expect(ordinary.repEthPrices).toHaveLength(1)
-			expect(ordinary.repEthPrices[0]).toMatchObject({ coordinator_address: standaloneFeed, rep_per_eth_1e18: '200' })
+			expect(historyB.events[0]).toMatchObject({ pool_address: poolB, state: { resultingSettlementRawCollateral: 22n.toString() } })
+			expect(ordinary.repCollateralPrices).toHaveLength(1)
+			expect(ordinary.repCollateralPrices[0]).toMatchObject({ coordinator_address: standaloneFeed, rep_per_collateral_scaled: '200' })
 			expect(ordinary.openOracleHistory).toHaveLength(1)
 		} finally {
-			await connection`DROP TABLE IF EXISTS pg_temp.pool_state_events, pg_temp.rep_eth_price_snapshots, pg_temp.logs, pg_temp.pools, pg_temp.blocks`
+			await connection`DROP TABLE IF EXISTS pg_temp.pool_state_events, pg_temp.rep_collateral_price_snapshots, pg_temp.logs, pg_temp.pools, pg_temp.blocks`
 			connection.release()
 		}
 	} finally {

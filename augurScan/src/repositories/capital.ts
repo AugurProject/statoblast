@@ -1,7 +1,7 @@
 import type { SQL } from 'bun'
 
 // Capital is held per owner in one ledger per security pool universe. Current state comes from tagged
-// `capital-owner` and `capital-ledger` reads; history comes from the ledger's events and from every retained read.
+// `capital-owner` and `underwriter-ledger` reads; history comes from the ledger's events and from every retained read.
 
 type PageBoundary = { readonly block: string; readonly log: number; readonly tx: string; readonly limit: number }
 
@@ -20,7 +20,7 @@ const positionOwnerJoin = (sql: SQL, chainId: number, alias: 'source' | 'receive
 		ORDER BY resolved.block_number DESC LIMIT 1
 	) ${alias} ON true`)
 
-/** `ledgers`: the latest successful read of every capital ledger at the snapshot block. */
+/** `ledgers`: the latest successful read of every underwriter ledger at the snapshot block. */
 export const latestLedgers = (sql: SQL, chainId: number, snapshotBlock: string) => sql`
 	ledgers AS (
 		SELECT contract.address AS ledger_address, latest.read_result, latest.block_number, latest.block_hash, latest.block_timestamp
@@ -29,11 +29,11 @@ export const latestLedgers = (sql: SQL, chainId: number, snapshotBlock: string) 
 		JOIN LATERAL (
 			SELECT state.read_result, state.block_number, state.block_hash, state.block_timestamp FROM entity_state_snapshots state
 			JOIN blocks block ON block.chain_id = state.chain_id AND block.hash = state.block_hash AND block.canonical
-			WHERE state.chain_id = ${chainId} AND state.entity_type = 'capital-ledger' AND state.entity_identity = contract.address
+			WHERE state.chain_id = ${chainId} AND state.entity_type = 'underwriter-ledger' AND state.entity_identity = contract.address
 				AND state.canonical AND state.read_status = 'success' AND state.block_number <= ${snapshotBlock}
 			ORDER BY state.block_number DESC, state.observed_at DESC LIMIT 1
 		) latest ON true
-		WHERE contract.chain_id = ${chainId} AND contract.canonical AND contract.kind = 'securityPoolCapitalLedger'
+		WHERE contract.chain_id = ${chainId} AND contract.canonical AND contract.kind = 'securityPoolUnderwriterLedger'
 	)`
 
 /**
@@ -87,7 +87,7 @@ export const capitalPositionRows = async (sql: SQL, filter: CapitalPositionFilte
 				ORDER BY state.block_number DESC, state.observed_at DESC LIMIT 1
 			) snapshot ON true
             WHERE snapshot.read_status IS NOT NULL OR EXISTS (
-                SELECT 1 FROM contracts contract WHERE contract.chain_id = ${chainId} AND contract.canonical AND contract.kind = 'securityPoolCapitalLedger'
+                SELECT 1 FROM contracts contract WHERE contract.chain_id = ${chainId} AND contract.canonical AND contract.kind = 'securityPoolUnderwriterLedger'
                     AND contract.address = split_part(identity.entity_identity, ':', 1) AND ${contractExistedAt(sql, snapshotBlock)}
             )
         )
@@ -112,16 +112,16 @@ export const latestLedgerAttempt = (sql: SQL, chainId: number, snapshotBlock: st
 	LEFT JOIN LATERAL (
 		SELECT state.read_status, state.block_number, state.read_failure_reason FROM entity_state_snapshots state
 		JOIN blocks block ON block.chain_id = state.chain_id AND block.hash = state.block_hash AND block.canonical
-		WHERE state.chain_id = ${chainId} AND state.entity_type = 'capital-ledger' AND state.entity_identity = ${sql.unsafe(ledgerColumn)}
+		WHERE state.chain_id = ${chainId} AND state.entity_type = 'underwriter-ledger' AND state.entity_identity = ${sql.unsafe(ledgerColumn)}
 			AND state.canonical AND state.block_number <= ${snapshotBlock}
 		ORDER BY state.block_number DESC, state.observed_at DESC LIMIT 1
 	) attempt ON true`
 
 /**
- * Every capital ledger that existed at the snapshot block with its latest successful read (accepted price, aggregate
+ * Every underwriter ledger that existed at the snapshot block with its latest successful read (accepted price, aggregate
  * principal and commitment, universe), the outcome of its latest read attempt, and the number of its known owners.
  */
-export const capitalLedgerRows = async (sql: SQL, chainId: number, snapshotBlock: string, ledger?: string) =>
+export const underwriterLedgerRows = async (sql: SQL, chainId: number, snapshotBlock: string, ledger?: string) =>
 	await sql`
 		WITH ${latestLedgers(sql, chainId, snapshotBlock)}, ${knownOwners(sql, chainId, snapshotBlock)},
 			owner_counts AS (SELECT ledger_address, count(*)::integer AS owner_count FROM owners GROUP BY ledger_address)
@@ -131,7 +131,7 @@ export const capitalLedgerRows = async (sql: SQL, chainId: number, snapshotBlock
 		FROM contracts contract LEFT JOIN ledgers ledger ON ledger.ledger_address = contract.address
 		LEFT JOIN owner_counts counted ON counted.ledger_address = contract.address
 		${latestLedgerAttempt(sql, chainId, snapshotBlock, 'contract.address')}
-		WHERE contract.chain_id = ${chainId} AND contract.canonical AND contract.kind = 'securityPoolCapitalLedger' AND ${contractExistedAt(sql, snapshotBlock)}
+		WHERE contract.chain_id = ${chainId} AND contract.canonical AND contract.kind = 'securityPoolUnderwriterLedger' AND ${contractExistedAt(sql, snapshotBlock)}
 			AND (${ledger ?? null}::text IS NULL OR contract.address = ${ledger ?? null})
 		ORDER BY contract.address LIMIT 250
 	`

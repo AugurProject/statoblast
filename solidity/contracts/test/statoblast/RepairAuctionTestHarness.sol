@@ -12,7 +12,7 @@ contract RepairAuctionTestHarness {
 	uint248 public constant UNIVERSE = 1;
 	IERC20 public immutable collateralToken;
 	address private immutable implementation;
-	uint256 public minimumCommitmentAttoEth;
+	uint256 public minimumCommitmentRawCollateral;
 	uint256 public securityMultiplierBps;
 	uint256 public conservativePrice;
 	uint256 public lastSettlementTimestamp;
@@ -27,14 +27,14 @@ contract RepairAuctionTestHarness {
 	/// A lot of at most 1e18 opens at a price that needs one whole grid unit, so rounding never merges the requested lots.
 	/// Larger lots open at price one.
 	function create(uint256 closesAt, uint256 inventory, uint256 lot, uint256 target, uint256 grid) external returns (SecurityPoolRepairAuction auction) {
-		minimumCommitmentAttoEth = lot;
+		minimumCommitmentRawCollateral = lot;
 		securityMultiplierBps = grid * 10_000;
 		auction = SecurityPoolRepairAuction(SecurityPoolBoundClones.create(implementation, abi.encode(address(this), address(this), UNIVERSE, closesAt, inventory, lot * target, address(this), collateralToken, lot, grid * 10_000, grid)));
 		auction.initialize();
 		conservativePrice = lot < 1e18 ? 1e18 / lot : 1;
 		lastSettlementTimestamp = block.timestamp;
 		auction.open();
-		require(auction.targetLots() == target && auction.lotAttoEth() == lot, 'Harness auction lots were resized');
+		require(auction.targetLots() == target && auction.lotRawCollateral() == lot, 'Harness auction lots were resized');
 	}
 
 	/// @notice Closes at the floor `floorUnits` REP grid units per lot, for a lot of at most 1e18.
@@ -42,7 +42,7 @@ contract RepairAuctionTestHarness {
 	function finalize(SecurityPoolRepairAuction auction, uint256 floorUnits) external returns (SecurityPoolRepairAuction.Clearing memory) {
 		lastSettlementTimestamp = floorUnits == 0 ? 0 : auction.closesAt();
 		// ceil(lot * price / 1e18) is then exactly `floorUnits`.
-		conservativePrice = (floorUnits * 1e18) / auction.lotAttoEth();
+		conservativePrice = (floorUnits * 1e18) / auction.lotRawCollateral();
 		return auction.finalize();
 	}
 
@@ -50,8 +50,8 @@ contract RepairAuctionTestHarness {
 		return auction.claimBid(bidId);
 	}
 
-	// Security pool, capital ledger and price feed views the auction reads.
-	function capitalLedger(uint248) external view returns (address) {
+	// Security pool, underwriter ledger and price feed views the auction reads.
+	function underwriterLedger(uint248) external view returns (address) {
 		return address(this);
 	}
 	function priceFeed(uint248) external view returns (address) {
@@ -63,7 +63,7 @@ contract RepairAuctionTestHarness {
 	function priceValidUntil() external pure returns (uint256) {
 		return type(uint256).max;
 	}
-	function acceptedExposureLimitAttoEth() external pure returns (uint256) {
+	function acceptedExposureLimitRawCollateral() external pure returns (uint256) {
 		return type(uint256).max;
 	}
 	function acceptedRepExposureLimitAttoRep() external pure returns (uint256) {

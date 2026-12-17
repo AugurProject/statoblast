@@ -4,7 +4,7 @@ import type { AbiValue, Address } from '@zoltar/bot-shared/ethereum'
 import { sameAddress } from '@zoltar/core-shared/evm/address'
 import { inputInteger, inputMatches } from '../input-values.ts'
 import { amount, choose, eligible, encodeStep, eventEvidence, mixSeed, optionAmount, planBase } from '../planning.ts'
-import { projectedEthToShares, purchaseFeeBudget } from '../pool-economics.ts'
+import { projectedRawCollateralToShares, purchaseFeeBudget } from '../pool-economics.ts'
 import type { EcosystemSnapshot, OperationDefinition, OperationEvidence, PairSnapshot, PlanningOptions, PoolSnapshot } from '../types.ts'
 import { ethRouterDeadline, poolForPair, poolLifecycleOpen, UNINITIALIZED_PAIR_STATUS } from './pool-state.ts'
 import { maximumAfterSlippage, minimumAfterSlippage, proportionalLiquidity, quoteExactInput } from './pricing.ts'
@@ -15,9 +15,9 @@ const MINIMUM_INITIAL_LIQUIDITY = 1_000n
 
 function purchaseBudget(snapshot: EcosystemSnapshot, pool: PoolSnapshot, options: PlanningOptions) {
 	const quote = pool.purchaseQuote
-	if (quote === undefined || !inputMatches(options, 'amount', quote.mintAttoEth)) return undefined
-	const mint = amount(quote.mintAttoEth)
-	const value = mint + purchaseFeeBudget(amount(quote.feeAttoEth))
+	if (quote === undefined || !inputMatches(options, 'amount', quote.mintRawCollateral)) return undefined
+	const mint = amount(quote.mintRawCollateral)
+	const value = mint + purchaseFeeBudget(amount(quote.feeRawCollateral))
 	if (mint === 0n || amount(quote.minimumShares) === 0n || value > optionAmount(options, 'maxEthSpendAttoEth', 10n ** 16n) || value + optionAmount(options, 'minimumEthReserveAttoEth', 10n ** 16n) > amount(snapshot.wallet.ethBalanceAttoEth)) return undefined
 	return { mint, value }
 }
@@ -25,14 +25,14 @@ function purchaseBudget(snapshot: EcosystemSnapshot, pool: PoolSnapshot, options
 const routerEthPoolReady = (snapshot: EcosystemSnapshot, pool: PoolSnapshot, options: PlanningOptions) => poolLifecycleOpen(snapshot, pool, options) && purchaseBudget(snapshot, pool, options) !== undefined
 
 function unpairedPoolReady(snapshot: EcosystemSnapshot, pool: PoolSnapshot, options: PlanningOptions, paired: ReadonlySet<string>) {
-	return !paired.has(pool.address.toLowerCase()) && routerEthPoolReady(snapshot, pool, options) && projectedEthToShares(pool, amount(pool.purchaseQuote?.mintAttoEth ?? '0')) > MINIMUM_INITIAL_LIQUIDITY
+	return !paired.has(pool.address.toLowerCase()) && routerEthPoolReady(snapshot, pool, options) && projectedRawCollateralToShares(pool, amount(pool.purchaseQuote?.mintRawCollateral ?? '0')) > MINIMUM_INITIAL_LIQUIDITY
 }
 
 function routerEthPairReady(snapshot: EcosystemSnapshot, pair: PairSnapshot, kind: Exclude<RouterEthKind, 'create-and-initialize'>, options: PlanningOptions) {
 	if (pair.status !== (kind === 'initialize' ? UNINITIALIZED_PAIR_STATUS : 0)) return false
 	const pool = poolForPair(snapshot, pair)
 	if (pool === undefined || !routerEthPoolReady(snapshot, pool, options)) return false
-	const minted = projectedEthToShares(pool, amount(pool.purchaseQuote?.mintAttoEth ?? '0'))
+	const minted = projectedRawCollateralToShares(pool, amount(pool.purchaseQuote?.mintRawCollateral ?? '0'))
 	if (kind === 'initialize') return minted > MINIMUM_INITIAL_LIQUIDITY && amount(pair.yesReserve) === 0n && amount(pair.noReserve) === 0n
 	if (kind === 'add') return proportionalLiquidity(pair, minted, minted) !== undefined
 	return minted > 0n && [true, false].some(yesForNo => quoteExactInput(pair, yesForNo, minted) > 0n)
@@ -107,7 +107,7 @@ function buildRouterEthPlan(snapshot: EcosystemSnapshot, options: PlanningOption
 	if (purchase === undefined) return undefined
 	const deadline = ethRouterDeadline(snapshot, pool, options, mixSeed(options.seed, `${id}:deadline`))
 	if (deadline === undefined) return undefined
-	const minted = projectedEthToShares(pool, amount(pool.purchaseQuote?.mintAttoEth ?? '0'))
+	const minted = projectedRawCollateralToShares(pool, amount(pool.purchaseQuote?.mintRawCollateral ?? '0'))
 	const enterOutcomes = pair === undefined ? [] : [1, 2].filter(outcome => inputMatches(options, 'longOutcome', String(outcome)) && quoteExactInput(pair, outcome === 2, minted) > 0n)
 	const longOutcome = kind === 'enter' ? choose(enterOutcomes, mixSeed(options.seed, 'long-outcome')) : undefined
 	if (kind === 'enter' && longOutcome === undefined) return undefined

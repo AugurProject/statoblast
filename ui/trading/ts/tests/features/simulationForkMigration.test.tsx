@@ -148,7 +148,7 @@ describe(`${FORKED_TRADING_SIMULATION_SCENARIO} simulation scenario`, () => {
 				const noUniverse = BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [market.universeId, 2n]))) & ((1n << 248n) - 1n)
 				for (const [functionName, args] of [
 					['startBranch', [market.universeId, 2n]],
-					['finalizeBranch', [noUniverse]],
+					['activateBranch', [noUniverse]],
 				] as const) {
 					const hash = await writer.writeContract({ abi: coordinatorArtifact.abi, address: coordinator, functionName, args, account })
 					expect((await writer.waitForTransactionReceipt({ hash })).status).toBe('success')

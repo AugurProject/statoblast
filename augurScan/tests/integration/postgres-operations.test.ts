@@ -107,7 +107,7 @@ const expectTradingObservationBoundary = async ({ database, operationsChainId, o
 			`
 }
 
-// The risk overview feeds the capital ledger's take-overs and no longer reports approvals or vaults.
+// The risk overview feeds the underwriter ledger's take-overs and no longer reports approvals or vaults.
 const expectRecentTakeovers = async ({ database, operationsChainId, oracle }: OperationsContext): Promise<void> => {
 	const overviewResponse = await handleApi(new Request(`http://localhost/api/v1/operations?chainId=${operationsChainId}`), database.sql)
 	if (overviewResponse === undefined) throw new Error('operations endpoint did not return a response')
@@ -116,7 +116,7 @@ const expectRecentTakeovers = async ({ database, operationsChainId, oracle }: Op
 	const takeover = { event_name: 'CommitmentTakenOver', source_contract: oracle.toLowerCase(), event_data: { sourceId: '1', receiverId: '2', commitment: '90', takeoverRewardAttoRep: '5' }, source_owner: address.toLowerCase(), receiver_owner: null }
 	const removal = { event_name: 'UnbackedCommitmentRemoved', event_data: { positionId: '1', removedCommitment: '10' }, source_owner: address.toLowerCase(), receiver_owner: null }
 	expect(overview.data.risk['recentLiquidations']).toEqual([expect.objectContaining(takeover), expect.objectContaining(removal)])
-	expect(overview.data.risk).toMatchObject({ capitalPositions: [], capitalPositionTotal: 0, capitalLedgers: [] })
+	expect(overview.data.risk).toMatchObject({ capitalPositions: [], capitalPositionTotal: 0, underwriterLedgers: [] })
 	for (const removed of ['vaults', 'approvalEvents', 'recentTakeovers']) expect(overview.data.risk).not.toHaveProperty(removed)
 	const api = async (path: string) => {
 		const response = await handleApi(new Request(`http://localhost${path}`), database.sql)
@@ -138,7 +138,7 @@ const expectRecentTakeovers = async ({ database, operationsChainId, oracle }: Op
 	expect((await api(`/api/v1/state/capital/${operationsChainId}/${oracle}/${address}`)).status).toBe(404)
 	expect((await api(`/api/v1/state/capital/${operationsChainId}/${oracle}`)).status).toBe(400)
 	expect(overview.data.totals).not.toHaveProperty('vaults')
-	// The fixture's emitter is not a registered capital ledger, so no universe has fee economics.
+	// The fixture's emitter is not a registered underwriter ledger, so no universe has fee economics.
 	expect(overview.data['feeEconomics']).toEqual([])
 	const vaultRiskResponse = await handleApi(new Request(`http://localhost/api/v1/state/risk/vaults/${operationsChainId}/${oracle.toLowerCase()}/${address.toLowerCase()}`), database.sql)
 	expect(vaultRiskResponse?.status).toBe(400)
@@ -167,7 +167,7 @@ const expectRiskHistoryAndSeverity = async ({ database, operationsChainId, oracl
 		data: { history: Record<string, unknown> & { stateSnapshots: Array<{ id: string }>; accountingSnapshots: Array<Record<string, unknown>>; nextCursor: string } }
 	}
 	expect(firstRiskHistory.data.history.stateSnapshots).toHaveLength(1)
-	expect(firstRiskHistory.data.history.accountingSnapshots).toEqual([expect.objectContaining({ pool_address: oracle.toLowerCase(), reason: 2, settlement_collateral_atto_eth: '40', share_token_supply_atto_shares: '40' })])
+	expect(firstRiskHistory.data.history.accountingSnapshots).toEqual([expect.objectContaining({ pool_address: oracle.toLowerCase(), reason: 2, settlement_raw_collateral: '40', share_token_supply_atto_shares: '40' })])
 	expect(firstRiskHistory.data.history).not.toHaveProperty('liquidations')
 	expect(firstRiskHistory.data).not.toHaveProperty('approvalEvents')
 	expect(firstRiskHistory.data.history.nextCursor).toBeString()

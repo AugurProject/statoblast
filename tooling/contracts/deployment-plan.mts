@@ -29,7 +29,7 @@ const EXPECTED_RUNTIME_CODE_HASHES: Readonly<Record<string, Hash>> = {
 }
 
 function getExpectedRuntimeCodeHash(id: string) {
-	const hash = EXPECTED_RUNTIME_CODE_HASHES[id === 'zoltarDeploymentStatusOracle' ? 'deploymentStatusOracle' : id]
+	const hash = EXPECTED_RUNTIME_CODE_HASHES[id === 'zoltarDeploymentStatusReader' ? 'deploymentStatusReader' : id]
 	if (hash === undefined) throw new Error(`Deployment step ${id} has no expected runtime code hash`)
 	return hash
 }
@@ -77,9 +77,9 @@ export function createDeploymentPlanSteps(profile: NetworkProfile, uniswap: Unis
 	if (permit2Step === undefined || permit2Step.id !== 'permit2') throw new Error('Uniswap deployment plan must deploy Permit2 after the canonical CREATE2 deployer')
 	const [proxyDeployerStep, ...protocolSteps] = getDeploymentSteps(profile)
 	if (proxyDeployerStep === undefined || proxyDeployerStep.id !== 'proxyDeployer') throw new Error('Protocol deployment plan must begin with the canonical proxy deployer')
-	const zoltarOracle = getZoltarDeploymentSteps(profile).find(step => step.id === 'deploymentStatusOracle')
-	if (zoltarOracle === undefined) throw new Error('Zoltar deployment plan is missing its deployment status oracle')
-	const zoltarOracleStep = { ...zoltarOracle, id: 'zoltarDeploymentStatusOracle', label: 'Zoltar Deployment Status Oracle' }
+	const zoltarOracle = getZoltarDeploymentSteps(profile).find(step => step.id === 'deploymentStatusReader')
+	if (zoltarOracle === undefined) throw new Error('Zoltar deployment plan is missing its deployment status reader')
+	const zoltarOracleStep = { ...zoltarOracle, id: 'zoltarDeploymentStatusReader', label: 'Zoltar Deployment Status Reader' }
 	const protocolStepsWithExternalDependencies = protocolSteps.map(step => (step.id === 'openOracle' ? { ...step, dependencies: [...step.dependencies, 'permit2'] } : step))
 	return [create2DeployerStep, permit2Step, proxyDeployerStep, ...uniswapQuoteSteps, zoltarOracleStep, ...protocolStepsWithExternalDependencies, ...getTradingDeploymentSteps(profile)]
 }

@@ -28,7 +28,7 @@ type OpenOracleApprovalTestCase = {
 	action: 'approveToken1' | 'approveToken2'
 	allowanceKey: 'token1Approval' | 'token2Approval'
 	changedContributionMessage: string
-	currentUnderwritingLimitAttoEth: bigint
+	currentUnderwritingLimitRawCollateral: bigint
 	disputeNewAmount1: string
 	disputeNewAmount2: string
 	requiredAmount: bigint
@@ -43,7 +43,7 @@ const OPEN_ORACLE_APPROVAL_TEST_CASES = [
 		action: 'approveToken1',
 		allowanceKey: 'token1Approval',
 		changedContributionMessage: 'The required REP approval changed',
-		currentUnderwritingLimitAttoEth: 100n,
+		currentUnderwritingLimitRawCollateral: 100n,
 		disputeNewAmount1: '101',
 		disputeNewAmount2: '25',
 		requiredAmount: 201n,
@@ -56,7 +56,7 @@ const OPEN_ORACLE_APPROVAL_TEST_CASES = [
 		action: 'approveToken2',
 		allowanceKey: 'token2Approval',
 		changedContributionMessage: 'The required WETH approval changed',
-		currentUnderwritingLimitAttoEth: 25n,
+		currentUnderwritingLimitRawCollateral: 25n,
 		disputeNewAmount1: '101',
 		disputeNewAmount2: '26',
 		requiredAmount: 51n,
@@ -728,7 +728,7 @@ describe('useOpenOracleOperations', () => {
 			await act(async () => {
 				await requireHookState(hookState).loadOracleReport(REPORT_ID.toString())
 			})
-			await waitFor(() => expect(requireHookState(hookState).openOracleTokenAccessState[approvalCase.allowanceKey].value).toBe(approvalCase.currentUnderwritingLimitAttoEth))
+			await waitFor(() => expect(requireHookState(hookState).openOracleTokenAccessState[approvalCase.allowanceKey].value).toBe(approvalCase.currentUnderwritingLimitRawCollateral))
 			await act(() => {
 				setOpenOracleApprovalForm(requireHookState(hookState), approvalCase)
 			})
@@ -818,7 +818,7 @@ describe('useOpenOracleOperations', () => {
 			await act(async () => {
 				await requireHookState(hookState).loadOracleReport(REPORT_ID.toString())
 			})
-			await waitFor(() => expect(requireHookState(hookState).openOracleTokenAccessState[approvalCase.allowanceKey].value).toBe(approvalCase.currentUnderwritingLimitAttoEth))
+			await waitFor(() => expect(requireHookState(hookState).openOracleTokenAccessState[approvalCase.allowanceKey].value).toBe(approvalCase.currentUnderwritingLimitRawCollateral))
 			await act(() => {
 				setOpenOracleApprovalForm(requireHookState(hookState), approvalCase)
 			})
@@ -833,7 +833,7 @@ describe('useOpenOracleOperations', () => {
 
 		for (const rejectionCase of [
 			{
-				amount: approvalCase.currentUnderwritingLimitAttoEth,
+				amount: approvalCase.currentUnderwritingLimitRawCollateral,
 				expectedMessage: `The ${approvalCase.tokenSymbol} approval must increase the current allowance`,
 				name: 'non-increasing explicit approval',
 			},
@@ -870,7 +870,7 @@ describe('useOpenOracleOperations', () => {
 				await act(async () => {
 					await requireHookState(hookState).loadOracleReport(REPORT_ID.toString())
 				})
-				await waitFor(() => expect(requireHookState(hookState).openOracleTokenAccessState[approvalCase.allowanceKey].value).toBe(approvalCase.currentUnderwritingLimitAttoEth))
+				await waitFor(() => expect(requireHookState(hookState).openOracleTokenAccessState[approvalCase.allowanceKey].value).toBe(approvalCase.currentUnderwritingLimitRawCollateral))
 				await act(() => {
 					setOpenOracleApprovalForm(requireHookState(hookState), approvalCase)
 				})

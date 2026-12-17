@@ -164,7 +164,7 @@ function hasRawDeploymentName(label: string) {
 	return words.some(word => word !== 'OpenOracle' && /[a-z]/.test(word) && /[A-Z\d]/.test(word.slice(1)))
 }
 
-test.each(['GenesisReputationToken', 'DeploymentStatusOracle', 'Multicall3', 'Set up (QuestionLedger)'])('rejects a raw name in the deployment label %s', label => {
+test.each(['GenesisReputationToken', 'DeploymentStatusReader', 'Multicall3', 'Set up (QuestionLedger)'])('rejects a raw name in the deployment label %s', label => {
 	expect(hasRawDeploymentName(label)).toBe(true)
 })
 

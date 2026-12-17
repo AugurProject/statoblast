@@ -32,7 +32,7 @@ import { liquidityOperationAvailable, useLiquidityWorkflowController } from './l
 import { liquidityShortfallReason, resolveLiquidityAvailability } from './live/actionAvailability.js'
 import { panelWalletStep, QuotedTransactionPanel } from './QuotedTransactionPanel.js'
 import { LpHolding, OutcomeHoldingItem } from './OutcomeHolding.js'
-import { MINIMUM_LIQUIDITY, formatInitialLockPercent, outcomeSharesValueAttoEth, type LiquidityPreview } from './live/liquidityEstimate.js'
+import { MINIMUM_LIQUIDITY, formatInitialLockPercent, outcomeSharesValueRawCollateral, type LiquidityPreview } from './live/liquidityEstimate.js'
 import type { liquiditySlippageBounds } from '../protocol/liquidity.js'
 import { operationOption } from './live/operationOption.js'
 import { OperationSwitcher } from './OperationSwitcher.js'
@@ -99,8 +99,8 @@ export function LiveLiquidityControls({
 		newRiskBlocker,
 		requestedAmount: required,
 		amountError: amountFormatError,
-		walletEthAttoEth: fundingBalance,
-		walletEthStatus: tokenFunded(market) ? funding.balanceState : walletEthStatus,
+		fundingBalanceRawCollateral: fundingBalance,
+		fundingBalanceStatus: tokenFunded(market) ? funding.balanceState : walletEthStatus,
 		tokenFunded: tokenFunded(market),
 		tokenSymbol: asset.symbol,
 		lpBalance: balances?.lp,
@@ -221,7 +221,7 @@ function LiquidityPreviewSection({ preview, bounds, market, connected, protectio
 	let estimateNote = connected ? liquidityCopy.localEstimateNote : liquidityCopy.estimateNote
 	if (preview.operation === 'initialize') estimateNote = connected ? liquidityCopy.initializeLocalEstimateNote : liquidityCopy.initializeEstimateNote
 	const charges = preview.operation === 'remove' ? undefined : estimatePurchaseCharges(market, preview.amount)
-	const removalValue = preview.operation === 'remove' && market.questionOutcome === 3 ? outcomeSharesValueAttoEth(market, preview.yesOut, preview.noOut) : undefined
+	const removalValue = preview.operation === 'remove' && market.questionOutcome === 3 ? outcomeSharesValueRawCollateral(market, preview.yesOut, preview.noOut) : undefined
 	return (
 		<section className='trade-estimate' aria-label={liquidityCopy.estimateHeading}>
 			<div className='exchange-preview'>

@@ -1,6 +1,6 @@
 import { applySecurityPoolFundingEffect } from '#state/security-pool-instructions'
 import { decodeEventLog, decodeFunctionData, keccak256, parseTransaction, toHex, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
-import { securityPoolCapitalLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
 import { sameAddress } from '@zoltar/core-shared/evm/address'
 import { recordActivity, resolveRecoveredIntentJournal, saveDurableState, type PendingTransactionIntent, type RuntimeState } from '#state/operator-state'
 import { reportOperationOutcomes } from './report-operation-outcomes.ts'
@@ -19,12 +19,12 @@ function takeoverAcquiredTarget(intent: PendingTransactionIntent, receipt: Recei
 	const transaction = parseTransaction(intent.serializedTransaction)
 	const ledger = transaction.to
 	if (ledger === undefined || ledger === null || transaction.data === undefined) return false
-	const call = decodeFunctionData({ abi: securityPoolCapitalLedgerAbi, data: transaction.data })
+	const call = decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: transaction.data })
 	if (call.functionName !== 'takeOverWithBounds' && call.functionName !== 'takeOverRepairAuctionBid') return false
 	const sourceId = call.functionName === 'takeOverWithBounds' ? call.args[0] : undefined
 	return receipt.logs.some(log => {
 		if (!sameAddress(log.address, ledger) || log.topics[0] !== takenOverTopic) return false
-		const event = decodeEventLog({ abi: securityPoolCapitalLedgerAbi, data: log.data, topics: log.topics })
+		const event = decodeEventLog({ abi: securityPoolUnderwriterLedgerAbi, data: log.data, topics: log.topics })
 		return event.eventName === 'CommitmentTakenOver' && (sourceId === undefined || event.args.sourceId === sourceId)
 	})
 }

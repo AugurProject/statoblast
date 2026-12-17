@@ -4,10 +4,10 @@ import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as coordinatorArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streamsArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 } from '../types/contractArtifact'
 import { DAY } from '../testSupport/simulator/utils/constants'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
@@ -30,9 +30,9 @@ describe('audit: fee conservation at the fork instant', () => {
 		await fixture.mint(10n * unit, base.questionId)
 		await fixture.mint(10n * unit, fixture.secondQuestionId)
 		const collateral = await owner.readContract({ ...p, functionName: 'collateralToken' })
-		const engine = await owner.readContract({ ...p, functionName: 'settlement' })
-		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
-		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' }) }
+		const engine = await owner.readContract({ ...p, functionName: 'collateralCustody' })
+		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
+		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' }) }
 		const coordinator = { abi: coordinatorArtifact.abi, address: await owner.readContract({ ...p, functionName: 'forkController' }) }
 		const cash = (holder: Address) => getERC20Balance(owner, collateral, holder)
 		const validUntil = BigInt(await owner.readContract({ ...capital, functionName: 'priceValidUntil' }))
@@ -47,7 +47,7 @@ describe('audit: fee conservation at the fork instant', () => {
 		await base.mockWindow.advanceTime(3n * DAY)
 		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'freeze', args: [base.genesisUniverse] }))
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [base.genesisUniverse] })
-		const totals = await owner.readContract({ ...collateralLedger, functionName: 'totals', args: [collateralStateId] })
+		const totals = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [collateralStateId] })
 		const fork = await owner.readContract({ ...coordinator, functionName: 'forks', args: [base.genesisUniverse] })
 		const after = { engine: await cash(engine), securityPool: await cash(fixture.securityPool), coordinator: await cash(coordinator.address) }
 		const streams = { abi: streamsArtifact.abi, address: await owner.readContract({ ...capital, functionName: 'feeStreams' }) }
@@ -65,14 +65,14 @@ describe('audit: fee conservation at the fork instant', () => {
 		expect(fork[2]).toBe(totals[0])
 		// A later payout from the frozen ledger drains its owed fees without consuming sealed trader cash.
 		await base.mockWindow.advanceTime(30n * DAY)
-		const capitalBefore = await cash(fixture.capitalLedger)
+		const capitalBefore = await cash(fixture.underwriterLedger)
 		const ownerBefore = await cash(owner.account.address)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'claimEarnings', args: [owner.account.address] }))
 		expect(await owedFees()).toBe(0n)
 		expect(await cash(engine)).toBe(totals[0])
-		expect((await cash(fixture.capitalLedger)) + (await cash(owner.account.address))).toBe(capitalBefore + ownerBefore + owedAtFork)
+		expect((await cash(fixture.underwriterLedger)) + (await cash(owner.account.address))).toBe(capitalBefore + ownerBefore + owedAtFork)
 		expect(await cash(fixture.securityPool)).toBe(0n)
 		// Vesting purchase fees are fully released (credited or burned) once their duration has passed.
-		expect(await owner.readContract({ ...streams, functionName: 'outstandingEth', args: [0] })).toBe(0n)
+		expect(await owner.readContract({ ...streams, functionName: 'outstandingRawCollateral', args: [0] })).toBe(0n)
 	})
 })

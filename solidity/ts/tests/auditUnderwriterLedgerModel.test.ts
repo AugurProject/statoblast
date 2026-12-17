@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { applyModel, newModel, WAD, MAX_UINT } from './auditCapitalLedgerModel'
+import { applyModel, newModel, WAD, MAX_UINT } from './auditUnderwriterLedgerModel'
 
 test('#1630 an observed takeover can complete after expiry', () => {
 	const m = newModel(1n, 0n, 1000n * WAD, 11000000n * WAD)

@@ -16,8 +16,8 @@ function openTradingSnapshot() {
 	const pool = snapshot.pools[0]
 	if (pool === undefined) throw new Error('Trading pool fixture is missing')
 	pool.escalationGame = '0x0000000000000000000000000000000000000000'
-	pool.additionalMintCapacityAttoEth = (2n * 10n ** 18n).toString()
-	pool.purchaseQuote = { spender: pool.coordinator, mintAttoEth: 1000000000000n.toString(), feeAttoEth: 30000000000n.toString(), minimumShares: '1000000000000' }
+	pool.additionalMintCapacityRawCollateral = (2n * 10n ** 18n).toString()
+	pool.purchaseQuote = { spender: pool.coordinator, mintRawCollateral: 1000000000000n.toString(), feeRawCollateral: 30000000000n.toString(), minimumShares: '1000000000000' }
 	pool.shareTokenSupplyAttoShares = '1000000000000000000'
 	shares.isApprovedForAll = Object.fromEntries(Object.keys(shares.isApprovedForAll).map(operator => [operator, true]))
 	const lp = snapshot.wallet.lpTokens[0]
@@ -57,7 +57,7 @@ describe('trading economic bounds', () => {
 		const quote = snapshot.pools[0]?.purchaseQuote
 		if (pair === undefined || quote === undefined) throw new Error('Missing liquidity fixture')
 		Object.assign(pair, { yesReserve: '400000', noReserve: '400000', totalSupply: '2000' })
-		Object.assign(quote, { mintAttoEth: 399n.toString(), minimumShares: '399' })
+		Object.assign(quote, { mintRawCollateral: 399n.toString(), minimumShares: '399' })
 		const add = decodeFunctionData({ abi: twoWayConstantProductRouterAbi, data: planData('trading.liquidity.add-eth', snapshot) })
 		// One LP unit costs 200 of each share. The router permits 1% slippage.
 		expect(add.args[7]).toBe(1n)

@@ -35,8 +35,8 @@ export interface OracleRequestFundingEnvelopeParameters {
 	maximumNativePrincipalAttoEth: CanonicalUintString
 	maximumRepPrincipalAttoRep: CanonicalUintString
 	maximumWethPrincipalAttoEth: CanonicalUintString
-	proposedRepPerEthPrice: CanonicalUintString
-	settlementCollateralCeilingAttoEth: CanonicalUintString
+	proposedRepPerCollateralPrice: CanonicalUintString
+	settlementCeilingRawCollateral: CanonicalUintString
 }
 
 export interface OracleRequestFundingBounds {
@@ -89,8 +89,8 @@ function coordinatorFundingValues(snapshot: OracleRequestFundingSnapshot): Coord
 	return { minimumReportCollateral, minimumRepReportAttoRep, settlementBountyMultiplierBps, escalationHaltMultiplierBps, initialReportPriorityFeeAttoEthPerGas, settlementCallbackGasLimit }
 }
 
-function minimumToken1ReportAttoEth(_baseFeePerGas: bigint, settlementCollateralAttoEth: bigint, funding: CoordinatorFundingValues, proposedPrice?: bigint) {
-	const collateralBudget = checkedAdd(funding.minimumReportCollateral, ceilDiv(settlementCollateralAttoEth, OPEN_INTEREST_DIVIDER), 'minimum oracle report')
+function minimumToken1ReportRawCollateral(_baseFeePerGas: bigint, settlementRawCollateral: bigint, funding: CoordinatorFundingValues, proposedPrice?: bigint) {
+	const collateralBudget = checkedAdd(funding.minimumReportCollateral, ceilDiv(settlementRawCollateral, OPEN_INTEREST_DIVIDER), 'minimum oracle report')
 	if (proposedPrice === undefined) return collateralBudget
 	const repBudget = mulDivCeil(funding.minimumRepReportAttoRep, PRICE_PRECISION, proposedPrice, 'REP inventory collateral budget')
 	return collateralBudget > repBudget ? collateralBudget : repBudget
@@ -102,14 +102,14 @@ function requestPriceCostAttoEth(baseFeePerGas: bigint, funding: CoordinatorFund
 	return bounty
 }
 
-function fundingBoundsForMaximumBaseFee(parameters: { funding: CoordinatorFundingValues; maximumBaseFeePerGas: bigint; proposedRepPerEthPrice: bigint; settlementCollateralAttoEth: bigint }): OracleRequestFundingBounds {
-	const maximumInitialAttoWeth = minimumToken1ReportAttoEth(parameters.maximumBaseFeePerGas, parameters.settlementCollateralAttoEth, parameters.funding, parameters.proposedRepPerEthPrice)
+function fundingBoundsForMaximumBaseFee(parameters: { funding: CoordinatorFundingValues; maximumBaseFeePerGas: bigint; proposedRepPerCollateralPrice: bigint; settlementRawCollateral: bigint }): OracleRequestFundingBounds {
+	const maximumInitialAttoWeth = minimumToken1ReportRawCollateral(parameters.maximumBaseFeePerGas, parameters.settlementRawCollateral, parameters.funding, parameters.proposedRepPerCollateralPrice)
 	if (maximumInitialAttoWeth > UINT128_MAXIMUM) throw oracleRequestFundingError('WETH report exceeds uint128')
-	const maximumInitialAttoRep = mulDivCeil(maximumInitialAttoWeth, parameters.proposedRepPerEthPrice, PRICE_PRECISION, 'REP report')
+	const maximumInitialAttoRep = mulDivCeil(maximumInitialAttoWeth, parameters.proposedRepPerCollateralPrice, PRICE_PRECISION, 'REP report')
 	if (maximumInitialAttoRep > UINT128_MAXIMUM) throw oracleRequestFundingError('REP report exceeds uint128')
 	const percentageEscalationHalt = (maximumInitialAttoWeth * parameters.funding.escalationHaltMultiplierBps) / BPS_DENOMINATOR
 	if (percentageEscalationHalt > UINT256_MAXIMUM) throw oracleRequestFundingError('Oracle escalation halt exceeds uint256')
-	const openInterestEscalationHalt = ceilDiv(parameters.settlementCollateralAttoEth, OPEN_INTEREST_DIVIDER)
+	const openInterestEscalationHalt = ceilDiv(parameters.settlementRawCollateral, OPEN_INTEREST_DIVIDER)
 	const maximumEscalationHalt = percentageEscalationHalt > openInterestEscalationHalt ? percentageEscalationHalt : openInterestEscalationHalt
 	if (maximumEscalationHalt > UINT128_MAXIMUM) throw oracleRequestFundingError('Oracle escalation halt exceeds uint128')
 	const maximumRequestPriceCost = requestPriceCostAttoEth(parameters.maximumBaseFeePerGas, parameters.funding)
@@ -123,9 +123,9 @@ function fundingBoundsForMaximumBaseFee(parameters: { funding: CoordinatorFundin
 	}
 }
 
-function anchoredMinimumToken1ReportAttoEth(parameters: { baseFeePerGas: CanonicalUintString; coordinator: OracleRequestFundingSnapshot; settlementCollateralAttoEth: CanonicalUintString }): CanonicalUintString {
+function anchoredMinimumToken1ReportRawCollateral(parameters: { baseFeePerGas: CanonicalUintString; coordinator: OracleRequestFundingSnapshot; settlementRawCollateral: CanonicalUintString }): CanonicalUintString {
 	const funding = coordinatorFundingValues(parameters.coordinator)
-	return minimumToken1ReportAttoEth(uint256(parameters.baseFeePerGas, 'baseFeePerGas'), uint256(parameters.settlementCollateralAttoEth, 'settlementCollateralAttoEth'), funding).toString()
+	return minimumToken1ReportRawCollateral(uint256(parameters.baseFeePerGas, 'baseFeePerGas'), uint256(parameters.settlementRawCollateral, 'settlementRawCollateral'), funding).toString()
 }
 
 export function oracleRequestPriceCostAttoEth(parameters: { baseFeePerGas: CanonicalUintString; coordinator: OracleRequestFundingSnapshot }): CanonicalUintString {
@@ -133,10 +133,10 @@ export function oracleRequestPriceCostAttoEth(parameters: { baseFeePerGas: Canon
 	return requestPriceCostAttoEth(uint256(parameters.baseFeePerGas, 'baseFeePerGas'), funding).toString()
 }
 
-export function assertAnchoredOracleRequestFunding(parameters: { baseFeePerGas: CanonicalUintString; coordinator: OracleRequestFundingSnapshot; minimumToken1ReportAttoEth: CanonicalUintString; requestPriceCostAttoEth: CanonicalUintString; settlementCollateralAttoEth: CanonicalUintString; subject?: string }) {
+export function assertAnchoredOracleRequestFunding(parameters: { baseFeePerGas: CanonicalUintString; coordinator: OracleRequestFundingSnapshot; minimumToken1ReportRawCollateral: CanonicalUintString; requestPriceCostAttoEth: CanonicalUintString; settlementRawCollateral: CanonicalUintString; subject?: string }) {
 	const subject = parameters.subject ?? 'Coordinator'
-	const locallyDerivedMinimumReport = anchoredMinimumToken1ReportAttoEth(parameters)
-	if (locallyDerivedMinimumReport !== parameters.minimumToken1ReportAttoEth) {
+	const locallyDerivedMinimumReport = anchoredMinimumToken1ReportRawCollateral(parameters)
+	if (locallyDerivedMinimumReport !== parameters.minimumToken1ReportRawCollateral) {
 		throw oracleRequestFundingError(`${subject} minimum oracle report does not match its anchored funding inputs`)
 	}
 	const locallyDerivedRequestCost = oracleRequestPriceCostAttoEth(parameters)
@@ -156,13 +156,13 @@ export function oracleRequestFundingEnvelope(parameters: OracleRequestFundingEnv
 	const maximumNativePrincipalAttoEth = uint256(parameters.maximumNativePrincipalAttoEth, 'maximumNativePrincipalAttoEth')
 	const maximumRepPrincipalAttoRep = uint256(parameters.maximumRepPrincipalAttoRep, 'maximumRepPrincipalAttoRep')
 	const maximumWethPrincipalAttoEth = uint256(parameters.maximumWethPrincipalAttoEth, 'maximumWethPrincipalAttoEth')
-	const proposedRepPerEthPrice = uint256(parameters.proposedRepPerEthPrice, 'proposedRepPerEthPrice')
-	if (proposedRepPerEthPrice === 0n) throw oracleRequestFundingError('proposedRepPerEthPrice must be positive')
-	const settlementCollateralAttoEth = uint256(parameters.settlementCollateralCeilingAttoEth, 'settlementCollateralCeilingAttoEth')
+	const proposedRepPerCollateralPrice = uint256(parameters.proposedRepPerCollateralPrice, 'proposedRepPerCollateralPrice')
+	if (proposedRepPerCollateralPrice === 0n) throw oracleRequestFundingError('proposedRepPerCollateralPrice must be positive')
+	const settlementRawCollateral = uint256(parameters.settlementCeilingRawCollateral, 'settlementCeilingRawCollateral')
 
 	const feasibleFunding = (maximumBaseFeePerGas: bigint) => {
 		try {
-			const bounds = fundingBoundsForMaximumBaseFee({ funding, maximumBaseFeePerGas, proposedRepPerEthPrice, settlementCollateralAttoEth })
+			const bounds = fundingBoundsForMaximumBaseFee({ funding, maximumBaseFeePerGas, proposedRepPerCollateralPrice, settlementRawCollateral })
 			const wethPrincipal = BigInt(bounds.maximumInitialAttoWeth)
 			const nativePrincipal = BigInt(bounds.maximumRequestPriceCostAttoEth)
 			const cumulativeEthPrincipal = checkedAdd(wethPrincipal, nativePrincipal, 'oracle request ETH principal')
@@ -201,18 +201,18 @@ export function oracleRequestSettlementCollateralCeiling(parameters: { coordinat
 }
 
 /** Fails closed when a persisted envelope no longer covers current pool state. */
-export function assertOracleRequestFundingEnvelope(parameters: { coordinator: OracleRequestFundingSnapshot; envelope: OracleRequestFundingBounds; proposedRepPerEthPrice: CanonicalUintString; settlementCollateralAttoEth: CanonicalUintString; subject?: string }) {
+export function assertOracleRequestFundingEnvelope(parameters: { coordinator: OracleRequestFundingSnapshot; envelope: OracleRequestFundingBounds; proposedRepPerCollateralPrice: CanonicalUintString; settlementRawCollateral: CanonicalUintString; subject?: string }) {
 	const subject = parameters.subject ?? 'Oracle request'
 	const funding = coordinatorFundingValues(parameters.coordinator)
 	const maximumBaseFeePerGas = uint256(parameters.envelope.maximumBaseFeePerGas, 'maximumBaseFeePerGas')
-	const proposedRepPerEthPrice = uint256(parameters.proposedRepPerEthPrice, 'proposedRepPerEthPrice')
-	if (proposedRepPerEthPrice === 0n) throw oracleRequestFundingError('proposedRepPerEthPrice must be positive')
-	const settlementCollateralAttoEth = uint256(parameters.settlementCollateralAttoEth, 'settlementCollateralAttoEth')
+	const proposedRepPerCollateralPrice = uint256(parameters.proposedRepPerCollateralPrice, 'proposedRepPerCollateralPrice')
+	if (proposedRepPerCollateralPrice === 0n) throw oracleRequestFundingError('proposedRepPerCollateralPrice must be positive')
+	const settlementRawCollateral = uint256(parameters.settlementRawCollateral, 'settlementRawCollateral')
 	const persistedInitialAttoWeth = uint256(parameters.envelope.maximumInitialAttoWeth, 'maximumInitialAttoWeth')
 	if (persistedInitialAttoWeth > UINT128_MAXIMUM) throw oracleRequestFundingError(`${subject} WETH report exceeds uint128`)
-	const currentMinimumAttoWeth = minimumToken1ReportAttoEth(maximumBaseFeePerGas, settlementCollateralAttoEth, funding, proposedRepPerEthPrice)
+	const currentMinimumAttoWeth = minimumToken1ReportRawCollateral(maximumBaseFeePerGas, settlementRawCollateral, funding, proposedRepPerCollateralPrice)
 	if (currentMinimumAttoWeth > persistedInitialAttoWeth) throw oracleRequestFundingError(`${subject} no longer covers the current WETH report`)
-	const expectedInitialAttoRep = mulDivCeil(persistedInitialAttoWeth, proposedRepPerEthPrice, PRICE_PRECISION, 'REP report')
+	const expectedInitialAttoRep = mulDivCeil(persistedInitialAttoWeth, proposedRepPerCollateralPrice, PRICE_PRECISION, 'REP report')
 	if (expectedInitialAttoRep > UINT128_MAXIMUM || expectedInitialAttoRep !== uint256(parameters.envelope.maximumInitialAttoRep, 'maximumInitialAttoRep')) {
 		throw oracleRequestFundingError(`${subject} REP report does not match its persisted funding inputs`)
 	}
@@ -221,7 +221,7 @@ export function assertOracleRequestFundingEnvelope(parameters: { coordinator: Or
 		throw oracleRequestFundingError(`${subject} bounty does not match its persisted funding inputs`)
 	}
 	const percentageEscalationHalt = (persistedInitialAttoWeth * funding.escalationHaltMultiplierBps) / BPS_DENOMINATOR
-	const openInterestEscalationHalt = ceilDiv(settlementCollateralAttoEth, OPEN_INTEREST_DIVIDER)
+	const openInterestEscalationHalt = ceilDiv(settlementRawCollateral, OPEN_INTEREST_DIVIDER)
 	const currentEscalationHalt = percentageEscalationHalt > openInterestEscalationHalt ? percentageEscalationHalt : openInterestEscalationHalt
 	const persistedEscalationHalt = uint256(parameters.envelope.maximumEscalationHaltAttoEth, 'maximumEscalationHaltAttoEth')
 	if (persistedEscalationHalt > UINT128_MAXIMUM) throw oracleRequestFundingError(`${subject} escalation halt exceeds uint128`)
@@ -232,5 +232,5 @@ export function assertOracleRequestFundingEnvelope(parameters: { coordinator: Or
 
 /** The canonical shared feed protects aggregate live exposure across its questions. */
 export function poolOracleExposure(pool: PoolSnapshot) {
-	return pool.oracleExposureAttoEth
+	return pool.oracleExposureRawCollateral
 }

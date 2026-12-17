@@ -235,7 +235,7 @@
 							<td>
 								<a href="#i-capital-exit"><code>I-CAPITAL-EXIT</code></a>
 							</td>
-							<td>Retirement and withdrawal accounting</td>
+							<td>Commitment reduction and withdrawal accounting</td>
 							<td>Conservation</td>
 							<td>Reviewed preservation</td>
 						</tr>
@@ -337,9 +337,9 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-retirement-merge"><code>I-RETIREMENT-MERGE</code></a>
+								<a href="#i-reduction-merge"><code>I-REDUCTION-MERGE</code></a>
 							</td>
-							<td>Retirement request across an auction merge</td>
+							<td>Reduction request across an auction merge</td>
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
@@ -1023,7 +1023,7 @@
 					<details class="invariant-entry" id="i-pool-custody">
 						<summary><code>I-POOL-CUSTODY</code><span class="invariant-title">Separate capital, settlement and reporter custody</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Provider REP and commitments belong to the capital ledger; question cash and outcome supply belong to the collateral ledger; reporter REP belongs to the reporter ledger. A reporting deposit does not acquire underwriting rights, and a trader purchase does not create a provider position.</div>
+							<div class="invariant-property">Provider REP and commitments belong to the underwriter ledger; question cash and outcome supply belong to the claim ledger; reporter REP belongs to the reporter ledger. A reporting deposit does not acquire underwriting rights, and a trader purchase does not create a provider position.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1036,8 +1036,8 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlement.sol"><code>SecurityPoolSettlement.sol</code></a>
-										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlement.test.ts"><code>securityPoolSettlement.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol"><code>SecurityPoolCollateralCustody.sol</code></a>
+										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralCustody.test.ts"><code>securityPoolCollateralCustody.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1059,7 +1059,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol"><code>SecurityPoolCapitalLedger.sol</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol"><code>SecurityPoolUnderwriterLedger.sol</code></a>
 										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalTakeoverBounds.test.ts"><code>securityPoolCapitalTakeoverBounds.test.ts</code></a>
 									</dd>
 								</div>
@@ -1067,9 +1067,9 @@
 						</div>
 					</details>
 					<details class="invariant-entry" id="i-capital-exit">
-						<summary><code>I-CAPITAL-EXIT</code><span class="invariant-title">Retirement and withdrawal accounting</span></summary>
+						<summary><code>I-CAPITAL-EXIT</code><span class="invariant-title">Commitment reduction and withdrawal accounting</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">An owner cannot withdraw principal needed by its live commitment or pending risk. Retirement immediately removes capacity available to new purchases while the collateral ledger tracks when the old demand becomes releasable. Owners do not claim separately for every question.</div>
+							<div class="invariant-property">An owner cannot withdraw principal needed by its live commitment or pending risk. A reduction request immediately removes capacity available to new purchases while the claim ledger tracks when the old demand becomes releasable. Owners do not claim separately for every question.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1082,7 +1082,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalLifecycleDelegate.sol"><code>SecurityPoolCapitalLifecycleDelegate.sol</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol"><code>SecurityPoolUnderwriterOperationsDelegate.sol</code></a>
 										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLifecycle.test.ts"><code>securityPoolCapitalLifecycle.test.ts</code></a>
 									</dd>
 								</div>
@@ -1105,8 +1105,8 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/settlement/SecurityPoolCollateralLedger.sol"><code>SecurityPoolCollateralLedger.sol</code></a>
-										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/settlement/SecurityPoolClaimLedger.sol"><code>SecurityPoolClaimLedger.sol</code></a>
+										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts"><code>securityPoolClaimLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1276,8 +1276,8 @@
 					</details>
 				</div>
 			</section>
-			<section id="capital-health-and-retirement">
-				<h2>Capital health and retirement</h2>
+			<section id="capital-health-and-reduction">
+				<h2>Capital health and commitment reduction</h2>
 				<div class="invariant-list">
 					<details class="invariant-entry" id="i-healthy-price">
 						<summary><code>I-HEALTHY-PRICE</code><span class="invariant-title">Healthy price boundary</span></summary>
@@ -1331,7 +1331,7 @@
 					<details class="invariant-entry" id="i-kept-commitment">
 						<summary><code>I-KEPT-COMMITMENT</code><span class="invariant-title">Retained commitment</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A retirement request for part of an owner’s commitment removes only the requested reduction from eligibility for new purchases. The healthy retained part stays eligible. Completing a retirement cannot withdraw capital already needed to back live demand.</div>
+							<div class="invariant-property">A reduction request for part of an owner’s commitment removes only the requested reduction from eligibility for new purchases. The healthy retained part stays eligible. Completing a reduction cannot withdraw capital already needed to back live demand.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1373,10 +1373,10 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="i-retirement-merge">
-						<summary><code>I-RETIREMENT-MERGE</code><span class="invariant-title">Retirement request across an auction merge</span></summary>
+					<details class="invariant-entry" id="i-reduction-merge">
+						<summary><code>I-REDUCTION-MERGE</code><span class="invariant-title">Reduction request across an auction merge</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Winning lots that a bid claim merges into a position with a pending retirement request never join that request. The queued remaining commitment grows by the added commitment, so the requested reduction is unchanged.</div>
+							<div class="invariant-property">Winning lots that a bid claim merges into a position with a pending reduction request never join that request. The queued target commitment grows by the added commitment, so the requested reduction is unchanged.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1411,8 +1411,8 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLedger.test.ts"><code>securityPoolCapitalLedger.test.ts</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCapitalLedgerFuzz.test.ts"><code>auditCapitalLedgerFuzz.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolUnderwriterLedger.test.ts"><code>securityPoolUnderwriterLedger.test.ts</code></a
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts"><code>auditUnderwriterLedgerFuzz.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1449,7 +1449,7 @@
 						<summary><code>I-MIN-CASH</code><span class="invariant-title">Minimum required cash</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">For a positive target denominator <code>d</code> and nonnegative inputs with <code>⌈u × n / d⌉ + r ≤ 2²⁵⁶ − 1</code>, required cash is the least raw amount <code>c</code> such that <code>(c × S − r) × d ≥ u × n</code>, where <code>S = 10⁹</code>, <code>r</code> is the carried fee remainder, <code>u</code> the units, and <code>n/d</code> the target ratio. Computing this without the carried remainder can change admission by one raw unit. A representable raw answer alone does not ensure that the scaled intermediate fits.</div>
-							<p>The collateral ledger keeps each universe’s state within the bounds <code>u × n / d ≤ (2¹²⁸ − 1) × S</code> and <code>0 ≤ r &lt; S</code>. Targets start at 1:1. Forks copy the parent’s units and either snapshot a nonempty funded parent’s cash times <code>S</code> over units or inherit its target. Minting requires funded backing and rounds added units down, keeping the target allocation no greater than the new cash times <code>S</code>, with cash below <code>2¹²⁸</code>. Fee burns, redemptions, and finalization only decrease units; the target resets when no units remain. These transitions bound the rounded allocation plus carry below <code>2¹⁵⁹</code> for both ordinary and fork cash queries; fork queries use zero carry.</p>
+							<p>The claim ledger keeps each universe’s state within the bounds <code>u × n / d ≤ (2¹²⁸ − 1) × S</code> and <code>0 ≤ r &lt; S</code>. Targets start at 1:1. Forks copy the parent’s units and either snapshot a nonempty funded parent’s cash times <code>S</code> over units or inherit its target. Minting requires funded backing and rounds added units down, keeping the target allocation no greater than the new cash times <code>S</code>, with cash below <code>2¹²⁸</code>. Fee burns, redemptions, and finalization only decrease units; the target resets when no units remain. These transitions bound the rounded allocation plus carry below <code>2¹⁵⁹</code> for both ordinary and fork cash queries; fork queries use zero carry.</p>
 							<p>The <a href="https://github.com/AugurProject/statoblast/commit/d11e4d81b7be977704ac564ee8ea084446c0a7a5">generated-model proof and compiled-contract witness</a> establish that unrestricted uint256 inputs can overflow before conversion to raw cash. That witness is outside this domain and remains an expected revert.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -1563,7 +1563,7 @@
 						<div class="invariant-details">
 							<div class="invariant-property">Any sequence of complete-set mints and redemptions by one actor in one pool and universe, starting when the actor holds no attoshares there, returns at most the raw collateral the actor deposited during the sequence, provided nothing else happens in between: no other actor’s operation, no fee accrual and no fork (which seals the universe’s collateral state). After each step, the actor’s withdrawn collateral plus the redemption value of the attoshares it still holds is at most its deposits since the sequence began. This holds whether the actor holds a question alone or beside other holders, and when it redeems the last units in a universe.</div>
 							<p>A sequence that begins with existing holdings is outside this property: redeeming them can pay collateral deposited before the sequence began.</p>
-							<p>The ledger rounds each mint and redemption to avoid overpaying the actor. A mint into a question with existing supply rounds minted attoshares down and charges the credited claim units rounded up (<a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>); a mint into a question with no supply mints attoshares one-for-one and rounds its purchased units down (<a href="#i-incumbent-value"><code>I-INCUMBENT-VALUE</code></a>). A partial redemption rounds burned units down (<a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>) and paid collateral down (<a href="#i-backing-floor"><code>I-BACKING-FLOOR</code></a>). In a fully funded universe, whole raw units of rounding dust move to fee escrow and the sub-unit carry stays in the collateral ledger. Only a final redemption that burns the last units takes that carry, and within such a sequence the carry is residue of the actor’s own deposits. Mints require a fully funded universe, and the actor’s own mints and redemptions keep it funded, so runoff, where redemption dust stays with the remaining units, cannot begin within the sequence. The excluded events can each leave a rounding residue with every remaining unit, the actor’s included: another actor’s mint or redemption (<a href="#i-incumbent-value"><code>I-INCUMBENT-VALUE</code></a>, <a href="#i-backing-floor"><code>I-BACKING-FLOOR</code></a>, <a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>), and a fee checkpoint inside the actor’s own operation, which removes other holders’ fees rounded down. Each such residue is on the order of one scaled cash unit, a billionth of a raw unit. A fork moves holdings to a child universe funded at its own rounded requirement. A full purchase transaction also pays the purchase fee, which only lowers the actor’s return.</p>
+							<p>The ledger rounds each mint and redemption to avoid overpaying the actor. A mint into a question with existing supply rounds minted attoshares down and charges the credited claim units rounded up (<a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>); a mint into a question with no supply mints attoshares one-for-one and rounds its purchased units down (<a href="#i-incumbent-value"><code>I-INCUMBENT-VALUE</code></a>). A partial redemption rounds burned units down (<a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>) and paid collateral down (<a href="#i-backing-floor"><code>I-BACKING-FLOOR</code></a>). In a fully funded universe, whole raw units of rounding dust move to fee escrow and the sub-unit carry stays in the claim ledger. Only a final redemption that burns the last units takes that carry, and within such a sequence the carry is residue of the actor’s own deposits. Mints require a fully funded universe, and the actor’s own mints and redemptions keep it funded, so runoff, where redemption dust stays with the remaining units, cannot begin within the sequence. The excluded events can each leave a rounding residue with every remaining unit, the actor’s included: another actor’s mint or redemption (<a href="#i-incumbent-value"><code>I-INCUMBENT-VALUE</code></a>, <a href="#i-backing-floor"><code>I-BACKING-FLOOR</code></a>, <a href="#i-share-rounding"><code>I-SHARE-ROUNDING</code></a>), and a fee checkpoint inside the actor’s own operation, which removes other holders’ fees rounded down. Each such residue is on the order of one scaled cash unit, a billionth of a raw unit. A fork moves holdings to a child universe funded at its own rounded requirement. A full purchase transaction also pays the purchase fee, which only lowers the actor’s return.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1620,7 +1620,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts"><code>securityPoolClaimLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1629,7 +1629,7 @@
 					<details class="invariant-entry" id="i-purchase-fee">
 						<summary><code>I-PURCHASE-FEE</code><span class="invariant-title">Purchase fee</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The purchase fee basis is the smaller of the cash the purchase adds and its principal. The fee is the annual holding charge on that basis for the purchase-fee period, rounded up to a whole raw unit, subject to the configured minimum. Under unchanged configuration a temporary increase in idle healthy underwriting capacity cannot discount it. The entire fee pulled from the buyer into the capital ledger vests linearly over that period. When the minimum does not increase the rounded fee, this purchase’s vested contribution at each second through expiry is less than the exact holding accrual on the same basis plus one raw unit. This bound applies before the shared schedule combines contributions and releases whole units.</div>
+							<div class="invariant-property">The purchase fee basis is the smaller of the cash the purchase adds and its principal. The fee is the annual holding charge on that basis for the purchase-fee period, rounded up to a whole raw unit, subject to the configured minimum. Under unchanged configuration a temporary increase in idle healthy underwriting capacity cannot discount it. The entire fee pulled from the buyer into the underwriter ledger vests linearly over that period. When the minimum does not increase the rounded fee, this purchase’s vested contribution at each second through expiry is less than the exact holding accrual on the same basis plus one raw unit. This bound applies before the shared schedule combines contributions and releases whole units.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1654,8 +1654,8 @@
 						<summary><code>I-DEFERRED-FEES</code><span class="invariant-title">Deferred fee cash</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">
-								Only a universe’s canonical capital ledger can collect the earned fees settlement owes that universe. Before each positive collateral payout, the ledger collects the entire outstanding amount, even if it already holds enough cash. A zero payout triggers no collection. Collecting fees cannot consume another universe’s owed fees or any settlement claim cash. Deferred capital cash has an owner or a fixed burn destination, except the unallocated auction-fee dust described in <a href="#i-fees-per-lot"><code>I-FEES-PER-LOT</code></a
-								>, which stays in the capital ledger without an owner. Flushing a pending burn pays only the burn address. If delivery reverts, the pending amount remains claimable and can be flushed after delivery resumes.
+								Only a universe’s canonical underwriter ledger can collect the earned fees settlement owes that universe. Before each positive collateral payout, the ledger collects the entire outstanding amount, even if it already holds enough cash. A zero payout triggers no collection. Collecting fees cannot consume another universe’s owed fees or any settlement claim cash. Deferred capital cash has an owner or a fixed burn destination, except the unallocated auction-fee dust described in <a href="#i-fees-per-lot"><code>I-FEES-PER-LOT</code></a
+								>, which stays in the underwriter ledger without an owner. Flushing a pending burn pays only the burn address. If delivery reverts, the pending amount remains claimable and can be flushed after delivery resumes.
 							</div>
 							<dl class="invariant-metadata">
 								<div>
@@ -1670,7 +1670,7 @@
 									<dt>Primary evidence</dt>
 									<dd>
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateral.test.ts"><code>securityPoolCollateral.test.ts</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlement.test.ts"><code>securityPoolSettlement.test.ts</code></a> and
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralCustody.test.ts"><code>securityPoolCollateralCustody.test.ts</code></a> and
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditForkFeeConservation.test.ts"><code>auditForkFeeConservation.test.ts</code></a>
 									</dd>
 								</div>
@@ -1707,7 +1707,7 @@
 					<details class="invariant-entry" id="i-branch-rounding">
 						<summary><code>I-BRANCH-ROUNDING</code><span class="invariant-title">Rounding across fully chosen branches</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">If all source commitment chooses among <code>b&gt;0</code> nonempty branches, unassigned cash from rounding is between zero and <code>b−1</code> raw units. If any commitment remains unchosen, this bound no longer applies to the entire neutral cash balance.</div>
+							<div class="invariant-property">If all source commitment chooses among <code>b&gt;0</code> nonempty branches, unassigned cash from rounding is between zero and <code>b−1</code> raw units. If any commitment remains unchosen, this bound no longer applies to the entire unassigned cash balance.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1729,7 +1729,7 @@
 					<details class="invariant-entry" id="i-partial-recovery">
 						<summary><code>I-PARTIAL-RECOVERY</code><span class="invariant-title">Partial recovery across questions</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For eligible recovery questions at a fixed source snapshot, neutral cash <code>N</code>, total units <code>U&gt;0</code>, question units <code>uᵢ</code>, supply <code>sᵢ&gt;0</code> and cumulative recovered shares <code>xᵢ</code>, total cash paid from zero recovered shares equals <code>⌊N × Σ ⌊uᵢ × xᵢ / sᵢ⌋ / U⌋</code>. Splitting or reordering claims that end at the same vector leaves total payout unchanged. Individual claimants may receive different rounding units.</div>
+							<div class="invariant-property">For eligible recovery questions at a fixed source snapshot, unassigned cash <code>N</code>, total units <code>U&gt;0</code>, question units <code>uᵢ</code>, supply <code>sᵢ&gt;0</code> and cumulative recovered shares <code>xᵢ</code>, total cash paid from zero recovered shares equals <code>⌊N × Σ ⌊uᵢ × xᵢ / sᵢ⌋ / U⌋</code>. Splitting or reordering claims that end at the same vector leaves total payout unchanged. Individual claimants may receive different rounding units.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1831,7 +1831,7 @@
 									<dt>Primary evidence</dt>
 									<dd>
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolResolutionEconomics.test.ts"><code>securityPoolResolutionEconomics.test.ts</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolFeePeriods.test.ts"><code>securityPoolFeePeriods.test.ts</code></a> and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolFeePeriods.test.ts"><code>securityPoolFeePeriods.test.ts</code></a> and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts"><code>securityPoolClaimLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1875,8 +1875,8 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol"><code>SecurityPoolCapitalLedger.claimRepairAuctionBids</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalLifecycleDelegate.sol"><code>SecurityPoolCapitalLifecycleDelegate.exportChoice</code></a
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol"><code>SecurityPoolUnderwriterLedger.claimRepairAuctionBids</code></a
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol"><code>SecurityPoolUnderwriterOperationsDelegate.exportChoice</code></a
 										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts"><code>securityPoolCapitalAuction.test.ts</code></a>
 									</dd>
 								</div>
@@ -1979,7 +1979,7 @@
 					<details class="invariant-entry" id="i-fees-per-lot">
 						<summary><code>I-FEES-PER-LOT</code><span class="invariant-title">Equal fee shares of claimed lots</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The per-lot accumulator and remainder start at zero. Before removing a winning bid’s lots, multiply any positive new fees in raw collateral units by 10<sup>18</sup>, add the carried remainder and divide by the unclaimed lot count. Add the integer quotient to the accumulator and carry the new remainder. Without new fees, both values stay unchanged. The bid receives exactly its filled lots times the accumulator divided by 10<sup>18</sup>, rounded down, and no later cohort fees. Paid, unallocated and still accruing fees sum to all cohort earnings. After the last claim, the unallocated dust stays in the capital ledger, owned by no account. It equals the final remainder divided by 10<sup>18</sup> in raw collateral units plus less than one raw unit of rounding per winning bid. The remainder contributes less than one raw collateral unit if the cohort started with fewer than 10<sup>18</sup> lots.</div>
+							<div class="invariant-property">The per-lot accumulator and remainder start at zero. Before removing a winning bid’s lots from the shared unclaimed auction position, multiply any positive new fees in raw collateral units by 10<sup>18</sup>, add the carried remainder and divide by the unclaimed lot count. Add the integer quotient to the accumulator and carry the new remainder. Without new fees, both values stay unchanged. The bid receives exactly its filled lots times the accumulator divided by 10<sup>18</sup>, rounded down, and no later fees of that auction position. Paid, unallocated and still accruing fees sum to all of the auction position’s earnings. After the last claim, the unallocated dust stays in the underwriter ledger, owned by no account. It equals the final remainder divided by 10<sup>18</sup> in raw collateral units plus less than one raw unit of rounding per winning bid. The remainder contributes less than one raw collateral unit if the auction position started with fewer than 10<sup>18</sup> lots.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1992,8 +1992,8 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol"><code>SecurityPoolCapitalLedger.claimRepairAuctionBids</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionCapitalCohortFuzz.test.ts"><code>auditAuctionCapitalCohortFuzz.test.ts</code></a
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol"><code>SecurityPoolUnderwriterLedger.claimRepairAuctionBids</code></a
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnclaimedAuctionPositionFuzz.test.ts"><code>auditUnclaimedAuctionPositionFuzz.test.ts</code></a
 										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts"><code>securityPoolCapitalAuction.test.ts</code></a>
 									</dd>
 								</div>
@@ -2064,7 +2064,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol"><code>SecurityPoolCapitalLedger.claimRepairAuctionBids</code></a
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol"><code>SecurityPoolUnderwriterLedger.claimRepairAuctionBids</code></a
 										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts"><code>securityPoolCapitalAuction.test.ts</code></a>
 									</dd>
 								</div>
@@ -2364,7 +2364,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts"><code>securityPoolClaimLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -2409,7 +2409,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/deploymentStatusOracle.test.ts"><code>deploymentStatusOracle.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/deploymentStatusReader.test.ts"><code>deploymentStatusReader.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -2453,7 +2453,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts"><code>securityPoolClaimLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -2573,7 +2573,7 @@
 					</dd>
 					<dt>Owner totals</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCapitalLedgerFuzz.test.ts"><code>auditCapitalLedgerFuzz.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts"><code>auditUnderwriterLedgerFuzz.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts"><code>securityPoolCapitalAuction.test.ts</code></a>
 					</dd>
 					<dt>Health</dt>
@@ -2585,7 +2585,7 @@
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblastInvariant.test.ts"><code>statoblastInvariant.test.ts</code></a>
 					</dd>
-					<dt>Retirement</dt>
+					<dt>Commitment reduction</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalSetCommitment.test.ts"><code>securityPoolCapitalSetCommitment.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLifecycle.test.ts"><code>securityPoolCapitalLifecycle.test.ts</code></a>
@@ -2593,11 +2593,11 @@
 					<dt>Auction continuity</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalIssueRegressions.test.ts"><code>securityPoolCapitalIssueRegressions.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLedger.test.ts"><code>securityPoolCapitalLedger.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolUnderwriterLedger.test.ts"><code>securityPoolUnderwriterLedger.test.ts</code></a>
 					</dd>
 					<dt>Loss isolation</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCapitalLedgerFuzz.test.ts"><code>auditCapitalLedgerFuzz.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts"><code>auditUnderwriterLedgerFuzz.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalTakeoverBounds.test.ts"><code>securityPoolCapitalTakeoverBounds.test.ts</code></a>
 					</dd>
 					<dt>Fees</dt>
@@ -2626,16 +2626,16 @@
 					</dd>
 					<dt>Backing floor</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a>
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts"><code>securityPoolClaimLedger.test.ts</code></a>
 					</dd>
 					<dt>Settlement finality</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts"><code>securityPoolClaimLedger.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/ordinarySettlementRecovery.test.ts"><code>ordinarySettlementRecovery.test.ts</code></a>
 					</dd>
 					<dt>Rounding</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts"><code>securityPoolClaimLedger.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditSettlementRecoveryFuzz.test.ts"><code>auditSettlementRecoveryFuzz.test.ts</code></a>
 					</dd>
 					<dt>Recovery rights</dt>
@@ -2679,7 +2679,7 @@
 					<dt>Frozen snapshots</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts"><code>securityPoolSettlementSnapshot.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts"><code>securityPoolClaimLedger.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/claimCheckpointFreeze.test.ts"><code>claimCheckpointFreeze.test.ts</code></a>
 					</dd>
 					<dt>Lazy materialization</dt>
@@ -2739,7 +2739,7 @@
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCapitalIndexFuzz.test.ts"><code>auditCapitalIndexFuzz.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolMaturityMap.test.ts"><code>securityPoolMaturityMap.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCollateralLedgerFuzz.test.ts"><code>auditCollateralLedgerFuzz.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditClaimLedgerFuzz.test.ts"><code>auditClaimLedgerFuzz.test.ts</code></a>
 					</dd>
 					<dt>Numeric boundaries</dt>
 					<dd>
@@ -2760,7 +2760,7 @@
 					</dd>
 					<dt>Bounded and conditional progress</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLedgerGas.test.ts"><code>securityPoolCapitalLedgerGas.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolUnderwriterLedgerGas.test.ts"><code>securityPoolUnderwriterLedgerGas.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolAuctionGas.test.ts"><code>securityPoolAuctionGas.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/lazyShareMigrationGasBound.test.ts"><code>lazyShareMigrationGasBound.test.ts</code></a>
 					</dd>

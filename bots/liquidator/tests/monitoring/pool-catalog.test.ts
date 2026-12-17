@@ -71,7 +71,7 @@ function fixture(
 								// The factory registry both identifies a searched ledger and names its security pool for metrics.
 								if (options.failSearch) throw new Error('RPC unavailable')
 								return options.unknownPool || options.missingSecurityPool ? zeroAddress : address
-							case 'capitalLedger':
+							case 'underwriterLedger':
 								return options.missingCapital ? zeroAddress : address
 							case 'collateralToken':
 								return options.collateral ?? address

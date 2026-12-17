@@ -51,11 +51,11 @@ export type SecurityPoolTransaction = {
 }
 const linksAbi = parseAbi([
 	'function zoltar() view returns (address)',
-	'function collateralLedger() view returns (address)',
+	'function claimLedger() view returns (address)',
 	'function feeStreams() view returns (address)',
-	'function lifecycleDelegate() view returns (address)',
+	'function underwriterOperationsDelegate() view returns (address)',
 	'function repairAuctionImplementation() view returns (address)',
-	'function settlement() view returns (address)',
+	'function collateralCustody() view returns (address)',
 	'function forkAuthority() view returns (address)',
 	'function getRepToken(uint248 universeId) view returns (address)',
 	'function getForkTime(uint248 universeId) view returns (uint256)',
@@ -95,27 +95,27 @@ async function verifyModuleClone(client: Pick<ReadClient, 'getCode'>, address: A
 	verifyBoundCloneCode(await client.getCode({ address, blockNumber }), boundCloneRuntimeCode(implementation, bindings), label)
 }
 
-/** A commitment index clone is bound to its capital ledger. */
+/** A commitment index clone is bound to its underwriter ledger. */
 export async function verifyCapitalModuleClone(client: Pick<ReadClient, 'getCode'>, address: Address, implementation: Address, ledger: Address, label: string, blockNumber: bigint) {
 	await verifyModuleClone(client, address, implementation, addressCloneBindings(ledger), label, blockNumber)
 }
 
-/** A fee streams clone binds its capital ledger and the security pool's purchase- and resolution-fee periods. */
+/** A fee streams clone binds its underwriter ledger and the security pool's purchase- and resolution-fee periods. */
 export async function verifyFeeStreamsClone(client: ReadClient, securityPool: Address, address: Address, ledger: Address, blockNumber: bigint) {
 	const [purchaseFeePeriod, resolutionFeePeriod] = await Promise.all([
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'purchaseFeePeriod', blockNumber }),
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'resolutionFeePeriod', blockNumber }),
 	])
-	await verifyModuleClone(client, address, getInfraContractAddresses().securityPoolCapitalFeeStreamsImplementation, feeStreamsCloneBindings({ capitalLedger: ledger, purchaseFeePeriod, resolutionFeePeriod }), 'pool fees contract', blockNumber)
+	await verifyModuleClone(client, address, getInfraContractAddresses().securityPoolCapitalFeeStreamsImplementation, feeStreamsCloneBindings({ underwriterLedger: ledger, purchaseFeePeriod, resolutionFeePeriod }), 'pool fees contract', blockNumber)
 }
 
-/** A capital ledger clone binds its universe, REP token, pool, protocol, pool economics, the shared capital delegates, and the pool's settlement and fork coordinator. */
-export async function verifyCapitalLedgerClone(client: ReadClient, securityPool: Address, ledger: Address, universeId: bigint, repToken: Address, blockNumber: bigint) {
+/** An underwriter ledger clone binds its universe, REP token, pool, protocol, pool economics, the shared capital delegates, and the pool's settlement and fork coordinator. */
+export async function verifyUnderwriterLedgerClone(client: ReadClient, securityPool: Address, ledger: Address, universeId: bigint, repToken: Address, blockNumber: bigint) {
 	const infrastructure = getInfraContractAddresses()
-	const [securityMultiplierBps, minimumCommitmentAttoEth, services, forkAuthority] = await Promise.all([
+	const [securityMultiplierBps, minimumCommitmentRawCollateral, services, forkAuthority] = await Promise.all([
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'statoblastSecurityMultiplierBps', blockNumber }),
-		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'minimumCommitmentAttoEth', blockNumber }),
-		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'settlement', blockNumber }),
+		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'minimumCommitmentRawCollateral', blockNumber }),
+		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'collateralCustody', blockNumber }),
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'forkController', blockNumber }),
 	])
 	const bindings = capitalCloneBindings({
@@ -124,12 +124,12 @@ export async function verifyCapitalLedgerClone(client: ReadClient, securityPool:
 		securityPool,
 		zoltar: infrastructure.zoltar,
 		securityMultiplierBps,
-		minimumCommitmentAttoEth,
-		lifecycleDelegate: infrastructure.securityPoolCapitalLifecycleDelegate,
+		minimumCommitmentRawCollateral,
+		underwriterOperationsDelegate: infrastructure.securityPoolUnderwriterOperationsDelegate,
 		settlementAuthority: services,
 		forkAuthority,
 	})
-	await verifyModuleClone(client, ledger, infrastructure.securityPoolCapitalLedgerImplementation, bindings, 'capital contract', blockNumber)
+	await verifyModuleClone(client, ledger, infrastructure.securityPoolUnderwriterLedgerImplementation, bindings, 'capital contract', blockNumber)
 }
 
 /**
@@ -172,52 +172,52 @@ export async function loadSecurityPoolAccount(client: ReadClient, securityPool: 
 	const snapshot = await loadSecurityPoolCapitalSnapshot({ client: securityPoolReadClient(client), securityPool, owner, universeId, blockNumber })
 	if (snapshot.blockHash !== anchor.hash) throw new Error(poolErrors.poolChanged)
 	await verifySecurityPoolClone(client, securityPool, blockNumber)
-	const [factory, zoltar, originUniverseId, admissionAddress, settlement, reporters, forkController, feeStreamsValue, lifecycleValue, capitalSettlementValue, capitalForkValue, questionCount, auctionImplementationValue] = await Promise.all([
+	const [factory, zoltar, originUniverseId, admissionAddress, collateralCustody, reporters, forkController, feeStreamsValue, lifecycleValue, ledgerCollateralCustody, capitalForkValue, questionCount, auctionImplementationValue] = await Promise.all([
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'factory', blockNumber }),
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'zoltar', blockNumber }),
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'originUniverseId', blockNumber }),
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'questionAdmissionPolicy', blockNumber }),
-		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'settlement', blockNumber }),
+		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'collateralCustody', blockNumber }),
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'reporters', blockNumber }),
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'forkController', blockNumber }),
-		client.readContract({ address: snapshot.capitalLedger, abi: linksAbi, functionName: 'feeStreams', blockNumber }),
-		client.readContract({ address: snapshot.capitalLedger, abi: linksAbi, functionName: 'lifecycleDelegate', blockNumber }),
-		client.readContract({ address: snapshot.capitalLedger, abi: linksAbi, functionName: 'settlement', blockNumber }),
-		client.readContract({ address: snapshot.capitalLedger, abi: linksAbi, functionName: 'forkAuthority', blockNumber }),
+		client.readContract({ address: snapshot.underwriterLedger, abi: linksAbi, functionName: 'feeStreams', blockNumber }),
+		client.readContract({ address: snapshot.underwriterLedger, abi: linksAbi, functionName: 'underwriterOperationsDelegate', blockNumber }),
+		client.readContract({ address: snapshot.underwriterLedger, abi: linksAbi, functionName: 'collateralCustody', blockNumber }),
+		client.readContract({ address: snapshot.underwriterLedger, abi: linksAbi, functionName: 'forkAuthority', blockNumber }),
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'questionCount', blockNumber }),
 		client.readContract({ address: securityPool, abi: linksAbi, functionName: 'repairAuctionImplementation', blockNumber }),
 	])
 	const feeStreams = requireAddressValue(feeStreamsValue, 'pool fees contract')
 	const infrastructure = getInfraContractAddresses()
 	if (getAddress(factory) !== getAddress(infrastructure.securityPoolFactory) || getAddress(zoltar) !== getAddress(infrastructure.zoltar)) throw new Error(poolErrors.protocolMismatch)
-	// The capital ledger clone binds its lifecycle delegate; this check reports a mismatch before the clone verification does.
-	if (getAddress(requireAddressValue(lifecycleValue, 'pool setup contract')) !== getAddress(infrastructure.securityPoolCapitalLifecycleDelegate)) throw new Error(poolErrors.capitalDelegatesMismatch)
+	// The underwriter ledger clone binds its lifecycle delegate; this check reports a mismatch before the clone verification does.
+	if (getAddress(requireAddressValue(lifecycleValue, 'pool setup contract')) !== getAddress(infrastructure.securityPoolUnderwriterOperationsDelegate)) throw new Error(poolErrors.capitalDelegatesMismatch)
 	if (getAddress(requireAddressValue(auctionImplementationValue, 'auction contract')) !== getAddress(infrastructure.securityPoolRepairAuctionImplementation)) throw new Error(poolErrors.auctionContractMismatch)
-	if (requireAddressValue(capitalSettlementValue, 'pool operations address') !== getAddress(settlement)) throw new Error(poolErrors.poolServicesMismatch)
+	if (requireAddressValue(ledgerCollateralCustody, 'pool operations address') !== getAddress(collateralCustody)) throw new Error(poolErrors.poolServicesMismatch)
 	if (requireAddressValue(capitalForkValue, 'fork settings for pool capital') !== getAddress(forkController)) throw new Error(poolErrors.poolForkMismatch)
 	const start = questionStart > questionCount ? 0n : questionStart
 	const collateralToken = await client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'collateralToken', blockNumber })
 	const collateral = collateralPresentation(collateralToken)
 	const [walletCollateral, collateralAllowance] = await Promise.all([
 		owner === undefined ? 0n : client.readContract({ address: collateralToken, abi: ABIS.mainnet.erc20, functionName: 'balanceOf', args: [owner], blockNumber }),
-		owner === undefined ? 0n : client.readContract({ address: collateralToken, abi: ABIS.mainnet.erc20, functionName: 'allowance', args: [owner, settlement], blockNumber }),
+		owner === undefined ? 0n : client.readContract({ address: collateralToken, abi: ABIS.mainnet.erc20, functionName: 'allowance', args: [owner, collateralCustody], blockNumber }),
 	])
-	const [questions, admission, walletAttoRep, allowanceAttoRep, walletAttoEth, collateralLedgerValue, minimumOutcomeRate] = await Promise.all([
+	const [questions, admission, walletAttoRep, allowanceAttoRep, walletAttoEth, claimLedgerValue, minimumOutcomeRate] = await Promise.all([
 		includeQuestions ? client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'getQuestions', args: [start, 64n], blockNumber }) : [],
 		loadSecurityPoolAdmission(client, admissionAddress, originUniverseId, blockNumber, admissionStart),
 		owner === undefined ? 0n : client.readContract({ address: snapshot.repToken, abi: ABIS.mainnet.erc20, functionName: 'balanceOf', args: [owner], blockNumber }),
-		owner === undefined ? 0n : client.readContract({ address: snapshot.repToken, abi: ABIS.mainnet.erc20, functionName: 'allowance', args: [owner, snapshot.capitalLedger], blockNumber }),
+		owner === undefined ? 0n : client.readContract({ address: snapshot.repToken, abi: ABIS.mainnet.erc20, functionName: 'allowance', args: [owner, snapshot.underwriterLedger], blockNumber }),
 		owner === undefined ? 0n : client.getBalance({ address: owner, blockNumber }),
-		client.readContract({ address: settlement, abi: linksAbi, functionName: 'collateralLedger', blockNumber }),
+		client.readContract({ address: collateralCustody, abi: linksAbi, functionName: 'claimLedger', blockNumber }),
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'minimumOutcomeRate', blockNumber }),
 	])
-	const collateralLedger = requireAddressValue(collateralLedgerValue, 'payout records')
+	const claimLedger = requireAddressValue(claimLedgerValue, 'payout records')
 	await Promise.all([
-		verifyCapitalLedgerClone(client, securityPool, snapshot.capitalLedger, universeId, snapshot.repToken, blockNumber),
-		verifyCapitalModuleClone(client, snapshot.commitmentIndex, infrastructure.securityPoolCommitmentIndexImplementation, snapshot.capitalLedger, 'pool capacity contract', blockNumber),
-		verifyFeeStreamsClone(client, securityPool, feeStreams, snapshot.capitalLedger, blockNumber),
-		verifyModuleClone(client, settlement, infrastructure.securityPoolSettlementImplementation, encodeAbiParameters(parseAbiParameters('address, address'), [securityPool, collateralToken]), 'payout contract', blockNumber),
-		verifyModuleClone(client, collateralLedger, infrastructure.securityPoolCollateralLedgerImplementation, encodeAbiParameters(parseAbiParameters('address, uint256'), [settlement, minimumOutcomeRate]), 'payout records', blockNumber),
+		verifyUnderwriterLedgerClone(client, securityPool, snapshot.underwriterLedger, universeId, snapshot.repToken, blockNumber),
+		verifyCapitalModuleClone(client, snapshot.commitmentIndex, infrastructure.securityPoolCommitmentIndexImplementation, snapshot.underwriterLedger, 'pool capacity contract', blockNumber),
+		verifyFeeStreamsClone(client, securityPool, feeStreams, snapshot.underwriterLedger, blockNumber),
+		verifyModuleClone(client, collateralCustody, infrastructure.securityPoolCollateralCustodyImplementation, encodeAbiParameters(parseAbiParameters('address, address'), [securityPool, collateralToken]), 'payout contract', blockNumber),
+		verifyModuleClone(client, claimLedger, infrastructure.securityPoolClaimLedgerImplementation, encodeAbiParameters(parseAbiParameters('address, uint256'), [collateralCustody, minimumOutcomeRate]), 'payout records', blockNumber),
 		verifyModuleClone(client, reporters, infrastructure.securityPoolReporterLedgerImplementation, encodeAbiParameters(parseAbiParameters('address, address'), [securityPool, zoltar]), 'reporting contract', blockNumber),
 		verifyModuleClone(client, forkController, infrastructure.securityPoolForkCoordinatorImplementation, encodeAbiParameters(parseAbiParameters('address, address, uint248'), [securityPool, zoltar, originUniverseId]), 'fork contract', blockNumber),
 	])
@@ -241,7 +241,7 @@ export async function loadSecurityPoolAccount(client: ReadClient, securityPool: 
 		collateral,
 		walletCollateral,
 		collateralAllowance,
-		settlement,
+		collateralCustody,
 		originUniverseId,
 		questionAdmissionPolicy: admissionAddress,
 		admission,

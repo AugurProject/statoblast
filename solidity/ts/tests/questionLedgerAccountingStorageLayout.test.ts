@@ -9,7 +9,7 @@ test('QuestionLedger clone storage holds only per-ledger state, packing the stat
 	const layout = normalizeStorageLayout(getContractOutput(artifacts, 'contracts/statoblast/questions/QuestionLedger.sol', 'QuestionLedger')).map(entry => ({ label: entry.label, slot: entry.slot, offset: entry.offset, type: entry.type['label'] }))
 	assert.deepStrictEqual(layout, [
 		{ label: 'escalationGame', slot: '0', offset: 0, type: 'contract EscalationGame' },
-		{ label: 'settlementCollateralAttoEth', slot: '1', offset: 0, type: 'uint256' },
+		{ label: 'settlementRawCollateral', slot: '1', offset: 0, type: 'uint256' },
 		{ label: 'shareTokenSupplyAttoShares', slot: '2', offset: 0, type: 'uint256' },
 		{ label: 'lastSettlementSecurityPoolTime', slot: '3', offset: 0, type: 'uint256' },
 		{ label: 'systemState', slot: '4', offset: 0, type: 'enum SystemState' },

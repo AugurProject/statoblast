@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { decodeFunctionData } from '@zoltar/bot-shared/ethereum'
-import { erc20Abi, securityPoolCapitalLedgerAbi, securityPoolRepairAuctionAbi, securityPoolForkCoordinatorAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, securityPoolUnderwriterLedgerAbi, securityPoolRepairAuctionAbi, securityPoolForkCoordinatorAbi } from '@zoltar/bot-shared/contracts/abi'
 import { MAX_REPAIR_AUCTION_CLAIM_BATCH } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { auctionFixture } from '../support/security-pool-fixtures.ts'
 import { bidInCollateralRepairAuction, claimAuctionBids, startCollateralRepairAuction, finalizeCollateralRepairAuctionRoute, refundLosingAuctionBids, settleAuctionBids } from '../../src/operations/statoblast/auctions.ts'
@@ -39,16 +39,16 @@ test('losing bids refund to the wallet before closing and finalized refunds use 
 	expect(settleAuctionBids.buildPlan(snapshot, options)).toBeUndefined()
 })
 
-test('branch finalization targets the fork controller', () => {
+test('branch activation targets the fork controller', () => {
 	const snapshot = snapshotFixture()
 	const auction = auctionFixture()
 	snapshot.auctions = [auction]
 	auction.endTime = '100'
 	const options = planningOptionsFixture()
 	const step = finalizeCollateralRepairAuctionRoute.buildPlan(snapshot, options)?.steps[0]
-	if (step === undefined) throw new Error('Missing branch finalization')
+	if (step === undefined) throw new Error('Missing branch activation')
 	expect(step.to).toBe(auction.forkController)
-	expect(decodeFunctionData({ abi: securityPoolForkCoordinatorAbi, data: step.data })).toMatchObject({ functionName: 'finalizeBranch', args: [2n] })
+	expect(decodeFunctionData({ abi: securityPoolForkCoordinatorAbi, data: step.data })).toMatchObject({ functionName: 'activateBranch', args: [2n] })
 })
 
 test('auction bids start from unrounded floor collateral before applying the REP grid', () => {
@@ -70,7 +70,7 @@ test('auction bids have no per-bidder bid limit', () => {
 	expect(bidInCollateralRepairAuction.evaluate(snapshot, planningOptionsFixture({})).eligible).toBe(true)
 })
 
-test('claims every claimable bid of the wallet in one capital ledger transaction', () => {
+test('claims every claimable bid of the wallet in one underwriter ledger transaction', () => {
 	const snapshot = snapshotFixture()
 	const auction = auctionFixture()
 	snapshot.auctions = [auction]
@@ -83,7 +83,7 @@ test('claims every claimable bid of the wallet in one capital ledger transaction
 	if (step === undefined) throw new Error('Missing bid claim')
 	expect(plan?.steps).toHaveLength(1)
 	expect(step.to).toBe(auction.capital)
-	expect(decodeFunctionData({ abi: securityPoolCapitalLedgerAbi, data: step.data })).toMatchObject({ functionName: 'claimRepairAuctionBids', args: [[1n, 4n]] })
+	expect(decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: step.data })).toMatchObject({ functionName: 'claimRepairAuctionBids', args: [[1n, 4n]] })
 	expect(plan?.metadata).toMatchObject({ auction: auction.address, capital: auction.capital, bidIds: '1,4' })
 	expect(claimAuctionBids.enumerateLifecyclePresence?.(snapshot, options)).toEqual([{ auction: auction.address, capital: auction.capital, bidIds: '1,4' }])
 	expect(claimAuctionBids.buildPlan(snapshot, planningOptionsFixture({ operationInputs: { auction: address(1) } }))).toBeUndefined()
@@ -97,7 +97,7 @@ test('a wallet with more claimable bids than one batch claims them one block-siz
 	const step = claimAuctionBids.buildPlan(snapshot, planningOptionsFixture())?.steps[0]
 	if (step === undefined) throw new Error('Missing bid claim')
 	const batch = auction.claimableBidIds.slice(0, MAX_REPAIR_AUCTION_CLAIM_BATCH).map(BigInt)
-	expect(decodeFunctionData({ abi: securityPoolCapitalLedgerAbi, data: step.data })).toMatchObject({ functionName: 'claimRepairAuctionBids', args: [batch] })
+	expect(decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: step.data })).toMatchObject({ functionName: 'claimRepairAuctionBids', args: [batch] })
 })
 
 test('auction bids approve collateral separately, enforce token balances, and clean up changed terms', () => {

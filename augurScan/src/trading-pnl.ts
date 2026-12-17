@@ -3,7 +3,7 @@ import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 const BPS_DENOMINATOR = 10_000n
 
 export const TRADING_PNL_BASIS =
-	'Each position groups flows and outcome shares by question ledger. Known cost includes collateral and purchase fees from indexed funding. Router exits credit the payout recipient recorded by the router. An incoming share or LP transfer with unobserved cost makes cost basis and profit unavailable. Open markets use indexed reserves and the latest complete-set exchange rate. After trading closes, unresolved operational markets value redeemable complete sets. Holdings that an exit cannot convert are excluded from this lower bound. Resolved markets with a tagged final outcome and collateral ledger value winning shares in collateral base units. Multi-pair LP holdings do not have a combined valuation. Realized profit uses cost recovery while holdings remain open.'
+	'Each position groups flows and outcome shares by question ledger. Known cost includes collateral and purchase fees from indexed funding. Router exits credit the payout recipient recorded by the router. An incoming share or LP transfer with unobserved cost makes cost basis and profit unavailable. Open markets use indexed reserves and the latest complete-set exchange rate. After trading closes, unresolved operational markets value redeemable complete sets. Holdings that an exit cannot convert are excluded from this lower bound. Resolved markets with a tagged final outcome and claim ledger value winning shares in collateral base units. Multi-pair LP holdings do not have a combined valuation. Realized profit uses cost recovery while holdings remain open.'
 
 export type TradingHoldings = {
 	readonly invalidShares: bigint
@@ -18,7 +18,7 @@ export type TradingMarketState = {
 	readonly feeBps: bigint
 	readonly lpTotalSupply: bigint
 	/** Latest indexed complete-set exchange rate: settlement collateral per share supply. */
-	readonly completeSetRate?: { readonly settlementCollateralAttoEth: bigint; readonly shareSupplyAttoShares: bigint }
+	readonly completeSetRate?: { readonly settlementRawCollateral: bigint; readonly shareSupplyAttoShares: bigint }
 }
 
 export type TradingLifecycle = {
@@ -44,7 +44,7 @@ export const tradingExitAvailability = (lifecycle: TradingLifecycle): { readonly
 }
 
 export type TradingHoldingsValue = {
-	readonly valueAttoEth: bigint
+	readonly valueRawCollateral: bigint
 	/** Only a final claim distinguishes losing inventory from winning shares whose cash value rounds to zero. */
 	readonly settledWinningShares?: bigint
 	readonly completeSetsRedeemed: bigint
@@ -78,8 +78,8 @@ export const largestInsuredExit = (longYes: boolean, longShares: bigint, invalid
 const minimum = (...values: readonly bigint[]): bigint => values.reduce((smallest, value) => (value < smallest ? value : smallest))
 
 /**
- * ETH the holdings would return at the indexed state: LP tokens are removed pro rata, complete sets are redeemed, and the
- * remaining INVALID plus one long outcome are sold through the router's insured exit. Shares that cannot reach ETH that
+ * Collateral the holdings would return at the indexed state: LP tokens are removed pro rata, complete sets are redeemed, and the
+ * remaining INVALID plus one long outcome are sold through the router's insured exit. Shares that cannot turn into collateral that
  * way (for example YES and NO without INVALID) are reported as unvalued rather than priced.
  */
 export const tradingHoldingsValue = (holdings: TradingHoldings, market: TradingMarketState, { allowInsuredExit = true } = {}): TradingHoldingsValue | undefined => {
@@ -116,9 +116,9 @@ export const tradingHoldingsValue = (holdings: TradingHoldings, market: TradingM
 			else no -= insuredExitSets + swapInput
 		}
 	}
-	const redeem = (sets: bigint) => (sets * rate.settlementCollateralAttoEth) / rate.shareSupplyAttoShares
+	const redeem = (sets: bigint) => (sets * rate.settlementRawCollateral) / rate.shareSupplyAttoShares
 	return {
-		valueAttoEth: redeem(completeSets) + redeem(insuredExitSets),
+		valueRawCollateral: redeem(completeSets) + redeem(insuredExitSets),
 		completeSetsRedeemed: completeSets,
 		insuredExitSets,
 		unvalued: { invalidShares: invalid, yesShares: yes, noShares: no, lpTokens },
@@ -147,16 +147,16 @@ export const settledTradingHoldingsValue = (holdings: TradingHoldings, market: T
 	const burned = winning + lpWinning
 	if (burned > claim.supply || claim.questionUnits > claim.collateralUnits) return undefined
 	const units = burned === 0n ? 0n : (claim.questionUnits * burned) / claim.supply
-	return { settledWinningShares: burned, valueAttoEth: units === 0n ? 0n : (claim.collateralCash * units) / claim.collateralUnits, completeSetsRedeemed: 0n, insuredExitSets: 0n, unvalued: { invalidShares: 0n, yesShares: 0n, noShares: 0n, lpTokens } }
+	return { settledWinningShares: burned, valueRawCollateral: units === 0n ? 0n : (claim.collateralCash * units) / claim.collateralUnits, completeSetsRedeemed: 0n, insuredExitSets: 0n, unvalued: { invalidShares: 0n, yesShares: 0n, noShares: 0n, lpTokens } }
 }
 
 export type TradingProfitAndLoss = {
-	readonly costBasisAttoEth: bigint
-	readonly proceedsAttoEth: bigint
-	readonly holdingsValueAttoEth?: bigint
-	readonly realizedAttoEth: bigint
-	readonly unrealizedAttoEth?: bigint
-	readonly netAttoEth?: bigint
+	readonly costBasisRawCollateral: bigint
+	readonly proceedsRawCollateral: bigint
+	readonly holdingsValueRawCollateral?: bigint
+	readonly realizedRawCollateral: bigint
+	readonly unrealizedRawCollateral?: bigint
+	readonly netRawCollateral?: bigint
 	readonly open: boolean
 }
 
@@ -164,21 +164,21 @@ export type TradingProfitAndLoss = {
  * Cost-recovery accounting: while a position is open, profit is realized only once proceeds exceed the collateral paid in, and
  * the unrecovered cost is carried against the current holdings value. A closed position realizes its whole result.
  */
-export const tradingProfitAndLoss = (costBasisAttoEth: bigint, proceedsAttoEth: bigint, holdings: TradingHoldings, valuation: Pick<TradingHoldingsValue, 'valueAttoEth' | 'settledWinningShares'> | undefined): TradingProfitAndLoss => {
-	const holdingsValueAttoEth = valuation?.valueAttoEth
+export const tradingProfitAndLoss = (costBasisRawCollateral: bigint, proceedsRawCollateral: bigint, holdings: TradingHoldings, valuation: Pick<TradingHoldingsValue, 'valueRawCollateral' | 'settledWinningShares'> | undefined): TradingProfitAndLoss => {
+	const holdingsValueRawCollateral = valuation?.valueRawCollateral
 	const hasShares = holdings.invalidShares !== 0n || holdings.yesShares !== 0n || holdings.noShares !== 0n
 	const open = holdings.lpTokens !== 0n || (hasShares && valuation?.settledWinningShares !== 0n)
-	if (!open) return { costBasisAttoEth, proceedsAttoEth, holdingsValueAttoEth: 0n, realizedAttoEth: proceedsAttoEth - costBasisAttoEth, unrealizedAttoEth: 0n, netAttoEth: proceedsAttoEth - costBasisAttoEth, open }
-	const recovered = proceedsAttoEth > costBasisAttoEth ? proceedsAttoEth - costBasisAttoEth : 0n
-	const unrecoveredCost = costBasisAttoEth > proceedsAttoEth ? costBasisAttoEth - proceedsAttoEth : 0n
-	if (holdingsValueAttoEth === undefined) return { costBasisAttoEth, proceedsAttoEth, realizedAttoEth: recovered, open }
+	if (!open) return { costBasisRawCollateral, proceedsRawCollateral, holdingsValueRawCollateral: 0n, realizedRawCollateral: proceedsRawCollateral - costBasisRawCollateral, unrealizedRawCollateral: 0n, netRawCollateral: proceedsRawCollateral - costBasisRawCollateral, open }
+	const recovered = proceedsRawCollateral > costBasisRawCollateral ? proceedsRawCollateral - costBasisRawCollateral : 0n
+	const unrecoveredCost = costBasisRawCollateral > proceedsRawCollateral ? costBasisRawCollateral - proceedsRawCollateral : 0n
+	if (holdingsValueRawCollateral === undefined) return { costBasisRawCollateral, proceedsRawCollateral, realizedRawCollateral: recovered, open }
 	return {
-		costBasisAttoEth,
-		proceedsAttoEth,
-		holdingsValueAttoEth,
-		realizedAttoEth: recovered,
-		unrealizedAttoEth: holdingsValueAttoEth - unrecoveredCost,
-		netAttoEth: proceedsAttoEth + holdingsValueAttoEth - costBasisAttoEth,
+		costBasisRawCollateral,
+		proceedsRawCollateral,
+		holdingsValueRawCollateral,
+		realizedRawCollateral: recovered,
+		unrealizedRawCollateral: holdingsValueRawCollateral - unrecoveredCost,
+		netRawCollateral: proceedsRawCollateral + holdingsValueRawCollateral - costBasisRawCollateral,
 		open,
 	}
 }

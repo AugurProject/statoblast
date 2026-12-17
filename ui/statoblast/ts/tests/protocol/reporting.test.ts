@@ -39,7 +39,7 @@ function createActiveReportingClient(getDeposits: (outcomeIndex: number, startIn
 			if (request.functionName === 'startBondAttoRep') return 7n
 			if (request.functionName === 'nonDecisionThresholdAttoRep') return 50n
 			if (request.functionName === 'startTime') return 12n
-			if (request.functionName === 'totalCostAttoRep') return 22n
+			if (request.functionName === 'requiredSupportAttoRep') return 22n
 			if (request.functionName === 'getBindingCapitalAttoRep') return 11n
 			if (request.functionName === 'getOutcomeState') {
 				const args = request.args
@@ -140,7 +140,7 @@ describe('reporting protocol client', () => {
 		const details = await loadReportingDetails(client, questionLedgerAddress, undefined)
 		if (details.status === 'not-started') throw new Error('Expected an active reporting game')
 		expect(details.activationTime).toBe(1012n)
-		const snapshotReads = ['startTime', 'finalAfter', 'getEscalationGameEndDate', 'startBondAttoRep', 'totalCostAttoRep', 'getOutcomeState', 'forkContinuation']
+		const snapshotReads = ['startTime', 'finalAfter', 'getEscalationGameEndDate', 'startBondAttoRep', 'requiredSupportAttoRep', 'getOutcomeState', 'forkContinuation']
 		for (const name of snapshotReads) expect(gameReads.filter(([read]) => read === name).length).toBeGreaterThan(0)
 		expect(gameReads.filter(([read]) => snapshotReads.includes(read)).every(([, blockNumber]) => blockNumber === 77n)).toBe(true)
 	})
@@ -503,7 +503,7 @@ describe('reporting protocol client', () => {
 				if (request.functionName === 'startBondAttoRep') return 7n
 				if (request.functionName === 'nonDecisionThresholdAttoRep') return 50n
 				if (request.functionName === 'startTime') return 12n
-				if (request.functionName === 'totalCostAttoRep') return 22n
+				if (request.functionName === 'requiredSupportAttoRep') return 22n
 				if (request.functionName === 'getBindingCapitalAttoRep') return 11n
 				if (request.functionName === 'getOutcomeState') {
 					const args = request.args
@@ -576,7 +576,7 @@ describe('reporting protocol client', () => {
 				if (request.functionName === 'startBondAttoRep') return 7n
 				if (request.functionName === 'nonDecisionThresholdAttoRep') return 50n
 				if (request.functionName === 'startTime') return 12n
-				if (request.functionName === 'totalCostAttoRep') return 22n
+				if (request.functionName === 'requiredSupportAttoRep') return 22n
 				if (request.functionName === 'getBindingCapitalAttoRep') return 11n
 				if (request.functionName === 'getOutcomeState') {
 					const args = request.args
@@ -650,7 +650,7 @@ describe('reporting protocol client', () => {
 				if (request.functionName === 'startBondAttoRep') return 7n
 				if (request.functionName === 'nonDecisionThresholdAttoRep') return 50n
 				if (request.functionName === 'startTime') return 12n
-				if (request.functionName === 'totalCostAttoRep') return 22n
+				if (request.functionName === 'requiredSupportAttoRep') return 22n
 				if (request.functionName === 'getBindingCapitalAttoRep') return 11n
 				if (request.functionName === 'getOutcomeState') return { balance: 1n }
 				if (request.functionName === 'getEscalationGameEndDate') return 150n
@@ -698,7 +698,7 @@ describe('reporting protocol client', () => {
 				if (request.functionName === 'startBondAttoRep') return 7n
 				if (request.functionName === 'nonDecisionThresholdAttoRep') return 50n
 				if (request.functionName === 'startTime') return 12n
-				if (request.functionName === 'totalCostAttoRep') return 22n
+				if (request.functionName === 'requiredSupportAttoRep') return 22n
 				if (request.functionName === 'getBindingCapitalAttoRep') return 11n
 				if (request.functionName === 'getOutcomeState') {
 					const args = request.args

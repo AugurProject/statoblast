@@ -30,11 +30,11 @@ describe('shared capital infrastructure init codes', () => {
 		expect(addresses.questionForker).toBe(getCreate2Address({ bytecode: code, from: proxy, salt: zeroSalt }))
 	})
 
-	test('only the collateral ledger implementation takes a constructor parameter and all module addresses are distinct', () => {
+	test('only the claim ledger implementation takes a constructor parameter and all module addresses are distinct', () => {
 		const addresses = builders.createInfraContractAddresses(weth, { getZoltarAddress: () => zoltar, getZoltarQuestionDataAddress: () => questionData })()
 		for (const id of SECURITY_POOL_MODULE_IDS) {
 			const code = builders.getSecurityPoolModuleByteCode(id)
-			expect(constructorArgs(code)).toBe(id === 'securityPoolCollateralLedgerImplementation' ? encodeAbiParameters(parseAbiParameters('uint48'), [86_400]) : '0x')
+			expect(constructorArgs(code)).toBe(id === 'securityPoolClaimLedgerImplementation' ? encodeAbiParameters(parseAbiParameters('uint48'), [86_400]) : '0x')
 			expect(addresses[id]).toBe(getCreate2Address({ bytecode: code, from: proxy, salt: zeroSalt }))
 		}
 		expect(new Set(SECURITY_POOL_MODULE_IDS.map(id => addresses[id])).size).toBe(9)

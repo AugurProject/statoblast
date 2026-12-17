@@ -18,7 +18,7 @@ describe('Audit regression: escalation fork clock', () => {
 		const { escalationGameAddress } = await fixture.deployEscalationGameWithProofPool()
 		await fixture.startEscalationFromFork(escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, inheritedElapsed)
 		const expectedCost = inheritedElapsed === 0n ? 0n : await readIterativeAttritionCost(client, escalationGameAddress, inheritedElapsed)
-		const readCost = () => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'totalCostAttoRep' })
+		const readCost = () => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'requiredSupportAttoRep' })
 
 		const question = makeQuestion('fork before escalation continuation resumes')
 		const outcomes = sortStringArrayByKeccak(['Yes', 'No'])

@@ -15,7 +15,7 @@ export type ReplayLog = {
 
 export type QuestionAccountingReplay = {
 	reason: bigint
-	settlementCollateralAttoEth: bigint
+	settlementRawCollateral: bigint
 	shareTokenSupplyAttoShares: bigint
 	lastSettlementSecurityPoolTime: bigint
 }
@@ -32,7 +32,7 @@ export type AuctionBidReplay = {
 	lots: bigint
 	minimumAttoRepPerLot: bigint
 	filledLots?: bigint
-	refundAttoEth?: bigint
+	refundRawCollateral?: bigint
 }
 
 export type PoolDeploymentReplay = {
@@ -48,7 +48,7 @@ export type PoolDeploymentReplay = {
 
 export type AuctionLifecycleReplay = {
 	closesAt?: bigint
-	lotAttoEth?: bigint
+	lotRawCollateral?: bigint
 	targetLots?: bigint
 	inventoryAttoRep?: bigint
 	conservativePrice?: bigint
@@ -56,7 +56,7 @@ export type AuctionLifecycleReplay = {
 	maximumBidAttoRepPerLot?: bigint
 	attoRepPerLot?: bigint
 	filledLots?: bigint
-	raisedAttoEth?: bigint
+	raisedRawCollateral?: bigint
 	soldAttoRep?: bigint
 }
 
@@ -591,7 +591,7 @@ export function reduceQuestionLedgerEvent(state: ReplayState, log: ReplayLog) {
 	if (log.eventName === 'QuestionAccountingCheckpoint') {
 		state.pools.set(log.emitter, {
 			reason: requireBigInt(log.args, 'reason'),
-			settlementCollateralAttoEth: requireBigInt(log.args, 'settlementCollateralAttoEth'),
+			settlementRawCollateral: requireBigInt(log.args, 'settlementRawCollateral'),
 			shareTokenSupplyAttoShares: requireBigInt(log.args, 'shareTokenSupplyAttoShares'),
 			lastSettlementSecurityPoolTime: requireBigInt(log.args, 'lastSettlementSecurityPoolTime'),
 		})
@@ -760,7 +760,7 @@ export function reduceAuctionEvent(state: ReplayState, log: ReplayLog) {
 	if (log.eventName === 'RepairAuctionOpened') {
 		state.auctions.set(log.emitter, {
 			closesAt: requireBigInt(log.args, 'closesAt'),
-			lotAttoEth: requireBigInt(log.args, 'lotAttoEth'),
+			lotRawCollateral: requireBigInt(log.args, 'lotRawCollateral'),
 			targetLots: requireBigInt(log.args, 'targetLots'),
 			inventoryAttoRep: requireBigInt(log.args, 'inventoryAttoRep'),
 			conservativePrice: requireBigInt(log.args, 'conservativePrice'),
@@ -773,7 +773,7 @@ export function reduceAuctionEvent(state: ReplayState, log: ReplayLog) {
 		const auction = state.auctions.get(log.emitter) ?? {}
 		auction.attoRepPerLot = requireBigInt(log.args, 'attoRepPerLot')
 		auction.filledLots = requireBigInt(log.args, 'filledLots')
-		auction.raisedAttoEth = requireBigInt(log.args, 'raisedAttoEth')
+		auction.raisedRawCollateral = requireBigInt(log.args, 'raisedRawCollateral')
 		auction.soldAttoRep = requireBigInt(log.args, 'soldAttoRep')
 		state.auctions.set(log.emitter, auction)
 		return
@@ -798,7 +798,7 @@ export function reduceAuctionEvent(state: ReplayState, log: ReplayLog) {
 	const bid = bids.get(key)
 	if (bid === undefined) throw new Error(`BidSettled references unknown bid ${key}`)
 	bid.filledLots = requireBigInt(log.args, 'filledLots')
-	bid.refundAttoEth = requireBigInt(log.args, 'refundAttoEth')
+	bid.refundRawCollateral = requireBigInt(log.args, 'refundRawCollateral')
 }
 
 export function reduceCoordinatorEvent(state: ReplayState, log: ReplayLog) {

@@ -407,9 +407,9 @@ for (const scenario of [DEPLOYED_TRADING_SIMULATION_SCENARIO, FUNDED_TRADING_SIM
 			const valued = refreshed.markets[0]
 			if (valued?.valuation === undefined) throw new Error('Fee valuation is missing')
 			expect(valued.valuation.timestamp).toBeGreaterThan(market.valuation?.timestamp ?? 0n)
-			expect(valued.settlementCollateralAttoEth).toBeLessThan(market.settlementCollateralAttoEth)
+			expect(valued.settlementRawCollateral).toBeLessThan(market.settlementRawCollateral)
 			expect(valued.shareTokenSupplyAttoShares).toBe(market.shareTokenSupplyAttoShares)
-			expect(valued.valuation.projectedCollateralAttoEth).toBeLessThanOrEqual(valued.settlementCollateralAttoEth)
+			expect(valued.valuation.projectedRawCollateral).toBeLessThanOrEqual(valued.settlementRawCollateral)
 			expect(await loadLiveBalances(backend.createReadClient(), valued, account)).toEqual(balances)
 		}, 180_000)
 

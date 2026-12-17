@@ -1062,7 +1062,7 @@ describe('chaos operation catalog', () => {
 		if (question === undefined || shares === undefined || pool === undefined) throw new Error('Trading fixture missing')
 		shares.yes = '1000000000000000000000'
 		shares.no = '1000000000000000000000'
-		pool.projectedSettlementCollateralAttoEth = '1000000000000000000000'
+		pool.projectedSettlementRawCollateral = '1000000000000000000000'
 		question.endTime = (BigInt(snapshot.anchor.timestamp) + 2_000n).toString()
 		let plans = eligibleOperationPlans(snapshot, permissiveOptions)
 		for (const definitionId of ['trading.liquidity.add-shares', 'trading.swap.exact-input', 'trading.position.exit']) {

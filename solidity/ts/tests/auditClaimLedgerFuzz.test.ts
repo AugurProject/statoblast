@@ -1,17 +1,17 @@
 import { beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { encodeFunctionData, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as artifact } from '../types/contractArtifact'
-import { deployCollateralLedger } from '../testSupport/boundClones'
+import { statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as artifact } from '../types/contractArtifact'
+import { deployClaimLedger } from '../testSupport/boundClones'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
 import type { AnvilWindowEthereum } from '../testSupport/simulator/AnvilWindowEthereum'
 import { createWriteClient, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 
-// Stateful fuzz of SecurityPoolCollateralLedger collateral accounting against an eager, per-question
+// Stateful fuzz of SecurityPoolClaimLedger collateral accounting against an eager, per-question
 // reference model (no trees, no lazy fees, no prefix sums). The model predicts for EVERY
 // operation whether it must succeed and the exact resulting state; any difference fails.
-// Long run: AUDIT_FUZZ_SEEDS=40 AUDIT_FUZZ_FIRST_SEED=1 AUDIT_FUZZ_STEPS=150 AUDIT_FUZZ_SHRINK_MS=60000 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditCollateralLedgerFuzz.test.ts
+// Long run: AUDIT_FUZZ_SEEDS=40 AUDIT_FUZZ_FIRST_SEED=1 AUDIT_FUZZ_STEPS=150 AUDIT_FUZZ_SHRINK_MS=60000 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditClaimLedgerFuzz.test.ts
 
 const SEEDS = Number(process.env['AUDIT_FUZZ_SEEDS'] ?? '6')
 const FIRST_SEED = Number(process.env['AUDIT_FUZZ_FIRST_SEED'] ?? '1')
@@ -607,7 +607,7 @@ const drainOps = (model: Model): Op[] => {
 	return ops
 }
 
-describe('audit fuzz: collateral ledger ETH accounting against an eager reference model', () => {
+describe('audit fuzz: claim ledger ETH accounting against an eager reference model', () => {
 	const { getAnvilWindowEthereum, setBaselineSnapshot } = useIsolatedAnvilNode()
 	let client: WriteClient
 	let ethereum: AnvilWindowEthereum
@@ -632,7 +632,7 @@ describe('audit fuzz: collateral ledger ETH accounting against an eager referenc
 		// Anvil slows down as blocks accumulate, so every lifecycle starts from the same snapshot.
 		await ethereum.anvilRevert(baseline)
 		baseline = await ethereum.anvilSnapshot()
-		const address: Address = await deployCollateralLedger(client, client.account.address, minimum, Number(granularity))
+		const address: Address = await deployClaimLedger(client, client.account.address, minimum, Number(granularity))
 		const target = { abi: artifact.abi, address }
 		// Raw sends skip the provider's 100 ms receipt polling; a failed receipt is replayed for its reason.
 		const transact = async (data: Hex) => {

@@ -11,7 +11,7 @@ import { getEscalationGameOutcomeState, getQuestionResolution, readHasReachedNon
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { statoblast_escalation_EscalationGame_EscalationGame } from '../../types/contractArtifact'
 import { isIgnorableLogDecodeError } from '../logDecodeErrors'
-import { FRESH_FORK_RESPONSE_PERIOD, ESCALATION_TIME_LENGTH, NON_DECISION_STATE_NONE, NON_DECISION_STATE_LOCAL, NON_DECISION_STATE_INHERITED_THRESHOLD_TIE } from './carryHelpers'
+import { FRESH_FORK_RESPONSE_PERIOD, ESCALATION_DURATION, NON_DECISION_STATE_NONE, NON_DECISION_STATE_LOCAL, NON_DECISION_STATE_INHERITED_THRESHOLD_TIE } from './carryHelpers'
 import { useEscalationGameFixture } from './fixture'
 
 describe('Escalation Game: fork continuation funding and inherited ties', () => {
@@ -49,7 +49,7 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 
 	test('zero-live-balance carries are backed by aggregate REP rather than vault escrow', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
+		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 		const parentCarryTotal = await readCarryTotal(client, parent.escalationGameAddress, QuestionOutcome.Yes)
 
 		// Fork migration credits the aggregate backing before the canonical forker starts the continuation.
@@ -112,7 +112,7 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 	for (const donation of [0n, 1n, 1_000n * reportBond]) {
 		test(`donating ${donation} REP cannot change an inherited threshold tie`, async () => {
 			const child = await deployEscalationGameWithProofPool()
-			await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_TIME_LENGTH, QuestionOutcome.None, { carryTotals: [0n, nonDecisionThresholdAttoRep, nonDecisionThresholdAttoRep], resolutionBalances: [0n, nonDecisionThresholdAttoRep, nonDecisionThresholdAttoRep] })
+			await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_DURATION, QuestionOutcome.None, { carryTotals: [0n, nonDecisionThresholdAttoRep, nonDecisionThresholdAttoRep], resolutionBalances: [0n, nonDecisionThresholdAttoRep, nonDecisionThresholdAttoRep] })
 			if (donation !== 0n) await fundEscalationGame(child.escalationGameAddress, donation)
 			assert.strictEqual(await readNonDecisionState(client, child.escalationGameAddress), NON_DECISION_STATE_INHERITED_THRESHOLD_TIE)
 			assert.strictEqual(await readCanTriggerOwnFork(client, child.escalationGameAddress), true)

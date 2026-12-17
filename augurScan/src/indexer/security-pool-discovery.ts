@@ -30,22 +30,22 @@ export async function discoverSecurityPoolEventDependencies(emitter: ContractMet
 		return BigInt(value)
 	}
 	const discoverCapital = async (securityPool: Address, universe: bigint): Promise<readonly Discovery[]> => {
-		const capital = address(await call(securityPool, 'securityPool', 'capitalLedger', [universe]))
-		if (capital === zeroAddress || address(await call(capital, 'securityPoolCapitalLedger', 'securityPool')) !== securityPool || (await call(capital, 'securityPoolCapitalLedger', 'universeId')) !== universe) throw new Error('Security pool capital binding mismatch')
-		if (decoded.name === 'UniversePrepared' && address(decoded.arguments?.['capitalLedger']) !== capital) throw new Error('Security pool capital event mismatch')
+		const capital = address(await call(securityPool, 'securityPool', 'underwriterLedger', [universe]))
+		if (capital === zeroAddress || address(await call(capital, 'securityPoolUnderwriterLedger', 'securityPool')) !== securityPool || (await call(capital, 'securityPoolUnderwriterLedger', 'universeId')) !== universe) throw new Error('Security pool capital binding mismatch')
+		if (decoded.name === 'UniversePrepared' && address(decoded.arguments?.['underwriterLedger']) !== capital) throw new Error('Security pool capital event mismatch')
 		// The ledger holds the tokens; its commitment index and its fee streams, which vest purchase and resolution fees, only account for them and emit nothing.
-		const index = address(await call(capital, 'securityPoolCapitalLedger', 'commitmentIndex'))
-		if (index === zeroAddress || address(await call(index, 'securityPoolCommitmentIndex', 'capitalLedger')) !== capital) throw new Error('Security pool capital commitment index binding mismatch')
-		const streams = address(await call(capital, 'securityPoolCapitalLedger', 'feeStreams'))
-		if (streams === zeroAddress || address(await call(streams, 'securityPoolCapitalFeeStreams', 'capitalLedger')) !== capital) throw new Error('Security pool capital fee streams binding mismatch')
-		return [component('capitalLedger', capital), component('commitmentIndex', index), component('feeStreams', streams)]
+		const index = address(await call(capital, 'securityPoolUnderwriterLedger', 'commitmentIndex'))
+		if (index === zeroAddress || address(await call(index, 'securityPoolCommitmentIndex', 'underwriterLedger')) !== capital) throw new Error('Security pool capital commitment index binding mismatch')
+		const streams = address(await call(capital, 'securityPoolUnderwriterLedger', 'feeStreams'))
+		if (streams === zeroAddress || address(await call(streams, 'securityPoolCapitalFeeStreams', 'underwriterLedger')) !== capital) throw new Error('Security pool capital fee streams binding mismatch')
+		return [component('underwriterLedger', capital), component('commitmentIndex', index), component('feeStreams', streams)]
 	}
 	const discoverSettlement = async (securityPool: Address) => {
-		const settlement = address(await call(securityPool, 'securityPool', 'settlement'))
-		if (settlement === zeroAddress || address(await call(settlement, 'securityPoolSettlement', 'securityPool')) !== securityPool) throw new Error('Security pool settlement binding mismatch')
-		const collateralLedger = address(await call(settlement, 'securityPoolSettlement', 'collateralLedger'))
-		if (collateralLedger === zeroAddress || address(await call(collateralLedger, 'securityPoolCollateralLedger', 'settlementAuthority')) !== settlement) throw new Error('Security pool collateral ledger binding mismatch')
-		return [component('settlement', settlement), component('collateralLedger', collateralLedger)]
+		const settlement = address(await call(securityPool, 'securityPool', 'collateralCustody'))
+		if (settlement === zeroAddress || address(await call(settlement, 'securityPoolCollateralCustody', 'securityPool')) !== securityPool) throw new Error('Security pool settlement binding mismatch')
+		const claimLedger = address(await call(settlement, 'securityPoolCollateralCustody', 'claimLedger'))
+		if (claimLedger === zeroAddress || address(await call(claimLedger, 'securityPoolClaimLedger', 'settlementAuthority')) !== settlement) throw new Error('Security pool claim ledger binding mismatch')
+		return [component('settlement', settlement), component('claimLedger', claimLedger)]
 	}
 	const discoverReporters = async (securityPool: Address) => {
 		const reporters = address(await call(securityPool, 'securityPool', 'reporters'))

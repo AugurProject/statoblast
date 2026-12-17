@@ -8,7 +8,7 @@ import { getAmountInputErrorMessage, validateAmountInput } from '@zoltar/ui-core
 import { createActionAvailability } from '@zoltar/ui-core-shared/transactions/actionAvailability.js'
 import { ETH_GAS_RESERVE_ATTO_ETH, getSpendableEthBalance } from '@zoltar/ui-core-shared/lib/ethGasReserve.js'
 import { formatTrimmedUnits } from '@zoltar/ui-core-shared/lib/formatters.js'
-import { attoSharesToCollateralAttoEth, collateralAttoEthToAttoShares, formatOutcomeQuantity } from '../../lib/shareValue.js'
+import { attoSharesToRawCollateral, rawCollateralToAttoShares, formatOutcomeQuantity } from '../../lib/shareValue.js'
 import type { TradeSettings } from '../../lib/tradeSettings.js'
 import type { LiveBalances, LiveMarket } from '../../protocol/live.js'
 import { maximumAfterSlippage, minimumAfterSlippage } from '../../protocol/tradeQuote.js'
@@ -39,7 +39,7 @@ type Side = 'YES' | 'NO'
 type BuyEstimate = Readonly<{
 	kind: 'entry'
 	side: Side
-	payAttoEth: bigint
+	payRawCollateral: bigint
 	quote: EnterPositionQuote
 	minimumLongShares: bigint
 	impactBps: bigint
@@ -56,8 +56,8 @@ type SellEstimate = Readonly<{
 	 * amount instead of added to it, and never above the wallet balance when it is known. The router refunds what it does not use.
 	 */
 	maximumLongShares: bigint
-	receiveAttoEth: bigint
-	minimumAttoEth: bigint
+	receiveRawCollateral: bigint
+	minimumRawCollateral: bigint
 	impactBps: bigint
 }>
 
@@ -86,18 +86,18 @@ function sellImpactBps(side: Side, quote: ExitPositionQuote, market: Reserves) {
 
 type EstimateResult = Readonly<{ estimate: TradeEstimate | undefined; problem: string | undefined }>
 
-function estimateBuy(market: LiveMarket, side: Side, payAttoEth: bigint, slippageBps: bigint): EstimateResult {
-	if (payAttoEth === 0n) return { estimate: undefined, problem: undefined }
+function estimateBuy(market: LiveMarket, side: Side, payRawCollateral: bigint, slippageBps: bigint): EstimateResult {
+	if (payRawCollateral === 0n) return { estimate: undefined, problem: undefined }
 	if (market.mintQuoteError !== undefined) return { estimate: undefined, problem: market.mintQuoteError }
-	const mintAmount = estimateBudgetMint(market, payAttoEth)
-	const completeSets = mintAmount === undefined ? undefined : collateralAttoEthToAttoShares(mintAmount, market)
+	const mintAmount = estimateBudgetMint(market, payRawCollateral)
+	const completeSets = mintAmount === undefined ? undefined : rawCollateralToAttoShares(mintAmount, market)
 	if (completeSets === undefined || completeSets === 0n) return { estimate: undefined, problem: ticketCopy.amountTooSmall }
 	// Mirror the swap's rejection of an input that rounds to no output, so the shared math never throws here.
 	const { reserveIn, reserveOut } = reservesFor(side, market, 'entry')
 	const adjusted = completeSets * (BPS - market.feeBps)
 	if (reserveIn <= 0n || reserveOut <= 0n || (reserveOut * adjusted) / (reserveIn * BPS + adjusted) === 0n) return { estimate: undefined, problem: ticketCopy.amountTooSmall }
 	const quote = quoteEnterPosition(side, completeSets, market)
-	return { estimate: { kind: 'entry', side, payAttoEth, quote, minimumLongShares: minimumAfterSlippage(quote.totalLongShares, slippageBps), impactBps: buyImpactBps(side, quote, market) }, problem: undefined }
+	return { estimate: { kind: 'entry', side, payRawCollateral, quote, minimumLongShares: minimumAfterSlippage(quote.totalLongShares, slippageBps), impactBps: buyImpactBps(side, quote, market) }, problem: undefined }
 }
 
 function minimum(first: bigint, second: bigint) {
@@ -115,13 +115,13 @@ function estimateSell(market: LiveMarket, side: Side, requestedShares: bigint, s
 	const completeSets = largestExitForLongShares({ ...market, longOutcome: side, longShares: exitBudget(requestedShares, slippageBps) })
 	if (completeSets === 0n) return { estimate: undefined, problem: ticketCopy.amountTooSmall }
 	const quote = quoteExitPosition(side, completeSets, market)
-	const receiveAttoEth = attoSharesToCollateralAttoEth(completeSets, market)
+	const receiveRawCollateral = attoSharesToRawCollateral(completeSets, market)
 	// The router refuses a redemption that pays no collateral.
-	if (receiveAttoEth === 0n) return { estimate: undefined, problem: ticketCopy.amountTooSmall }
+	if (receiveRawCollateral === 0n) return { estimate: undefined, problem: ticketCopy.amountTooSmall }
 	const allowed = minimum(maximumAfterSlippage(quote.totalLongShares, slippageBps), requestedShares)
 	const maximumLongShares = longBalance === undefined ? allowed : minimum(allowed, longBalance)
 	return {
-		estimate: { kind: 'exit', side, requestedShares, quote, maximumLongShares, receiveAttoEth, minimumAttoEth: minimumAfterSlippage(receiveAttoEth, slippageBps), impactBps: sellImpactBps(side, quote, market) },
+		estimate: { kind: 'exit', side, requestedShares, quote, maximumLongShares, receiveRawCollateral, minimumRawCollateral: minimumAfterSlippage(receiveRawCollateral, slippageBps), impactBps: sellImpactBps(side, quote, market) },
 		problem: undefined,
 	}
 }
@@ -187,11 +187,11 @@ export function maximumInsuredSellEstimate(market: LiveMarket, side: Side, balan
 	return estimated?.kind === 'exit' ? estimated : undefined
 }
 
-// Shortcut amounts keep eight decimals, rounded down so they never exceed what can be sold or spent; ETH and shares share the precision.
+// Shortcut amounts keep eight decimals, rounded down so they never exceed what can be sold or spent.
 // Limits stated in reasons keep six decimals, rounded down so the stated amount is always accepted.
 const LIMIT_DIGITS = 6
 
-/** A share or ETH amount trimmed to eight decimals for the amount field; amounts below that step stay exact. */
+/** A share or collateral amount trimmed to eight decimals for the amount field; amounts below that step stay exact. */
 function roundDownShortcut(value: bigint, decimals = 18) {
 	const step = 10n ** BigInt(Math.max(0, decimals - 8))
 	return value < step ? value : value - (value % step)
@@ -211,12 +211,12 @@ function sellShortcuts(sellable: bigint | undefined, market: LiveMarket, side: S
 }
 
 /**
- * The largest ETH amount up to `ceiling` whose buy stays at or below the refused price-impact tier. Impact only grows with
+ * The largest collateral amount up to `ceiling` whose buy stays at or below the refused price-impact tier. Impact only grows with
  * the amount, so a binary search finds it; amounts too small to quote count as within the limit.
  */
 function largestTradableBuy(market: LiveMarket, side: Side, ceiling: bigint, slippageBps: bigint) {
-	const withinLimit = (payAttoEth: bigint) => {
-		const { estimate } = estimateBuy(market, side, payAttoEth, slippageBps)
+	const withinLimit = (payRawCollateral: bigint) => {
+		const { estimate } = estimateBuy(market, side, payRawCollateral, slippageBps)
 		return estimate === undefined || estimate.impactBps <= PRICE_IMPACT_BLOCKED_BPS
 	}
 	if (withinLimit(ceiling)) return ceiling
@@ -238,13 +238,13 @@ function inputSizingMarket(market: LiveMarket): LiveMarket {
 
 /**
  * The 25%, 50%, and Max shortcuts for a buy, trimmed to eight decimals like the sell shortcuts. They divide what can be
- * bought now: the wallet's ETH less the gas reserve and the question ledger's remaining minting capacity, capped where the
+ * bought now: available collateral after any native gas reserve and the question ledger's remaining minting capacity, capped where the
  * price impact would pass the refused tier, so no shortcut fills an amount the ticket would then refuse.
  */
-function buyShortcuts(loadedMarket: LiveMarket, side: Side, walletEthAttoEth: bigint | undefined, slippageBps: bigint) {
+function buyShortcuts(loadedMarket: LiveMarket, side: Side, fundingBalanceRawCollateral: bigint | undefined, slippageBps: bigint) {
 	const market = inputSizingMarket(loadedMarket)
-	if (walletEthAttoEth === undefined || market.mintQuoteError !== undefined) return []
-	const budget = tokenFunded(market) ? walletEthAttoEth : getSpendableEthBalance(walletEthAttoEth)
+	if (fundingBalanceRawCollateral === undefined || market.mintQuoteError !== undefined) return []
+	const budget = tokenFunded(market) ? fundingBalanceRawCollateral : getSpendableEthBalance(fundingBalanceRawCollateral)
 	const buyable = largestTradableBuy(market, side, largestBudgetWithinMintingCapacity(market, budget), slippageBps)
 	return [
 		{ label: ticketCopy.quarter, value: roundDownShortcut(buyable / 4n, collateralAsset(market).decimals) },
@@ -257,7 +257,7 @@ function buyShortcuts(loadedMarket: LiveMarket, side: Side, walletEthAttoEth: bi
 }
 
 function largestBudgetWithinMintingCapacity(market: LiveMarket, budget: bigint) {
-	const capacity = market.availableMintingCapacityAttoEth
+	const capacity = market.availableMintingCapacityRawCollateral
 	if (capacity === 0n) return 0n
 	const withinCapacity = (amount: bigint) => (estimateBudgetMint(market, amount) ?? amount) <= capacity
 	if (withinCapacity(budget)) return budget
@@ -272,9 +272,9 @@ function largestBudgetWithinMintingCapacity(market: LiveMarket, budget: bigint) 
 }
 
 /** A buy above the wallet balance cannot be paid; one that only eats into the gas reserve would leave nothing to send it with. */
-function insufficientEthReason(payAttoEth: bigint, walletEthAttoEth: bigint) {
-	if (payAttoEth > walletEthAttoEth) return availabilityCopy.insufficientEthReason
-	if (payAttoEth > getSpendableEthBalance(walletEthAttoEth)) return ticketCopy.gasReserveReason(formatTrimmedUnits(ETH_GAS_RESERVE_ATTO_ETH))
+function insufficientEthReason(payRawCollateral: bigint, fundingBalanceRawCollateral: bigint) {
+	if (payRawCollateral > fundingBalanceRawCollateral) return availabilityCopy.insufficientEthReason
+	if (payRawCollateral > getSpendableEthBalance(fundingBalanceRawCollateral)) return ticketCopy.gasReserveReason(formatTrimmedUnits(ETH_GAS_RESERVE_ATTO_ETH))
 	return undefined
 }
 
@@ -287,12 +287,12 @@ function limitDigits(value: bigint, market: LiveMarket) {
 	return value > 0n && value < 10n ** BigInt(Math.max(0, decimals - LIMIT_DIGITS)) ? decimals : LIMIT_DIGITS
 }
 
-function mintingCapacityReason(payAttoEth: bigint, loadedMarket: LiveMarket, side: Side, slippageBps: bigint) {
+function mintingCapacityReason(payRawCollateral: bigint, loadedMarket: LiveMarket, side: Side, slippageBps: bigint) {
 	const market = inputSizingMarket(loadedMarket)
-	const capacity = market.availableMintingCapacityAttoEth
-	if ((estimateBudgetMint(market, payAttoEth) ?? payAttoEth) <= capacity) return undefined
+	const capacity = market.availableMintingCapacityRawCollateral
+	if ((estimateBudgetMint(market, payRawCollateral) ?? payRawCollateral) <= capacity) return undefined
 	if (capacity === 0n) return ticketCopy.mintingCapacityExhaustedReason
-	const capacityBudget = largestBudgetWithinMintingCapacity(market, payAttoEth)
+	const capacityBudget = largestBudgetWithinMintingCapacity(market, payRawCollateral)
 	const largest = largestTradableBuy(market, side, capacityBudget, slippageBps)
 	if (largest < capacityBudget) return ticketCopy.formatPriceImpactBlockedReason(formatCollateralAmount(largest, market, limitDigits(largest, market), 'down'))
 	return ticketCopy.formatMintingCapacityReason(formatTrimmedUnits(capacityBudget, collateralAsset(market).decimals, limitDigits(capacityBudget, market)), collateralAsset(market).symbol)
@@ -302,7 +302,7 @@ function mintingCapacityReason(payAttoEth: bigint, loadedMarket: LiveMarket, sid
 function priceImpactBlockedReason(estimate: TradeEstimate, market: LiveMarket, settings: TradeSettings, balances: LiveBalances | undefined) {
 	if (estimate.kind === 'entry') {
 		// A live market quotes only the entered budget, so smaller candidates are sized with local arithmetic like the shortcuts.
-		const largest = largestTradableBuy(inputSizingMarket(market), estimate.side, estimate.payAttoEth, settings.slippageBps)
+		const largest = largestTradableBuy(inputSizingMarket(market), estimate.side, estimate.payRawCollateral, settings.slippageBps)
 		return ticketCopy.formatPriceImpactBlockedReason(formatCollateralAmount(largest, market, limitDigits(largest, market), 'down'))
 	}
 	const longBalance = estimate.side === 'YES' ? balances?.yes : balances?.no
@@ -310,10 +310,10 @@ function priceImpactBlockedReason(estimate: TradeEstimate, market: LiveMarket, s
 	return ticketCopy.formatPriceImpactBlockedReason(formatOutcomeQuantity(largest, estimate.side, LIMIT_DIGITS, 'down', market))
 }
 
-/** A buy needs the wallet's ETH balance to check it can be paid; until it is known the buy waits for it. */
-function walletEthReason(inputs: Pick<TradeTicketInputs, 'mode' | 'walletConnected' | 'walletEthAttoEth' | 'walletEthState'>) {
-	if (inputs.mode !== 'entry' || !inputs.walletConnected || inputs.walletEthAttoEth !== undefined) return undefined
-	return inputs.walletEthState === 'error' ? availabilityCopy.balancesUnavailableReason : availabilityCopy.balancesLoadingReason
+/** A buy needs the wallet's funding balance to check it can be paid; until it is known the buy waits for it. */
+function fundingBalanceReason(inputs: Pick<TradeTicketInputs, 'mode' | 'walletConnected' | 'fundingBalanceRawCollateral' | 'fundingBalanceState'>) {
+	if (inputs.mode !== 'entry' || !inputs.walletConnected || inputs.fundingBalanceRawCollateral !== undefined) return undefined
+	return inputs.fundingBalanceState === 'error' ? availabilityCopy.balancesUnavailableReason : availabilityCopy.balancesLoadingReason
 }
 
 /** Explains why a sell is larger than the INVALID balance can insure, instead of only disabling the button. */
@@ -323,12 +323,12 @@ function invalidCoverageShortfall(estimate: TradeEstimate | undefined, balances:
 	return { invalidRequired: estimate.quote.invalidRequired, invalidHeld: balances.invalid }
 }
 
-/** What a buy pays out if its outcome wins, at the pool's current backing, and the gain over the ETH paid. */
+/** What a buy pays out if its outcome wins, at the pool's current backing, and the gain over the collateral paid. */
 export function buyReturn(estimate: BuyEstimate, market: LiveMarket) {
-	const payoutAttoEth = attoSharesToCollateralAttoEth(estimate.quote.totalLongShares, market)
-	const spend = estimateBudgetSpend(market, estimate.payAttoEth) ?? estimate.payAttoEth
-	const profitAttoEth = payoutAttoEth - spend
-	return { payoutAttoEth, profitAttoEth, returnBps: (profitAttoEth * BPS) / spend }
+	const payoutRawCollateral = attoSharesToRawCollateral(estimate.quote.totalLongShares, market)
+	const spend = estimateBudgetSpend(market, estimate.payRawCollateral) ?? estimate.payRawCollateral
+	const profitRawCollateral = payoutRawCollateral - spend
+	return { payoutRawCollateral, profitRawCollateral, returnBps: (profitRawCollateral * BPS) / spend }
 }
 
 /** The wallet's holding of the traded outcome once the trade settles; undefined while balances are unknown or below the sale. */
@@ -352,7 +352,7 @@ export type TicketInputs = Readonly<{
 }>
 
 /**
- * Changes what the ticket trades. The amount is ETH on a buy and shares of one outcome on a sell, so it is cleared
+ * Changes what the ticket trades. The amount is collateral on a buy and shares of one outcome on a sell, so it is cleared
  * whenever the selection changes its unit; an accepted price impact named the previous trade, so it never carries over.
  * Selecting what is already selected returns the same inputs.
  */
@@ -379,9 +379,9 @@ export type TradeTicketInputs = Readonly<{
 	balanceState: BalanceState
 	walletConnected: boolean
 	networkMismatchReason: string | undefined
-	walletEthAttoEth: bigint | undefined
-	/** Whether an unknown `walletEthAttoEth` is still loading or failed to load. */
-	walletEthState: BalanceState
+	fundingBalanceRawCollateral: bigint | undefined
+	/** Whether an unknown `fundingBalanceRawCollateral` is still loading or failed to load. */
+	fundingBalanceState: BalanceState
 	marketClosed: boolean
 	nowSeconds: bigint
 	/** The price impact the user accepted, if any; it covers only estimates at or below that impact. */
@@ -403,10 +403,10 @@ export function tradeTicketModel(inputs: TradeTicketInputs) {
 	const needsAcknowledgment = impactTier === 'warning'
 	const impactAcknowledged = estimate !== undefined && inputs.acknowledgedImpactBps !== undefined && estimate.impactBps <= inputs.acknowledgedImpactBps
 	let insufficient: string | undefined
-	if (mode === 'entry' && parsed.value !== undefined && inputs.walletEthAttoEth !== undefined) {
+	if (mode === 'entry' && parsed.value !== undefined && inputs.fundingBalanceRawCollateral !== undefined) {
 		if (tokenFunded(market)) {
-			if ((estimateBudgetSpend(market, parsed.value) ?? parsed.value) > inputs.walletEthAttoEth) insufficient = collateralCopy.insufficient(collateralAsset(market).symbol)
-		} else insufficient = insufficientEthReason(parsed.value, inputs.walletEthAttoEth)
+			if ((estimateBudgetSpend(market, parsed.value) ?? parsed.value) > inputs.fundingBalanceRawCollateral) insufficient = collateralCopy.insufficient(collateralAsset(market).symbol)
+		} else insufficient = insufficientEthReason(parsed.value, inputs.fundingBalanceRawCollateral)
 	}
 	if (mode === 'exit' && parsed.value !== undefined && longBalance !== undefined && parsed.value > longBalance) insufficient = availabilityCopy.formatInsufficientOutcomeReason(side)
 	let balanceReason: string | undefined
@@ -419,13 +419,13 @@ export function tradeTicketModel(inputs: TradeTicketInputs) {
 		balanceReason,
 		parsed.error ?? availabilityCopy.amountReason(parsed.value),
 		inputs.amountSettling ? ticketCopy.updatingEstimate : undefined,
-		walletEthReason(inputs),
+		fundingBalanceReason(inputs),
 		// An amount the wallet cannot cover is the cause to fix first, even when quoting it also failed.
 		insufficient,
 		problem,
-		estimate?.kind === 'entry' ? mintingCapacityReason(estimate.payAttoEth, market, estimate.side, settings.slippageBps) : undefined,
+		estimate?.kind === 'entry' ? mintingCapacityReason(estimate.payRawCollateral, market, estimate.side, settings.slippageBps) : undefined,
 		shortfall === undefined ? undefined : ticketCopy.invalidCoverageReason,
-		estimate?.kind === 'exit' ? sellHoldingFeeBlocker(market, estimate.quote.completeSetShares, estimate.minimumAttoEth, capSubmissionDeadline(market, mode, inputs.nowSeconds + settings.validityMinutes * 60n)) : undefined,
+		estimate?.kind === 'exit' ? sellHoldingFeeBlocker(market, estimate.quote.completeSetShares, estimate.minimumRawCollateral, capSubmissionDeadline(market, mode, inputs.nowSeconds + settings.validityMinutes * 60n)) : undefined,
 		estimate !== undefined && impactTier === 'blocked' ? priceImpactBlockedReason(estimate, market, settings, balances) : undefined,
 		needsAcknowledgment && !impactAcknowledged ? ticketCopy.acknowledgeImpactReason : undefined,
 		inputs.workflowLocked ? availabilityCopy.transactionInProgressReason : undefined,
@@ -446,7 +446,7 @@ export function tradeTicketModel(inputs: TradeTicketInputs) {
 		impactAcknowledged,
 		shortfall,
 		sellable,
-		shortcuts: mode === 'exit' ? sellShortcuts(sellable, market, side, settings.slippageBps) : buyShortcuts(market, side, inputs.walletEthAttoEth, settings.slippageBps),
+		shortcuts: mode === 'exit' ? sellShortcuts(sellable, market, side, settings.slippageBps) : buyShortcuts(market, side, inputs.fundingBalanceRawCollateral, settings.slippageBps),
 		// Connecting comes first: without a wallet the ticket still prices the trade, and the button offers to connect.
 		primaryStep,
 		availability: actionAvailability.reason !== undefined && loadingReasons.includes(actionAvailability.reason) ? { ...actionAvailability, loading: true } : actionAvailability,
@@ -457,7 +457,7 @@ export function tradeTicketModel(inputs: TradeTicketInputs) {
 export type TradeTicketModel = ReturnType<typeof tradeTicketModel>
 
 /** The authoritative simulation may price differently from the local estimate; beyond the slippage bound, stop and show the new price. */
-export function authoritativeQuoteMoved(estimate: TradeEstimate, authoritativeLongShares: bigint, authoritativeAttoEthOut?: bigint) {
+export function authoritativeQuoteMoved(estimate: TradeEstimate, authoritativeLongShares: bigint, authoritativeRawCollateralOut?: bigint) {
 	if (estimate.kind === 'entry') return authoritativeLongShares < estimate.minimumLongShares
-	return authoritativeLongShares > estimate.maximumLongShares || (authoritativeAttoEthOut !== undefined && authoritativeAttoEthOut < estimate.minimumAttoEth)
+	return authoritativeLongShares > estimate.maximumLongShares || (authoritativeRawCollateralOut !== undefined && authoritativeRawCollateralOut < estimate.minimumRawCollateral)
 }

@@ -24,14 +24,14 @@ export function maximumSecurityPoolCommitment(snapshot: Pick<SecurityPoolCapital
 }
 
 export function capitalHealthReason(snapshot: SecurityPoolCapitalSnapshot, health: bigint | undefined, additionalRep = 0n) {
-	if (snapshot.forkTime > 0n || snapshot.frozen || snapshot.importing || snapshot.exported) return copy.healthChangesClosed
+	if (snapshot.forkTime > 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return copy.healthChangesClosed
 	if (health === undefined || health < minimumSecurityPoolHealthFactorBps) return copy.healthTargetMinimum
 	if (health >= 1n << 256n) return copy.healthTargetTooLarge
 	const saved = snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps
-	if (health <= saved || snapshot.ownerCommitmentAttoEth === 0n) return undefined
+	if (health <= saved || snapshot.ownerCommitmentRawCollateral === 0n) return undefined
 	if (!snapshot.priceValid) return copy.healthNeedsCurrentPrice
 	const pledged = snapshot.positions.find(position => position.commitment > 0n)?.rep ?? 0n
-	if (pledged + additionalRep < requiredSecurityPoolCollateral(snapshot, snapshot.ownerCommitmentAttoEth, undefined, health)) return copy.healthNeedsMoreRep
+	if (pledged + additionalRep < requiredSecurityPoolCollateral(snapshot, snapshot.ownerCommitmentRawCollateral, undefined, health)) return copy.healthNeedsMoreRep
 	return undefined
 }
 
@@ -43,27 +43,27 @@ export function coveredUnderwaterCommitment(snapshot: Pick<SecurityPoolCapitalSn
 	return covered < position.commitment ? covered : undefined
 }
 
-export function capitalRetirementReason(snapshot: SecurityPoolCapitalSnapshot, id: bigint, remaining: bigint | undefined) {
-	if (snapshot.forkTime > 0n || snapshot.frozen || snapshot.importing || snapshot.exported) return capital.reductionsClosed
+export function capitalReductionReason(snapshot: SecurityPoolCapitalSnapshot, id: bigint, remaining: bigint | undefined) {
+	if (snapshot.forkTime > 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return capital.reductionsClosed
 	const position = snapshot.positions.find(item => item.id === id && item.commitment > 0n)
 	if (position === undefined) return copy.positionInactive
 	if (remaining === undefined || remaining < 0n) return copy.remainingCommitmentRequired
-	if (position.batch !== 0n) return remaining === position.remainingCommitment ? undefined : copy.retirementRequested
+	if (position.batch !== 0n) return remaining === position.targetCommitment ? undefined : copy.reductionRequested
 	if (remaining >= position.commitment) return copy.smallerRemainingCommitmentRequired
-	if (remaining !== 0n && (remaining < snapshot.economics.minimumCommitmentAttoEth || position.commitment - remaining < snapshot.economics.minimumCommitmentAttoEth)) return copy.reductionBelowMinimum
+	if (remaining !== 0n && (remaining < snapshot.economics.minimumCommitmentRawCollateral || position.commitment - remaining < snapshot.economics.minimumCommitmentRawCollateral)) return copy.reductionBelowMinimum
 	return undefined
 }
 
 export function capitalAuthorizationReason(snapshot: SecurityPoolCapitalSnapshot, commitment: bigint | undefined, proofPrice?: bigint) {
-	if (snapshot.forkTime > 0n || snapshot.frozen || snapshot.importing || snapshot.exported) return capital.newCommitmentsClosed
+	if (snapshot.forkTime > 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return capital.newCommitmentsClosed
 	if (!snapshot.priceValid) return newPriceRequired
 	if (commitment === undefined || commitment === 0n) return copy.positiveCommitmentRequired
-	if (commitment < snapshot.economics.minimumCommitmentAttoEth) return copy.commitmentBelowMinimum
+	if (commitment < snapshot.economics.minimumCommitmentRawCollateral) return copy.commitmentBelowMinimum
 	const active = snapshot.positions.find(position => position.commitment > 0n)
 	if (active !== undefined && active.batch !== 0n) return copy.queuedCommitmentLock
 	if (active !== undefined && commitment < active.commitment) return copy.useReduceCommitment
-	const totalCommitment = snapshot.totalCommitmentAttoEth - snapshot.ownerCommitmentAttoEth + commitment
-	if (proofPrice === undefined && (totalCommitment > snapshot.oracleExposureLimitAttoEth || snapshot.demandAttoEth > snapshot.oracleExposureLimitAttoEth)) return capital.priceForLargerCommitment
+	const totalCommitment = snapshot.totalCommitmentRawCollateral - snapshot.ownerCommitmentRawCollateral + commitment
+	if (proofPrice === undefined && (totalCommitment > snapshot.oracleExposureLimitRawCollateral || snapshot.demandRawCollateral > snapshot.oracleExposureLimitRawCollateral)) return capital.priceForLargerCommitment
 	if (snapshot.ownerPrincipalAttoRep < requiredSecurityPoolCollateral(snapshot, commitment, proofPrice)) return copy.commitmentBelowHealthTarget
 	return undefined
 }
@@ -71,8 +71,8 @@ export function capitalAuthorizationReason(snapshot: SecurityPoolCapitalSnapshot
 export function capitalWithdrawalReason(snapshot: SecurityPoolCapitalSnapshot, amount: bigint | undefined) {
 	if (amount === undefined || amount === 0n) return capital.positiveAmountRequired
 	if (amount <= snapshot.withdrawableAttoRep) return undefined
-	if (snapshot.ownerCommitmentAttoEth > 0n) {
-		if (snapshot.forkTime > 0n || snapshot.frozen || snapshot.importing || snapshot.exported) return copy.forkPreventsWithdrawal
+	if (snapshot.ownerCommitmentRawCollateral > 0n) {
+		if (snapshot.forkTime > 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return copy.forkPreventsWithdrawal
 		if (!snapshot.priceValid) return copy.withdrawalNeedsCurrentPrice
 	}
 	return copy.amountAboveWithdrawable

@@ -3,7 +3,7 @@ pragma solidity 0.8.39;
 
 import { DecimalStrings } from '../../DecimalStrings.sol';
 
-import { DeploymentStatusOracle } from '../../DeploymentStatusOracle.sol';
+import { DeploymentStatusReader } from '../../DeploymentStatusReader.sol';
 import { IERC20 } from '../../IERC20.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
 import { SafeERC20Ops } from '../../SafeERC20Ops.sol';
@@ -84,8 +84,8 @@ contract EscalationGameFactoryCoverageQuestionLedger {
 contract CoverageHelpersHarness {
 	using SafeERC20Ops for IERC20;
 
-	function deployDeploymentStatusOracle(address[] memory deploymentAddresses) external returns (DeploymentStatusOracle) {
-		return new DeploymentStatusOracle(deploymentAddresses);
+	function deployDeploymentStatusReader(address[] memory deploymentAddresses) external returns (DeploymentStatusReader) {
+		return new DeploymentStatusReader(deploymentAddresses);
 	}
 
 	function safeApproveToken(IERC20 token, address spender, uint256 amount) external {

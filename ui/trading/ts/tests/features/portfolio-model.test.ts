@@ -27,7 +27,7 @@ const market = liveMarketFixture({
 	endTime: NOW + 30n * 24n * 60n * 60n,
 	initialReportPriorityFeeAttoEthPerGas: 1n,
 	shareTokenSupplyAttoShares: 100n * SET,
-	settlementCollateralAttoEth: 100n * ATTO_ETH_PER_ETH,
+	settlementRawCollateral: 100n * ATTO_ETH_PER_ETH,
 	tradingStatus: undefined,
 	yesReserve: 10n * SET,
 	noReserve: 10n * SET,
@@ -52,34 +52,34 @@ function positionValue(marketOverrides: Partial<LiveMarket>, amounts: Amounts) {
 
 describe('portfolio position value', () => {
 	test('values complete sets at their backing and an insured long at its pool exit', () => {
-		expect(positionValue({}, { yes: 2n * SET, no: 2n * SET, invalid: 2n * SET })).toEqual({ kind: 'exit', attoEth: 2n * ATTO_ETH_PER_ETH, pendingResolution: false })
+		expect(positionValue({}, { yes: 2n * SET, no: 2n * SET, invalid: 2n * SET })).toEqual({ kind: 'exit', rawCollateral: 2n * ATTO_ETH_PER_ETH, pendingResolution: false })
 		const exitSets = maximumInsuredExit({ longOutcome: 'YES', longBalance: (3n * SET) / 2n, invalidBalance: SET, yesReserve: market.yesReserve, noReserve: market.noReserve, feeBps: market.feeBps })
 		expect(exitSets).toBeGreaterThan(0n)
 		expect(exitSets).toBeLessThan(SET)
 		// The INVALID the exit cannot use only pays if INVALID wins, so it is flagged rather than priced.
-		expect(positionValue({}, { yes: (3n * SET) / 2n, invalid: SET })).toEqual({ kind: 'exit', attoEth: exitSets, pendingResolution: true })
-		expect(positionValue({}, { no: (3n * SET) / 2n, invalid: SET })).toEqual({ kind: 'exit', attoEth: exitSets, pendingResolution: true })
+		expect(positionValue({}, { yes: (3n * SET) / 2n, invalid: SET })).toEqual({ kind: 'exit', rawCollateral: exitSets, pendingResolution: true })
+		expect(positionValue({}, { no: (3n * SET) / 2n, invalid: SET })).toEqual({ kind: 'exit', rawCollateral: exitSets, pendingResolution: true })
 		// A bare long share without INVALID insurance cannot be exited through the pool.
-		expect(positionValue({}, { yes: SET })).toEqual({ kind: 'exit', attoEth: 0n, pendingResolution: true })
+		expect(positionValue({}, { yes: SET })).toEqual({ kind: 'exit', rawCollateral: 0n, pendingResolution: true })
 		// Rounding leftovers below the displayed precision are not a pending payout.
-		expect(positionValue({}, { yes: SET, no: SET, invalid: SET + 10n ** 12n })).toEqual({ kind: 'exit', attoEth: ATTO_ETH_PER_ETH, pendingResolution: false })
+		expect(positionValue({}, { yes: SET, no: SET, invalid: SET + 10n ** 12n })).toEqual({ kind: 'exit', rawCollateral: ATTO_ETH_PER_ETH, pendingResolution: false })
 	})
 
 	test('includes LP reserve claims and exits against the reserves left after withdrawal', () => {
 		expect(lpReserveClaims(market, 5n * SET)).toEqual({ yes: 5n * SET, no: 5n * SET })
 		expect(lpReserveClaims({ ...market, lpTotalSupply: 0n }, 5n * SET)).toEqual({ yes: 0n, no: 0n })
-		expect(positionValue({}, { lp: 5n * SET, invalid: 5n * SET })).toEqual({ kind: 'exit', attoEth: 5n * ATTO_ETH_PER_ETH, pendingResolution: false })
+		expect(positionValue({}, { lp: 5n * SET, invalid: 5n * SET })).toEqual({ kind: 'exit', rawCollateral: 5n * ATTO_ETH_PER_ETH, pendingResolution: false })
 		// Without INVALID the LP claim cannot become complete sets, so it waits for resolution.
-		expect(positionValue({}, { lp: 5n * SET })).toEqual({ kind: 'exit', attoEth: 0n, pendingResolution: true })
+		expect(positionValue({}, { lp: 5n * SET })).toEqual({ kind: 'exit', rawCollateral: 0n, pendingResolution: true })
 		// Owning every LP token leaves no reserves to exit against, so only the complete sets count.
-		expect(positionValue({}, { lp: 10n * SET, invalid: 12n * SET, yes: 2n * SET })).toEqual({ kind: 'exit', attoEth: 10n * ATTO_ETH_PER_ETH, pendingResolution: true })
+		expect(positionValue({}, { lp: 10n * SET, invalid: 12n * SET, yes: 2n * SET })).toEqual({ kind: 'exit', rawCollateral: 10n * ATTO_ETH_PER_ETH, pendingResolution: true })
 	})
 
 	test('counts only winning shares, including the LP claim, after resolution', () => {
 		const held = { yes: 3n * SET, no: SET, invalid: 2n * SET, lp: 5n * SET }
-		expect(positionValue({ questionOutcome: 0 }, held)).toEqual({ kind: 'redemption', attoEth: 2n * ATTO_ETH_PER_ETH })
-		expect(positionValue({ questionOutcome: 1 }, held)).toEqual({ kind: 'redemption', attoEth: 8n * ATTO_ETH_PER_ETH })
-		expect(positionValue({ questionOutcome: 2 }, held)).toEqual({ kind: 'redemption', attoEth: 6n * ATTO_ETH_PER_ETH })
+		expect(positionValue({ questionOutcome: 0 }, held)).toEqual({ kind: 'redemption', rawCollateral: 2n * ATTO_ETH_PER_ETH })
+		expect(positionValue({ questionOutcome: 1 }, held)).toEqual({ kind: 'redemption', rawCollateral: 8n * ATTO_ETH_PER_ETH })
+		expect(positionValue({ questionOutcome: 2 }, held)).toEqual({ kind: 'redemption', rawCollateral: 6n * ATTO_ETH_PER_ETH })
 	})
 })
 
@@ -111,10 +111,10 @@ describe('portfolio rows', () => {
 		expect(resolved.state).toBe('resolved')
 		expect(resolved.canSell).toBe(false)
 		expect(resolved.canRedeem).toBe(true)
-		expect(resolved.valuation).toEqual({ kind: 'redemption', attoEth: 4n * ATTO_ETH_PER_ETH })
+		expect(resolved.valuation).toEqual({ kind: 'redemption', rawCollateral: 4n * ATTO_ETH_PER_ETH })
 		expect(resolved.actionItems.map(item => item.kind)).toEqual(['redeem', 'withdraw-liquidity'])
 		const lost = row(entry({ questionOutcome: 2 }, { yes: 3n * SET, invalid: SET }))
-		expect(lost.valuation).toEqual({ kind: 'redemption', attoEth: 0n })
+		expect(lost.valuation).toEqual({ kind: 'redemption', rawCollateral: 0n })
 		expect(lost.canRedeem).toBe(false)
 		expect(lost.actionItems).toEqual([])
 	})
@@ -123,7 +123,7 @@ describe('portfolio rows', () => {
 		test(`keeps a resolved ${originUniverseId === undefined ? 'ordinary' : 'inherited'} position valued and redeemable after a later fork`, () => {
 			const resolved = row(entry({ questionOutcome: 1, universeForkTime: NOW - 10n, ...(originUniverseId === undefined ? {} : { originUniverseId }) }, { yes: 3n * SET, invalid: SET, lp: SET }))
 			expect(resolved.state).toBe('resolved')
-			expect(resolved.valuation).toEqual({ kind: 'redemption', attoEth: 4n * ATTO_ETH_PER_ETH })
+			expect(resolved.valuation).toEqual({ kind: 'redemption', rawCollateral: 4n * ATTO_ETH_PER_ETH })
 			expect(resolved.canSell).toBe(false)
 			expect(resolved.canRedeem).toBe(true)
 			expect(resolved.actionItems.map(item => item.kind)).toEqual(['redeem', 'withdraw-liquidity'])
@@ -139,7 +139,7 @@ describe('portfolio rows', () => {
 		expect(closed.state).toBe('closed')
 		expect(closed.canSell).toBe(false)
 		expect(closed.canRedeem).toBe(true)
-		expect(closed.valuation).toEqual({ kind: 'complete-sets', attoEth: ATTO_ETH_PER_ETH, pendingResolution: false })
+		expect(closed.valuation).toEqual({ kind: 'complete-sets', rawCollateral: ATTO_ETH_PER_ETH, pendingResolution: false })
 		expect(closed.actionItems.map(item => item.kind)).toEqual(['redeem'])
 	})
 
@@ -159,7 +159,7 @@ describe('portfolio rows', () => {
 
 	test('does not price a closed market at pool exits, which stop when trading closes', () => {
 		const insured = row(entry({ endTime: NOW - 1n }, { yes: (3n * SET) / 2n, invalid: SET }))
-		expect(insured.valuation).toEqual({ kind: 'complete-sets', attoEth: 0n, pendingResolution: true })
+		expect(insured.valuation).toEqual({ kind: 'complete-sets', rawCollateral: 0n, pendingResolution: true })
 		expect(insured.canRedeem).toBe(false)
 		expect(insured.actionItems).toEqual([])
 		const overview = portfolioOverview([entry({ endTime: NOW - 1n }, { yes: (3n * SET) / 2n, no: SET / 2n, invalid: SET })], NOW)
@@ -235,7 +235,7 @@ test('keeps ETH, USDC and other token portfolio totals separate', () => {
 	const other = { token: '0x0000000000000000000000000000000000000002' as const, symbol: 'TKN', decimals: 6, native: false }
 	const amounts = { invalid: 1_000_000n, yes: 1_000_000n, no: 1_000_000n }
 	const overview = portfolioOverview(
-		[entry({}, { invalid: SET, yes: SET, no: SET }), entry({ collateral: usdc, settlementCollateralAttoEth: 2_000_000n, shareTokenSupplyAttoShares: 2_000_000n }, amounts), entry({ collateral: other, settlementCollateralAttoEth: 2_000_000n, shareTokenSupplyAttoShares: 2_000_000n }, amounts)],
+		[entry({}, { invalid: SET, yes: SET, no: SET }), entry({ collateral: usdc, settlementRawCollateral: 2_000_000n, shareTokenSupplyAttoShares: 2_000_000n }, amounts), entry({ collateral: other, settlementRawCollateral: 2_000_000n, shareTokenSupplyAttoShares: 2_000_000n }, amounts)],
 		NOW,
 	)
 	expect(overview.totalValueAttoEth).toBe(SET)

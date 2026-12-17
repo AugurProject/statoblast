@@ -15,7 +15,7 @@ for (const pendingState of ['waiting', 'deselected', 'over-budget', 'expired-tak
 			first.selected = pendingState !== 'deselected'
 			const second = securityPoolObservation()
 			second.selection = { ...second.selection, address: getAddress('0x0000000000000000000000000000000000000099') }
-			second.snapshot.capitalLedger = second.selection.address
+			second.snapshot.underwriterLedger = second.selection.address
 			const settings = securityPoolSettings()
 			settings.centralizedMarkets.assetAddress = second.snapshot.repToken
 			const account = privateKeyToAccount(`0x${'01'.repeat(32)}`)
@@ -38,7 +38,7 @@ for (const pendingState of ['waiting', 'deselected', 'over-budget', 'expired-tak
 				for (const observation of [first, second]) {
 					observation.snapshot.ownerAccount.freeAttoRep = unit
 					observation.snapshot.withdrawableAttoRep = unit
-					const key = `${observation.snapshot.capitalLedger.toLowerCase()}:${observation.snapshot.owner.toLowerCase()}`
+					const key = `${observation.snapshot.underwriterLedger.toLowerCase()}:${observation.snapshot.owner.toLowerCase()}`
 					state.securityPoolFunding[key] = { amount: unit, target: 1n }
 				}
 			}

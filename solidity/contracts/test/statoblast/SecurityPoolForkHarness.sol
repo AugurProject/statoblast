@@ -14,12 +14,12 @@ import { WETH9 } from '../../statoblast/WETH9.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
 import { Zoltar } from '../../Zoltar.sol';
 import { IQuestionLedger } from '../../statoblast/interfaces/IQuestionLedger.sol';
-import { SecurityPoolCapitalLedger } from '../../statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol';
+import { SecurityPoolUnderwriterLedger } from '../../statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol';
 import { ICapitalFeeStreams } from '../../statoblast/interfaces/ICapitalAccounting.sol';
-import { SecurityPoolSettlementHarness as SecurityPoolSettlement } from './SecurityPoolSettlementHarness.sol';
-import { SecurityPoolCollateralLedger } from '../../statoblast/securityPool/settlement/SecurityPoolCollateralLedger.sol';
+import { SecurityPoolSettlementHarness as SecurityPoolCollateralCustody } from './SecurityPoolSettlementHarness.sol';
+import { SecurityPoolClaimLedger } from '../../statoblast/securityPool/settlement/SecurityPoolClaimLedger.sol';
 import { SecurityPoolReporterLedger } from '../../statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol';
-import { CapitalLedgerTestComponents } from './CapitalLedgerHarness.sol';
+import { UnderwriterLedgerTestComponents } from './UnderwriterLedgerHarness.sol';
 
 /// @dev Native migration is independently tested against Zoltar. This substitute
 /// gives the composed security pool tests explicit fork times and exact child mints.
@@ -116,19 +116,19 @@ contract SecurityPoolForkHarness {
 	WETH9 public collateralToken;
 	uint256 public constant minimumReportCollateral = 1e16;
 	SecurityPoolForkZoltarMock public immutable zoltar;
-	CapitalLedgerTestComponents private immutable components;
+	UnderwriterLedgerTestComponents private immutable components;
 	uint248 public constant originUniverseId = 0;
-	SecurityPoolSettlement public settlement;
+	SecurityPoolCollateralCustody public collateralCustody;
 	SecurityPoolReporterLedger public reporters;
 	address public forkController;
 	address public immutable repairAuctionImplementation;
-	uint256 public constant minimumCommitmentAttoEth = 1e15;
+	uint256 public constant minimumCommitmentRawCollateral = 1e15;
 	uint256 public constant initialReportPriorityFeeAttoEthPerGas = 2e9;
 	mapping(uint248 => bool) private knownUniverses;
-	mapping(uint248 => SecurityPoolCapitalLedger) public capitalLedger;
+	mapping(uint248 => SecurityPoolUnderwriterLedger) public underwriterLedger;
 	mapping(uint248 => mapping(uint256 => IQuestionLedger)) private pools;
 
-	constructor(SecurityPoolForkZoltarMock protocol, CapitalLedgerTestComponents capitalComponents, address repairAuction) {
+	constructor(SecurityPoolForkZoltarMock protocol, UnderwriterLedgerTestComponents capitalComponents, address repairAuction) {
 		collateralToken = new WETH9();
 		zoltar = protocol;
 		components = capitalComponents;
@@ -136,17 +136,17 @@ contract SecurityPoolForkHarness {
 		knownUniverses[0] = true;
 	}
 	receive() external payable {}
-	/// @dev Settlement keeps the collected fees, owed to the universe's capital ledger.
+	/// @dev Settlement keeps the collected fees, owed to the universe's underwriter ledger.
 	function _creditFees(uint248 u, uint256 amount) private {
-		capitalLedger[u].applySettlement(amount, capitalLedger[u].demandAttoEth());
+		underwriterLedger[u].applySettlement(amount, underwriterLedger[u].demandRawCollateral());
 	}
 
-	function initialize(SecurityPoolSettlement engine, SecurityPoolCollateralLedger collateralLedger, SecurityPoolReporterLedger reporter, address coordinator) external {
+	function initialize(SecurityPoolCollateralCustody engine, SecurityPoolClaimLedger claimLedger, SecurityPoolReporterLedger reporter, address coordinator) external {
 		require(forkController == address(0), 'Already initialized');
-		settlement = engine;
+		collateralCustody = engine;
 		reporters = reporter;
 		forkController = coordinator;
-		settlement.initialize(collateralLedger, 0, uint48(block.timestamp));
+		collateralCustody.initialize(claimLedger, 0, uint48(block.timestamp));
 		reporters.initialize(0);
 		_createCapital(0);
 		ITestForkInitializer(coordinator).activateOrigin();
@@ -158,10 +158,10 @@ contract SecurityPoolForkHarness {
 	function forkSecurityPoolTime(uint248 u) external view returns (uint48) {
 		return ITestForkInitializer(forkController).forkSecurityPoolTime(u);
 	}
-	function _createCapital(uint248 u) private returns (SecurityPoolCapitalLedger capital) {
-		capital = components.createCapital(address(this), Zoltar(address(zoltar)), u, 10_500, minimumCommitmentAttoEth, forkController);
+	function _createCapital(uint248 u) private returns (SecurityPoolUnderwriterLedger capital) {
+		capital = components.createCapital(address(this), Zoltar(address(zoltar)), u, 10_500, minimumCommitmentRawCollateral, forkController);
 		capital.initialize(components.createIndex(address(capital)), components.createStreams(address(capital)));
-		capitalLedger[u] = capital;
+		underwriterLedger[u] = capital;
 	}
 	function prepareForkChild(uint248 source, uint256 outcome) external {
 		require(msg.sender == forkController, 'Only fork coordinator');
@@ -174,46 +174,46 @@ contract SecurityPoolForkHarness {
 		require(msg.sender == forkController && knownUniverses[u], 'Only fork coordinator');
 	}
 	function setPrice(uint248 u, uint256 price, uint48 expiry) external {
-		capitalLedger[u].acceptPrice(price, expiry, 1, 0);
+		underwriterLedger[u].acceptPrice(price, expiry, 1, 0);
 	}
 	function priceFeed(uint248) external view returns (address) {
 		return address(this);
 	}
 	function validateExposure() external pure {}
 	function setQuestionFee(uint248 u, uint256 q, uint128 rate, uint48 end) external {
-		settlement.setFeesEnabled(u, true, securityPoolTime(u));
-		settlement.replaceFeeStream(address(pools[u][q]), rate, end, securityPoolTime(u));
+		collateralCustody.setFeesEnabled(u, true, securityPoolTime(u));
+		collateralCustody.replaceFeeStream(address(pools[u][q]), rate, end, securityPoolTime(u));
 	}
 	function checkpointCapitalFees(uint248 u) external returns (HoldingFeeCheckpoint memory result) {
-		require(msg.sender == address(capitalLedger[u]), 'Only capital');
-		uint64 collateralStateId = settlement.collateralStateIds(u);
+		require(msg.sender == address(underwriterLedger[u]), 'Only capital');
+		uint64 collateralStateId = collateralCustody.collateralStateIds(u);
 		if (collateralStateId == 0) return result;
-		(, , , , bool isSealed, ) = settlement.collateralLedger().totals(collateralStateId);
+		(, , , , bool isSealed, ) = collateralCustody.claimLedger().totals(collateralStateId);
 		if (isSealed) return result;
 		result.active = true;
-		(result.earnedFees, result.demand) = settlement.checkpointUniverse(u, securityPoolTime(u));
+		(result.earnedFees, result.demand) = collateralCustody.checkpointUniverse(u, securityPoolTime(u));
 	}
-	function registerQuestion(uint248 u, uint256 q, IQuestionLedger pool) external {
-		pools[u][q] = pool;
-		settlement.registerQuestion(address(pool), u, q);
+	function registerQuestion(uint248 u, uint256 q, IQuestionLedger questionLedger) external {
+		pools[u][q] = questionLedger;
+		collateralCustody.registerQuestion(address(questionLedger), u, q);
 	}
 	function getQuestionLedger(uint256 q, uint248 u) external view returns (IQuestionLedger) {
 		return pools[u][q];
 	}
 	function mintQuestion(uint256 q) external payable {
-		capitalLedger[0].checkpoint();
-		capitalLedger[0].setDemand(capitalLedger[0].demandAttoEth() + msg.value);
+		underwriterLedger[0].checkpoint();
+		underwriterLedger[0].setDemandForPurchase(underwriterLedger[0].demandRawCollateral() + msg.value);
 		collateralToken.deposit{ value: msg.value }();
-		require(collateralToken.transfer(address(settlement), msg.value), 'Settlement funding failed');
-		settlement.mint(address(pools[0][q]), msg.value, securityPoolTime(0));
+		require(collateralToken.transfer(address(collateralCustody), msg.value), 'Settlement funding failed');
+		collateralCustody.mint(address(pools[0][q]), msg.value, securityPoolTime(0));
 	}
 	function redeemQuestion(uint248 u, uint256 q, uint256 shares, address recipient) external {
-		settlement.redeem(address(pools[u][q]), recipient, shares, securityPoolTime(u));
-		(uint256 fees, uint256 demand) = settlement.checkpointUniverse(u, securityPoolTime(u));
+		collateralCustody.redeem(address(pools[u][q]), recipient, shares, securityPoolTime(u));
+		(uint256 fees, uint256 demand) = collateralCustody.checkpointUniverse(u, securityPoolTime(u));
 		if (fees != 0) _creditFees(u, fees);
-		capitalLedger[u].synchronizeDemand(demand);
+		underwriterLedger[u].reduceDemandTo(demand);
 	}
 	function scheduleQuestionFinality(uint248 u, uint256 q, uint48 finalAfter) external {
-		settlement.scheduleFinality(address(pools[u][q]), finalAfter, securityPoolTime(u), 0);
+		collateralCustody.scheduleFinality(address(pools[u][q]), finalAfter, securityPoolTime(u), 0);
 	}
 }

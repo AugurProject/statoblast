@@ -310,8 +310,8 @@ test('a viewer can prepare, start and activate a branch using their own wallet',
 	await act(() => hook.state().start())
 	await act(() => hook.state().finalize())
 	expect(requests.map(request => request.account)).toEqual([token, token, token])
-	const abi = parseAbi(['function prepareBranch(uint248 source,uint256 outcome) returns (uint248)', 'function startBranch(uint248 source,uint256 outcome) returns (uint248)', 'function finalizeBranch(uint248 child)'])
-	expect(requests.map(request => decodeFunctionData({ abi, data: request.data }).functionName)).toEqual(['prepareBranch', 'startBranch', 'finalizeBranch'])
+	const abi = parseAbi(['function prepareBranch(uint248 source,uint256 outcome) returns (uint248)', 'function startBranch(uint248 source,uint256 outcome) returns (uint248)', 'function activateBranch(uint248 child)'])
+	expect(requests.map(request => decodeFunctionData({ abi, data: request.data }).functionName)).toEqual(['prepareBranch', 'startBranch', 'activateBranch'])
 	await hook.setProps({ bidder: undefined })
 	expect(hook.state().startReason).toContain('Connect a wallet')
 	await expect(hook.state().start()).rejects.toThrow('Connect a wallet')
@@ -342,7 +342,7 @@ test('fork drafts survive a transient snapshot reload so a prepared branch can b
 	expect(requests).toHaveLength(2)
 	const request = requests[1]
 	if (request === undefined) throw new Error('Activation request missing')
-	expect(decodeFunctionData({ abi: parseAbi(['function finalizeBranch(uint248 child)']), data: request.data })).toEqual({ functionName: 'finalizeBranch', args: [42n] })
+	expect(decodeFunctionData({ abi: parseAbi(['function activateBranch(uint248 child)']), data: request.data })).toEqual({ functionName: 'activateBranch', args: [42n] })
 })
 test('fresh branches can prepare custody or start migration in a single transaction', async () => {
 	const { hook, source, snapshot, requests, setPrepared, setStarted } = await setup()
@@ -648,7 +648,7 @@ test('received recovery sets can be redeemed independently of source balances an
 	await act(() => hook.state().recover())
 	const request = requests[0]
 	if (request === undefined) throw new Error('Recovery request missing')
-	expect(decodeFunctionData({ abi: parseAbi(['function recoverUnchosenCash(uint248 source,uint256 questionId,uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)']), data: request.data })).toEqual({ functionName: 'recoverUnchosenCash', args: [0n, 7n, 3n * unit, 2n * unit, 3_200n] })
+	expect(decodeFunctionData({ abi: parseAbi(['function recoverUnassignedCash(uint248 source,uint256 questionId,uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)']), data: request.data })).toEqual({ functionName: 'recoverUnassignedCash', args: [0n, 7n, 3n * unit, 2n * unit, 3_200n] })
 	expect(request.reviewDescription).toContain('Received recovery rights are consumed first')
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.()).toEqual([

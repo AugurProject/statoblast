@@ -9,8 +9,8 @@ import { takeoverRequest } from '../testSupport/simulator/utils/contracts/takeov
 import { MAX_UINT256, DAY } from '../testSupport/simulator/utils/constants'
 import {
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streams,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capital,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlement,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capital,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlement,
 	statoblast_questions_QuestionLedger_QuestionLedger as ledger,
 	statoblast_tokens_ShareToken_ShareToken as share,
 	trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory as factoryArtifact,
@@ -23,13 +23,13 @@ import { tradingModel } from './protocolTradingModel'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 describe('Accounting across liquidation fills', () => {
-	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeAttoEth: 0n })
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeRawCollateral: 0n })
 	const chain = createE2E(fixture)
 	test('partial reward, rejected receiver and full settlement after expiry preserve both ledgers', async () => {
 		const owner = fixture.owner()
 		const receiver = fixture.other()
 		const { genesisUniverse: root, questionId: q, mockWindow } = fixture.base
-		const address = fixture.capitalLedger
+		const address = fixture.underwriterLedger
 		const host = { abi: capital.abi, address }
 		const model = accountingModel(root, 0n)
 		await fixture.prepare(400n * unit, 100n * unit)
@@ -69,11 +69,11 @@ describe('Accounting across liquidation fills', () => {
 				const position = model.position(root, holder)
 				expect((await readOwnerCollateral(owner, address, holder)).slice(0, 2)).toEqual([position.rep, position.commitment])
 			}
-			if (model.position(root, owner.account.address).commitment) expect(await owner.readContract({ ...host, functionName: 'liquidationPenaltyPaid', args: [positionId] })).toBe(expected.paid)
+			if (model.position(root, owner.account.address).commitment) expect(await owner.readContract({ ...host, functionName: 'takeoverRewardPaidAttoRep', args: [positionId] })).toBe(expected.paid)
 			expect(await chain.rep(root, address)).toBe(model.capital(root).rep)
 			expect(await chain.rep(root, receiver.account.address)).toBe(wallet)
 			expect(await chain.cash(await chain.settlement())).toBe(model.custody().settlement)
-			expect(await owner.readContract({ ...host, functionName: 'demandAttoEth' })).toBe(model.cash(root))
+			expect(await owner.readContract({ ...host, functionName: 'demandRawCollateral' })).toBe(model.cash(root))
 		}
 		expect(model.position(root, receiver.account.address).rep).toBe(3400n * unit)
 	})
@@ -82,7 +82,7 @@ describe('Accounting across liquidation fills', () => {
 for (const annualBps of [1n, 375n, 2300n, 10000n])
 	describe(`Trading and settlement at ${annualBps} annual basis points`, () => {
 		const minimum = unit / 1000n
-		const fixture = useSecurityPoolFixture({ annualFeeBps: annualBps, minimumPurchaseFeeAttoEth: minimum })
+		const fixture = useSecurityPoolFixture({ annualFeeBps: annualBps, minimumPurchaseFeeRawCollateral: minimum })
 		const chain = createE2E(fixture)
 		for (const initialSeed of auditFuzzSeeds([Number(annualBps)]))
 			test(`interleaved operations, fee checkpoints and stale-price redemptions (seed ${initialSeed})`, async () => {
@@ -91,7 +91,7 @@ for (const annualBps of [1n, 375n, 2300n, 10000n])
 				const actors = [trader, chain.account(3)] as const
 				const { genesisUniverse: root, questionId: q, mockWindow, questionData } = fixture.base
 				const { questionLedger, shareToken } = fixture.poolFor(q)
-				const host = { abi: capital.abi, address: fixture.capitalLedger }
+				const host = { abi: capital.abi, address: fixture.underwriterLedger }
 				const model = accountingModel(root, minimum, { annualBps, purchasePeriod: DAY })
 				const amm = tradingModel(30n)
 				await fixture.prepare()
@@ -112,9 +112,9 @@ for (const annualBps of [1n, 375n, 2300n, 10000n])
 				}
 				const verifyCash = async () => {
 					const expected = model.custody()
-					expect(await owner.readContract({ abi: streams.abi, address: streamAddress, functionName: 'outstandingEth', args: [0] })).toBe(model.unvested((await owner.getBlock()).timestamp))
+					expect(await owner.readContract({ abi: streams.abi, address: streamAddress, functionName: 'outstandingRawCollateral', args: [0] })).toBe(model.unvested((await owner.getBlock()).timestamp))
 					expect((await chain.collateralStateTotals(root))[0]).toBe(model.cash(root))
-					expect(await owner.readContract({ ...host, functionName: 'demandAttoEth' })).toBe(model.cash(root))
+					expect(await owner.readContract({ ...host, functionName: 'demandRawCollateral' })).toBe(model.cash(root))
 					expect((await owner.readContract({ abi: settlement.abi, address: engine, functionName: 'universes', args: [root] }))[2]).toBe(model.holdingFees())
 					expect(await chain.cash(engine)).toBe(expected.settlement)
 					expect(await chain.cash(host.address)).toBe(expected.fees)

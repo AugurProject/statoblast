@@ -57,7 +57,7 @@ test('auction bidding sends only the reviewed collateral bid without REP approva
 	const state = await setup()
 	state.setAllowances(100n * unit, 0n)
 	await terms(state)
-	expect(state.hook.state().quote).toMatchObject({ bidAttoEth: 2n * unit, minimumPrincipalAttoRep: 10n * unit })
+	expect(state.hook.state().quote).toMatchObject({ bidRawCollateral: 2n * unit, minimumPrincipalAttoRep: 10n * unit })
 	expect(state.hook.state().quote).not.toHaveProperty('topUpAttoRep')
 	expect(state.hook.state()).toHaveProperty('approve')
 	expect(state.hook.state()).not.toHaveProperty('setReserve')
@@ -69,7 +69,7 @@ test('auction bidding sends only the reviewed collateral bid without REP approva
 	expect(last(state.requests).reviewDescription).toContain('claim the bid to add them to your position')
 	await last(state.requests).validateBeforeSubmit?.()
 	expect(last(state.requests).readReviewRows?.()).toContainEqual({ label: 'Number of lots', value: '0 → 2' })
-	state.values['lotAttoEth'] = 2n * unit
+	state.values['lotRawCollateral'] = 2n * unit
 	state.values['targetLots'] = 5n
 	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow()
 	expect(state.requests).toHaveLength(1)
@@ -219,7 +219,7 @@ test('winners expose live principal and fees until their bid is claimed', async 
 	})
 	const bid = firstBid(state, 'auction bid')
 	expect(bid).toMatchObject({ claimable: true, claimed: false })
-	expect(bid.position).toMatchObject({ principalAttoRep: 100n * unit, commitmentAttoEth: unit, earnedAttoEth: 7n * unit })
+	expect(bid.position).toMatchObject({ principalAttoRep: 100n * unit, commitmentRawCollateral: unit, earnedRawCollateral: 7n * unit })
 	expect(state.hook.state().bidClaimReason(bid)).toBeUndefined()
 	await act(() => state.hook.state().claimBid(bid))
 	expect(state.requests).toHaveLength(1)
@@ -308,7 +308,7 @@ test('reviewed auction actions reject a context change during their fresh read',
 
 test('an early refund pays only the bid’s own collateral to its bidder and revalidates eligibility', async () => {
 	const state = await setup(fixture => {
-		fixture.values['earlyRefundAttoEth'] = 2n * unit
+		fixture.values['earlyRefundRawCollateral'] = 2n * unit
 	})
 	const bid = firstBid(state, 'auction bid')
 	expect(state.hook.state().refundReason(bid)).toBeUndefined()
@@ -319,7 +319,7 @@ test('an early refund pays only the bid’s own collateral to its bidder and rev
 	expect(decodeFunctionData({ abi, data: last(state.requests).data })).toEqual({ functionName: 'refundBid', args: [1n, owner] })
 	expect(last(state.requests).reviewDescription).toBe('Withdraw this bid’s 2 WETH of unused collateral to your wallet.')
 	await last(state.requests).validateBeforeSubmit?.()
-	state.values['earlyRefundAttoEth'] = 0n
+	state.values['earlyRefundRawCollateral'] = 0n
 	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('may still win')
 })
 
@@ -333,7 +333,7 @@ test('a refund stays unavailable while the bid may still win', async () => {
 
 test('a refunded bid cannot be refunded again', async () => {
 	const state = await setup(fixture => {
-		fixture.values['earlyRefundAttoEth'] = 2n * unit
+		fixture.values['earlyRefundRawCollateral'] = 2n * unit
 	})
 	const bid = firstBid(state, 'auction bid')
 	await act(() => state.hook.state().refund(bid))

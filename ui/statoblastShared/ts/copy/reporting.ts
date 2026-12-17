@@ -68,7 +68,8 @@ export const refreshFinalizedOutcomeReason = 'Reporting has ended. Refresh to ch
 export const questionFinalizationRequired = 'Claim deposits after the question resolves.'
 export const reportingAlreadyResolved = 'Reporting has already resolved.'
 export const invalidReportAmount = 'The reporting game would not accept this amount.'
-export const enterMinimumFirstReport = (amount: string) => `Enter at least ${amount} to meet the minimum first report.`
+export const enterMinimumReport = (amount: string) => `Enter at least ${amount} to meet the minimum report.`
+export const thresholdTooLow = 'The non-decision threshold is too low to open reporting.'
 export const minimumReportRequired = (amount: string) => `Enter at least ${amount} to start the reporting game.`
 export const reportPreviewUnavailable = 'Unable to check how much REP this report would stake.'
 export const claimWalletAction = 'claiming reporting deposits'
@@ -86,8 +87,17 @@ export const forkCarriedSettlementRedirectDetail = 'Claim deposits carried from 
 
 export const takeLeadBeforeFirstReport = 'Take the lead is available after the first report.'
 export const takeLeadForkReason = 'Two outcomes would reach the threshold and end reporting without a decision.'
-const minimumPresetLabels = { min: 'Min', takeLead: 'Take the lead' } as const
-/** The reporting presets fill the minimum first report or the smallest amount needed to take the lead. */
+export const replyDuration = (seconds: bigint, short: string) => (seconds >= 86400n ? `${seconds / 3600n}h ${(seconds % 3600n) / 60n}m` : short)
+export function replyWarning<Amount>(seconds: bigint, topUp: Amount | undefined): CopyParts<Amount> {
+	const warning = seconds === 0n ? 'A last-second challenge could win before you can reply.' : 'Less than 24h to respond.'
+	return topUp === undefined ? [warning] : [warning, ' Add ', topUp, ' for 24h.']
+}
+export const replyUnavailable = 'The requested reply time is unavailable before non-decision.'
+export const replyLabel = 'Time to reply if overtaken at the deadline'
+export const replyFirst = 'The first report normally requires 1.3 times the start bond. The time to reply depends on the curve. An unchallenged report still ends at the initial deadline.'
+export const replyStake = <Amount>(minimum: Amount, extra: Amount): CopyParts<Amount> => ['Minimum to lead ', minimum, ' · Above minimum ', extra]
+const minimumPresetLabels = { day: '+24h', twoDays: '+48h', min: 'Min', takeLead: 'Take the lead' } as const
+/** The reporting presets fill the minimum report or the smallest amount needed to take the lead. */
 export const minimumPreset = <Amount>(kind: keyof typeof minimumPresetLabels, amount?: Amount): CopyParts<Amount> => (amount === undefined ? [minimumPresetLabels[kind]] : [minimumPresetLabels[kind], ' (', amount, ')'])
 export const rewardPreset = <Amount>(amount?: Amount): CopyParts<Amount> => (amount === undefined ? ['Full reward share'] : ['Full reward share (', amount, ')'])
 export const reportAmountPlaceholder = '0'
@@ -105,7 +115,7 @@ export const claimedDeposits = (outcome: string, amount: string) => `Claimed ${a
 
 export const explainerTitle = 'How reporting works'
 export const explainerFirstReport = (bond: string) => `Put REP behind the outcome you believe is correct. The first report must be at least ${bond} REP.`
-export const explainerCompetition = 'Other reporters can overtake your side, even in the last seconds. A report that raises the middle of the three balances extends the response window.'
+export const explainerCompetition = 'The first report targets about 24h to reply if overtaken at the initial deadline. The actual time varies. Later reports can leave less time to reply.'
 export const explainerResolution = 'When the response window ends, the side with the most REP wins. Winning deposits get their REP back, and eligible early deposits may also earn a reward; losing deposits are lost.'
 export const explainerForkLead = 'If two sides both reach the '
 export const formatExplainerForkThresholdSeparator = (threshold: string) => ` (${threshold} REP), the game stops and a `
@@ -124,7 +134,7 @@ export const reportingApprovalAction = 'reporting'
 export const reportAmountRequired = 'Enter a report amount.'
 export const forkTriggerConfirmationAndApprovalRequired = 'Confirm the non-decision warning and approve REP for this question before reporting.'
 export const maxBelowForkHint = <Amount>(amount: Amount): CopyParts<Amount> => ['Max stops at ', amount, ', just below the non-decision threshold. Confirm the warning to fill the side.']
-export const maxBelowForkReason = 'Max stops below the non-decision threshold, which leaves less than the minimum first report. Enter the amount that ends reporting without a decision.'
+export const maxBelowForkReason = 'Max stops below the non-decision threshold, which leaves less than the minimum report. Enter the amount that ends reporting without a decision.'
 export const reportAndEndReportingLabel = (outcome: string, amount: string) => `Report ${outcome} & end reporting · ${amount} REP`
 export const reportForkReviewTitle = (outcome: string, amount: string) => `Report ${outcome} & end reporting · ${amount}\u00a0REP`
 export const reportForkReviewDescription = (outcome: string) => `Fills ${outcome} to the non-decision threshold while another side is already there. Reporting ends without a decision, deposits lock, and the question can only resolve through a universe fork. This can’t be undone.`

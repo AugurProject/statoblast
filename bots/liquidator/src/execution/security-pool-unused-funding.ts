@@ -12,7 +12,7 @@ type RpcPool = ReturnType<typeof createRpcEndpointPool>
 
 export function unusedSecurityPoolFunding(state: Pick<RuntimeState, 'securityPoolFunding'>, observation: SecurityPoolObservation) {
 	const snapshot = observation.snapshot
-	const key = `${snapshot.capitalLedger.toLowerCase()}:${snapshot.owner.toLowerCase()}`
+	const key = `${snapshot.underwriterLedger.toLowerCase()}:${snapshot.owner.toLowerCase()}`
 	const funding = state.securityPoolFunding?.[key]
 	const tracked = funding?.amount ?? 0n
 	const amount = observation.pendingOperationReport === undefined ? [tracked, snapshot.ownerAccount.freeAttoRep, snapshot.withdrawableAttoRep].reduce((a, b) => (a < b ? a : b)) : 0n
@@ -43,7 +43,7 @@ export async function executeUnusedSecurityPoolFunding(wallet: Wallet, settings:
 		state,
 		pool,
 		{
-			...buildSecurityPoolCapitalWithdrawPrincipalRequest({ owner: wallet.account.address, capitalLedger: target.snapshot.capitalLedger, amountAttoRep: original.amount }),
+			...buildSecurityPoolCapitalWithdrawPrincipalRequest({ owner: wallet.account.address, underwriterLedger: target.snapshot.underwriterLedger, amountAttoRep: original.amount }),
 			gas: 'estimate',
 			label: 'Return unused takeover funding to operator wallet',
 			securityPoolFunding: { key: original.key, operation: 'withdraw', amount: original.amount },

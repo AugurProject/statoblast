@@ -1,7 +1,7 @@
 import { TRADING_PNL_BASIS } from '../../src/trading-pnl.ts'
 import type { UniswapPriceObservation } from '../../browser/chart-values.ts'
 
-import type { AmmPriceHistoryRecord, RepEthPriceHistoryRecord } from '../../browser/browser-types.ts'
+import type { AmmPriceHistoryRecord, RepCollateralPriceHistoryRecord } from '../../browser/browser-types.ts'
 
 interface DemoUniswapMarket {
 	venue: 'v2' | 'v3' | 'v4'
@@ -26,7 +26,7 @@ export const demoAmmPriceHistory = (now = Date.now()): AmmPriceHistoryRecord[] =
 		}
 	})
 
-export const demoRepEthPriceHistory = (now = Date.now()): RepEthPriceHistoryRecord[] =>
+export const demoRepCollateralPriceHistory = (now = Date.now()): RepCollateralPriceHistoryRecord[] =>
 	demoRepEthValues.map((value, index) => {
 		const timestamp = new Date(now - (demoRepEthValues.length - 1 - index) * 9 * 86_400_000).toISOString()
 		return {
@@ -35,7 +35,7 @@ export const demoRepEthPriceHistory = (now = Date.now()): RepEthPriceHistoryReco
 			block_number: String(23_100_000 + index * 13_200),
 			event_name: 'PriceReported',
 			report_id: String(1_830 + index),
-			rep_per_eth_1e18: value,
+			rep_per_collateral_scaled: value,
 		}
 	})
 
@@ -62,12 +62,12 @@ const demoUniswapHistory = (markets: readonly DemoUniswapMarket[], now: number):
 			quote_decimals: quote === 'USDC' ? 6 : 18,
 			quote_symbol: quote ?? (venue === 'v4' ? 'ETH' : 'WETH'),
 			event_name: demoPriceEventName(index, venue),
-			rep_per_eth_1e18: quote === 'USDC' ? (4_200_000_000_000_000n + BigInt(index) * 90_000_000_000_000n).toString() : (BigInt(value) + (BigInt(venueIndex) - 1n) * 300_000_000_000_000_000n).toString(),
+			rep_per_quote_1e18: quote === 'USDC' ? (4_200_000_000_000_000n + BigInt(index) * 90_000_000_000_000n).toString() : (BigInt(value) + (BigInt(venueIndex) - 1n) * 300_000_000_000_000_000n).toString(),
 			liquidity_value: demoLiquidityValue(venue, quote, venueIndex * 7 + index),
 		})),
 	)
 
-export const demoUniswapRepEthPriceHistory = (now = Date.now()): UniswapPriceObservation[] =>
+export const demoUniswapRepPriceHistory = (now = Date.now()): UniswapPriceObservation[] =>
 	demoUniswapHistory(
 		[
 			{ venue: 'v2', fee: '3000' },
@@ -78,7 +78,7 @@ export const demoUniswapRepEthPriceHistory = (now = Date.now()): UniswapPriceObs
 		now,
 	)
 
-export const demoDenseUniswapRepEthPriceHistory = (now = Date.now()): UniswapPriceObservation[] =>
+export const demoDenseUniswapRepPriceHistory = (now = Date.now()): UniswapPriceObservation[] =>
 	demoUniswapHistory(
 		[
 			{ venue: 'v2', fee: '3000' },
@@ -104,7 +104,7 @@ export const demoTradingActivity = (asOf: { readonly blockNumber: string; readon
 			['enter', 'YES', demoTrader, '9800000000000000000', '5000000000000000000', '0'],
 			['add-liquidity', null, '0x2222222222222222222222222222222222222222', '12500000000000000000', '15000000000000000000', '0'],
 		] as const
-	).map(([kind, side, account, shares, ethIn, ethOut], index) => ({
+	).map(([kind, side, account, shares, collateralIn, collateralOut], index) => ({
 		block_hash: demoTransaction(900 + index),
 		tx_hash: demoTransaction(index + 1),
 		block_number: String(BigInt(asOf.blockNumber) - BigInt(index * 40)),
@@ -114,8 +114,8 @@ export const demoTradingActivity = (asOf: { readonly blockNumber: string; readon
 		side,
 		account,
 		shares,
-		eth_in_atto_eth: ethIn,
-		eth_out_atto_eth: ethOut,
+		paid_raw_collateral: collateralIn,
+		received_raw_collateral: collateralOut,
 	}))
 
 const demoPnlPosition = (market: string, questionTitle: string, holdings: readonly [string, string, string], flows: readonly [cost: string, proceeds: string, value: string, realized: string, unrealized: string, net: string]) => ({
@@ -126,12 +126,12 @@ const demoPnlPosition = (market: string, questionTitle: string, holdings: readon
 	yes_atto_shares: holdings[1],
 	no_atto_shares: holdings[2],
 	lp_tokens: '0',
-	cost_basis_atto_eth: flows[0],
-	proceeds_atto_eth: flows[1],
-	holdings_value_atto_eth: flows[2],
-	realized_pnl_atto_eth: flows[3],
-	unrealized_pnl_atto_eth: flows[4],
-	net_pnl_atto_eth: flows[5],
+	cost_basis_raw_collateral: flows[0],
+	proceeds_raw_collateral: flows[1],
+	holdings_value_raw_collateral: flows[2],
+	realized_pnl_raw_collateral: flows[3],
+	unrealized_pnl_raw_collateral: flows[4],
+	net_pnl_raw_collateral: flows[5],
 	open: holdings.some(value => value !== '0'),
 	valuation: { status: 'available' },
 })
@@ -145,9 +145,9 @@ export const demoTradingPnl = (market: string) => ({
 			question_title: 'Will the settlement proposal pass?',
 			collateral: { symbol: 'USDC', decimals: 6 },
 			cost_basis_status: 'unknown',
-			known_cost_atto_eth: '0',
-			proceeds_atto_eth: '0',
-			holdings_value_atto_eth: '2250000',
+			known_cost_raw_collateral: '0',
+			proceeds_raw_collateral: '0',
+			holdings_value_raw_collateral: '2250000',
 			yes_atto_shares: '3000000',
 			open: true,
 			valuation: { status: 'available', method: 'winning-share-settlement', winning_outcome: '1', partial: false },

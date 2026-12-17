@@ -1,6 +1,6 @@
 import type { SQL } from 'bun'
 import { capitalPositionRisk } from '../operations.ts'
-import { capitalLedgerRows, capitalOwnerEventRows, capitalPositionHistoryRows, capitalPositionRows, liquidationRows } from '../repositories/capital.ts'
+import { underwriterLedgerRows, capitalOwnerEventRows, capitalPositionHistoryRows, capitalPositionRows, liquidationRows } from '../repositories/capital.ts'
 import { detailPage, paged, protocolCursorFor, protocolCursorForRequest } from './entity-details.ts'
 import { ApiRequestError, evmAddress, json, jsonRecord, postgresBigint, routeInteger } from './shared.ts'
 import { operationsAsOfForContinuations } from './snapshot.ts'
@@ -15,7 +15,7 @@ const capitalPosition = (row: Record<string, unknown>): Record<string, unknown> 
 	return { ...position, read_result: state, securityPool: state['securityPool'], universe_id: state['universeId'], protocol_state: risk.protocolState, scanner_severity: risk.scannerSeverity, scanner_reason: risk.scannerReason }
 }
 
-const capitalLedger = (row: Record<string, unknown>): Record<string, unknown> => {
+const underwriterLedger = (row: Record<string, unknown>): Record<string, unknown> => {
 	const state = jsonRecord(row['read_result'])
 	return { ...row, read_result: state, securityPool: state['securityPool'], universe_id: state['universeId'] }
 }
@@ -24,11 +24,11 @@ const capitalLedger = (row: Record<string, unknown>): Record<string, unknown> =>
 export const capitalRiskOverview = async (sql: SQL, chainId: number, snapshotBlock: string, limit = 100) => {
 	const [positions, ledgers, liquidations] = await Promise.all([
 		capitalPositionRows(sql, { chainId, snapshotBlock, limit, offset: 0 }),
-		capitalLedgerRows(sql, chainId, snapshotBlock),
+		underwriterLedgerRows(sql, chainId, snapshotBlock),
 		liquidationRows(sql, { chainId, snapshotBlock, page: { block: snapshotBlock, log: 2_147_483_647, tx: `0x${'f'.repeat(64)}`, limit: 25 } }),
 	])
 	return {
-		capitalLedgers: ledgers.map(capitalLedger),
+		underwriterLedgers: ledgers.map(underwriterLedger),
 		capitalPositions: positions.map(capitalPosition),
 		capitalPositionTotal: Number(positions[0]?.['total'] ?? 0),
 		recentLiquidations: liquidations,
@@ -44,14 +44,14 @@ export const capitalCatalogResponse = async (sql: SQL, url: URL): Promise<Respon
 	if (page.identity !== filterIdentity) throw new ApiRequestError('cursor does not match filters')
 	const asOf = await operationsAsOfForContinuations(sql, chainId, page.cursor === undefined ? [] : [{ parts: page.cursor, offset: 3 }], postgresBigint(url.searchParams.get('atBlock'), 'atBlock'))
 	const snapshotBlock = String(asOf['blockNumber'])
-	const [rows, ledgers] = await Promise.all([capitalPositionRows(sql, { chainId, snapshotBlock, ledger, owner, limit, offset: page.offset }), capitalLedgerRows(sql, chainId, snapshotBlock, ledger)])
+	const [rows, ledgers] = await Promise.all([capitalPositionRows(sql, { chainId, snapshotBlock, ledger, owner, limit, offset: page.offset }), underwriterLedgerRows(sql, chainId, snapshotBlock, ledger)])
 	const total = Number(rows[0]?.['total'] ?? 0)
 	const hasMore = page.offset + rows.length < total
 	return json({
 		chainId,
 		asOf,
 		data: {
-			ledgers: ledgers.map(capitalLedger),
+			ledgers: ledgers.map(underwriterLedger),
 			positions: { items: rows.map(capitalPosition), total, limit, offset: page.offset, hasMore, nextCursor: hasMore ? offsetCursorFor(chainId, 'capital-catalog', filterIdentity, asOf, page.offset + limit) : undefined },
 		},
 	})
@@ -69,12 +69,12 @@ export const capitalDetailResponse = async (sql: SQL, parts: readonly string[], 
 	const page = detailPage(url, chainId, 'capital', identity, asOf, cursor)
 	const [positions, ledgers, history, events] = await Promise.all([
 		capitalPositionRows(sql, { chainId, snapshotBlock, ledger, owner, limit: 1, offset: 0 }),
-		capitalLedgerRows(sql, chainId, snapshotBlock, ledger),
+		underwriterLedgerRows(sql, chainId, snapshotBlock, ledger),
 		capitalPositionHistoryRows(sql, { chainId, ledger, owner, snapshotBlock, limit: 251 }),
 		capitalOwnerEventRows(sql, { chainId, ledger, owner, snapshotBlock, page: { ...page.position, limit: page.queryLimit } }),
 	])
 	const ledgerRow = ledgers[0]
-	// An owner that a capital ledger's events name keeps its indexed history before its first balance sample.
+	// An owner that an underwriter ledger's events name keeps its indexed history before its first balance sample.
 	const unsampled = ledgerRow !== undefined && (events.length > 0 || page.cursor !== undefined)
 	const row = positions[0] ?? (unsampled ? { ledger_address: ledger, owner_address: owner, read_status: 'unsampled', read_failure_reason: 'No tagged capital read has sampled this position yet' } : undefined)
 	if (row === undefined) return json({ error: 'Capital position not found' }, 404)
@@ -84,7 +84,7 @@ export const capitalDetailResponse = async (sql: SQL, parts: readonly string[], 
 		asOf,
 		data: {
 			...position,
-			ledger: ledgerRow === undefined ? undefined : capitalLedger(ledgerRow),
+			ledger: ledgerRow === undefined ? undefined : underwriterLedger(ledgerRow),
 			history: { snapshots: history.slice(0, 250), limit: 250, truncated: history.length > 250 },
 			events: paged(events, page.limit, item => protocolCursorFor(chainId, 'capital', identity, asOf, item)),
 		},

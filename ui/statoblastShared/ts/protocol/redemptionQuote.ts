@@ -9,7 +9,7 @@ export async function loadCompleteSetRedemptionQuote(client: Pick<ReadClient, 'm
 		client,
 		[
 			{ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: pool, functionName: 'refreshSecurityPoolFees', args: [] },
-			{ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: pool, functionName: 'attoSharesToAttoEth', args: [shares] },
+			{ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: pool, functionName: 'attoSharesToRawCollateral', args: [shares] },
 		],
 		blockNumber,
 	)

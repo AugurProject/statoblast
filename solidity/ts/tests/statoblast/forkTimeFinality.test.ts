@@ -44,7 +44,7 @@ describe('Statoblast: fork-time escalation finality', () => {
 		expect(await owner.readContract({ ...contract, functionName: 'getFinalQuestionResolution' })).toBe(BigInt(QuestionOutcome.None))
 		await base.mockWindow.setTime(end + delay)
 		expect(await owner.readContract({ ...contract, functionName: 'getFinalQuestionResolution' })).toBe(BigInt(QuestionOutcome.None))
-		expect(await owner.readContract({ ...contract, functionName: 'totalCostAttoRep' })).toBe(cost)
+		expect(await owner.readContract({ ...contract, functionName: 'requiredSupportAttoRep' })).toBe(cost)
 		await expect(owner.writeContract({ ...contract, functionName: 'settleOrdinaryGame' })).rejects.toThrow('Question not final')
 	})
 
@@ -59,7 +59,7 @@ describe('Statoblast: fork-time escalation finality', () => {
 		await base.mockWindow.setTime(activation - 13n)
 		await forkUniverse(owner, base.genesisUniverse, unrelatedId)
 		await base.mockWindow.setTime(activation + 50n * DAY)
-		expect(await owner.readContract({ ...contract, functionName: 'totalCostAttoRep' })).toBe(0n)
+		expect(await owner.readContract({ ...contract, functionName: 'requiredSupportAttoRep' })).toBe(0n)
 		expect(await owner.readContract({ ...contract, functionName: 'getFinalQuestionResolution' })).toBe(BigInt(QuestionOutcome.None))
 	})
 

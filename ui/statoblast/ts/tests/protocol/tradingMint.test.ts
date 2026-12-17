@@ -16,7 +16,7 @@ function mintShareQuote(shares: () => bigint, fee = () => 0n, capacity = 10n ** 
 		expect(contracts.map(contract => [contract.address, contract.functionName])).toEqual([
 			[pool, 'refreshSecurityPoolFees'],
 			[securityPool, 'purchasePreview'],
-			[pool, 'attoEthToAttoShares'],
+			[pool, 'rawCollateralToAttoShares'],
 			[securityPool, 'availableMintCapacity'],
 		])
 		if (expectedArgs !== undefined) expect(contracts[1]?.args).toEqual(expectedArgs)
@@ -30,7 +30,7 @@ function mintClient(send: Parameters<typeof createMockWriteClient>[0], currentTi
 		...asWriteClient(
 			createMockWriteClient(send, async request => {
 				if (request.functionName === 'collateralToken') return getActiveNetworkProfile().wethAddress
-				if (request.functionName === 'settlement') return securityPool
+				if (request.functionName === 'collateralCustody') return securityPool
 				if (request.functionName === 'balanceOf' || request.functionName === 'allowance') return 10n ** 21n
 				if (request.functionName === 'escalationGame') return zeroAddress
 				if (request.functionName === 'shareToken') return pool
@@ -41,7 +41,7 @@ function mintClient(send: Parameters<typeof createMockWriteClient>[0], currentTi
 				if (request.functionName === 'isSecurityPool') return true
 				if (request.functionName === 'getQuestionLedger') return pool
 				if (request.functionName === 'purchasePreview') return [0n, 0n, true]
-				if (request.functionName === 'availableMintCapacity' || request.functionName === 'attoEthToAttoShares') return 10n ** 18n
+				if (request.functionName === 'availableMintCapacity' || request.functionName === 'rawCollateralToAttoShares') return 10n ** 18n
 				if (request.functionName === 'questionData') return pool
 				if (request.functionName === 'getQuestionEndDate') return questionEndDate
 				throw new Error(`Unexpected read ${request.functionName}`)
@@ -95,9 +95,9 @@ test.each(['winning shares', 'complete sets'] as const)('%s redemption limits fe
 	const client = {
 		...asWriteClient(
 			createMockWriteClient(send, async request => {
-				if (['collateralToken', 'settlement', 'securityPoolFactory', 'securityPoolOf', 'isSecurityPool'].includes(request.functionName)) identityReads += 1
+				if (['collateralToken', 'collateralCustody', 'securityPoolFactory', 'securityPoolOf', 'isSecurityPool'].includes(request.functionName)) identityReads += 1
 				if (request.functionName === 'collateralToken') return getActiveNetworkProfile().wethAddress
-				if (request.functionName === 'settlement') return securityPool
+				if (request.functionName === 'collateralCustody') return securityPool
 				if (request.functionName === 'balanceOf' || request.functionName === 'allowance') return 10n ** 21n
 				if (request.functionName === 'universeId') return 1n
 				if (request.functionName === 'securityPoolFactory') return pool
@@ -116,7 +116,7 @@ test.each(['winning shares', 'complete sets'] as const)('%s redemption limits fe
 			pinned.push(request.blockNumber)
 			expect(request.contracts.map(contract => ({ address: contract.address, functionName: contract.functionName, args: contract.args }))).toEqual([
 				{ address: pool, functionName: 'refreshSecurityPoolFees', args: [] },
-				{ address: pool, functionName: 'attoSharesToAttoEth', args: [operation === 'winning shares' ? balances[2] : unit] },
+				{ address: pool, functionName: 'attoSharesToRawCollateral', args: [operation === 'winning shares' ? balances[2] : unit] },
 			])
 			return [undefined, quotedCash]
 		}),
@@ -177,7 +177,7 @@ test('complete-set redemption refreshes all three share balances and its payout 
 			return base.readContract(request)
 		}),
 		multicall: createMulticallStub(request => {
-			expect(request.contracts.map(contract => contract.functionName)).toEqual(['refreshSecurityPoolFees', 'attoSharesToAttoEth'])
+			expect(request.contracts.map(contract => contract.functionName)).toEqual(['refreshSecurityPoolFees', 'attoSharesToRawCollateral'])
 			return [undefined, cash]
 		}),
 		onTransactionPlan: (next: readonly TransactionPlanStep[]) => {
@@ -230,7 +230,7 @@ for (const mode of ['purchase', 'insufficient backing', 'child pool'] as const) 
 			...asWriteClient(
 				createMockWriteClient(send, async request => {
 					if (request.functionName === 'collateralToken') return getActiveNetworkProfile().wethAddress
-					if (request.functionName === 'settlement') return securityPool
+					if (request.functionName === 'collateralCustody') return securityPool
 					if (request.functionName === 'balanceOf') return walletBalance
 					if (request.functionName === 'allowance') return 10n ** 21n
 					reads.push(request.functionName)
@@ -281,7 +281,7 @@ for (const mode of ['purchase', 'insufficient backing', 'child pool'] as const) 
 		if (mode !== 'insufficient backing') {
 			await createCompleteSetInQuestionLedger(client, pool, 100n)
 			expect(send).toHaveBeenCalledTimes(1)
-			expect(reads).not.toContain('additionalMintCapacityAttoEth')
+			expect(reads).not.toContain('additionalMintCapacityRawCollateral')
 			const validate = plans[0]?.validateBeforeSubmit
 			if (validate === undefined) throw new Error('Missing purchase review validation')
 			await validate()
@@ -407,7 +407,7 @@ test('USDC share migration reviews the amount at six decimal precision', async (
 	const client = {
 		...asWriteClient(
 			createMockWriteClient(send, async request => {
-				const responses: Record<string, unknown> = { universeId: 1n, shareToken: pool, securityPoolFactory: pool, securityPoolOf: securityPool, isSecurityPool: true, collateralToken: getActiveNetworkProfile().usdcAddress, settlement: securityPool }
+				const responses: Record<string, unknown> = { universeId: 1n, shareToken: pool, securityPoolFactory: pool, securityPoolOf: securityPool, isSecurityPool: true, collateralToken: getActiveNetworkProfile().usdcAddress, collateralCustody: securityPool }
 				if (!(request.functionName in responses)) throw new Error(`Unexpected read ${request.functionName}`)
 				return responses[request.functionName]
 			}),
@@ -439,7 +439,7 @@ test('Max, quote and submission use capacity reopened by holding fees at one blo
 			expect(names[0]).toBe('refreshSecurityPoolFees')
 			if (names.includes('balanceOf')) return [undefined, 10n ** 18n, capacity]
 			if (allowFailure) return [undefined, [fee, 0n, true], capacity].map(result => ({ status: 'success', result }))
-			expect(names).toEqual(['refreshSecurityPoolFees', 'purchasePreview', 'attoEthToAttoShares', 'availableMintCapacity'])
+			expect(names).toEqual(['refreshSecurityPoolFees', 'purchasePreview', 'rawCollateralToAttoShares', 'availableMintCapacity'])
 			return [undefined, [fee, 0n, true], shares, capacity]
 		}),
 	}

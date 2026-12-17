@@ -4,13 +4,13 @@ import { initialDeploymentDraft, parseDeploymentDraft, parseSecurityPoolCreation
 test('creation configures pool fees and minimums while health remains a personal setting', () => {
 	expect(parseSecurityPoolCreationEconomics(initialDeploymentDraft('0').economicsDraft)).toEqual({
 		annualFeeBps: 1000n,
-		minimumPurchaseFeeAttoEth: 10n ** 15n,
-		minimumCommitmentAttoEth: 10n ** 18n,
+		minimumPurchaseFeeRawCollateral: 10n ** 15n,
+		minimumCommitmentRawCollateral: 10n ** 18n,
 		minimumOutcomeRate: 10n ** 16n,
 		purchaseFeePeriod: 7n * 86_400n,
 		resolutionFeePeriod: 7n * 86_400n,
 	})
-	expect(parseSecurityPoolCreationEconomics({ ...initialDeploymentDraft('0').economicsDraft, purchaseFeePeriodDays: '1', minimumPurchaseFee: '0', resolutionFeePeriodDays: '30' })).toMatchObject({ purchaseFeePeriod: 86_400n, minimumPurchaseFeeAttoEth: 0n, resolutionFeePeriod: 30n * 86_400n })
+	expect(parseSecurityPoolCreationEconomics({ ...initialDeploymentDraft('0').economicsDraft, purchaseFeePeriodDays: '1', minimumPurchaseFee: '0', resolutionFeePeriodDays: '30' })).toMatchObject({ purchaseFeePeriod: 86_400n, minimumPurchaseFeeRawCollateral: 0n, resolutionFeePeriod: 30n * 86_400n })
 	expect(parseSecurityPoolCreationEconomics({ ...initialDeploymentDraft('0').economicsDraft, annualFeePercent: '51.23' })).toMatchObject({ annualFeeBps: 5_123n })
 	for (const patch of [
 		{ annualFeePercent: '100.01' },
@@ -37,8 +37,8 @@ test('fixed policy questions normalize duplicate IDs and preserve full uint256 p
 
 test('six-decimal collateral parses minimums in token units and rejects excess precision', () => {
 	const config = parseSecurityPoolCreationEconomics(initialDeploymentDraft('0').economicsDraft, 6)
-	expect(config.minimumPurchaseFeeAttoEth).toBe(1_000n)
-	expect(config.minimumCommitmentAttoEth).toBe(1_000_000n)
+	expect(config.minimumPurchaseFeeRawCollateral).toBe(1_000n)
+	expect(config.minimumCommitmentRawCollateral).toBe(1_000_000n)
 	expect(config.minimumOutcomeRate).toBe(10n ** 16n)
 	expect(() => parseSecurityPoolCreationEconomics({ ...initialDeploymentDraft('0').economicsDraft, minimumPurchaseFee: '0.0000001' }, 6)).toThrow('6 decimal places')
 })

@@ -71,7 +71,7 @@ export async function loadSecurityPoolPriceReport(client: ReadClient, snapshot: 
 	if (
 		getAddress(state.latest.helper.creator) !== getAddress(snapshot.feed) ||
 		getAddress(game.callbackContract) !== requireAddressValue(callbackValue, 'report settlement relay') ||
-		getAddress(game.token1) !== observation.weth ||
+		getAddress(game.token1) !== observation.collateralToken ||
 		getAddress(game.token2) !== snapshot.repToken ||
 		!hasOpenOracleFlag(game, OPEN_ORACLE_FLAG_TIME_TYPE)
 	)
@@ -120,7 +120,7 @@ export async function loadSecurityPoolPriceBalance(client: Pick<ReadClient, 'rea
 	if (observation === undefined) return undefined
 	const blockNumber = snapshot.blockNumber
 	const [collateral, rep] = await Promise.all([
-		client.readContract({ abi, address: observation.openOracle, functionName: 'tokenHolder', args: [snapshot.owner, observation.weth], blockNumber }),
+		client.readContract({ abi, address: observation.openOracle, functionName: 'tokenHolder', args: [snapshot.owner, observation.collateralToken], blockNumber }),
 		client.readContract({ abi, address: observation.openOracle, functionName: 'tokenHolder', args: [snapshot.owner, snapshot.repToken], blockNumber }),
 	])
 	return { collateral: releasedCredit(collateral), rep: releasedCredit(rep) }
@@ -263,7 +263,7 @@ export function buildSecurityPoolPriceRecovery(snapshot: SecurityPoolPriceSnapsh
 }
 /** OpenOracle withdraws one token per call from the connected wallet's own balance. */
 export function buildSecurityPoolPriceTokenWithdrawal(snapshot: SecurityPoolPriceSnapshot, token: 'collateral' | 'rep', recipient: Address): SecurityPoolTransaction {
-	const tokenAddress = token === 'rep' ? snapshot.repToken : snapshot.observation?.weth
+	const tokenAddress = token === 'rep' ? snapshot.repToken : snapshot.observation?.collateralToken
 	const oracle = snapshot.observation?.openOracle
 	if (tokenAddress === undefined || oracle === undefined) throw new Error(priceErrors.branchPriceUnavailable)
 	if (recipient === zeroAddress || recipient === oracle) throw new Error(priceCopy.invalidWithdrawalRecipient)
@@ -279,13 +279,13 @@ export function submittedSecurityPoolPriceReport(receipt: Pick<TransactionReceip
 }
 
 /** Equal-time accepted candidates also emit PriceReported. Only a matching preceding ledger checkpoint proves canonical acceptance. */
-export function acceptedSecurityPoolPriceReport(receipt: Pick<TransactionReceipt, 'logs'>, feed: Address, capitalLedger: Address, validitySeconds: bigint) {
+export function acceptedSecurityPoolPriceReport(receipt: Pick<TransactionReceipt, 'logs'>, feed: Address, underwriterLedger: Address, validitySeconds: bigint) {
 	let checkpoint: { price: bigint; validUntil: bigint } | undefined
 	let accepted: { reportId: bigint; price: bigint; observedAt: bigint } | undefined
 	for (const log of receipt.logs) {
 		if (log.removed) continue
 		const address = getAddress(log.address)
-		if (address === getAddress(capitalLedger) && log.topics[0] === capitalPriceAcceptedTopic) {
+		if (address === getAddress(underwriterLedger) && log.topics[0] === capitalPriceAcceptedTopic) {
 			const decoded = decodeEventLog({ abi: [capitalPriceAcceptedEvent] as const, data: log.data, topics: log.topics })
 			checkpoint = { price: decoded.args.price, validUntil: BigInt(decoded.args.validUntil) }
 		}

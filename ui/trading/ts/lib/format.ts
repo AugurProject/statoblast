@@ -5,9 +5,9 @@ export function formatRoundedUnits(value: bigint, decimals = 18, maximumFraction
 	return formatAmountDisplay(value, { units: decimals, decimals: maximumFractionDigits })
 }
 
-/** Formats two ETH amounts as `first / second ETH`, e.g. minted against maximum capacity or total against healthy commitment limits. Both round the same way, so their order is preserved. */
-export function formatEthAmountPair(firstAttoEth: bigint, secondAttoEth: bigint, asset = { decimals: 18, symbol: 'ETH' }) {
-	return `${formatRoundedUnits(firstAttoEth, asset.decimals)} / ${formatRoundedUnits(secondAttoEth, asset.decimals)} ${asset.symbol}`
+/** Formats two collateral amounts with a shared unit, e.g. minted against maximum capacity or total against healthy commitment limits. Both round the same way, so their order is preserved. */
+export function formatCollateralAmountPair(firstRawCollateral: bigint, secondRawCollateral: bigint, asset = { decimals: 18, symbol: 'ETH' }) {
+	return `${formatRoundedUnits(firstRawCollateral, asset.decimals)} / ${formatRoundedUnits(secondRawCollateral, asset.decimals)} ${asset.symbol}`
 }
 
 /** Closes a message with a period unless it already ends a sentence, so composed errors and reasons read as prose. */

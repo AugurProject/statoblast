@@ -21,7 +21,7 @@ describe('Statoblast: security pool canonical question registration', () => {
 	const fixture = useSecurityPoolFixture()
 
 	/** The ledger's accounting checkpoints and the factory's deployment event in `hash`, in log order. */
-	type DeploymentEvent = { name: string; args?: { reason: bigint; settlementCollateralAttoEth: bigint; shareTokenSupplyAttoShares: bigint; lastSettlementSecurityPoolTime: bigint } }
+	type DeploymentEvent = { name: string; args?: { reason: bigint; settlementRawCollateral: bigint; shareTokenSupplyAttoShares: bigint; lastSettlementSecurityPoolTime: bigint } }
 	const deploymentEvents = async (hash: Hash, ledger: Address) => {
 		const factory = getAddress(getInfraContractAddresses().securityPoolFactory)
 		const receipt = await fixture.owner().getTransactionReceipt({ hash })
@@ -29,7 +29,7 @@ describe('Statoblast: security pool canonical question registration', () => {
 			if (getAddress(log.address) === getAddress(ledger)) {
 				const event = decodeEventLog({ abi: ledgerArtifact.abi, topics: log.topics, data: log.data })
 				return event.eventName === 'QuestionAccountingCheckpoint'
-					? [{ name: event.eventName, args: { reason: event.args.reason, settlementCollateralAttoEth: event.args.settlementCollateralAttoEth, shareTokenSupplyAttoShares: event.args.shareTokenSupplyAttoShares, lastSettlementSecurityPoolTime: event.args.lastSettlementSecurityPoolTime } }]
+					? [{ name: event.eventName, args: { reason: event.args.reason, settlementRawCollateral: event.args.settlementRawCollateral, shareTokenSupplyAttoShares: event.args.shareTokenSupplyAttoShares, lastSettlementSecurityPoolTime: event.args.lastSettlementSecurityPoolTime } }]
 					: []
 			}
 			if (getAddress(log.address) !== factory) return []
@@ -48,7 +48,7 @@ describe('Statoblast: security pool canonical question registration', () => {
 		const time = await owner.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'lastSettlementSecurityPoolTime' })
 		expect(time).toBeGreaterThan(0n)
 		// Registration's settlement sync reproduces these figures, so it adds no second checkpoint.
-		expect(await deploymentEvents(hash, ledger)).toEqual([{ name: 'QuestionAccountingCheckpoint', args: { reason: 1n, settlementCollateralAttoEth: 0n, shareTokenSupplyAttoShares: 0n, lastSettlementSecurityPoolTime: time } }, { name: 'DeployQuestionLedger' }])
+		expect(await deploymentEvents(hash, ledger)).toEqual([{ name: 'QuestionAccountingCheckpoint', args: { reason: 1n, settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 0n, lastSettlementSecurityPoolTime: time } }, { name: 'DeployQuestionLedger' }])
 	})
 
 	test.each([0n, 1n])('rejects registration at question end plus %s seconds', async offset => {
@@ -109,12 +109,12 @@ describe('Statoblast: security pool canonical question registration', () => {
 		const feed = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [child] })
 		expect(getAddress(feed)).not.toBe(zeroAddress)
 		expect(getAddress(await owner.readContract({ ...childRead, functionName: 'priceFeed' }))).toBe(getAddress(feed))
-		const [childCash, childSupply, childTime] = await Promise.all([owner.readContract({ ...childRead, functionName: 'settlementCollateralAttoEth' }), owner.readContract({ ...childRead, functionName: 'shareTokenSupplyAttoShares' }), owner.readContract({ ...childRead, functionName: 'lastSettlementSecurityPoolTime' })])
+		const [childCash, childSupply, childTime] = await Promise.all([owner.readContract({ ...childRead, functionName: 'settlementRawCollateral' }), owner.readContract({ ...childRead, functionName: 'shareTokenSupplyAttoShares' }), owner.readContract({ ...childRead, functionName: 'lastSettlementSecurityPoolTime' })])
 		const [initialization, deployment, ...rest] = await deploymentEvents(preparation, childLedger)
-		expect(initialization).toEqual({ name: 'QuestionAccountingCheckpoint', args: { reason: 1n, settlementCollateralAttoEth: 0n, shareTokenSupplyAttoShares: 0n, lastSettlementSecurityPoolTime: expect.any(BigInt) } })
+		expect(initialization).toEqual({ name: 'QuestionAccountingCheckpoint', args: { reason: 1n, settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 0n, lastSettlementSecurityPoolTime: expect.any(BigInt) } })
 		expect(deployment).toEqual({ name: 'DeployQuestionLedger' })
 		const initializationTime = initialization?.args?.lastSettlementSecurityPoolTime
 		const reconciled = childCash !== 0n || childSupply !== 0n || childTime !== initializationTime
-		expect(rest).toEqual(reconciled ? [{ name: 'QuestionAccountingCheckpoint', args: { reason: 2n, settlementCollateralAttoEth: childCash, shareTokenSupplyAttoShares: childSupply, lastSettlementSecurityPoolTime: childTime } }] : [])
+		expect(rest).toEqual(reconciled ? [{ name: 'QuestionAccountingCheckpoint', args: { reason: 2n, settlementRawCollateral: childCash, shareTokenSupplyAttoShares: childSupply, lastSettlementSecurityPoolTime: childTime } }] : [])
 	})
 })

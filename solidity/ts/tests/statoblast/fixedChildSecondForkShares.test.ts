@@ -49,7 +49,7 @@ describe('Statoblast: fork-question shares through a second fork of a fixed-outc
 		const recapitalization = await owner.readContract({ ...(await e2e.coordinator()), functionName: 'getForkRecapitalizationDeadline', args: [U0] })
 		await e2e.startBranch(U0, YES)
 		await base.mockWindow.setTime(recapitalization + activationDelay)
-		const C = await e2e.finalizeBranch(U0, YES)
+		const C = await e2e.activateBranch(U0, YES)
 		const activation = await e2e.activationTime(C)
 		await e2e.migrateWalletRep(reporter, U0, 700_000n * unit, [YES])
 		if (unmaterialized) {
@@ -72,7 +72,7 @@ describe('Statoblast: fork-question shares through a second fork of a fixed-outc
 		const fork1 = await e2e.forkTime(C)
 		expect(fork1).toBe(target)
 		await e2e.choose(owner, C, YES)
-		const G = await e2e.activateBranch(C, YES)
+		const G = await e2e.startAndActivateBranch(C, YES)
 		if (!migrateBeforeFork && !unmaterialized) await e2e.migrateShares(trader, U0, YES, [YES])
 		return { trader, C, G, reports, materialized: migrateBeforeFork && !unmaterialized }
 	}
@@ -151,7 +151,7 @@ describe('Statoblast: fork-question shares through a second fork of a fixed-outc
 		if (during === 'recapitalization') await e2e.startBranch(U0, YES)
 		else await base.mockWindow.setTime(fork0 + DAY)
 		await e2e.forkOn(reporter, C, await e2e.unrelatedQuestion(`Fork of C during the origin ${during} phase`))
-		await e2e.finalizeBranch(U0, YES)
+		await e2e.activateBranch(U0, YES)
 		// C never runs, yet nothing waits on its descendants: the grandchild is neither chosen nor activated.
 		await e2e.migrateShares(trader, U0, YES, [YES])
 		await expectFullPayout({ trader, C, G: getChildUniverseId(C, YES), reports, materialized: false })

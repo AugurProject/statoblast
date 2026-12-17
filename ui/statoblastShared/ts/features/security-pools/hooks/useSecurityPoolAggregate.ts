@@ -11,7 +11,7 @@ import {
 	buildSecurityPoolCapitalSetHealthRequest,
 	buildSecurityPoolCapitalDepositAndSetHealthRequest,
 	buildSecurityPoolCapitalSetCommitmentRequest,
-	buildSecurityPoolCapitalServeRetirementRequest,
+	buildSecurityPoolCapitalTryExecuteReductionRequest,
 	buildSecurityPoolCapitalClaimEarningsRequest,
 	loadSecurityPoolCapitalSnapshot,
 	minimumSecurityPoolHealthFactorBps,
@@ -26,7 +26,7 @@ import { getErrorMessage } from '@zoltar/ui-core-shared/lib/errors.js'
 import * as capitalCopy from '../../../copy/securityPoolCapital.js'
 import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/draft.js'
 import { securityPoolBasisPointsOrUndefined } from '../lib/creation.js'
-import { capitalDepositReason, capitalAuthorizationReason, capitalWithdrawalReason, requiredSecurityPoolCollateral, maximumSecurityPoolCommitment, capitalHealthReason, capitalRetirementReason, coveredUnderwaterCommitment } from '../lib/capital.js'
+import { capitalDepositReason, capitalAuthorizationReason, capitalWithdrawalReason, requiredSecurityPoolCollateral, maximumSecurityPoolCommitment, capitalHealthReason, capitalReductionReason, coveredUnderwaterCommitment } from '../lib/capital.js'
 import type { useSecurityPool } from './useSecurityPool.js'
 import type { useSecurityPoolActions } from './useSecurityPoolActions.js'
 
@@ -47,14 +47,14 @@ const proofAbi = [
 ] as const
 
 /** Describe what a reduction can remove at once and the portion that can still queue. */
-function retirementQueueDescription(snapshot: SecurityPoolCapitalSnapshot, position: SecurityPoolCapitalSnapshot['positions'][number] | undefined, remainingCommitment: bigint, collateral: Readonly<{ decimals: number; symbol: string }>) {
+function reductionQueueDescription(snapshot: SecurityPoolCapitalSnapshot, position: SecurityPoolCapitalSnapshot['positions'][number] | undefined, targetCommitment: bigint, collateral: Readonly<{ decimals: number; symbol: string }>) {
 	const covered = position === undefined ? undefined : coveredUnderwaterCommitment(snapshot, position)
-	const minimum = snapshot.economics.minimumCommitmentAttoEth
+	const minimum = snapshot.economics.minimumCommitmentRawCollateral
 	if (position === undefined || covered === undefined || position.commitment - covered < minimum) return capitalCopy.reductionWaits
 	// Rounding down keeps "covers only" and the suggested commitment conservative.
 	const display = (amount: bigint) => `${formatRoundedCurrencyBalance(amount, collateral.decimals, 4, 'down')} ${collateral.symbol}`
 	// The queued rest must be a whole minimum, so a commitment this close below the covered amount removes less now.
-	if (remainingCommitment !== 0n && remainingCommitment < covered && covered - remainingCommitment < minimum) {
+	if (targetCommitment !== 0n && targetCommitment < covered && covered - targetCommitment < minimum) {
 		const warning = capitalCopy.reductionJustBelowCovered(display(covered))
 		// The suggestion is shown rounded down to four decimals, and that number must itself be an allowed commitment.
 		const displayStep = 10n ** BigInt(Math.max(collateral.decimals - 4, 0))
@@ -63,13 +63,13 @@ function retirementQueueDescription(snapshot: SecurityPoolCapitalSnapshot, posit
 		if (position.batch !== 0n || safeCommitment < minimum) return warning
 		return `${warning} ${capitalCopy.removeUncoveredAtOnce(display(safeCommitment))}`
 	}
-	return capitalCopy.reductionWithImmediateRemoval(display(covered), remainingCommitment >= covered)
+	return capitalCopy.reductionWithImmediateRemoval(display(covered), targetCommitment >= covered)
 }
 
 async function readAuthorizationProof(snapshot: SecurityPoolCapitalSnapshot, reportId: bigint, commitment: bigint) {
 	const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
-	const totalCommitment = snapshot.totalCommitmentAttoEth - snapshot.ownerCommitmentAttoEth + commitment
-	const exposure = totalCommitment > snapshot.demandAttoEth ? totalCommitment : snapshot.demandAttoEth
+	const totalCommitment = snapshot.totalCommitmentRawCollateral - snapshot.ownerCommitmentRawCollateral + commitment
+	const exposure = totalCommitment > snapshot.demandRawCollateral ? totalCommitment : snapshot.demandRawCollateral
 	const [price] = await client.readContract({ address: snapshot.priceFeed, abi: proofAbi, functionName: 'reportAuthorization', args: [reportId, exposure], blockNumber: snapshot.blockNumber })
 	return price
 }
@@ -111,28 +111,28 @@ export function useSecurityPoolAggregate(
 	const withdrawAttoRep = securityPoolAmountOrUndefined(withdrawalAmount.value)
 	const healthBps = securityPoolBasisPointsOrUndefined(healthPercent.value)
 	const reportId = reportInput.value.trim() === '' ? undefined : securityPoolUnsignedId(reportInput.value)
-	const proofContext = `${snapshot?.chainId}:${snapshot?.securityPool}:${snapshot?.universeId}:${snapshot?.owner}:${snapshot?.blockHash}:${snapshot?.totalCommitmentAttoEth}:${snapshot?.ownerCommitmentAttoEth}:${snapshot?.demandAttoEth}:${reportId}`
+	const proofContext = `${snapshot?.chainId}:${snapshot?.securityPool}:${snapshot?.universeId}:${snapshot?.owner}:${snapshot?.blockHash}:${snapshot?.totalCommitmentRawCollateral}:${snapshot?.ownerCommitmentRawCollateral}:${snapshot?.demandRawCollateral}:${reportId}`
 	const sizingProofPrice = proof.value?.context === proofContext ? proof.value.price : undefined
 	const pledgedRep = snapshot?.positions.find(position => position.commitment > 0n)?.rep ?? 0n
-	const targetRequiredRep = snapshot !== undefined && healthBps !== undefined && healthBps >= minimumSecurityPoolHealthFactorBps && healthBps < 1n << 256n && snapshot.ownerConservativePrice > 0n ? requiredSecurityPoolCollateral(snapshot, snapshot.ownerCommitmentAttoEth, undefined, healthBps) : undefined
+	const targetRequiredRep = snapshot !== undefined && healthBps !== undefined && healthBps >= minimumSecurityPoolHealthFactorBps && healthBps < 1n << 256n && snapshot.ownerConservativePrice > 0n ? requiredSecurityPoolCollateral(snapshot, snapshot.ownerCommitmentRawCollateral, undefined, healthBps) : undefined
 	let targetShortfall: bigint | undefined
 	if (targetRequiredRep !== undefined && snapshot !== undefined) targetShortfall = targetRequiredRep > pledgedRep ? targetRequiredRep - pledgedRep : 0n
 	const healthDepositAttoRep = securityPoolAmountOrUndefined(healthDepositAmount.value)
 	const sizingRep = (snapshot?.ownerPrincipalAttoRep ?? 0n) + (healthDepositAttoRep ?? 0n)
 	const targetCapacity = snapshot === undefined ? undefined : maximumSecurityPoolCommitment({ ...snapshot, ownerPrincipalAttoRep: sizingRep }, healthBps, sizingProofPrice)
-	const displayedCommitment = commitmentAmount.value ?? (snapshot === undefined ? '' : formatUnits(snapshot.ownerCommitmentAttoEth, snapshot.collateral.decimals))
-	const commitmentAttoEth = securityPoolAmountOrUndefined(displayedCommitment, snapshot?.collateral.decimals ?? 18)
+	const displayedCommitment = commitmentAmount.value ?? (snapshot === undefined ? '' : formatUnits(snapshot.ownerCommitmentRawCollateral, snapshot.collateral.decimals))
+	const commitmentRawCollateral = securityPoolAmountOrUndefined(displayedCommitment, snapshot?.collateral.decimals ?? 18)
 	const livePositions = snapshot?.positions.filter(position => position.commitment > 0n) ?? []
 	const activePosition = livePositions.find(position => position.id === snapshot?.ownerAccount.positionId)
-	const pendingRetirement = livePositions.find(position => position.batch !== 0n)
-	const reducing = pendingRetirement === undefined && activePosition !== undefined && commitmentAttoEth !== undefined && commitmentAttoEth < activePosition.commitment
-	const canReadProof = model.snapshot !== undefined && !reducing && pendingRetirement === undefined
-	const proofKey = `${proofContext}:${commitmentAttoEth}`
+	const pendingReduction = livePositions.find(position => position.batch !== 0n)
+	const reducing = pendingReduction === undefined && activePosition !== undefined && commitmentRawCollateral !== undefined && commitmentRawCollateral < activePosition.commitment
+	const canReadProof = model.snapshot !== undefined && !reducing && pendingReduction === undefined
+	const proofKey = `${proofContext}:${commitmentRawCollateral}`
 	useEffect(() => {
 		let active = true
-		if (canReadProof && model.snapshot !== undefined && reportId !== undefined && reportId > 0n && commitmentAttoEth !== undefined && commitmentAttoEth > 0n) {
+		if (canReadProof && model.snapshot !== undefined && reportId !== undefined && reportId > 0n && commitmentRawCollateral !== undefined && commitmentRawCollateral > 0n) {
 			proof.value = { context: proofContext, key: proofKey, price: sizingProofPrice, pending: true }
-			void readAuthorizationProof(model.snapshot, reportId, commitmentAttoEth)
+			void readAuthorizationProof(model.snapshot, reportId, commitmentRawCollateral)
 				.then(price => {
 					if (active) proof.value = { context: proofContext, key: proofKey, price }
 				})
@@ -184,16 +184,16 @@ export function useSecurityPoolAggregate(
 		(snapshot === undefined ? undefined : capitalHealthReason(snapshot, healthBps, healthDepositAttoRep))
 	const healthDepositReason = healthFundingReason ?? (snapshot !== undefined && healthDepositAttoRep !== undefined && healthDepositAttoRep > snapshot.allowanceAttoRep ? transactionCopy.approveBeforeDeposit : undefined)
 	const unsavedTargetReason = snapshot !== undefined && healthBps !== (snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps) ? transactionCopy.saveTargetBeforeCommitment : undefined
-	const authorizeReason = ownerReason ?? admissionReason ?? unsavedTargetReason ?? proofReason ?? (snapshot === undefined ? undefined : capitalAuthorizationReason(snapshot, commitmentAttoEth, proofPrice))
+	const authorizeReason = ownerReason ?? admissionReason ?? unsavedTargetReason ?? proofReason ?? (snapshot === undefined ? undefined : capitalAuthorizationReason(snapshot, commitmentRawCollateral, proofPrice))
 	const claimReason = ownerReason
-	const retirementReadinessReason = () => {
-		if (pendingRetirement === undefined) return transactionCopy.reductionRequired
+	const reductionReadinessReason = () => {
+		if (pendingReduction === undefined) return transactionCopy.reductionRequired
 		if (snapshot?.priceValid === false) return newPriceRequired
-		const preview = pendingRetirement.retirementPreview
+		const preview = pendingReduction.reductionPreview
 		if (preview !== undefined && preview.status !== 'ready') return capitalCopy.waitingForFreeCapacity
 		return undefined
 	}
-	const serveReason = (accountAddress === undefined ? connectWallet : undefined) ?? stateReason ?? inactiveReason ?? retirementReadinessReason()
+	const serveReason = (accountAddress === undefined ? connectWallet : undefined) ?? stateReason ?? inactiveReason ?? reductionReadinessReason()
 	const requireSnapshot = (permissionless = false) => {
 		const current = model.snapshot
 		if (current === undefined || accountAddress === undefined || (!permissionless && accountAddress.toLowerCase() !== current.owner.toLowerCase())) throw new Error(transactionCopy.connectPositionWallet)
@@ -213,7 +213,7 @@ export function useSecurityPoolAggregate(
 			title,
 			() => {
 				if (reason !== undefined) throw new Error(reason)
-				const selected = requireSnapshot(action === 'serveSecurityPoolRetirement')
+				const selected = requireSnapshot(action === 'serveSecurityPoolReduction')
 				const request = build(selected)
 				let freshReviewSnapshot: SecurityPoolCapitalSnapshot | undefined
 				return {
@@ -224,7 +224,7 @@ export function useSecurityPoolAggregate(
 						if (compare !== undefined) return compare(latest, selected.collateral)
 						if (action === 'depositSecurityPoolRep' && depositAttoRep !== undefined) return [capitalComparison(capitalCopy.principalRep, latest.ownerPrincipalAttoRep, latest.ownerPrincipalAttoRep + depositAttoRep, 18, 'REP')]
 						if (action === 'withdrawSecurityPoolRep' && withdrawAttoRep !== undefined) return [capitalComparison(capitalCopy.principalRep, latest.ownerPrincipalAttoRep, latest.ownerPrincipalAttoRep - withdrawAttoRep, 18, 'REP')]
-						if (action === 'authorizeSecurityPoolCommitment' && commitmentAttoEth !== undefined) return [commitmentComparison(selected.collateral, capitalCopy.commitment, latest.ownerCommitmentAttoEth, commitmentAttoEth)]
+						if (action === 'authorizeSecurityPoolCommitment' && commitmentRawCollateral !== undefined) return [commitmentComparison(selected.collateral, capitalCopy.commitment, latest.ownerCommitmentRawCollateral, commitmentRawCollateral)]
 						if (action === 'setSecurityPoolHealth' && healthBps !== undefined) return [capitalComparison(capitalCopy.savedHealth, latest.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps, healthBps, 2, '%')]
 						if (action === 'depositSecurityPoolHealthRep' && healthDepositAttoRep !== undefined && healthBps !== undefined) {
 							return [capitalComparison(capitalCopy.principalRep, latest.ownerPrincipalAttoRep, latest.ownerPrincipalAttoRep + healthDepositAttoRep, 18, 'REP'), capitalComparison(capitalCopy.savedHealth, latest.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps, healthBps, 2, '%')]
@@ -234,13 +234,13 @@ export function useSecurityPoolAggregate(
 					validateBeforeSubmit: async () => {
 						const reader = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 						const latest = await loadSecurityPoolCapitalSnapshot({ client: securityPoolReadClient(reader), securityPool: selected.securityPool, owner: selected.owner, universeId: selected.universeId })
-						if (latest.chainId !== selected.chainId || latest.capitalLedger !== selected.capitalLedger) throw new Error(poolChanged)
+						if (latest.chainId !== selected.chainId || latest.underwriterLedger !== selected.underwriterLedger) throw new Error(poolChanged)
 						if (['depositSecurityPoolRep', 'depositSecurityPoolHealthRep', 'approveSecurityPoolRep', 'approveSecurityPoolHealthRep'].includes(action)) {
 							const reason = capitalDepositReason(latest, action === 'depositSecurityPoolHealthRep' || action === 'approveSecurityPoolHealthRep' ? healthDepositAttoRep : depositAttoRep)
 							if (reason !== undefined) throw new Error(reason)
 						}
 						await validate?.(latest)
-						if ((action === 'authorizeSecurityPoolCommitment' || action.startsWith('retireSecurityPool-')) && latest.ownerCommitmentAttoEth !== selected.ownerCommitmentAttoEth) throw new Error(capitalCopy.commitmentChanged)
+						if ((action === 'authorizeSecurityPoolCommitment' || action.startsWith('reduceSecurityPool-')) && latest.ownerCommitmentRawCollateral !== selected.ownerCommitmentRawCollateral) throw new Error(capitalCopy.commitmentChanged)
 						await request.validateBeforeSubmit?.()
 						freshReviewSnapshot = latest
 					},
@@ -249,7 +249,7 @@ export function useSecurityPoolAggregate(
 			undefined,
 			onConfirmed,
 		)
-	const base = (selected: NonNullable<typeof snapshot>) => ({ owner: selected.owner, capitalLedger: selected.capitalLedger })
+	const base = (selected: NonNullable<typeof snapshot>) => ({ owner: selected.owner, underwriterLedger: selected.underwriterLedger })
 	return {
 		snapshot,
 		showingPreviousSnapshot,
@@ -275,7 +275,7 @@ export function useSecurityPoolAggregate(
 		},
 		healthReason,
 		commitmentAmount: displayedCommitment,
-		commitmentAttoEth,
+		commitmentRawCollateral,
 		healthBps,
 		setCommitmentAmount: (value: string) => {
 			commitmentAmount.value = value
@@ -284,7 +284,7 @@ export function useSecurityPoolAggregate(
 			if (snapshot === undefined || targetCapacity === undefined) return
 			let amount = targetCapacity
 			if (activePosition !== undefined && amount < activePosition.commitment) {
-				const minimum = snapshot.economics.minimumCommitmentAttoEth
+				const minimum = snapshot.economics.minimumCommitmentRawCollateral
 				const maximumResidual = activePosition.commitment - minimum
 				if (amount > maximumResidual) amount = maximumResidual
 				if (amount < minimum) amount = 0n
@@ -293,7 +293,7 @@ export function useSecurityPoolAggregate(
 		},
 		targetCapacity,
 		activePosition,
-		pendingRetirement,
+		pendingReduction,
 		reducing,
 		targetShortfall,
 		healthDepositAmount: healthDepositAmount.value,
@@ -309,15 +309,15 @@ export function useSecurityPoolAggregate(
 		},
 		proofPrice,
 		authorizeReason,
-		requiredCollateral: snapshot !== undefined && commitmentAttoEth !== undefined && snapshot.acceptedPrice > 0n ? requiredSecurityPoolCollateral(snapshot, commitmentAttoEth, proofPrice) : undefined,
+		requiredCollateral: snapshot !== undefined && commitmentRawCollateral !== undefined && snapshot.acceptedPrice > 0n ? requiredSecurityPoolCollateral(snapshot, commitmentRawCollateral, proofPrice) : undefined,
 		livePositions,
 		claimReason,
 		serveReason,
-		positionReasons: (id: bigint, requestedCommitment = commitmentAttoEth) => {
+		positionReasons: (id: bigint, requestedCommitment = commitmentRawCollateral) => {
 			const position = livePositions.find(item => item.id === id)
 			const common = ownerReason ?? inactiveReason ?? (position === undefined ? transactionCopy.positionInactive : undefined)
 			return {
-				retire: common ?? (snapshot === undefined ? undefined : capitalRetirementReason(snapshot, id, requestedCommitment)),
+				reduceCommitment: common ?? (snapshot === undefined ? undefined : capitalReductionReason(snapshot, id, requestedCommitment)),
 			}
 		},
 		approve: (amount: bigint) =>
@@ -325,16 +325,16 @@ export function useSecurityPoolAggregate(
 				account: selected.owner,
 				to: selected.repToken,
 				value: 0n,
-				data: encodeFunctionData({ abi: ABIS.mainnet.erc20, functionName: 'approve', args: [selected.capitalLedger, amount] }),
-				reviewDescription: transactionCopy.reviewDepositApproval(selected.capitalLedger, formatCurrencyBalance(amount)),
+				data: encodeFunctionData({ abi: ABIS.mainnet.erc20, functionName: 'approve', args: [selected.underwriterLedger, amount] }),
+				reviewDescription: transactionCopy.reviewDepositApproval(selected.underwriterLedger, formatCurrencyBalance(amount)),
 			})),
 		approveHealthDeposit: (amount: bigint) =>
 			run('approveSecurityPoolHealthRep', transactionCopy.approveHealthDeposit, healthFundingReason, selected => ({
 				account: selected.owner,
 				to: selected.repToken,
 				value: 0n,
-				data: encodeFunctionData({ abi: ABIS.mainnet.erc20, functionName: 'approve', args: [selected.capitalLedger, amount] }),
-				reviewDescription: transactionCopy.reviewDepositApproval(selected.capitalLedger, formatCurrencyBalance(amount)),
+				data: encodeFunctionData({ abi: ABIS.mainnet.erc20, functionName: 'approve', args: [selected.underwriterLedger, amount] }),
+				reviewDescription: transactionCopy.reviewDepositApproval(selected.underwriterLedger, formatCurrencyBalance(amount)),
 			})),
 		deposit: () =>
 			run('depositSecurityPoolRep', capitalCopy.deposit, depositReason, selected => {
@@ -394,7 +394,7 @@ export function useSecurityPoolAggregate(
 					const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 					const [balance, allowance] = await Promise.all([
 						client.readContract({ address: latest.repToken, abi: ABIS.mainnet.erc20, functionName: 'balanceOf', args: [latest.owner] }),
-						client.readContract({ address: latest.repToken, abi: ABIS.mainnet.erc20, functionName: 'allowance', args: [latest.owner, latest.capitalLedger] }),
+						client.readContract({ address: latest.repToken, abi: ABIS.mainnet.erc20, functionName: 'allowance', args: [latest.owner, latest.underwriterLedger] }),
 					])
 					if (balance < healthDepositAttoRep) throw new Error(transactionCopy.insufficientRep)
 					if (allowance < healthDepositAttoRep) throw new Error(transactionCopy.approveBeforeDeposit)
@@ -410,11 +410,11 @@ export function useSecurityPoolAggregate(
 				capitalCopy.authorize,
 				authorizeReason,
 				selected => {
-					if (commitmentAttoEth === undefined) throw new Error(transactionCopy.commitmentRequired)
+					if (commitmentRawCollateral === undefined) throw new Error(transactionCopy.commitmentRequired)
 					return {
-						...buildSecurityPoolCapitalSetCommitmentRequest({ ...base(selected), commitment: commitmentAttoEth, ...(reportId === undefined ? {} : { reportId }) }),
+						...buildSecurityPoolCapitalSetCommitmentRequest({ ...base(selected), commitment: commitmentRawCollateral, ...(reportId === undefined ? {} : { reportId }) }),
 						reviewDescription: transactionCopy.reviewCommitment(
-							`${formatCurrencyBalance(commitmentAttoEth, selected.collateral.decimals)} ${selected.collateral.symbol}`,
+							`${formatCurrencyBalance(commitmentRawCollateral, selected.collateral.decimals)} ${selected.collateral.symbol}`,
 							formatCurrencyBalance(selected.ownerPrincipalAttoRep),
 							formatCurrencyBalance(selected.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps, 2),
 							reportId,
@@ -424,9 +424,9 @@ export function useSecurityPoolAggregate(
 				async latest => {
 					if (latest.ownerAccount.targetHealthFactorBps !== snapshot?.ownerAccount.targetHealthFactorBps) throw new Error(transactionCopy.targetChanged)
 					if (latest.ownerPrincipalAttoRep !== snapshot?.ownerPrincipalAttoRep) throw new Error(transactionCopy.pledgedRepChanged)
-					const freshProofPrice = reportId !== undefined && commitmentAttoEth !== undefined ? await readAuthorizationProof(latest, reportId, commitmentAttoEth) : undefined
+					const freshProofPrice = reportId !== undefined && commitmentRawCollateral !== undefined ? await readAuthorizationProof(latest, reportId, commitmentRawCollateral) : undefined
 					if (freshProofPrice !== proofPrice) throw new Error(capitalCopy.reportChanged)
-					const reason = capitalAuthorizationReason(latest, commitmentAttoEth, freshProofPrice)
+					const reason = capitalAuthorizationReason(latest, commitmentRawCollateral, freshProofPrice)
 					if (reason !== undefined) throw new Error(reason)
 				},
 			),
@@ -437,48 +437,48 @@ export function useSecurityPoolAggregate(
 			})),
 		serve: () =>
 			run(
-				'serveSecurityPoolRetirement',
+				'serveSecurityPoolReduction',
 				capitalCopy.releaseReduction,
 				serveReason,
 				selected => {
-					if (pendingRetirement === undefined) throw new Error(transactionCopy.reductionRequired)
+					if (pendingReduction === undefined) throw new Error(transactionCopy.reductionRequired)
 					if (accountAddress === undefined) throw new Error(connectWallet)
 					return {
-						...buildSecurityPoolCapitalServeRetirementRequest({ owner: accountAddress, capitalLedger: selected.capitalLedger, positionId: pendingRetirement.id }),
+						...buildSecurityPoolCapitalTryExecuteReductionRequest({ owner: accountAddress, underwriterLedger: selected.underwriterLedger, positionId: pendingReduction.id }),
 						reviewDescription: capitalCopy.releaseReductionReview(selected.owner),
 					}
 				},
 				latest => {
 					if (!latest.priceValid) throw new Error(newPriceRequired)
 					if (latest.forkTime > 0n || latest.frozen || latest.importing) throw new Error(transactionCopy.reductionsClosed)
-					if (pendingRetirement === undefined) throw new Error(transactionCopy.reductionRequired)
-					const current = latest.positions.find(position => position.id === pendingRetirement.id && position.commitment > 0n && position.batch !== 0n)
-					if (current === undefined || current.remainingCommitment !== pendingRetirement.remainingCommitment) throw new Error(transactionCopy.reductionChanged)
-					if (pendingRetirement.retirementPreview?.status === 'ready' && current.retirementPreview?.status !== 'ready') throw new Error(transactionCopy.freeCapacityChanged)
+					if (pendingReduction === undefined) throw new Error(transactionCopy.reductionRequired)
+					const current = latest.positions.find(position => position.id === pendingReduction.id && position.commitment > 0n && position.batch !== 0n)
+					if (current === undefined || current.targetCommitment !== pendingReduction.targetCommitment) throw new Error(transactionCopy.reductionChanged)
+					if (pendingReduction.reductionPreview?.status === 'ready' && current.reductionPreview?.status !== 'ready') throw new Error(transactionCopy.freeCapacityChanged)
 				},
 				(latest, collateral) => {
-					const current = latest.positions.find(position => position.id === pendingRetirement?.id)
+					const current = latest.positions.find(position => position.id === pendingReduction?.id)
 					const label = accountAddress?.toLowerCase() === latest.owner.toLowerCase() ? capitalCopy.commitment : capitalCopy.positionCommitment
-					return current === undefined ? [] : [commitmentComparison(collateral, label, current.commitment, current.remainingCommitment)]
+					return current === undefined ? [] : [commitmentComparison(collateral, label, current.commitment, current.targetCommitment)]
 				},
 			),
-		retire: (id: bigint, requestedCommitment = commitmentAttoEth) =>
+		reduceCommitment: (id: bigint, requestedCommitment = commitmentRawCollateral) =>
 			run(
-				`retireSecurityPool-${id}`,
-				livePositions.some(position => position.id === id && position.batch !== 0n) ? capitalCopy.resubmitRetirement : capitalCopy.retire,
+				`reduceSecurityPool-${id}`,
+				livePositions.some(position => position.id === id && position.batch !== 0n) ? capitalCopy.resubmitReduction : capitalCopy.reduceCommitment,
 				ownerReason ?? inactiveReason,
 				selected => {
-					const reason = capitalRetirementReason(selected, id, requestedCommitment)
+					const reason = capitalReductionReason(selected, id, requestedCommitment)
 					if (reason !== undefined || requestedCommitment === undefined) throw new Error(reason ?? transactionCopy.remainingCommitmentRequired)
 					const position = selected.positions.find(item => item.id === id && item.commitment > 0n)
-					const queue = retirementQueueDescription(selected, position, requestedCommitment, selected.collateral)
+					const queue = reductionQueueDescription(selected, position, requestedCommitment, selected.collateral)
 					return {
 						...buildSecurityPoolCapitalSetCommitmentRequest({ ...base(selected), commitment: requestedCommitment }),
 						reviewDescription: capitalCopy.requestReductionReview(id, requestedCommitment === 0n, queue),
 					}
 				},
 				latest => {
-					const reason = capitalRetirementReason(latest, id, requestedCommitment)
+					const reason = capitalReductionReason(latest, id, requestedCommitment)
 					if (reason !== undefined) throw new Error(reason)
 				},
 				(latest, collateral) => {

@@ -122,9 +122,9 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 	function balanceOfGame(address game) external view returns (uint256) {
 		Game memory identity = games[game];
 		if (!identity.registered) {
-			IQuestionLedger pool = IReporterGameIdentity(game).questionLedger();
-			if (ISecurityPool(securityPool()).factory().securityPoolOf(pool) != securityPool() || address(pool.escalationGame()) != game) return 0;
-			identity = Game({ universeId: pool.universeId(), questionId: pool.questionId(), registered: false });
+			IQuestionLedger questionLedger = IReporterGameIdentity(game).questionLedger();
+			if (ISecurityPool(securityPool()).factory().securityPoolOf(questionLedger) != securityPool() || address(questionLedger.escalationGame()) != game) return 0;
+			identity = Game({ universeId: questionLedger.universeId(), questionId: questionLedger.questionId(), registered: false });
 		}
 		(Question memory state, ) = _question(identity.universeId, identity.questionId);
 		return state.balanceAttoRep;

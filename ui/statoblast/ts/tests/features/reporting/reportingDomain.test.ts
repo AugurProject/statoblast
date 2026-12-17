@@ -8,6 +8,7 @@ import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import type { MarketDetails } from '@zoltar/ui-core-shared/types/contracts.js'
 import type { ActiveReportingDetails, ReportingDetails } from '@zoltar/ui-statoblast-shared/types/contracts.js'
 import {
+	reportingReplyWindow,
 	getEscalationDepositClaimAmount,
 	getEscalationPhase,
 	getStrictLeadingEscalationOutcome,
@@ -45,7 +46,7 @@ function createMarketDetails(): MarketDetails {
 function createReportingDetails(overrides: Partial<ActiveReportingDetails> = {}): ActiveReportingDetails {
 	return {
 		bindingCapital: rep(10n),
-		settlementCollateralAttoEth: 1n,
+		settlementRawCollateral: 1n,
 		currentRequiredBond: rep(20n),
 		currentTime: 150n,
 		escalationEndTime: 300n,
@@ -61,7 +62,7 @@ function createReportingDetails(overrides: Partial<ActiveReportingDetails> = {})
 		startBondAttoRep: rep(3n),
 		status: 'active',
 		systemState: 'operational',
-		totalCostAttoRep: rep(20n),
+		requiredSupportAttoRep: rep(20n),
 		universeId: 1n,
 		settlementState: 'locked',
 		parentWithdrawalEnabled: false,
@@ -81,7 +82,7 @@ function createThousandRepOnYesDetails() {
 
 function createNotStartedReportingDetails(overrides: Partial<Extract<ReportingDetails, { status: 'not-started' }>> = {}): ReportingDetails {
 	return {
-		settlementCollateralAttoEth: 1n,
+		settlementRawCollateral: 1n,
 		currentTime: 150n,
 		forkThresholdAttoRep: rep(100n),
 		marketDetails: createMarketDetails(),
@@ -299,7 +300,7 @@ describe('reportingDomain', () => {
 
 	test('getReportingMinimumOutcomeChangeContribution returns the first-report minimum before the escalation game exists', () => {
 		expect(getReportingMinimumOutcomeChangeContribution(createNotStartedReportingDetails(), 'yes')).toEqual({
-			amountAttoRep: rep(3n),
+			amountAttoRep: 3900000000000000000n,
 			reason: undefined,
 		})
 	})
@@ -329,13 +330,13 @@ describe('reportingDomain', () => {
 	test('previewReportingContribution rejects a pre-start amount below the first-report minimum', () => {
 		expect(previewReportingContribution(createNotStartedReportingDetails(), 'yes', rep(2n))).toEqual({
 			actualDepositAmount: undefined,
-			reason: 'Enter at least 3\u00a0REP to start the reporting game.',
+			reason: 'Enter at least 3.9\u00a0REP to start the reporting game.',
 		})
 	})
 
 	test('previewReportingContribution accepts a valid pre-start amount', () => {
-		expect(previewReportingContribution(createNotStartedReportingDetails(), 'yes', rep(3n))).toEqual({
-			actualDepositAmount: rep(3n),
+		expect(previewReportingContribution(createNotStartedReportingDetails(), 'yes', rep(4n))).toEqual({
+			actualDepositAmount: rep(4n),
 			reason: undefined,
 			tieAdjusted: false,
 		})
@@ -446,6 +447,45 @@ test('display leaders exclude all-zero balances but retain unique positive leade
 	expect(getDisplayedLeadingEscalationOutcome(details.sides.map(side => ({ ...side, balance: rep(8n) })))).toBeUndefined()
 })
 
+describe('time to reply after a last-second overtake', () => {
+	test('the opening minimum can exceed the one-day target without extending activation', () => {
+		const details = createNotStartedReportingDetails({ startBondAttoRep: rep(11n) / 10n, nonDecisionThresholdAttoRep: rep(275000n) })
+		const window = reportingReplyWindow(details, 'yes')
+		if (window?.day === undefined) throw new Error('Expected a one-day preset')
+		expect(window.day).toBe(1430000000000000000n)
+		expect(window.preview(window.day)).toEqual({ seconds: 89366n, extra: 0n })
+		expect(window.preview(window.day - 1n)).toBeUndefined()
+		expect(window.preview(details.startBondAttoRep)).toBeUndefined()
+		expect(previewReportingDeadline(details, 'yes', window.day)?.deadline).toBe(details.currentTime + 259200n)
+	})
+	test('the one-day preset can exceed the fixed opening minimum on a steeper curve', () => {
+		const details = createNotStartedReportingDetails({ startBondAttoRep: rep(1n), nonDecisionThresholdAttoRep: rep(1_000_000n) })
+		const window = reportingReplyWindow(details, 'yes')
+		if (window?.day === undefined) throw new Error('Expected a one-day preset')
+		expect(window.minimum).toBe(rep(13n) / 10n)
+		expect(window.day).toBeGreaterThan(window.minimum)
+		expect(window.preview(window.minimum)?.seconds).toBeLessThan(86400n)
+		expect(window.preview(window.day)?.seconds).toBeGreaterThanOrEqual(86400n)
+	})
+	test('a challenger funds only the difference from existing support and gets time after taking the lead', () => {
+		const details = createReportingDetails()
+		const window = reportingReplyWindow(details, 'yes')
+		if (window?.twoDays === undefined) throw new Error('Expected a two-day preset')
+		const deadline = previewReportingDeadline(details, 'yes', window.twoDays)?.deadline
+		const afterFlip = curveStart(details) + computeEscalationFinalityElapsed(details.startBondAttoRep, details.nonDecisionThresholdAttoRep, rep(5n) + window.twoDays)
+		expect(deadline).toBe(afterFlip - 172800n)
+		expect(window.preview(window.twoDays)?.seconds).toBe(172800n)
+		expect(window.preview(rep(3n))).toBeUndefined()
+		expect(reportingReplyWindow(details, 'no')?.day).toBe(details.startBondAttoRep)
+	})
+	test('does not suggest threshold deposits or offer a reply after a fork', () => {
+		const details = createReportingDetails({ sides: [side('yes', rep(99n)), side('no', 0n), side('invalid', 0n)] })
+		expect(reportingReplyWindow(details, 'no')?.day).toBeUndefined()
+		expect(reportingReplyWindow(details, 'no')?.preview(rep(100n))).toBeUndefined()
+		expect(reportingReplyWindow({ ...details, hasReachedNonDecision: true }, 'no')).toBeUndefined()
+	})
+})
+
 describe('deposit deadline preview', () => {
 	test('uses the projected median balance, including deposits that leave the timer unchanged', () => {
 		const details = createReportingDetails({ currentRequiredBond: rep(3n) })
@@ -456,7 +496,7 @@ describe('deposit deadline preview', () => {
 	})
 	test('shows the initial response window and handles a fork instead of inventing a deadline', () => {
 		const initial = createNotStartedReportingDetails()
-		expect(previewReportingDeadline(initial, 'yes', initial.startBondAttoRep)?.deadline).toBe(initial.currentTime + 3n * 86400n)
+		expect(previewReportingDeadline(initial, 'yes', rep(4n))?.deadline).toBe(initial.currentTime + 3n * 86400n)
 		const details = createReportingDetails({ currentRequiredBond: rep(3n) })
 		details.sides = details.sides.map(side => ({ ...side, balance: side.key === 'yes' ? details.nonDecisionThresholdAttoRep : 0n }))
 		expect(previewReportingDeadline(details, 'no', details.nonDecisionThresholdAttoRep)?.reachesNonDecision).toBe(true)

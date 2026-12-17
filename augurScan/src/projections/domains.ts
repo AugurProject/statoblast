@@ -58,17 +58,17 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	...definitions('risk', 'vault', ['PrincipalDeposited', 'PrincipalWithdrawn', 'CommitmentAuthorized', 'FreePrincipalPledged', 'HealthTargetSet', 'EarningsClaimed'], ['owner']),
 	// Claiming a winning bid moves its lots into its bidder's own capital account, so the bidder is the owner.
 	...definitions('risk', 'vault', ['RepairAuctionBidClaimed'], ['bidder']),
-	...definitions('risk', 'capital-position', ['UnbackedCommitmentRemoved', 'CommitmentTakenOver', 'RepairAuctionCohortInstalled'], ['positionId', 'sourceId']),
-	...definitions('risk', 'security-pool', ['QuestionRegistered', 'CompleteSetsFunded', 'UniversePrepared', 'RetirementServed', 'CapitalPriceAccepted', 'UnassignedFeesBurned']),
+	...definitions('risk', 'capital-position', ['UnbackedCommitmentRemoved', 'CommitmentTakenOver', 'UnclaimedAuctionPositionInstalled'], ['positionId', 'sourceId']),
+	...definitions('risk', 'security-pool', ['QuestionRegistered', 'CompleteSetsFunded', 'UniversePrepared', 'ReductionExecuted', 'CapitalPriceAccepted', 'UnassignedFeesBurned']),
 	...definitions('risk', 'security-pool', ['SecurityPoolDeployed'], ['securityPool']),
 	...definitions('oracle', 'price-feed', ['SharedPriceFeedRegistered'], ['priceFeed']),
-	...definitions('fork', 'security-pool-branch', ['ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'NeutralCashRecovered', 'ReporterForkFrozen'], ['universeId']),
+	...definitions('fork', 'security-pool-branch', ['ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'UnassignedCashRecovered', 'ReporterForkFrozen'], ['universeId']),
 	// The reporter ledger creates a child's reporter escrow under the forked source universe.
 	...definitions('fork', 'security-pool-branch', ['ReporterChildCreated'], ['sourceUniverseId']),
-	// One collateral ledger serves a security pool; each universe owns one numbered collateral state in it.
+	// One claim ledger serves a security pool; each universe owns one numbered collateral state in it.
 	...definitions('risk', 'collateral-state', ['CollateralStateCreated', 'SettlementMinted', 'SettlementRedeemed', 'FinalityScheduled', 'FinalClaimsFrozen', 'FeeStreamReplaced', 'AggregateFeesAccrued'], ['collateralStateId']),
 	...definitions('risk', 'security-pool-settlement', ['ResolutionFeeCharged'], ['universeId']),
-	...definitions('risk', 'security-pool-settlement', ['SettlementRepaired'], ['universeId']),
+	...definitions('risk', 'security-pool-settlement', ['CollateralToppedUp'], ['universeId']),
 	...definitions('risk', 'collateral-state', ['CollateralStateRepaired'], ['collateralStateId']),
 	...definitions('trading', 'amm', ['PositionExitedByTransfer', 'PairCreated', 'LiquidityAdded', 'LiquidityInitialized', 'LiquidityRemoved', 'PredeploymentSharesQuarantined', 'Swap', 'Sync', 'Transfer', 'Approval'], ['pair']),
 	...definitions('fork', 'fork', ['UniverseInitialized', 'UniverseForked', 'DeployChild', 'MigrationRepAdded', 'MigrationRepSplit', 'RepBurned'], ['universeId']),
@@ -87,13 +87,13 @@ const listedTaxonomyContractKinds: readonly SystemContractKind[] = [
 	'ammFactory',
 	'ammPair',
 	'ammRouter',
-	'deploymentStatusOracle',
+	'deploymentStatusReader',
 	'escalationGame',
 	'openOracle',
 	'openOracleArbitrageExecutor',
 	'reputationToken',
 	'questionLedger',
-	'securityPoolCapitalLifecycleDelegate',
+	'securityPoolUnderwriterOperationsDelegate',
 	'securityPoolFactory',
 	'shareToken',
 	'sharedPoolPriceFeed',
@@ -129,7 +129,7 @@ const domainProjectionFrom = (log: StoredLog): DomainEventProjection | undefined
 	const eventName = log.decoded.name
 	const data = log.decoded.arguments
 	if (eventName === undefined || data === undefined || log.decoded.status !== 'decoded') return undefined
-	// The custody contract identifies repairs by universe; the collateral ledger uses a collateral state ID.
+	// The custody contract identifies repairs by universe; the claim ledger uses a collateral state ID.
 	const definition = eventDomains[eventName]
 	if (definition === undefined) return undefined
 	if (eventName === 'PriceCandidateAccepted' && log.contractKind !== 'sharedPoolPriceFeed') return undefined

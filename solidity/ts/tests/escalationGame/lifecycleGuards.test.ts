@@ -8,7 +8,7 @@ import { contractExists } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { deployEscalationGameMath, getActivationTime, getBalances, getQuestionResolution, readEscalationGameEndDate, readCarryTotal } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { statoblast_escalation_EscalationGame_EscalationGame, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as escalationGameProofTestPoolArtifact } from '../../types/contractArtifact'
-import { ESCALATION_TIME_LENGTH, FRESH_FORK_RESPONSE_PERIOD } from './carryHelpers'
+import { ESCALATION_DURATION, FRESH_FORK_RESPONSE_PERIOD } from './carryHelpers'
 import { useEscalationGameFixture } from './fixture'
 
 describe('Escalation Game: lifecycle and guards', () => {
@@ -40,7 +40,7 @@ describe('Escalation Game: lifecycle and guards', () => {
 			const game = await deployEscalationGameTestQuestionLedger()
 			const registrations = () => client.readContract({ abi: escalationGameProofTestPoolArtifact.abi, address: game.testQuestionLedgerAddress, functionName: 'reporterGameRegistrations' })
 			assert.strictEqual(await registrations(), 0n)
-			await depositOnOutcomeViaTestQuestionLedger(game.testQuestionLedgerAddress, client.account.address, outcome, reportBond)
+			await depositOnOutcomeViaTestQuestionLedger(game.testQuestionLedgerAddress, client.account.address, outcome, 2n * reportBond)
 			assert.strictEqual(await registrations(), 1n)
 			await depositOnOutcomeViaTestQuestionLedger(game.testQuestionLedgerAddress, client.account.address, outcome, reportBond)
 			assert.strictEqual(await registrations(), 1n)
@@ -65,20 +65,22 @@ describe('Escalation Game: lifecycle and guards', () => {
 		assert.deepStrictEqual(await preview(), [reportBond, reportBond])
 	})
 
-	test('a start-bond lead flip at activation buys no response period beyond the curve', async () => {
+	test('a minimum opening stake leaves a day at activation without restarting the clock', async () => {
 		const { escalationGameAddress: game, testQuestionLedgerAddress: pool } = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaTestQuestionLedger(pool, client.account.address, QuestionOutcome.Yes, reportBond)
+		const opening = (reportBond * 13n + 9n) / 10n
+		await depositOnOutcomeViaTestQuestionLedger(pool, client.account.address, QuestionOutcome.Yes, opening)
 		const activation = await getActivationTime(client, game)
 		assert.strictEqual(await readEscalationGameEndDate(client, game), activation)
 		await mockWindow.setTime(activation - 1n)
 		await depositOnOutcomeViaTestQuestionLedger(pool, client.account.address, QuestionOutcome.No, 2n * reportBond)
 		assert.strictEqual((await client.getBlock()).timestamp, activation)
-		// The deadline is the curve crossing of the median (Yes's start bond), not a fresh response period.
+		// The deadline is the curve crossing of the median (Yes's opening stake), not a fresh response period.
 		const end = await readEscalationGameEndDate(client, game)
 		const median = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getBindingCapitalAttoRep' })
 		const curveAt = (elapsed: bigint) => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'computeIterativeAttritionCostAttoRep', args: [elapsed] })
 		assert.ok((await curveAt(end - activation)) <= median)
 		assert.ok((await curveAt(end - activation + 1n)) > median)
+		assert.ok(end >= activation + 86_400n)
 		assert.ok(end < activation + FRESH_FORK_RESPONSE_PERIOD)
 		const finalResolution = () => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getFinalQuestionResolution' })
 		await mockWindow.setTime(end + 1n)
@@ -95,10 +97,10 @@ describe('Escalation Game: lifecycle and guards', () => {
 
 		const activationTime = await getActivationTime(client, escalationGame)
 		assert.strictEqual(activationTime !== 0n, true, 'game was started')
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, reportBond)
+		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 2n * reportBond)
 		const outcomeBalancesAfterDeposit = await getBalances(client, escalationGame)
 		assert.strictEqual(outcomeBalancesAfterDeposit.yes, 0n, 'yes stake')
-		assert.strictEqual(outcomeBalancesAfterDeposit.no, reportBond, 'no stake')
+		assert.strictEqual(outcomeBalancesAfterDeposit.no, 2n * reportBond, 'no stake')
 		assert.strictEqual(outcomeBalancesAfterDeposit.invalid, 0n, 'invalid stake')
 	})
 
@@ -178,11 +180,12 @@ describe('Escalation Game: lifecycle and guards', () => {
 
 	test('deposit preview rejects a tie trim that accepts zero REP (#1413)', async () => {
 		const { escalationGameAddress, testQuestionLedgerAddress } = await deployEscalationGameWithProofPool()
-		await startEscalation(escalationGameAddress, 1n, 2n)
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 1n)
+		await startEscalation(escalationGameAddress, 1n, 3n)
+		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n)
+		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 1n)
 		const preview = (amount: bigint) => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'previewDepositOnOutcome', args: [QuestionOutcome.No, amount] })
 		await assert.rejects(preview(1n), /Invalid deposit preview/)
-		assert.deepStrictEqual(await preview(2n), [2n, 2n])
+		assert.deepStrictEqual(await preview(2n), [2n, 3n])
 	})
 
 	test('deposit preview and recording guards cover resolved and full outcomes', async () => {
@@ -219,7 +222,7 @@ describe('Escalation Game: lifecycle and guards', () => {
 		await assert.rejects(record(full.testQuestionLedgerAddress, reportBond, nonDecisionThresholdAttoRep + reportBond), /Outcome full/)
 
 		const resolved = await deployEscalationGameWithProofPool()
-		await startEscalationFromFork(resolved.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_TIME_LENGTH, QuestionOutcome.Yes, { carryTotals: [0n, 0n, 0n] })
+		await startEscalationFromFork(resolved.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_DURATION, QuestionOutcome.Yes, { carryTotals: [0n, 0n, 0n] })
 		await resumeEscalationFromFork(resolved.escalationGameAddress)
 		await mockWindow.advanceTime(FRESH_FORK_RESPONSE_PERIOD + 1n)
 		await assert.rejects(
@@ -302,11 +305,11 @@ describe('Escalation Game: lifecycle and guards', () => {
 
 	test('a rejected carried claim leaves the inherited carry untouched', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
+		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 		const parentCarryTotal = await readCarryTotal(client, parent.escalationGameAddress, QuestionOutcome.Yes)
 
 		const child = await deployEscalationGameWithProofPool()
-		await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_TIME_LENGTH, QuestionOutcome.Yes, { source: parent.escalationGameAddress })
+		await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_DURATION, QuestionOutcome.Yes, { source: parent.escalationGameAddress })
 		await resumeEscalationFromFork(child.escalationGameAddress)
 		await mockWindow.advanceTime(FRESH_FORK_RESPONSE_PERIOD + 1n)
 		assert.strictEqual(await getQuestionResolution(client, child.escalationGameAddress), QuestionOutcome.Yes, 'the carried balances should resolve to the fixed child outcome')

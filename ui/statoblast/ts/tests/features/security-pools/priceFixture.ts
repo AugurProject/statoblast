@@ -33,7 +33,7 @@ export function priceFixture(account = capitalSnapshot({ forkTime: 100n })) {
 		oracleExposure: 100n * unit,
 		minimumReportCollateral: unit,
 		escalationHaltMultiplierBps: 30000n,
-		minimumToken1ReportAttoEth: 2n * unit,
+		minimumToken1ReportRawCollateral: 2n * unit,
 		minimumToken2ReportAttoRep: 0n,
 		initialReportPriorityFeeAttoEthPerGas: 10_000_000_000n,
 		getSettlementCallbackGasLimit: 4_000_000n,

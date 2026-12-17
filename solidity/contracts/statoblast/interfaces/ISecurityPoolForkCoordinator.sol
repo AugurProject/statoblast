@@ -34,7 +34,7 @@ interface ISecurityPoolForkCoordinator {
 		BranchStage stage;
 		uint248 parent;
 		uint256 outcome;
-		uint256 chosenBacking;
+		uint256 chosenPledgedAttoRep;
 		uint256 chosenCommitment;
 		uint256 parentCash;
 		SecurityPoolRepairAuction repairAuction;

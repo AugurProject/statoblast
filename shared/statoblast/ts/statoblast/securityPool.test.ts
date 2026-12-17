@@ -8,15 +8,15 @@ const origin: SecurityPoolOriginConfig = { collateralToken: '0x00000000000000000
 const questionAdmissionPolicy: Address = '0x0000000000000000000000000000000000000004'
 const economics: SecurityPoolEconomicsConfig = {
 	annualFeeBps: 1_000n,
-	minimumPurchaseFeeAttoEth: 10n ** 15n,
-	minimumCommitmentAttoEth: 10n ** 15n,
+	minimumPurchaseFeeRawCollateral: 10n ** 15n,
+	minimumCommitmentRawCollateral: 10n ** 15n,
 	minimumOutcomeRate: 10n ** 15n,
 	purchaseFeePeriod: 7n * 86_400n,
 	resolutionFeePeriod: 7n * 86_400n,
 }
 // The creator-chosen configuration every security pool clone binds.
 const configurationInputs = parseAbiParameters(
-	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeAttoEth,uint256 minimumCommitmentAttoEth,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
+	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
 )
 const factoryAbi = parseAbi(['function deploySecurityPool(bytes configuration) returns (address securityPool)'])
 const topic = (value: Address) => encodeAbiParameters(parseAbiParameters('address'), [value])
@@ -48,8 +48,8 @@ describe('shared capital security pool deployment', () => {
 				origin.reportPriorityFeeAttoEthPerGas,
 				questionAdmissionPolicy,
 				economics.annualFeeBps,
-				economics.minimumPurchaseFeeAttoEth,
-				economics.minimumCommitmentAttoEth,
+				economics.minimumPurchaseFeeRawCollateral,
+				economics.minimumCommitmentRawCollateral,
 				economics.minimumOutcomeRate,
 				economics.purchaseFeePeriod,
 				economics.resolutionFeePeriod,
@@ -69,8 +69,8 @@ describe('shared capital security pool deployment', () => {
 
 	test('validates configurable fees, economic position minimums and fee periods', () => {
 		const day = 86_400n
-		expect(() => validateSecurityPoolEconomics({ ...economics, minimumPurchaseFeeAttoEth: 0n })).not.toThrow()
-		expect(() => validateSecurityPoolEconomics({ ...economics, minimumCommitmentAttoEth: 0n })).toThrow('must be positive')
+		expect(() => validateSecurityPoolEconomics({ ...economics, minimumPurchaseFeeRawCollateral: 0n })).not.toThrow()
+		expect(() => validateSecurityPoolEconomics({ ...economics, minimumCommitmentRawCollateral: 0n })).toThrow('must be positive')
 		for (const purchaseFeePeriod of [0n, day - 1n, 30n * day + 1n]) expect(() => validateSecurityPoolEconomics({ ...economics, purchaseFeePeriod })).toThrow('Purchase fee period must be between 1 and 30 days.')
 		for (const purchaseFeePeriod of [day, 30n * day]) expect(() => validateSecurityPoolEconomics({ ...economics, purchaseFeePeriod })).not.toThrow()
 		for (const resolutionFeePeriod of [0n, day, 3n * day - 1n, 30n * day + 1n]) expect(() => validateSecurityPoolEconomics({ ...economics, resolutionFeePeriod })).toThrow('Resolution fee period must be between 3 and 30 days.')
@@ -119,8 +119,8 @@ test('deployment rejects missing collateral and a zero or oversized report stake
 })
 
 test('#1725 minimum purchase fee must fit an empty fee stream', () => {
-	expect(() => validateSecurityPoolEconomics({ ...economics, minimumPurchaseFeeAttoEth: (1n << 128n) - 1n })).not.toThrow()
-	expect(() => validateSecurityPoolEconomics({ ...economics, minimumPurchaseFeeAttoEth: 1n << 128n })).toThrow('fee stream')
+	expect(() => validateSecurityPoolEconomics({ ...economics, minimumPurchaseFeeRawCollateral: (1n << 128n) - 1n })).not.toThrow()
+	expect(() => validateSecurityPoolEconomics({ ...economics, minimumPurchaseFeeRawCollateral: 1n << 128n })).toThrow('fee stream')
 })
 
 test('#1647 deployment rejects underwriting and repair grids beyond the absolute REP supply', () => {
@@ -130,8 +130,8 @@ test('#1647 deployment rejects underwriting and repair grids beyond the absolute
 	}
 	expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, securityMultiplierBps: supply * 10_000n } })).not.toThrow()
 	const maximum = 100n * ((1n << 128n) - 1n - origin.minimumReportCollateral)
-	expect(() => buildSecurityPoolDeploymentRequest({ ...base, economics: { ...economics, minimumCommitmentAttoEth: maximum } })).not.toThrow()
-	expect(() => buildSecurityPoolDeploymentRequest({ ...base, economics: { ...economics, minimumCommitmentAttoEth: maximum + 1n } })).toThrow('report exposure')
+	expect(() => buildSecurityPoolDeploymentRequest({ ...base, economics: { ...economics, minimumCommitmentRawCollateral: maximum } })).not.toThrow()
+	expect(() => buildSecurityPoolDeploymentRequest({ ...base, economics: { ...economics, minimumCommitmentRawCollateral: maximum + 1n } })).toThrow('report exposure')
 })
 
 test('#1625 report floor must fit the halt multiplier at its inclusive endpoint', () => {

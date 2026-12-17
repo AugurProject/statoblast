@@ -23,7 +23,7 @@ async function setup(balance = 0n, allowance = 0n) {
 	source.setRead('questionId', zeroHash)
 	source.setRead('purchasePreview', [0n, 0n, true])
 	source.setRead('refreshSecurityPoolFees', undefined)
-	source.setRead('attoEthToAttoShares', 1_875_101n)
+	source.setRead('rawCollateralToAttoShares', 1_875_101n)
 	source.setRead('availableMintCapacity', 20_000_000n)
 	const quoteBatches = mock((_functionNames: readonly string[]) => undefined)
 	source.client.multicall = createMulticallStub(async request => {
@@ -82,7 +82,7 @@ test('mint preview uses quoted shares, fee and capacity with directional limits 
 		}),
 	)
 	expect(quoteBatches).toHaveBeenCalledTimes(before + 1)
-	expect(quoteBatches.mock.calls.at(-1)?.[0]).toEqual(['refreshSecurityPoolFees', 'purchasePreview', 'attoEthToAttoShares', 'availableMintCapacity'])
+	expect(quoteBatches.mock.calls.at(-1)?.[0]).toEqual(['refreshSecurityPoolFees', 'purchasePreview', 'rawCollateralToAttoShares', 'availableMintCapacity'])
 })
 
 test('the current mint quote blocks an amount above free pool capacity', async () => {

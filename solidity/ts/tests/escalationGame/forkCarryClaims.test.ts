@@ -8,7 +8,7 @@ import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { depositIdOf, getActivationTime, readCarryTotal, readIsDepositConsumed } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { statoblast_escalation_EscalationGame_EscalationGame, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger } from '../../types/contractArtifact'
 import { isIgnorableLogDecodeError } from '../logDecodeErrors'
-import { FRESH_FORK_RESPONSE_PERIOD, ESCALATION_TIME_LENGTH } from './carryHelpers'
+import { FRESH_FORK_RESPONSE_PERIOD, ESCALATION_DURATION } from './carryHelpers'
 import { useEscalationGameFixture } from './fixture'
 
 describe('Escalation Game: deposit lists and carried claims', () => {
@@ -47,10 +47,11 @@ describe('Escalation Game: deposit lists and carried claims', () => {
 
 	test('each outcome keeps its accepted deposits in arrival order; consumption is tracked separately', async () => {
 		const { escalationGameAddress, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
-		const hash = await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 3n * reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, reportBond)
+		const depositUnit = 2n * reportBond
+		const hash = await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, depositUnit)
+		await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * depositUnit)
+		await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 3n * depositUnit)
+		await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, depositUnit)
 		const depositEvent = (await client.waitForTransactionReceipt({ hash })).logs
 			.map(log => {
 				try {
@@ -68,23 +69,23 @@ describe('Escalation Game: deposit lists and carried claims', () => {
 		assert.strictEqual(await readDepositCount(escalationGameAddress, QuestionOutcome.None), 0n)
 		assert.deepStrictEqual(await readDeposits(escalationGameAddress, QuestionOutcome.None), [])
 		assert.deepStrictEqual(await readDeposits(escalationGameAddress, QuestionOutcome.Yes), [
-			{ depositor: client.account.address, amountAttoRep: reportBond, cumulativeAmountAttoRep: reportBond },
-			{ depositor: client.account.address, amountAttoRep: 2n * reportBond, cumulativeAmountAttoRep: 3n * reportBond },
-			{ depositor: client.account.address, amountAttoRep: 3n * reportBond, cumulativeAmountAttoRep: 6n * reportBond },
+			{ depositor: client.account.address, amountAttoRep: depositUnit, cumulativeAmountAttoRep: depositUnit },
+			{ depositor: client.account.address, amountAttoRep: 2n * depositUnit, cumulativeAmountAttoRep: 3n * depositUnit },
+			{ depositor: client.account.address, amountAttoRep: 3n * depositUnit, cumulativeAmountAttoRep: 6n * depositUnit },
 		])
-		assert.deepStrictEqual(await readDeposits(escalationGameAddress, QuestionOutcome.Yes, 1n, 1n), [{ depositor: client.account.address, amountAttoRep: 2n * reportBond, cumulativeAmountAttoRep: 3n * reportBond }])
+		assert.deepStrictEqual(await readDeposits(escalationGameAddress, QuestionOutcome.Yes, 1n, 1n), [{ depositor: client.account.address, amountAttoRep: 2n * depositUnit, cumulativeAmountAttoRep: 3n * depositUnit }])
 		assert.deepStrictEqual(await readDeposits(escalationGameAddress, QuestionOutcome.Yes, 5n, 2n), [])
 		await assert.rejects(readDeposit(escalationGameAddress, QuestionOutcome.Yes, 3n), /Bad deposit index/)
-		await assertEscrowAccounting(escalationGameAddress, 7n * reportBond)
+		await assertEscrowAccounting(escalationGameAddress, 7n * depositUnit)
 
 		const activationTime = await getActivationTime(client, escalationGameAddress)
-		await mockWindow.setTime(activationTime + ESCALATION_TIME_LENGTH + 1n)
+		await mockWindow.setTime(activationTime + ESCALATION_DURATION + 1n)
 		await claimLocalDepositViaTestQuestionLedger(testQuestionLedgerAddress, 1n, QuestionOutcome.Yes)
 		assert.strictEqual(await readIsDepositConsumed(client, escalationGameAddress, depositIdOf(escalationGameAddress, QuestionOutcome.Yes, 1n)), true)
 		assert.strictEqual(await readIsDepositConsumed(client, escalationGameAddress, depositIdOf(escalationGameAddress, QuestionOutcome.Yes, 0n)), false)
 		assert.strictEqual(await readIsDepositConsumed(client, escalationGameAddress, depositIdOf(escalationGameAddress, QuestionOutcome.No, 1n)), false)
-		assert.strictEqual((await readDeposit(escalationGameAddress, QuestionOutcome.Yes, 1n)).amountAttoRep, 2n * reportBond, 'a claim never edits the stored deposit')
-		assert.strictEqual(await readCarryTotal(client, escalationGameAddress, QuestionOutcome.Yes), 4n * reportBond, 'claiming the middle deposit removes only its principal')
+		assert.strictEqual((await readDeposit(escalationGameAddress, QuestionOutcome.Yes, 1n)).amountAttoRep, 2n * depositUnit, 'a claim never edits the stored deposit')
+		assert.strictEqual(await readCarryTotal(client, escalationGameAddress, QuestionOutcome.Yes), 4n * depositUnit, 'claiming the middle deposit removes only its principal')
 		await assertOutcomeCarryTotalsMatchComponents(escalationGameAddress)
 	})
 
@@ -97,8 +98,8 @@ describe('Escalation Game: deposit lists and carried claims', () => {
 
 	test('a continuation claims each carried deposit by looking it up in its source game', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
 		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
+		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
 		const child = await deployFinalChildOf(parent.escalationGameAddress)
 		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), 3n * reportBond)
 
@@ -139,7 +140,7 @@ describe('Escalation Game: deposit lists and carried claims', () => {
 		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, reportBond)
 		const unrelated = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(unrelated.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
+		await depositOnOutcomeViaProofTestQuestionLedger(unrelated.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 
 		const child = await deployForkContinuationEscalationGame(0n, { source: parent.escalationGameAddress })
 		await assert.rejects(claimCarriedDepositViaTestQuestionLedger(child.testQuestionLedgerAddress, parent.escalationGameAddress, QuestionOutcome.Yes, 0n), /Question not final/)

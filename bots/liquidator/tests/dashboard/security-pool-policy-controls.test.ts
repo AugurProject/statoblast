@@ -6,7 +6,7 @@ import { serializedSettings } from '../../src/config/settings.ts'
 import { securityPoolSettings } from '../support/security-pool-observation.ts'
 
 test('settings expose the funded security pool policy used by execution', () => {
-	for (const name of ['allowFundedTakeovers', 'maximumPrincipalRep', 'maximumTotalPrincipalRep', 'maximumCommitmentEth', 'maximumOwnFundingRep', 'minimumNetRewardEth', 'walletReserveEth', 'targetHealthFactorBps']) expect(settingsPageMarkup).toContain(`name="${name}"`)
+	for (const name of ['allowFundedTakeovers', 'maximumPrincipalRep', 'maximumTotalPrincipalRep', 'maximumCommitmentCollateral', 'maximumOwnFundingRep', 'minimumNetRewardEth', 'walletReserveEth', 'targetHealthFactorBps']) expect(settingsPageMarkup).toContain(`name="${name}"`)
 	for (const name of ['allowAutomaticDeposits', 'allowAutomaticWithdrawals', 'vaultTopUpHealthBps', 'maximumLiquidationDebtEth']) expect(settingsPageMarkup).not.toContain(`name="${name}"`)
 })
 

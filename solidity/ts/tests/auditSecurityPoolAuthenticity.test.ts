@@ -4,12 +4,12 @@ import { addressCloneBindings, boundCloneInitCode, boundCloneRuntimeCode, capita
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLifecycleDelegate_SecurityPoolCapitalLifecycleDelegate as lifecycleArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterOperationsDelegate_SecurityPoolUnderwriterOperationsDelegate as lifecycleArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streamsArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as repairAuctionArtifact,
@@ -26,7 +26,7 @@ import { securityPoolEconomics, unit, useSecurityPoolFixture } from './statoblas
 // The factory now deploys every security pool itself as a clone of the implementation its constructor created with
 // pinned module implementations, and initializes it in the same transaction.
 const securityPoolConfigurationInputs = parseAbiParameters(
-	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeAttoEth,uint256 minimumCommitmentAttoEth,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
+	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
 )
 const weth: Address = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2'
 
@@ -145,52 +145,52 @@ describe('audit: only security pools the factory deployed are canonical', () => 
 		const owner = fixture.owner()
 		const infra = infrastructure()
 		const created = await fixture.deploySecurityPool()
-		const read = <const functionName extends 'settlement' | 'reporters' | 'forkController' | 'settlement' | 'collateralToken' | 'repairAuctionImplementation' | 'statoblastSecurityMultiplierBps' | 'minimumCommitmentAttoEth' | 'minimumOutcomeRate' | 'purchaseFeePeriod' | 'resolutionFeePeriod'>(
+		const read = <const functionName extends 'collateralCustody' | 'reporters' | 'forkController' | 'collateralCustody' | 'collateralToken' | 'repairAuctionImplementation' | 'statoblastSecurityMultiplierBps' | 'minimumCommitmentRawCollateral' | 'minimumOutcomeRate' | 'purchaseFeePeriod' | 'resolutionFeePeriod'>(
 			functionName: functionName,
 		) => owner.readContract({ abi: securityPoolArtifact.abi, address: created, functionName })
 		expect(getAddress(await read('repairAuctionImplementation'))).toBe(getAddress(infra.securityPoolRepairAuctionImplementation))
-		const settlement = await read('settlement')
+		const settlement = await read('collateralCustody')
 		const capital = await fixture.capitalFor(created)
 		const ledger = { abi: capitalArtifact.abi, address: capital } as const
 		const zoltar = getZoltarAddress()
 		const universeId = fixture.base.genesisUniverse
 		const clones: readonly [string, Address, Address, Hex, RuntimeArtifact][] = [
-			['settlement', settlement, infra.securityPoolSettlementImplementation, encodeAbiParameters(parseAbiParameters('address, address'), [created, await read('collateralToken')]), settlementArtifact],
-			[
-				'collateral ledger',
-				await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' }),
-				infra.securityPoolCollateralLedgerImplementation,
-				encodeAbiParameters(parseAbiParameters('address, uint256'), [settlement, await read('minimumOutcomeRate')]),
-				collateralLedgerArtifact,
-			],
+			['settlement', settlement, infra.securityPoolCollateralCustodyImplementation, encodeAbiParameters(parseAbiParameters('address, address'), [created, await read('collateralToken')]), settlementArtifact],
+			['claim ledger', await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' }), infra.securityPoolClaimLedgerImplementation, encodeAbiParameters(parseAbiParameters('address, uint256'), [settlement, await read('minimumOutcomeRate')]), claimLedgerArtifact],
 			['reporter ledger', await read('reporters'), infra.securityPoolReporterLedgerImplementation, encodeAbiParameters(parseAbiParameters('address, address'), [created, zoltar]), reporterArtifact],
 			['fork coordinator', await read('forkController'), infra.securityPoolForkCoordinatorImplementation, encodeAbiParameters(parseAbiParameters('address, address, uint248'), [created, zoltar, universeId]), forkArtifact],
 			[
-				'capital ledger',
+				'underwriter ledger',
 				capital,
-				infra.securityPoolCapitalLedgerImplementation,
+				infra.securityPoolUnderwriterLedgerImplementation,
 				capitalCloneBindings({
 					universeId,
 					repToken: getRepTokenAddress(universeId),
 					securityPool: created,
 					zoltar,
 					securityMultiplierBps: await read('statoblastSecurityMultiplierBps'),
-					minimumCommitmentAttoEth: await read('minimumCommitmentAttoEth'),
-					lifecycleDelegate: infra.securityPoolCapitalLifecycleDelegate,
-					settlementAuthority: await read('settlement'),
+					minimumCommitmentRawCollateral: await read('minimumCommitmentRawCollateral'),
+					underwriterOperationsDelegate: infra.securityPoolUnderwriterOperationsDelegate,
+					settlementAuthority: await read('collateralCustody'),
 					forkAuthority: await read('forkController'),
 				}),
 				capitalArtifact,
 			],
 			['commitment index', await owner.readContract({ ...ledger, functionName: 'commitmentIndex' }), infra.securityPoolCommitmentIndexImplementation, addressCloneBindings(capital), indexArtifact],
-			['fee streams', await owner.readContract({ ...ledger, functionName: 'feeStreams' }), infra.securityPoolCapitalFeeStreamsImplementation, feeStreamsCloneBindings({ capitalLedger: capital, purchaseFeePeriod: await read('purchaseFeePeriod'), resolutionFeePeriod: await read('resolutionFeePeriod') }), streamsArtifact],
+			[
+				'fee streams',
+				await owner.readContract({ ...ledger, functionName: 'feeStreams' }),
+				infra.securityPoolCapitalFeeStreamsImplementation,
+				feeStreamsCloneBindings({ underwriterLedger: capital, purchaseFeePeriod: await read('purchaseFeePeriod'), resolutionFeePeriod: await read('resolutionFeePeriod') }),
+				streamsArtifact,
+			],
 		]
 		const securityPoolImplementation = await owner.readContract({ ...factory(), functionName: 'securityPoolImplementation' })
 		expect((await owner.getCode({ address: created }))?.toLowerCase()).toBe(boundCloneRuntimeCode(securityPoolImplementation, configuration()).toLowerCase())
 		const implementations: readonly [string, Address, RuntimeArtifact][] = [
 			['security pool', securityPoolImplementation, securityPoolArtifact],
 			...clones.map(([label, , implementation, , artifact]): [string, Address, RuntimeArtifact] => [label, implementation, artifact]),
-			['capital lifecycle delegate', infra.securityPoolCapitalLifecycleDelegate, lifecycleArtifact],
+			['capital lifecycle delegate', infra.securityPoolUnderwriterOperationsDelegate, lifecycleArtifact],
 			['repair auction', infra.securityPoolRepairAuctionImplementation, repairAuctionArtifact],
 		]
 		for (const [label, clone, implementation, bindings] of clones) {

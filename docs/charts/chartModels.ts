@@ -1,4 +1,4 @@
-import { computeEscalationAttritionCostAttoRep, computeEscalationCurveAttoRep, computeEscalationFinalityElapsed, ESCALATION_TIME_LENGTH, hasReachedNonDecision, type EscalationBalanceTuple, type EscalationOutcomeKey, projectEscalationDeposit } from '../../shared/statoblast/ts/escalationGame/escalationMath'
+import { computeEscalationAttritionCostAttoRep, computeEscalationCurveAttoRep, computeEscalationFinalityElapsed, ESCALATION_DURATION, hasReachedNonDecision, type EscalationBalanceTuple, type EscalationOutcomeKey, projectEscalationDeposit } from '../../shared/statoblast/ts/escalationGame/escalationMath'
 
 export const quantitativeChartIds = ['fig-statoblast-escalation-cost-curve', 'fig-zoltar-fork-threshold-decay'] as const
 
@@ -24,8 +24,8 @@ export function calculateResolutionModel(input: { invalidBalance: number; noBala
 }
 
 export const ESCALATION_ACTIVATION_DELAY_DAYS = 3
-export const ESCALATION_TIME_LENGTH_DAYS = Number.parseInt(ESCALATION_TIME_LENGTH.toString(), 10) / 86_400
-export const ESCALATION_TIME_LENGTH_SECONDS = ESCALATION_TIME_LENGTH
+export const ESCALATION_DURATION_DAYS = Number.parseInt(ESCALATION_DURATION.toString(), 10) / 86_400
+export const ESCALATION_DURATION_SECONDS = ESCALATION_DURATION
 
 const ATTO_REP = 10n ** 18n
 
@@ -51,7 +51,7 @@ export function computeCanonicalEscalationDeadlineDays(startBondRep: number, non
 	const thresholdAttoRep = toAttoRep(nonDecisionThresholdRep)
 	const bindingCapitalAttoRep = toAttoRep(bindingCapitalRep)
 	if (bindingCapitalAttoRep < startBondAttoRep) return ESCALATION_ACTIVATION_DELAY_DAYS
-	if (bindingCapitalAttoRep >= thresholdAttoRep) return ESCALATION_ACTIVATION_DELAY_DAYS + ESCALATION_TIME_LENGTH_DAYS
+	if (bindingCapitalAttoRep >= thresholdAttoRep) return ESCALATION_ACTIVATION_DELAY_DAYS + ESCALATION_DURATION_DAYS
 	const elapsedSeconds = computeEscalationFinalityElapsed(startBondAttoRep, thresholdAttoRep, bindingCapitalAttoRep)
 	return ESCALATION_ACTIVATION_DELAY_DAYS + Number.parseInt(elapsedSeconds.toString(), 10) / 86_400
 }

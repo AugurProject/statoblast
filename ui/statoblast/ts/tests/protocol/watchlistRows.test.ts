@@ -70,7 +70,7 @@ test('saved questions and pools share a block-pinned fork read before reading ea
 						expect(call.address).toBe(controller)
 						return result(false)
 					case 'annualFeeBps':
-					case 'minimumPurchaseFeeAttoEth':
+					case 'minimumPurchaseFeeRawCollateral':
 						return result(0n)
 					case 'purchaseFeePeriod':
 						return result(7 * 86_400)
@@ -116,10 +116,10 @@ for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'positi
 					switch (call.functionName) {
 						case 'isSecurityPool':
 							return success(true)
-						case 'capitalLedger':
+						case 'underwriterLedger':
 							return success(ledger)
 						case 'ownerAccount':
-							return state === 'owner-failed' ? { status: 'failure', error: new Error('RPC failed') } : success({ freeAttoRep: 0n, feesAttoEth: 3n, targetHealthFactorBps: 10000n, positionId: state === 'idle' ? 0n : 1n })
+							return state === 'owner-failed' ? { status: 'failure', error: new Error('RPC failed') } : success({ freeAttoRep: 0n, feesRawCollateral: 3n, targetHealthFactorBps: 10000n, positionId: state === 'idle' ? 0n : 1n })
 						case 'commitmentIndex':
 							return success(otherLedger)
 						case 'accountOf':
@@ -133,7 +133,7 @@ for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'positi
 							return success(state === 'rounding' ? 10500n : 10000n)
 						case 'totals':
 							return success([40n, 20n, 50n])
-						case 'demandAttoEth':
+						case 'demandRawCollateral':
 							return success(30n)
 						case 'isPriceValid':
 							return state === 'pool-partial' ? { status: 'failure', error: new Error('RPC failed') } : success(state !== 'stale')

@@ -71,7 +71,7 @@ function readStrategyForm(form: HTMLFormElement, saved: Configuration): Strategy
 				targetHealthFactorBps: Number(data.get('targetHealthFactorBps')),
 				takeoverIncomeHorizonSeconds: Number(data.get('takeoverIncomeHorizonSeconds')),
 				maximumPositionsPerScan: Number(data.get('maximumPositionsPerScan')),
-				stalledRetirementSeconds: Number(data.get('stalledRetirementSeconds')),
+				stalledReductionSeconds: Number(data.get('stalledReductionSeconds')),
 			}),
 		),
 	}

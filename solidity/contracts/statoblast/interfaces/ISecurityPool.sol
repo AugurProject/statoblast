@@ -6,9 +6,9 @@ import { Zoltar } from '../../Zoltar.sol';
 import { IQuestionLedger, ISecurityPoolFactory } from './IQuestionLedger.sol';
 import { ISecurityPoolForkCoordinator } from './ISecurityPoolForkCoordinator.sol';
 import { ISecurityPoolQuestionAdmissionPolicy } from './ISecurityPoolQuestionAdmissionPolicy.sol';
-import { SecurityPoolCapitalLedger } from '../securityPool/capital/SecurityPoolCapitalLedger.sol';
+import { SecurityPoolUnderwriterLedger } from '../securityPool/capital/SecurityPoolUnderwriterLedger.sol';
 import { SecurityPoolReporterLedger } from '../securityPool/reporting/SecurityPoolReporterLedger.sol';
-import { SecurityPoolSettlement } from '../securityPool/settlement/SecurityPoolSettlement.sol';
+import { SecurityPoolCollateralCustody } from '../securityPool/settlement/SecurityPoolCollateralCustody.sol';
 
 /// @notice The security pool root: configuration, module registry, question registration and
 /// the callbacks that only canonical modules, question ledgers and reporter games may make.
@@ -23,16 +23,16 @@ interface ISecurityPool {
 	function statoblastSecurityMultiplierBps() external view returns (uint256);
 	function initialReportPriorityFeeAttoEthPerGas() external view returns (uint256);
 	function annualFeeBps() external view returns (uint256);
-	function minimumPurchaseFeeAttoEth() external view returns (uint256);
-	function minimumCommitmentAttoEth() external view returns (uint256);
+	function minimumPurchaseFeeRawCollateral() external view returns (uint256);
+	function minimumCommitmentRawCollateral() external view returns (uint256);
 	function purchaseFeePeriod() external view returns (uint48);
 	function resolutionFeePeriod() external view returns (uint48);
 
 	function repairAuctionImplementation() external view returns (address);
-	function settlement() external view returns (SecurityPoolSettlement);
+	function collateralCustody() external view returns (SecurityPoolCollateralCustody);
 	function reporters() external view returns (SecurityPoolReporterLedger);
 	function forkController() external view returns (ISecurityPoolForkCoordinator);
-	function capitalLedger(uint248 universeId) external view returns (SecurityPoolCapitalLedger);
+	function underwriterLedger(uint248 universeId) external view returns (SecurityPoolUnderwriterLedger);
 	function priceFeed(uint248 universeId) external view returns (address);
 	function getQuestionLedger(uint256 questionId, uint248 universeId) external view returns (IQuestionLedger);
 	function oracleExposure(uint248 universeId) external view returns (uint256);
@@ -40,8 +40,8 @@ interface ISecurityPool {
 
 	/// @dev The factory only, once, in the transaction that clones the pool: a clone has no constructor.
 	function initialize() external;
-	function createCompleteSet(uint248 universeId, uint256 questionId, uint256 mintAttoEth, address recipient, uint256 minimumShares, uint256 maximumFee) external returns (uint256);
-	function registerChildQuestionLedger(IQuestionLedger pool) external;
+	function createCompleteSet(uint248 universeId, uint256 questionId, uint256 mintRawCollateral, address recipient, uint256 minimumShares, uint256 maximumFee) external returns (uint256);
+	function registerChildQuestionLedger(IQuestionLedger questionLedger) external;
 
 	/// @dev Fork coordinator only.
 	function prepareForkChild(uint248 parent, uint256 outcome) external;
@@ -56,5 +56,5 @@ interface ISecurityPool {
 	/// @dev The canonical game of a registered question ledger only.
 	function onQuestionFinalityChanged(uint48 finalAfter) external;
 	/// @dev The canonical question forker of a registered question ledger only.
-	function forkWithReporterQuestion(IQuestionLedger pool, address payer) external;
+	function forkWithReporterQuestion(IQuestionLedger questionLedger, address payer) external;
 }

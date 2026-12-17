@@ -95,7 +95,7 @@ test('security pool estimates exact pinned calldata across heuristic differences
 		await expect(f.run()).rejects.toThrow('Stop after durable signed gas verification')
 		expect(f.estimates).toHaveLength(2)
 		expect(f.estimates.every(estimate => estimate.block === '0x7b')).toBe(true)
-		for (const estimate of f.estimates) expect(estimate.transaction).toMatchObject({ from: f.observation.snapshot.owner, to: f.observation.snapshot.capitalLedger, value: '0x0' })
+		for (const estimate of f.estimates) expect(estimate.transaction).toMatchObject({ from: f.observation.snapshot.owner, to: f.observation.snapshot.underwriterLedger, value: '0x0' })
 		expect(f.simulatedGas).toEqual([paddedTransactionGas(2_600_000n + SECURITY_POOL_CHECKPOINT_GAS_RESERVE), paddedTransactionGas(2_600_000n + SECURITY_POOL_CHECKPOINT_GAS_RESERVE)])
 		expect(f.signedGas()).toBe(paddedTransactionGas(2_600_000n + SECURITY_POOL_CHECKPOINT_GAS_RESERVE))
 		expect(f.state.pendingTransactions).toHaveLength(0)

@@ -1,7 +1,7 @@
 import { CurrencyValue } from '@zoltar/ui-core-shared/components/CurrencyValue.js'
 import type { ComponentChildren } from 'preact'
 import { Badge } from '@zoltar/ui-core-shared/components/Badge.js'
-import { getKnownReportingClaimAmount, getReportingMinimumOutcomeChangeContribution, previewReportingDeadline } from '@zoltar/ui-statoblast-shared/features/reporting/lib/reportingDomain.js'
+import { firstReportMinimum, getKnownReportingClaimAmount, getReportingMinimumOutcomeChangeContribution, previewReportingDeadline } from '@zoltar/ui-statoblast-shared/features/reporting/lib/reportingDomain.js'
 import { getReportingOutcomeLabel } from '@zoltar/ui-statoblast-shared/features/reporting/lib/reporting.js'
 import { EscalationExplainer } from '@zoltar/ui-statoblast-shared/features/reporting/components/EscalationExplainer.js'
 import { buildStatoblastCalendarEvent, downloadStatoblastCalendarEvent, LAST_CALENDAR_START } from '@zoltar/ui-statoblast-shared/features/reporting/lib/escalationReminder.js'
@@ -52,7 +52,7 @@ export function reportingOverview(details: ReportingDetails, checkedAt: number):
 		resolved: details.settlementState === 'resolved',
 		resolvedAs: details.questionOutcome === 'none' ? undefined : getReportingOutcomeLabel(details.questionOutcome),
 		claimAttoRep: getKnownReportingClaimAmount(details),
-		firstReportMinimum: details.startBondAttoRep,
+		firstReportMinimum: firstReportMinimum(details),
 		nonDecisionThreshold: details.nonDecisionThresholdAttoRep,
 		opens: details.marketDetails.endTime,
 		ends: details.status === 'active' ? details.escalationEndTime : undefined,

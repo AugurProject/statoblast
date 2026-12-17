@@ -9,7 +9,7 @@ import { getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { depositIdOf, getActivationTime, getBalances, getQuestionResolution, readBindingCapital } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
-import { ESCALATION_TIME_LENGTH } from './carryHelpers'
+import { ESCALATION_DURATION } from './carryHelpers'
 import { useEscalationGameFixture } from './fixture'
 
 describe('Escalation Game: tie-breaking and winner rewards', () => {
@@ -25,7 +25,7 @@ describe('Escalation Game: tie-breaking and winner rewards', () => {
 
 	/** Moves the chain clock one second past the escalation period of `escalationGame`. */
 	const endEscalation = async (escalationGame: Address) => {
-		await mockWindow.setTime((await getActivationTime(client, escalationGame)) + ESCALATION_TIME_LENGTH + 1n)
+		await mockWindow.setTime((await getActivationTime(client, escalationGame)) + ESCALATION_DURATION + 1n)
 	}
 
 	test('depositOnOutcome prevents tie by refunding 1 attoREP', async () => {

@@ -91,9 +91,9 @@ const storeProjection = async (transaction: SQL, chainId: number, item: StoredLo
 	}
 	if (projection.type === 'poolSnapshot') {
 		await transaction`
-			INSERT INTO pool_snapshots (chain_id, block_hash, tx_hash, log_index, block_number, pool_address, reason, settlement_collateral_atto_eth, share_token_supply_atto_shares, last_settlement_portfolio_time, canonical)
-			VALUES (${position[0]}, ${position[1]}, ${position[2]}, ${position[3]}, ${position[4]}, ${projection.poolAddress}, ${projection.reason}, ${projection.settlementCollateralAttoEth}, ${projection.shareTokenSupplyAttoShares}, ${projection.lastSettlementSecurityPoolTime}, true)
-			ON CONFLICT (chain_id, block_hash, tx_hash, log_index, pool_address) DO UPDATE SET canonical = true, reason = EXCLUDED.reason, settlement_collateral_atto_eth = EXCLUDED.settlement_collateral_atto_eth, share_token_supply_atto_shares = EXCLUDED.share_token_supply_atto_shares, last_settlement_portfolio_time = EXCLUDED.last_settlement_portfolio_time
+			INSERT INTO pool_snapshots (chain_id, block_hash, tx_hash, log_index, block_number, pool_address, reason, settlement_raw_collateral, share_token_supply_atto_shares, last_settlement_security_pool_time, canonical)
+			VALUES (${position[0]}, ${position[1]}, ${position[2]}, ${position[3]}, ${position[4]}, ${projection.poolAddress}, ${projection.reason}, ${projection.settlementRawCollateral}, ${projection.shareTokenSupplyAttoShares}, ${projection.lastSettlementSecurityPoolTime}, true)
+			ON CONFLICT (chain_id, block_hash, tx_hash, log_index, pool_address) DO UPDATE SET canonical = true, reason = EXCLUDED.reason, settlement_raw_collateral = EXCLUDED.settlement_raw_collateral, share_token_supply_atto_shares = EXCLUDED.share_token_supply_atto_shares, last_settlement_security_pool_time = EXCLUDED.last_settlement_security_pool_time
 		`
 		return
 	}
@@ -121,10 +121,10 @@ const storeProjection = async (transaction: SQL, chainId: number, item: StoredLo
 		`
 		return
 	}
-	if (projection.type === 'repEthPrice') {
+	if (projection.type === 'repCollateralPrice') {
 		await transaction`
-			INSERT INTO rep_eth_price_snapshots (chain_id, block_hash, tx_hash, log_index, block_number, coordinator_address, event_name, report_id, rep_per_eth_1e18, settlement_timestamp, canonical)
-			VALUES (${position[0]}, ${position[1]}, ${position[2]}, ${position[3]}, ${position[4]}, ${projection.coordinatorAddress}, ${projection.eventName}, ${projection.reportId}, ${projection.repPerEth1e18}, ${projection.settlementTimestamp}, true)
+			INSERT INTO rep_collateral_price_snapshots (chain_id, block_hash, tx_hash, log_index, block_number, coordinator_address, event_name, report_id, rep_per_collateral_scaled, settlement_timestamp, canonical)
+			VALUES (${position[0]}, ${position[1]}, ${position[2]}, ${position[3]}, ${position[4]}, ${projection.coordinatorAddress}, ${projection.eventName}, ${projection.reportId}, ${projection.repPerCollateralScaled}, ${projection.settlementTimestamp}, true)
 			ON CONFLICT (chain_id, block_hash, tx_hash, log_index, coordinator_address) DO UPDATE SET canonical = true
 		`
 		return
@@ -132,7 +132,7 @@ const storeProjection = async (transaction: SQL, chainId: number, item: StoredLo
 	if (projection.type === 'uniswapMarket') {
 		const supportedV4Market = projection.venue === 'v4' && isSupportedUniswapV4Market(projection)
 		await transaction`
-			INSERT INTO uniswap_rep_eth_markets (chain_id, block_hash, tx_hash, log_index, block_number, venue, market_id, contract_address, token0_address, token1_address, fee_hundredths_bip, tick_spacing, hooks_address, canonical)
+			INSERT INTO uniswap_rep_markets (chain_id, block_hash, tx_hash, log_index, block_number, venue, market_id, contract_address, token0_address, token1_address, fee_hundredths_bip, tick_spacing, hooks_address, canonical)
 			SELECT ${position[0]}, ${position[1]}, ${position[2]}, ${position[3]}, ${position[4]}, ${projection.venue}, ${projection.marketId}, ${projection.contractAddress}, ${projection.token0Address}, ${projection.token1Address}, ${projection.feeHundredthsBip}, ${projection.tickSpacing ?? null}, ${projection.hooksAddress ?? null}, true
 			WHERE (
 				${projection.venue} IN ('v2', 'v3') AND (
@@ -160,10 +160,10 @@ const storeProjection = async (transaction: SQL, chainId: number, item: StoredLo
 	}
 	if (projection.type === 'uniswapPrice') {
 		await transaction`
-			INSERT INTO uniswap_rep_eth_price_observations (chain_id, block_hash, tx_hash, log_index, block_number, venue, market_id, event_name, reserve0, reserve1, sqrt_price_x96, liquidity, canonical)
+			INSERT INTO uniswap_rep_price_observations (chain_id, block_hash, tx_hash, log_index, block_number, venue, market_id, event_name, reserve0, reserve1, sqrt_price_x96, liquidity, canonical)
 			SELECT ${position[0]}, ${position[1]}, ${position[2]}, ${position[3]}, ${position[4]}, ${projection.venue}, ${projection.marketId}, ${projection.eventName}, ${projection.reserve0 ?? null}, ${projection.reserve1 ?? null}, ${projection.sqrtPriceX96 ?? null}, ${projection.liquidity ?? null}, true
 			WHERE EXISTS (
-				SELECT 1 FROM uniswap_rep_eth_markets
+				SELECT 1 FROM uniswap_rep_markets
 				WHERE chain_id = ${chainId} AND venue = ${projection.venue} AND market_id = ${projection.marketId} AND canonical
 			)
 			ON CONFLICT (chain_id, block_hash, tx_hash, log_index, market_id) DO UPDATE SET canonical = true

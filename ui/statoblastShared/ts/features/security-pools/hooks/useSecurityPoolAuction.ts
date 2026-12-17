@@ -106,7 +106,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 			bidReason = getErrorMessage(error, copy.quoteError)
 		}
 	}
-	if (bidReason === undefined && snapshot !== undefined && quote !== undefined && snapshot.collateralAllowance < quote.bidAttoEth) bidReason = collateralCopy.approvalRequired
+	if (bidReason === undefined && snapshot !== undefined && quote !== undefined && snapshot.collateralAllowance < quote.bidRawCollateral) bidReason = collateralCopy.approvalRequired
 	const refundReason = (bid: SecurityPoolAuctionBid) => {
 		if (auctionReason !== undefined || snapshot === undefined) return auctionReason ?? copy.loading
 		try {
@@ -153,7 +153,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 						if (getActiveBackend() !== backend || currentIdentity.current !== identity) throw new Error(copy.contextChanged)
 						const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 						const latest = await loadSecurityPoolBranchAuction(client, selected.securityPool, selected.bidder, selected.universeId, selected.auction?.bidStart ?? 0n)
-						if (getActiveBackend() !== backend || currentIdentity.current !== identity || latest.chainId !== selected.chainId || latest.auction?.address !== selected.auction?.address || latest.repToken !== selected.repToken || latest.capitalLedger !== selected.capitalLedger) throw new Error(copy.contextChanged)
+						if (getActiveBackend() !== backend || currentIdentity.current !== identity || latest.chainId !== selected.chainId || latest.auction?.address !== selected.auction?.address || latest.repToken !== selected.repToken || latest.underwriterLedger !== selected.underwriterLedger) throw new Error(copy.contextChanged)
 						reviewRows = verify(latest) ?? []
 					},
 				}
@@ -169,7 +169,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 	const verifyQuote = (latest: Awaited<ReturnType<typeof loadSecurityPoolBranchAuction>>) => {
 		if (quote === undefined) throw new Error(copy.quoteError)
 		const fresh = quoteSecurityPoolAuctionBid(latest, quote)
-		if (fresh.bidAttoEth !== quote.bidAttoEth || fresh.minimumPrincipalAttoRep !== quote.minimumPrincipalAttoRep) throw new Error(copy.fundingChanged)
+		if (fresh.bidRawCollateral !== quote.bidRawCollateral || fresh.minimumPrincipalAttoRep !== quote.minimumPrincipalAttoRep) throw new Error(copy.fundingChanged)
 		return fresh
 	}
 	return {
@@ -237,13 +237,13 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 				bidReason,
 				selected => {
 					if (quote === undefined) throw new Error(copy.quoteError)
-					return { ...buildSecurityPoolAuctionBidRequest(selected, quote), reviewDescription: copy.bidReview(quote.lots, quote.bidAttoEth, quote.minimumAttoRepPerLot, selected.collateral.decimals, selected.collateral.symbol) }
+					return { ...buildSecurityPoolAuctionBidRequest(selected, quote), reviewDescription: copy.bidReview(quote.lots, quote.bidRawCollateral, quote.minimumAttoRepPerLot, selected.collateral.decimals, selected.collateral.symbol) }
 				},
 				latest => {
 					const fresh = verifyQuote(latest)
 					buildSecurityPoolAuctionBidRequest(latest, fresh)
 					const { decimals, symbol } = latest.collateral
-					return [reviewBalance(collateralCopy.walletBalance(symbol), latest.walletCollateral, latest.walletCollateral - fresh.bidAttoEth, decimals, symbol), reviewBalance(copy.lotCount, 0n, fresh.lots, 0)]
+					return [reviewBalance(collateralCopy.walletBalance(symbol), latest.walletCollateral, latest.walletCollateral - fresh.bidRawCollateral, decimals, symbol), reviewBalance(copy.lotCount, 0n, fresh.lots, 0)]
 				},
 			),
 		refund: (bid: SecurityPoolAuctionBid) =>

@@ -7,18 +7,18 @@ const abi = parseAbi([
 	'function securityPool() view returns (address)',
 	'function zoltar() view returns (address)',
 	'function getForkSchedule(uint248 universeId) view returns ((uint8 phase,uint256 forkTime,uint256 choiceDeadline,uint256 activationDeadline))',
-	'function getBranchStatus(uint248 universeId) view returns ((uint8 stage,uint248 parent,uint256 outcome,uint256 chosenBacking,uint256 chosenCommitment,uint256 parentCash,address repairAuction,uint48 inheritedTime,uint48 activatedAt,bool reportingOpen))',
+	'function getBranchStatus(uint248 universeId) view returns ((uint8 stage,uint248 parent,uint256 outcome,uint256 chosenPledgedAttoRep,uint256 chosenCommitment,uint256 parentCash,address repairAuction,uint48 inheritedTime,uint48 activatedAt,bool reportingOpen))',
 	'function getChildUniverseId(uint248 universeId,uint256 outcome) pure returns (uint248)',
 	'function getRepToken(uint248 universeId) view returns (address)',
-	'function capitalLedger(uint248 universeId) view returns (address)',
-	'function forks(uint248 universeId) view returns (uint256 backing,uint256 commitment,uint256 cash,uint256 units,uint256 assignedCash,uint256 neutralCash,uint256 recoveredUnits,bool frozen,bool recoveryFunded,bool migrationPrepared)',
+	'function underwriterLedger(uint248 universeId) view returns (address)',
+	'function forks(uint248 universeId) view returns (uint256 pledgedAttoRep,uint256 commitment,uint256 cash,uint256 units,uint256 assignedCash,uint256 unassignedCash,uint256 recoveredUnits,bool frozen,bool recoveryFunded,bool migrationPrepared)',
 	'function choices(uint248 source,address owner) view returns (uint256 outcome,bool recorded)',
 	'function freeze(uint248 source)',
 	'function choose(uint248 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)',
 	'function prepareBranch(uint248 source,uint256 outcome) returns (uint248)',
 	'function startBranch(uint248 source,uint256 outcome) returns (uint248)',
-	'function finalizeBranch(uint248 child)',
-	'function recoverUnchosenCash(uint248 source,uint256 questionId,uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)',
+	'function activateBranch(uint248 child)',
+	'function recoverUnassignedCash(uint248 source,uint256 questionId,uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)',
 	'function transferSecurityPoolRecoveryRights(uint248 sourceUniverse,address recipient,uint256[3] amountsAttoShares)',
 ])
 function address(value: unknown, allowZero = false): Address {
@@ -42,12 +42,12 @@ export function buildSecurityPoolForkStartRequest(parameters: ForkRequest & { ou
 	return request(parameters, 'startBranch', [decodeUint(parameters.outcomeIndex, 'Fork outcome')])
 }
 export function buildSecurityPoolForkFinalizeRequest(parameters: ForkRequest) {
-	return request(parameters, 'finalizeBranch')
+	return request(parameters, 'activateBranch')
 }
 export function buildSecurityPoolForkRecoveryRequest(parameters: ForkRequest & { questionId: bigint; shares: bigint; minimumCash: bigint; deadline: bigint }) {
 	const shares = decodeUint(parameters.shares, 'Complete sets')
 	if (shares === 0n) throw new Error('Recovery shares must be positive.')
-	return request(parameters, 'recoverUnchosenCash', [decodeUint(parameters.questionId, 'Question'), shares, decodeUint(parameters.minimumCash, 'Minimum collateral'), decodeUint(parameters.deadline, 'Deadline')])
+	return request(parameters, 'recoverUnassignedCash', [decodeUint(parameters.questionId, 'Question'), shares, decodeUint(parameters.minimumCash, 'Minimum collateral'), decodeUint(parameters.deadline, 'Deadline')])
 }
 /** Transfer only source cash-recovery rights, in Invalid/Yes/No order, without moving branch shares. */
 export function buildSecurityPoolRecoveryRightsTransferRequest(parameters: { owner: Address; shareToken: Address; universeId: bigint; recipient: Address; amountsAttoShares: readonly [bigint, bigint, bigint] }) {
@@ -81,15 +81,15 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 	const zoltar = address(zoltarValue)
 	const [authority, protocol, scheduleValue, forkValue, choiceValue] = await Promise.all([read(controller, 'securityPool'), read(controller, 'zoltar'), read(controller, 'getForkSchedule', [universeId]), read(controller, 'forks', [universeId]), read(controller, 'choices', [universeId, owner])])
 	if (address(authority) !== securityPool || address(protocol) !== zoltar) throw new Error('The fork contract belongs to a different security pool.')
-	const f = decodeFields(forkValue, ['backing', 'commitment', 'cash', 'units', 'assignedCash', 'neutralCash', 'recoveredUnits', 'frozen', 'recoveryFunded', 'migrationPrepared'], 'Invalid security pool fork response.')
+	const f = decodeFields(forkValue, ['pledgedAttoRep', 'commitment', 'cash', 'units', 'assignedCash', 'unassignedCash', 'recoveredUnits', 'frozen', 'recoveryFunded', 'migrationPrepared'], 'Invalid security pool fork response.')
 	const c = decodeFields(choiceValue, ['outcome', 'recorded'], 'Invalid security pool fork response.')
 	const fork = {
-		backing: decodeUint(f[0], 'Fork backing'),
+		pledgedAttoRep: decodeUint(f[0], 'Fork pledged REP'),
 		commitment: decodeUint(f[1], 'Fork commitment'),
 		cash: decodeUint(f[2], 'Fork cash'),
 		units: decodeUint(f[3], 'Fork units'),
 		assignedCash: decodeUint(f[4], 'Assigned cash'),
-		neutralCash: decodeUint(f[5], 'Neutral cash'),
+		unassignedCash: decodeUint(f[5], 'Unassigned cash'),
 		recoveredUnits: decodeUint(f[6], 'Recovered units'),
 		frozen: decodeBool(f[7], 'Invalid security pool fork state.'),
 		recoveryFunded: decodeBool(f[8], 'Invalid security pool fork state.'),
@@ -109,33 +109,33 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 				universeId: bigint
 				parent: bigint
 				outcomeIndex: bigint
-				chosenBacking: bigint
+				chosenPledgedAttoRep: bigint
 				chosenCommitment: bigint
 				parentCash: bigint
 				prepared: boolean
 				started: boolean
 				ready: boolean
 				repToken: Address
-				capitalLedger: Address
+				underwriterLedger: Address
 		  }
 		| undefined
 	if (outcomeIndex !== undefined) {
 		const child = decodeUint(await read(zoltar, 'getChildUniverseId', [universeId, outcomeIndex]), 'Child universe', 248)
 		const branchValue = await read(controller, 'getBranchStatus', [child])
-		const b = decodeFields(branchValue, ['stage', 'parent', 'outcome', 'chosenBacking', 'chosenCommitment', 'parentCash', 'repairAuction', 'inheritedTime', 'activatedAt', 'reportingOpen'], 'Invalid security pool branch response.')
+		const b = decodeFields(branchValue, ['stage', 'parent', 'outcome', 'chosenPledgedAttoRep', 'chosenCommitment', 'parentCash', 'repairAuction', 'inheritedTime', 'activatedAt', 'reportingOpen'], 'Invalid security pool branch response.')
 		const stage = (['unprepared', 'prepared', 'started', 'active'] as const)[Number(decodeUint(b[0], 'Branch stage', 8))]
 		if (stage === undefined) throw new Error('Unknown branch stage.')
 		const prepared = stage !== 'unprepared'
 		const parent = decodeUint(b[1], 'Parent universe', 248)
 		const branchOutcome = decodeUint(b[2], 'Branch outcome')
 		if (prepared && (parent !== universeId || branchOutcome !== outcomeIndex)) throw new Error('Selected branch belongs to a different fork.')
-		const [token, capital] = prepared ? await Promise.all([read(zoltar, 'getRepToken', [child]), read(securityPool, 'capitalLedger', [child])]) : [zeroAddress, zeroAddress]
+		const [token, capital] = prepared ? await Promise.all([read(zoltar, 'getRepToken', [child]), read(securityPool, 'underwriterLedger', [child])]) : [zeroAddress, zeroAddress]
 		branch = {
 			universeId: child,
 			parent,
 			outcomeIndex,
 			stage,
-			chosenBacking: decodeUint(b[3], 'Chosen backing'),
+			chosenPledgedAttoRep: decodeUint(b[3], 'Chosen backing'),
 			chosenCommitment: decodeUint(b[4], 'Chosen commitment'),
 			parentCash: decodeUint(b[5], 'Child cash'),
 			repairAuction: address(b[6], true),
@@ -146,7 +146,7 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 			started: stage === 'started' || stage === 'active',
 			ready: stage === 'active',
 			repToken: address(token, true),
-			capitalLedger: address(capital, !prepared),
+			underwriterLedger: address(capital, !prepared),
 		}
 	}
 	const [phaseValue, forkTimeValue, choiceDeadlineValue, activationDeadlineValue] = decodeFields(scheduleValue, ['phase', 'forkTime', 'choiceDeadline', 'activationDeadline'], 'Invalid fork schedule.')

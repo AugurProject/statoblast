@@ -56,7 +56,7 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 	let deadlineReason = closed ? copy.closed : undefined
 	if (checking) deadlineReason = deadlineChecking
 	const isOpen = !checking && !closed && auction?.opened === true && !auction.finalized && snapshot !== undefined
-	const noSale = auction?.finalized === true && auction.shortfallAttoEth > 0n && (!auction.opened || auction.clearing?.filledLots === 0n)
+	const noSale = auction?.finalized === true && auction.shortfallRawCollateral > 0n && (!auction.opened || auction.clearing?.filledLots === 0n)
 	const highest = isOpen && auction.maximumAdmissibleBidAttoRepPerLot >= auction.repGrid ? auction.maximumAdmissibleBidAttoRepPerLot : undefined
 	let askHint = copy.priceHint(auction?.repGrid)
 	if (highest !== undefined && auction !== undefined) askHint = copy.askRange(formatCurrencyBalance(auction.repGrid), formatCurrencyBalance(highest))
@@ -91,11 +91,11 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 					<CurrencyValue value={auction?.inventoryAttoRep} suffix={common.rep} />
 				</MetricField>
 				<MetricField label={copy.shortfall} loading={loadingDetails}>
-					{collateralAmount(auction?.shortfallAttoEth)}
+					{collateralAmount(auction?.shortfallRawCollateral)}
 				</MetricField>
 			</MetricGrid>
 			<SecurityPoolButton model={parameters.actions} action='openSecurityPoolAuction' label={copy.open} pendingLabel={copy.opening} reason={deadlineReason ?? model.openReason} onClick={model.open} />
-			{auction !== undefined && auction.shortfallAttoEth > 0n && auction.lotAttoEth > 0n && <AuctionLots auction={auction} lots={model.lots} collateral={collateral} />}
+			{auction !== undefined && auction.shortfallRawCollateral > 0n && auction.lotRawCollateral > 0n && <AuctionLots auction={auction} lots={model.lots} collateral={collateral} />}
 			{auction?.finalized === true && (
 				<MetricGrid>
 					<MetricField label={copy.clearingRep} loading={loadingDetails}>
@@ -112,7 +112,7 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 					</MetricGrid>
 					{isOpen && <AuctionAskScale floor={auction.repGrid} ask={model.ask} highest={highest} />}
 					<MetricGrid>
-						<MetricField label={copy.collateralLocked}>{collateralAmount(model.quote?.bidAttoEth)}</MetricField>
+						<MetricField label={copy.collateralLocked}>{collateralAmount(model.quote?.bidRawCollateral)}</MetricField>
 						<MetricField label={copy.repIfFilled}>
 							<CurrencyValue value={model.quote?.minimumPrincipalAttoRep} suffix={common.rep} exactWhenRoundedToZero />
 						</MetricField>
@@ -138,8 +138,8 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 						}}
 						pending={parameters.actions.busy === 'approveAuctionCollateral'}
 						pendingLabel={common.formatApprovingToken(snapshot?.collateral.symbol ?? collateralCopy.fallback)}
-						requiredAmount={model.quote?.bidAttoEth}
-						resetKey={`${snapshot?.auction?.address}:${parameters.bidder}:${model.quote?.bidAttoEth}`}
+						requiredAmount={model.quote?.bidRawCollateral}
+						resetKey={`${snapshot?.auction?.address}:${parameters.bidder}:${model.quote?.bidRawCollateral}`}
 						tokenSymbol={snapshot?.collateral.symbol ?? collateralCopy.fallback}
 						tokenUnits={snapshot?.collateral.decimals ?? 18}
 					/>
@@ -190,8 +190,8 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 }
 
 function AuctionLots({ auction, lots, collateral }: { auction: Auction; lots: bigint | undefined; collateral: Collateral }) {
-	const target = (auction.shortfallAttoEth + auction.lotAttoEth - 1n) / auction.lotAttoEth
-	const label = copy.lotsForShortfall(target, formatCurrencyBalanceWithUnit(auction.lotAttoEth, collateral.symbol, collateral.decimals))
+	const target = (auction.shortfallRawCollateral + auction.lotRawCollateral - 1n) / auction.lotRawCollateral
+	const label = copy.lotsForShortfall(target, formatCurrencyBalanceWithUnit(auction.lotRawCollateral, collateral.symbol, collateral.decimals))
 	const selected = lots === undefined ? undefined : copy.bidLots(lots)
 	const covered = lots === undefined || lots <= target ? (lots ?? 0n) : target
 	const segments = Number(target > 18n ? 18n : target)
@@ -247,14 +247,14 @@ function AuctionAskScale({ floor, ask, highest }: { floor: bigint; ask: bigint |
 }
 
 function AuctionBid({ auction, bid, model, parameters, collateral, isOpen }: { auction: Auction; bid: SecurityPoolAuctionBid; model: AuctionModel; parameters: SecurityPoolAuctionParameters; collateral: Collateral; isOpen: boolean }) {
-	const excluded = bid.earlyRefundAttoEth > 0n || (!auction.finalized && bid.refundSettled)
+	const excluded = bid.earlyRefundRawCollateral > 0n || (!auction.finalized && bid.refundSettled)
 	const winning = bid.fill !== undefined && bid.fill.filledLots > 0n
 	const loses = excluded || bid.fill?.filledLots === 0n
 	let standing = copy.inContention
 	if (winning) standing = copy.winning
 	else if (loses) standing = copy.outbid
 	if (bid.fill?.filledLots === 0n && auction.clearing?.attoRepPerLot === 0n) standing = copy.noFill
-	const escrow = bid.lots * auction.lotAttoEth
+	const escrow = bid.lots * auction.lotRawCollateral
 	const shownLots = bid.fill?.filledLots ?? (excluded ? 0n : undefined)
 	let bidStatus: string | undefined = copy.lockedCollateral(formatCurrencyBalanceWithUnit(escrow, collateral.symbol, collateral.decimals))
 	if (winning) bidStatus = copy.funded
@@ -264,11 +264,11 @@ function AuctionBid({ auction, bid, model, parameters, collateral, isOpen }: { a
 	const refundStatus = bid.refundSettled ? copy.refunded : undefined
 	let refund: bigint | undefined
 	if (excluded) refund = escrow
-	if (bid.fill !== undefined) refund = bid.fill.refundAttoEth
+	if (bid.fill !== undefined) refund = bid.fill.refundRawCollateral
 	// A paid refund leaves nothing owed; the status note records the payment.
 	if (bid.refundSettled) refund = 0n
 	// A fully filled bid has nothing to refund, so the auction never settles it and its refund never opens.
-	const refundPossible = !bid.refundSettled && !(auction.finalized && bid.fill?.refundAttoEth === 0n)
+	const refundPossible = !bid.refundSettled && !(auction.finalized && bid.fill?.refundRawCollateral === 0n)
 	const money = (value: bigint | undefined) => <CurrencyValue value={value} suffix={collateral.symbol} units={collateral.decimals} />
 	return (
 		<tbody>
@@ -280,7 +280,7 @@ function AuctionBid({ auction, bid, model, parameters, collateral, isOpen }: { a
 				<td data-label={copy.lotsWonAndBid}>
 					{shownLots?.toString() ?? '—'} / {bid.lots.toString()}
 				</td>
-				<td data-label={copy.collateralUsed(collateral.symbol)}>{money(bid.fill?.usedAttoEth ?? (excluded ? 0n : undefined))}</td>
+				<td data-label={copy.collateralUsed(collateral.symbol)}>{money(bid.fill?.usedRawCollateral ?? (excluded ? 0n : undefined))}</td>
 				<td data-label={copy.collateralRefundable(collateral.symbol)}>{money(refund)}</td>
 				<td data-label={copy.status}>
 					<Badge tone={winning ? 'ok' : 'muted'}>{standing}</Badge>
@@ -307,8 +307,8 @@ function AuctionBid({ auction, bid, model, parameters, collateral, isOpen }: { a
 							<MetricField label={copy.principal}>
 								<CurrencyValue value={bid.position?.principalAttoRep} suffix={common.rep} />
 							</MetricField>
-							<MetricField label={copy.commitment}>{money(bid.position?.commitmentAttoEth)}</MetricField>
-							<MetricField label={copy.earnedEth}>{money(bid.position?.earnedAttoEth)}</MetricField>
+							<MetricField label={copy.commitment}>{money(bid.position?.commitmentRawCollateral)}</MetricField>
+							<MetricField label={copy.earnedEth}>{money(bid.position?.earnedRawCollateral)}</MetricField>
 							<MetricField label={copy.purchasedPrincipal}>
 								<CurrencyValue value={bid.fill?.principalAttoRep} suffix={common.rep} />
 							</MetricField>

@@ -6,7 +6,7 @@ export { loadSecurityPoolAuctionSnapshot, loadSecurityPoolAuctionClaimableBidIds
 const abi = parseAbi([
 	'function open()',
 	'function submitBid(uint256 lots,uint256 minimumAttoRepPerLot,uint256 maximumCash,uint256 deadline) returns (uint256 bidId)',
-	'function refundBid(uint256 bidId,address recipient) returns (uint256 amountAttoEth)',
+	'function refundBid(uint256 bidId,address recipient) returns (uint256 amountRawCollateral)',
 	'function claimRepairAuctionBids(uint256[] bidIds) returns (uint96[] positionIds)',
 ])
 const ATTO_UNITS = 10n ** 18n
@@ -26,10 +26,10 @@ function requireAuction(snapshot: SecurityPoolAuctionSnapshot) {
 	return snapshot.auction
 }
 
-type AuctionBackingTerms = Pick<NonNullable<SecurityPoolAuctionSnapshot['auction']>, 'lotAttoEth' | 'securityMultiplierBps' | 'repGrid'>
+type AuctionBackingTerms = Pick<NonNullable<SecurityPoolAuctionSnapshot['auction']>, 'lotRawCollateral' | 'securityMultiplierBps' | 'repGrid'>
 /** REP that backs one lot at `conservativePrice`, rounded up to the REP grid as the contract does. */
-function backingAttoRepPerLot({ lotAttoEth, securityMultiplierBps, repGrid }: AuctionBackingTerms, conservativePrice: bigint) {
-	return ceilDiv(ceilDiv(ceilDiv(lotAttoEth * conservativePrice, ATTO_UNITS) * securityMultiplierBps, BPS), repGrid) * repGrid
+function backingAttoRepPerLot({ lotRawCollateral, securityMultiplierBps, repGrid }: AuctionBackingTerms, conservativePrice: bigint) {
+	return ceilDiv(ceilDiv(ceilDiv(lotRawCollateral * conservativePrice, ATTO_UNITS) * securityMultiplierBps, BPS), repGrid) * repGrid
 }
 /** The least REP a winning lot would receive if the auction closed at the latest accepted price. A later report can change it. */
 export function securityPoolAuctionCurrentBackingPerLot(snapshot: SecurityPoolAuctionSnapshot) {
@@ -49,22 +49,22 @@ export function securityPoolAuctionOpeningReason(snapshot: SecurityPoolAuctionSn
 	if (auction.targetLots === 0n || auction.inventoryAttoRep === 0n) return 'This branch has no saleable auction lots.'
 	const price = auction.price
 	if (price === undefined || price.lastSettlementTimestamp === 0n || price.lastSettlementTimestamp > snapshot.timestamp || price.validUntil <= snapshot.timestamp || price.conservativePrice === 0n) return 'Accept a fresh branch REP price report first.'
-	if (price.exposureLimitAttoEth < price.requiredExposureAttoEth || price.exposureLimitAttoRep < auction.inventoryAttoRep) return 'The price report must cover the branch collateral exposure and auction REP inventory.'
+	if (price.exposureLimitRawCollateral < price.requiredExposureRawCollateral || price.exposureLimitAttoRep < auction.inventoryAttoRep) return 'The price report must cover the branch collateral exposure and auction REP inventory.'
 	let targetLots = auction.targetLots
-	let lot = auction.lotAttoEth
-	const floorForLot = () => backingAttoRepPerLot({ ...auction, lotAttoEth: lot }, price.conservativePrice)
+	let lot = auction.lotRawCollateral
+	const floorForLot = () => backingAttoRepPerLot({ ...auction, lotRawCollateral: lot }, price.conservativePrice)
 	// Measure all rounding against the lot's exact backing, as the contract does.
 	const roundingIsExcessive = (floor: bigint) => floor * ATTO_UNITS * BPS * 100n >= lot * price.conservativePrice * auction.securityMultiplierBps * 101n
 	let requiredCollateral = floorForLot()
 	while (targetLots > 1n && roundingIsExcessive(requiredCollateral)) {
 		// Mirrors the contract: half as many equal lots that still cover the whole deficit.
-		const resized = ceilDiv(auction.shortfallAttoEth, targetLots / 2n)
-		lot = resized > auction.lotAttoEth ? resized : auction.lotAttoEth
-		targetLots = ceilDiv(auction.shortfallAttoEth, lot)
+		const resized = ceilDiv(auction.shortfallRawCollateral, targetLots / 2n)
+		lot = resized > auction.lotRawCollateral ? resized : auction.lotRawCollateral
+		targetLots = ceilDiv(auction.shortfallRawCollateral, lot)
 		requiredCollateral = floorForLot()
 	}
 	if (requiredCollateral === 0n || requiredCollateral > auction.inventoryAttoRep) return 'The auction inventory cannot back one collateral lot at the minimum health target.'
-	if (price.exposureLimitAttoEth < auction.chosenCommitmentAttoEth + targetLots * lot) return 'The price report must cover the final auction collateral exposure.'
+	if (price.exposureLimitRawCollateral < auction.chosenCommitmentRawCollateral + targetLots * lot) return 'The price report must cover the final auction collateral exposure.'
 	return undefined
 }
 export function buildSecurityPoolAuctionOpenRequest(snapshot: SecurityPoolAuctionSnapshot) {
@@ -87,24 +87,24 @@ export function quoteSecurityPoolAuctionBid(snapshot: SecurityPoolAuctionSnapsho
 	if (lots === 0n || minimumAttoRepPerLot === 0n || minimumAttoRepPerLot % auction.repGrid !== 0n) throw new Error('Use positive whole lots and an exact REP price-grid multiple.')
 	if (minimumAttoRepPerLot > auction.maximumBidAttoRepPerLot) throw new Error('The minimum REP per lot exceeds the auction inventory.')
 	const requiredPrincipalPerLotAttoRep = auction.repGrid
-	const bidAttoEth = uint(lots * auction.lotAttoEth, 'Bid collateral', 128)
-	uint(auction.depositedAttoEth + bidAttoEth, 'Total bid collateral', 128)
+	const bidRawCollateral = uint(lots * auction.lotRawCollateral, 'Bid collateral', 128)
+	uint(auction.depositedRawCollateral + bidRawCollateral, 'Total bid collateral', 128)
 	if (auction.maximumAdmissibleBidAttoRepPerLot < requiredPrincipalPerLotAttoRep) throw new Error('Better funded bids leave no admissible new limit.')
 	if (minimumAttoRepPerLot > auction.maximumAdmissibleBidAttoRepPerLot) throw new Error(auction.maximumAdmissibleBidAttoRepPerLot === 0n ? 'Better funded bids leave no admissible new limit.' : `Better funded bids exclude this limit. Use at most ${formatEther(auction.maximumAdmissibleBidAttoRepPerLot)} REP per lot.`)
 	return {
 		...terms,
-		bidAttoEth,
+		bidRawCollateral,
 		requiredPrincipalPerLotAttoRep,
 		minimumPrincipalAttoRep: uint(lots * minimumAttoRepPerLot, 'Minimum winning REP'),
-		maximumPrice: { attoEth: auction.lotAttoEth, attoRep: minimumAttoRepPerLot },
+		maximumPrice: { rawCollateral: auction.lotRawCollateral, attoRep: minimumAttoRepPerLot },
 	}
 }
 export function buildSecurityPoolAuctionBidRequest(snapshot: SecurityPoolAuctionSnapshot, terms: SecurityPoolAuctionBidTerms) {
 	const auction = requireAuction(snapshot)
 	const quote = quoteSecurityPoolAuctionBid(snapshot, terms)
-	if (snapshot.collateralAllowance < quote.bidAttoEth) throw new Error('Collateral approval required.')
-	if (snapshot.walletCollateral < quote.bidAttoEth) throw new Error('Insufficient collateral for the bid.')
-	return { account: snapshot.bidder, to: auction.address, value: 0n, data: encodeFunctionData({ abi, functionName: 'submitBid', args: [quote.lots, quote.minimumAttoRepPerLot, quote.bidAttoEth, auction.closesAt] }) }
+	if (snapshot.collateralAllowance < quote.bidRawCollateral) throw new Error('Collateral approval required.')
+	if (snapshot.walletCollateral < quote.bidRawCollateral) throw new Error('Insufficient collateral for the bid.')
+	return { account: snapshot.bidder, to: auction.address, value: 0n, data: encodeFunctionData({ abi, functionName: 'submitBid', args: [quote.lots, quote.minimumAttoRepPerLot, quote.bidRawCollateral, auction.closesAt] }) }
 }
 /** Why a bid cannot be claimed now, or undefined when it can. Anyone may claim any bid; the UI claims the bidder's own. */
 export function securityPoolAuctionClaimReason(snapshot: SecurityPoolAuctionSnapshot, bidId: bigint): string | undefined {
@@ -144,7 +144,7 @@ export function buildSecurityPoolAuctionMaterializeRequest(snapshot: SecurityPoo
 			distressedWin = position.liquidationStarted !== 0n
 		}
 	}
-	return { account: snapshot.bidder, to: snapshot.capitalLedger, value: 0n, data: encodeFunctionData({ abi, functionName: 'claimRepairAuctionBids', args: [[...bidIds]] }) }
+	return { account: snapshot.bidder, to: snapshot.underwriterLedger, value: 0n, data: encodeFunctionData({ abi, functionName: 'claimRepairAuctionBids', args: [[...bidIds]] }) }
 }
 /**
  * Claims the bidder's bids that can be claimed now, across all pages: the first
@@ -156,7 +156,7 @@ export function buildSecurityPoolAuctionClaimAllRequest(snapshot: SecurityPoolAu
 	if (claimableBidIds.length === 0) throw new Error(snapshot.auction?.mergeReason ?? 'No bids are waiting to be claimed.')
 	if (new Set(claimableBidIds).size !== claimableBidIds.length) throw new Error('Choose each bid once.')
 	const batch = securityPoolAuctionClaimBatch(claimableBidIds).bidIds
-	return { account: snapshot.bidder, to: snapshot.capitalLedger, value: 0n, data: encodeFunctionData({ abi, functionName: 'claimRepairAuctionBids', args: [batch.map(id => uint(id, 'Bid ID'))] }) }
+	return { account: snapshot.bidder, to: snapshot.underwriterLedger, value: 0n, data: encodeFunctionData({ abi, functionName: 'claimRepairAuctionBids', args: [batch.map(id => uint(id, 'Bid ID'))] }) }
 }
 /**
  * The unused collateral one bid returns to its bidder now: the whole bid once better bids exclude it before closing,
@@ -168,10 +168,10 @@ export function quoteSecurityPoolAuctionRefund(snapshot: SecurityPoolAuctionSnap
 	if (bid === undefined) throw new Error('Choose a bid from this auction page.')
 	if (bid.refundSettled) throw new Error('This bid’s unused collateral was already refunded.')
 	if (!auction.finalized) {
-		if (bid.earlyRefundAttoEth === 0n) throw new Error('This bid may still win. Its collateral remains committed until closing.')
-		return bid.earlyRefundAttoEth
+		if (bid.earlyRefundRawCollateral === 0n) throw new Error('This bid may still win. Its collateral remains committed until closing.')
+		return bid.earlyRefundRawCollateral
 	}
-	const refund = bid.fill?.refundAttoEth ?? 0n
+	const refund = bid.fill?.refundRawCollateral ?? 0n
 	if (refund === 0n) throw new Error('This bid has no unused collateral to refund.')
 	return refund
 }

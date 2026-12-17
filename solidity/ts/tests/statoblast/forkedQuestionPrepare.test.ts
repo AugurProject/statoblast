@@ -23,7 +23,7 @@ describe('QuestionForker.prepare', () => {
 		const forkThreshold = await owner.readContract({ ...e2e.zoltar(), functionName: 'getForkThresholdAttoRep', args: [U0] })
 		await e2e.forkOn(e2e.account(6), U0, await e2e.unrelatedQuestion('forked question prepare: parent fork'))
 		await e2e.choose(owner, U0, YES)
-		await e2e.finalizeBranch(U0, YES)
+		await e2e.activateBranch(U0, YES)
 		const A = getChildUniverseId(U0, YES)
 		const source = fixture.poolFor(base.questionId).questionLedger
 		const forker = e2e.forker()

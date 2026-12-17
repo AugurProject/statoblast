@@ -5,7 +5,7 @@ import { SecurityPoolSettlementState, ClaimUnits, PoolTime, FeeTime } from './Se
 import { SecurityPoolPersistentMap } from '../commitments/SecurityPoolPersistentMap.sol';
 import { SecurityPoolMaturityMap } from '../commitments/SecurityPoolMaturityMap.sol';
 
-/// @dev Two views of the same charge. The collateral ledger burns the sum of stream weights
+/// @dev Two views of the same charge. The claim ledger burns the sum of stream weights
 /// once per funded interval. Each question catches up lazily from the history
 /// of funded seconds. Neither calculation transfers collateral or moves time.
 ///
@@ -32,7 +32,7 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 	/// The production daily cadence has at most 17 branch levels.
 	uint48 public immutable feeEndGranularity;
 
-	/// @dev One implementation serves every collateral ledger clone; `endGranularity` is shared by all of them.
+	/// @dev One implementation serves every claim ledger clone; `endGranularity` is shared by all of them.
 	constructor(uint48 endGranularity) {
 		require(endGranularity != 0 && endGranularity <= FEE_END_LIMIT >> 1, 'Invalid fee end granularity');
 		feeEndGranularity = endGranularity;

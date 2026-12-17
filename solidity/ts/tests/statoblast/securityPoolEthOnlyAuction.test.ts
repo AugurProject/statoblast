@@ -9,7 +9,7 @@ import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { addRepToMigrationBalance, forkUniverse, getZoltarForkThreshold, splitMigrationRep } from '../../testSupport/simulator/utils/contracts/zoltar'
 import {
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
@@ -73,7 +73,7 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		await context.finalize()
 		expect(await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'finalized' })).toBeTrue()
 		const clearing = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization', args: [0n, 0n] })
-		expect(clearing).toMatchObject({ filledLots: 0n, soldAttoRep: 0n, raisedAttoEth: 0n })
+		expect(clearing).toMatchObject({ filledLots: 0n, soldAttoRep: 0n, raisedRawCollateral: 0n })
 		expect(supplyBefore - (await supply())).toBe(inventory)
 		expect(await context.balance(context.forks)).toBe(0n)
 	})
@@ -154,10 +154,10 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		await context.closingQuote()
 		await context.finalize()
 		const fill = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [tied.id] })
-		expect(fill.refundAttoEth).toBeGreaterThan(0n)
+		expect(fill.refundRawCollateral).toBeGreaterThan(0n)
 		const afterClose = await collateralBalance(context.owner, fixture.securityPool, recipient)
 		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [tied.id, recipient] }))
-		expect((await collateralBalance(context.owner, fixture.securityPool, recipient)) - afterClose).toBe(fill.refundAttoEth)
+		expect((await collateralBalance(context.owner, fixture.securityPool, recipient)) - afterClose).toBe(fill.refundRawCollateral)
 		// A fully filled bid has nothing to refund.
 		await expect(context.owner.simulateContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [full.id, recipient] })).rejects.toThrow('Auction bid has no refund')
 		expect((await repairAuctionPositionOf(context.owner, context.capital, tied.id)).claimed).toBe(false)
@@ -231,8 +231,8 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		await context.finalize()
 		const fill = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })
 		expect(fill.filledLots).toBe(5n)
-		expect(fill.refundAttoEth).toBe(0n)
-		const lot = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'lotAttoEth' })
+		expect(fill.refundRawCollateral).toBe(0n)
+		const lot = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'lotRawCollateral' })
 		const required = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'requiredRep', args: [lot, 10_000n] })
 		expect(fill.principalAttoRep / fill.filledLots).toBeGreaterThanOrEqual(required)
 		// No collateral is owed back, and the bidder paid no REP.

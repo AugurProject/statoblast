@@ -31,7 +31,7 @@ export type UseOnchainStateOptions = {
 export type UseOnchainStateDependencies = {
 	getDeploymentSteps: () => ReadonlyArray<DeploymentStep>
 	getWethAddress?: () => Address
-	loadDeploymentStatusOracleSnapshot: (readClient: ReadClient) => Promise<{ applicationDeploymentComplete: boolean; deploymentStatuses: DeploymentStatus[] }>
+	loadDeploymentStatusReaderSnapshot: (readClient: ReadClient) => Promise<{ applicationDeploymentComplete: boolean; deploymentStatuses: DeploymentStatus[] }>
 	loadErc20Balance: (readClient: ReadClient, tokenAddress: Address, accountAddress: Address) => Promise<bigint>
 }
 
@@ -249,7 +249,7 @@ export function useOnchainState({ activeEnvironmentNonce = 0, enableChainClock =
 		if (shouldLoadDeploymentState && backend.isBootstrapped !== false && isReadBackendReady())
 			deploymentStatePromise = deploymentStatusLoad.track(async () => {
 				try {
-					const snapshot = await runReadOperation(async operation => await dependencies.loadDeploymentStatusOracleSnapshot(readOperationClient(backend.createReadClient(), operation)), { isCurrent })
+					const snapshot = await runReadOperation(async operation => await dependencies.loadDeploymentStatusReaderSnapshot(readOperationClient(backend.createReadClient(), operation)), { isCurrent })
 					if (!isCurrent()) return
 					batch(() => {
 						applicationDeploymentComplete.value = snapshot.applicationDeploymentComplete
