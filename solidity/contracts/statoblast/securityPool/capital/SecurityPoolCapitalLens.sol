@@ -134,7 +134,7 @@ contract SecurityPoolCapitalLens {
 		principal = withdrawable + position.rep;
 		commitment = position.commitment;
 		if (commitment == 0) return (principal, 0, principal, reduction);
-		if (host.importing() || host.forkChoiceExported(holder) || host.zoltar().getForkTime(host.universeId()) != 0 || !host.isPriceValid() || index.healthyCommitment(host.conservativePrice()) < host.demandRawCollateral()) return (principal, commitment, withdrawable, reduction);
+		if (index.liquidationStarted(owner.positionId) != 0 || host.importing() || host.forkChoiceExported(holder) || host.zoltar().getForkTime(host.universeId()) != 0 || !host.isPriceValid() || index.healthyCommitment(host.conservativePrice()) < host.demandRawCollateral()) return (principal, commitment, withdrawable, reduction);
 		uint256 target = owner.targetHealthFactorBps == 0 ? SecurityPoolUtils.BPS_DENOMINATOR : owner.targetHealthFactorBps;
 		uint256 withdrawalCommitment = commitment;
 		if (position.batch != 0 && reduction.status == SecurityPoolCommitmentIndex.ReductionStatus.Ready) withdrawalCommitment -= position.commitment - position.targetCommitment;
@@ -161,7 +161,18 @@ contract SecurityPoolCapitalLens {
 			if (address(adapter) != address(auction) || bid.filledLots == 0) continue;
 			result.principal = bid.filledLots * repPerLot;
 			result.commitment = bid.filledLots * commitmentPerLot;
-			if (result.claimed) continue;
+			if (result.claimed) {
+				uint96 isolated = host.isolatedBidPosition(bidIds[slot]);
+				if (isolated != 0) {
+					SecurityPoolCommitmentIndex.Account memory rest = index.accountOf(isolated);
+					result.claimed = false;
+					result.principal = rest.rep;
+					result.commitment = rest.commitment;
+					result.earnedRawCollateral = rest.feesRawCollateral;
+					result.liquidationStarted = index.liquidationStarted(isolated);
+				}
+				continue;
+			}
 			if (!auctionPositionLoaded) {
 				aggregate = index.accountOf(auctionPositionId);
 				liquidationStarted = index.liquidationStarted(auctionPositionId);

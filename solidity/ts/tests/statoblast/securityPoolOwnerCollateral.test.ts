@@ -68,19 +68,19 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
 	})
 
-	test('a liquidating owner cannot partially top up until an oracle recovery restores indexed health', async () => {
+	test('a liquidating owner cannot partially top up even after an oracle recovery restores indexed health', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
 		await price((3n * E) / 2n)
 		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBeGreaterThan(0n)
-		await expect(deposit(alice, 52n * E)).rejects.toThrow('Deposit must fully rescue the liquidating position')
+		await expect(deposit(alice, 52n * E)).rejects.toThrow('Liquidation active')
 		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 100n * E })
 		expect(await healthy()).toBe(0n)
 		await price(E)
-		await deposit(alice, 53n * E)
+		await expect(deposit(alice, 53n * E)).rejects.toThrow('Liquidation active')
 		expect(await healthy()).toBe(100n * E)
-		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
+		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBeGreaterThan(0n)
 		expect((await position(id)).commitment).toBe(100n * E)
 	})
 
@@ -131,7 +131,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundFees', value: 86400n * E }))
 		const fundedAt = (await alice.getBlock()).timestamp
 		await getAnvilWindowEthereum().advanceTime(100n)
-		await expect(deposit(alice, 52n * E)).rejects.toThrow('Deposit must fully rescue the liquidating position')
+		await expect(deposit(alice, 52n * E)).rejects.toThrow('Liquidation active')
 		await price(E)
 		const restoredAt = (await alice.getBlock()).timestamp
 		const priorAlice = await earnedEth(alice, a)
@@ -179,18 +179,18 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect((await position((await account(keeper)).positionId)).commitment).toBe(50n * E)
 	})
 
-	test('liquidation blocks partial top-ups until oracle recovery', async () => {
+	test('liquidation blocks partial top-ups through oracle recovery', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
 		await price((3n * E) / 2n)
 		expect(await healthy()).toBe(0n)
-		await expect(deposit(alice, 52n * E)).rejects.toThrow('Deposit must fully rescue the liquidating position')
+		await expect(deposit(alice, 52n * E)).rejects.toThrow('Liquidation active')
 		expect((await position(id)).rep).toBe(105n * E)
 		expect(await healthy()).toBe(0n)
 		await price(E)
-		await deposit(alice, 53n * E)
-		expect((await position(id)).rep).toBe(158n * E)
+		await expect(deposit(alice, 53n * E)).rejects.toThrow('Liquidation active')
+		expect((await position(id)).rep).toBe(105n * E)
 		expect(await healthy()).toBe(100n * E)
 	})
 

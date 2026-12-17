@@ -64,6 +64,7 @@ test("presents an owner's ledger events in REP and the ledger collateral", () =>
 	expect(at('FreePrincipalPledged', { owner: alice, positionId: '7', amountAttoRep: (2n * 10n ** 18n).toString(), rep: (5n * 10n ** 18n).toString(), commitment: '100000000' })).toEqual({ title: 'Free principal pledged', summary: '2 REP pledged to position 7 · 5 REP backing 100 USDC' })
 	expect(at('EarningsClaimed', { owner: alice, amountRawCollateral: '1500000' })?.summary).toBe('1.5 USDC')
 	expect(at('RepairAuctionBidClaimed', { bidId: '4', bidder: alice, positionId: '3', principal: (70n * 10n ** 18n).toString(), commitment: '10000000' })?.summary).toBe('bid 4 claimed into position 3 · 70 REP principal · 10 USDC commitment')
+	expect(at('RepairAuctionBidIsolated', { bidId: '4', bidder: alice, positionId: '3' })?.summary).toBe('bid 4 held separately in position 3 during liquidation')
 	expect(at('CommitmentTakenOver', {})).toBeUndefined()
 })
 

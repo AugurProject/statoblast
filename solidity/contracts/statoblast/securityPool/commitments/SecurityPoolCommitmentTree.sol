@@ -11,7 +11,7 @@ abstract contract SecurityPoolCommitmentTree {
 	uint256 private constant MAX_DEPTH = 192;
 	uint256 internal lastNode;
 	// Leaves hold one position; internal nodes aggregate principal and commitment.
-	// Fee balances and health tags may remain lazy on internal nodes. Only a
+	// Fee balances may remain lazy on internal nodes. Only a
 	// detached leaf is ever marked released.
 	struct Node {
 		uint256 parent;
@@ -25,7 +25,6 @@ abstract contract SecurityPoolCommitmentTree {
 		uint96 positionId;
 		uint16 height;
 		bool released;
-		uint64 lastObservedHealthyEpoch;
 		uint256 targetCommitment;
 	}
 	struct Position {
@@ -184,37 +183,13 @@ abstract contract SecurityPoolCommitmentTree {
 		}
 	}
 
-	/// @dev A whole eligible subtree receives one observation. Partial ranges
-	/// follow one ordered boundary; no owner or historical observation is scanned.
-	function _observeHealthy(uint256 cursor, uint256 price, uint64 epoch) internal {
-		while (cursor != 0) {
-			Node storage node = nodes[cursor];
-			if (node.lowestMaxHealthyPrice >= price) {
-				node.lastObservedHealthyEpoch = epoch;
-				return;
-			}
-			if (node.highestMaxHealthyPrice < price) return;
-			if (nodes[node.right].lowestMaxHealthyPrice < price) {
-				cursor = node.right;
-			} else {
-				nodes[node.right].lastObservedHealthyEpoch = epoch;
-				cursor = node.left;
-			}
-		}
-	}
-
-	/// @dev Move pending tags and exact fee balances one level down before changing a branch.
+	/// @dev Move exact fee balances one level down before changing a branch.
 	/// The right child receives division remainders so both child credits sum to the parent.
 	function _push(uint256 id) private {
 		Node storage node = nodes[id];
 		if (node.left == 0) return;
 		Node storage left = nodes[node.left];
 		Node storage right = nodes[node.right];
-		if (node.lastObservedHealthyEpoch != 0) {
-			if (left.lastObservedHealthyEpoch < node.lastObservedHealthyEpoch) left.lastObservedHealthyEpoch = node.lastObservedHealthyEpoch;
-			if (right.lastObservedHealthyEpoch < node.lastObservedHealthyEpoch) right.lastObservedHealthyEpoch = node.lastObservedHealthyEpoch;
-			node.lastObservedHealthyEpoch = 0;
-		}
 		if (node.collateralFees != 0) {
 			uint256 fees = Math.mulDiv(node.collateralFees, left.commitment, node.commitment);
 			_addFees(left, fees);
@@ -229,17 +204,7 @@ abstract contract SecurityPoolCommitmentTree {
 		node.collateralFees = uint128(totalFees);
 	}
 
-	/// @notice The latest healthy observation recorded on the position's tree path.
-	function lastObservedHealthyEpoch(uint96 id) public view returns (uint64 epoch) {
-		uint256 cursor = positions[id].node;
-		while (cursor != 0) {
-			Node storage node = nodes[cursor];
-			if (epoch < node.lastObservedHealthyEpoch) epoch = node.lastObservedHealthyEpoch;
-			cursor = node.parent;
-		}
-	}
-
-	/// @dev Push ancestors root-first so a position sees every pending credit and health tag.
+	/// @dev Push ancestors root-first so a position sees every pending credit.
 	function _touch(uint96 id) internal {
 		uint256 cursor = positions[id].node;
 		require(cursor != 0, 'Unknown commitment position');

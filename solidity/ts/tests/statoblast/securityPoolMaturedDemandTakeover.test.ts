@@ -22,8 +22,8 @@ import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 const requestAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 const removedDonationAbi = parseAbi(['function topUp(uint248 universeId,uint256 maximumCash) returns (uint256)'])
 
-// Spare commitment is total commitment minus demand. A takeover removes unbacked commitment for free
-// within it before paying any reward, so a question that is already final must not shrink it.
+// Spare commitment is total commitment minus demand. Accepting a price fixes how much of it takeovers may use to
+// remove unbacked commitment without a reward, so a question that is already final must not shrink it.
 describe('Statoblast: takeover demand excludes matured claims', () => {
 	const fixture = useSecurityPoolFixture()
 	const e2e = createE2E(fixture)
@@ -68,6 +68,8 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 10n)
 			for (const questionId of resolved) await e2e.deposit(reporter, await e2e.poolOf(questionId, universe), YES, 10n * unit)
 			await fixture.base.mockWindow.advanceTime(60n * DAY)
+			const beforeReport = await loadSecurityPoolCapitalSnapshot({ client: victim, securityPool: fixture.securityPool, owner: victim.account.address })
+			expect(beforeReport.maturedDemandRawCollateral).toBeGreaterThan(0n)
 			await fixture.refreshPrice(fixture.secondQuestionId, price)
 			await fixture.base.mockWindow.advanceTime(3_601n)
 			await fixture.refreshPrice(fixture.secondQuestionId, price)
@@ -76,13 +78,13 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			const redemption = (questionId: bigint) => admin.readContract({ ...services, functionName: 'previewRedemptionNow', args: [fixture.poolFor(questionId).questionLedger, unit] })
 			const payouts = await Promise.all(resolved.map(redemption))
 			const before = await principalOf(capital, victim)
-			// The UI and the bots quote the same free removal from the lens, before anyone finalizes the questions.
+			// Accepting the price reserved every final claim, and the UI and the bots quote the same free removal.
 			const snapshot = await loadSecurityPoolCapitalSnapshot({ client: victim, securityPool: fixture.securityPool, owner: victim.account.address })
 			const [target] = snapshot.positions
 			if (target === undefined) throw new Error('Missing takeover target')
 			const quoted = securityPoolTakeoverSource(snapshot, target)
 			expect(quoted).toMatchObject({ healthy: true, maximumTakeoverReward: 0n })
-			expect(securityPoolTakeoverSource({ ...snapshot, maturedDemandRawCollateral: 0n }, target).healthy).toBe(false)
+			expect(snapshot.maturedDemandRawCollateral).toBe(0n)
 			const epoch = await admin.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
 			const hash = await writeContractAndWait(keeper, () => keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [before.positionId, before.commitment, 0n, 1_000n * unit, bounds(epoch)] }))
 			if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ maturedQuestions, takeoverGas: (await keeper.getTransactionReceipt({ hash })).gasUsed })
@@ -97,7 +99,7 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			const [liveCash] = await e2e.collateralStateTotals(universe)
 			expect(await demand()).toBe(liveCash)
 			expect(liveCash).toBeGreaterThan(0n)
-			// The takeover reserved the winners in full, and finalizing afterwards changes nothing.
+			// Accepting the price reserved the winners in full, and finalizing afterwards changes nothing.
 			expect(await Promise.all(resolved.map(redemption))).toEqual(payouts)
 			for (const questionId of resolved) {
 				const reserve = (await e2e.collateralStateQuestion(universe, questionId))[1]
@@ -129,6 +131,9 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 				expect(await isFunded()).toBe(funded)
 				await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [5n * unit] }))
 				// The winner's REP still backs more than the minimum commitment at this price.
+				const demandBefore = await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
+				expect(demandBefore).toBeGreaterThan(0n)
+				const payoutBefore = await payout()
 				const price = 4n * unit
 				await withdrawSettledReportFunding(owner, await context.report(price))
 				await context.mock.advanceTime(3_601n)
@@ -142,9 +147,6 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 				await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'transfer', args: [keeper.account.address, 150n * unit] }))
 				await approveToken(keeper, context.token, context.capital)
 				await writeContractAndWait(keeper, () => keeper.writeContract({ ...capital, functionName: 'deposit', args: [60n * unit] }))
-				const demandBefore = await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
-				expect(demandBefore).toBeGreaterThan(0n)
-				const payoutBefore = await payout()
 				const epoch = reported ? 0n : await owner.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
 				const data = byBid
 					? encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [winner.id, 3n * unit, 0n, MAX_UINT256, bounds(epoch)] })

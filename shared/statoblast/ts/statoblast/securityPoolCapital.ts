@@ -13,6 +13,7 @@ function minimumHealthMessage() {
 const abi = [
 	...capitalLensReadAbi,
 	...parseAbi([
+		'function liquidationTerms(uint96 id) view returns (uint256 liquidation, uint256 conservative, uint256 spare)',
 		'function lens() view returns (address)',
 		'function unclaimedRepairAuctionBids(address owner) view returns (uint256)',
 		'function originUniverseId() view returns (uint248)',
@@ -49,7 +50,7 @@ type SecurityPoolCapitalOwner = {
 	positionId: bigint
 }
 type SecurityPoolReductionPreview = {
-	status: 'no-request' | 'imports-open' | 'demand-exceeds-healthy' | 'earlier-requests' | 'insufficient-spare' | 'ready'
+	status: 'no-request' | 'imports-open' | 'demand-exceeds-healthy' | 'earlier-requests' | 'insufficient-spare' | 'ready' | 'liquidating'
 	effectiveCurrentBatch: bigint
 	healthyCommitment: bigint
 	spareCommitment: bigint
@@ -73,6 +74,7 @@ type SecurityPoolCapitalPosition = {
 	maxHealthyPrice: bigint
 	releasedRep: bigint
 	feesRawCollateral: bigint
+	liquidationTerms?: readonly [bigint, bigint, bigint] | undefined
 	liquidationStarted: bigint
 	takeoverRewardPaidAttoRep?: bigint
 	liquidationElapsed?: bigint
@@ -159,6 +161,8 @@ function reductionStatus(value: unknown): SecurityPoolReductionPreview['status']
 			return 'insufficient-spare'
 		case 5n:
 			return 'ready'
+		case 6n:
+			return 'liquidating'
 		default:
 			throw new Error('Invalid commitment reduction preview status.')
 	}
@@ -405,6 +409,12 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 			if (decodeAddress(holder, 'Position owner') !== owner) throw new Error('Capital position belongs to another owner.')
 			const batchId = decodeUint(batch, 'Reduction batch ID', 96)
 			const liveCommitment = decodeUint(positionCommitment, 'Commitment')
+			const liquidationStarted = decodeUint(started, 'Liquidation start', 48)
+			let liquidationTerms: SecurityPoolCapitalPosition['liquidationTerms']
+			if (liquidationStarted !== 0n) {
+				const [trigger, repair, spare] = decodeFields(await read(commitmentIndex, 'liquidationTerms', [account.positionId]), ['liquidation', 'conservative', 'spare'], 'Invalid liquidation terms')
+				liquidationTerms = [decodeUint(trigger, 'Liquidation price'), decodeUint(repair, 'Price for required backing'), decodeUint(spare, 'Spare commitment')]
+			}
 			positions.push({
 				id: account.positionId,
 				owner,
@@ -415,7 +425,8 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 				releasedRep: decodeUint(released, 'Released REP'),
 				feesRawCollateral: decodeUint(fees, 'Collateral earnings'),
 				targetCommitment: decodeUint(remaining, 'Remaining commitment'),
-				liquidationStarted: decodeUint(started, 'Liquidation start', 48),
+				liquidationStarted,
+				liquidationTerms,
 				liquidationElapsed: decodeUint(elapsed, 'Liquidation elapsed'),
 				takeoverRewardPaidAttoRep: decodeUint(paid, 'Takeover reward paid'),
 				reductionPreview: batchId !== 0n && liveCommitment !== 0n ? reductionPreview(reduction) : undefined,

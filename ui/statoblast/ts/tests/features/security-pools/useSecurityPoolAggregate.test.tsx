@@ -515,33 +515,20 @@ const liquidating = (priceValid = true, rep = 20n * unit) => {
 	return capitalSnapshot({ priceValid, allowanceAttoRep: 100n * unit, positions: base.positions.map(position => ({ ...position, rep, maxHealthyPrice: (((rep * 10_000n) / 10_500n) * unit) / (10n * unit), liquidationStarted: 1n })) })
 }
 
-test('the shown rescue minimum rounds up so entering it as shown rescues the position', async () => {
-	// 21 REP backs the position, so 19.996 REP needs 1.004 REP more: shown as 1.01, never 1.00.
-	const { hook } = await setup(liquidating(true, 19_996n * 10n ** 15n))
-	expect(hook.state().fundingReason).toContain('Deposit at least 1.01 REP')
-	await act(() => hook.state().setDepositAmount('1.01'))
-	expect(hook.state().depositReason).toBeUndefined()
-})
-
-test.each([true, false])('a liquidating owner can rescue in place only with a full rescue deposit (fresh=%s)', async priceValid => {
+test.each([true, false])('even a full deposit cannot end liquidation (fresh=%s)', async priceValid => {
 	const { hook, requests } = await setup(liquidating(priceValid))
 	await act(() => {
-		hook.state().setDepositAmount('0.5')
-		hook.state().setHealthDepositAmount('0.5')
+		hook.state().setDepositAmount('10')
+		hook.state().setHealthDepositAmount('10')
 	})
-	expect(hook.state().fundingReason).toBe('This position is liquidating. Deposit at least 1.00 REP to back it fully and end the liquidation.')
-	expect(hook.state().healthDepositReason).toContain('Deposit at least 1.00 REP')
+	expect(hook.state().fundingReason).toContain('liquidating')
+	expect(hook.state().healthDepositReason).toContain('liquidating')
 	await expect(hook.state().deposit()).rejects.toThrow('liquidating')
 	await expect(hook.state().depositAndSetHealth()).rejects.toThrow('liquidating')
 	expect(requests).toEqual([])
-	await act(() => hook.state().setDepositAmount('1'))
-	expect(hook.state().depositReason).toBeUndefined()
-	await act(() => hook.state().deposit())
-	expect(requests).toHaveLength(1)
-	await requests[0]?.validateBeforeSubmit?.()
 })
 
-test('a position that enters liquidation during review blocks an already planned deposit too small to rescue it', async () => {
+test('a position that enters liquidation during review blocks an already planned deposit', async () => {
 	const snapshot = capitalSnapshot({ allowanceAttoRep: 100n * unit })
 	const { hook, requests, transport } = await setup(snapshot)
 	await act(() => hook.state().setDepositAmount('0.5'))
@@ -549,7 +536,7 @@ test('a position that enters liquidation during review blocks an already planned
 	const request = requests[0]
 	if (request?.validateBeforeSubmit === undefined) throw new Error('Deposit preflight missing')
 	transport.setSnapshot(liquidating())
-	await expect(request.validateBeforeSubmit()).rejects.toThrow('Deposit at least 1.00 REP')
+	await expect(request.validateBeforeSubmit()).rejects.toThrow('liquidating')
 })
 
 test('re-submits the saved pending target while keeping other reduction values locked', async () => {

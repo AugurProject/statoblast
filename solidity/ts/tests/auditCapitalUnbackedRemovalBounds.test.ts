@@ -97,20 +97,15 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 			expect(receiver.rep - 1_000n * E + (await fixture.owner(bob)).freeAttoRep).toBe(required)
 		})
 
-	// The minimum-rest rule protects a takeover, whose rest stays live. An owner's full exit
-	// queues the rest for reduction instead, so its reduction still removes the whole deficit.
-	test('an owner leaving entirely has the whole deficit removed even when the queued rest is below the minimum', async () => {
+	test('a full exit during liquidation cannot leave subminimum dust to evade a takeover', async () => {
 		const commitment = (3n * MINIMUM) / 2n
 		const { id, supported } = await underwater(commitment, 100n * E + MINIMUM / 20n, (15n * E) / 2n)
 		expect(supported).toBe(MINIMUM / 5n)
-
+		const original = await started(id)
+		expect(original).toBeGreaterThan(0n)
 		await setCommitment(bob, 0n)
-		// Spare of 1.45 minimums covers the deficit at the liquidation price. The backed remainder,
-		// below the minimum, stays live only while it waits in the reduction queue.
-		const remaining = (await fixture.position(id)).commitment
-		expect(remaining).toBeGreaterThan(0n)
-		expect(remaining).toBeLessThanOrEqual(supported)
-		expect(await started(id)).toBe(0n)
+		expect((await fixture.position(id)).commitment).toBe(commitment)
+		expect(await started(id)).toBe(original)
 	})
 
 	// Design property, not a defect: between the liquidation price (accepted / (1 + error)) and

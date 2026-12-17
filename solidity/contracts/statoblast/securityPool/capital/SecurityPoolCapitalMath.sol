@@ -63,7 +63,6 @@ library SecurityPoolCapitalMath {
 	struct TakeoverTerms {
 		uint256 minimumCommitment;
 		uint256 multiplierBps;
-		uint256 liquidationPrice;
 		uint256 conservativePrice;
 	}
 
@@ -82,12 +81,6 @@ library SecurityPoolCapitalMath {
 		require(commitment != 0, 'Takeover commitment below minimum');
 		takeoverReward = Math.mulDiv(unpaidTakeoverReward, commitment, fullCommitment);
 
-		uint256 remainingAttoRep = principalAttoRep - takeoverReward;
-		// A partial takeover must leave the source either repaired or still
-		// eligible for liquidation. A position between those prices is stranded.
-		uint256 remainingCommitment = outstanding - commitment;
-		bool validRemainder = commitment == fullCommitment || remainingCommitment <= repBackedAmount(remainingAttoRep, terms.multiplierBps, terms.conservativePrice) || remainingCommitment > repBackedAmount(remainingAttoRep, terms.multiplierBps, terms.liquidationPrice);
-		require(validRemainder, 'Takeover would strand source between prices');
 		debit = commitment == outstanding ? principalAttoRep : takeoverReward;
 	}
 }

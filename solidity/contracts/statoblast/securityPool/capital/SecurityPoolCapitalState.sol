@@ -157,9 +157,15 @@ abstract contract SecurityPoolCapitalState {
 
 	UnclaimedAuctionPosition public unclaimedAuctionPosition;
 
-	/// @dev A full repair at the last accepted price ends distress even after
-	/// expiry. A partial repair preserves the clock and previously paid rewards.
+	/// A distressed bid cannot merge with unrelated principal. It remains
+	/// outstanding for fork export until a repeat claim settles its own leaf.
+	mapping(uint256 bidId => uint96 positionId) public isolatedBidPosition;
+	event RepairAuctionBidIsolated(uint256 indexed bidId, address indexed bidder, uint96 positionId);
+	event RepairAuctionBidClaimed(uint256 indexed bidId, address indexed bidder, uint96 indexed positionId, uint256 principal, uint256 commitment);
+
+	/// @dev Owner changes must check the old threshold before replacing it.
 	function _replaceAndClear(uint96 id, uint256 rep, uint256 commitment, uint256 maxPrice) internal {
+		require(commitmentIndex.liquidationStarted(id) == 0, 'Liquidation active');
 		commitmentIndex.updatePosition(id, rep, commitment, maxPrice);
 		if (commitment == 0 || maxPrice >= liquidationPrice) commitmentIndex.clearLiquidation(id);
 	}

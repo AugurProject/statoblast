@@ -236,6 +236,7 @@ test('runtime retries a healed target without pausing settings or creating an in
 		const position = changed.observation.positions[0]
 		if (position === undefined) throw new Error('Missing fixture target')
 		position.maxHealthyPrice = changed.observation.snapshot.liquidationPrice
+		position.liquidationStarted = 0n
 	})
 	try {
 		const error = await changed.run().then(

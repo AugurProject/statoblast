@@ -19,7 +19,7 @@ const E = 10n ** 18n
 const MIN = 10n ** 15n
 const READY = 5n
 
-describe('capital repairs never leave a position between the liquidation and conservative price', () => {
+describe('a position between the liquidation and conservative price stays repairable', () => {
 	const { getAnvilWindowEthereum, setBaselineSnapshot } = useIsolatedAnvilNode()
 	let mallory: WriteClient
 	let bob: WriteClient
@@ -96,7 +96,7 @@ describe('capital repairs never leave a position between the liquidation and con
 		expect((await position(bobId)).commitment).toBe(0n)
 	})
 
-	test('#1570 a partial takeover may not leave the source between the two prices', async () => {
+	test('#1570 a partial takeover that leaves the source between the two prices keeps its auction open', async () => {
 		// 5% uncertainty; at P = 4.2 liquidation is 4.0 and conservative is 4.421.
 		await priceError(500_000n)
 		await price(E)
@@ -107,10 +107,10 @@ describe('capital repairs never leave a position between the liquidation and con
 		expect(await started(malloryId)).not.toBe(0n)
 		await deposit(carol, 1_000n * E)
 		// Taking 10 ETH would leave 90 ETH at max healthy price 4.23: in the band.
-		await expect(take(carol, malloryId, 10n * E)).rejects.toThrow('Takeover would strand source')
-		// Taking 4 ETH leaves the source below the liquidation price, still takeable.
-		await take(carol, malloryId, 4n * E)
-		await expectEligibleOrTakeable(malloryId)
+		await take(carol, malloryId, 10n * E)
+		const band = await position(malloryId)
+		expect(band.maxHealthyPrice >= (await read('liquidationPrice'))).toBe(true)
+		expect(band.maxHealthyPrice < (await read('conservativePrice'))).toBe(true)
 		expect(await started(malloryId)).not.toBe(0n)
 		// The full repair restores eligibility at the conservative price.
 		await take(carol, malloryId, (await position(malloryId)).commitment)
