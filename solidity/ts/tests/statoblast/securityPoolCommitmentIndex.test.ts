@@ -498,9 +498,9 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect(await account(3n)).toMatchObject({ feesRawCollateral: 60n })
 		await tryExecutePositionReduction(1n, 10n, 0n)
 		await tryExecutePositionReduction(2n, 10n, 0n)
-		await credit(34n)
+		await credit(54n)
 		expect(await account(1n)).toMatchObject({ commitment: 4n, feesRawCollateral: 24n })
-		expect(await account(2n)).toMatchObject({ commitment: 0n, feesRawCollateral: 40n })
+		expect(await account(2n)).toMatchObject({ commitment: 20n, feesRawCollateral: 60n })
 		expect(await account(3n)).toMatchObject({ commitment: 30n, feesRawCollateral: 90n })
 	})
 
@@ -777,8 +777,8 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await create(100n, 10n, 30n)
 		await observe(0n)
 		for (const [id, expected] of [
-			[1n, 2n],
-			[2n, 1n],
+			[1n, 4n],
+			[2n, 4n],
 			[3n, 3n],
 			[receiver, 0n],
 		]) {
@@ -814,20 +814,19 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await observe(12n)
 		expect(await liquidationStarted(id)).toBe(adverseTime)
 		await observe(10n)
-		expect(await liquidationStarted(id)).toBe(0n)
+		expect(await liquidationStarted(id)).toBe(adverseTime)
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await observe(11n)
-		expect(await liquidationStarted(id)).toBe((await client.getBlock()).timestamp)
+		expect(await liquidationStarted(id)).toBe(adverseTime)
 	})
 
-	test('same-block recovery and relapse start a new interval without a starter', async () => {
+	test('same-block recovery and relapse preserve the first adverse epoch', async () => {
 		const id = await create(100n, 10n, 10n)
 		await observe(11n)
 		const previous = await liquidationStarted(id)
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'observeHealthyTwice', args: [10n, 11n] }))
-		expect(await liquidationStarted(id)).toBe((await client.getBlock()).timestamp)
-		expect(await liquidationStarted(id)).toBeGreaterThan(previous)
+		expect(await liquidationStarted(id)).toBe(previous)
 	})
 
 	test('new positions do not inherit old distress and healthy mutations reset only their own clock', async () => {
@@ -841,12 +840,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		const later = (await client.getBlock()).timestamp
 		expect(await liquidationStarted(first)).toBe(oldStart)
 		expect(await liquidationStarted(second)).toBe(later)
-		// A still-unhealthy partial top-up or a stale deposit does not announce recovery.
-		await replace(first, 120n, 10n, 12n)
-		expect(await liquidationStarted(first)).toBe(oldStart)
-		// The controller does not certify health against an expired price.
-		await replace(first, 140n, 10n, 14n)
-		expect(await liquidationStarted(first)).toBe(0n)
+		// Only a controller-certified repair advances the position boundary.
 		await observe(15n)
 		expect(await liquidationStarted(first)).toBe(oldStart)
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recover', args: [first, 160n, 10n, 16n] }))
@@ -910,7 +904,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await validate()
 	})
 
-	test('batch moves and partial takeovers retain source distress while released positions have no clock', async () => {
+	test('batch moves and partial takeovers retain source distress and block queued release', async () => {
 		const source = await create(100n, 10n, 10n)
 		await observe(11n)
 		const started = await liquidationStarted(source)
@@ -920,9 +914,9 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await request(source)
 		expect(await liquidationStarted(source)).toBe(started)
 		await tryExecuteReduction(0n, 5n)
-		expect(await liquidationStarted(source)).toBe(0n)
+		expect(await liquidationStarted(source)).toBe(started)
 		await claim(source)
-		expect(await liquidationStarted(source)).toBe(0n)
+		expect(await liquidationStarted(source)).toBe(started)
 	})
 
 	test('imported positions start distress at their first adverse child oracle observation', async () => {
@@ -944,7 +938,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'create', args: [owner(1), 10n, 10n, 10n] }))).rejects.toThrow('Only underwriter ledger')
 		await create(10n, 10n, 10n)
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'claim', args: [1n] }))).rejects.toThrow('Only underwriter ledger')
-		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'observeHealthy', args: [0n] }))).rejects.toThrow('Only underwriter ledger')
+		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'observeHealthy', args: [0n, 0n, 0n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'clearLiquidation', args: [1n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'tryExecuteReduction', args: [10n, 0n, 1n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [1n] }))).rejects.toThrow('Only underwriter ledger')

@@ -18,7 +18,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	// The same position has three independent orderings:
 	// - Price trees route fees and measure capacity across active, current and next batches.
 	// - Queue order reserves reductions across both reduction batches, even after a price rekey.
-	// - Health epochs date distress from the first observation after the last recovery.
+	// - Observation intervals locate the first adverse price after a position change.
 	// Detach before changing a leaf. _reinsert reconciles its batch and queue reservation.
 	bool private constant FULL_COMMITMENT = false;
 	bool private constant RETAINED_ONLY = true;
@@ -35,18 +35,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	mapping(uint256 order => uint256 total) private reservedByOrderTree;
 	bool public importsOpen;
 	uint64 public latestObservationEpoch;
-	uint48 private distressRestart;
-	uint256 private observedPrice;
-	mapping(uint64 epoch => uint48 timestamp) private observationTimes;
-	/// Merge time of a receiver a repair-auction merge made distressed; its auction cannot start before it.
-	mapping(uint96 positionId => uint48 timestamp) private auctionStartFloors;
-
-	struct PaidTakeoverReward {
-		uint48 started;
-		uint256 paidAttoRep;
-	}
-
-	mapping(uint96 => PaidTakeoverReward) private paidTakeoverRewards;
+	mapping(uint96 => uint256) public takeoverRewardPaidAttoRep;
 	uint256 public constant LIQUIDATION_AUCTION_DURATION = 1 hours;
 
 	struct Account {
@@ -78,7 +67,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		DemandExceedsHealthy,
 		EarlierRequests,
 		InsufficientSpare,
-		Ready
+		Ready,
+		Liquidating
 	}
 
 	struct ReductionPreview {
@@ -171,10 +161,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	/// @notice Move an exact share of the active unclaimed auction position into a new or existing owner position; the controller handles custody and past fees.
-	/// A split inherits the auction position's liquidation clock. A merge keeps the receiver's clock and paid takeover reward, never the lots' age (#1810):
-	/// permissionless bid claims must not create immediately vested takeovers of previously healthy principal.
-	/// If merged lots make a healthy receiver distressed, its auction starts at the merge; the controller clears healthy merges only at a fresh price.
-	/// A queued receiver retains its requested reduction, excluding the added commitment.
+	/// A split inherits the bid's observation boundary. The ledger admits
+	/// merges only outside liquidation or after the parent universe has forked.
 	function moveRepairAuctionShare(uint96 id, address owner, uint96 receiverId, uint256 rep, uint256 commitment, uint256 receiverMaxPrice) external onlyUnderwriterLedger operational returns (uint96) {
 		require(id != receiverId, 'Same commitment position');
 		// Touch first: the latest healthy observation may exist only on an
@@ -210,7 +198,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		Position storage receiver = positions[receiverId];
 		Node storage to = nodes[receiver.node];
 		require(!to.released && to.commitment != 0, 'Position is not live');
-		lastHealthy = _mergeHealthBoundary(receiverId, receiverMaxPrice);
+		lastHealthy = latestObservationEpoch;
 		_detach(receiver.batch, receiver.node);
 		to.rep += rep;
 		to.commitment += commitment;
@@ -249,104 +237,125 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		_reinsert(receiver);
 	}
 
-	// Health observations are independent of queue order and wall-clock restarts.
-	/// @notice Record a fresh-price lower bound for the reported liquidation start.
-	/// @dev Compensation elapsed time retains the original adverse observation.
-	function restartLiquidationClock() external onlyUnderwriterLedger {
-		distressRestart = CheckedCast.toUint48(block.timestamp);
+	// Every observation closes one leaf and the aligned power-of-two intervals
+	// ending here. Each interval is written once. A lookup skips whole intervals
+	// after the position's last mutation, then descends the first adverse one.
+	// Neither acceptance nor lookup visits other positions.
+	struct Observation {
+		uint48 timestamp;
+		uint256 liquidation;
+		uint256 conservative;
+		uint256 spareLimit;
+	}
+	mapping(uint64 => Observation) private observations;
+	mapping(uint256 => uint256) private peak;
+	uint256 private spareConsumedRawCollateral;
+	mapping(uint96 => uint64) private partialEpoch;
+	mapping(uint96 => bool) private filled;
+	mapping(uint96 => uint48) private remainderStarted;
+
+	/// @dev Each purchase or commitment cut consumes the oldest available spare.
+	/// A later release or issuance can never refill an earlier observation's budget.
+	function consumeSpare(uint256 amount) external onlyUnderwriterLedger {
+		spareConsumedRawCollateral += amount;
 	}
 
-	/// @notice Record which existing live positions are healthy at a fresh price.
-	/// @dev Epochs distinguish recovery and relapse even within the same block.
-	function observeHealthy(uint256 price) external onlyUnderwriterLedger operational {
-		require(block.timestamp <= type(uint48).max, 'Commitment clock exhausted');
+	function observeHealthy(uint256 price, uint256 conservative, uint256 demand) external onlyUnderwriterLedger operational {
 		uint64 epoch = ++latestObservationEpoch;
-		observationTimes[epoch] = uint48(block.timestamp);
-		observedPrice = price;
+		(, uint256 total) = totals();
+		observations[epoch] = Observation(CheckedCast.toUint48(block.timestamp), price, conservative, spareConsumedRawCollateral + (total > demand ? total - demand : 0));
+		uint256 cursor = (uint256(1) << 64) + epoch - 1;
+		uint256 high = price;
+		peak[cursor] = high;
+		while (cursor & 1 != 0) {
+			high = Math.max(high, peak[cursor - 1]);
+			cursor >>= 1;
+			peak[cursor] = high;
+		}
 		_observeHealthy(roots[ACTIVE_BATCH], price, epoch);
 		_observeHealthy(_currentRoot(), price, epoch);
 		_observeHealthy(roots[nextBatch], price, epoch);
 	}
 
-	/// @notice Distress begins at the first adverse oracle observation after the
-	/// position's latest recovery. No keeper transaction starts or resets a clock;
-	/// only a repair-auction merge can move the auction start later (`_auctionStart`).
-	/// One tree path combines lazy healthy observations; reduction marks only the detached leaf.
 	function _distressObservation(uint96 id) private view returns (uint64) {
-		uint256 cursor = positions[id].node;
-		Node storage leaf = nodes[cursor];
-		if (cursor == 0 || leaf.commitment == 0 || leaf.released || leaf.lowestMaxHealthyPrice >= observedPrice) return 0;
-		uint64 lastHealthyEpoch = uint64(Math.max(lastObservedHealthyEpoch(id), positions[id].lastRestoredHealthyEpoch));
-		if (lastHealthyEpoch == latestObservationEpoch) return 0;
-		return lastHealthyEpoch + 1;
+		Position storage position = positions[id];
+		Node storage leaf = nodes[position.node];
+		if (leaf.commitment == 0 || leaf.released) return 0;
+		if (partialEpoch[id] != 0) return partialEpoch[id];
+		uint256 start = position.lastRestoredHealthyEpoch;
+		uint256 end = latestObservationEpoch;
+		while (start < end) {
+			uint256 width = uint256(1) << Math.log2(end - start);
+			if (start != 0) width = Math.min(width, start & (~start + 1));
+			uint256 cursor = ((uint256(1) << 64) + start) / width;
+			if (peak[cursor] > leaf.lowestMaxHealthyPrice) {
+				while (width > 1) {
+					width >>= 1;
+					cursor <<= 1;
+					if (peak[cursor] <= leaf.lowestMaxHealthyPrice) {
+						++cursor;
+						start += width;
+					}
+				}
+				return uint64(start + 1);
+			}
+			start += width;
+		}
+		return 0;
 	}
 
-	/// @dev The auction starts at the adverse observation, or later when an
-	/// auction merge made a healthy receiver distressed. A merge floor never outlives
-	/// its liquidation: any later observation is newer than the merge.
-	function _auctionStart(uint96 id, uint64 observation) private view returns (uint48) {
-		return uint48(Math.max(observationTimes[observation], auctionStartFloors[id]));
+	function liquidationTerms(uint96 id) public view returns (uint256 liquidation, uint256 conservative, uint256 spare) {
+		Observation storage observation = observations[_distressObservation(id)];
+		return (observation.liquidation, observation.conservative, !filled[id] && observation.spareLimit > spareConsumedRawCollateral ? observation.spareLimit - spareConsumedRawCollateral : 0);
 	}
 
-	/// @notice A restart delays the reported start but preserves accrued auction compensation.
 	function liquidationStarted(uint96 id) public view returns (uint48) {
-		uint64 observation = _distressObservation(id);
-		return observation == 0 ? 0 : uint48(Math.max(_auctionStart(id, observation), distressRestart));
+		uint64 epoch = _distressObservation(id);
+		return epoch == 0 ? 0 : uint48(Math.max(observations[epoch].timestamp, remainderStarted[id]));
 	}
 
-	/// @notice Wall-clock time advances compensation; an existing auction survives price expiry.
 	function liquidationElapsed(uint96 id) public view returns (uint256) {
-		uint64 observation = _distressObservation(id);
-		return observation == 0 ? 0 : block.timestamp - _auctionStart(id, observation);
+		uint48 started = liquidationStarted(id);
+		return started == 0 ? 0 : block.timestamp - started;
 	}
 
-	/// @dev The controller calls after full reduction or a mutation that restores
-	/// health at the last accepted price. The next adverse epoch starts a new auction.
 	function clearLiquidation(uint96 id) external onlyUnderwriterLedger {
 		positions[id].lastRestoredHealthyEpoch = latestObservationEpoch;
-	}
-
-	/// @dev A newly distressed receiver starts accruing a takeover reward at the merge.
-	/// The caller touches the leaf first so its epoch already includes lazy tags.
-	function _mergeHealthBoundary(uint96 receiverId, uint256 receiverMaxPrice) private returns (uint64 lastHealthy) {
-		Position storage receiver = positions[receiverId];
-		Node storage to = nodes[receiver.node];
-		lastHealthy = uint64(Math.max(to.lastObservedHealthyEpoch, receiver.lastRestoredHealthyEpoch));
-		if (lastHealthy == latestObservationEpoch && receiverMaxPrice < observedPrice) {
-			// The merge caused distress. Treat the latest observation as the
-			// first adverse one, with no takeover reward accrued before this transaction.
-			lastHealthy = latestObservationEpoch - 1;
-			auctionStartFloors[receiverId] = CheckedCast.toUint48(block.timestamp);
-			delete paidTakeoverRewards[receiverId];
-		}
-	}
-
-	function takeoverRewardPaidAttoRep(uint96 id) public view returns (uint256) {
-		return _takeoverRewardPaidAttoRep(id, _distressObservation(id));
-	}
-
-	function _takeoverRewardPaidAttoRep(uint96 id, uint64 observation) private view returns (uint256) {
-		return paidTakeoverRewards[id].started == observationTimes[observation] ? paidTakeoverRewards[id].paidAttoRep : 0;
-	}
-
-	function _recordTakeoverReward(uint96 id, uint64 observation, uint256 paidAttoRep) private {
-		paidTakeoverRewards[id] = PaidTakeoverReward(observationTimes[observation], paidAttoRep);
 	}
 
 	// Unbacked commitment removal and takeovers
 
 	/// @dev Remove unbacked nominal K, down to `targetCommitment`, under exactly the ordinary
-	/// collateral floor. Custody remains with the controller. The cut uses only
-	/// unhealthy K, so it never consumes the healthy spare that reductions wait
-	/// for. Any reduction left between the result and that target must be at least
+	/// collateral floor. Custody remains with the controller. A locked cut is
+	/// bounded by spare at acceptance and by spare still available today.
+	/// Any reduction left between the result and that target must be at least
 	/// the economic minimum: a smaller rest grows to that minimum by cutting less.
-	/// `ownerExit` waives this for an owner leaving entirely, whose rest is queued
-	/// for reduction whatever its size.
+	/// Outside liquidation, `ownerExit` may queue any remainder. During an
+	/// auction the remaining live position must still be large enough to take.
 	/// An owner's own reduction (`ownerExit` or a nonzero target) whose deficit is
 	/// below the minimum cuts nothing and queues instead; only a takeover removes
 	/// it, by cutting exactly that deficit.
 	function removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 targetCommitment, bool ownerExit) public onlyUnderwriterLedger operational returns (UnbackedRemoval memory result) {
-		return _removeUnbackedCommitment({ id: id, price: price, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, targetCommitment: targetCommitment, ownerExit: ownerExit });
+		uint64 epoch = _distressObservation(id);
+		if (epoch != 0) {
+			(, uint256 conservative, uint256 spare) = liquidationTerms(id);
+			(, uint256 total) = totals();
+			price = conservative;
+			demand = Math.max(demand, total - Math.min(spare, total));
+			// A voluntary exit must not leave dust that a takeover would have
+			// had to replace. Preserve its minimum-sized live remainder.
+			uint256 commitment = nodes[positions[id].node].commitment;
+			if (ownerExit) demand = Math.max(demand, total - (commitment - Math.min(commitment, minimumCommitment)));
+		}
+		result = _removeUnbackedCommitment({ id: id, price: price, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, targetCommitment: targetCommitment, ownerExit: ownerExit });
+		if (epoch != 0 && result.removed != 0) {
+			if (nodes[positions[id].node].lowestMaxHealthyPrice >= price) {
+				delete partialEpoch[id];
+				positions[id].lastRestoredHealthyEpoch = epoch;
+			} else {
+				partialEpoch[id] = epoch;
+			}
+		}
 	}
 
 	// An owner's own removal requires a fresh price. A takeover's removal requires an existing adverse observation.
@@ -364,6 +373,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 removed = CapitalMath.removableUnbackedCommitment(account.commitment, account.rep, supported, targetCommitment, minimumCommitment, spare, ownerExit);
 		uint256 remaining = account.commitment - removed;
 		result.removed = removed;
+		spareConsumedRawCollateral += removed;
 		if (removed != 0) {
 			if (remaining == 0) {
 				updatePosition(id, 0, 0, 0);
@@ -378,28 +388,54 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @notice Remove unbacked commitment at the conservative price, then quote a repair funded by the takeover reward.
 	/// The observation read before the removal retains liquidation auction age even if a spare-limited removal
 	/// temporarily brings the source between the liquidation and conservative prices.
-	function takeover(uint96 id, uint96 auctionPositionId, address receiver, uint256 requested, uint256 minimumCommitment, uint256 demand, uint256 liquidationPrice, uint256 conservativePrice, uint256 multiplier) external onlyUnderwriterLedger operational returns (UnbackedRemoval memory removal, Account memory source, uint256 commitment, uint256 takeoverReward, uint256 debit) {
+	function takeover(uint96 id, uint96 auctionPositionId, address receiver, uint256 requested, uint256 minimumCommitment, uint256 demand, uint256 multiplier) external onlyUnderwriterLedger operational returns (UnbackedRemoval memory removal, Account memory source, uint256 commitment, uint256 takeoverReward, uint256 debit) {
 		uint64 observation = _distressObservation(id);
 		require(observation != 0, 'Adverse observation missing');
-		uint256 elapsed = block.timestamp - _auctionStart(id, observation);
-		uint256 rewardPaid = _takeoverRewardPaidAttoRep(id, observation);
+		(uint256 liquidationPrice, uint256 conservativePrice, uint256 spare) = liquidationTerms(id);
+		uint256 elapsed = block.timestamp - Math.max(observations[observation].timestamp, remainderStarted[id]);
+		uint256 rewardPaid = takeoverRewardPaidAttoRep[id];
 		{
 			// An adverse observation implies a live, unreleased leaf.
 			Node storage leaf = nodes[positions[id].node];
-			require(positions[id].owner != receiver && leaf.lowestMaxHealthyPrice < liquidationPrice, 'Position does not need takeover');
+			require(positions[id].owner != receiver, 'Position does not need takeover');
 			require(requested > 0 && requested <= leaf.commitment, 'Invalid takeover commitment');
 		}
 		require(id != auctionPositionId, 'Claim an individual repair auction bid');
-		removal = _removeUnbackedCommitment({ id: id, price: conservativePrice, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, targetCommitment: 0, ownerExit: false });
+		(, uint256 total) = totals();
+		removal = _removeUnbackedCommitment({ id: id, price: conservativePrice, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: Math.max(demand, total - Math.min(total, spare)), targetCommitment: 0, ownerExit: false });
 		source = accountOf(id);
 		// Minimum-size commitments can be replaced: REP not paid as a takeover reward returns to
 		// the source owner's free principal rather than transferred to the receiver.
 		// A cut that alone repairs the position leaves nothing to take over.
-		if (removal.removed != 0 && (source.commitment == 0 || source.maxHealthyPrice >= conservativePrice)) return (removal, source, 0, 0, 0);
+		if (removal.removed != 0 && (source.commitment == 0 || source.maxHealthyPrice >= conservativePrice)) {
+			// A free repair was available at the original observation. Search
+			// subsequent prices against the smaller position on its next touch.
+			delete partialEpoch[id];
+			positions[id].lastRestoredHealthyEpoch = observation;
+			return (removal, source, 0, 0, 0);
+		}
 		uint256 unpaidTakeoverReward = _unpaidTakeoverReward(source.rep, rewardPaid, elapsed);
 		CapitalMath.TakeoverTerms memory terms = CapitalMath.TakeoverTerms({ minimumCommitment: minimumCommitment, multiplierBps: multiplier, liquidationPrice: liquidationPrice, conservativePrice: conservativePrice });
 		(commitment, takeoverReward, debit) = CapitalMath.quoteTakeover(source.rep, source.commitment, requested, unpaidTakeoverReward, terms);
-		_recordTakeoverReward(id, observation, rewardPaid + takeoverReward);
+		uint256 remaining = source.commitment - commitment;
+		uint256 threshold = CapitalMath.maximumHealthyPriceOf(source.rep - debit, remaining, multiplier);
+		if (threshold < conservativePrice) {
+			partialEpoch[id] = observation;
+			filled[id] = true;
+			takeoverRewardPaidAttoRep[id] = rewardPaid + takeoverReward;
+		} else {
+			delete partialEpoch[id];
+			delete takeoverRewardPaidAttoRep[id];
+			delete filled[id];
+			// A funded repair creates a new remainder now. If the current
+			// price is worse it needs a separate auction, never a backdated one.
+			positions[id].lastRestoredHealthyEpoch = latestObservationEpoch;
+			if (threshold < observations[latestObservationEpoch].liquidation) {
+				partialEpoch[id] = latestObservationEpoch;
+				filled[id] = true;
+				remainderStarted[id] = CheckedCast.toUint48(block.timestamp);
+			}
+		}
 	}
 
 	/// @dev Restore earlier payouts to the reward basis before applying elapsed
@@ -492,6 +528,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		Node storage leaf = nodes[position.node];
 		_detach(position.batch, position.node);
 		result.commitment = preview.commitmentReduction;
+		spareConsumedRawCollateral += result.commitment;
 		_syncReservation(id, 0);
 		if (leaf.targetCommitment == 0) {
 			result.rep = leaf.rep;
@@ -521,7 +558,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		result.healthyCommitment = healthyCommitment(conservativePrice);
 		result.spareCommitment = result.healthyCommitment > demand ? result.healthyCommitment - demand : 0;
 		result.queuedAheadCommitment = _queuedAhead(id);
-		result.status = _reductionStatus(result, demand, account.maxHealthyPrice >= conservativePrice);
+		result.status = _distressObservation(id) == 0 ? _reductionStatus(result, demand, account.maxHealthyPrice >= conservativePrice) : ReductionStatus.Liquidating;
 	}
 
 	/// @dev Earlier requests reserve spare first. Removing unhealthy commitment

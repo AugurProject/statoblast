@@ -86,3 +86,11 @@ test('rounded proportional fills check exact backing even below the partial sear
 	expect(securityPoolTakeoverTransfer(source, 60n)).toBeUndefined()
 	expect(securityPoolTakeoverTransfer(source, source.maximumPartialCommitment)).toBe(source.maximumPartialCommitment)
 })
+
+test('a later report and spare cannot reprice or erase an active takeover preview', () => {
+	const target = { ...position, commitment: 100n * unit, rep: 105n * unit, liquidationTerms: [2n * unit, 2n * unit, 10n * unit] as const, liquidationElapsed: 1800n }
+	for (const price of [unit, 3n * unit]) {
+		const quote = securityPoolTakeoverSource({ ...snapshot, conservativePrice: price, liquidationPrice: price, demandRawCollateral: 0n }, target)
+		expect(quote).toMatchObject({ removed: 10n * unit, healthy: false, maximumTakeoverCommitment: 65n * unit, maximumTakeoverReward: (105n * unit) / 2n })
+	}
+})

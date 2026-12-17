@@ -100,8 +100,10 @@ function unlockingRemovalPlan(observation: SecurityPoolObservation, position: Se
 	const reduced = { ...observation, snapshot: reducedSnapshot, positions: observation.positions.filter(candidate => candidate !== position) }
 	const removalGas = settings.strategy.maximumGasCostAttoEth
 	for (const candidate of reduced.positions) {
-		if (candidate.commitment === 0n || candidate.liquidationStarted === 0n || candidate.maxHealthyPrice >= snapshot.liquidationPrice || !securityPoolUnbackedRemovalOutcome(observation, candidate).healthy) continue
-		const unlocked = paidTakeoverPlan(reduced, candidate, settings, totalPrincipal, marketAllowed, { afterRemoval: true, allowance }).plan
+		if (candidate.commitment === 0n || candidate.liquidationStarted === 0n || !securityPoolUnbackedRemovalOutcome(observation, candidate).healthy) continue
+		const terms = candidate.liquidationTerms
+		const afterCut = terms === undefined ? candidate : { ...candidate, liquidationTerms: [terms[0], terms[1], terms[2] > removed ? terms[2] - removed : 0n] as const }
+		const unlocked = paidTakeoverPlan(reduced, afterCut, settings, totalPrincipal, marketAllowed, { afterRemoval: true, allowance }).plan
 		if (unlocked === undefined || unlocked.netRewardAttoEth - removalGas < settings.securityPoolPolicy.minimumNetRewardAttoEth) continue
 		if (observation.walletAttoEth < settings.strategy.maximumGasCostAttoEth * 4n + settings.securityPoolPolicy.walletReserveAttoEth) continue
 		return {
@@ -151,7 +153,7 @@ function paidTakeoverPlan(
 	if (!marketAllowed) return reject('Independent REP price evidence is unavailable or disagrees')
 	if (snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return reject('Security pool capital is inactive')
 	if (snapshot.acceptedPrice === 0n || snapshot.ownerConservativePrice === 0n) return reject('An accepted REP price is required for takeover')
-	if (position.owner === snapshot.owner || position.commitment === 0n || position.maxHealthyPrice >= snapshot.liquidationPrice || position.liquidationStarted === 0n) return reject('Position is not an external takeover target')
+	if (position.owner === snapshot.owner || position.commitment === 0n || position.liquidationStarted === 0n) return reject('Position is not an external takeover target')
 	if (snapshot.ownerAccount.targetHealthFactorBps !== policy.targetHealthFactorBps) return reject('Receiver health target does not match the configured target')
 	const receiver = snapshot.positions.find(position => position.commitment > 0n)
 	const source = securityPoolUnbackedRemovalOutcome(observation, position)
@@ -192,7 +194,7 @@ function paidTakeoverPlan(
 	if (policy.takeoverIncomeHorizonSeconds === 0 && takeoverReward === 0n) return reject('Repair earns future income; configure an income horizon before automation')
 	const { ownFunding, reservedCommitment, reservedReward } = projectTakeoverFunding({ snapshot, position, fill, maximumTakeoverCommitment: source.maximumTakeoverCommitment, afterRemoval, allowance })
 	if (snapshot.ownerCommitmentRawCollateral + reservedCommitment > maximumOwnerCommitment) return reject('Owner commitment limit would be exceeded')
-	if (ownFunding > 0n && receiver !== undefined && receiver.maxHealthyPrice < snapshot.liquidationPrice) return reject('Receiver position is liquidating; principal top-ups are unavailable')
+	if (receiver !== undefined && receiver.liquidationStarted !== 0n) return reject('Receiver position is liquidating; principal top-ups are unavailable')
 	const poolPrincipalHeadroom = policy.maximumPrincipalAttoRep - (observation.managedPrincipalAttoRep ?? snapshot.ownerPrincipalAttoRep) + snapshot.ownerPrincipalAttoRep
 	if (totalPrincipal === undefined) return reject('Managed principal exposure is unknown')
 	const globalPrincipalHeadroom = policy.maximumTotalPrincipalAttoRep - totalPrincipal + snapshot.ownerPrincipalAttoRep

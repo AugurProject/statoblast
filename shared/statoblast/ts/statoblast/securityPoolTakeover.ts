@@ -7,13 +7,15 @@
  */
 export function securityPoolTakeoverSource(
 	snapshot: { timestamp?: bigint; conservativePrice: bigint; liquidationPrice: bigint; securityMultiplierBps: bigint; totalCommitmentRawCollateral: bigint; demandRawCollateral: bigint; economics: { minimumCommitmentRawCollateral: bigint } },
-	position: { rep: bigint; commitment: bigint; batch: bigint; targetCommitment: bigint; liquidationStarted?: bigint; takeoverRewardPaidAttoRep?: bigint; liquidationElapsed?: bigint },
+	position: { rep: bigint; commitment: bigint; batch: bigint; targetCommitment: bigint; liquidationTerms?: readonly [bigint, bigint, bigint]; liquidationStarted?: bigint; takeoverRewardPaidAttoRep?: bigint; liquidationElapsed?: bigint },
 ) {
-	if (snapshot.conservativePrice <= 0n || snapshot.securityMultiplierBps <= 0n) throw new Error('Takeover requires a valid collateral price and multiplier')
+	const [liquidationPrice, conservativePrice, allowance] = position.liquidationTerms?.[0] ? position.liquidationTerms : [snapshot.liquidationPrice, snapshot.conservativePrice, undefined]
+	if (conservativePrice <= 0n || snapshot.securityMultiplierBps <= 0n) throw new Error('Takeover requires a valid collateral price and multiplier')
 	const minimum = snapshot.economics.minimumCommitmentRawCollateral
 	const backing = (position.rep * 10_000n) / snapshot.securityMultiplierBps
-	const supported = (backing * 10n ** 18n) / snapshot.conservativePrice
-	const spare = snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n
+	const supported = (backing * 10n ** 18n) / conservativePrice
+	const available = snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n
+	const spare = allowance !== undefined && allowance < available ? allowance : available
 	let removed = 0n
 	if (supported < position.commitment) {
 		const reduction = position.commitment - supported
@@ -33,7 +35,7 @@ export function securityPoolTakeoverSource(
 	const vestedTakeoverReward = ((position.rep + takeoverRewardPaidAttoRep) * (elapsed < 3600n ? elapsed : 3600n)) / 3600n
 	const healthy = commitment <= supported
 	const maximumTakeoverReward = !healthy && vestedTakeoverReward > takeoverRewardPaidAttoRep ? vestedTakeoverReward - takeoverRewardPaidAttoRep : 0n
-	const repairSupported = ((((position.rep - maximumTakeoverReward) * 10_000n) / snapshot.securityMultiplierBps) * 10n ** 18n) / snapshot.conservativePrice
+	const repairSupported = ((((position.rep - maximumTakeoverReward) * 10_000n) / snapshot.securityMultiplierBps) * 10n ** 18n) / conservativePrice
 	let maximumTakeoverCommitment = commitment > repairSupported ? commitment - repairSupported : 0n
 	if (maximumTakeoverCommitment !== 0n && commitment - maximumTakeoverCommitment < minimum) maximumTakeoverCommitment = commitment
 	let low = 0n
@@ -44,14 +46,14 @@ export function securityPoolTakeoverSource(
 		const middle = (low + high + 1n) / 2n
 		const takeoverReward = maximumTakeoverCommitment === 0n ? 0n : (maximumTakeoverReward * middle) / maximumTakeoverCommitment
 		const postBacking = ((position.rep - takeoverReward) * 10_000n) / snapshot.securityMultiplierBps
-		if (snapshot.liquidationPrice > 0n && commitment - middle > (postBacking * 10n ** 18n) / snapshot.liquidationPrice) low = middle
+		if (liquidationPrice > 0n && commitment - middle > (postBacking * 10n ** 18n) / liquidationPrice) low = middle
 		else high = middle - 1n
 	}
 	const maximumPartialCommitment = low
 	return {
 		removed,
-		liquidationPrice: snapshot.liquidationPrice,
-		conservativePrice: snapshot.conservativePrice,
+		liquidationPrice,
+		conservativePrice,
 		securityMultiplierBps: snapshot.securityMultiplierBps,
 		maximumPartialCommitment,
 		minimumCommitment: minimum,

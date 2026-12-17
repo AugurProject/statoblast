@@ -105,6 +105,13 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 	if (position.claimed || fill.filledLots === 0n) return undefined
 	const bidder = getAddress(position.bidder)
 	if (bidder === zeroAddress || getAddress(fill.bidder) !== bidder) throw new Error('Auction bid identity changed')
+	// A healthy lot cannot merge into a liquidating primary. Skip just
+	// that bid so a single blocked merge cannot interrupt the sweep.
+	if (BigInt(position.liquidationStarted) === 0n && snapshot.forkTime === 0n) {
+		const ledger = { address: snapshot.underwriterLedger, abi: capitalAbi, blockNumber }
+		const { positionId } = await client.readContract({ ...ledger, functionName: 'ownerAccount', args: [bidder] })
+		if (positionId !== 0n && BigInt(await client.readContract({ ...ledger, functionName: 'liquidationStarted', args: [positionId] })) !== 0n) return undefined
+	}
 	const materialize = { address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'claimRepairAuctionBids', args: [[bidId]] } as const
 	const [joined] = await client.multicall({ contracts: [materialize], allowFailure: false, blockNumber, multicallAddress: multicall3 })
 	const id = joined?.[0]
@@ -116,11 +123,14 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'liquidationStarted', args: [id] },
 			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'takeoverRewardPaidAttoRep', args: [id] },
 			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'liquidationElapsed', args: [id] },
+			{ address: snapshot.commitmentIndex, abi: indexAbi, functionName: 'liquidationTerms', args: [id] },
 		],
 		allowFailure: false,
 		blockNumber,
 		multicallAddress: multicall3,
 	})
+	const terms = merged[5]
+	if (!Array.isArray(terms) || terms.length !== 3) throw new Error('Invalid liquidation terms')
 	const account = record(merged[1], 'Merged auction position')
 	if (address(account['owner']) !== bidder) throw new Error('Merged auction position belongs to another owner')
 	const batch = uint(account['batch'])
@@ -133,6 +143,7 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 		commitment: uint(account['commitment']),
 		maxHealthyPrice: uint(account['maxHealthyPrice']),
 		targetCommitment: uint(account['targetCommitment']),
+		liquidationTerms: [uint(terms[0]), uint(terms[1]), uint(terms[2])],
 		liquidationStarted: uint(merged[2]),
 		liquidationElapsed: uint(merged[4]),
 		takeoverRewardPaidAttoRep: uint(merged[3]),

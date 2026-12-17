@@ -68,7 +68,7 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 			const forkTime = await client.readContract({ address: zoltar, abi: zoltarAbi, functionName: 'getForkTime', args: [universeId], blockNumber })
 			const positionId = call.functionName === 'takeOverWithBounds' ? target : await claimedBidPositionId(client, atReceipt, target)
 			const position = positionId === 0n ? undefined : await client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'accountOf', args: [positionId], blockNumber })
-			// An owner may rescue its position in place; the rescue ends the liquidation without changing its commitment.
+			// A competing free cut or funded takeover may have completed the auction.
 			const [liquidationStarted, priorLiquidationStarted] =
 				positionId === 0n
 					? [undefined, undefined]
@@ -97,10 +97,12 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 	return undefined
 }
 
-/** A claimed bid's lots joined its bidder's own position; an unclaimed bid's lots are still in the auction position. A bid that won no lots joined no position. */
+/** Resolve isolated bids separately from a bidder's primary position. */
 async function claimedBidPositionId(client: ReadClient, atReceipt: { address: `0x${string}`; abi: typeof securityPoolUnderwriterLedgerAbi; blockNumber: bigint }, bidId: bigint) {
 	const lens = await client.readContract({ ...atReceipt, functionName: 'lens' })
 	const [bid] = await client.readContract({ ...atReceipt, address: lens, abi: securityPoolCapitalLensAbi, functionName: 'repairAuctionPositions', args: [atReceipt.address, [bidId]] })
-	if (bid === undefined || !bid.claimed || bid.principal === 0n) return 0n
+	if (bid === undefined) return 0n
+	if (!bid.claimed) return client.readContract({ ...atReceipt, functionName: 'isolatedBidPosition', args: [bidId] })
+	if (bid.principal === 0n) return 0n
 	return (await client.readContract({ ...atReceipt, functionName: 'ownerAccount', args: [bid.bidder] })).positionId
 }

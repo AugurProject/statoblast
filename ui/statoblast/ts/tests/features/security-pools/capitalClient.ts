@@ -201,6 +201,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 				if (request.address === modules.claimLedger) return modules.engine
 				return securityPool
 			}
+			if (request.functionName === 'liquidationTerms') return [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n]
 			if (request.functionName === 'accountOf' || request.functionName === 'liquidationStarted' || request.functionName === 'takeoverRewardPaidAttoRep' || request.functionName === 'liquidationElapsed') {
 				const position = snapshot.positions.find(position => position.id === request.args?.[0])
 				if (position === undefined) throw new Error('Unknown position')

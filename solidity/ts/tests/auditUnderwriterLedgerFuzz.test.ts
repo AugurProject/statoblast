@@ -521,6 +521,8 @@ const KNOWN_REVERTS = [
 	'Universe has not forked',
 	'Invalid oracle uncertainty',
 	'Liquidation price rounds to zero',
+	'Liquidation active',
+	'Auction position installation unavailable',
 	'Fee budget exceeds token domain',
 	'Collateral transfer amount mismatch',
 	'Capital operation active',
@@ -826,6 +828,13 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 				first,
 			),
 		)
+		const repairPrices = ids.map(id =>
+			add(
+				index,
+				cached(`index.terms.${id}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'liquidationTerms', args: [id] })),
+				data => word(data, 1),
+			),
+		)
 		const stored = addresses.map(address =>
 			add(
 				ledger,
@@ -867,7 +876,9 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			frozen: frozen() !== 0n,
 			totals: totals(),
 			indexTotals: indexTotals(),
+			addresses,
 			accounts: accounts.map(decode => decode()),
+			repairPrices: repairPrices.map(decode => decode()),
 			startedAt: startedAt.map(decode => decode()),
 			stored: stored.map(decode => decode()),
 			collaterals: collaterals.map(decode => decode()),
@@ -943,6 +954,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 			check(`${tag}.key`, account.maxHealthyPrice, maxHealthyPrice(account.rep, account.commitment))
 		}
 		check(`LIQUIDATION[${p.id}].started`, a.startedAt[Number(p.id) - 1], started(m, p.id))
+		check(`LIQUIDATION[${p.id}].repairPrice`, a.repairPrices[Number(p.id) - 1], inTree(p) && p.trigger !== undefined ? m.history[p.trigger]?.cons : 0n)
 		if (!within(account.feesRawCollateral, p.feesRawCollateral, p.dust)) issues.push(`FEES.position[${p.id}].eth: actual ${account.feesRawCollateral} model ${p.feesRawCollateral / SCALE} dust ${p.dust}`)
 		pendingEth += account.feesRawCollateral
 		sumRep += account.rep
@@ -1002,13 +1014,21 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	return issues
 }
 
-const principalOf = (a: Snapshot, o: number) => a.collaterals[o]?.[0] ?? 0n
+const principalOf = (a: Snapshot, o: number) => {
+	// ownerCollateral covers the primary position and free REP. Isolated
+	// winning lots still belong to this bidder until a funded takeover.
+	const primary = a.stored[o]?.positionId
+	return a.accounts.reduce((total, account, index) => {
+		if (BigInt(index + 1) === primary || account.owner.toLowerCase() !== a.addresses[o]?.toLowerCase()) return total
+		return total + account.rep
+	}, a.collaterals[o]?.[0] ?? 0n)
+}
 
 /** Independent transition properties over the chain state before and after one successful step. */
 const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: number, result: TakeoverResult | undefined, unmaterialized: (o: number) => boolean, queueOrder: ReadonlyMap<bigint, bigint>, claimed: { owner: number; principal: bigint; auctionPositionId: bigint } | undefined) => {
 	const issues: string[] = []
 	if (op.c === 'beginImport' || op.c === 'installRepairAuction' || op.c === 'setBid' || op.c === 'importChoice' || op.c === 'finishImport') return issues
-	// I-DISTRESS-AGE permits a winning-bid merge to make the combined position distressed.
+	// A distressed bid can add a separate position without changing the primary.
 	// Demand is unchanged; only the bidder and auction position explain the backing delta.
 	if (claimed !== undefined) {
 		if (after.demand !== before.demand) issues.push(`SOLVENCY.claimDemand: ${op.c} changed demand`)
@@ -1018,8 +1038,9 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 		if (op.c === 'takeoverBid') affectedOwners.push(op.o)
 		for (const snapshot of [before, after]) {
 			for (const owner of affectedOwners) {
-				const id = snapshot.stored[owner]?.positionId
-				if (id !== undefined && id !== 0n) affected.add(id)
+				snapshot.accounts.forEach((position, index) => {
+					if (position.owner.toLowerCase() === snapshot.addresses[owner]?.toLowerCase()) affected.add(BigInt(index + 1))
+				})
 			}
 		}
 		const backing = (snapshot: Snapshot) =>
@@ -1108,13 +1129,15 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 		// (d) the takeover reward never exceeds the source position's own principal.
 		if (source !== undefined && op.c === 'takeover' && paid.takeoverReward > source.rep) issues.push(`TAKEOVER.takeoverReward: ${paid.takeoverReward} exceeds the source principal ${source.rep}`)
 	}
-	// (d) an unpaid removal leaves its target eligible at the conservative price, or at only the
-	// economic minimum that needs additional capacity, and pays the caller nothing (#1571).
+	// A later, worse observation may already threaten the smaller remainder.
+	// An unpaid cut must fully repair the original auction.
 	if (result?.removalOnly && op.c === 'takeover') {
-		const restored = after.accounts[Number(op.id) - 1]
+		const slot = Number(op.id) - 1
+		const restored = after.accounts[slot]
+		const price = before.repairPrices[slot]
 		if (restored !== undefined && restored.commitment > MINC) {
-			if (after.startedAt[Number(op.id) - 1] !== 0n) issues.push(`TAKEOVER.removal: position ${op.id} is still in distress after an unpaid removal`)
-			if (restored.maxHealthyPrice < after.conservative) issues.push(`TAKEOVER.removal: position ${op.id} is still below the conservative price`)
+			if (!price || restored.maxHealthyPrice < price) issues.push(`TAKEOVER.removal: position ${op.id} is below its original repair price`)
+			if (after.startedAt[slot] !== 0n && after.startedAt[slot] === before.startedAt[slot] && after.repairPrices[slot] === price) issues.push(`TAKEOVER.removal: original auction for ${op.id} is still open`)
 		}
 	}
 	// (a)(b) the withdrawable view is exact: more than it reports never leaves the ledger.
@@ -1325,7 +1348,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		baseline = ''
 		const steps = positiveFuzzInteger('AUDIT_FUZZ_STEPS', 70)
 		const failures: string[] = []
-		// Seeds 33 and 89 claim winning lots that free REP then backs: a healthy position and a fresh-price rescue (#2027).
+		// Seeds 33 and 89 exercise idle REP on healthy and liquidating winning lots.
 		const seeds = auditFuzzSeeds([1, 8, 30, 33, 54, 65, 74, 89, 93, 96, 1536, 2598, 2644])
 		for (const seed of seeds) {
 			const outcome = await run(seed, steps, undefined)

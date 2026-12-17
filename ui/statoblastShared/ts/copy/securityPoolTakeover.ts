@@ -75,3 +75,4 @@ export const afterTakeover = 'Your position after takeover'
 export const formatTargetPosition = (id: string) => `Take over position #${id}`
 export const formatRepNeeded = (target: string) => `REP needed for ${target} health`
 export const noDepositNeeded = 'No deposit needed.'
+export const receiverLiquidating = 'A liquidating position cannot receive a takeover.'

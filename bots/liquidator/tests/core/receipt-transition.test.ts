@@ -45,15 +45,15 @@ test('an inactive universe explains a reverted auction fill but price expiry alo
 	expect(await explain({ getForkTime: 1n })).toBe('Capital universe inactive')
 })
 
-test('an owner rescuing its position in place one transaction ahead explains the reverted takeover (#1448)', async () => {
+test('a competing repair one transaction ahead explains the reverted takeover (#1448)', async () => {
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
-	// Liquidating when the takeover was signed, rescued before it landed.
-	const rescued = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: (_args: readonly unknown[], blockNumber?: bigint) => (blockNumber === intent.submissionBlock ? 100n : 0n) })
-	receipt.blockHash = rescued.observation.snapshot.blockHash
-	// The rescue only adds REP: owner, commitment, batch, demand and price epoch are unchanged.
-	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: rescued.client, endpoint: 'https://read.example' }], 1)).toBe('Target position is no longer liquidating')
+	// Liquidating when the takeover was signed, repaired before it landed.
+	const repaired = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: (_args: readonly unknown[], blockNumber?: bigint) => (blockNumber === intent.submissionBlock ? 100n : 0n) })
+	receipt.blockHash = repaired.observation.snapshot.blockHash
+	// Verify the clock transition independently of the commitment-change fallback.
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: repaired.client, endpoint: 'https://read.example' }], 1)).toBe('Target position is no longer liquidating')
 	// A takeover signed against a position that was never liquidating is not an expiry: it must still pause.
 	const neverLiquidating = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: 0n })
 	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: neverLiquidating.client, endpoint: 'https://read.example' }], 1)).toBeUndefined()
@@ -74,6 +74,9 @@ test('a claimed repair auction bid that won no lots reports no position change f
 	}
 	expect(await explain(0n)).toBeUndefined()
 	expect(await explain(5n)).toBe('Target position is no longer live')
+	const isolated = securityPoolClient({ acceptedPriceEpoch: 2n, repairAuctionPositions: [{ bidder, principal: 0n, commitment: 0n, liquidationStarted: 0, claimed: false, earnedRawCollateral: 0n }], isolatedBidPosition: 8n, ...closedOwnPosition })
+	receipt.blockHash = isolated.observation.snapshot.blockHash
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: isolated.client, endpoint: 'https://read.example' }], 1)).toBe('Target position is no longer live')
 })
 
 test('a finalized takeover whose terms expired is recorded as failed and retires its intent (#1372)', async () => {

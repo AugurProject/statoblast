@@ -71,12 +71,13 @@ export type ModelPosition = {
 	repClaimed: boolean
 	distress: bigint | undefined
 	auctionStart?: bigint | undefined
+	trigger?: number
 	takeoverRewardStarted?: bigint
 	takeoverRewardPaidAttoRep?: bigint
 	feesRawCollateral: bigint
 	dust: bigint
 }
-type ModelBid = { owner: number; lots: bigint; positionId: bigint; claimed: boolean }
+type ModelBid = { owner: number; lots: bigint; positionId: bigint; claimed: boolean; isolated?: boolean }
 export type Model = {
 	now: bigint
 	accepted: bigint
@@ -100,7 +101,8 @@ export type Model = {
 	currentBatch: bigint
 	nextBatch: bigint
 	lastBatch: bigint
-	observedPrice: bigint
+	history: { liq: bigint; cons: bigint; limit: bigint; time: bigint }[]
+	spent: bigint
 	streams: { start: bigint; end: bigint; eth: bigint }[]
 	releasedThrough: bigint
 	fundedEth: bigint
@@ -141,7 +143,8 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	currentBatch: 0n,
 	nextBatch: 1n,
 	lastBatch: 1n,
-	observedPrice: 0n,
+	history: [],
+	spent: 0n,
 	streams: [],
 	releasedThrough,
 	fundedEth: 0n,
@@ -187,7 +190,7 @@ export const priceValid = (m: Model) => m.accepted > 0n && m.now < m.validUntil
 export const targetOf = (owner: ModelOwner) => (owner.target === 0n ? BPS : owner.target)
 export const started = (m: Model, id: bigint) => {
 	const p = findPosition(m, id)
-	if (p === undefined || !inTree(p) || p.price >= m.observedPrice) return 0n
+	if (p === undefined || !inTree(p)) return 0n
 	return p.distress ?? 0n
 }
 const requireOpen = (m: Model) => requireModel(!m.importing && m.forkTime === 0n && !m.frozen, 'Capital universe inactive')
@@ -247,6 +250,9 @@ const settle = (m: Model, o: number) => {
 const clear = (p: ModelPosition) => {
 	p.distress = undefined
 	p.auctionStart = undefined
+	delete p.trigger
+	delete p.takeoverRewardStarted
+	delete p.takeoverRewardPaidAttoRep
 }
 const reinsert = (p: ModelPosition) => {
 	if (p.remaining !== 0n && p.k <= p.remaining) {
@@ -285,7 +291,7 @@ const promote = (m: Model) => {
 	m.nextBatch = ++m.lastBatch
 }
 type Reduction = { rep: bigint; k: bigint; boundary: bigint }
-type Preview = { status: 'NoRequest' | 'DemandExceedsHealthy' | 'EarlierRequests' | 'InsufficientSpare' | 'Ready'; reduction: bigint }
+type Preview = { status: 'NoRequest' | 'DemandExceedsHealthy' | 'EarlierRequests' | 'InsufficientSpare' | 'Ready' | 'Liquidating'; reduction: bigint }
 const previewReduction = (m: Model, id: bigint): Preview => {
 	const p = findPosition(m, id)
 	if (p === undefined || !inTree(p) || p.batch === 0n) return { status: 'NoRequest', reduction: 0n }
@@ -295,6 +301,7 @@ const previewReduction = (m: Model, id: bigint): Preview => {
 	const ahead = live(m)
 		.filter(q => q.batch !== 0n && q.order < p.order)
 		.reduce((sum, q) => sum + q.k - q.remaining, 0n)
+	if (p.distress !== undefined) return { status: 'Liquidating', reduction }
 	if (healthy < m.demand) return { status: 'DemandExceedsHealthy', reduction }
 	if (spare < ahead) return { status: 'EarlierRequests', reduction }
 	if (p.price >= m.cons && spare - ahead < reduction) return { status: 'InsufficientSpare', reduction }
@@ -308,6 +315,7 @@ const reduceOne = (m: Model, id: bigint): Reduction => {
 	if (preview.status !== 'Ready') return result
 	const p = positionOf(m, id)
 	result.k = preview.reduction
+	m.spent += result.k
 	if (p.remaining === 0n) {
 		result.rep = p.rep
 		p.released = true
@@ -334,13 +342,18 @@ export const removeUnbackedCommitment = (m: Model, id: bigint, target: bigint, o
 	requireModel(id !== 0n && id !== m.auctionPositionId, 'Claim an individual repair auction bid')
 	const p = findPosition(m, id)
 	if (p === undefined || !inTree(p) || !(p.k > target)) return fail('Position is not live')
-	const supported = (((p.rep * BPS) / MULTIPLIER) * WAD) / price
+	const terms = p.trigger === undefined ? undefined : m.history[p.trigger]
+	const supported = (((p.rep * BPS) / MULTIPLIER) * WAD) / (terms?.cons ?? price)
 	if (supported >= p.k) {
 		clear(p)
 		return 0n
 	}
 	const total = totalCommitment(m)
-	const spare = total > m.demand ? total - m.demand : 0n
+	let spare = total > m.demand ? total - m.demand : 0n
+	if (terms !== undefined) {
+		spare = p.takeoverRewardStarted === undefined ? min(spare, max(0n, terms.limit - m.spent)) : 0n
+		if (ownerExit) spare = min(spare, p.k - min(p.k, MINC))
+	}
 	const reduction = p.k - supported
 	// An owner-initiated reduction with a sub-minimum deficit queues instead of cutting a whole minimum (#1364, #1449).
 	if ((ownerExit || target !== 0n) && reduction < MINC) return 0n
@@ -363,20 +376,24 @@ export const removeUnbackedCommitment = (m: Model, id: bigint, target: bigint, o
 			m.totalFree += freed
 		} else indexReplace(m, id, p.rep, remaining, maxHealthyPrice(p.rep, remaining))
 	}
-	if (remaining <= supported) clear(p)
+	m.spent += removed
+	if (remaining <= supported) {
+		const next = (p.trigger ?? m.history.length) + 1
+		clear(p)
+		for (let i = next; i < m.history.length; ++i) observePosition(m, p, i)
+	}
 	return removed
 }
+const observePosition = (m: Model, p: ModelPosition, i: number) => {
+	const entry = m.history[i]
+	if (entry === undefined || p.distress !== undefined || p.price >= entry.liq) return
+	p.trigger = i
+	p.distress = entry.time
+	p.auctionStart = entry.time
+}
 const observe = (m: Model) => {
-	m.observedPrice = m.liq
-	for (const p of live(m)) {
-		if (p.price >= m.liq) clear(p)
-		else if (p.distress === undefined) {
-			p.distress = m.now
-			if (p.auctionStart === undefined) {
-				p.auctionStart = m.now
-			}
-		}
-	}
+	m.history.push({ liq: m.liq, cons: m.cons, time: m.now, limit: m.spent + max(0n, totalCommitment(m) - m.demand) })
+	for (const p of live(m)) observePosition(m, p, m.history.length - 1)
 }
 /** An unclaimed winning bid of `o`; its lots stay in the auction position, outside the owner's account. */
 export const virtualBid = (m: Model, o: number) => Object.values(m.bids).find(bid => m.auctionPositionId !== 0n && !bid.claimed && bid.owner === o && bid.lots !== 0n)
@@ -390,7 +407,7 @@ export const collateral = (m: Model, o: number) => {
 	const principal = withdrawable + pledged
 	const commitment = p !== undefined && inTree(p) ? p.k : 0n
 	if (commitment === 0n) return { principal, commitment, withdrawable: principal }
-	if (m.importing || m.frozen || owner.forkChoiceExported || m.forkTime !== 0n || !priceValid(m) || eligible(m, m.cons) < m.demand) return { principal, commitment, withdrawable }
+	if (p?.distress !== undefined || m.importing || m.frozen || owner.forkChoiceExported || m.forkTime !== 0n || !priceValid(m) || eligible(m, m.cons) < m.demand) return { principal, commitment, withdrawable }
 	const withdrawalCommitment = p !== undefined && inTree(p) && p.batch !== 0n && previewReduction(m, p.id).status === 'Ready' ? commitment - p.k + p.remaining : commitment
 	const required = requiredRep(withdrawalCommitment, m.cons, targetOf(owner))
 	if (pledged > required) withdrawable += pledged - required
@@ -433,12 +450,14 @@ export type TakeoverResult = { removalOnly: boolean; full: boolean; merged: bool
 const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverReward: bigint, maxOwn: bigint, bounds: Bounds | undefined, sponsored = false): TakeoverResult => {
 	if (started(m, id) === 0n) fail('Adverse observation missing')
 	const source = positionOf(m, id)
-	requireModel(source.owner !== o && source.price < m.liq, 'Position does not need takeover')
+	const terms = m.history[source.trigger ?? -1]
+	if (terms === undefined) throw new Error('Missing auction terms')
+	requireModel(source.owner !== o, 'Position does not need takeover')
 	requireModel(k > 0n && k <= source.k, 'Invalid takeover commitment')
 	const start = source.auctionStart ?? started(m, id)
 	const takeoverRewardPaidAttoRep = source.takeoverRewardStarted === start ? (source.takeoverRewardPaidAttoRep ?? 0n) : 0n
 	// A removal limited by nominal spare continues into a receiver-funded repair.
-	if (removeUnbackedCommitment(m, id, 0n, false, m.cons) !== 0n && (!inTree(source) || source.price >= m.cons)) {
+	if (removeUnbackedCommitment(m, id, 0n, false, terms.cons) !== 0n && (!inTree(source) || source.price >= terms.cons)) {
 		requireModel(minimumTakeoverReward === 0n, 'Takeover reward below minimum')
 		return { removalOnly: true, full: false, merged: false, takeoverReward: 0n, debit: 0n, sourceOwner: source.owner, sourceBatch: source.batch, receiverPrincipal: 0n, receiverCommitment: 0n }
 	}
@@ -447,7 +466,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	const elapsed = max(0n, m.now - start)
 	const vestedTakeoverReward = ((source.rep + takeoverRewardPaidAttoRep) * min(elapsed, HOUR)) / HOUR
 	const unpaidTakeoverReward = max(0n, vestedTakeoverReward - takeoverRewardPaidAttoRep)
-	const supported = ((((source.rep - unpaidTakeoverReward) * BPS) / MULTIPLIER) * WAD) / m.cons
+	const supported = ((((source.rep - unpaidTakeoverReward) * BPS) / MULTIPLIER) * WAD) / terms.cons
 	let fullK = source.k - min(source.k, supported)
 	if (source.k - fullK < MINC) fullK = source.k
 	requireModel(fullK !== 0n, 'Position does not need takeover')
@@ -456,7 +475,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	requireModel(k !== 0n, 'Takeover commitment below minimum')
 	const takeoverReward = (unpaidTakeoverReward * k) / fullK
 	const remainingBacking = ((source.rep - takeoverReward) * BPS) / MULTIPLIER
-	requireModel(k === fullK || source.k - k <= (remainingBacking * WAD) / m.cons || source.k - k > (remainingBacking * WAD) / m.liq, 'Takeover would strand source between prices')
+	requireModel(k === fullK || source.k - k <= (remainingBacking * WAD) / terms.cons || source.k - k > (remainingBacking * WAD) / terms.liq, 'Takeover would strand source between prices')
 	const debit = k === source.k ? source.rep : takeoverReward
 	requireModel(takeoverReward >= minimumTakeoverReward, 'Takeover reward below minimum')
 	settle(m, o)
@@ -469,6 +488,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 		requireModel(sourceBatch === bounds.expectedSourceBatch, 'Takeover source batch changed')
 	}
 	const existing = findPosition(m, receiver.positionId)
+	requireModel(existing?.distress === undefined, 'Liquidation active')
 	const existingRep = existing === undefined ? 0n : existing.rep
 	const existingK = existing === undefined ? 0n : existing.k
 	if (existing !== undefined) requireModel(existing.batch === 0n || existing.batch === sourceBatch, 'Receiver reduction differs')
@@ -510,7 +530,15 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 		reinsert(existing)
 	}
 	ledgerReplace(m, receiverId, existingRep + received, existingK + k)
-	if (remainingK === 0n || source.price >= m.liq) clear(source)
+	if (remainingK === 0n || source.price >= terms.cons) {
+		clear(source)
+		if (remainingK > 0n && source.price < m.liq) {
+			source.trigger = m.history.length - 1
+			source.distress = m.now
+			source.auctionStart = m.now
+			source.takeoverRewardStarted = m.now
+		}
+	}
 	receiver.free -= free
 	m.totalFree -= free
 	if (source.owner !== ADAPTER) ownerOf(m, source.owner).free += debit - takeoverReward
@@ -524,7 +552,38 @@ const materialize = (m: Model, bidId: bigint) => {
 	// The adapter reports no bidder for an unknown bid, including bid zero.
 	if (bid === undefined) return fail('Auction bid missing')
 	const owner = ownerOf(m, bid.owner)
-	if (bid.claimed) return owner.positionId
+	if (bid.claimed) {
+		if (!bid.isolated) return owner.positionId
+		settle(m, bid.owner)
+		const rest = positionOf(m, bid.positionId)
+		if (m.forkTime === 0n && started(m, rest.id) !== 0n) return rest.id
+		owner.settledEth += rest.feesRawCollateral
+		owner.dust += rest.dust
+		rest.feesRawCollateral = 0n
+		rest.dust = 0n
+		owner.unclaimed -= 1n
+		bid.isolated = false
+		if (!inTree(rest)) return owner.positionId
+		const existing = findPosition(m, owner.positionId)
+		if (existing === undefined) owner.positionId = rest.id
+		else {
+			requireModel(m.forkTime !== 0n || existing.distress === undefined, 'Liquidation active')
+			existing.rep += rest.rep
+			existing.k += rest.k
+			if (existing.batch !== 0n) existing.remaining += rest.k
+			existing.price = maxHealthyPrice(existing.rep, existing.k)
+			clear(existing)
+			rest.rep = 0n
+			rest.k = 0n
+		}
+		if (owner.free !== 0n && m.forkTime === 0n) {
+			const position = positionOf(m, owner.positionId)
+			ledgerReplace(m, position.id, position.rep + owner.free, position.k)
+			m.totalFree -= owner.free
+			owner.free = 0n
+		}
+		return owner.positionId
+	}
 	bid.claimed = true
 	owner.unclaimed -= 1n
 	if (bid.lots === 0n) return owner.positionId
@@ -555,38 +614,32 @@ const materialize = (m: Model, bidId: bigint) => {
 	m.auctionPositionLots -= bid.lots
 	const existing = findPosition(m, owner.positionId)
 	let id: bigint
-	if (existing === undefined) {
+	const separate = existing !== undefined && source.distress !== undefined && m.forkTime === 0n
+	if (existing === undefined || separate) {
 		id = create(m, bid.owner, 0n, principal, k, source.price, 0n)
 		positionOf(m, id).distress = source.distress
 		positionOf(m, id).auctionStart = source.auctionStart
-		owner.positionId = id
+		if (source.trigger !== undefined) positionOf(m, id).trigger = source.trigger
+		if (separate) {
+			bid.isolated = true
+			owner.unclaimed += 1n
+		} else owner.positionId = id
 	} else {
-		requireModel(inTree(existing), 'Position is not live')
+		requireModel(m.forkTime !== 0n || existing.distress === undefined, 'Liquidation active')
 		id = existing.id
-		// The merged position keeps its own clock and never inherits the lots' age (#1810).
-		const openLiquidation = existing.auctionStart !== undefined
-		if (openLiquidation && m.forkTime === 0n) requireFresh(m)
 		existing.rep += principal
 		existing.k += k
 		existing.price = maxHealthyPrice(existing.rep, existing.k)
 		if (existing.batch !== 0n) existing.remaining += k
-		if (!openLiquidation && existing.price < m.observedPrice) {
-			// A receiver healthy at the latest observation starts a fresh auction at the merge.
-			existing.distress = m.now
-			existing.auctionStart = m.now
-			delete existing.takeoverRewardStarted
-			delete existing.takeoverRewardPaidAttoRep
-		}
-		// A merge healthy at a fresh price ends the receiver's liquidation (#1812).
-		if (priceValid(m) && existing.price >= m.liq) clear(existing)
+		clear(existing)
 	}
 	bid.positionId = id
 	owner.settledEth += ownedEth
-	// Before a fork, free REP backs the claimed lots unless it cannot fully rescue a liquidating position (#2027).
+	// Before a fork, free REP backs the claimed lots only outside liquidation.
 	if (owner.free !== 0n && m.forkTime === 0n) {
-		const { rep, k, price } = positionOf(m, id)
+		const { rep, k } = positionOf(m, id)
 		const backing = rep + owner.free
-		if (price >= m.liq || maxHealthyPrice(backing, k) >= m.cons) {
+		if (started(m, id) === 0n) {
 			m.totalFree -= owner.free
 			owner.free = 0n
 			ledgerReplace(m, id, backing, k)
@@ -619,9 +672,6 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				m.cons = ceilDiv(price * PPM, PPM - m.priceError)
 				m.liq = (price * PPM) / (PPM + m.priceError)
 				requireModel(m.liq !== 0n, 'Liquidation price rounds to zero')
-				if (!m.importing && m.now >= m.validUntil) {
-					for (const position of live(m)) position.distress = undefined
-				}
 				m.validUntil = op.until
 				if (!m.importing) observe(m)
 			}
@@ -631,6 +681,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireOpen(m)
 			checkpoint(m)
 			if (op.value > m.demand) {
+				m.spent += op.value - m.demand
 				tryExecuteReduction(m, 0n)
 				requireModel(m.accepted !== 0n && op.value <= eligibleActive(m, m.cons), 'Healthy commitment insufficient')
 			}
@@ -653,8 +704,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				m.totalFree += op.amount
 			} else {
 				const p = positionOf(m, owner.positionId)
-				// An owner must fully restore backing at the last accepted conservative price.
-				if (p.price < m.liq) requireModel(maxHealthyPrice(p.rep + op.amount, p.k) >= m.cons, 'Deposit must fully rescue the liquidating position')
+				requireModel(p.distress === undefined, 'Liquidation active')
 				ledgerReplace(m, p.id, p.rep + op.amount, p.k)
 			}
 			requireModel(owner.walletRep >= op.amount, 'TOKEN')
@@ -694,6 +744,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				requireModel(eligible(m, m.cons) >= m.demand, 'Security pool backing insufficient')
 				const p = positionOf(m, owner.positionId)
 				requireModel(pledged <= p.rep && p.rep - pledged >= requiredRep(p.k, m.cons, targetOf(owner)), 'Owner collateral too low')
+				requireModel(p.distress === undefined, 'Liquidation active')
 				const price = maxHealthyPrice(p.rep - pledged, p.k)
 				indexReplace(m, p.id, p.rep - pledged, p.k, price)
 				if (price >= m.liq) clear(p)
@@ -712,6 +763,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireModel(!pending || op.value === p.remaining, 'Reduction pending')
 			const current = p === undefined ? 0n : p.k
 			if (op.value >= current) {
+				requireModel(p?.distress === undefined, 'Liquidation active')
 				requireFresh(m)
 				requireModel(op.value >= MINC, 'Commitment below minimum')
 				const rep = owner.free + (p === undefined ? 0n : p.rep)

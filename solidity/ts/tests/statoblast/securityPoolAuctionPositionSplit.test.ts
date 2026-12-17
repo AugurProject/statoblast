@@ -30,7 +30,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'moveRepairAuctionShare', args: [id, receiver, 0n, rep, commitment, 0n] }))
 		return client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
 	}
-	const observe = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'observeHealthy', args: [price] }))
+	const observe = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'observeHealthy', args: [price, price, 0n] }))
 	const credit = (eth: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [eth] }))
 	const claim = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'claim', args: [id] }))
 	const request = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'requestReduction', args: [id, 0n, 1n] }))
@@ -105,7 +105,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await observe(31n)
 		const relapse = (await client.getBlock()).timestamp
-		expect(await Promise.all([low, source, receiver, high, later].map(started))).toEqual([relapse, relapse, relapse, relapse, relapse])
+		expect(await Promise.all([low, source, receiver, high, later].map(started))).toEqual([distress, distress, distress, relapse, distress])
 		expect(await totals()).toEqual([3_000n, 300n])
 		await validate()
 	})

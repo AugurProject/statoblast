@@ -121,7 +121,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 	const claimableBidIds = snapshot?.claimableBidIds ?? []
 	const partialBatch = auction?.finalized === true && claimableBidIds.length > 0 && BigInt(claimableBidIds.length) < auction.unclaimedBidCount
 	const claimLabel = partialBatch ? copy.claimAvailableBids : copy.claimAllBids
-	let claimAllReason = auctionReason ?? (auction?.unclaimedBidCount === 0n ? copy.allBidsClaimed : undefined) ?? (claimableBidIds.length === 0 ? (snapshot?.auction?.mergeReason ?? copy.claimAfterClose) : undefined)
+	let claimAllReason = auctionReason ?? (auction?.unclaimedBidCount === 0n ? copy.allBidsClaimed : undefined) ?? (claimableBidIds.length === 0 ? (snapshot?.auction?.mergeReason ?? auction?.bids.find(bid => bid.claimBlocked !== undefined)?.claimBlocked ?? copy.claimAfterClose) : undefined)
 	if (claimAllReason === undefined && snapshot !== undefined) {
 		try {
 			buildSecurityPoolAuctionClaimAllRequest(snapshot, claimableBidIds)
