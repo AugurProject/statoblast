@@ -9,6 +9,7 @@ import { decodeSharesBalance, SavedShares } from '../../app/components/SavedShar
 
 const lifecycle = installDomTestLifecycle()
 const pool = '0x0000000000000000000000000000000000000001' as const
+const reportingCurve = { startBondAttoRep: 11n * 10n ** 17n, nonDecisionThresholdAttoRep: 275_000n * 10n ** 18n }
 const question = {
 	ordinaryEscalationGameStarted: true,
 	questionId: '0x01',
@@ -38,8 +39,9 @@ test('saved holdings display amounts in the collateral token’s decimals', asyn
 
 test('the fork step follows an undecided deadline read from chain', async () => {
 	installStatoblastRouting()
-	const reporting = testDouble<ActiveReportingDetails>({ status: 'active', settlementState: 'locked', hasReachedNonDecision: true, escalationEndTime: 3_700n, sides: [] })
+	const reporting = testDouble<ActiveReportingDetails>({ ...reportingCurve, status: 'active', settlementState: 'locked', hasReachedNonDecision: true, escalationEndTime: 3_700n, sides: [] })
 	const view = lifecycle.trackRendered(await renderIntoDocument(<StatoblastQuestionHead page={{ kind: 'question', pool, questionId: 1n, tab: 'reporting' }} question={{ ...question, questionOutcome: 'none', universeHasForked: false }} reporting={reporting} now={4_000n} hasShares={false} presentationOnly />))
+	expect(view.container.querySelector('.statoblast-question-details')?.textContent).toMatch(/Minimum first report.*1\.43/)
 	const end = view.container.querySelector('.statoblast-question-progress li[data-danger=true]')
 	expect(end?.textContent).toContain('Ended undecided')
 	expect(end?.querySelector('time')?.getAttribute('datetime')).toBe('1970-01-01T01:01:40.000Z')
@@ -48,7 +50,7 @@ test('the fork step follows an undecided deadline read from chain', async () => 
 
 test.each([
 	{ questionOutcome: 'yes' as const, universeHasForked: true, reporting: undefined },
-	{ questionOutcome: 'none' as const, universeHasForked: false, reporting: testDouble<ActiveReportingDetails>({ status: 'active', settlementState: 'resolved', questionOutcome: 'yes', hasReachedNonDecision: true, sides: [] }) },
+	{ questionOutcome: 'none' as const, universeHasForked: false, reporting: testDouble<ActiveReportingDetails>({ ...reportingCurve, status: 'active', settlementState: 'resolved', questionOutcome: 'yes', hasReachedNonDecision: true, sides: [] }) },
 ])('the question head shows the resolved stage even when the question or its parent forked', async ({ reporting, ...result }) => {
 	installStatoblastRouting()
 	const view = lifecycle.trackRendered(await renderIntoDocument(<StatoblastQuestionHead page={{ kind: 'question', pool, questionId: 1n, tab: 'claims' }} question={{ ...question, ...result }} reporting={reporting} now={20n} hasShares={false} presentationOnly />))

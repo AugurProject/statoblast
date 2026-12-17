@@ -1,3 +1,4 @@
+import { minimumFirstReportAttoRep } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
 import { discoverPurchaseQuote } from './discovery-purchase.ts'
 import type { DiscoveryRun } from './discovery-context.ts'
 
@@ -230,7 +231,8 @@ export async function discoverPools({
 			}
 		}
 		const safeEscalationDepositMaximumsAttoRep: [CanonicalUintString, CanonicalUintString, CanonicalUintString] = [canonicalUintString(0n), canonicalUintString(0n), canonicalUintString(0n)]
-		const escalationMaximum = escalationAddress === zeroAddress ? initialEscalationDeposit : escalationStartBondAttoRep
+		const firstReportMinimum = minimumFirstReportAttoRep(initialEscalationDeposit, BigInt(universe.nonDecisionThresholdAttoRep)) ?? 0n
+		const escalationMaximum = escalationAddress === zeroAddress ? firstReportMinimum : escalationStartBondAttoRep
 		if (wallet !== undefined && systemState === 0n && escalationMaximum > 0n) {
 			await drainConcurrent(
 				[0, 1, 2].map(async outcome => {
@@ -281,7 +283,7 @@ export async function discoverPools({
 			escalationGameEndTime: escalationGameEndTime.toString(),
 			escalationHasReachedNonDecision,
 			escalationNonDecisionState: bigintToSafeNumber(escalationNonDecisionState),
-			initialEscalationGameDepositAttoRep: initialEscalationDeposit.toString(),
+			initialEscalationGameDepositAttoRep: firstReportMinimum.toString(),
 			escalationStartBondAttoRep: escalationStartBondAttoRep.toString(),
 			escalationNonDecisionThresholdAttoRep: escalationNonDecisionThresholdAttoRep.toString(),
 			escalationOutcomeBalancesAttoRep: [escalationOutcomeBalancesAttoRep[0].toString(), escalationOutcomeBalancesAttoRep[1].toString(), escalationOutcomeBalancesAttoRep[2].toString()],
