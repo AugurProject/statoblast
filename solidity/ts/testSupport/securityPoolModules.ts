@@ -14,7 +14,7 @@ export async function forkCoordinatorOf(client: ReadClient, securityPool: Addres
 
 /** The security pool's settlement custody, which also holds the question ledger registry and redemption quotes. */
 export async function settlementOf(client: ReadClient, securityPool: Address) {
-	return { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'settlement' }) } as const
+	return { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'collateralCustody' }) } as const
 }
 
 /** The security pool's reporter ledger, shared by every universe. */

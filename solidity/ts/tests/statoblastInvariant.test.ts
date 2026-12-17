@@ -102,7 +102,7 @@ describe('Security pool cross-question conservation model', () => {
 			await fixture.prepare(1_000n * unit, 200n * unit)
 			const owner = fixture.owner()
 			const trader = fixture.other()
-			const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+			const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 			const claimLedger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 			const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
 			const questions = [fixture.base.questionId, fixture.secondQuestionId].map(id => ({ id, ...fixture.poolFor(id), cash: 0n }))

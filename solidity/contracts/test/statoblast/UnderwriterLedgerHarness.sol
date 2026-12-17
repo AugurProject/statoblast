@@ -85,7 +85,7 @@ contract UnderwriterLedgerHarness {
 		return address(0);
 	}
 	/// @dev Plays the security pool's settlement, which keeps fees owed to the ledger.
-	function settlement() external view returns (address) {
+	function collateralCustody() external view returns (address) {
 		return address(this);
 	}
 	function withdrawCapitalFees(uint248) external {

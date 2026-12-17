@@ -14,7 +14,7 @@ import { maximumFeePerGas } from '@zoltar/bot-shared/execution/transaction-submi
 
 const ORACLE_REQUEST_DEFINITION_ID = 'statoblast.oracle.request-price'
 
-const ORACLE_REQUEST_ENVELOPE_VERSION = 1
+const ORACLE_REQUEST_ENVELOPE_VERSION = 2
 
 function canRequestOraclePrice(pool: PoolSnapshot) {
 	return pool.pendingReportId === '0'
@@ -31,10 +31,9 @@ function oracleRequestMetadata(snapshot: EcosystemSnapshot, pool: PoolSnapshot, 
 		oracleRequestEnvelopeVersion: ORACLE_REQUEST_ENVELOPE_VERSION,
 		pool: pool.address,
 		preparedAtBlock: snapshot.anchor.blockNumber,
-		// Version 1 workflows persist these field names across approval and cleanup steps.
-		proposedRepPerEthPrice: prepared.price.toString(),
+		proposedRepPerCollateralPrice: prepared.price.toString(),
 		repToken: pool.repToken,
-		settlementCollateralCeilingAttoEth: prepared.settlementCeilingRawCollateral.toString(),
+		settlementCeilingRawCollateral: prepared.settlementCeilingRawCollateral.toString(),
 		weth: snapshot.deployments.weth,
 	}
 }
@@ -121,11 +120,11 @@ function persistedOracleRequest(plan: OperationPlan) {
 		preparedAtBlock: amount(requiredOracleMetadataUint(plan.metadata, 'preparedAtBlock')),
 		prepared: {
 			envelope,
-			price: amount(requiredOracleMetadataUint(plan.metadata, 'proposedRepPerEthPrice')),
-			settlementCeilingRawCollateral: amount(requiredOracleMetadataUint(plan.metadata, 'settlementCollateralCeilingAttoEth')),
+			price: amount(requiredOracleMetadataUint(plan.metadata, 'proposedRepPerCollateralPrice')),
+			settlementCeilingRawCollateral: amount(requiredOracleMetadataUint(plan.metadata, 'settlementCeilingRawCollateral')),
 		},
 		repToken: getAddress(requiredOracleMetadataString(plan.metadata, 'repToken')),
-		settlementCeilingRawCollateral: amount(requiredOracleMetadataUint(plan.metadata, 'settlementCollateralCeilingAttoEth')),
+		settlementCeilingRawCollateral: amount(requiredOracleMetadataUint(plan.metadata, 'settlementCeilingRawCollateral')),
 		weth: getAddress(requiredOracleMetadataString(plan.metadata, 'weth')),
 	}
 }

@@ -45,7 +45,7 @@ describe('Statoblast: native fork claim basket recovery', () => {
 		await writeContractAndWait(other(), () => other().writeContract({ abi: sharesArtifact.abi, address: shares, functionName: 'migrate', args: [base.genesisUniverse * 256n + 1n, [1n]] }))
 		const childPool = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'getQuestionLedger', args: [base.questionId, child] })
 		const capital = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'underwriterLedger', args: [child] })
-		const engine = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'settlement' })
+		const engine = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'collateralCustody' })
 		expect(await owner().readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'priceValidUntil' })).toBe(0n)
 		const expectedCash = await owner().readContract({ ...(await settlementOf(owner(), securityPool)), functionName: 'previewRedemptionNow', args: [childPool, balances[1]] })
 		if (chosen) expect(expectedCash).toBeGreaterThan(0n)

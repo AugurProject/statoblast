@@ -28,8 +28,8 @@ const RECOVERY_OPERATIONS = [
 	'statoblast.pool.checkpoint-fees',
 	'statoblast.shares.redeem-winning',
 	'statoblast.capital.claim',
-	'statoblast.capital.retire',
-	'statoblast.capital.serve-retirement',
+	'statoblast.capital.reduce-to-zero',
+	'statoblast.capital.try-execute-reduction',
 	'statoblast.capital.withdraw',
 	'trading.complete-set.redeem',
 	'trading.liquidity.remove',
@@ -125,8 +125,8 @@ const RETIREMENT_OPERATION_ORDER = [
 	'statoblast.auction.settle-bids',
 	'statoblast.auction.claim-bids',
 	'statoblast.capital.claim',
-	'statoblast.capital.retire',
-	'statoblast.capital.serve-retirement',
+	'statoblast.capital.reduce-to-zero',
+	'statoblast.capital.try-execute-reduction',
 	'statoblast.capital.withdraw',
 	'statoblast.complete-set.redeem',
 	'statoblast.shares.redeem-winning',
@@ -166,8 +166,7 @@ export function retirementPlanAllowed(plan: OperationPlan, snapshot: EcosystemSn
 function exitPlanWithinLossLimit(plan: OperationPlan, maximumExitLossBps: number) {
 	if (plan.definitionId !== 'trading.position.exit') return true
 	const maximumLong = plan.metadata['maximumLong']
-	// Previously saved exit plans used an ETH-specific key for the same raw amount.
-	const minimumRawCollateral = plan.metadata['minimumRawCollateral'] ?? plan.metadata['minimumEthAttoEth']
+	const minimumRawCollateral = plan.metadata['minimumRawCollateral']
 	if (typeof maximumLong !== 'string' || typeof minimumRawCollateral !== 'string') return false
 	const input = BigInt(maximumLong)
 	const output = BigInt(minimumRawCollateral)

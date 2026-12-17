@@ -19,7 +19,7 @@ test('a security pool deployment indexes the origin CollateralStateCreated its s
 		data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [0n, 0n]),
 	}
 	// Every module back-reference names the pool, except the claim ledger (its settlement) and the capital custody (its ledger).
-	const values: Readonly<Record<string, Address | bigint | undefined>> = { factory, services, forkController: controller, settlement, reporters, claimLedger, originUniverseId: 0n, universeId: 0n, commitmentIndex: index, feeStreams: streams }
+	const values: Readonly<Record<string, Address | bigint | undefined>> = { factory, services, forkController: controller, collateralCustody: settlement, reporters, claimLedger, originUniverseId: 0n, universeId: 0n, commitmentIndex: index, feeStreams: streams }
 	const read = (target: Address, functionName: string): Address | bigint | undefined => {
 		if (target === claimLedger) return functionName === 'settlementAuthority' ? settlement : undefined
 		if (functionName === 'securityPool') return pool

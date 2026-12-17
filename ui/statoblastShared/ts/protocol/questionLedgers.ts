@@ -107,7 +107,7 @@ async function readSharesFacts(client: ReadClient, pool: Address, universeId: bi
 		client,
 		[
 			{ ...contract, functionName: 'collateralToken' },
-			{ ...contract, functionName: 'settlement' },
+			{ ...contract, functionName: 'collateralCustody' },
 			{ ...contract, functionName: 'annualFeeBps' },
 			{ ...contract, functionName: 'purchaseFeePeriod' },
 			{ ...contract, functionName: 'minimumPurchaseFeeRawCollateral' },

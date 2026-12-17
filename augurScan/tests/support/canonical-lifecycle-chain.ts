@@ -205,7 +205,7 @@ export const storeAndRewindOrphan = async ({ database, network }: LifecycleConte
 				ORDER BY id DESC LIMIT 1
 			`
 	expect(chainReorganizationEvents[0]?.['payload']).toMatchObject({ reason: 'chain-reorg' })
-	const canonicalOrphanPrices = await database.sql`SELECT * FROM rep_eth_price_snapshots WHERE chain_id = ${chainId} AND block_hash = ${orphan.hash} AND canonical`
+	const canonicalOrphanPrices = await database.sql`SELECT * FROM rep_collateral_price_snapshots WHERE chain_id = ${chainId} AND block_hash = ${orphan.hash} AND canonical`
 	expect(canonicalOrphanPrices).toHaveLength(0)
 	expect(await database.logScanCursors(chainId)).toEqual(new Map([[address.toLowerCase(), { contractAddress: address, startBlock: 1n, lastRetrievedBlock: 1n }]]))
 	expect((await database.contracts(chainId)).get(address.toLowerCase())).not.toHaveProperty('deploymentBlock')
@@ -468,9 +468,9 @@ export const storeThirdBlockWithV4Markets = async ({ database }: LifecycleContex
 	await database.storeBlock(chainId, third, thirdWriteLease)
 	expect(await database.checkpoint(chainId)).toEqual({ number: 3n, hash: third.hash })
 	await thirdWriteLease.release()
-	const storedV4Markets = await database.sql`SELECT market_id FROM uniswap_rep_eth_markets WHERE chain_id = ${chainId} AND block_hash = ${third.hash} AND canonical ORDER BY market_id`
+	const storedV4Markets = await database.sql`SELECT market_id FROM uniswap_rep_markets WHERE chain_id = ${chainId} AND block_hash = ${third.hash} AND canonical ORDER BY market_id`
 	expect(storedV4Markets).toEqual([{ market_id: standardV4MarketId }])
-	const storedV4Observations = await database.sql`SELECT market_id FROM uniswap_rep_eth_price_observations WHERE chain_id = ${chainId} AND block_hash = ${third.hash} AND canonical ORDER BY market_id`
+	const storedV4Observations = await database.sql`SELECT market_id FROM uniswap_rep_price_observations WHERE chain_id = ${chainId} AND block_hash = ${third.hash} AND canonical ORDER BY market_id`
 	expect(storedV4Observations).toEqual([{ market_id: standardV4MarketId }])
 	return third
 }

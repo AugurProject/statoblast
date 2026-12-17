@@ -35,7 +35,7 @@ export async function loadBudgetMintState(client: PublicClient, market: LiveMark
 	const fees = await loadMintFees(client, central, blockNumber)
 	const seed = mintWithMargin(budget, { ...fees, cashRawCollateral: central.settlementRawCollateral, outcomeSupplyAttoShares: central.shareTokenSupplyAttoShares })
 	if (seed === 0n) throw new Error('Collateral budget is too small to cover the security pool purchase fee')
-	const { cash, fee } = await securityPoolMintForQuotedBudget(budget, seed, async amount => (await loadMintPurchaseQuote(client, market, central.settlementAddress, amount, blockNumber)).fee)
+	const { cash, fee } = await securityPoolMintForQuotedBudget(budget, seed, async amount => (await loadMintPurchaseQuote(client, market, central.collateralCustodyAddress, amount, blockNumber)).fee)
 	return { cash, fee, central }
 }
 
@@ -58,7 +58,7 @@ export async function requireTokenMintFunding(client: PublicClient, configuratio
 	if (block.number === undefined) throw new Error('A mined block is required to check collateral funding')
 	const blockNumber = block.number
 	const central = await loadCentralSecurityPoolQuestion(client, market.pool, blockNumber)
-	const fee = await client.readContract({ abi: servicesArtifact.abi, address: central.settlementAddress, functionName: 'purchaseQuote', args: [market.universeId, market.questionId, cash], blockNumber })
+	const fee = await client.readContract({ abi: servicesArtifact.abi, address: central.collateralCustodyAddress, functionName: 'purchaseQuote', args: [market.universeId, market.questionId, cash], blockNumber })
 	const required = cash + fee
 	if (required > budget) throw new Error('Purchase cost exceeds the approved budget; refresh the quote')
 	const address = collateralAsset(market).token

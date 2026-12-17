@@ -76,8 +76,8 @@ export const storeOperationsEvidenceBlock = async ({ database, operationsChainId
 			{ semantic_event_kind: 'QuestionAccountingCheckpoint', entity_type: 'pool', entity_identity: oracle.toLowerCase() },
 		])
 		// The same checkpoint is the pool's accounting snapshot.
-		expect(await database.sql`SELECT reason, settlement_collateral_atto_eth::text, share_token_supply_atto_shares::text, last_settlement_portfolio_time::text AS last_settlement FROM pool_snapshots WHERE chain_id = ${operationsChainId}`).toEqual([
-			{ reason: 2, settlement_collateral_atto_eth: '40', share_token_supply_atto_shares: '40', last_settlement: '1767225620' },
+		expect(await database.sql`SELECT reason, settlement_raw_collateral::text, share_token_supply_atto_shares::text, last_settlement_security_pool_time::text AS last_settlement FROM pool_snapshots WHERE chain_id = ${operationsChainId}`).toEqual([
+			{ reason: 2, settlement_raw_collateral: '40', share_token_supply_atto_shares: '40', last_settlement: '1767225620' },
 		])
 		const indexedResponse = await handleApi(new Request(`http://localhost/api/v1/state/timeline?chainId=${operationsChainId}&event=CommitmentTakenOver`), database.sql)
 		if (indexedResponse === undefined) throw new Error('indexed timeline endpoint did not return a response')

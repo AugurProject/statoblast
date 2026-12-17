@@ -145,11 +145,11 @@ describe('audit: only security pools the factory deployed are canonical', () => 
 		const owner = fixture.owner()
 		const infra = infrastructure()
 		const created = await fixture.deploySecurityPool()
-		const read = <const functionName extends 'settlement' | 'reporters' | 'forkController' | 'settlement' | 'collateralToken' | 'repairAuctionImplementation' | 'statoblastSecurityMultiplierBps' | 'minimumCommitmentRawCollateral' | 'minimumOutcomeRate' | 'purchaseFeePeriod' | 'resolutionFeePeriod'>(
+		const read = <const functionName extends 'collateralCustody' | 'reporters' | 'forkController' | 'collateralCustody' | 'collateralToken' | 'repairAuctionImplementation' | 'statoblastSecurityMultiplierBps' | 'minimumCommitmentRawCollateral' | 'minimumOutcomeRate' | 'purchaseFeePeriod' | 'resolutionFeePeriod'>(
 			functionName: functionName,
 		) => owner.readContract({ abi: securityPoolArtifact.abi, address: created, functionName })
 		expect(getAddress(await read('repairAuctionImplementation'))).toBe(getAddress(infra.securityPoolRepairAuctionImplementation))
-		const settlement = await read('settlement')
+		const settlement = await read('collateralCustody')
 		const capital = await fixture.capitalFor(created)
 		const ledger = { abi: capitalArtifact.abi, address: capital } as const
 		const zoltar = getZoltarAddress()
@@ -171,7 +171,7 @@ describe('audit: only security pools the factory deployed are canonical', () => 
 					securityMultiplierBps: await read('statoblastSecurityMultiplierBps'),
 					minimumCommitmentRawCollateral: await read('minimumCommitmentRawCollateral'),
 					underwriterOperationsDelegate: infra.securityPoolUnderwriterOperationsDelegate,
-					settlementAuthority: await read('settlement'),
+					settlementAuthority: await read('collateralCustody'),
 					forkAuthority: await read('forkController'),
 				}),
 				capitalArtifact,

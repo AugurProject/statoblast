@@ -37,7 +37,7 @@ describe('#1827 finality dust escrow through the public security pool paths', ()
 		await fixture.base.mockWindow.setTime((await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'getEscalationGameEndDate' })) + 60n)
 		await fixture.refreshPrice()
 
-		const settlement = await owner.readContract({ ...securityPool, functionName: 'settlement' })
+		const settlement = await owner.readContract({ ...securityPool, functionName: 'collateralCustody' })
 		const coordinator = await forkCoordinatorOf(owner, securityPool.address)
 		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })

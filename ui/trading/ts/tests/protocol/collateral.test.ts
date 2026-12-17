@@ -43,7 +43,7 @@ test('names a non-allowlisted token without a symbol by its address', async () =
 	expect((await loadTradingCollateralAsset(metadataClient(' ', 18), token)).symbol).toBe('Token 0x000000…0000aa')
 })
 
-test('ERC20s without optional metadata remain usable with labelled base units', async () => {
+test('ERC20s without decimals cannot accept an amount', async () => {
 	const client = createPublicClient({
 		transport: custom(
 			{
@@ -54,7 +54,7 @@ test('ERC20s without optional metadata remain usable with labelled base units', 
 			{ retryCount: 0 },
 		),
 	})
-	expect(await loadTradingCollateralAsset(client, token)).toEqual({ token, symbol: 'Collateral base units', decimals: 0, native: false })
+	await expect(loadTradingCollateralAsset(client, token)).rejects.toThrow('Cannot determine collateral precision')
 })
 
 test('six-decimal outcome quantities and their redemption value agree', () => {

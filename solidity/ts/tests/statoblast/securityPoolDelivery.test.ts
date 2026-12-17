@@ -15,7 +15,7 @@ describe('Statoblast: bound complete-set delivery', () => {
 		await fixture.mint(10n * unit)
 		const { owner, other, base } = fixture
 		const pool = fixture.poolFor(base.questionId)
-		const helper = await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const helper = await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const token = { abi: shareArtifact.abi, address: pool.shareToken }
 		const buyer = other().account.address
 		const ids = await Promise.all([0, 1, 2].map(outcome => owner().readContract({ ...token, functionName: 'getTokenId', args: [base.genesisUniverse, outcome] })))
@@ -54,7 +54,7 @@ describe('Statoblast: forced ETH cannot price or fund security pool claims', () 
 		const { owner, other, base } = fixture
 		const securityPool = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
 		const pool = fixture.poolFor(base.questionId)
-		const settlement = await owner().readContract({ ...securityPool, functionName: 'settlement' })
+		const settlement = await owner().readContract({ ...securityPool, functionName: 'collateralCustody' })
 		for (const address of [pool.questionLedger, settlement]) {
 			await base.mockWindow.setBalance(address, (await owner().getBalance({ address })) + surplus)
 		}

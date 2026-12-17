@@ -103,7 +103,7 @@ test('branch auction loading rejects another fork route, ledger, custody authori
 		[capital, 'underwriterOperationsDelegate', token],
 		[capital, 'commitmentIndex', token],
 		[capital, 'feeStreams', token],
-		[capital, 'settlement', token],
+		[capital, 'collateralCustody', token],
 		[securityPool, 'repairAuctionImplementation', token],
 	] as const) {
 		const source = fixture()

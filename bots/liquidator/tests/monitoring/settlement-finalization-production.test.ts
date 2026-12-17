@@ -117,7 +117,7 @@ describe('security pool settlement finalizer', () => {
 		expect(await scan(1n)).toEqual([])
 		await mockWindow.setTime(deadline + 1n)
 		expect(await scan(10n * unit + 1n)).toEqual([])
-		const settlement = await owner.readContract({ address: fixture.securityPool, abi: securityPoolAbi, functionName: 'settlement' })
+		const settlement = await owner.readContract({ address: fixture.securityPool, abi: securityPoolAbi, functionName: 'collateralCustody' })
 		expect(await scan(10n * unit)).toEqual([{ settlement, universeId: genesisUniverse, questionId, cash: 10n * unit }])
 		const capital = { abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'demandRawCollateral' as const }
 		expect(await finalizer.readContract(capital)).toBe(30n * unit)
@@ -136,11 +136,11 @@ describe('security pool settlement finalizer', () => {
 						SETTLEMENT_RPC_URL: settings.connectivity.readRpcUrl,
 						SETTLEMENT_CHAIN_ID: String(chainId),
 						SETTLEMENT_SECURITY_POOL: fixture.securityPool,
-						SETTLEMENT_MINIMUM_CASH: String(unit),
+						SETTLEMENT_MINIMUM_COLLATERAL: '1',
 						SETTLEMENT_PRIVATE_KEY: privateKey,
 						SETTLEMENT_MAX_TRANSACTIONS: '1',
 						SETTLEMENT_MAX_GAS: maximumGas,
-						SETTLEMENT_MAX_GAS_PRICE: String(unit),
+						SETTLEMENT_MAX_GAS_PRICE_NANOETH: '1000000000',
 					},
 					stdout: 'pipe',
 					stderr: 'pipe',

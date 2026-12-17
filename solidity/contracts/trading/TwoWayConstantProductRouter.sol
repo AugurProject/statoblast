@@ -126,9 +126,9 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 	/// @notice Creates the pool's pair if needed, then seeds an empty pair at `conditionalYesBpsValue` or adds liquidity
 	/// at an initialized pair's own price, subject to the caller's minimum and maximum deposit bounds. A zero
 	/// `conditionalYesBpsValue` only adds liquidity. `budget` is funded as in `enterPosition`.
-	function provideLiquidity(IQuestionLedger pool, uint256 mintRawCollateral, uint256 conditionalYesBpsValue, uint256 maxYesUsed, uint256 maxNoUsed, uint256 minYesUsed, uint256 minNoUsed, uint256 minLiquidity, address recipient, uint256 deadline, uint256 budget) external payable nonReentrant returns (LiquidityResult memory) {
-		ITwoWayConstantProductPair pair = factory.getPair(pool);
-		if (address(pair) == address(0)) pair = factory.createPair(pool);
+	function provideLiquidity(IQuestionLedger questionLedger, uint256 mintRawCollateral, uint256 conditionalYesBpsValue, uint256 maxYesUsed, uint256 maxNoUsed, uint256 minYesUsed, uint256 minNoUsed, uint256 minLiquidity, address recipient, uint256 deadline, uint256 budget) external payable nonReentrant returns (LiquidityResult memory) {
+		ITwoWayConstantProductPair pair = factory.getPair(questionLedger);
+		if (address(pair) == address(0)) pair = factory.createPair(questionLedger);
 		return _provideLiquidity(pair, LiquidityRequest({ cash: mintRawCollateral, conditionalYesBps: conditionalYesBpsValue, maxYes: maxYesUsed, maxNo: maxNoUsed, minYes: minYesUsed, minNo: minNoUsed, minimumLiquidity: minLiquidity, recipient: recipient, deadline: deadline }), _validatedBudget(budget));
 	}
 
@@ -143,10 +143,10 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		_validatePair(pair);
 		bool longYes = _isDirectionalOutcome(longOutcome);
 		require(recipient != address(0) && recipient != address(this), 'Invalid recipient');
-		IQuestionLedger pool = pair.questionLedger();
-		ShareBalances memory beforeBalances = _beginShareOperation(pool);
+		IQuestionLedger questionLedger = pair.questionLedger();
+		ShareBalances memory beforeBalances = _beginShareOperation(questionLedger);
 		(uint256 yesBefore, uint256 noBefore) = pair.getReserves();
-		(uint256 spent, uint256 minted) = _mintCompleteSets(pool, cash, budget, beforeBalances);
+		(uint256 spent, uint256 minted) = _mintCompleteSets(questionLedger, cash, budget, beforeBalances);
 		_approvePair(pair);
 		uint256 additionalLong = pair.swapExactInput(!longYes, minted, 0, address(this), deadline);
 		uint256 totalLong = minted + additionalLong;
@@ -313,9 +313,9 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 	function _provideLiquidity(ITwoWayConstantProductPair pair, LiquidityRequest memory request, uint256 budget) private returns (LiquidityResult memory result) {
 		_validatePair(pair);
 		require(request.recipient != address(0) && request.recipient != address(this), 'Invalid recipient');
-		IQuestionLedger pool = pair.questionLedger();
-		ShareBalances memory beforeBalances = _beginShareOperation(pool);
-		(uint256 spent, uint256 minted) = _mintCompleteSets(pool, request.cash, budget, beforeBalances);
+		IQuestionLedger questionLedger = pair.questionLedger();
+		ShareBalances memory beforeBalances = _beginShareOperation(questionLedger);
+		(uint256 spent, uint256 minted) = _mintCompleteSets(questionLedger, request.cash, budget, beforeBalances);
 		_approvePair(pair);
 		uint256 yesUsed;
 		uint256 noUsed;
@@ -338,26 +338,26 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 	}
 
 	/// @dev Mints complete sets to this router and returns the shares minted per outcome, measured from the start balances.
-	function _mintCompleteSets(IQuestionLedger pool, uint256 cash, uint256 budget, ShareBalances memory beforeBalances) private returns (uint256 spent, uint256 minted) {
+	function _mintCompleteSets(IQuestionLedger questionLedger, uint256 cash, uint256 budget, ShareBalances memory beforeBalances) private returns (uint256 spent, uint256 minted) {
 		require(cash > 0, 'Mint amount is zero');
-		address root = pool.securityPoolFactory().securityPoolOf(pool);
+		address root = questionLedger.securityPoolFactory().securityPoolOf(questionLedger);
 		require(root != address(0), 'Question has no security pool');
 		// Quote after the same-block capital/fee checkpoint used by purchase.
-		pool.refreshSecurityPoolFees();
+		questionLedger.refreshSecurityPoolFees();
 		ISecurityPool securityPool = ISecurityPool(root);
-		uint248 universe = pool.universeId();
-		uint256 questionId = pool.questionId();
-		uint256 fee = securityPool.settlement().purchaseQuote(universe, questionId, cash);
+		uint248 universe = questionLedger.universeId();
+		uint256 questionId = questionLedger.questionId();
+		uint256 fee = securityPool.collateralCustody().purchaseQuote(universe, questionId, cash);
 		spent = cash + fee;
 		IERC20 collateral = securityPool.collateralToken();
 		require(spent <= budget, 'Purchase fee exceeds budget');
 		if (msg.value == 0) {
 			Collateral.pull(collateral, msg.sender, address(this), spent);
 		} else {
-			require(address(collateral) == address(pool.priceFeed().weth()), 'Send no ETH for non-WETH collateral');
+			require(address(collateral) == address(questionLedger.priceFeed().weth()), 'Send no ETH for non-WETH collateral');
 			IWeth9(address(collateral)).deposit{ value: spent }();
 		}
-		collateral.safeApprove(address(securityPool.settlement()), spent);
+		collateral.safeApprove(address(securityPool.collateralCustody()), spent);
 		securityPool.createCompleteSet(universe, questionId, cash, address(this), 0, spent - cash);
 		ShareBalances memory afterBalances = _balances();
 		minted = afterBalances.invalidShares - beforeBalances.invalidShares;
@@ -384,10 +384,10 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 
 	// Share balances and transfers
 
-	function _beginShareOperation(IQuestionLedger pool) private returns (ShareBalances memory) {
+	function _beginShareOperation(IQuestionLedger questionLedger) private returns (ShareBalances memory) {
 		shareCallbackMode = ShareCallbackMode.Mint;
-		callbackPool = pool;
-		callbackShareToken = ITradingShareToken(address(pool.shareToken()));
+		callbackPool = questionLedger;
+		callbackShareToken = ITradingShareToken(address(questionLedger.shareToken()));
 		return _balances();
 	}
 

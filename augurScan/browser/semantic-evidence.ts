@@ -50,6 +50,7 @@ const valueText = (key: string, value: unknown, nativeSymbol: string, collateral
 		if (/attoEthPerGas/i.test(unitKey)) return exactUnit(text, 18, `${nativeSymbol}/gas`)
 		if (/rawCollateral/i.test(unitKey)) return exactUnit(text, collateral?.decimals ?? 0, collateral?.symbol ?? 'collateral units')
 		if (/attoEth/i.test(unitKey) || key === 'wad') return exactUnit(text, 18, nativeSymbol)
+		if (key === 'shares' && collateral?.symbol === 'collateral units') return exactUnit(text, 0, 'raw share units')
 		if (/shares/i.test(unitKey)) return exactUnit(text, /^lp/i.test(unitKey) ? 18 : (collateral?.decimals ?? 18), 'shares')
 		if (/^feeIndex$/i.test(unitKey)) return exactUnit(text, 18, 'ratio')
 		if (/bps$/i.test(unitKey)) return percentFromBps(text)
@@ -64,9 +65,7 @@ export const semanticFields = (data: Readonly<Record<string, unknown>>, nativeSy
 	return Object.entries(data).flatMap(([key, value]) => {
 		if (/^annualfeebps$/i.test(key.replaceAll('_', ''))) return [['Annual open-interest fee', annualFeeText(value)] as const]
 		if (key === 'outcomeBalancesAttoRep' && Array.isArray(value)) return value.map((balance, index): readonly [string, string] => [`${outcomes[index] ?? index} balance`, valueText('amountAttoRep', balance, nativeSymbol)])
-		// Historical read_result JSON used an ETH-specific name for the pool feed.
-		const field = key === 'repPerEth1e18' ? 'repPerCollateralScaled' : key
-		return [[label(field), valueText(field, value, nativeSymbol, collateral)] as const]
+		return [[label(key), valueText(key, value, nativeSymbol, collateral)] as const]
 	})
 }
 
@@ -76,19 +75,22 @@ export const semanticSummary = (record: Readonly<Record<string, unknown>>, nativ
 			? undefined
 			: {
 					settlement_raw_collateral: record['settlement_raw_collateral'],
-					share_token_supply_atto_shares: record['share_token_supply_atto_shares'], // The stored column keeps its original name; display it under the security pool clock name.
-					last_settlement_security_pool_time: record['last_settlement_portfolio_time'],
+					share_token_supply_atto_shares: record['share_token_supply_atto_shares'],
+					last_settlement_security_pool_time: record['last_settlement_security_pool_time'],
 				}
 	const data = record['event_data'] ?? record['summary_data'] ?? record['arguments'] ?? record['read_result'] ?? accounting
 	const eventName = record['event_name'] ?? record['semantic_event_kind']
+	const recovery = eventName === 'UnassignedCashRecovered'
+	const accruedFees = eventName === 'AggregateFeesAccrued'
 	const priceReported = eventName === 'PriceReported'
 	const priceFeed = record['entity_type'] === 'price-coordinator' || record['entity_type'] === 'price-feed'
 	const priceKey = priceReported ? 'canonicalPrice' : 'repPerCollateralScaled'
 	const priceRejected = eventName === 'PriceReportRejected'
 	const displayData =
-		(priceReported || priceFeed || priceRejected) && isPlainRecord(data)
+		(priceReported || priceFeed || priceRejected || recovery || accruedFees) && isPlainRecord(data)
 			? Object.fromEntries(
 					Object.entries(data).map(([key, value]) => {
+						if ((recovery && key === 'cash') || (accruedFees && key === 'rawCash')) return ['cashRawCollateral', value]
 						// The feed emits its rejection reason as an enum value.
 						if (priceRejected && key === 'reason') return [key, priceReportRejectionReason(String(value))]
 						return [key === 'price' ? priceKey : key, value]
@@ -96,7 +98,7 @@ export const semanticSummary = (record: Readonly<Record<string, unknown>>, nativ
 				)
 			: data
 	return isPlainRecord(displayData)
-		? semanticFields(displayData, nativeSymbol, collateral)
+		? semanticFields(displayData, nativeSymbol, recovery && collateral === undefined ? collateralUnit(record) : collateral)
 				.map(([name, value]) => `${name}: ${value}`)
 				.join(' · ') || 'No payload fields'
 		: 'Payload unavailable'
@@ -109,7 +111,7 @@ export const priceDecisionSummary = (record: Readonly<Record<string, unknown>>, 
 }
 
 /** Timeline entities whose raw-collateral amounts are in an auction's or security pool's collateral token, never the chain's native currency. */
-const collateralDenominatedEntityTypes: ReadonlySet<string> = new Set(['price-coordinator', 'price-feed', 'pool', 'security-pool-settlement', 'auction', 'vault', 'capital-position', 'security-pool', 'collateral-state'])
+const collateralDenominatedEntityTypes: ReadonlySet<string> = new Set(['price-coordinator', 'price-feed', 'pool', 'security-pool-settlement', 'auction', 'vault', 'capital-position', 'security-pool', 'security-pool-branch', 'collateral-state'])
 
 /** A timeline entry's payload; collateral amounts use the entry's sampled `collateral` token, or raw collateral units without one. */
 export const timelineTransitionSummary = (record: Readonly<Record<string, unknown>>, nativeSymbol: string): string => semanticSummary(record, nativeSymbol, collateralDenominatedEntityTypes.has(String(record['entity_type'])) ? collateralUnit(record) : undefined)

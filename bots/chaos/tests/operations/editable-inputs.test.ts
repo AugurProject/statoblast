@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { decodeFunctionData } from '@zoltar/bot-shared/ethereum'
 import { CHAOS_OPERATION_CATALOG, evaluateOperationCatalog, reevaluateOperationContinuation } from '../../src/operations/catalog.ts'
 import { operationInputCoverage } from '../../src/operations/input-coverage.ts'
-import { inputFieldValue, operationInputSchema, resolveOperationInputs } from '../../src/operations/input-schema.ts'
+import { inputFieldValue, manualTokenUnit, operationInputSchema, resolveOperationInputs } from '../../src/operations/input-schema.ts'
 import { restoreOperationPlanningInputs, type ManualInput, type ManualInputs } from '../../src/operations/manual-inputs.ts'
 import { decodedTransaction, readableTransaction } from '../../src/operations/transaction-description.ts'
 import { genesisReputationTokenAbi, openOracleAbi } from '@zoltar/bot-shared/contracts/abi'
@@ -235,10 +235,34 @@ for (const id of ['trading.pair.create-and-initialize', 'trading.pair.initialize
 	})
 }
 
-test('commitment inputs preserve raw collateral units for six-decimal pools', () => {
-	const field = operationInputSchema('statoblast.capital.set-commitment').find(input => input.key === 'commitmentRawCollateral')
-	if (field === undefined) throw new Error('Missing commitment input')
-	expect(displayOperationInput(field.kind, '1000000')).toBe('1000000')
-	expect(serializeOperationInput(field.kind, '1000000')).toBe('1000000')
-	expect(field.label).toContain('raw collateral units')
+test('commitments and minimum proceeds use decimal token amounts', () => {
+	for (const [id, key] of [
+		['statoblast.capital.set-commitment', 'commitmentRawCollateral'],
+		['trading.position.exit', 'minimumRawCollateral'],
+	] as const) {
+		const field = operationInputSchema(id).find(input => input.key === key)
+		if (field === undefined) throw new Error('Missing collateral input')
+		expect(displayOperationInput(field.kind, '1000000', 6)).toBe('1')
+		expect(serializeOperationInput(field.kind, '1.000001', 6)).toBe('1000001')
+		expect(serializeOperationInput(field.kind, '1', 18)).toBe('1000000000000000000')
+		expect(serializeOperationInput(field.kind, '1', 0)).toBe('1')
+		expect(() => serializeOperationInput(field.kind, '1.0000001', 6)).toThrow()
+		expect(() => serializeOperationInput(field.kind, '0.1', 0)).toThrow()
+		expect(field.label).not.toContain('raw')
+	}
+})
+
+test('manual amounts follow the selected security pool and refuse to guess missing precision', () => {
+	const snapshot = editableSnapshot()
+	const pool = snapshot.pools[0]
+	const field = operationInputSchema('statoblast.capital.set-commitment').find(item => item.unit === 'collateral')
+	if (!pool || !field) throw new Error('Missing pool or commitment')
+	const metadata = { securityPool: pool.securityPool }
+	pool.oracleRequestFunding.collateralToken = address(222)
+	expect(manualTokenUnit(snapshot, metadata, field)?.decimals).toBeUndefined()
+	pool.oracleRequestFunding.collateralDecimals = 6
+	pool.oracleRequestFunding.collateralSymbol = 'USDC'
+	expect(manualTokenUnit(snapshot, metadata, field)).toEqual({ decimals: 6, symbol: 'USDC' })
+	pool.oracleRequestFunding.collateralToken = snapshot.deployments.weth
+	expect(manualTokenUnit(snapshot, metadata, field)).toEqual({ decimals: 18, symbol: 'WETH' })
 })

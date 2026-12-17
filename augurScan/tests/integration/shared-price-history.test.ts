@@ -15,7 +15,7 @@ test.skipIf(postgresUrl === undefined)('member ledgers share canonical feed hist
 			await connection`CREATE TEMP TABLE pools (LIKE public.pools INCLUDING DEFAULTS)`
 			await connection`CREATE TEMP TABLE blocks (LIKE public.blocks INCLUDING DEFAULTS)`
 			await connection`CREATE TEMP TABLE logs (LIKE public.logs INCLUDING DEFAULTS)`
-			await connection`CREATE TEMP TABLE rep_eth_price_snapshots (LIKE public.rep_eth_price_snapshots INCLUDING DEFAULTS)`
+			await connection`CREATE TEMP TABLE rep_collateral_price_snapshots (LIKE public.rep_collateral_price_snapshots INCLUDING DEFAULTS)`
 			await connection`CREATE TEMP TABLE pool_state_events (LIKE public.pool_state_events INCLUDING DEFAULTS)`
 			const chainId = 399_951
 			const blockHash = `0x${'ab'.repeat(32)}`
@@ -52,7 +52,7 @@ test.skipIf(postgresUrl === undefined)('member ledgers share canonical feed hist
 				[7, orphanFeed, '999', true],
 				[8, feed, '999', false],
 			] as const) {
-				await connection`INSERT INTO rep_eth_price_snapshots (chain_id, block_hash, tx_hash, log_index, block_number, coordinator_address, event_name, report_id, rep_per_eth_1e18, settlement_timestamp, canonical)
+				await connection`INSERT INTO rep_collateral_price_snapshots (chain_id, block_hash, tx_hash, log_index, block_number, coordinator_address, event_name, report_id, rep_per_collateral_scaled, settlement_timestamp, canonical)
 					VALUES (${chainId}, ${blockHash}, ${blockHash}, ${index}, 10, ${source}, 'PriceReported', ${index}, ${price}, now(), ${canonical})`
 			}
 			for (const [pool, settlementRawCollateral] of [
@@ -84,7 +84,7 @@ test.skipIf(postgresUrl === undefined)('member ledgers share canonical feed hist
 			expect(ordinary.repCollateralPrices[0]).toMatchObject({ coordinator_address: standaloneFeed, rep_per_collateral_scaled: '200' })
 			expect(ordinary.openOracleHistory).toHaveLength(1)
 		} finally {
-			await connection`DROP TABLE IF EXISTS pg_temp.pool_state_events, pg_temp.rep_eth_price_snapshots, pg_temp.logs, pg_temp.pools, pg_temp.blocks`
+			await connection`DROP TABLE IF EXISTS pg_temp.pool_state_events, pg_temp.rep_collateral_price_snapshots, pg_temp.logs, pg_temp.pools, pg_temp.blocks`
 			connection.release()
 		}
 	} finally {

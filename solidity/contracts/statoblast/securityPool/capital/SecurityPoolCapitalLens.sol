@@ -90,7 +90,7 @@ contract SecurityPoolCapitalLens {
 		result.currentBatch = result.commitmentIndex.currentBatch();
 		result.nextBatch = result.commitmentIndex.nextBatch();
 		result.lastPositionId = result.commitmentIndex.lastPositionId();
-		result.availableMintCapacityRawCollateral = SecurityPoolCollateralCustody(host.settlement()).availableMintCapacity(result.universeId);
+		result.availableMintCapacityRawCollateral = SecurityPoolCollateralCustody(host.collateralCustody()).availableMintCapacity(result.universeId);
 		ISecurityPoolForkCoordinator coordinator = ISecurityPoolForkCoordinator(host.forkAuthority());
 		ISecurityPoolForkCoordinator.ForkSchedule memory schedule = coordinator.getForkSchedule(result.universeId);
 		result.forkTime = schedule.forkTime;

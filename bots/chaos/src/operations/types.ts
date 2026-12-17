@@ -90,6 +90,8 @@ export interface OracleRequestFundingSnapshot {
 	/** Shared feed collateral stake floor, in raw token units. */
 	minimumReportCollateral?: CanonicalUintString
 	collateralToken?: Address
+	collateralDecimals?: number
+	collateralSymbol?: string
 	escalationHaltMultiplierBps: CanonicalUintString
 	initialReportPriorityFeeAttoEthPerGas: CanonicalUintString
 	settlementCallbackGasLimit: CanonicalUintString

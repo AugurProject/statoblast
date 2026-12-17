@@ -121,7 +121,7 @@ describe('oracle request funding bounds', () => {
 		expect(request?.evidence).toContainEqual(expect.objectContaining({ emitter: address(80) }))
 		expect(plan?.steps.filter(step => step.id.startsWith('approve')).every(step => decodeFunctionData({ abi: genesisReputationTokenAbi, data: step.data }).args?.[0] === pool.coordinator)).toBe(true)
 		if (plan === undefined) throw new Error('Missing shared feed request plan')
-		const ceiling = plan.metadata['settlementCollateralCeilingAttoEth']
+		const ceiling = plan.metadata['settlementCeilingRawCollateral']
 		if (typeof ceiling !== 'string') throw new Error('Missing exposure ceiling')
 		pool.oracleExposureRawCollateral = (BigInt(ceiling) + 1n).toString()
 		const continued = reevaluateOperationContinuation(snapshot, plan, options, { confirmedStepIds: ['approve-oracle-weth'] })
@@ -252,7 +252,7 @@ describe('oracle request funding bounds', () => {
 			maximumInitialAttoWeth: '6',
 			maximumRequestPriceCostAttoEth: 999_999_999_922_756n.toString(),
 			preparedAtBlock: snapshot.anchor.blockNumber,
-			settlementCollateralCeilingAttoEth: 100n.toString(),
+			settlementCeilingRawCollateral: 100n.toString(),
 		})
 		expect(request.walletAssetDebits).toEqual(
 			expect.arrayContaining([
@@ -295,8 +295,8 @@ describe('oracle request funding bounds', () => {
 		const initial = requestPricePlan(snapshot)
 		if (initial === undefined) throw new Error('Request-price plan missing')
 		expect(initial.maximumCleanupTransactionCount).toBe(2)
-		expect(initial.metadata['proposedRepPerEthPrice']).toBeString()
-		expect(initial.metadata['settlementCollateralCeilingAttoEth']).toBeString()
+		expect(initial.metadata['proposedRepPerCollateralPrice']).toBeString()
+		expect(initial.metadata['settlementCeilingRawCollateral']).toBeString()
 		const requestPrincipal = initial.steps.reduce((total, step) => total + BigInt(step.value ?? '0'), 0n)
 		expect(assertOperationEthFunding(initial, requestPrincipal + 5n, { maximumGasCostAttoEth: 1n, minimumEthReserveAttoEth: 0n })).toMatchObject({ maximumGasCost: 5n, requiredBalance: requestPrincipal + 5n })
 		const initialWethAttoEth = initial.metadata['maximumInitialAttoWeth']
@@ -341,7 +341,7 @@ describe('oracle request funding bounds', () => {
 		expect(finalizedFailureCleanup.plan?.continuationDisposition).toBe('cleanup-only')
 		expect(finalizedFailureCleanup.plan?.steps.map(step => step.id).sort()).toEqual(['revoke-oracle-rep', 'revoke-oracle-weth'])
 		expect(finalizedFailureCleanup.plan?.terminalSubmission).toBeUndefined()
-		const collateralCeiling = initial.metadata['settlementCollateralCeilingAttoEth']
+		const collateralCeiling = initial.metadata['settlementCeilingRawCollateral']
 		if (typeof collateralCeiling !== 'string') throw new Error('Collateral ceiling metadata missing')
 		pool.oracleExposureRawCollateral = collateralCeiling
 		const collateralGrowthContinuation = reevaluateOperationContinuation(snapshot, initial, options, { confirmedStepIds: initial.steps.slice(0, 2).map(step => step.id) })

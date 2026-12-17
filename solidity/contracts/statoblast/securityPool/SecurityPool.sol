@@ -103,7 +103,7 @@ contract SecurityPool is ISecurityPool {
 	address private immutable settlementImplementation;
 	address private immutable reporterLedgerImplementation;
 	address private immutable forkCoordinatorImplementation;
-	SecurityPoolCollateralCustody public settlement;
+	SecurityPoolCollateralCustody public collateralCustody;
 	SecurityPoolReporterLedger public reporters;
 	ISecurityPoolForkCoordinator public forkController;
 	mapping(uint248 => SecurityPoolUnderwriterLedger) public underwriterLedger;
@@ -185,16 +185,16 @@ contract SecurityPool is ISecurityPool {
 	/// outside its type, so the narrowing getters above never truncate.
 	function initialize() external {
 		require(msg.sender == address(factory), 'Only security pool factory');
-		require(address(settlement) == address(0), 'Security pool initialized');
+		require(address(collateralCustody) == address(0), 'Security pool initialized');
 		SecurityPoolBindings.Config memory configuration = SecurityPoolBindings.configuration();
 		SecurityPoolBindings.OriginConfig memory origin = configuration.origin;
 		SecurityPoolBindings.EconomicsConfig memory config = configuration.economics;
 		_validate(origin, configuration.questionAdmissionPolicy, config);
-		settlement = SecurityPoolCollateralCustody(SecurityPoolBoundClones.create(settlementImplementation, abi.encode(address(this), origin.collateralToken)));
+		collateralCustody = SecurityPoolCollateralCustody(SecurityPoolBoundClones.create(settlementImplementation, abi.encode(address(this), origin.collateralToken)));
 		reporters = SecurityPoolReporterLedger(SecurityPoolBoundClones.create(reporterLedgerImplementation, abi.encode(address(this), zoltar)));
 		forkController = ISecurityPoolForkCoordinator(SecurityPoolBoundClones.create(forkCoordinatorImplementation, abi.encode(address(this), zoltar, origin.universeId)));
-		SecurityPoolClaimLedger claimLedger = SecurityPoolClaimLedger(SecurityPoolBoundClones.create(claimLedgerImplementation, abi.encode(address(settlement), config.minimumOutcomeRate)));
-		settlement.initialize(claimLedger, origin.universeId, CheckedCast.toUint48(block.timestamp));
+		SecurityPoolClaimLedger claimLedger = SecurityPoolClaimLedger(SecurityPoolBoundClones.create(claimLedgerImplementation, abi.encode(address(collateralCustody), config.minimumOutcomeRate)));
+		collateralCustody.initialize(claimLedger, origin.universeId, CheckedCast.toUint48(block.timestamp));
 		reporters.initialize(origin.universeId);
 		_createCapital(origin.universeId);
 		factory.ensurePriceFeed(address(this), origin.universeId);
@@ -297,7 +297,7 @@ contract SecurityPool is ISecurityPool {
 
 	function activateForkChild(uint248 child) external onlyForkController {
 		factory.ensurePriceFeed(address(this), child);
-		if (zoltar.getForkTime(child) == 0) settlement.activateFees(child);
+		if (zoltar.getForkTime(child) == 0) collateralCustody.activateFees(child);
 	}
 
 	function addQuestion(uint256 questionId) public returns (IQuestionLedger questionLedger) {
@@ -319,7 +319,7 @@ contract SecurityPool is ISecurityPool {
 	/// @dev `questionLedger` is the unregistered canonical ledger of `questionId` in `universeId`, created in this
 	/// transaction. Settlement registers it before its first synchronization.
 	function _registerQuestionLedger(IQuestionLedger questionLedger, uint248 universeId, uint256 questionId) private {
-		settlement.registerQuestion(address(questionLedger), universeId, questionId);
+		collateralCustody.registerQuestion(address(questionLedger), universeId, questionId);
 		questionLedger.initializeSettlement();
 	}
 
@@ -333,7 +333,7 @@ contract SecurityPool is ISecurityPool {
 
 	/// @dev Settlement's question registry holds exactly the ledgers `_registerQuestionLedger` registered.
 	function _isRegistered(address questionLedger) private view returns (bool registered) {
-		(, , registered) = settlement.questions(questionLedger);
+		(, , registered) = collateralCustody.questions(questionLedger);
 	}
 
 	function _registeredQuestionLedger(address caller) private view returns (IQuestionLedger) {
@@ -345,10 +345,10 @@ contract SecurityPool is ISecurityPool {
 	/// @dev Hold the purchase lock across admission, registration and delivery.
 	/// A redemption cannot enter during preparation, or vice versa.
 	function createCompleteSet(uint248 universeId, uint256 questionId, uint256 mintRawCollateral, address recipient, uint256 minimumShares, uint256 maximumFee) external nonReentrant returns (uint256) {
-		require(!settlement.operationEntered(), 'Settlement operation active');
+		require(!collateralCustody.operationEntered(), 'Settlement operation active');
 		require(mintRawCollateral != 0, 'Purchase amount zero');
 		IQuestionLedger ledger = _prepareCompleteSetMint(universeId, questionId);
-		(uint256 minted, uint256 fee) = settlement.mintCompleteSets(msg.sender, ledger, mintRawCollateral, recipient, minimumShares, maximumFee);
+		(uint256 minted, uint256 fee) = collateralCustody.mintCompleteSets(msg.sender, ledger, mintRawCollateral, recipient, minimumShares, maximumFee);
 		emit CompleteSetsFunded(universeId, questionId, recipient, mintRawCollateral, minted, fee);
 		return minted;
 	}
@@ -373,7 +373,7 @@ contract SecurityPool is ISecurityPool {
 		IQuestionLedger questionLedger = ISecurityPoolReporterIdentity(msg.sender).questionLedger();
 		_registeredQuestionLedger(address(questionLedger));
 		require(address(questionLedger.escalationGame()) == msg.sender, 'Finality caller is not canonical');
-		settlement.onQuestionFinalityChanged(questionLedger, finalAfter);
+		collateralCustody.onQuestionFinalityChanged(questionLedger, finalAfter);
 	}
 
 	function freezeForFork() external {
@@ -402,7 +402,7 @@ contract SecurityPool is ISecurityPool {
 		config.securityMultiplierBps = statoblastSecurityMultiplierBps();
 		config.minimumCommitmentRawCollateral = minimumCommitmentRawCollateral();
 		config.underwriterOperationsDelegate = underwriterOperationsDelegate;
-		config.settlement = address(settlement);
+		config.settlement = address(collateralCustody);
 		config.forkAuthority = address(forkController);
 		capital = SecurityPoolUnderwriterLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(config)));
 		SecurityPoolCommitmentIndex index = SecurityPoolCommitmentIndex(SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(address(capital))));

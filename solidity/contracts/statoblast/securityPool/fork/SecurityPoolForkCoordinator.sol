@@ -301,7 +301,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		require(universeClocks[universeId].stage == BranchStage.Active, 'Prepare source branch first');
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
 		(fork.pledgedAttoRep, fork.commitment) = capital.freeze();
-		(fork.cash, fork.units) = securityPool().settlement().sealUniverse(universeId, _securityPoolTimeAt(universeId, forkTime, USE_FIRST_ACTIVE_SECOND));
+		(fork.cash, fork.units) = securityPool().collateralCustody().sealUniverse(universeId, _securityPoolTimeAt(universeId, forkTime, USE_FIRST_ACTIVE_SECOND));
 		capital.reduceDemandTo(fork.cash);
 		securityPool().reporters().freezeFork(universeId);
 		fork.frozen = true;
@@ -428,7 +428,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	/// needs no auction, otherwise hold it here until the auction settles.
 	function _allocateBranchInventory(uint248 child, Branch storage branch, Fork storage fork, uint256 inventoryAttoRep) private {
 		if (inventoryAttoRep == 0) return;
-		SecurityPoolCollateralCustody settlement = securityPool().settlement();
+		SecurityPoolCollateralCustody settlement = securityPool().collateralCustody();
 		uint256 targetCash = settlement.claimLedger().requiredForkCash(settlement.collateralStateIds(branch.parent));
 		uint256 collateralShortfall = targetCash - branch.parentCash;
 		if (fork.units == 0 || collateralShortfall < securityPool().minimumCommitmentRawCollateral()) {
@@ -503,7 +503,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	}
 
 	function _initializeChildSettlement(uint248 child, Branch storage branch, uint256 raisedCollateral) private {
-		SecurityPoolCollateralCustody settlement = securityPool().settlement();
+		SecurityPoolCollateralCustody settlement = securityPool().collateralCustody();
 		securityPool().collateralToken().safeApprove(address(settlement), raisedCollateral);
 		uint256 nativeForkTime = zoltar().getForkTime(child);
 		SecurityPoolCollateralCustody.ChildSettlement memory terms;
@@ -543,7 +543,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		SecurityPoolUtils.checkDeadline(deadline);
 		_freeze(source);
 		_afterChoice(source);
-		SecurityPoolCollateralCustody settlement = securityPool().settlement();
+		SecurityPoolCollateralCustody settlement = securityPool().collateralCustody();
 		_fundRecoveryIfNeeded(source, settlement);
 		(uint256 supply, uint256 units) = settlement.claimLedger().forkRecoveryTerms(settlement.collateralStateIds(source), questionId, 0);
 		require(supply != 0, 'No live source recovery right');

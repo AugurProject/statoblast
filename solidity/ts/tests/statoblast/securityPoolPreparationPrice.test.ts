@@ -26,7 +26,7 @@ describe('Statoblast: child security pool price preparation', () => {
 	// A universe's claim ledger records whether its holding fees accrue; a branch has no collateral state before it activates.
 	const feesEnabled = async (universeId: bigint) => {
 		const client = fixture.owner()
-		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const collateralStateId = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [universeId] })
 		if (collateralStateId === 0n) return false
 		const claimLedger = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
@@ -150,7 +150,7 @@ describe('Statoblast: child security pool price preparation', () => {
 	test('a still-fresh preparation quote enables holding fees when the branch actually activates', async () => {
 		const context = await prepare(fixture.secondQuestionId)
 		await context.start()
-		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const claimLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		expect(await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })).toBe(0n)
 		const before = (await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'branches', args: [context.child] })).parentCash

@@ -261,7 +261,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		await fixture.prepare(300n * unit, 100n * unit)
 		const owner = fixture.owner()
 		const coordinator = await feed()
-		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const capacity = () => owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })
 		expect(await capacity()).toBe(100n * unit)
 		const bounty = await getRequestPriceCostAttoEth(owner, coordinator)
@@ -285,7 +285,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		await fixture.prepare()
 		const owner = fixture.owner()
 		const target = { abi: feedArtifact.abi, address: await feed() }
-		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const quote = { abi: settlementArtifact.abi, address: settlement, functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] } as const
 		const before = await owner.estimateContractGas(quote)
 		const bounty = await getRequestPriceCostAttoEth(owner, target.address)
@@ -664,7 +664,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		const mock = fixture.base.mockWindow
 		const universe = fixture.base.genesisUniverse
 		await fixture.refreshPrice(fixture.base.questionId, unit + 127n)
-		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const claimLedger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [universe] })
 		const now = (await owner.getBlock()).timestamp
@@ -729,7 +729,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		for (const price of [unit, unit + 127n]) await writeContractAndWait(feedClient, () => feedClient.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'acceptPrice', args: [price, validUntil, epoch, uncertainty] }))
 		// A purchase pays its fee to the underwriter ledger before services asks the ledger to vest it.
 		await writeContractAndWait(root, () => root.writeContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'transfer', args: [fixture.underwriterLedger, unit] }))
-		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		await mock.impersonateAccount(services)
 		await mock.setBalance(services, unit)
 		const servicesClient = createWriteClient(mock, BigInt(services))

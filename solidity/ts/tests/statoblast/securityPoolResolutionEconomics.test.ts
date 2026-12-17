@@ -27,7 +27,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 	const fixture = useSecurityPoolFixture({})
 	const securityPool = () => ({ abi: securityPoolArtifact.abi, address: fixture.securityPool })
 	const pool = () => ({ abi: poolArtifact.abi, address: fixture.poolFor(fixture.base.questionId).questionLedger })
-	const service = async () => ({ abi: servicesArtifact.abi, address: await fixture.owner().readContract({ ...securityPool(), functionName: 'settlement' }) })
+	const service = async () => ({ abi: servicesArtifact.abi, address: await fixture.owner().readContract({ ...securityPool(), functionName: 'collateralCustody' }) })
 	const streams = async () => ({ abi: streamsArtifact.abi, address: await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'feeStreams' }) })
 	// The fee streams vest purchase fees in schedule 0 and resolution fees in schedule 1.
 	const schedules = { purchase: 0, resolution: 1 } as const
@@ -35,7 +35,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 	const yearBps = 10_000n * 365n * 86_400n
 	const questionState = async () => {
 		const client = fixture.owner()
-		const engine = await client.readContract({ ...securityPool(), functionName: 'settlement' })
+		const engine = await client.readContract({ ...securityPool(), functionName: 'collateralCustody' })
 		const claimLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
 		return (await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] }))[0]

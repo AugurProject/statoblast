@@ -17,7 +17,7 @@ const abi = [
 		'function unclaimedRepairAuctionBids(address owner) view returns (uint256)',
 		'function originUniverseId() view returns (uint248)',
 		'function underwriterLedger(uint248 universeId) view returns (address)',
-		'function settlement() view returns (address)',
+		'function collateralCustody() view returns (address)',
 		'function annualFeeBps() view returns (uint256)',
 		'function minimumPurchaseFeeRawCollateral() view returns (uint256)',
 		'function minimumCommitmentRawCollateral() view returns (uint256)',
@@ -290,7 +290,7 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 		return { universeId, underwriterLedger, states }
 	}
 	const readOutcomeRate = async () => {
-		const settlement = decodeAddress(await read(securityPool, 'settlement'), 'Settlement contract')
+		const settlement = decodeAddress(await read(securityPool, 'collateralCustody'), 'Settlement contract')
 		const claimLedger = decodeAddress(await read(settlement, 'claimLedger'), 'Payout records')
 		return read(claimLedger, 'minimumOutcomeExchangeRate')
 	}

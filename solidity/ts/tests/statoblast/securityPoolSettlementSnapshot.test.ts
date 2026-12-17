@@ -17,7 +17,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 	test('mint settles old weights, reserves demand, updates the collateral state and funds fees before delivering shares', async () => {
 		await fixture.prepare()
 		const client = fixture.owner()
-		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const claimLedger = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const ledger = fixture.poolFor(fixture.base.questionId).questionLedger
 		const capital = fixture.underwriterLedger
@@ -56,7 +56,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const question = fixture.poolFor(fixture.base.questionId).questionLedger
 		const token = await client.readContract({ abi: poolArtifact.abi, address: question, functionName: 'shareToken' })
 		const collateral = await client.readContract({ ...root, functionName: 'collateralToken' })
-		const settlement = await client.readContract({ ...root, functionName: 'settlement' })
+		const settlement = await client.readContract({ ...root, functionName: 'collateralCustody' })
 		const claimLedger = await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const hash = await redeemCompleteSet(client, question, 4n * unit)
 		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
@@ -94,7 +94,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const mock = fixture.base.mockWindow
 		const client = fixture.owner()
 		const ledger = fixture.poolFor(fixture.base.questionId).questionLedger
-		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const expiry = await client.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'priceValidUntil' })
 		await mock.setTime(BigInt(expiry) + 30n * 86_400n)
 		const caller = createWriteClient(mock, BigInt(ledger))
@@ -107,7 +107,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		await fixture.mint(10n * unit)
 		const client = fixture.owner()
 		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
-		const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }) }
+		const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' }) }
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'claimLedger' }) }
 		const expiry = BigInt(await client.readContract({ ...capital, functionName: 'priceValidUntil' }))
 		await fixture.base.mockWindow.setTime(expiry + 60n)
@@ -154,7 +154,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const client = fixture.owner()
 		const { genesisUniverse, questionId } = fixture.base
 		const question = fixture.poolFor(questionId).questionLedger
-		const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }) }
+		const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' }) }
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'claimLedger' }) }
 		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
 		const reconcile = async (shares: bigint, remainingSiblingShares = siblingShares) => {
@@ -199,7 +199,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		await fixture.mint(10n * unit)
 		const client = fixture.owner()
 		const pool = { abi: poolArtifact.abi, address: fixture.poolFor(fixture.base.questionId).questionLedger }
-		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const evidence = async () => Promise.all([client.readContract({ ...pool, functionName: 'shareTokenSupplyAttoShares' }), client.readContract({ ...pool, functionName: 'settlementRawCollateral' }), client.readContract({ ...pool, functionName: 'lastSettlementSecurityPoolTime' })])
 		const before = await evidence()
 		await fixture.base.mockWindow.advanceTime(60n)

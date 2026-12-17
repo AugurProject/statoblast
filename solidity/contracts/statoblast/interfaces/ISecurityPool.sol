@@ -29,7 +29,7 @@ interface ISecurityPool {
 	function resolutionFeePeriod() external view returns (uint48);
 
 	function repairAuctionImplementation() external view returns (address);
-	function settlement() external view returns (SecurityPoolCollateralCustody);
+	function collateralCustody() external view returns (SecurityPoolCollateralCustody);
 	function reporters() external view returns (SecurityPoolReporterLedger);
 	function forkController() external view returns (ISecurityPoolForkCoordinator);
 	function underwriterLedger(uint248 universeId) external view returns (SecurityPoolUnderwriterLedger);

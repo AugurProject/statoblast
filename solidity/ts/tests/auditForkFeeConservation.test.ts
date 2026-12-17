@@ -30,7 +30,7 @@ describe('audit: fee conservation at the fork instant', () => {
 		await fixture.mint(10n * unit, base.questionId)
 		await fixture.mint(10n * unit, fixture.secondQuestionId)
 		const collateral = await owner.readContract({ ...p, functionName: 'collateralToken' })
-		const engine = await owner.readContract({ ...p, functionName: 'settlement' })
+		const engine = await owner.readContract({ ...p, functionName: 'collateralCustody' })
 		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' }) }
 		const coordinator = { abi: coordinatorArtifact.abi, address: await owner.readContract({ ...p, functionName: 'forkController' }) }

@@ -130,7 +130,7 @@ describe('Statoblast: bounded fork initialization', () => {
 			securityMultiplierBps: await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'statoblastSecurityMultiplierBps' }),
 			minimumCommitmentRawCollateral: await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'minimumCommitmentRawCollateral' }),
 			underwriterOperationsDelegate: infrastructure.securityPoolUnderwriterOperationsDelegate,
-			settlementAuthority: await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }),
+			settlementAuthority: await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' }),
 			forkAuthority: await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'forkController' }),
 		})
 		expect((await owner().getCode({ address: childLedger }))?.toLowerCase()).toBe(boundCloneRuntimeCode(ledgerImplementation, childBindings).toLowerCase())

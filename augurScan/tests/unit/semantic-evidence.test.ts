@@ -111,7 +111,7 @@ test('names a rejected price report by its rejection reason', () => {
 })
 
 test('renders raw pool accounting columns without requiring an event payload', () => {
-	const record = { block_number: '99', settlement_raw_collateral: '1500000', share_token_supply_atto_shares: '2000000', last_settlement_portfolio_time: '120' }
+	const record = { block_number: '99', settlement_raw_collateral: '1500000', share_token_supply_atto_shares: '2000000', last_settlement_security_pool_time: '120' }
 	const summary = semanticSummary(record, 'ETH', { symbol: 'USDC', decimals: 6 })
 	expect(summary).toContain('Settlement collateral: 1.5 USDC')
 	expect(summary).toContain('Share token supply: 2 shares')
@@ -181,4 +181,13 @@ test('keeps native bounties separate from six-decimal collateral in the same rec
 		['Bounty', '1 ETH'],
 		['Amount', '1 USDC'],
 	])
+})
+
+test('keeps unsampled fork recovery amounts raw and scales sampled collateral cash', () => {
+	const recovery = { entity_type: 'security-pool-branch', semantic_event_kind: 'UnassignedCashRecovered', summary_data: { shares: '1000000', cash: '1500000' } }
+	expect(semanticSummary({ event_name: 'UnassignedCashRecovered', event_data: recovery.summary_data }, 'ETH')).toBe('Shares: 1,000,000 raw share units · Cash: 1,500,000 collateral units')
+	expect(timelineTransitionSummary(recovery, 'ETH')).toBe('Shares: 1,000,000 raw share units · Cash: 1,500,000 collateral units')
+	const collateral = { symbol: 'USDC', decimals: 6 }
+	expect(timelineTransitionSummary({ ...recovery, collateral }, 'ETH')).toBe('Shares: 1 shares · Cash: 1.5 USDC')
+	expect(timelineTransitionSummary({ entity_type: 'collateral-state', semantic_event_kind: 'AggregateFeesAccrued', summary_data: { rawCash: '2500000' }, collateral }, 'ETH')).toBe('Cash: 2.5 USDC')
 })

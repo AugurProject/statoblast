@@ -97,7 +97,7 @@ Select addresses and universes on the **Security pools** page, then edit limits 
 
 The monitor checks the constructor seed's canonical factory origin, security pool factory and Zoltar, capital authority, commitment-index authority, universe, and canonical REP token. It authenticates auction controllers, engines, and the capital auction delegate before exposing winning bids as targets. All reads, including owner and wallet balances, use one confirmed block; reorgs invalidate the snapshot. Live scans and final execution reads require the configured RPC quorum. A missing or unreadable managed scope blocks acquisitions instead of being counted as zero exposure.
 
-Position discovery reads at most `maximumPositionsPerScan` historical IDs per managed scope per cycle. Latency grows with historical position count; discovery is not instant and does not guarantee execution. A fixed sweep boundary prevents new append-only registrations from extending the current sweep. The cursor survives restart, wraps to revisit old positions after lazy reduction or health rekeying, and resets after detected canonical-head replacement. The panel labels the page and next cursor; it does not present the page as all distressed positions. Reduction previews report ready, earlier-request, spare-capacity, demand, and import blockers. A reduction is marked stalled after the same commitment and [reduction batch](../../docs/reference/glossary.html#commitment-reduction) are observed unchanged for `stalledRetirementSeconds`. Timing starts with this operator's observation, not the original request. The latest 256 queued positions per scope retain those observations; an evicted position starts a new observation period when revisited.
+Position discovery reads at most `maximumPositionsPerScan` historical IDs per managed scope per cycle. Latency grows with historical position count; discovery is not instant and does not guarantee execution. A fixed sweep boundary prevents new append-only registrations from extending the current sweep. The cursor survives restart, wraps to revisit old positions after lazy reduction or health rekeying, and resets after detected canonical-head replacement. The panel labels the page and next cursor; it does not present the page as all distressed positions. Reduction previews report ready, earlier-request, spare-capacity, demand, and import blockers. A reduction is marked stalled after the same commitment and [reduction batch](../../docs/reference/glossary.html#commitment-reduction) are observed unchanged for `stalledReductionSeconds`. Timing starts with this operator's observation, not the original request. The latest 256 queued positions per scope retain those observations; an evicted position starts a new observation period when revisited.
 
 Previously selected security pool/universe pairs remain in durable exposure history even after deselection, including unapproved or forked universes. Their owner principal is reread before every acquisition. An exported parent requires its authenticated chosen child universe to be included in managed scope history; add that child to `selectedSecurityPools` before continuing. This does not approve the child for execution. The total cap covers the signer’s ledger principal, the winning lots of its unclaimed auction bids (which the account view excludes), and a conservative full-inventory reserve for bids that may still win. The bot enumerates its own bidder history before evaluating exposure. It cannot discover manually funded security pools that were never selected. Add all managed scopes before enabling automation. The signer’s own positions and winning bids remain excluded from external-profit candidates. History is limited to 64 explicitly managed scopes and is never silently evicted. Keep the durable state file when upgrading or restarting. Scope-history exhaustion requires operator reconciliation; there is no automatic pruning. Each chain profile has separate history. Do not use another process or wallet to submit transactions for the same signer while this operator is armed.
 
@@ -109,13 +109,13 @@ To enable funded takeovers, first set the owner's exact health target through th
 | `maximumPositionsPerScan` | `32` | Entries per registry page per scope per cycle; 1–256. Position and auction-bid registries have separate pages. |
 | `maximumPrincipalRep` | `"0"` | Maximum owner principal in one security pool/universe. |
 | `maximumTotalPrincipalRep` | `"0"` | Maximum principal across every retained managed scope. |
-| `maximumCommitmentEth` | `"0"` | Maximum resulting owner commitment in one security pool/universe. |
+| `maximumCommitmentCollateral` | `"0"` | Maximum resulting owner commitment in one security pool/universe. |
 | `maximumOwnFundingRep` | `"0"` | Maximum new owner REP funded for one candidate. |
 | `takeoverIncomeHorizonSeconds` | `0` | Fee projection horizon; zero excludes future fee projections; a sufficient takeover reward can still permit a repair, maximum 31,536,000 seconds. |
 | `minimumNetRewardEth` | `"0.001"` | Minimum conservative takeover reward value plus projected fee income minus three transaction gas budgets for a repair, or claimable earnings minus one gas budget for a claim. |
 | `walletReserveEth` | `"0.01"` | ETH retained in the wallet in addition to transaction gas budgets. |
 | `targetHealthFactorBps` | `15000` | Required exact receiver health target; 10,000–1,000,000. The bot never changes it automatically. |
-| `stalledRetirementSeconds` | `3600` | Unchanged observation period before a reduction warning; 1–31,536,000 seconds. |
+| `stalledReductionSeconds` | `3600` | Unchanged observation period before a reduction warning; 1–31,536,000 seconds. |
 
 Every takeover transaction first removes the target's unbacked commitment, only within spare capacity and the economic minimum and without payment. If that restores health, the removal stands without a transfer. Otherwise the one-hour auction offers a growing takeover reward, REP from the provider’s pledged principal, up to all of it. The repair is sized from backing remaining after the takeover reward; partial fills receive a proportional takeover reward and cannot collect the same vesting twice. The takeover reward becomes pledged receiver principal, not wallet income. Minimum-size remainders can close, crediting the original provider with any pledged REP not paid as the takeover reward. Both the takeover reward and receiver-funded REP count toward exposure limits; the owner’s conservative funding price and `strategy.walletReserveRep` still apply.
 
@@ -227,7 +227,7 @@ The operator file must use `version: 2`. Deployment addresses come from the sele
 
 ## Explicit security pool instructions
 
-Set `securityPoolInstructions` in the operator configuration while paused, then restart the bot to load the file. Each instruction needs a unique `id`, the security pool address, and the source `universeId`. All amounts and IDs below are decimal integer strings; REP amounts use 18 decimals. Auction collateral fields named `maximumValueAttoEth` and refunds use the security pool collateral token’s base units (18 decimals for WETH, 6 for USDC). Instructions run only in execution mode for selected security pools and approved universes. Configure them when their on-chain prerequisites are ready; failed preflight or authentication follows the normal operator error handling.
+Set `securityPoolInstructions` in the operator configuration while paused, then restart the bot to load the file. Each instruction needs a unique `id`, the security pool address, and the source `universeId`. Enter token amounts as decimal strings in REP or WETH. The liquidator verifies WETH collateral before acting. IDs, lot counts and basis points are integers. Instructions run only in execution mode for selected security pools and approved universes. Configure them when their on-chain prerequisites are ready; failed preflight or authentication follows the normal operator error handling.
 
 ```json
 {
@@ -238,8 +238,8 @@ Set `securityPoolInstructions` in the operator configuration while paused, then 
       "universeId": "7",
       "action": "auction-bid",
       "lots": "2",
-      "minimumAttoRepPerLot": "5000000000000000000",
-      "maximumValueAttoEth": "100000000000000000"
+      "minimumRepPerLot": "5",
+      "maximumCollateral": "0.1"
     }
   ]
 }
@@ -249,13 +249,13 @@ The example address and terms are placeholders. A bid must satisfy the auction�
 
 | Action | Additional fields | Effect |
 | --- | --- | --- |
-| `auction-bid` | `lots`, `minimumAttoRepPerLot`, `maximumValueAttoEth` | Submit one bounded collateral bid |
+| `auction-bid` | `lots`, `minimumRepPerLot`, `maximumCollateral` | Submit one bounded collateral bid |
 | `auction-claim` | `bidIds` (1–64 decimal strings) | Claim the signer’s listed bids in one transaction: winning lots join its capital account, and losing bids stop counting as unclaimed |
 | `auction-refund` | `bidId` | Claim eligible unused collateral, including credited refunds |
-| `capital-deposit` | `amountAttoRep`, `targetHealthFactorBps` | Approve exact REP to the underwriter ledger, then deposit and set the health target after a fresh check |
+| `capital-deposit` | `amountRep`, `targetHealthFactorBps` | Approve exact REP to the underwriter ledger, then deposit and set the health target after a fresh check |
 | `capital-health` | `targetHealthFactorBps` | Change the signer’s health target |
-| `capital-retire` | `commitmentAttoEth` | Reduce its commitment; any reduction queue still applies |
-| `capital-withdraw` | `amountAttoRep` | Withdraw currently available principal to the signer |
+| `capital-reduce` | `commitmentCollateral` | Reduce its commitment; any reduction queue still applies |
+| `capital-withdraw` | `amountRep` | Withdraw currently available principal to the signer |
 | `capital-earnings` | none | Collect the signer’s earnings |
 | `fork-choice` | `outcome` | Record the signer’s irreversible choice |
 
@@ -275,10 +275,10 @@ Run `bun src/cli/finalize-settlement.ts --help` for the separate security pool s
 | `SETTLEMENT_RPC_URL` | Single read and public submission RPC URL. |
 | `SETTLEMENT_CHAIN_ID` | Expected positive integer chain ID; the RPC must match it. |
 | `SETTLEMENT_SECURITY_POOL` | Security pool to scan. |
-| `SETTLEMENT_MINIMUM_CASH` | Minimum question collateral in that token’s raw base units. |
+| `SETTLEMENT_MINIMUM_COLLATERAL` | Minimum question collateral in whole-token notation, such as `1.5` for 1.5 USDC. |
 | `SETTLEMENT_PRIVATE_KEY` | Optional dedicated signing key; omitting it keeps the run read-only. |
 | `SETTLEMENT_MAX_TRANSACTIONS` | Positive integer submission limit per run when signing. |
 | `SETTLEMENT_MAX_GAS` | Maximum gas limit per transaction when signing. |
-| `SETTLEMENT_MAX_GAS_PRICE` | Maximum legacy gas price in attoETH per gas when signing. |
+| `SETTLEMENT_MAX_GAS_PRICE_NANOETH` | Maximum legacy gas price in nanoETH when signing. |
 
 The signing path rereads each candidate, rejects a signer with a pending nonce, and waits for each successful receipt. It pads the estimate by 20%, rounded up, without the liquidator’s checkpoint reserve or additional 10,000 gas. It uses a legacy `gasPrice` transaction, rather than the main operator’s fee-cap signer, and has no operator journal or shared signer lock. Run only one instance per dedicated signer.

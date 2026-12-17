@@ -21,7 +21,7 @@ const readTargets: Readonly<Record<string, readonly string[]>> = {
 	securityPoolOf: [factory],
 	factory: [securityPool],
 	forkController: [securityPool],
-	settlement: [securityPool],
+	collateralCustody: [securityPool],
 	reporters: [securityPool],
 	claimLedger: [settlement],
 	universeId: [capital],
@@ -36,7 +36,7 @@ const reader =
 	(overrides: Readonly<Record<string, unknown>> = {}): StateRead =>
 	async (address, abi, name, args = []) => {
 		encodeFunctionData({ abi, functionName: name, args })
-		const values: Readonly<Record<string, unknown>> = { securityPoolOf: securityPool, factory, forkController: controller, settlement, reporters, settlementAuthority: settlement, claimLedger, commitmentIndex: index, feeStreams: streams, universeId: 0n, ...overrides }
+		const values: Readonly<Record<string, unknown>> = { securityPoolOf: securityPool, factory, forkController: controller, collateralCustody: settlement, reporters, settlementAuthority: settlement, claimLedger, commitmentIndex: index, feeStreams: streams, universeId: 0n, ...overrides }
 		if (name === 'securityPoolOf') expect(args).toEqual([pool])
 		expect(readTargets[name]).toContain(address)
 		// The claim ledger's authority is the settlement contract; every other back-reference is the security pool.
@@ -63,7 +63,7 @@ test('question factory deployment discovers authenticated security pool and shar
 })
 
 for (const [override, value, error] of [
-	['settlement', zeroAddress, 'settlement binding'],
+	['collateralCustody', zeroAddress, 'settlement binding'],
 	[`securityPool:${settlement}`, pool, 'settlement binding'],
 	['claimLedger', zeroAddress, 'claim ledger binding'],
 	['settlementAuthority', securityPool, 'claim ledger binding'],

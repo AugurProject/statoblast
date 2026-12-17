@@ -22,7 +22,7 @@ describe('Security pool question transaction rollback', () => {
 		const client = fixture.owner()
 		const ids = await Promise.all([0n, 1n, 2n].map(outcome => client.readContract({ abi: sharesArtifact.abi, address: addresses().shareToken, functionName: 'getTokenId', args: [fixture.base.genesisUniverse, outcome] })))
 		return {
-			snapshot: await client.readContract({ abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }), functionName: 'snapshotQuestion', args: [pool().address] }),
+			snapshot: await client.readContract({ abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' }), functionName: 'snapshotQuestion', args: [pool().address] }),
 			collateral: await collateralBalance(client, fixture.securityPool, pool().address),
 			shares: await client.readContract({ abi: sharesArtifact.abi, address: addresses().shareToken, functionName: 'balanceOfBatch', args: [ids.map(() => holder), ids] }),
 			capital: await client.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'totals' }),
@@ -47,7 +47,7 @@ describe('Security pool question transaction rollback', () => {
 		const before = await state()
 		const client = fixture.owner()
 		const collateral = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
-		const services = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const services = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		await writeContractAndWait(client, () => client.writeContract({ abi: parseAbi(['function approve(address,uint256) returns (bool)']), address: collateral, functionName: 'approve', args: [services, 3n * unit] }))
 		await expect(client.writeContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'createCompleteSet', args: [fixture.base.genesisUniverse, fixture.base.questionId, 2n * unit, client.account.address, 0n, 3n * unit - 2n * unit], value: 0n })).rejects.toThrow(
 			'Purchase exceeds healthy capacity',

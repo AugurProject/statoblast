@@ -44,7 +44,7 @@ describe('capital lens snapshots', () => {
 			client.readContract({ abi: capitalArtifact.abi, address: ledger, functionName: 'ownerAccount', args: [client.account.address] }),
 			client.readContract({ abi: lensArtifact.abi, address: lens, functionName: 'ownerCollateral', args: [ledger, client.account.address] }),
 			client.readContract({ abi: indexArtifact.abi, address: pool.commitmentIndex, functionName: 'accountOf', args: [owned.account.positionId] }),
-			client.readContract({ abi: capitalArtifact.abi, address: ledger, functionName: 'settlement' }),
+			client.readContract({ abi: capitalArtifact.abi, address: ledger, functionName: 'collateralCustody' }),
 		])
 		expect(pool).toMatchObject({ securityPool: fixture.securityPool, totalPledgedAttoRep: totals[0], totalCommitmentRawCollateral: totals[1], healthyCommitmentRawCollateral: totals[2], priceValid: true, forkTime: 0n, forkChoiceDeadline: 0n })
 		expect(pool.availableMintCapacityRawCollateral).toBe(await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'availableMintCapacity', args: [pool.universeId] }))

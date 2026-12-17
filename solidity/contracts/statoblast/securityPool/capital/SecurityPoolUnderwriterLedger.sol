@@ -57,7 +57,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	modifier onlyDemandAccounting() {
 		_requireInitialized();
-		require(msg.sender == settlement(), 'Only demand accounting');
+		require(msg.sender == collateralCustody(), 'Only demand accounting');
 		_;
 	}
 
@@ -313,7 +313,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// then supplies its actual active cash balance. No new shares are minted.
 	function setDemandAfterTopUp(uint256 newDemandRawCollateral) external {
 		_requireInitialized();
-		require(msg.sender == address(ISecurityPool(securityPool()).settlement()), 'Only canonical settlement');
+		require(msg.sender == address(ISecurityPool(securityPool()).collateralCustody()), 'Only canonical settlement');
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.setDemandAfterTopUp, (newDemandRawCollateral)));
 	}
 
@@ -341,7 +341,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	function _checkpointAccounting() private {
 		if (importing || checkpointing) return;
 		checkpointing = true;
-		_applyCheckpoint(ICapitalSettlementAccounting(settlement()).checkpointCapitalFees(universeId()));
+		_applyCheckpoint(ICapitalSettlementAccounting(collateralCustody()).checkpointCapitalFees(universeId()));
 		checkpointing = false;
 	}
 
@@ -367,7 +367,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	modifier onlySettlement() {
-		require(msg.sender == settlement(), 'Only capital settlement');
+		require(msg.sender == collateralCustody(), 'Only capital settlement');
 		_;
 	}
 

@@ -485,7 +485,7 @@ export const accountTradingRows = async (sql: SQL, query: { readonly chainId: nu
 				WHERE state.chain_id = ${chainId} AND state.pool_address = position.pool_address AND state.canonical AND state.block_number <= ${asOfBlock}
 					AND state.state ? 'resultingSettlementRawCollateral'
 				UNION ALL
-				SELECT snapshot.settlement_collateral_atto_eth, snapshot.block_number, snapshot.log_index FROM pool_snapshots snapshot
+				SELECT snapshot.settlement_raw_collateral, snapshot.block_number, snapshot.log_index FROM pool_snapshots snapshot
 				WHERE snapshot.chain_id = ${chainId} AND snapshot.pool_address = position.pool_address AND snapshot.canonical AND snapshot.block_number <= ${asOfBlock}
 			) candidate ORDER BY block_number DESC, log_index DESC LIMIT 1
 		) collateral_state ON true

@@ -12,7 +12,7 @@ describe('Statoblast: funded security pool time-fee horizon', () => {
 		await fixture.prepare()
 		await fixture.mint(unit, fixture.secondQuestionId)
 		const client = fixture.owner()
-		const engine = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const engine = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const claimLedger = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
 		const [question] = await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, fixture.secondQuestionId] })

@@ -43,7 +43,7 @@ describe('Security pool fork and exit gas', () => {
 		// In this zero-fee, single-child path the entire active balance moves
 		// to the next collateral state. Every ancestor retains its historical quote but
 		// has no assignable funds. Check actual token custody outside gas samples.
-		const settlement = { abi: custody.abi, address: await owner.readContract({ abi: root.abi, address: securityPool, functionName: 'settlement' }) }
+		const settlement = { abi: custody.abi, address: await owner.readContract({ abi: root.abi, address: securityPool, functionName: 'collateralCustody' }) }
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ ...settlement, functionName: 'claimLedger' }) }
 		const assertBacking = async (active: bigint, expected: bigint) => {
 			const [id, available, owed] = await owner.readContract({ ...settlement, functionName: 'universes', args: [active] })

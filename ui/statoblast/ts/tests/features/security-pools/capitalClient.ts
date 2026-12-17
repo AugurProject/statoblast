@@ -125,7 +125,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 				zoltar: infrastructure?.zoltar,
 				factory: infrastructure?.securityPoolFactory,
 				isSecurityPool: true,
-				settlement: modules.engine,
+				collateralCustody: modules.engine,
 				commitmentIndex: index,
 				repToken: token,
 				getRepToken: token,

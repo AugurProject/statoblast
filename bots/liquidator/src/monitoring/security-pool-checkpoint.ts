@@ -16,7 +16,7 @@ function uint(value: unknown, label: string): bigint {
 export async function loadSecurityPoolCheckpoint(client: ReadClient, snapshot: SecurityPoolCapitalSnapshot, multicallAddress: Address) {
 	let holdingFees: SecurityPoolHoldingFees = { accruedRawCollateral: 0n, elapsedSeconds: 0n }
 	// An importing child has no fee clock, and its checkpoint does nothing.
-	const settlement = snapshot.importing ? undefined : await client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'settlement', blockNumber: snapshot.blockNumber })
+	const settlement = snapshot.importing ? undefined : await client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'collateralCustody', blockNumber: snapshot.blockNumber })
 	const earnings = await loadSecurityPoolClaimableEarnings(snapshot, async (contracts, blockNumber) => {
 		if (settlement === undefined) return await client.multicall({ contracts, allowFailure: false, blockNumber, multicallAddress })
 		const clock = { address: settlement, abi: securityPoolCollateralCustodyAbi, functionName: 'feeTimestamp', args: [snapshot.universeId] } as const

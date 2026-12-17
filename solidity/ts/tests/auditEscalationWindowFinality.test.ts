@@ -69,7 +69,7 @@ describe("audit: a carried game's resumed curve keeps game, claim ledger and rep
 
 	const schedules = async (game: Address, universe: bigint) => {
 		const owner = fixture.owner()
-		const engine = await owner.readContract({ ...securityPool(), functionName: 'settlement' })
+		const engine = await owner.readContract({ ...securityPool(), functionName: 'collateralCustody' })
 		const claimLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [universe] })
 		const [question, frozen] = await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] })

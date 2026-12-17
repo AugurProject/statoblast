@@ -26,7 +26,7 @@ describe('Statoblast contract liveness', () => {
 		await window.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
 		const [, activatedAt] = await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'clocks', args: [child] })
-		const settlement = { abi: settlementArtifact.abi, address: await owner.readContract({ ...root, functionName: 'settlement' }) }
+		const settlement = { abi: settlementArtifact.abi, address: await owner.readContract({ ...root, functionName: 'collateralCustody' }) }
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ ...settlement, functionName: 'claimLedger' }) }
 		const collateralStateId = await owner.readContract({ ...settlement, functionName: 'collateralStateIds', args: [child] })
 		const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...root, functionName: 'underwriterLedger', args: [child] }) }

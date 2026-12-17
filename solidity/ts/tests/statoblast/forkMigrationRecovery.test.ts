@@ -35,7 +35,7 @@ describe('Statoblast: lazy child outcome supply', () => {
 		await fixture.mint(10n * unit)
 		await fixture.mint(10n * unit, base.questionId, { sender: owner() })
 		const parent = fixture.poolFor(base.questionId)
-		const settlement = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'settlement' })
+		const settlement = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'collateralCustody' })
 		await base.mockWindow.setBalance(parent.questionLedger, 7n * unit)
 		await base.mockWindow.setBalance(settlement, (await owner().getBalance({ address: settlement })) + 11n * unit)
 		const forkQuestion = { ...base.questionData, title: 'Early unrelated supply fork', startTime: 0n, endTime: (await base.mockWindow.getTime()) - 1n }
@@ -88,7 +88,7 @@ describe('Statoblast: lazy child outcome supply', () => {
 		await manipulatePriceOracle(owner(), base.mockWindow, oracle, unit, 100n * unit)
 		const newcomer = createWriteClient(base.mockWindow, TEST_ADDRESSES[2])
 		const collateral = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'collateralToken' })
-		const services = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'settlement' })
+		const services = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'collateralCustody' })
 		await approveToken(newcomer, collateral, services)
 		await writeContractAndWait(owner(), () => owner().writeContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'transfer', args: [newcomer.account.address, 2n * unit] }))
 		const fee = await newcomer.readContract({ ...(await settlementOf(newcomer, securityPool)), functionName: 'purchaseQuote', args: [child, base.questionId, unit] })

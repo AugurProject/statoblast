@@ -50,12 +50,12 @@ contract TradingMockQuestionData {
 contract TradingMockForker {
 	mapping(address => BinaryOutcomes.BinaryOutcome) public outcome;
 
-	function getQuestionOutcome(IQuestionLedger pool) external view returns (BinaryOutcomes.BinaryOutcome) {
-		return outcome[address(pool)];
+	function getQuestionOutcome(IQuestionLedger questionLedger) external view returns (BinaryOutcomes.BinaryOutcome) {
+		return outcome[address(questionLedger)];
 	}
 
-	function setQuestionOutcome(address pool, BinaryOutcomes.BinaryOutcome value) external {
-		outcome[pool] = value;
+	function setQuestionOutcome(address questionLedger, BinaryOutcomes.BinaryOutcome value) external {
+		outcome[questionLedger] = value;
 	}
 }
 
@@ -152,11 +152,11 @@ contract TradingMockShareToken {
 
 contract TradingMockCoreFactory {
 	mapping(address => address) public securityPools;
-	function setSecurityPool(address pool, address securityPool) external {
-		securityPools[pool] = securityPool;
+	function setSecurityPool(address questionLedger, address securityPool) external {
+		securityPools[questionLedger] = securityPool;
 	}
-	function securityPoolOf(IQuestionLedger pool) external view returns (address) {
-		return securityPools[address(pool)];
+	function securityPoolOf(IQuestionLedger questionLedger) external view returns (address) {
+		return securityPools[address(questionLedger)];
 	}
 }
 
@@ -177,7 +177,7 @@ contract TradingMockQuestionLedger {
 	TradingMockForker public immutable questionForker;
 	SystemState public systemState = SystemState.Operational;
 	TradingMockWeth public collateralToken = new TradingMockWeth();
-	function settlement() external view returns (address) {
+	function collateralCustody() external view returns (address) {
 		return address(this);
 	}
 	function weth() external view returns (TradingMockWeth) {
@@ -322,8 +322,8 @@ contract TradingMockSafe is IERC1155Receiver {
 		return returned;
 	}
 
-	function createCompleteSet(IQuestionLedger pool) external payable {
-		TradingMockQuestionLedger(payable(address(pool))).createCompleteSet{ value: msg.value }();
+	function createCompleteSet(IQuestionLedger questionLedger) external payable {
+		TradingMockQuestionLedger(payable(address(questionLedger))).createCompleteSet{ value: msg.value }();
 	}
 
 	function transferBatch(address token, address from, address to, uint256[] calldata ids, uint256[] calldata values, bytes calldata data) external {

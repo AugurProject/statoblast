@@ -14,7 +14,7 @@ const custodyAbi = parseAbi([
 	'function underwriterOperationsDelegate() view returns (address)',
 	'function commitmentIndex() view returns (address)',
 	'function feeStreams() view returns (address)',
-	'function settlement() view returns (address)',
+	'function collateralCustody() view returns (address)',
 	'function collateralToken() view returns (address)',
 	'function repairAuctionImplementation() view returns (address)',
 	'function originUniverseId() view returns (uint248)',
@@ -149,8 +149,8 @@ async function verifyAuctionCapitalCustody(client: ReadClient, securityPool: Add
 		read(underwriterLedger, 'underwriterOperationsDelegate'),
 		read(underwriterLedger, 'commitmentIndex'),
 		read(underwriterLedger, 'feeStreams'),
-		read(underwriterLedger, 'settlement'),
-		read(securityPool, 'settlement'),
+		read(underwriterLedger, 'collateralCustody'),
+		read(securityPool, 'collateralCustody'),
 		read(securityPool, 'repairAuctionImplementation'),
 	])
 	if (

@@ -59,8 +59,8 @@ test('capital continuation cannot redirect an existing approval to another ledge
 for (const [kind, method, args] of [
 	['withdraw', 'withdrawPrincipal', [100n]],
 	['claim', 'claimEarnings', []],
-	['retire', 'setCommitment', [0n]],
-	['serve-retirement', 'tryExecuteReduction', [1n]],
+	['reduce-to-zero', 'setCommitment', [0n]],
+	['try-execute-reduction', 'tryExecuteReduction', [1n]],
 ] as const) {
 	test(`security pool ${kind} uses one shared owner position`, () => {
 		const { snapshot, capital, options } = fixture()
@@ -88,7 +88,7 @@ test('commitment changes respect owner health, protocol minimum, fresh prices an
 	capital.priceValid = true
 	capital.reductionPending = true
 	expect(operation.evaluate(snapshot, options).eligible).toBe(false)
-	expect(capitalAction('retire').evaluate(snapshot, options).eligible).toBe(false)
+	expect(capitalAction('reduce-to-zero').evaluate(snapshot, options).eligible).toBe(false)
 })
 
 test('owner can choose a lower voluntary health target without a fresh price', () => {
@@ -181,7 +181,7 @@ test('commitment increases reject the exact accepted-price expiry boundary', () 
 
 test('#1680 retirement servicing requires an accepted price that is still fresh', () => {
 	const { snapshot, capital, options } = fixture()
-	const operation = capitalAction('serve-retirement')
+	const operation = capitalAction('try-execute-reduction')
 	capital.reductionReady = true
 	capital.priceValid = false
 	expect(operation.evaluate(snapshot, options).eligible).toBe(false)

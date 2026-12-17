@@ -69,7 +69,7 @@ describe('audit: a holding fee does not restart in a fork child for a question u
 		expect(childGame).not.toBe(zeroAddress)
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'sourceGame' })).toBe(parentGame)
 		// The inherited question has no finality time.
-		const engine = { abi: settlementArtifact.abi, address: await owner.readContract({ ...securityPool, functionName: 'settlement' }) }
+		const engine = { abi: settlementArtifact.abi, address: await owner.readContract({ ...securityPool, functionName: 'collateralCustody' }) }
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ ...engine, functionName: 'claimLedger' }) }
 		const collateralStateId = await owner.readContract({ ...engine, functionName: 'collateralStateIds', args: [child] })
 		const [question] = await owner.readContract({ ...claimLedger, functionName: 'question', args: [collateralStateId, base.questionId] })
@@ -79,7 +79,7 @@ describe('audit: a holding fee does not restart in a fork child for a question u
 
 		// Reporting began in the parent, so the child charges no holding fee.
 		expect(await sourceGameOf(owner, securityPool.address, child, base.questionId)).toBe(childGame)
-		const services = await owner.readContract({ ...securityPool, functionName: 'settlement' })
+		const services = await owner.readContract({ ...securityPool, functionName: 'collateralCustody' })
 		expect(await owner.readContract({ abi: feeStreamAbi, address: services, functionName: 'feeStream', args: [childPool] })).toEqual([0n, 0n])
 	})
 })

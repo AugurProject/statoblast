@@ -42,7 +42,7 @@ contract ShareTokenRecoveryTestPool {
 	function burnTokenId(uint256 tokenId, address account) external returns (uint256) {
 		return IShareTokenRecovery(shareToken).burnTokenId(tokenId, account);
 	}
-	function settlement() external view returns (address) {
+	function collateralCustody() external view returns (address) {
 		return address(this);
 	}
 	function claimLedger() external view returns (address) {

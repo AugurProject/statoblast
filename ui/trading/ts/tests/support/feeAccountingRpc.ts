@@ -35,7 +35,7 @@ export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp:
 	const rate = ((accounting?.linearFee?.rateRawCollateralPerSecond ?? 0n) * 1_000_000_000n) / (accounting?.linearFee?.rateScale ?? 1n)
 	const requestedEnd = accounting?.linearFee?.endTime ?? market.endTime
 	const end = requestedEnd < 2n ** 48n ? requestedEnd : 2n ** 48n - 1n
-	if (['questionData()', 'securityPool()', 'underwriterLedger(uint248)', 'settlement()', 'services()', 'claimLedger()'].some(name => signature === selector(name))) return encodeAbiParameters([address], [market.pool])
+	if (['questionData()', 'securityPool()', 'underwriterLedger(uint248)', 'collateralCustody()', 'services()', 'claimLedger()'].some(name => signature === selector(name))) return encodeAbiParameters([address], [market.pool])
 	const integers: ReadonlyArray<readonly [string, bigint]> = [
 		['getCurrentBlockTimestamp()', timestamp],
 		['priceValidUntil()', accounting?.priceValidUntil ?? 2n ** 48n - 1n],

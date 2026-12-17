@@ -36,7 +36,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 	const refresh = () => writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...pool(), functionName: 'refreshSecurityPoolFees' }))
 	const settlementState = async () => {
 		const client = fixture.owner()
-		const engine = await client.readContract({ ...securityPool(), functionName: 'settlement' })
+		const engine = await client.readContract({ ...securityPool(), functionName: 'collateralCustody' })
 		const claimLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
 		const [question, frozenStateId] = await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] })
@@ -159,7 +159,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const { genesisUniverse, mockWindow, outcomes, questionData } = fixture.base
 		const forkQuestion = fixture.secondQuestionId
 		const forkAt = fixture.secondEndTime + 1n
-		const engine = await owner.readContract({ ...securityPool(), functionName: 'settlement' })
+		const engine = await owner.readContract({ ...securityPool(), functionName: 'collateralCustody' })
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ address: engine, abi: settlementArtifact.abi, functionName: 'claimLedger' }) }
 		const reporters = { abi: reporterArtifact.abi, address: await owner.readContract({ ...securityPool(), functionName: 'reporters' }) }
 		const forks = { abi: coordinatorArtifact.abi, address: await owner.readContract({ ...securityPool(), functionName: 'forkController' }) }

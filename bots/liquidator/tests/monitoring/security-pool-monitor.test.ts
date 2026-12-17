@@ -23,7 +23,7 @@ test('bounded historical sweeps cannot be postponed by new registrations and rev
 test('deselected scopes remain in exposure accounting and persisted cursors survive restart', () => {
 	const scopes = managedSecurityPoolScopes([], [selection])
 	expect(managedSecurityPoolScopes(scopes, [])).toEqual(scopes)
-	const scope = { ...selection, nextPositionId: 33n, sweepEnd: 150n, retirementObservations: [{ id: 3n, batch: 1n, commitment: 100n, since: 1000n }] }
+	const scope = { ...selection, nextPositionId: 33n, sweepEnd: 150n, reductionObservations: [{ id: 3n, batch: 1n, commitment: 100n, since: 1000n }] }
 	const serialized: unknown = JSON.parse(JSON.stringify([scope], (_key, value) => (typeof value === 'bigint' ? value.toString() : value)))
 	expect(parseSecurityPoolScopes(serialized)).toEqual([scope])
 	expect(() => parseSecurityPoolScopes([{ ...selection, universeId: '0', nextPositionId: '0', sweepEnd: '0' }])).toThrow('cursor')
@@ -51,7 +51,7 @@ test('rejects a security pool the approved factory did not deploy before reading
 	// A lookalike pool can name the approved factory and clone lookalike implementations whose masked immutables pass runtime identity.
 	fixture.values['isSecurityPool'] = false
 	await expect(loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, fixture.observation.nextScope, 123n)).rejects.toThrow('not deployed by the approved factory')
-	expect(fixture.reads.some(read => read.functionName === 'settlement' || read.functionName === 'claimLedger')).toBe(false)
+	expect(fixture.reads.some(read => read.functionName === 'collateralCustody' || read.functionName === 'claimLedger')).toBe(false)
 	const registration = fixture.reads.find(read => read.functionName === 'isSecurityPool')
 	expect(registration).toMatchObject({ address: fixture.settings.deployment.securityPoolFactory, blockNumber: 123n, args: [fixture.observation.snapshot.securityPool] })
 })
@@ -64,10 +64,10 @@ test('never exposes the protected aggregate auction position as an ordinary keep
 
 test('marks unchanged blocked reduction only after repeated observations', async () => {
 	const fixture = securityPoolClient({ accountOf: { owner: securityPoolAddress, batch: 1n, rep: 1n, commitment: 10n ** 18n, maxHealthyPrice: 1n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, previewReduction: { status: 3n } })
-	const scope = { ...fixture.observation.nextScope, retirementObservations: [{ id: 1n, batch: 1n, commitment: 10n ** 18n, since: 1n }] }
+	const scope = { ...fixture.observation.nextScope, reductionObservations: [{ id: 1n, batch: 1n, commitment: 10n ** 18n, since: 1n }] }
 	const result = await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, scope, 123n)
 	expect(result.positions[0]).toMatchObject({ reductionStatus: 'Capacity reserved for earlier requests', stalledReduction: true })
-	const reset = await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, { ...scope, retirementObservations: [] }, 123n)
+	const reset = await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, { ...scope, reductionObservations: [] }, 123n)
 	expect(reset.positions[0]?.stalledReduction).toBe(false)
 })
 
@@ -152,7 +152,7 @@ test('winner cursors skip history, survive removal, wrap and reset after a short
 	}
 	expect(await next(4000n)).toEqual({ ids: [], auctionAfterBidId: 0n })
 	expect(await next(0n)).toEqual({ ids: [2n, 4000n], auctionAfterBidId: 4000n })
-	const saved = { ...selection, nextPositionId: 1n, sweepEnd: 0n, auctionAfterBidId: 4000n, retirementObservations: [] }
+	const saved = { ...selection, nextPositionId: 1n, sweepEnd: 0n, auctionAfterBidId: 4000n, reductionObservations: [] }
 	const serialized: unknown = JSON.parse(JSON.stringify([saved], (_key, value) => (typeof value === 'bigint' ? value.toString() : value)))
 	expect(parseSecurityPoolScopes(serialized)).toEqual([saved])
 	expect(() => parseSecurityPoolScopes([{ ...selection, universeId: '0', nextPositionId: '1', sweepEnd: '0', auctionAfterBidId: '-1' }])).toThrow('auction cursor')

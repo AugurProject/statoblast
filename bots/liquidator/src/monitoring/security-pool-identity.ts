@@ -11,7 +11,7 @@ const links = [
 	parseAbiItem('function underwriterLedger() view returns (address)'),
 	parseAbiItem('function implementation() view returns (address)'),
 	parseAbiItem('function claimLedger() view returns (address)'),
-	parseAbiItem('function settlement() view returns (address)'),
+	parseAbiItem('function collateralCustody() view returns (address)'),
 	parseAbiItem('function reporters() view returns (address)'),
 	parseAbiItem('function forkController() view returns (address)'),
 	parseAbiItem('function feeStreams() view returns (address)'),
@@ -58,7 +58,7 @@ export async function verifySecurityPoolCustody(client: ReadClient, snapshot: Se
 	// The pool is a clone of the security pool implementation that binds its configuration; the factory authenticates that configuration.
 	await verifyClone(snapshot.securityPool, 'SecurityPool', securityPoolCloneConfiguration(await client.getCode({ address: snapshot.securityPool, blockNumber })))
 	const [settlement, reporters, fork, collateralToken, originUniverseId, securityMultiplierBps, minimumCommitmentRawCollateral, minimumOutcomeRate] = await Promise.all([
-		readAddress(snapshot.securityPool, 'settlement'),
+		readAddress(snapshot.securityPool, 'collateralCustody'),
 		readAddress(snapshot.securityPool, 'reporters'),
 		readAddress(snapshot.securityPool, 'forkController'),
 		readAddress(snapshot.securityPool, 'collateralToken'),
@@ -72,7 +72,7 @@ export async function verifySecurityPoolCustody(client: ReadClient, snapshot: Se
 		readAddress(snapshot.underwriterLedger, 'feeStreams'),
 		readAddress(snapshot.underwriterLedger, 'underwriterOperationsDelegate'),
 		readAddress(settlement, 'claimLedger'),
-		readAddress(snapshot.underwriterLedger, 'settlement'),
+		readAddress(snapshot.underwriterLedger, 'collateralCustody'),
 		readAddress(snapshot.underwriterLedger, 'forkAuthority'),
 	])
 	if (capitalSettlement !== settlement) throw new Error('Underwriter ledger uses another settlement authority')

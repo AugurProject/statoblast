@@ -130,7 +130,7 @@ contract QuestionForker {
 	}
 
 	function _hasProtectedQuestionCash(ISecurityPool securityPool, uint248 universe, uint256 questionId) private view returns (bool) {
-		SecurityPoolCollateralCustody settlement = securityPool.settlement();
+		SecurityPoolCollateralCustody settlement = securityPool.collateralCustody();
 		SecurityPoolClaimLedger claimLedger = settlement.claimLedger();
 		uint64 collateralStateId = settlement.collateralStateIds(universe);
 		(SecurityPoolClaimLedger.WeightedQuestion memory question, uint64 frozenStateId) = claimLedger.scaledQuestion(collateralStateId, questionId);

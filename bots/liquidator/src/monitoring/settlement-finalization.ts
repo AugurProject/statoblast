@@ -66,7 +66,7 @@ export async function settlementFinalizationCandidate(client: Reader, securityPo
 	const root = { abi: securityPoolAbi, address: securityPool, blockNumber }
 	const [zoltar, settlement, cutoff] = await Promise.all([
 		client.readContract({ ...root, functionName: 'zoltar' }),
-		client.readContract({ ...root, functionName: 'settlement' }),
+		client.readContract({ ...root, functionName: 'collateralCustody' }),
 		client.readContract({ ...root, functionName: 'forkController' }).then(async forkController => await client.readContract({ address: forkController, abi: securityPoolForkCoordinatorAbi, functionName: 'securityPoolTime', args: [universeId], blockNumber })),
 	])
 	if ((await client.readContract({ address: zoltar, abi: zoltarAbi, functionName: 'getForkTime', args: [universeId], blockNumber })) !== 0n) return undefined

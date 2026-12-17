@@ -16,7 +16,7 @@ describe('Security pool purchase and checkpoint ownership', () => {
 	const fixture = useSecurityPoolFixture()
 	const services = async () => ({
 		abi: servicesArtifact.abi,
-		address: await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }),
+		address: await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' }),
 	})
 
 	test('Settlement authenticates the universe underwriter ledger directly for fee checkpoints', async () => {

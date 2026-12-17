@@ -252,7 +252,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [second.id, refundRecipient] }))
 		expect(await context.balance(context.other.account.address)).toBe(before)
 		expect(await collateralBalance(context.owner, fixture.securityPool, refundRecipient)).toBe(ethBefore + unit)
-		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const claimLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const collateralStateId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
 		expect((await context.owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [collateralStateId] }))[0]).toBe(10n * unit)
@@ -422,7 +422,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		expect((await context.other.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })).filledLots).toBe(0n)
 		// Claims are backed by collateral only: an unrepaired branch burns every unsold REP instead of keeping it for claimants.
 		expect(await context.owner.readContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })).toBe(supplyBefore - 1_000n * unit)
-		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		for (const holder of [context.forks, context.auction, settlement]) expect(await context.balance(holder)).toBe(0n)
 		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [bid.id, context.other.account.address] }))
 		expect(await context.balance(context.other.account.address)).toBe(before)
@@ -446,7 +446,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		expect(2n * lot).toBeLessThan(shortfall)
 		// The shortfall was only partly raised, yet every unsold REP is burned rather than attached to claims.
 		expect(await context.owner.readContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })).toBe(supplyBefore - (1_000n * unit - fill.principalAttoRep))
-		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		for (const holder of [context.forks, context.auction, settlement]) expect(await context.balance(holder)).toBe(0n)
 		const claimLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const collateralStateId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
@@ -463,7 +463,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		// A complete-set purchase into the inherited question needs only collateral: no REP is approved or pulled.
 		const infrastructure = getInfraContractAddresses()
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: forkerArtifact.abi, address: infrastructure.questionForker, functionName: 'materialize', args: [fixture.poolFor(fixture.secondQuestionId).questionLedger, context.child, true] }))
-		const services = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const services = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		await approveToken(context.owner, collateral, services)
 		expect(await context.owner.readContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'allowance', args: [context.owner.account.address, settlement] })).toBe(0n)
 		const repBefore = await context.balance(context.owner.account.address)

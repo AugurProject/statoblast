@@ -17,9 +17,9 @@ export function parseSecurityPoolScopes(value: unknown): SecurityPoolScope[] {
 			if (typeof auctionCursor !== 'string' || !/^(0|[1-9]\d*)$/.test(auctionCursor) || BigInt(auctionCursor) >= 2n ** 96n) throw new Error('Invalid managed auction cursor')
 			auctionPage = { auctionAfterBidId: BigInt(auctionCursor) }
 		}
-		const observations = Reflect.get(entry, 'retirementObservations') ?? []
+		const observations = Reflect.get(entry, 'reductionObservations') ?? []
 		if (!Array.isArray(observations) || observations.length > 256) throw new Error('Invalid reduction observation history')
-		const retirementObservations = observations.map(value => {
+		const reductionObservations = observations.map(value => {
 			if (typeof value !== 'object' || value === null) throw new Error('Invalid reduction observation')
 			const field = (key: string) => {
 				const raw = Reflect.get(value, key)
@@ -29,7 +29,7 @@ export function parseSecurityPoolScopes(value: unknown): SecurityPoolScope[] {
 			return { id: field('id'), commitment: field('commitment'), batch: field('batch'), since: field('since') }
 		})
 		const sponsoredReports = parseSponsoredReports(Reflect.get(entry, 'sponsoredReports'))
-		return { ...selection, ...(sponsoredReports === undefined ? {} : { sponsoredReports }), ...auctionPage, nextPositionId: BigInt(cursor), sweepEnd: BigInt(end), retirementObservations }
+		return { ...selection, ...(sponsoredReports === undefined ? {} : { sponsoredReports }), ...auctionPage, nextPositionId: BigInt(cursor), sweepEnd: BigInt(end), reductionObservations }
 	})
 }
 

@@ -48,7 +48,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		await fixture.mint(10n * unit, q1)
 		await fixture.mint(10n * unit, q2)
 		const collateral = await owner.readContract({ ...p, functionName: 'collateralToken' })
-		const engine = await owner.readContract({ ...p, functionName: 'settlement' })
+		const engine = await owner.readContract({ ...p, functionName: 'collateralCustody' })
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' }) }
 		const coordinator = { abi: coordinatorArtifact.abi, address: await owner.readContract({ ...p, functionName: 'forkController' }) }
 		const forker = { abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker }

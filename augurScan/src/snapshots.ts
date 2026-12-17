@@ -69,7 +69,7 @@ const settledClaimSnapshot = async (pool: Address, securityPool: Address, shareS
 	const forker = getAddress(String(await read(pool, poolAbi, 'questionForker')))
 	const outcome = exact(await call(forker, 'questionForker', 'getQuestionOutcome', [pool]), 'getQuestionOutcome')
 	if (!['0', '1', '2'].includes(outcome)) return undefined
-	const [rawSettlement, rawUniverse, rawQuestion] = await Promise.all([call(securityPool, 'securityPool', 'settlement'), read(pool, poolAbi, 'universeId'), read(pool, poolAbi, 'questionId')])
+	const [rawSettlement, rawUniverse, rawQuestion] = await Promise.all([call(securityPool, 'securityPool', 'collateralCustody'), read(pool, poolAbi, 'universeId'), read(pool, poolAbi, 'questionId')])
 	const settlement = getAddress(String(rawSettlement))
 	const universe = BigInt(exact(rawUniverse, 'universeId'))
 	const question = BigInt(exact(rawQuestion, 'questionId'))

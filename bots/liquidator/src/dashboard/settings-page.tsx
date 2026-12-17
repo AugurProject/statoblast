@@ -80,7 +80,7 @@ function StrategyPanel() {
 						<div class='field-grid'>
 							<DecimalField label='Principal per security pool (REP)' name='maximumPrincipalRep' />
 							<DecimalField label='Total managed principal (REP)' name='maximumTotalPrincipalRep' />
-							<DecimalField label='Commitment per security pool (ETH)' name='maximumCommitmentEth' />
+							<DecimalField label='Commitment per security pool (WETH)' name='maximumCommitmentCollateral' />
 							<DecimalField label='Own funding per takeover (REP)' name='maximumOwnFundingRep' />
 							<IntegerField label='Target health (bps)' name='targetHealthFactorBps' />
 						</div>
@@ -92,7 +92,7 @@ function StrategyPanel() {
 						<legend>Scanning</legend>
 						<div class='field-grid'>
 							<IntegerField label='Positions per scan (1–256)' name='maximumPositionsPerScan' />
-							<IntegerField label='Stalled reduction (seconds)' name='stalledRetirementSeconds' />
+							<IntegerField label='Stalled reduction (seconds)' name='stalledReductionSeconds' />
 						</div>
 					</fieldset>
 					<FormActions statusId='strategy-status' submitLabel='Save policy' />

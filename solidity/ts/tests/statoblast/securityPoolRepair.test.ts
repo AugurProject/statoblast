@@ -44,7 +44,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
 		const root = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
-		const settlement = await owner.readContract({ ...root, functionName: 'settlement' })
+		const settlement = await owner.readContract({ ...root, functionName: 'collateralCustody' })
 		const capital = await owner.readContract({ ...root, functionName: 'underwriterLedger', args: [child] })
 		const exposure = await owner.readContract({ ...root, functionName: 'oracleExposure', args: [child] })
 		const demand = await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'demandRawCollateral' })
@@ -80,7 +80,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		expect(await owner.readContract({ ...rep, functionName: 'totalSupply' })).toBe((await childRep(capitalAddress)) + (await childRep(owner.account.address)))
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
-		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [child] })
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: ledger }
@@ -122,7 +122,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		const reportId = await owner.readContract({ ...feed, functionName: 'pendingReportId' })
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, reportId)
-		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		await approveToken(owner, collateral, services)
 		const ownerRep = () => owner.readContract({ ...rep, functionName: 'balanceOf', args: [owner.account.address] })
 		const beforeRep = await ownerRep()
@@ -198,7 +198,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		}
 		await fixture.base.mockWindow.setTime(cutoff)
 
-		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [child] })
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: ledger }
@@ -307,7 +307,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		const { forks, forkTime, child } = await fixture.forkAndStartYesBranch()
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
-		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [child] })
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: ledger }

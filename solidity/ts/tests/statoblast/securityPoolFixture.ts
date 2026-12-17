@@ -92,7 +92,7 @@ export function useSecurityPoolFixture(economicsOverrides: Partial<SecurityPoolE
 		const namespace = options.namespace ?? securityPool
 		const quote = await sender.readContract({ ...(await settlementOf(sender, namespace)), functionName: 'purchaseQuote', args: [base.genesisUniverse, question, amount] })
 		const token = await sender.readContract({ abi: securityPoolArtifact.abi, address: namespace, functionName: 'collateralToken' })
-		const services = await sender.readContract({ abi: securityPoolArtifact.abi, address: namespace, functionName: 'settlement' })
+		const services = await sender.readContract({ abi: securityPoolArtifact.abi, address: namespace, functionName: 'collateralCustody' })
 		const allowance = await sender.readContract({ abi: parseAbi(['function allowance(address,address) view returns (uint256)']), address: token, functionName: 'allowance', args: [sender.account.address, services] })
 		if (typeof allowance !== 'bigint') throw new Error('Collateral allowance unavailable')
 		if (allowance < amount + quote) {

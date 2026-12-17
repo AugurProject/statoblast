@@ -115,7 +115,7 @@ abstract contract SecurityPoolCapitalState {
 		return SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.MINIMUM_COMMITMENT_ATTO_ETH, SecurityPoolCapitalBindings.WORDS);
 	}
 
-	function settlement() public view returns (address) {
+	function collateralCustody() public view returns (address) {
 		return SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.SETTLEMENT, SecurityPoolCapitalBindings.WORDS);
 	}
 
@@ -185,7 +185,7 @@ abstract contract SecurityPoolCapitalState {
 		if (amount == 0) return;
 		// Earned timed and resolution fees stay in settlement until a payout needs them.
 		ISecurityPool pool = ISecurityPool(securityPool());
-		pool.settlement().withdrawCapitalFees(universeId());
+		pool.collateralCustody().withdrawCapitalFees(universeId());
 		Collateral.send(pool.collateralToken(), recipient, amount);
 	}
 }

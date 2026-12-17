@@ -139,7 +139,7 @@ const universeFees = async (ledger: Address, state: LedgerState, read: StateRead
 			call(state.securityPool, 'securityPool', 'purchaseFeePeriod'),
 			call(state.securityPool, 'securityPool', 'resolutionFeePeriod'),
 			call(ledger, 'securityPoolUnderwriterLedger', 'feeStreams'),
-			call(state.securityPool, 'securityPool', 'settlement'),
+			call(state.securityPool, 'securityPool', 'collateralCustody'),
 		])
 		const streams = address(rawStreams, 'feeStreams')
 		const settlement = address(rawSettlement, 'settlement')

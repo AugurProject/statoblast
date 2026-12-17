@@ -68,7 +68,7 @@ const ledgerOutputs: Outputs = {
 	purchaseFeePeriod: [86_400],
 	resolutionFeePeriod: [259_200],
 	feeStreams: [streams],
-	settlement: [settlement],
+	collateralCustody: [settlement],
 	services: [services],
 	// Schedule 0 vests purchase fees and schedule 1 resolution fees; both release through the same time.
 	outstandingRawCollateral: args => [args[0] === 0n ? 700n : 50n],

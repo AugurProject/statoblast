@@ -4,7 +4,7 @@ import type { EcosystemSnapshot, OperationContinuationContext, OperationEvidence
 
 import { topologyMutationCapacityBlocker } from '../topology-capacity.ts'
 
-import { sharesToProjectedEth } from '../pool-economics.ts'
+import { sharesToProjectedRawCollateral } from '../pool-economics.ts'
 
 import { erc20Abi, escalationGameAbi } from '@zoltar/bot-shared/contracts/abi'
 import { abiEventDeclaration, abiEventSignature } from '../../contracts/abi-events.ts'
@@ -79,7 +79,7 @@ export function poolAccountingCurrentEvidence(snapshot: EcosystemSnapshot, pool:
 }
 
 export function sharesToRawCollateral(pool: PoolSnapshot, attoShares: bigint) {
-	return sharesToProjectedEth(pool, attoShares)
+	return sharesToProjectedRawCollateral(pool, attoShares)
 }
 
 export function escalationWithdrawalSafe(snapshot: EcosystemSnapshot, pool: PoolSnapshot) {

@@ -204,7 +204,7 @@ contract QuestionLedger {
 	}
 
 	function _synchronizeSettlement(SecurityPoolCollateralCustody.StreamAction action) private returns (bool changed) {
-		QuestionSnapshot memory snapshot = securityPool().settlement().checkpointQuestionSettlement(action);
+		QuestionSnapshot memory snapshot = securityPool().collateralCustody().checkpointQuestionSettlement(action);
 		changed = snapshot.poolTime != lastSettlementSecurityPoolTime || snapshot.outcomeSupplyAttoShares != shareTokenSupplyAttoShares || snapshot.questionCash != settlementRawCollateral;
 		_recordSnapshot(snapshot);
 	}
@@ -226,17 +226,17 @@ contract QuestionLedger {
 		if (address(escalationGame) != address(0) || block.timestamp >= questionData.getQuestionEndDate(question)) return 0;
 		ISecurityPool pool = securityPool();
 		if (!pool.questionAdmissionPolicy().isQuestionAllowed(address(pool), pool.originUniverseId(), question)) return 0;
-		return pool.settlement().availableMintCapacity(universeId());
+		return pool.collateralCustody().availableMintCapacity(universeId());
 	}
 
 	/// @notice Converts shares to settlement collateral at the current rate, rounding down.
 	function attoSharesToRawCollateral(uint256 amountAttoShares) public view returns (uint256) {
-		return securityPool().settlement().previewRedemptionNow(address(this), amountAttoShares);
+		return securityPool().collateralCustody().previewRedemptionNow(address(this), amountAttoShares);
 	}
 
 	/// @notice Quotes shares for raw collateral units from the security pool's central claim ledger.
 	function rawCollateralToAttoShares(uint256 amountRawCollateral) public view returns (uint256) {
-		return securityPool().settlement().quoteMint(address(this), amountRawCollateral);
+		return securityPool().collateralCustody().quoteMint(address(this), amountRawCollateral);
 	}
 
 	// Complete Sets
@@ -253,7 +253,7 @@ contract QuestionLedger {
 
 	/// @notice Settlement applies a funded complete-set mint's final accounting before funding fees and minting.
 	function applyCompleteSetMint(uint256 cash, uint256 minted, QuestionSnapshot calldata snapshot) external isOperational {
-		require(msg.sender == address(securityPool().settlement()), 'Use security pool mint');
+		require(msg.sender == address(securityPool().collateralCustody()), 'Use security pool mint');
 		_requireCompleteSetMintOpen();
 		require(cash != 0, 'Settlement unavailable');
 		_recordSnapshot(snapshot);
@@ -263,7 +263,7 @@ contract QuestionLedger {
 
 	/// @notice Settlement only: issue complete-set shares after all complete-set mint accounting is complete.
 	function mintCompleteSetShares(address recipient, uint256 minted) external {
-		require(msg.sender == address(securityPool().settlement()), 'Use security pool mint');
+		require(msg.sender == address(securityPool().collateralCustody()), 'Use security pool mint');
 		shareToken().mintCompleteSets(universeId(), recipient, minted);
 	}
 
@@ -296,7 +296,7 @@ contract QuestionLedger {
 	function _redeemSecurityPoolSettlement(address recipient, uint256 burnedShares, uint256 minimumCash) private returns (uint256 paidCashRawCollateral) {
 		if (burnedShares != 0) {
 			QuestionSnapshot memory remaining;
-			(paidCashRawCollateral, remaining) = securityPool().settlement().redeemQuestionSettlement(recipient, burnedShares);
+			(paidCashRawCollateral, remaining) = securityPool().collateralCustody().redeemQuestionSettlement(recipient, burnedShares);
 			_recordSnapshot(remaining);
 		}
 		require(paidCashRawCollateral >= minimumCash, 'Redemption below minimum');

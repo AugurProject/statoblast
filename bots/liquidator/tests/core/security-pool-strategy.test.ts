@@ -131,9 +131,9 @@ test('managed scopes, projected income, principal and commitment caps, wallet ga
 	expect(evaluate(securityPoolObservation(), settings).reason).toContain('principal exposure')
 	settings.securityPoolPolicy.maximumPrincipalAttoRep = 1000n * unit
 	expect(evaluate(securityPoolObservation(), settings, 1995n * unit).reason).toContain('principal exposure')
-	settings.securityPoolPolicy.maximumCommitmentAttoEth = 5n * unit
+	settings.securityPoolPolicy.maximumCommitmentRawCollateral = 5n * unit
 	expect(evaluate(securityPoolObservation(), settings).reason).toContain('commitment limit')
-	settings.securityPoolPolicy.maximumCommitmentAttoEth = 1000n * unit
+	settings.securityPoolPolicy.maximumCommitmentRawCollateral = 1000n * unit
 	settings.securityPoolPolicy.maximumOwnFundingAttoRep = unit
 	expect(evaluate(securityPoolObservation(), settings).reason).toContain('Own REP funding')
 	settings.securityPoolPolicy.maximumOwnFundingAttoRep = 1000n * unit
@@ -430,7 +430,7 @@ test('#1911 a full repair that grows past wallet or commitment limits cannot be 
 	expect(evaluate(observation, settings).plan).toBeUndefined()
 	observation.walletRep = 100n * unit
 	expect(evaluate(observation, settings).plan?.ownFunding).toBeGreaterThan(0n)
-	settings.securityPoolPolicy.maximumCommitmentAttoEth = 8n * unit
+	settings.securityPoolPolicy.maximumCommitmentRawCollateral = 8n * unit
 	expect(evaluate(observation, settings).plan).toBeUndefined()
 })
 

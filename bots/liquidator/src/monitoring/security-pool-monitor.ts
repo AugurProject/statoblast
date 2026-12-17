@@ -42,7 +42,7 @@ const securityPoolMonitorAbi = [
 	parseAbiItem('function previewReduction(uint96 id,uint256 conservativePrice,uint256 demand) view returns ((uint8 status,uint96 effectiveCurrentBatch,uint256 healthyCommitment,uint256 spareCommitment,uint256 queuedAheadCommitment,uint256 commitmentReduction,uint256 releasedRep) preview)'),
 ] as const
 
-export type SecurityPoolScope = SecurityPoolSelection & { sponsoredReports?: SponsoredReportCursor; nextPositionId: bigint; sweepEnd: bigint; auctionAfterBidId?: bigint; retirementObservations?: { id: bigint; commitment: bigint; batch: bigint; since: bigint }[] }
+export type SecurityPoolScope = SecurityPoolSelection & { sponsoredReports?: SponsoredReportCursor; nextPositionId: bigint; sweepEnd: bigint; auctionAfterBidId?: bigint; reductionObservations?: { id: bigint; commitment: bigint; batch: bigint; since: bigint }[] }
 export type SecurityPoolPosition = {
 	id: bigint
 	auctionTarget?: SecurityPoolAuctionTarget
@@ -197,20 +197,20 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 			positions.push(position)
 		}
 	}
-	const retirementObservations = new Map((scope.retirementObservations ?? []).map(entry => [entry.id, entry]))
+	const reductionObservations = new Map((scope.reductionObservations ?? []).map(entry => [entry.id, entry]))
 	for (const position of positions) {
 		if (position.auctionTarget !== undefined) continue
 		if (position.batch === 0n || position.commitment === 0n) {
-			retirementObservations.delete(position.id)
+			reductionObservations.delete(position.id)
 			continue
 		}
-		const previous = retirementObservations.get(position.id)
+		const previous = reductionObservations.get(position.id)
 		const progress = previous?.commitment === position.commitment && previous.batch === position.batch ? previous : { id: position.id, commitment: position.commitment, batch: position.batch, since: snapshot.timestamp }
-		position.stalledReduction = snapshot.timestamp - progress.since >= BigInt(settings.securityPoolPolicy.stalledRetirementSeconds)
-		retirementObservations.delete(position.id)
-		retirementObservations.set(position.id, progress)
+		position.stalledReduction = snapshot.timestamp - progress.since >= BigInt(settings.securityPoolPolicy.stalledReductionSeconds)
+		reductionObservations.delete(position.id)
+		reductionObservations.set(position.id, progress)
 	}
-	page.nextScope.retirementObservations = [...retirementObservations.values()].slice(-256)
+	page.nextScope.reductionObservations = [...reductionObservations.values()].slice(-256)
 	if ((await client.getBlock({ blockNumber })).hash !== snapshot.blockHash) throw new Error('Security pool snapshot changed during discovery')
 	const reportCursor = { ...(scope.sponsoredReports ?? { nextBlock: 0n, reportIds: [] }) }
 	const pendingOperationReport = snapshot.priceFeed === zeroAddress ? undefined : await loadSponsoredOperationReport(client, snapshot, reportCursor)

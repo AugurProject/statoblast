@@ -105,9 +105,9 @@ async function capitalInstructionRequest(context: Context, instruction: CapitalI
 			return { completes: true, request: buildSecurityPoolCapitalClaimEarningsRequest(base) }
 		case 'capital-health':
 			return { completes: true, request: buildSecurityPoolCapitalSetHealthRequest({ ...base, targetHealthFactorBps: instruction.targetHealthFactorBps }) }
-		case 'capital-retire':
-			if (instruction.commitmentAttoEth > snapshot.ownerCommitmentRawCollateral) throw new Error('Capital reduction cannot increase commitment')
-			return { completes: true, request: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: instruction.commitmentAttoEth }) }
+		case 'capital-reduce':
+			if (instruction.commitmentRawCollateral > snapshot.ownerCommitmentRawCollateral) throw new Error('Capital reduction cannot increase commitment')
+			return { completes: true, request: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: instruction.commitmentRawCollateral }) }
 		case 'capital-withdraw':
 			if (instruction.amountAttoRep > snapshot.withdrawableAttoRep) throw new SecurityPoolOpportunityExpired('Capital principal is not yet withdrawable')
 			return { completes: true, request: buildSecurityPoolCapitalWithdrawPrincipalRequest({ ...base, amountAttoRep: instruction.amountAttoRep }) }
@@ -132,7 +132,7 @@ async function auctionInstructionRequest(context: Context, instruction: AuctionI
 		const incrementalPrincipal = auction.inventoryAttoRep > reserved ? auction.inventoryAttoRep - reserved : 0n
 		if (totalPrincipal === undefined || totalPrincipal + incrementalPrincipal > settings.securityPoolPolicy.maximumTotalPrincipalAttoRep || (observation.managedPrincipalAttoRep ?? snapshot.ownerPrincipalAttoRep) + incrementalPrincipal > settings.securityPoolPolicy.maximumPrincipalAttoRep)
 			return { disposition: 'retry', reason: 'Auction award could exceed managed REP exposure limits' }
-		if (quote.bidRawCollateral > instruction.maximumValueAttoEth || (observation.managedCommitmentRawCollateral ?? snapshot.ownerCommitmentRawCollateral) + quote.bidRawCollateral > settings.securityPoolPolicy.maximumCommitmentAttoEth)
+		if (quote.bidRawCollateral > instruction.maximumRawCollateral || (observation.managedCommitmentRawCollateral ?? snapshot.ownerCommitmentRawCollateral) + quote.bidRawCollateral > settings.securityPoolPolicy.maximumCommitmentRawCollateral)
 			return { disposition: 'retry', reason: 'Auction bid exceeds collateral or commitment limits' }
 		if (auctionSnapshot.walletCollateral < quote.bidRawCollateral) return { disposition: 'retry', reason: 'Insufficient wallet collateral for the bid' }
 		if (auctionSnapshot.collateralAllowance < quote.bidRawCollateral)

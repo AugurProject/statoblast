@@ -35,7 +35,7 @@
 				<ol>
 					<li>Call <code>maximumInsuredExit</code> from the <a href="../reference/trading/sdk.html#positions">SDK</a> with your balances, the reserves, and the trading fee. It returns the maximum number of complete sets <code>q</code> you can redeem.</li>
 					<li>
-						Express <code>minRawCollateralOut</code> in raw collateral units, even for tokens such as USDC. Choose <code>maxLongSharesIn</code>, <code>minRawCollateralOut</code>, <code>payoutRecipient</code>, <code>refundRecipient</code>, and <code>deadline</code> explicitly, and encode the request with <a href="../reference/trading/sdk.html#receive-request"><code>encodeReceiveRequest</code></a
+						Choose a minimum payout in tokens, such as 1.5 USDC. Have your client convert it to <code>minRawCollateralOut</code> using the collateral token’s decimals. Choose <code>maxLongSharesIn</code>, <code>minRawCollateralOut</code>, <code>payoutRecipient</code>, <code>refundRecipient</code>, and <code>deadline</code> explicitly, and encode the request with <a href="../reference/trading/sdk.html#receive-request"><code>encodeReceiveRequest</code></a
 						>.
 					</li>
 					<li>Send a ShareToken <code>safeBatchTransferFrom</code> to the router carrying <code>q</code> Invalid and <code>maxLongSharesIn</code> long shares with the encoded request. Simulate it, simulate again immediately before submission, and submit only if the result still satisfies <code>maxLongSharesIn</code> and <code>minRawCollateralOut</code>.</li>

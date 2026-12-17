@@ -151,7 +151,7 @@ describe('ERC20 security pool collateral', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'checkpoint' }))
 		// Reporting charged the resolution fee without moving the paused or blocked collateral.
 		const streams = await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'feeStreams' })
-		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'settlement' })
+		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'collateralCustody' })
 		expect((await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'universes', args: [fixture.base.genesisUniverse] }))[2]).toBeGreaterThan(0n)
 		// Schedule 1 vests resolution fees.
 		expect(await owner.readContract({ abi: streamsArtifact.abi, address: streams, functionName: 'outstandingRawCollateral', args: [1] })).toBeGreaterThan(0n)
@@ -240,7 +240,7 @@ describe('ERC20 security pool collateral', () => {
 		expect(await capacity()).toBe(cash)
 		await fixture.mint(cash, fixture.base.questionId, { namespace: securityPool })
 		expect(await capacity()).toBe(0n)
-		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'settlement' })
+		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'collateralCustody' })
 		const [rate] = await owner.readContract({ abi: servicesArtifact.abi, address: services, functionName: 'feeStream', args: [fixture.poolFor(fixture.base.questionId, undefined, undefined, securityPool).questionLedger] })
 		expect(rate).toBeGreaterThan(2n ** 96n)
 	})
@@ -293,7 +293,7 @@ describe('ERC20 security pool collateral', () => {
 		await expect(fixture.mint(cash, fixture.base.questionId, { namespace: securityPool, budget: quote - 1n })).rejects.toThrow('Purchase fee exceeds budget')
 		expect(await balance()).toBe(before)
 		const mintHash = await fixture.mint(cash, fixture.base.questionId, { namespace: securityPool, budget: quote })
-		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'settlement' })
+		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'collateralCustody' })
 		const mintReceipt = await buyer.getTransactionReceipt({ hash: mintHash })
 		const transfers = mintReceipt.logs
 			.filter(log => log.address.toLowerCase() === token.toLowerCase())
@@ -302,7 +302,7 @@ describe('ERC20 security pool collateral', () => {
 				return event.eventName === 'Transfer' ? [event.args] : []
 			})
 		expect(transfers.some(transfer => transfer.from === buyer.account.address && transfer.to === settlement && transfer.amount === cash)).toBe(true)
-		const services = await buyer.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'settlement' })
+		const services = await buyer.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'collateralCustody' })
 		const capital = await buyer.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'underwriterLedger', args: [fixture.base.genesisUniverse] })
 		const streams = await buyer.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'feeStreams' })
 		expect(await buyer.readContract({ abi: streamsArtifact.abi, address: streams, functionName: 'outstandingRawCollateral', args: [0] })).toBe(quote)

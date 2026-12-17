@@ -14,7 +14,7 @@ export function capitalSnapshot(overrides: Partial<SecurityPoolAccountSnapshot> 
 		collateral: { address: collateralToken, symbol: 'WETH', decimals: 18 },
 		walletCollateral: 100n * unit,
 		collateralAllowance: 100n * unit,
-		settlement: getAddress('0x0000000000000000000000000000000000000068'),
+		collateralCustody: getAddress('0x0000000000000000000000000000000000000068'),
 		chainId: 1,
 		blockNumber: 10n,
 		blockHash: zeroHash,
@@ -110,8 +110,7 @@ export function centralSecurityPoolRead(name: string, mode: CentralSecurityPoolM
 			return mode !== 'runoff'
 		case 'collateralStates':
 			return [mode === 'runoff' ? 50n : 100n, 100_000_000_000n, 0n, 1n, 0n, 0n, 123n, mode === 'sealed', 1n, 1n, mode !== 'disabled', 0n, 877n, 40n]
-		case 'settlement':
-		case 'settlement':
+		case 'collateralCustody':
 			return token
 		case 'additionalMintCapacityRawCollateral':
 		case 'availableMintCapacity':

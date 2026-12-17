@@ -534,7 +534,7 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 				case 'lens':
 				case 'commitmentIndex':
 					return address(92)
-				case 'settlement':
+				case 'collateralCustody':
 					return address(93)
 				case 'claimLedger':
 					return address(94)
@@ -680,7 +680,7 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 					return pool
 				case 'openOracle':
 					return address(6)
-				case 'settlement':
+				case 'collateralCustody':
 					return address(79)
 				case 'collateralToken':
 				case 'weth':

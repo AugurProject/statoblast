@@ -220,7 +220,7 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 			await writeContractAndWait(sender, () => writeForkChoice(sender, target.address, genesisUniverse, outcome))
 		}
 		await finishChoiceWindow()
-		const settlement = await client.readContract({ ...securityPool(), functionName: 'settlement' })
+		const settlement = await client.readContract({ ...securityPool(), functionName: 'collateralCustody' })
 		const cashBefore = await collateralBalance(client, fixture.securityPool, settlement)
 		let paid = 0n
 		for (const outcome of [1n, 2n]) {

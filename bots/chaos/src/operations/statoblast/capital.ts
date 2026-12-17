@@ -152,16 +152,16 @@ export const depositCapital: OperationDefinition = {
 	},
 }
 
-type CapitalAction = 'withdraw' | 'claim' | 'retire' | 'serve-retirement'
+type CapitalAction = 'withdraw' | 'claim' | 'reduce-to-zero' | 'try-execute-reduction'
 export function capitalAction(kind: CapitalAction): OperationDefinition {
 	const id = `statoblast.capital.${kind}`
-	const method = { withdraw: 'withdrawPrincipal', claim: 'claimEarnings', retire: 'setCommitment', 'serve-retirement': 'tryExecuteReduction' }[kind]
-	const label = { withdraw: 'Withdraw free REP from the security pool', claim: 'Claim security pool earnings', retire: 'Retire security pool commitment', 'serve-retirement': 'Serve security pool retirement' }[kind]
+	const method = { withdraw: 'withdrawPrincipal', claim: 'claimEarnings', 'reduce-to-zero': 'setCommitment', 'try-execute-reduction': 'tryExecuteReduction' }[kind]
+	const label = { withdraw: 'Withdraw free REP from the security pool', claim: 'Claim security pool earnings', 'reduce-to-zero': 'Reduce security pool commitment to zero', 'try-execute-reduction': 'Try to execute commitment reduction' }[kind]
 	function candidates(snapshot: EcosystemSnapshot, options: PlanningOptions) {
 		return (kind === 'withdraw' || kind === 'claim' ? ownerCapital(snapshot, options) : openCapital(snapshot, options)).filter(capital => {
 			if (kind === 'withdraw') return amount(capital.withdrawableAttoRep) > 0n
 			if (kind === 'claim') return amount(capital.feesRawCollateral) > 0n
-			if (kind === 'retire') return amount(capital.commitmentRawCollateral) > 0n && !capital.reductionPending
+			if (kind === 'reduce-to-zero') return amount(capital.commitmentRawCollateral) > 0n && !capital.reductionPending
 			return capital.reductionReady && capital.priceValid && amount(capital.priceValidUntil) > amount(snapshot.anchor.timestamp)
 		})
 	}
@@ -169,8 +169,8 @@ export function capitalAction(kind: CapitalAction): OperationDefinition {
 		let args: (bigint | string)[] = []
 		if (kind === 'withdraw') args = [amount(capital.withdrawableAttoRep), snapshot.wallet.address]
 		if (kind === 'claim') args = [snapshot.wallet.address]
-		if (kind === 'retire') args = [0n]
-		if (kind === 'serve-retirement') args = [amount(capital.positionId)]
+		if (kind === 'reduce-to-zero') args = [0n]
+		if (kind === 'try-execute-reduction') args = [amount(capital.positionId)]
 		return planBase({
 			definitionId: id,
 			ecosystem: 'statoblast',
@@ -179,7 +179,7 @@ export function capitalAction(kind: CapitalAction): OperationDefinition {
 			postconditions: [label],
 			risk: 'medium',
 			snapshot,
-			steps: [encodeStep({ abi: securityPoolUnderwriterLedgerAbi, args, functionName: method, id: kind, label, to: capital.underwriterLedger, ...(kind === 'serve-retirement' ? { evidence: [eventEvidence(capital.underwriterLedger, 'ReductionExecuted(uint256,uint256)')] } : {}) })],
+			steps: [encodeStep({ abi: securityPoolUnderwriterLedgerAbi, args, functionName: method, id: kind, label, to: capital.underwriterLedger, ...(kind === 'try-execute-reduction' ? { evidence: [eventEvidence(capital.underwriterLedger, 'ReductionExecuted(uint256,uint256)')] } : {}) })],
 		})
 	}
 	return {

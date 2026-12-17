@@ -20,7 +20,7 @@ test.each<CentralSecurityPoolMode>(['active', 'stale', 'runoff', 'sealed', 'disa
 		priceValidUntil: mode === 'stale' ? 4999n : 6000n,
 		centralCheckpointTimestamp: 5_000n,
 		securityPoolAddress: securityPool,
-		settlementAddress: token,
+		collateralCustodyAddress: token,
 		feePrincipalRawCollateral: 100n,
 		settlementRawCollateral: 60n,
 		shareTokenSupplyAttoShares: 100n,

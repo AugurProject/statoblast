@@ -213,7 +213,7 @@ contract ShareToken is ERC1155, IShareToken {
 		IQuestionLedger source = canonicalQuestionLedgerByUniverse[sourceUniverse];
 		if (address(source) == address(0) || zoltar.getForkTime(sourceUniverse) == 0) return securityPool;
 		securityPool = source.securityPool();
-		SecurityPoolCollateralCustody settlement = securityPool.settlement();
+		SecurityPoolCollateralCustody settlement = securityPool.collateralCustody();
 		if (!settlement.claimLedger().hasLiveForkRecoveryRight(settlement.collateralStateIds(sourceUniverse), source.questionId(), securityPool.forkController().forkSecurityPoolTime(sourceUniverse))) securityPool = ISecurityPool(address(0));
 	}
 

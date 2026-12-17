@@ -44,7 +44,7 @@ describe('Statoblast: inherited activation delay and finality', () => {
 		// The flip restarts no response period: the deadline is the curve crossing of the start-bond median.
 		expect(end).toBeLessThan(activation + 3n * DAY)
 		expect(end).toBe(activation + (await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'computeTimeSinceStartFromAttritionCostAttoRep', args: [bond + 1n] })) - 1n)
-		const engine = await owner.readContract({ ...p, functionName: 'settlement' })
+		const engine = await owner.readContract({ ...p, functionName: 'collateralCustody' })
 		const claimLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [base.genesisUniverse] })
 		const [question] = await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, base.questionId] })
@@ -110,7 +110,7 @@ describe('Statoblast: inherited activation delay and finality', () => {
 		const game = await owner.readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'escalationGame' })
 		const gameEnd = await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'getEscalationGameEndDate' })
 		const resolution = await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'getFinalQuestionResolution' })
-		const engine = await owner.readContract({ ...p, functionName: 'settlement' })
+		const engine = await owner.readContract({ ...p, functionName: 'collateralCustody' })
 		const claimLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [child] })
 		const [question, frozen] = await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, base.questionId] })

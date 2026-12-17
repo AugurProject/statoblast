@@ -6,7 +6,7 @@ import { ITwoWayConstantProductPair } from './ITwoWayConstantProductPair.sol';
 
 interface ITwoWayConstantProductFactory {
 	function securityPoolFactory() external view returns (ISecurityPoolFactory);
-	function createPair(IQuestionLedger pool) external returns (ITwoWayConstantProductPair pair);
-	function getPair(IQuestionLedger pool) external view returns (ITwoWayConstantProductPair pair);
+	function createPair(IQuestionLedger questionLedger) external returns (ITwoWayConstantProductPair pair);
+	function getPair(IQuestionLedger questionLedger) external view returns (ITwoWayConstantProductPair pair);
 	function isPair(address candidate) external view returns (bool);
 }

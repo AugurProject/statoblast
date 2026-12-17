@@ -32,7 +32,7 @@ contract SecurityPoolPurchaseReceiver is IERC1155Receiver {
 		// Schedule 0 holds purchase fees.
 		observedFeeBudget = streams.outstandingRawCollateral(0);
 		QuestionLedger pool = QuestionLedger(payable(operator));
-		SecurityPoolCollateralCustody settlement = pool.securityPool().settlement();
+		SecurityPoolCollateralCustody settlement = pool.securityPool().collateralCustody();
 		QuestionSnapshot memory snapshot = settlement.snapshotQuestion(operator);
 		(uint256 activeCash, , , , , ) = settlement.claimLedger().totals(settlement.collateralStateIds(pool.universeId()));
 		require(pool.shareTokenSupplyAttoShares() == snapshot.outcomeSupplyAttoShares, 'Purchase supply incomplete');

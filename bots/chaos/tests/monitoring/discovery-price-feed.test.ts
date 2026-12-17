@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
 import { createPublicClient, decodeFunctionData, encodeAbiParameters, isHex } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import { mainnet } from '@zoltar/core-shared/evm/ethereum'
@@ -19,10 +19,14 @@ test('#1252 discovers a shared-feed bounty without funding a public RPC call sen
 				if (typeof call !== 'object' || call === null || !('data' in call) || !isHex(call.data) || !('to' in call)) throw new Error('Invalid contract call')
 				if ('gasPrice' in call) throw new Error('Insufficient funds for gas * price + value')
 				expect(params[1]).toBe('0xa')
-				const abi = sharedPoolPriceFeedAbi
+				const abi = call.to === address(7) ? erc20Abi : sharedPoolPriceFeedAbi
 				const { functionName } = decodeFunctionData({ abi, data: call.data })
 				reads.push(functionName)
 				switch (functionName) {
+					case 'decimals':
+						return encodeAbiParameters([{ type: 'uint8' }], [6n])
+					case 'symbol':
+						return encodeAbiParameters([{ type: 'string' }], ['USDC'])
 					case 'collateralToken':
 						return encodeAbiParameters([{ type: 'address' }], [address(7)])
 					case 'aggregateExposureRawCollateral':
@@ -53,5 +57,6 @@ test('#1252 discovers a shared-feed bounty without funding a public RPC call sen
 	const snapshot = await discoverPoolPriceFeed(client, coordinator, 10n, funding, baseFeePerGas, 0n)
 	expect(snapshot.requestPriceCostAttoEth).toBe((392_002n * 3n * (baseFeePerGas + 1n) + 101n).toString())
 	expect(snapshot.minimumToken1ReportRawCollateral).toBe('10002')
+	expect(snapshot.oracleRequestFunding).toMatchObject({ collateralDecimals: 6, collateralSymbol: 'USDC' })
 	expect(reads).not.toContain('getRequestPriceCostAttoEth')
 })

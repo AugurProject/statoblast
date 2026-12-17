@@ -125,12 +125,12 @@ describe('live market refresh', () => {
 		const rendered = await renderDiscoveryController(
 			{
 				...offlineControllerServices,
-				discoverAddressedMarket: async () => discoveryPage([{ ...market, collateral: { decimals, token: shareToken, symbol: decimals === 0 ? 'Collateral base units' : 'USDC', native: false } }]),
+				discoverAddressedMarket: async () => discoveryPage([{ ...market, collateral: { decimals, token: shareToken, symbol: decimals === 0 ? 'Whole token' : 'USDC', native: false } }]),
 			},
 			`market/${pool}`,
 		)
 		cleanupRendered = rendered.cleanup
-		await waitForDom(() => rendered.state().discovery.selected?.collateral?.decimals === 0, 'base unit fallback')
+		await waitForDom(() => rendered.state().discovery.selected?.collateral?.decimals === 0, 'zero decimal token')
 		await act(() => rendered.state().position.setAmount('100'))
 		expect(rendered.state().position.amount).toBe('100')
 		decimals = 6

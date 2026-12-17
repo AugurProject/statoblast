@@ -77,7 +77,7 @@ test('a genuine underwriter ledger cannot nominate an unrelated fork authority',
 })
 test('capital accounting must use the pool operations contract', async () => {
 	const fixture = capitalClient()
-	fixture.setRead('settlement', modules.claimLedger, capital)
+	fixture.setRead('collateralCustody', modules.claimLedger, capital)
 	await expect(loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)).rejects.toThrow('The capital contract is linked to a different pool operations contract')
 })
 

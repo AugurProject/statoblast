@@ -17,7 +17,7 @@ const abi = parseAbi([
 	'function collateralStates(uint64 collateralStateId) view returns(uint256 cash,uint256 units,uint256 fees,uint64 questionRoot,uint64 finalityRoot,uint64 frozenRoot,uint48 timestamp,bool isSealed,uint64 feeRateRoot,uint64 feeModeRoot,bool feesEnabled,uint48 minimumFinalAfter,uint48 feeTimeOffset,uint256 finalizedUnitsPrefix)',
 	'function securityPool() view returns (address)',
 	'function universeId() view returns (uint248)',
-	'function settlement() view returns (address)',
+	'function collateralCustody() view returns (address)',
 	'function underwriterLedger(uint248 universeId) view returns (address)',
 	'function additionalMintCapacityRawCollateral() view returns (uint256)',
 	'function totals() view returns (uint256 rep,uint256 commitment,uint256 healthy)',
@@ -37,21 +37,21 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 	)
 	const securityPool = requireAddressValue(securityPoolValue, 'linked security pool')
 	const universeId = requireBigintValue(universeValue, 'question universe')
-	const [settlementValue, capitalValue] = await readRequiredMulticall(
+	const [collateralCustodyValue, capitalValue] = await readRequiredMulticall(
 		client,
 		[
-			{ address: securityPool, abi, functionName: 'settlement', args: [] },
+			{ address: securityPool, abi, functionName: 'collateralCustody', args: [] },
 			{ address: securityPool, abi, functionName: 'underwriterLedger', args: [universeId] },
 		],
 		blockNumber,
 	)
-	const settlement = requireAddressValue(settlementValue, 'payout contract')
+	const collateralCustody = requireAddressValue(collateralCustodyValue, 'payout contract')
 	const capital = requireAddressValue(capitalValue, 'security pool capital')
 	const [claimLedgerValue, collateralStateIdValue] = await readRequiredMulticall(
 		client,
 		[
-			{ address: settlement, abi, functionName: 'claimLedger', args: [] },
-			{ address: settlement, abi, functionName: 'collateralStateIds', args: [universeId] },
+			{ address: collateralCustody, abi, functionName: 'claimLedger', args: [] },
+			{ address: collateralCustody, abi, functionName: 'collateralStateIds', args: [universeId] },
 		],
 		blockNumber,
 	)
@@ -64,8 +64,8 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 			// eth_call executes this checkpoint and all dependent reads atomically, without
 			// broadcasting a transaction or retaining any simulated state changes.
 			{ address: pool, abi, functionName: 'refreshSecurityPoolFees', args: [] },
-			{ address: settlement, abi, functionName: 'snapshotQuestion', args: [pool] },
-			{ address: settlement, abi, functionName: 'feeTimestamp', args: [universeId] },
+			{ address: collateralCustody, abi, functionName: 'snapshotQuestion', args: [pool] },
+			{ address: collateralCustody, abi, functionName: 'feeTimestamp', args: [universeId] },
 			{ address: capital, abi, functionName: 'totals', args: [] },
 			{ address: pool, abi, functionName: 'additionalMintCapacityRawCollateral', args: [] },
 			{ address: getMulticall3Address(), abi, functionName: 'getCurrentBlockTimestamp', args: [] },
@@ -89,7 +89,7 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 	const cash = requireBigintValue(Reflect.get(snapshot, 'questionCash'), 'question cash')
 	return {
 		securityPoolAddress: securityPool,
-		settlementAddress: requireAddressValue(settlementValue, 'settlement contract'),
+		collateralCustodyAddress: requireAddressValue(collateralCustodyValue, 'collateral custody contract'),
 		feePrincipalRawCollateral: requireBigintValue(Reflect.get(stream, 'feePrincipalCash'), 'holding fee base amount'),
 		centralSettlement: true as const,
 		priceValidUntil: requireBigintValue(validUntilValue, 'accepted price expiry'),

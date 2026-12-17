@@ -2,17 +2,17 @@ import type { PoolSnapshot } from './types.ts'
 
 const value = (input: string) => BigInt(input)
 
-export function sharesToProjectedEth(pool: PoolSnapshot, attoShares: bigint) {
+export function sharesToProjectedRawCollateral(pool: PoolSnapshot, rawShares: bigint) {
 	const supply = value(pool.shareTokenSupplyAttoShares)
-	return attoShares === 0n || supply === 0n ? 0n : (attoShares * value(pool.projectedSettlementRawCollateral)) / supply
+	return rawShares === 0n || supply === 0n ? 0n : (rawShares * value(pool.projectedSettlementRawCollateral)) / supply
 }
 
-export function projectedEthToShares(pool: PoolSnapshot, attoEth: bigint) {
+export function projectedRawCollateralToShares(pool: PoolSnapshot, rawCollateral: bigint) {
 	const supply = value(pool.shareTokenSupplyAttoShares)
 	const collateral = value(pool.projectedSettlementRawCollateral)
-	if (attoEth === 0n) return 0n
-	if (supply === 0n) return collateral === 0n ? attoEth : 0n
-	return collateral === 0n ? 0n : (attoEth * supply) / collateral
+	if (rawCollateral === 0n) return 0n
+	if (supply === 0n) return collateral === 0n ? rawCollateral : 0n
+	return collateral === 0n ? 0n : (rawCollateral * supply) / collateral
 }
 
 /** One-percent fee headroom covers a later checkpoint; callers include it in their hard spend limit. */

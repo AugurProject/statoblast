@@ -16,7 +16,7 @@ export async function discoverPurchaseQuote(context: EcosystemDiscoveryContext, 
 		if (collateral.toLowerCase() !== context.deployments.weth.toLowerCase()) return undefined
 		const args = [BigInt(pool.universeId), BigInt(pool.questionId), mint] as const
 		// Services quotes the purchase and spends the approved collateral.
-		const spender = await client.readContract({ abi: securityPoolAbi, address: pool.securityPool, functionName: 'settlement', blockNumber })
+		const spender = await client.readContract({ abi: securityPoolAbi, address: pool.securityPool, functionName: 'collateralCustody', blockNumber })
 		const fee = await client.readContract({ abi: securityPoolCollateralCustodyAbi, address: spender, functionName: 'purchaseQuote', args, blockNumber })
 		const shares = await client.readContract({ abi: questionLedgerAbi, address: pool.address, functionName: 'rawCollateralToAttoShares', args: [mint], blockNumber })
 		if (shares === 0n) return undefined

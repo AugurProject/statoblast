@@ -51,7 +51,7 @@ describe('Shared security pool child fee clock', () => {
 		await splitMigrationRep(owner, base.genesisUniverse, reportingRep, [1n])
 		const forkTime = (await getUniverseData(owner, base.genesisUniverse)).forkTime
 		const child = getChildUniverseId(base.genesisUniverse, 1n)
-		const sourceSettlement = await owner.readContract({ ...securityPool, functionName: 'settlement' })
+		const sourceSettlement = await owner.readContract({ ...securityPool, functionName: 'collateralCustody' })
 		const frozenCash = await owner.readContract({ abi: settlementArtifact.abi, address: sourceSettlement, functionName: 'redemptionValueAtCheckpoint', args: [parent, 10n * unit] })
 		expect(frozenCash).toBeGreaterThan(0n)
 		expect(await owner.readContract({ ...(await settlementOf(owner, securityPool.address)), functionName: 'previewRedemptionNow', args: [parent, 10n * unit] })).toBe(0n)
@@ -65,7 +65,7 @@ describe('Shared security pool child fee clock', () => {
 		// Activation counts as the child's first second of security pool time, so the clock maps
 		// the inherited security pool time to one second before activation.
 		expect(await owner.readContract({ ...fork, functionName: 'securityPoolTime', args: [child] })).toBe(forkTime + 1n)
-		const engine = await owner.readContract({ ...securityPool, functionName: 'settlement' })
+		const engine = await owner.readContract({ ...securityPool, functionName: 'collateralCustody' })
 		const feeTimestamp = () => owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'feeTimestamp', args: [child] })
 		expect(await feeTimestamp()).toBe(activatedAt)
 		const claimLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })

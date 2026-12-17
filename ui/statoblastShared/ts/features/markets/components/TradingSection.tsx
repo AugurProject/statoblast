@@ -229,7 +229,7 @@ export function TradingSection({
 	const winningOutcome: ReportingOutcomeKey | undefined = selectedPool === undefined || selectedPool.questionOutcome === 'none' ? undefined : selectedPool.questionOutcome
 	const winningOutcomeLabel = winningOutcome === undefined ? undefined : getReportingOutcomeLabel(winningOutcome)
 	const winningAttoShares = winningOutcome === undefined ? undefined : getSelectedOutcomeShareBalance(shareBalances, winningOutcome)
-	const expectedRedemptionPayoutAttoEth = convertAttoSharesToSettlementRawCollateral(winningAttoShares, selectedPool?.settlementRawCollateral, selectedPool?.shareTokenSupplyAttoShares)
+	const expectedRedemptionPayoutRawCollateral = convertAttoSharesToSettlementRawCollateral(winningAttoShares, selectedPool?.settlementRawCollateral, selectedPool?.shareTokenSupplyAttoShares)
 	const redeemSharesTabBlocker = getTradingRedeemSharesGuardMessage({ accountAddress: accountState.address, hasSelectedPool, isOnActiveAppChain, questionOutcome: selectedPool?.questionOutcome, shareBalances: loadingTradingDetails ? undefined : shareBalances })
 
 	const effectiveRedeemCompleteSetsTabBlocker = redeemCompleteSetsTabBlocker ?? (redeemCompleteSetsEnabled ? undefined : tradingCopy.actionUnavailableReason)
@@ -397,7 +397,7 @@ export function TradingSection({
 				{renderPayoutMetrics({
 					attoShares: winningAttoShares,
 					collateralLabel: tradingCopy.expectedCollateralPayout,
-					collateralPayout: expectedRedemptionPayoutAttoEth,
+					collateralPayout: expectedRedemptionPayoutRawCollateral,
 					sharesLabel: tradingCopy.formatWinningOutcomeShares(winningOutcomeLabel ?? ''),
 					sharesUnit: tradingCopy.sharesUnit,
 				})}

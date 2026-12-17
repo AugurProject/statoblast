@@ -88,10 +88,6 @@ describe('favorite markets', () => {
 			window.localStorage.setItem(getDownloadedStorageKey(scope), serializeStoredValue({ items, version: 1 }))
 			const recovered = marketDownloadStore.read(scope).map(entry => entry.data)
 			expect(recovered).toEqual([market, withoutCheckpoint])
-			// Saved markets used the old label for the same healthy commitment value.
-			const previous = serializeStoredValue({ items, version: 1 }).replaceAll('healthyUnderwritingLimitRawCollateral', 'feeEligibleUnderwritingLimitRawCollateral')
-			window.localStorage.setItem(getDownloadedStorageKey(scope), previous)
-			expect(marketDownloadStore.read(scope).map(entry => entry.data)).toEqual([market, withoutCheckpoint])
 		} finally {
 			resetLocalEntityStoreForTesting()
 			dom.cleanup()

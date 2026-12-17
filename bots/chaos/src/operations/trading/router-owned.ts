@@ -123,7 +123,7 @@ function rebuildRouterRemove(snapshot: EcosystemSnapshot, options: PlanningOptio
 function rebuildRouterReceive(snapshot: EcosystemSnapshot, options: PlanningOptions, context: OperationContinuationContext, pair: PairSnapshot, kind: Exclude<RouterOwnedKind, 'remove'>) {
 	const { metadata } = context.previousPlan
 	const completeAmount = metadataPositiveAmount(metadata, 'completeAmount')
-	const minimumRawCollateral = metadataUnsignedAmount(metadata, 'minimumRawCollateral' in metadata ? 'minimumRawCollateral' : 'minimumEthAttoEth')
+	const minimumRawCollateral = metadataUnsignedAmount(metadata, 'minimumRawCollateral')
 	const pool = poolForPair(snapshot, pair)
 	const shares = pool === undefined ? undefined : walletShares(snapshot, pool)
 	if (completeAmount === undefined || minimumRawCollateral === undefined || pool === undefined || shares === undefined) return undefined

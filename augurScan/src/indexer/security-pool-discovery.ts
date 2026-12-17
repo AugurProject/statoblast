@@ -41,7 +41,7 @@ export async function discoverSecurityPoolEventDependencies(emitter: ContractMet
 		return [component('underwriterLedger', capital), component('commitmentIndex', index), component('feeStreams', streams)]
 	}
 	const discoverSettlement = async (securityPool: Address) => {
-		const settlement = address(await call(securityPool, 'securityPool', 'settlement'))
+		const settlement = address(await call(securityPool, 'securityPool', 'collateralCustody'))
 		if (settlement === zeroAddress || address(await call(settlement, 'securityPoolCollateralCustody', 'securityPool')) !== securityPool) throw new Error('Security pool settlement binding mismatch')
 		const claimLedger = address(await call(settlement, 'securityPoolCollateralCustody', 'claimLedger'))
 		if (claimLedger === zeroAddress || address(await call(claimLedger, 'securityPoolClaimLedger', 'settlementAuthority')) !== settlement) throw new Error('Security pool claim ledger binding mismatch')

@@ -44,7 +44,7 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		const inventory = await read({ ...auction, functionName: 'inventoryAttoRep' })
 		const capitalRepBefore = await context.balance(context.capital)
 		const forksRepBefore = await context.balance(context.forks)
-		const settlement = await read({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await read({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const settlementRepBefore = await context.balance(settlement)
 		const supplyBefore = await read({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })
 		// The fork coordinator keeps the inventory until the branch settles; the auction holds no REP.
