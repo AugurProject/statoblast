@@ -1,6 +1,6 @@
 import { readOwnerCollateral } from '../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
-import { statoblast_questions_QuestionLedger_QuestionLedger as ledger, statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capital, statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auction } from '../types/contractArtifact'
+import { statoblast_questions_QuestionLedger_QuestionLedger as ledger, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capital, statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auction } from '../types/contractArtifact'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
 import { getChildUniverseId } from '../testSupport/simulator/utils/utilities'
@@ -51,7 +51,7 @@ test.each([
 
 describe('Protocol accounting across Zoltar and Statoblast', () => {
 	const fee = unit / 1000n
-	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeAttoEth: fee })
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeRawCollateral: fee })
 	const chain = createE2E(fixture)
 	for (const seed of [17n, 42n])
 		test(`two questions, repair, sibling migrations and staggered claims (seed ${seed})`, async () => {
@@ -78,7 +78,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				expect(await chain.cash(coordinator.address)).toBe(0n)
 				expect((await chain.cash(trader.account.address)) - initialCash).toBe(expected.traderDelta)
 			}
-			const verifyCollateralLedger = async (id: bigint) => {
+			const verifyClaimLedger = async (id: bigint) => {
 				const address = await chain.capital(id)
 				const { rep, commitment } = model.capital(id)
 				expect(await chain.rep(id, address)).toBe(rep)
@@ -91,7 +91,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				await writeContractAndWait(trader, () => trader.writeContract({ abi: ledger.abi, address, functionName: 'redeemCompleteSet', args: [amount, 0n, MAX_UINT256], gas: BRANCH_GAS }))
 				model.redeem(id, q, amount)
 				for (const outcome of OUTCOMES) expect(await chain.shareBalance(trader.account.address, id, outcome, q)).toBe(model.shares(id, q))
-				await verifyCollateralLedger(id)
+				await verifyClaimLedger(id)
 			}
 			const migrate = async (source: bigint, targets: number[]) => {
 				const rep = model.capital(source).rep
@@ -107,7 +107,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 						for (const id of ids) expect(await chain.shareBalance(trader.account.address, id, outcome, q)).toBe(model.shares(id, q))
 					}
 				}
-				for (const id of ids) await verifyCollateralLedger(id)
+				for (const id of ids) await verifyClaimLedger(id)
 			}
 			const freeze = async (id: bigint) => {
 				const initiator = id === root ? owner : forker
@@ -133,12 +133,12 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			] as const) {
 				await fixture.mint(amount, q)
 				model.mint(q, amount)
-				await verifyCollateralLedger(root)
+				await verifyClaimLedger(root)
 			}
 			await redeem(root, first, extra)
 			const burnAddress = addressString(BURN_ADDRESS)
 			const beforeBurn = await chain.cash(burnAddress)
-			expect(await chain.cash(fixture.capitalLedger)).toBe(model.custody().fees)
+			expect(await chain.cash(fixture.underwriterLedger)).toBe(model.custody().fees)
 			const childSupply = await freeze(root)
 			await chain.choose(owner, root, YES)
 			// The other provider's branch is never started, so its half stays reserved in settlement.
@@ -159,7 +159,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			await controls.open()
 			// Both seeds leave a deficit of 10 ETH plus 1 attoETH, split over ten lots.
 			const lot = unit + 1n
-			expect(await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'lotAttoEth' })).toBe(lot)
+			expect(await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'lotRawCollateral' })).toBe(lot)
 			const bids = []
 			for (const [sender, lots, limit] of [
 				[bidder, 3n + draw(3n), 10n * unit],
@@ -194,8 +194,8 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				await writeContractAndWait(owner, () => owner.writeContract({ abi: capital.abi, address: controls.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
 				if (bid.owner === bidder.account.address) await chain.choose(bidder, child, NO)
 			}
-			const left = await chain.activateBranch(child, YES)
-			const right = await chain.activateBranch(child, NO)
+			const left = await chain.startAndActivateBranch(child, YES)
+			const right = await chain.startAndActivateBranch(child, NO)
 			model.fork(
 				child,
 				new Map([
@@ -232,10 +232,10 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			for (const provider of [owner, idle]) {
 				const address = provider.account.address
 				const before = await chain.cash(address)
-				await writeContractAndWait(provider, () => provider.writeContract({ abi: capital.abi, address: fixture.capitalLedger, functionName: 'claimEarnings', args: [address] }))
+				await writeContractAndWait(provider, () => provider.writeContract({ abi: capital.abi, address: fixture.underwriterLedger, functionName: 'claimEarnings', args: [address] }))
 				distributed += (await chain.cash(address)) - before
 			}
-			expect(await chain.cash(fixture.capitalLedger)).toBe(0n)
+			expect(await chain.cash(fixture.underwriterLedger)).toBe(0n)
 			expect(distributed + (await chain.cash(burnAddress)) - beforeBurn).toBe(model.custody().fees + result.surplus)
 		})
 	test('reporter escrow and winning shares settle independently in the same child', async () => {
@@ -262,7 +262,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 		const leaves = await chain.lineageLeaves([await chain.gameOf(source)], YES)
 		await chain.forkOn(chain.account(6), root, q)
 		await chain.choose(owner, root, YES)
-		const child = await chain.activateBranch(root, YES)
+		const child = await chain.startAndActivateBranch(root, YES)
 		model.fork(root, new Map([[child, [owner.account.address]]]))
 		const { pool, game } = await chain.materialize(source, child)
 		expect(await chain.rep(root, reporters)).toBe(0n)

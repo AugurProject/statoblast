@@ -19,7 +19,7 @@ import { renderIntoDocument } from '../testUtils/renderIntoDocument.js'
 const fakeOnchainStateDependencies: UseOnchainStateDependencies = {
 	getDeploymentSteps: () => [],
 	getWethAddress: () => '0x0000000000000000000000000000000000000ee1' as const,
-	loadDeploymentStatusOracleSnapshot: async () => ({ applicationDeploymentComplete: false, deploymentStatuses: [] }),
+	loadDeploymentStatusReaderSnapshot: async () => ({ applicationDeploymentComplete: false, deploymentStatuses: [] }),
 	loadErc20Balance: async () => 0n,
 }
 

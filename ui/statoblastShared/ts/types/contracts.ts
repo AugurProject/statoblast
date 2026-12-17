@@ -122,8 +122,8 @@ export type OpenOracleReportDetails = OpenOracleReportSummary & {
 
 export type ListedQuestionLedger = {
 	securityPoolAddress: Address
-	mintingCapacityAttoEth?: bigint
-	settlementCollateralAttoEth: bigint
+	mintingCapacityRawCollateral?: bigint
+	settlementRawCollateral: bigint
 	feeAccrualState?: {
 		centralCheckpointTimestamp?: bigint
 		centralSettlement?: boolean
@@ -131,7 +131,7 @@ export type ListedQuestionLedger = {
 		feeEndTimestamp: bigint
 		lastFeeCheckpointNativeTime: bigint
 	}
-	healthyUnderwritingLimitAttoEth: bigint
+	healthyUnderwritingLimitRawCollateral: bigint
 	hasEscalationGame: boolean
 	hasReachedNonDecision?: boolean | undefined
 	initialReportingResponseWindow?: bigint | undefined
@@ -144,7 +144,7 @@ export type ListedQuestionLedger = {
 	shareTokenSupplyAttoShares: bigint
 	systemState: QuestionLedgerSystemState
 	totalPoolHeldAttoRep: bigint
-	totalUnderwritingLimitAttoEth: bigint
+	totalUnderwritingLimitRawCollateral: bigint
 	universeHasForked: boolean
 	forkQuestionId?: bigint | undefined
 	forkedAt?: bigint | undefined
@@ -237,7 +237,7 @@ type EscalationMigrationEntitlementStatus = {
 type ReportingDetailsBase = {
 	reportingBlockedReason?: string
 	canTriggerOwnFork?: boolean
-	settlementCollateralAttoEth: bigint
+	settlementRawCollateral: bigint
 	currentTime: bigint
 	forkThresholdAttoRep: bigint
 	marketDetails: MarketDetails
@@ -270,7 +270,7 @@ export type ActiveReportingDetails = ReportingDetailsBase & {
 	/** Native time the attrition curve starts; a continuation's lies on its branch's native timeline. Undefined while
 	 * the game has no deadline: a fork continuation not yet resumed. */
 	activationTime: bigint | undefined
-	totalCostAttoRep: bigint
+	requiredSupportAttoRep: bigint
 	forkContinuation?: boolean | undefined
 	forkResumed?: boolean | undefined
 }

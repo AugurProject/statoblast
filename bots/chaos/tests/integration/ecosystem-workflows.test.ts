@@ -368,7 +368,7 @@ describe('real ecosystem workflows through the production chaos runtime', () => 
 			const context = runtimeContext(settings)
 			const { plans, scan } = await canonicalPlans(context)
 			const capital = scan.snapshot.securityPoolCapital[0]
-			if (capital === undefined) throw new Error('Missing native capital ledger')
+			if (capital === undefined) throw new Error('Missing native underwriter ledger')
 			const readClient = createPublicClient({ chain: context.chain, transport: context.pool.transport })
 			const wethBefore = await readClient.readContract({ abi: statoblast_WETH9_WETH9.abi, address: getAddress(WETH_ADDRESS), args: [context.account.address], functionName: 'balanceOf' })
 
@@ -391,7 +391,7 @@ describe('real ecosystem workflows through the production chaos runtime', () => 
 				readClient.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: current.infra.zoltarQuestionData, functionName: 'getQuestionCount' }),
 				readClient.readContract({ abi: statoblast_WETH9_WETH9.abi, address: getAddress(WETH_ADDRESS), args: [context.account.address], functionName: 'balanceOf' }),
 				readClient.readContract({ abi: trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory.abi, address: current.tradingFactory, args: [current.pool], functionName: 'getPair' }),
-				readOwnerCollateral(readClient, capital.capitalLedger, context.account.address),
+				readOwnerCollateral(readClient, capital.underwriterLedger, context.account.address),
 			])
 			expect(questionCount).toBe(current.baselineQuestionCount + 1n)
 			expect(wethAfter).toBeGreaterThan(wethBefore)
@@ -472,7 +472,7 @@ describe('real ecosystem workflows through the production chaos runtime', () => 
 			const depositedCapital = scan.snapshot.securityPoolCapital.find(capital => capital.owner.toLowerCase() === context.account.address.toLowerCase())
 			if (depositedCapital === undefined) throw new Error('Deposit did not expose owner capital')
 			expect(BigInt(depositedCapital.principalAttoRep)).toBeGreaterThan(0n)
-			expect(BigInt(depositedCapital.commitmentAttoEth)).toBe(0n)
+			expect(BigInt(depositedCapital.commitmentRawCollateral)).toBe(0n)
 			await execute('statoblast.capital.set-commitment')
 			const purchaseWrap = requiredPlan(evaluateOperationCatalog(scan.snapshot, { ...planningOptions(settings, SCAN_SEED), operationInputs: { amount: (ONE_TOKEN / 100n).toString() } }), 'open-oracle.weth.wrap')
 			expect((await executeOperationPlan(context.environment, purchaseWrap)).status).toBe('completed')

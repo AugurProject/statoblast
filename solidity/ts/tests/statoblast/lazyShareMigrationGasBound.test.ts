@@ -10,7 +10,7 @@ const TRANSACTION_GAS_CAP = 16_777_216n
 const MIGRATION_GAS_BUDGET = 12_000_000n
 /** The readiness check runs before any branch work, so the refusal needs only a small part of the cap. */
 const REFUSAL_GAS_BUDGET = 3_000_000n
-const BRANCH_NOT_ACTIVE = 'Fork branch not active: run prepareBranch, startBranch and finalizeBranch first'
+const BRANCH_NOT_ACTIVE = 'Fork branch not active: run prepareBranch, startBranch and activateBranch first'
 
 describe('Statoblast: lazy share migration into an unprepared fork branch', () => {
 	const fixture = useSecurityPoolFixture()
@@ -52,7 +52,7 @@ describe('Statoblast: lazy share migration into an unprepared fork branch', () =
 		expect(await callFailure(holder, shares.address, migrate, REFUSAL_GAS_BUDGET)).toContain(BRANCH_NOT_ACTIVE)
 
 		// Once the branch is active through its separately bounded steps, the composite migration fits.
-		const child = await e2e.activateBranch(universe, YES)
+		const child = await e2e.startAndActivateBranch(universe, YES)
 		expect(child).toBe(getChildUniverseId(universe, YES))
 		const required = await minimumGas(holder, shares.address, migrate)
 		expect(required).toBeLessThan(MIGRATION_GAS_BUDGET)

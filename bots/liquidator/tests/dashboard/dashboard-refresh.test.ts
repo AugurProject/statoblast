@@ -1268,7 +1268,7 @@ describe('liquidator go-live settings', () => {
 		const page = await dashboard(mainnetConfiguration(), state())
 		const form = page.window.document.getElementById('strategy-form')
 		if (!(form instanceof page.window.HTMLFormElement)) throw new Error('Missing strategy form')
-		for (const [name, value] of Object.entries({ maximumPrincipalRep: '5', maximumTotalPrincipalRep: '10', maximumCommitmentEth: '2', maximumOwnFundingRep: '3' })) {
+		for (const [name, value] of Object.entries({ maximumPrincipalRep: '5', maximumTotalPrincipalRep: '10', maximumCommitmentCollateral: '2', maximumOwnFundingRep: '3' })) {
 			const input = form.querySelector(`[name="${name}"]`)
 			if (!(input instanceof page.window.HTMLInputElement)) throw new Error(`Missing ${name}`)
 			input.value = value
@@ -1279,7 +1279,7 @@ describe('liquidator go-live settings', () => {
 		form.dispatchEvent(new page.window.Event('submit', { bubbles: true, cancelable: true }))
 		await page.confirmOperatorAction()
 		for (let attempt = 0; attempt < 100 && page.strategyRequests.length === 0; attempt++) await Bun.sleep(10)
-		expect(page.strategyRequests).toEqual([expect.objectContaining({ securityPoolPolicy: expect.objectContaining({ allowFundedTakeovers: true, maximumPrincipalRep: '5', maximumTotalPrincipalRep: '10', maximumCommitmentEth: '2', maximumOwnFundingRep: '3' }) })])
+		expect(page.strategyRequests).toEqual([expect.objectContaining({ securityPoolPolicy: expect.objectContaining({ allowFundedTakeovers: true, maximumPrincipalRep: '5', maximumTotalPrincipalRep: '10', maximumCommitmentCollateral: '2', maximumOwnFundingRep: '3' }) })])
 	})
 
 	test('reviews and saves the takeover income horizon in seconds', async () => {
@@ -1773,7 +1773,7 @@ describe('liquidator dashboard operator safeguards', () => {
 
 	test('resume preflight names the saved automatic actions instead of unsaved form edits', async () => {
 		const saved = mainnetConfiguration()
-		saved.securityPoolPolicy = { ...saved.securityPoolPolicy, allowFundedTakeovers: true, maximumPrincipalRep: '1000', maximumTotalPrincipalRep: '1000', maximumCommitmentEth: '100' }
+		saved.securityPoolPolicy = { ...saved.securityPoolPolicy, allowFundedTakeovers: true, maximumPrincipalRep: '1000', maximumTotalPrincipalRep: '1000', maximumCommitmentCollateral: '100' }
 		const page = await dashboard(saved, state(undefined, [], { execute: true, paused: true }))
 		for (const name of ['allowFundedTakeovers']) {
 			const toggle = control(page, `#strategy-form input[name="${name}"]`, page.window.HTMLInputElement)

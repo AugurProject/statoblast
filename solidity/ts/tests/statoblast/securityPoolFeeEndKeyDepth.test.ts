@@ -4,8 +4,8 @@ import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import {
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as engineArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as engineArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 } from '../../types/contractArtifact'
 import { createQuestion, makeQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
@@ -23,16 +23,16 @@ describe('Statoblast security pool: fee-stream end keys chosen by dust buyers', 
 		const attacker = fixture.owner()
 		const victim = fixture.other()
 		const window = fixture.base.mockWindow
-		const engine = await attacker.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const collateralLedger = await attacker.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const engine = await attacker.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
+		const claimLedger = await attacker.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await attacker.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
-		const feeEnd = async (questionId: bigint) => BigInt((await attacker.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'question', args: [collateralStateId, questionId] }))[0].feeEnd)
-		const granularity = await attacker.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'feeEndGranularity' })
+		const feeEnd = async (questionId: bigint) => BigInt((await attacker.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, questionId] }))[0].feeEnd)
+		const granularity = await attacker.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'feeEndGranularity' })
 		expect(granularity).toBe(86_400n)
 		const annualFeeBps = await attacker.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'annualFeeBps' })
-		const minimumRate = await attacker.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'minimumOutcomeExchangeRate' })
+		const minimumRate = await attacker.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'minimumOutcomeExchangeRate' })
 		const resolutionFeePeriod = BigInt(await attacker.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'resolutionFeePeriod' }))
-		const services = await attacker.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const services = await attacker.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const collateral = await attacker.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
 		await approveToken(attacker, collateral, services)
 		await approveToken(victim, collateral, services)

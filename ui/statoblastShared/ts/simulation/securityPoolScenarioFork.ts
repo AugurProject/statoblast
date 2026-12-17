@@ -34,6 +34,6 @@ export async function forkSeededSecurityPool(parameters: BootstrapScenarioApplyP
 	await reportBootstrapProgress(onProgress, poolFork.preparing, 0.992)
 	await send(controller, encodeFunctionData({ abi: forkArtifact.abi, functionName: 'startBranch', args: [0n, 1n] }), poolFork.startYes)
 	const child = await reader.readContract({ abi: zoltarArtifact.abi, address: zoltar, functionName: 'getChildUniverseId', args: [0n, 1n] })
-	await send(controller, encodeFunctionData({ abi: forkArtifact.abi, functionName: 'finalizeBranch', args: [child] }), poolFork.activateYes)
+	await send(controller, encodeFunctionData({ abi: forkArtifact.abi, functionName: 'activateBranch', args: [child] }), poolFork.activateYes)
 	await send(infrastructure.questionForker, encodeFunctionData({ abi: forkerArtifact.abi, functionName: 'materialize', args: [parentPool, child, false] }), poolFork.prepareQuestion)
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { priceReportRejectionReason } from '@zoltar/statoblast-shared/statoblast/priceReportRejection'
 import { decodeEventLog, encodeFunctionData, keccak256 } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact, statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact } from '../types/contractArtifact'
+import { statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact, statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact } from '../types/contractArtifact'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
 import { openOracleSettle, openOracleSettleWithGasPrice, wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
@@ -16,7 +16,7 @@ const candidatePrice = unit
 // accepted price instead of being voided.
 describe('audit4: a live REP-budget shortfall rejects a report without voiding its operations', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
-	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.capitalLedger })
+	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.underwriterLedger })
 
 	const requestExactMinimumReport = async (headroomAttoEth: bigint) => {
 		await fixture.prepare(1_000n * unit, 100n * unit)
@@ -31,10 +31,10 @@ describe('audit4: a live REP-budget shortfall rejects a report without voiding i
 		// The REP-side minimum binds: the griefer's 1,000 pledged REP / 100 = 10 REP, i.e. 10 WETH at 1 REP/ETH.
 		// The sponsor's 3,000 REP is free capital and does not count as pledged.
 		const repMinimum = await sponsor.readContract({ ...feed, functionName: 'minimumToken2ReportAttoRep' })
-		const minimum = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportAttoEthForPrice', args: [candidatePrice] })
+		const minimum = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [candidatePrice] })
 		expect(repMinimum).toBe(10n * unit)
 		expect(minimum).toBe(repMinimum)
-		expect(await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportAttoEth' })).toBeLessThan(minimum)
+		expect(await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateral' })).toBeLessThan(minimum)
 
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		const timestamp = (await sponsor.getBlock()).timestamp

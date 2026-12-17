@@ -19,7 +19,7 @@ import {
 	statoblast_escalation_EscalationGame_EscalationGame,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger,
 	Zoltar_Zoltar,
 } from '../types/contractArtifact'
@@ -56,7 +56,7 @@ describe('Escalation Game Fork Threshold Test', () => {
 		const ledger = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'reporters' })
 		return client.readContract({ abi: reporterArtifact.abi, address: ledger, functionName: 'balanceOfGame', args: [questionLedgerAddresses.escalationGame] })
 	}
-	const capitalBalance = (owner = client.account.address) => readOwnerCollateral(client, fixture.capitalLedger, owner)
+	const capitalBalance = (owner = client.account.address) => readOwnerCollateral(client, fixture.underwriterLedger, owner)
 
 	test('a fork threshold that falls while the game is open does not scale the winning payout', async () => {
 		const depositAmount = 100n * 10n ** 18n
@@ -175,7 +175,7 @@ describe('Escalation Game Fork Threshold Test', () => {
 		assert.strictEqual(await reporterBalance(), 0n, 'idempotent settlement must not invent residual after every winner claims')
 
 		const attackerWalletBefore = await getERC20Balance(attacker, addressString(GENESIS_REPUTATION_TOKEN), attacker.account.address)
-		await writeContractAndWait(attacker, () => attacker.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'withdrawPrincipal', args: [depositAmount, attacker.account.address] }))
+		await writeContractAndWait(attacker, () => attacker.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'withdrawPrincipal', args: [depositAmount, attacker.account.address] }))
 		const attackerWalletAfter = await getERC20Balance(attacker, addressString(GENESIS_REPUTATION_TOKEN), attacker.account.address)
 		assert.strictEqual(attackerWalletAfter - attackerWalletBefore, depositAmount, 'idle underwriting principal must remain separate from reporter payouts')
 	})

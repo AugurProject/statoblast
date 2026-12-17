@@ -83,7 +83,7 @@ describe('audit4: escalation payouts conserve escrow whatever the fork threshold
 		expect(await e2e.gameBalance(game0)).toBe(120n * K)
 		await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('audit4 conservation: unrelated fork'))
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		const child = await e2e.materialize(source, A)
 		const everyone = [fixture.owner(), fixture.other(), r2, r3, r4, r5, r6]
 		for (const holder of everyone) {

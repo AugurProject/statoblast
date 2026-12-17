@@ -44,19 +44,19 @@ function insufficientReason(requested: bigint | undefined, available: bigint | u
  * Why the wallet cannot fund a liquidity amount: removals spend LP tokens; deposits spend ETH and, like trades, leave
  * the gas reserve in the wallet so the transaction can still be sent.
  */
-export function liquidityShortfallReason(operation: LiquidityOperation, requested: bigint | undefined, walletEthAttoEth: bigint | undefined, lpBalance: bigint | undefined, tokenFunded = false, tokenSymbol = 'Collateral') {
+export function liquidityShortfallReason(operation: LiquidityOperation, requested: bigint | undefined, fundingBalanceRawCollateral: bigint | undefined, lpBalance: bigint | undefined, tokenFunded = false, tokenSymbol = 'Collateral') {
 	if (operation === 'remove') return insufficientReason(requested, lpBalance, copy.insufficientLpReason)
-	if (requested === undefined || walletEthAttoEth === undefined) return undefined
-	if (requested > walletEthAttoEth) return tokenFunded ? collateralCopy.insufficient(tokenSymbol) : copy.insufficientEthReason
+	if (requested === undefined || fundingBalanceRawCollateral === undefined) return undefined
+	if (requested > fundingBalanceRawCollateral) return tokenFunded ? collateralCopy.insufficient(tokenSymbol) : copy.insufficientEthReason
 	if (tokenFunded) return undefined
-	if (requested > getSpendableEthBalance(walletEthAttoEth)) return copy.gasReserveReason(formatTrimmedUnits(ETH_GAS_RESERVE_ATTO_ETH))
+	if (requested > getSpendableEthBalance(fundingBalanceRawCollateral)) return copy.gasReserveReason(formatTrimmedUnits(ETH_GAS_RESERVE_ATTO_ETH))
 	return undefined
 }
 
 /** A deposit cannot be checked against an ETH balance that has not loaded, so it waits for the balance or says it is unavailable. */
-function unknownEthReason({ operation, walletEthAttoEth, walletEthStatus }: Pick<LiquidityAvailabilityInputs, 'operation' | 'walletEthAttoEth' | 'walletEthStatus'>) {
-	if (operation === 'remove' || walletEthAttoEth !== undefined) return undefined
-	return walletEthStatus === 'error' ? copy.balancesUnavailableReason : copy.balancesLoadingReason
+function unknownFundingBalanceReason({ operation, fundingBalanceRawCollateral, fundingBalanceStatus }: Pick<LiquidityAvailabilityInputs, 'operation' | 'fundingBalanceRawCollateral' | 'fundingBalanceStatus'>) {
+	if (operation === 'remove' || fundingBalanceRawCollateral !== undefined) return undefined
+	return fundingBalanceStatus === 'error' ? copy.balancesUnavailableReason : copy.balancesLoadingReason
 }
 
 /** Adding liquidity to a closed market can still be undone by removing it; creating a closed market cannot happen at all. */
@@ -87,13 +87,13 @@ export type LiquidityAvailabilityInputs = WalletInputs &
 		/** The market status that closed it, such as `Question ended`; creating a market names it instead of the add-liquidity reason. */
 		newRiskBlocker?: string | undefined
 		submissionBlocker?: string | undefined
-		/** Initialize and add: ETH to deposit. Remove: LP tokens to burn. */
+		/** Initialize and add: collateral to deposit. Remove: LP tokens to burn. */
 		requestedAmount: bigint | undefined
 		/** Why the typed amount cannot be read, such as a stray separator; it replaces the generic missing-amount reason. */
 		amountError?: string | undefined
-		walletEthAttoEth: bigint | undefined
-		/** The wallet ETH read behind `walletEthAttoEth`, so an unknown balance waits or reports the failed read. */
-		walletEthStatus: WalletSummaryState['status']
+		fundingBalanceRawCollateral: bigint | undefined
+		/** The collateral balance read behind `fundingBalanceRawCollateral`, so an unknown balance waits or reports the failed read. */
+		fundingBalanceStatus: WalletSummaryState['status']
 		lpBalance: bigint | undefined
 		initializePriceValid: boolean
 	}>
@@ -105,8 +105,8 @@ export function resolveLiquidityAvailability(inputs: LiquidityAvailabilityInputs
 			closedLiquidityReason(inputs),
 			inputs.submissionBlocker,
 			balanceReason(inputs),
-			unknownEthReason(inputs),
-			liquidityShortfallReason(inputs.operation, inputs.requestedAmount, inputs.walletEthAttoEth, inputs.lpBalance, inputs.tokenFunded, inputs.tokenSymbol),
+			unknownFundingBalanceReason(inputs),
+			liquidityShortfallReason(inputs.operation, inputs.requestedAmount, inputs.fundingBalanceRawCollateral, inputs.lpBalance, inputs.tokenFunded, inputs.tokenSymbol),
 			inputs.amountError ?? copy.amountReason(inputs.requestedAmount),
 			inputs.operation === 'initialize' && !inputs.initializePriceValid ? copy.initializePriceInvalidReason : undefined,
 			workflowReason(inputs),

@@ -8,8 +8,8 @@ import { ISecurityPool } from '../interfaces/ISecurityPool.sol';
 import { EscalationGame } from '../escalation/EscalationGame.sol';
 import { ISecurityPoolForkCoordinator } from '../interfaces/ISecurityPoolForkCoordinator.sol';
 import { BinaryOutcomes } from '../libraries/BinaryOutcomes.sol';
-import { SecurityPoolSettlement } from '../securityPool/settlement/SecurityPoolSettlement.sol';
-import { SecurityPoolCollateralLedger } from '../securityPool/settlement/SecurityPoolCollateralLedger.sol';
+import { SecurityPoolCollateralCustody } from '../securityPool/settlement/SecurityPoolCollateralCustody.sol';
+import { SecurityPoolClaimLedger } from '../securityPool/settlement/SecurityPoolClaimLedger.sol';
 
 /// @notice Materialize one question directly from its last live source game.
 /// @dev Security pool assets already migrated at branch level. No per-question collateral
@@ -130,12 +130,12 @@ contract QuestionForker {
 	}
 
 	function _hasProtectedQuestionCash(ISecurityPool securityPool, uint248 universe, uint256 questionId) private view returns (bool) {
-		SecurityPoolSettlement settlement = securityPool.settlement();
-		SecurityPoolCollateralLedger collateralLedger = settlement.collateralLedger();
+		SecurityPoolCollateralCustody settlement = securityPool.collateralCustody();
+		SecurityPoolClaimLedger claimLedger = settlement.claimLedger();
 		uint64 collateralStateId = settlement.collateralStateIds(universe);
-		(SecurityPoolCollateralLedger.WeightedQuestion memory question, uint64 frozenStateId) = collateralLedger.scaledQuestion(collateralStateId, questionId);
+		(SecurityPoolClaimLedger.WeightedQuestion memory question, uint64 frozenStateId) = claimLedger.scaledQuestion(collateralStateId, questionId);
 		if (frozenStateId == 0 || question.outcomeSupplyAttoShares == 0) return false;
-		(, , uint64 sourceStateId) = collateralLedger.frozenStates(frozenStateId);
+		(, , uint64 sourceStateId) = claimLedger.frozenStates(frozenStateId);
 		return sourceStateId == collateralStateId;
 	}
 
@@ -161,14 +161,14 @@ contract QuestionForker {
 		revert('Question has no source ledger');
 	}
 
-	function getQuestionOutcome(IQuestionLedger pool) public view returns (BinaryOutcomes.BinaryOutcome) {
-		if (pool.systemState() != SystemState.Operational) return BinaryOutcomes.BinaryOutcome.None;
-		EscalationGame game = pool.escalationGame();
+	function getQuestionOutcome(IQuestionLedger questionLedger) public view returns (BinaryOutcomes.BinaryOutcome) {
+		if (questionLedger.systemState() != SystemState.Operational) return BinaryOutcomes.BinaryOutcome.None;
+		EscalationGame game = questionLedger.escalationGame();
 		if (address(game) != address(0)) return game.getFinalQuestionResolution();
-		ISecurityPool securityPool = ISecurityPool(pool.securityPoolFactory().securityPoolOf(pool));
+		ISecurityPool securityPool = ISecurityPool(questionLedger.securityPoolFactory().securityPoolOf(questionLedger));
 		ISecurityPoolForkCoordinator clock = securityPool.forkController();
-		uint248 universe = pool.universeId();
-		(BinaryOutcomes.BinaryOutcome outcome, uint48 finalAfter) = _inheritedFixedOutcome(clock, universe, pool.questionId());
+		uint248 universe = questionLedger.universeId();
+		(BinaryOutcomes.BinaryOutcome outcome, uint48 finalAfter) = _inheritedFixedOutcome(clock, universe, questionLedger.questionId());
 		if (outcome == BinaryOutcomes.BinaryOutcome.None || clock.securityPoolTime(universe) <= finalAfter) return BinaryOutcomes.BinaryOutcome.None;
 		return outcome;
 	}

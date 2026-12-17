@@ -68,7 +68,7 @@ function createDeposit(overrides: Partial<EscalationDeposit> = {}): EscalationDe
 function createReportingDetails(overrides: Partial<ActiveReportingDetails> = {}): ActiveReportingDetails {
 	return {
 		bindingCapital: rep(10n),
-		settlementCollateralAttoEth: 1n,
+		settlementRawCollateral: 1n,
 		currentRequiredBond: rep(20n),
 		currentTime: 150n,
 		escalationEndTime: 300n,
@@ -88,7 +88,7 @@ function createReportingDetails(overrides: Partial<ActiveReportingDetails> = {})
 		startBondAttoRep: rep(3n),
 		status: 'active',
 		systemState: 'operational',
-		totalCostAttoRep: rep(20n),
+		requiredSupportAttoRep: rep(20n),
 		universeId: 1n,
 		settlementState: 'locked',
 		parentWithdrawalEnabled: false,
@@ -115,7 +115,7 @@ function createDynamicReportingDetails(overrides: Partial<ActiveReportingDetails
 
 	const baseDetails: ActiveReportingDetails = {
 		bindingCapital,
-		settlementCollateralAttoEth: 1n,
+		settlementRawCollateral: 1n,
 		currentRequiredBond: rep(2n),
 		currentTime,
 		escalationEndTime,
@@ -131,7 +131,7 @@ function createDynamicReportingDetails(overrides: Partial<ActiveReportingDetails
 		activationTime,
 		status: 'active',
 		systemState: 'operational',
-		totalCostAttoRep: 0n,
+		requiredSupportAttoRep: 0n,
 		universeId: 1n,
 		settlementState: 'locked',
 		parentWithdrawalEnabled: false,
@@ -155,7 +155,7 @@ function createDynamicReportingDetails(overrides: Partial<ActiveReportingDetails
 
 function createNotStartedReportingDetails(overrides: Partial<Extract<ReportingDetails, { status: 'not-started' }>> = {}): ReportingDetails {
 	return {
-		settlementCollateralAttoEth: 1n * ATTO_REP,
+		settlementRawCollateral: 1n * ATTO_REP,
 		currentTime: 150n,
 		forkThresholdAttoRep: rep(100n),
 		marketDetails: createMarketDetails(),

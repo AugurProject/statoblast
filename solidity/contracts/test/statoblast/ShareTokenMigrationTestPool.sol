@@ -36,10 +36,10 @@ contract ShareTokenMigrationTestPool {
 	function burnTokenId(uint256 tokenId, address account) external returns (uint256) {
 		return IShareTokenSupply(shareToken).burnTokenId(tokenId, account);
 	}
-	function settlement() external view returns (address) {
+	function collateralCustody() external view returns (address) {
 		return address(this);
 	}
-	function collateralLedger() external view returns (address) {
+	function claimLedger() external view returns (address) {
 		return address(this);
 	}
 	function questionId() external pure returns (uint256) {

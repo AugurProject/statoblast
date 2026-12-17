@@ -15,7 +15,7 @@ import {
 
 // Randomized and exhaustive-small differential test of the repair auction's uniform-price bid book
 // against an independent brute-force model (sections A and B of the audit brief). Real auction clones
-// run against RepairAuctionTestHarness, which stands in for their pool, capital ledger, price feed and
+// run against RepairAuctionTestHarness, which stands in for their pool, underwriter ledger, price feed and
 // fork coordinator, so every configuration has exact lots, targets, inventories and REP grids.
 // Long run: AUDIT_FUZZ_SECONDS=30 (random test budget; the exhaustive test stops after 2.5x that) AUDIT_FUZZ_DEPTH=3 (enumeration depth) AUDIT_FUZZ_SEED=<n> bun ./tooling/testing/bun-test.mts --timeout 600000 solidity/ts/tests/auditAuctionEngineFuzz.test.ts
 
@@ -53,7 +53,7 @@ type ModelBid = { id: bigint; lots: bigint; min: bigint; bidder: Address }
 type ModelClearing = {
 	attoRepPerLot: bigint
 	filledLots: bigint
-	raisedAttoEth: bigint
+	raisedRawCollateral: bigint
 	soldAttoRep: bigint
 	raiseLimitReached: boolean
 	fills: Map<bigint, bigint>
@@ -82,7 +82,7 @@ function modelClearing(config: Config, bids: readonly ModelBid[], maximum: bigin
 	}
 	const fills = new Map<bigint, bigint>()
 	for (const bid of bids) fills.set(bid.id, 0n)
-	if (filled === 0n) return { attoRepPerLot: 0n, filledLots: 0n, raisedAttoEth: 0n, soldAttoRep: 0n, raiseLimitReached: false, fills }
+	if (filled === 0n) return { attoRepPerLot: 0n, filledLots: 0n, raisedRawCollateral: 0n, soldAttoRep: 0n, raiseLimitReached: false, fills }
 	const marginal = lotPrice[Number(filled) - 1]
 	if (marginal === undefined) throw new Error('Model marginal missing')
 	const reached = filled === maximum
@@ -95,7 +95,7 @@ function modelClearing(config: Config, bids: readonly ModelBid[], maximum: bigin
 		fills.set(bid.id, minOf(bid.lots, maxOf(filled - cumulative, 0n)))
 		cumulative += bid.lots
 	}
-	return { attoRepPerLot, filledLots: filled, raisedAttoEth: filled * config.lot, soldAttoRep: sold, raiseLimitReached: reached, fills }
+	return { attoRepPerLot, filledLots: filled, raisedRawCollateral: filled * config.lot, soldAttoRep: sold, raiseLimitReached: reached, fills }
 }
 
 // The specification's properties, checked on whatever result is supplied (model or chain).
@@ -119,7 +119,7 @@ function specViolations(config: Config, bids: readonly ModelBid[], maximum: bigi
 	if (result.filledLots * result.attoRepPerLot > config.inventory) problems.push('principal exceeds inventory')
 	if (result.soldAttoRep > config.inventory) problems.push('sold exceeds inventory')
 	if (result.soldAttoRep !== result.filledLots * result.attoRepPerLot) problems.push('sold != grid-priced principal')
-	if (result.raisedAttoEth !== result.filledLots * config.lot) problems.push('raised != filled * lot')
+	if (result.raisedRawCollateral !== result.filledLots * config.lot) problems.push('raised != filled * lot')
 	if (result.filledLots !== 0n) {
 		if (result.attoRepPerLot < floor) problems.push('clearing REP per lot is below the floor')
 		if (result.raiseLimitReached !== (result.filledLots === maximum)) problems.push('raise limit flag wrong')
@@ -213,7 +213,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 	// The shared codec is slow for tens of thousands of calls: reuse its selectors, append words.
 	const selector = {
 		preview: encodeFunctionData({ abi: engineArtifact.abi, functionName: 'previewFinalization', args: [0n, 0n] }).slice(0, 10),
-		earlyRefund: encodeFunctionData({ abi: engineArtifact.abi, functionName: 'earlyRefundAttoEth', args: [0n] }).slice(0, 10),
+		earlyRefund: encodeFunctionData({ abi: engineArtifact.abi, functionName: 'earlyRefundRawCollateral', args: [0n] }).slice(0, 10),
 		previewBid: encodeFunctionData({ abi: engineArtifact.abi, functionName: 'previewBid', args: [0n] }).slice(0, 10),
 		next: encodeFunctionData({ abi: engineArtifact.abi, functionName: 'nextUnclaimedWinningBid', args: [0n] }).slice(0, 10),
 	}
@@ -271,7 +271,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 			const actual = {
 				attoRepPerLot: wordAt(words, 0),
 				filledLots: wordAt(words, 1),
-				raisedAttoEth: wordAt(words, 2),
+				raisedRawCollateral: wordAt(words, 2),
 				soldAttoRep: wordAt(words, 3),
 				raiseLimitReached: wordAt(words, 4) === 1n,
 			}
@@ -280,17 +280,17 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 			const modelProblems = specViolations(config, bids, combo.maximum, combo.floor, expected, expected.fills)
 			if (modelProblems.length !== 0) throw new Error(`MODEL violates the specification (${modelProblems.join('; ')}): ${context()}`)
 			const { fills, ...expectedFields } = expected
-			if (actual.attoRepPerLot !== expectedFields.attoRepPerLot || actual.filledLots !== expectedFields.filledLots || actual.raisedAttoEth !== expectedFields.raisedAttoEth || actual.soldAttoRep !== expectedFields.soldAttoRep || actual.raiseLimitReached !== expectedFields.raiseLimitReached)
+			if (actual.attoRepPerLot !== expectedFields.attoRepPerLot || actual.filledLots !== expectedFields.filledLots || actual.raisedRawCollateral !== expectedFields.raisedRawCollateral || actual.soldAttoRep !== expectedFields.soldAttoRep || actual.raiseLimitReached !== expectedFields.raiseLimitReached)
 				expect({ context: context(), ...actual }).toEqual({ context: context(), ...expectedFields })
 			// A bid that was ever provably excluded never fills, whatever came later.
 			for (const id of engine.everRefundable) if (fills.get(id) !== 0n) throw new Error(`EARLY-REFUNDABLE BID FILLS LATER: bid ${id} fills ${fills.get(id)} in ${context()}`)
 		})
 		bids.forEach((bid, index) => {
 			const outcome = results[combos.length + index]
-			if (outcome === undefined || !outcome.success) throw new Error('earlyRefundAttoEth reverted')
+			if (outcome === undefined || !outcome.success) throw new Error('earlyRefundRawCollateral reverted')
 			const refund = wordAt(wordsOf(outcome.returnData, 1), 0)
 			const expected = !engine.settledEarly.has(bid.id) && cannotWin(config, bids, bid) ? bid.lots * config.lot : 0n
-			if (refund !== expected) throw new Error(`earlyRefundAttoEth(${bid.id}) = ${refund}, model ${expected}: ${describeEngine(engine)}`)
+			if (refund !== expected) throw new Error(`earlyRefundRawCollateral(${bid.id}) = ${refund}, model ${expected}: ${describeEngine(engine)}`)
 			if (!engine.settledEarly.has(bid.id) && engine.everRefundable.has(bid.id) && refund === 0n) throw new Error(`early refund of bid ${bid.id} disappeared: ${describeEngine(engine)}`)
 		})
 	}
@@ -357,12 +357,20 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		const authorityBefore = await balanceOf(harness)
 		await send(harness, encodeFunctionData({ abi: harnessArtifact.abi, functionName: 'finalize', args: [engine.address, floor / config.grid] }))
 		const sale = await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'previewSettlement' })
-		expect(sale).toMatchObject({ quoteEligible: floor !== 0n, floorAttoRepPerLot: floor, gross: expectedFields, burnedAttoRep: config.inventory - expected.soldAttoRep, netAttoEth: expected.raisedAttoEth, surplusAttoEth: 0n, remainingShortfallAttoEth: config.target * config.lot - expected.raisedAttoEth })
+		expect(sale).toMatchObject({
+			quoteEligible: floor !== 0n,
+			floorAttoRepPerLot: floor,
+			gross: expectedFields,
+			burnedAttoRep: config.inventory - expected.soldAttoRep,
+			netRawCollateral: expected.raisedRawCollateral,
+			surplusRawCollateral: 0n,
+			remainingShortfallRawCollateral: config.target * config.lot - expected.raisedRawCollateral,
+		})
 		// Finalization pays the raised collateral straight to the fork authority.
-		if ((await balanceOf(harness)) - authorityBefore !== expected.raisedAttoEth) throw new Error(`finalize paid the fork authority a different amount than ${expected.raisedAttoEth}: ${context}`)
+		if ((await balanceOf(harness)) - authorityBefore !== expected.raisedRawCollateral) throw new Error(`finalize paid the fork authority a different amount than ${expected.raisedRawCollateral}: ${context}`)
 		const stored = await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'clearing' })
-		const [attoRepPerLot, filledLots, raisedAttoEth, soldAttoRep, raiseLimitReached] = stored
-		expect({ context, attoRepPerLot, filledLots, raisedAttoEth, soldAttoRep, raiseLimitReached }).toEqual({ context, ...expectedFields })
+		const [attoRepPerLot, filledLots, raisedRawCollateral, soldAttoRep, raiseLimitReached] = stored
+		expect({ context, attoRepPerLot, filledLots, raisedRawCollateral, soldAttoRep, raiseLimitReached }).toEqual({ context, ...expectedFields })
 
 		const order = priceOrder(bids)
 		const claimed = new Set<bigint>()
@@ -393,12 +401,12 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 			const outcome = fillResults[index]
 			if (outcome === undefined || !outcome.success) throw new Error(`previewBid(${bid.id}) reverted: ${context}`)
 			const fillWords = wordsOf(outcome.returnData, 5)
-			const fill = { filledLots: wordAt(fillWords, 1), usedAttoEth: wordAt(fillWords, 2), principalAttoRep: wordAt(fillWords, 3), refundAttoEth: wordAt(fillWords, 4) }
+			const fill = { filledLots: wordAt(fillWords, 1), usedRawCollateral: wordAt(fillWords, 2), principalAttoRep: wordAt(fillWords, 3), refundRawCollateral: wordAt(fillWords, 4) }
 			if (wordAt(fillWords, 0) !== BigInt(bid.bidder)) throw new Error(`previewBid(${bid.id}) returns another bid's identity: ${context}`)
 			const modelFill = fills.get(bid.id) ?? 0n
 			chainFills.set(bid.id, fill.filledLots)
-			if (fill.filledLots !== modelFill || fill.usedAttoEth !== modelFill * config.lot || fill.principalAttoRep !== modelFill * expected.attoRepPerLot || fill.refundAttoEth !== (bid.lots - modelFill) * config.lot)
-				throw new Error(`previewBid(${bid.id}) = fill ${fill.filledLots} used ${fill.usedAttoEth} principal ${fill.principalAttoRep} refund ${fill.refundAttoEth}; model fill ${modelFill}: ${context}`)
+			if (fill.filledLots !== modelFill || fill.usedRawCollateral !== modelFill * config.lot || fill.principalAttoRep !== modelFill * expected.attoRepPerLot || fill.refundRawCollateral !== (bid.lots - modelFill) * config.lot)
+				throw new Error(`previewBid(${bid.id}) = fill ${fill.filledLots} used ${fill.usedRawCollateral} principal ${fill.principalAttoRep} refund ${fill.refundRawCollateral}; model fill ${modelFill}: ${context}`)
 			if (engine.everRefundable.has(bid.id) && fill.filledLots !== 0n) throw new Error(`EARLY-REFUNDABLE BID FILLS AT FINALIZATION: bid ${bid.id}: ${context}`)
 		})
 		const chainProblems = specViolations(config, bids, maximum, floor, expectedFields, chainFills)
@@ -445,8 +453,8 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 			const owed = bids.filter(bid => bid.bidder === bidder).reduce((sum, bid) => sum + (bid.lots - (fills.get(bid.id) ?? 0n)) * config.lot, 0n)
 			if ((engine.refunded.get(bidder) ?? 0n) !== owed) throw new Error(`refunds of ${bidder} are ${engine.refunded.get(bidder) ?? 0n}, owed ${owed}: ${context}`)
 		}
-		const deposited = await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'depositedAttoEth' })
-		if (deposited !== bids.reduce((sum, bid) => sum + bid.lots * config.lot, 0n)) throw new Error(`depositedAttoEth differs from accepted bids: ${context}`)
+		const deposited = await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'depositedRawCollateral' })
+		if (deposited !== bids.reduce((sum, bid) => sum + bid.lots * config.lot, 0n)) throw new Error(`depositedRawCollateral differs from accepted bids: ${context}`)
 		const left = await balanceOf(engine.address)
 		if (left !== 0n) throw new Error(`auction keeps ${left} collateral after every withdrawal: ${context}`)
 	}
@@ -506,7 +514,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		expect(await reasonOf(bid(1n, 14n), bidder)).not.toBe('no revert')
 		await send(token, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'mint', args: [bidder, 1n] }))
 		expect(await reasonOf(bid(1n, 14n), bidder)).toBe('no revert')
-		expect(await reasonOf(bid(0n, 14n), bidder)).toContain('exact whole ETH lots')
+		expect(await reasonOf(bid(0n, 14n), bidder)).toContain('exact whole lots')
 		expect(await reasonOf(bid(1n, 0n), bidder)).toContain('does not back its lots')
 		expect(await reasonOf(bid(1n, 6n), bidder)).toContain('does not back its lots')
 		expect(await reasonOf(bid(1n, 15n), bidder)).toContain('REP price grid')
@@ -626,7 +634,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		] as const)
 			expect(await submit(engine, lots, minimum, controller)).toBe(true)
 		const target = { abi: engineArtifact.abi, address: engine.address }
-		const refunds = await Promise.all(engine.bids.map(bid => client.readContract({ ...target, functionName: 'earlyRefundAttoEth', args: [bid.id] })))
+		const refunds = await Promise.all(engine.bids.map(bid => client.readContract({ ...target, functionName: 'earlyRefundRawCollateral', args: [bid.id] })))
 		// Only an excluded bid that was refunded can be claimed before closing, and it claims no lots.
 		const excluded = engine.bids.find((_, index) => (refunds[index] ?? 0n) > 0n)
 		if (excluded === undefined) throw new Error('Expected an excluded bid')

@@ -1,10 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeAbiParameters, encodeDeployData, encodeFunctionData, getAddress, parseAbiParameters, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
-import {
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
-	test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as custodyArtifact,
-	test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact,
-} from '../types/contractArtifact'
+import { statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact, test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as custodyArtifact, test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact } from '../types/contractArtifact'
 import { boundCloneInitCode } from '../testSupport/boundClones'
 import type { AnvilWindowEthereum } from '../testSupport/simulator/AnvilWindowEthereum'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
@@ -12,11 +8,11 @@ import { createWriteClient, type WriteClient } from '../testSupport/simulator/ut
 import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 
-// Custody fuzz of SecurityPoolSettlement around the collateral ledger, with real ERC20
+// Custody fuzz of SecurityPoolCollateralCustody around the claim ledger, with real ERC20
 // collateral. No reference model: after every accepted call the collateral held by the custody
 // contract must equal the ledger's liabilities (collateral state cash or unassigned fork cash, fees owed to capital, frozen collateral states),
 // payouts must equal the ledger's figures, and no call may fail for lack of tokens or with a panic.
-// The collateral state's own arithmetic is checked by auditCollateralLedgerFuzz.test.ts.
+// The collateral state's own arithmetic is checked by auditClaimLedgerFuzz.test.ts.
 // Long run: AUDIT_FUZZ_SEEDS=60 AUDIT_FUZZ_FIRST_SEED=1 AUDIT_FUZZ_STEPS=160 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditSettlementCustodyFuzz.test.ts
 
 const SEEDS = Number(process.env['AUDIT_FUZZ_SEEDS'] ?? '5')
@@ -97,12 +93,12 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 			return address
 		}
 		const custody = await clone('custody', `0x${custodyArtifact.evm.bytecode.object}`, encodeAbiParameters(parseAbiParameters('address, address'), [owner, collateral]))
-		const collateralLedger = await clone('ledger', encodeDeployData({ abi: collateralLedgerArtifact.abi, bytecode: `0x${collateralLedgerArtifact.evm.bytecode.object}`, args: [1] }), encodeAbiParameters(parseAbiParameters('address, uint256'), [custody, minimum]))
+		const claimLedger = await clone('ledger', encodeDeployData({ abi: claimLedgerArtifact.abi, bytecode: `0x${claimLedgerArtifact.evm.bytecode.object}`, args: [1] }), encodeAbiParameters(parseAbiParameters('address, uint256'), [custody, minimum]))
 		const custodyTarget = { abi: custodyArtifact.abi, address: custody }
-		const ledgerTarget = { abi: collateralLedgerArtifact.abi, address: collateralLedger }
+		const ledgerTarget = { abi: claimLedgerArtifact.abi, address: claimLedger }
 		const call = (data: Hex) => transact(custody, data)
-		// The owner acts as both security pool and Services: earned fees stay in custody, owed to each universe's capital ledger.
-		await call(encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'initialize', args: [collateralLedger, 0n, START] }))
+		// The owner acts as both security pool and Services: earned fees stay in custody, owed to each universe's underwriter ledger.
+		await call(encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'initialize', args: [claimLedger, 0n, START] }))
 		await transact(collateral, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'mint', args: [owner, 1n << 200n] }))
 		await transact(collateral, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'approve', args: [custody, (1n << 256n) - 1n] }))
 		const universes: Universe[] = [{ id: 0n, collateralStateId: 1n, isSealed: false, depth: 0, children: 0 }]
@@ -126,9 +122,9 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 				if (collateralState.feeCash !== 0n) return `universe ${universe.id}: fee escrow ${collateralState.feeCash} was not forwarded`
 				if (collateralState.isSealed !== universe.isSealed) return `universe ${universe.id}: sealed flag differs`
 				const [, available, owedFees] = await client.readContract({ ...custodyTarget, functionName: 'universes', args: [universe.id] })
-				// Collected fees stay in custody, owed to the universe's capital ledger.
+				// Collected fees stay in custody, owed to the universe's underwriter ledger.
 				owedCash += owedFees
-				if (collateralState.isSealed && available > collateralState.cash) return `universe ${universe.id}: unassigned fork cash ${available} exceeds sealed collateralLedger cash ${collateralState.cash}`
+				if (collateralState.isSealed && available > collateralState.cash) return `universe ${universe.id}: unassigned fork cash ${available} exceeds sealed claimLedger cash ${collateralState.cash}`
 				owedCash += collateralState.isSealed ? available : collateralState.cash
 			}
 			const held = await balance(collateral, custody)

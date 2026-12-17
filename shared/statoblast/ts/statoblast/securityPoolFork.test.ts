@@ -11,7 +11,7 @@ const abi = parseAbi([
 	'function choose(uint248 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)',
 	'function prepareBranch(uint248 source,uint256 outcome) returns (uint248)',
 	'function startBranch(uint248 source,uint256 outcome) returns (uint248)',
-	'function finalizeBranch(uint248 child)',
+	'function activateBranch(uint248 child)',
 ])
 function fixture(overrides: Record<string, unknown> = {}) {
 	const calls: { functionName: string; address: Address; blockNumber: bigint }[] = []
@@ -26,7 +26,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
 		getChildUniverseId: 42n,
 		getBranchStatus: [1n, 8n, 7n, 20n, 16n, 10n, zeroAddress, 900n, 0n, false],
 		getRepToken: owner,
-		capitalLedger: capital,
+		underwriterLedger: capital,
 		...overrides,
 	}
 	const client: SecurityPoolReadClient = {
@@ -46,7 +46,7 @@ describe('bounded security pool fork SDK', () => {
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkChoiceRequest({ ...base, outcomeIndex: 7n, position: { rep: 20n, commitment: 8n }, deadline: 900n }).data })).toEqual({ functionName: 'choose', args: [8n, 7n, 20n, 8n, 900n] })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkPreparationRequest({ ...base, outcomeIndex: 7n }).data })).toEqual({ functionName: 'prepareBranch', args: [8n, 7n] })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkStartRequest({ ...base, outcomeIndex: 7n }).data })).toEqual({ functionName: 'startBranch', args: [8n, 7n] })
-		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkFinalizeRequest({ ...base, universeId: 42n }).data })).toEqual({ functionName: 'finalizeBranch', args: [42n] })
+		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkFinalizeRequest({ ...base, universeId: 42n }).data })).toEqual({ functionName: 'activateBranch', args: [42n] })
 		expect(() => buildSecurityPoolForkChoiceRequest({ ...base, universeId: 1n << 248n, outcomeIndex: 7n, position: { rep: 20n, commitment: 8n }, deadline: 900n })).toThrow('Universe is out of range.')
 	})
 
@@ -56,7 +56,7 @@ describe('bounded security pool fork SDK', () => {
 		expect(snapshot.phase).toBe('choosing')
 		expect(snapshot.branch?.stage).toBe('prepared')
 		expect(snapshot.choice).toEqual({ outcomeIndex: 7n, recorded: true })
-		expect(snapshot.branch).toMatchObject({ universeId: 42n, capitalLedger: capital, parentCash: 10n, prepared: true, ready: false })
+		expect(snapshot.branch).toMatchObject({ universeId: 42n, underwriterLedger: capital, parentCash: 10n, prepared: true, ready: false })
 		expect(snapshot).toMatchObject({ forkTime: 1_000n, choiceDeadline: 2_000n, activationDeadline: 3_000n })
 		expect(new Set(calls.map(c => c.blockNumber))).toEqual(new Set([10n]))
 		expect(calls.filter(c => c.functionName === 'getForkSchedule' || c.functionName === 'getBranchStatus').map(c => c.address)).toEqual([controller, controller])
@@ -66,8 +66,8 @@ describe('bounded security pool fork SDK', () => {
 	test('unprepared arbitrary outcomes do not require child deployment and foreign branches are rejected', async () => {
 		const unborn = fixture({ choices: [0n, false], getBranchStatus: [0n, 0n, 0n, 0n, 0n, 0n, zeroAddress, 0n, 0n, false] })
 		const snapshot = await loadSecurityPoolForkSnapshot({ client: unborn.client, securityPool, owner, universeId: 8n, outcomeIndex: 2n ** 200n })
-		expect(snapshot.branch).toMatchObject({ prepared: false, capitalLedger: zeroAddress })
-		expect(unborn.calls.some(call => call.functionName === 'capitalLedger')).toBe(false)
+		expect(snapshot.branch).toMatchObject({ prepared: false, underwriterLedger: zeroAddress })
+		expect(unborn.calls.some(call => call.functionName === 'underwriterLedger')).toBe(false)
 		await expect(loadSecurityPoolForkSnapshot({ client: fixture({ getBranchStatus: [1n, 9n, 7n, 0n, 0n, 0n, zeroAddress, 0n, 0n, false] }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('different fork')
 		await expect(loadSecurityPoolForkSnapshot({ client: fixture({ securityPool: owner }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('different security pool')
 	})

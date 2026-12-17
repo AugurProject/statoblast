@@ -7,7 +7,7 @@ import { isPlainRecord } from '@zoltar/core-shared/validation/guards'
 
 type Operation = { id?: string | undefined; label?: string | undefined; description?: string | undefined; blockers: string[] }
 type Input = { source: 'chaosbot' } | { source: 'custom'; value: string }
-type Field = { key: string; label: string; value: string; kind: string; advanced: boolean; choices?: Array<{ label: string; value: string }> }
+type Field = { key: string; label: string; value: string; kind: string; decimals?: number; advanced: boolean; choices?: Array<{ label: string; value: string }> }
 type Result = {
 	blockers: string[]
 	candidates: Array<{ value: string; label: string }>
@@ -52,6 +52,7 @@ function result(value: unknown): Result {
 						label: string(item['label']),
 						value: string(item['value']),
 						kind: string(item['kind']),
+						...(typeof item['decimals'] === 'number' ? { decimals: item['decimals'] } : {}),
 						advanced: item['advanced'] === true,
 						...(Array.isArray(item['choices'])
 							? {
@@ -155,12 +156,13 @@ export function createOperationDialog(options: { request: (value: unknown, actio
 		status.textContent = 'Preview your changes before execution.'
 	}
 
-	function inputControl(key: string, labelText: string, rawValue: string, choices?: Array<{ label: string; value: string }>, kind = 'integer') {
-		const value = displayOperationInput(kind, rawValue)
+	function inputControl(key: string, labelText: string, rawValue: string, choices?: Array<{ label: string; value: string }>, kind = 'integer', decimals?: number) {
+		const value = displayOperationInput(kind, rawValue, decimals)
 		const wrapper = element('div')
 		wrapper.className = 'operation-input'
 		const label = element('label', labelText)
 		const source = element('select')
+		source.disabled = kind === 'unavailable'
 		source.id = `operation-source-${key}`
 		source.setAttribute('aria-label', `${labelText} source`)
 		source.append(new Option('Use chaosbot input', 'chaosbot'), new Option('Custom value', 'custom'))
@@ -176,6 +178,7 @@ export function createOperationDialog(options: { request: (value: unknown, actio
 			if (kind === 'integer') input.inputMode = 'numeric'
 			input.autocomplete = 'off'
 		}
+		if (kind === 'unavailable') delete inputs[key]
 		input.value = inputs[key]?.source === 'custom' ? inputs[key].value : value
 		source.value = inputs[key]?.source ?? 'chaosbot'
 		input.disabled = source.value === 'chaosbot'
@@ -236,7 +239,7 @@ export function createOperationDialog(options: { request: (value: unknown, actio
 		advanced.append(element('summary', 'Planning limits and seed'))
 		fields.replaceChildren()
 		for (const field of value.fields) {
-			const control = inputControl(field.key, field.label, field.value, field.choices, field.kind)
+			const control = inputControl(field.key, field.label, field.value, field.choices, field.kind, field.decimals)
 			if (field.advanced) advanced.append(control)
 			else fields.append(control)
 		}
@@ -299,7 +302,7 @@ export function createOperationDialog(options: { request: (value: unknown, actio
 						if (input.source === 'chaosbot') return [key, input]
 						const field = fieldDefinitions.find(field => field.key === key)
 						try {
-							return [key, { source: 'custom', value: serializeOperationInput(field?.kind ?? 'integer', input.value) }]
+							return [key, { source: 'custom', value: serializeOperationInput(field?.kind ?? 'integer', input.value, field?.decimals), decimals: field?.decimals }]
 						} catch (error) {
 							throw new Error(`${field?.label ?? key}: ${error instanceof Error ? error.message : 'Invalid value'}`)
 						}

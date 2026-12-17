@@ -8,12 +8,12 @@ export type SecurityPoolPolicy = {
 	maximumPositionsPerScan: number
 	maximumPrincipalAttoRep: bigint
 	maximumTotalPrincipalAttoRep: bigint
-	maximumCommitmentAttoEth: bigint
+	maximumCommitmentRawCollateral: bigint
 	maximumOwnFundingAttoRep: bigint
 	minimumNetRewardAttoEth: bigint
 	walletReserveAttoEth: bigint
 	targetHealthFactorBps: bigint
-	stalledRetirementSeconds: number
+	stalledReductionSeconds: number
 }
 
 export function parseSecurityPoolSelections(value: unknown): SecurityPoolSelection[] {
@@ -40,15 +40,15 @@ export function parseSecurityPoolPolicy(value: unknown): SecurityPoolPolicy {
 		maximumPositionsPerScan: integer(policy['maximumPositionsPerScan'] ?? 32, 'securityPoolPolicy.maximumPositionsPerScan', 1, 256),
 		maximumPrincipalAttoRep: amount('maximumPrincipalRep', '0'),
 		maximumTotalPrincipalAttoRep: amount('maximumTotalPrincipalRep', '0'),
-		maximumCommitmentAttoEth: amount('maximumCommitmentEth', '0'),
+		maximumCommitmentRawCollateral: amount('maximumCommitmentCollateral', '0'),
 		maximumOwnFundingAttoRep: amount('maximumOwnFundingRep', '0'),
 		minimumNetRewardAttoEth: amount('minimumNetRewardEth', '0.001'),
 		walletReserveAttoEth: amount('walletReserveEth', '0.01'),
 		targetHealthFactorBps: BigInt(integer(policy['targetHealthFactorBps'] ?? 15_000, 'securityPoolPolicy.targetHealthFactorBps', 10_000, 1_000_000)),
-		stalledRetirementSeconds: integer(policy['stalledRetirementSeconds'] ?? 3600, 'securityPoolPolicy.stalledRetirementSeconds', 1, 31_536_000),
+		stalledReductionSeconds: integer(policy['stalledReductionSeconds'] ?? 3600, 'securityPoolPolicy.stalledReductionSeconds', 1, 31_536_000),
 	}
 	if (parsed.maximumPrincipalAttoRep > parsed.maximumTotalPrincipalAttoRep) throw new Error('Security pool principal limit exceeds total security pool principal limit')
-	if (parsed.allowFundedTakeovers && (parsed.maximumPrincipalAttoRep === 0n || parsed.maximumCommitmentAttoEth === 0n)) throw new Error('Funded security pool takeovers require positive principal and commitment limits')
+	if (parsed.allowFundedTakeovers && (parsed.maximumPrincipalAttoRep === 0n || parsed.maximumCommitmentRawCollateral === 0n)) throw new Error('Funded security pool takeovers require positive principal and commitment limits')
 	return parsed
 }
 
@@ -59,11 +59,11 @@ export function serializeSecurityPoolPolicy(policy: SecurityPoolPolicy) {
 		maximumPositionsPerScan: policy.maximumPositionsPerScan,
 		maximumPrincipalRep: formatDecimalAmount(policy.maximumPrincipalAttoRep),
 		maximumTotalPrincipalRep: formatDecimalAmount(policy.maximumTotalPrincipalAttoRep),
-		maximumCommitmentEth: formatDecimalAmount(policy.maximumCommitmentAttoEth),
+		maximumCommitmentCollateral: formatDecimalAmount(policy.maximumCommitmentRawCollateral),
 		maximumOwnFundingRep: formatDecimalAmount(policy.maximumOwnFundingAttoRep),
 		minimumNetRewardEth: formatDecimalAmount(policy.minimumNetRewardAttoEth),
 		walletReserveEth: formatDecimalAmount(policy.walletReserveAttoEth),
 		targetHealthFactorBps: Number(policy.targetHealthFactorBps),
-		stalledRetirementSeconds: policy.stalledRetirementSeconds,
+		stalledReductionSeconds: policy.stalledReductionSeconds,
 	}
 }

@@ -3,7 +3,7 @@ import { SQL } from 'bun'
 import { handleApi } from '../../src/api.ts'
 import { storeLogProjections } from '../../src/database-projections.ts'
 import { getAddress, type Hex } from '../../src/ethereum.ts'
-import { capitalLedgerRows } from '../../src/repositories/capital.ts'
+import { underwriterLedgerRows } from '../../src/repositories/capital.ts'
 import { feeEconomicsRows } from '../../src/repositories/fee-economics.ts'
 import { initializeSchema } from '../../src/schema.ts'
 import type { StoredLog } from '../../src/types.ts'
@@ -42,18 +42,18 @@ postgresTest('capital views respect the historical boundary, surface failed ledg
 		for (const number of [1, 2, 3, 4, 5, 6]) await connection`INSERT INTO blocks (chain_id, number, hash, parent_hash, canonical, timestamp) VALUES (${chainId}, ${number}, ${blockHash(number)}, ${zeroHash}, true, ${new Date(Date.UTC(2026, 0, number))})`
 		await connection`INSERT INTO networks (chain_id, id, name, explorer_base_url, start_block, indexed_block, indexed_hash, indexed_timestamp) VALUES (${chainId}, 'test', 'Test', '', 0, 6, ${blockHash(6)}, ${new Date(Date.UTC(2026, 0, 6))})`
 		// The ledger was discovered at block 3.
-		await connection`INSERT INTO contracts (chain_id, address, label, kind, provenance, discovery_block, canonical) VALUES (${chainId}, ${lower(ledger)}, 'ledger', 'securityPoolCapitalLedger', 'test', 3, true)`
+		await connection`INSERT INTO contracts (chain_id, address, label, kind, provenance, discovery_block, canonical) VALUES (${chainId}, ${lower(ledger)}, 'ledger', 'securityPoolUnderwriterLedger', 'test', 3, true)`
 		for (const item of [event(4, 0, 'PrincipalDeposited', { owner: alice, amountAttoRep: '500' }), event(5, 0, 'CommitmentAuthorized', { owner: alice, positionId: '1', rep: '500', commitment: '100', targetHealthFactorBps: '12000' })]) await storeLogProjections(connection, chainId, item)
 		const snapshot = async (entityType: string, identity: string, blockNumber: number, readResult: Record<string, unknown> | undefined) =>
 			await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, block_timestamp, source_method, read_status, read_result, read_failure_reason, canonical)
 				VALUES (${chainId}, ${entityType}, ${identity}, ${blockNumber}, ${blockHash(blockNumber)}, ${new Date(Date.UTC(2026, 0, blockNumber))}, ${`augurscan.${entityType}-state.v1`},
 					${readResult === undefined ? 'failed' : 'success'}, ${readResult === undefined ? null : JSON.stringify(readResult)}::text::jsonb, ${readResult === undefined ? 'execution reverted' : null}, true)`
-		await snapshot('capital-ledger', lower(ledger), 4, { securityPool: lower(securityPool), universeId: '0', commitmentAttoEth: '100', fees: { annualFeeBps: '200' } })
-		await snapshot('capital-ledger', lower(ledger), 5, undefined)
+		await snapshot('underwriter-ledger', lower(ledger), 4, { securityPool: lower(securityPool), universeId: '0', commitmentRawCollateral: '100', fees: { annualFeeBps: '200' } })
+		await snapshot('underwriter-ledger', lower(ledger), 5, undefined)
 		// Bob's position is revealed only by a read at block 6.
 		await snapshot('capital-position', `${lower(ledger)}:2`, 6, { ledger: lower(ledger), positionId: '2', owner: lower(bob) })
 
-		const ledgersAt = async (block: string) => (await capitalLedgerRows(connection, chainId, block)).map((row: Record<string, unknown>) => [row['ledger_address'], row['owner_count'], row['block_number'], row['latest_read_status'], row['latest_read_block_number']])
+		const ledgersAt = async (block: string) => (await underwriterLedgerRows(connection, chainId, block)).map((row: Record<string, unknown>) => [row['ledger_address'], row['owner_count'], row['block_number'], row['latest_read_status'], row['latest_read_block_number']])
 		// Before its discovery the ledger did not exist.
 		expect(await ledgersAt('2')).toEqual([])
 		expect(await ledgersAt('3')).toEqual([[lower(ledger), 0, null, null, null]])

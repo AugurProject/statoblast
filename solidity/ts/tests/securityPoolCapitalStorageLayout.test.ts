@@ -7,6 +7,6 @@ test('the capital custody ledger and lifecycle delegate use only their shared st
 	const shared = layout('SecurityPoolCapitalState')
 	expect(shared.length).toBeGreaterThan(0)
 	// Compare nested mapping and struct members as well as top-level slots and packing.
-	expect(layout('SecurityPoolCapitalLedger')).toEqual(shared)
-	expect(layout('SecurityPoolCapitalLifecycleDelegate')).toEqual(shared)
+	expect(layout('SecurityPoolUnderwriterLedger')).toEqual(shared)
+	expect(layout('SecurityPoolUnderwriterOperationsDelegate')).toEqual(shared)
 })

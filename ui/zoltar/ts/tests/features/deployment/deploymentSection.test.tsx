@@ -118,22 +118,22 @@ describe('DeploymentSection', () => {
 
 	test('shows waiting state while prerequisite step is missing', async () => {
 		const prerequisite = createDeploymentStep({ id: 'proxyDeployer', deployed: false, label: 'Proxy Deployer' })
-		const dependent = createDeploymentStep({ id: 'deploymentStatusOracle', deployed: false, dependencies: ['proxyDeployer'], label: 'DeploymentStatusOracle' })
+		const dependent = createDeploymentStep({ id: 'deploymentStatusReader', deployed: false, dependencies: ['proxyDeployer'], label: 'DeploymentStatusReader' })
 		const rendered = await renderIntoDocument(<DeploymentSection title='Deployment' steps={[dependent]} allSteps={[prerequisite, dependent]} accountAddress={zeroAddress} busyStepId={undefined} deploymentStateReady={true} isOnActiveAppChain={true} onDeploy={async () => undefined} />)
 		cleanupRendered = rendered.cleanup
 
 		expect(rendered.container.textContent).toContain('Requires Proxy Deployer.')
 		expect(rendered.container.textContent?.match(/Requires Proxy Deployer\./g) ?? []).toHaveLength(1)
-		expectTransactionButtonDisabled(document.body, 'Deploy DeploymentStatusOracle', 'Requires Proxy Deployer.')
-		const button = within(rendered.container).getByRole('button', { name: 'Deploy DeploymentStatusOracle' })
+		expectTransactionButtonDisabled(document.body, 'Deploy DeploymentStatusReader', 'Requires Proxy Deployer.')
+		const button = within(rendered.container).getByRole('button', { name: 'Deploy DeploymentStatusReader' })
 		const detailId = button?.getAttribute('aria-describedby')
-		expect(detailId).toBe('deployment-deploymentStatusOracle-status-detail')
+		expect(detailId).toBe('deployment-deploymentStatusReader-status-detail')
 		expect(rendered.container.querySelector(`#${detailId}`)?.textContent).toBe('Requires Proxy Deployer.')
 		expect(rendered.container.textContent).toContain('Waiting')
 		expect(rendered.container.textContent).not.toContain('Blocked')
 		// Waiting for an earlier contract is the normal order on a first run, so the badge is neutral rather than error red.
 		expect(rendered.container.querySelector('span.badge')?.className).toContain('muted')
-		expect(rendered.container.textContent).toContain('DeploymentStatusOracle')
+		expect(rendered.container.textContent).toContain('DeploymentStatusReader')
 	})
 
 	test('enables deploy when wallet and chain are ready and prerequisites are satisfied', async () => {

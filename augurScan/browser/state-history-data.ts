@@ -4,15 +4,15 @@ import type { EntityHistoryCoverageValue } from './api-validation.ts'
 import { collectCursorCollections, compareCanonicalEventPosition } from './canonical-pagination.ts'
 import { isPlainRecord } from '@zoltar/core-shared/validation/guards'
 
-export const entityHistoryCollectionKeys = ['snapshots', 'events', 'ammPrices', 'repEthPrices', 'uniswapRepEthPrices', 'openOracleHistory', 'pools', 'forks'] as const
+export const entityHistoryCollectionKeys = ['snapshots', 'events', 'ammPrices', 'repCollateralPrices', 'uniswapRepPrices', 'openOracleHistory', 'pools', 'forks'] as const
 
 export const createStateHistoryData = (api: (path: string) => Promise<unknown>, getPageUrl: () => URL) => {
 	const entityHistoryCollections = (history: EntityHistory): Readonly<Record<(typeof entityHistoryCollectionKeys)[number], readonly unknown[]>> => ({
 		snapshots: history.snapshots,
 		events: history.events,
 		ammPrices: history.ammPrices,
-		repEthPrices: history.repEthPrices,
-		uniswapRepEthPrices: history.uniswapRepEthPrices,
+		repCollateralPrices: history.repCollateralPrices,
+		uniswapRepPrices: history.uniswapRepPrices,
 		openOracleHistory: history.openOracleHistory,
 		pools: history.pools,
 		forks: history.forks,

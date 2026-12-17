@@ -25,11 +25,11 @@ test.each(['ready', 'insufficient-spare', 'retry'] as const)('redesigned reducti
 		positions: base.positions.map(position => ({
 			...position,
 			batch: 1n,
-			remainingCommitment: 6n * unit,
-			retirementPreview: { status: coversAll ? ('ready' as const) : ('insufficient-spare' as const), effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: (coversAll ? 9n : 3n) * unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 4n * unit, releasedRep: 0n },
+			targetCommitment: 6n * unit,
+			reductionPreview: { status: coversAll ? ('ready' as const) : ('insufficient-spare' as const), effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: (coversAll ? 9n : 3n) * unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 4n * unit, releasedRep: 0n },
 		})),
 	}
-	const failedAction = state === 'retry' ? { lastFailedAction: 'serveSecurityPoolRetirement' } : {}
+	const failedAction = state === 'retry' ? { lastFailedAction: 'serveSecurityPoolReduction' } : {}
 	const view = await renderIntoDocument(<Harness snapshot={snapshot} {...failedAction} />)
 	lifecycle.trackRendered(view)
 	const reduction = view.container.querySelector('section:has([id$="-commitment"])')
@@ -98,7 +98,7 @@ test('Capital starts with the saved target and commitment and lists only the pla
 	expect(input(copy.health)?.value).toBe('200')
 	expect(input(copy.optionalHealthDeposit)?.value).toBe('3')
 })
-test('personal capital shows exact principal and keeps distinct approval, deposit and retirement controls', async () => {
+test('personal capital shows exact principal and keeps distinct approval, deposit and reduction controls', async () => {
 	const view = await renderIntoDocument(<Harness />)
 	lifecycle.trackRendered(view)
 	const text = view.container.textContent ?? ''
@@ -143,9 +143,9 @@ test('earlier reductions and free capacity remain visible when a release cannot 
 		positions: base.positions.map(position => ({
 			...position,
 			batch: 1n,
-			remainingCommitment: 5n * unit,
+			targetCommitment: 5n * unit,
 			liquidationStarted: 900n,
-			retirementPreview: { status: 'earlier-requests' as const, effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 5n * unit, releasedRep: 0n },
+			reductionPreview: { status: 'earlier-requests' as const, effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 5n * unit, releasedRep: 0n },
 		})),
 	}
 	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
@@ -159,25 +159,25 @@ test('earlier reductions and free capacity remain visible when a release cannot 
 	expect(queue?.querySelector('button')?.disabled).toBe(true)
 })
 
-test('stale prices and closed universes never present a ready retirement preview', async () => {
+test('stale prices and closed universes never present a ready reduction preview', async () => {
 	const base = capitalSnapshot()
-	const positions = base.positions.map(position => ({ ...position, batch: 1n, retirementPreview: { status: 'ready' as const, effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, queuedAheadCommitment: 0n, commitmentReduction: position.commitment, releasedRep: position.rep } }))
+	const positions = base.positions.map(position => ({ ...position, batch: 1n, reductionPreview: { status: 'ready' as const, effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, queuedAheadCommitment: 0n, commitmentReduction: position.commitment, releasedRep: position.rep } }))
 	for (const [overrides, expected] of [
-		[{ priceValid: false }, copy.retirementPreviewStale],
-		[{ forkTime: 900n }, copy.retirementPreviewClosed],
-		[{ importing: true }, copy.retirementPreviewClosed],
-		[{ frozen: true }, copy.retirementPreviewClosed],
-		[{ exported: true }, copy.retirementPreviewClosed],
+		[{ priceValid: false }, copy.reductionPreviewStale],
+		[{ forkTime: 900n }, copy.reductionPreviewClosed],
+		[{ importing: true }, copy.reductionPreviewClosed],
+		[{ frozen: true }, copy.reductionPreviewClosed],
+		[{ forkChoiceExported: true }, copy.reductionPreviewClosed],
 	] as const) {
 		const view = await renderIntoDocument(<Harness snapshot={{ ...base, ...overrides, positions }} />)
 		lifecycle.trackRendered(view)
 		expect(view.container.textContent).toContain(expected)
-		expect(view.container.textContent).not.toContain(copy.retirementPreviewStatus.ready)
+		expect(view.container.textContent).not.toContain(copy.reductionPreviewStatus.ready)
 	}
 })
 
 test('earnings show what claiming pays, and the credited amounts when that preview is unavailable', async () => {
-	const snapshot = capitalSnapshot({ accruedFeesAttoEth: unit })
+	const snapshot = capitalSnapshot({ accruedFeesRawCollateral: unit })
 	const metric = (view: Awaited<ReturnType<typeof renderIntoDocument>>, label: string) =>
 		[...view.container.querySelectorAll('.metric-label')]
 			.find(node => node.textContent === label)
@@ -187,14 +187,14 @@ test('earnings show what claiming pays, and the credited amounts when that previ
 	const credited = await renderIntoDocument(<Harness snapshot={snapshot} />)
 	expect(metric(credited, copy.ethEarnings)).toBe('1WETH')
 	await credited.cleanup()
-	const claimable = await renderIntoDocument(<Harness snapshot={{ ...snapshot, claimableEarnings: { attoEth: 5n * unit } }} />)
+	const claimable = await renderIntoDocument(<Harness snapshot={{ ...snapshot, claimableEarnings: { feesRawCollateral: 5n * unit } }} />)
 	lifecycle.trackRendered(claimable)
 	expect(metric(claimable, copy.ethEarnings)).toBe('5WETH')
 })
 
 test('claims remain usable and describe the age of the last successful Capital read', async () => {
 	await withFakeClock(async ({ advance }) => {
-		const snapshot = capitalSnapshot({ accruedFeesAttoEth: unit })
+		const snapshot = capitalSnapshot({ accruedFeesRawCollateral: unit })
 		const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} displayedAt={Date.now() - 59_999} />))
 		const earnings = view.container.querySelector('section:has([id$="-earnings"])')
 		const description = () => earnings?.querySelector('.section-block-copy')?.textContent
@@ -211,7 +211,7 @@ test('claims remain usable and describe the age of the last successful Capital r
 
 test('a pending reduction keeps the saved amount locked', async () => {
 	const base = capitalSnapshot()
-	const snapshot = { ...base, positions: base.positions.map(position => ({ ...position, batch: 1n, remainingCommitment: 5n * unit })) }
+	const snapshot = { ...base, positions: base.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 5n * unit })) }
 	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
 	const queue = view.container.querySelector('section:has([id$="-commitment"])')
 	expect(queue?.textContent?.replaceAll('\u00a0', ' ')).toContain('5 WETH')
@@ -219,10 +219,10 @@ test('a pending reduction keeps the saved amount locked', async () => {
 })
 
 test('unclaimed repair auction bids are shown from the ledger count, since account views exclude unclaimed lots', async () => {
-	const empty = await renderIntoDocument(<Harness snapshot={{ ...capitalSnapshot(), positions: [], ownerCommitmentAttoEth: 0n }} />)
+	const empty = await renderIntoDocument(<Harness snapshot={{ ...capitalSnapshot(), positions: [], ownerCommitmentRawCollateral: 0n }} />)
 	expect(empty.container.textContent ?? '').not.toContain('repair auction bid')
 	await empty.cleanup()
-	const pending = await renderIntoDocument(<Harness snapshot={{ ...capitalSnapshot(), positions: [], ownerCommitmentAttoEth: 0n, unclaimedRepairAuctionBids: 2n }} />)
+	const pending = await renderIntoDocument(<Harness snapshot={{ ...capitalSnapshot(), positions: [], ownerCommitmentRawCollateral: 0n, unclaimedRepairAuctionBids: 2n }} />)
 	expect(pending.container.textContent ?? '').toContain(copy.unclaimedAuctionBidsDetail(2n))
 	await pending.cleanup()
 	// An account with its own position still learns about bids waiting to be claimed.

@@ -413,9 +413,9 @@ CREATE TABLE public.pool_snapshots (
     block_number bigint NOT NULL,
     pool_address text NOT NULL,
     reason integer NOT NULL,
-    settlement_collateral_atto_eth numeric(78,0) NOT NULL,
+    settlement_raw_collateral numeric(78,0) NOT NULL,
     share_token_supply_atto_shares numeric(78,0) NOT NULL,
-    last_settlement_portfolio_time numeric(78,0) NOT NULL,
+    last_settlement_security_pool_time numeric(78,0) NOT NULL,
     canonical boolean DEFAULT true NOT NULL
 );
 
@@ -507,10 +507,10 @@ CREATE TABLE public.questions (
 
 
 --
--- Name: rep_eth_price_snapshots; Type: TABLE; Schema: public; Owner: -
+-- Name: rep_collateral_price_snapshots; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.rep_eth_price_snapshots (
+CREATE TABLE public.rep_collateral_price_snapshots (
     chain_id bigint NOT NULL,
     block_hash text NOT NULL,
     tx_hash text NOT NULL,
@@ -519,11 +519,11 @@ CREATE TABLE public.rep_eth_price_snapshots (
     coordinator_address text NOT NULL,
     event_name text NOT NULL,
     report_id numeric(78,0) NOT NULL,
-    rep_per_eth_1e18 numeric(78,0) NOT NULL,
+    rep_per_collateral_scaled numeric(78,0) NOT NULL,
     settlement_timestamp timestamp with time zone NOT NULL,
     canonical boolean DEFAULT true NOT NULL,
-    CONSTRAINT rep_eth_price_snapshots_event_name_check CHECK ((event_name = 'PriceReported'::text)),
-    CONSTRAINT rep_eth_price_snapshots_rep_per_eth_1e18_check CHECK ((rep_per_eth_1e18 >= (0)::numeric))
+    CONSTRAINT rep_collateral_price_snapshots_event_name_check CHECK ((event_name = 'PriceReported'::text)),
+    CONSTRAINT rep_collateral_price_snapshots_rep_per_collateral_scaled_check CHECK ((rep_per_collateral_scaled >= (0)::numeric))
 );
 
 
@@ -586,10 +586,10 @@ CREATE TABLE public.collateral_repair_auction_events (
 
 
 --
--- Name: uniswap_rep_eth_markets; Type: TABLE; Schema: public; Owner: -
+-- Name: uniswap_rep_markets; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.uniswap_rep_eth_markets (
+CREATE TABLE public.uniswap_rep_markets (
     chain_id bigint NOT NULL,
     block_hash text NOT NULL,
     tx_hash text NOT NULL,
@@ -604,19 +604,19 @@ CREATE TABLE public.uniswap_rep_eth_markets (
     tick_spacing integer,
     hooks_address text,
     canonical boolean DEFAULT true NOT NULL,
-    CONSTRAINT uniswap_rep_eth_markets_check CHECK ((token0_address <> token1_address)),
-    CONSTRAINT uniswap_rep_eth_markets_check1 CHECK ((((venue = 'v2'::text) AND (tick_spacing IS NULL) AND (hooks_address IS NULL)) OR (venue <> 'v2'::text))),
-    CONSTRAINT uniswap_rep_eth_markets_check2 CHECK ((((venue = 'v4'::text) AND (hooks_address IS NOT NULL)) OR ((venue <> 'v4'::text) AND (hooks_address IS NULL)))),
-    CONSTRAINT uniswap_rep_eth_markets_check3 CHECK (((venue <> 'v4'::text) OR ((fee_hundredths_bip = (100)::numeric) AND (tick_spacing = 1)) OR ((fee_hundredths_bip = (500)::numeric) AND (tick_spacing = 10)) OR ((fee_hundredths_bip = (3000)::numeric) AND (tick_spacing = 60)) OR ((fee_hundredths_bip = (10000)::numeric) AND (tick_spacing = 200)))),
-    CONSTRAINT uniswap_rep_eth_markets_venue_check CHECK ((venue = ANY (ARRAY['v2'::text, 'v3'::text, 'v4'::text])))
+    CONSTRAINT uniswap_rep_markets_check CHECK ((token0_address <> token1_address)),
+    CONSTRAINT uniswap_rep_markets_check1 CHECK ((((venue = 'v2'::text) AND (tick_spacing IS NULL) AND (hooks_address IS NULL)) OR (venue <> 'v2'::text))),
+    CONSTRAINT uniswap_rep_markets_check2 CHECK ((((venue = 'v4'::text) AND (hooks_address IS NOT NULL)) OR ((venue <> 'v4'::text) AND (hooks_address IS NULL)))),
+    CONSTRAINT uniswap_rep_markets_check3 CHECK (((venue <> 'v4'::text) OR ((fee_hundredths_bip = (100)::numeric) AND (tick_spacing = 1)) OR ((fee_hundredths_bip = (500)::numeric) AND (tick_spacing = 10)) OR ((fee_hundredths_bip = (3000)::numeric) AND (tick_spacing = 60)) OR ((fee_hundredths_bip = (10000)::numeric) AND (tick_spacing = 200)))),
+    CONSTRAINT uniswap_rep_markets_venue_check CHECK ((venue = ANY (ARRAY['v2'::text, 'v3'::text, 'v4'::text])))
 );
 
 
 --
--- Name: uniswap_rep_eth_price_observations; Type: TABLE; Schema: public; Owner: -
+-- Name: uniswap_rep_price_observations; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.uniswap_rep_eth_price_observations (
+CREATE TABLE public.uniswap_rep_price_observations (
     chain_id bigint NOT NULL,
     block_hash text NOT NULL,
     tx_hash text NOT NULL,
@@ -630,9 +630,9 @@ CREATE TABLE public.uniswap_rep_eth_price_observations (
     sqrt_price_x96 numeric(78,0),
     canonical boolean DEFAULT true NOT NULL,
     liquidity numeric(78,0),
-    CONSTRAINT uniswap_rep_eth_price_observations_check CHECK ((((venue = 'v2'::text) AND (event_name = 'Sync'::text) AND (reserve0 IS NOT NULL) AND (reserve1 IS NOT NULL) AND (sqrt_price_x96 IS NULL)) OR ((venue = ANY (ARRAY['v3'::text, 'v4'::text])) AND (event_name = ANY (ARRAY['Initialize'::text, 'Swap'::text])) AND (reserve0 IS NULL) AND (reserve1 IS NULL) AND (sqrt_price_x96 IS NOT NULL)))),
-    CONSTRAINT uniswap_rep_eth_price_observations_event_name_check CHECK ((event_name = ANY (ARRAY['Initialize'::text, 'Swap'::text, 'Sync'::text]))),
-    CONSTRAINT uniswap_rep_eth_price_observations_venue_check CHECK ((venue = ANY (ARRAY['v2'::text, 'v3'::text, 'v4'::text])))
+    CONSTRAINT uniswap_rep_price_observations_check CHECK ((((venue = 'v2'::text) AND (event_name = 'Sync'::text) AND (reserve0 IS NOT NULL) AND (reserve1 IS NOT NULL) AND (sqrt_price_x96 IS NULL)) OR ((venue = ANY (ARRAY['v3'::text, 'v4'::text])) AND (event_name = ANY (ARRAY['Initialize'::text, 'Swap'::text])) AND (reserve0 IS NULL) AND (reserve1 IS NULL) AND (sqrt_price_x96 IS NOT NULL)))),
+    CONSTRAINT uniswap_rep_price_observations_event_name_check CHECK ((event_name = ANY (ARRAY['Initialize'::text, 'Swap'::text, 'Sync'::text]))),
+    CONSTRAINT uniswap_rep_price_observations_venue_check CHECK ((venue = ANY (ARRAY['v2'::text, 'v3'::text, 'v4'::text])))
 );
 
 
@@ -828,7 +828,7 @@ ALTER TABLE ONLY public.pool_snapshots
     ADD CONSTRAINT pool_snapshots_reason_check CHECK (((reason >= 0) AND (reason <= 2)));
 
 ALTER TABLE ONLY public.pool_snapshots
-    ADD CONSTRAINT pool_snapshots_portfolio_time_check CHECK ((last_settlement_portfolio_time >= (0)::numeric));
+    ADD CONSTRAINT pool_snapshots_security_pool_time_check CHECK ((last_settlement_security_pool_time >= (0)::numeric));
 
 ALTER TABLE ONLY public.pool_snapshots
     ADD CONSTRAINT pool_snapshots_pkey PRIMARY KEY (chain_id, block_hash, tx_hash, log_index, pool_address);
@@ -867,11 +867,11 @@ ALTER TABLE ONLY public.questions
 
 
 --
--- Name: rep_eth_price_snapshots rep_eth_price_snapshots_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: rep_collateral_price_snapshots rep_collateral_price_snapshots_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.rep_eth_price_snapshots
-    ADD CONSTRAINT rep_eth_price_snapshots_pkey PRIMARY KEY (chain_id, block_hash, tx_hash, log_index, coordinator_address);
+ALTER TABLE ONLY public.rep_collateral_price_snapshots
+    ADD CONSTRAINT rep_collateral_price_snapshots_pkey PRIMARY KEY (chain_id, block_hash, tx_hash, log_index, coordinator_address);
 
 
 --
@@ -899,19 +899,19 @@ ALTER TABLE ONLY public.collateral_repair_auction_events
 
 
 --
--- Name: uniswap_rep_eth_markets uniswap_rep_eth_markets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: uniswap_rep_markets uniswap_rep_markets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.uniswap_rep_eth_markets
-    ADD CONSTRAINT uniswap_rep_eth_markets_pkey PRIMARY KEY (chain_id, block_hash, tx_hash, log_index, market_id);
+ALTER TABLE ONLY public.uniswap_rep_markets
+    ADD CONSTRAINT uniswap_rep_markets_pkey PRIMARY KEY (chain_id, block_hash, tx_hash, log_index, market_id);
 
 
 --
--- Name: uniswap_rep_eth_price_observations uniswap_rep_eth_price_observations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: uniswap_rep_price_observations uniswap_rep_price_observations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.uniswap_rep_eth_price_observations
-    ADD CONSTRAINT uniswap_rep_eth_price_observations_pkey PRIMARY KEY (chain_id, block_hash, tx_hash, log_index, market_id);
+ALTER TABLE ONLY public.uniswap_rep_price_observations
+    ADD CONSTRAINT uniswap_rep_price_observations_pkey PRIMARY KEY (chain_id, block_hash, tx_hash, log_index, market_id);
 
 
 --
@@ -1175,10 +1175,10 @@ CREATE UNIQUE INDEX questions_canonical_id ON public.questions USING btree (chai
 
 
 --
--- Name: rep_eth_price_snapshots_history; Type: INDEX; Schema: public; Owner: -
+-- Name: rep_collateral_price_snapshots_history; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX rep_eth_price_snapshots_history ON public.rep_eth_price_snapshots USING btree (chain_id, coordinator_address, block_number DESC, log_index DESC) WHERE canonical;
+CREATE INDEX rep_collateral_price_snapshots_history ON public.rep_collateral_price_snapshots USING btree (chain_id, coordinator_address, block_number DESC, log_index DESC) WHERE canonical;
 
 
 --
@@ -1217,24 +1217,24 @@ CREATE INDEX collateral_repair_auctions_current ON public.collateral_repair_auct
 
 
 --
--- Name: uniswap_rep_eth_markets_canonical_id; Type: INDEX; Schema: public; Owner: -
+-- Name: uniswap_rep_markets_canonical_id; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX uniswap_rep_eth_markets_canonical_id ON public.uniswap_rep_eth_markets USING btree (chain_id, venue, market_id) WHERE canonical;
-
-
---
--- Name: uniswap_rep_eth_markets_tokens; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX uniswap_rep_eth_markets_tokens ON public.uniswap_rep_eth_markets USING btree (chain_id, token0_address, token1_address) WHERE canonical;
+CREATE UNIQUE INDEX uniswap_rep_markets_canonical_id ON public.uniswap_rep_markets USING btree (chain_id, venue, market_id) WHERE canonical;
 
 
 --
--- Name: uniswap_rep_eth_price_observations_history; Type: INDEX; Schema: public; Owner: -
+-- Name: uniswap_rep_markets_tokens; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX uniswap_rep_eth_price_observations_history ON public.uniswap_rep_eth_price_observations USING btree (chain_id, venue, market_id, block_number DESC, log_index DESC) WHERE canonical;
+CREATE INDEX uniswap_rep_markets_tokens ON public.uniswap_rep_markets USING btree (chain_id, token0_address, token1_address) WHERE canonical;
+
+
+--
+-- Name: uniswap_rep_price_observations_history; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX uniswap_rep_price_observations_history ON public.uniswap_rep_price_observations USING btree (chain_id, venue, market_id, block_number DESC, log_index DESC) WHERE canonical;
 
 
 --
@@ -1421,11 +1421,11 @@ ALTER TABLE ONLY public.questions
 
 
 --
--- Name: rep_eth_price_snapshots rep_eth_price_snapshots_chain_id_block_hash_tx_hash_log_in_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: rep_collateral_price_snapshots rep_collateral_price_snapshots_log_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.rep_eth_price_snapshots
-    ADD CONSTRAINT rep_eth_price_snapshots_chain_id_block_hash_tx_hash_log_in_fkey FOREIGN KEY (chain_id, block_hash, tx_hash, log_index) REFERENCES public.logs(chain_id, block_hash, tx_hash, log_index);
+ALTER TABLE ONLY public.rep_collateral_price_snapshots
+    ADD CONSTRAINT rep_collateral_price_snapshots_log_fkey FOREIGN KEY (chain_id, block_hash, tx_hash, log_index) REFERENCES public.logs(chain_id, block_hash, tx_hash, log_index);
 
 
 --
@@ -1461,19 +1461,19 @@ ALTER TABLE ONLY public.collateral_repair_auction_events
 
 
 --
--- Name: uniswap_rep_eth_markets uniswap_rep_eth_markets_chain_id_block_hash_tx_hash_log_in_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: uniswap_rep_markets uniswap_rep_markets_chain_id_block_hash_tx_hash_log_in_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.uniswap_rep_eth_markets
-    ADD CONSTRAINT uniswap_rep_eth_markets_chain_id_block_hash_tx_hash_log_in_fkey FOREIGN KEY (chain_id, block_hash, tx_hash, log_index) REFERENCES public.logs(chain_id, block_hash, tx_hash, log_index);
+ALTER TABLE ONLY public.uniswap_rep_markets
+    ADD CONSTRAINT uniswap_rep_markets_chain_id_block_hash_tx_hash_log_in_fkey FOREIGN KEY (chain_id, block_hash, tx_hash, log_index) REFERENCES public.logs(chain_id, block_hash, tx_hash, log_index);
 
 
 --
--- Name: uniswap_rep_eth_price_observations uniswap_rep_eth_price_observa_chain_id_block_hash_tx_hash__fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: uniswap_rep_price_observations uniswap_rep_price_observa_chain_id_block_hash_tx_hash__fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.uniswap_rep_eth_price_observations
-    ADD CONSTRAINT uniswap_rep_eth_price_observa_chain_id_block_hash_tx_hash__fkey FOREIGN KEY (chain_id, block_hash, tx_hash, log_index) REFERENCES public.logs(chain_id, block_hash, tx_hash, log_index);
+ALTER TABLE ONLY public.uniswap_rep_price_observations
+    ADD CONSTRAINT uniswap_rep_price_observa_chain_id_block_hash_tx_hash__fkey FOREIGN KEY (chain_id, block_hash, tx_hash, log_index) REFERENCES public.logs(chain_id, block_hash, tx_hash, log_index);
 
 
 --

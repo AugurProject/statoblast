@@ -102,7 +102,7 @@ describe('audit4: privileged and claim-checkpoint entry points are inert', () =>
 		const game0 = await e2e.gameOf(source)
 		await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('audit4 legacy: unrelated fork'))
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		const child = await e2e.materialize(source, A)
 		for (const reporter of [r2, r3, r4, r5, r6]) await e2e.migrateWalletRep(reporter, U0, 200n * K, [YES])
 		expect(await e2e.deposit(r5, child.pool, NO, 30n * K)).toBe(30n * K)

@@ -4,8 +4,8 @@ import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { parseAbi, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as coordinatorArtifact,
 	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
@@ -20,7 +20,7 @@ import { createQuestion } from '../testSupport/simulator/utils/contracts/zoltarQ
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 import { sourceGameOf } from '../testSupport/securityPoolModules'
 
-const feeStreamAbi = parseAbi(['function feeStream(address pool) view returns (uint128 rate, uint48 stop)'])
+const feeStreamAbi = parseAbi(['function feeStream(address questionLedger) view returns (uint128 rate, uint48 stop)'])
 
 // Audit regression: a holding fee ends when reporting on its question begins. A fork child registers its
 // pool before the branch's own escalation game exists, and a parent game that reached non-decision leaves the inherited question
@@ -59,7 +59,7 @@ describe('audit: a holding fee does not restart in a fork child for a question u
 		await base.mockWindow.setTime(forkTime + 63n * DAY)
 		const child = getChildUniverseId(base.genesisUniverse, 1)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'startBranch', args: [base.genesisUniverse, 1n] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'activateBranch', args: [child] }))
 		// Preparing the child in its live universe activates it at once with the continuation of the parent's game.
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'materialize', args: [parent, child, false] }))
 		const childPool = await owner.readContract({ ...securityPool, functionName: 'getQuestionLedger', args: [base.questionId, child] })
@@ -69,17 +69,17 @@ describe('audit: a holding fee does not restart in a fork child for a question u
 		expect(childGame).not.toBe(zeroAddress)
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'sourceGame' })).toBe(parentGame)
 		// The inherited question has no finality time.
-		const engine = { abi: settlementArtifact.abi, address: await owner.readContract({ ...securityPool, functionName: 'settlement' }) }
-		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await owner.readContract({ ...engine, functionName: 'collateralLedger' }) }
+		const engine = { abi: settlementArtifact.abi, address: await owner.readContract({ ...securityPool, functionName: 'collateralCustody' }) }
+		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ ...engine, functionName: 'claimLedger' }) }
 		const collateralStateId = await owner.readContract({ ...engine, functionName: 'collateralStateIds', args: [child] })
-		const [question] = await owner.readContract({ ...collateralLedger, functionName: 'question', args: [collateralStateId, base.questionId] })
+		const [question] = await owner.readContract({ ...claimLedger, functionName: 'question', args: [collateralStateId, base.questionId] })
 		expect(question.finalAfter).toBe(0n)
 		expect(question.feePrincipalCash).toBeGreaterThan(0n)
 		expect(await owner.readContract({ ...securityPool, functionName: 'annualFeeBps' })).toBeGreaterThan(0n)
 
 		// Reporting began in the parent, so the child charges no holding fee.
 		expect(await sourceGameOf(owner, securityPool.address, child, base.questionId)).toBe(childGame)
-		const services = await owner.readContract({ ...securityPool, functionName: 'settlement' })
+		const services = await owner.readContract({ ...securityPool, functionName: 'collateralCustody' })
 		expect(await owner.readContract({ abi: feeStreamAbi, address: services, functionName: 'feeStream', args: [childPool] })).toEqual([0n, 0n])
 	})
 })

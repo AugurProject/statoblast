@@ -150,7 +150,7 @@ describe('USDC on-chain UI funding flows', () => {
 						amount: '0.01',
 						submit: async estimate => {
 							if (estimate?.kind !== 'entry') throw new Error('Missing entry estimate')
-							const quote = await simulateEntry(client, configuration, market, account, 'YES', estimate.payAttoEth)
+							const quote = await simulateEntry(client, configuration, market, account, 'YES', estimate.payRawCollateral)
 							const hash = await submitFreshEntry(client, configuration, account, quote, async write => await write())
 							await read.waitForTransactionReceipt({ hash })
 							bought = true

@@ -34,7 +34,7 @@ describe('Security pool own-fork reporter claims', () => {
 		await fixture.base.mockWindow.advanceTime(63n * 86_400n)
 		const child = getChildUniverseId(universe, outcome)
 		await writeContractAndWait(relayer, () => relayer.writeContract({ abi: coordinatorArtifact.abi, address: controller, functionName: 'startBranch', args: [universe, BigInt(outcome)] }))
-		await writeContractAndWait(relayer, () => relayer.writeContract({ abi: coordinatorArtifact.abi, address: controller, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(relayer, () => relayer.writeContract({ abi: coordinatorArtifact.abi, address: controller, functionName: 'activateBranch', args: [child] }))
 		await writeContractAndWait(relayer, () => relayer.writeContract({ ...forker, functionName: 'materialize', args: [pool, child, false] }))
 		await writeContractAndWait(relayer, () => relayer.writeContract({ ...forker, functionName: 'materialize', args: [pool, child, true] }))
 		const childPool = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'getQuestionLedger', args: [fixture.base.questionId, child] })

@@ -15,8 +15,8 @@ export async function auctionFixture() {
 		capital,
 		closesAt: 3_000n,
 		inventoryAttoRep: 100n * unit,
-		shortfallAttoEth: 10n * unit,
-		lotAttoEth: unit,
+		shortfallRawCollateral: 10n * unit,
+		lotRawCollateral: unit,
 		targetLots: 10n,
 		repGrid: 2n,
 		openingConservativePrice: 2n * unit,
@@ -26,14 +26,14 @@ export async function auctionFixture() {
 		unclaimedRepairAuctionBids: 1n,
 		maximumBidAttoRepPerLot: 100n * unit,
 		maximumAdmissibleBidAttoRepPerLot: 100n * unit,
-		depositedAttoEth: 2n * unit,
+		depositedRawCollateral: 2n * unit,
 		securityMultiplierBps: 20_000n,
 		conservativePrice: 2n * unit,
 		liquidationPrice: unit,
 		priceValidUntil: 4_000n,
-		acceptedExposureLimitAttoEth: 20n * unit,
+		acceptedExposureLimitRawCollateral: 20n * unit,
 		acceptedRepExposureLimitAttoRep: 100n * unit,
-		earlyRefundAttoEth: 0n,
+		earlyRefundRawCollateral: 0n,
 		bidderBidCount: 1n,
 		bidderBidId: 1n,
 		bids: [owner, false, false, 2n, 60n * unit],
@@ -44,6 +44,6 @@ export async function auctionFixture() {
 	fixture.set(capital, 'universeId', 42n)
 	fixture.set(auctionAddress, 'universeId', 42n)
 	fixture.source.codes.set(capital, fixture.source.capitalCode(42n))
-	fixture.source.codes.set(auctionAddress, auctionCloneCode({ universeId: 42n, closesAt: 3_000n, inventoryAttoRep: 100n * unit, shortfallAttoEth: 10n * unit }))
+	fixture.source.codes.set(auctionAddress, auctionCloneCode({ universeId: 42n, closesAt: 3_000n, inventoryAttoRep: 100n * unit, shortfallRawCollateral: 10n * unit }))
 	return { ...fixture, fork }
 }

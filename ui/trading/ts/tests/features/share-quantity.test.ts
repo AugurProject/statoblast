@@ -2,13 +2,13 @@ import { acknowledgeMigration } from '../../copy/settlement.js'
 import { estimateMintCheckpoint } from '@zoltar/ui-statoblast-shared/features/markets/lib/trading.js'
 import { liveMarketFixture } from '../support/liveMarketFixture.js'
 import { expect, test } from 'bun:test'
-import { attoSharesToCollateralAttoEth, formatCompleteSetQuantity, formatLpQuantity, formatOutcomeQuantity, formatOutcomeWithValue, formatCompleteSetWithValue, formatLpWithValue } from '../../lib/shareValue.js'
+import { attoSharesToRawCollateral, formatCompleteSetQuantity, formatLpQuantity, formatOutcomeQuantity, formatOutcomeWithValue, formatCompleteSetWithValue, formatLpWithValue } from '../../lib/shareValue.js'
 
 test('holding fees change backing without changing displayed token quantities', () => {
 	const amount = 10n ** 18n
-	for (const settlementCollateralAttoEth of [10n ** 18n, 984_200_000_000_000_000n, 0n]) {
-		const rate = { shareTokenSupplyAttoShares: amount, settlementCollateralAttoEth }
-		expect(attoSharesToCollateralAttoEth(amount, rate)).toBe(settlementCollateralAttoEth)
+	for (const settlementRawCollateral of [10n ** 18n, 984_200_000_000_000_000n, 0n]) {
+		const rate = { shareTokenSupplyAttoShares: amount, settlementRawCollateral }
+		expect(attoSharesToRawCollateral(amount, rate)).toBe(settlementRawCollateral)
 		expect(formatOutcomeQuantity(amount, 'YES')).toBe('1.00 Yes')
 		expect(formatCompleteSetQuantity(amount)).toBe('1.00 complete set')
 		expect(formatLpQuantity(amount)).toBe('1.00 LP')
@@ -16,9 +16,9 @@ test('holding fees change backing without changing displayed token quantities', 
 })
 
 test('fee valuation stops at the epoch end', () => {
-	const accounting = { linearFee: { rateAttoEthPerSecond: 10n ** 17n, endTime: 100n }, feeEndTimestamp: 2n, lastFeeCheckpointNativeTime: 1n, settlementCollateralAttoEth: 10n ** 18n }
-	expect(estimateMintCheckpoint({ ...accounting, currentTimestamp: 100n })?.settlementCollateralAfterFeesAttoEth).toBe(900_000_000_000_000_000n)
-	expect(estimateMintCheckpoint({ ...accounting, currentTimestamp: 1n })?.estimatedRetentionFeeAttoEth).toBe(0n)
+	const accounting = { linearFee: { rateRawCollateralPerSecond: 10n ** 17n, endTime: 100n }, feeEndTimestamp: 2n, lastFeeCheckpointNativeTime: 1n, settlementRawCollateral: 10n ** 18n }
+	expect(estimateMintCheckpoint({ ...accounting, currentTimestamp: 100n })?.settlementAfterFeesRawCollateral).toBe(900_000_000_000_000_000n)
+	expect(estimateMintCheckpoint({ ...accounting, currentTimestamp: 1n })?.estimatedRetentionFeeRawCollateral).toBe(0n)
 })
 
 test('LP display matches ERC-20 decimals independently of collateral (#1716)', () => {
@@ -32,7 +32,7 @@ test('does not label a nonzero token balance as zero at display precision', () =
 })
 
 test('shows current ETH backing beside share quantities without changing the quantity', () => {
-	const market = { shareTokenSupplyAttoShares: 10n ** 18n, settlementCollateralAttoEth: 9n * 10n ** 17n }
+	const market = { shareTokenSupplyAttoShares: 10n ** 18n, settlementRawCollateral: 9n * 10n ** 17n }
 	expect(formatOutcomeWithValue(10n ** 18n, 'YES', market)).toBe('1.00 Yes (0.90 ETH if the question resolves Yes)')
 	expect(formatOutcomeWithValue(10n ** 12n, 'YES', market)).toBe('0.0000010 Yes (0.00000090 ETH if the question resolves Yes)')
 	expect(formatOutcomeWithValue(0n, 'YES', market)).toBe('0.00 Yes (0.00 ETH)')

@@ -56,12 +56,12 @@ export async function applyTradingScenario(parameters: BootstrapScenarioApplyPar
 		const asset = collateralAsset(market)
 		const nativeFunding = asset.token.toLowerCase() === parameters.profile.wethAddress.toLowerCase()
 		const budget = !nativeFunding ? 2n * 10n ** BigInt(asset.decimals) : 10n ** 16n
-		const mintAttoEth = await loadBudgetMint(readClient, market, budget, block.number)
+		const mintRawCollateral = await loadBudgetMint(readClient, market, budget, block.number)
 		if (!nativeFunding) {
 			const hash = await writeClient.writeContract({ address: asset.token, abi: ABIS.mainnet.erc20, functionName: 'approve', args: [plan.router.address, budget] })
 			await readClient.waitForTransactionReceipt({ hash })
 		}
-		const liquidityHash = await writeClient.writeContract({ abi: router.abi, address: plan.router.address, functionName: 'provideLiquidity', args: [market.pool, mintAttoEth, 5_000n, maxUint256, maxUint256, 0n, 0n, 0n, account, block.timestamp + 1_200n, budget], value: nativeFunding ? budget : 0n })
+		const liquidityHash = await writeClient.writeContract({ abi: router.abi, address: plan.router.address, functionName: 'provideLiquidity', args: [market.pool, mintRawCollateral, 5_000n, maxUint256, maxUint256, 0n, 0n, 0n, account, block.timestamp + 1_200n, budget], value: nativeFunding ? budget : 0n })
 		await readClient.waitForTransactionReceipt({ hash: liquidityHash })
 		const securityPool = await readClient.readContract({ abi: factoryArtifact.abi, address: addresses.securityPoolFactory, functionName: 'securityPoolOf', args: [market.pool] })
 		await sendSecurityPoolTransaction(writeClient, await prepareSeededSecurityPoolMint(securityPoolReadClient(readClient), account, securityPool, market.questionId, !nativeFunding ? 5n * 10n ** BigInt(asset.decimals) : 5n * 10n ** 15n, 100n), 'Fund trading wallet shares')

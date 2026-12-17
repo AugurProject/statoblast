@@ -33,15 +33,15 @@ export const CANONICAL_MUTATING_CONTRACT_MANIFEST: readonly CanonicalMutatingCon
 	{ artifactSource: 'contracts/trading/TwoWayConstantProductPair.sol', contract: 'TwoWayConstantProductPair', exposure: 'dynamic-endpoint' },
 	{ artifactSource: 'contracts/trading/TwoWayConstantProductRouter.sol', contract: 'TwoWayConstantProductRouter', exposure: 'static-endpoint' },
 	{ artifactSource: 'contracts/statoblast/securityPool/capital/SecurityPoolCapitalFeeStreams.sol', contract: 'SecurityPoolCapitalFeeStreams', exposure: 'dynamic-endpoint' },
-	{ artifactSource: 'contracts/statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol', contract: 'SecurityPoolCapitalLedger', exposure: 'dynamic-endpoint' },
-	{ artifactSource: 'contracts/statoblast/securityPool/capital/SecurityPoolCapitalLifecycleDelegate.sol', contract: 'SecurityPoolCapitalLifecycleDelegate', exposure: 'delegate-module' },
+	{ artifactSource: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol', contract: 'SecurityPoolUnderwriterLedger', exposure: 'dynamic-endpoint' },
+	{ artifactSource: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol', contract: 'SecurityPoolUnderwriterOperationsDelegate', exposure: 'delegate-module' },
 	{ artifactSource: 'contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol', contract: 'SecurityPoolCommitmentIndex', exposure: 'dynamic-endpoint' },
 	{ artifactSource: 'contracts/statoblast/securityPool/SecurityPool.sol', contract: 'SecurityPool', exposure: 'dynamic-endpoint' },
 	{ artifactSource: 'contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol', contract: 'SecurityPoolRepairAuction', exposure: 'dynamic-endpoint' },
 	{ artifactSource: 'contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol', contract: 'SecurityPoolForkCoordinator', exposure: 'dynamic-endpoint' },
-	{ artifactSource: 'contracts/statoblast/securityPool/settlement/SecurityPoolSettlement.sol', contract: 'SecurityPoolSettlement', exposure: 'dynamic-endpoint' },
+	{ artifactSource: 'contracts/statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol', contract: 'SecurityPoolCollateralCustody', exposure: 'dynamic-endpoint' },
 	{ artifactSource: 'contracts/statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol', contract: 'SecurityPoolReporterLedger', exposure: 'dynamic-endpoint' },
-	{ artifactSource: 'contracts/statoblast/securityPool/settlement/SecurityPoolCollateralLedger.sol', contract: 'SecurityPoolCollateralLedger', exposure: 'dynamic-endpoint' },
+	{ artifactSource: 'contracts/statoblast/securityPool/settlement/SecurityPoolClaimLedger.sol', contract: 'SecurityPoolClaimLedger', exposure: 'dynamic-endpoint' },
 ] as const
 
 export function classifiedMethod(contract: string, method: string, abiEntryKind: ContractAbiEntryKind = 'function') {

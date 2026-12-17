@@ -58,9 +58,9 @@ describe('complete sets bought just before a fork (#2066)', () => {
 		let target = 0n
 		if (auctionAddress === zeroAddress) {
 			await fixture.base.mockWindow.setTime(deadline)
-			await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'finalizeBranch', args: [child] }))
+			await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'activateBranch', args: [child] }))
 		} else {
-			target = await owner.readContract({ abi: auctionArtifact.abi, address: auctionAddress, functionName: 'shortfallAttoEth' })
+			target = await owner.readContract({ abi: auctionArtifact.abi, address: auctionAddress, functionName: 'shortfallRawCollateral' })
 			const auction = await repairAuctionControls(fixture, { forks, parent: source, outcome: YES, deadline })
 			await auction.report()
 			await auction.open()

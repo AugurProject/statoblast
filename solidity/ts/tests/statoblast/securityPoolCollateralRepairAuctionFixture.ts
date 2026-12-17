@@ -2,7 +2,7 @@ import { readRepairAuctionPositions } from '../../testSupport/capitalLens'
 import { type Address, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
@@ -25,7 +25,7 @@ export async function repairAuctionPositionOf(client: WriteClient, capital: Addr
 }
 
 /** `questionId` holds the minted claims; the default is the question the source universe forks on. The other provider chooses No, which leaves the Yes child half of the collateral and an auction for the rest. `beforeStart` runs after both choices and before the Yes branch starts. */
-export async function prepareSecurityPoolCollateralRepairAuction(fixture: ReturnType<typeof useSecurityPoolFixture>, mintAttoEth = 10n * unit, questionId = fixture.base.questionId, beforeStart?: (child: bigint) => Promise<void>) {
+export async function prepareSecurityPoolCollateralRepairAuction(fixture: ReturnType<typeof useSecurityPoolFixture>, mintRawCollateral = 10n * unit, questionId = fixture.base.questionId, beforeStart?: (child: bigint) => Promise<void>) {
 	const owner = fixture.owner()
 	const other = fixture.other()
 	const source = fixture.base.genesisUniverse
@@ -33,7 +33,7 @@ export async function prepareSecurityPoolCollateralRepairAuction(fixture: Return
 	await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(source), functionName: 'transfer', args: [other.account.address, 1_000n * unit] }))
 	await fixture.deposit(1_000n * unit, other)
 	await fixture.authorize(200n * unit, other)
-	await fixture.mint(mintAttoEth, questionId)
+	await fixture.mint(mintRawCollateral, questionId)
 	const { forks, forkTime } = await fixture.forkAndStartContestedYesBranch(beforeStart)
 	return { source, ...(await repairAuctionControls(fixture, { forks, parent: source, outcome: 1, deadline: forkTime + 63n * DAY })) }
 }
@@ -46,7 +46,7 @@ export async function repairAuctionControls(fixture: ReturnType<typeof useSecuri
 	const child = getChildUniverseId(parent, outcome)
 	const auction = await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'repairAuctions', args: [child] })
 	if (auction === zeroAddress) throw new Error('Collateral repair auction was not created')
-	const capital = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'capitalLedger', args: [child] })
+	const capital = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'underwriterLedger', args: [child] })
 	const index = await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'commitmentIndex' })
 	await writeContractAndWait(owner, () => owner.writeContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, child] }))
 	const feed = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [child] })
@@ -58,7 +58,7 @@ export async function repairAuctionControls(fixture: ReturnType<typeof useSecuri
 	await approveToken(owner, weth, feed)
 	await approveToken(owner, token, feed)
 	const report = async (price = unit, budget?: bigint) => {
-		const minimum = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumToken1ReportAttoEthForPrice', args: [price] })
+		const minimum = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [price] })
 		const funding = budget ?? (minimum > 10n * unit ? minimum : 10n * unit)
 		const bounty = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'getRequestPriceCostAttoEth' })
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [price, funding, bounty], value: bounty }))
@@ -81,7 +81,7 @@ export async function repairAuctionControls(fixture: ReturnType<typeof useSecuri
 	}
 	const finalize = async (at = deadline) => {
 		await mock.setTime(at)
-		return writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'finalizeBranch', args: [child] }))
+		return writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
 	}
 	const balance = (recipient: Address, asset = token) => owner.readContract({ abi: tokenArtifact.abi, address: asset, functionName: 'balanceOf', args: [recipient] })
 	return { owner, other, mock, child, forks, auction, capital, index, feed, token, deadline, report, open, bid, closingQuote, finalize, balance }

@@ -60,7 +60,7 @@ describe('audit4: router keeps no wrapped collateral or services allowance', () 
 		const factory = await deployContract(owner, encodeDeployData({ abi: factoryArtifact.abi, bytecode: `0x${factoryArtifact.evm.bytecode.object}`, args: [getInfraContractAddresses().securityPoolFactory, 30n] }))
 		const router = await deployContract(owner, encodeDeployData({ abi: routerArtifact.abi, bytecode: `0x${routerArtifact.evm.bytecode.object}`, args: [factory] }))
 		const collateral = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
-		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const deadline = fixture.base.questionData.endTime - 1n
 		const universeId = fixture.base.genesisUniverse
 		const ids = [universeId << 8n, (universeId << 8n) | 1n, (universeId << 8n) | 2n] as const
@@ -107,7 +107,7 @@ describe('audit4: router keeps no wrapped collateral or services allowance', () 
 // Audit pass 4: the pair cannot call ShareToken.migrate, so LP claims on a forked universe survive only if
 // withdrawn source shares stay transferable out of the pair and migratable by the LP afterwards.
 describe('audit4: LP claims survive a universe fork', () => {
-	const securityPool = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeAttoEth: 0n })
+	const securityPool = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeRawCollateral: 0n })
 	const fixture = securityPool.base
 
 	test('an LP withdraws source shares after the fork and materializes them in a child universe', async () => {
@@ -152,7 +152,7 @@ describe('audit4: LP claims survive a universe fork', () => {
 		const childUniverse = await client.readContract({ abi: zoltarForkAbi, address: getZoltarAddress(), functionName: 'getChildUniverseId', args: [universeId, 1n] })
 		await writeContractAndWait(client, () => client.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'prepareBranch', args: [universeId, 1n] }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'startBranch', args: [universeId, 1n] }))
-		await writeContractAndWait(client, () => client.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'finalizeBranch', args: [childUniverse] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [childUniverse] }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: sharesArtifact.abi, address: native.shareToken, functionName: 'migrate', args: [yesId, [1n]] }))
 		expect(await balance(account, (childUniverse << 8n) | 1n)).toBe(await balance(account, yesId))
 	})

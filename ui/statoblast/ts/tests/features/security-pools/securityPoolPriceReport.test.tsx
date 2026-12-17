@@ -124,7 +124,7 @@ test('an unreported feed has no accepted price until its first accepted settleme
 test('six-decimal reports label the released collateral accurately and omit native wrapping', async () => {
 	const fixture = priceFixture()
 	fixture.values['collateralToken'] = MAINNET_NETWORK_PROFILE.usdcAddress
-	fixture.values['minimumToken1ReportAttoEth'] = 2_000_000n
+	fixture.values['minimumToken1ReportRawCollateral'] = 2_000_000n
 	fixture.values['lastPrice'] = 10n ** 30n
 	fixture.values['pendingReportId'] = 9n
 	fixture.game.token1 = MAINNET_NETWORK_PROFILE.usdcAddress

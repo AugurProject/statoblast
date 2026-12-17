@@ -51,14 +51,14 @@ function absolute(value: bigint) {
 	return value < 0n ? -value : value
 }
 
-function formatEstimateEth(amountAttoEth: bigint, market: Pick<LiveMarket, 'collateral'>) {
-	return formatCollateralAmount(amountAttoEth, market, ESTIMATE_DIGITS)
+function formatEstimateCollateral(amountRawCollateral: bigint, market: Pick<LiveMarket, 'collateral'>) {
+	return formatCollateralAmount(amountRawCollateral, market, ESTIMATE_DIGITS)
 }
 
 /** What the estimate says a trade receives, for the ticket's screen-reader announcement. */
 export function estimateAnnouncement(estimate: TradeEstimate, market: Pick<LiveMarket, 'collateral'> = {}) {
 	if (estimate.kind === 'entry') return ticketCopy.formatEstimateAnnouncement(formatOutcomeQuantity(estimate.quote.totalLongShares, estimate.side, ESTIMATE_DIGITS, 'nearest', market))
-	return ticketCopy.formatEstimateAnnouncement(formatEstimateEth(estimate.receiveAttoEth, market))
+	return ticketCopy.formatEstimateAnnouncement(formatEstimateCollateral(estimate.receiveRawCollateral, market))
 }
 
 /** A review value whose figure stays in the value face, with what it pays on a quieter line of prose under it. */
@@ -72,17 +72,17 @@ function ValueWithPayout({ quantity, payout }: { quantity: string; payout: strin
 }
 
 /**
- * The gain or loss a winning buy leaves against the ETH paid, with the same figure as a return on that ETH. It uses the
+ * The gain or loss a winning buy leaves against the collateral paid, with the same figure as a return on that amount. It uses the
  * digits of the payout shown beside the shares received, so the two reconcile.
  */
-function formatProfit({ profitAttoEth, returnBps }: { profitAttoEth: bigint; returnBps: bigint }, market: LiveMarket) {
-	const format = profitAttoEth < 0n ? payoutCopy.formatLoss : payoutCopy.formatGain
-	return format(formatCollateralAmount(absolute(profitAttoEth), market, PAYOUT_DIGITS), formatScaledPercentage(absolute(returnBps), 2, 1))
+function formatProfit({ profitRawCollateral, returnBps }: { profitRawCollateral: bigint; returnBps: bigint }, market: LiveMarket) {
+	const format = profitRawCollateral < 0n ? payoutCopy.formatLoss : payoutCopy.formatGain
+	return format(formatCollateralAmount(absolute(profitRawCollateral), market, PAYOUT_DIGITS), formatScaledPercentage(absolute(returnBps), 2, 1))
 }
 
 /**
  * The live estimate. Always visible: how the trade moves the odds, what it costs and returns, its average price, the
- * worst case the slippage setting allows (the least a buy receives; the least ETH and the most shares a sale settles
+ * worst case the slippage setting allows (the least a buy receives; the least collateral and the most shares a sale settles
  * for), the holding it leaves, and what a buy pays and gains if its outcome wins. Price impact joins them once it is
  * worth a caution. Fees, share mechanics, and the slippage setting sit behind disclosures.
  */
@@ -113,7 +113,7 @@ export function TradeEstimatePanel({
 	const opposite = side === 'YES' ? 'NO' : 'YES'
 	// A buy also keeps Invalid shares, which pay if the question resolves Invalid, so the headline states what each resolution pays.
 	const entryInvalid = estimate.kind === 'entry' ? estimate.quote.completeSetShares : 0n
-	// A sale's own ETH figure is what it pays, so its share rows name quantities only; a conditional payout beside them would read as a second price.
+	// A sale's own collateral figure is what it pays, so its share rows name quantities only; a conditional payout beside them would read as a second price.
 	const primary =
 		estimate.kind === 'entry'
 			? [
@@ -130,13 +130,13 @@ export function TradeEstimatePanel({
 				]
 			: [
 					{ label: ticketCopy.youSellEstimate, value: formatOutcomeQuantity(quote.totalLongShares, side, ESTIMATE_DIGITS, 'nearest', market) },
-					{ label: ticketCopy.youReceiveEstimate, value: formatEstimateEth(estimate.receiveAttoEth, market) },
+					{ label: ticketCopy.youReceiveEstimate, value: formatEstimateCollateral(estimate.receiveRawCollateral, market) },
 				]
-	const average = averagePriceBps(estimate.kind === 'entry' ? (estimateBudgetSpend(market, estimate.payAttoEth) ?? estimate.payAttoEth) : estimate.receiveAttoEth, quote.totalLongShares, market)
+	const average = averagePriceBps(estimate.kind === 'entry' ? (estimateBudgetSpend(market, estimate.payRawCollateral) ?? estimate.payRawCollateral) : estimate.receiveRawCollateral, quote.totalLongShares, market)
 	const holdingAfter = holdingAfterTrade(estimate, balances)
 	const impactRow = { label: ticketCopy.priceImpact, value: <span className={`trade-impact-value trade-impact-value--${impactTier}`}>{formatImpactPercent(estimate.impactBps)}%</span> }
 	const protection = settingsCopy.protectionTitle(formatSlippagePercent(settings.slippageBps), settings.validityMinutes)
-	const charges = estimate.kind === 'entry' ? estimatePurchaseCharges(market, estimate.payAttoEth) : undefined
+	const charges = estimate.kind === 'entry' ? estimatePurchaseCharges(market, estimate.payRawCollateral) : undefined
 	const detailRows = [
 		...(charges === undefined
 			? []
@@ -161,7 +161,7 @@ export function TradeEstimatePanel({
 				details={[
 					{ label: ticketCopy.averagePrice, value: average === undefined ? commonCopy.metricUnavailablePlaceholder : formatScaledPercentage(average, 2) },
 					...(estimate.kind === 'entry' ? [{ label: ticketCopy.formatProfitIfResolves(side), value: formatProfit(buyReturn(estimate, market), market) }] : []),
-					{ label: ticketCopy.minimumReceived, value: estimate.kind === 'entry' ? formatOutcomeQuantity(estimate.minimumLongShares, side, ESTIMATE_DIGITS, 'down', market) : formatCollateralAmount(estimate.minimumAttoEth, market, ESTIMATE_DIGITS, 'down') },
+					{ label: ticketCopy.minimumReceived, value: estimate.kind === 'entry' ? formatOutcomeQuantity(estimate.minimumLongShares, side, ESTIMATE_DIGITS, 'down', market) : formatCollateralAmount(estimate.minimumRawCollateral, market, ESTIMATE_DIGITS, 'down') },
 					// The most shares the wallet signs over for a sale; the router refunds what the trade does not use.
 					...(estimate.kind === 'exit' ? [{ label: ticketCopy.maximumSold, value: formatOutcomeQuantity(estimate.maximumLongShares, side, collateralAsset(market).decimals, 'down', market) }] : []),
 					// A sale spends Invalid shares, so what it uses stays in view; the Invalid a buy adds is a detail.

@@ -16,7 +16,7 @@ export const escalationRules = {
 	poolDenominator: 5n,
 } as const
 
-export const escalationTimeLengthSeconds = escalationRules.escalationDays * secondsPerDay
+export const escalationDurationSeconds = escalationRules.escalationDays * secondsPerDay
 export const escalationFinalDay = escalationRules.activationDays + escalationRules.escalationDays
 
 export type EscalationPayoutInput = {

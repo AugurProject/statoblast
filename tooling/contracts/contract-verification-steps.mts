@@ -1,4 +1,4 @@
-export type CompilerProfile = 'main' | 'openOracle' | 'collateralLedger'
+export type CompilerProfile = 'main' | 'openOracle' | 'claimLedger'
 
 type StepDefinition = {
 	artifactPath: string
@@ -15,10 +15,10 @@ export const UNVERIFIABLE_STEPS: Readonly<Record<string, string>> = {
 }
 
 export const STEP_DEFINITIONS: Readonly<Record<string, StepDefinition>> = {
-	deploymentStatusOracle: {
-		artifactPath: 'contracts/DeploymentStatusOracle.sol',
+	deploymentStatusReader: {
+		artifactPath: 'contracts/DeploymentStatusReader.sol',
 		compilerProfile: 'main',
-		contractName: 'DeploymentStatusOracle',
+		contractName: 'DeploymentStatusReader',
 	},
 	weth: {
 		artifactPath: 'contracts/statoblast/WETH9.sol',
@@ -45,15 +45,15 @@ export const STEP_DEFINITIONS: Readonly<Record<string, StepDefinition>> = {
 		compilerProfile: 'main',
 		contractName: 'Zoltar',
 	},
-	securityPoolCapitalLedgerImplementation: {
-		artifactPath: 'contracts/statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol',
+	securityPoolUnderwriterLedgerImplementation: {
+		artifactPath: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol',
 		compilerProfile: 'main',
-		contractName: 'SecurityPoolCapitalLedger',
+		contractName: 'SecurityPoolUnderwriterLedger',
 	},
-	securityPoolCapitalLifecycleDelegate: {
-		artifactPath: 'contracts/statoblast/securityPool/capital/SecurityPoolCapitalLifecycleDelegate.sol',
+	securityPoolUnderwriterOperationsDelegate: {
+		artifactPath: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol',
 		compilerProfile: 'main',
-		contractName: 'SecurityPoolCapitalLifecycleDelegate',
+		contractName: 'SecurityPoolUnderwriterOperationsDelegate',
 	},
 	securityPoolCommitmentIndexImplementation: {
 		artifactPath: 'contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol',
@@ -65,15 +65,15 @@ export const STEP_DEFINITIONS: Readonly<Record<string, StepDefinition>> = {
 		compilerProfile: 'main',
 		contractName: 'SecurityPoolCapitalFeeStreams',
 	},
-	securityPoolCollateralLedgerImplementation: {
-		artifactPath: 'contracts/statoblast/securityPool/settlement/SecurityPoolCollateralLedger.sol',
-		compilerProfile: 'collateralLedger',
-		contractName: 'SecurityPoolCollateralLedger',
+	securityPoolClaimLedgerImplementation: {
+		artifactPath: 'contracts/statoblast/securityPool/settlement/SecurityPoolClaimLedger.sol',
+		compilerProfile: 'claimLedger',
+		contractName: 'SecurityPoolClaimLedger',
 	},
-	securityPoolSettlementImplementation: {
-		artifactPath: 'contracts/statoblast/securityPool/settlement/SecurityPoolSettlement.sol',
+	securityPoolCollateralCustodyImplementation: {
+		artifactPath: 'contracts/statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol',
 		compilerProfile: 'main',
-		contractName: 'SecurityPoolSettlement',
+		contractName: 'SecurityPoolCollateralCustody',
 	},
 	securityPoolReporterLedgerImplementation: {
 		artifactPath: 'contracts/statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol',

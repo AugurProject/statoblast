@@ -23,8 +23,8 @@
 (check-sat)
 (pop)
 
-; SecurityPoolCommitmentIndex caps each fill by the remaining vested penalty.
-; principal is source REP plus penalties paid for this observation.
+; SecurityPoolCommitmentIndex caps each fill by the unpaid vested takeover reward.
+; principal is source REP plus takeover rewards paid for this observation.
 ; If the prior payments cover the current allowance the next reward is zero.
 (declare-const principal Int)
 (declare-const elapsed Int)

@@ -8,14 +8,14 @@ import { executeSecurityPoolTakeover, refreshSecurityPoolExecution } from '../..
 import { initialRuntimeState } from '../../src/state/operator-state.ts'
 import { createWalletClient, createRpcEndpointPool, decodeFunctionData, parseAbiItem, privateKeyToAccount, type Hex } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
-import { erc20Abi, securityPoolCapitalLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
 import { mainnet } from '@zoltar/core-shared/evm/ethereum'
 import type { submitCall } from '../../src/execution/submit-call.ts'
 import { securityPoolObservation, securityPoolSettings, unit } from '../support/security-pool-observation.ts'
 
 const abi = [
 	parseAbiItem('function deposit(uint256 amount)'),
-	parseAbiItem('function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) returns (uint96)'),
+	parseAbiItem('function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) returns (uint96)'),
 ] as const
 const confirmed: Hex = `0x${'1'.repeat(64)}`
 function fixture() {
@@ -79,8 +79,8 @@ test.each([false, true])('an unpaid removal refreshes the position it unlocks be
 	first.rep = 100n * unit
 	const second = { ...first, id: 2n }
 	f.observation.positions.push(second)
-	f.observation.snapshot.totalCommitmentAttoEth = 200n * unit
-	f.observation.snapshot.demandAttoEth = 195n * unit
+	f.observation.snapshot.totalCommitmentRawCollateral = 200n * unit
+	f.observation.snapshot.demandRawCollateral = 195n * unit
 	let refreshes = 0
 	const refresh: typeof refreshSecurityPoolExecution = async (...parameters) => {
 		refreshes++
@@ -105,8 +105,8 @@ test('removing unbacked commitment can unlock a funded follow-up even if the pri
 	if (first === undefined) throw new Error('Fixture position missing')
 	first.rep = 100n * unit
 	f.observation.positions.push({ ...first, id: 2n })
-	f.observation.snapshot.totalCommitmentAttoEth = 200n * unit
-	f.observation.snapshot.demandAttoEth = 195n * unit
+	f.observation.snapshot.totalCommitmentRawCollateral = 200n * unit
+	f.observation.snapshot.demandRawCollateral = 195n * unit
 	f.observation.snapshot.priceValidUntil = f.observation.snapshot.timestamp + 1n
 	await f.run()
 	expect(f.calls).toHaveLength(1)
@@ -124,7 +124,7 @@ test('security pool lifecycle needs only REP approval, deposit and bounded acqui
 	await fixtureValue.run()
 	const first = fixtureValue.calls[0]
 	if (first === undefined) throw new Error('Missing approval')
-	expect(decodeFunctionData({ abi: erc20Abi, data: first.data })).toEqual({ functionName: 'approve', args: [fixtureValue.observation.snapshot.capitalLedger, 157_500_000_000_000_000_000n] })
+	expect(decodeFunctionData({ abi: erc20Abi, data: first.data })).toEqual({ functionName: 'approve', args: [fixtureValue.observation.snapshot.underwriterLedger, 157_500_000_000_000_000_000n] })
 	expect(fixtureValue.calls).toHaveLength(1)
 	fixtureValue.setAllowance(1000n * unit)
 	await fixtureValue.run()
@@ -151,8 +151,8 @@ test('a removal that restores its target is one transaction that asks for no tak
 	// Two targets; the spare covers either deficit but not both, so restoring the first opens the second.
 	position.rep = 100n * unit
 	observation.positions.push({ ...position, id: 2n })
-	observation.snapshot.totalCommitmentAttoEth = 200n * unit
-	observation.snapshot.demandAttoEth = 195n * unit
+	observation.snapshot.totalCommitmentRawCollateral = 200n * unit
+	observation.snapshot.demandRawCollateral = 195n * unit
 	await fixtureValue.run()
 	expect(fixtureValue.calls).toHaveLength(1)
 	const call = fixtureValue.calls[0]
@@ -169,10 +169,10 @@ test('a removal that restores its target is one transaction that asks for no tak
 	if (target === undefined) throw new Error('Fixture position missing')
 	target.rep = 100n * unit
 	drifted.observation.positions.push({ ...target, id: 2n })
-	drifted.observation.snapshot.totalCommitmentAttoEth = 200n * unit
-	drifted.observation.snapshot.demandAttoEth = 195n * unit
+	drifted.observation.snapshot.totalCommitmentRawCollateral = 200n * unit
+	drifted.observation.snapshot.demandRawCollateral = 195n * unit
 	drifted.setMutation(() => {
-		drifted.observation.snapshot.demandAttoEth = 200n * unit
+		drifted.observation.snapshot.demandRawCollateral = 200n * unit
 	})
 	await expect(drifted.run()).rejects.toThrow('changed before submission')
 	expect(drifted.calls).toHaveLength(0)
@@ -296,7 +296,7 @@ test('virtual winner takeover uses the bid API and rejects materialization or id
 	await executeSecurityPoolTakeover(f.wallet, f.settings, f.state, f.pool, f.observation, target, async () => true, { refresh, submit })
 	const call = f.calls[0]
 	if (call === undefined) throw new Error('Missing auction takeover')
-	expect(decodeFunctionData({ abi: securityPoolCapitalLedgerAbi, data: call.data })).toMatchObject({
+	expect(decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: call.data })).toMatchObject({
 		functionName: 'takeOverRepairAuctionBid',
 		args: [44n, 100n * unit, 99n * unit, 100n * unit, { maximumOwnerPrincipal: 1000n * unit, maximumOwnerCommitment: 1000n * unit, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: 3n, expectedSourceBatch: 0n }],
 	})

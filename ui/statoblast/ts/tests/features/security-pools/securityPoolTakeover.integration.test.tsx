@@ -79,7 +79,7 @@ describe('manual takeover against native security pool contracts', () => {
 				await waitFor(() => expect(view.container.textContent).toContain('The resulting pledged REP exceeds your limit.'))
 				expect(button.disabled).toBe(true)
 			} else await waitFor(() => expect(button.disabled).toBe(false))
-			expect(snapshot.ownerCommitmentAttoEth).toBe(0n)
+			expect(snapshot.ownerCommitmentRawCollateral).toBe(0n)
 			await act(() => {
 				button.click()
 			})
@@ -92,9 +92,9 @@ describe('manual takeover against native security pool contracts', () => {
 				const after = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: keeper.account.address, securityPool: fixture.securityPool })
 				const sourceAfter = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: owner.account.address, securityPool: fixture.securityPool })
 				expect(after.ownerPrincipalAttoRep).toBe(snapshot.ownerPrincipalAttoRep)
-				expect(after.ownerCommitmentAttoEth).toBe(snapshot.ownerCommitmentAttoEth)
+				expect(after.ownerCommitmentRawCollateral).toBe(snapshot.ownerCommitmentRawCollateral)
 				expect(sourceAfter.ownerPrincipalAttoRep).toBe(original.ownerPrincipalAttoRep)
-				expect(sourceAfter.ownerCommitmentAttoEth).toBe(original.ownerCommitmentAttoEth)
+				expect(sourceAfter.ownerCommitmentRawCollateral).toBe(original.ownerCommitmentRawCollateral)
 				return
 			}
 			await waitFor(
@@ -105,11 +105,11 @@ describe('manual takeover against native security pool contracts', () => {
 				{ timeout: 30_000 },
 			)
 			const acquired = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: keeper.account.address, securityPool: fixture.securityPool })
-			expect(acquired.ownerCommitmentAttoEth).toBeGreaterThan(0n)
-			expect(acquired.ownerCommitmentAttoEth).toBe(200n * unit)
+			expect(acquired.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
+			expect(acquired.ownerCommitmentRawCollateral).toBe(200n * unit)
 			const retained = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: owner.account.address, securityPool: fixture.securityPool })
 			expect(retained.ownerPrincipalAttoRep).toBe(0n)
-			expect(retained.ownerCommitmentAttoEth + acquired.ownerCommitmentAttoEth).toBe(original.ownerCommitmentAttoEth)
+			expect(retained.ownerCommitmentRawCollateral + acquired.ownerCommitmentRawCollateral).toBe(original.ownerCommitmentRawCollateral)
 			expect(acquired.ownerPrincipalAttoRep).toBe(snapshot.ownerPrincipalAttoRep + original.ownerPrincipalAttoRep)
 		}, 300_000)
 })

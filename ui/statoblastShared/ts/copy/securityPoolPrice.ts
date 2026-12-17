@@ -24,8 +24,8 @@ type ScopeCopy = {
 	requesting: string
 	reportLoading: string
 	releasedRep: string
-	formatApprovalReview: (feed: string, amount: string, token: 'weth' | 'rep', collateral: string) => string
-	formatRequestReview: (weth: string, rep: string, bounty: string, collateral: string) => string
+	formatApprovalReview: (feed: string, amount: string, token: 'collateral' | 'rep', collateral: string) => string
+	formatRequestReview: (stake: string, rep: string, bounty: string, collateral: string) => string
 }
 export const scopes: Record<SecurityPoolPriceScope, ScopeCopy> = {
 	branch: {
@@ -41,9 +41,9 @@ export const scopes: Record<SecurityPoolPriceScope, ScopeCopy> = {
 		requesting: 'Reporting branch price…',
 		reportLoading: 'Loading this branch report…',
 		releasedRep: 'Released branch REP',
-		formatApprovalReview: (feed, amount, token, collateral) => `Allow branch price feed ${feed} to spend up to ${amount} ${token === 'weth' ? collateral : 'branch REP'} from your wallet. This sets the total allowance for reporting.`,
-		formatRequestReview: (weth, rep, bounty, collateral) =>
-			`Fund this branch price report with ${weth} ${collateral}, ${rep} branch REP and ${bounty} ETH bounty. Whoever settles earns the bounty as withdrawable OpenOracle credit. Disputes may change the token amounts returned to your wallet. This does not activate the branch. An accepted price can enable position fees once the branch is active.`,
+		formatApprovalReview: (feed, amount, token, collateral) => `Allow branch price feed ${feed} to spend up to ${amount} ${token === 'collateral' ? collateral : 'branch REP'} from your wallet. This sets the total allowance for reporting.`,
+		formatRequestReview: (stake, rep, bounty, collateral) =>
+			`Fund this branch price report with ${stake} ${collateral}, ${rep} branch REP and ${bounty} ETH bounty. Whoever settles earns the bounty as withdrawable OpenOracle credit. Disputes may change the token amounts returned to your wallet. This does not activate the branch. An accepted price can enable position fees once the branch is active.`,
 	},
 	universe: {
 		// The universe report renders only once an account has been shown, so a missing target means it is reloading.
@@ -59,9 +59,9 @@ export const scopes: Record<SecurityPoolPriceScope, ScopeCopy> = {
 		requesting: 'Reporting a price…',
 		reportLoading: 'Loading this report…',
 		releasedRep: 'Released REP',
-		formatApprovalReview: (feed, amount, token, collateral) => `Allow this universe’s price feed ${feed} to spend up to ${amount} ${token === 'weth' ? collateral : 'REP'} from your wallet. This sets the total allowance for reporting.`,
-		formatRequestReview: (weth, rep, bounty, collateral) =>
-			`Fund this REP price report with ${weth} ${collateral}, ${rep} REP and ${bounty} ETH bounty. Whoever settles earns the bounty as withdrawable OpenOracle credit. Disputes may change the token amounts returned to your wallet. An accepted price renews the shared price for this universe.`,
+		formatApprovalReview: (feed, amount, token, collateral) => `Allow this universe’s price feed ${feed} to spend up to ${amount} ${token === 'collateral' ? collateral : 'REP'} from your wallet. This sets the total allowance for reporting.`,
+		formatRequestReview: (stake, rep, bounty, collateral) =>
+			`Fund this REP price report with ${stake} ${collateral}, ${rep} REP and ${bounty} ETH bounty. Whoever settles earns the bounty as withdrawable OpenOracle credit. Disputes may change the token amounts returned to your wallet. An accepted price renews the shared price for this universe.`,
 	},
 }
 export const prepare = 'Prepare price feed'
@@ -70,16 +70,16 @@ export const tooLate = 'Too little time remains to challenge and accept a new re
 export const reportingDeadline = 'Preparation reporting closes'
 export const earliestSettlement = 'New report can settle from'
 export const priceInvalid = 'Enter a positive REP price.'
-export const wethHint = 'Leave blank to use the suggested collateral amount shown below.'
-export const wethInvalid = 'Enter a nonnegative collateral amount in the token’s precision.'
+export const collateralHint = 'Leave blank to use the suggested collateral amount shown below.'
+export const collateralInvalid = 'Enter a nonnegative collateral amount in the token’s precision.'
 export const wrapAmount = 'ETH to wrap'
 export const wrap = 'Wrap ETH for report'
 export const wrapping = 'Wrapping ETH…'
 export const noWrap = 'Your WETH balance already covers this report.'
 export const insufficientEth = 'Insufficient ETH for wrapping and the report bounty.'
-export const insufficientWeth = 'Insufficient collateral to fund the report.'
+export const insufficientCollateral = 'Insufficient collateral to fund the report.'
 export const approvalRequired = 'Approve both tokens before reporting a price.'
-export const approveWeth = 'Approve collateral for report'
+export const approveCollateral = 'Approve collateral for report'
 export const approveRep = 'Approve REP for report'
 export const currentPrice = (collateral: string) => `Last accepted price (REP per ${collateral})`
 export const validUntil = 'Price valid until'

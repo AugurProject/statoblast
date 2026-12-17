@@ -72,7 +72,7 @@ test.each([false, true])('a forked question snapshot reads whether its own game 
 test.each([false, true])('discovers native security pool question snapshots (reporting: %s)', async reporting => {
 	const { client, reads } = fixture({ reporting })
 	const { question } = await loadStatoblastQuestion(client, securityPool, deployment.questionId, deployment.universeId, false)
-	expect(question).toMatchObject({ securityPoolAddress: securityPool, questionLedgerAddress: owner, settlementCollateralAttoEth: 60n, totalPoolHeldAttoRep: 300n, mintingCapacityAttoEth: reporting ? 0n : 80n, initialReportingResponseWindow: 172_800n, oraclePriceValidUntilTimestamp: 6000n })
+	expect(question).toMatchObject({ securityPoolAddress: securityPool, questionLedgerAddress: owner, settlementRawCollateral: 60n, totalPoolHeldAttoRep: 300n, mintingCapacityRawCollateral: reporting ? 0n : 80n, initialReportingResponseWindow: 172_800n, oraclePriceValidUntilTimestamp: 6000n })
 	expect(reads).not.toContain('getVaults')
 	expect(reads).not.toContain('securityVaults')
 })
@@ -138,7 +138,7 @@ test('reflects a forked universe without per-question vault scans', async () => 
 test.each([false, true])('mint capacity uses central fees and closes when reporting starts (%s)', async reporting => {
 	const capacity = await loadQuestionLedgerMintCapacity(fixture({ reporting }).client, owner)
 	expect(capacity.feeEndTimestamp).toBe(2000n)
-	expect(capacity.mintingCapacityAttoEth).toBe(reporting ? 0n : 80n)
+	expect(capacity.mintingCapacityRawCollateral).toBe(reporting ? 0n : 80n)
 })
 
 test('direct question loading never enumerates other deployments', async () => {

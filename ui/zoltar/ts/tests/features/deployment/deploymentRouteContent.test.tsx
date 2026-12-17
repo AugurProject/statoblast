@@ -24,7 +24,7 @@ function createStep(id: DeploymentStatus['id'], label: string, deployed: boolean
 }
 
 function createProps(): DeploymentRouteContentProps {
-	const deploymentStatuses: DeploymentStatus[] = [createStep('proxyDeployer', 'Proxy Deployer', true), createStep('deploymentStatusOracle', 'DeploymentStatusOracle', true, ['proxyDeployer']), createStep('multicall3', 'Multicall3', true, ['proxyDeployer']), createStep('zoltarQuestionData', 'ZoltarQuestionData', false)]
+	const deploymentStatuses: DeploymentStatus[] = [createStep('proxyDeployer', 'Proxy Deployer', true), createStep('deploymentStatusReader', 'DeploymentStatusReader', true, ['proxyDeployer']), createStep('multicall3', 'Multicall3', true, ['proxyDeployer']), createStep('zoltarQuestionData', 'ZoltarQuestionData', false)]
 
 	return {
 		accountAddress: zeroAddress,
@@ -82,8 +82,8 @@ describe('DeploymentRouteContent', () => {
 			h(DeploymentRouteContent, {
 				...createProps(),
 				accountAddress: undefined,
-				deploymentStatuses: [createStep('proxyDeployer', 'Proxy Deployer', true), createStep('zoltarQuestionData', 'ZoltarQuestionData', false, ['deploymentStatusOracle'])],
-				deploymentSections: [{ title: 'Zoltar', steps: [createStep('zoltarQuestionData', 'ZoltarQuestionData', false, ['deploymentStatusOracle'])] }],
+				deploymentStatuses: [createStep('proxyDeployer', 'Proxy Deployer', true), createStep('zoltarQuestionData', 'ZoltarQuestionData', false, ['deploymentStatusReader'])],
+				deploymentSections: [{ title: 'Zoltar', steps: [createStep('zoltarQuestionData', 'ZoltarQuestionData', false, ['deploymentStatusReader'])] }],
 			}),
 		)
 		cleanupRenderedComponent = renderedComponent.cleanup

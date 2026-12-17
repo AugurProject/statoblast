@@ -37,8 +37,8 @@
 					<li>
 						<a href="../reference/contracts/securitypoolfactory.html"><code>SecurityPoolFactory</code></a> establishes canonical security pools. A registered question ledger must belong to one of those pools.
 					</li>
-					<li>The capital ledger records each owner's REP principal, commitment, health target and earned income. Its commitment index supports bounded health and retirement operations.</li>
-					<li>The settlement module and collateral ledger track question demand, collateral, fee streams, minimum backing floors and collateral locked by forks.</li>
+					<li>The underwriter ledger records each owner's REP principal, commitment, health target and earned income. Its commitment index supports bounded health and reduction operations.</li>
+					<li>The settlement module and claim ledger track question demand, collateral, fee streams, minimum backing floors and collateral locked by forks.</li>
 					<li>A <code>QuestionLedger</code> is a question adapter. Its <code>ShareToken</code> records outcome balances across that question's universe lineage; its <code>EscalationGame</code> resolves reports. Reporter REP has separate custody.</li>
 					<li>The shared OpenOracle feed accepts independently funded price candidates. Question ledgers read that shared evidence directly.</li>
 					<li>The security pool fork coordinator records branch choices and prepares shared branch accounting. The uniform auction sells unchosen provider REP for security pool collateral when a branch needs repair.</li>
@@ -46,7 +46,7 @@
 			</section>
 			<section id="overview">
 				<h2>Purchase and resolution</h2>
-				<p>A trader purchases complete sets through the security pool. Admission, available capacity at the last accepted price, fees and the question's backing floor are checked atomically. The question adapter mints distinct outcome shares. After final resolution, winning claims redeem against their question's settlement accounting. Returning complete sets earlier reduces demand and can free commitment for retirement.</p>
+				<p>A trader purchases complete sets through the security pool. Admission, available capacity at the last accepted price, fees and the question's backing floor are checked atomically. The question adapter mints distinct outcome shares. After final resolution, winning claims redeem against their question's settlement accounting. Returning complete sets earlier reduces demand and can free commitment for reduction.</p>
 			</section>
 			<section id="edges">
 				<h2>Fork boundaries</h2>

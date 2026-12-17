@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { decodeEventLog, encodeDeployData, encodeFunctionData, parseAbi, keccak256, hexToBytes, toHex, type Hash, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
@@ -24,7 +24,7 @@ const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint
 
 describe('Statoblast: gas-bounded sponsor operation batches', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
-	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.capitalLedger })
+	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.underwriterLedger })
 	const prepare = async (targets = 1) => {
 		await fixture.prepare(400n * unit, 100n * unit)
 		if (targets === 2) {
@@ -94,7 +94,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const gasLimit = operations.reduce((sum, operation) => sum + operation.gasLimit + 100_000n, 0n)
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		const timestamp = (await sponsor.getBlock()).timestamp
-		const minimum = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportAttoEthForPrice', args: [price] })
+		const minimum = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [price] })
 		const funding = minimum > 10n * unit ? minimum : 10n * unit
 		if (submit === undefined) await wrapWeth(sponsor, funding)
 		const args = [price, funding, bounty, { gasLimit, minimumPrice: price, maximumPrice: price, deadline: timestamp + 1000n, operations }] as const
@@ -117,8 +117,8 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		return attempts
 	}
 
-	test('#1466 retirements queued while the price is stale do not starve a sponsor operation funded at 1.25x its estimate', async () => {
-		// A bystander, the sponsor's 100 ETH position on 400 REP, and two 3 ETH positions that queue retirements.
+	test('#1466 reductions queued while the price is stale do not starve a sponsor operation funded at 1.25x its estimate', async () => {
+		// A bystander, the sponsor's 100 ETH position on 400 REP, and two 3 ETH positions that queue reductions.
 		await fixture.prepare(20_000n * unit, 200n * unit)
 		const owner = fixture.owner()
 		const sponsor = fixture.other()
@@ -145,7 +145,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const expectQueued = async () => {
 			for (const attacker of attackers) expect((await owner.readContract({ ...index, functionName: 'accountOf', args: [await positionOf(attacker)] })).batch).not.toBe(0n)
 		}
-		const queueRetirements = async () => {
+		const queueReductions = async () => {
 			await fixture.authorize(0n, attackers[0])
 			await fixture.authorize(unit, attackers[1])
 			await expectQueued()
@@ -153,8 +153,8 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const operations = [{ gasLimit: (benign * 125n) / 100n, data: encodeFunctionData(deposit) }]
 		// The report moves the price to 1.5, which the sponsor's position still backs. At the issue's price of 4 the
 		// position is liquidating, and a deposit is refused whatever its gas, so it cannot undo the adverse condition.
-		expect((await run({ sponsor, feed }, operations, (3n * unit) / 2n, undefined, queueRetirements)).map(event => event.success)).toEqual([true])
-		// Each owner's retirement is served only by that owner's own operations, so none of it ran in the sponsor's call.
+		expect((await run({ sponsor, feed }, operations, (3n * unit) / 2n, undefined, queueReductions)).map(event => event.success)).toEqual([true])
+		// The sponsor’s call did not execute either owner’s pending reduction.
 		await expectQueued()
 		expect((await readOwnerCollateral(owner, capital().address, sponsor.account.address))[0]).toBe(3400n * unit)
 		expect(await owner.readContract({ ...index, functionName: 'liquidationStarted', args: [await positionOf(sponsor)] })).toBe(0n)
@@ -306,7 +306,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 
 	test('a report-funded commitment uses the explicit sponsor account', async () => {
 		const context = await prepare()
-		const initial = await run(context, [{ gasLimit: 600_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'serveRetirement', args: [0n] }) }])
+		const initial = await run(context, [{ gasLimit: 600_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'tryExecuteReduction', args: [0n] }) }])
 		const report = initial[0]?.reportId
 		if (report === undefined) throw new Error('Missing accepted funding report')
 		const data = encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setCommitmentWithReport', args: [report, 100n * unit] })
@@ -317,7 +317,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 	test('report dispatch decodes permissionless operations and isolates malformed arguments', async () => {
 		const context = await prepare()
 		const operations = [
-			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'serveRetirement', args: [0n] }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'tryExecuteReduction', args: [0n] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'claimRepairAuctionBids', args: [[]] }),
 			// A recognized selector still requires its complete ABI arguments.
 			toHex(hexToBytes(encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'deposit', args: [unit] })).slice(0, 4)),
@@ -340,7 +340,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'depositAndSetHealthTarget', args: [5n * unit, 15_000n] }),
 			withdraw(2n * unit, address).data,
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'claimEarnings', args: [address] }),
-			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'serveRetirement', args: [0n] }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'tryExecuteReduction', args: [0n] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'claimRepairAuctionBids', args: [[]] }),
 		]
 		const ethereum = fixture.base.mockWindow
@@ -377,7 +377,12 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 	test('an exhausted operation and a privileged selector cannot block a later owner withdrawal', async () => {
 		const context = await prepare()
 		const spoofedOwner = encodeFunctionData({ abi: parseAbi(['function setHealthTarget(address owner,uint256 targetHealthFactorBps)']), functionName: 'setHealthTarget', args: [fixture.owner().account.address, 15_000n] })
-		const operations = [{ ...withdraw(unit, context.sponsor.account.address), gasLimit: 10_000n }, { gasLimit: 300_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setDemand', args: [0n] }) }, { gasLimit: 300_000n, data: spoofedOwner }, withdraw(unit, context.sponsor.account.address)]
+		const operations = [
+			{ ...withdraw(unit, context.sponsor.account.address), gasLimit: 10_000n },
+			{ gasLimit: 300_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setDemandForPurchase', args: [0n] }) },
+			{ gasLimit: 300_000n, data: spoofedOwner },
+			withdraw(unit, context.sponsor.account.address),
+		]
 		expect((await run(context, operations)).map(event => event.success)).toEqual([false, false, false, true])
 		expect((await context.sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [context.sponsor.account.address] })).freeAttoRep).toBe(2999n * unit)
 	})
@@ -404,9 +409,9 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const execute = (target: `0x${string}`, data: Hex, value = 0n) => writeContractAndWait(owner, () => owner.writeContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'execute', args: [target, data], value }))
 		const rep = await owner.readContract({ ...capital(), functionName: 'repToken' })
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: rep, functionName: 'transfer', args: [receiver, 3200n * unit] }))
-		await execute(rep, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'approve', args: [fixture.capitalLedger, 3000n * unit] }))
-		await execute(fixture.capitalLedger, encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'deposit', args: [3000n * unit] }))
-		await execute(fixture.capitalLedger, encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setCommitment', args: [100n * unit] }))
+		await execute(rep, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'approve', args: [fixture.underwriterLedger, 3000n * unit] }))
+		await execute(fixture.underwriterLedger, encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'deposit', args: [3000n * unit] }))
+		await execute(fixture.underwriterLedger, encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setCommitment', args: [100n * unit] }))
 		await fixture.base.mockWindow.advanceTime(86_401n)
 		await fixture.refreshPrice()
 		await fixture.mint(100n * unit)
@@ -415,7 +420,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const account = await owner.readContract({ ...capital(), functionName: 'ownerAccount', args: [receiver] })
 		const index = await owner.readContract({ ...capital(), functionName: 'commitmentIndex' })
 		const position = await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [account.positionId] })
-		expect(account.feesAttoEth + position.ethFees).toBeGreaterThan(0n)
+		expect(account.feesRawCollateral + position.feesRawCollateral).toBeGreaterThan(0n)
 		await fixture.base.mockWindow.advanceTime(1300n)
 		const feed = { abi: feedArtifact.abi, address: await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [fixture.base.genesisUniverse] }) }
 		const weth = await owner.readContract({ ...feed, functionName: 'weth' })
@@ -434,7 +439,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 			const data = encodeFunctionData({ abi: oracleArtifact.abi, functionName: 'settle', args: [nestedReport, getOpenOracleGameTuple(state.game), getOpenOracleHelperTuple(state.helper)] })
 			await writeContractAndWait(owner, () => owner.writeContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'setReceiveReentry', args: [getInfraContractAddresses().openOracle, data] }))
 		}
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'setReceiveReentry', args: [fixture.capitalLedger, withdraw(unit, receiver).data] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'setReceiveReentry', args: [fixture.underwriterLedger, withdraw(unit, receiver).data] }))
 		const operations = [
 			{ gasLimit: 3_500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'claimEarnings', args: [receiver] }) },
 			{ ...withdraw(unit, receiver), gasLimit: 2_000_000n },

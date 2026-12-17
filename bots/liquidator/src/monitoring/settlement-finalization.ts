@@ -3,7 +3,7 @@ import { fetchLogsWithAdaptiveRanges } from '@zoltar/bot-shared/monitoring/block
 import type { Address, PublicClient } from '@zoltar/bot-shared/ethereum'
 
 const settlementAbi = [
-	{ type: 'function', stateMutability: 'view', name: 'collateralLedger', inputs: [], outputs: [{ type: 'address' }] },
+	{ type: 'function', stateMutability: 'view', name: 'claimLedger', inputs: [], outputs: [{ type: 'address' }] },
 	{ type: 'function', stateMutability: 'view', name: 'collateralStateIds', inputs: [{ type: 'uint248' }], outputs: [{ type: 'uint64' }] },
 	{
 		type: 'function',
@@ -16,7 +16,7 @@ const settlementAbi = [
 		outputs: [],
 	},
 ] as const
-const collateralLedgerAbi = [
+const claimLedgerAbi = [
 	{ type: 'function', stateMutability: 'view', name: 'previewRedemptionWithFeeCutoff', inputs: [{ type: 'uint64' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint48' }, { type: 'uint48' }], outputs: [{ type: 'uint256' }, { type: 'uint256' }] },
 	{
 		type: 'function',
@@ -56,7 +56,7 @@ const preparedEvent = {
 	name: 'UniversePrepared',
 	inputs: [
 		{ name: 'universeId', type: 'uint248', indexed: true },
-		{ name: 'capitalLedger', type: 'address', indexed: false },
+		{ name: 'underwriterLedger', type: 'address', indexed: false },
 	],
 } as const
 
@@ -66,21 +66,18 @@ export async function settlementFinalizationCandidate(client: Reader, securityPo
 	const root = { abi: securityPoolAbi, address: securityPool, blockNumber }
 	const [zoltar, settlement, cutoff] = await Promise.all([
 		client.readContract({ ...root, functionName: 'zoltar' }),
-		client.readContract({ ...root, functionName: 'settlement' }),
+		client.readContract({ ...root, functionName: 'collateralCustody' }),
 		client.readContract({ ...root, functionName: 'forkController' }).then(async forkController => await client.readContract({ address: forkController, abi: securityPoolForkCoordinatorAbi, functionName: 'securityPoolTime', args: [universeId], blockNumber })),
 	])
 	if ((await client.readContract({ address: zoltar, abi: zoltarAbi, functionName: 'getForkTime', args: [universeId], blockNumber })) !== 0n) return undefined
-	const [collateralLedgerAddress, collateralStateId] = await Promise.all([
-		client.readContract({ address: settlement, abi: settlementAbi, functionName: 'collateralLedger', blockNumber }),
-		client.readContract({ address: settlement, abi: settlementAbi, functionName: 'collateralStateIds', args: [universeId], blockNumber }),
-	])
+	const [claimLedgerAddress, collateralStateId] = await Promise.all([client.readContract({ address: settlement, abi: settlementAbi, functionName: 'claimLedger', blockNumber }), client.readContract({ address: settlement, abi: settlementAbi, functionName: 'collateralStateIds', args: [universeId], blockNumber })])
 	if (collateralStateId === 0n) return undefined
-	const collateralLedger = { abi: collateralLedgerAbi, address: collateralLedgerAddress, blockNumber }
-	const [state, frozenStateId] = await client.readContract({ ...collateralLedger, functionName: 'question', args: [collateralStateId, questionId] })
+	const claimLedger = { abi: claimLedgerAbi, address: claimLedgerAddress, blockNumber }
+	const [state, frozenStateId] = await client.readContract({ ...claimLedger, functionName: 'question', args: [collateralStateId, questionId] })
 	if (frozenStateId !== 0n || state.wholeUnits === 0n || BigInt(state.finalAfter) === 0n || state.finalAfter >= cutoff) return undefined
 	// This predicate also applies the child collateral state's minimum finality time.
-	if (await client.readContract({ ...collateralLedger, functionName: 'isLiveAtFork', args: [collateralStateId, questionId, cutoff] })) return undefined
-	const [cash] = await client.readContract({ ...collateralLedger, functionName: 'previewRedemptionWithFeeCutoff', args: [collateralStateId, questionId, state.outcomeSupplyAttoShares, cutoff, cutoff] })
+	if (await client.readContract({ ...claimLedger, functionName: 'isLiveAtFork', args: [collateralStateId, questionId, cutoff] })) return undefined
+	const [cash] = await client.readContract({ ...claimLedger, functionName: 'previewRedemptionWithFeeCutoff', args: [collateralStateId, questionId, state.outcomeSupplyAttoShares, cutoff, cutoff] })
 	if (cash < minimumCash) return undefined
 	return { settlement, universeId, questionId, cash }
 }

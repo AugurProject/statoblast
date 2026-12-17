@@ -103,7 +103,7 @@ export function SecurityPoolPriceReport({
 	const displayedAt = model.reportReadAt === undefined || priceReadAt === undefined ? (model.reportReadAt ?? priceReadAt) : Math.min(priceReadAt, model.reportReadAt)
 	useEffect(() => onReadStatus?.(displayedAt, undefined), [displayedAt, onReadStatus])
 	const recoveryComplete = report?.outcome === 1n || report?.outcome === 2n
-	const wethApproved = model.funding !== undefined && observation !== undefined && observation.wethAllowanceAttoEth >= model.funding.weth
+	const collateralApproved = model.funding !== undefined && observation !== undefined && observation.allowanceRawCollateral >= model.funding.amountRawCollateral
 	const repApproved = model.funding !== undefined && observation !== undefined && observation.repAllowanceAttoRep >= model.funding.rep
 	const showWrap = model.collateral.symbol === collateralCopy.weth
 	const summary = (
@@ -144,30 +144,30 @@ export function SecurityPoolPriceReport({
 			</div>
 		</div>
 	)
-	const minimumStake = model.minimumWethAttoEth ?? observation?.minimumWethAttoEth
-	let stakeHint = copy.wethHint
+	const minimumStake = model.minimumRawCollateral ?? observation?.minimumRawCollateral
+	let stakeHint = copy.collateralHint
 	if (minimumStake !== undefined) {
 		const minimum = formatRoundedCurrencyBalance(minimumStake, model.collateral.decimals, 4, 'up')
-		stakeHint = model.funding !== undefined && model.wethInput.trim() === '' ? copy.suggestedStake(minimum, formatRoundedCurrencyBalance(model.funding.weth, model.collateral.decimals, 4, 'up'), model.collateral.symbol) : copy.minimumStake(minimum, model.collateral.symbol)
+		stakeHint = model.funding !== undefined && model.collateralInput.trim() === '' ? copy.suggestedStake(minimum, formatRoundedCurrencyBalance(model.funding.amountRawCollateral, model.collateral.decimals, 4, 'up'), model.collateral.symbol) : copy.minimumStake(minimum, model.collateral.symbol)
 	}
-	const stakeField = <SecurityPoolInput label={collateralCopy.reportStake(model.collateral.symbol)} hint={stakeHint} value={model.wethInput} onChange={model.setWeth} disabled={disabled} numeric />
-	const wethApproval = (
+	const stakeField = <SecurityPoolInput label={collateralCopy.reportStake(model.collateral.symbol)} hint={stakeHint} value={model.collateralInput} onChange={model.setCollateral} disabled={disabled} numeric />
+	const collateralApproval = (
 		<TokenApprovalControl
 			compact
 			customAmountDisclosureLabel={copy.adjustAmount}
 			actionLabel={scoped.request}
 			allowanceError={model.fundingReadError}
 			allowanceLoading={model.loading}
-			approvedAmount={observation?.wethAllowanceAttoEth}
+			approvedAmount={observation?.allowanceRawCollateral}
 			disabled={disabled}
 			guardMessage={model.fundingReason}
 			onApprove={amount => {
-				if (amount !== undefined) void model.approve('weth', amount)
+				if (amount !== undefined) void model.approve('collateral', amount)
 			}}
-			pending={parameters.actions.busy === model.actionId('approveWeth')}
+			pending={parameters.actions.busy === model.actionId('approveCollateral')}
 			pendingLabel={common.formatApprovingToken(model.collateral.symbol)}
-			requiredAmount={model.funding?.weth}
-			resetKey={`${model.draftKey}:${model.priceInput}:${model.wethInput}:weth`}
+			requiredAmount={model.funding?.amountRawCollateral}
+			resetKey={`${model.draftKey}:${model.priceInput}:${model.collateralInput}:collateral`}
 			tokenSymbol={model.collateral.symbol}
 			tokenUnits={model.collateral.decimals}
 		/>
@@ -188,7 +188,7 @@ export function SecurityPoolPriceReport({
 			pending={parameters.actions.busy === model.actionId('approveRep')}
 			pendingLabel={common.approvingRep}
 			requiredAmount={model.funding?.rep}
-			resetKey={`${model.draftKey}:${model.priceInput}:${model.wethInput}:rep`}
+			resetKey={`${model.draftKey}:${model.priceInput}:${model.collateralInput}:rep`}
 			tokenSymbol={common.rep}
 			tokenUnits={18}
 		/>
@@ -229,14 +229,14 @@ export function SecurityPoolPriceReport({
 							<CurrencyValue value={model.funding?.wrap} suffix={common.eth} />
 						</MetricField>
 						<MetricField label={collateralCopy.walletBalance(model.collateral.symbol)} loading={model.loading}>
-							<CurrencyValue value={observation?.wethBalanceAttoEth} suffix={model.collateral.symbol} units={model.collateral.decimals} />
+							<CurrencyValue value={observation?.balanceRawCollateral} suffix={model.collateral.symbol} units={model.collateral.decimals} />
 						</MetricField>
 					</MetricGrid>
 					{wrap}
 				</PriceActionStep>
 			)}
-			<PriceActionStep title={copy.approveStep(model.collateral.symbol)} complete={wethApproved}>
-				{wethApproval}
+			<PriceActionStep title={copy.approveStep(model.collateral.symbol)} complete={collateralApproved}>
+				{collateralApproval}
 			</PriceActionStep>
 			<PriceActionStep title={copy.approveStep(common.rep)} complete={repApproved}>
 				{repApproval}
@@ -301,7 +301,7 @@ export function SecurityPoolPriceReport({
 				{priceField}
 				{stakeField}
 			</MetricGrid>
-			<PriceCoverage exposure={observation?.currentExposureAttoEth} coverage={model.funding?.coveredExposureAttoEth} headroom={model.funding?.growthHeadroomAttoEth} collateral={model.collateral} />
+			<PriceCoverage exposure={observation?.currentExposureRawCollateral} coverage={model.funding?.coveredExposureRawCollateral} headroom={model.funding?.growthHeadroomRawCollateral} collateral={model.collateral} />
 			<dl className='statoblast-price-bounty'>
 				<dt>{copy.bountyPaidByYou}</dt>
 				<dd>

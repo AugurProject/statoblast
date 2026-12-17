@@ -14,30 +14,30 @@ test('renders exact lifecycle amounts, counterparties and outcomes without round
 
 test('formats auction collateral amounts, including nested clearing, with the collateral token units', () => {
 	const usdc = { symbol: 'USDC', decimals: 6 }
-	const auction = { collateral: usdc, depositedAttoEth: String(2500000n), clearing: { raisedAttoEth: String(1500000n), soldAttoRep: String(10n ** 18n) } }
+	const auction = { collateral: usdc, depositedRawCollateral: String(2500000n), clearing: { raisedRawCollateral: String(1500000n), soldAttoRep: String(10n ** 18n) } }
 	expect(semanticFields(auction, 'ETH')).toEqual([
 		['Collateral', 'Symbol: USDC · Decimals: 6'],
 		['Deposited', '2.5 USDC'],
 		['Clearing', 'Raised: 1.5 USDC · Sold: 1 REP'],
 	])
 	// Auctions without sampled token metadata stay in explicit raw collateral units instead of native ETH.
-	expect(semanticFields({ lotAttoEth: String(2500000n), clearing: { raisedAttoEth: String(7n) } }, 'ETH', { symbol: 'collateral units', decimals: 0 })).toEqual([
+	expect(semanticFields({ lotRawCollateral: String(2500000n), clearing: { raisedRawCollateral: String(7n) } }, 'ETH', { symbol: 'collateral units', decimals: 0 })).toEqual([
 		['Lot', '2,500,000 collateral units'],
 		['Clearing', 'Raised: 7 collateral units'],
 	])
 })
 
 test('timeline security pool services amounts use the security pool collateral token, never native ETH', () => {
-	const burned = { entity_type: 'security-pool-settlement', summary_data: { universeId: '0', amountAttoEth: '14247' } }
+	const burned = { entity_type: 'security-pool-settlement', summary_data: { universeId: '0', amountRawCollateral: '14247' } }
 	expect(timelineTransitionSummary({ ...burned, collateral: { symbol: 'USDC', decimals: 6 } }, 'ETH')).toBe('Universe Id: 0 · Amount: 0.014247 USDC')
 	expect(timelineTransitionSummary(burned, 'ETH')).toBe('Universe Id: 0 · Amount: 14,247 collateral units')
 	for (const entity_type of ['pool', 'security-pool-settlement', 'auction']) {
-		expect(timelineTransitionSummary({ entity_type, collateral: { symbol: 'USDC', decimals: 6 }, summary_data: { amountAttoEth: '1000000' } }, 'ETH')).toBe('Amount: 1 USDC')
+		expect(timelineTransitionSummary({ entity_type, collateral: { symbol: 'USDC', decimals: 6 }, summary_data: { amountRawCollateral: '1000000' } }, 'ETH')).toBe('Amount: 1 USDC')
 	}
 })
 
 test('timeline targets link only entities that have a detail page', () => {
-	// A vault is a capital-ledger owner; it has timeline evidence but no detail page of its own.
+	// A vault is an underwriter-ledger owner; it has timeline evidence but no detail page of its own.
 	expect(timelineEntityPath({ entity_type: 'vault', entity_identity: 'ledger:owner' })).toBeUndefined()
 	expect(timelineEntityPath({ entity_type: 'pool', entity_identity: 'pool' })).toBe('/operations/risk/pool/pool')
 	expect(timelineEntityPath({ entity_type: 'auction', entity_identity: 'auction' })).toBe('/operations/auction/auction')
@@ -66,7 +66,7 @@ test('presents annual basis points as a fee and leaves legacy retention values r
 })
 
 test('formats pool share supply and feed prices with collateral precision', () => {
-	expect(semanticFields({ shareTokenSupplyAttoShares: '1000000', repPerEth1e18: (2n * 10n ** 30n).toString(), lastSettlementTimestamp: '1750000000' }, 'ETH', { symbol: 'USDC', decimals: 6 })).toEqual([
+	expect(semanticFields({ shareTokenSupplyAttoShares: '1000000', repPerCollateralScaled: (2n * 10n ** 30n).toString(), lastSettlementTimestamp: '1750000000' }, 'ETH', { symbol: 'USDC', decimals: 6 })).toEqual([
 		['Share Token Supply', '1 shares'],
 		['Price', '2 REP/USDC'],
 		['Last Settlement Timestamp', '2025-06-15 15:06:40 UTC'],
@@ -111,7 +111,7 @@ test('names a rejected price report by its rejection reason', () => {
 })
 
 test('renders raw pool accounting columns without requiring an event payload', () => {
-	const record = { block_number: '99', settlement_collateral_atto_eth: '1500000', share_token_supply_atto_shares: '2000000', last_settlement_portfolio_time: '120' }
+	const record = { block_number: '99', settlement_raw_collateral: '1500000', share_token_supply_atto_shares: '2000000', last_settlement_security_pool_time: '120' }
 	const summary = semanticSummary(record, 'ETH', { symbol: 'USDC', decimals: 6 })
 	expect(summary).toContain('Settlement collateral: 1.5 USDC')
 	expect(summary).toContain('Share token supply: 2 shares')
@@ -126,9 +126,9 @@ test('delegate calls distinguish inherited value from a transfer', () => {
 })
 
 test('shared price feed exposure and price use the pool collateral', () => {
-	const event = { entity_type: 'price-feed', event_data: { aggregateExposureAttoEth: '1000000', price: (2n * 10n ** 30n).toString() } }
+	const event = { entity_type: 'price-feed', event_data: { aggregateExposureRawCollateral: '1000000', price: (2n * 10n ** 30n).toString() } }
 	expect(timelineTransitionSummary({ ...event, collateral: { symbol: 'USDC', decimals: 6 } }, 'ETH')).toBe('Aggregate Exposure: 1 USDC · Price: 2 REP/USDC')
-	expect(timelineTransitionSummary({ ...event, event_data: { aggregateExposureAttoEth: '1000000' } }, 'ETH')).toBe('Aggregate Exposure: 1,000,000 collateral units')
+	expect(timelineTransitionSummary({ ...event, event_data: { aggregateExposureRawCollateral: '1000000' } }, 'ETH')).toBe('Aggregate Exposure: 1,000,000 collateral units')
 	expect(timelineTransitionSummary({ ...event, event_data: { price: '200', pendingReportMaxSettlementBaseFeeAttoEthPerGas: '1000000000' } }, 'ETH')).toBe('Price: 200 · Pending Report Max Settlement Base Fee Per Gas: 0.000000001 ETH/gas')
 })
 
@@ -137,7 +137,7 @@ test('formats raw price exactly when collateral has 36 or more decimals', () => 
 		[36, '1 REP/TKN'],
 		[38, '100 REP/TKN'],
 	] as const) {
-		expect(semanticFields({ acceptedPrice: '1', repPerEth1e18: '1' }, 'ETH', { symbol: 'TKN', decimals })).toEqual([
+		expect(semanticFields({ acceptedPrice: '1', repPerCollateralScaled: '1' }, 'ETH', { symbol: 'TKN', decimals })).toEqual([
 			['Accepted Price', price],
 			['Price', price],
 		])
@@ -167,4 +167,23 @@ test('rejected price reports distinguish enum codes, text and malformed values',
 	for (const [index, label] of reasons.entries()) expect(summary(String(index + 1))).toBe(`Reason: ${label}`)
 	for (const value of [0, '0', '', ' ', 8]) expect(summary(value)).toBe(`Reason: Unknown rejection reason (${value})`)
 	for (const text of ['Report uneconomic', '0x3', '3e0']) expect(summary(text)).toBe(`Reason: ${text}`)
+})
+
+test('raw collateral never defaults to native currency when token metadata is missing', () => {
+	expect(semanticFields({ amountRawCollateral: '1500000', claimed_raw_collateral: '25' }, 'ETH')).toEqual([
+		['Amount', '1,500,000 collateral units'],
+		['Claimed', '25 collateral units'],
+	])
+})
+
+test('keeps native bounties separate from six-decimal collateral in the same record', () => {
+	expect(semanticFields({ bountyAttoEth: '1000000000000000000', amountRawCollateral: '1000000' }, 'ETH', { symbol: 'USDC', decimals: 6 })).toEqual([
+		['Bounty', '1 ETH'],
+		['Amount', '1 USDC'],
+	])
+})
+
+test('scales sampled collateral cash', () => {
+	const collateral = { symbol: 'USDC', decimals: 6 }
+	expect(timelineTransitionSummary({ entity_type: 'collateral-state', semantic_event_kind: 'AggregateFeesAccrued', summary_data: { rawCash: '2500000' }, collateral }, 'ETH')).toBe('Cash: 2.5 USDC')
 })

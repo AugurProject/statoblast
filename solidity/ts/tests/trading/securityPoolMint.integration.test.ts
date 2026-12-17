@@ -2,7 +2,7 @@ import { loadMintPurchaseQuote } from '../../../../ui/trading/ts/protocol/mintPu
 import { describe, expect, test } from 'bun:test'
 import { estimateMintCheckpoint } from '../../../../ui/statoblastShared/ts/features/markets/lib/trading.js'
 import { readRequiredMulticall } from '../../../../ui/zoltarShared/ts/protocol/core.js'
-import { ReputationToken_ReputationToken as erc20Artifact, statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact } from '../../types/contractArtifact'
+import { ReputationToken_ReputationToken as erc20Artifact, statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact } from '../../types/contractArtifact'
 import { loadCentralSecurityPoolQuestion } from '../../../../ui/statoblastShared/ts/protocol/securityPoolState.js'
 import { loadMintFees } from '../../../../ui/trading/ts/protocol/minting.js'
 import { securityPoolMintFee, securityPoolMintForQuotedBudget, securityPoolMintWithinBudget } from '@zoltar/trading-shared/trading/securityPoolMint'
@@ -36,7 +36,7 @@ describe('Trading: security-pool-funded complete sets', () => {
 		)
 		expect(await owner.getBalance({ address: router })).toBe(0n)
 		const collateral = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
-		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		expect(await owner.readContract({ abi: erc20Artifact.abi, address: collateral, functionName: 'balanceOf', args: [router] })).toBe(0n)
 		expect(await owner.readContract({ abi: erc20Artifact.abi, address: collateral, functionName: 'allowance', args: [router, services] })).toBe(0n)
 		for (const outcome of [0n, 1n, 2n]) expect(await owner.readContract({ abi: sharesArtifact.abi, address: native.shareToken, functionName: 'balanceOf', args: [router, outcome] })).toBe(0n)
@@ -56,8 +56,8 @@ describe('Trading: security-pool-funded complete sets', () => {
 		const pair = await owner.readContract({ abi: factoryArtifact.abi, address: factory, functionName: 'getPair', args: [native.questionLedger] })
 		const entry = { abi: routerArtifact.abi, address: router, functionName: 'enterPosition' as const, args: [pair, unit, 1, 1n, owner.account.address, deadline, 2n * unit] as const, value: 2n * unit }
 		const quote = await owner.simulateContract(entry)
-		expect(quote.result.ethSpent).toBeGreaterThan(unit)
-		expect(quote.result.ethSpent).toBeLessThan(2n * unit)
+		expect(quote.result.spentRawCollateral).toBeGreaterThan(unit)
+		expect(quote.result.spentRawCollateral).toBeLessThan(2n * unit)
 		await writeContractAndWait(owner, () => owner.writeContract(entry))
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'provideLiquidity', args: [native.questionLedger, unit, 0n, 2n ** 256n - 1n, 2n ** 256n - 1n, 0n, 0n, 1n, owner.account.address, deadline, 2n * unit], value: 2n * unit }))
 		expect(await owner.getBalance({ address: router })).toBe(0n)
@@ -76,7 +76,7 @@ describe('Trading: security-pool-funded complete sets', () => {
 			await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: native.questionLedger, functionName: 'refreshSecurityPoolFees' }))
 			const blockNumber = await owner.getBlockNumber()
 			const central = await loadCentralSecurityPoolQuestion(owner, native.questionLedger, blockNumber)
-			const state = { ...(await loadMintFees(owner, central, blockNumber)), cashAttoEth: central.settlementCollateralAttoEth, outcomeSupplyAttoShares: central.shareTokenSupplyAttoShares }
+			const state = { ...(await loadMintFees(owner, central, blockNumber)), cashRawCollateral: central.settlementRawCollateral, outcomeSupplyAttoShares: central.shareTokenSupplyAttoShares }
 			for (const cash of [1n, unit / 100n, unit, 3n * unit + 1n]) {
 				const fee = await owner.readContract({ ...(await settlementOf(owner, fixture.securityPool)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash], blockNumber })
 				expect(securityPoolMintFee(cash, state)).toBe(fee)
@@ -108,7 +108,7 @@ describe('Trading: security-pool-funded complete sets', () => {
 		await fixture.mint(10n * unit)
 		const owner = fixture.owner()
 		const pool = fixture.poolFor(fixture.base.questionId).questionLedger
-		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		await fixture.base.mockWindow.advanceTime(120n)
 		const blockNumber = await owner.getBlockNumber()
 		const before = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'snapshotQuestion', args: [pool], blockNumber })
@@ -122,11 +122,11 @@ describe('Trading: security-pool-funded complete sets', () => {
 		)
 		expect(expected.questionCash).toBeLessThan(before.questionCash)
 		const loaded = await loadCentralSecurityPoolQuestion(owner, pool, blockNumber)
-		expect(loaded.settlementCollateralAttoEth).toBe(expected.questionCash)
+		expect(loaded.settlementRawCollateral).toBe(expected.questionCash)
 		const projection = estimateMintCheckpoint({ ...loaded, currentTimestamp: loaded.centralCheckpointTimestamp + 30n * 86_400n })
 		if (projection === undefined) throw new Error('Expected central fee projection')
-		expect(projection.estimatedRetentionFeeAttoEth).toBeGreaterThan(0n)
-		expect(projection.settlementCollateralAfterFeesAttoEth).toBeLessThan(loaded.settlementCollateralAttoEth)
+		expect(projection.estimatedRetentionFeeRawCollateral).toBeGreaterThan(0n)
+		expect(projection.settlementAfterFeesRawCollateral).toBeLessThan(loaded.settlementRawCollateral)
 		expect(await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'snapshotQuestion', args: [pool], blockNumber })).toEqual(before)
 	})
 })

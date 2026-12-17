@@ -43,7 +43,7 @@ describe('fixed fork outcome leaf encoding (#1538)', () => {
 			const fork0 = await e2e.forkOn(reporter, source, q)
 			await e2e.choose(owner, source, first)
 			await base.mockWindow.setTime(fork0 + 70n * 86400n)
-			const child = await e2e.activateBranch(source, first)
+			const child = await e2e.startAndActivateBranch(source, first)
 			const target = {
 				abi: forkArtifact.abi,
 				address: await owner.readContract({ abi: poolArtifact.abi, address: fixture.securityPool, functionName: 'forkController' }),

@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import {
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
 } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
@@ -47,7 +47,7 @@ describe('nested child fork with holding fees', () => {
 		await e2e.migrateWalletRep(forker, U0, forkThreshold, [YES])
 		const forkA = await e2e.forkOn(forker, A, await e2e.unrelatedQuestion('nested fee fork: child fork'))
 		// ---- the child activates already forked: it inherits the sealed cash and never charges a fee ----
-		await e2e.finalizeBranch(U0, YES)
+		await e2e.activateBranch(U0, YES)
 		const activationA = await e2e.activationTime(A)
 		expect(await collateralStateCash(A)).toBe(sealedCash)
 		expect(await feeTimestamp(A)).toBe(forkA)
@@ -59,7 +59,7 @@ describe('nested child fork with holding fees', () => {
 		expect(await feeTimestamp(A)).toBe(forkA + 1n)
 		// ---- the grandchild enables fees at activation, with all of the sealed cash ----
 		await e2e.migrateWalletRep(owner, A, 1_000n * unit, [NO])
-		const G = await e2e.activateBranch(A, NO)
+		const G = await e2e.startAndActivateBranch(A, NO)
 		const activationG = await e2e.activationTime(G)
 		expect(activationG).toBeGreaterThanOrEqual(activationA + 9n * WEEK)
 		expect(await feeTimestamp(G)).toBe(activationG)
@@ -88,7 +88,7 @@ describe('nested child fork with holding fees', () => {
 		expect(charged).toBeLessThan(unit / 100n)
 		expect(sealedCash - (await collateralStateCash(G))).toBeLessThan(unit / 100n)
 		expect(await feeTimestamp(G)).toBe(await now())
-		expect(await owner.readContract({ abi: capitalArtifact.abi, address: await e2e.capital(G), functionName: 'demandAttoEth' })).toBe(await collateralStateCash(G))
+		expect(await owner.readContract({ abi: capitalArtifact.abi, address: await e2e.capital(G), functionName: 'demandRawCollateral' })).toBe(await collateralStateCash(G))
 		// No collateral entered or left settlement custody across the two forks: fees wait there until an owner withdraws them.
 		expect(await e2e.cash(settlement.address)).toBe(custody)
 	})

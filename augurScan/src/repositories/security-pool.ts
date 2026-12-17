@@ -191,8 +191,8 @@ export const richListRows = async (sql: SQL, query: { readonly snapshotBlock?: s
 			CROSS JOIN LATERAL (SELECT COALESCE(MAX(position.total), 0)::integer AS total, COALESCE(jsonb_agg(jsonb_build_object(
 					'ledgerAddress', position.ledger_address, 'securityPool', position.read_result->>'securityPool', 'universeId', position.read_result->>'universeId',
 					'readStatus', position.read_status, 'principalAttoRep', position.read_result->>'principalAttoRep',
-					'commitmentAttoEth', position.read_result->>'commitmentAttoEth', 'healthFactorBps', position.read_result->>'healthFactorBps',
-					'unclaimedFeesAttoEth', position.read_result->>'unclaimedFeesAttoEth',
+					'commitmentRawCollateral', position.read_result->>'commitmentRawCollateral', 'healthFactorBps', position.read_result->>'healthFactorBps',
+					'unclaimedFeesRawCollateral', position.read_result->>'unclaimedFeesRawCollateral',
 					'collateral', position.read_result->'collateral', 'blockNumber', position.block_number::text
 				) ORDER BY position.ledger_address), '[]'::jsonb) AS items
 				FROM (SELECT count(*) OVER () AS total, ledger.address AS ledger_address, latest.read_status, latest.read_result, latest.block_number
@@ -203,7 +203,7 @@ export const richListRows = async (sql: SQL, query: { readonly snapshotBlock?: s
 						WHERE state.chain_id = page.chain_id AND state.entity_type = 'capital-owner' AND state.canonical ${throughSnapshot('state.block_number')}
 							AND state.entity_identity = ledger.address || ':' || page.address
 						ORDER BY state.block_number DESC, state.observed_at DESC LIMIT 1) latest ON true
-					WHERE ledger.chain_id = page.chain_id AND ledger.canonical AND ledger.kind = 'securityPoolCapitalLedger'
+					WHERE ledger.chain_id = page.chain_id AND ledger.canonical AND ledger.kind = 'securityPoolUnderwriterLedger'
 					ORDER BY ledger.address LIMIT 100) position
 			) capital
 		)

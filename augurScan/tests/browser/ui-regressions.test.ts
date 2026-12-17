@@ -775,13 +775,13 @@ test('a live System refresh keeps unchanged details untouched and reopens disclo
 				share_token_address: addressB,
 				security_multiplier_bps: '10000',
 				initial_priority_fee_atto_eth_per_gas: '0',
-				settlement_collateral_atto_eth: '0',
+				settlement_raw_collateral: '0',
 				share_token_supply_atto_shares: '0',
 				child_count: '0',
 				snapshot_block: '10',
 			}
 			state.data = { pools: [pool], questions: [], universes: [], catalogVersion: '1' }
-			let history: EntityHistory = { snapshots: [{ block_number: '10', timestamp: '1', settlement_collateral_atto_eth: '0' }], events: [], ammPrices: [], repEthPrices: [], uniswapRepEthPrices: [], openOracleHistory: [], pools: [], forks: [] }
+			let history: EntityHistory = { snapshots: [{ block_number: '10', timestamp: '1', settlement_raw_collateral: '0' }], events: [], ammPrices: [], repCollateralPrices: [], uniswapRepPrices: [], openOracleHistory: [], pools: [], forks: [] }
 			let renders = 0
 			const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] => {
 				const node = document.createElement(tag)
@@ -828,7 +828,7 @@ test('a live System refresh keeps unchanged details untouched and reopens disclo
 			expect(renders).toBe(1)
 			expect(document.querySelector('.chart-data-disclosure')).toBe(chart)
 			expect(document.activeElement).toBe(summary)
-			history = { ...history, snapshots: [...history.snapshots, { block_number: '11', timestamp: '2', settlement_collateral_atto_eth: '1' }] }
+			history = { ...history, snapshots: [...history.snapshots, { block_number: '11', timestamp: '2', settlement_raw_collateral: '1' }] }
 			expect(await route.renderEntityList({ refreshSelected: true, live: true })).toBe(true)
 			expect(renders).toBe(2)
 			expect(document.querySelector('.chart-data-disclosure')).not.toBe(chart)
@@ -864,7 +864,7 @@ test('a live System refresh re-renders an open question once its time window end
 			const state = createSystemRouteState()
 			state.activeType = 'questions'
 			state.data = { pools: [], questions: [question], universes: [], catalogVersion: '1' }
-			const history: EntityHistory = { snapshots: [], events: [], ammPrices: [], repEthPrices: [], uniswapRepEthPrices: [], openOracleHistory: [], pools: [], forks: [] }
+			const history: EntityHistory = { snapshots: [], events: [], ammPrices: [], repCollateralPrices: [], uniswapRepPrices: [], openOracleHistory: [], pools: [], forks: [] }
 			let renders = 0
 			const unused = async () => {
 				throw new Error('Not used by this test')

@@ -9,7 +9,7 @@ import { loadSecurityPoolObservation } from '../../src/monitoring/security-pool-
 import { executeSecurityPoolTakeover } from '../../src/execution/security-pool-executor.ts'
 import { securityPoolSettings } from '../support/security-pool-observation.ts'
 import { serveMockChainRpc } from '../support/mock-chain-rpc.ts'
-import { securityPoolCapitalLedgerAbi, erc20Abi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolUnderwriterLedgerAbi, erc20Abi } from '@zoltar/bot-shared/contracts/abi'
 import { writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
 import { getRepTokenAddress } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/zoltar'
 
@@ -25,7 +25,7 @@ describe('liquidator stale price integration', () => {
 		const wallet = createWalletClient({ account, chain: mainnet, transport: custom(fixture.base.mockWindow) })
 		await fixture.base.mockWindow.impersonateAccount(account.address)
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: erc20Abi, address: getRepTokenAddress(fixture.base.genesisUniverse), functionName: 'transfer', args: [account.address, 2000n * unit] }))
-		await reader.waitForTransactionReceipt({ hash: await wallet.writeContract({ abi: securityPoolCapitalLedgerAbi, address: fixture.capitalLedger, functionName: 'setHealthTarget', args: [15_000n] }) })
+		await reader.waitForTransactionReceipt({ hash: await wallet.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }) })
 		await fixture.base.mockWindow.advanceTime(3601n)
 		const settings = securityPoolSettings()
 		settings.deployment.securityPoolFactory = getInfraContractAddresses().securityPoolFactory
@@ -51,7 +51,7 @@ describe('liquidator stale price integration', () => {
 			expect(state.activities.some(activity => activity.status === 'confirmed')).toBe(true)
 			const after = await observe()
 			expect(after.snapshot.ownerPrincipalAttoRep).toBeGreaterThan(700n * unit)
-			expect(after.snapshot.ownerCommitmentAttoEth).toBe(100n * unit)
+			expect(after.snapshot.ownerCommitmentRawCollateral).toBe(100n * unit)
 			expect(after.snapshot.priceValid).toBe(false)
 			expect(after.acceptedPriceEpoch).toBe(observation.acceptedPriceEpoch)
 			expect(after.pendingOperationReport).toBeUndefined()

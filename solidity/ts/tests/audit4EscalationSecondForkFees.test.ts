@@ -36,7 +36,7 @@ describe('audit4: a second fork interrupts a continued game while holding fees a
 		]
 		for (const [sender, outcome, amount] of plan) await e2e.deposit(sender, source, outcome, amount)
 		const game0 = await e2e.gameOf(source)
-		const read = <Name extends 'forkResumed' | 'totalCostAttoRep' | 'getEscalationGameEndDate' | 'getFinalQuestionResolution' | 'startTime' | 'getQuestionResolution'>(game: Address, functionName: Name) => owner.readContract({ ...e2e.game(game), functionName })
+		const read = <Name extends 'forkResumed' | 'requiredSupportAttoRep' | 'getEscalationGameEndDate' | 'getFinalQuestionResolution' | 'startTime' | 'getQuestionResolution'>(game: Address, functionName: Name) => owner.readContract({ ...e2e.game(game), functionName })
 		const activation = await read(game0, 'startTime')
 		const end0 = await read(game0, 'getEscalationGameEndDate')
 		// Run the origin game five days past activation so the cost curve has started to rise.
@@ -44,10 +44,10 @@ describe('audit4: a second fork interrupts a continued game while holding fees a
 		expect(fork0Target).toBeLessThan(end0)
 		await base.mockWindow.setTime(fork0Target)
 		const fork0 = await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('audit4 fees: first unrelated fork'))
-		const cost0 = await read(game0, 'totalCostAttoRep')
+		const cost0 = await read(game0, 'requiredSupportAttoRep')
 		expect(cost0).toBeGreaterThan(0n)
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		for (const reporter of [r2, r3, r4, r5, r6]) await e2e.migrateWalletRep(reporter, U0, await e2e.rep(U0, reporter.account.address), [YES])
 		return { owner, U0, q, source, game0, activation, end0, fork0, cost0, A, ledger, read, reporters: { r2, r3, r4, r5, r6 } }
 	}
@@ -72,7 +72,7 @@ describe('audit4: a second fork interrupts a continued game while holding fees a
 		expect(endA0).toBe(anchorA + remaining0)
 		expect(await read(childA.game, 'getFinalQuestionResolution')).toBe(NONE)
 		// The curve only moved by the seconds since the anchor.
-		expect(await read(childA.game, 'totalCostAttoRep')).toBeGreaterThanOrEqual(cost0)
+		expect(await read(childA.game, 'requiredSupportAttoRep')).toBeGreaterThanOrEqual(cost0)
 		await accrue(r6, childA.pool)
 		// Reports in the child while fees accrue: No takes the lead, Yes retakes it.
 		expect(await e2e.deposit(r5, childA.pool, NO, 30n * K)).toBe(30n * K)
@@ -91,17 +91,17 @@ describe('audit4: a second fork interrupts a continued game while holding fees a
 		await base.mockWindow.setTime(forkAt + DAY)
 		await accrue(r6, childA.pool)
 		const forkA = await e2e.forkOn(r6, A, await e2e.unrelatedQuestion('audit4 fees: second unrelated fork'))
-		const costA = await read(childA.game, 'totalCostAttoRep')
+		const costA = await read(childA.game, 'requiredSupportAttoRep')
 		const provisionalA = await read(childA.game, 'getQuestionResolution')
 		// The frozen cost is the curve at the elapsed time carried through both forks.
 		expect(costA).toBe(await owner.readContract({ ...e2e.game(childA.game), functionName: 'computeIterativeAttritionCostAttoRep', args: [fork0 - activation + (forkA - anchorA)] }))
 		// The interrupted child stays frozen however much wall time passes.
 		await base.mockWindow.setTime(endA + 3n * DAY)
 		expect(await read(childA.game, 'getFinalQuestionResolution')).toBe(NONE)
-		expect(await read(childA.game, 'totalCostAttoRep')).toBe(costA)
+		expect(await read(childA.game, 'requiredSupportAttoRep')).toBe(costA)
 		await expect(r2.simulateContract({ abi: poolArtifact.abi, address: childA.pool, functionName: 'depositWalletRepToEscalationGame', args: [YES, 10n * K] })).rejects.toThrow()
 		await e2e.choose(owner, A, YES)
-		const AA = await e2e.activateBranch(A, YES)
+		const AA = await e2e.startAndActivateBranch(A, YES)
 		const anchorAA = await resumedAt(AA)
 		for (const reporter of [r2, r3, r5, r6]) await e2e.migrateWalletRep(reporter, A, 100n * K, [YES, NO])
 
@@ -117,7 +117,7 @@ describe('audit4: a second fork interrupts a continued game while holding fees a
 		const endAA = await read(childAA.game, 'getEscalationGameEndDate')
 		expect(endAA).toBe(anchorAA + remainingA)
 		// The cost resumes from the frozen value and the provisional leader is unchanged.
-		const costAA = await read(childAA.game, 'totalCostAttoRep')
+		const costAA = await read(childAA.game, 'requiredSupportAttoRep')
 		expect(costAA).toBeGreaterThanOrEqual(costA)
 		expect(await read(childAA.game, 'getQuestionResolution')).toBe(provisionalA)
 		// A start-bond response is accepted while the resumed curve remains open.
@@ -146,7 +146,7 @@ describe('audit4: a second fork interrupts a continued game while holding fees a
 		expect(supplyAA - (await e2e.supply(AA))).toBe(backing + 25n * K - settled.paid - local)
 
 		// ---- late grandchild AB: activation resumes its own full remaining time ----
-		const AB = await e2e.activateBranch(A, NO)
+		const AB = await e2e.startAndActivateBranch(A, NO)
 		const anchorAB = await resumedAt(AB)
 		expect(anchorAB).toBeGreaterThan(anchorAA)
 		const childAB = await e2e.materialize(childA.pool, AB)

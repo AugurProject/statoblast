@@ -6,7 +6,7 @@ import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { getActivationTime, getBalances, getEscalationGameDeposits, getQuestionResolution, readHasReachedNonDecision, readNonDecisionState, readCanTriggerOwnFork, readEscalationGameEndDate, readFinalQuestionResolution, readNonDecisionTimestamp } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { statoblast_escalation_EscalationGame_EscalationGame } from '../../types/contractArtifact'
-import { ESCALATION_TIME_LENGTH, FRESH_FORK_RESPONSE_PERIOD, NON_DECISION_STATE_LOCAL } from './carryHelpers'
+import { ESCALATION_DURATION, FRESH_FORK_RESPONSE_PERIOD, NON_DECISION_STATE_LOCAL } from './carryHelpers'
 import { useEscalationGameFixture } from './fixture'
 
 describe('Escalation Game: deposits and entry-point guards', () => {
@@ -67,7 +67,7 @@ describe('Escalation Game: deposits and entry-point guards', () => {
 		)
 
 		const emptyFinal = await deployEscalationGameWithProofPool()
-		await startEscalationFromFork(emptyFinal.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_TIME_LENGTH, QuestionOutcome.Yes)
+		await startEscalationFromFork(emptyFinal.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_DURATION, QuestionOutcome.Yes)
 		await resumeEscalationFromFork(emptyFinal.escalationGameAddress)
 		await mockWindow.advanceTime(FRESH_FORK_RESPONSE_PERIOD + 1n)
 		await assert.rejects(
@@ -83,7 +83,7 @@ describe('Escalation Game: deposits and entry-point guards', () => {
 		const unresolved = await deployEscalationGameTestQuestionLedger()
 		await depositOnOutcomeViaProofTestQuestionLedger(unresolved.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 		const activationTime = await getActivationTime(client, unresolved.escalationGameAddress)
-		await mockWindow.setTime(activationTime + ESCALATION_TIME_LENGTH + 1n)
+		await mockWindow.setTime(activationTime + ESCALATION_DURATION + 1n)
 		await assert.rejects(
 			client.writeContract({
 				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
@@ -121,7 +121,7 @@ describe('Escalation Game: deposits and entry-point guards', () => {
 		assert.strictEqual(await getQuestionResolution(client, escalationGame), QuestionOutcome.None, 'non-decision should leave the question unresolved')
 
 		const activationTime = await getActivationTime(client, escalationGame)
-		await mockWindow.setTime(activationTime + ESCALATION_TIME_LENGTH + 1n)
+		await mockWindow.setTime(activationTime + ESCALATION_DURATION + 1n)
 		assert.strictEqual(await readHasReachedNonDecision(client, escalationGame), true, 'non-decision should stay active after time advances')
 		assert.strictEqual(await getQuestionResolution(client, escalationGame), QuestionOutcome.None, 'non-decision should still take precedence after time advances')
 	})
@@ -200,14 +200,14 @@ describe('Escalation Game: deposits and entry-point guards', () => {
 	])('local claimLocalDeposit reverts when outcome is $name', async ({ outcome, depositFirst }) => {
 		const { escalationGameAddress: escalationGame, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
 		if (depositFirst) await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
-		await mockWindow.setTime((await getActivationTime(client, escalationGame)) + ESCALATION_TIME_LENGTH + 1n)
+		await mockWindow.setTime((await getActivationTime(client, escalationGame)) + ESCALATION_DURATION + 1n)
 		await assert.rejects(claimLocalDepositViaTestQuestionLedger(testQuestionLedgerAddress, 0n, outcome))
 	})
 
 	test('both local and carried withdrawals accept only the question ledger', async () => {
 		const { escalationGameAddress: escalationGame, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
 		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
-		await mockWindow.setTime((await getActivationTime(client, escalationGame)) + ESCALATION_TIME_LENGTH + 1n)
+		await mockWindow.setTime((await getActivationTime(client, escalationGame)) + ESCALATION_DURATION + 1n)
 		await assert.rejects(client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGame, functionName: 'claimLocalDeposit', args: [0n, QuestionOutcome.Yes] }), /Only question ledger/)
 		await assert.rejects(client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGame, functionName: 'claimCarriedDeposit', args: [escalationGame, QuestionOutcome.Yes, 0n] }), /Only question ledger/)
 		// The question ledger rejects None first; reaching the game directly, None has no outcome slot.

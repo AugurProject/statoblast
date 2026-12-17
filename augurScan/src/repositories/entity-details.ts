@@ -111,13 +111,13 @@ export const auctionDetailData = async (sql: SQL, chainId: number, address: stri
 				AND canonical AND block_number <= ${snapshotBlock} AND event_name = 'BidSubmitted'
 				AND event_data->>'minimumAttoRepPerLot' ~ '^[0-9]+$' AND event_data->>'lots' ~ '^[0-9]+$'
 			GROUP BY event_data->>'minimumAttoRepPerLot' ORDER BY (event_data->>'minimumAttoRepPerLot')::numeric ASC LIMIT 1001`,
-		sql`SELECT event_data->>'lotAttoEth' AS lot_atto_eth FROM collateral_repair_auction_events WHERE chain_id = ${chainId} AND auction_address = ${address}
+		sql`SELECT event_data->>'lotRawCollateral' AS lot_raw_collateral FROM collateral_repair_auction_events WHERE chain_id = ${chainId} AND auction_address = ${address}
 			AND canonical AND block_number <= ${snapshotBlock} AND event_name = 'RepairAuctionOpened' ORDER BY block_number DESC, log_index DESC LIMIT 1`,
 		sql`SELECT * FROM collateral_repair_auction_events WHERE chain_id = ${chainId} AND auction_address = ${address}
 			AND canonical AND block_number <= ${snapshotBlock} AND event_name = 'RepairAuctionFinalized' ORDER BY block_number DESC, log_index DESC LIMIT 1`,
 	])
-	const lotAttoEth: unknown = starts[0]?.['lot_atto_eth']
-	return { bids, lotAttoEth: typeof lotAttoEth === 'string' && /^\d+$/.test(lotAttoEth) ? lotAttoEth : undefined, finalization: finalizations[0] }
+	const lotRawCollateral: unknown = starts[0]?.['lot_raw_collateral']
+	return { bids, lotRawCollateral: typeof lotRawCollateral === 'string' && /^\d+$/.test(lotRawCollateral) ? lotRawCollateral : undefined, finalization: finalizations[0] }
 }
 
 // Security pool fork events name the forked universe (ForkFrozen, BranchChosen, ReporterForkFrozen,

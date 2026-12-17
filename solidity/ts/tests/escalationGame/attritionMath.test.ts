@@ -5,7 +5,7 @@ import type { AnvilWindowEthereum } from '../../testSupport/simulator/AnvilWindo
 import type { WriteClient } from '../../testSupport/simulator/utils/clients'
 import { deployEscalationGame, deployEscalationGameMath, getActivationTime, readIterativeAttritionCost, readTimeSinceStartFromAttritionCost } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { statoblast_escalation_EscalationGame_EscalationGame } from '../../types/contractArtifact'
-import { ESCALATION_TIME_LENGTH } from './carryHelpers'
+import { ESCALATION_DURATION } from './carryHelpers'
 import { useEscalationGameFixture } from './fixture'
 
 describe('Escalation Game: attrition math', () => {
@@ -32,7 +32,7 @@ describe('Escalation Game: attrition math', () => {
 		assert.strictEqual(costAt0, reportBond, 'cost at time 0 equals startBondAttoRep')
 
 		// At full time, cost should equal nonDecisionThresholdAttoRep
-		const costAtMax = await readIterativeAttritionCost(client, escalationGame, ESCALATION_TIME_LENGTH)
+		const costAtMax = await readIterativeAttritionCost(client, escalationGame, ESCALATION_DURATION)
 		assert.strictEqual(costAtMax, nonDecisionThresholdAttoRep, 'cost at max time equals nonDecisionThresholdAttoRep')
 	})
 
@@ -40,7 +40,7 @@ describe('Escalation Game: attrition math', () => {
 		const bond = 10n ** 18n
 		const game = await deployEscalationGame(client, bond, bond + 4n * 10n ** 12n)
 		const target = bond + 10n ** 12n
-		const midpoint = ESCALATION_TIME_LENGTH / 2n
+		const midpoint = ESCALATION_DURATION / 2n
 		assert.ok((await readIterativeAttritionCost(client, game, midpoint - 1n)) < target)
 		assert.strictEqual(await readIterativeAttritionCost(client, game, midpoint), target)
 		assert.strictEqual(await readTimeSinceStartFromAttritionCost(client, game, target), midpoint)
@@ -49,10 +49,10 @@ describe('Escalation Game: attrition math', () => {
 	// Quantifies the maximum round‑trip error in seconds across the entire time range.
 	test('Round‑trip error: max deviation ≤ 20 seconds', async () => {
 		const escalationGame = await deployEscalationGame(client, reportBond, nonDecisionThresholdAttoRep)
-		const step = ESCALATION_TIME_LENGTH / 100n
+		const step = ESCALATION_DURATION / 100n
 		let maxError = 0n
 
-		for (let t = 0n; t <= ESCALATION_TIME_LENGTH; t += step) {
+		for (let t = 0n; t <= ESCALATION_DURATION; t += step) {
 			const cost = await readIterativeAttritionCost(client, escalationGame, t)
 			const recoveredT = await readTimeSinceStartFromAttritionCost(client, escalationGame, cost)
 			const error = t > recoveredT ? t - recoveredT : recoveredT - t
@@ -66,10 +66,10 @@ describe('Escalation Game: attrition math', () => {
 
 	test('computeIterativeAttritionCostAttoRep: monotonic increasing with loop', async () => {
 		const escalationGame = await deployEscalationGame(client, reportBond, nonDecisionThresholdAttoRep)
-		const step = ESCALATION_TIME_LENGTH / 100n // test 101 points
+		const step = ESCALATION_DURATION / 100n // test 101 points
 		let previousCost = 0n
 
-		for (let t = 0n; t <= ESCALATION_TIME_LENGTH; t += step) {
+		for (let t = 0n; t <= ESCALATION_DURATION; t += step) {
 			const cost = await readIterativeAttritionCost(client, escalationGame, t)
 
 			// Cost must always increase or stay same (should always increase for this function)
@@ -84,11 +84,11 @@ describe('Escalation Game: attrition math', () => {
 
 	test('computeIterativeAttritionCostAttoRep: dense sampling for monotonicity', async () => {
 		const escalationGame = await deployEscalationGame(client, reportBond, nonDecisionThresholdAttoRep)
-		const step = ESCALATION_TIME_LENGTH / 250n
+		const step = ESCALATION_DURATION / 250n
 
 		let lastCost = 0n
 
-		for (let t = 0n; t <= ESCALATION_TIME_LENGTH; t += step) {
+		for (let t = 0n; t <= ESCALATION_DURATION; t += step) {
 			const cost = await readIterativeAttritionCost(client, escalationGame, t)
 
 			assert.ok(cost >= lastCost, `Monotonicity violated at time ${t}: ${lastCost} -> ${cost}`)
@@ -101,9 +101,9 @@ describe('Escalation Game: attrition math', () => {
 
 	test('computeTimeSinceStartFromAttritionCostAttoRep: roundtrip accuracy with loop', async () => {
 		const escalationGame = await deployEscalationGame(client, reportBond, nonDecisionThresholdAttoRep)
-		const step = ESCALATION_TIME_LENGTH / 50n
+		const step = ESCALATION_DURATION / 50n
 
-		for (let t = 0n; t <= ESCALATION_TIME_LENGTH; t += step) {
+		for (let t = 0n; t <= ESCALATION_DURATION; t += step) {
 			// Get expected cost at this time
 			const expectedCost = await readIterativeAttritionCost(client, escalationGame, t)
 
@@ -124,52 +124,52 @@ describe('Escalation Game: attrition math', () => {
 		const timeFromLowCost = await readTimeSinceStartFromAttritionCost(client, escalationGame, reportBond)
 		assert.strictEqual(timeFromLowCost, 0n, 'startBondAttoRep maps to time 0')
 
-		// Cost >= nonDecisionThresholdAttoRep should return escalationTimeLength
+		// Cost >= nonDecisionThresholdAttoRep should return escalationDuration
 		const timeFromHighCost = await readTimeSinceStartFromAttritionCost(client, escalationGame, nonDecisionThresholdAttoRep)
-		assert.strictEqual(timeFromHighCost, ESCALATION_TIME_LENGTH, 'threshold maps to max time')
+		assert.strictEqual(timeFromHighCost, ESCALATION_DURATION, 'threshold maps to max time')
 	})
 
 	test('a zero-resolution logarithm maps interior costs monotonically to the terminal curve step', async () => {
 		const { escalationGameAddress } = await fixture.deployEscalationGameWithProofPool()
 		const threshold = reportBond + 10n ** 12n
 		await fixture.startEscalation(escalationGameAddress, reportBond, threshold)
-		assert.strictEqual(await readIterativeAttritionCost(client, escalationGameAddress, ESCALATION_TIME_LENGTH - 1n), reportBond, 'the rounded curve stays at its bond before the terminal step')
-		assert.strictEqual(await readIterativeAttritionCost(client, escalationGameAddress, ESCALATION_TIME_LENGTH), threshold, 'the terminal step reaches the threshold')
+		assert.strictEqual(await readIterativeAttritionCost(client, escalationGameAddress, ESCALATION_DURATION - 1n), reportBond, 'the rounded curve stays at its bond before the terminal step')
+		assert.strictEqual(await readIterativeAttritionCost(client, escalationGameAddress, ESCALATION_DURATION), threshold, 'the terminal step reaches the threshold')
 		for (const [cost, expectedTime] of [
 			[0n, 0n],
 			[reportBond, 0n],
-			[reportBond + 1n, ESCALATION_TIME_LENGTH],
-			[reportBond + 10n ** 11n, ESCALATION_TIME_LENGTH],
-			[threshold - 1n, ESCALATION_TIME_LENGTH],
-			[threshold, ESCALATION_TIME_LENGTH],
-			[threshold + 1n, ESCALATION_TIME_LENGTH],
+			[reportBond + 1n, ESCALATION_DURATION],
+			[reportBond + 10n ** 11n, ESCALATION_DURATION],
+			[threshold - 1n, ESCALATION_DURATION],
+			[threshold, ESCALATION_DURATION],
+			[threshold + 1n, ESCALATION_DURATION],
 		] as const) {
 			assert.strictEqual(await readTimeSinceStartFromAttritionCost(client, escalationGameAddress, cost), expectedTime, 'zero-log inversion must preserve both boundaries and every sampled interior cost')
 		}
 	})
 
-	test('totalCostAttoRep: returns 0 before game starts and nonDecisionThresholdAttoRep after timeout', async () => {
+	test('requiredSupportAttoRep: returns 0 before game starts and nonDecisionThresholdAttoRep after timeout', async () => {
 		const escalationGame = await deployEscalationGame(client, reportBond, nonDecisionThresholdAttoRep)
 
-		// totalCostAttoRep before activationTime (3 days in the future) returns 0
+		// requiredSupportAttoRep before activationTime (3 days in the future) returns 0
 		const costBeforeStart = await client.readContract({
 			abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
-			functionName: 'totalCostAttoRep',
+			functionName: 'requiredSupportAttoRep',
 			address: escalationGame,
 			args: [],
 		})
-		assert.strictEqual(costBeforeStart, 0n, 'totalCostAttoRep returns 0 before game starts')
+		assert.strictEqual(costBeforeStart, 0n, 'requiredSupportAttoRep returns 0 before game starts')
 
 		// Advance time past the escalation period to test after-timeout behavior
 		const activationTime = await getActivationTime(client, escalationGame)
-		await mockWindow.setTime(activationTime + ESCALATION_TIME_LENGTH + 1n)
+		await mockWindow.setTime(activationTime + ESCALATION_DURATION + 1n)
 		const costAfterTimeout = await client.readContract({
 			abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
-			functionName: 'totalCostAttoRep',
+			functionName: 'requiredSupportAttoRep',
 			address: escalationGame,
 			args: [],
 		})
-		assert.strictEqual(costAfterTimeout, nonDecisionThresholdAttoRep, 'totalCostAttoRep returns nonDecisionThresholdAttoRep after timeout')
+		assert.strictEqual(costAfterTimeout, nonDecisionThresholdAttoRep, 'requiredSupportAttoRep returns nonDecisionThresholdAttoRep after timeout')
 	})
 
 	// =================== Inverse Relationship Tests ===================
@@ -178,9 +178,9 @@ describe('Escalation Game: attrition math', () => {
 		const escalationGame = await deployEscalationGame(client, reportBond, nonDecisionThresholdAttoRep)
 
 		// Test a dense grid of time values
-		const step = ESCALATION_TIME_LENGTH / 50n
+		const step = ESCALATION_DURATION / 50n
 
-		for (let t = 0n; t <= ESCALATION_TIME_LENGTH; t += step) {
+		for (let t = 0n; t <= ESCALATION_DURATION; t += step) {
 			// Compute cost at time t
 			const cost = await readIterativeAttritionCost(client, escalationGame, t)
 
@@ -197,10 +197,10 @@ describe('Escalation Game: attrition math', () => {
 
 	test('computeTimeSinceStartFromAttritionCostAttoRep: monotonic increasing with cost', async () => {
 		const escalationGame = await deployEscalationGame(client, reportBond, nonDecisionThresholdAttoRep)
-		const step = ESCALATION_TIME_LENGTH / 50n
+		const step = ESCALATION_DURATION / 50n
 
 		const costs: bigint[] = []
-		for (let t = 0n; t <= ESCALATION_TIME_LENGTH; t += step) {
+		for (let t = 0n; t <= ESCALATION_DURATION; t += step) {
 			const cost = await readIterativeAttritionCost(client, escalationGame, t)
 			costs.push(cost)
 		}
@@ -241,8 +241,8 @@ describe('Escalation Game: attrition math', () => {
 			// Get the time for this cost
 			const recoveredT = await readTimeSinceStartFromAttritionCost(client, escalationGame, targetCost)
 
-			// Recovered time should be within [0, ESCALATION_TIME_LENGTH]
-			assert.ok(recoveredT <= ESCALATION_TIME_LENGTH, `Recovered time ${recoveredT} <= max`)
+			// Recovered time should be within [0, ESCALATION_DURATION]
+			assert.ok(recoveredT <= ESCALATION_DURATION, `Recovered time ${recoveredT} <= max`)
 
 			// Compute the expected cost at recoveredT and ensure it's close to targetCost
 			const computedCost = await readIterativeAttritionCost(client, escalationGame, recoveredT)

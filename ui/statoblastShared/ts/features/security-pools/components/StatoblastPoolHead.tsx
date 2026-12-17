@@ -20,7 +20,7 @@ export function StatoblastPoolHead({ page, model, wallet, priceChecking, fundsRe
 	const poolLabel = favorites.entries.find(item => item.id === page.pool.toLowerCase())?.label
 	const snapshot = model.presentationSnapshot
 	const forked = (snapshot?.forkTime ?? 0n) > 0n
-	const hasPosition = (snapshot?.ownerPrincipalAttoRep ?? 0n) > 0n || (snapshot?.ownerCommitmentAttoEth ?? 0n) > 0n
+	const hasPosition = (snapshot?.ownerPrincipalAttoRep ?? 0n) > 0n || (snapshot?.ownerCommitmentRawCollateral ?? 0n) > 0n
 	const tabs = poolTabs.filter(tab => (tab === 'fork' ? forked : tab !== 'liquidations' || !forked))
 	const collateral = (value: bigint | undefined) => <CurrencyValue value={value} suffix={snapshot?.collateral.symbol ?? ''} units={snapshot?.collateral.decimals ?? 18} />
 	const currentPrice = snapshot?.priceValid === true && !priceChecking
@@ -124,9 +124,9 @@ export function StatoblastPoolHead({ page, model, wallet, priceChecking, fundsRe
 				<MetricField label={snapshot !== undefined && snapshot.acceptedPrice > 0n ? pageCopy.capacityAtAcceptedPrice : pageCopy.capacityInUse}>
 					{snapshot === undefined ? undefined : (
 						<>
-							{collateral(snapshot.demandAttoEth)}
+							{collateral(snapshot.demandRawCollateral)}
 							{pageCopy.ofTail}
-							{collateral(snapshot.healthyCommitmentAttoEth)}
+							{collateral(snapshot.healthyCommitmentRawCollateral)}
 						</>
 					)}
 				</MetricField>
@@ -139,13 +139,13 @@ export function StatoblastPoolHead({ page, model, wallet, priceChecking, fundsRe
 						<>
 							{pageCopy.formatFeePeriod(snapshot.economics.purchaseFeePeriod)}
 							{pageCopy.minimumFeeLead}
-							{collateral(snapshot.economics.minimumPurchaseFeeAttoEth)})
+							{collateral(snapshot.economics.minimumPurchaseFeeRawCollateral)})
 						</>
 					)}
 				</MetricField>
 				<MetricField label={pageCopy.resolutionFee}>{snapshot === undefined ? undefined : pageCopy.formatFeePeriod(snapshot.economics.resolutionFeePeriod)}</MetricField>
 				<MetricField label={copy.securityMultiplier}>{snapshot === undefined ? undefined : `${formatUnits(snapshot.securityMultiplierBps, 2)}%`}</MetricField>
-				<MetricField label={capitalCopy.minimumCommitment}>{collateral(snapshot?.economics.minimumCommitmentAttoEth)}</MetricField>
+				<MetricField label={capitalCopy.minimumCommitment}>{collateral(snapshot?.economics.minimumCommitmentRawCollateral)}</MetricField>
 			</div>
 			<nav className='statoblast-page-tabs statoblast-pool-tabs' aria-label={pageCopy.securityPoolViews}>
 				{tabs.map(tab => (

@@ -10,7 +10,7 @@ import { depositIdOf, getEscrowedRepByVault, readCarryTotal, readEscalationGameE
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { statoblast_escalation_EscalationGame_EscalationGame, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as proofLedgerArtifact } from '../../types/contractArtifact'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
-import { ESCALATION_TIME_LENGTH, FRESH_FORK_RESPONSE_PERIOD } from './carryHelpers'
+import { ESCALATION_DURATION, FRESH_FORK_RESPONSE_PERIOD } from './carryHelpers'
 import { useEscalationGameFixture } from './fixture'
 
 describe('Escalation Game: carried claim payouts', () => {
@@ -94,7 +94,7 @@ describe('Escalation Game: carried claim payouts', () => {
 		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 3n * reportBond)
 
 		const child = await deployEscalationGameWithProofPool()
-		await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_TIME_LENGTH, QuestionOutcome.Yes, { source: parent.escalationGameAddress })
+		await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_DURATION, QuestionOutcome.Yes, { source: parent.escalationGameAddress })
 		await resumeEscalationFromFork(child.escalationGameAddress)
 		await mockWindow.advanceTime(FRESH_FORK_RESPONSE_PERIOD + 1n)
 

@@ -77,12 +77,12 @@ function createChildUniverse(parentUniverseId: bigint, outcomeIndex: bigint, out
 function createMintCapacity(overrides: Partial<MintCapacity> = {}): MintCapacity {
 	return {
 		currentTimestamp: 100n,
-		settlementCollateralAttoEth: ATTO_ETH_PER_ETH,
-		healthyUnderwritingLimitAttoEth: 2n * ATTO_ETH_PER_ETH,
-		mintingCapacityAttoEth: 2n * ATTO_ETH_PER_ETH,
+		settlementRawCollateral: ATTO_ETH_PER_ETH,
+		healthyUnderwritingLimitRawCollateral: 2n * ATTO_ETH_PER_ETH,
+		mintingCapacityRawCollateral: 2n * ATTO_ETH_PER_ETH,
 		shareTokenSupplyAttoShares: ATTO_ETH_PER_ETH,
 		totalPoolHeldAttoRep: 20n * ATTO_ETH_PER_ETH,
-		totalUnderwritingLimitAttoEth: 2n * ATTO_ETH_PER_ETH,
+		totalUnderwritingLimitRawCollateral: 2n * ATTO_ETH_PER_ETH,
 		...overrides,
 	}
 }
@@ -144,7 +144,7 @@ describe('useTradingOperations', () => {
 			source.setRead('questionId', zeroHash)
 			source.setRead('purchaseQuote', 0n)
 			source.setRead('refreshSecurityPoolFees', undefined)
-			source.setRead('attoEthToAttoShares', 10n ** BigInt(collateralDecimals))
+			source.setRead('rawCollateralToAttoShares', 10n ** BigInt(collateralDecimals))
 			source.setRead('availableMintCapacity', 10_000_000n * 10n ** BigInt(collateralDecimals))
 			replaceEnvironment({ ...getActiveBackend(), createReadClient: () => source.client })
 		}
@@ -268,17 +268,17 @@ describe('useTradingOperations', () => {
 
 	test.each([
 		{
-			capacity: createMintCapacity({ settlementCollateralAttoEth: 0n, shareTokenSupplyAttoShares: 10n * ATTO_ETH_PER_ETH }),
+			capacity: createMintCapacity({ settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 10n * ATTO_ETH_PER_ETH }),
 			expectedMessage: 'Minting is unavailable because this question has complete-set shares but no collateral.',
 			name: 'latest pool capacity has no collateral exchange rate',
 		},
 		{
-			capacity: createMintCapacity({ settlementCollateralAttoEth: 0n, healthyUnderwritingLimitAttoEth: 0n, mintingCapacityAttoEth: 0n, shareTokenSupplyAttoShares: 0n }),
+			capacity: createMintCapacity({ settlementRawCollateral: 0n, healthyUnderwritingLimitRawCollateral: 0n, mintingCapacityRawCollateral: 0n, shareTokenSupplyAttoShares: 0n }),
 			expectedMessage: 'No mint capacity. No position has an active commitment.',
 			name: 'outstanding underwriting exists but none is healthy',
 		},
 		{
-			capacity: createMintCapacity({ escalationGameActive: true, mintingCapacityAttoEth: 0n }),
+			capacity: createMintCapacity({ escalationGameActive: true, mintingCapacityRawCollateral: 0n }),
 			expectedMessage: 'Minting is closed for this question once reporting starts.',
 			name: 'an escalation game has started',
 		},
@@ -312,15 +312,15 @@ describe('useTradingOperations', () => {
 				getWalletEthBalance: mock(async () => 3n * ATTO_ETH_PER_ETH),
 				loadQuestionLedgerMintCapacity: mock(async () =>
 					createMintCapacity({
-						linearFee: { rateAttoEthPerSecond: ATTO_ETH_PER_ETH, endTime: 100n },
+						linearFee: { rateRawCollateralPerSecond: ATTO_ETH_PER_ETH, endTime: 100n },
 						currentTimestamp: 2n,
-						healthyUnderwritingLimitAttoEth: 3n * ATTO_ETH_PER_ETH,
+						healthyUnderwritingLimitRawCollateral: 3n * ATTO_ETH_PER_ETH,
 						feeEndTimestamp: 100n,
 						lastFeeCheckpointNativeTime: 1n,
-						mintingCapacityAttoEth: 3n * ATTO_ETH_PER_ETH,
-						settlementCollateralAttoEth: 2n * ATTO_ETH_PER_ETH,
+						mintingCapacityRawCollateral: 3n * ATTO_ETH_PER_ETH,
+						settlementRawCollateral: 2n * ATTO_ETH_PER_ETH,
 						shareTokenSupplyAttoShares: 2n * ATTO_ETH_PER_ETH,
-						totalUnderwritingLimitAttoEth: 3n * ATTO_ETH_PER_ETH,
+						totalUnderwritingLimitRawCollateral: 3n * ATTO_ETH_PER_ETH,
 					}),
 				),
 			}),
@@ -411,7 +411,7 @@ describe('useTradingOperations', () => {
 		})
 		const hook = await renderTradingHook(
 			createMintDependencies({
-				loadQuestionLedgerMintCapacity: mock(async () => createMintCapacity({ settlementCollateralAttoEth: 0n, shareTokenSupplyAttoShares: 100n })),
+				loadQuestionLedgerMintCapacity: mock(async () => createMintCapacity({ settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 100n })),
 				loadTradingDetails: mock(async () => createTradingDetails({ maxRedeemableCompleteSetsAttoShares: 99n, shareBalances: { invalidAttoShares: 99n, noAttoShares: 99n, yesAttoShares: 99n } })),
 				redeemCompleteSetInQuestionLedger,
 			}),

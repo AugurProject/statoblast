@@ -11,8 +11,8 @@ export type SecurityPoolOriginConfig = {
 }
 export type SecurityPoolEconomicsConfig = {
 	annualFeeBps: bigint
-	minimumPurchaseFeeAttoEth: bigint
-	minimumCommitmentAttoEth: bigint
+	minimumPurchaseFeeRawCollateral: bigint
+	minimumCommitmentRawCollateral: bigint
 	minimumOutcomeRate: bigint
 	purchaseFeePeriod: bigint
 	resolutionFeePeriod: bigint
@@ -35,14 +35,14 @@ const maximumFeePeriodDays = 30n
 
 export function validateSecurityPoolEconomics(config: SecurityPoolEconomicsConfig) {
 	uint(config.annualFeeBps, 256, 'Annual fee')
-	uint(config.minimumPurchaseFeeAttoEth, 256, 'Minimum purchase fee')
-	uint(config.minimumCommitmentAttoEth, 256, 'Minimum commitment')
+	uint(config.minimumPurchaseFeeRawCollateral, 256, 'Minimum purchase fee')
+	uint(config.minimumCommitmentRawCollateral, 256, 'Minimum commitment')
 	uint(config.minimumOutcomeRate, 256, 'Minimum outcome exchange rate')
 	uint(config.purchaseFeePeriod, 48, 'Purchase fee period')
 	uint(config.resolutionFeePeriod, 48, 'Resolution fee period')
-	if (config.minimumPurchaseFeeAttoEth >= 1n << 128n) throw new Error('Minimum purchase fee exceeds fee stream capacity.')
+	if (config.minimumPurchaseFeeRawCollateral >= 1n << 128n) throw new Error('Minimum purchase fee exceeds fee stream capacity.')
 	if (config.annualFeeBps > maximumFeeBps) throw new Error(`Annual fee cannot exceed ${formatUnits(maximumFeeBps, 2)}%.`)
-	if (config.minimumCommitmentAttoEth === 0n) throw new Error('Minimum commitment must be positive.')
+	if (config.minimumCommitmentRawCollateral === 0n) throw new Error('Minimum commitment must be positive.')
 	if (config.purchaseFeePeriod < minimumPurchaseFeePeriodDays * secondsPerDay || config.purchaseFeePeriod > maximumFeePeriodDays * secondsPerDay) throw new Error(`Purchase fee period must be between ${minimumPurchaseFeePeriodDays} and ${maximumFeePeriodDays} days.`)
 	if (config.resolutionFeePeriod < minimumResolutionFeePeriodDays * secondsPerDay || config.resolutionFeePeriod > maximumFeePeriodDays * secondsPerDay) throw new Error(`Resolution fee period must be between ${minimumResolutionFeePeriodDays} and ${maximumFeePeriodDays} days.`)
 	if (config.minimumOutcomeRate < minimumOutcomeRate || config.minimumOutcomeRate > 10n ** 18n) throw new Error(`Minimum outcome exchange rate must be between ${formatUnits(minimumOutcomeRate, 18)} and 1.`)
@@ -51,7 +51,7 @@ export function validateSecurityPoolEconomics(config: SecurityPoolEconomicsConfi
 const securityPoolFactoryAbi = parseAbi(['function deploySecurityPool(bytes configuration) returns (address securityPool)'])
 // These static named groups retain the original twelve-word configuration encoding.
 const securityPoolConfigurationParameters = parseAbiParameters(
-	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address questionAdmissionPolicy,(uint256 annualFeeBps,uint256 minimumPurchaseFeeAttoEth,uint256 minimumCommitmentAttoEth,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
+	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address questionAdmissionPolicy,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
 )
 
 /** Every security pool is a clone that binds one word per configuration member. */
@@ -71,7 +71,7 @@ export function buildSecurityPoolDeploymentRequest(parameters: { owner: Address;
 	address(parameters.origin.collateralToken, 'Collateral token')
 	uint(parameters.origin.minimumReportCollateral, 128, 'Report collateral floor')
 	if ((parameters.origin.minimumReportCollateral * ORACLE_ESCALATION_HALT_MULTIPLIER_BPS) / 10_000n >= 1n << 128n) throw new Error('Report collateral floor exceeds oracle halt limit.')
-	if (parameters.economics.minimumCommitmentAttoEth > 100n * ((1n << 128n) - 1n - parameters.origin.minimumReportCollateral)) throw new Error('Minimum commitment exceeds report exposure capacity.')
+	if (parameters.economics.minimumCommitmentRawCollateral > 100n * ((1n << 128n) - 1n - parameters.origin.minimumReportCollateral)) throw new Error('Minimum commitment exceeds report exposure capacity.')
 	let divisor = parameters.origin.securityMultiplierBps
 	let remainder = 10_000n
 	while (remainder !== 0n) [divisor, remainder] = [remainder, divisor % remainder]
@@ -128,7 +128,7 @@ export {
 	buildSecurityPoolCapitalSetHealthRequest,
 	buildSecurityPoolCapitalDepositAndSetHealthRequest,
 	buildSecurityPoolCapitalSetCommitmentRequest,
-	buildSecurityPoolCapitalServeRetirementRequest,
+	buildSecurityPoolCapitalTryExecuteReductionRequest,
 	buildSecurityPoolCapitalClaimEarningsRequest,
 	loadSecurityPoolCapitalSnapshot,
 	loadSecurityPoolUnclaimedRepairAuctionBids,

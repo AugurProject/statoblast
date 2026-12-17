@@ -8,7 +8,7 @@ import { DAY } from '../testSupport/simulator/utils/constants'
 import { getActivationTime, getBalances, getEscalationGameDeposits, readCarryTotal } from '../testSupport/simulator/utils/contracts/escalationGame'
 import { QuestionOutcome } from '../testSupport/simulator/types/types'
 import { test_statoblast_EscalationGameMathHarness_EscalationGameMathHarness as mathHarnessArtifact, statoblast_escalation_EscalationGame_EscalationGame, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as escalationGameProofTestPoolArtifact } from '../types/contractArtifact'
-import { computeEscalationCurveAttoRep, computeEscalationFinalityElapsed, ESCALATION_TIME_LENGTH, getWinningEscalationDepositClaimAmount, getWinningImportedEscalationDepositClaimAmount, projectEscalationDeposit, projectEscalationEndTime } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
+import { computeEscalationCurveAttoRep, computeEscalationFinalityElapsed, ESCALATION_DURATION, getWinningEscalationDepositClaimAmount, getWinningImportedEscalationDepositClaimAmount, projectEscalationDeposit, projectEscalationEndTime } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
 import { requireContractAddress } from './escalationGame/carryHelpers'
 import { useEscalationGameFixture } from './escalationGame/fixture'
 
@@ -54,7 +54,7 @@ describe('Escalation math parity', () => {
 		await startEscalationFromFork(escalationGameAddress, -3n * DAY)
 		const sourceStart = await client.readContract({ abi: escalationGameProofTestPoolArtifact.abi, address: testQuestionLedgerAddress, functionName: 'startTime' })
 		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'startTime' }), sourceStart)
-		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'totalCostAttoRep' }), 0n)
+		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'requiredSupportAttoRep' }), 0n)
 	})
 
 	test('scanner allocated payouts match the Solidity escalation math', async () => {
@@ -185,7 +185,7 @@ describe('Escalation math parity', () => {
 		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 10n * reportBond)
 
 		const activationTime = await getActivationTime(client, escalationGameAddress)
-		await mockWindow.setTime(activationTime + ESCALATION_TIME_LENGTH + 1n)
+		await mockWindow.setTime(activationTime + ESCALATION_DURATION + 1n)
 
 		const [firstWinningDeposit] = await getEscalationGameDeposits(client, escalationGameAddress, QuestionOutcome.Yes)
 		assert.ok(firstWinningDeposit !== undefined, 'expected a winning deposit to claim')

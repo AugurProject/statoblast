@@ -37,7 +37,7 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 		const forkTime = (await getUniverseData(owner, fixture.base.genesisUniverse)).forkTime
 		if ((await fixture.base.mockWindow.getTime()) < forkTime + 63n * DAY) await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'startBranch', args: [fixture.base.genesisUniverse, BigInt(outcome)] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'activateBranch', args: [child] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forker(), functionName: 'materialize', args: [pool(), child, true] }))
 		const childPool = await owner.readContract({ ...securityPool(), functionName: 'getQuestionLedger', args: [fixture.base.questionId, child] })
 		return { child, childPool }
@@ -52,8 +52,8 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 			MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS + 1n,
 			fixture.questionAdmissionPolicy,
 			securityPoolEconomics.annualFeeBps,
-			securityPoolEconomics.minimumPurchaseFeeAttoEth,
-			securityPoolEconomics.minimumCommitmentAttoEth,
+			securityPoolEconomics.minimumPurchaseFeeRawCollateral,
+			securityPoolEconomics.minimumCommitmentRawCollateral,
 			securityPoolEconomics.minimumOutcomeRate,
 			securityPoolEconomics.purchaseFeePeriod,
 			securityPoolEconomics.resolutionFeePeriod,
@@ -71,8 +71,8 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 				priorityFee,
 				fixture.questionAdmissionPolicy,
 				securityPoolEconomics.annualFeeBps,
-				securityPoolEconomics.minimumPurchaseFeeAttoEth,
-				securityPoolEconomics.minimumCommitmentAttoEth,
+				securityPoolEconomics.minimumPurchaseFeeRawCollateral,
+				securityPoolEconomics.minimumCommitmentRawCollateral,
 				securityPoolEconomics.minimumOutcomeRate,
 				securityPoolEconomics.purchaseFeePeriod,
 				securityPoolEconomics.resolutionFeePeriod,
@@ -111,7 +111,7 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 			tokens.push(token)
 			expect(await owner.readContract({ ...factory(), functionName: 'getQuestionLedger', args: [namespace, fixture.base.questionId, fixture.base.genesisUniverse] })).toBe(native)
 			expect(await owner.readContract({ ...factory(), functionName: 'securityPoolOf', args: [native] })).toBe(namespace)
-			expect(await owner.readContract({ abi: poolArtifact.abi, address: native, functionName: 'settlementCollateralAttoEth' })).toBe(cash)
+			expect(await owner.readContract({ abi: poolArtifact.abi, address: native, functionName: 'settlementRawCollateral' })).toBe(cash)
 			expect(await owner.readContract({ abi: shareArtifact.abi, address: token, functionName: 'canonicalQuestionLedgerByUniverse', args: [fixture.base.genesisUniverse] })).toBe(native)
 			await expect(owner.writeContract({ abi: shareArtifact.abi, address: token, functionName: 'registerQuestionLedger', args: [fixture.base.genesisUniverse, native === pool() ? secondPool : pool()] })).rejects.toThrow('ShareToken caller is not its security pool factory')
 		}
@@ -239,7 +239,7 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 		const [, activatedAt] = await owner.readContract({ ...(await forkCoordinatorOf(owner, securityPool().address)), functionName: 'clocks', args: [child] })
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'getEscalationGameEndDate' })).toBe(BigInt(activatedAt) - 1n)
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'getFinalQuestionResolution' })).toBe(1n)
-		const capital = await owner.readContract({ ...securityPool(), functionName: 'capitalLedger', args: [child] })
+		const capital = await owner.readContract({ ...securityPool(), functionName: 'underwriterLedger', args: [child] })
 		const balances = new Map<Address, bigint>()
 		for (const sender of [owner, other]) balances.set(sender.account.address, await getERC20Balance(owner, getRepTokenAddress(child), sender.account.address))
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: source, functionName: 'getDepositCount', args: [1] })).toBe(2n)

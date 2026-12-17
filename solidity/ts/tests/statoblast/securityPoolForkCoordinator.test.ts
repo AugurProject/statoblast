@@ -8,10 +8,10 @@ import {
 	statoblast_tokens_ShareToken_ShareToken as sharesArtifact,
 	test_statoblast_ShareTokenMigrationTestPool_ShareTokenMigrationTestPool as poolArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as servicesArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as servicesArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { deploySecurityPoolForkHarness } from './securityPoolForkHarnessFixture'
@@ -53,7 +53,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 	const lockedForkCash = () => owner.readContract({ ...forkTarget(), functionName: 'lockedForkCash', args: [0n] })
 	const choose = (client: WriteClient, outcome: bigint) => writeContractAndWait(client, () => writeForkChoice(client, forkTarget().address, 0n, outcome))
 	const start = (outcome: bigint) => writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'startBranch', args: [0n, outcome] }))
-	const finalize = (child: bigint) => writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'finalizeBranch', args: [child] }))
+	const finalize = (child: bigint) => writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'activateBranch', args: [child] }))
 
 	beforeAll(async () => {
 		const ethereum = getAnvilWindowEthereum()
@@ -114,8 +114,8 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await moveTo(forkTime + 9n * week)
 		await finalize(child)
 		expect(await owner.readContract({ ...forkTarget(), functionName: 'isReady', args: [child] })).toBe(true)
-		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'capitalLedger', args: [child] })
-		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandAttoEth' })).toBe(200n * E)
+		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'underwriterLedger', args: [child] })
+		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandRawCollateral' })).toBe(200n * E)
 		expect((await alice.readContract({ ...ledger(childCapital), functionName: 'ownerAccount', args: [alice.account.address] })).targetHealthFactorBps).toBe(12_000n)
 		expect((await alice.readContract({ ...ledger(capital), functionName: 'ownerAccount', args: [alice.account.address] })).freeAttoRep).toBe(0n)
 	})
@@ -159,10 +159,10 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await moveTo(forkTime + 9n * week)
 		await finalize(first)
 		await finalize(second)
-		const collateralLedgerAddress = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const claimLedgerAddress = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		for (const child of [first, second]) {
 			const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [child] })
-			expect((await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedgerAddress, functionName: 'totals', args: [collateralStateId] })).slice(0, 2)).toEqual([100n * E, 200n * E])
+			expect((await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedgerAddress, functionName: 'totals', args: [collateralStateId] })).slice(0, 2)).toEqual([100n * E, 200n * E])
 		}
 		expect((await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [0n] }))[1]).toBe(0n)
 		expect(await collateralBalance(owner, root, engine)).toBe(200n * E)
@@ -175,7 +175,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await moveTo(forkTime + 9n * week)
 		await finalize(child)
 		const token = await owner.readContract({ ...zoltarTarget(), functionName: 'getRepToken', args: [child] })
-		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'capitalLedger', args: [child] })
+		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'underwriterLedger', args: [child] })
 		const rep = (holder: Address) => owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [holder] })
 		// Only Alice's chosen backing survives; Bob's backing found no buyer and was burned.
 		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(150n * E)
@@ -230,12 +230,12 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await finalize(child)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'registerQuestion', args: [child, 1n, buyer.account.address] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [child, 1n, 200n * E - 1n, buyer.account.address] }))
-		const collateralLedgerAddress = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralLedger' })
+		const claimLedgerAddress = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [child] })
-		expect((await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedgerAddress, functionName: 'totals', args: [collateralStateId] })).slice(0, 2)).toEqual([1n, 1n])
+		expect((await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedgerAddress, functionName: 'totals', args: [collateralStateId] })).slice(0, 2)).toEqual([1n, 1n])
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'setPrice', args: [child, E, Number(forkTime + 10n * week)] }))
-		expect(await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedgerAddress, functionName: 'isCashFunded', args: [collateralStateId] })).toBe(true)
-		expect(await owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedgerAddress, functionName: 'quoteMint', args: [collateralStateId, 1n, E] })).toBe(E)
+		expect(await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedgerAddress, functionName: 'isCashFunded', args: [collateralStateId] })).toBe(true)
+		expect(await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedgerAddress, functionName: 'quoteMint', args: [collateralStateId, 1n, E] })).toBe(E)
 		expect(await owner.readContract({ abi: servicesArtifact.abi, address: engine, functionName: 'availableMintCapacity', args: [child] })).toBeGreaterThan(0n)
 	})
 
@@ -282,7 +282,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 
 	test('frozen source backing is released once even when the ledger holds other REP', async () => {
 		const token = await owner.readContract({ ...zoltarTarget(), functionName: 'getRepToken', args: [0n] })
-		// The capital ledger releases on every call, so this spare REP would fund a second release.
+		// The underwriter ledger releases on every call, so this spare REP would fund a second release.
 		await writeContractAndWait(owner, () => owner.writeContract({ ...zoltarTarget(), functionName: 'mint', args: [0n, buyer.account.address, 1_000n * E] }))
 		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'transfer', args: [capital, 1_000n * E] }))
 		const capitalRep = () => owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [capital] })
@@ -290,13 +290,13 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		const prepare = () => writeContractAndWait(owner, () => owner.writeContract({ abi: parseAbi(['function prepareSourceMigration(uint248 source)']), address: forks, functionName: 'prepareSourceMigration', args: [0n] }))
 		const before = await capitalRep()
 		await prepare()
-		const { backing } = await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })
-		expect(backing).toBeGreaterThan(0n)
+		const { pledgedAttoRep } = await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })
+		expect(pledgedAttoRep).toBeGreaterThan(0n)
 		const released = await capitalRep()
-		expect(released).toBe(before - backing)
-		expect(released).toBeGreaterThanOrEqual(backing)
+		expect(released).toBe(before - pledgedAttoRep)
+		expect(released).toBeGreaterThanOrEqual(pledgedAttoRep)
 		const migrating = await migrationRep()
-		expect(migrating).toBe(backing)
+		expect(migrating).toBe(pledgedAttoRep)
 		await prepare()
 		expect([await capitalRep(), await migrationRep()]).toEqual([released, migrating])
 		await choose(alice, 1n)

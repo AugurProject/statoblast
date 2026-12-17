@@ -1,6 +1,6 @@
 import { readRepairAuctionPositions } from '../../../../solidity/ts/testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
-import { securityPoolCapitalLedgerAbi as capitalAbi, erc20Abi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolUnderwriterLedgerAbi as capitalAbi, erc20Abi } from '@zoltar/bot-shared/contracts/abi'
 import { useSecurityPoolFixture, unit } from '../../../../solidity/ts/tests/statoblast/securityPoolFixture'
 import { writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
 import { loadSecurityPoolObservation } from '../../src/monitoring/security-pool-monitor.ts'

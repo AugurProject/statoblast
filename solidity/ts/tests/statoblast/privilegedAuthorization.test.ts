@@ -8,12 +8,12 @@ import { beforeEach, describe, test } from 'bun:test'
 import { deployContract } from '../../testSupport/deployContract'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
-import { getQuestionLedgersEscalationGame, getSettlementCollateralAttoEth } from '../../testSupport/simulator/utils/contracts/questionLedger'
+import { getQuestionLedgersEscalationGame, getSettlementRawCollateral } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { approveToken, getERC20Balance, getETHBalance } from '../../testSupport/simulator/utils/utilities'
 import { shareTokenSupply } from '../../testSupport/simulator/utils/contracts/statoblast'
 import {
 	ReputationToken_ReputationToken,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_escalation_EscalationGame_EscalationGame,
 	statoblast_questions_QuestionLedger_QuestionLedger,
 	statoblast_tokens_ShareToken_ShareToken,
@@ -132,11 +132,11 @@ describe('Statoblast: privileged authorization matrix', () => {
 	})
 
 	const readPoolSnapshot = async () => ({
-		collateral: await getSettlementCollateralAttoEth(client, questionLedger),
+		collateral: await getSettlementRawCollateral(client, questionLedger),
 		eth: await getETHBalance(client, questionLedger),
-		capitalRep: await getERC20Balance(client, await getRepToken(client, questionLedger), securityPool.capitalLedger),
-		capital: await client.readContract({ abi: capitalArtifact.abi, address: securityPool.capitalLedger, functionName: 'totals' }),
-		owner: await client.readContract({ abi: capitalArtifact.abi, address: securityPool.capitalLedger, functionName: 'ownerAccount', args: [client.account.address] }),
+		capitalRep: await getERC20Balance(client, await getRepToken(client, questionLedger), securityPool.underwriterLedger),
+		capital: await client.readContract({ abi: capitalArtifact.abi, address: securityPool.underwriterLedger, functionName: 'totals' }),
+		owner: await client.readContract({ abi: capitalArtifact.abi, address: securityPool.underwriterLedger, functionName: 'ownerAccount', args: [client.account.address] }),
 	})
 
 	test('settlement initialization rejects attackers without changing capital', async () => {

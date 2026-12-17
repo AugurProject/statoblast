@@ -81,8 +81,8 @@ function collateralAmount(value: string, decimals: number) {
 export function parseSecurityPoolCreationEconomics(draft: SecurityPoolCreationDraft, decimals = 18) {
 	const config = {
 		annualFeeBps: securityPoolBasisPoints(draft.annualFeePercent, copy.annualHoldingFee),
-		minimumPurchaseFeeAttoEth: collateralAmount(draft.minimumPurchaseFee, decimals),
-		minimumCommitmentAttoEth: collateralAmount(draft.minimumCommitment, decimals),
+		minimumPurchaseFeeRawCollateral: collateralAmount(draft.minimumPurchaseFee, decimals),
+		minimumCommitmentRawCollateral: collateralAmount(draft.minimumCommitment, decimals),
 		minimumOutcomeRate: parseSecurityPoolAmount(draft.minimumOutcomeRate),
 		purchaseFeePeriod: feePeriodSeconds(draft.purchaseFeePeriodDays, copy.purchaseFeePeriod),
 		resolutionFeePeriod: feePeriodSeconds(draft.resolutionFeePeriodDays, copy.resolutionFeePeriod),
@@ -167,8 +167,8 @@ export function securityPoolDeploymentReviewDescription(mode: CuratedAdmissionMo
 	return [
 		copy.reviewOrigin(deployment.origin.universeId, deployment.origin.collateralToken, deployment.policy),
 		copy.reviewQuestionRules(mode, duration(deployment.horizon)),
-		copy.reviewFees(formatUnits(config.annualFeeBps, 2), duration(config.purchaseFeePeriod), amount(config.minimumPurchaseFeeAttoEth), duration(config.resolutionFeePeriod)),
-		copy.reviewCommitment(amount(config.minimumCommitmentAttoEth)),
+		copy.reviewFees(formatUnits(config.annualFeeBps, 2), duration(config.purchaseFeePeriod), amount(config.minimumPurchaseFeeRawCollateral), duration(config.resolutionFeePeriod)),
+		copy.reviewCommitment(amount(config.minimumCommitmentRawCollateral)),
 		copy.reviewBacking(formatUnits(deployment.origin.securityMultiplierBps, 2), `${formatUnits(config.minimumOutcomeRate, 18)} ${collateral.symbol}`),
 		copy.reviewPriceReport(amount(deployment.origin.minimumReportCollateral), formatUnits(deployment.origin.reportPriorityFeeAttoEthPerGas, 9)),
 	].join(' ')

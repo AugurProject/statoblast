@@ -9,10 +9,10 @@ library RepairAuctionBindings {
 		uint248 universeId;
 		uint256 closesAt;
 		uint256 inventoryAttoRep;
-		uint256 shortfallAttoEth;
+		uint256 shortfallRawCollateral;
 		address capital;
 		address collateralToken;
-		uint256 minimumLotAttoEth;
+		uint256 minimumLotRawCollateral;
 		uint256 securityMultiplierBps;
 		uint256 repGrid;
 	}

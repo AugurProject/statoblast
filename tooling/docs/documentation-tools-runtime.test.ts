@@ -310,8 +310,8 @@ test('deployment bit controls clear the active preset and stale status', async (
 })
 
 test('deployment decoder decodes a mask against the selected network mapping', async () => {
-	const mainnetSteps = getDeploymentSteps(MAINNET_NETWORK_PROFILE).filter(step => step.id !== 'deploymentStatusOracle')
-	const sepoliaSteps = getDeploymentSteps(SEPOLIA_NETWORK_PROFILE).filter(step => step.id !== 'deploymentStatusOracle')
+	const mainnetSteps = getDeploymentSteps(MAINNET_NETWORK_PROFILE).filter(step => step.id !== 'deploymentStatusReader')
+	const sepoliaSteps = getDeploymentSteps(SEPOLIA_NETWORK_PROFILE).filter(step => step.id !== 'deploymentStatusReader')
 	expect(mainnetSteps[1]?.id).toBe('multicall3')
 	expect(sepoliaSteps[1]?.id).toBe('reputationToken')
 	expect(sepoliaSteps).toHaveLength(mainnetSteps.length + 1)
@@ -357,7 +357,7 @@ test('deployment decoder decodes a mask against the selected network mapping', a
 })
 
 test('deployment decoder reads a complete Zoltar-only mask without reporting later steps as missing', async () => {
-	const sepoliaSteps = getDeploymentSteps(SEPOLIA_NETWORK_PROFILE).filter(step => step.id !== 'deploymentStatusOracle')
+	const sepoliaSteps = getDeploymentSteps(SEPOLIA_NETWORK_PROFILE).filter(step => step.id !== 'deploymentStatusReader')
 	const zoltarPrefixLength = sepoliaSteps.findIndex(step => step.id === 'zoltar') + 1
 	expect(zoltarPrefixLength).toBe(5)
 	const cleanup = await loadDocument('docs/reference/deployment-status.html', 'http://localhost/docs/reference/deployment-status.html')
@@ -365,26 +365,26 @@ test('deployment decoder reads a complete Zoltar-only mask without reporting lat
 	try {
 		await runGeneratedRuntime('deploymentMaskDecoder')
 		const network = document.querySelector<HTMLSelectElement>('[data-deployment-mask-network]')
-		const oracle = document.querySelector<HTMLSelectElement>('[data-deployment-mask-oracle]')
+		const reader = document.querySelector<HTMLSelectElement>('[data-deployment-mask-reader]')
 		const input = document.querySelector<HTMLInputElement>('#deployment-mask-input')
 		const summary = document.querySelector<HTMLOutputElement>('[data-deployment-mask-summary]')
 		const guidance = document.querySelector<HTMLElement>('[data-deployment-mask-guidance]')
-		if (network === null || oracle === null || input === null || summary === null || guidance === null) throw new Error('Deployment decoder oracle controls are missing')
+		if (network === null || reader === null || input === null || summary === null || guidance === null) throw new Error('Deployment decoder reader controls are missing')
 		network.value = 'sepolia'
 		network.dispatchEvent(new Event('change'))
-		oracle.value = 'zoltar'
-		oracle.dispatchEvent(new Event('change'))
+		reader.value = 'zoltar'
+		reader.dispatchEvent(new Event('change'))
 		input.value = '31'
 		input.dispatchEvent(new Event('input'))
-		expect(summary.value).toStartWith(`Sepolia Zoltar-only oracle: ${zoltarPrefixLength} of ${zoltarPrefixLength} tracked steps have set bits`)
+		expect(summary.value).toStartWith(`Sepolia Zoltar-only reader: ${zoltarPrefixLength} of ${zoltarPrefixLength} tracked steps have set bits`)
 		expect(guidance.textContent).toBe('No bits are set above the tracked manifest range.')
 		expect(document.querySelectorAll('[data-deployment-bit-toggle]')).toHaveLength(zoltarPrefixLength)
 		const statuses = Array.from(document.querySelectorAll<HTMLTableCellElement>('#sepolia-deployment-status-bit-mapping [data-deployment-bit-status]'))
 		expect(statuses).toHaveLength(sepoliaSteps.length)
 		expect(statuses.filter(cell => cell.textContent === 'Clear · no code')).toHaveLength(0)
-		expect(statuses.slice(zoltarPrefixLength).every(cell => cell.textContent === 'Not tracked · Zoltar-only oracle')).toBeTrue()
-		oracle.value = 'full'
-		oracle.dispatchEvent(new Event('change'))
+		expect(statuses.slice(zoltarPrefixLength).every(cell => cell.textContent === 'Not tracked · Zoltar-only reader')).toBeTrue()
+		reader.value = 'full'
+		reader.dispatchEvent(new Event('change'))
 		expect(summary.value).toStartWith(`Sepolia: ${zoltarPrefixLength} of ${sepoliaSteps.length} tracked steps have set bits`)
 	} finally {
 		restoreFetch()

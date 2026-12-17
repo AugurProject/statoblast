@@ -117,10 +117,10 @@ function workflow(): DurableWorkflow {
 				data: '0x1234',
 				evidence: [
 					{
-						abi: 'event UniversePrepared(uint248 indexed universeId, address capitalLedger)',
+						abi: 'event UniversePrepared(uint248 indexed universeId, address underwriterLedger)',
 						emitter,
 						equals: emitter,
-						field: 'capitalLedger',
+						field: 'underwriterLedger',
 						indexed: { universeId: '1' },
 						kind: 'decoded-event-field',
 						signature: 'UniversePrepared(uint248,address)',
@@ -483,10 +483,10 @@ describe('chaos-bot durable state', () => {
 		expect(restored.pendingTransactions[0]?.semanticExpectation.storageBaselines).toEqual([{ args: [privateKeyToAccount(`0x${'11'.repeat(32)}`).address, emitter], contract: emitter, functionName: 'tokenHolder', value: '9' }])
 		expect(restored.workflows[0]?.semanticDeadlineBlockNumber).toBe('144')
 		expect(restored.workflows[0]?.steps[0]?.evidence[0]).toEqual({
-			abi: 'event UniversePrepared(uint248 indexed universeId, address capitalLedger)',
+			abi: 'event UniversePrepared(uint248 indexed universeId, address underwriterLedger)',
 			emitter,
 			equals: emitter,
-			field: 'capitalLedger',
+			field: 'underwriterLedger',
 			indexed: { universeId: '1' },
 			kind: 'decoded-event-field',
 			signature: 'UniversePrepared(uint248,address)',

@@ -11,7 +11,7 @@ export type LiveMarket = Readonly<{
 	mintQuoteError?: string | undefined
 	mintQuote?: { budget: bigint; cash: bigint; fee: bigint } | undefined
 	collateral?: TradingCollateral | undefined
-	mintFees?: Omit<SecurityPoolMintFees, 'cashAttoEth' | 'outcomeSupplyAttoShares'>
+	mintFees?: Omit<SecurityPoolMintFees, 'cashRawCollateral' | 'outcomeSupplyAttoShares'>
 	loadError?: string
 	pool: Address
 	pair: Address | undefined
@@ -27,12 +27,12 @@ export type LiveMarket = Readonly<{
 	systemState: number
 	universeForkTime: bigint
 	shareTokenSupplyAttoShares: bigint
-	settlementCollateralAttoEth: bigint
-	valuation?: Readonly<{ timestamp: bigint; feeEndTime: bigint; projectedCollateralAttoEth: bigint; feeAccounting?: FeeAccounting }>
-	totalUnderwritingLimitAttoEth: bigint
-	healthyUnderwritingLimitAttoEth: bigint
-	mintingCapacityCeilingAttoEth: bigint
-	availableMintingCapacityAttoEth: bigint
+	settlementRawCollateral: bigint
+	valuation?: Readonly<{ timestamp: bigint; feeEndTime: bigint; projectedRawCollateral: bigint; feeAccounting?: FeeAccounting }>
+	totalUnderwritingLimitRawCollateral: bigint
+	healthyUnderwritingLimitRawCollateral: bigint
+	mintingCapacityCeilingRawCollateral: bigint
+	availableMintingCapacityRawCollateral: bigint
 	feeBps: bigint
 	tradingStatus: number | undefined
 	questionOutcome: number

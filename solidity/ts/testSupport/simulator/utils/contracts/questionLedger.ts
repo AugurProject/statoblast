@@ -57,11 +57,11 @@ export const redeemCompleteSet = async (client: WriteClient, questionLedgerAddre
 		}),
 	)
 
-export const getSettlementCollateralAttoEth = async (client: ReadClient, questionLedgerAddress: Address): Promise<bigint> =>
+export const getSettlementRawCollateral = async (client: ReadClient, questionLedgerAddress: Address): Promise<bigint> =>
 	requireBigInt(
 		await client.readContract({
 			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
-			functionName: 'settlementCollateralAttoEth',
+			functionName: 'settlementRawCollateral',
 			address: questionLedgerAddress,
 			args: [],
 		}),

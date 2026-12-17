@@ -3,9 +3,9 @@ import { describe, expect, test } from 'bun:test'
 import { decodeEventLog, encodeAbiParameters, encodeDeployData, encodeFunctionData, parseAbi, getAddress, parseAbiParameters, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
 	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	ReputationToken_ReputationToken as repArtifact,
@@ -26,14 +26,14 @@ import { settlementOf } from '../../testSupport/securityPoolModules'
 
 // The creator-chosen configuration every security pool clone binds.
 const securityPoolConfigurationInputs = parseAbiParameters(
-	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeAttoEth,uint256 minimumCommitmentAttoEth,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
+	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
 )
 
 describe('Statoblast: central security pool and native question integration', () => {
 	const fixture = useSecurityPoolFixture()
 	const securityPool = () => ({ abi: securityPoolArtifact.abi, address: fixture.securityPool })
-	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.capitalLedger })
-	const demand = () => fixture.owner().readContract({ ...capital(), functionName: 'demandAttoEth' })
+	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.underwriterLedger })
+	const demand = () => fixture.owner().readContract({ ...capital(), functionName: 'demandRawCollateral' })
 	const ownerAccount = () => fixture.owner().readContract({ ...capital(), functionName: 'ownerAccount', args: [fixture.owner().account.address] })
 
 	test('invalid setup economics and missing module code are rejected before creating an unfinished security pool', async () => {
@@ -90,7 +90,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		const created = await fixture.deploySecurityPool()
 		expect(await fixture.owner().readContract({ ...factory, functionName: 'questionLedgerDeploymentCount' })).toBe(before)
 		expect(await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: created, functionName: 'questionCount' })).toBe(0n)
-		expect(await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: created, functionName: 'capitalLedger', args: [fixture.base.genesisUniverse] })).not.toBe(zeroAddress)
+		expect(await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: created, functionName: 'underwriterLedger', args: [fixture.base.genesisUniverse] })).not.toBe(zeroAddress)
 		expect(await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: created, functionName: 'priceFeed', args: [fixture.base.genesisUniverse] })).not.toBe(zeroAddress)
 	})
 
@@ -155,7 +155,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		await fixture.prepare()
 		const { base } = fixture
 		const pool = { abi: poolArtifact.abi, address: fixture.poolFor(base.questionId).questionLedger }
-		const capacity = () => fixture.owner().readContract({ ...pool, functionName: 'additionalMintCapacityAttoEth' })
+		const capacity = () => fixture.owner().readContract({ ...pool, functionName: 'additionalMintCapacityRawCollateral' })
 		await base.mockWindow.setTime(base.questionData.endTime - 600n)
 		await fixture.refreshPrice()
 		await base.mockWindow.setTime(base.questionData.endTime - 1n)
@@ -171,7 +171,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		const available = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })
 		for (const question of [fixture.base.questionId, fixture.secondQuestionId]) {
 			const address = fixture.poolFor(question).questionLedger
-			expect(await fixture.owner().readContract({ abi: poolArtifact.abi, address, functionName: 'additionalMintCapacityAttoEth' })).toBe(available)
+			expect(await fixture.owner().readContract({ abi: poolArtifact.abi, address, functionName: 'additionalMintCapacityRawCollateral' })).toBe(available)
 		}
 	})
 
@@ -195,7 +195,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		expect(await demand()).toBeLessThanOrEqual(99n * unit)
 		expect(await demand()).toBeGreaterThan(98n * unit)
 		const token = getRepTokenAddress(fixture.base.genesisUniverse)
-		expect(await fixture.owner().readContract({ abi: repArtifact.abi, address: token, functionName: 'balanceOf', args: [fixture.capitalLedger] })).toBe(1_000n * unit)
+		expect(await fixture.owner().readContract({ abi: repArtifact.abi, address: token, functionName: 'balanceOf', args: [fixture.underwriterLedger] })).toBe(1_000n * unit)
 		for (const question of [fixture.base.questionId, fixture.secondQuestionId]) expect(await fixture.owner().readContract({ abi: repArtifact.abi, address: token, functionName: 'balanceOf', args: [fixture.poolFor(question).questionLedger] })).toBe(0n)
 	})
 
@@ -205,7 +205,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		const { base } = fixture
 		const trader = fixture.other()
 		const { shareToken } = fixture.poolFor(base.questionId)
-		const services = await trader.readContract({ ...securityPool(), functionName: 'settlement' })
+		const services = await trader.readContract({ ...securityPool(), functionName: 'collateralCustody' })
 		const balance = () => balanceOfShares(trader, shareToken, base.genesisUniverse, trader.account.address)
 		const before = await balance()
 		expect(before[0]).toBeGreaterThan(0n)
@@ -226,7 +226,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		await redeemCompleteSet(fixture.other(), pool.questionLedger, shares[0])
 		expect(await demand()).toBe(0n)
 		const index = await fixture.owner().readContract({ ...capital(), functionName: 'commitmentIndex' })
-		expect(await fixture.owner().readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [id] })).toMatchObject({ rep: 1_000n * unit, commitment: 100n * unit, remainingCommitment: 0n })
+		expect(await fixture.owner().readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [id] })).toMatchObject({ rep: 1_000n * unit, commitment: 100n * unit, targetCommitment: 0n })
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...capital(), functionName: 'withdrawPrincipal', args: [1_000n * unit, fixture.owner().account.address] }))
 		expect((await ownerAccount()).freeAttoRep).toBe(0n)
 	})
@@ -241,7 +241,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		await expect(fixture.owner().sendTransaction({ to: pool, data, gas: 1_000_000n })).rejects.toThrow('execution reverted')
 		expect(await fixture.owner().readContract({ ...capital(), functionName: 'totalFreeAttoRep' })).toBe(0n)
 		await expect(fixture.other().writeContract({ ...capital(), functionName: 'acceptPrice', args: [unit, 1, 1n, 0n] })).rejects.toThrow('Only canonical shared feed')
-		await expect(fixture.other().writeContract({ ...capital(), functionName: 'setDemand', args: [0n] })).rejects.toThrow('Only demand accounting')
+		await expect(fixture.other().writeContract({ ...capital(), functionName: 'setDemandForPurchase', args: [0n] })).rejects.toThrow('Only demand accounting')
 		await expect(fixture.other().writeContract({ ...capital(), functionName: 'applySettlement', args: [1n, 0n] })).rejects.toThrow('Only capital settlement')
 	})
 
@@ -249,7 +249,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		await fixture.prepare()
 		await fixture.mint(unit)
 		const target = await settlementOf(fixture.owner(), fixture.securityPool)
-		const settlement = await fixture.owner().readContract({ ...securityPool(), functionName: 'settlement' })
+		const settlement = await fixture.owner().readContract({ ...securityPool(), functionName: 'collateralCustody' })
 		// The root and settlement used to be the only trusted forwarders of these callbacks; neither is a question ledger.
 		const callers = [fixture.other()]
 		for (const address of [fixture.securityPool, settlement]) {
@@ -270,7 +270,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		await fixture.base.mockWindow.setBalance(pool, unit)
 		const caller = createWriteClient(fixture.base.mockWindow, BigInt(pool))
 		const beforeDemand = await demand()
-		const settlement = await fixture.owner().readContract({ ...securityPool(), functionName: 'settlement' })
+		const settlement = await fixture.owner().readContract({ ...securityPool(), functionName: 'collateralCustody' })
 		const snapshot = () => fixture.owner().readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'snapshotQuestion', args: [pool] })
 		const before = await snapshot()
 		await expect(mintCompleteSetShares(caller, pool, unit)).rejects.toThrow('Use security pool mint')
@@ -327,7 +327,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		await fixture.mint(unit)
 		expect(await balanceOfShares(fixture.owner(), secondPool.shareToken, fixture.base.genesisUniverse, fixture.other().account.address)).toEqual([0n, 0n, 0n])
 	})
-	test('pending partial retirement leaves retained healthy backing available without a queue migration', async () => {
+	test('pending partial reduction leaves retained healthy backing available without a queue migration', async () => {
 		await fixture.prepare(1_000n * unit, 100n * unit)
 		await fixture.mint(20n * unit)
 		const id = (await ownerAccount()).positionId
@@ -336,13 +336,13 @@ describe('Statoblast: central security pool and native question integration', ()
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...capital(), functionName: 'setCommitment', args: [90n * unit] }))
 		await fixture.refreshPrice()
 		const before = await fixture.owner().readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [id] })
-		expect(before).toMatchObject({ commitment: 100n * unit, remainingCommitment: 90n * unit })
+		expect(before).toMatchObject({ commitment: 100n * unit, targetCommitment: 90n * unit })
 		expect(before.batch).not.toBe(0n)
 		const capacity = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })
 		expect(capacity).toBe(90n * unit - (await demand()))
 		await fixture.mint(10n * unit)
-		expect(await fixture.owner().readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [id] })).toMatchObject({ commitment: 100n * unit, remainingCommitment: 90n * unit })
-		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...capital(), functionName: 'serveRetirement', args: [id] }))
-		expect(await fixture.owner().readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [id] })).toMatchObject({ rep: 1_000n * unit, commitment: 90n * unit, remainingCommitment: 0n, batch: 0n })
+		expect(await fixture.owner().readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [id] })).toMatchObject({ commitment: 100n * unit, targetCommitment: 90n * unit })
+		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...capital(), functionName: 'tryExecuteReduction', args: [id] }))
+		expect(await fixture.owner().readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [id] })).toMatchObject({ rep: 1_000n * unit, commitment: 90n * unit, targetCommitment: 0n, batch: 0n })
 	})
 })

@@ -2,7 +2,7 @@ import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
@@ -38,10 +38,10 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 	const supply = (context: Auction) => context.owner.readContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })
 	const claim = (context: Auction, bidIds: bigint[]) => writeContractAndWait(context.other, () => context.other.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [bidIds], gas: BRANCH_GAS }))
 	const branch = async (context: Auction, universe: bigint) => {
-		const [, , chosenBacking, chosenCommitment, parentCash, , , repairAuction] = await context.owner.readContract({ ...coordinator(context), functionName: 'branches', args: [universe] })
+		const [, , chosenPledgedAttoRep, chosenCommitment, parentCash, , , repairAuction] = await context.owner.readContract({ ...coordinator(context), functionName: 'branches', args: [universe] })
 		// A branch is ready once its universe clock is.
 		const ready = await context.owner.readContract({ ...coordinator(context), functionName: 'isReady', args: [universe] })
-		return { chosenBacking, chosenCommitment, parentCash, ready, repairAuction }
+		return { chosenPledgedAttoRep, chosenCommitment, parentCash, ready, repairAuction }
 	}
 	/** The child is active and frozen in its own fork, whose choice window runs eight weeks from activation. */
 	const expectChildForkScheduled = async (context: Auction) => {
@@ -60,10 +60,10 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 			expected += principal
 			await e2e.choose(chooser, context.child, YES)
 		}
-		const grandchild = await e2e.activateBranch(context.child, YES)
+		const grandchild = await e2e.startAndActivateBranch(context.child, YES)
 		const state = await branch(context, grandchild)
 		expect(state.ready).toBe(true)
-		expect(state.chosenBacking).toBe(expected)
+		expect(state.chosenPledgedAttoRep).toBe(expected)
 		expect(await e2e.rep(grandchild, await e2e.capital(grandchild))).toBe(expected)
 		return grandchild
 	}
@@ -95,7 +95,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 		const auction = { abi: auctionArtifact.abi, address: context.auction } as const
 		const inventory = await context.owner.readContract({ ...auction, functionName: 'inventoryAttoRep' })
-		const lot = await context.owner.readContract({ ...auction, functionName: 'lotAttoEth' })
+		const lot = await context.owner.readContract({ ...auction, functionName: 'lotRawCollateral' })
 		expect(await context.owner.readContract({ ...auction, functionName: 'targetLots' })).toBe(5n)
 		await context.report()
 		await context.open()
@@ -151,14 +151,14 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const grandchild = await e2e.startBranch(context.child, YES)
 		// The idle winner's REP did not follow anyone. The owner's commitment carries all the cash, so nothing needs that REP and it is burned, not sold.
 		const started = await branch(context, grandchild)
-		expect(started.chosenBacking).toBe(ownerPrincipal)
+		expect(started.chosenPledgedAttoRep).toBe(ownerPrincipal)
 		expect(started.repairAuction).toBe(zeroAddress)
 		expect(await e2e.rep(grandchild, context.forks)).toBe(0n)
 		expect(await e2e.rep(grandchild, await e2e.capital(grandchild))).toBe(ownerPrincipal)
 		// After the window the winner can still claim the lots in the forked child, but can no longer move them.
 		await claim(context, [bid.id])
 		await expect(context.other.simulateContract({ ...target, functionName: 'choose', args: [context.child, BigInt(YES), 0n, 0n, MAX_UINT256], gas: BRANCH_GAS })).rejects.toThrow('Fork choice window closed')
-		await e2e.finalizeBranch(context.child, YES)
+		await e2e.activateBranch(context.child, YES)
 		expect((await branch(context, grandchild)).ready).toBe(true)
 	})
 
@@ -176,7 +176,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		// ---- first auction: the child's, in a universe that forked before the auction existed ----
 		const firstAuction = { abi: auctionArtifact.abi, address: context.auction } as const
 		const firstLots = await owner.readContract({ ...firstAuction, functionName: 'targetLots' })
-		const firstLot = await owner.readContract({ ...firstAuction, functionName: 'lotAttoEth' })
+		const firstLot = await owner.readContract({ ...firstAuction, functionName: 'lotRawCollateral' })
 		await context.report()
 		await context.open()
 		const first = await context.bid(other, firstLots)
@@ -207,9 +207,9 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		expect(await owner.readContract({ ...secondAuction, functionName: 'closesAt' })).toBe(secondDeadline)
 		expect(await owner.readContract({ ...secondAuction, functionName: 'inventoryAttoRep' })).toBe(frozenBacking - won.principalAttoRep)
 		const started = await branch(context, grandchild)
-		expect(started.chosenBacking).toBe(won.principalAttoRep)
+		expect(started.chosenPledgedAttoRep).toBe(won.principalAttoRep)
 		const lots = await owner.readContract({ ...secondAuction, functionName: 'targetLots' })
-		const lot = await owner.readContract({ ...secondAuction, functionName: 'lotAttoEth' })
+		const lot = await owner.readContract({ ...secondAuction, functionName: 'lotRawCollateral' })
 		expect(lots).toBeGreaterThan(1n)
 		await second.report()
 		await second.open()

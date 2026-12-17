@@ -125,12 +125,12 @@ describe('live market refresh', () => {
 		const rendered = await renderDiscoveryController(
 			{
 				...offlineControllerServices,
-				discoverAddressedMarket: async () => discoveryPage([{ ...market, collateral: { decimals, token: shareToken, symbol: decimals === 0 ? 'Collateral base units' : 'USDC', native: false } }]),
+				discoverAddressedMarket: async () => discoveryPage([{ ...market, collateral: { decimals, token: shareToken, symbol: decimals === 0 ? 'Whole token' : 'USDC', native: false } }]),
 			},
 			`market/${pool}`,
 		)
 		cleanupRendered = rendered.cleanup
-		await waitForDom(() => rendered.state().discovery.selected?.collateral?.decimals === 0, 'base unit fallback')
+		await waitForDom(() => rendered.state().discovery.selected?.collateral?.decimals === 0, 'zero decimal token')
 		await act(() => rendered.state().position.setAmount('100'))
 		expect(rendered.state().position.amount).toBe('100')
 		decimals = 6
@@ -524,7 +524,7 @@ describe('live market refresh', () => {
 				return { scope: shareBalanceScope(selected), invalid: 3n * 10n ** 18n, yes: yesBalance, no: 3n * 10n ** 18n, lp: 0n }
 			},
 			simulateEntry: async () => ({
-				mintAttoEth: 10n ** 16n,
+				mintRawCollateral: 10n ** 16n,
 				blockNumber: 1n,
 				blockHash: `0x${'aa'.repeat(32)}` as const,
 				amount: 10n ** 16n,
@@ -533,7 +533,7 @@ describe('live market refresh', () => {
 				deadline: 2n ** 40n,
 				slippageBps: 50n,
 				minimumLongShares: 1n,
-				result: { ethSpent: 10n ** 16n, completeSetShares: 10n ** 16n, additionalLongShares: 10n ** 16n, totalLongShares: 2n * 10n ** 16n, conditionalYesBpsBefore: 5_000n, conditionalYesBpsAfter: 5_001n },
+				result: { spentRawCollateral: 10n ** 16n, completeSetShares: 10n ** 16n, additionalLongShares: 10n ** 16n, totalLongShares: 2n * 10n ** 16n, conditionalYesBpsBefore: 5_000n, conditionalYesBpsAfter: 5_001n },
 			}),
 			simulateExit: async (_client: unknown, _configuration: unknown, selected: LiveMarket, _account: unknown, _side: unknown, completeSets: bigint) => {
 				exitRequests.push(completeSets)
@@ -548,8 +548,8 @@ describe('live market refresh', () => {
 					slippageBps: 50n,
 					longBalance: yesBalance,
 					maximumLongShares: 2n * completeSets,
-					minimumEth: 1n,
-					result: { completeSetShares: completeSets, longSharesSwapped: completeSets, totalLongShares: 2n * completeSets, invalidInsurance: completeSets, ethOut: 10n ** 15n },
+					minimumRawCollateral: 1n,
+					result: { completeSetShares: completeSets, longSharesSwapped: completeSets, totalLongShares: 2n * completeSets, invalidInsurance: completeSets, rawCollateralOut: 10n ** 15n },
 				}
 			},
 		}
@@ -678,14 +678,14 @@ describe('live market refresh', () => {
 			simulateEntry: async (_client: unknown, _configuration: unknown, quoted: LiveMarket, _account: unknown, side: 'YES' | 'NO', amount: bigint) => ({
 				blockNumber: 1n,
 				blockHash: `0x${'aa'.repeat(32)}` as const,
-				mintAttoEth: amount,
+				mintRawCollateral: amount,
 				amount,
 				side,
 				market: quoted,
 				deadline: 2n ** 40n,
 				slippageBps: 50n,
 				minimumLongShares: 1n,
-				result: { ...quoteEnterPosition(side, amount, quoted), ethSpent: amount },
+				result: { ...quoteEnterPosition(side, amount, quoted), spentRawCollateral: amount },
 			}),
 			submitFreshEntry: async (_client: unknown, _configuration: unknown, _account: unknown, _quote: unknown, guardedWrite: <T>(write: () => Promise<T>) => Promise<T>) => await guardedWrite(async () => `0x${'88'.repeat(32)}` as Hash),
 		}
@@ -739,14 +739,14 @@ describe('live market refresh', () => {
 			simulateEntry: async (_client: unknown, _configuration: unknown, quoted: LiveMarket, _account: unknown, side: 'YES' | 'NO', amount: bigint) => ({
 				blockNumber: 1n,
 				blockHash: `0x${'aa'.repeat(32)}` as const,
-				mintAttoEth: amount,
+				mintRawCollateral: amount,
 				amount,
 				side,
 				market: quoted,
 				deadline: 2n ** 40n,
 				slippageBps: 50n,
 				minimumLongShares: 1n,
-				result: { ...quoteEnterPosition(side, amount, quoted), ethSpent: amount, totalLongShares: 1n },
+				result: { ...quoteEnterPosition(side, amount, quoted), spentRawCollateral: amount, totalLongShares: 1n },
 			}),
 		}
 		const rendered = await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
@@ -1168,7 +1168,7 @@ describe('live market refresh', () => {
 			loadLiveBalances: async (_client: unknown, selected: LiveMarket) => ({ scope: shareBalanceScope(selected), invalid: 0n, yes: 0n, no: 0n, lp: 0n }),
 			simulateEntry: async (_client: unknown, _configuration: unknown, selected: LiveMarket, _account: unknown, side: 'YES' | 'NO', amount: bigint) => ({
 				blockNumber: 1n,
-				mintAttoEth: amount,
+				mintRawCollateral: amount,
 				blockHash: `0x${'aa'.repeat(32)}` as const,
 				amount,
 				side,
@@ -1176,7 +1176,7 @@ describe('live market refresh', () => {
 				deadline: 2n ** 40n,
 				slippageBps: 50n,
 				minimumLongShares: 1n,
-				result: { ethSpent: amount, completeSetShares: amount, additionalLongShares: amount, totalLongShares: 2n * amount, conditionalYesBpsBefore: 5_000n, conditionalYesBpsAfter: 5_001n },
+				result: { spentRawCollateral: amount, completeSetShares: amount, additionalLongShares: amount, totalLongShares: 2n * amount, conditionalYesBpsBefore: 5_000n, conditionalYesBpsAfter: 5_001n },
 			}),
 			submitFreshEntry: async (_client: unknown, _configuration: unknown, _account: unknown, _quote: unknown, guardedWrite: <T>(write: () => Promise<T>) => Promise<T>) => await guardedWrite(async () => pendingHash),
 		}

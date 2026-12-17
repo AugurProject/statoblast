@@ -28,13 +28,13 @@ import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones
 ///    escrow stay payable only at the source, even through nested forks.
 ///
 /// The authority authenticates burns and funds all cash changes atomically.
-/// See securityPoolCollateralLedger.test.ts for mixed freezes and fork rounding,
+/// See securityPoolClaimLedger.test.ts for mixed freezes and fork rounding,
 /// and securityPoolSettlementSnapshot.test.ts for token custody reconciliation.
-contract SecurityPoolCollateralLedger is SecurityPoolFeeClock, SecurityPoolFinality {
+contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 	uint256 internal constant EXCHANGE_RATE_SCALE = 1e18;
 	uint256 internal constant UNIT_SCALE = SettlementMath.SCALE;
 
-	/// @dev Each collateral ledger clone binds its authority and its minimum outcome exchange rate as ABI words.
+	/// @dev Each claim ledger clone binds its authority and its minimum outcome exchange rate as ABI words.
 	uint256 private constant BINDING_WORDS = 2;
 	uint256 private constant SETTLEMENT_BINDING_INDEX = 0;
 	uint256 private constant MINIMUM_OUTCOME_EXCHANGE_RATE_BINDING_INDEX = 1;

@@ -16,7 +16,7 @@ export type SecurityPoolView = {
 	nextPositionId: string
 	knownAuctionBidCount: string
 	auctionAfterBidId: string
-	positions: { id: string; label: string; commitmentEth: string; distressed: boolean; retirementStatus: string; stalledRetirement: boolean; takeoverStatus: string }[]
+	positions: { id: string; label: string; commitmentEth: string; distressed: boolean; reductionStatus: string; stalledReduction: boolean; takeoverStatus: string }[]
 }
 export const securityPoolView = object<SecurityPoolView>({
 	address: stringValue,
@@ -40,8 +40,8 @@ export const securityPoolView = object<SecurityPoolView>({
 			label: stringValue,
 			commitmentEth: stringValue,
 			distressed: booleanValue,
-			retirementStatus: stringValue,
-			stalledRetirement: booleanValue,
+			reductionStatus: stringValue,
+			stalledReduction: booleanValue,
 			takeoverStatus: stringValue,
 		}),
 	),

@@ -103,7 +103,7 @@ function BranchNodes({ question, selected, confirmed, knownChildren, branch, ver
 					const exists = matchingBranch?.prepared || child?.exists
 					const universeId = matchingBranch?.universeId ?? (child?.exists === true ? child.universeId : undefined)
 					let committedRep = backing?.get(outcomeIndex)
-					if (verifiedFork?.branch?.outcomeIndex === outcomeIndex) committedRep = verifiedFork.branch.chosenBacking
+					if (verifiedFork?.branch?.outcomeIndex === outcomeIndex) committedRep = verifiedFork.branch.chosenPledgedAttoRep
 					else if (child?.exists === false) committedRep = 0n
 					return (
 						<li key={outcomeIndex.toString()} data-chosen={outcomeIndex === selected}>
@@ -161,7 +161,7 @@ export function SecurityPoolForkDiagram({
 	const deadline = state?.choiceDeadline ?? snapshot?.forkChoiceDeadline
 	const showMove = !confirmed && position !== undefined && position.rep > 0n && position.commitment > 0n && now !== undefined && deadline !== undefined && now < deadline
 	const hasPositionOwner = snapshot !== undefined && snapshot.owner !== zeroAddress
-	const feesEth = snapshot?.claimableEarnings?.attoEth ?? snapshot?.accruedFeesAttoEth
+	const feesRawCollateral = snapshot?.claimableEarnings?.feesRawCollateral ?? snapshot?.accruedFeesRawCollateral
 	const unpledgedRep = snapshot?.ownerAccount.freeAttoRep ?? 0n
 	return (
 		<figure className='statoblast-fork-diagram' aria-label={copy.diagram}>
@@ -194,7 +194,7 @@ export function SecurityPoolForkDiagram({
 					<strong>{copy.fees}</strong>
 					{hasPositionOwner && (
 						<div className='statoblast-fork-diagram-amounts'>
-							<CurrencyValue value={feesEth} units={snapshot.collateral.decimals} suffix={snapshot.collateral.symbol} />
+							<CurrencyValue value={feesRawCollateral} units={snapshot.collateral.decimals} suffix={snapshot.collateral.symbol} />
 						</div>
 					)}
 					{unpledgedRep > 0n && (

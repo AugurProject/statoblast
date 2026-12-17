@@ -49,9 +49,9 @@ export function formatPriceImpactBlockedReason(limit: string) {
 	return `Trade at most ${limit}; larger trades exceed the 15% price-impact limit.`
 }
 
-/** A buy mints complete sets with the ETH paid, up to the question's remaining minting capacity. */
-export function formatMintingCapacityReason(limitEth: string, symbol = 'ETH') {
-	return `Buy at most ${limitEth} ${symbol}; the question cannot mint more now.`
+/** A buy mints complete sets with the collateral paid, up to the question's remaining minting capacity. */
+export function formatMintingCapacityReason(limitAmount: string, symbol = 'ETH') {
+	return `Buy at most ${limitAmount} ${symbol}; the question cannot mint more now.`
 }
 
 export function gasReserveReason(reserve: string) {
@@ -87,7 +87,7 @@ export function formatHoldingAfter(outcome: 'YES' | 'NO') {
 	return `${outcomeLabel(outcome)} after trade`
 }
 
-/** The trading fee as its rate and its ETH value, which arrives already marked as approximate or as an upper bound. */
+/** The trading fee as its rate and its collateral value, which arrives already marked as approximate or as an upper bound. */
 
 export function swapped(outcome: 'YES' | 'NO') {
 	return `${outcomeLabel(outcome)} swapped in the trading pool`

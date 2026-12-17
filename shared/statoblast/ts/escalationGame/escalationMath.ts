@@ -7,7 +7,7 @@ export type ProjectedEscalationDeposit = {
 	tieAdjusted: boolean
 }
 
-export const ESCALATION_TIME_LENGTH = 4233600n
+export const ESCALATION_DURATION = 4233600n
 /** Delay between the first report and the start of the curve, and the fixed response period a resumed fork continuation guarantees. */
 export const ESCALATION_ACTIVATION_DELAY = 259200n
 
@@ -49,8 +49,8 @@ function computeLnRatioScaled(lowValue: bigint, highValue: bigint) {
 
 function computeIterativeAttritionCostAttoRep(startBondAttoRep: bigint, nonDecisionThresholdAttoRep: bigint, lnRatioScaled: bigint, timeSinceStart: bigint) {
 	if (timeSinceStart <= 0n) return startBondAttoRep
-	if (timeSinceStart >= ESCALATION_TIME_LENGTH) return nonDecisionThresholdAttoRep
-	const exponent = (lnRatioScaled * timeSinceStart) / ESCALATION_TIME_LENGTH
+	if (timeSinceStart >= ESCALATION_DURATION) return nonDecisionThresholdAttoRep
+	const exponent = (lnRatioScaled * timeSinceStart) / ESCALATION_DURATION
 	const exponentPow2 = exponent / LN2_SCALED
 	const exponentRemainder = exponent - exponentPow2 * LN2_SCALED
 	let expScaled = SCALE + exponentRemainder
@@ -78,7 +78,7 @@ export function minimumFirstReportAttoRep(startBondAttoRep: bigint, nonDecisionT
 	return openingMinimum < nonDecisionThresholdAttoRep ? openingMinimum : nonDecisionThresholdAttoRep
 }
 
-/** The contract's `totalCostAttoRep`: zero until the curve starts, then the forward curve. */
+/** The contract's `requiredSupportAttoRep`: zero until the curve starts, then the forward curve. */
 export function computeEscalationCurveAttoRep(startBondAttoRep: bigint, nonDecisionThresholdAttoRep: bigint, timeSinceStart: bigint) {
 	if (timeSinceStart <= 0n) return 0n
 	return computeEscalationAttritionCostAttoRep(startBondAttoRep, nonDecisionThresholdAttoRep, timeSinceStart)
@@ -88,10 +88,10 @@ export function computeEscalationCurveAttoRep(startBondAttoRep: bigint, nonDecis
 export function computeEscalationFinalityElapsed(startBondAttoRep: bigint, nonDecisionThresholdAttoRep: bigint, bindingCapitalAttoRep: bigint) {
 	if (startBondAttoRep <= 0n || nonDecisionThresholdAttoRep <= startBondAttoRep) throw new Error('The reporting threshold must exceed the start bond.')
 	if (bindingCapitalAttoRep < startBondAttoRep) return 0n
-	if (bindingCapitalAttoRep >= nonDecisionThresholdAttoRep) return ESCALATION_TIME_LENGTH
+	if (bindingCapitalAttoRep >= nonDecisionThresholdAttoRep) return ESCALATION_DURATION
 	const lnRatioScaled = computeLnRatioScaled(startBondAttoRep, nonDecisionThresholdAttoRep)
 	let lower = 0n
-	let upper = ESCALATION_TIME_LENGTH
+	let upper = ESCALATION_DURATION
 	while (upper - lower > 1n) {
 		const middle = lower + (upper - lower) / 2n
 		if (computeIterativeAttritionCostAttoRep(startBondAttoRep, nonDecisionThresholdAttoRep, lnRatioScaled, middle) <= bindingCapitalAttoRep) lower = middle

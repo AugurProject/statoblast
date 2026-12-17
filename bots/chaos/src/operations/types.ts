@@ -1,4 +1,4 @@
-import type { SecurityPoolCapitalSnapshot } from './security-pool-types.ts'
+import type { CollateralMetadata, SecurityPoolCapitalSnapshot } from './security-pool-types.ts'
 import type { ForkedCarryWithdrawalPresenceSnapshot, ForkedCarryWithdrawalSnapshot } from './carry-types.ts'
 import type { UniverseUniswapSnapshot } from './uniswap-types.ts'
 import type { OperationInputValues } from './input-values.ts'
@@ -83,13 +83,12 @@ export interface QuestionSnapshot {
 }
 
 /** Immutable coordinator inputs used to bound inclusion-time oracle funding. */
-export interface OracleRequestFundingSnapshot {
+export interface OracleRequestFundingSnapshot extends Partial<CollateralMetadata> {
 	minimumRepReportAttoRep?: CanonicalUintString
 	/** Shared feeds budget public settlement at this request-time fee multiplier. */
 	settlementBountyMultiplierBps?: CanonicalUintString
 	/** Shared feed collateral stake floor, in raw token units. */
 	minimumReportCollateral?: CanonicalUintString
-	collateralToken?: Address
 	escalationHaltMultiplierBps: CanonicalUintString
 	initialReportPriorityFeeAttoEthPerGas: CanonicalUintString
 	settlementCallbackGasLimit: CanonicalUintString
@@ -123,7 +122,7 @@ export interface PoolSnapshot {
 	/** Funding sponsor of each current or retained shared candidate, keyed by report ID. */
 	reportSponsors?: Readonly<Record<string, Address>>
 	/** Conservative report exposure across this feed at the snapshot block. */
-	oracleExposureAttoEth: CanonicalUintString
+	oracleExposureRawCollateral: CanonicalUintString
 	escalationGame: Address
 	/** Canonical operational-resolution state used to classify inherited carry work. */
 	escalationResolved: boolean
@@ -131,18 +130,18 @@ export interface PoolSnapshot {
 	escalationFinalQuestionResolution: number
 	systemState: number
 	questionOutcome: number
-	settlementCollateralAttoEth: CanonicalUintString
-	purchaseQuote?: { spender: Address; mintAttoEth: CanonicalUintString; feeAttoEth: CanonicalUintString; minimumShares: string } | undefined
-	projectedSettlementCollateralAttoEth: CanonicalUintString
+	settlementRawCollateral: CanonicalUintString
+	purchaseQuote?: { spender: Address; mintRawCollateral: CanonicalUintString; feeRawCollateral: CanonicalUintString; minimumShares: string } | undefined
+	projectedSettlementRawCollateral: CanonicalUintString
 	shareTokenSupplyAttoShares: CanonicalUintString
-	additionalMintCapacityAttoEth: CanonicalUintString
+	additionalMintCapacityRawCollateral: CanonicalUintString
 	securityPoolTime: string
 	lastSettlementSecurityPoolTime: string
 	escalationRepBalanceAttoRep: CanonicalUintString
 	escalationResidualSweepExpectedSuccess: boolean
 	requestPriceCostAttoEth: CanonicalUintString
 	lastRepPerEthPrice: string
-	minimumToken1ReportAttoEth: CanonicalUintString
+	minimumToken1ReportRawCollateral: CanonicalUintString
 	oracleRequestFunding: OracleRequestFundingSnapshot
 	pendingReportId: string
 	pendingReportSettled: boolean
@@ -209,7 +208,7 @@ export interface AuctionSnapshot {
 	endTime: string
 	opened: boolean
 	finalized: boolean
-	lotAttoEth: CanonicalUintString
+	lotRawCollateral: CanonicalUintString
 	repGrid: CanonicalUintString
 	unroundedCollateralAttoRepPerLot: CanonicalUintString
 	maximumBidAttoRepPerLot: CanonicalUintString
@@ -217,7 +216,7 @@ export interface AuctionSnapshot {
 	bids: AuctionBidSnapshot[]
 	/** The wallet's bids whose unused collateral it can take back at the anchor block. */
 	refundableBidIds: string[]
-	/** The capital ledger that records this auction's bids as claimed. */
+	/** The underwriter ledger that records this auction's bids as claimed. */
 	capital: Address
 	/** The wallet's bids the ledger has not marked claimed and can claim at the anchor block. */
 	claimableBidIds: string[]

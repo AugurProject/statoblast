@@ -41,7 +41,7 @@ test('#1450 an over-budget queued instruction stays queued while later instructi
 	])
 
 	const takeovers: unknown[] = []
-	observation.snapshot.accruedFeesAttoEth = settings.strategy.maximumGasCostAttoEth + settings.securityPoolPolicy.minimumNetRewardAttoEth
+	observation.snapshot.accruedFeesRawCollateral = settings.strategy.maximumGasCostAttoEth + settings.securityPoolPolicy.minimumNetRewardAttoEth
 	let earningsChecks = 0
 	const actions: Parameters<typeof executeSecurityPoolAutomation>[3] = {
 		pendingReport: async () => 'none',

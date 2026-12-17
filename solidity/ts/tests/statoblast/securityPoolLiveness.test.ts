@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import {
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
@@ -24,14 +24,14 @@ describe('Statoblast contract liveness', () => {
 		const { child, forks, forkTime } = await fixture.forkAndStartYesBranch()
 		const window = fixture.base.mockWindow
 		await window.setTime(forkTime + 63n * DAY)
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
 		const [, activatedAt] = await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'clocks', args: [child] })
-		const settlement = { abi: settlementArtifact.abi, address: await owner.readContract({ ...root, functionName: 'settlement' }) }
-		const collateralLedger = { abi: collateralLedgerArtifact.abi, address: await owner.readContract({ ...settlement, functionName: 'collateralLedger' }) }
+		const settlement = { abi: settlementArtifact.abi, address: await owner.readContract({ ...root, functionName: 'collateralCustody' }) }
+		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ ...settlement, functionName: 'claimLedger' }) }
 		const collateralStateId = await owner.readContract({ ...settlement, functionName: 'collateralStateIds', args: [child] })
-		const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...root, functionName: 'capitalLedger', args: [child] }) }
-		const demand = () => caller.readContract({ ...capital, functionName: 'demandAttoEth' })
-		const question = () => caller.readContract({ ...collateralLedger, functionName: 'question', args: [collateralStateId, questionId] })
+		const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...root, functionName: 'underwriterLedger', args: [child] }) }
+		const demand = () => caller.readContract({ ...capital, functionName: 'demandRawCollateral' })
+		const question = () => caller.readContract({ ...claimLedger, functionName: 'question', args: [collateralStateId, questionId] })
 		const finalize = { ...settlement, functionName: 'finalizeQuestion' as const, args: [child, questionId] as const }
 		const before = await demand()
 		expect((await question())[1]).toBe(0n)

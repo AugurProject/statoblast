@@ -5,7 +5,7 @@ import {
 	test_statoblast_CapitalRepairAuctionHarness_RepairAuctionLotSizingHarness as harnessArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 } from '../../types/contractArtifact'
 import { getContractOutput, loadContractsJson, normalizeStorageLayout } from '../contractArtifactHelpers'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
@@ -53,7 +53,7 @@ describe('Statoblast: full-deficit auction lot sizing', () => {
 		const target = { abi: auctionArtifact.abi, address: auction }
 		const transaction = await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'open' }))
 		const lots = await client.readContract({ ...target, functionName: 'targetLots' })
-		const lot = await client.readContract({ ...target, functionName: 'lotAttoEth' })
+		const lot = await client.readContract({ ...target, functionName: 'lotRawCollateral' })
 		const rounded = await client.readContract({ ...target, functionName: 'minimumCollateralAttoRepPerLot' })
 		const required = await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'requiredRep', args: [lot, price, 10_500n, 10_000n] })
 		return { lots, lot, rounded, required, withinOnePercent: rounded * unit * 10_000n * 100n < lot * price * 10_500n * 101n, gas: (await client.waitForTransactionReceipt({ hash: transaction })).gasUsed }

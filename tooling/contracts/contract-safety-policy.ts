@@ -18,8 +18,8 @@ export const contractSafetyPolicy = {
 	excludedSourcePrefixes: ['contracts/test/', 'contracts/trading/test/'],
 	exactLayoutPairs: [
 		{
-			host: { sourcePath: 'contracts/statoblast/securityPool/capital/SecurityPoolCapitalLedger.sol', contractName: 'SecurityPoolCapitalLedger' },
-			delegate: { sourcePath: 'contracts/statoblast/securityPool/capital/SecurityPoolCapitalLifecycleDelegate.sol', contractName: 'SecurityPoolCapitalLifecycleDelegate' },
+			host: { sourcePath: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol', contractName: 'SecurityPoolUnderwriterLedger' },
+			delegate: { sourcePath: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol', contractName: 'SecurityPoolUnderwriterOperationsDelegate' },
 			reason: 'Owner operations and accepted prices mutate the original capital custody ledger through a fixed delegate.',
 		},
 	] satisfies readonly ExactLayoutPair[],

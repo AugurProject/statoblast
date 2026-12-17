@@ -1233,12 +1233,12 @@
 }
 
 .statoblast-marked-meter,
-.statoblast-retirement-queue {
+.statoblast-reduction-queue {
 	position: relative;
 }
 
 .statoblast-marked-meter > span,
-.statoblast-retirement-queue > span {
+.statoblast-reduction-queue > span {
 	position: absolute;
 	inset-block: 0;
 	inline-size: 2px;
@@ -1274,13 +1274,13 @@
 	text-align: start;
 }
 
-.statoblast-retirement-queue {
+.statoblast-reduction-queue {
 	margin-block: var(--space-2);
 	block-size: 0.75rem;
 	background: var(--accent);
 }
 
-.statoblast-retirement-queue > div {
+.statoblast-reduction-queue > div {
 	block-size: 100%;
 	background: var(--divider-strong);
 }

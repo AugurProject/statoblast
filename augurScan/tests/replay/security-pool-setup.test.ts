@@ -6,24 +6,24 @@ import { discoveredReceiptReplay } from '../support/replay-receipt-block.ts'
 test('a security pool deployment indexes the origin CollateralStateCreated its setup transaction emitted before the factory event', async () => {
 	const { database, indexer, hash, tx, header, position } = discoveredReceiptReplay()
 	const address = (value: bigint) => getAddress(toHex(value, { size: 20 }))
-	const [pool, settlement, collateralLedger, sender, factory, services, controller, reporters, capital, index, streams] = [1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n, 9n, 10n, 11n].map(address)
-	if (pool === undefined || settlement === undefined || collateralLedger === undefined || sender === undefined || factory === undefined || capital === undefined) throw new Error('Fixture addresses missing')
+	const [pool, settlement, claimLedger, sender, factory, services, controller, reporters, capital, index, streams] = [1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n, 9n, 10n, 11n].map(address)
+	if (pool === undefined || settlement === undefined || claimLedger === undefined || sender === undefined || factory === undefined || capital === undefined) throw new Error('Fixture addresses missing')
 	const topic = (signature: string) => keccak256(stringToHex(signature))
 	const word = (value: string) => encodeAbiParameters([{ type: 'address' }], [getAddress(value)])
 	const deployed: Log = { ...position, address: factory, logIndex: 1n, topics: [topic('SecurityPoolDeployed(address,address)'), word(pool), word(sender)], data: '0x' }
 	const created: Log = {
 		...position,
-		address: collateralLedger,
+		address: claimLedger,
 		logIndex: 0n,
 		topics: [topic('CollateralStateCreated(uint64,uint64,uint256,uint256)'), toHex(1n, { size: 32 }), toHex(0n, { size: 32 })],
 		data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [0n, 0n]),
 	}
-	// Every module back-reference names the pool, except the collateral ledger (its settlement) and the capital custody (its ledger).
-	const values: Readonly<Record<string, Address | bigint | undefined>> = { factory, services, forkController: controller, settlement, reporters, collateralLedger, originUniverseId: 0n, universeId: 0n, commitmentIndex: index, feeStreams: streams }
+	// Every module back-reference names the pool, except the claim ledger (its settlement) and the capital custody (its ledger).
+	const values: Readonly<Record<string, Address | bigint | undefined>> = { factory, services, forkController: controller, collateralCustody: settlement, reporters, claimLedger, originUniverseId: 0n, universeId: 0n, commitmentIndex: index, feeStreams: streams }
 	const read = (target: Address, functionName: string): Address | bigint | undefined => {
-		if (target === collateralLedger) return functionName === 'settlementAuthority' ? settlement : undefined
+		if (target === claimLedger) return functionName === 'settlementAuthority' ? settlement : undefined
 		if (functionName === 'securityPool') return pool
-		if (functionName === 'capitalLedger') return capital
+		if (functionName === 'underwriterLedger') return capital
 		return values[functionName]
 	}
 	const mocks = [
@@ -46,13 +46,13 @@ test('a security pool deployment indexes the origin CollateralStateCreated its s
 			header.parentHash,
 			header,
 			[deployed],
-			async addresses => (addresses.includes(collateralLedger) ? [created] : []),
+			async addresses => (addresses.includes(claimLedger) ? [created] : []),
 			async () => header,
 		)
 		expect(result.contracts.get(pool.toLowerCase())).toMatchObject({ kind: 'securityPool', discoveryBlock: 10n })
-		expect(result.contracts.get(capital.toLowerCase())).toMatchObject({ kind: 'securityPoolCapitalLedger', discoveryBlock: 10n })
-		expect(result.contracts.get(collateralLedger.toLowerCase())).toMatchObject({ kind: 'securityPoolCollateralLedger', discoveryBlock: 10n })
-		expect(result.block.logs.find(log => log.address === collateralLedger)?.decoded.name).toBe('CollateralStateCreated')
+		expect(result.contracts.get(capital.toLowerCase())).toMatchObject({ kind: 'securityPoolUnderwriterLedger', discoveryBlock: 10n })
+		expect(result.contracts.get(claimLedger.toLowerCase())).toMatchObject({ kind: 'securityPoolClaimLedger', discoveryBlock: 10n })
+		expect(result.block.logs.find(log => log.address === claimLedger)?.decoded.name).toBe('CollateralStateCreated')
 	} finally {
 		for (const mock of mocks) mock.mockRestore()
 		await database.close()
