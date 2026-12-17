@@ -92,7 +92,8 @@ export const mintCollateral = 'Collateral'
 export const estimatedResolutionFee = 'Est. fee at reporting'
 export const paymentPercent = (amount: bigint, total: bigint) => {
 	const hundredths = (amount * 10_000n + total / 2n) / total
-	return hundredths === 0n ? '<0.01%' : `${hundredths / 100n}.${String(hundredths % 100n).padStart(2, '0')}%`
+	const displayed = hundredths === 0n ? 1n : hundredths
+	return `${hundredths === 0n ? '<' : ''}${displayed / 100n}.${String(displayed % 100n).padStart(2, '0')}%`
 }
 export const mintFee = 'Fee'
 export const youPay = 'You pay'
