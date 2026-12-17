@@ -43,16 +43,16 @@
 							<td><code>ApprovalForAll</code></td>
 						</tr>
 						<tr>
-							<td><code>safeTransferFrom(from, to, id, value)</code> and <code>safeTransferFrom(from, to, id, value, data)</code><wbr /></td>
+							<td><code>safeTransferFrom(from, to, id, value, data)</code><wbr /></td>
 							<td>Share holder or approved ERC-1155 operator</td>
-							<td>Caller holds the source balance or has operator approval; the source account has not materialized that token into a child branch; destination is nonzero; the source balance is sufficient; a contract recipient returns the selector for <code>onERC1155Received</code>.</td>
+							<td>Caller holds the source balance or has operator approval; the source account has not materialized that token into a child branch; destination is nonzero; the source balance is sufficient; a contract recipient returns the selector for <code>onERC1155Received</code>. Pass <code>0x</code> for empty <code>data</code>.</td>
 							<td>Transfers one outcome-token balance without changing supply.</td>
 							<td><code>TransferSingle</code></td>
 						</tr>
 						<tr>
-							<td><code>safeBatchTransferFrom(from, to, ids, values)</code> and <code>safeBatchTransferFrom(from, to, ids, values, data)</code><wbr /></td>
+							<td><code>safeBatchTransferFrom(from, to, ids, values, data)</code><wbr /></td>
 							<td>Source account or approved ERC-1155 operator</td>
-							<td>ID and value array lengths match; caller is the source account or has operator approval; destination is nonzero; no listed source token is locked by child materialization; source balances are sufficient. A contract recipient must return the selector for <code>onERC1155BatchReceived</code>, including for an empty batch.</td>
+							<td>ID and value array lengths match; caller is the source account or has operator approval; destination is nonzero; no listed source token is locked by child materialization; source balances are sufficient. A contract recipient must return the selector for <code>onERC1155BatchReceived</code>, including for an empty batch. Pass <code>0x</code> for empty <code>data</code>.</td>
 							<td>Transfers each listed outcome-token balance without changing supply. Empty batches change no balances.</td>
 							<td><code>TransferBatch</code>, including empty batches</td>
 						</tr>
