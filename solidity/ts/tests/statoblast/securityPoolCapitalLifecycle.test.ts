@@ -142,7 +142,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					}
 				}
 				// Schedule 0 holds the purchase fees this ledger custodies.
-				const outstandingEth = await sender.readContract({ ...streams, functionName: 'outstandingEth', args: [0] })
+				const outstandingRawCollateral = await sender.readContract({ ...streams, functionName: 'outstandingRawCollateral', args: [0] })
 				const custodyRep = (await sender.readContract({ ...fixture.token, functionName: 'balanceOf', args: [fixture.capital.address] })) + (await sender.readContract({ ...fixture.token, functionName: 'balanceOf', args: [fixture.harness.address] }))
 				expect((await sender.readContract({ ...fixture.capital, functionName: 'totals' }))[1]).toBe(totalK)
 				expect(await sender.readContract({ ...fixture.commitments, functionName: 'healthyCommitment', args: [price] })).toBe(healthy)
@@ -151,7 +151,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 				expect(custodyRep).toBe(principal)
 				expect(await sender.readContract({ ...fixture.token, functionName: 'totalSupply' })).toBe(initialSupply)
 				const pendingBurn = await sender.readContract({ ...fixture.capital, functionName: 'pendingBurnCash' })
-				expect(await collateralBalance(sender, fixture.harness.address, fixture.capital.address)).toBe(feesEth + outstandingEth + pendingBurn)
+				expect(await collateralBalance(sender, fixture.harness.address, fixture.capital.address)).toBe(feesEth + outstandingRawCollateral + pendingBurn)
 				// Unassigned income is burned; nothing is retained by the harness authority.
 				expect(await collateralBalance(sender, fixture.harness.address, fixture.harness.address)).toBe(0n)
 				const burnedEth = (await burnedCollateralBalance(sender, fixture.harness.address)) - initialBurnedEth

@@ -25,7 +25,7 @@ describe('Statoblast: fixed-horizon capital fee streams', () => {
 	}
 	const release = (time: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'release', args: [time] }))
 	const preview = (time: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'preview', args: [time] })
-	const released = () => client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'releasedEth' })
+	const released = () => client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'releasedRawCollateral' })
 	const totalEarned = async (time: bigint) => (await preview(time)) + (await released())
 	const deploy = async (duration: bigint, resolutionDuration = duration) => {
 		const hash = await writeContractAndWait(client, () => client.sendTransaction({ data: encodeDeployData({ abi: harnessArtifact.abi, bytecode: `0x${harnessArtifact.evm.bytecode.object}`, args: [Number(duration), Number(resolutionDuration)] }) }))
@@ -84,14 +84,14 @@ describe('Statoblast: fixed-horizon capital fee streams', () => {
 		await getAnvilWindowEthereum().setTime(200n)
 		await release(200n)
 		expect(await released()).toBe(1315n)
-		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'outstandingEth', args: [0] })).toBe(0n)
+		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'outstandingRawCollateral', args: [0] })).toBe(0n)
 		expect(await preview(300n)).toBe(0n)
 	})
 
 	test('purchase and resolution schedules vest over their own durations and release together', async () => {
 		const both = await deploy(100n, 300n)
 		const duration = (schedule: number) => client.readContract({ abi: artifact.abi, address: both.address, functionName: 'rewardDuration', args: [schedule] })
-		const outstanding = (schedule: number) => client.readContract({ abi: artifact.abi, address: both.address, functionName: 'outstandingEth', args: [schedule] })
+		const outstanding = (schedule: number) => client.readContract({ abi: artifact.abi, address: both.address, functionName: 'outstandingRawCollateral', args: [schedule] })
 		expect([await duration(0), await duration(1)]).toEqual([100n, 300n])
 		await getAnvilWindowEthereum().setTime(9n)
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: both.harness, functionName: 'add', args: [1000n] }))
@@ -102,11 +102,11 @@ describe('Statoblast: fixed-horizon capital fee streams', () => {
 		// Each schedule keeps its own exact numerator over its own duration; their sum is the module's quote.
 		const quote = (time: bigint) => vested(purchase.eth, purchase, time) / purchase.duration + vested(resolution.eth, resolution, time) / resolution.duration
 		// Funding the resolution fee released the purchase income earned until then; the preview adds what remains.
-		const earned = async (time: bigint) => (await client.readContract({ abi: artifact.abi, address: both.address, functionName: 'preview', args: [Number(time)] })) + (await client.readContract({ abi: harnessArtifact.abi, address: both.harness, functionName: 'releasedEth' }))
+		const earned = async (time: bigint) => (await client.readContract({ abi: artifact.abi, address: both.address, functionName: 'preview', args: [Number(time)] })) + (await client.readContract({ abi: harnessArtifact.abi, address: both.harness, functionName: 'releasedRawCollateral' }))
 		for (const time of [11n, 60n, 110n, 111n, 200n, 310n, 311n, 400n]) expect(await earned(time)).toBe(quote(time))
 		await getAnvilWindowEthereum().setTime(159n)
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: both.harness, functionName: 'release', args: [160] }))
-		expect(await client.readContract({ abi: harnessArtifact.abi, address: both.harness, functionName: 'releasedEth' })).toBe(quote(160n))
+		expect(await client.readContract({ abi: harnessArtifact.abi, address: both.harness, functionName: 'releasedRawCollateral' })).toBe(quote(160n))
 		expect(await client.readContract({ abi: artifact.abi, address: both.address, functionName: 'releasedThrough' })).toBe(160n)
 		expect([await outstanding(0), await outstanding(1)]).toEqual([0n, 3001n - vested(resolution.eth, resolution, 160n) / resolution.duration])
 	})
@@ -187,7 +187,7 @@ describe('Statoblast: fixed-horizon capital fee streams', () => {
 			const collect = async (time: bigint, expected: bigint) => {
 				await chain.setTime(time)
 				const hash = await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'release', args: [time], gas: 500_000n }))
-				expect(await client.readContract({ ...target, functionName: 'releasedEth' })).toBe(expected)
+				expect(await client.readContract({ ...target, functionName: 'releasedRawCollateral' })).toBe(expected)
 				return (await client.getTransactionReceipt({ hash })).gasUsed
 			}
 			return { active: await collect(300n, earned), expired: await collect(1500n, funded) }
@@ -235,6 +235,6 @@ describe('Statoblast: fixed-horizon capital fee streams', () => {
 			await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: short.harness, functionName: 'add', args: [maximumBudget] }))
 			expect(await client.readContract({ abi: artifact.abi, address: short.address, functionName: 'preview', args: [distantTime] })).toBe(maximumBudget)
 		}
-		expect(await client.readContract({ abi: harnessArtifact.abi, address: short.harness, functionName: 'releasedEth' })).toBe(maximumBudget)
+		expect(await client.readContract({ abi: harnessArtifact.abi, address: short.harness, functionName: 'releasedRawCollateral' })).toBe(maximumBudget)
 	})
 })

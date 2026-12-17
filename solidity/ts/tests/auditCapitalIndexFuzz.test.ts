@@ -888,17 +888,17 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 				}
 				const context = `seed ${seed} duration ${target.duration}\n${trace.join('\n')}`
 				expect(`${actual}\n${context}`).toBe(`${expected}\n${context}`)
-				const releasedEth = integral(releasedThrough)
+				const releasedRawCollateral = integral(releasedThrough)
 				const fundedEth = streams.reduce((sum, stream) => sum + stream.eth, 0n)
 				const future = releasedThrough + BigInt(random.int(Number(target.duration) * 2 + 2))
 				const futureEth = integral(future)
-				const [paidEth, outstandingEth, through, quote] = await Promise.all([
-					client().readContract({ abi, address: target.address, functionName: 'releasedEth' }),
-					client().readContract({ abi: streamsArtifact.abi, address: target.streams, functionName: 'outstandingEth', args: [0] }),
+				const [paidEth, outstandingRawCollateral, through, quote] = await Promise.all([
+					client().readContract({ abi, address: target.address, functionName: 'releasedRawCollateral' }),
+					client().readContract({ abi: streamsArtifact.abi, address: target.streams, functionName: 'outstandingRawCollateral', args: [0] }),
 					client().readContract({ abi: streamsArtifact.abi, address: target.streams, functionName: 'releasedThrough' }),
 					client().readContract({ abi: streamsArtifact.abi, address: target.streams, functionName: 'preview', args: [Number(future)] }),
 				])
-				expect(`${stringify({ paidEth, outstandingEth, through: BigInt(through), quote })}\n${context}`).toBe(`${stringify({ paidEth: releasedEth, outstandingEth: fundedEth - releasedEth, through: releasedThrough, quote: futureEth - releasedEth })}\n${context}`)
+				expect(`${stringify({ paidEth, outstandingRawCollateral, through: BigInt(through), quote })}\n${context}`).toBe(`${stringify({ paidEth: releasedRawCollateral, outstandingRawCollateral: fundedEth - releasedRawCollateral, through: releasedThrough, quote: futureEth - releasedRawCollateral })}\n${context}`)
 			}
 		}
 	})

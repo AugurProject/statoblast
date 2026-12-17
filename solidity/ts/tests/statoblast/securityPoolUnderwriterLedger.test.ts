@@ -104,6 +104,21 @@ describe('Statoblast: individual shared-custody capital', () => {
 		// An unknown position has no request to serve.
 		await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [999n] }))
 	})
+	test('ReductionExecuted reports the amount removed and no released REP for a partial reduction', async () => {
+		await deposit(alice, 210n * E)
+		const id = await authorize(alice, 100n * E)
+		await demand(100n * E)
+		await setCommitment(alice, 70n * E)
+		await demand(70n * E)
+		const hash = await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [id] }))
+		const receipt = await keeper.getTransactionReceipt({ hash })
+		const event = artifact.abi.find(item => item.type === 'event' && item.name === 'ReductionExecuted')
+		if (event === undefined) throw new Error('Missing ReductionExecuted event ABI')
+		const logs = receipt.logs.filter(log => log.address.toLowerCase() === ledger.toLowerCase() && log.topics[0] === toEventSelector(event))
+		expect(logs.map(log => decodeEventLog({ abi: [event], topics: log.topics, data: log.data }).args)).toEqual([{ releasedAttoRep: 0n, commitmentReductionRawCollateral: 30n * E }])
+		expect((await position(id)).commitment).toBe(70n * E)
+	})
+
 	test('partial reduction reprices retained principal before the next capacity query', async () => {
 		await deposit(alice, 210n * E)
 		const id = await authorize(alice, 100n * E)

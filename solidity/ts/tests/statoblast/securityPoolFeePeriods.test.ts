@@ -114,7 +114,7 @@ describe('Statoblast: the holding stream reserves the resolution fee', () => {
 		const pool = fixture.poolFor(fixture.base.questionId).questionLedger
 		await approveToken(fixture.owner(), getRepTokenAddress(fixture.base.genesisUniverse), pool)
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [1, 100n * unit] }))
-		const charged = await fixture.owner().readContract({ ...(await streams()), functionName: 'outstandingEth', args: [RESOLUTION_FEES] })
+		const charged = await fixture.owner().readContract({ ...(await streams()), functionName: 'outstandingRawCollateral', args: [RESOLUTION_FEES] })
 		const expected = (before.feePrincipalCash * securityPoolEconomics.annualFeeBps * securityPoolEconomics.resolutionFeePeriod) / yearBps
 		expect(charged).toBeGreaterThanOrEqual(expected - 2n)
 		expect(charged).toBeLessThanOrEqual(expected + 2n)

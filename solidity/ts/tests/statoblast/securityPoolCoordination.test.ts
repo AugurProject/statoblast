@@ -63,7 +63,7 @@ describe('Security pool purchase and checkpoint ownership', () => {
 		const collateral = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
 		const streams = { abi: streamsArtifact.abi, address: await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'feeStreams' }) }
 		// No purchase has funded the purchase-fee schedule yet, so its outstanding amount is exactly what this purchase streams.
-		expect(await owner.readContract({ ...streams, functionName: 'outstandingEth', args: [PURCHASE_FEES] })).toBe(0n)
+		expect(await owner.readContract({ ...streams, functionName: 'outstandingRawCollateral', args: [PURCHASE_FEES] })).toBe(0n)
 		const capitalBefore = await getERC20Balance(owner, collateral, capital)
 		const buyerBefore = await getERC20Balance(owner, collateral, buyer.account.address)
 		const cash = 10n * unit
@@ -72,7 +72,7 @@ describe('Security pool purchase and checkpoint ownership', () => {
 		const fee = buyerBefore - (await getERC20Balance(owner, collateral, buyer.account.address)) - cash
 		expect(fee).toBeGreaterThan(0n)
 		expect((await getERC20Balance(owner, collateral, capital)) - capitalBefore).toBe(fee)
-		expect(await owner.readContract({ ...streams, functionName: 'outstandingEth', args: [PURCHASE_FEES] })).toBe(fee)
+		expect(await owner.readContract({ ...streams, functionName: 'outstandingRawCollateral', args: [PURCHASE_FEES] })).toBe(fee)
 		// The security pool, a question ledger and an arbitrary account cannot add an unfunded purchase-fee stream.
 		const pool = fixture.poolFor(fixture.base.questionId).questionLedger
 		for (const caller of [fixture.securityPool, pool]) {
@@ -82,6 +82,6 @@ describe('Security pool purchase and checkpoint ownership', () => {
 			await expect(client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'fundVestedFees', args: [unit] })).rejects.toThrow('Only capital settlement')
 		}
 		await expect(buyer.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'fundVestedFees', args: [unit] })).rejects.toThrow('Only capital settlement')
-		expect(await owner.readContract({ ...streams, functionName: 'outstandingEth', args: [PURCHASE_FEES] })).toBe(fee)
+		expect(await owner.readContract({ ...streams, functionName: 'outstandingRawCollateral', args: [PURCHASE_FEES] })).toBe(fee)
 	})
 })

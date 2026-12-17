@@ -71,7 +71,7 @@ const ledgerOutputs: Outputs = {
 	settlement: [settlement],
 	services: [services],
 	// Schedule 0 vests purchase fees and schedule 1 resolution fees; both release through the same time.
-	outstandingEth: args => [args[0] === 0n ? 700n : 50n],
+	outstandingRawCollateral: args => [args[0] === 0n ? 700n : 50n],
 	releasedThrough: [1_700_000_100],
 	rewardDuration: args => [args[0] === 0n ? 86_400 : 259_200],
 	claimLedger: [claimLedger],
@@ -212,7 +212,7 @@ test('fee reads are optional beside the ledger state and skip an unregistered co
 	expect(unregistered?.['fees']).not.toHaveProperty('cashRawCollateral')
 	// A failed fee read leaves the ledger's price and totals in place and records the reason.
 	const failed = await sample({
-		outstandingEth: () => {
+		outstandingRawCollateral: () => {
 			throw new Error('fee streams unavailable')
 		},
 	})

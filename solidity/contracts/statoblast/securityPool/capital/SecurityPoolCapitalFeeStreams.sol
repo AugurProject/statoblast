@@ -58,43 +58,43 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 	}
 
 	/// @notice Unvested and unclaimed raw collateral in this schedule.
-	function outstandingEth(uint8 kind) external view returns (uint256) {
+	function outstandingRawCollateral(uint8 kind) external view returns (uint256) {
 		return schedules[kind].outstandingCollateral;
 	}
 
 	/// @dev The caller must allocate all older income before it funds a new stream.
 	/// One checkpoint per wall-clock second is sufficient, regardless of calls.
 	/// Each funded amount is its stream's rate numerator over its schedule's duration.
-	function addStream(uint8 kind, uint256 ethAmount) external onlyUnderwriterLedger {
+	function addStream(uint8 kind, uint256 amountRawCollateral) external onlyUnderwriterLedger {
 		Schedule storage schedule = schedules[kind];
 		uint48 duration = rewardDuration(kind);
 		require(releasedThrough == block.timestamp, 'Checkpoint fees before funding');
 		require(uint256(releasedThrough) + duration <= MAX_TIMESTAMP, 'Invalid fee duration');
-		require(ethAmount != 0, 'Empty fee stream');
-		schedule.outstandingCollateral += ethAmount;
+		require(amountRawCollateral != 0, 'Empty fee stream');
+		schedule.outstandingCollateral += amountRawCollateral;
 		require(schedule.outstandingCollateral <= MAX_OUTSTANDING, 'Fee budget exceeds token domain');
 		uint48 end = releasedThrough + duration;
 		Expiry memory previous = schedule.expiries[schedule.lastExpiryId];
 		if (previous.end != end) ++schedule.lastExpiryId;
-		schedule.expiries[schedule.lastExpiryId] = Expiry({ end: end, cumulativeFees: previous.cumulativeFees + ethAmount, cumulativeFeesTimesEnd: previous.cumulativeFeesTimesEnd + ethAmount * end });
-		schedule.accountedIntegral += ethAmount * releasedThrough;
+		schedule.expiries[schedule.lastExpiryId] = Expiry({ end: end, cumulativeFees: previous.cumulativeFees + amountRawCollateral, cumulativeFeesTimesEnd: previous.cumulativeFeesTimesEnd + amountRawCollateral * end });
+		schedule.accountedIntegral += amountRawCollateral * releasedThrough;
 	}
 
 	/// @notice Return income both schedules earned since the previous checkpoint.
-	function release(uint48 until) public onlyUnderwriterLedger returns (uint256 ethAmount) {
+	function release(uint48 until) public onlyUnderwriterLedger returns (uint256 amountRawCollateral) {
 		require(until <= block.timestamp, 'Future fee checkpoint');
-		ethAmount = _release(PURCHASE_FEES, until) + _release(RESOLUTION_FEES, until);
+		amountRawCollateral = _release(PURCHASE_FEES, until) + _release(RESOLUTION_FEES, until);
 		releasedThrough = until;
 	}
 
 	/// @notice Checkpoint old eligibility before the authority changes it. Returns
 	/// all income earned since the previous checkpoint for the authority to credit.
-	function checkpoint() external onlyUnderwriterLedger returns (uint256 ethAmount) {
+	function checkpoint() external onlyUnderwriterLedger returns (uint256 amountRawCollateral) {
 		if (block.timestamp > releasedThrough) return release(CheckedCast.toUint48(block.timestamp));
 	}
 
 	/// @dev Future quote times are permitted. They do not release any assets.
-	function preview(uint48 until) external view returns (uint256 ethAmount) {
+	function preview(uint48 until) external view returns (uint256 amountRawCollateral) {
 		(uint256 purchase, ) = _preview(PURCHASE_FEES, rewardDuration(PURCHASE_FEES), until);
 		(uint256 resolution, ) = _preview(RESOLUTION_FEES, rewardDuration(RESOLUTION_FEES), until);
 		return purchase + resolution;

@@ -10,7 +10,7 @@ import { IERC1155 } from '../../statoblast/interfaces/IERC1155.sol';
 import { IERC165 } from '../../statoblast/interfaces/IERC165.sol';
 
 interface IObservedFeeStreams {
-	function outstandingEth(uint8 kind) external view returns (uint256);
+	function outstandingRawCollateral(uint8 kind) external view returns (uint256);
 }
 
 /// @dev Records the purchase-fee budget already vesting at the first untrusted recipient callback.
@@ -30,7 +30,7 @@ contract SecurityPoolPurchaseReceiver is IERC1155Receiver {
 	}
 	function onERC1155BatchReceived(address operator, address, uint256[] calldata ids, uint256[] calldata values, bytes calldata) external returns (bytes4) {
 		// Schedule 0 holds purchase fees.
-		observedFeeBudget = streams.outstandingEth(0);
+		observedFeeBudget = streams.outstandingRawCollateral(0);
 		QuestionLedger pool = QuestionLedger(payable(operator));
 		SecurityPoolCollateralCustody settlement = pool.securityPool().settlement();
 		QuestionSnapshot memory snapshot = settlement.snapshotQuestion(operator);

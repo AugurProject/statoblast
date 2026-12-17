@@ -126,9 +126,9 @@ const universeFees = async (ledger: Address, state: LedgerState, read: StateRead
 	const purchaseSchedule = 0n
 	const resolutionSchedule = 1n
 	const vesting = async (streams: Address, schedule: bigint) => {
-		const [outstandingEth, releasedThrough, rewardDuration] = await Promise.all([call(streams, streamKind, 'outstandingEth', [schedule]), call(streams, streamKind, 'releasedThrough'), call(streams, streamKind, 'rewardDuration', [schedule])])
+		const [outstandingRawCollateral, releasedThrough, rewardDuration] = await Promise.all([call(streams, streamKind, 'outstandingRawCollateral', [schedule]), call(streams, streamKind, 'releasedThrough'), call(streams, streamKind, 'rewardDuration', [schedule])])
 		return {
-			outstandingRawCollateral: quantity(outstandingEth, 'outstandingEth').toString(),
+			outstandingRawCollateral: quantity(outstandingRawCollateral, 'outstandingRawCollateral').toString(),
 			releasedThrough: quantity(releasedThrough, 'releasedThrough').toString(),
 			durationSeconds: quantity(rewardDuration, 'rewardDuration').toString(),
 		}

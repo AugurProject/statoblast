@@ -73,6 +73,6 @@ describe('audit: fee conservation at the fork instant', () => {
 		expect((await cash(fixture.underwriterLedger)) + (await cash(owner.account.address))).toBe(capitalBefore + ownerBefore + owedAtFork)
 		expect(await cash(fixture.securityPool)).toBe(0n)
 		// Vesting purchase fees are fully released (credited or burned) once their duration has passed.
-		expect(await owner.readContract({ ...streams, functionName: 'outstandingEth', args: [0] })).toBe(0n)
+		expect(await owner.readContract({ ...streams, functionName: 'outstandingRawCollateral', args: [0] })).toBe(0n)
 	})
 })

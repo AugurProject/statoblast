@@ -2148,8 +2148,8 @@ export const securityPoolUnderwriterLedgerAbi = [
 		name: 'ReductionExecuted',
 		anonymous: false,
 		inputs: [
-			{ name: 'rep', type: 'uint256', internalType: 'uint256', indexed: false },
-			{ name: 'commitment', type: 'uint256', internalType: 'uint256', indexed: false },
+			{ name: 'releasedAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
+			{ name: 'commitmentReductionRawCollateral', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
 	},
 	{
@@ -5188,7 +5188,7 @@ export const securityPoolRuntimeIdentities = {
 	},
 	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0xd1a4e20760981fe6cf7d4b00b5d237417a58306a879c126dd3f958cf0c52b3f3', runtimeCodeLength: 23222, immutableReferences: { '35174': [{ length: 32, start: 11688 }] } },
 	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x987b9bcd95b4a938e21dedb29afff95afaacb8c1acd89479d5aafe5bad6e3f73', runtimeCodeLength: 20052, immutableReferences: {} },
-	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xa9707622ba39a2a02dbc3a96adbacbc7126aa413af1ffe6181a5f59326ebfb66', runtimeCodeLength: 3349, immutableReferences: {} },
+	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xc1e6aa334ec64d61a4a4907763eaf221e20e93abf18d3c8223d8338f5f203ebc', runtimeCodeLength: 3349, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0xcaf7ef3fbe7793db040f4a24fa873d25c2ffd3bd9e64ed95027d4b0c1c53fb14',
 		runtimeCodeLength: 18824,

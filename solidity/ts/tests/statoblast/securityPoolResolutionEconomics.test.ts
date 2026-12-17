@@ -31,7 +31,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 	const streams = async () => ({ abi: streamsArtifact.abi, address: await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'feeStreams' }) })
 	// The fee streams vest purchase fees in schedule 0 and resolution fees in schedule 1.
 	const schedules = { purchase: 0, resolution: 1 } as const
-	const outstanding = async (schedule: keyof typeof schedules) => fixture.owner().readContract({ ...(await streams()), functionName: 'outstandingEth', args: [schedules[schedule]] })
+	const outstanding = async (schedule: keyof typeof schedules) => fixture.owner().readContract({ ...(await streams()), functionName: 'outstandingRawCollateral', args: [schedules[schedule]] })
 	const yearBps = 10_000n * 365n * 86_400n
 	const questionState = async () => {
 		const client = fixture.owner()

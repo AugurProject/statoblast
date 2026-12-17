@@ -751,11 +751,11 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 				cached(`index.${functionName}`, () => encodeFunctionData({ abi: indexAbi, functionName })),
 				first,
 			)
-		const feeScalar = (functionName: 'outstandingEth' | 'releasedThrough') =>
+		const feeScalar = (functionName: 'outstandingRawCollateral' | 'releasedThrough') =>
 			add(
 				streams,
 				// Schedule 0 vests the purchase fees this ledger custodies.
-				cached(`fees.${functionName}`, () => (functionName === 'outstandingEth' ? encodeFunctionData({ abi: feesAbi, functionName, args: [0] }) : encodeFunctionData({ abi: feesAbi, functionName }))),
+				cached(`fees.${functionName}`, () => (functionName === 'outstandingRawCollateral' ? encodeFunctionData({ abi: feesAbi, functionName, args: [0] }) : encodeFunctionData({ abi: feesAbi, functionName }))),
 				first,
 			)
 		const balance = (asset: Address, holder: Address) =>
@@ -797,7 +797,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			cached(`index.eligibleActive.${conservative}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitmentForNewDemand', args: [conservative] })),
 			first,
 		)
-		const outstandingEth = feeScalar('outstandingEth')
+		const outstandingRawCollateral = feeScalar('outstandingRawCollateral')
 		const releasedThrough = feeScalar('releasedThrough')
 		const supply = add(
 			token,
@@ -859,7 +859,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			lastPositionId: lastPositionId(),
 			healthyCommitment: healthyCommitment(),
 			healthyCommitmentForNewDemand: healthyCommitmentForNewDemand(),
-			outstandingEth: outstandingEth(),
+			outstandingRawCollateral: outstandingRawCollateral(),
 			pendingBurn: pendingBurn(),
 			releasedThrough: releasedThrough(),
 			supply: supply(),
@@ -920,7 +920,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	check('POSITIONS.count', a.lastPositionId, BigInt(m.positions.length))
 	check('STREAM.releasedThrough', a.releasedThrough, m.importing ? a.releasedThrough : m.releasedThrough)
 	const releasedEth = integral(m, m.releasedThrough)
-	check('STREAM.outstandingEth', a.outstandingEth, m.streams.reduce((sum, stream) => sum + stream.eth, 0n) - releasedEth)
+	check('STREAM.outstandingRawCollateral', a.outstandingRawCollateral, m.streams.reduce((sum, stream) => sum + stream.eth, 0n) - releasedEth)
 	check('BATCH.current', a.currentBatch, m.currentBatch)
 	check('BATCH.next', a.nextBatch, m.nextBatch)
 	let pendingEth = 0n
@@ -991,9 +991,9 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	if (ledgerRep === undefined || ledgerEth === undefined || burnedEth === undefined || serviceEth === undefined) throw new Error('Balance read missing')
 	// (a) custody: every held REP and collateral unit has exactly one claimant, including cash held by the fee service until withdrawal.
 	check('CONSERVATION.rep', ledgerRep + (m.backingReleased ? m.frozenBacking : 0n), a.indexTotals[0] + a.totalFree + a.pendingCredit)
-	check('CONSERVATION.eth', ledgerEth + serviceEth, pendingEth + ownerEth + a.auctionPositionUnallocatedEth + a.outstandingEth + a.pendingBurn)
+	check('CONSERVATION.eth', ledgerEth + serviceEth, pendingEth + ownerEth + a.auctionPositionUnallocatedEth + a.outstandingRawCollateral + a.pendingBurn)
 	// (c) every funded unit is credited, still vesting, or burned: no dust is created or lost.
-	check('FEES.totalEth', pendingEth + ownerEth + a.auctionPositionUnallocatedEth + earnedEth + burnedEth + a.outstandingEth + a.pendingBurn, m.fundedEth)
+	check('FEES.totalEth', pendingEth + ownerEth + a.auctionPositionUnallocatedEth + earnedEth + burnedEth + a.outstandingRawCollateral + a.pendingBurn, m.fundedEth)
 	check('FEES.unassignedEth', burnedEth + a.pendingBurn, m.unassignedEth)
 	// No capital path burns REP: supply moves only by REP minted to the ledger.
 	check('SUPPLY.rep', a.supply, m.genesisSupply + m.mintedToLedger)

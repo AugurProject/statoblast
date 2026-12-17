@@ -108,7 +108,7 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		// Later buyers pay the same period on their own principal.
 		expect(await quote(10n * unit)).toBeLessThanOrEqual(fee)
 		const streams = await fixture.owner().readContract({ ...capital(), functionName: 'feeStreams' })
-		expect(await fixture.owner().readContract({ abi: streamArtifact.abi, address: streams, functionName: 'outstandingEth', args: [0] })).toBeGreaterThan(0n)
+		expect(await fixture.owner().readContract({ abi: streamArtifact.abi, address: streams, functionName: 'outstandingRawCollateral', args: [0] })).toBeGreaterThan(0n)
 	})
 
 	test('temporary capacity cannot lower a question fee or leave a discounted stream after reducing it', async () => {
@@ -235,7 +235,7 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		expect((await question()).feePrincipalCash).toBe(0n)
 		expect(await fixture.owner().readContract({ abi: poolArtifact.abi, address: pool.questionLedger, functionName: 'shareTokenSupplyAttoShares' })).toBe(0n)
 		const streams = await fixture.owner().readContract({ ...capital(), functionName: 'feeStreams' })
-		expect(await fixture.owner().readContract({ abi: streamArtifact.abi, address: streams, functionName: 'outstandingEth', args: [0] })).toBeGreaterThan(0n)
+		expect(await fixture.owner().readContract({ abi: streamArtifact.abi, address: streams, functionName: 'outstandingRawCollateral', args: [0] })).toBeGreaterThan(0n)
 	})
 })
 

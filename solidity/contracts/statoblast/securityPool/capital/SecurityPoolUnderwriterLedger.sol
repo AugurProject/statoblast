@@ -32,7 +32,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	bool private constant USE_ACCEPTED_PRICE = false;
 
 	event PrincipalDeposited(address indexed owner, uint256 amountAttoRep);
-	event ReductionExecuted(uint256 rep, uint256 commitment);
+	event ReductionExecuted(uint256 releasedAttoRep, uint256 commitmentReductionRawCollateral);
 	event UnassignedFeesBurned(uint256 ethAmount);
 
 	function underwriterOperationsDelegate() public view returns (SecurityPoolUnderwriterOperationsDelegate) {
