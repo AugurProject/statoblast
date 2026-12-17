@@ -1514,9 +1514,9 @@ window.statoblastDocsSearch = [
   },
   {
     "fragment": "leader-margin",
-    "heading": "Why a leader holds more than the median",
+    "heading": "How much time a leader has to reply",
     "path": "explanation/escalation-game.html",
-    "text": "A challenger can take the lead in the game's last open second. The old leader then has only the time the flip itself adds: the new median is the old leader's stake, and the deadline moves to where the curve crosses it. A leader that holds just above the runner-up therefore gets almost no time to answer. The contracts do not enforce a margin, but the escalation reward pays winning support up to the reward-eligible cap , one and a half times binding capital, so the design assumes a leader holds about that much. Against that margin, a flip must lift the challenger above the leader's larger stake, which raises the median and moves the curve deadline later, leaving time to answer."
+    "text": "A challenger can take the lead in the last open second. The former leader’s stake then becomes the median, so the deadline moves only as far as the curve allows for that stake. A narrow lead can leave no time to reply. Suppose the start bond is 1.1 REP and the non-decision threshold is 275,000 REP. A first report of 1.1 REP can lose to a last-second challenge on day three with no time to respond. Adding 0.3175997 REP up front brings the total to 1.4175997 REP. If a challenger overtakes it at the same deadline, the game stays open for another 24 hours. Without a challenge, either report wins after three days and earns no reward. The Statoblast reporting form defaults to +24h when available. It uses the balances after your proposed report to estimate how long you could reply if overtaken at the projected deadline. +48h targets two days. The minimum deposit can give you more time than requested. A preset is unavailable if it would require reaching the non-decision threshold. Extra REP puts more of your stake at risk. It can give you time to defend your report or your market position, provided you notice the challenge and get a reply included in time. Other deposits can change that estimate. The contract guarantees no response period. The escalation reward depends on opposing stake, so its cap alone gives an unopposed reporter no reason to stake extra."
   },
   {
     "fragment": "payouts",

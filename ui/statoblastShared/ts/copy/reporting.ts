@@ -86,7 +86,16 @@ export const forkCarriedSettlementRedirectDetail = 'Claim deposits carried from 
 
 export const takeLeadBeforeFirstReport = 'Take the lead is available after the first report.'
 export const takeLeadForkReason = 'Two outcomes would reach the threshold and end reporting without a decision.'
-const minimumPresetLabels = { min: 'Min', takeLead: 'Take the lead' } as const
+export const replyDuration = (seconds: bigint, short: string) => (seconds >= 86400n ? `${seconds / 3600n}h ${(seconds % 3600n) / 60n}m` : short)
+export function replyWarning<Amount>(seconds: bigint, topUp: Amount | undefined): CopyParts<Amount> {
+	const warning = seconds === 0n ? 'A last-second challenge could win before you can reply.' : 'Less than 24h to respond.'
+	return topUp === undefined ? [warning] : [warning, ' Add ', topUp, ' for 24h.']
+}
+export const replyUnavailable = 'The requested reply time is unavailable before non-decision.'
+export const replyLabel = 'Time to reply if overtaken at the deadline'
+export const replyFirst = 'Extra REP gives you time to respond without delaying an unchallenged report.'
+export const replyStake = <Amount>(minimum: Amount, extra: Amount): CopyParts<Amount> => ['Minimum to lead ', minimum, ' · Above minimum ', extra]
+const minimumPresetLabels = { day: '+24h', twoDays: '+48h', min: 'Min', takeLead: 'Take the lead' } as const
 /** The reporting presets fill the minimum first report or the smallest amount needed to take the lead. */
 export const minimumPreset = <Amount>(kind: keyof typeof minimumPresetLabels, amount?: Amount): CopyParts<Amount> => (amount === undefined ? [minimumPresetLabels[kind]] : [minimumPresetLabels[kind], ' (', amount, ')'])
 export const rewardPreset = <Amount>(amount?: Amount): CopyParts<Amount> => (amount === undefined ? ['Full reward share'] : ['Full reward share (', amount, ')'])
@@ -105,7 +114,7 @@ export const claimedDeposits = (outcome: string, amount: string) => `Claimed ${a
 
 export const explainerTitle = 'How reporting works'
 export const explainerFirstReport = (bond: string) => `Put REP behind the outcome you believe is correct. The first report must be at least ${bond} REP.`
-export const explainerCompetition = 'Other reporters can overtake your side, even in the last seconds. A report that raises the middle of the three balances extends the response window.'
+export const explainerCompetition = 'Other reporters can overtake your side, even in the last seconds. A minimum first report can leave no time to reply. Staking more gives you time if your side is overtaken.'
 export const explainerResolution = 'When the response window ends, the side with the most REP wins. Winning deposits get their REP back, and eligible early deposits may also earn a reward; losing deposits are lost.'
 export const explainerForkLead = 'If two sides both reach the '
 export const formatExplainerForkThresholdSeparator = (threshold: string) => ` (${threshold} REP), the game stops and a `

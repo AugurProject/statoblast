@@ -755,19 +755,31 @@ describe('ReportingSection', () => {
 		expectTransactionButtonEnabled(document.body, 'Trigger universe fork')
 	})
 
+	test('defaults to a day of reply time and warns when the minimum leaves no time', async () => {
+		const details = createNotStartedReportingDetails({ startBondAttoRep: rep(11n) / 10n, nonDecisionThresholdAttoRep: rep(275000n) })
+		const rendered = await renderIntoDocument(<ReportingSectionHarness initialProps={{ reportingDetails: details, reportingForm: createReportingForm({ reportAmount: '' }) }} />)
+		cleanupRenderedComponent = rendered.cleanup
+		const queries = within(document.body)
+		await act(() => fireEvent.click(queries.getByRole('radio', { name: /^Yes/ })))
+		const input = queries.getByRole('textbox', { name: /^Report amount/ })
+		expect(input).toHaveProperty('value', '1.4175997')
+		expect(document.body.textContent).toContain('Above minimum')
+		await act(() => fireEvent.click(queries.getByRole('button', { name: /^\+48h/ })))
+		expect(document.body.textContent).toContain('48h 0m')
+		await act(() => fireEvent.click(queries.getByRole('button', { name: /^Min / })))
+		expect(input).toHaveProperty('value', '1.1')
+		expect(document.body.textContent).toContain('Time to reply if overtaken at the deadline 0s')
+		expect(document.body.textContent).toContain('A last-second challenge')
+		await act(() => fireEvent.input(input, { target: { value: '1.2' } }))
+		expect(document.body.textContent).toContain('Less than 24h to respond')
+		expect(document.body.textContent).toContain('for 24h.')
+		await act(() => fireEvent.click(queries.getByRole('button', { name: /^\+24h/ })))
+		expect(input).toHaveProperty('value', '1.4175997')
+		expect(document.body.textContent).not.toContain('A last-second challenge')
+	})
+
 	test('shows explicit outcome-selection guidance before the first report starts escalation', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(
-				ReportingSection,
-				createProps({
-					reportingDetails: createNotStartedReportingDetails(),
-					reportingForm: createReportingForm({
-						reportAmount: '3',
-					}),
-				}),
-			),
-		)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		await renderReportingSection({ reportingDetails: createNotStartedReportingDetails(), reportingForm: createReportingForm({ reportAmount: '3' }) })
 
 		expect(document.body.textContent?.includes('Reporting is open. Select an outcome side below to enable reporting.')).toBe(false)
 		expect(document.body.textContent?.includes('Select an outcome side above to enable reporting.')).toBe(true)
@@ -775,19 +787,7 @@ describe('ReportingSection', () => {
 	})
 
 	test('disables report submission for a pre-start amount below the first-report minimum', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(
-				ReportingSection,
-				createProps({
-					reportingDetails: createNotStartedReportingDetails(),
-					reportingForm: createReportingForm({
-						reportAmount: '2',
-						selectedOutcome: 'yes',
-					}),
-				}),
-			),
-		)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		await renderReportingSection({ reportingDetails: createNotStartedReportingDetails(), reportingForm: createReportingForm({ reportAmount: '2', selectedOutcome: 'yes' }) })
 
 		expectTransactionButtonDisabled(document.body, reportingButtonLabel('Yes'), 'Enter at least 3 REP to start the reporting game.')
 	})

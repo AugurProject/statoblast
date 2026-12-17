@@ -8,6 +8,7 @@ import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import type { MarketDetails } from '@zoltar/ui-core-shared/types/contracts.js'
 import type { ActiveReportingDetails, ReportingDetails } from '@zoltar/ui-statoblast-shared/types/contracts.js'
 import {
+	reportingReplyWindow,
 	getEscalationDepositClaimAmount,
 	getEscalationPhase,
 	getStrictLeadingEscalationOutcome,
@@ -444,6 +445,36 @@ test('display leaders exclude all-zero balances but retain unique positive leade
 	expect(getDisplayedLeadingEscalationOutcome(details.sides)).toBe('no')
 	expect(getDisplayedLeadingEscalationOutcome(details.sides.map(side => ({ ...side, balance: 0n })))).toBeUndefined()
 	expect(getDisplayedLeadingEscalationOutcome(details.sides.map(side => ({ ...side, balance: rep(8n) })))).toBeUndefined()
+})
+
+describe('time to reply after a last-second overtake', () => {
+	test('the first report targets the exact curve second without extending activation', () => {
+		const details = createNotStartedReportingDetails({ startBondAttoRep: rep(11n) / 10n, nonDecisionThresholdAttoRep: rep(275000n) })
+		const window = reportingReplyWindow(details, 'yes')
+		if (window?.day === undefined) throw new Error('Expected a one-day preset')
+		expect(window.day).toBe(1417599700000000000n)
+		expect(window.preview(window.day)).toEqual({ seconds: 86400n, extra: 317599700000000000n })
+		expect(window.preview(window.day - 1n)?.seconds).toBe(86399n)
+		expect(window.preview(details.startBondAttoRep)?.seconds).toBe(0n)
+		expect(previewReportingDeadline(details, 'yes', window.day)?.deadline).toBe(details.currentTime + 259200n)
+	})
+	test('a challenger funds only the difference from existing support and gets time after taking the lead', () => {
+		const details = createReportingDetails()
+		const window = reportingReplyWindow(details, 'yes')
+		if (window?.twoDays === undefined) throw new Error('Expected a two-day preset')
+		const deadline = previewReportingDeadline(details, 'yes', window.twoDays)?.deadline
+		const afterFlip = curveStart(details) + computeEscalationFinalityElapsed(details.startBondAttoRep, details.nonDecisionThresholdAttoRep, rep(5n) + window.twoDays)
+		expect(deadline).toBe(afterFlip - 172800n)
+		expect(window.preview(window.twoDays)?.seconds).toBe(172800n)
+		expect(window.preview(rep(3n))).toBeUndefined()
+		expect(reportingReplyWindow(details, 'no')?.day).toBe(details.startBondAttoRep)
+	})
+	test('does not suggest threshold deposits or offer a reply after a fork', () => {
+		const details = createReportingDetails({ sides: [side('yes', rep(99n)), side('no', 0n), side('invalid', 0n)] })
+		expect(reportingReplyWindow(details, 'no')?.day).toBeUndefined()
+		expect(reportingReplyWindow(details, 'no')?.preview(rep(100n))).toBeUndefined()
+		expect(reportingReplyWindow({ ...details, hasReachedNonDecision: true }, 'no')).toBeUndefined()
+	})
 })
 
 describe('deposit deadline preview', () => {

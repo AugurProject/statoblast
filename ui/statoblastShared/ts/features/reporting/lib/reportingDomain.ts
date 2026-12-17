@@ -4,6 +4,9 @@ import {
 	getWinningEscalationDepositClaimAmount as computeWinningEscalationDepositClaimAmount,
 	getWinningImportedEscalationDepositClaimAmount as computeWinningImportedEscalationDepositClaimAmount,
 	ESCALATION_ACTIVATION_DELAY,
+	computeEscalationAttritionCostAttoRep,
+	computeEscalationFinalityElapsed,
+	ESCALATION_TIME_LENGTH,
 	projectEscalationDeposit,
 	projectEscalationEndTime,
 	type EscalationBalanceTuple,
@@ -302,6 +305,39 @@ export function previewReportingDeadline(details: ReportingDetails, outcome: Rep
 	// A report never moves the deadline earlier.
 	const deadline = projectedDeadline > details.escalationEndTime ? projectedDeadline : details.escalationEndTime
 	return { deadline, extension: deadline - details.escalationEndTime, reachesNonDecision: false }
+}
+
+export const REPORT_REPLY_DAY = 86400n
+
+/** Once this side leads, the strongest other side sets the deadline. A later
+ * overtake makes our entire side the median, regardless of the challenger's size. */
+export function reportingReplyWindow(details: ReportingDetails | undefined, outcome: ReportingOutcomeKey | undefined) {
+	if (details === undefined || outcome === undefined) return undefined
+	const { startBondAttoRep: bond, nonDecisionThresholdAttoRep: threshold } = details
+	if (bond <= 0n || threshold <= bond) return undefined
+	const active = details.status === 'active' ? details : undefined
+	const balance = active?.sides.find(side => side.key === outcome)?.balance ?? 0n
+	const minimum = getReportingMinimumOutcomeChangeContribution(details, outcome).amountAttoRep ?? bond
+	const projection = previewReportingDeadline(details, outcome, minimum)
+	if (projection === undefined || projection.reachesNonDecision) return undefined
+	const activation = active === undefined ? projection.deadline : active.activationTime
+	if (activation === undefined) return undefined
+	const elapsed = projection.deadline - activation
+	function contribution(seconds: bigint) {
+		const target = elapsed + seconds
+		if (target >= ESCALATION_TIME_LENGTH) return undefined
+		const required = computeEscalationAttritionCostAttoRep(bond, threshold, target) - balance
+		const amount = required > minimum ? required : minimum
+		// At the threshold an opponent can only force non-decision, never overtake.
+		return balance + amount < threshold ? amount : undefined
+	}
+	const preview = (amount: bigint) => {
+		const accepted = previewReportingContribution(details, outcome, amount).actualDepositAmount
+		if (accepted === undefined || amount < minimum || balance + accepted >= threshold) return undefined
+		const duration = computeEscalationFinalityElapsed(bond, threshold, balance + accepted) - elapsed
+		return { seconds: duration > 0n ? duration : 0n, extra: accepted - minimum }
+	}
+	return { minimum, day: contribution(REPORT_REPLY_DAY), twoDays: contribution(2n * REPORT_REPLY_DAY), preview }
 }
 
 function knownReportingReturn(details: ActiveReportingDetails, leader: ReportingOutcomeKey | undefined) {
