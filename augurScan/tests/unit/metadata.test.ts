@@ -14,6 +14,24 @@ const requireTopics = (topics: readonly (Hex | readonly Hex[] | null)[]): readon
 	})
 
 describe('ABI metadata', () => {
+	test('the unclaimed auction position uses per-lot units', () => {
+		const abi = parseAbi(['event UnclaimedAuctionPositionInstalled(address indexed adapter,uint96 indexed positionId,uint256 lots,uint256 repPerLot,uint256 commitmentPerLot)'])
+		const topics = requireTopics(encodeEventTopics({ abi, eventName: 'UnclaimedAuctionPositionInstalled', args: { adapter: account, positionId: 2n } }))
+		const data = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [3n, 2n * 10n ** 18n, 1_000_000n])
+		const event = decodeLogRecord('securityPoolUnderwriterLedger', topics, data, new Map(), new Map(), account, new Map(), { nativeSymbol: 'ETH', collateral: { decimals: 6, symbol: 'USDC' } })
+		expect(event.displayArguments).toMatchObject({ lots: '3', repPerLot: '2 REP/lot', commitmentPerLot: '1 USDC/lot' })
+	})
+	test('capital events use REP and pool-specific collateral units without changing stored integers', () => {
+		const abi = parseAbi(['event CommitmentAuthorized(address indexed owner,uint96 indexed positionId,uint256 rep,uint256 commitment,uint256 targetHealthFactorBps)'])
+		const topics = requireTopics(encodeEventTopics({ abi, eventName: 'CommitmentAuthorized', args: { owner: account, positionId: 1n } }))
+		for (const collateral of [{ symbol: 'USDC', decimals: 6 }, { symbol: 'WETH', decimals: 18 }, undefined]) {
+			const commitment = 2n * 10n ** BigInt(collateral?.decimals ?? 6)
+			const data = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [10n ** 18n, commitment, 10000n])
+			const event = decodeLogRecord('securityPoolUnderwriterLedger', topics, data, new Map(), new Map(), account, new Map(), { nativeSymbol: 'ETH', collateral })
+			expect(event.arguments?.['commitment']).toBe(String(commitment))
+			expect(event.displayArguments).toMatchObject({ rep: '1 REP', commitment: collateral ? `2 ${collateral.symbol}` : '2000000 collateral units' })
+		}
+	})
 	test('includes the shared underwriter ledger contract', () => {
 		expect(abiForKind('securityPoolUnderwriterLedger')).toBeDefined()
 	})
