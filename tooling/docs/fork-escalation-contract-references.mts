@@ -225,8 +225,8 @@ export const forkEscalationContractReferences: ContractReference[] = [
 					},
 				],
 				preconditions:
-					'Final outcome and positive releasable surplus (`No sweepable REP` for an ordinary no-op), or terminal continuation escrow needing reconciliation even when custody is exactly exhausted. Ordinary settlement preserves all unclaimed winning liabilities. Continuations require no effective unresolved principal and, after retiring inherited aggregate escrow, no remaining local stake or vault escrow.',
-				signals: '`OrdinarySettlementInitialized` if first ordinary settlement, then `OrdinaryResidualRepBurned`; `ForkContinuationResidualRepBurned` only for positive continuation residual REP. Zero-token continuation reconciliation emits no burn event.',
+					'A final outcome is required. Ordinary games need surplus above the winning reserve. Continuations require zero unresolved local principal across all outcomes and zero unresolved inherited principal on the winning outcome (`Principal remains` otherwise). With no surplus or no residual continuation REP, the sweep reverts with `No sweepable REP`.',
+				signals: 'An ordinary sweep emits `OrdinarySettlementInitialized` if it initializes settlement, then `OrdinaryResidualRepBurned`. A successful continuation sweep emits `ForkContinuationResidualRepBurned`.',
 			},
 		],
 	},

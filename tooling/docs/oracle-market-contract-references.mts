@@ -185,7 +185,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 				signals: '`ApprovalForAll`',
 			},
 			{
-				call: '`safeTransferFrom(from, to, id, value)` and `safeTransferFrom(from, to, id, value, data)`',
+				call: '`safeTransferFrom(from, to, id, value, data)`',
 				caller: 'Share holder or approved ERC-1155 operator',
 				effect: 'Transfers one outcome-token balance without changing supply.',
 				declarations: [
@@ -194,11 +194,11 @@ export const oracleMarketContractReferences: ContractReference[] = [
 						sourcePath: 'solidity/contracts/statoblast/tokens/ERC1155.sol',
 					},
 				],
-				preconditions: 'Caller holds the source balance or has operator approval; the source account has not materialized that token into a child branch; destination is nonzero; the source balance is sufficient; a contract recipient returns the selector for `onERC1155Received`.',
+				preconditions: 'Caller holds the source balance or has operator approval; the source account has not materialized that token into a child branch; destination is nonzero; the source balance is sufficient; a contract recipient returns the selector for `onERC1155Received`. Pass `0x` for empty `data`.',
 				signals: '`TransferSingle`',
 			},
 			{
-				call: '`safeBatchTransferFrom(from, to, ids, values)` and `safeBatchTransferFrom(from, to, ids, values, data)`',
+				call: '`safeBatchTransferFrom(from, to, ids, values, data)`',
 				caller: 'Source account or approved ERC-1155 operator',
 				effect: 'Transfers each listed outcome-token balance without changing supply. Empty batches change no balances.',
 				declarations: [
@@ -208,7 +208,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 					},
 				],
 				preconditions:
-					'ID and value array lengths match; caller is the source account or has operator approval; destination is nonzero; no listed source token is locked by child materialization; source balances are sufficient. A contract recipient must return the selector for `onERC1155BatchReceived`, including for an empty batch.',
+					'ID and value array lengths match; caller is the source account or has operator approval; destination is nonzero; no listed source token is locked by child materialization; source balances are sufficient. A contract recipient must return the selector for `onERC1155BatchReceived`, including for an empty batch. Pass `0x` for empty `data`.',
 				signals: '`TransferBatch`, including empty batches',
 			},
 			{
