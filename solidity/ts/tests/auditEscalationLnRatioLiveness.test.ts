@@ -98,7 +98,7 @@ describe('Audit PoC: escalation logarithm precision liveness', () => {
 
 		await mockWindow.setTime(questionData.endTime + 1n)
 		await securityPool.refreshPrice()
-		await depositToEscalationGame(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, reportBond + 2n)
+		await depositToEscalationGame(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, (3n * reportBond) / 2n)
 		await depositToEscalationGame(client, questionLedgerAddresses.questionLedger, QuestionOutcome.No, reportBond + 1n)
 
 		const escalationGame = await getQuestionLedgersEscalationGame(client, questionLedgerAddresses.questionLedger)

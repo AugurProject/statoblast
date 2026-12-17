@@ -79,7 +79,7 @@ test('a forked parent with a live response window points to recovery instead of 
 test('the reporting banner distinguishes open without reports, an empty game and tied outcomes', async () => {
 	const notStarted = reportingOverview({ ...details(), status: 'not-started' }, Date.now())
 	const noReports = lifecycle.trackRendered(await renderIntoDocument(<StatoblastReportingOverview view={notStarted} now={150n} autoRefresh={false} />))
-	expect(noReports.container.textContent).toMatch(/No reports yet\. The first report needs at least 1(?:\.00)?\s+REP\./)
+	expect(noReports.container.textContent).toMatch(/No reports yet\. The first report needs at least ≈ 1\.10\s+REP/)
 	const empty = reportingOverview(details({ sides: [side('yes', 0n), side('no', 0n), side('invalid', 0n)] }), Date.now())
 	const emptyGame = lifecycle.trackRendered(await renderIntoDocument(<StatoblastReportingOverview view={empty} now={150n} autoRefresh={false} />))
 	expect(within(emptyGame.container).getByText('No REP staked on any outcome')).toBeDefined()

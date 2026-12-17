@@ -7,6 +7,7 @@ export type ProjectedEscalationDeposit = {
 	tieAdjusted: boolean
 }
 
+export const FIRST_REPORT_REPLY_SECONDS = 86_400n
 export const ESCALATION_TIME_LENGTH = 4233600n
 /** Delay between the first report and the start of the curve, and the fixed response period a resumed fork continuation guarantees. */
 export const ESCALATION_ACTIVATION_DELAY = 259200n
@@ -66,8 +67,15 @@ function computeIterativeAttritionCostAttoRep(startBondAttoRep: bigint, nonDecis
 }
 
 export function computeEscalationAttritionCostAttoRep(startBondAttoRep: bigint, nonDecisionThresholdAttoRep: bigint, timeSinceStart: bigint) {
-	if (startBondAttoRep <= 0n || nonDecisionThresholdAttoRep <= startBondAttoRep) throw new Error('The reporting threshold must exceed the minimum first report.')
+	if (startBondAttoRep <= 0n || nonDecisionThresholdAttoRep <= startBondAttoRep) throw new Error('The reporting threshold must exceed the start bond.')
 	return computeIterativeAttritionCostAttoRep(startBondAttoRep, nonDecisionThresholdAttoRep, computeLnRatioScaled(startBondAttoRep, nonDecisionThresholdAttoRep), timeSinceStart)
+}
+
+/** The factory clamps the configured start bond against the live threshold at opening. */
+export function minimumFirstReportAttoRep(startBondAttoRep: bigint, nonDecisionThresholdAttoRep: bigint) {
+	if (nonDecisionThresholdAttoRep <= 1n || startBondAttoRep <= 0n) return undefined
+	const bond = startBondAttoRep >= nonDecisionThresholdAttoRep ? nonDecisionThresholdAttoRep - 1n : startBondAttoRep
+	return computeEscalationAttritionCostAttoRep(bond, nonDecisionThresholdAttoRep, FIRST_REPORT_REPLY_SECONDS)
 }
 
 /** The contract's `totalCostAttoRep`: zero until the curve starts, then the forward curve. */
@@ -78,7 +86,7 @@ export function computeEscalationCurveAttoRep(startBondAttoRep: bigint, nonDecis
 
 /** Last second before the forward curve strictly exceeds binding capital. */
 export function computeEscalationFinalityElapsed(startBondAttoRep: bigint, nonDecisionThresholdAttoRep: bigint, bindingCapitalAttoRep: bigint) {
-	if (startBondAttoRep <= 0n || nonDecisionThresholdAttoRep <= startBondAttoRep) throw new Error('The reporting threshold must exceed the minimum first report.')
+	if (startBondAttoRep <= 0n || nonDecisionThresholdAttoRep <= startBondAttoRep) throw new Error('The reporting threshold must exceed the start bond.')
 	if (bindingCapitalAttoRep < startBondAttoRep) return 0n
 	if (bindingCapitalAttoRep >= nonDecisionThresholdAttoRep) return ESCALATION_TIME_LENGTH
 	const lnRatioScaled = computeLnRatioScaled(startBondAttoRep, nonDecisionThresholdAttoRep)
@@ -138,9 +146,10 @@ function setBalanceAtIndex(balancesAttoRep: EscalationBalanceTuple, index: numbe
 
 /**
  * Projects the deposit an open game accepts, or undefined when it rejects the amount.
- * Any deposit of at least the start bond is accepted while the game is open.
+ * Only the first ordinary deposit must fund a day of the curve.
  */
 export function projectEscalationDeposit({
+	forkContinuation = false,
 	amountAttoRep,
 	balancesAttoRep,
 	nonDecisionThresholdAttoRep,
@@ -149,6 +158,7 @@ export function projectEscalationDeposit({
 }: {
 	amountAttoRep: bigint
 	balancesAttoRep: EscalationBalanceTuple
+	forkContinuation?: boolean | undefined
 	nonDecisionThresholdAttoRep: bigint
 	outcome: EscalationOutcomeKey
 	startBondAttoRep: bigint
@@ -156,6 +166,10 @@ export function projectEscalationDeposit({
 	const outcomeIndex = getEscalationOutcomeIndex(outcome)
 	const currentBalanceAttoRep = balancesAttoRep[outcomeIndex]
 	if (currentBalanceAttoRep >= nonDecisionThresholdAttoRep || amountAttoRep < startBondAttoRep) return undefined
+	if (!forkContinuation && balancesAttoRep.every(balance => balance === 0n)) {
+		const minimum = minimumFirstReportAttoRep(startBondAttoRep, nonDecisionThresholdAttoRep)
+		if (minimum === undefined || amountAttoRep < minimum) return undefined
+	}
 	const roomAttoRep = nonDecisionThresholdAttoRep - currentBalanceAttoRep
 	let acceptedAmountAttoRep = amountAttoRep > roomAttoRep ? roomAttoRep : amountAttoRep
 	let newBalanceAttoRep = currentBalanceAttoRep + acceptedAmountAttoRep

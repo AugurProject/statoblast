@@ -4,6 +4,8 @@ import {
 	getWinningEscalationDepositClaimAmount as computeWinningEscalationDepositClaimAmount,
 	getWinningImportedEscalationDepositClaimAmount as computeWinningImportedEscalationDepositClaimAmount,
 	ESCALATION_ACTIVATION_DELAY,
+	minimumFirstReportAttoRep,
+	FIRST_REPORT_REPLY_SECONDS,
 	computeEscalationAttritionCostAttoRep,
 	computeEscalationFinalityElapsed,
 	ESCALATION_TIME_LENGTH,
@@ -133,6 +135,10 @@ function getMinimumOutcomeChangeContribution(details: ActiveReportingDetails, se
 	}
 	return { amountAttoRep, reason: undefined }
 }
+export function firstReportMinimum(details: ReportingDetails) {
+	return minimumFirstReportAttoRep(details.startBondAttoRep, details.nonDecisionThresholdAttoRep)
+}
+
 export function getReportingMinimumOutcomeChangeContribution(details: ReportingDetails | undefined, selectedOutcome: ReportingOutcomeKey): ReportingAmountSuggestion {
 	if (details === undefined)
 		return {
@@ -141,7 +147,7 @@ export function getReportingMinimumOutcomeChangeContribution(details: ReportingD
 		}
 	if (details.status === 'not-started')
 		return {
-			amountAttoRep: details.startBondAttoRep,
+			amountAttoRep: firstReportMinimum(details),
 			reason: undefined,
 		}
 	if (isPoolQuestionFinalized(details))
@@ -252,9 +258,10 @@ function previewEscalationContribution(details: ActiveReportingDetails, outcome:
 	if (amount < details.startBondAttoRep)
 		return {
 			actualDepositAmount: undefined,
-			reason: reportingCopy.enterMinimumFirstReport(formatCurrencyBalanceWithUnit(details.startBondAttoRep, 'REP')),
+			reason: reportingCopy.enterMinimumReport(formatCurrencyBalanceWithUnit(details.startBondAttoRep, 'REP')),
 		}
 	const projectedDeposit = projectEscalationDeposit({
+		forkContinuation: details.forkContinuation,
 		amountAttoRep: amount,
 		balancesAttoRep: getEscalationBalanceTuple(details.sides),
 		nonDecisionThresholdAttoRep: details.nonDecisionThresholdAttoRep,
@@ -274,10 +281,12 @@ function previewEscalationContribution(details: ActiveReportingDetails, outcome:
 }
 export function previewReportingContribution(details: ReportingDetails, outcome: ReportingOutcomeKey, amount: bigint): ReportingContributionPreview {
 	if (details.status === 'not-started') {
-		if (amount < details.startBondAttoRep)
+		const minimum = firstReportMinimum(details)
+		if (minimum === undefined) return { actualDepositAmount: undefined, reason: reportingCopy.thresholdTooLow }
+		if (amount < minimum)
 			return {
 				actualDepositAmount: undefined,
-				reason: reportingCopy.minimumReportRequired(formatCurrencyBalanceWithUnit(details.startBondAttoRep, 'REP')),
+				reason: reportingCopy.minimumReportRequired(formatCurrencyBalanceWithUnit(minimum, 'REP')),
 			}
 		return {
 			actualDepositAmount: amount,
@@ -292,7 +301,7 @@ export function previewReportingDeadline(details: ReportingDetails, outcome: Rep
 	if (amount <= 0n || previewReportingContribution(details, outcome, amount).reason !== undefined) return undefined
 	if (details.status === 'not-started') return { deadline: details.currentTime + ESCALATION_ACTIVATION_DELAY, extension: ESCALATION_ACTIVATION_DELAY, reachesNonDecision: false }
 	if (details.systemState !== 'operational' || details.hasReachedNonDecision || isPoolQuestionFinalized(details) || details.currentTime > details.escalationEndTime) return undefined
-	const projected = projectEscalationDeposit({ amountAttoRep: amount, balancesAttoRep: getEscalationBalanceTuple(details.sides), nonDecisionThresholdAttoRep: details.nonDecisionThresholdAttoRep, outcome, startBondAttoRep: details.startBondAttoRep })
+	const projected = projectEscalationDeposit({ forkContinuation: details.forkContinuation, amountAttoRep: amount, balancesAttoRep: getEscalationBalanceTuple(details.sides), nonDecisionThresholdAttoRep: details.nonDecisionThresholdAttoRep, outcome, startBondAttoRep: details.startBondAttoRep })
 	if (projected === undefined) return undefined
 	if (projected.reachesNonDecision) return { deadline: details.currentTime, extension: 0n, reachesNonDecision: true }
 	if (details.activationTime === undefined || (details.forkContinuation && details.forkResumed !== true)) return undefined
@@ -307,7 +316,7 @@ export function previewReportingDeadline(details: ReportingDetails, outcome: Rep
 	return { deadline, extension: deadline - details.escalationEndTime, reachesNonDecision: false }
 }
 
-export const REPORT_REPLY_DAY = 86400n
+export const REPORT_REPLY_DAY = FIRST_REPORT_REPLY_SECONDS
 
 /** Once this side leads, the strongest other side sets the deadline. A later
  * overtake makes our entire side the median, regardless of the challenger's size. */

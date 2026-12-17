@@ -637,9 +637,14 @@ contract EscalationGame is IEscalationGameEvents {
 		// reporting its own 'Forked' and 'Pool inactive' failures.
 		// Deposits close once the curve passes the median and a provisional leader exists.
 		require((!forkContinuation || (forkResumed && fixedQuestionOutcome == BinaryOutcomes.BinaryOutcome.None)) && _getUniverseForkTime() == 0 && outcome != BinaryOutcomes.BinaryOutcome.None && nonDecisionState == NonDecisionState.None && getQuestionResolution() == BinaryOutcomes.BinaryOutcome.None, 'Invalid deposit preview');
-		require(amountAttoRep >= startBondAttoRep, 'Invalid deposit preview');
+		uint256[3] memory balances = getOutcomeBalancesAttoRep();
+		// If the first challenger overtakes at activation, the opening stake becomes the
+		// median. Fund one day of that same curve without moving the unopposed deadline.
+		uint256 minimumAttoRep = startBondAttoRep;
+		if (!forkContinuation && balances[0] == 0 && balances[1] == 0 && balances[2] == 0) minimumAttoRep = computeIterativeAttritionCostAttoRep(1 days);
+		require(amountAttoRep >= minimumAttoRep, 'Invalid deposit preview');
 		// A full outcome has no room, so the math accepts nothing and the check below rejects it.
-		(acceptedAmountAttoRep, resultingCumulativeAmountAttoRep) = EscalationGameMath.computeAcceptedDepositAmount(uint256(outcome), amountAttoRep, nonDecisionThresholdAttoRep, getOutcomeBalancesAttoRep());
+		(acceptedAmountAttoRep, resultingCumulativeAmountAttoRep) = EscalationGameMath.computeAcceptedDepositAmount(uint256(outcome), amountAttoRep, nonDecisionThresholdAttoRep, balances);
 		require(acceptedAmountAttoRep != 0, 'Invalid deposit preview');
 	}
 

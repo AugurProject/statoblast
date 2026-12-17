@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
 	computeEscalationAttritionCostAttoRep,
+	minimumFirstReportAttoRep,
 	computeEscalationCurveAttoRep,
 	computeEscalationFinalityElapsed,
 	ESCALATION_ACTIVATION_DELAY,
@@ -13,6 +14,16 @@ import {
 } from './escalationMath'
 
 describe('escalation math', () => {
+	test('only a new ordinary game requires the day-one curve amount', () => {
+		const opening = { startBondAttoRep: 11n * 10n ** 17n, nonDecisionThresholdAttoRep: 275000n * 10n ** 18n, balancesAttoRep: [0n, 0n, 0n], outcome: 'yes' } as const
+		const minimum = 1417599700000000000n
+		expect(minimumFirstReportAttoRep(opening.startBondAttoRep, opening.nonDecisionThresholdAttoRep)).toBe(minimum)
+		expect(projectEscalationDeposit({ ...opening, amountAttoRep: minimum - 1n })).toBeUndefined()
+		expect(projectEscalationDeposit({ ...opening, amountAttoRep: minimum })?.acceptedAmountAttoRep).toBe(minimum)
+		expect(projectEscalationDeposit({ ...opening, forkContinuation: true, amountAttoRep: opening.startBondAttoRep })?.acceptedAmountAttoRep).toBe(opening.startBondAttoRep)
+		expect(minimumFirstReportAttoRep(5n, 5n)).toBe(4n)
+		expect(minimumFirstReportAttoRep(5n, 1n)).toBeUndefined()
+	})
 	test('finality uses the strict forward crossing through quantized and flat curves', () => {
 		const bond = 10n ** 18n
 		for (const [start, threshold, binding] of [

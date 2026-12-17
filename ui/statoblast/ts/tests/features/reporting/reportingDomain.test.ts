@@ -300,7 +300,7 @@ describe('reportingDomain', () => {
 
 	test('getReportingMinimumOutcomeChangeContribution returns the first-report minimum before the escalation game exists', () => {
 		expect(getReportingMinimumOutcomeChangeContribution(createNotStartedReportingDetails(), 'yes')).toEqual({
-			amountAttoRep: rep(3n),
+			amountAttoRep: 3177285000000000000n,
 			reason: undefined,
 		})
 	})
@@ -330,13 +330,13 @@ describe('reportingDomain', () => {
 	test('previewReportingContribution rejects a pre-start amount below the first-report minimum', () => {
 		expect(previewReportingContribution(createNotStartedReportingDetails(), 'yes', rep(2n))).toEqual({
 			actualDepositAmount: undefined,
-			reason: 'Enter at least 3\u00a0REP to start the reporting game.',
+			reason: 'Enter at least 3.177285\u00a0REP to start the reporting game.',
 		})
 	})
 
 	test('previewReportingContribution accepts a valid pre-start amount', () => {
-		expect(previewReportingContribution(createNotStartedReportingDetails(), 'yes', rep(3n))).toEqual({
-			actualDepositAmount: rep(3n),
+		expect(previewReportingContribution(createNotStartedReportingDetails(), 'yes', rep(4n))).toEqual({
+			actualDepositAmount: rep(4n),
 			reason: undefined,
 			tieAdjusted: false,
 		})
@@ -453,9 +453,9 @@ describe('time to reply after a last-second overtake', () => {
 		const window = reportingReplyWindow(details, 'yes')
 		if (window?.day === undefined) throw new Error('Expected a one-day preset')
 		expect(window.day).toBe(1417599700000000000n)
-		expect(window.preview(window.day)).toEqual({ seconds: 86400n, extra: 317599700000000000n })
-		expect(window.preview(window.day - 1n)?.seconds).toBe(86399n)
-		expect(window.preview(details.startBondAttoRep)?.seconds).toBe(0n)
+		expect(window.preview(window.day)).toEqual({ seconds: 86400n, extra: 0n })
+		expect(window.preview(window.day - 1n)).toBeUndefined()
+		expect(window.preview(details.startBondAttoRep)).toBeUndefined()
 		expect(previewReportingDeadline(details, 'yes', window.day)?.deadline).toBe(details.currentTime + 259200n)
 	})
 	test('a challenger funds only the difference from existing support and gets time after taking the lead', () => {
@@ -487,7 +487,7 @@ describe('deposit deadline preview', () => {
 	})
 	test('shows the initial response window and handles a fork instead of inventing a deadline', () => {
 		const initial = createNotStartedReportingDetails()
-		expect(previewReportingDeadline(initial, 'yes', initial.startBondAttoRep)?.deadline).toBe(initial.currentTime + 3n * 86400n)
+		expect(previewReportingDeadline(initial, 'yes', rep(4n))?.deadline).toBe(initial.currentTime + 3n * 86400n)
 		const details = createReportingDetails({ currentRequiredBond: rep(3n) })
 		details.sides = details.sides.map(side => ({ ...side, balance: side.key === 'yes' ? details.nonDecisionThresholdAttoRep : 0n }))
 		expect(previewReportingDeadline(details, 'no', details.nonDecisionThresholdAttoRep)?.reachesNonDecision).toBe(true)

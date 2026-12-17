@@ -755,7 +755,7 @@ describe('ReportingSection', () => {
 		expectTransactionButtonEnabled(document.body, 'Trigger universe fork')
 	})
 
-	test('defaults to a day of reply time and warns when the minimum leaves no time', async () => {
+	test('requires a full day for the first report even with a manual amount', async () => {
 		const details = createNotStartedReportingDetails({ startBondAttoRep: rep(11n) / 10n, nonDecisionThresholdAttoRep: rep(275000n) })
 		const rendered = await renderIntoDocument(<ReportingSectionHarness initialProps={{ reportingDetails: details, reportingForm: createReportingForm({ reportAmount: '' }) }} />)
 		cleanupRenderedComponent = rendered.cleanup
@@ -767,12 +767,12 @@ describe('ReportingSection', () => {
 		await act(() => fireEvent.click(queries.getByRole('button', { name: /^\+48h/ })))
 		expect(document.body.textContent).toContain('48h 0m')
 		await act(() => fireEvent.click(queries.getByRole('button', { name: /^Min / })))
-		expect(input).toHaveProperty('value', '1.1')
-		expect(document.body.textContent).toContain('Time to reply if overtaken at the deadline 0s')
-		expect(document.body.textContent).toContain('A last-second challenge')
+		expect(input).toHaveProperty('value', '1.4175997')
+		expect(document.body.textContent).toContain('Time to reply if overtaken at the deadline 24h 0m')
+		expect(document.body.textContent).toContain('The first report must allow')
 		await act(() => fireEvent.input(input, { target: { value: '1.2' } }))
-		expect(document.body.textContent).toContain('Less than 24h to respond')
-		expect(document.body.textContent).toContain('for 24h.')
+		expect(document.body.textContent).toContain('Enter at least 1.4175997')
+		expect(document.body.textContent).not.toContain('After this report')
 		await act(() => fireEvent.click(queries.getByRole('button', { name: /^\+24h/ })))
 		expect(input).toHaveProperty('value', '1.4175997')
 		expect(document.body.textContent).not.toContain('A last-second challenge')
@@ -789,7 +789,7 @@ describe('ReportingSection', () => {
 	test('disables report submission for a pre-start amount below the first-report minimum', async () => {
 		await renderReportingSection({ reportingDetails: createNotStartedReportingDetails(), reportingForm: createReportingForm({ reportAmount: '2', selectedOutcome: 'yes' }) })
 
-		expectTransactionButtonDisabled(document.body, reportingButtonLabel('Yes'), 'Enter at least 3 REP to start the reporting game.')
+		expectTransactionButtonDisabled(document.body, reportingButtonLabel('Yes'), 'Enter at least 3.177285 REP to start the reporting game.')
 	})
 
 	test('shows the REP unit and reveals an invalid contribution only after blur', async () => {
@@ -996,16 +996,16 @@ describe('ReportingSection', () => {
 		expect((amountInput as HTMLInputElement).value).toBe('6')
 	})
 
-	test('fills Min from the pool start bond', async () => {
+	test('fills Min from the opening curve requirement', async () => {
 		const renderedComponent = await renderIntoDocument(<ReportingSectionHarness initialProps={{ reportingDetails: createNotStartedReportingDetails(), reportingForm: createReportingForm({ selectedOutcome: 'yes' }) }} />)
 		cleanupRenderedComponent = renderedComponent.cleanup
 
 		await act(() => {
-			fireEvent.click(within(document.body).getByRole('button', { name: 'Min (3.00 REP)' }))
+			fireEvent.click(within(document.body).getByRole('button', { name: /^Min / }))
 		})
 
 		const amountInput = within(document.body).getByRole('textbox', { name: /^Report amount/ })
-		expect((amountInput as HTMLInputElement).value).toBe('3')
+		expect((amountInput as HTMLInputElement).value).toBe('3.177285')
 	})
 
 	test('disables Full reward share before the escalation game exists', async () => {

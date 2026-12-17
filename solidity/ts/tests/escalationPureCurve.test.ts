@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 import { parseAbiItem, toFunctionSelector, type Address } from '@zoltar/core-shared/evm/ethereum'
-import { ESCALATION_TIME_LENGTH } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
+import { computeEscalationAttritionCostAttoRep, nonDecisionThresholdAttoRep, ESCALATION_TIME_LENGTH } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
 import * as contractArtifacts from '../types/contractArtifact'
 import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_escalation_EscalationGame_EscalationGame as gameArtifact } from '../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
-import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zoltar'
+import { getRepTokenAddress, getZoltarForkThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 // The game's deadline is the last second the forward attrition curve is at or below the
-// median balance. Any deposit of at least the start bond is accepted while the game is open;
+// median balance. Any later deposit of at least the start bond is accepted while the game is open;
 // a change of leader buys no extra response time, and no game outlasts its escalation interval.
 describe('escalation game: pure attrition curve', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
@@ -41,6 +41,27 @@ describe('escalation game: pure attrition curve', () => {
 		expect(await curveAt(game, elapsed + 1n)).toBeGreaterThan(median)
 		return end
 	}
+
+	test('the opening report must fund a full day after a last-second first challenge', async () => {
+		await prepare()
+		const leader = fixture.other()
+		const bond = await leader.readContract({ abi: poolArtifact.abi, address: pool(), functionName: 'initialEscalationGameDepositAttoRep' })
+		const threshold = nonDecisionThresholdAttoRep(await getZoltarForkThreshold(leader, fixture.base.genesisUniverse))
+		const minimum = computeEscalationAttritionCostAttoRep(bond, threshold, 86_400n)
+		await expect(leader.simulateContract({ abi: poolArtifact.abi, address: pool(), functionName: 'depositWalletRepToEscalationGame', args: [YES, minimum - 1n] })).rejects.toThrow('Invalid deposit preview')
+		await depositRaw(leader, YES, minimum)
+		const game = await gameFor(pool())
+		expect(await readGame(game, 'startBondAttoRep')).toBe(bond)
+		expect(await curveAt(game, 86_400n)).toBe(minimum)
+		const end = await readGame(game, 'getEscalationGameEndDate')
+		expect(end).toBe((await latestBlockTimestamp()) + 3n * 86_400n)
+		await fixture.base.mockWindow.setTime(end - 1n)
+		await depositRaw(fixture.owner(), NO, minimum + 1n)
+		expect(await latestBlockTimestamp()).toBe(end)
+		expect(await expectCurveDeadline(game)).toBeGreaterThanOrEqual(end + 86_400n)
+		await depositRaw(leader, YES, bond)
+		expect((await readGame(game, 'getOutcomeBalancesAttoRep'))[YES]).toBe(minimum + bond)
+	})
 
 	test('a start-bond deposit whose cumulative stays below the curve is accepted while the game is open', async () => {
 		await prepare()
@@ -103,7 +124,7 @@ describe('escalation game: pure attrition curve', () => {
 		await prepare()
 		const leader = fixture.other()
 		const challenger = fixture.owner()
-		const firstReport = await fixture.owner().readContract({ abi: poolArtifact.abi, address: pool(), functionName: 'initialEscalationGameDepositAttoRep' })
+		const firstReport = 2n * unit
 		await depositRaw(leader, YES, firstReport)
 		const game = await gameFor(pool())
 		const activation = await readGame(game, 'startTime')
