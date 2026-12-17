@@ -60,7 +60,7 @@ for (const [kind, method, args] of [
 	['withdraw', 'withdrawPrincipal', [100n]],
 	['claim', 'claimEarnings', []],
 	['retire', 'setCommitment', [0n]],
-	['serve-retirement', 'executeReduction', [1n]],
+	['serve-retirement', 'tryExecuteReduction', [1n]],
 ] as const) {
 	test(`security pool ${kind} uses one shared owner position`, () => {
 		const { snapshot, capital, options } = fixture()

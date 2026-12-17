@@ -112,7 +112,7 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 					</MetricGrid>
 					{isOpen && <AuctionAskScale floor={auction.minimumCollateralAttoRepPerLot} ask={model.ask} highest={highest} />}
 					<MetricGrid>
-						<MetricField label={copy.collateralLocked}>{collateralAmount(model.quote?.bidAttoEth)}</MetricField>
+						<MetricField label={copy.collateralLocked}>{collateralAmount(model.quote?.bidRawCollateral)}</MetricField>
 						<MetricField label={copy.repIfFilled}>
 							<CurrencyValue value={model.quote?.minimumPrincipalAttoRep} suffix={common.rep} />
 						</MetricField>
@@ -133,8 +133,8 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 						}}
 						pending={parameters.actions.busy === 'approveAuctionCollateral'}
 						pendingLabel={common.formatApprovingToken(snapshot?.collateral.symbol ?? collateralCopy.fallback)}
-						requiredAmount={model.quote?.bidAttoEth}
-						resetKey={`${snapshot?.auction?.address}:${parameters.bidder}:${model.quote?.bidAttoEth}`}
+						requiredAmount={model.quote?.bidRawCollateral}
+						resetKey={`${snapshot?.auction?.address}:${parameters.bidder}:${model.quote?.bidRawCollateral}`}
 						tokenSymbol={snapshot?.collateral.symbol ?? collateralCopy.fallback}
 						tokenUnits={snapshot?.collateral.decimals ?? 18}
 					/>

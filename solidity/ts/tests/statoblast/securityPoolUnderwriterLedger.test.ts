@@ -96,13 +96,13 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await demand(190n * E)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [0n] }))
 		// Not ready: execution leaves the request queued.
-		await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [id] }))
+		await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [id] }))
 		expect((await position(id)).commitment).toBe(100n * E)
 		await demand(100n * E)
-		await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [id] }))
+		await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [id] }))
 		expect((await position(id)).commitment).toBe(0n)
 		// An unknown position has no request to serve.
-		await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [999n] }))
+		await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [999n] }))
 	})
 	test('ReductionExecuted reports the amount removed and no released REP for a partial reduction', async () => {
 		await deposit(alice, 210n * E)
@@ -110,7 +110,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await demand(100n * E)
 		await setCommitment(alice, 70n * E)
 		await demand(70n * E)
-		const hash = await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [id] }))
+		const hash = await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [id] }))
 		const receipt = await keeper.getTransactionReceipt({ hash })
 		const event = artifact.abi.find(item => item.type === 'event' && item.name === 'ReductionExecuted')
 		if (event === undefined) throw new Error('Missing ReductionExecuted event ABI')
@@ -128,7 +128,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect((await position(id)).commitment).toBe(100n * E)
 
 		await demand(50n * E)
-		await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [id] }))
+		await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [id] }))
 		const after = await position(id)
 		expect(after.rep).toBe(before.rep)
 		expect(after.commitment).toBe(50n * E)
@@ -628,7 +628,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await demand(200n * E)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [0n] }))
 		await demand(100n * E)
-		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [a] }))
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [a] }))
 		expect((await position(a)).releasedRep).toBe(210n * E)
 		await price(2n * E)
 		await withdraw(alice, 210n * E)

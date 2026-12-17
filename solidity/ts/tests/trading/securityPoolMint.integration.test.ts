@@ -56,8 +56,8 @@ describe('Trading: security-pool-funded complete sets', () => {
 		const pair = await owner.readContract({ abi: factoryArtifact.abi, address: factory, functionName: 'getPair', args: [native.questionLedger] })
 		const entry = { abi: routerArtifact.abi, address: router, functionName: 'enterPosition' as const, args: [pair, unit, 1, 1n, owner.account.address, deadline, 2n * unit] as const, value: 2n * unit }
 		const quote = await owner.simulateContract(entry)
-		expect(quote.result.ethSpent).toBeGreaterThan(unit)
-		expect(quote.result.ethSpent).toBeLessThan(2n * unit)
+		expect(quote.result.spentRawCollateral).toBeGreaterThan(unit)
+		expect(quote.result.spentRawCollateral).toBeLessThan(2n * unit)
 		await writeContractAndWait(owner, () => owner.writeContract(entry))
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'provideLiquidity', args: [native.questionLedger, unit, 0n, 2n ** 256n - 1n, 2n ** 256n - 1n, 0n, 0n, 1n, owner.account.address, deadline, 2n * unit], value: 2n * unit }))
 		expect(await owner.getBalance({ address: router })).toBe(0n)

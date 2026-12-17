@@ -8,11 +8,12 @@ const outcomes = ['INVALID', 'YES', 'NO', 'None']
 const capitalPriceKeys: ReadonlySet<string> = new Set(['canonicalPrice', 'candidatePrice', 'acceptedPrice', 'conservativePrice', 'liquidationPrice', 'ownerConservativePrice', 'maxHealthyPrice'])
 const MAX_UINT256 = 2n ** 256n - 1n
 const label = (key: string): string => {
-	if (key === 'repPerEth1e18') return 'Price'
+	if (key === 'repPerCollateralScaled') return 'Price'
 	const words = key
+		.replace(/^settlement_raw_collateral$/i, 'settlement_collateral')
 		.replace(/Bps$/i, '')
 		.replace(/^((?:resulting)?settlement)((?:Provided|Redeemed)?)RawCollateral$/i, '$1Collateral$2')
-		.replace(/Atto(?:Rep|Eth|Shares)|RawCollateral|_atto_(?:rep|eth|shares)/gi, '')
+		.replace(/Atto(?:Rep|Eth|Shares)|RawCollateral|_raw_collateral|_atto_(?:rep|eth|shares)/gi, '')
 		.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
 		.replaceAll('_', ' ')
 	return `${words.charAt(0).toUpperCase()}${words.slice(1)}`
@@ -42,12 +43,13 @@ const valueText = (key: string, value: unknown, nativeSymbol: string, collateral
 			if (BigInt(text) === MAX_UINT256) return 'No limit'
 			return priceText(text, collateral, key === 'candidatePrice' || key === 'canonicalPrice')
 		}
-		if (key === 'repPerEth1e18' || key === 'lastPrice') return priceText(text, collateral)
+		if (key === 'repPerCollateralScaled' || key === 'lastPrice') return priceText(text, collateral)
 		const unitKey = key.replaceAll('_', '')
 		if (unitKey.toLowerCase() === 'raterawcollateralpersecond') return exactUnit(text, 9, 'claim units/s')
 		if (/attoRep/i.test(unitKey)) return exactUnit(text, 18, 'REP')
 		if (/attoEthPerGas/i.test(unitKey)) return exactUnit(text, 18, `${nativeSymbol}/gas`)
-		if (/attoEth|rawCollateral/i.test(unitKey) || key === 'wad') return collateral === undefined ? exactUnit(text, 18, nativeSymbol) : exactUnit(text, collateral.decimals, collateral.symbol)
+		if (/rawCollateral/i.test(unitKey)) return exactUnit(text, collateral?.decimals ?? 0, collateral?.symbol ?? 'collateral units')
+		if (/attoEth/i.test(unitKey) || key === 'wad') return exactUnit(text, 18, nativeSymbol)
 		if (/shares/i.test(unitKey)) return exactUnit(text, /^lp/i.test(unitKey) ? 18 : (collateral?.decimals ?? 18), 'shares')
 		if (/^feeIndex$/i.test(unitKey)) return exactUnit(text, 18, 'ratio')
 		if (/bps$/i.test(unitKey)) return percentFromBps(text)
@@ -56,26 +58,24 @@ const valueText = (key: string, value: unknown, nativeSymbol: string, collateral
 	return text
 }
 
-/**
- * Labels and formats decoded fields. attoETH and raw collateral amounts are in the record's `collateral` token when it names one, otherwise in
- * the inherited `collateral` (nested records and collateral-denominated entities such as auctions), otherwise in the
- * chain's native currency, `nativeSymbol`.
- */
+/** Nested records inherit the collateral token. Without metadata, raw collateral stays in base units. */
 export const semanticFields = (data: Readonly<Record<string, unknown>>, nativeSymbol: string, inheritedCollateral?: CollateralUnit): ReadonlyArray<readonly [string, string]> => {
 	const collateral = data['collateral'] === undefined ? inheritedCollateral : collateralUnit(data)
 	return Object.entries(data).flatMap(([key, value]) => {
 		if (/^annualfeebps$/i.test(key.replaceAll('_', ''))) return [['Annual open-interest fee', annualFeeText(value)] as const]
 		if (key === 'outcomeBalancesAttoRep' && Array.isArray(value)) return value.map((balance, index): readonly [string, string] => [`${outcomes[index] ?? index} balance`, valueText('amountAttoRep', balance, nativeSymbol)])
-		return [[label(key), valueText(key, value, nativeSymbol, collateral)] as const]
+		// Historical read_result JSON used an ETH-specific name for the pool feed.
+		const field = key === 'repPerEth1e18' ? 'repPerCollateralScaled' : key
+		return [[label(field), valueText(field, value, nativeSymbol, collateral)] as const]
 	})
 }
 
 export const semanticSummary = (record: Readonly<Record<string, unknown>>, nativeSymbol: string, collateral?: CollateralUnit): string => {
 	const accounting =
-		record['settlement_collateral_atto_eth'] === undefined
+		record['settlement_raw_collateral'] === undefined
 			? undefined
 			: {
-					settlement_collateral_atto_eth: record['settlement_collateral_atto_eth'],
+					settlement_raw_collateral: record['settlement_raw_collateral'],
 					share_token_supply_atto_shares: record['share_token_supply_atto_shares'], // The stored column keeps its original name; display it under the security pool clock name.
 					last_settlement_security_pool_time: record['last_settlement_portfolio_time'],
 				}
@@ -83,7 +83,7 @@ export const semanticSummary = (record: Readonly<Record<string, unknown>>, nativ
 	const eventName = record['event_name'] ?? record['semantic_event_kind']
 	const priceReported = eventName === 'PriceReported'
 	const priceFeed = record['entity_type'] === 'price-coordinator' || record['entity_type'] === 'price-feed'
-	const priceKey = priceReported ? 'canonicalPrice' : 'repPerEth1e18'
+	const priceKey = priceReported ? 'canonicalPrice' : 'repPerCollateralScaled'
 	const priceRejected = eventName === 'PriceReportRejected'
 	const displayData =
 		(priceReported || priceFeed || priceRejected) && isPlainRecord(data)

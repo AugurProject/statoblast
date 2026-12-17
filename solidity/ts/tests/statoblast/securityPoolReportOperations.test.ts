@@ -306,7 +306,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 
 	test('a report-funded commitment uses the explicit sponsor account', async () => {
 		const context = await prepare()
-		const initial = await run(context, [{ gasLimit: 600_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'executeReduction', args: [0n] }) }])
+		const initial = await run(context, [{ gasLimit: 600_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'tryExecuteReduction', args: [0n] }) }])
 		const report = initial[0]?.reportId
 		if (report === undefined) throw new Error('Missing accepted funding report')
 		const data = encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setCommitmentWithReport', args: [report, 100n * unit] })
@@ -317,7 +317,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 	test('report dispatch decodes permissionless operations and isolates malformed arguments', async () => {
 		const context = await prepare()
 		const operations = [
-			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'executeReduction', args: [0n] }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'tryExecuteReduction', args: [0n] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'claimRepairAuctionBids', args: [[]] }),
 			// A recognized selector still requires its complete ABI arguments.
 			toHex(hexToBytes(encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'deposit', args: [unit] })).slice(0, 4)),
@@ -340,7 +340,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'depositAndSetHealthTarget', args: [5n * unit, 15_000n] }),
 			withdraw(2n * unit, address).data,
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'claimEarnings', args: [address] }),
-			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'executeReduction', args: [0n] }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'tryExecuteReduction', args: [0n] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'claimRepairAuctionBids', args: [[]] }),
 		]
 		const ethereum = fixture.base.mockWindow

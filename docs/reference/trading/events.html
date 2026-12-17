@@ -46,7 +46,7 @@
 					<li><strong>Complete-set redemption.</strong> Use the ShareToken <code>TransferBatch</code> log’s <code>from</code> field. <code>CompleteSetRedeemedByTransfer</code> carries the ledger and payout recipient.</li>
 					<li><strong>Entry and liquidity.</strong> Combine the transaction sender, router method, pair and core logs, and recipient from calldata or <code>TransferBatch</code>.</li>
 				</ul>
-				<p>Router return tuples are available from authoritative call simulation only; they are not stored in a transaction receipt. Complete-set and ETH-flow evidence comes from the question ledger's <code>CompleteSetCreated</code> and <code>CompleteSetRedeemed</code> events plus transaction logs.</p>
+				<p>Router return tuples are available from authoritative call simulation only; they are not stored in a transaction receipt. Complete-set and collateral-flow evidence comes from the question ledger's <code>CompleteSetCreated</code> and <code>CompleteSetRedeemed</code> events plus transaction logs.</p>
 			</section>
 		</main>
 		<script src="../../assets/js/responsiveDocs.js"></script>

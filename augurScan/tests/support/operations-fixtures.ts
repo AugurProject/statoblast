@@ -212,7 +212,7 @@ export const seedRiskAndSecurityPoolEvidence = async ({ database, operationsChai
 				'augurscan.pool-risk.v1', 'success',
 				jsonb_build_object('settlementRawCollateral', '1', 'currentMintingCapacityRawCollateral', '2',
 					'totalBadDebtAttoEth', '0', 'systemState', '1',
-					'price', jsonb_build_object('repPerEth1e18', '100')), true
+					'price', jsonb_build_object('repPerCollateralScaled', '100')), true
 			)
 		`
 	await database.sql`

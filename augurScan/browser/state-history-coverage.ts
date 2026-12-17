@@ -26,8 +26,8 @@ const historySeriesLabel = (key: string): string => {
 	if (key === 'snapshots') return 'checkpoints'
 	if (key === 'events') return 'lifecycle'
 	if (key === 'ammPrices') return 'AMM prices'
-	if (key === 'repEthPrices') return 'coordinator prices'
-	if (key === 'uniswapRepEthPrices') return 'Uniswap prices'
+	if (key === 'repCollateralPrices') return 'coordinator prices'
+	if (key === 'uniswapRepPrices') return 'Uniswap prices'
 	if (key === 'openOracleHistory') return 'OpenOracle'
 	return key
 }

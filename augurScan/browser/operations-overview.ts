@@ -178,7 +178,7 @@ export const renderOperationsOverview = (deps: OperationsOverviewDeps, response:
 		const asset = collateralUnit(item)
 		return operationRow(
 			String(item['question_title'] ?? 'Augur AMM market'),
-			`${item['conditional_yes_bps'] === null || item['conditional_yes_bps'] === undefined ? 'No reserve price' : `${exactUnit(String(item['conditional_yes_bps']), 2, '%')} YES`} · ${exactUnit(String(item['eth_volume_24h_atto_eth'] ?? '0'), asset.decimals, asset.symbol)} 24-hour volume · ${exactUnit(String(item['eth_volume_atto_eth'] ?? '0'), asset.decimals, asset.symbol)} all-time volume · ${operationCounted(item['swap_count'], 'swap')} · ${operationCounted(item['lp_holder_count'], 'LP participant')}`,
+			`${item['conditional_yes_bps'] === null || item['conditional_yes_bps'] === undefined ? 'No reserve price' : `${exactUnit(String(item['conditional_yes_bps']), 2, '%')} YES`} · ${exactUnit(String(item['volume_24h_raw_collateral'] ?? '0'), asset.decimals, asset.symbol)} 24-hour volume · ${exactUnit(String(item['volume_raw_collateral'] ?? '0'), asset.decimals, asset.symbol)} all-time volume · ${operationCounted(item['swap_count'], 'swap')} · ${operationCounted(item['lp_holder_count'], 'LP participant')}`,
 			String(item['pair_address'] ?? ''),
 			item['price_block_number'],
 			operationsHref(`/operations/trading/${encodeURIComponent(String(item['pair_address'] ?? ''))}`),

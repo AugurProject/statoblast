@@ -222,7 +222,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				else if (choice === 4) {
 					// Third parties cannot act on the shared auction position. A deposit credits only its caller.
 					expect(await reasonOf(async () => keeper.call(await takeoverRequest(keeper, capital, auctionPositionId, LOT, 0n, 0n)))).not.toBe('no revert')
-					expect(await reasonOf(() => keeper.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'executeReduction', args: [auctionPositionId] }))).not.toBe('no revert')
+					expect(await reasonOf(() => keeper.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'tryExecuteReduction', args: [auctionPositionId] }))).not.toBe('no revert')
 					expect(await reasonOf(() => keeper.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'registerRepairAuctionBidder', args: [keeper.account.address] }))).toContain('Only the repair auction')
 				} else if (choice === 5 && !forked && !owners.some(holder => holder.takenOver)) {
 					// Distress every winner, wait out the takeover reward ramp, and let a keeper take over one bidder.

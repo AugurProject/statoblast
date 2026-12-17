@@ -175,5 +175,5 @@ test('attributes a member ledger snapshot to its shared pool price feed', async 
 	}
 	const snapshot = await sampleEntityStateWithRead({ entityType: 'pool', entityIdentity: pool, address: pool, coordinatorAddress: coordinator }, read)
 	expect(snapshot.readStatus).toBe('success')
-	expect(snapshot.readResult?.['price']).toEqual({ repPerEth1e18: '1', settlementTimestamp: '1', protocolValid: true, sourceContract: coordinator.toLowerCase() })
+	expect(snapshot.readResult?.['price']).toEqual({ repPerCollateralScaled: '1', settlementTimestamp: '1', protocolValid: true, sourceContract: coordinator.toLowerCase() })
 })

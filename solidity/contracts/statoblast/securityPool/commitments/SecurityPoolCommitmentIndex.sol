@@ -482,7 +482,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// provided their queued reductions remain fully reserved. Targeted
 	/// execution is all-or-nothing: partial rekeying could otherwise jump the same
 	/// earlier requests on a subsequent call without adding any collateral.
-	function executeReduction(uint256 conservativePrice, uint256 demand, uint96 id) external onlyUnderwriterLedger operational returns (Reduction memory result) {
+	function tryExecuteReduction(uint256 conservativePrice, uint256 demand, uint96 id) external onlyUnderwriterLedger operational returns (Reduction memory result) {
 		ReductionPreview memory preview = previewReduction(id, conservativePrice, demand);
 		if (preview.status == ReductionStatus.NoRequest) return result;
 		_touch(id);

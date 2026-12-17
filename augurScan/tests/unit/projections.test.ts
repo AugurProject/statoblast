@@ -257,13 +257,13 @@ describe('state projections', () => {
 	test('projects accepted REP per ETH coordinator prices', () => {
 		const [reported] = projectionsFrom(log('PriceReported', { reportId: '42', price: '19500000000000000000', lastSettlementTimestamp: '2000' }, vault))
 		expect(reported).toMatchObject({
-			type: 'repEthPrice',
+			type: 'repCollateralPrice',
 			coordinatorAddress: vault.toLowerCase(),
 			eventName: 'PriceReported',
 			reportId: '42',
-			repPerEth1e18: '19500000000000000000',
+			repPerCollateralScaled: '19500000000000000000',
 		})
-		if (reported?.type !== 'repEthPrice') throw new Error('REP/ETH price projection missing')
+		if (reported?.type !== 'repCollateralPrice') throw new Error('REP/collateral price projection missing')
 		expect(reported.settlementTimestamp.toISOString()).toBe('1970-01-01T00:33:20.000Z')
 	})
 

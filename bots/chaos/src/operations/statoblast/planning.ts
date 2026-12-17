@@ -78,7 +78,7 @@ export function poolAccountingCurrentEvidence(snapshot: EcosystemSnapshot, pool:
 	}
 }
 
-export function sharesToEth(pool: PoolSnapshot, attoShares: bigint) {
+export function sharesToRawCollateral(pool: PoolSnapshot, attoShares: bigint) {
 	return sharesToProjectedEth(pool, attoShares)
 }
 

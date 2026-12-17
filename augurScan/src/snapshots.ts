@@ -107,7 +107,7 @@ const poolSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promi
 		settlementRawCollateral: exact(values[0], 'settlementRawCollateral'),
 		questionSettlementRawCollateral: settlement,
 		// Average value avoids requesting a whole share when less than one remains.
-		averageValueAttoEthPerShare: undefined,
+		averageRawCollateralPerShare: undefined,
 		systemState: exact(values[1], 'systemState'),
 		escalationResolved: flag(values[2], 'isEscalationResolved'),
 		shareTokenSupplyAttoShares: supply,
@@ -130,7 +130,7 @@ const poolSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promi
 			const metadata = await readCollateralMetadata(token, read)
 			const { decimals } = metadata
 			result['collateral'] = metadata
-			result['averageValueAttoEthPerShare'] = BigInt(supply) === 0n ? '0' : ((BigInt(settlement) * 10n ** BigInt(decimals)) / BigInt(supply)).toString()
+			result['averageRawCollateralPerShare'] = BigInt(supply) === 0n ? '0' : ((BigInt(settlement) * 10n ** BigInt(decimals)) / BigInt(supply)).toString()
 		} catch (error) {
 			result['collateralMetadataError'] = errorMessage(error)
 			result['collateral'] = { address: token.toLowerCase(), symbol: 'collateral units', decimals: 0 }
@@ -145,7 +145,7 @@ const poolSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promi
 		const feedAddress = coordinator
 		if (typeof feedAddress !== 'string') throw new Error('priceFeed returned an invalid address')
 		result['price'] = {
-			repPerEth1e18: exact(price[0], 'lastPrice'),
+			repPerCollateralScaled: exact(price[0], 'lastPrice'),
 			settlementTimestamp: exact(price[1], 'lastSettlementTimestamp'),
 			protocolValid: flag(price[2], 'isPriceValid'),
 			sourceContract: getAddress(feedAddress).toLowerCase(),

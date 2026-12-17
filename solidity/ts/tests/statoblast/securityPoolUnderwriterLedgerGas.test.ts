@@ -60,7 +60,7 @@ describe('Statoblast: production capital reduction gas', () => {
 				const price = await sender.readContract({ ...fixture.capital, functionName: 'conservativePrice' })
 				const demand = await sender.readContract({ ...fixture.capital, functionName: 'demandRawCollateral' })
 				const preview = await sender.estimateContractGas({ ...fixture.commitments, functionName: 'previewReduction', args: [2n, price, demand] })
-				const targetedHash = await writeContractAndWait(claimant, () => claimant.writeContract({ ...fixture.capital, functionName: 'executeReduction', args: [2n] }))
+				const targetedHash = await writeContractAndWait(claimant, () => claimant.writeContract({ ...fixture.capital, functionName: 'tryExecuteReduction', args: [2n] }))
 				const targeted = (await sender.waitForTransactionReceipt({ hash: targetedHash })).gasUsed
 				const after = await sender.readContract({ ...fixture.capital, functionName: 'totals' })
 				expect(before[1] - after[1]).toBe(10n * E)

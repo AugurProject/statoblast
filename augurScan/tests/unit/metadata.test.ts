@@ -106,6 +106,8 @@ describe('ABI metadata', () => {
 		const context = { nativeSymbol: 'SepoliaETH' }
 		const decodedEvent = decodeLogRecord('questionLedger', topics, data, new Map(), new Map(), account, new Map(), context)
 		expect(decodedEvent.displayArguments?.['settlementProvidedRawCollateral']).toBe('2000000000000000000 collateral units')
+		const unidentified = decodeLogRecord(undefined, topics, data, new Map(), new Map(), account, new Map(), context)
+		expect(unidentified.displayArguments?.['settlementProvidedRawCollateral']).toBe('2000000000000000000 collateral units')
 
 		const openOracleAbi = abiForKind('openOracle')
 		if (openOracleAbi === undefined) throw new Error('OpenOracle ABI missing')

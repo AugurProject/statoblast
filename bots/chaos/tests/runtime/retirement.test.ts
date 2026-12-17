@@ -267,7 +267,7 @@ describe('Drain & Retire planning', () => {
 		expect(allowed('retirement.unknown', DEFAULT_RETIREMENT_POLICIES)).toBeFalse()
 		expect(allowed('trading.shares.migrate', DEFAULT_RETIREMENT_POLICIES)).toBeFalse()
 		expect(allowed('trading.shares.migrate', { ...DEFAULT_RETIREMENT_POLICIES, migrateExistingClaims: true })).toBeTrue()
-		expect(allowed('trading.position.exit', { ...DEFAULT_RETIREMENT_POLICIES, exitUnmatchedShares: true, maximumExitLossBps: 0 }, { maximumLong: 10n.toString(), minimumEthAttoEth: 10n.toString() })).toBeTrue()
+		expect(allowed('trading.position.exit', { ...DEFAULT_RETIREMENT_POLICIES, exitUnmatchedShares: true, maximumExitLossBps: 0 }, { maximumLong: 10n.toString(), minimumRawCollateral: 10n.toString() })).toBeTrue()
 	})
 
 	test('does not select an edited OpenOracle withdrawal to another wallet', () => {
@@ -466,8 +466,8 @@ describe('Drain & Retire planning', () => {
 
 	test('enforces the configured unmatched-share loss against guaranteed output', () => {
 		const exit = plan('trading.position.exit')
-		const minimumEthAttoEth = 970n
-		exit.metadata = { maximumLong: '1000', minimumEthAttoEth: minimumEthAttoEth.toString() }
+		const minimumRawCollateral = 970n
+		exit.metadata = { maximumLong: '1000', minimumRawCollateral: minimumRawCollateral.toString() }
 		const policies = { ...DEFAULT_RETIREMENT_POLICIES, exitUnmatchedShares: true }
 		expect(retirementPlanFromEvaluations([evaluation(exit)], { ...policies, maximumExitLossBps: 250 })).toBeUndefined()
 		expect(retirementPlanFromEvaluations([evaluation(exit)], { ...policies, maximumExitLossBps: 300 })).toBe(exit)

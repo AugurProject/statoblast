@@ -25,7 +25,7 @@ export function securityPoolMintFee(cash: bigint, state: SecurityPoolMintFees) {
 	return periodFee > state.minimumPurchaseFeeRawCollateral ? periodFee : state.minimumPurchaseFeeRawCollateral
 }
 
-/** Off-chain integer search only; contract calls receive an explicit mint amount and ETH ceiling. */
+/** Off-chain integer search only; contract calls receive an explicit mint amount and collateral ceiling. */
 export function securityPoolMintWithinBudget(budget: bigint, state: SecurityPoolMintFees) {
 	if (budget < 0n || budget >= 1n << 256n) throw new Error('Mint budget must fit uint256')
 	let low = 0n
@@ -50,5 +50,5 @@ export async function securityPoolMintForQuotedBudget(budget: bigint, seed: bigi
 		if (deficit >= cash) break
 		cash -= deficit
 	}
-	throw new Error('ETH budget is too small to cover the security pool purchase fee')
+	throw new Error('Collateral budget is too small to cover the security pool purchase fee')
 }

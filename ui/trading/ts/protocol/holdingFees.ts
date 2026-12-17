@@ -51,16 +51,16 @@ function projectedCollateral(market: LiveMarket, deadline: bigint) {
 }
 
 /** A minimum approved today must remain payable through the signed transaction's validity, without other state changes. */
-export function sellHoldingFeeBlocker(market: LiveMarket, completeSets: bigint, minimumAttoEth: bigint, deadline: bigint, currentPayoutAttoEth?: bigint) {
+export function sellHoldingFeeBlocker(market: LiveMarket, completeSets: bigint, minimumRawCollateral: bigint, deadline: bigint, currentPayoutRawCollateral?: bigint) {
 	const collateral = projectedCollateral(market, deadline)
 	if (collateral === undefined) return copy.holdingFeesUnavailableReason
 	const feeLoss = market.settlementRawCollateral > collateral && market.shareTokenSupplyAttoShares > 0n ? ((market.settlementRawCollateral - collateral) * completeSets + market.shareTokenSupplyAttoShares - 1n) / market.shareTokenSupplyAttoShares : 0n
 	let payout = market.shareTokenSupplyAttoShares === 0n ? completeSets : (completeSets * collateral) / market.shareTokenSupplyAttoShares
-	if (currentPayoutAttoEth !== undefined) payout = currentPayoutAttoEth > feeLoss ? currentPayoutAttoEth - feeLoss : 0n
-	return payout === 0n || payout < minimumAttoEth ? copy.holdingFeesBoundsReason : undefined
+	if (currentPayoutRawCollateral !== undefined) payout = currentPayoutRawCollateral > feeLoss ? currentPayoutRawCollateral - feeLoss : 0n
+	return payout === 0n || payout < minimumRawCollateral ? copy.holdingFeesBoundsReason : undefined
 }
 
-/** Fee accrual increases complete sets minted per ETH, so both directional deposit ceilings need time coverage. */
+/** Fee accrual increases complete sets minted per collateral unit, so both directional deposit ceilings need time coverage. */
 export function liquidityHoldingFeeBlocker(market: LiveMarket, amount: bigint, maximumYes: bigint, maximumNo: bigint, deadline: bigint, deposits: Readonly<{ completeSetShares: bigint; yesUsed: bigint; noUsed: bigint }>) {
 	const collateral = projectedCollateral(market, deadline)
 	if (collateral === undefined) return copy.holdingFeesUnavailableReason

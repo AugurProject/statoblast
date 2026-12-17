@@ -17,7 +17,7 @@ function purchaseBudget(snapshot: EcosystemSnapshot, pool: PoolSnapshot, options
 	const quote = pool.purchaseQuote
 	if (quote === undefined || !inputMatches(options, 'amount', quote.mintRawCollateral)) return undefined
 	const mint = amount(quote.mintRawCollateral)
-	const value = mint + purchaseFeeBudget(amount(quote.feeAttoEth))
+	const value = mint + purchaseFeeBudget(amount(quote.feeRawCollateral))
 	if (mint === 0n || amount(quote.minimumShares) === 0n || value > optionAmount(options, 'maxEthSpendAttoEth', 10n ** 16n) || value + optionAmount(options, 'minimumEthReserveAttoEth', 10n ** 16n) > amount(snapshot.wallet.ethBalanceAttoEth)) return undefined
 	return { mint, value }
 }

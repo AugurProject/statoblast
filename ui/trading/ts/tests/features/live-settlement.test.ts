@@ -149,8 +149,8 @@ describe('live settlement contract encoding', () => {
 		const { client, transactionData } = recordingSettlementClient(canonicalMarket)
 		const quote = await simulateSettlement(client, configuration, canonicalMarket, account, 'redeem-complete-set', { amount: 10n, validityMinutes: 7n, slippageBps: 500n })
 		if (quote.operation !== 'redeem-complete-set') throw new Error('Expected complete-set quote')
-		expect(quote.expectedAttoEth).toBe(10n)
-		expect(quote.minimumAttoEth).toBe(9n)
+		expect(quote.expectedRawCollateral).toBe(10n)
+		expect(quote.minimumRawCollateral).toBe(9n)
 		expect(await submitFreshSettlement(client, configuration, account, quote, async write => await write())).toBe(transactionHash)
 		expect(transactionData).toHaveLength(3)
 		expect(transactionData[1]).toBe(transactionData[0])
@@ -171,7 +171,7 @@ describe('live settlement contract encoding', () => {
 		const { client, counts } = recordingSettlementClient(canonicalMarket)
 		const quote = await simulateSettlement(client, configuration, canonicalMarket, account, 'redeem-complete-set', { amount: 10n ** 18n })
 		if (quote.operation !== 'redeem-complete-set') throw new Error('Expected complete-set quote')
-		await expect(submitFreshSettlement(client, configuration, account, { ...quote, minimumAttoEth: quote.expectedAttoEth + 1n }, async write => await write())).rejects.toThrow('approved minimum ETH output')
+		await expect(submitFreshSettlement(client, configuration, account, { ...quote, minimumRawCollateral: quote.expectedRawCollateral + 1n }, async write => await write())).rejects.toThrow('approved minimum collateral output')
 		expect(counts.sends).toBe(0)
 	})
 
@@ -199,7 +199,7 @@ describe('live settlement contract encoding', () => {
 		const { client } = recordingSettlementClient(fresh)
 		const quote = await simulateSettlement(client, configuration, cached, account, 'redeem-complete-set', { amount: 10n, slippageBps: MINIMUM_SLIPPAGE_BPS })
 		if (quote.operation !== 'redeem-complete-set') throw new Error('Expected complete-set quote')
-		expect(quote.expectedAttoEth).toBe(15n)
+		expect(quote.expectedRawCollateral).toBe(15n)
 	})
 
 	test('allows the minimum slippage after fee end but blocks new accrual before submission', async () => {
@@ -220,7 +220,7 @@ describe('live settlement contract encoding', () => {
 		const quote = await simulateSettlement(client, configuration, ended, account, 'redeem-complete-set', { amount: unit, slippageBps: 500n })
 		if (quote.operation !== 'redeem-complete-set') throw new Error('Expected complete-set quote')
 		chain.market = { ...ended, valuation: activeFeeValuation(unit, unit / 100000n) }
-		await expect(submitFreshSettlement(client, configuration, account, { ...quote, minimumAttoEth: unit }, async write => await write())).rejects.toThrow(holdingFeesBoundsReason)
+		await expect(submitFreshSettlement(client, configuration, account, { ...quote, minimumRawCollateral: unit }, async write => await write())).rejects.toThrow(holdingFeesBoundsReason)
 		expect(counts.sends).toBe(0)
 	})
 

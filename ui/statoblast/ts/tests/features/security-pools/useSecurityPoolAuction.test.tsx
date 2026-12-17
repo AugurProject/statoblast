@@ -57,7 +57,7 @@ test('auction bidding sends only the reviewed collateral bid without REP approva
 	const state = await setup()
 	state.setAllowances(100n * unit, 0n)
 	await terms(state)
-	expect(state.hook.state().quote).toMatchObject({ bidAttoEth: 2n * unit, minimumPrincipalAttoRep: 10n * unit })
+	expect(state.hook.state().quote).toMatchObject({ bidRawCollateral: 2n * unit, minimumPrincipalAttoRep: 10n * unit })
 	expect(state.hook.state().quote).not.toHaveProperty('topUpAttoRep')
 	expect(state.hook.state()).toHaveProperty('approve')
 	expect(state.hook.state()).not.toHaveProperty('setReserve')

@@ -167,7 +167,7 @@ const expectRiskHistoryAndSeverity = async ({ database, operationsChainId, oracl
 		data: { history: Record<string, unknown> & { stateSnapshots: Array<{ id: string }>; accountingSnapshots: Array<Record<string, unknown>>; nextCursor: string } }
 	}
 	expect(firstRiskHistory.data.history.stateSnapshots).toHaveLength(1)
-	expect(firstRiskHistory.data.history.accountingSnapshots).toEqual([expect.objectContaining({ pool_address: oracle.toLowerCase(), reason: 2, settlement_collateral_atto_eth: '40', share_token_supply_atto_shares: '40' })])
+	expect(firstRiskHistory.data.history.accountingSnapshots).toEqual([expect.objectContaining({ pool_address: oracle.toLowerCase(), reason: 2, settlement_raw_collateral: '40', share_token_supply_atto_shares: '40' })])
 	expect(firstRiskHistory.data.history).not.toHaveProperty('liquidations')
 	expect(firstRiskHistory.data).not.toHaveProperty('approvalEvents')
 	expect(firstRiskHistory.data.history.nextCursor).toBeString()

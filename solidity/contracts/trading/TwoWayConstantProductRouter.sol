@@ -22,7 +22,7 @@ import { TokenId } from '../statoblast/tokens/TokenId.sol';
 contract TwoWayConstantProductRouter is IERC1155Receiver {
 	using SafeERC20Ops for IERC20;
 	struct EnterResult {
-		uint256 ethSpent;
+		uint256 spentRawCollateral;
 		// Minted complete sets: the opposite shares swapped and the INVALID shares kept.
 		uint256 completeSetShares;
 		uint256 additionalLongShares;
@@ -72,7 +72,7 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		BinaryOutcomes.BinaryOutcome longOutcome;
 		uint256 completeSetShares;
 		uint256 maxLongSharesIn;
-		uint256 minEthOut;
+		uint256 minRawCollateralOut;
 		address payable payoutRecipient;
 		address refundRecipient;
 		uint256 deadline;
@@ -155,7 +155,7 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		(uint256 yesAfter, uint256 noAfter) = pair.getReserves();
 		_endShareOperation(beforeBalances);
 		_refundBudget(spent, budget);
-		result = EnterResult({ ethSpent: spent, completeSetShares: minted, additionalLongShares: additionalLong, totalLongShares: totalLong, conditionalYesBpsBefore: TwoWayConstantProductMath.conditionalYesBps(yesBefore, noBefore), conditionalYesBpsAfter: TwoWayConstantProductMath.conditionalYesBps(yesAfter, noAfter) });
+		result = EnterResult({ spentRawCollateral: spent, completeSetShares: minted, additionalLongShares: additionalLong, totalLongShares: totalLong, conditionalYesBpsBefore: TwoWayConstantProductMath.conditionalYesBps(yesBefore, noBefore), conditionalYesBpsAfter: TwoWayConstantProductMath.conditionalYesBps(yesAfter, noAfter) });
 	}
 
 	function removeLiquidityWithPermit(ITwoWayConstantProductPair pair, uint256 liquidity, uint256 minYesOut, uint256 minNoOut, address recipient, uint256 deadline, uint8 v, bytes32 r, bytes32 s) external nonReentrant returns (uint256 yesOut, uint256 noOut) {
@@ -242,9 +242,9 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		ISecurityPool securityPool = ISecurityPool(context.request.questionLedger.securityPoolFactory().securityPoolOf(context.request.questionLedger));
 		IERC20 collateral = securityPool.collateralToken();
 		uint256 collateralBefore = collateral.balanceOf(address(this));
-		context.request.questionLedger.redeemCompleteSet(context.request.completeSetShares, context.request.minEthOut, context.request.deadline);
+		context.request.questionLedger.redeemCompleteSet(context.request.completeSetShares, context.request.minRawCollateralOut, context.request.deadline);
 		uint256 collateralOut = collateral.balanceOf(address(this)) - collateralBefore;
-		require(collateralOut >= context.request.minEthOut && collateralOut > 0, 'Minimum ETH output');
+		require(collateralOut >= context.request.minRawCollateralOut && collateralOut > 0, 'Minimum collateral output');
 		if (address(collateral) == address(context.request.questionLedger.priceFeed().weth())) {
 			expectedEthSender = address(collateral);
 			IWeth9(address(collateral)).withdraw(collateralOut);

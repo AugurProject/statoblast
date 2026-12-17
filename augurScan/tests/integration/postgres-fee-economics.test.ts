@@ -81,21 +81,21 @@ test.skipIf(url === undefined)('fee economics sum each universe’s own collater
 			fees: fees('1'),
 			fee_read_error: null,
 			collateral: usdc,
-			accrued_atto_eth: '25',
+			accrued_raw_collateral: '25',
 			accrual_count: 3,
-			purchase_fees_atto_eth: '30',
-			purchase_cash_atto_eth: '1000',
+			purchase_fees_raw_collateral: '30',
+			purchase_cash_raw_collateral: '1000',
 			purchase_count: 1,
-			claimed_atto_eth: '15',
+			claimed_raw_collateral: '15',
 			claim_count: 1,
-			burned_atto_eth: '1',
+			burned_raw_collateral: '1',
 			burn_count: 1,
 		})
 		// No read has ever carried the child's collateral state, so its accrual has no source and is left out, not reported as zero;
 		// ledger and security pool events still count.
-		expect(rows[1]).toMatchObject({ ledger_address: lower(childLedger), universe_id: '7', fees: null, fee_read_error: 'execution reverted', accrued_atto_eth: null, accrual_count: null, purchase_fees_atto_eth: '99', claimed_atto_eth: '55', burn_count: 0 })
+		expect(rows[1]).toMatchObject({ ledger_address: lower(childLedger), universe_id: '7', fees: null, fee_read_error: 'execution reverted', accrued_raw_collateral: null, accrual_count: null, purchase_fees_raw_collateral: '99', claimed_raw_collateral: '55', burn_count: 0 })
 		// At block 2 the third accrual has not happened.
-		expect((await feeEconomicsRows(connection, chainId, '2'))[0]).toMatchObject({ accrued_atto_eth: '20', accrual_count: 2 })
+		expect((await feeEconomicsRows(connection, chainId, '2'))[0]).toMatchObject({ accrued_raw_collateral: '20', accrual_count: 2 })
 		expect(await feeEconomicsRows(connection, chainId, '0')).toEqual([])
 
 		const streams = await questionFeeStreamRows(connection, chainId, '3', 10)
@@ -112,7 +112,7 @@ test.skipIf(url === undefined)('fee economics sum each universe’s own collater
 		}
 		const body = (await (await api(`/api/v1/state/fees?chainId=${chainId}&limit=1`)).json()) as { data: { universes: Record<string, unknown>[]; questionStreams: { items: Record<string, unknown>[]; truncated: boolean } } }
 		// The whole purchase fee funds the underwriters' vesting stream, so no separate owners' share is derived from it.
-		expect(body.data.universes[0]).toMatchObject({ universe_id: '0', purchase_fees_atto_eth: '30', accrued_atto_eth: '25' })
+		expect(body.data.universes[0]).toMatchObject({ universe_id: '0', purchase_fees_raw_collateral: '30', accrued_raw_collateral: '25' })
 		expect(body.data.universes[0]).not.toHaveProperty('earnings_funded_atto_eth')
 		expect(body.data.universes[0]).not.toHaveProperty('premium_funded_atto_eth')
 		expect(body.data.universes[1]).toMatchObject({ universe_id: '7', fee_read_error: 'execution reverted' })
@@ -123,11 +123,11 @@ test.skipIf(url === undefined)('fee economics sum each universe’s own collater
 		expect(full.data.questionStreams.items[1]).toMatchObject({ question_id: '42', rate_claim_units_per_second: '3', rate_claim_units_per_year: '94608000', claim_unit_scale: '1000000000', block_number: '3' })
 		expect(full.data.questionStreams.items[1]).not.toHaveProperty('rate_atto_eth_per_second')
 		expect(full.data.questionStreams.items[1]).not.toHaveProperty('rate_atto_eth_per_year')
-		expect(((await (await api(`/api/v1/state/fees?chainId=${chainId}&atBlock=2`)).json()) as typeof body).data.universes[0]).toMatchObject({ accrued_atto_eth: '20' })
+		expect(((await (await api(`/api/v1/state/fees?chainId=${chainId}&atBlock=2`)).json()) as typeof body).data.universes[0]).toMatchObject({ accrued_raw_collateral: '20' })
 		// The origin's latest fee read fails. Its collateral state is known from the earlier read, so its totals stand.
 		await connection`INSERT INTO blocks (chain_id, number, hash, parent_hash, canonical, timestamp) VALUES (${chainId}, 4, ${blockHash(4)}, ${zeroHash}, true, now())`
 		await snapshot(lower(ledger), 4, { securityPool: lower(securityPool), universeId: '0', collateral: usdc, feeReadError: 'fee streams unavailable' })
-		expect((await feeEconomicsRows(connection, chainId, '4'))[0]).toMatchObject({ fees: null, fee_read_error: 'fee streams unavailable', accrued_atto_eth: '25', purchase_fees_atto_eth: '30' })
+		expect((await feeEconomicsRows(connection, chainId, '4'))[0]).toMatchObject({ fees: null, fee_read_error: 'fee streams unavailable', accrued_raw_collateral: '25', purchase_fees_raw_collateral: '30' })
 		expect(await questionFeeStreamRows(connection, chainId, '4', 10)).toHaveLength(2)
 		// A question created after the snapshot block lends no title to an earlier snapshot.
 		expect((await questionFeeStreamRows(connection, chainId, '3', 10))[1]).toMatchObject({ question_title: 'Will it rain?' })
@@ -136,11 +136,11 @@ test.skipIf(url === undefined)('fee economics sum each universe’s own collater
 
 		type RiskFees = { feeEconomics: Record<string, unknown>[]; questionFeeStreams: Record<string, unknown>[] }
 		const overview = (await (await api(`/api/v1/operations?chainId=${chainId}`)).json()) as { data: { feeEconomics: Record<string, unknown>[]; risk: RiskFees } }
-		expect(overview.data.feeEconomics[0]).toMatchObject({ universe_id: '0', accrued_atto_eth: '25', purchase_fees_atto_eth: '30' })
+		expect(overview.data.feeEconomics[0]).toMatchObject({ universe_id: '0', accrued_raw_collateral: '25', purchase_fees_raw_collateral: '30' })
 		// The Risk section reads both collections from the `risk` object of the overview and of the risk catalog.
 		const riskCatalog = (await (await api(`/api/v1/state/risk?chainId=${chainId}`)).json()) as { data: RiskFees }
 		for (const risk of [overview.data.risk, riskCatalog.data]) {
-			expect(risk.feeEconomics[0]).toMatchObject({ universe_id: '0', accrued_atto_eth: '25' })
+			expect(risk.feeEconomics[0]).toMatchObject({ universe_id: '0', accrued_raw_collateral: '25' })
 			expect(risk.questionFeeStreams.map(stream => [stream['question_id'], stream['rate_claim_units_per_year']])).toEqual([
 				['43', '0'],
 				['42', '94608000'],

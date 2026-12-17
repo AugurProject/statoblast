@@ -9,7 +9,7 @@ const address = { type: 'address' } as const
 const selector = (signature: string) => keccak256(stringToHex(signature)).slice(0, 10)
 
 /** One portfolio's checkpointed state, including Multicall3 reads pinned by transaction tests. */
-export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp: bigint, redemptionAttoEth?: bigint, questionCapacityAttoEth?: bigint, purchaseFeeRawCollateral?: bigint, purchaseError?: string): Hex | undefined {
+export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp: bigint, redemptionRawCollateral?: bigint, questionCapacityRawCollateral?: bigint, purchaseFeeRawCollateral?: bigint, purchaseError?: string): Hex | undefined {
 	const signature = data.slice(0, 10)
 	if (signature === selector('refreshSecurityPoolFees()')) return '0x'
 	if (signature === selector('redeemShares(uint256,uint256)')) return encodeAbiParameters([uint256], [7n])
@@ -22,7 +22,7 @@ export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp:
 			[
 				calls.map((call: unknown) => {
 					if (typeof call !== 'object' || call === null || !('callData' in call) || typeof call.callData !== 'string' || !/^0x[0-9a-fA-F]*$/.test(call.callData)) throw new Error('Invalid multicall call')
-					const result = feeAccountingRpcResult(`0x${call.callData.slice(2)}`, market, timestamp, redemptionAttoEth, questionCapacityAttoEth, purchaseFeeRawCollateral, purchaseError)
+					const result = feeAccountingRpcResult(`0x${call.callData.slice(2)}`, market, timestamp, redemptionRawCollateral, questionCapacityRawCollateral, purchaseFeeRawCollateral, purchaseError)
 					if (result === undefined) throw new Error(`Unexpected portfolio multicall ${call.callData}`)
 					return [true, result]
 				}),
@@ -45,7 +45,7 @@ export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp:
 		['questionId()', market.questionId],
 		['collateralStateIds(uint248)', 1n],
 		['feeTimestamp(uint248)', timestamp],
-		['additionalMintCapacityRawCollateral()', questionCapacityAttoEth ?? market.availableMintingCapacityRawCollateral],
+		['additionalMintCapacityRawCollateral()', questionCapacityRawCollateral ?? market.availableMintingCapacityRawCollateral],
 		['statoblastSecurityMultiplierBps()', market.statoblastSecurityMultiplierBps],
 		['purchaseFeePeriod()', market.mintFees?.purchaseFeePeriod ?? 86_400n],
 		['annualFeeBps()', market.mintFees?.annualFeeBps ?? 0n],
@@ -67,7 +67,7 @@ export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp:
 	if (signature === selector('collateralStates(uint64)')) return encodeAbiParameters([uint256, uint256, uint256, uint256, uint256, uint256, uint256, boolean, uint256, uint256, boolean, uint256, uint256, uint256], [cash, cash * 1_000_000_000n, 0n, 0n, 0n, 0n, timestamp, false, 0n, 0n, true, 0n, 0n, 0n])
 	if (signature === selector('attoSharesToRawCollateral(uint256)')) {
 		const shares = BigInt(`0x${data.slice(10)}`)
-		return encodeAbiParameters([uint256], [redemptionAttoEth ?? (supply === 0n ? shares : (shares * cash) / supply)])
+		return encodeAbiParameters([uint256], [redemptionRawCollateral ?? (supply === 0n ? shares : (shares * cash) / supply)])
 	}
 	return undefined
 }

@@ -31,7 +31,7 @@ export const feeEconomicsRows = async (sql: SQL, chainId: number, snapshotBlock:
 			-- Owner entries are keyed by ledger and owner, so claims are summed once per ledger in a single pass.
 			claims AS (
 				SELECT split_part(entry.entity_identity, ':', 1) AS ledger_address,
-					sum((entry.summary_data->>'amountRawCollateral')::numeric)::text AS eth, count(*)::integer AS events
+					sum((entry.summary_data->>'amountRawCollateral')::numeric)::text AS raw_collateral, count(*)::integer AS events
 				FROM protocol_timeline_entries entry
 				WHERE entry.chain_id = ${chainId} AND entry.canonical AND entry.block_number <= ${snapshotBlock} AND entry.entity_type = 'vault'
 					AND entry.semantic_event_kind = 'EarningsClaimed'
@@ -46,11 +46,11 @@ export const feeEconomicsRows = async (sql: SQL, chainId: number, snapshotBlock:
 			ledger.block_number::text AS block_number, ledger.block_hash, ledger.block_timestamp,
 			attempt.read_status AS latest_read_status, attempt.block_number::text AS latest_read_block_number, attempt.read_failure_reason AS latest_read_failure_reason,
 			-- Without a known settlement ledger these totals have no source and are left out.
-			CASE WHEN identity.claim_ledger IS NULL THEN NULL ELSE accrued.total END AS accrued_atto_eth,
+			CASE WHEN identity.claim_ledger IS NULL THEN NULL ELSE accrued.total END AS accrued_raw_collateral,
 			CASE WHEN identity.claim_ledger IS NULL THEN NULL ELSE accrued.events END AS accrual_count,
-			purchases.fees AS purchase_fees_atto_eth, purchases.cash AS purchase_cash_atto_eth, purchases.events AS purchase_count,
-			COALESCE(claimed.eth, '0') AS claimed_atto_eth, COALESCE(claimed.events, 0) AS claim_count,
-			burned.eth AS burned_atto_eth, burned.events AS burn_count
+			purchases.fees AS purchase_fees_raw_collateral, purchases.cash AS purchase_cash_raw_collateral, purchases.events AS purchase_count,
+			COALESCE(claimed.raw_collateral, '0') AS claimed_raw_collateral, COALESCE(claimed.events, 0) AS claim_count,
+			burned.raw_collateral AS burned_raw_collateral, burned.events AS burn_count
 		FROM ledgers ledger
 		${latestLedgerAttempt(sql, chainId, snapshotBlock, 'ledger.ledger_address')}
 		${feeIdentity(sql, chainId, snapshotBlock)}
@@ -72,7 +72,7 @@ export const feeEconomicsRows = async (sql: SQL, chainId: number, snapshotBlock:
 		) purchases
 		LEFT JOIN claims claimed ON claimed.ledger_address = ledger.ledger_address
 		CROSS JOIN LATERAL (
-			SELECT COALESCE(sum((entry.summary_data->>'amountRawCollateral')::numeric), 0)::text AS eth, count(*)::integer AS events
+			SELECT COALESCE(sum((entry.summary_data->>'amountRawCollateral')::numeric), 0)::text AS raw_collateral, count(*)::integer AS events
 			FROM protocol_timeline_entries entry
 			WHERE entry.chain_id = ${chainId} AND entry.canonical AND entry.block_number <= ${snapshotBlock} AND entry.entity_type = 'security-pool'
 				AND entry.entity_identity = ledger.ledger_address AND entry.semantic_event_kind = 'UnassignedFeesBurned'

@@ -11,7 +11,7 @@ function fixture() {
 	const pool = snapshot.pools[0]
 	if (pool === undefined) throw new Error('Missing question fixture')
 	for (const question of snapshot.questions) question.endTime = '2100000000'
-	pool.purchaseQuote = { spender: pool.coordinator, mintRawCollateral: 1000n.toString(), feeAttoEth: 300n.toString(), minimumShares: '950' }
+	pool.purchaseQuote = { spender: pool.coordinator, mintRawCollateral: 1000n.toString(), feeRawCollateral: 300n.toString(), minimumShares: '950' }
 	const token = snapshot.wallet.tokens.find(token => token.address.toLowerCase() === snapshot.deployments.weth.toLowerCase())
 	if (token === undefined) throw new Error('Missing WETH inventory')
 	token.allowances[pool.coordinator] = '1303'

@@ -167,7 +167,7 @@ export const isChartRowValue = (value: unknown): boolean => isPlainRecord(value)
 export const isAmmPriceValue = (value: unknown): boolean =>
 	isPlainRecord(value) && isString(value['timestamp']) && isString(value['block_number']) && isString(value['conditional_yes_bps']) && isString(value['conditional_no_bps']) && isString(value['yes_reserve_atto_shares']) && isString(value['no_reserve_atto_shares'])
 
-export const isRepEthPriceValue = (value: unknown): boolean => isPlainRecord(value) && isString(value['timestamp']) && isString(value['block_number']) && isString(value['event_name']) && isString(value['report_id']) && isString(value['rep_per_eth_1e18']) && isString(value['settlement_timestamp'])
+export const isRepCollateralPriceValue = (value: unknown): boolean => isPlainRecord(value) && isString(value['timestamp']) && isString(value['block_number']) && isString(value['event_name']) && isString(value['report_id']) && isString(value['rep_per_collateral_scaled']) && isString(value['settlement_timestamp'])
 
 export const isUniswapPriceValue = (value: unknown): boolean =>
 	isPlainRecord(value) &&
@@ -179,7 +179,7 @@ export const isUniswapPriceValue = (value: unknown): boolean =>
 	isString(value['fee_hundredths_bip']) &&
 	isString(value['quote_symbol']) &&
 	isString(value['event_name']) &&
-	isString(value['rep_per_eth_1e18']) &&
+	isString(value['rep_per_quote_1e18']) &&
 	(value['quote_decimals'] === undefined || value['quote_decimals'] === null || (typeof value['quote_decimals'] === 'number' && Number.isInteger(value['quote_decimals']) && value['quote_decimals'] >= 0 && value['quote_decimals'] <= 255)) &&
 	(value['liquidity_value'] === undefined || isNullableString(value['liquidity_value']))
 
@@ -329,7 +329,7 @@ const hasOptionalNullableStringFields = (value: Record<string, unknown>, fields:
 export const isPoolStateEntityValue = (value: unknown): boolean =>
 	isPlainRecord(value) &&
 	hasStringFields(value, ['chain_id', 'network_id', 'pool_address', 'parent_address', 'universe_id', 'question_id', 'coordinator_address', 'share_token_address', 'security_multiplier_bps', 'initial_priority_fee_atto_eth_per_gas', 'child_count']) &&
-	hasNullableStringFields(value, ['question_title', 'settlement_collateral_atto_eth', 'share_token_supply_atto_shares', 'snapshot_block'])
+	hasNullableStringFields(value, ['question_title', 'settlement_raw_collateral', 'share_token_supply_atto_shares', 'snapshot_block'])
 
 const isQuestionSeconds = (value: unknown): boolean => typeof value === 'string' && /^(0|[1-9][0-9]{0,14})$/.test(value) && BigInt(value) <= 281_474_976_710_655n
 

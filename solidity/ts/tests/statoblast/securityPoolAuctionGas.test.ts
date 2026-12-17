@@ -256,11 +256,11 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		await gasOf('reduction: incumbent requests partial reduction', owner, () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [100n * unit] }))
 		const reducingWinnerId = await materializedPositionId(winner)
 		await setOwnCommitment('reduction: winner requests reduction after history', other, 0n)
-		await gasOf('reduction: owner service after history', other, () => other.writeContract({ ...capital, functionName: 'executeReduction', args: [reducingWinnerId] }))
+		await gasOf('reduction: owner service after history', other, () => other.writeContract({ ...capital, functionName: 'tryExecuteReduction', args: [reducingWinnerId] }))
 		await restore(reductionHistory)
 		await materializedPositionId(winner)
 		await setOwnCommitment('reduction: winner requests reduction without history', other, 0n)
-		await gasOf('reduction: owner service without history', other, () => other.writeContract({ ...capital, functionName: 'executeReduction', args: [reducingWinnerId] }))
+		await gasOf('reduction: owner service without history', other, () => other.writeContract({ ...capital, functionName: 'tryExecuteReduction', args: [reducingWinnerId] }))
 		await restore(finalized)
 
 		// Expired price: claims and checkpoints continue; price-gated operations fail.

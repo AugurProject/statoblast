@@ -12,8 +12,8 @@ import { getTradingRouteHref } from '../lib/routing.js'
 import { marketViewHref, marketTicketHref } from '../lib/routeState.js'
 import type { PortfolioActionGroup, PortfolioActionItem, PortfolioOverview, PortfolioRow, PortfolioValuation } from './portfolioModel.js'
 
-function formatPortfolioEth(attoEth: bigint) {
-	return formatEthAmount(formatRoundedUnits(attoEth))
+function formatPortfolioEth(rawCollateral: bigint) {
+	return formatEthAmount(formatRoundedUnits(rawCollateral))
 }
 
 function valuationCaption(valuation: PortfolioValuation) {
@@ -39,7 +39,7 @@ export function PortfolioRowValue({ valuation }: { valuation: PortfolioValuation
 	return (
 		<div className='portfolio-position-value'>
 			<span className='metric-label'>{portfolioCopy.valueNow}</span>
-			<strong className={valuation.kind === 'unavailable' ? 'is-unpriced' : undefined}>{valuation.kind === 'unavailable' ? <UnpricedValue /> : formatCollateralAmount(valuation.attoEth, valuation)}</strong>
+			<strong className={valuation.kind === 'unavailable' ? 'is-unpriced' : undefined}>{valuation.kind === 'unavailable' ? <UnpricedValue /> : formatCollateralAmount(valuation.rawCollateral, valuation)}</strong>
 			<small className='payout-caption'>{valuationCaption(valuation)}</small>
 		</div>
 	)

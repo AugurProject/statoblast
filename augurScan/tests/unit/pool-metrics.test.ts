@@ -18,7 +18,7 @@ test('derives question settlement metrics without presenting shared REP as quest
 	const rows = poolSummaryMetrics({
 		collateral: { symbol: 'ETH', decimals: 18 },
 		questionSettlementRawCollateral: String(42n * 10n ** 18n),
-		averageValueAttoEthPerShare: String(7n * 10n ** 17n),
+		averageRawCollateralPerShare: String(7n * 10n ** 17n),
 		shareTokenSupplyAttoShares: String(60n * 10n ** 18n),
 		securityMultiplierBps: '25000',
 	})
@@ -84,7 +84,7 @@ for (const supply of [0n, 1n]) {
 			return 0n
 		})
 		expect(snapshot.readStatus).toBe('success')
-		expect(snapshot.readResult?.['averageValueAttoEthPerShare']).toBe(supply === 0n ? '0' : String(10n ** 18n))
+		expect(snapshot.readResult?.['averageRawCollateralPerShare']).toBe(supply === 0n ? '0' : String(10n ** 18n))
 	})
 }
 

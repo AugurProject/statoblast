@@ -266,7 +266,7 @@ export const expectReplacementPoolHistory = async ({ database }: LifecycleContex
 	const poolHistoryResponse = await handleApi(new Request(`http://localhost/api/v1/state/pools/${chainId}/${discoveredAddress.toLowerCase()}`), database.sql)
 	if (poolHistoryResponse === undefined) throw new Error('pool history API did not return a response')
 	const poolHistory = await poolHistoryResponse.json()
-	if (typeof poolHistory !== 'object' || poolHistory === null || Array.isArray(poolHistory) || !('market' in poolHistory) || !('ammPrices' in poolHistory) || !('repEthPrices' in poolHistory) || !('uniswapRepEthPrices' in poolHistory)) throw new Error('pool history API returned an invalid price payload')
+	if (typeof poolHistory !== 'object' || poolHistory === null || Array.isArray(poolHistory) || !('market' in poolHistory) || !('ammPrices' in poolHistory) || !('repCollateralPrices' in poolHistory) || !('uniswapRepPrices' in poolHistory)) throw new Error('pool history API returned an invalid price payload')
 	expect(poolHistory['market']).toEqual({
 		chain_id: chainId.toString(),
 		block_hash: replacement.hash,
@@ -304,7 +304,7 @@ export const expectReplacementPoolHistory = async ({ database }: LifecycleContex
 		indexedThroughBlock: '2',
 		complete: true,
 	})
-	expect(poolHistory['repEthPrices']).toEqual([
+	expect(poolHistory['repCollateralPrices']).toEqual([
 		{
 			chain_id: chainId.toString(),
 			block_hash: replacement.hash,
@@ -314,13 +314,13 @@ export const expectReplacementPoolHistory = async ({ database }: LifecycleContex
 			coordinator_address: promotedAddress.toLowerCase(),
 			event_name: 'PriceReported',
 			report_id: '42',
-			rep_per_eth_1e18: '19500000000000000000',
+			rep_per_collateral_scaled: '19500000000000000000',
 			settlement_timestamp: '2026-01-02T00:00:00.000Z',
 			canonical: true,
 			timestamp: '2026-01-02T00:00:00.000Z',
 		},
 	])
-	expect(poolHistory['uniswapRepEthPrices']).toEqual([
+	expect(poolHistory['uniswapRepPrices']).toEqual([
 		{
 			chain_id: chainId.toString(),
 			block_hash: replacement.hash,
@@ -339,7 +339,7 @@ export const expectReplacementPoolHistory = async ({ database }: LifecycleContex
 			quote_symbol: 'WETH',
 			quote_decimals: 18,
 			quote_token_address: wethAddress.toLowerCase(),
-			rep_per_eth_1e18: '18000000000000000000',
+			rep_per_quote_1e18: '18000000000000000000',
 			liquidity_value: '180000000000000000000000000000000000000000',
 			timestamp: '2026-01-02T00:00:00.000Z',
 		},
@@ -361,7 +361,7 @@ export const expectReplacementPoolHistory = async ({ database }: LifecycleContex
 			quote_symbol: 'WETH',
 			quote_decimals: 18,
 			quote_token_address: wethAddress.toLowerCase(),
-			rep_per_eth_1e18: '24000000000000000000',
+			rep_per_quote_1e18: '24000000000000000000',
 			liquidity_value: '240000000000000000000000000000000000000000',
 			timestamp: '2026-01-02T00:00:00.000Z',
 		},
@@ -371,7 +371,7 @@ export const expectReplacementPoolHistory = async ({ database }: LifecycleContex
 	try {
 		const decimalResponse = await handleApi(new Request(`http://localhost/api/v1/state/pools/${chainId}/${discoveredAddress.toLowerCase()}`), database.sql)
 		const decimalHistory: unknown = await decimalResponse?.json()
-		expect(isPlainRecord(decimalHistory) ? decimalHistory['uniswapRepEthPrices'] : undefined).toEqual([
+		expect(isPlainRecord(decimalHistory) ? decimalHistory['uniswapRepPrices'] : undefined).toEqual([
 			expect.objectContaining({ quote_symbol: 'WETH', quote_decimals: 6, liquidity_value: '180000000000000000000000000000000000000000' }),
 			expect.objectContaining({ quote_symbol: 'WETH', quote_decimals: 6, liquidity_value: '240000000000000000000000000000000000000000' }),
 		])

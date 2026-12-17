@@ -173,7 +173,7 @@ export const feeEconomicsSummary = (item: Readonly<Record<string, unknown>>): { 
 			fees === undefined
 				? 'Rates unavailable'
 				: `${rate(fees['annualFeeBps'])} annual fee · ${period(fees['purchaseFeePeriod'])} purchase fee · ${period(fees['resolutionFeePeriod'])} resolution fee · ${cash(fees['vestingOutstandingRawCollateral'])} purchase and ${cash(fees['resolutionVestingOutstandingRawCollateral'])} resolution fees unreleased to owners`,
-		flows: `${cash(item['accrued_atto_eth'])} holding and resolution fees accrued · ${cash(item['purchase_fees_atto_eth'])} purchase fees to owners · ${cash(item['claimed_atto_eth'])} claimed · ${cash(item['burned_atto_eth'])} burned by the underwriter ledger`,
+		flows: `${cash(item['accrued_raw_collateral'])} holding and resolution fees accrued · ${cash(item['purchase_fees_raw_collateral'])} purchase fees to owners · ${cash(item['claimed_raw_collateral'])} claimed · ${cash(item['burned_raw_collateral'])} burned by the underwriter ledger`,
 	}
 }
 

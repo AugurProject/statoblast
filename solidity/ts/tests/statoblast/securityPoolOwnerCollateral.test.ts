@@ -253,7 +253,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await demand(100n * E)
 		await exitCommitment(alice)
 		await demand(0n)
-		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'executeReduction', args: [id] }))
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [id] }))
 		expect(await position(id)).toMatchObject({ commitment: 0n, releasedRep: 105n * E })
 		await price(E, 5)
 		await getAnvilWindowEthereum().advanceTime(6n)

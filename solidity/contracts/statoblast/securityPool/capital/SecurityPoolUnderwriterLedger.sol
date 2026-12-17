@@ -173,7 +173,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	function _withdrawPrincipal(address owner, uint256 amount, address recipient) private {
 		_checkpointAccounting();
-		if (zoltar().getForkTime(universeId()) == 0) _executeReduction(owners[owner].account.positionId);
+		if (zoltar().getForkTime(universeId()) == 0) _tryExecuteReduction(owners[owner].account.positionId);
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.withdrawPrincipal, (owner, amount, recipient)));
 	}
 
@@ -240,7 +240,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		require(targetCommitment == 0 || targetCommitment >= minimumCommitmentRawCollateral(), 'Commitment below minimum');
 		if (isPriceValid()) current -= _removeUnbackedCommitment(id, targetCommitment, targetCommitment == 0);
 		if (current > targetCommitment && !pending) commitmentIndex.requestReduction(id, targetCommitment, minimumCommitmentRawCollateral());
-		_executeReduction(id);
+		_tryExecuteReduction(id);
 	}
 
 	/// @dev Remove unbacked commitment toward `targetCommitment`. Only the owner's own
@@ -255,25 +255,25 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		return abi.decode(_invokeOperations(operation), (uint96));
 	}
 
-	/// @notice Execute any owner's ready reduction request. Execution only carries out
+	/// @notice Try to execute an owner's ready reduction request. Execution only carries out
 	/// the owner's own request and its REP stays with that owner, so anyone may call
 	/// it; an owner cannot keep an ineligible request reserving spare it does not supply.
-	/// A position without a pending request is left unchanged.
-	function executeReduction(uint96 id) external nonReentrant {
-		_executeOwnerReduction(id);
+	/// A stale price or a request that is not ready can leave the position unchanged.
+	function tryExecuteReduction(uint96 id) external nonReentrant {
+		_tryExecuteOwnerReduction(id);
 	}
 
-	function _executeOwnerReduction(uint96 id) private {
+	function _tryExecuteOwnerReduction(uint96 id) private {
 		_prepareOpenOperation();
 		// The unclaimed auction position must be claimed bid by bid, never reduced as an owner's position.
 		require(id == 0 || id != unclaimedAuctionPosition.positionId, 'Claim an individual repair auction bid');
-		_executeReduction(id);
+		_tryExecuteReduction(id);
 	}
 
 	/// @dev The caller has required an unforked universe.
-	function _executeReduction(uint96 id) private {
+	function _tryExecuteReduction(uint96 id) private {
 		if (id == 0 || !isPriceValid()) return;
-		SecurityPoolCommitmentIndex.Reduction memory result = commitmentIndex.executeReduction(conservativePrice, demandRawCollateral, id);
+		SecurityPoolCommitmentIndex.Reduction memory result = commitmentIndex.tryExecuteReduction(conservativePrice, demandRawCollateral, id);
 		pendingCreditAttoRep += result.rep;
 		// Partial reduction retains all REP. Reprice the smaller commitment immediately.
 		if (result.positionIdToReprice != 0) _repriceAfterReduction(id);
@@ -463,8 +463,8 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 			_setCommitment(sponsor, commitment, reportId, USE_FUNDED_REPORT);
 		} else if (selector == this.claimEarnings.selector) {
 			_claimEarnings(sponsor, abi.decode(arguments, (address)));
-		} else if (selector == this.executeReduction.selector) {
-			_executeOwnerReduction(abi.decode(arguments, (uint96)));
+		} else if (selector == this.tryExecuteReduction.selector) {
+			_tryExecuteOwnerReduction(abi.decode(arguments, (uint96)));
 		} else if (selector == this.claimRepairAuctionBids.selector) {
 			_claimRepairAuctionBids(abi.decode(arguments, (uint256[])));
 		} else if (selector == this.takeOverWithBounds.selector || selector == this.takeOverRepairAuctionBid.selector) {

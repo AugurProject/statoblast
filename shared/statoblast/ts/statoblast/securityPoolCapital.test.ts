@@ -4,7 +4,7 @@ import { decodeFunctionData, parseAbi, zeroAddress, type Address, type Hex } fro
 import {
 	buildSecurityPoolCapitalDepositRequest,
 	buildSecurityPoolCapitalDepositAndSetHealthRequest,
-	buildSecurityPoolCapitalExecuteReductionRequest,
+	buildSecurityPoolCapitalTryExecuteReductionRequest,
 	buildSecurityPoolCapitalSetCommitmentRequest,
 	buildSecurityPoolCapitalSetHealthRequest,
 	buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest,
@@ -28,7 +28,7 @@ const abi = parseAbi([
 	'function withdrawPrincipal(uint256 amount,address recipient)',
 	'function setCommitment(uint256 commitment)',
 	'function setCommitmentWithReport(uint256 reportId,uint256 commitment)',
-	'function executeReduction(uint96 id)',
+	'function tryExecuteReduction(uint96 id)',
 	'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
 	'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds)',
 ])
@@ -141,9 +141,9 @@ describe('personal security pool capital SDK', () => {
 		expect(() => buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest({ ...base, positionId: 0n, commitment: 20n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n })).toThrow('Position ID')
 	})
 	test('reduction service requires the owner position instead of global processing', () => {
-		expect(() => buildSecurityPoolCapitalExecuteReductionRequest({ ...base, positionId: 0n })).toThrow('Position ID')
-		expect(decodeFunctionData({ abi, data: buildSecurityPoolCapitalExecuteReductionRequest({ ...base, positionId: 9n }).data })).toEqual({ functionName: 'executeReduction', args: [9n] })
-		expect(() => buildSecurityPoolCapitalExecuteReductionRequest({ ...base, positionId: 1n << 96n })).toThrow('Position ID is out of range.')
+		expect(() => buildSecurityPoolCapitalTryExecuteReductionRequest({ ...base, positionId: 0n })).toThrow('Position ID')
+		expect(decodeFunctionData({ abi, data: buildSecurityPoolCapitalTryExecuteReductionRequest({ ...base, positionId: 9n }).data })).toEqual({ functionName: 'tryExecuteReduction', args: [9n] })
+		expect(() => buildSecurityPoolCapitalTryExecuteReductionRequest({ ...base, positionId: 1n << 96n })).toThrow('Position ID is out of range.')
 	})
 
 	test('pins one owner position and the canonical collateral allowance to the same block', async () => {

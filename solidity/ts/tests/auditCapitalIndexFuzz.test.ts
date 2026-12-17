@@ -133,7 +133,7 @@ const preview = (m: Model, id: bigint, price: bigint, demand: bigint) => {
 	const status = statusOf()
 	return { status, reduction, ahead, effective }
 }
-const executeReduction = (m: Model, price: bigint, demand: bigint, id: bigint) => {
+const tryExecuteReduction = (m: Model, price: bigint, demand: bigint, id: bigint) => {
 	operational(m)
 	const result = preview(m, id, price, demand)
 	if (result.status === 'NoRequest') return
@@ -169,7 +169,7 @@ type Operation =
 	| { c: 'create'; rep: bigint; k: bigint; price: bigint }
 	| { c: 'updatePosition'; id: bigint; rep: bigint; k: bigint; price: bigint; recover: boolean }
 	| { c: 'request'; id: bigint; remaining: bigint; minimum: bigint }
-	| { c: 'executeReduction'; id: bigint; price: bigint; demand: bigint }
+	| { c: 'tryExecuteReduction'; id: bigint; price: bigint; demand: bigint }
 	| { c: 'transferToNewPosition'; id: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint }
 	| { c: 'transfer'; from: bigint; to: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint }
 	| { c: 'removeUnbacked'; id: bigint; price: bigint; multiplier: bigint; minimum: bigint; demand: bigint; target: bigint; ownerExit: boolean }
@@ -201,8 +201,8 @@ const apply = (m: Model, op: Operation) => {
 			p.remaining = op.remaining
 			return
 		}
-		case 'executeReduction':
-			executeReduction(m, op.price, op.demand, op.id)
+		case 'tryExecuteReduction':
+			tryExecuteReduction(m, op.price, op.demand, op.id)
 			return
 		case 'transferToNewPosition': {
 			operational(m)
@@ -422,7 +422,7 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 		const demand = random.pick([0n, 0n, healthy, healthy + 1n, (healthy * BigInt(random.int(1001))) / 1000n, (healthy * BigInt(900 + random.int(101))) / 1000n])
 		const targeted = queued.length !== 0 && random.chance(0.5)
 		const untargeted = () => (random.chance(0.06) ? anyId() : 0n)
-		return { c: 'executeReduction', id: targeted ? random.pick(queued).id : untargeted(), price: capacityAt, demand }
+		return { c: 'tryExecuteReduction', id: targeted ? random.pick(queued).id : untargeted(), price: capacityAt, demand }
 	}
 	if (roll < 72) {
 		const p = find(m, liveId())
@@ -534,8 +534,8 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 					return encodeFunctionData({ abi, functionName: op.recover ? 'recover' : 'updatePosition', args: [op.id, op.rep, op.k, op.price] })
 				case 'request':
 					return encodeFunctionData({ abi, functionName: 'requestWithMinimum', args: [op.id, op.remaining, op.minimum] })
-				case 'executeReduction':
-					return op.id === 0n ? encodeFunctionData({ abi, functionName: 'executeReduction', args: [op.price, op.demand] }) : encodeFunctionData({ abi, functionName: 'executePositionReduction', args: [op.id, op.price, op.demand] })
+				case 'tryExecuteReduction':
+					return op.id === 0n ? encodeFunctionData({ abi, functionName: 'tryExecuteReduction', args: [op.price, op.demand] }) : encodeFunctionData({ abi, functionName: 'tryExecutePositionReduction', args: [op.id, op.price, op.demand] })
 				case 'transferToNewPosition':
 					return encodeFunctionData({ abi, functionName: 'transferToNewPosition', args: [op.id, owner, op.rep, op.k, op.oldPrice, op.newPrice] })
 				case 'transfer':

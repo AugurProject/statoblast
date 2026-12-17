@@ -5,7 +5,7 @@ import type { LiveMarket } from '../protocol/liveMarket.js'
 import * as payoutCopy from '../copy/payout.js'
 import { outcomeLabel } from '../copy/outcomes.js'
 
-/** The QuestionLedger fields that define how many attoShares one attoETH of settlement collateral currently represents. */
+/** The QuestionLedger fields that define how many attoShares one raw unit of settlement collateral currently represents. */
 export type ShareValueRate = Pick<LiveMarket, 'settlementRawCollateral' | 'shareTokenSupplyAttoShares' | 'collateral'>
 
 /** Settlement-collateral value of a share amount at the pool's current rate; mirrors QuestionLedger.attoSharesToRawCollateral. */
@@ -16,11 +16,11 @@ export function attoSharesToRawCollateral(amountAttoShares: bigint, rate: ShareV
 }
 
 /** Share amount worth the given settlement-collateral value, rounded down; undefined while the pool has shares but no collateral. */
-export function rawCollateralToAttoShares(amountAttoEth: bigint, rate: ShareValueRate) {
-	if (amountAttoEth < 0n) throw new Error('Collateral amounts cannot be negative')
-	if (rate.shareTokenSupplyAttoShares === 0n) return amountAttoEth
+export function rawCollateralToAttoShares(amountRawCollateral: bigint, rate: ShareValueRate) {
+	if (amountRawCollateral < 0n) throw new Error('Collateral amounts cannot be negative')
+	if (rate.shareTokenSupplyAttoShares === 0n) return amountRawCollateral
 	if (rate.settlementRawCollateral === 0n) return undefined
-	return (amountAttoEth * rate.shareTokenSupplyAttoShares) / rate.settlementRawCollateral
+	return (amountRawCollateral * rate.shareTokenSupplyAttoShares) / rate.settlementRawCollateral
 }
 
 /**
@@ -61,16 +61,16 @@ export function formatCompleteSetQuantity(amountAttoShares: bigint, maximumFract
 	return `${formatted} complete ${amountAttoShares === 10n ** BigInt(collateralAsset(market).decimals) ? 'set' : 'sets'}`
 }
 
-/** Collateral value of a share amount as an ETH figure; limits round down so the displayed amount is always accepted. */
-export function formatCollateralEth(amountAttoShares: bigint, rate: ShareValueRate, rounding: ShareValueRounding = 'nearest') {
+/** Collateral value of a share amount in the market’s collateral; limits round down so the displayed amount is always accepted. */
+export function formatShareCollateralValue(amountAttoShares: bigint, rate: ShareValueRate, rounding: ShareValueRounding = 'nearest') {
 	return `${formatCollateralValue(amountAttoShares, rate, rounding === 'down' ? 4 : 2, rounding)} ${collateralAsset(rate).symbol}`
 }
 
-/** Average price paid per ETH of long-share payout, in basis points. */
-export function averagePriceBps(amountAttoEth: bigint, longSharesAttoShares: bigint, rate: ShareValueRate) {
-	const payoutAttoEth = attoSharesToRawCollateral(longSharesAttoShares, rate)
-	if (payoutAttoEth === 0n) return undefined
-	return (amountAttoEth * 10_000n) / payoutAttoEth
+/** Average price paid per unit of long-share payout, in basis points. */
+export function averagePriceBps(amountRawCollateral: bigint, longSharesAttoShares: bigint, rate: ShareValueRate) {
+	const payoutRawCollateral = attoSharesToRawCollateral(longSharesAttoShares, rate)
+	if (payoutRawCollateral === 0n) return undefined
+	return (amountRawCollateral * 10_000n) / payoutRawCollateral
 }
 
 type OutcomeValueMarket = ShareValueRate & Partial<Pick<LiveMarket, 'loadError' | 'questionOutcome' | 'systemState' | 'universeForkTime'>>
@@ -90,11 +90,11 @@ function directRedemptionMarket<T extends CollateralMarket>(market: T) {
 export function formatOutcomePayout(amount: bigint, outcome: 'YES' | 'NO' | 'INVALID', market: OutcomeValueMarket, rounding: ShareValueRounding = 'nearest', { noteRedemption = true }: { noteRedemption?: boolean } = {}) {
 	if (market.loadError !== undefined) return payoutCopy.unavailable
 	if (amount === 0n) return formatCollateralAmount(0n, market)
-	const value = formatCollateralEth(amount, market, rounding)
+	const value = formatShareCollateralValue(amount, market, rounding)
 	const index = { INVALID: 0, YES: 1, NO: 2 }[outcome]
 	if (market.questionOutcome !== undefined && market.questionOutcome !== 3) {
 		if (market.questionOutcome !== index) return payoutCopy.formatZeroPayout(collateralAsset(market).symbol)
-		const directValue = formatCollateralEth(amount, directRedemptionMarket(market), rounding)
+		const directValue = formatShareCollateralValue(amount, directRedemptionMarket(market), rounding)
 		return market.systemState === 0 ? payoutCopy.formatRedeemablePayout(directValue) : payoutCopy.formatUnredeemableWinningPayout(directValue)
 	}
 	const payout = payoutCopy.formatConditionalPayout(value, outcome)
@@ -107,7 +107,7 @@ export function formatOutcomeWithValue(amount: bigint, outcome: 'YES' | 'NO' | '
 }
 
 export function formatCompleteSetWithValue(amount: bigint, market: ShareValueRate & Partial<Pick<LiveMarket, 'loadError'>>, digits = 2, rounding: ShareValueRounding = 'nearest') {
-	return `${formatCompleteSetQuantity(amount, digits, rounding, market)} (${market.loadError === undefined ? formatCollateralEth(amount, market, rounding) : payoutCopy.unavailable})`
+	return `${formatCompleteSetQuantity(amount, digits, rounding, market)} (${market.loadError === undefined ? formatShareCollateralValue(amount, market, rounding) : payoutCopy.unavailable})`
 }
 
 /** LP tokens represent reserve claims, not a fixed number of complete sets. */
@@ -120,10 +120,10 @@ export function formatLpPayout(amount: bigint, market: LiveMarket, rounding: Sha
 		let winning = 0n
 		if (market.questionOutcome === 1) winning = yes
 		else if (market.questionOutcome === 2) winning = no
-		return payoutCopy.formatLpWinningPayout(formatCollateralEth(winning, directRedemptionMarket(market), rounding))
+		return payoutCopy.formatLpWinningPayout(formatShareCollateralValue(winning, directRedemptionMarket(market), rounding))
 	}
-	if (yes === no) return payoutCopy.formatValidPayout(formatCollateralEth(yes, market, rounding))
-	return `${payoutCopy.formatConditionalPayout(formatCollateralEth(yes, market, rounding), 'YES')}; ${payoutCopy.formatConditionalPayout(formatCollateralEth(no, market, rounding), 'NO')}`
+	if (yes === no) return payoutCopy.formatValidPayout(formatShareCollateralValue(yes, market, rounding))
+	return `${payoutCopy.formatConditionalPayout(formatShareCollateralValue(yes, market, rounding), 'YES')}; ${payoutCopy.formatConditionalPayout(formatShareCollateralValue(no, market, rounding), 'NO')}`
 }
 
 export function formatLpWithValue(amount: bigint, market: LiveMarket, digits = 2, rounding: ShareValueRounding = 'nearest') {

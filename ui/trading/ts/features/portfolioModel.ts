@@ -10,21 +10,21 @@ import type { PortfolioBalanceEntry } from './live/liveTradingTypes.js'
 /** Open positions whose question ends within this window are listed as needing attention before trading closes. */
 const TRADING_CLOSES_SOON_SECONDS = 7n * 24n * 60n * 60n
 
-/** Leftover shares backed by less than the smallest displayed ETH amount are rounding dust, not a pending payout. */
+/** Leftover shares backed by less than the smallest displayed collateral amount are rounding dust, not a pending payout. */
 
 type PortfolioRowState = 'open' | 'closed' | 'resolved' | 'settlement-required' | 'unavailable'
 
 /**
  * `exit` marks an open position at what exiting through the pool would return now, after fees and price impact.
  * `complete-sets` values a closed, unresolved position at the complete sets it can redeem now (pool swaps stop when
- * trading closes). For both, `pendingResolution` marks shares that neither path can turn into ETH before the question
+ * trading closes). For both, `pendingResolution` marks shares that neither path can turn into collateral before the question
  * resolves, such as INVALID left after an exit or a long share without INVALID insurance; they are not in the value.
  * `redemption` values a resolved position at its winning-share payout. Settlement and failed reads have no price.
  */
 export type PortfolioValuation = (
-	| Readonly<{ kind: 'exit'; attoEth: bigint; pendingResolution: boolean }>
-	| Readonly<{ kind: 'complete-sets'; attoEth: bigint; pendingResolution: boolean }>
-	| Readonly<{ kind: 'redemption'; attoEth: bigint }>
+	| Readonly<{ kind: 'exit'; rawCollateral: bigint; pendingResolution: boolean }>
+	| Readonly<{ kind: 'complete-sets'; rawCollateral: bigint; pendingResolution: boolean }>
+	| Readonly<{ kind: 'redemption'; rawCollateral: bigint }>
 	| Readonly<{ kind: 'unavailable'; reason: 'settlement-required' | 'pool-inactive' | 'market-unavailable' | 'balance-unavailable' }>
 ) &
 	CollateralMarket
@@ -111,7 +111,7 @@ function hasPendingShares(leftover: readonly bigint[], market: Pick<LiveMarket, 
 	return leftover.some(amount => amount > 0n && !isDust(amount, market))
 }
 
-/** Shares that pay less than the smallest displayed ETH amount even if their outcome wins are rounding dust. */
+/** Shares that pay less than the smallest displayed collateral amount even if their outcome wins are rounding dust. */
 function isDust(attoShares: bigint, market: Pick<LiveMarket, 'settlementRawCollateral' | 'shareTokenSupplyAttoShares' | 'collateral'>) {
 	return attoSharesToRawCollateral(attoShares, market) < 10n ** BigInt(Math.max(0, collateralAsset(market).decimals - 4))
 }
@@ -146,13 +146,13 @@ function baseRowValuation(entry: PortfolioBalanceEntry, state: PortfolioRowState
 	if (market.loadError !== undefined) return { kind: 'unavailable', reason: 'market-unavailable' }
 	if (balances === undefined || entry.error !== undefined) return { kind: 'unavailable', reason: 'balance-unavailable' }
 	if (state === 'settlement-required') return { kind: 'unavailable', reason: market.universeForkTime === 0n ? 'pool-inactive' : 'settlement-required' }
-	if (state === 'resolved') return { kind: 'redemption', attoEth: attoSharesToRawCollateral(winningAttoShares(market, balances), market) }
+	if (state === 'resolved') return { kind: 'redemption', rawCollateral: attoSharesToRawCollateral(winningAttoShares(market, balances), market) }
 	if (state === 'closed') {
 		const { completeSets, remainingInvalid, remainingYes, remainingNo } = completeSetSplit(market, balances)
-		return { kind: 'complete-sets', attoEth: attoSharesToRawCollateral(completeSets, market), pendingResolution: hasPendingShares([remainingInvalid, remainingYes, remainingNo], market) }
+		return { kind: 'complete-sets', rawCollateral: attoSharesToRawCollateral(completeSets, market), pendingResolution: hasPendingShares([remainingInvalid, remainingYes, remainingNo], market) }
 	}
 	const exit = exitPosition(market, balances)
-	return { kind: 'exit', attoEth: attoSharesToRawCollateral(exit.completeSets, market) + attoSharesToRawCollateral(exit.exitedSets, market), pendingResolution: hasPendingShares(exit.leftover, market) }
+	return { kind: 'exit', rawCollateral: attoSharesToRawCollateral(exit.completeSets, market) + attoSharesToRawCollateral(exit.exitedSets, market), pendingResolution: hasPendingShares(exit.leftover, market) }
 }
 
 function portfolioRow(entry: PortfolioBalanceEntry, nowSeconds: bigint): PortfolioRow {
@@ -209,8 +209,8 @@ export function portfolioOverview(entries: readonly PortfolioBalanceEntry[], now
 			const asset = collateralAsset(row.entry.market)
 			const key = asset.native ? 'native' : asset.token.toLowerCase()
 			const current = totals.get(key)
-			totals.set(key, { asset, value: (current?.value ?? 0n) + row.valuation.attoEth })
-			if (!tokenFunded(row.entry.market)) totalValueAttoEth += row.valuation.attoEth
+			totals.set(key, { asset, value: (current?.value ?? 0n) + row.valuation.rawCollateral })
+			if (!tokenFunded(row.entry.market)) totalValueAttoEth += row.valuation.rawCollateral
 		}
 		if ((row.valuation.kind === 'exit' || row.valuation.kind === 'complete-sets') && row.valuation.pendingResolution) pendingResolutionCount += 1
 	}

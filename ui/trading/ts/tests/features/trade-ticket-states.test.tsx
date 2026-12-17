@@ -161,7 +161,7 @@ describe('trade ticket states', () => {
 		const container = await renderTicket(positionTicket({ amount: '0.5' }))
 		const visible = container.querySelector('.transaction-review-details')?.textContent
 		for (const phrase of ['Average price', 'Minimum received', 'Yes after trade']) expect(visible).toContain(phrase)
-		// The profit is the payout shown beside the shares received less the ETH paid, with the return it makes.
+		// The profit is the payout shown beside the shares received less the collateral paid, with the return it makes.
 		expect(visible).toMatch(/Profit if the question resolves Yes≈ \+[\d.]+ ETH \(\+[\d.]+%\)/)
 		expect(visible).not.toContain('Price impact')
 		const details = container.querySelector('.trade-estimate details')?.textContent

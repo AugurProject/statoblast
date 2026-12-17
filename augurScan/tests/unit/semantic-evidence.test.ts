@@ -66,7 +66,7 @@ test('presents annual basis points as a fee and leaves legacy retention values r
 })
 
 test('formats pool share supply and feed prices with collateral precision', () => {
-	expect(semanticFields({ shareTokenSupplyAttoShares: '1000000', repPerEth1e18: (2n * 10n ** 30n).toString(), lastSettlementTimestamp: '1750000000' }, 'ETH', { symbol: 'USDC', decimals: 6 })).toEqual([
+	expect(semanticFields({ shareTokenSupplyAttoShares: '1000000', repPerCollateralScaled: (2n * 10n ** 30n).toString(), lastSettlementTimestamp: '1750000000' }, 'ETH', { symbol: 'USDC', decimals: 6 })).toEqual([
 		['Share Token Supply', '1 shares'],
 		['Price', '2 REP/USDC'],
 		['Last Settlement Timestamp', '2025-06-15 15:06:40 UTC'],
@@ -111,7 +111,7 @@ test('names a rejected price report by its rejection reason', () => {
 })
 
 test('renders raw pool accounting columns without requiring an event payload', () => {
-	const record = { block_number: '99', settlement_collateral_atto_eth: '1500000', share_token_supply_atto_shares: '2000000', last_settlement_portfolio_time: '120' }
+	const record = { block_number: '99', settlement_raw_collateral: '1500000', share_token_supply_atto_shares: '2000000', last_settlement_portfolio_time: '120' }
 	const summary = semanticSummary(record, 'ETH', { symbol: 'USDC', decimals: 6 })
 	expect(summary).toContain('Settlement collateral: 1.5 USDC')
 	expect(summary).toContain('Share token supply: 2 shares')
@@ -137,7 +137,7 @@ test('formats raw price exactly when collateral has 36 or more decimals', () => 
 		[36, '1 REP/TKN'],
 		[38, '100 REP/TKN'],
 	] as const) {
-		expect(semanticFields({ acceptedPrice: '1', repPerEth1e18: '1' }, 'ETH', { symbol: 'TKN', decimals })).toEqual([
+		expect(semanticFields({ acceptedPrice: '1', repPerCollateralScaled: '1' }, 'ETH', { symbol: 'TKN', decimals })).toEqual([
 			['Accepted Price', price],
 			['Price', price],
 		])
@@ -167,4 +167,18 @@ test('rejected price reports distinguish enum codes, text and malformed values',
 	for (const [index, label] of reasons.entries()) expect(summary(String(index + 1))).toBe(`Reason: ${label}`)
 	for (const value of [0, '0', '', ' ', 8]) expect(summary(value)).toBe(`Reason: Unknown rejection reason (${value})`)
 	for (const text of ['Report uneconomic', '0x3', '3e0']) expect(summary(text)).toBe(`Reason: ${text}`)
+})
+
+test('raw collateral never defaults to native currency when token metadata is missing', () => {
+	expect(semanticFields({ amountRawCollateral: '1500000', claimed_raw_collateral: '25' }, 'ETH')).toEqual([
+		['Amount', '1,500,000 collateral units'],
+		['Claimed', '25 collateral units'],
+	])
+})
+
+test('keeps native bounties separate from six-decimal collateral in the same record', () => {
+	expect(semanticFields({ bountyAttoEth: '1000000000000000000', amountRawCollateral: '1000000' }, 'ETH', { symbol: 'USDC', decimals: 6 })).toEqual([
+		['Bounty', '1 ETH'],
+		['Amount', '1 USDC'],
+	])
 })

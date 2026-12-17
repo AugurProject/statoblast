@@ -71,10 +71,10 @@ test('summarizes cash fee economics and question stream status', () => {
 	const universe = {
 		collateral: usdc,
 		fees: { annualFeeBps: '200', purchaseFeePeriod: '86400', resolutionFeePeriod: '259200', vestingOutstandingRawCollateral: '700000000', resolutionVestingOutstandingRawCollateral: '50000000' },
-		accrued_atto_eth: '1250000000',
-		purchase_fees_atto_eth: '960000000',
-		claimed_atto_eth: '1100000000',
-		burned_atto_eth: '25000000',
+		accrued_raw_collateral: '1250000000',
+		purchase_fees_raw_collateral: '960000000',
+		claimed_raw_collateral: '1100000000',
+		burned_raw_collateral: '25000000',
 	}
 	expect(feeEconomicsSummary(universe)).toEqual({
 		rates: '2% annual fee · 1-day purchase fee · 3-day resolution fee · 700 USDC purchase and 50 USDC resolution fees unreleased to owners',
@@ -86,7 +86,7 @@ test('summarizes cash fee economics and question stream status', () => {
 	// Without a fee read the rates are not guessed; the event totals remain.
 	expect(feeEconomicsSummary({ ...universe, fees: undefined, fee_read_error: 'execution reverted' }).rates).toBe('Rates unavailable')
 	// Totals that have no source are stated as unavailable, never as zero.
-	expect(feeEconomicsSummary({ ...universe, accrued_atto_eth: null, purchase_fees_atto_eth: undefined }).flows).toBe('Unavailable holding and resolution fees accrued · Unavailable purchase fees to owners · 1,100 USDC claimed · 25 USDC burned by the underwriter ledger')
+	expect(feeEconomicsSummary({ ...universe, accrued_raw_collateral: null, purchase_fees_raw_collateral: undefined }).flows).toBe('Unavailable holding and resolution fees accrued · Unavailable purchase fees to owners · 1,100 USDC claimed · 25 USDC burned by the underwriter ledger')
 	const stream = { collateral: usdc, rate_claim_units_per_second: '203', rate_claim_units_per_year: '6401808000', end_timestamp: '1893456000' }
 	expect(questionFeeStreamSummary({ ...stream, fees_enabled: false }, 1_800_000_000n)).toBe('Scheduled fee stream · ends 2030-01-01 00:00:00 UTC')
 	// At or after its end the stream no longer accrues, although its last rate is non-zero.

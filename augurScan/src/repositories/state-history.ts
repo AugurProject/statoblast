@@ -20,14 +20,14 @@ export const poolStateHistory = async (sql: SQL, address: string, query: StateHi
 		WHERE market.chain_id = ${chainId} AND market.pool_address = ${address} AND market.canonical AND market.block_number <= ${toBlock}
 		ORDER BY market.block_number DESC, market.log_index DESC, market.pair_address LIMIT 1
 	`
-	const [snapshots, events, markets, ammPrices, repEthPrices, uniswapRepEthPrices, openOracleHistory] = await Promise.all([
-		sql`SELECT s.*, b.timestamp FROM pool_snapshots s JOIN blocks b ON b.chain_id = s.chain_id AND b.hash = s.block_hash WHERE s.chain_id = ${chainId} AND s.pool_address = ${address} AND s.canonical AND s.block_number BETWEEN ${fromBlock} AND ${toBlock} ORDER BY s.block_number DESC, s.log_index DESC, s.tx_hash DESC, s.block_hash DESC LIMIT ${queryLimit} OFFSET ${offset}`,
+	const [snapshots, events, markets, ammPrices, repCollateralPrices, uniswapRepPrices, openOracleHistory] = await Promise.all([
+		sql`SELECT s.chain_id, s.block_hash, s.tx_hash, s.log_index, s.block_number, s.pool_address, s.reason, s.settlement_collateral_atto_eth AS settlement_raw_collateral, s.share_token_supply_atto_shares, s.last_settlement_portfolio_time, s.canonical, b.timestamp FROM pool_snapshots s JOIN blocks b ON b.chain_id = s.chain_id AND b.hash = s.block_hash WHERE s.chain_id = ${chainId} AND s.pool_address = ${address} AND s.canonical AND s.block_number BETWEEN ${fromBlock} AND ${toBlock} ORDER BY s.block_number DESC, s.log_index DESC, s.tx_hash DESC, s.block_hash DESC LIMIT ${queryLimit} OFFSET ${offset}`,
 		sql`SELECT e.*, b.timestamp FROM pool_state_events e JOIN blocks b ON b.chain_id = e.chain_id AND b.hash = e.block_hash WHERE e.chain_id = ${chainId} AND e.pool_address = ${address} AND e.canonical AND e.block_number BETWEEN ${fromBlock} AND ${toBlock} ORDER BY e.block_number DESC, e.log_index DESC, e.tx_hash DESC, e.block_hash DESC LIMIT ${queryLimit} OFFSET ${offset}`,
 		sql`SELECT market.chain_id::text AS chain_id, market.block_hash, market.tx_hash, market.log_index, market.block_number::text AS block_number, market.pair_address, market.pool_address, market.share_token_address, market.universe_id::text AS universe_id, market.fee_bps::text AS fee_bps, market.canonical, block.timestamp FROM (${selectedMarket}) market JOIN blocks block ON block.chain_id = market.chain_id AND block.hash = market.block_hash`,
 		sql`SELECT price.chain_id::text AS chain_id, price.block_hash, price.tx_hash, price.log_index, price.block_number::text AS block_number, price.pair_address, price.yes_reserve_atto_shares::text AS yes_reserve_atto_shares, price.no_reserve_atto_shares::text AS no_reserve_atto_shares, price.conditional_yes_bps::text AS conditional_yes_bps, price.conditional_no_bps::text AS conditional_no_bps, price.canonical, block.timestamp FROM amm_price_snapshots price JOIN blocks block ON block.chain_id = price.chain_id AND block.hash = price.block_hash JOIN (${selectedMarket}) market ON market.chain_id = price.chain_id AND market.pair_address = price.pair_address WHERE price.canonical AND price.block_number BETWEEN ${fromBlock} AND ${toBlock} ORDER BY price.block_number DESC, price.log_index DESC, price.tx_hash DESC, price.block_hash DESC, price.pair_address LIMIT ${queryLimit} OFFSET ${offset}`,
 		sql`SELECT price.chain_id::text AS chain_id, price.block_hash, price.tx_hash, price.log_index,
 			price.block_number::text AS block_number, price.coordinator_address, price.event_name,
-			price.report_id::text AS report_id, price.rep_per_eth_1e18::text AS rep_per_eth_1e18,
+			price.report_id::text AS report_id, price.rep_per_eth_1e18::text AS rep_per_collateral_scaled,
 			price.settlement_timestamp, price.canonical, block.timestamp
 			FROM pools pool
 			JOIN rep_eth_price_snapshots price ON price.chain_id = pool.chain_id
@@ -70,7 +70,7 @@ export const poolStateHistory = async (sql: SQL, address: string, query: StateHi
 					WHEN market.token0_address = universe_rep.reputation_token_address
 						THEN div(6277101735386680763835789423207666416102355444464034512896 * power(10::numeric, COALESCE(quote_metadata.decimals, CASE WHEN quote_contract.kind = 'usdc' THEN ${USDC_QUOTE_DECIMALS} ELSE ${ETH_QUOTE_DECIMALS} END)), (observation.sqrt_price_x96 * observation.sqrt_price_x96))
 					ELSE div(observation.sqrt_price_x96 * observation.sqrt_price_x96 * power(10::numeric, COALESCE(quote_metadata.decimals, CASE WHEN quote_contract.kind = 'usdc' THEN ${USDC_QUOTE_DECIMALS} ELSE ${ETH_QUOTE_DECIMALS} END)), 6277101735386680763835789423207666416102355444464034512896)
-				END::text AS rep_per_eth_1e18,
+				END::text AS rep_per_quote_1e18,
 				TRUNC(CASE WHEN observation.venue = 'v2' THEN observation.reserve0 * observation.reserve1 ELSE observation.liquidity END)::text AS liquidity_value,
 				block.timestamp
 			FROM uniswap_rep_eth_price_observations observation
@@ -115,7 +115,7 @@ export const poolStateHistory = async (sql: SQL, address: string, query: StateHi
 			ORDER BY log.block_number DESC, log.transaction_index DESC, log.log_index DESC, log.tx_hash DESC, log.block_hash DESC
 			LIMIT ${queryLimit} OFFSET ${offset}`,
 	])
-	return { snapshots, events, markets, ammPrices, repEthPrices, uniswapRepEthPrices, openOracleHistory }
+	return { snapshots, events, markets, ammPrices, repCollateralPrices, uniswapRepPrices, openOracleHistory }
 }
 
 export const universeStateHistory = async (sql: SQL, universeId: string, query: StateHistoryQuery) =>

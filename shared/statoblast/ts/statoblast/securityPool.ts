@@ -128,7 +128,7 @@ export {
 	buildSecurityPoolCapitalSetHealthRequest,
 	buildSecurityPoolCapitalDepositAndSetHealthRequest,
 	buildSecurityPoolCapitalSetCommitmentRequest,
-	buildSecurityPoolCapitalExecuteReductionRequest,
+	buildSecurityPoolCapitalTryExecuteReductionRequest,
 	buildSecurityPoolCapitalClaimEarningsRequest,
 	loadSecurityPoolCapitalSnapshot,
 	loadSecurityPoolUnclaimedRepairAuctionBids,

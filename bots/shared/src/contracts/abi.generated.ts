@@ -2247,7 +2247,6 @@ export const securityPoolUnderwriterLedgerAbi = [
 		outputs: [],
 	},
 	{ type: 'function', name: 'effectiveTime', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint48', internalType: 'uint48' }] },
-	{ type: 'function', name: 'executeReduction', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint96', internalType: 'uint96' }], outputs: [] },
 	{
 		type: 'function',
 		name: 'executeReportOperation',
@@ -2464,6 +2463,7 @@ export const securityPoolUnderwriterLedgerAbi = [
 			{ name: 'healthy', type: 'uint256', internalType: 'uint256' },
 		],
 	},
+	{ type: 'function', name: 'tryExecuteReduction', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint96', internalType: 'uint96' }], outputs: [] },
 	{
 		type: 'function',
 		name: 'unclaimedAuctionPosition',
@@ -2689,28 +2689,6 @@ export const securityPoolCommitmentIndexAbi = [
 	},
 	{ type: 'function', name: 'creditProportionalFees', stateMutability: 'nonpayable', inputs: [{ name: 'amountRawCollateral', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: 'unassignedRawCollateral', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'currentBatch', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint96', internalType: 'uint96' }] },
-	{
-		type: 'function',
-		name: 'executeReduction',
-		stateMutability: 'nonpayable',
-		inputs: [
-			{ name: 'conservativePrice', type: 'uint256', internalType: 'uint256' },
-			{ name: 'demand', type: 'uint256', internalType: 'uint256' },
-			{ name: 'id', type: 'uint96', internalType: 'uint96' },
-		],
-		outputs: [
-			{
-				name: 'result',
-				type: 'tuple',
-				internalType: 'struct SecurityPoolCommitmentIndex.Reduction',
-				components: [
-					{ name: 'rep', type: 'uint256', internalType: 'uint256' },
-					{ name: 'commitment', type: 'uint256', internalType: 'uint256' },
-					{ name: 'positionIdToReprice', type: 'uint96', internalType: 'uint96' },
-				],
-			},
-		],
-	},
 	{ type: 'function', name: 'healthyCommitment', stateMutability: 'view', inputs: [{ name: 'conservativePrice', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'healthyCommitmentForNewDemand', stateMutability: 'view', inputs: [{ name: 'conservativePrice', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{
@@ -2925,6 +2903,28 @@ export const securityPoolCommitmentIndexAbi = [
 			{ name: 'minimumCommitment', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [{ name: 'receiverId', type: 'uint96', internalType: 'uint96' }],
+	},
+	{
+		type: 'function',
+		name: 'tryExecuteReduction',
+		stateMutability: 'nonpayable',
+		inputs: [
+			{ name: 'conservativePrice', type: 'uint256', internalType: 'uint256' },
+			{ name: 'demand', type: 'uint256', internalType: 'uint256' },
+			{ name: 'id', type: 'uint96', internalType: 'uint96' },
+		],
+		outputs: [
+			{
+				name: 'result',
+				type: 'tuple',
+				internalType: 'struct SecurityPoolCommitmentIndex.Reduction',
+				components: [
+					{ name: 'rep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'commitment', type: 'uint256', internalType: 'uint256' },
+					{ name: 'positionIdToReprice', type: 'uint96', internalType: 'uint96' },
+				],
+			},
+		],
 	},
 	{ type: 'function', name: 'underwriterLedger', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address', internalType: 'address' }] },
 	{
@@ -4982,7 +4982,7 @@ export const twoWayConstantProductRouterAbi = [
 				type: 'tuple',
 				internalType: 'struct TwoWayConstantProductRouter.EnterResult',
 				components: [
-					{ name: 'ethSpent', type: 'uint256', internalType: 'uint256' },
+					{ name: 'spentRawCollateral', type: 'uint256', internalType: 'uint256' },
 					{ name: 'completeSetShares', type: 'uint256', internalType: 'uint256' },
 					{ name: 'additionalLongShares', type: 'uint256', internalType: 'uint256' },
 					{ name: 'totalLongShares', type: 'uint256', internalType: 'uint256' },
@@ -5186,8 +5186,8 @@ export const securityPoolRuntimeIdentities = {
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0xd1a4e20760981fe6cf7d4b00b5d237417a58306a879c126dd3f958cf0c52b3f3', runtimeCodeLength: 23222, immutableReferences: { '35174': [{ length: 32, start: 11688 }] } },
-	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x987b9bcd95b4a938e21dedb29afff95afaacb8c1acd89479d5aafe5bad6e3f73', runtimeCodeLength: 20052, immutableReferences: {} },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0xd51514bb9956c02ced05759732127c99c3491b2bfaf344c4346210a75310bc16', runtimeCodeLength: 23222, immutableReferences: { '35174': [{ length: 32, start: 11688 }] } },
+	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x08e65d2616064354319c93799e5acaf87a9a4819b80b6291b92782508444d8aa', runtimeCodeLength: 20052, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xc1e6aa334ec64d61a4a4907763eaf221e20e93abf18d3c8223d8338f5f203ebc', runtimeCodeLength: 3349, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0xcaf7ef3fbe7793db040f4a24fa873d25c2ffd3bd9e64ed95027d4b0c1c53fb14',

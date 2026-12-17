@@ -67,8 +67,8 @@ test.skipIf(postgresUrl === undefined)('member ledgers share canonical feed hist
 			const historyB = await poolStateHistory(connection, poolB, query)
 			const ordinary = await poolStateHistory(connection, standalonePool, query)
 			for (const history of [historyA, historyB]) {
-				expect(history.repEthPrices).toHaveLength(1)
-				expect(history.repEthPrices[0]).toMatchObject({ coordinator_address: feed, rep_per_eth_1e18: '100' })
+				expect(history.repCollateralPrices).toHaveLength(1)
+				expect(history.repCollateralPrices[0]).toMatchObject({ coordinator_address: feed, rep_per_collateral_scaled: '100' })
 				expect(history.openOracleHistory.filter((row: { event_name: string }) => row.event_name === 'PriceReported')).toHaveLength(1)
 				expect(history.openOracleHistory.filter((row: { event_name: string }) => row.event_name === 'ReportFundingAssigned')).toHaveLength(1)
 				expect(history.openOracleHistory.filter((row: { event_name: string }) => row.event_name === 'PriceCandidateAccepted')).toEqual([
@@ -80,8 +80,8 @@ test.skipIf(postgresUrl === undefined)('member ledgers share canonical feed hist
 			expect(historyA.events[0]).toMatchObject({ pool_address: poolA, state: { resultingSettlementRawCollateral: 11n.toString() } })
 			expect(historyB.events).toHaveLength(1)
 			expect(historyB.events[0]).toMatchObject({ pool_address: poolB, state: { resultingSettlementRawCollateral: 22n.toString() } })
-			expect(ordinary.repEthPrices).toHaveLength(1)
-			expect(ordinary.repEthPrices[0]).toMatchObject({ coordinator_address: standaloneFeed, rep_per_eth_1e18: '200' })
+			expect(ordinary.repCollateralPrices).toHaveLength(1)
+			expect(ordinary.repCollateralPrices[0]).toMatchObject({ coordinator_address: standaloneFeed, rep_per_collateral_scaled: '200' })
 			expect(ordinary.openOracleHistory).toHaveLength(1)
 		} finally {
 			await connection`DROP TABLE IF EXISTS pg_temp.pool_state_events, pg_temp.rep_eth_price_snapshots, pg_temp.logs, pg_temp.pools, pg_temp.blocks`

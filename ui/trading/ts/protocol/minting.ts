@@ -19,7 +19,7 @@ function mintWithMargin(budget: bigint, state: SecurityPoolMintFees) {
 	const maximum = securityPoolMintWithinBudget(budget, state)
 	if (maximum === 0n) return 0n
 	// Keep one percent of the fee available for accrual before mining. The router
-	// refunds everything it does not spend; the user's total ETH ceiling is unchanged.
+	// refunds everything it does not spend; the user's total collateral ceiling is unchanged.
 	const margin = (securityPoolMintFee(maximum, state) + 99n) / 100n
 	return securityPoolMintWithinBudget(budget > margin ? budget - margin : 0n, state)
 }
@@ -34,7 +34,7 @@ export async function loadBudgetMintState(client: PublicClient, market: LiveMark
 	const central = await loadCentralSecurityPoolQuestion(client, market.pool, blockNumber)
 	const fees = await loadMintFees(client, central, blockNumber)
 	const seed = mintWithMargin(budget, { ...fees, cashRawCollateral: central.settlementRawCollateral, outcomeSupplyAttoShares: central.shareTokenSupplyAttoShares })
-	if (seed === 0n) throw new Error('ETH budget is too small to cover the security pool purchase fee')
+	if (seed === 0n) throw new Error('Collateral budget is too small to cover the security pool purchase fee')
 	const { cash, fee } = await securityPoolMintForQuotedBudget(budget, seed, async amount => (await loadMintPurchaseQuote(client, market, central.settlementAddress, amount, blockNumber)).fee)
 	return { cash, fee, central }
 }

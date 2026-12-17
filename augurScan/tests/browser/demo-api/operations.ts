@@ -105,7 +105,7 @@ export const demoOperations = (env: DemoEnvironment, chainId: string, atBlock?: 
 								systemState: '0',
 								escalationResolved: false,
 								collateral: { address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2', symbol: 'WETH', decimals: 18 },
-								averageValueAttoEthPerShare: String(7n * 10n ** 17n),
+								averageRawCollateralPerShare: String(7n * 10n ** 17n),
 								shareTokenSupplyAttoShares: String(60n * 10n ** 18n),
 								securityMultiplierBps: '25000',
 							},

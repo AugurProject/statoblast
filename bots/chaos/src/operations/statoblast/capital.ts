@@ -155,7 +155,7 @@ export const depositCapital: OperationDefinition = {
 type CapitalAction = 'withdraw' | 'claim' | 'retire' | 'serve-retirement'
 export function capitalAction(kind: CapitalAction): OperationDefinition {
 	const id = `statoblast.capital.${kind}`
-	const method = { withdraw: 'withdrawPrincipal', claim: 'claimEarnings', retire: 'setCommitment', 'serve-retirement': 'executeReduction' }[kind]
+	const method = { withdraw: 'withdrawPrincipal', claim: 'claimEarnings', retire: 'setCommitment', 'serve-retirement': 'tryExecuteReduction' }[kind]
 	const label = { withdraw: 'Withdraw free REP from the security pool', claim: 'Claim security pool earnings', retire: 'Retire security pool commitment', 'serve-retirement': 'Serve security pool retirement' }[kind]
 	function candidates(snapshot: EcosystemSnapshot, options: PlanningOptions) {
 		return (kind === 'withdraw' || kind === 'claim' ? ownerCapital(snapshot, options) : openCapital(snapshot, options)).filter(capital => {

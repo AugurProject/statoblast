@@ -18,7 +18,7 @@ const abi = parseAbi([
 	'function setHealthTarget(uint256 targetHealthFactorBps)',
 	'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
 	'function claimEarnings(address recipient)',
-	'function executeReduction(uint96 id)',
+	'function tryExecuteReduction(uint96 id)',
 ])
 async function setup(snapshot = capitalSnapshot()) {
 	const transport = capitalClient(snapshot)

@@ -238,10 +238,10 @@ describe('security pool collateral repair auction SDK', () => {
 		const snapshot = await load(fixture())
 		const quote = quoteSecurityPoolAuctionBid(snapshot, bidTerms)
 		expect(quote).toMatchObject({
-			bidAttoEth: 2n * unit,
+			bidRawCollateral: 2n * unit,
 			requiredPrincipalPerLotAttoRep: 4n * unit,
 			minimumPrincipalAttoRep: 10n * unit,
-			maximumPrice: { attoEth: unit, attoRep: 5n * unit },
+			maximumPrice: { rawCollateral: unit, attoRep: 5n * unit },
 		})
 		const request = buildSecurityPoolAuctionBidRequest(snapshot, quote)
 		expect(request).toMatchObject({ account: bidder, to: auction, value: 0n })

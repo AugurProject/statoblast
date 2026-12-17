@@ -169,7 +169,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		const terms = { lots: 1n, minimumAttoRepPerLot: maximum + repGrid }
 		expect(() => quoteSecurityPoolAuctionBid(snapshot, terms)).toThrow('Better funded bids')
 		await expect(context.bid(context.other, 1n, maximum + repGrid)).rejects.toThrow('Better bids already exclude this bid')
-		expect(quoteSecurityPoolAuctionBid(snapshot, { ...terms, minimumAttoRepPerLot: maximum }).bidAttoEth).toBe(snapshot.auction.lotRawCollateral)
+		expect(quoteSecurityPoolAuctionBid(snapshot, { ...terms, minimumAttoRepPerLot: maximum }).bidRawCollateral).toBe(snapshot.auction.lotRawCollateral)
 		await context.bid(context.other, 1n, maximum)
 	})
 
@@ -206,7 +206,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		if (opened.auction === undefined) throw new Error('Auction snapshot missing')
 		const terms = { lots: 2n, minimumAttoRepPerLot: 5n * unit - ((5n * unit) % grid) }
 		const bidQuote = quoteSecurityPoolAuctionBid(opened, terms)
-		expect(bidQuote.bidAttoEth).toBe(2n * unit)
+		expect(bidQuote.bidRawCollateral).toBe(2n * unit)
 		await writeContractAndWait(context.owner, () => context.owner.sendTransaction(buildSecurityPoolAuctionBidRequest(opened, terms)))
 		const firstSnapshot = (await readAuction()).auction?.bids[0]
 		if (firstSnapshot === undefined) throw new Error('Submitted bid missing')

@@ -186,7 +186,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		// Once healthy commitment covers the returned demand, the queued unbacked exit completes with all its REP.
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [LOT] }))
 		expect(await position(secondId)).toMatchObject({ commitment: LOT, releasedRep: 0n })
-		await writeContractAndWait(second, () => second.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'executeReduction', args: [secondId] }))
+		await writeContractAndWait(second, () => second.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'tryExecuteReduction', args: [secondId] }))
 		expect(await position(secondId)).toMatchObject({ commitment: 0n, releasedRep: REP })
 	})
 
@@ -565,7 +565,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect(merged).toMatchObject({ rep: 6n * REP, commitment: 4n * LOT, targetCommitment: 3n * LOT })
 		expect(merged.batch).not.toBe(0n)
 		expect((await preview(existing)).commitmentReduction).toBe(LOT)
-		await writeContractAndWait(first, () => first.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'executeReduction', args: [existing] }))
+		await writeContractAndWait(first, () => first.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'tryExecuteReduction', args: [existing] }))
 		// Executing the request removes only the requested reduction; the winning lots stay committed.
 		expect(await position(existing)).toMatchObject({ rep: 6n * REP, commitment: 3n * LOT, batch: 0n })
 	})

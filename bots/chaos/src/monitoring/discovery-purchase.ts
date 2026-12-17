@@ -22,7 +22,7 @@ export async function discoverPurchaseQuote(context: EcosystemDiscoveryContext, 
 		if (shares === 0n) return undefined
 		const approved = await client.readContract({ abi: erc20Abi, address: collateral, functionName: 'allowance', args: [wallet, spender], blockNumber })
 		if (approved >= mint + fee) await client.simulateContract({ abi: securityPoolAbi, address: pool.securityPool, account: wallet, functionName: 'createCompleteSet', args: [...args, wallet, shares, fee], value: 0n, blockNumber })
-		return { spender, mintRawCollateral: mint.toString(), feeAttoEth: fee.toString(), minimumShares: shares.toString() }
+		return { spender, mintRawCollateral: mint.toString(), feeRawCollateral: fee.toString(), minimumShares: shares.toString() }
 	} catch (error) {
 		if (!contractSimulationReverted(error)) throw error
 		return undefined

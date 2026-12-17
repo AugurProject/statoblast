@@ -20,7 +20,7 @@ export const poolSummaryMetrics = (state: Readonly<Record<string, unknown>>, _na
 	}
 	return [
 		['Question settlement value', display('questionSettlementRawCollateral', collateral.decimals, collateral.symbol)],
-		['Average value per share', display('averageValueAttoEthPerShare', collateral.decimals, collateral.symbol)],
+		['Average value per share', display('averageRawCollateralPerShare', collateral.decimals, collateral.symbol)],
 		['Outcome share supply', display('shareTokenSupplyAttoShares', collateral.decimals, 'shares')],
 		['Security multiplier', display('securityMultiplierBps', 4, '×')],
 	]

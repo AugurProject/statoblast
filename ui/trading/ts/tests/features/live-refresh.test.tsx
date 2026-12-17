@@ -533,7 +533,7 @@ describe('live market refresh', () => {
 				deadline: 2n ** 40n,
 				slippageBps: 50n,
 				minimumLongShares: 1n,
-				result: { ethSpent: 10n ** 16n, completeSetShares: 10n ** 16n, additionalLongShares: 10n ** 16n, totalLongShares: 2n * 10n ** 16n, conditionalYesBpsBefore: 5_000n, conditionalYesBpsAfter: 5_001n },
+				result: { spentRawCollateral: 10n ** 16n, completeSetShares: 10n ** 16n, additionalLongShares: 10n ** 16n, totalLongShares: 2n * 10n ** 16n, conditionalYesBpsBefore: 5_000n, conditionalYesBpsAfter: 5_001n },
 			}),
 			simulateExit: async (_client: unknown, _configuration: unknown, selected: LiveMarket, _account: unknown, _side: unknown, completeSets: bigint) => {
 				exitRequests.push(completeSets)
@@ -548,8 +548,8 @@ describe('live market refresh', () => {
 					slippageBps: 50n,
 					longBalance: yesBalance,
 					maximumLongShares: 2n * completeSets,
-					minimumEth: 1n,
-					result: { completeSetShares: completeSets, longSharesSwapped: completeSets, totalLongShares: 2n * completeSets, invalidInsurance: completeSets, ethOut: 10n ** 15n },
+					minimumRawCollateral: 1n,
+					result: { completeSetShares: completeSets, longSharesSwapped: completeSets, totalLongShares: 2n * completeSets, invalidInsurance: completeSets, rawCollateralOut: 10n ** 15n },
 				}
 			},
 		}
@@ -685,7 +685,7 @@ describe('live market refresh', () => {
 				deadline: 2n ** 40n,
 				slippageBps: 50n,
 				minimumLongShares: 1n,
-				result: { ...quoteEnterPosition(side, amount, quoted), ethSpent: amount },
+				result: { ...quoteEnterPosition(side, amount, quoted), spentRawCollateral: amount },
 			}),
 			submitFreshEntry: async (_client: unknown, _configuration: unknown, _account: unknown, _quote: unknown, guardedWrite: <T>(write: () => Promise<T>) => Promise<T>) => await guardedWrite(async () => `0x${'88'.repeat(32)}` as Hash),
 		}
@@ -746,7 +746,7 @@ describe('live market refresh', () => {
 				deadline: 2n ** 40n,
 				slippageBps: 50n,
 				minimumLongShares: 1n,
-				result: { ...quoteEnterPosition(side, amount, quoted), ethSpent: amount, totalLongShares: 1n },
+				result: { ...quoteEnterPosition(side, amount, quoted), spentRawCollateral: amount, totalLongShares: 1n },
 			}),
 		}
 		const rendered = await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
@@ -1176,7 +1176,7 @@ describe('live market refresh', () => {
 				deadline: 2n ** 40n,
 				slippageBps: 50n,
 				minimumLongShares: 1n,
-				result: { ethSpent: amount, completeSetShares: amount, additionalLongShares: amount, totalLongShares: 2n * amount, conditionalYesBpsBefore: 5_000n, conditionalYesBpsAfter: 5_001n },
+				result: { spentRawCollateral: amount, completeSetShares: amount, additionalLongShares: amount, totalLongShares: 2n * amount, conditionalYesBpsBefore: 5_000n, conditionalYesBpsAfter: 5_001n },
 			}),
 			submitFreshEntry: async (_client: unknown, _configuration: unknown, _account: unknown, _quote: unknown, guardedWrite: <T>(write: () => Promise<T>) => Promise<T>) => await guardedWrite(async () => pendingHash),
 		}

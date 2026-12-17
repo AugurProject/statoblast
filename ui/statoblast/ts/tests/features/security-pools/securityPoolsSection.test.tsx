@@ -327,7 +327,7 @@ test('an unforked pool with an expired price can fund a price report from its RE
 	const button = (label: string) => [...view.container.querySelectorAll('button')].find(button => button.textContent === label)
 	await waitFor(() => expect(button(priceCopy.wrap)?.disabled).toBe(false))
 	expect(button(priceCopy.scopes.universe.request)?.disabled).toBe(true)
-	expect(view.container.textContent).toContain(priceCopy.insufficientWeth)
+	expect(view.container.textContent).toContain(priceCopy.insufficientCollateral)
 })
 
 test.each([undefined, owner] as const)('a forked pool on Capital flags only the connected wallet’s funds to return, reading known reports regardless of wallet %s', async wallet => {

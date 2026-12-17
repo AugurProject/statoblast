@@ -76,12 +76,12 @@ type AmmPriceProjection = {
 	conditionalNoBps: string
 }
 
-type RepEthPriceProjection = {
-	type: 'repEthPrice'
+type RepCollateralPriceProjection = {
+	type: 'repCollateralPrice'
 	coordinatorAddress: string
 	eventName: 'PriceReported'
 	reportId: string
-	repPerEth1e18: string
+	repPerCollateralScaled: string
 	settlementTimestamp: Date
 }
 
@@ -118,7 +118,7 @@ export type DomainEventProjection = {
 	relatedEntities: readonly string[]
 }
 
-export type Projection = QuestionProjection | PoolProjection | PoolSnapshotProjection | PoolStateProjection | UniverseProjection | AmmMarketProjection | AmmPriceProjection | RepEthPriceProjection | UniswapMarketProjection | UniswapPriceProjection | DomainEventProjection
+export type Projection = QuestionProjection | PoolProjection | PoolSnapshotProjection | PoolStateProjection | UniverseProjection | AmmMarketProjection | AmmPriceProjection | RepCollateralPriceProjection | UniswapMarketProjection | UniswapPriceProjection | DomainEventProjection
 
 const record = (value: unknown, name: string): Record<string, unknown> => {
 	if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${name} must be an object`)
@@ -326,11 +326,11 @@ export const eventProjectionsFrom = (log: StoredLog): readonly Projection[] => {
 	if (name === 'PriceReported')
 		return [
 			{
-				type: 'repEthPrice',
+				type: 'repCollateralPrice',
 				coordinatorAddress: log.address.toLowerCase(),
 				eventName: name,
 				reportId: integerString(args['reportId'], 'reportId'),
-				repPerEth1e18: integerString(args['price'], 'price'),
+				repPerCollateralScaled: integerString(args['price'], 'price'),
 				settlementTimestamp: timestamp(args['lastSettlementTimestamp'], 'lastSettlementTimestamp'),
 			},
 		]

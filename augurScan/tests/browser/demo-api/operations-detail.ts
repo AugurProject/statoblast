@@ -146,7 +146,7 @@ export const demoOperationsDetail = (env: DemoEnvironment, path: string): unknow
 								block_number: operations.asOf.blockNumber,
 								read_status: 'success',
 								source_method: 'augurscan.auction-state.v1',
-								// The auction's collateral is 6-decimal USDC, so attoEth amounts are USDC base units.
+								// The auction's collateral is 6-decimal USDC, so raw amounts are USDC base units.
 								read_result: {
 									collateral: auctionCollateral,
 									opened: true,
@@ -224,11 +224,11 @@ export const demoOperationsDetail = (env: DemoEnvironment, path: string): unknow
 					no_fee_numerator_24h: '0',
 					yes_fee_numerator_7d: '2730000000000000000000',
 					no_fee_numerator_7d: '0',
-					eth_volume_atto_eth: '48250000000000000000',
-					eth_volume_24h_atto_eth: '6400000000000000000',
-					eth_volume_7d_atto_eth: '21700000000000000000',
-					eth_trade_count: 41,
-					eth_trade_count_24h: 5,
+					volume_raw_collateral: '48250000000000000000',
+					volume_24h_raw_collateral: '6400000000000000000',
+					volume_7d_raw_collateral: '21700000000000000000',
+					collateral_trade_count: 41,
+					collateral_trade_count_24h: 5,
 					collateral: { symbol: 'WETH', decimals: 18 },
 				},
 				activity: {

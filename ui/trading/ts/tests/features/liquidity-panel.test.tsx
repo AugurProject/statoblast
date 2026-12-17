@@ -11,7 +11,7 @@ import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/rende
 import { withFakeClock } from '@zoltar/ui-core-shared/tests/testUtils/fakeClock.js'
 import { shareBalanceScope, type LiveBalances, type LiveMarket } from '../../protocol/live.js'
 import { LiveLiquidityControls, type LiveLiquidityServices } from '../../features/LiveLiquidityControls.js'
-import { estimateLiquidity, formatInitialLockPercent, outcomeSharesValueAttoEth } from '../../features/live/liquidityEstimate.js'
+import { estimateLiquidity, formatInitialLockPercent, outcomeSharesValueRawCollateral } from '../../features/live/liquidityEstimate.js'
 import { DEFAULT_TRADE_SETTINGS } from '../../lib/tradeSettings.js'
 import { deploymentConfigurationFixture } from '../support/deploymentConfigurationFixture.js'
 import { etherScaleMarketFixture } from '../support/liveMarketFixture.js'
@@ -468,7 +468,7 @@ describe('public liquidity estimate', () => {
 	test('values returned shares at the conditional pool price', () => {
 		// YES trades at 80% and NO at 20%: two YES and eight NO are worth 1.6 + 1.6 ETH.
 		const skewed = etherScaleMarketFixture({ yesReserve: 20n * 10n ** 18n, noReserve: 80n * 10n ** 18n })
-		expect(outcomeSharesValueAttoEth(skewed, 2n * 10n ** 18n, 8n * 10n ** 18n)).toBe(32n * 10n ** 17n)
+		expect(outcomeSharesValueRawCollateral(skewed, 2n * 10n ** 18n, 8n * 10n ** 18n)).toBe(32n * 10n ** 17n)
 	})
 })
 

@@ -50,11 +50,11 @@ export async function simulateSettlement(
 		} = await simulateWithDeadline(client, expiry, async (block, deadline) => {
 			const feeMarket = await loadTransactionFeeMarket(client, market, block.blockNumber, block.blockTimestamp)
 			const invalidTokenId = market.universeId << 8n
-			const estimatedEthOut = await loadRedemptionPayout(client, market, amount, block.blockNumber)
-			const minimumEth = minimumAfterSlippage(estimatedEthOut, slippageBps)
-			const feeBlocker = sellHoldingFeeBlocker(feeMarket, amount, minimumEth, deadline, estimatedEthOut)
+			const estimatedRawCollateralOut = await loadRedemptionPayout(client, market, amount, block.blockNumber)
+			const minimumRawCollateral = minimumAfterSlippage(estimatedRawCollateralOut, slippageBps)
+			const feeBlocker = sellHoldingFeeBlocker(feeMarket, amount, minimumRawCollateral, deadline, estimatedRawCollateralOut)
 			if (feeBlocker !== undefined) throw new Error(feeBlocker)
-			const data = encodeReceiveBasedRedeemRequest(market, amount, minimumEth, account, deadline)
+			const data = encodeReceiveBasedRedeemRequest(market, amount, minimumRawCollateral, account, deadline)
 			const simulation = await client.simulateContract({
 				abi: shareTokenAbi,
 				address: market.shareToken,
@@ -64,10 +64,10 @@ export async function simulateSettlement(
 				blockNumber: block.blockNumber,
 			})
 			void simulation
-			return { result: estimatedEthOut, feeMarket }
+			return { result: estimatedRawCollateralOut, feeMarket }
 		})
-		if (simulation.result <= 0n) throw new Error('Complete-set redemption would return no ETH')
-		return { blockNumber, blockHash, operation, market: simulation.feeMarket, amount, deadline, slippageBps, expectedAttoEth: simulation.result, minimumAttoEth: minimumAfterSlippage(simulation.result, slippageBps) }
+		if (simulation.result <= 0n) throw new Error('Complete-set redemption would return no collateral')
+		return { blockNumber, blockHash, operation, market: simulation.feeMarket, amount, deadline, slippageBps, expectedRawCollateral: simulation.result, minimumRawCollateral: minimumAfterSlippage(simulation.result, slippageBps) }
 	}
 	if (operation === 'redeem-winning-shares') {
 		const expiry = parameters.deadline ?? { validityMinutes: parameters.validityMinutes ?? 20n }
@@ -75,7 +75,7 @@ export async function simulateSettlement(
 			const simulation = await client.simulateContract({ abi: questionLedgerAbi, address: market.pool, functionName: 'redeemShares', account, args: [0n, until], blockNumber: block.blockNumber })
 			return simulation.result
 		})
-		return { blockNumber, blockHash, operation, market, deadline, minimumAttoEth: result }
+		return { blockNumber, blockHash, operation, market, deadline, minimumRawCollateral: result }
 	}
 	if (parameters.sourceOutcome === undefined || parameters.targetOutcomeIndexes === undefined) throw new Error('Select a share and at least one child universe')
 	const sourceOutcome = parameters.sourceOutcome

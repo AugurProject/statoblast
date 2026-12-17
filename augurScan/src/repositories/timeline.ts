@@ -172,14 +172,14 @@ export const stateCatalogRows = async (sql: SQL, chainId: number | undefined, qu
 	const pools =
 		chainId === undefined
 			? await sql`SELECT p.*, (SELECT state.read_result->'collateral' FROM entity_state_snapshots state WHERE state.chain_id = p.chain_id AND state.entity_type = 'pool' AND state.entity_identity = p.pool_address AND state.canonical AND state.read_status = 'success' AND jsonb_typeof(state.read_result->'collateral') = 'object' ORDER BY state.block_number DESC, state.observed_at DESC LIMIT 1) AS collateral, n.id AS network_id, q.title AS question_title,
-				ps.settlement_collateral_atto_eth, ps.share_token_supply_atto_shares, ps.block_number AS snapshot_block,
+				ps.settlement_collateral_atto_eth AS settlement_raw_collateral, ps.share_token_supply_atto_shares, ps.block_number AS snapshot_block,
 				(SELECT count(*) FROM pools child WHERE child.chain_id = p.chain_id AND child.parent_address = p.pool_address AND child.canonical) AS child_count
 				FROM pools p JOIN networks n USING (chain_id)
 				LEFT JOIN questions q ON q.chain_id = p.chain_id AND q.question_id = p.question_id AND q.canonical
 				LEFT JOIN LATERAL (SELECT * FROM pool_snapshots snapshot WHERE snapshot.chain_id = p.chain_id AND snapshot.pool_address = p.pool_address AND snapshot.canonical ORDER BY snapshot.block_number DESC, snapshot.log_index DESC LIMIT 1) ps ON true
 				WHERE p.canonical AND (${search ?? null}::text IS NULL OR p.pool_address ILIKE ${search ?? ''} OR q.title ILIKE ${search ?? ''}) ORDER BY p.block_number DESC, p.chain_id, p.pool_address LIMIT ${queryLimit} OFFSET ${offset}`
 			: await sql`SELECT p.*, (SELECT state.read_result->'collateral' FROM entity_state_snapshots state WHERE state.chain_id = p.chain_id AND state.entity_type = 'pool' AND state.entity_identity = p.pool_address AND state.canonical AND state.read_status = 'success' AND jsonb_typeof(state.read_result->'collateral') = 'object' ORDER BY state.block_number DESC, state.observed_at DESC LIMIT 1) AS collateral, n.id AS network_id, q.title AS question_title,
-				ps.settlement_collateral_atto_eth, ps.share_token_supply_atto_shares, ps.block_number AS snapshot_block,
+				ps.settlement_collateral_atto_eth AS settlement_raw_collateral, ps.share_token_supply_atto_shares, ps.block_number AS snapshot_block,
 				(SELECT count(*) FROM pools child WHERE child.chain_id = p.chain_id AND child.parent_address = p.pool_address AND child.canonical) AS child_count
 				FROM pools p JOIN networks n USING (chain_id)
 				LEFT JOIN questions q ON q.chain_id = p.chain_id AND q.question_id = p.question_id AND q.canonical

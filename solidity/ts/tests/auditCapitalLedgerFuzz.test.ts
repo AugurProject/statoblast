@@ -53,7 +53,7 @@ import {
 	positionOf,
 	priceValid,
 	requiredRep,
-	executeReduction,
+	tryExecuteReduction,
 	started,
 	targetOf,
 	totalCommitment,
@@ -156,7 +156,7 @@ const generateTakeover = (m: Model, random: Random, owners: number): Operation =
 	let available = source.k
 	try {
 		checkpoint(reduced)
-		executeReduction(reduced, 0n)
+		tryExecuteReduction(reduced, 0n)
 		if (started(reduced, source.id) !== 0n && priceValid(reduced)) removeUnbackedCommitment(reduced, source.id, 0n, false)
 		available = positionOf(reduced, source.id).k
 	} catch (error) {
@@ -311,7 +311,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 		if (roll < 94) return { c: 'deposit', o, amount: randomAmount(random, 0, 20) }
 		if (roll < 96) return { c: 'commit', o, value: 0n }
 		if (roll < 97) return generatePrice(m, random)
-		if (roll < 98) return { c: 'executeReduction', o, id: 0n }
+		if (roll < 98) return { c: 'tryExecuteReduction', o, id: 0n }
 		if (roll < 99) return { c: 'materialize', o, bid: BigInt(1 + random.int(4)) }
 		return generateTakeover(m, random, owners)
 	}
@@ -342,15 +342,15 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 			plan.next = state => {
 				const waiting = live(state).filter(p => p.batch !== 0n)
 				const later = waiting.filter(p => p.batch === state.nextBatch)
-				if (waiting.length === 0) return { c: 'executeReduction', o, id: 0n }
-				return { c: 'executeReduction', o, id: random.pick(later.length !== 0 && random.chance(0.6) ? later : waiting).id }
+				if (waiting.length === 0) return { c: 'tryExecuteReduction', o, id: 0n }
+				return { c: 'tryExecuteReduction', o, id: random.pick(later.length !== 0 && random.chance(0.6) ? later : waiting).id }
 			}
 			if (m.demand !== 0n && random.chance(0.7)) return { c: 'syncDemand', value: m.demand - min(m.demand, (reductions * BigInt(1 + random.int(1200))) / 1000n) }
 			return { c: 'price', price: (m.accepted * BigInt(850 + random.int(150))) / 1000n + 1n, until: m.now + 1n + 30n * DAY }
 		}
 		if (random.chance(0.15)) {
 			const later = queue.filter(p => p.batch === m.nextBatch)
-			return { c: 'executeReduction', o, id: random.pick(later.length !== 0 && random.chance(0.6) ? later : queue).id }
+			return { c: 'tryExecuteReduction', o, id: random.pick(later.length !== 0 && random.chance(0.6) ? later : queue).id }
 		}
 	}
 	const own = ownerOf(m, o)
@@ -370,10 +370,10 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 	if (roll < 470) {
 		const pending = live(m).filter(p => p.batch !== 0n)
 		const mode = random.int(10)
-		if (mode < 3 || (pending.length === 0 && mode < 8)) return { c: 'executeReduction', o, id: 0n }
-		if (mode < 8) return { c: 'executeReduction', o, id: random.pick(pending).id }
-		if (mode === 8 && m.auctionPositionId !== 0n) return { c: 'executeReduction', o, id: m.auctionPositionId }
-		return { c: 'executeReduction', o, id: BigInt(1 + random.int(m.positions.length + 2)) }
+		if (mode < 3 || (pending.length === 0 && mode < 8)) return { c: 'tryExecuteReduction', o, id: 0n }
+		if (mode < 8) return { c: 'tryExecuteReduction', o, id: random.pick(pending).id }
+		if (mode === 8 && m.auctionPositionId !== 0n) return { c: 'tryExecuteReduction', o, id: m.auctionPositionId }
+		return { c: 'tryExecuteReduction', o, id: BigInt(1 + random.int(m.positions.length + 2)) }
 	}
 	if (roll < 510) return { c: 'claim', o }
 	if (roll < 650) return generateTakeover(m, random, owners)
@@ -636,8 +636,8 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'setHealthTarget', args: [op.target] }))]
 			case 'commit':
 				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'setCommitment', args: [op.value] }))]
-			case 'executeReduction':
-				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'executeReduction', args: [op.id] }))]
+			case 'tryExecuteReduction':
+				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'tryExecuteReduction', args: [op.id] }))]
 			case 'claim':
 				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'claimEarnings', args: [ownerAddress(op.o)] }))]
 			case 'takeover':
@@ -1040,17 +1040,17 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 	// (b) batch order: while the batch that was current still has members, the next batch is
 	// processed only through an explicit action on one of its positions, and a targeted execution
 	// leaves every earlier healthy request of the current batch fully reserved.
-	const bulkOnly = op.c === 'deposit' || op.c === 'depositTarget' || op.c === 'demand' || (op.c === 'executeReduction' && op.id === 0n)
+	const bulkOnly = op.c === 'deposit' || op.c === 'depositTarget' || op.c === 'demand' || (op.c === 'tryExecuteReduction' && op.id === 0n)
 	const currentRemains = before.currentBatch !== 0n && after.accounts.some(account => account.commitment !== 0n && account.batch === before.currentBatch)
-	if (currentRemains && (bulkOnly || op.c === 'executeReduction')) {
+	if (currentRemains && (bulkOnly || op.c === 'tryExecuteReduction')) {
 		for (let offset = 0; offset < before.accounts.length; offset++) {
 			const was = before.accounts[offset]
 			const now = after.accounts[offset]
 			if (was === undefined || now === undefined || was.commitment === 0n || was.batch !== before.nextBatch) continue
-			if (now.commitment < was.commitment && !(op.c === 'executeReduction' && op.id === BigInt(offset + 1))) issues.push(`ORDER.batch: ${op.c} reduced next-batch position ${offset + 1} while the current batch still has members`)
+			if (now.commitment < was.commitment && !(op.c === 'tryExecuteReduction' && op.id === BigInt(offset + 1))) issues.push(`ORDER.batch: ${op.c} reduced next-batch position ${offset + 1} while the current batch still has members`)
 		}
 	}
-	if (op.c === 'executeReduction' && op.id !== 0n && after.timestamp < after.validUntil) {
+	if (op.c === 'tryExecuteReduction' && op.id !== 0n && after.timestamp < after.validUntil) {
 		const target = before.accounts[Number(op.id) - 1]
 		const afterReduction = after.accounts[Number(op.id) - 1]
 		if (target !== undefined && afterReduction !== undefined && afterReduction.commitment < target.commitment) {
@@ -1179,7 +1179,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 				op = plan.next(m)
 				plan.next = undefined
 			} else op = generate(m, random, owners, plan)
-			if (fixed === undefined && 'sponsored' in op === false && (op.c === 'deposit' || op.c === 'withdraw' || op.c === 'target' || op.c === 'commit' || op.c === 'executeReduction' || op.c === 'claim' || op.c === 'takeover') && random.chance(0.06)) {
+			if (fixed === undefined && 'sponsored' in op === false && (op.c === 'deposit' || op.c === 'withdraw' || op.c === 'target' || op.c === 'commit' || op.c === 'tryExecuteReduction' || op.c === 'claim' || op.c === 'takeover') && random.chance(0.06)) {
 				op = { ...op, sponsored: true }
 				if (op.c === 'takeover' && op.bounds !== undefined && random.chance(0.5)) op = { ...op, bounds: { ...op.bounds, expectedAcceptedPriceEpoch: 0n } }
 			}
@@ -1209,7 +1209,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 					if (stringify(actualChoice) !== stringify(expectedChoice) || target !== targetOf(ownerOf(exported, op.o))) exportIssue = `EXPORT: choice ${stringify(actualChoice)} target ${target}, expected ${stringify(expectedChoice)} target ${targetOf(ownerOf(exported, op.o))}`
 				}
 			}
-			const queueOrder = new Map(op.c === 'executeReduction' ? live(m).map(position => [position.id, position.order] as const) : [])
+			const queueOrder = new Map(op.c === 'tryExecuteReduction' ? live(m).map(position => [position.id, position.order] as const) : [])
 			const claimBid = op.c === 'materialize' || op.c === 'takeoverBid' ? m.bids[op.bid.toString()] : undefined
 			const claimed = claimBid !== undefined && !claimBid.claimed && claimBid.lots !== 0n && m.auctionPositionId !== 0n ? { owner: claimBid.owner, principal: claimBid.lots * m.repPerLot, auctionPositionId: m.auctionPositionId } : undefined
 			const next = structuredClone(m)

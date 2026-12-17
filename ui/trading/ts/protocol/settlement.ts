@@ -70,8 +70,8 @@ export function settlementAvailability(market: SettlementLifecycle, balances: Se
 
 /** Local settlement intent, with the displayed minimum retained through fresh validation. */
 export type SettlementApproval =
-	| Readonly<{ operation: 'redeem-complete-set'; market: LiveMarket; amount: bigint; deadline: TransactionExpiry; slippageBps: bigint; expectedAttoEth: bigint; minimumAttoEth: bigint }>
-	| Readonly<{ operation: 'redeem-winning-shares'; market: LiveMarket; deadline?: bigint; minimumAttoEth?: bigint }>
+	| Readonly<{ operation: 'redeem-complete-set'; market: LiveMarket; amount: bigint; deadline: TransactionExpiry; slippageBps: bigint; expectedRawCollateral: bigint; minimumRawCollateral: bigint }>
+	| Readonly<{ operation: 'redeem-winning-shares'; market: LiveMarket; deadline?: bigint; minimumRawCollateral?: bigint }>
 	| Readonly<{ operation: 'migrate-shares'; market: LiveMarket; sourceOutcome: ShareOutcome; targetOutcomeIndexes: readonly bigint[] }>
 
 export async function submitFreshSettlement(client: WalletClient, configuration: DeploymentConfiguration, account: Address, quote: SettlementApproval, guardedWrite: GuardedWalletWrite): Promise<Hash> {
@@ -82,21 +82,21 @@ export async function submitFreshSettlement(client: WalletClient, configuration:
 	const refreshed = await simulateSettlement(client, configuration, quote.market, account, quote.operation, parameters)
 	if (quote.operation === 'redeem-complete-set') {
 		if (refreshed.operation !== 'redeem-complete-set') throw new Error('Settlement operation changed during revalidation')
-		const minimumEth = retainApprovedMinimum(quote.minimumAttoEth, refreshed.expectedAttoEth, 'ETH output')
+		const minimumRawCollateral = retainApprovedMinimum(quote.minimumRawCollateral, refreshed.expectedRawCollateral, 'collateral output')
 		const invalidTokenId = quote.market.universeId << 8n
-		const data = encodeReceiveBasedRedeemRequest(quote.market, quote.amount, minimumEth, account, refreshed.deadline)
+		const data = encodeReceiveBasedRedeemRequest(quote.market, quote.amount, minimumRawCollateral, account, refreshed.deadline)
 		return await guardedWrite(async () => {
 			const block = await latestBlockIdentity(client)
 			if (block.blockTimestamp >= refreshed.deadline) throw new Error('Transaction deadline has passed; try again')
 			const feeMarket = await loadTransactionFeeMarket(client, quote.market, block.blockNumber, block.blockTimestamp)
-			const feeBlocker = sellHoldingFeeBlocker(feeMarket, quote.amount, minimumEth, refreshed.deadline, await loadRedemptionPayout(client, quote.market, quote.amount, block.blockNumber))
+			const feeBlocker = sellHoldingFeeBlocker(feeMarket, quote.amount, minimumRawCollateral, refreshed.deadline, await loadRedemptionPayout(client, quote.market, quote.amount, block.blockNumber))
 			if (feeBlocker !== undefined) throw new Error(feeBlocker)
 			return await client.writeContract({ abi: shareTokenAbi, address: quote.market.shareToken, functionName: 'safeBatchTransferFrom', account, args: [account, shareOperationRouter(configuration), [invalidTokenId, invalidTokenId | 1n, invalidTokenId | 2n], [quote.amount, quote.amount, quote.amount], data] })
 		})
 	}
 	if (quote.operation === 'redeem-winning-shares') {
 		if (refreshed.operation !== quote.operation) throw new Error('Settlement operation changed during revalidation')
-		const minimum = retainApprovedMinimum(quote.minimumAttoEth ?? refreshed.minimumAttoEth, refreshed.minimumAttoEth, 'ETH output')
+		const minimum = retainApprovedMinimum(quote.minimumRawCollateral ?? refreshed.minimumRawCollateral, refreshed.minimumRawCollateral, 'collateral output')
 		return await guardedWrite(async () => await client.writeContract({ abi: questionLedgerAbi, address: quote.market.pool, functionName: 'redeemShares', account, args: [minimum, refreshed.deadline] }))
 	}
 	if (refreshed.operation !== 'migrate-shares') throw new Error('Settlement operation changed during revalidation')

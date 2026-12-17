@@ -40,7 +40,7 @@ function editableSnapshot() {
 	question.endTime = (BigInt(snapshot.anchor.timestamp) + 10000n).toString()
 	pool.escalationGame = '0x0000000000000000000000000000000000000000'
 	pool.additionalMintCapacityRawCollateral = (2n * 10n ** 18n).toString()
-	pool.purchaseQuote = { spender: pool.coordinator, mintRawCollateral: 10000n.toString(), feeAttoEth: 300n.toString(), minimumShares: '10000' }
+	pool.purchaseQuote = { spender: pool.coordinator, mintRawCollateral: 10000n.toString(), feeRawCollateral: 300n.toString(), minimumShares: '10000' }
 	snapshot.securityPoolCapital = [capitalFixture(snapshot)]
 	pool.shareTokenSupplyAttoShares = '1000000000000000000'
 	for (const token of snapshot.wallet.tokens) token.openOracleCredit = '1000000000000000000'
@@ -234,3 +234,11 @@ for (const id of ['trading.pair.create-and-initialize', 'trading.pair.initialize
 		expect(transaction(roundtrip).args).toEqual(transaction(plan).args)
 	})
 }
+
+test('commitment inputs preserve raw collateral units for six-decimal pools', () => {
+	const field = operationInputSchema('statoblast.capital.set-commitment').find(input => input.key === 'commitmentRawCollateral')
+	if (field === undefined) throw new Error('Missing commitment input')
+	expect(displayOperationInput(field.kind, '1000000')).toBe('1000000')
+	expect(serializeOperationInput(field.kind, '1000000')).toBe('1000000')
+	expect(field.label).toContain('raw collateral units')
+})

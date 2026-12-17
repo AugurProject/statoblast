@@ -127,7 +127,7 @@ export const createOperationsRouteView = (deps: OperationsRouteViewDeps) => {
 		return disclosure
 	}
 
-	/** `collateral` denominates attoEth amounts for collateral-denominated entities such as auctions. */
+	/** `collateral` denominates raw collateral amounts for collateral-denominated entities such as auctions. */
 	const detailEvidenceRows = (items: readonly JsonRecord[], collateral?: CollateralUnit) =>
 		items.map(item => {
 			const eventName = String(item['event_name'] ?? item['semantic_event_kind'] ?? 'Protocol evidence')

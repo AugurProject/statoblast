@@ -166,10 +166,11 @@ export function retirementPlanAllowed(plan: OperationPlan, snapshot: EcosystemSn
 function exitPlanWithinLossLimit(plan: OperationPlan, maximumExitLossBps: number) {
 	if (plan.definitionId !== 'trading.position.exit') return true
 	const maximumLong = plan.metadata['maximumLong']
-	const minimumEth = plan.metadata['minimumEthAttoEth']
-	if (typeof maximumLong !== 'string' || typeof minimumEth !== 'string') return false
+	// Previously saved exit plans used an ETH-specific key for the same raw amount.
+	const minimumRawCollateral = plan.metadata['minimumRawCollateral'] ?? plan.metadata['minimumEthAttoEth']
+	if (typeof maximumLong !== 'string' || typeof minimumRawCollateral !== 'string') return false
 	const input = BigInt(maximumLong)
-	const output = BigInt(minimumEth)
+	const output = BigInt(minimumRawCollateral)
 	return input > 0n && output * 10_000n >= input * BigInt(10_000 - maximumExitLossBps)
 }
 

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { createPublicClient, custom, isHex, decodeFunctionData, encodeAbiParameters, parseAbi } from '@zoltar/core-shared/evm/ethereum'
 import { formatCollateralAmount, loadTradingCollateralAsset } from '../../protocol/collateral.js'
-import { formatCompleteSetQuantity, formatCollateralEth } from '../../lib/shareValue.js'
+import { formatCompleteSetQuantity, formatShareCollateralValue } from '../../lib/shareValue.js'
 
 const token = '0x00000000000000000000000000000000000000aa' as const
 const abi = parseAbi(['function symbol() view returns (string)', 'function decimals() view returns (uint8)'])
@@ -61,5 +61,5 @@ test('six-decimal outcome quantities and their redemption value agree', () => {
 	const collateral = { token, symbol: 'USDC', decimals: 6, native: false }
 	const market = { collateral, settlementRawCollateral: 2_000_000n, shareTokenSupplyAttoShares: 2_000_000n }
 	expect(formatCompleteSetQuantity(1_000_000n, 4, 'nearest', market)).toBe('1.0000 complete set')
-	expect(formatCollateralEth(1_000_000n, market)).toBe('1.00 USDC')
+	expect(formatShareCollateralValue(1_000_000n, market)).toBe('1.00 USDC')
 })

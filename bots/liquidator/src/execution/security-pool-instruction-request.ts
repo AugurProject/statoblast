@@ -132,10 +132,11 @@ async function auctionInstructionRequest(context: Context, instruction: AuctionI
 		const incrementalPrincipal = auction.inventoryAttoRep > reserved ? auction.inventoryAttoRep - reserved : 0n
 		if (totalPrincipal === undefined || totalPrincipal + incrementalPrincipal > settings.securityPoolPolicy.maximumTotalPrincipalAttoRep || (observation.managedPrincipalAttoRep ?? snapshot.ownerPrincipalAttoRep) + incrementalPrincipal > settings.securityPoolPolicy.maximumPrincipalAttoRep)
 			return { disposition: 'retry', reason: 'Auction award could exceed managed REP exposure limits' }
-		if (quote.bidAttoEth > instruction.maximumValueAttoEth || (observation.managedCommitmentRawCollateral ?? snapshot.ownerCommitmentRawCollateral) + quote.bidAttoEth > settings.securityPoolPolicy.maximumCommitmentAttoEth) return { disposition: 'retry', reason: 'Auction bid exceeds collateral or commitment limits' }
-		if (auctionSnapshot.walletCollateral < quote.bidAttoEth) return { disposition: 'retry', reason: 'Insufficient wallet collateral for the bid' }
-		if (auctionSnapshot.collateralAllowance < quote.bidAttoEth)
-			return { completes: false, request: { account: snapshot.owner, to: auctionSnapshot.collateralToken, value: 0n, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [auction.address, auctionSnapshot.collateralAllowance === 0n ? quote.bidAttoEth : 0n] }) } }
+		if (quote.bidRawCollateral > instruction.maximumValueAttoEth || (observation.managedCommitmentRawCollateral ?? snapshot.ownerCommitmentRawCollateral) + quote.bidRawCollateral > settings.securityPoolPolicy.maximumCommitmentAttoEth)
+			return { disposition: 'retry', reason: 'Auction bid exceeds collateral or commitment limits' }
+		if (auctionSnapshot.walletCollateral < quote.bidRawCollateral) return { disposition: 'retry', reason: 'Insufficient wallet collateral for the bid' }
+		if (auctionSnapshot.collateralAllowance < quote.bidRawCollateral)
+			return { completes: false, request: { account: snapshot.owner, to: auctionSnapshot.collateralToken, value: 0n, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [auction.address, auctionSnapshot.collateralAllowance === 0n ? quote.bidRawCollateral : 0n] }) } }
 		return { request: buildSecurityPoolAuctionBidRequest(auctionSnapshot, instruction), completes: true }
 	}
 	while (!auctionSnapshot.auction?.bids.some(bid => bid.id === instruction.bidId)) {

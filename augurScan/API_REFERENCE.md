@@ -43,7 +43,7 @@ All routes use `GET`. Limits, cursors, and consistency boundaries for every page
 | --- | --- |
 | `/api/v1/operations?chainId=:chainId&atBlock=:canonicalBlock` | [Operations overview](#operations-overview) with an `asOf` envelope. |
 | `/api/v1/state/{reports\|escalations\|auctions\|risk\|forks\|integrity}?chainId=:chainId` | Report, escalation, auction, risk, fork, and chain-integrity catalogs. |
-| `/api/v1/state/trading?chainId=:chainId&q=:search` | AMM market catalog with ETH volume. |
+| `/api/v1/state/trading?chainId=:chainId&q=:search` | AMM market catalog with collateral volume. |
 | `/api/v1/state/reports/:chainId/:openOracleAddress/:reportId` | [Report detail](#report-detail). |
 | `/api/v1/state/{escalations\|auctions}/:chainId/:contractAddress` | Escalation and auction detail. |
 | `/api/v1/state/risk/pools/:chainId/:poolAddress` | Pool risk detail. |
@@ -52,7 +52,7 @@ All routes use `GET`. Limits, cursors, and consistency boundaries for every page
 | `/api/v1/state/liquidations?chainId=:chainId&ledger=:ledger&owner=:owner` | Commitment take-overs, removals of unbacked commitment, and report operations, newest first. |
 | `/api/v1/state/fees?chainId=:chainId` | Fee economics per security pool universe and the current fee stream of each question. |
 | `/api/v1/state/forks/:chainId/:universeIdentity` | Fork detail. |
-| `/api/v1/state/trading/:chainId/:marketAddress` | AMM swaps, liquidity events, LP-token ownership, exact price impact, share and ETH volume, fees, reserve-sync TWAP coverage, hourly candles, and [recent market activity](#trading-volume-activity-and-profit-and-loss). |
+| `/api/v1/state/trading/:chainId/:marketAddress` | AMM swaps, liquidity events, LP-token ownership, exact price impact, share and collateral volume, fees, reserve-sync TWAP coverage, hourly candles, and [recent market activity](#trading-volume-activity-and-profit-and-loss). |
 | `/api/v1/state/timeline?chainId=:chainId&entityType=:type&event=:event&address=:address&q=:text&fromBlock=:from&toBlock=:to&canonical=:scope` | Filterable cross-protocol semantic timeline. |
 | `/api/v1/state/timeline/:chainId/:entityType/:entityIdentity` | One entity's canonical semantic timeline. |
 | `/api/v1/state/direct-observations?chainId=:chainId&kind=:kind&address=:address&canonical=:scope` | Append-only balance and token-metadata read attempts; see [direct read observations](#direct-read-observations). |
@@ -86,7 +86,7 @@ All routes use `GET`. Limits, cursors, and consistency boundaries for every page
 | Endpoint | Returns |
 | --- | --- |
 | `/api/v1/state/catalog?chainId=:chainId` | Pools, questions, and universes. |
-| `/api/v1/state/pools/:chainId/:poolAddress?fromBlock=:from&toBlock=:to&cursor=:cursor&limit=:limit` | Pool history, including AMM, coordinator REP/ETH, OpenOracle, and Uniswap price series. |
+| `/api/v1/state/pools/:chainId/:poolAddress?fromBlock=:from&toBlock=:to&cursor=:cursor&limit=:limit` | Pool history, including AMM, coordinator REP/collateral, OpenOracle, and Uniswap price series. |
 | `/api/v1/state/questions/:chainId/:questionId?fromBlock=:from&toBlock=:to&cursor=:cursor&limit=:limit` | Question usage. |
 | `/api/v1/state/universes/:chainId/:universeId?fromBlock=:from&toBlock=:to&cursor=:cursor&limit=:limit` | Universe history. |
 
@@ -219,12 +219,12 @@ Fees are accounted per security pool universe. A universe is identified by its u
 | `fees.vestingOutstandingRawCollateral`, `fees.vestingReleasedThrough`, `fees.vestingDurationSeconds` | The purchase fee schedule of `feeStreams()`: `outstandingRawCollateral(0)`, `releasedThrough()` and `rewardDuration(0)`. Outstanding amounts are funded fees awaiting release at a checkpoint, including fees whose vesting time has elapsed. Both schedules are released through the same `releasedThrough()`. |
 | `fees.resolutionVestingOutstandingRawCollateral`, `fees.resolutionVestingReleasedThrough`, `fees.resolutionVestingDurationSeconds` | The same reads of the resolution fee schedule: `outstandingRawCollateral(1)`, `releasedThrough()` and `rewardDuration(1)`. |
 | `fees.claimLedger`, `fees.collateralStateId`, `fees.cashRawCollateral`, `fees.escrowedFeesRawCollateral`, `fees.feesEnabled` | `claimLedger()` returns the contract that tracks collateral backing outcome shares. `collateralStateIds(universeId)` selects the universe’s record in that contract. A zero ID means there is no record. Otherwise, `collateralStates(collateralStateId)` supplies the cash balances and fee status. |
-| `accrued_atto_eth`, `accrual_count` | Sum and count of `AggregateFeesAccrued.rawCash` for this collateral state. The ledger moves holding and resolution fees from question collateral into escrow. The event does not distinguish the two. |
-| `purchase_fees_atto_eth`, `purchase_cash_atto_eth`, `purchase_count` | Sums and count of the security pool's `CompleteSetsFunded` for the universe. The whole purchase fee funds the owners' purchase fee stream. |
-| `claimed_atto_eth`, `claim_count` | Sums and count of the ledger's `EarningsClaimed`. |
-| `burned_atto_eth`, `burn_count` | Sums and count of the ledger's `UnassignedFeesBurned`. |
+| `accrued_raw_collateral`, `accrual_count` | Sum and count of `AggregateFeesAccrued.rawCash` for this collateral state. The ledger moves holding and resolution fees from question collateral into escrow. The event does not distinguish the two. |
+| `purchase_fees_raw_collateral`, `purchase_cash_raw_collateral`, `purchase_count` | Sums and count of the security pool's `CompleteSetsFunded` for the universe. The whole purchase fee funds the owners' purchase fee stream. |
+| `claimed_raw_collateral`, `claim_count` | Sums and count of the ledger's `EarningsClaimed`. |
+| `burned_raw_collateral`, `burn_count` | Sums and count of the ledger's `UnassignedFeesBurned`. |
 
-`fees` is absent and `fee_read_error` is set when the latest fee read failed, including when the whole underwriter-ledger read failed after the latest successful one; `latest_read_status`, `latest_read_block_number` and `latest_read_failure_reason` describe that latest attempt. The universe's claim ledger address and state ID never change, so the totals then use the latest earlier read that identified both. When no read has identified them yet, `accrued_atto_eth` and `accrual_count` are absent rather than zero, and the universe has no question streams. The claim ledger is indexed from the block that registered it, so accruals before that block are not counted.
+`fees` is absent and `fee_read_error` is set when the latest fee read failed, including when the whole underwriter-ledger read failed after the latest successful one; `latest_read_status`, `latest_read_block_number` and `latest_read_failure_reason` describe that latest attempt. The universe's claim ledger address and state ID never change, so the totals then use the latest earlier read that identified both. When no read has identified them yet, `accrued_raw_collateral` and `accrual_count` are absent rather than zero, and the universe has no question streams. The claim ledger is indexed from the block that registered it, so accruals before that block are not counted.
 
 `GET /api/v1/state/fees` returns `data.universes` (at most 250) and `data.questionStreams` with `items`, `limit` (default 100, at most 250) and `truncated`. A stream item is the latest `FeeStreamReplaced` of one question in one universe's collateral state: `rate_claim_units_per_second`, `end_timestamp`, `rate_claim_units_per_year` (the rate over a 365-day year), and `claim_unit_scale` (`"1000000000"`). The rates are internal claim units, not raw collateral amounts. Their cash value depends on the collateral state's cash-to-claim-unit index, which these historical events do not record; dividing by the scale alone does not recover a cash rate. The browser therefore presents stream status and end time. Universe cash fee totals above remain raw collateral amounts. A rate of zero means the question has no stream. A fork copies the source collateral state's streams into the child universe's collateral state without an event, so an inherited stream is not listed for the child until it is replaced there. The Operations overview carries the universes as `data.feeEconomics`; its `risk` object and the risk catalog carry `feeEconomics` and the 25 most recently replaced `questionFeeStreams`.
 
@@ -360,8 +360,8 @@ For address security pools, follow the five collection cursors independently. Ea
 
 The scanner correlates the ledger’s `CompleteSetCreated`, the share token’s batch mint, and the security pool’s `CompleteSetsFunded` by question, universe, amount, and receipt order. A decoded direct purchase identifies the payer. Router exit and redemption events identify the payout recipient. The scanner assigns each funded operation to the matching swap or liquidity event in its receipt segment, across all indexed pairs for the same ledger. Independent ledger mints and redemptions appear under the first indexed pair for the ledger. A router-funded exact-input swap is an `enter`, an insured redemption is an `exit`, and a collateral-funded liquidity contribution is `add-liquidity`. Other pair events are share-funded `swap`, `add-liquidity`, or `remove-liquidity` actions. `SharesRedeemed` is `settlement`.
 
-- Catalog items and the detail `summary` add `eth_volume_atto_eth`, `eth_volume_24h_atto_eth`, `eth_volume_7d_atto_eth`, `eth_trade_count`, and `eth_trade_count_24h`. These `eth_*` fields contain market-collateral base units: volume is collateral paid into router enters plus collateral returned by router exits; share-for-share swaps carry no collateral amount and are counted only in the share-denominated `input_volume_*` fields.
-- The detail `activity` page lists actions newest first with `kind`, `side` (the outcome bought, held, or sold, when applicable), `account`, `shares` (long shares, LP tokens, complete sets, or winning shares by kind), `eth_in_atto_eth`, `eth_out_atto_eth`, `timestamp_seconds`, block, transaction, and log position. The Boolean `native_collateral` identifies wallet payments and receipts in native currency. `activityLimit` defaults to 50 and caps at 250; follow `activity.nextCursor` as `activityCursor`. It is bound like the event cursor and independent of it.
+- Catalog items and the detail `summary` add `volume_raw_collateral`, `volume_24h_raw_collateral`, `volume_7d_raw_collateral`, `collateral_trade_count`, and `collateral_trade_count_24h`. Volume sums collateral paid on entry and returned on exit in the market’s collateral base units. Share-for-share swaps contribute only to the share-denominated `input_volume_*` fields.
+- The detail `activity` page lists actions newest first with `kind`, `side` (the outcome bought, held, or sold, when applicable), `account`, `shares` (long shares, LP tokens, complete sets, or winning shares by kind), `paid_raw_collateral`, `received_raw_collateral`, `timestamp_seconds`, block, transaction, and log position. The Boolean `native_collateral` identifies wallet payments and receipts in native currency. `activityLimit` defaults to 50 and caps at 250; follow `activity.nextCursor` as `activityCursor`. It is bound like the event cursor and independent of it.
 - Detail TWAPs and candles use pair `Sync` observations, labeled `priceBasis: "sync-events"`. Share transfers can change live reserves between observations.
 - LP rows include `observed_balance_delta` from indexed transfers. A negative delta leaves `balance` null and excludes the address from the market’s holder count.
 
@@ -369,13 +369,13 @@ The scanner correlates the ledger’s `CompleteSetCreated`, the share token’s 
 
 | Field | Meaning |
 | --- | --- |
-| `known_cost_atto_eth` | Collateral and purchase fees paid by this address in authenticated direct purchases through the security pool or router. A separate share recipient does not inherit the payer’s cost. |
-| `cost_basis_status`, `cost_basis_atto_eth` | `indexed` with the observed cost, or `unknown` when share or LP transfers lack acquisition cost or reconstructed balances are negative. Unknown cost omits cost basis and realized, unrealized and net P&L. Indexed payments, proceeds and holdings value remain available. |
-| `proceeds_atto_eth` | Redemption, exit, and settlement collateral attributed to the wallet, including router payouts directed to it by another holder. |
-| `holdings_value_atto_eth` | While the pair still trades, the estimate uses reserves from the latest `Sync` and later share transfers and the latest complete-set exchange rate. It values proportional LP removal, complete-set redemption, and an insured exit for remaining INVALID and directional shares. A newer tagged redemption quote takes precedence over older accounting events. |
+| `known_cost_raw_collateral` | Collateral and purchase fees paid by this address in authenticated direct purchases through the security pool or router. A separate share recipient does not inherit the payer’s cost. |
+| `cost_basis_status`, `cost_basis_raw_collateral` | `indexed` with the observed cost, or `unknown` when share or LP transfers lack acquisition cost or reconstructed balances are negative. Unknown cost omits cost basis and realized, unrealized and net P&L. Indexed payments, proceeds and holdings value remain available. |
+| `proceeds_raw_collateral` | Redemption, exit, and settlement collateral attributed to the wallet, including router payouts directed to it by another holder. |
+| `holdings_value_raw_collateral` | While the pair still trades, the estimate uses reserves from the latest `Sync` and later share transfers and the latest complete-set exchange rate. It values proportional LP removal, complete-set redemption, and an insured exit for remaining INVALID and directional shares. A newer tagged redemption quote takes precedence over older accounting events. |
 | `valuation.partial`, `valuation.unvalued_*` | Shares that cannot return collateral that way. They count as zero, so unrealized and net results are then lower bounds. |
 | `valuation.status`, `valuation.reason` | Once trading ends, an unresolved operational question can report `complete-set-redemption` while directional holdings remain pending. A resolved question with a payable sampled claim reports `winning-share-settlement` and includes `settlement_block` and `winning_outcome`. A parent claim after a fork requires a sample at or after the fork. Missing evidence leaves the valuation unavailable. |
-| `unrealized_pnl_atto_eth`, `net_pnl_atto_eth` | Omitted, together with `holdings_value_atto_eth`, when the valuation is unavailable. |
+| `unrealized_pnl_raw_collateral`, `net_pnl_raw_collateral` | Omitted, together with `holdings_value_raw_collateral`, when the valuation is unavailable. |
 
 Realized profit uses cost recovery: while a position is open it is the amount by which proceeds exceed cost; a closed position realizes `proceeds − cost`.
 
@@ -406,8 +406,8 @@ Pool history returns:
 
 - `market`: the latest indexed Augur pair at the range end, when present, with its identity and fee
 - `ammPrices`: the selected pair’s exact YES/NO reserves and complementary conditional spot prices
-- `repEthPrices`: canonical feed prices after accepted reports, each with the triggering report ID and the canonical observation time. An equal-time report can leave the canonical price unchanged.
-- `uniswapRepEthPrices`: venue-attributed REP/WETH, REP/USDC, or REP/native-ETH spot observations and raw liquidity evidence
+- `repCollateralPrices`: canonical feed prices (`rep_per_collateral_scaled` divided by 10^(36 − collateral decimals) gives REP per collateral token) after accepted reports, each with the triggering report ID and the canonical observation time. An equal-time report can leave the canonical price unchanged.
+- `uniswapRepPrices`: venue-attributed REP/WETH, REP/USDC, or REP/native-ETH spot observations (`rep_per_quote_1e18` divided by 10^18 gives REP per quote token) and raw liquidity evidence
 - `openOracleHistory`: coordinator-linked OpenOracle lifecycle evidence
 
 These are event-time observations. AMM and Uniswap spot series are not presented as manipulation-resistant oracle values. See [STATE_MODEL.md](STATE_MODEL.md) for the retained-evidence model, field provenance, and completeness rules.

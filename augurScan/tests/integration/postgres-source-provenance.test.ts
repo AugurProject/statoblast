@@ -112,7 +112,7 @@ const poolRiskSnapshot = (settlementRawCollateral: bigint, currentMintingCapacit
 		currentMintingCapacityRawCollateral: currentMintingCapacityRawCollateral.toString(),
 		totalBadDebtAttoEth: 0n.toString(),
 		systemState: '1',
-		price: { repPerEth1e18: '100', protocolValid: true },
+		price: { repPerCollateralScaled: '100', protocolValid: true },
 	},
 })
 

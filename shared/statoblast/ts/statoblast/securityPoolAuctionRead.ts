@@ -195,8 +195,8 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 			finalized,
 			closesAt: decodeUint(closes, 'Auction close'),
 			inventoryAttoRep: decodeUint(inventory, 'REP inventory'),
-			shortfallRawCollateral: decodeUint(shortfall, 'ETH shortfall'),
-			lotRawCollateral: decodeUint(lot, 'ETH lot'),
+			shortfallRawCollateral: decodeUint(shortfall, 'Collateral shortfall'),
+			lotRawCollateral: decodeUint(lot, 'Collateral lot'),
 			minimumCommitmentRawCollateral: decodeUint(minimumLot, 'Minimum commitment'),
 			chosenCommitmentRawCollateral: decodeUint(chosenCommitment, 'Chosen branch commitment'),
 			targetLots: decodeUint(target, 'Target lots'),
@@ -219,7 +219,7 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 				conservativePrice: decodeUint(values[0], 'Health price'),
 				validUntil: decodeUint(values[1], 'Price validity'),
 				lastSettlementTimestamp: decodeUint(values[2], 'Price settlement'),
-				exposureLimitRawCollateral: decodeUint(values[3], 'Funded ETH exposure'),
+				exposureLimitRawCollateral: decodeUint(values[3], 'Funded collateral exposure'),
 				exposureLimitAttoRep: decodeUint(values[4], 'Funded REP exposure'),
 				requiredExposureRawCollateral: decodeUint(exposureValue, 'Required report exposure'),
 			}
@@ -249,7 +249,7 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 			clearing = {
 				attoRepPerLot: decodeUint(result[0], 'Clearing REP per lot'),
 				filledLots: decodeUint(result[1], 'Filled lots'),
-				raisedRawCollateral: decodeUint(result[2], 'Raised ETH'),
+				raisedRawCollateral: decodeUint(result[2], 'Raised collateral'),
 				soldAttoRep: decodeUint(result[3], 'Sold REP'),
 				raiseLimitReached: decodeBool(result[4], 'Invalid auction state.'),
 			}
@@ -274,10 +274,10 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 				const result = decodeFields(await read(auctionAddress, 'previewBid', [id]), ['bidder', 'filledLots', 'usedRawCollateral', 'principalAttoRep', 'refundRawCollateral'], 'Invalid auction response.')
 				if (decodeAddress(result[0], 'Fill bidder') !== bidder) throw new Error('Auction fill identity mismatch.')
 				const filledLots = decodeUint(result[1], 'Filled bid lots')
-				fill = { filledLots, usedRawCollateral: decodeUint(result[2], 'Used ETH'), refundRawCollateral: decodeUint(result[4], 'Unused bid ETH'), principalAttoRep: decodeUint(result[3], 'Purchased collateral REP') }
+				fill = { filledLots, usedRawCollateral: decodeUint(result[2], 'Used collateral'), refundRawCollateral: decodeUint(result[4], 'Unused bid collateral'), principalAttoRep: decodeUint(result[3], 'Purchased collateral REP') }
 				if (filledLots > bid.lots || fill.usedRawCollateral !== filledLots * terms.lotRawCollateral || fill.refundRawCollateral !== (bid.lots - filledLots) * terms.lotRawCollateral) throw new Error('Invalid auction fill accounting.')
 			}
-			const earlyRefundRawCollateral = !finalized && !bid.refundSettled ? decodeUint(await read(auctionAddress, 'earlyRefundRawCollateral', [id]), 'Early refund ETH') : 0n
+			const earlyRefundRawCollateral = !finalized && !bid.refundSettled ? decodeUint(await read(auctionAddress, 'earlyRefundRawCollateral', [id]), 'Early collateral refund') : 0n
 			if (earlyRefundRawCollateral !== 0n && earlyRefundRawCollateral !== bid.lots * terms.lotRawCollateral) throw new Error('Invalid early auction refund accounting.')
 			return { ...bid, claimable: finalized || bid.refundSettled, earlyRefundRawCollateral, fill }
 		}
@@ -292,10 +292,10 @@ function decodeRepairAuctionPositions(value: unknown, length: number) {
 		return {
 			bidder: decodeAddress(current[0], 'Capital auction bidder'),
 			principalAttoRep: decodeUint(current[1], 'Current pledged REP'),
-			commitmentRawCollateral: decodeUint(current[2], 'Current commitment ETH'),
+			commitmentRawCollateral: decodeUint(current[2], 'Current collateral commitment'),
 			liquidationStarted: decodeUint(current[3], 'Liquidation start', 48),
 			claimed: decodeBool(current[4], 'Invalid auction state.'),
-			earnedRawCollateral: decodeUint(current[5], 'Earned ETH'),
+			earnedRawCollateral: decodeUint(current[5], 'Earned collateral'),
 		}
 	})
 }

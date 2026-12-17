@@ -481,14 +481,14 @@ async function simulateExitWithExpiry(client: WalletClient, configuration: Deplo
 			const longTokenId = side === 'YES' ? scope.yesTokenId : scope.noTokenId
 			const longBalance = await client.readContract({ abi: shareTokenAbi, address: market.shareToken, functionName: 'balanceOf', args: [account, longTokenId], blockNumber: block.blockNumber })
 			if (totalLongShares > longBalance) throw new Error(`Insufficient ${outcomeLabel(side)} balance for this exit`)
-			const estimatedEthOut = await loadRedemptionPayout(client, market, completeSets, block.blockNumber)
+			const estimatedRawCollateralOut = await loadRedemptionPayout(client, market, completeSets, block.blockNumber)
 			const slippageMaximum = maximumAfterSlippage(totalLongShares, slippageBps)
 			const maximumLongShares = slippageMaximum < longBalance ? slippageMaximum : longBalance
-			const minimumEth = minimumAfterSlippage(estimatedEthOut, slippageBps)
-			const transfer = receiveBasedExitArguments(market, side, completeSets, maximumLongShares, minimumEth, account, deadline)
+			const minimumRawCollateral = minimumAfterSlippage(estimatedRawCollateralOut, slippageBps)
+			const transfer = receiveBasedExitArguments(market, side, completeSets, maximumLongShares, minimumRawCollateral, account, deadline)
 			const simulation = await client.simulateContract({ abi: shareTokenAbi, address: market.shareToken, functionName: 'safeBatchTransferFrom', account, args: [account, shareOperationRouter(configuration), transfer.ids, transfer.amounts, transfer.data], blockNumber: block.blockNumber })
 			void simulation
-			return { simulation: { result: { completeSetShares: completeSets, longSharesSwapped, totalLongShares, invalidInsurance: completeSets, ethOut: estimatedEthOut } }, longBalance, maximumLongShares }
+			return { simulation: { result: { completeSetShares: completeSets, longSharesSwapped, totalLongShares, invalidInsurance: completeSets, rawCollateralOut: estimatedRawCollateralOut } }, longBalance, maximumLongShares }
 		},
 		(block, deadline) => submissionDeadline(client, market, 'exit', block, deadline),
 	)
@@ -503,7 +503,7 @@ async function simulateExitWithExpiry(client: WalletClient, configuration: Deplo
 		slippageBps,
 		longBalance,
 		maximumLongShares,
-		minimumEth: minimumAfterSlippage(simulation.result.ethOut, slippageBps),
+		minimumRawCollateral: minimumAfterSlippage(simulation.result.rawCollateralOut, slippageBps),
 	}
 }
 
@@ -518,12 +518,12 @@ export async function submitFreshExit(client: WalletClient, configuration: Deplo
 	if (pairAddress === undefined) throw new Error('The trading pool disappeared while the transaction was checked')
 	if (refreshed.longBalance < quote.maximumLongShares) throw new Error('Your Yes or No balance no longer covers this sale; try again')
 	const maximumLongShares = retainApprovedMaximum(quote.maximumLongShares, refreshed.result.totalLongShares, 'long shares')
-	const minimumEth = retainApprovedMinimum(quote.minimumEth, refreshed.result.ethOut, 'ETH output')
-	const transfer = receiveBasedExitArguments(quote.market, quote.side, quote.completeSets, maximumLongShares, minimumEth, account, quote.deadline)
+	const minimumRawCollateral = retainApprovedMinimum(quote.minimumRawCollateral, refreshed.result.rawCollateralOut, 'collateral output')
+	const transfer = receiveBasedExitArguments(quote.market, quote.side, quote.completeSets, maximumLongShares, minimumRawCollateral, account, quote.deadline)
 	return await guardedWrite(async () => {
 		const block = await latestBlockIdentity(client)
 		const feeMarket = await loadTransactionFeeMarket(client, quote.market, block.blockNumber, block.blockTimestamp)
-		const feeBlocker = sellHoldingFeeBlocker(feeMarket, quote.completeSets, minimumEth, quote.deadline, await loadRedemptionPayout(client, quote.market, quote.completeSets, block.blockNumber))
+		const feeBlocker = sellHoldingFeeBlocker(feeMarket, quote.completeSets, minimumRawCollateral, quote.deadline, await loadRedemptionPayout(client, quote.market, quote.completeSets, block.blockNumber))
 		if (feeBlocker !== undefined) throw new Error(feeBlocker)
 		await requireFreshSubmissionWindow(client, quote.market, 'exit', quote.deadline)
 		return await client.writeContract({ abi: shareTokenAbi, address: quote.market.shareToken, functionName: 'safeBatchTransferFrom', account, args: [account, shareOperationRouter(configuration), transfer.ids, transfer.amounts, transfer.data] })

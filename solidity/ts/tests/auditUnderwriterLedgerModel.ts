@@ -319,7 +319,7 @@ const reduceOne = (m: Model, id: bigint): Reduction => {
 	return result
 }
 // Owner operations execute reductions only on that owner’s position; the public entry point alone rejects the auction position.
-export const executeReduction = (m: Model, id: bigint) => {
+export const tryExecuteReduction = (m: Model, id: bigint) => {
 	const pending = findPosition(m, id)
 	if (id === 0n || pending === undefined || !inTree(pending) || pending.batch === 0n || !priceValid(m) || m.frozen || m.forkTime !== 0n) return
 	const result = reduceOne(m, id)
@@ -412,7 +412,7 @@ export type Operation =
 	| { c: 'withdraw'; o: number; amount: bigint; to: number; sponsored?: boolean }
 	| { c: 'target'; o: number; target: bigint; sponsored?: boolean }
 	| { c: 'commit'; o: number; value: bigint; sponsored?: boolean }
-	| { c: 'executeReduction'; o: number; id: bigint; sponsored?: boolean }
+	| { c: 'tryExecuteReduction'; o: number; id: bigint; sponsored?: boolean }
 	| { c: 'claim'; o: number; sponsored?: boolean }
 	| { c: 'takeover'; o: number; id: bigint; k: bigint; minimumTakeoverReward: bigint; maxOwn: bigint; bounds: Bounds | undefined; sponsored?: boolean }
 	| { c: 'takeoverBid'; o: number; bid: bigint; k: bigint; minimumTakeoverReward: bigint; maxOwn: bigint; bounds: Bounds }
@@ -631,11 +631,11 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireOpen(m)
 			checkpoint(m)
 			if (op.value > m.demand) {
-				executeReduction(m, 0n)
+				tryExecuteReduction(m, 0n)
 				requireModel(m.accepted !== 0n && op.value <= eligibleActive(m, m.cons), 'Healthy commitment insufficient')
 			}
 			m.demand = op.value
-			executeReduction(m, 0n)
+			tryExecuteReduction(m, 0n)
 			return undefined
 		case 'syncDemand':
 			requireModel(op.value <= m.demand, 'Cannot increase demand during release')
@@ -659,7 +659,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			}
 			requireModel(owner.walletRep >= op.amount, 'TOKEN')
 			owner.walletRep -= op.amount
-			executeReduction(m, 0n)
+			tryExecuteReduction(m, 0n)
 			if (op.c === 'deposit') return undefined
 			return applyModel(m, { c: 'target', o: op.o, target: op.target })
 		}
@@ -679,7 +679,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 		}
 		case 'withdraw': {
 			checkpoint(m)
-			executeReduction(m, ownerOf(m, op.o).positionId)
+			tryExecuteReduction(m, ownerOf(m, op.o).positionId)
 			requireModel(op.amount > 0n, 'Invalid capital withdrawal')
 			settle(m, op.o)
 			const owner = ownerOf(m, op.o)
@@ -704,7 +704,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 		case 'commit': {
 			requireOpen(m)
 			checkpoint(m)
-			executeReduction(m, 0n)
+			tryExecuteReduction(m, 0n)
 			settle(m, op.o)
 			const owner = ownerOf(m, op.o)
 			const p = findPosition(m, owner.positionId)
@@ -737,14 +737,14 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				p.order = m.positions.reduce((last, q) => max(last, q.order), 0n) + 1n
 				p.remaining = op.value
 			}
-			executeReduction(m, p.id)
+			tryExecuteReduction(m, p.id)
 			return undefined
 		}
-		case 'executeReduction':
+		case 'tryExecuteReduction':
 			requireOpen(m)
 			checkpoint(m)
 			requireModel(op.id === 0n || op.id !== m.auctionPositionId, 'Claim an individual repair auction bid')
-			executeReduction(m, op.id)
+			tryExecuteReduction(m, op.id)
 			return undefined
 		case 'claim':
 			checkpoint(m)
@@ -753,13 +753,13 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 		case 'takeover':
 			requireOpen(m)
 			checkpoint(m)
-			executeReduction(m, 0n)
+			tryExecuteReduction(m, 0n)
 			return takeover(m, op.o, op.id, op.k, op.minimumTakeoverReward, op.maxOwn, op.bounds, op.sponsored === true)
 		case 'takeoverBid': {
 			requireOpen(m)
 			checkpoint(m)
 			const id = materialize(m, op.bid)
-			executeReduction(m, 0n)
+			tryExecuteReduction(m, 0n)
 			return takeover(m, op.o, id, op.k, op.minimumTakeoverReward, op.maxOwn, op.bounds)
 		}
 		case 'fundEth': {

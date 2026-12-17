@@ -11,7 +11,7 @@ type PoolState = Pick<LiveMarket, 'mintFees' | 'yesReserve' | 'noReserve' | 'lpT
 
 /**
  * What a liquidity operation moves, in one shape for both the wallet simulation and the public-state estimate.
- * Deposits mint complete sets from ETH and keep `invalidReturned`, `yesReturned`, and `noReturned` in the wallet;
+ * Deposits mint complete sets from collateral and keep `invalidReturned`, `yesReturned`, and `noReturned` in the wallet;
  * a removal burns LP for `yesOut` and `noOut`.
  */
 export type LiquidityPreview = Readonly<{ operation: 'initialize' | 'add'; amount: bigint; liquidity: bigint; completeSets: bigint; yesUsed: bigint; noUsed: bigint; invalidReturned: bigint; yesReturned: bigint; noReturned: bigint }> | Readonly<{ operation: 'remove'; amount: bigint; yesOut: bigint; noOut: bigint }>
@@ -67,10 +67,10 @@ export function estimateLiquidity(market: PoolState, operation: LiquidityOperati
 }
 
 /**
- * Approximate ETH value of YES and NO shares at the pool's current conditional price: each YES is worth the YES
+ * Approximate collateral value of YES and NO shares at the pool's current conditional price: each YES is worth the YES
  * price and each NO the rest, scaled by the pool's collateral per share. It assumes a valid resolution.
  */
-export function outcomeSharesValueAttoEth(market: PoolState, yes: bigint, no: bigint) {
+export function outcomeSharesValueRawCollateral(market: PoolState, yes: bigint, no: bigint) {
 	if (market.yesReserve + market.noReserve === 0n) return undefined
 	const weighted = yes * market.noReserve + no * market.yesReserve
 	return attoSharesToRawCollateral(weighted / (market.yesReserve + market.noReserve), market)

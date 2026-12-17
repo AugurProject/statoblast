@@ -93,7 +93,7 @@ describe('per-market trade lock in the application shell', () => {
 				deadline: 2n ** 40n,
 				slippageBps: 50n,
 				minimumLongShares: 1n,
-				result: { ...quoteEnterPosition(side, amount, market), ethSpent: amount },
+				result: { ...quoteEnterPosition(side, amount, market), spentRawCollateral: amount },
 			}),
 			submitFreshEntry: async (_client: unknown, _configuration: unknown, _account: unknown, quote: { market: LiveMarket }, guardedWrite: <T>(write: () => Promise<T>) => Promise<T>) => {
 				submittedMarkets.push(quote.market.pool)

@@ -41,7 +41,7 @@ function transactionOf(params: unknown) {
 
 // A chain whose head advances on demand; `longSharesOut` lets a test move the price between blocks.
 function createAdvancingChain() {
-	const chain: { redemptionAttoEth?: bigint; head: bigint; feeMarket: LiveMarket; longSharesOut: bigint; liquidityOut: bigint; sends: Hex[]; simulatedBlocks: unknown[]; blockRequests: unknown[]; transactionSimulations: string[] } = {
+	const chain: { redemptionRawCollateral?: bigint; head: bigint; feeMarket: LiveMarket; longSharesOut: bigint; liquidityOut: bigint; sends: Hex[]; simulatedBlocks: unknown[]; blockRequests: unknown[]; transactionSimulations: string[] } = {
 		head: 2n,
 		feeMarket: market,
 		longSharesOut: 10n,
@@ -84,7 +84,7 @@ function createAdvancingChain() {
 				throw new Error(`Unexpected share token simulation ${decoded.functionName}`)
 			}
 
-			const feeResponse = feeAccountingRpcResult(transaction.data, chain.feeMarket, chain.head, chain.redemptionAttoEth)
+			const feeResponse = feeAccountingRpcResult(transaction.data, chain.feeMarket, chain.head, chain.redemptionRawCollateral)
 			if (feeResponse !== undefined) return feeResponse
 			const decoded = decodeFunctionData({ abi: routerAbi, data: transaction.data })
 			chain.transactionSimulations.push(decoded.functionName)
@@ -167,7 +167,7 @@ describe('submitting a quote after the chain advances', () => {
 	})
 
 	test('retains a local redemption minimum with one fresh simulation and rejects a moved payout', async () => {
-		for (const minimumAttoEth of [9n, 11n]) {
+		for (const minimumRawCollateral of [9n, 11n]) {
 			const { chain, client } = createAdvancingChain()
 			chain.head = 9n
 			const pending = submitFreshSettlement(
@@ -178,17 +178,17 @@ describe('submitting a quote after the chain advances', () => {
 					operation: 'redeem-complete-set',
 					market,
 					amount: 10n,
-					expectedAttoEth: 10n,
-					minimumAttoEth,
+					expectedRawCollateral: 10n,
+					minimumRawCollateral,
 					deadline: { validityMinutes: 7n },
 					slippageBps: 500n,
 				},
 				write,
 			)
-			if (minimumAttoEth > 10n) await expect(pending).rejects.toThrow('approved minimum')
+			if (minimumRawCollateral > 10n) await expect(pending).rejects.toThrow('approved minimum')
 			else expect(await pending).toBe(transactionHash)
 			expect(chain.transactionSimulations).toEqual(['safeBatchTransferFrom'])
-			expect(chain.sends).toHaveLength(minimumAttoEth > 10n ? 0 : 1)
+			expect(chain.sends).toHaveLength(minimumRawCollateral > 10n ? 0 : 1)
 		}
 	})
 
@@ -377,9 +377,9 @@ test('LP removal refuses an expired deadline after wallet-context checks (#1762)
 
 test('partial cash redemption uses the size-specific ledger quote (#1729)', async () => {
 	const { chain, client } = createAdvancingChain()
-	chain.redemptionAttoEth = 1n
+	chain.redemptionRawCollateral = 1n
 	chain.feeMarket = { ...market, settlementRawCollateral: 0n }
 	const quote = await simulateSettlement(client, configuration, market, account, 'redeem-complete-set', { amount: 2n })
-	expect(quote.expectedAttoEth).toBe(1n)
+	expect(quote.expectedRawCollateral).toBe(1n)
 	expect(await submitFreshSettlement(client, configuration, account, quote, async send => await send())).toBe(transactionHash)
 })

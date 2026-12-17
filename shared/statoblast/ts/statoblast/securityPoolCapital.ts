@@ -36,7 +36,7 @@ const abi = [
 		'function setHealthTarget(uint256 targetHealthFactorBps)',
 		'function setCommitment(uint256 commitment) returns (uint96)',
 		'function setCommitmentWithReport(uint256 reportId,uint256 commitment) returns (uint96)',
-		'function executeReduction(uint96 id)',
+		'function tryExecuteReduction(uint96 id)',
 		'function claimEarnings(address recipient)',
 		'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) returns (uint96)',
 	]),
@@ -210,8 +210,8 @@ export function buildSecurityPoolCapitalSetCommitmentRequest(parameters: Capital
 	const commitment = decodeUint(parameters.commitment, 'Commitment')
 	return parameters.reportId === undefined ? request(parameters, 'setCommitment', [commitment]) : request(parameters, 'setCommitmentWithReport', [decodeUint(parameters.reportId, 'Report ID'), positive(commitment, 'Commitment')])
 }
-export function buildSecurityPoolCapitalExecuteReductionRequest(parameters: CapitalRequest & { positionId: bigint }) {
-	return request(parameters, 'executeReduction', [positive(decodeUint(parameters.positionId, 'Position ID', 96), 'Position ID')])
+export function buildSecurityPoolCapitalTryExecuteReductionRequest(parameters: CapitalRequest & { positionId: bigint }) {
+	return request(parameters, 'tryExecuteReduction', [positive(decodeUint(parameters.positionId, 'Position ID', 96), 'Position ID')])
 }
 /** Pays collateral earnings to `recipient`, defaulting to the owner, so a token that refuses the owner cannot strand them. */
 export function buildSecurityPoolCapitalClaimEarningsRequest(parameters: CapitalRequest & { recipient?: Address }) {

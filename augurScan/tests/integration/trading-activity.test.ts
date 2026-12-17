@@ -144,21 +144,23 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 				invalid_atto_shares: '6',
 				yes_atto_shares: '6',
 				no_atto_shares: '0',
-				cost_basis_atto_eth: '13',
-				proceeds_atto_eth: '4',
-				holdings_value_atto_eth: '2',
-				realized_pnl_atto_eth: '0',
-				unrealized_pnl_atto_eth: '-7',
-				net_pnl_atto_eth: '-7',
+				cost_basis_raw_collateral: '13',
+				proceeds_raw_collateral: '4',
+				holdings_value_raw_collateral: '2',
+				realized_pnl_raw_collateral: '0',
+				unrealized_pnl_raw_collateral: '-7',
+				net_pnl_raw_collateral: '-7',
 				open: true,
 				valuation: expect.objectContaining({ status: 'available', partial: true, insured_exit_sets_atto_shares: '2', unvalued_invalid_atto_shares: '4' }),
 			}),
 		])
 		// Removing 99 of 100 LP tokens returns 990 YES and 990 NO, so the 100 INVALID complete 100 sets; 890 YES and NO without INVALID stay unvalued.
-		expect((await securityPoolFor(liquidityProvider)).items).toEqual([expect.objectContaining({ lp_tokens: '99', cost_basis_atto_eth: '105', holdings_value_atto_eth: '100', net_pnl_atto_eth: '-5', valuation: expect.objectContaining({ partial: true, unvalued_yes_atto_shares: '890', unvalued_no_atto_shares: '890' }) })])
-		expect((await securityPoolFor(directBuyer)).items).toEqual([expect.objectContaining({ cost_basis_atto_eth: '9', holdings_value_atto_eth: '7', net_pnl_atto_eth: '-2' })])
+		expect((await securityPoolFor(liquidityProvider)).items).toEqual([
+			expect.objectContaining({ lp_tokens: '99', cost_basis_raw_collateral: '105', holdings_value_raw_collateral: '100', net_pnl_raw_collateral: '-5', valuation: expect.objectContaining({ partial: true, unvalued_yes_atto_shares: '890', unvalued_no_atto_shares: '890' }) }),
+		])
+		expect((await securityPoolFor(directBuyer)).items).toEqual([expect.objectContaining({ cost_basis_raw_collateral: '9', holdings_value_raw_collateral: '7', net_pnl_raw_collateral: '-2' })])
 		// YES without INVALID cannot exit through the router, so it stays unvalued.
-		expect((await securityPoolFor(settler)).items).toEqual([expect.objectContaining({ yes_atto_shares: '2', holdings_value_atto_eth: '0', valuation: expect.objectContaining({ partial: true, unvalued_yes_atto_shares: '2' }) })])
+		expect((await securityPoolFor(settler)).items).toEqual([expect.objectContaining({ yes_atto_shares: '2', holdings_value_raw_collateral: '0', valuation: expect.objectContaining({ partial: true, unvalued_yes_atto_shares: '2' }) })])
 
 		// Indexed lifecycle events newer than the sampled pool read close trading, as does a universe fork.
 		const traderValuation = async () => (await securityPoolFor(trader)).items[0]?.['valuation']
@@ -174,10 +176,10 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 		const sampledRate = { systemState: '0', questionSettlementRawCollateral: String(700n), shareTokenSupplyAttoShares: String(1000n) }
 		await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, read_status, read_result, canonical, observed_at)
 			VALUES (${chainId}, 'pool', ${pool}, 3, ${blocks[2].hash}, 'success', ${JSON.stringify(sampledRate)}::text::jsonb, true, now())`
-		expect((await securityPoolFor(directBuyer)).items[0]).toMatchObject({ holdings_value_atto_eth: '4', valuation: { settlement_collateral_block: '3', share_supply_block: '3' } })
+		expect((await securityPoolFor(directBuyer)).items[0]).toMatchObject({ holdings_value_raw_collateral: '4', valuation: { settlement_collateral_block: '3', share_supply_block: '3' } })
 		await connection`UPDATE questions SET end_time = ${now}`
-		expect((await securityPoolFor(directBuyer)).items[0]).toMatchObject({ holdings_value_atto_eth: '4', valuation: { method: 'complete-set-redemption', complete_sets_redeemed_atto_shares: '7', insured_exit_sets_atto_shares: '0' } })
-		expect((await securityPoolFor(trader)).items[0]).not.toHaveProperty('holdings_value_atto_eth')
+		expect((await securityPoolFor(directBuyer)).items[0]).toMatchObject({ holdings_value_raw_collateral: '4', valuation: { method: 'complete-set-redemption', complete_sets_redeemed_atto_shares: '7', insured_exit_sets_atto_shares: '0' } })
+		expect((await securityPoolFor(trader)).items[0]).not.toHaveProperty('holdings_value_raw_collateral')
 		await connection`UPDATE questions SET end_time = ${now + 86_400}`
 		await connection`DELETE FROM entity_state_snapshots WHERE block_number = 3`
 
@@ -186,9 +188,9 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 		expect(detailResponse?.status).toBe(200)
 		const detail = (await detailResponse?.json()) as { data: { summary: Record<string, unknown>; activity: { items: Record<string, unknown>[]; hasMore: boolean }; lpPositions: Record<string, unknown>[] } }
 		expect(detail.data.lpPositions).toEqual([{ address: liquidityProvider, received_liquidity: '99', sent_liquidity: '0', balance: '99', observed_balance_delta: '99' }])
-		expect(detail.data.summary).toMatchObject({ eth_volume_atto_eth: '17', eth_volume_24h_atto_eth: '4', eth_volume_7d_atto_eth: '17', eth_trade_count: 2, eth_trade_count_24h: 1 })
+		expect(detail.data.summary).toMatchObject({ volume_raw_collateral: '17', volume_24h_raw_collateral: '4', volume_7d_raw_collateral: '17', collateral_trade_count: 2, collateral_trade_count_24h: 1 })
 		expect(detail.data.activity.hasMore).toBe(false)
-		expect(detail.data.activity.items.map(item => [item['kind'], item['side'], item['account'], item['shares'], item['eth_in_atto_eth'], item['eth_out_atto_eth']])).toEqual([
+		expect(detail.data.activity.items.map(item => [item['kind'], item['side'], item['account'], item['shares'], item['paid_raw_collateral'], item['received_raw_collateral']])).toEqual([
 			['settlement', null, settler, '2', '0', '2'],
 			['swap', 'NO', swapper, '2', null, null],
 			['exit', 'YES', trader, '10', '0', '4'],
@@ -208,55 +210,55 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 
 		const catalogResponse = await handleApi(new Request(`http://localhost/api/v1/state/trading?chainId=${chainId}`), connection)
 		const catalog = (await catalogResponse?.json()) as { data: { items: Record<string, unknown>[] } }
-		expect(catalog.data.items[0]).toMatchObject({ pair_address: pair, eth_volume_atto_eth: '17', eth_volume_24h_atto_eth: '4', eth_trade_count: 2, lp_holder_count: 1 })
+		expect(catalog.data.items[0]).toMatchObject({ pair_address: pair, volume_raw_collateral: '17', volume_24h_raw_collateral: '4', collateral_trade_count: 2, lp_holder_count: 1 })
 		const lpSecurityPoolResponse = await handleApi(new Request(`http://localhost/api/v1/state/address-security-pool?chainId=${chainId}&address=${liquidityProvider}`), connection)
 		const lpSecurityPool = (await lpSecurityPoolResponse?.json()) as { data: { lp_positions: Record<string, unknown>[] } }
 		expect(lpSecurityPool.data.lp_positions).toEqual([expect.objectContaining({ market_address: pair, balance: '99', transfer_count: 1, pool_address: pool })])
 
-		expect((await securityPoolFor(settler)).items).toEqual([expect.objectContaining({ cost_basis_status: 'unknown', proceeds_atto_eth: '2', yes_atto_shares: '0', open: false })])
+		expect((await securityPoolFor(settler)).items).toEqual([expect.objectContaining({ cost_basis_status: 'unknown', proceeds_raw_collateral: '2', yes_atto_shares: '0', open: false })])
 		// After settlement the pair no longer trades, so the open position is not valued at stale reserves.
 		const closedTrader = (await securityPoolFor(trader)).items[0]
-		expect(closedTrader).toMatchObject({ realized_pnl_atto_eth: '0', open: true, valuation: { status: 'unavailable', reason: 'Trading has closed because the question resolved' } })
-		expect(closedTrader).not.toHaveProperty('holdings_value_atto_eth')
-		expect(closedTrader).not.toHaveProperty('net_pnl_atto_eth')
+		expect(closedTrader).toMatchObject({ realized_pnl_raw_collateral: '0', open: true, valuation: { status: 'unavailable', reason: 'Trading has closed because the question resolved' } })
+		expect(closedTrader).not.toHaveProperty('holdings_value_raw_collateral')
+		expect(closedTrader).not.toHaveProperty('net_pnl_raw_collateral')
 		expect((await securityPoolFor(address('9'))).items).toEqual([])
 		const recipient = address('6')
 		await insertLogs([{ block: 2, tx: 10, logIndex: 75, emitter: shareToken, name: 'TransferSingle', data: single(directBuyer, recipient, 1, 2) }])
 		const transferPnl = (await securityPoolFor(recipient)).items[0]
-		expect(transferPnl).toMatchObject({ cost_basis_status: 'unknown', known_cost_atto_eth: '0', proceeds_atto_eth: '0' })
-		expect(transferPnl).not.toHaveProperty('cost_basis_atto_eth')
-		expect(transferPnl).not.toHaveProperty('realized_pnl_atto_eth')
+		expect(transferPnl).toMatchObject({ cost_basis_status: 'unknown', known_cost_raw_collateral: '0', proceeds_raw_collateral: '0' })
+		expect(transferPnl).not.toHaveProperty('cost_basis_raw_collateral')
+		expect(transferPnl).not.toHaveProperty('realized_pnl_raw_collateral')
 
 		const settledClaim = { outcome: '1', supply: '1000', questionUnits: '999', collateralUnits: '1001', collateralCash: '1000' }
 		await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, read_status, read_result, canonical, observed_at)
 			VALUES (${chainId}, 'pool', ${pool}, 3, ${blocks[2].hash}, 'success', ${JSON.stringify({ systemState: '0', escalationResolved: true, settlementClaim: settledClaim })}::text::jsonb, true, now())`
 		const settledPnl = (await securityPoolFor(trader)).items[0]
 		// Six winning shares burn five scaled units, worth four collateral base units after both floors.
-		expect(settledPnl).toMatchObject({ holdings_value_atto_eth: '4', valuation: { method: 'winning-share-settlement', settlement_block: '3' } })
-		expect((await securityPoolFor(recipient)).items[0]).toMatchObject({ holdings_value_atto_eth: '0', open: true })
-		expect((await securityPoolFor(recipient)).items[0]).not.toHaveProperty('net_pnl_atto_eth')
-		expect((await securityPoolFor(liquidityProvider)).items[0]).toMatchObject({ holdings_value_atto_eth: '988', valuation: { reserve_block: '2' } })
+		expect(settledPnl).toMatchObject({ holdings_value_raw_collateral: '4', valuation: { method: 'winning-share-settlement', settlement_block: '3' } })
+		expect((await securityPoolFor(recipient)).items[0]).toMatchObject({ holdings_value_raw_collateral: '0', open: true })
+		expect((await securityPoolFor(recipient)).items[0]).not.toHaveProperty('net_pnl_raw_collateral')
+		expect((await securityPoolFor(liquidityProvider)).items[0]).toMatchObject({ holdings_value_raw_collateral: '988', valuation: { reserve_block: '2' } })
 		await connection`UPDATE entity_state_snapshots SET read_result = jsonb_set(read_result, '{settlementClaim,outcome}', '"2"') WHERE block_number = 3 AND entity_type = 'pool' AND entity_identity = ${pool}`
-		expect((await securityPoolFor(trader)).items[0]).toMatchObject({ invalid_atto_shares: '6', yes_atto_shares: '6', open: false, holdings_value_atto_eth: '0', realized_pnl_atto_eth: '-9', unrealized_pnl_atto_eth: '0', net_pnl_atto_eth: '-9' })
+		expect((await securityPoolFor(trader)).items[0]).toMatchObject({ invalid_atto_shares: '6', yes_atto_shares: '6', open: false, holdings_value_raw_collateral: '0', realized_pnl_raw_collateral: '-9', unrealized_pnl_raw_collateral: '0', net_pnl_raw_collateral: '-9' })
 		await connection`UPDATE entity_state_snapshots SET read_result = jsonb_set(read_result, '{settlementClaim,outcome}', '"1"') WHERE block_number = 3 AND entity_type = 'pool' AND entity_identity = ${pool}`
 
 		await insertLogs([{ block: 3, tx: 19, logIndex: 91, emitter: shareToken, name: 'TransferSingle', data: single(directBuyer, pair, 1, 4) }])
-		expect((await securityPoolFor(liquidityProvider)).items[0]).toMatchObject({ holdings_value_atto_eth: '991', valuation: { reserve_block: '3' } })
-		expect((await securityPoolFor(trader)).items[0]).toMatchObject({ holdings_value_atto_eth: '4' })
+		expect((await securityPoolFor(liquidityProvider)).items[0]).toMatchObject({ holdings_value_raw_collateral: '991', valuation: { reserve_block: '3' } })
+		expect((await securityPoolFor(trader)).items[0]).toMatchObject({ holdings_value_raw_collateral: '4' })
 		const syncPriceResponse = await handleApi(new Request(`http://localhost/api/v1/state/trading/${chainId}/${pair}`), connection)
 		expect(await syncPriceResponse?.json()).toMatchObject({ data: { priceBasis: 'sync-events', twap24h: { numerator: '1', denominator: '1' } } })
 
 		await connection`INSERT INTO universe_events (chain_id, block_hash, tx_hash, log_index, block_number, universe_id, event_name, canonical)
 			VALUES (${chainId}, ${blocks[2].hash}, ${hash(15)}, 90, 3, 0, 'UniverseForked', true)`
-		expect((await securityPoolFor(trader)).items[0]).toMatchObject({ holdings_value_atto_eth: '4', valuation: { method: 'winning-share-settlement' } })
+		expect((await securityPoolFor(trader)).items[0]).toMatchObject({ holdings_value_raw_collateral: '4', valuation: { method: 'winning-share-settlement' } })
 		await connection`UPDATE entity_state_snapshots SET block_number = 2, block_hash = ${blocks[1].hash} WHERE block_number = 3`
-		expect((await securityPoolFor(trader)).items[0]).not.toHaveProperty('holdings_value_atto_eth')
+		expect((await securityPoolFor(trader)).items[0]).not.toHaveProperty('holdings_value_raw_collateral')
 		await connection`UPDATE entity_state_snapshots SET block_number = 3, block_hash = ${blocks[2].hash} WHERE block_number = 2`
 		await connection`DELETE FROM universe_events`
 		const payoutRecipient = address('9')
 		await insertLogs([{ block: 2, tx: 3, logIndex: 27, emitter: router, name: 'PositionExitedByTransfer', data: { pair, completeSetShares: '4', payoutRecipient } }])
-		expect((await securityPoolFor(payoutRecipient)).items[0]).toHaveProperty('proceeds_atto_eth', '4')
-		expect((await securityPoolFor(trader)).items[0]).toHaveProperty('proceeds_atto_eth', '0')
+		expect((await securityPoolFor(payoutRecipient)).items[0]).toHaveProperty('proceeds_raw_collateral', '4')
+		expect((await securityPoolFor(trader)).items[0]).toHaveProperty('proceeds_raw_collateral', '0')
 		const collateral = { address: address('8'), symbol: 'USDC', decimals: 6 }
 		await connection`UPDATE entity_state_snapshots SET read_result = read_result || ${JSON.stringify({ collateral })}::text::jsonb WHERE chain_id = ${chainId} AND entity_type = 'pool' AND entity_identity = ${pool}`
 		const tokenDetail = await handleApi(new Request(`http://localhost/api/v1/state/trading/${chainId}/${pair}`), connection)
@@ -267,14 +269,14 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 		// A direct purchase can mint to somebody other than the person who paid the fee and collateral.
 		const sponsor = address('7')
 		await connection`UPDATE transactions SET from_address = ${sponsor} WHERE hash = ${hash(9)}`
-		expect((await securityPoolFor(sponsor)).items[0]).toMatchObject({ known_cost_atto_eth: '9' })
+		expect((await securityPoolFor(sponsor)).items[0]).toMatchObject({ known_cost_raw_collateral: '9' })
 		const sponsoredMarket = await handleApi(new Request(`http://localhost/api/v1/state/trading/${chainId}/${pair}`), connection)
-		expect(await sponsoredMarket?.json()).toMatchObject({ data: { activity: { items: expect.arrayContaining([expect.objectContaining({ account: directBuyer, payer_address: sponsor, eth_in_atto_eth: '9' })]) } } })
-		expect((await securityPoolFor(directBuyer)).items[0]).toMatchObject({ known_cost_atto_eth: '0', cost_basis_status: 'unknown' })
+		expect(await sponsoredMarket?.json()).toMatchObject({ data: { activity: { items: expect.arrayContaining([expect.objectContaining({ account: directBuyer, payer_address: sponsor, paid_raw_collateral: '9' })]) } } })
+		expect((await securityPoolFor(directBuyer)).items[0]).toMatchObject({ known_cost_raw_collateral: '0', cost_basis_status: 'unknown' })
 		// Smart-wallet execution without a direct funding call supplies no independent payer evidence.
 		await connection`UPDATE transactions SET to_address = ${address('8')} WHERE hash = ${hash(9)}`
 		expect((await securityPoolFor(sponsor)).items).toEqual([])
-		expect((await securityPoolFor(directBuyer)).items[0]).toMatchObject({ known_cost_atto_eth: '0', cost_basis_status: 'unknown' })
+		expect((await securityPoolFor(directBuyer)).items[0]).toMatchObject({ known_cost_raw_collateral: '0', cost_basis_status: 'unknown' })
 		// A swap can pay a different recipient; a share transfer from the pair does not prove acquisition cost.
 		await insertLogs([
 			{ block: 2, tx: 12, logIndex: 76, emitter: shareToken, name: 'TransferSingle', data: single(pair, sponsor, 2, 3) },
@@ -318,10 +320,10 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 			{ block: 2, tx: 17, logIndex: 103, emitter: pair, name: 'LiquidityRemoved', data: { provider: router, recipient: historyRecipient, liquidity: '2' } },
 		])
 		await connection`UPDATE entity_state_snapshots SET read_result = jsonb_set(read_result, '{settlementClaim,supply}', '"5000"') WHERE block_number = 3`
-		expect((await securityPoolFor(liquidityProvider)).items[0]).toMatchObject({ cost_basis_status: 'indexed', cost_basis_atto_eth: '105', lp_tokens: '95', holdings_value_atto_eth: '193', net_pnl_atto_eth: '88' })
+		expect((await securityPoolFor(liquidityProvider)).items[0]).toMatchObject({ cost_basis_status: 'indexed', cost_basis_raw_collateral: '105', lp_tokens: '95', holdings_value_raw_collateral: '193', net_pnl_raw_collateral: '88' })
 		const distinctLpRecipient = (await securityPoolFor(historyRecipient)).items[0]
 		expect(distinctLpRecipient).toMatchObject({ cost_basis_status: 'unknown', yes_atto_shares: '20' })
-		expect(distinctLpRecipient).not.toHaveProperty('net_pnl_atto_eth')
+		expect(distinctLpRecipient).not.toHaveProperty('net_pnl_raw_collateral')
 		await connection`INSERT INTO contracts (chain_id, address, kind, canonical) VALUES (${chainId}, ${settlement}, 'securityPoolCollateralCustody', true), (${chainId}, ${weth}, 'weth', true)`
 		// Without attached ETH the router pulled collateral tokens.
 		await connection`UPDATE transactions SET value = 0 WHERE hash = ${hash(2)}`
@@ -337,7 +339,7 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 			data: {
 				activity: {
 					items: expect.arrayContaining([
-						expect.objectContaining({ kind: 'exit', eth_out_atto_eth: '4', native_collateral: true, payout_recipient: payoutRecipient }),
+						expect.objectContaining({ kind: 'exit', received_raw_collateral: '4', native_collateral: true, payout_recipient: payoutRecipient }),
 						expect.objectContaining({ kind: 'enter', native_collateral: false }),
 						expect.objectContaining({ kind: 'add-liquidity', native_collateral: true, account: liquidityProvider }),
 						expect.objectContaining({ kind: 'settlement', native_collateral: false }),
@@ -363,7 +365,7 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 		await insertLogs([{ block: 2, tx: 21, logIndex: 199, emitter: weth, name: 'Deposit', data: { dst: router, wad: '13' } }, ...batchedPurchase(21, 200, false), ...batchedPurchase(21, 210, true), ...batchedPurchase(22, 220, true), ...batchedPurchase(22, 230, false)])
 		const batchedResponse = await handleApi(new Request(`http://localhost/api/v1/state/trading/${chainId}/${pair}`), connection)
 		const batched = (await batchedResponse?.json()) as { data: { summary: Record<string, unknown>; activity: { items: Record<string, unknown>[] } } }
-		expect(batched.data.summary).toMatchObject({ eth_trade_count: 4, eth_volume_atto_eth: '43' })
+		expect(batched.data.summary).toMatchObject({ collateral_trade_count: 4, volume_raw_collateral: '43' })
 		expect(batched.data.activity.items.filter(item => item['tx_hash'] === hash(21)).map(item => item['native_collateral'])).toEqual([false, true])
 		for (const [tx, expected] of [
 			[
@@ -400,7 +402,7 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 		const otherMarketResponse = await handleApi(new Request(`http://localhost/api/v1/state/trading/${chainId}/${otherPair}`), connection)
 		const otherMarket = (await otherMarketResponse?.json()) as { data: { activity: { items: Record<string, unknown>[] } } }
 		expect(otherMarket.data.activity.items.map(item => [item['tx_hash'], item['kind'], item['shares']])).toEqual([[hash(24), 'enter', '16']])
-		expect((await securityPoolFor(trader)).items).toEqual([expect.objectContaining({ market_address: pair, yes_atto_shares: '54', known_cost_atto_eth: '26' })])
+		expect((await securityPoolFor(trader)).items).toEqual([expect.objectContaining({ market_address: pair, yes_atto_shares: '54', known_cost_raw_collateral: '26' })])
 		await insertLogs([{ block: 2, tx: 25, logIndex: 260, emitter: otherPair, name: 'Transfer', data: lpTransfer(zero, liquidityProvider, 3n) }])
 		const groupedLp = (await securityPoolFor(liquidityProvider)).items
 		expect(groupedLp).toEqual([
@@ -410,7 +412,7 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 				valuation: { status: 'unavailable', reason: 'LP tokens are held across multiple pairs' },
 			}),
 		])
-		expect(groupedLp[0]).not.toHaveProperty('holdings_value_atto_eth')
+		expect(groupedLp[0]).not.toHaveProperty('holdings_value_raw_collateral')
 
 		const previousActionCount = Number((await securityPoolFor(historyRecipient)).items[0]?.['action_count'])
 		await connection`INSERT INTO transactions (chain_id, block_hash, hash, block_number, transaction_index, from_address, to_address, canonical, status)

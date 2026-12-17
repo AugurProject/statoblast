@@ -75,25 +75,25 @@ export function quoteSecurityPoolAuctionBid(snapshot: SecurityPoolAuctionSnapsho
 	if (lots === 0n || minimumAttoRepPerLot === 0n || minimumAttoRepPerLot % auction.repGrid !== 0n) throw new Error('Use positive whole lots and an exact REP price-grid multiple.')
 	if (minimumAttoRepPerLot > auction.maximumBidAttoRepPerLot) throw new Error('The minimum REP per lot exceeds the auction inventory.')
 	const requiredPrincipalPerLotAttoRep = auction.minimumCollateralAttoRepPerLot
-	const bidAttoEth = uint(lots * auction.lotRawCollateral, 'Bid collateral', 128)
-	uint(auction.depositedRawCollateral + bidAttoEth, 'Total bid collateral', 128)
+	const bidRawCollateral = uint(lots * auction.lotRawCollateral, 'Bid collateral', 128)
+	uint(auction.depositedRawCollateral + bidRawCollateral, 'Total bid collateral', 128)
 	if (auction.maximumAdmissibleBidAttoRepPerLot < requiredPrincipalPerLotAttoRep) throw new Error('Better funded bids leave no admissible new limit.')
 	if (minimumAttoRepPerLot < requiredPrincipalPerLotAttoRep) throw new Error(`Increase the minimum REP per lot to at least ${formatEther(requiredPrincipalPerLotAttoRep)} REP to back each lot.`)
 	if (minimumAttoRepPerLot > auction.maximumAdmissibleBidAttoRepPerLot) throw new Error(auction.maximumAdmissibleBidAttoRepPerLot === 0n ? 'Better funded bids leave no admissible new limit.' : `Better funded bids exclude this limit. Use at most ${formatEther(auction.maximumAdmissibleBidAttoRepPerLot)} REP per lot.`)
 	return {
 		...terms,
-		bidAttoEth,
+		bidRawCollateral,
 		requiredPrincipalPerLotAttoRep,
 		minimumPrincipalAttoRep: uint(lots * minimumAttoRepPerLot, 'Minimum winning REP'),
-		maximumPrice: { attoEth: auction.lotRawCollateral, attoRep: minimumAttoRepPerLot },
+		maximumPrice: { rawCollateral: auction.lotRawCollateral, attoRep: minimumAttoRepPerLot },
 	}
 }
 export function buildSecurityPoolAuctionBidRequest(snapshot: SecurityPoolAuctionSnapshot, terms: SecurityPoolAuctionBidTerms) {
 	const auction = requireAuction(snapshot)
 	const quote = quoteSecurityPoolAuctionBid(snapshot, terms)
-	if (snapshot.collateralAllowance < quote.bidAttoEth) throw new Error('Collateral approval required.')
-	if (snapshot.walletCollateral < quote.bidAttoEth) throw new Error('Insufficient collateral for the bid.')
-	return { account: snapshot.bidder, to: auction.address, value: 0n, data: encodeFunctionData({ abi, functionName: 'submitBid', args: [quote.lots, quote.minimumAttoRepPerLot, quote.bidAttoEth, auction.closesAt] }) }
+	if (snapshot.collateralAllowance < quote.bidRawCollateral) throw new Error('Collateral approval required.')
+	if (snapshot.walletCollateral < quote.bidRawCollateral) throw new Error('Insufficient collateral for the bid.')
+	return { account: snapshot.bidder, to: auction.address, value: 0n, data: encodeFunctionData({ abi, functionName: 'submitBid', args: [quote.lots, quote.minimumAttoRepPerLot, quote.bidRawCollateral, auction.closesAt] }) }
 }
 /** Why a bid cannot be claimed now, or undefined when it can. Anyone may claim any bid; the UI claims the bidder's own. */
 export function securityPoolAuctionClaimReason(snapshot: SecurityPoolAuctionSnapshot, bidId: bigint): string | undefined {

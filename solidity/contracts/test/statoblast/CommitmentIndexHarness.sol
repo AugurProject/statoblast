@@ -136,11 +136,11 @@ contract CommitmentIndexHarness {
 	function credit(uint256 amountRawCollateral) external {
 		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral);
 	}
-	function executeReduction(uint256 price, uint256 demand) external {
-		_recordReduction(index.executeReduction(price, demand, 0));
+	function tryExecuteReduction(uint256 price, uint256 demand) external {
+		_recordReduction(index.tryExecuteReduction(price, demand, 0));
 	}
-	function executePositionReduction(uint96 id, uint256 price, uint256 demand) external {
-		_recordReduction(index.executeReduction(price, demand, id));
+	function tryExecutePositionReduction(uint96 id, uint256 price, uint256 demand) external {
+		_recordReduction(index.tryExecuteReduction(price, demand, id));
 	}
 	function _recordReduction(SecurityPoolCommitmentIndex.Reduction memory result) private {
 		releasedRep += result.rep;

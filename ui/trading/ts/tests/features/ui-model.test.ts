@@ -2,10 +2,10 @@ import { liveMarketFixture } from '../support/liveMarketFixture.js'
 import { createDeferred } from '@zoltar/ui-core-shared/tests/testUtils/deferred.js'
 import { describe, expect, test } from 'bun:test'
 import { getAddress } from '@zoltar/core-shared/evm/ethereum'
-import { formatEthAmountPair, formatRoundedUnits } from '../../lib/format.js'
+import { formatCollateralAmountPair, formatRoundedUnits } from '../../lib/format.js'
 import { parseNonNegativeDecimalInput, tryParseNonNegativeDecimalInput } from '@zoltar/ui-core-shared/forms/decimal.js'
 import { formatTrimmedUnits } from '@zoltar/ui-core-shared/lib/formatters.js'
-import { attoSharesToRawCollateral, averagePriceBps, rawCollateralToAttoShares, formatCollateralEth, formatCompleteSetQuantity, formatLpQuantity, formatOutcomeQuantity } from '../../lib/shareValue.js'
+import { attoSharesToRawCollateral, averagePriceBps, rawCollateralToAttoShares, formatShareCollateralValue, formatCompleteSetQuantity, formatLpQuantity, formatOutcomeQuantity } from '../../lib/shareValue.js'
 import { forkMigrationBatchBlocker, forkMigrationBatchWarning, forkMigrationBranchBlocker, settlementBalanceLabel, settlementBalanceStatus, settlementInputBlocker, settlementUnavailableReason } from '../../features/LiveSettlementModel.js'
 import {
 	createQuestionLedgerDeploymentIndex,
@@ -141,7 +141,7 @@ describe('standalone trading UI model', () => {
 	})
 
 	test('formats Statoblast settings for display', () => {
-		expect(formatEthAmountPair(10_000n * 10n ** 18n, 9_500n * 10n ** 18n)).toBe('10\u00a0000.00 / 9\u00a0500.00 ETH')
+		expect(formatCollateralAmountPair(10_000n * 10n ** 18n, 9_500n * 10n ** 18n)).toBe('10\u00a0000.00 / 9\u00a0500.00 ETH')
 		expect(formatTrimmedUnits(999_999_996_848_000_000n, 18, 12)).toBe('0.999999996848')
 		expect(formatTrimmedUnits(999_999_977_880_000_000n, 18, 12)).toBe('0.99999997788')
 		expect(formatRoundedUnits(999_999_996_848_000_000n)).toBe('≈ 1.00')
@@ -170,8 +170,8 @@ describe('standalone trading UI model', () => {
 		if (shares === undefined) throw new Error('Drifted rate must convert')
 		expect(formatOutcomeQuantity(shares, 'YES')).toBe('≈ 5.00 Yes')
 		expect(formatOutcomeQuantity(shares, 'YES', 4, 'down')).toBe('5 Yes')
-		expect(formatCollateralEth(shares, drifted, 'down')).toBe('0.0049 ETH')
-		expect(formatCollateralEth(shares, drifted)).toBe('≈ 0.0050 ETH')
+		expect(formatShareCollateralValue(shares, drifted, 'down')).toBe('0.0049 ETH')
+		expect(formatShareCollateralValue(shares, drifted)).toBe('≈ 0.0050 ETH')
 		expect(formatCompleteSetQuantity(10n ** 18n)).toBe('1.00 complete set')
 		expect(formatLpQuantity(10n ** 18n)).toBe('1.00 LP')
 		expect(averagePriceBps(6n * 10n ** 17n, 10n ** 18n, rate)).toBe(6_666n)

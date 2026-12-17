@@ -132,7 +132,7 @@ export interface PoolSnapshot {
 	systemState: number
 	questionOutcome: number
 	settlementRawCollateral: CanonicalUintString
-	purchaseQuote?: { spender: Address; mintRawCollateral: CanonicalUintString; feeAttoEth: CanonicalUintString; minimumShares: string } | undefined
+	purchaseQuote?: { spender: Address; mintRawCollateral: CanonicalUintString; feeRawCollateral: CanonicalUintString; minimumShares: string } | undefined
 	projectedSettlementRawCollateral: CanonicalUintString
 	shareTokenSupplyAttoShares: CanonicalUintString
 	additionalMintCapacityRawCollateral: CanonicalUintString

@@ -177,7 +177,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		await expect(split(1n, 50n, 5n, zeroAddress)).rejects.toThrow('Invalid commitment position')
 		await request(1n)
 		await expect(split(1n, 50n, 5n)).rejects.toThrow('Auction position is not active')
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'executeReduction', args: [0n, 0n, 0n] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'tryExecuteReduction', args: [0n, 0n, 0n] }))
 		await expect(split(1n, 50n, 5n)).rejects.toThrow('Auction position is not active')
 		const source = await create(100n, 10n, 10n)
 		await split(source, 100n, 10n)

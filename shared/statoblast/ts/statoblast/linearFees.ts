@@ -1,4 +1,4 @@
-/** A dedicated security pool question accrues a funded, constant attoETH-per-second stream. */
+/** A dedicated security pool question accrues a funded, constant stream denominated in raw collateral units. */
 export type LinearFeeState = Readonly<{ rateRawCollateralPerSecond: bigint; rateScale?: bigint; endTime: bigint }>
 
 /** Mirrors the native checkpoint, including the question/fork cutoff and funded stream end. */

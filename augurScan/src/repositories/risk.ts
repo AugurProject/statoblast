@@ -56,7 +56,7 @@ export const riskHistoryRows = async (
 			ORDER BY observation.block_number DESC, observation.observed_at DESC, observation.id DESC
 			LIMIT ${limit + 1}
 		`,
-		sql`SELECT snapshot.*, block.timestamp AS block_timestamp FROM pool_snapshots snapshot
+		sql`SELECT snapshot.chain_id, snapshot.block_hash, snapshot.tx_hash, snapshot.log_index, snapshot.block_number, snapshot.pool_address, snapshot.reason, snapshot.settlement_collateral_atto_eth AS settlement_raw_collateral, snapshot.share_token_supply_atto_shares, snapshot.last_settlement_portfolio_time, snapshot.canonical, block.timestamp AS block_timestamp FROM pool_snapshots snapshot
 			JOIN blocks block ON block.chain_id = snapshot.chain_id AND block.hash = snapshot.block_hash
 			WHERE snapshot.chain_id = ${chainId} AND snapshot.pool_address = ${poolAddress} AND snapshot.canonical
 				AND snapshot.block_number <= ${asOfBlock}

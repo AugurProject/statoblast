@@ -73,7 +73,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 					entry.batch = 0n
 				}
 			}
-			const executeReduction = (demand: bigint, target?: Position) => {
+			const tryExecuteReduction = (demand: bigint, target?: Position) => {
 				if (target === undefined) return
 				if (target !== undefined) promote()
 				const eligible = sum(healthy(), entry => entry.commitment)
@@ -144,7 +144,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 					} else if (operation === 5 || operation === 6) {
 						const demand = random(sum(healthy(), entry => entry.commitment) + 2n)
 						const target = pick(queued())
-						trace.push(`${step}:executeReduction(${price},${demand},${target?.id ?? 0n})`)
+						trace.push(`${step}:tryExecuteReduction(${price},${demand},${target?.id ?? 0n})`)
 						if (target !== undefined) {
 							const eligible = sum(healthy(), entry => entry.commitment)
 							const spare = eligible > demand ? eligible - demand : 0n
@@ -166,9 +166,9 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 								releasedRep: target.remaining === 0n ? target.rep : 0n,
 							})
 						}
-						if (target === undefined) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'executeReduction', args: [price, demand] }))
-						else await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'executePositionReduction', args: [target.id, price, demand] }))
-						executeReduction(demand, target)
+						if (target === undefined) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'tryExecuteReduction', args: [price, demand] }))
+						else await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'tryExecutePositionReduction', args: [target.id, price, demand] }))
+						tryExecuteReduction(demand, target)
 					} else if (operation === 7) {
 						const ethRate = random(5n) + 1n
 						const total = sum(live(), entry => entry.commitment)

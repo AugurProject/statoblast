@@ -11,7 +11,7 @@ import {
 	buildSecurityPoolCapitalSetHealthRequest,
 	buildSecurityPoolCapitalDepositAndSetHealthRequest,
 	buildSecurityPoolCapitalSetCommitmentRequest,
-	buildSecurityPoolCapitalExecuteReductionRequest,
+	buildSecurityPoolCapitalTryExecuteReductionRequest,
 	buildSecurityPoolCapitalClaimEarningsRequest,
 	loadSecurityPoolCapitalSnapshot,
 	minimumSecurityPoolHealthFactorBps,
@@ -443,7 +443,7 @@ export function useSecurityPoolAggregate(
 					if (pendingReduction === undefined) throw new Error(transactionCopy.reductionRequired)
 					if (accountAddress === undefined) throw new Error(connectWallet)
 					return {
-						...buildSecurityPoolCapitalExecuteReductionRequest({ owner: accountAddress, underwriterLedger: selected.underwriterLedger, positionId: pendingReduction.id }),
+						...buildSecurityPoolCapitalTryExecuteReductionRequest({ owner: accountAddress, underwriterLedger: selected.underwriterLedger, positionId: pendingReduction.id }),
 						reviewDescription: capitalCopy.releaseReductionReview(selected.owner),
 					}
 				},

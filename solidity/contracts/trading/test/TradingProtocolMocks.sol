@@ -254,18 +254,18 @@ contract TradingMockQuestionLedger {
 		shareToken.mintCompleteSets(universeId, msg.sender, amount);
 	}
 
-	function redeemCompleteSet(uint256 amount, uint256 minimumCash, uint256 deadline) external returns (uint256 ethAmount) {
+	function redeemCompleteSet(uint256 amount, uint256 minimumCash, uint256 deadline) external returns (uint256 amountRawCollateral) {
 		require(block.timestamp <= deadline, 'Execution deadline passed');
 		if (nativeRedemptionCallback) {
 			(bool success, ) = msg.sender.call('');
 			require(success, 'Redemption ETH callback');
 		}
-		ethAmount = attoSharesToRawCollateral(amount);
-		require(ethAmount >= minimumCash, 'Minimum ETH output');
+		amountRawCollateral = attoSharesToRawCollateral(amount);
+		require(amountRawCollateral >= minimumCash, 'Minimum collateral output');
 		shareToken.burnCompleteSets(universeId, msg.sender, amount);
 		shareTokenSupplyAttoShares -= amount;
-		settlementRawCollateral -= ethAmount;
-		collateralToken.transfer(msg.sender, ethAmount);
+		settlementRawCollateral -= amountRawCollateral;
+		collateralToken.transfer(msg.sender, amountRawCollateral);
 	}
 
 	receive() external payable {}

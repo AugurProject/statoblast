@@ -44,7 +44,7 @@ const schemas: Record<string, InputField[]> = {
 	'trading.uniswap.remove-liquidity': [universe],
 	'trading.uniswap.collect-fees': [universe],
 	'statoblast.capital.deposit': [universe, amountField(['metadata', 'amountAttoRep'], 'REP amount')],
-	'statoblast.capital.set-commitment': [universe, amountField(['metadata', 'value'], 'Commitment ETH', 'commitmentRawCollateral')],
+	'statoblast.capital.set-commitment': [universe, integer('commitmentRawCollateral', 'Commitment (raw collateral units)', ['metadata', 'value'], '1')],
 	'statoblast.capital.set-health': [universe, integer('healthFactorBps', 'Owner health target (basis points)', ['metadata', 'value'], '10000')],
 	'open-oracle.weth.wrap': [amountField(['value'], 'ETH amount')],
 	'open-oracle.weth.unwrap': [amountField(['args', 0], 'WETH amount')],
@@ -53,7 +53,7 @@ const schemas: Record<string, InputField[]> = {
 	'open-oracle.withdraw': [token, amountField(['args', 1])],
 	'open-oracle.withdraw-to': [token, amountField(['args', 1]), { key: 'recipient', label: 'Recipient address', kind: 'address', path: ['args', 2] }],
 	'open-oracle.push-or-credit': [token, amountField(['args', 2])],
-	'statoblast.auction.bid': [selection('auctions', 'Auction', ['metadata', 'auction']), integer('lots', 'ETH lots', ['metadata', 'lots'], '1'), amountField(['metadata', 'minimumAttoRepPerLot'], 'Minimum REP per lot', 'minimumAttoRepPerLot')],
+	'statoblast.auction.bid': [selection('auctions', 'Auction', ['metadata', 'auction']), integer('lots', 'WETH lots', ['metadata', 'lots'], '1'), amountField(['metadata', 'minimumAttoRepPerLot'], 'Minimum REP per lot', 'minimumAttoRepPerLot')],
 	'trading.pair.initialize-shares': [pair, amountField(['metadata', 'shareAmount'], 'Shares per outcome'), amountField(['metadata', 'minimumLiquidity'], 'Minimum LP tokens', 'minimumLiquidity')],
 	'trading.liquidity.add-shares': [pair, amountField(['metadata', 'shareAmount'], 'Shares per outcome'), amountField(['metadata', 'minimumLiquidity'], 'Minimum LP tokens', 'minimumLiquidity')],
 	'trading.swap.exact-input': [pair, swapDirection, amountField(['metadata', 'inputAmount'], 'Input shares'), amountField(['metadata', 'minimumOutput'], 'Minimum output shares', 'minimumOutput')],
@@ -94,7 +94,7 @@ for (const id of ['trading.complete-set.redeem', 'trading.position.exit'])
 	schemas[id] = [
 		pair,
 		amountField(['metadata', 'completeAmount'], 'Complete sets'),
-		amountField(['metadata', 'minimumEthAttoEth'], 'Minimum collateral received', 'minimumEthAttoEth', '0'),
+		integer('minimumRawCollateral', 'Minimum received (raw collateral units)', ['metadata', 'minimumRawCollateral']),
 		...(id === 'trading.position.exit'
 			? [
 					{

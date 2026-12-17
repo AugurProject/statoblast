@@ -91,7 +91,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect((await position(bobId)).commitment).toBe(100n * E)
 		expect(await healthy()).toBe(250n * E)
 		await demand(150n * E)
-		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [bobId] }))
+		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [bobId] }))
 		expect((await position(bobId)).commitment).toBe(0n)
 		expect(await healthy()).toBe(150n * E)
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [aliceId] })).toBe(0n)
@@ -159,7 +159,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await demand(100n * E)
 		await setCommitment(alice, 50n * E)
 		// The owner can recheck the request without changing its place or processing others.
-		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [id] }))
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [id] }))
 		const promoted = await currentBatch()
 		expect((await position(id)).batch).toBe(promoted)
 		await setCommitment(alice, 50n * E)
