@@ -18,7 +18,7 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 	const keeper = 2
 	const MINIMUM = 10n ** 15n
 	const admin = () => fixture.client()
-	const harnessWrite = (functionName: 'setPriceError' | 'setDemandAfterPurchase', value: bigint) => writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.harness, functionName, args: [value] }))
+	const harnessWrite = (functionName: 'setPriceError' | 'setDemandForPurchase', value: bigint) => writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.harness, functionName, args: [value] }))
 	const totals = () => admin().readContract({ ...fixture.capital, functionName: 'totals' })
 	const started = (id: bigint) => admin().readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
 	const takeOver = (id: bigint, commitment: bigint) => writeContractAndWait(fixture.client(keeper), async () => fixture.client(keeper).sendTransaction(await takeoverRequest(fixture.client(keeper), fixture.capital.address, id, commitment, 0n, 10_000n * E)))
@@ -33,7 +33,7 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		const required = await admin().readContract({ ...fixture.capital, functionName: 'requiredRep', args: [commitment, 10_000n] })
 		await fixture.deposit(bob, required)
 		const id = await fixture.authorize(bob, commitment)
-		await harnessWrite('setDemandAfterPurchase', demand)
+		await harnessWrite('setDemandForPurchase', demand)
 		await fixture.price(price)
 		const supported = (((required * 10_000n) / 10_500n) * E) / price
 		expect(await started(id)).toBeGreaterThan(0n)
@@ -141,8 +141,8 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		await writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.harness, functionName: 'fundFees', value: E }))
 		await fixture.getAnvilWindowEthereum().advanceTime(86_400n)
 		await writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.capital, functionName: 'checkpoint' }))
-		const earnedByAlice = (await fixture.position(a)).ethFees
-		const earnedByBob = (await fixture.position(b)).ethFees
+		const earnedByAlice = (await fixture.position(a)).feesRawCollateral
+		const earnedByBob = (await fixture.position(b)).feesRawCollateral
 		expect(earnedByBob).toBe(E / 2n)
 		expect(earnedByAlice).toBe(E / 2n)
 		expect(await admin().readContract({ ...fixture.capital, functionName: 'pendingBurnCash' })).toBe(0n)

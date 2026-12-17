@@ -80,7 +80,7 @@ function decodeTarget(value: unknown) {
 					commitment: position.bigint('commitment'),
 					maxHealthyPrice: position.bigint('maxHealthyPrice'),
 					releasedRep: position.bigint('releasedRep'),
-					ethFees: position.bigint('ethFees'),
+					feesRawCollateral: position.bigint('feesRawCollateral'),
 					targetCommitment: position.bigint('targetCommitment'),
 				},
 				started: target.bigint('started'),

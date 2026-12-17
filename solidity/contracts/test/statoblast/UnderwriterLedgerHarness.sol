@@ -127,9 +127,9 @@ contract UnderwriterLedgerHarness {
 		ledger.acceptPrice(price, until, acceptedEpoch, targetPriceErrorForDispute);
 		require(ledger.liquidationPrice() != 0, 'Liquidation price rounds to zero');
 	}
-	function setDemandAfterPurchase(uint256 demand) external {
+	function setDemandForPurchase(uint256 demand) external {
 		ledger.checkpoint();
-		ledger.setDemandAfterPurchase(demand);
+		ledger.setDemandForPurchase(demand);
 	}
 	function fundFees() external payable {
 		collateralToken.deposit{ value: msg.value }();

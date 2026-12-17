@@ -32,7 +32,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		const now = (await alice.getBlock()).timestamp
 		return writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [amount, Number(now) + duration] }))
 	}
-	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandAfterPurchase', args: [amount] }))
+	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [amount] }))
 	const authorize = async (client: WriteClient, commitment: bigint) => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment] }))
 		const owner = await account(client)
@@ -41,7 +41,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 	}
 	const exitCommitment = (client: WriteClient) => writeContractAndWait(client, () => client.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [0n] }))
 	const healthy = async () => (await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'totals' }))[2]
-	const earnedEth = async (client: WriteClient, id: bigint) => (await account(client)).feesRawCollateral + (await position(id)).ethFees
+	const earnedEth = async (client: WriteClient, id: bigint) => (await account(client)).feesRawCollateral + (await position(id)).feesRawCollateral
 
 	beforeAll(async () => {
 		const ethereum = getAnvilWindowEthereum()
@@ -219,7 +219,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundFees', value: 86400n * E }))
 		await getAnvilWindowEthereum().advanceTime(200n)
 		await price(2n * E)
-		expect((await position(id)).ethFees).toBeGreaterThanOrEqual(200n * E)
+		expect((await position(id)).feesRawCollateral).toBeGreaterThanOrEqual(200n * E)
 		expect((await position(id)).rep).toBe(105n * E)
 		expect(await healthy()).toBe(0n)
 		expect([...(await readOwnerCollateral(alice, ledger, alice.account.address))]).toEqual([105n * E, 100n * E, 0n])

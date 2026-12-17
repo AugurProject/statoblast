@@ -32,7 +32,7 @@ describe('Statoblast: owner health policy', () => {
 		const now = (await alice.getBlock()).timestamp
 		return writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [amount, Number(now) + duration] }))
 	}
-	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandAfterPurchase', args: [amount] }))
+	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [amount] }))
 	const deposit = (client: WriteClient, amount: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'deposit', args: [amount] }))
 	const authorize = async (client: WriteClient, commitment: bigint) => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment] }))
@@ -70,7 +70,7 @@ describe('Statoblast: owner health policy', () => {
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundFees', value: 21n * E }))
 		await getAnvilWindowEthereum().advanceTime(86_401n)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
-		expect((await account(alice)).feesRawCollateral + (await position(id)).ethFees).toBe(21n * E)
+		expect((await account(alice)).feesRawCollateral + (await position(id)).feesRawCollateral).toBe(21n * E)
 		expect([...(await collateral(alice))]).toEqual([126n * E, 100n * E, 0n])
 	})
 
@@ -250,7 +250,7 @@ describe('Statoblast: owner health policy', () => {
 		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [second] }))
 		expect(await position(first)).toMatchObject({ rep: 126n * E, commitment: 100n * E, targetCommitment: 80n * E })
 		expect(await position(second)).toMatchObject({ rep: 126n * E, commitment: 80n * E, targetCommitment: 0n, batch: 0n })
-		expect(await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyActiveCommitment', args: [E] })).toBe(200n * E)
+		expect(await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitmentForNewDemand', args: [E] })).toBe(200n * E)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [first] }))
 		expect(await position(first)).toMatchObject({ commitment: 80n * E, targetCommitment: 0n, batch: 0n })
 	})

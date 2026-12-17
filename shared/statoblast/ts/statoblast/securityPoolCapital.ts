@@ -29,7 +29,7 @@ const abi = [
 		'function minimumOutcomeExchangeRate() view returns (uint256)',
 		'function checkpoint()',
 		'function ownerAccount(address owner) view returns ((uint256 freeAttoRep,uint256 feesRawCollateral,uint256 targetHealthFactorBps,uint96 positionId) account)',
-		'function accountOf(uint96 id) view returns ((address owner,uint96 batch,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 releasedRep,uint256 ethFees,uint256 targetCommitment) account)',
+		'function accountOf(uint96 id) view returns ((address owner,uint96 batch,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 releasedRep,uint256 feesRawCollateral,uint256 targetCommitment) account)',
 		'function deposit(uint256 amount)',
 		'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
 		'function withdrawPrincipal(uint256 amount,address recipient)',
@@ -174,10 +174,10 @@ function reductionPreview(value: unknown): SecurityPoolReductionPreview {
 	}
 }
 function ownerAccount(value: unknown): SecurityPoolCapitalOwner {
-	const [free, eth, health, id] = decodeFields(value, ['freeAttoRep', 'feesRawCollateral', 'targetHealthFactorBps', 'positionId'], 'Invalid capital accounting response.')
+	const [free, fees, health, id] = decodeFields(value, ['freeAttoRep', 'feesRawCollateral', 'targetHealthFactorBps', 'positionId'], 'Invalid capital accounting response.')
 	return {
 		freeAttoRep: decodeUint(free, 'Free REP'),
-		feesRawCollateral: decodeUint(eth, 'ETH earnings'),
+		feesRawCollateral: decodeUint(fees, 'Collateral earnings'),
 		targetHealthFactorBps: decodeUint(health, 'Health target'),
 		positionId: decodeUint(id, 'Position ID', 96),
 	}
@@ -267,9 +267,9 @@ export async function loadSecurityPoolClaimableEarnings(
 	)
 	const [ownerValue, positionValue] = values.slice(1)
 	const account = ownerAccount(ownerValue)
-	if (positionValue === undefined) return { attoEth: account.feesRawCollateral }
-	const [eth] = decodeFields(positionValue, ['ethFees'], 'Invalid capital accounting response.')
-	return { attoEth: account.feesRawCollateral + decodeUint(eth, 'ETH earnings') }
+	if (positionValue === undefined) return { feesRawCollateral: account.feesRawCollateral }
+	const [fees] = decodeFields(positionValue, ['feesRawCollateral'], 'Invalid capital accounting response.')
+	return { feesRawCollateral: account.feesRawCollateral + decodeUint(fees, 'Collateral earnings') }
 }
 
 /** All reads share one block. A position is only read when an owner is supplied. */
@@ -371,7 +371,7 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 		unclaimedBids = unclaimed
 		accruedFeesRawCollateral = decodeUint(creditedFees, 'Credited collateral fees')
 		if (account.positionId !== 0n) {
-			const [holder, batch, rep, positionCommitment, maximum, released, eth, remaining] = decodeFields(position, ['owner', 'batch', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'ethFees', 'targetCommitment'], 'Invalid capital accounting response.')
+			const [holder, batch, rep, positionCommitment, maximum, released, fees, remaining] = decodeFields(position, ['owner', 'batch', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'feesRawCollateral', 'targetCommitment'], 'Invalid capital accounting response.')
 			if (decodeAddress(holder, 'Position owner') !== owner) throw new Error('Capital position belongs to another owner.')
 			const batchId = decodeUint(batch, 'Reduction batch ID', 96)
 			const liveCommitment = decodeUint(positionCommitment, 'Commitment')
@@ -383,7 +383,7 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 				commitment: liveCommitment,
 				maxHealthyPrice: decodeUint(maximum, 'Maximum healthy price'),
 				releasedRep: decodeUint(released, 'Released REP'),
-				feesRawCollateral: decodeUint(eth, 'ETH earnings'),
+				feesRawCollateral: decodeUint(fees, 'Collateral earnings'),
 				targetCommitment: decodeUint(remaining, 'Remaining commitment'),
 				liquidationStarted: decodeUint(started, 'Liquidation start', 48),
 				liquidationElapsed: decodeUint(elapsed, 'Liquidation elapsed'),

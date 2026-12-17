@@ -73,7 +73,7 @@ export type ModelPosition = {
 	auctionStart?: bigint | undefined
 	takeoverRewardStarted?: bigint
 	takeoverRewardPaidAttoRep?: bigint
-	ethFees: bigint
+	feesRawCollateral: bigint
 	dust: bigint
 }
 type ModelBid = { owner: number; lots: bigint; positionId: bigint; claimed: boolean }
@@ -216,7 +216,7 @@ const creditEarnings = (m: Model, eth: bigint) => {
 	requireModel(!m.importing, 'Commitment imports are open')
 	m.creditEvents++
 	for (const p of live(m)) {
-		p.ethFees += (eth * p.k * SCALE) / total
+		p.feesRawCollateral += (eth * p.k * SCALE) / total
 		p.dust += DUST_PER_CREDIT
 	}
 }
@@ -237,9 +237,9 @@ const settle = (m: Model, o: number) => {
 			m.totalFree += p.rep
 			m.retCash -= p.rep
 		}
-		owner.settledEth += p.ethFees
+		owner.settledEth += p.feesRawCollateral
 		owner.dust += p.dust
-		p.ethFees = 0n
+		p.feesRawCollateral = 0n
 		p.dust = 0n
 		if (!inTree(p)) owner.positionId = 0n
 	}
@@ -274,7 +274,7 @@ const create = (m: Model, owner: number, batch: bigint, rep: bigint, k: bigint, 
 	requireModel(k !== 0n, 'Invalid commitment position')
 	const id = BigInt(m.positions.length + 1)
 	const order = batch === 0n ? 0n : m.positions.reduce((last, p) => max(last, p.order), 0n) + 1n
-	m.positions.push({ id, owner, batch, rep, k, price, remaining, order, released: false, repClaimed: false, distress: undefined, ethFees: 0n, dust: 0n })
+	m.positions.push({ id, owner, batch, rep, k, price, remaining, order, released: false, repClaimed: false, distress: undefined, feesRawCollateral: 0n, dust: 0n })
 	return id
 }
 const promote = (m: Model) => {
@@ -534,14 +534,14 @@ const materialize = (m: Model, bidId: bigint) => {
 	requireModel(!owner.forkChoiceExported, 'Auction bidder already exported')
 	const source = positionOf(m, m.auctionPositionId)
 	// A new accrual spreads over the remaining lots in the scaled per-lot accumulator.
-	if (source.ethFees !== 0n) {
-		const scaled = source.ethFees * FEES_PER_LOT_SCALE + m.auctionPositionFeesPerLotRemainder
+	if (source.feesRawCollateral !== 0n) {
+		const scaled = source.feesRawCollateral * FEES_PER_LOT_SCALE + m.auctionPositionFeesPerLotRemainder
 		m.auctionPositionFeesPerLot += scaled / m.auctionPositionLots
 		m.auctionPositionFeesPerLotRemainder = scaled % m.auctionPositionLots
-		m.auctionPositionUnallocatedEth += source.ethFees
+		m.auctionPositionUnallocatedEth += source.feesRawCollateral
 	}
 	m.auctionPositionUnallocatedDust += source.dust
-	source.ethFees = 0n
+	source.feesRawCollateral = 0n
 	source.dust = 0n
 	// Every lot has been in the auction position since installation, so it owns the whole accumulator.
 	const ownedEth = (bid.lots * m.auctionPositionFeesPerLot) / FEES_PER_LOT_SCALE

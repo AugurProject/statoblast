@@ -95,7 +95,7 @@ Start at [UnderwriterLedger](capital/SecurityPoolUnderwriterLedger.sol). For a p
 | Boundary | Caller and permitted effect |
 | --- | --- |
 | Ledger checkpoint | Capital calls `checkpointCapitalFees`. Settlement-initiated operations use the same claim ledger calculation locally and pass the result to `checkpointFromSettlement`. The custody lock guards claim ledger writes and debt reservation. Capital applies the returned credit and demand locally after the call returns. |
-| Reserve or release demand | A purchase calls `setDemandAfterPurchase` before minting. An increase needs enough active capacity at the last accepted conservative price, even after expiry. `applySettlement` credits fees before reducing or preserving the reservation. The fork authority uses `reduceDemandTo` at sealing. |
+| Reserve or release demand | A purchase calls `setDemandForPurchase` before minting. An increase needs enough active capacity at the last accepted conservative price, even after expiry. `applySettlement` credits fees before reducing or preserving the reservation. The fork authority uses `reduceDemandTo` at sealing. |
 | Repair | Under the custody lock, settlement pulls the deficit, reserves mature claims and records any increase in live demand. The capital checkpoint after repair runs outside that lock. |
 | Payout | Settlement keeps deferred fees until the authorized underwriter ledger withdraws them. The claim ledger has already released that escrow. |
 

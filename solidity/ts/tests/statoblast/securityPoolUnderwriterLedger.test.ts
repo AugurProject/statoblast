@@ -32,7 +32,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		const now = (await alice.getBlock()).timestamp
 		return writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [amount, Number(now) + duration] }))
 	}
-	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandAfterPurchase', args: [amount] }))
+	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [amount] }))
 	const deposit = (client: WriteClient, amount: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'deposit', args: [amount] }))
 	const authorize = async (client: WriteClient, commitment: bigint) => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment] }))
@@ -118,7 +118,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(after.rep).toBe(before.rep)
 		expect(after.commitment).toBe(50n * E)
 		expect(after.maxHealthyPrice).toBe(2n * before.maxHealthyPrice)
-		const capacity = (atPrice: bigint) => keeper.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyActiveCommitment', args: [atPrice] })
+		const capacity = (atPrice: bigint) => keeper.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitmentForNewDemand', args: [atPrice] })
 		expect(await capacity(after.maxHealthyPrice)).toBe(after.commitment)
 		expect(await capacity(after.maxHealthyPrice + 1n)).toBe(0n)
 	})
@@ -179,8 +179,8 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await getAnvilWindowEthereum().request({ method: 'evm_increaseTime', params: [86_401] })
 		await getAnvilWindowEthereum().request({ method: 'evm_mine' })
 		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
-		expect((await account(alice)).feesRawCollateral + (await position(aliceId)).ethFees).toBe(100n * E)
-		expect((await account(bob)).feesRawCollateral + (await position(bobId)).ethFees).toBe(E)
+		expect((await account(alice)).feesRawCollateral + (await position(aliceId)).feesRawCollateral).toBe(100n * E)
+		expect((await account(bob)).feesRawCollateral + (await position(bobId)).feesRawCollateral).toBe(E)
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'pendingBurnCash' })).toBe(0n)
 	})
 
@@ -637,16 +637,16 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await burnedCollateralBalance(alice, harness)).toBe(burnedBefore + refreshBurns.unassignedEth)
 		expect(await collateralBalance(alice, harness, harness)).toBe(harnessBefore)
 		const before = await position(id)
-		expect(before.ethFees).toBeGreaterThanOrEqual(200n * E)
+		expect(before.feesRawCollateral).toBeGreaterThanOrEqual(200n * E)
 		await getAnvilWindowEthereum().advanceTime(86_401n)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
 		const after = await position(id)
-		expect(after.ethFees).toBe(86_400n * E)
+		expect(after.feesRawCollateral).toBe(86_400n * E)
 		// All income remains assigned to the backing that earned it.
-		expect(after.ethFees + (await burnedCollateralBalance(alice, harness)) - burnedBefore).toBe(86_400n * E)
+		expect(after.feesRawCollateral + (await burnedCollateralBalance(alice, harness)) - burnedBefore).toBe(86_400n * E)
 		expect(await repSupply()).toBe(supplyBefore)
 		expect(await collateralBalance(alice, harness, harness)).toBe(harnessBefore)
-		expect(await collateralBalance(alice, harness, ledger)).toBe(initialEth + after.ethFees)
+		expect(await collateralBalance(alice, harness, ledger)).toBe(initialEth + after.feesRawCollateral)
 		expect(await alice.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [ledger] })).toBe(initialRep)
 	})
 
@@ -666,29 +666,29 @@ describe('Statoblast: individual shared-custody capital', () => {
 			if (mode !== 'empty') {
 				await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
 				const atFork = await position(id)
-				expect(atFork.ethFees).toBeGreaterThan(0n)
-				expect(atFork.ethFees).toBeLessThan(86_400n * E)
+				expect(atFork.feesRawCollateral).toBeGreaterThan(0n)
+				expect(atFork.feesRawCollateral).toBeLessThan(86_400n * E)
 				await getAnvilWindowEthereum().advanceTime(600n)
 				await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
 				const stillVesting = await position(id)
-				expect(stillVesting.ethFees).toBeGreaterThan(atFork.ethFees)
-				expect(stillVesting.ethFees).toBeLessThan(86_400n * E)
+				expect(stillVesting.feesRawCollateral).toBeGreaterThan(atFork.feesRawCollateral)
+				expect(stillVesting.feesRawCollateral).toBeLessThan(86_400n * E)
 			}
 			await getAnvilWindowEthereum().advanceTime(86_401n)
 			await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
 			const earned = await position(id)
-			expect(earned.ethFees).toBe(mode === 'empty' ? 0n : 86_400n * E)
-			expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'pendingBurnCash' })).toBe(86_400n * E - earned.ethFees)
+			expect(earned.feesRawCollateral).toBe(mode === 'empty' ? 0n : 86_400n * E)
+			expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'pendingBurnCash' })).toBe(86_400n * E - earned.feesRawCollateral)
 			expect(await burnedCollateralBalance(alice, harness)).toBe(burnedBefore)
 			await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'flushBurn' }))
-			expect(await burnedCollateralBalance(alice, harness)).toBe(burnedBefore + 86_400n * E - earned.ethFees)
-			expect(await collateralBalance(alice, harness, ledger)).toBe(originalEth + earned.ethFees)
+			expect(await burnedCollateralBalance(alice, harness)).toBe(burnedBefore + 86_400n * E - earned.feesRawCollateral)
+			expect(await collateralBalance(alice, harness, ledger)).toBe(originalEth + earned.feesRawCollateral)
 			// A late resolution fee follows the same frozen commitments, never a new provider.
 			await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundResolutionFees', value: E }))
 			await getAnvilWindowEthereum().advanceTime(3n * 86_400n + 1n)
 			await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
 			const final = await position(id)
-			expect(final.ethFees).toBe(mode === 'empty' ? 0n : 86_401n * E)
+			expect(final.feesRawCollateral).toBe(mode === 'empty' ? 0n : 86_401n * E)
 			expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'pendingBurnCash' })).toBe(mode === 'empty' ? E : 0n)
 			expect(await alice.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [ledger] })).toBe(originalRep)
 			expect(await repSupply()).toBe(supplyBefore)
@@ -926,7 +926,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await setCommitment(bob, 0n)
 		const latecomer = await account(bob)
-		const incumbent = (await account(alice)).feesRawCollateral + (await position(a)).ethFees
+		const incumbent = (await account(alice)).feesRawCollateral + (await position(a)).feesRawCollateral
 		expect(latecomer.feesRawCollateral).toBeGreaterThan(incumbent * 8n)
 		expect(await position(b)).toMatchObject({ commitment: 0n, releasedRep: 945n * E })
 		const walletBefore = await alice.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [bob.account.address] })
@@ -948,14 +948,14 @@ describe('Statoblast: individual shared-custody capital', () => {
 		const burned = (await burnedCollateralBalance(alice, harness)) - burnedBefore
 		expect(burned).toBeGreaterThan(0n)
 		expect((await receiptBurns(alice, burnHash)).unassignedEth).toBe(burned)
-		expect((await position(id)).ethFees).toBe(0n)
+		expect((await position(id)).feesRawCollateral).toBe(0n)
 		for (let i = 0; i < 3; i++) {
 			await getAnvilWindowEthereum().advanceTime(100n)
 			await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
 		}
 		await getAnvilWindowEthereum().advanceTime(86_101n)
 		await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
-		const earned = (await position(id)).ethFees
+		const earned = (await position(id)).feesRawCollateral
 		expect(earned).toBeLessThan(86_400n * E)
 		expect(earned + (await burnedCollateralBalance(alice, harness)) - burnedBefore).toBe(86_400n * E)
 		expect(await collateralBalance(alice, harness, ledger)).toBe(earned)
@@ -970,8 +970,8 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundFees', value: 86400n * E }))
 		await getAnvilWindowEthereum().advanceTime(1100n)
 		await price(2n * E)
-		const oldA = (await position(a)).ethFees
-		const oldB = (await position(b)).ethFees
+		const oldA = (await position(a)).feesRawCollateral
+		const oldB = (await position(b)).feesRawCollateral
 		expect(oldA).toBeGreaterThan(0n)
 		expect(oldA).toBe(oldB)
 		// Repricing puts Alice in distress without changing either outstanding commitment.
@@ -979,8 +979,8 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(oldB).toBeLessThan(552n * E)
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
-		expect((await position(a)).ethFees).toBe((await position(b)).ethFees)
-		expect((await position(b)).ethFees).toBeGreaterThanOrEqual(oldB + 50n * E)
-		expect((await position(b)).ethFees).toBeLessThan(oldB + 52n * E)
+		expect((await position(a)).feesRawCollateral).toBe((await position(b)).feesRawCollateral)
+		expect((await position(b)).feesRawCollateral).toBeGreaterThanOrEqual(oldB + 50n * E)
+		expect((await position(b)).feesRawCollateral).toBeLessThan(oldB + 52n * E)
 	})
 })

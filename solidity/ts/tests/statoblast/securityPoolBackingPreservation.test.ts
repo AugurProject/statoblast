@@ -12,7 +12,7 @@ describe('Statoblast: distress repair preserves pledged backing', () => {
 		await f.deposit(1, 105n * E)
 		await f.authorize(1, 100n * E)
 		await f.deposit(2, 500n * E)
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandAfterPurchase', args: [200n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [200n * E] }))
 		await f.price(2n * E)
 		await f.getAnvilWindowEthereum().advanceTime(1800n)
 		return source
@@ -50,7 +50,7 @@ describe('Statoblast: distress repair preserves pledged backing', () => {
 		await f.deposit(0, 210n * E)
 		const source = await f.authorize(0, 100n * E)
 		await f.deposit(2, 500n * E)
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandAfterPurchase', args: [100n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [100n * E] }))
 		// Fair 2.08 stays inside the existing liquidation buffer. The +1.05%
 		// report crosses it: auction ownership transfers remain oracle-dependent.
 		await f.price((208n * E) / 100n)
@@ -94,7 +94,7 @@ describe('Statoblast: distress repair preserves pledged backing', () => {
 
 	test('a full request remains valid after a partial removal of unbacked commitment and transfers only the residual deficit', async () => {
 		const source = await prepare()
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandAfterPurchase', args: [190n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [190n * E] }))
 		const keeper = f.client(2)
 		await writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, f.capital.address, source, 100n * E, 0n, 500n * E)))
 		const remaining = await f.position(source)

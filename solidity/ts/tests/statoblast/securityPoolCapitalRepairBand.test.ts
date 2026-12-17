@@ -38,7 +38,7 @@ describe('capital repairs never leave a position between the liquidation and con
 		const now = (await mallory.getBlock()).timestamp
 		return writeContractAndWait(mallory, () => mallory.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [amount, Number(now) + 100_000] }))
 	}
-	const demand = (amount: bigint) => writeContractAndWait(mallory, () => mallory.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandAfterPurchase', args: [amount] }))
+	const demand = (amount: bigint) => writeContractAndWait(mallory, () => mallory.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [amount] }))
 	const deposit = (client: WriteClient, amount: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'deposit', args: [amount] }))
 	const setCommitment = (client: WriteClient, commitment: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment] }))
 	const executeReduction = (client: WriteClient, id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [id] }))

@@ -35,7 +35,7 @@ const securityPoolMonitorAbi = [
 	parseAbiItem('function acceptedPriceEpoch() view returns (uint256)'),
 	parseAbiItem('function getRepToken(uint248 universeId) view returns (address)'),
 	parseAbiItem('function lastPositionId() view returns (uint96)'),
-	parseAbiItem('function accountOf(uint96 id) view returns ((address owner,uint96 batch,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 releasedRep,uint256 ethFees,uint256 targetCommitment) account)'),
+	parseAbiItem('function accountOf(uint96 id) view returns ((address owner,uint96 batch,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 releasedRep,uint256 feesRawCollateral,uint256 targetCommitment) account)'),
 	parseAbiItem('function liquidationStarted(uint96 id) view returns (uint48)'),
 	parseAbiItem('function takeoverRewardPaidAttoRep(uint96 id) view returns (uint256)'),
 	parseAbiItem('function liquidationElapsed(uint96 id) view returns (uint256)'),
@@ -149,8 +149,8 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 	const owner = wallet ?? getAddress('0x0000000000000000000000000000000000000001')
 	const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool: scope.address, universeId: scope.universeId, owner, blockNumber })
 	await verifySecurityPoolCustody(client, snapshot, settings.deployment.zoltar)
-	const { claimableAttoEth, holdingFees } = await loadSecurityPoolCheckpoint(client, snapshot, settings.deployment.multicall3)
-	snapshot.accruedFeesRawCollateral = claimableAttoEth
+	const { claimableFeesRawCollateral, holdingFees } = await loadSecurityPoolCheckpoint(client, snapshot, settings.deployment.multicall3)
+	snapshot.accruedFeesRawCollateral = claimableFeesRawCollateral
 	let chosenChildUniverseId: bigint | undefined
 	if (snapshot.forkChoiceExported) {
 		const controller = address(await client.readContract({ address: scope.address, abi: securityPoolMonitorAbi, functionName: 'forkController', blockNumber }))

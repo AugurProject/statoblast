@@ -31,7 +31,7 @@ describe('Security pool purchase and checkpoint ownership', () => {
 		await expect(root.writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe] })).rejects.toThrow('Only universe underwriter ledger')
 		for (const client of [root, fixture.other()]) {
 			await expect(client.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'checkpointFromSettlement', args: [{ active: true, earnedFees: unit, demand: 0n }] })).rejects.toThrow('Only capital settlement')
-			await expect(client.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'setDemandAfterPurchase', args: [0n] })).rejects.toThrow('Only demand accounting')
+			await expect(client.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'setDemandForPurchase', args: [0n] })).rejects.toThrow('Only demand accounting')
 		}
 		await fixture.base.mockWindow.impersonateAccount(fixture.underwriterLedger)
 		await fixture.base.mockWindow.setBalance(fixture.underwriterLedger, unit)

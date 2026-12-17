@@ -29,7 +29,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 			[settlement, 'mintCompleteSets(address,address,uint256,address,uint256,uint256)'],
 			[claimLedger, 'checkpointFees(uint64,uint48)'],
 			[capital, 'checkpointFromSettlement((bool,uint256,uint256))'],
-			[capital, 'setDemandAfterPurchase(uint256)'],
+			[capital, 'setDemandForPurchase(uint256)'],
 			[claimLedger, 'mint(uint64,uint256,uint256,uint48)'],
 			[capital, 'applySettlement(uint256,uint256)'],
 			[claimLedger, 'replaceFeeStream(uint64,uint256,uint128,uint48,uint48)'],

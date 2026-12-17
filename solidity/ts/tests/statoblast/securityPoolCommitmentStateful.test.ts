@@ -95,13 +95,13 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 					const entry = entries[i]
 					const state = actual[i]
 					if (entry === undefined || state === undefined) throw new Error('Model entry missing')
-					expect(state).toMatchObject({ rep: entry.rep, commitment: entry.commitment, releasedRep: entry.released, ethFees: entry.eth })
+					expect(state).toMatchObject({ rep: entry.rep, commitment: entry.commitment, releasedRep: entry.released, feesRawCollateral: entry.eth })
 					if (entry.commitment !== 0n) expect(state).toMatchObject({ batch: entry.batch, maxHealthyPrice: entry.price, targetCommitment: entry.remaining })
 				}
 				expect([...(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'totals' }))]).toEqual([sum(live(), entry => entry.rep), sum(live(), entry => entry.commitment)])
 				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitment', args: [price] })).toBe(sum(healthy(), entry => entry.commitment))
 				const retained = sum(healthy(), entry => (entry.batch === 0n ? entry.commitment : entry.remaining))
-				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyActiveCommitment', args: [price] })).toBe(retained)
+				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe(retained)
 				expect(sum(entries, entry => entry.rep + entry.released + entry.paid)).toBe(principal)
 				expect(sum(entries, entry => entry.eth + entry.paidEth)).toBe(fundedEth)
 				expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedEth' })).toBe(0n)
@@ -196,7 +196,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						entry.eth = 0n
 						for (const [functionName, expected] of [
 							['paidRep', entry.paid],
-							['paidEthFees', entry.paidEth],
+							['paidFeesRawCollateral', entry.paidEth],
 						] as const)
 							expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName, args: [entry.id] })).toBe(expected)
 					}

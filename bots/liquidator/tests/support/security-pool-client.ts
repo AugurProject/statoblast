@@ -173,7 +173,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		liquidationStarted: 100n,
 		takeoverRewardPaidAttoRep: 0n,
 		liquidationElapsed: snapshot.timestamp - 100n,
-		accountOf: { owner: targetAddress, batch: 0n, rep: 99n * 10n ** 18n, commitment: snapshot.totalCommitmentRawCollateral, maxHealthyPrice: 1n, releasedRep: 0n, ethFees: 0n, targetCommitment: 0n },
+		accountOf: { owner: targetAddress, batch: 0n, rep: 99n * 10n ** 18n, commitment: snapshot.totalCommitmentRawCollateral, maxHealthyPrice: 1n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n },
 		...overrides,
 	}
 	const network = createPublicClient({

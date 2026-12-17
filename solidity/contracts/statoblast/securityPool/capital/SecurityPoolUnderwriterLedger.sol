@@ -114,7 +114,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _remainingActiveCapacity() private view returns (uint256) {
-		uint256 active = commitmentIndex.healthyActiveCommitment(conservativePrice);
+		uint256 active = commitmentIndex.healthyCommitmentForNewDemand(conservativePrice);
 		return active > demandRawCollateral ? active - demandRawCollateral : 0;
 	}
 
@@ -289,7 +289,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	/// @dev A purchase reserves its full cash before the claim ledger mints. Only an
 	/// increase consumes active capacity at the last accepted price.
-	function setDemandAfterPurchase(uint256 newDemandRawCollateral) external onlyDemandAccounting {
+	function setDemandForPurchase(uint256 newDemandRawCollateral) external onlyDemandAccounting {
 		// Settlement already checkpointed the collateral state and vested both schedules.
 		_requireOpen();
 		if (newDemandRawCollateral > demandRawCollateral) {

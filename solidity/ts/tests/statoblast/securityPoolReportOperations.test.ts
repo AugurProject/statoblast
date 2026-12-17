@@ -379,7 +379,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const spoofedOwner = encodeFunctionData({ abi: parseAbi(['function setHealthTarget(address owner,uint256 targetHealthFactorBps)']), functionName: 'setHealthTarget', args: [fixture.owner().account.address, 15_000n] })
 		const operations = [
 			{ ...withdraw(unit, context.sponsor.account.address), gasLimit: 10_000n },
-			{ gasLimit: 300_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setDemandAfterPurchase', args: [0n] }) },
+			{ gasLimit: 300_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setDemandForPurchase', args: [0n] }) },
 			{ gasLimit: 300_000n, data: spoofedOwner },
 			withdraw(unit, context.sponsor.account.address),
 		]
@@ -420,7 +420,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const account = await owner.readContract({ ...capital(), functionName: 'ownerAccount', args: [receiver] })
 		const index = await owner.readContract({ ...capital(), functionName: 'commitmentIndex' })
 		const position = await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [account.positionId] })
-		expect(account.feesRawCollateral + position.ethFees).toBeGreaterThan(0n)
+		expect(account.feesRawCollateral + position.feesRawCollateral).toBeGreaterThan(0n)
 		await fixture.base.mockWindow.advanceTime(1300n)
 		const feed = { abi: feedArtifact.abi, address: await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [fixture.base.genesisUniverse] }) }
 		const weth = await owner.readContract({ ...feed, functionName: 'weth' })

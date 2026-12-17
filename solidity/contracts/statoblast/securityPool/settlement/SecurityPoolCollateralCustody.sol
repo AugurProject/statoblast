@@ -180,7 +180,7 @@ contract SecurityPoolCollateralCustody {
 		require(cash <= availableMintCapacity(universeId), 'Purchase exceeds healthy capacity');
 		require(recipient != address(0) && recipient != address(this), 'Invalid share recipient');
 		// Reserve capacity before minting because applySettlement cannot increase demand.
-		capital.setDemandAfterPurchase(capital.demandRawCollateral() + cash);
+		capital.setDemandForPurchase(capital.demandRawCollateral() + cash);
 	}
 
 	function availableMintCapacity(uint248 universeId) public view returns (uint256) {

@@ -51,7 +51,7 @@ describe('capital lens snapshots', () => {
 		expect(owned.account).toEqual(account)
 		expect(owned.position).toEqual(position)
 		expect([owned.principal, owned.commitment, owned.withdrawable]).toEqual([...collateral])
-		expect(owned.accruedFeesRawCollateral).toBe(account.feesRawCollateral + position.ethFees)
+		expect(owned.accruedFeesRawCollateral).toBe(account.feesRawCollateral + position.feesRawCollateral)
 		const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool: fixture.securityPool, owner: client.account.address })
 		expect(snapshot).toMatchObject({ ownerPrincipalAttoRep: owned.principal, ownerCommitmentRawCollateral: owned.commitment, withdrawableAttoRep: owned.withdrawable, accruedFeesRawCollateral: owned.accruedFeesRawCollateral, availableMintCapacityRawCollateral: pool.availableMintCapacityRawCollateral })
 	})

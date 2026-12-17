@@ -19,7 +19,7 @@ const idleActions = { ownerReason: undefined, scope: [], busy: undefined, runSec
 /** Installs a capital reader whose position 2 is a liquidating 15 REP / 10 ETH account at accepted price epoch 4. */
 function installTakeoverReader(snapshot: SecurityPoolAccountSnapshot) {
 	const reader = capitalClient(snapshot)
-	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, ethFees: 0n, targetCommitment: 0n }, index)
+	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
 	reader.setRead('acceptedPriceEpoch', 4n, capital)
 	reader.setRead('takeoverRewardPaidAttoRep', 0n, capital)
@@ -178,7 +178,7 @@ test.each([true, false])('unused pool commitment enables an unpaid removal, neve
 	// Half of the pool commitment is unused, which covers this position's deficit.
 	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 10n * unit, priceValid })
 	const reader = capitalClient(snapshot)
-	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, ethFees: 0n, targetCommitment: 0n }, index)
+	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
 	reader.setRead('acceptedPriceEpoch', 4n, capital)
 	reader.setRead('takeoverRewardPaidAttoRep', 0n, capital)
@@ -254,7 +254,7 @@ test('#1570 a partial takeover that would leave the source between the two price
 test('a position the unused commitment cannot restore keeps the takeover and disables the removal', async () => {
 	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit })
 	const reader = capitalClient(snapshot)
-	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, ethFees: 0n, targetCommitment: 0n }, index)
+	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
 	reader.setRead('acceptedPriceEpoch', 4n, capital)
 	reader.setRead('takeoverRewardPaidAttoRep', 0n, capital)

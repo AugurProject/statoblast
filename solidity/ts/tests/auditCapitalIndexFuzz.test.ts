@@ -49,7 +49,7 @@ const requireModel = (condition: boolean, reason: string) => {
 	if (!condition) throw new ModelRevert(reason)
 }
 
-type Position = { id: bigint; order: bigint; batch: bigint; rep: bigint; k: bigint; price: bigint; remaining: bigint; released: boolean; repClaimed: boolean; distress: bigint | undefined; ethFees: bigint; dust: bigint; paidRep: bigint; paidEth: bigint }
+type Position = { id: bigint; order: bigint; batch: bigint; rep: bigint; k: bigint; price: bigint; remaining: bigint; released: boolean; repClaimed: boolean; distress: bigint | undefined; feesRawCollateral: bigint; dust: bigint; paidRep: bigint; paidEth: bigint }
 type Model = {
 	now: bigint
 	lastOrder: bigint
@@ -92,7 +92,7 @@ const reinsert = (p: Position) => {
 const create = (m: Model, batch: bigint, rep: bigint, k: bigint, price: bigint, remaining: bigint) => {
 	requireModel(k !== 0n, 'Invalid commitment position')
 	const id = BigInt(m.positions.length + 1)
-	m.positions.push({ id, order: batch === 0n ? 0n : ++m.lastOrder, batch, rep, k, price, remaining, released: false, repClaimed: false, distress: undefined, ethFees: 0n, dust: 0n, paidRep: 0n, paidEth: 0n })
+	m.positions.push({ id, order: batch === 0n ? 0n : ++m.lastOrder, batch, rep, k, price, remaining, released: false, repClaimed: false, distress: undefined, feesRawCollateral: 0n, dust: 0n, paidRep: 0n, paidEth: 0n })
 	return id
 }
 const replace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigint) => {
@@ -159,7 +159,7 @@ const credit = (m: Model, eth: bigint) => {
 	}
 	operational(m)
 	for (const p of recipients) {
-		p.ethFees += (eth * p.k * SCALE) / share
+		p.feesRawCollateral += (eth * p.k * SCALE) / share
 		p.dust += DUST_PER_CREDIT
 	}
 	m.creditedEth += eth
@@ -600,7 +600,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 			),
 		)
 		const eligibleAt = prices.map(price => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitment', args: [price] })))
-		const activeAt = prices.map(price => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'healthyActiveCommitment', args: [price] })))
+		const activeAt = prices.map(price => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitmentForNewDemand', args: [price] })))
 		const previews = probes.map(probe => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'previewReduction', args: [probe.id, probe.price, probe.demand] })))
 		const [returned, snapshots] = await Promise.all([client().readContract({ abi: multicallArtifact.abi, address: multicall, functionName: 'aggregate3', args: [batch] }), client().readContract({ abi: harnessAbi, address: harness, functionName: 'positionSnapshots', args: [BigInt(positions)] })])
 		const data = (offset: number) => {
@@ -717,8 +717,8 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 					if (inTree(p)) check(`${tag}.batch`, account.batch, p.batch)
 					check(`LIQUIDATION[${p.id}]`, snapshot.started, started(m, p))
 					check(`${tag}.paidRep`, snapshot.paidRep, p.paidRep)
-					if (!within(paidEth + account.ethFees, p.ethFees, p.dust)) issues.push(`FEES.eth[${p.id}]: actual ${paidEth + account.ethFees} model ${p.ethFees / SCALE} dust ${p.dust}`)
-					feesEth += paidEth + account.ethFees
+					if (!within(paidEth + account.feesRawCollateral, p.feesRawCollateral, p.dust)) issues.push(`FEES.eth[${p.id}]: actual ${paidEth + account.feesRawCollateral} model ${p.feesRawCollateral / SCALE} dust ${p.dust}`)
+					feesEth += paidEth + account.feesRawCollateral
 				}
 				// Every credited unit belongs to exactly one position: tree rounding creates and loses nothing.
 				check('FEES.conservedEth', feesEth, m.creditedEth)

@@ -10,7 +10,7 @@ describe('Statoblast: one-hour liquidation auction', () => {
 		await f.deposit(0, 105n * E)
 		const source = await f.authorize(0, 100n * E)
 		await f.deposit(2, 105n * E)
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandAfterPurchase', args: [100n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [100n * E] }))
 		await f.price(2n * E)
 		return source
 	}

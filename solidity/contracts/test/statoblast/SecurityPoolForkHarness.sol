@@ -202,7 +202,7 @@ contract SecurityPoolForkHarness {
 	}
 	function mintQuestion(uint256 q) external payable {
 		underwriterLedger[0].checkpoint();
-		underwriterLedger[0].setDemandAfterPurchase(underwriterLedger[0].demandRawCollateral() + msg.value);
+		underwriterLedger[0].setDemandForPurchase(underwriterLedger[0].demandRawCollateral() + msg.value);
 		collateralToken.deposit{ value: msg.value }();
 		require(collateralToken.transfer(address(settlement), msg.value), 'Settlement funding failed');
 		settlement.mint(address(pools[0][q]), msg.value, securityPoolTime(0));

@@ -56,7 +56,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 commitment;
 		uint256 maxHealthyPrice;
 		uint256 releasedRep;
-		uint256 ethFees;
+		uint256 feesRawCollateral;
 		uint256 targetCommitment;
 	}
 
@@ -427,7 +427,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	/// @notice New demand may use only the amount each reducing owner explicitly retains.
-	function healthyActiveCommitment(uint256 conservativePrice) external view returns (uint256) {
+	function healthyCommitmentForNewDemand(uint256 conservativePrice) external view returns (uint256) {
 		return _healthyAmount(roots[ACTIVE_BATCH], conservativePrice, FULL_COMMITMENT) + _healthyAmount(_currentRoot(), conservativePrice, RETAINED_ONLY) + _healthyAmount(roots[nextBatch], conservativePrice, RETAINED_ONLY);
 	}
 
@@ -610,7 +610,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @dev Also returns the live commitment after settling lazy reduction, so the
 	/// caller can tell a released position apart without a second fee preview.
-	function claim(uint96 id) external onlyUnderwriterLedger operational returns (uint256 releasedRep, uint256 ethFees, uint256 commitment) {
+	function claim(uint96 id) external onlyUnderwriterLedger operational returns (uint256 releasedRep, uint256 feesRawCollateral, uint256 commitment) {
 		_touch(id);
 		Position storage position = positions[id];
 		Node storage leaf = nodes[position.node];
@@ -618,7 +618,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			releasedRep = leaf.rep;
 			position.releasedRepClaimed = true;
 		}
-		ethFees = leaf.collateralFees;
+		feesRawCollateral = leaf.collateralFees;
 		leaf.collateralFees = 0;
 		if (!leaf.released) commitment = leaf.commitment;
 	}
@@ -632,7 +632,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		account.maxHealthyPrice = leaf.lowestMaxHealthyPrice;
 		account.targetCommitment = leaf.targetCommitment;
 		(bool released, uint256 collateralFees) = _preview(position.node);
-		account.ethFees = collateralFees;
+		account.feesRawCollateral = collateralFees;
 		if (released) {
 			if (!position.releasedRepClaimed) account.releasedRep = leaf.rep;
 		} else {

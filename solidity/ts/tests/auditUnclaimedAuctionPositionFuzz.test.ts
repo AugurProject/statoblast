@@ -145,7 +145,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				const aggregate = await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [auctionPositionId] })
 				if (aggregate.rep !== remaining * repPerLot || aggregate.commitment !== remaining * LOT) throw new Error(`${label}: auction position holds rep ${aggregate.rep} commitment ${aggregate.commitment}, expected ${remaining} lots: ${context()}`)
 				const scale = 10n ** 18n
-				const increment = aggregate.ethFees === 0n ? 0n : (aggregate.ethFees * scale + auctionPosition[7]) / remaining
+				const increment = aggregate.feesRawCollateral === 0n ? 0n : (aggregate.feesRawCollateral * scale + auctionPosition[7]) / remaining
 				const previewPerLot = auctionPosition[6] + increment
 				let earned = 0n
 				for (const holder of owners) {
@@ -154,7 +154,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 					const expectedUnclaimed = BigInt(bidsOf(holder).filter(bid => !bid.claimed).length)
 					if (unclaimed !== expectedUnclaimed) throw new Error(`${label}: bidder ${holder.address} has ${unclaimed} unclaimed bids, expected ${expectedUnclaimed}: ${context()}`)
 					let ownerEarned = account.feesRawCollateral
-					if (account.positionId !== 0n) ownerEarned += (await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [account.positionId] })).ethFees
+					if (account.positionId !== 0n) ownerEarned += (await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [account.positionId] })).feesRawCollateral
 					const views = await readRepairAuctionPositions(
 						caller,
 						capital,

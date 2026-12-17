@@ -36,11 +36,11 @@ export function capitalPoolStateFixture(values: Readonly<Record<string, unknown>
 export function capitalOwnerStateFixture(values: Readonly<Record<string, unknown>>) {
 	const [free, fees, health, id] = decodeFields(values['ownerAccount'], ['freeAttoRep', 'feesRawCollateral', 'targetHealthFactorBps', 'positionId'], 'Fixture owner missing')
 	const active = decodeUint(id, 'Fixture position ID') !== 0n
-	const position = active ? decodeFields(values['accountOf'], ['owner', 'batch', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'ethFees', 'targetCommitment'], 'Fixture position missing') : [zeroAddress, 0n, 0n, 0n, 0n, 0n, 0n, 0n]
+	const position = active ? decodeFields(values['accountOf'], ['owner', 'batch', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'feesRawCollateral', 'targetCommitment'], 'Fixture position missing') : [zeroAddress, 0n, 0n, 0n, 0n, 0n, 0n, 0n]
 	const collateral = decodeFields(values['ownerCollateral'], ['principal', 'commitment', 'withdrawable'], 'Fixture collateral missing')
 	return {
 		account: { freeAttoRep: free, feesRawCollateral: fees, targetHealthFactorBps: health, positionId: id },
-		position: Object.fromEntries(['owner', 'batch', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'ethFees', 'targetCommitment'].map((name, index) => [name, position[index]])),
+		position: Object.fromEntries(['owner', 'batch', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'feesRawCollateral', 'targetCommitment'].map((name, index) => [name, position[index]])),
 		principal: collateral[0],
 		commitment: collateral[1],
 		withdrawable: collateral[2],

@@ -292,7 +292,7 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 	let principal = quantity(collateral[0], 'ownerCollateral.principal')
 	let commitment = quantity(collateral[1], 'ownerCollateral.commitment')
 	let pledged = principal - freeAttoRep
-	let unclaimedEth = quantity(owned['accruedFeesRawCollateral'], 'ownerState.accruedFeesRawCollateral')
+	let unclaimedFeesRawCollateral = quantity(owned['accruedFeesRawCollateral'], 'ownerState.accruedFeesRawCollateral')
 	let position: Record<string, unknown> = {}
 	// A bidder's winning lots stay in the auction position until someone claims the bid. `ownerCollateral` covers only the
 	// account's own position, so the unclaimed lots' REP, commitment and earnings are read per bid and added here once.
@@ -312,7 +312,7 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 			commitment = quantity(indexed['commitment'], 'accountOf.commitment')
 		}
 		// The index holds earnings the ledger has not yet moved to the owner's account.
-		unclaimedEth += (auctionPositionId === 0n ? 0n : quantity(indexed['ethFees'], 'accountOf.ethFees')) + (pending?.earnedRawCollateral ?? 0n)
+		unclaimedFeesRawCollateral += (auctionPositionId === 0n ? 0n : quantity(indexed['feesRawCollateral'], 'accountOf.feesRawCollateral')) + (pending?.earnedRawCollateral ?? 0n)
 		// The take-over condition belongs to this index position alone, not to the bidder's unclaimed auction lots.
 		const belowLiquidationPrice = quantity(indexed['commitment'], 'accountOf.commitment') !== 0n && state.liquidationPrice !== 0n && maxHealthyPrice < state.liquidationPrice
 		position = {
@@ -331,7 +331,7 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 		// Before a claim the auction position holds the bids' commitment and shares out indexed fees per bid;
 		// the bidder's own account may already hold fees from earlier positions.
 		pledged += pending.principal
-		unclaimedEth += pending.earnedRawCollateral
+		unclaimedFeesRawCollateral += pending.earnedRawCollateral
 		position['liquidationStartedAt'] = pending.liquidationStarted.toString()
 	}
 	// Every unclaimed bid, including one that won nothing, blocks the owner's fork-choice export until it is claimed.
@@ -358,7 +358,7 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 		freeAttoRep: freeAttoRep.toString(),
 		pledgedAttoRep: pledged.toString(),
 		targetHealthFactorBps: effectiveTargetHealthFactorBps(quantity(account['targetHealthFactorBps'], 'ownerAccount.targetHealthFactorBps')).toString(),
-		unclaimedFeesRawCollateral: unclaimedEth.toString(),
+		unclaimedFeesRawCollateral: unclaimedFeesRawCollateral.toString(),
 		ownerConservativePrice: quantity(ownerPrice, 'ownerConservativePrice').toString(),
 		requiredAttoRep: required?.toString(),
 		healthFactorBps: capitalHealthFactorBps(pledged, required),

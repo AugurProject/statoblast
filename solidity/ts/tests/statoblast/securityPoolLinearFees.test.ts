@@ -155,7 +155,7 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		const credited = await loadSecurityPoolCapitalSnapshot({ client, owner, securityPool: fixture.securityPool })
 		expect(credited.accruedFeesRawCollateral).toBe(0n)
 		const claimable = await loadSecurityPoolClaimableEarnings(credited, async (contracts, blockNumber) => await client.multicall({ contracts, allowFailure: false, blockNumber, multicallAddress: getInfraContractAddresses().multicall3 }))
-		expect(claimable.attoEth).toBeGreaterThan(0n)
+		expect(claimable.feesRawCollateral).toBeGreaterThan(0n)
 		const token = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
 		const collateralBefore = await getERC20Balance(client, token, owner)
 		const nativeBefore = await client.getBalance({ address: owner })
@@ -164,7 +164,7 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		const received = (await getERC20Balance(client, token, owner)) - collateralBefore
 		expect(nativeBefore - (await client.getBalance({ address: owner }))).toBe(receipt.gasUsed * receipt.effectiveGasPrice)
 		// The claim runs a moment after the preview, so it can only have earned more.
-		expect(received).toBeGreaterThanOrEqual(claimable.attoEth)
+		expect(received).toBeGreaterThanOrEqual(claimable.feesRawCollateral)
 		expect((await loadSecurityPoolCapitalSnapshot({ client, owner, securityPool: fixture.securityPool })).accruedFeesRawCollateral).toBe(0n)
 	})
 

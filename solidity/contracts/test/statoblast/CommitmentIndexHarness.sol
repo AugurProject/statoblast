@@ -58,7 +58,7 @@ contract CommitmentIndexHarness {
 	uint96 public positionIdToReprice;
 	uint256 public unassignedEth;
 	mapping(uint96 => uint256) public paidRep;
-	mapping(uint96 => uint256) public paidEthFees;
+	mapping(uint96 => uint256) public paidFeesRawCollateral;
 
 	constructor() {
 		InspectableCommitmentIndex implementation = new InspectableCommitmentIndex();
@@ -75,7 +75,7 @@ contract CommitmentIndexHarness {
 	function positionSnapshots(uint96 count) external view returns (PositionSnapshot[] memory snapshots) {
 		snapshots = new PositionSnapshot[](count);
 		for (uint96 id = 1; id <= count; ++id) {
-			snapshots[id - 1] = PositionSnapshot(index.accountOf(id), index.liquidationStarted(id), paidRep[id], paidEthFees[id]);
+			snapshots[id - 1] = PositionSnapshot(index.accountOf(id), index.liquidationStarted(id), paidRep[id], paidFeesRawCollateral[id]);
 		}
 	}
 
@@ -148,16 +148,16 @@ contract CommitmentIndexHarness {
 		positionIdToReprice = result.positionIdToReprice;
 	}
 	function claim(uint96 id) external {
-		(uint256 rep, uint256 ethFees, ) = index.claim(id);
+		(uint256 rep, uint256 feesRawCollateral, ) = index.claim(id);
 		paidRep[id] += rep;
-		paidEthFees[id] += ethFees;
+		paidFeesRawCollateral[id] += feesRawCollateral;
 	}
 	function creditAndClaim(uint256 ethAmount, uint96[3] calldata ids) external {
 		unassignedEth += index.creditProportionalFees(ethAmount);
 		for (uint256 i; i < 3; i++) {
-			(uint256 rep, uint256 ethFees, ) = index.claim(ids[i]);
+			(uint256 rep, uint256 feesRawCollateral, ) = index.claim(ids[i]);
 			paidRep[ids[i]] += rep;
-			paidEthFees[ids[i]] += ethFees;
+			paidFeesRawCollateral[ids[i]] += feesRawCollateral;
 		}
 	}
 	function createIdentical(uint256 count, uint256 rep, uint256 commitment, uint256 price, bool retiring) external {

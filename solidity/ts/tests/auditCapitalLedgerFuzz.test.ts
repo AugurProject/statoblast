@@ -622,7 +622,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			case 'price2':
 				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'checkpointAndSetPrices', args: [op.first, op.second, Number(op.until)] }))]
 			case 'demand':
-				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'setDemandAfterPurchase', args: [op.value] }))]
+				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'setDemandForPurchase', args: [op.value] }))]
 			case 'syncDemand':
 				// The harness has no wrapper; the impersonated security pool calls the ledger directly.
 				return [{ from: harness, to: ledger, data: encodeFunctionData({ abi: capitalAbi, functionName: 'reduceDemandTo', args: [op.value] }) }]
@@ -702,7 +702,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 		if (data.length < 2 + 64 * (offset + 1)) throw new Error('Return data too short')
 		return BigInt(`0x${data.slice(2 + 64 * offset, 66 + 64 * offset)}`)
 	}
-	const accountFrom = (data: string) => ({ owner: addressString(word(data, 0)), batch: word(data, 1), rep: word(data, 2), commitment: word(data, 3), maxHealthyPrice: word(data, 4), releasedRep: word(data, 5), ethFees: word(data, 6), targetCommitment: word(data, 7) })
+	const accountFrom = (data: string) => ({ owner: addressString(word(data, 0)), batch: word(data, 1), rep: word(data, 2), commitment: word(data, 3), maxHealthyPrice: word(data, 4), releasedRep: word(data, 5), feesRawCollateral: word(data, 6), targetCommitment: word(data, 7) })
 	const ownerFrom = (data: string) => ({ freeAttoRep: word(data, 0), feesRawCollateral: word(data, 1), targetHealthFactorBps: word(data, 2), positionId: word(data, 3) })
 	const tripleFrom = (data: string) => [word(data, 0), word(data, 1), word(data, 2)] as const
 	const pairFrom = (data: string) => [word(data, 0), word(data, 1)] as const
@@ -792,9 +792,9 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			cached(`index.eligible.${conservative}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitment', args: [conservative] })),
 			first,
 		)
-		const healthyActiveCommitment = add(
+		const healthyCommitmentForNewDemand = add(
 			index,
-			cached(`index.eligibleActive.${conservative}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'healthyActiveCommitment', args: [conservative] })),
+			cached(`index.eligibleActive.${conservative}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitmentForNewDemand', args: [conservative] })),
 			first,
 		)
 		const outstandingEth = feeScalar('outstandingEth')
@@ -858,7 +858,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			nextBatch: nextBatch(),
 			lastPositionId: lastPositionId(),
 			healthyCommitment: healthyCommitment(),
-			healthyActiveCommitment: healthyActiveCommitment(),
+			healthyCommitmentForNewDemand: healthyCommitmentForNewDemand(),
 			outstandingEth: outstandingEth(),
 			pendingBurn: pendingBurn(),
 			releasedThrough: releasedThrough(),
@@ -916,7 +916,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	check('INDEX.commitment', a.indexTotals[1], totalCommitment(m))
 	check('TOTALS.healthy', a.totals[2], m.accepted === 0n ? 0n : eligible(m, m.cons))
 	check('ELIGIBLE', a.healthyCommitment, eligible(m, m.cons))
-	check('ELIGIBLE.active', a.healthyActiveCommitment, eligibleActive(m, m.cons))
+	check('ELIGIBLE.active', a.healthyCommitmentForNewDemand, eligibleActive(m, m.cons))
 	check('POSITIONS.count', a.lastPositionId, BigInt(m.positions.length))
 	check('STREAM.releasedThrough', a.releasedThrough, m.importing ? a.releasedThrough : m.releasedThrough)
 	const releasedEth = integral(m, m.releasedThrough)
@@ -943,8 +943,8 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 			check(`${tag}.key`, account.maxHealthyPrice, maxHealthyPrice(account.rep, account.commitment))
 		}
 		check(`LIQUIDATION[${p.id}].started`, a.startedAt[Number(p.id) - 1], started(m, p.id))
-		if (!within(account.ethFees, p.ethFees, p.dust)) issues.push(`FEES.position[${p.id}].eth: actual ${account.ethFees} model ${p.ethFees / SCALE} dust ${p.dust}`)
-		pendingEth += account.ethFees
+		if (!within(account.feesRawCollateral, p.feesRawCollateral, p.dust)) issues.push(`FEES.position[${p.id}].eth: actual ${account.feesRawCollateral} model ${p.feesRawCollateral / SCALE} dust ${p.dust}`)
+		pendingEth += account.feesRawCollateral
 		sumRep += account.rep
 		sumCommitment += account.commitment
 		unclaimedRelease += account.releasedRep
@@ -975,10 +975,10 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 		check(`${tag}.claimedEth`, a.wethBalances[o], owner.claimedEth)
 		const p = findPosition(m, owner.positionId)
 		const account = owner.positionId === 0n ? undefined : a.accounts[Number(owner.positionId) - 1]
-		const actualEth = owner.claimedEth + stored.feesRawCollateral + (account === undefined ? 0n : account.ethFees)
+		const actualEth = owner.claimedEth + stored.feesRawCollateral + (account === undefined ? 0n : account.feesRawCollateral)
 		const dust = owner.dust + (p === undefined ? 0n : p.dust)
 		// (c) each owner's lifetime earnings equal its exact pro-rata share of every healthy interval.
-		if (!within(actualEth, owner.settledEth + (p === undefined ? 0n : p.ethFees), dust)) issues.push(`FEES.owner[${o}].eth: actual ${actualEth} model ${(owner.settledEth + (p === undefined ? 0n : p.ethFees)) / SCALE} dust ${dust}`)
+		if (!within(actualEth, owner.settledEth + (p === undefined ? 0n : p.feesRawCollateral), dust)) issues.push(`FEES.owner[${o}].eth: actual ${actualEth} model ${(owner.settledEth + (p === undefined ? 0n : p.feesRawCollateral)) / SCALE} dust ${dust}`)
 		free += stored.freeAttoRep
 		ownerEth += stored.feesRawCollateral
 		earnedEth += owner.claimedEth

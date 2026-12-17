@@ -29,5 +29,5 @@ export async function loadSecurityPoolCheckpoint(client: ReadClient, snapshot: S
 		holdingFees = { accruedRawCollateral, elapsedSeconds }
 		return values.slice(1, -2)
 	})
-	return { claimableAttoEth: earnings.attoEth, holdingFees }
+	return { claimableFeesRawCollateral: earnings.feesRawCollateral, holdingFees }
 }

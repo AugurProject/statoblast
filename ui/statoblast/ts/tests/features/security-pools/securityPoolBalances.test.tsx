@@ -187,7 +187,7 @@ test('earnings show what claiming pays, and the credited amounts when that previ
 	const credited = await renderIntoDocument(<Harness snapshot={snapshot} />)
 	expect(metric(credited, copy.ethEarnings)).toBe('1WETH')
 	await credited.cleanup()
-	const claimable = await renderIntoDocument(<Harness snapshot={{ ...snapshot, claimableEarnings: { attoEth: 5n * unit } }} />)
+	const claimable = await renderIntoDocument(<Harness snapshot={{ ...snapshot, claimableEarnings: { feesRawCollateral: 5n * unit } }} />)
 	lifecycle.trackRendered(claimable)
 	expect(metric(claimable, copy.ethEarnings)).toBe('5WETH')
 })

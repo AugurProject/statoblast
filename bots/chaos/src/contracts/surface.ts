@@ -169,7 +169,7 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('SecurityPoolUnderwriterLedger', 'executeReduction', 'selectable', 'statoblast.capital.serve-retirement'),
 	entry('SecurityPoolUnderwriterLedger', 'setCommitment', 'selectable', 'statoblast.capital.set-commitment'),
 	entry('SecurityPoolUnderwriterLedger', 'setCommitmentWithReport', 'excluded-dangerous', undefined, 'The unattended planner uses the accepted anchored price; choosing a specific independent report needs explicit report provenance.'),
-	entry('SecurityPoolUnderwriterLedger', 'setDemandAfterPurchase', 'role-restricted', undefined, 'Only settlement reserves demand for a purchase.'),
+	entry('SecurityPoolUnderwriterLedger', 'setDemandForPurchase', 'role-restricted', undefined, 'Only settlement reserves demand for a purchase.'),
 	entry('SecurityPoolUnderwriterLedger', 'setHealthTarget', 'selectable', 'statoblast.capital.set-health'),
 	entry('SecurityPoolUnderwriterLedger', 'reduceDemandTo', 'role-restricted', undefined, 'Only the pool or fork authority can release fork demand.'),
 	entry('SecurityPoolUnderwriterLedger', 'takeOverRepairAuctionBid', 'excluded-dangerous', undefined, 'Unclaimed winning bid liquidation uses the dedicated liquidator bid discovery and bounded receiver quote.'),

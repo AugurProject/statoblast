@@ -108,7 +108,7 @@ contract SecurityPoolCapitalLens {
 		result.position = index.accountOf(result.account.positionId);
 		result.ownerConservativePrice = host.ownerConservativePrice(holder);
 		(result.principal, result.commitment, result.withdrawable, result.reduction) = _collateral(host, holder, index, result.account, result.position, result.ownerConservativePrice);
-		result.accruedFeesRawCollateral = result.account.feesRawCollateral + result.position.ethFees;
+		result.accruedFeesRawCollateral = result.account.feesRawCollateral + result.position.feesRawCollateral;
 		result.forkChoiceExported = host.forkChoiceExported(holder);
 		result.unclaimedRepairAuctionBids = host.unclaimedRepairAuctionBids(holder);
 		if (result.account.positionId != 0) {
@@ -161,7 +161,7 @@ contract SecurityPoolCapitalLens {
 			if (!auctionPositionLoaded) {
 				aggregate = index.accountOf(auctionPositionId);
 				liquidationStarted = index.liquidationStarted(auctionPositionId);
-				(feesPerLot, ) = RepairAuctionFees.accrue(feesPerLot, feesPerLotRemainder, aggregate.ethFees, remainingLots);
+				(feesPerLot, ) = RepairAuctionFees.accrue(feesPerLot, feesPerLotRemainder, aggregate.feesRawCollateral, remainingLots);
 				auctionPositionLoaded = true;
 			}
 			result.liquidationStarted = liquidationStarted;
