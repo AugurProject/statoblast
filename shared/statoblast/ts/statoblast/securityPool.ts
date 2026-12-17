@@ -147,8 +147,6 @@ export {
 	buildSecurityPoolForkPreparationRequest,
 	buildSecurityPoolForkStartRequest,
 	buildSecurityPoolForkFinalizeRequest,
-	buildSecurityPoolForkRecoveryRequest,
-	buildSecurityPoolRecoveryRightsTransferRequest,
 	decodeForkPhase,
 	loadSecurityPoolForkSnapshot,
 	type SecurityPoolForkSnapshot,

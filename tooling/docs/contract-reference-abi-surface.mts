@@ -79,8 +79,6 @@ export const entrypointSignaturesBySource: Record<string, Record<string, string[
 		safeBatchTransferFrom: ['external(address,address,uint256[],uint256[],bytes)'],
 	},
 	'solidity/contracts/statoblast/tokens/ShareToken.sol': {
-		transferSecurityPoolRecoveryRights: ['external(uint248,address,uint256[3])'],
-		consumeSecurityPoolRecoveryCompleteSets: ['external(uint248,address,uint256)'],
 		migrate: ['external(uint256,uint256[])'],
 		registerQuestionLedger: ['external(uint248,IQuestionLedger)'],
 		mintCompleteSets: ['external(uint248,address,uint256)'],
@@ -100,7 +98,7 @@ export const stateChangingAbiFingerprintBySource: Record<string, string> = {
 	'solidity/contracts/statoblast/questions/QuestionForker.sol': '7ef01ad5801d2ee41f791d79f2288aab677d7d20f2d4a19c3519d5d7027d36d0',
 	'solidity/contracts/statoblast/factories/SecurityPoolFactory.sol': '683b1ffa9bca29dceb8314396e65a235465a33563bc13b94fe81686d86a11000',
 	'solidity/contracts/statoblast/tokens/ERC1155.sol': 'b844f1985ddaa7d364d1fa2a4a145a8f8ea1c2506dc625a4c68a485d5148da21',
-	'solidity/contracts/statoblast/tokens/ShareToken.sol': '49071c85a9d8a9e9990566c88aed242f7a70ff8085c3ff1b769a847d9c247cee',
+	'solidity/contracts/statoblast/tokens/ShareToken.sol': '693ff31f0cb899f28641ab570137c486e822cde5ee786c95235ba79b481bcbf9',
 	'solidity/contracts/vendor/authorization/ERC20Authorization.sol': '6bfae34f9210ed80f176774eb2b5a3624060ce4be34825ca84949ddcfb8024d2',
 }
 export const readDeclarationExclusionsBySource: Record<string, string[]> = {

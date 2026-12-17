@@ -1,15 +1,5 @@
 export const documentedEventSchemas: Array<{ name: string; parameters: string; sourcePath: string }> = [
 	{
-		name: 'SecurityPoolRecoveryRightsConsumed',
-		parameters: 'uint248 indexed universeId,address indexed holder,uint256 amountAttoShares,uint256 cumulativeAttoShares',
-		sourcePath: 'solidity/contracts/statoblast/tokens/ShareToken.sol',
-	},
-	{
-		name: 'SecurityPoolRecoveryRightsTransferred',
-		parameters: 'uint248 indexed universeId,address indexed from,address indexed to,uint256[3] amountsAttoShares',
-		sourcePath: 'solidity/contracts/statoblast/tokens/ShareToken.sol',
-	},
-	{
 		name: 'OrdinarySettlementInitialized',
 		parameters: 'BinaryOutcomes.BinaryOutcome indexed outcome,uint256 winningPrincipalAttoRep,uint256 reservedAttoRep',
 		sourcePath: 'solidity/contracts/statoblast/interfaces/IEscalationGame.sol',
@@ -92,4 +82,4 @@ export const documentedEventSchemas: Array<{ name: string; parameters: string; s
 ]
 export const delegateEventDeclarationMirrors: Array<{ name: string; sourcePath: string }> = []
 export const assemblyEventEmissions: Array<{ dataArguments: string; indexedArguments: string; name: string; signature: string; signatureConstant: string; sourcePath: string }> = []
-export const referencedEventAbiFingerprint = '29fbbc9b0b86396b50df5e179144e472c9b8e703e89351b1510cbe9ec145ba96'
+export const referencedEventAbiFingerprint = '347efe6992e95d458a9fc69f215cd6250526ed04ca3367064a5ad5025b6d8767'

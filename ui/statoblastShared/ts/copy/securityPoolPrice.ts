@@ -48,7 +48,7 @@ export const scopes: Record<SecurityPoolPriceScope, ScopeCopy> = {
 	universe: {
 		// The universe report renders only once an account has been shown, so a missing target means it is reloading.
 		missingTarget: readUnavailable,
-		waitForStart: 'Before this branch activates, report its price in Fork & recovery.',
+		waitForStart: 'Before this branch activates, report its price in the Fork tab.',
 		loading: 'Checking price requirements…',
 		prepared: 'This universe’s price feed is already prepared.',
 		prepareFirst: 'This universe has no shared price feed.',

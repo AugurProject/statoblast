@@ -11,7 +11,7 @@ import { accountingModel } from './protocolAccountingModel'
 import { repairAuctionControls } from './statoblast/securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
-test('the model rejects duplicate commitments and separates source recovery from child redemption', () => {
+test('the model rejects duplicate commitments and locks the cash no child receives', () => {
 	const model = accountingModel(0n, 1n)
 	model.underwrite('a', 100n, 2n)
 	model.underwrite('b', 100n, 1n)
@@ -27,12 +27,26 @@ test('the model rejects duplicate commitments and separates source recovery from
 	).toThrow('Missing accounting entry')
 	model.fork(0n, new Map([[1n, ['a']]]))
 	expect(() => model.redeem(0n, 9n, 1n)).toThrow('Frozen collateral state')
-	expect(model.recover(0n, 9n, 5n)).toBe(1n)
-	expect(model.recover(0n, 9n, 6n)).toBe(3n)
-	expect(() => model.recover(0n, 9n, 1n)).toThrow('Claim exceeds entitlement')
 	expect(model.redeem(1n, 9n, 11n)).toBe(7n)
 	expect(() => model.redeem(1n, 9n, 1n)).toThrow('Claim exceeds entitlement')
-	expect(model.custody()).toEqual({ settlement: 0n, coordinator: 0n, fees: 1n, traderDelta: -1n })
+	// The unchosen commitment's 4 exceed what the chosen commitment may carry.
+	expect(model.locked(0n)).toBe(4n)
+	expect(model.custody()).toEqual({ settlement: 4n, fees: 1n, traderDelta: -5n })
+})
+
+test.each([
+	{ multiplier: 20_000n, cash: 100n, carried: 100n },
+	{ multiplier: 20_000n, cash: 309n, carried: 240n },
+	{ multiplier: 20_000n, cash: 400n, carried: 240n },
+	{ multiplier: 10_500n, cash: 200n, carried: 126n },
+	{ multiplier: 10_500n, cash: 300n, carried: 150n },
+])('a half-chosen fork carries $carried of $cash at multiplier $multiplier', ({ multiplier, cash, carried }) => {
+	const model = accountingModel(0n, 1n, undefined, multiplier)
+	for (const owner of ['a', 'b']) model.underwrite(owner, 1_000n, 200n)
+	model.mint(9n, cash)
+	model.fork(0n, new Map([[1n, ['a']]]))
+	expect(model.cash(1n)).toBe(carried)
+	expect(model.locked(0n)).toBe(cash - carried)
 })
 
 describe('Protocol accounting across Zoltar and Statoblast', () => {
@@ -61,7 +75,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			const reconcile = async () => {
 				const expected = model.custody()
 				expect(await chain.cash(settlement)).toBe(expected.settlement)
-				expect(await chain.cash(coordinator.address)).toBe(expected.coordinator)
+				expect(await chain.cash(coordinator.address)).toBe(0n)
 				expect((await chain.cash(trader.account.address)) - initialCash).toBe(expected.traderDelta)
 			}
 			const verifyCollateralLedger = async (id: bigint) => {
@@ -127,8 +141,17 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			expect(await chain.cash(fixture.capitalLedger)).toBe(model.custody().fees)
 			const childSupply = await freeze(root)
 			await chain.choose(owner, root, YES)
+			// The other provider's branch is never started, so its half stays reserved in settlement.
+			await chain.choose(idle, root, NO)
 			const child = await chain.startBranch(root, YES)
-			model.fork(root, new Map([[child, [owner.account.address]]]))
+			const unstarted = getChildUniverseId(root, NO)
+			model.fork(
+				root,
+				new Map([
+					[child, [owner.account.address]],
+					[unstarted, [idle.account.address]],
+				]),
+			)
 			const controls = await repairAuctionControls(fixture, { forks: coordinator.address, parent: root, outcome: YES, deadline: await owner.readContract({ ...coordinator, functionName: 'getForkRecapitalizationDeadline', args: [root] }) })
 			const inventory = model.capital(root).rep - model.capital(child).rep
 			expect(await chain.rep(child, coordinator.address)).toBe(inventory)
@@ -194,22 +217,17 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			for (const q of questions) {
 				const amount = model.shares(root, q)
 				const part = draw(amount - 1n) + 1n
-				for (const source of [root, child]) {
-					const recover = (shares: bigint) => writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [source, q, shares, 0n, MAX_UINT256], gas: BRANCH_GAS }))
-					for (const shares of [part, amount - part]) {
-						await recover(shares)
-						model.recover(source, q, shares)
-						await reconcile()
-					}
-					await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [source, q, 1n, 0n, MAX_UINT256] })).rejects.toThrow('Recovery requires unclaimed complete sets')
-				}
 				for (const id of [left, right]) {
 					await redeem(id, q, part)
 					await redeem(id, q, amount - part)
 				}
 			}
-			expect(model.custody().settlement).toBe(0n)
-			expect(model.custody().coordinator).toBe(0n)
+			for (const source of [root, child]) {
+				// The model also counts the raw unit each of the two branches can lose to rounding.
+				const dust = model.locked(source) - (await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [source] }))
+				expect(dust >= 0n && dust <= 2n).toBe(true)
+			}
+			expect(model.custody().settlement).toBe(model.cash(unstarted) + model.locked(root) + model.locked(child))
 			let distributed = 0n
 			for (const provider of [owner, idle]) {
 				const address = provider.account.address

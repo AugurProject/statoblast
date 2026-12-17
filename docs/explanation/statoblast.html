@@ -194,7 +194,7 @@
 				<p id="question-admission-after-fork">When the origin universe forks, admissions close permanently. Children inherit registered questions. Adding a new question in an unforked child requires a new pool.</p>
 				<p id="security-pool-residual-rep">Reporters stake their own REP separately. The game burns <a href="./escalation-game.html#ordinary-surplus">ordinary dispute surplus</a> as it accrues.</p>
 				<p id="security-pool-withdrawal">With a fresh price, owners can withdraw pledged surplus REP if healthy commitment covers demand and the remaining backing meets their target. Reducing a commitment joins the <a href="../reference/contracts/securitypoolfactory.html#withdrawals-and-retirement">retirement queue</a>. Earlier requests get spare capacity first.</p>
-				<p id="security-pool-shared-forks">Each owner can make <a href="../reference/contracts/questionforker.html#branch-choices">one irreversible branch choice</a> for the whole commitment and deposit. Settlement collateral follows the share of commitment that chose each branch. Extra REP earns no extra collateral.</p>
+				<p id="security-pool-shared-forks">Each owner can make <a href="../reference/contracts/questionforker.html#branch-choices">one irreversible branch choice</a> for the whole commitment and deposit. Settlement collateral follows the commitment that chose each branch, <a href="./collateral-repair-auctions.html#carried-collateral">up to a limit</a>. The rest stays locked in the parent. Extra REP earns no extra collateral.</p>
 				<p>In each child, the pool can sell unchosen backing in a <a href="./collateral-repair-auctions.html#security-pool-auctions">repair auction</a> and burns unsold REP. If an owner misses the <a href="../reference/glossary.html#branch-choice-cutoff">cutoff</a>, every child treats that owner’s committed REP as unchosen. Claims share any remaining shortfall proportionally. Already finalized questions still redeem in the parent.</p>
 			</section>
 
@@ -206,7 +206,7 @@
 				<ul>
 					<li>REP-backed incentives do not prove objective truth; users and applications decide which branches retain activity.</li>
 					<li>OpenOracle depends on <a href="../reference/security-model.html#correction-test">timely correction</a> of inaccurate REP/collateral reports.</li>
-					<li>A fork gives each child only the collateral that migrates to it (<a href="./zoltar.html#non-guarantees">Zoltar's non-guarantees</a>), and <a href="../reference/security-model.html#excluded-guarantee-eg08">repeated forks</a> can keep a security pool's exits closed.</li>
+					<li>A fork gives each child only the collateral that migrates to it (<a href="../reference/security-model.html#excluded-guarantee-eg09">the rest stays locked</a>), and <a href="../reference/security-model.html#excluded-guarantee-eg08">repeated forks</a> can keep a security pool's exits closed.</li>
 					<li>Tokens or native ETH pushed into a question ledger outside its accounting create no collateral claim. Steps that anyone may trigger, such as forking or starting an auction, still need someone to send the transaction.</li>
 					<li>Spot prices from trading pools are manipulable and are never protocol oracles.</li>
 					<li>A provider whose backing falls too low can lose all its pledged REP. Purchases made <a href="./liquidations.html#demand-before-price">ahead of an adverse price</a> can make that loss more likely.</li>

@@ -25,7 +25,7 @@ import {
 } from '../../types/contractArtifact'
 import { getMigrationRepBalanceAttoRep, getUniverseData, getUniverseTheoreticalSupplyAttoRep } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { isIgnorableLogDecodeError } from '../logDecodeErrors'
-import { BRANCH_GAS, createE2E, YES } from '../auditE2EHarness'
+import { BRANCH_GAS, createE2E, NO, YES } from '../auditE2EHarness'
 import { settlementOf } from '../../testSupport/securityPoolModules'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -952,8 +952,9 @@ describe('event-only replay', () => {
 		await securityPoolFixture.authorize(200n * unit, other)
 		await securityPoolFixture.mint()
 		await e2e.forkOn(client, universe, await e2e.unrelatedQuestion('Same-clock repair'))
-		// Only one of the two equal underwriters chooses this branch.
+		// The other of the two equal underwriters chooses another branch, so this one lacks half the collateral.
 		await e2e.choose(client, universe, YES)
+		await e2e.choose(other, universe, NO)
 		const child = await e2e.activateBranch(universe, YES)
 		const { pool: address } = await e2e.materialize(questionLedgerAddresses.questionLedger, child)
 		const abi = statoblast_questions_QuestionLedger_QuestionLedger.abi

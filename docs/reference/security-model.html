@@ -415,7 +415,11 @@
 					</li>
 					<li id="excluded-guarantee-eg08">
 						<strong>EG08.</strong>
-						A security pool has no guaranteed exit window between forks. From a fork until the child branch activates, holders cannot redeem <a href="./glossary.html#complete-set">complete sets</a>, and owners cannot withdraw pledged REP or reduce commitments. Anyone able to pay the <a href="./glossary.html#fork-threshold">fork threshold</a> can fork the child before it activates. Each such fork costs one <a href="./glossary.html#fork-haircut">fork haircut</a>, keeps these exits closed for at least nine more weeks, and can be repeated in the next generation. Owners can still withdraw unpledged REP, and holders can still redeem winning shares of final questions. Once the <a href="./glossary.html#branch-choice-cutoff">branch-choice window</a> closes, holders can also <a href="../how-to/trading-handle-a-fork.html#recover-unchosen-collateral">recover collateral left unassigned to any branch</a>.
+						A security pool has no guaranteed exit window between forks. From a fork until the child branch activates, holders cannot redeem <a href="./glossary.html#complete-set">complete sets</a>, and owners cannot withdraw pledged REP or reduce commitments. Anyone able to pay the <a href="./glossary.html#fork-threshold">fork threshold</a> can fork the child before it activates. Each such fork costs one <a href="./glossary.html#fork-haircut">fork haircut</a>, keeps these exits closed for at least nine more weeks, and can be repeated in the next generation. Owners can still withdraw unpledged REP, and holders can still redeem winning shares of final questions.
+					</li>
+					<li id="excluded-guarantee-eg09">
+						<strong>EG09.</strong>
+						A fork does not guarantee that a child receives all the collateral behind its claims. Collateral above the <a href="../explanation/collateral-repair-auctions.html#carried-collateral">carried limit</a> stays locked in the parent, including all of it when no owner chooses a branch. When owners split across branches, a holder who migrates shares to several children can be paid in more than one of them.
 					</li>
 				</ul>
 			</section>

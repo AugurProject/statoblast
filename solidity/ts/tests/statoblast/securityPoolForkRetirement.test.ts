@@ -1,10 +1,9 @@
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { encodeDeployData, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import type { Address, Hex } from '@zoltar/core-shared/evm/ethereum'
 import {
 	test_statoblast_SecurityPoolForkHarness_SecurityPoolForkHarness as rootArtifact,
 	test_statoblast_SecurityPoolForkHarness_SecurityPoolForkZoltarMock as zoltarArtifact,
-	test_statoblast_SecurityPoolForkHarness_SecurityPoolForkRecoverySharesMock as sharesArtifact,
 	test_statoblast_SecurityPoolForkHarness_SecurityPoolForkQuestionMock as poolArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
@@ -20,7 +19,7 @@ import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 const E = 10n ** 18n
 const week = 7n * 24n * 60n * 60n
 
-describe('Statoblast: chosen underwriting and claimant recovery remain separate', () => {
+describe('Statoblast: chosen underwriting carries its own retirement', () => {
 	const { getAnvilWindowEthereum, setBaselineSnapshot } = useIsolatedAnvilNode()
 	let owner: WriteClient
 	let alice: WriteClient
@@ -31,7 +30,6 @@ describe('Statoblast: chosen underwriting and claimant recovery remain separate'
 	let forks: Address
 	let capital: Address
 	let engine: Address
-	let shares: Address
 	let forkTime: bigint
 	const forkTarget = () => ({ abi: forkArtifact.abi, address: forks })
 	const rootTarget = () => ({ abi: rootArtifact.abi, address: root })
@@ -63,8 +61,7 @@ describe('Statoblast: chosen underwriting and claimant recovery remain separate'
 		engine = harness.engine
 		forks = harness.forks
 		capital = harness.capital
-		shares = await deploy(`0x${sharesArtifact.evm.bytecode.object}`)
-		const pool = await deploy(encodeDeployData({ abi: poolArtifact.abi, bytecode: `0x${poolArtifact.evm.bytecode.object}`, args: [shares] }))
+		const pool = await deploy(`0x${poolArtifact.evm.bytecode.object}`)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'registerQuestion', args: [0n, 1n, pool] }))
 		const now = (await owner.getBlock()).timestamp
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'setPrice', args: [0n, E, Number(now + 100n * 24n * 60n * 60n)] }))
@@ -82,7 +79,6 @@ describe('Statoblast: chosen underwriting and claimant recovery remain separate'
 			await writeContractAndWait(client, () => client.writeContract({ ...ledger(capital), functionName: 'setCommitment', args: [commitment] }))
 		}
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'mintQuestion', args: [1n], value: 200n * E }))
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: sharesArtifact.abi, address: shares, functionName: 'setHolding', args: [0n, buyer.account.address, 200n * E] }))
 
 		for (const client of [alice, bob]) {
 			await writeContractAndWait(client, () => client.writeContract({ ...ledger(capital), functionName: 'setCommitment', args: [client === bob ? 80n * E : 0n] }))
@@ -92,7 +88,7 @@ describe('Statoblast: chosen underwriting and claimant recovery remain separate'
 		await setBaselineSnapshot()
 	})
 
-	test('excess collateral cannot move cash beyond accepted commitment', async () => {
+	test('a small chosen commitment carries only its own share of a highly used pool', async () => {
 		await choose(owner, 1n)
 		const child = await childId(1n)
 		await moveTo(forkTime + 9n * week)

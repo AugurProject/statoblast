@@ -107,21 +107,18 @@ export const oracleMarketContractReferences: ContractReference[] = [
 		],
 	},
 	{
-		compiledAbiFingerprint: '75210a575142bf084c3c7162e9606251e474ded1fed474588811238fb3375fec',
+		compiledAbiFingerprint: '5f3b484cc65b30a5732332045afa53f6a551b6377e50006bd36aeb29cbc8ae7a',
 		name: 'ShareToken',
 		moduleSections: [
 			{
-				title: 'Source recovery',
-				paragraphs: [
-					'`isSecurityPoolRecoveryEligible(sourceUniverse)` requires a forked canonical question with live source liabilities. Before sealing, the collateral ledger excludes claims already final at the fork. After sealing the frozen assignment controls. Protected shares redeem in the source universe.',
-					'`transferSecurityPoolRecoveryRights` moves rights independently of shares and child migration rights. The smallest remaining balance across Invalid, Yes and No limits the number of complete sets recoverable. `SecurityPoolForkCoordinator.recoverUnchosenCash(source, questionId, shares, minimumCash, deadline)` consumes one right per outcome for each share and reverts below the minimum payout or after the deadline.',
-				],
+				title: 'Migration eligibility',
+				paragraphs: ['`isForkMigrationEligible(sourceUniverse)` is true when the source universe forked while the question’s claims were live. Before sealing, the collateral ledger excludes claims already final at the fork. After sealing the frozen assignment controls. Protected shares redeem in the source universe.'],
 			},
 		],
 		purpose: "Stores universe-aware ERC-1155 [outcome shares](./glossary.html#outcome-share) and materializes a holder's persistent source entitlement in selected fork branches.",
-		readAbiFingerprint: '04814e5df92aef6768290815f22ae7e1f79e5e14bcab45ad24cf23ff0f11d638',
+		readAbiFingerprint: '095a6d1f165b001683a4495bc7d392698f7c8ad39605281fff2c55bdba45f7b1',
 		readSurface:
-			'Base and relationship getters are `name`, `symbol`, `zoltar`, `securityPoolFactory`, `canonicalQuestionLedgerByUniverse`, and `recoveredCompleteSetShares`. `securityPoolFactory` is the factory that created the token, the only account that registers its question ledgers; `canonicalQuestionLedgerByUniverse(universeId)` is the only account that mints or burns that universe\u2019s shares. Standard ERC-1155 reads are `supportsInterface`, `balanceOf`, `balanceOfBatch`, and `isApprovedForAll`; the token keeps no per-id supply, and each question\u2019s outcome supply is the collateral ledger\u2019s. Protocol-specific reads are `balanceOfShares`, `getMigratedShareAmountAttoShares`, `getTokenId`, `isSourceBalanceLocked`, `isSecurityPoolRecoveryEligible`, and `balanceOfSecurityPoolRecoveryRights`. The balance getter returns unspent Invalid, Yes and No recovery rights, or all zeros when ineligible. `isSourceBalanceLocked(id, holder)` reads the actual transfer lock, including locks from migration or spending source-backed recovery rights; spending only received credits does not set it. See the [source recovery rules](#source-recovery) for eligibility and complete-set recovery. Received rights are included independently of the holder\u2019s source-token balances.',
+			'Base and relationship getters are `name`, `symbol`, `zoltar`, `securityPoolFactory`, and `canonicalQuestionLedgerByUniverse`. `securityPoolFactory` is the factory that created the token, the only account that registers its question ledgers; `canonicalQuestionLedgerByUniverse(universeId)` is the only account that mints or burns that universe\u2019s shares. Standard ERC-1155 reads are `supportsInterface`, `balanceOf`, `balanceOfBatch`, and `isApprovedForAll`; the token keeps no per-id supply, and each question\u2019s outcome supply is the collateral ledger\u2019s. Protocol-specific reads are `balanceOfShares`, `getMigratedShareAmountAttoShares`, `getTokenId`, `isSourceBalanceLocked`, and `isForkMigrationEligible`. `isSourceBalanceLocked(id, holder)` is true once migration locked transfers of the holder\u2019s source balance. See [migration eligibility](#migration-eligibility).',
 		readDeclarations: [
 			{
 				name: 'supportsInterface',
@@ -143,15 +140,11 @@ export const oracleMarketContractReferences: ContractReference[] = [
 				name: 'balanceOfShares',
 			},
 			{
-				name: 'balanceOfSecurityPoolRecoveryRights',
-			},
-			{
-				name: 'isSecurityPoolRecoveryEligible',
+				name: 'isForkMigrationEligible',
 			},
 			{
 				name: 'getMigratedShareAmountAttoShares',
 			},
-			{ name: 'isSourceBalanceLocked' },
 			{
 				name: 'getTokenId',
 			},
@@ -173,7 +166,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 				name: 'canonicalQuestionLedgerByUniverse',
 			},
 			{
-				name: 'recoveredCompleteSetShares',
+				name: 'isSourceBalanceLocked',
 			},
 		],
 		sourcePath: 'solidity/contracts/statoblast/tokens/ShareToken.sol',
@@ -201,8 +194,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 						sourcePath: 'solidity/contracts/statoblast/tokens/ERC1155.sol',
 					},
 				],
-				preconditions:
-					'Caller holds the source balance or has operator approval; the source account has neither materialized that token into a child branch nor spent source-backed recovery rights by transferring or consuming them; destination is nonzero; the source balance is sufficient; a contract recipient returns the selector for `onERC1155Received`.',
+				preconditions: 'Caller holds the source balance or has operator approval; the source account has not materialized that token into a child branch; destination is nonzero; the source balance is sufficient; a contract recipient returns the selector for `onERC1155Received`.',
 				signals: '`TransferSingle`',
 			},
 			{
@@ -216,36 +208,8 @@ export const oracleMarketContractReferences: ContractReference[] = [
 					},
 				],
 				preconditions:
-					'ID and value array lengths match; caller is the source account or has operator approval; destination is nonzero; no listed source token is locked by child materialization or spending source-backed recovery rights; source balances are sufficient. A contract recipient must return the selector for `onERC1155BatchReceived`, including for an empty batch.',
+					'ID and value array lengths match; caller is the source account or has operator approval; destination is nonzero; no listed source token is locked by child materialization; source balances are sufficient. A contract recipient must return the selector for `onERC1155BatchReceived`, including for an empty batch.',
 				signals: '`TransferBatch`, including empty batches',
-			},
-			{
-				call: '`transferSecurityPoolRecoveryRights(sourceUniverse, recipient, amountsAttoShares)`',
-				caller: 'Recovery-right holder transferring only their own rights; ERC-1155 operator approval does not authorize this call',
-				effect:
-					'Transfers the specified Invalid, Yes and No recovery rights independently. Source and child token balances and every branch migration entitlement remain intact. Received credits are spent first; spending source-backed rights locks that source token against transfer. No token-receiver callback is invoked.',
-				declarations: [
-					{
-						name: 'transferSecurityPoolRecoveryRights',
-					},
-				],
-				preconditions:
-					'Canonical source is a security pool question in a forked universe with `isSecurityPoolRecoveryEligible(sourceUniverse) == true` (`No live source recovery right`); recipient is a different nonzero account; at least one amount is positive; every amount fits its corresponding unspent recovery-right balance.',
-				signals: '`SecurityPoolRecoveryRightsTransferred`',
-			},
-			{
-				call: '`consumeSecurityPoolRecoveryCompleteSets(sourceUniverse, holder, amountAttoShares)`',
-				caller: 'The configured fork coordinator of the canonical source question ledger\u2019s security pool (`Only security pool recovery authority`)',
-				effect:
-					'Consumes equal amounts of Invalid, Yes and No recovery rights, using independently received credits before source-backed rights. Spending a source-backed right locks that source token against transfer; spending received credits alone does not. Source balances and every branch\u2019s migration rights remain intact. Returns cumulative consumed shares.',
-				declarations: [
-					{
-						name: 'consumeSecurityPoolRecoveryCompleteSets',
-					},
-				],
-				preconditions:
-					'Canonical source is a security pool question in a forked universe with `isSecurityPoolRecoveryEligible(sourceUniverse) == true` (`No live source recovery right`); positive amount no greater than any of the holder\u2019s three unspent recovery-right balances. The coordinator authenticates the holder and calculates the corresponding cash payout.',
-				signals: '`SecurityPoolRecoveryRightsConsumed`',
 			},
 			{
 				call: '`migrate(fromId, targetOutcomeIndexes)`',
@@ -258,7 +222,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 					},
 				],
 				preconditions:
-					'Source universe forked; for a security pool question, `isSecurityPoolRecoveryEligible(sourceUniverse)` is true (`ShareToken question finalized before fork`): shares of a question whose claims were final before the fork redeem in the source universe; a canonical source question ledger that is not yet `PoolForked` has no final outcome, because `QuestionForker.initiateQuestionLedgerFork` rejects one (`Question finalized before fork`); an inherited fixed outcome is final from its branch activation, so its shares redeem in that universe and cannot migrate; positive source balance; nonempty, strictly increasing, well-formed outcomes; every target in a multi-target call already has a canonical child question ledger; a single target without one requires the security pool\u2019s fork branch into that universe to be active (`Fork branch not active: run prepareBranch, startBranch and finalizeBranch first`); each target is an immediate native child, including when its bound question contract skips intermediate reporter ancestors; at least one selected child has an unmaterialized balance; a contract holder accepts `onERC1155Received` for every target mint.',
+					'Source universe forked; for a security pool question, `isForkMigrationEligible(sourceUniverse)` is true (`ShareToken question finalized before fork`): shares of a question whose claims were final before the fork redeem in the source universe; a canonical source question ledger that is not yet `PoolForked` has no final outcome, because `QuestionForker.initiateQuestionLedgerFork` rejects one (`Question finalized before fork`); an inherited fixed outcome is final from its branch activation, so its shares redeem in that universe and cannot migrate; positive source balance; nonempty, strictly increasing, well-formed outcomes; every target in a multi-target call already has a canonical child question ledger; a single target without one requires the security pool\u2019s fork branch into that universe to be active (`Fork branch not active: run prepareBranch, startBranch and finalizeBranch first`); each target is an immediate native child, including when its bound question contract skips intermediate reporter ancestors; at least one selected child has an unmaterialized balance; a contract holder accepts `onERC1155Received` for every target mint.',
 				signals: 'Canonical child preparation may emit `DeployQuestionLedger`. Successful materialization emits ERC-1155 `TransferSingle` and `Migrate` for each target.',
 			},
 			{
@@ -294,7 +258,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 						name: 'burnCompleteSets',
 					},
 				],
-				preconditions: 'Caller is the universe\u2019s canonical question ledger (`ShareToken caller is not authorized to burn complete sets`); `owner` is nonzero and has at least `amountAttoShares` of every outcome. Each remaining source balance must still cover its already-separated recovery rights.',
+				preconditions: 'Caller is the universe\u2019s canonical question ledger (`ShareToken caller is not authorized to burn complete sets`); `owner` is nonzero and has at least `amountAttoShares` of every outcome.',
 				signals: '`TransferBatch`',
 			},
 			{
@@ -306,7 +270,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 						name: 'burnTokenId',
 					},
 				],
-				preconditions: '`owner` is nonzero; caller is the canonical question ledger of the token\u2019s universe (`ShareToken caller is not authorized to burn this token id`); no source-backed recovery rights have already been separated for this token.',
+				preconditions: '`owner` is nonzero; caller is the canonical question ledger of the token\u2019s universe (`ShareToken caller is not authorized to burn this token id`).',
 				signals: '`TransferSingle`, including when the burned balance is zero',
 			},
 		],

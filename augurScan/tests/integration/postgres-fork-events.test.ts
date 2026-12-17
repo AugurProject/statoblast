@@ -31,7 +31,7 @@ test.skipIf(url === undefined)('fork summaries attribute security pool fork even
 		].entries())
 			await connection`INSERT INTO universe_events (chain_id, block_hash, tx_hash, log_index, block_number, universe_id, event_name, parent_universe_id, canonical) VALUES (${chainId}, ${hash}, ${hash}, ${index}, 1, ${universe}, 'UniverseInitialized', ${parent}, true)`
 		const branch = (universe: string) => `${coordinator}:${universe}`
-		// ForkFrozen, BranchChosen and NeutralCashRecovered name the forked universe; BranchStarted and BranchActivated name a child.
+		// ForkFrozen and BranchChosen name the forked universe; BranchStarted and BranchActivated name a child.
 		const events: ReadonlyArray<readonly [string, string, Record<string, unknown>]> = [
 			['1', 'UniverseForked', { universeId: '1', forker: ownerA }],
 			[branch('1'), 'ForkFrozen', { universeId: '1' }],

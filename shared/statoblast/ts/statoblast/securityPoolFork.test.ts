@@ -1,15 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { decodeFunctionData, parseAbi, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
-import {
-	buildSecurityPoolForkChoiceRequest,
-	buildSecurityPoolForkPreparationRequest,
-	buildSecurityPoolForkStartRequest,
-	buildSecurityPoolForkFinalizeRequest,
-	buildSecurityPoolForkRecoveryRequest,
-	buildSecurityPoolRecoveryRightsTransferRequest,
-	loadSecurityPoolForkSnapshot,
-	type SecurityPoolReadClient,
-} from './securityPool.js'
+import { buildSecurityPoolForkChoiceRequest, buildSecurityPoolForkPreparationRequest, buildSecurityPoolForkStartRequest, buildSecurityPoolForkFinalizeRequest, loadSecurityPoolForkSnapshot, type SecurityPoolReadClient } from './securityPool.js'
 const owner: Address = '0x0000000000000000000000000000000000000001'
 const securityPool: Address = '0x0000000000000000000000000000000000000002'
 const controller: Address = '0x0000000000000000000000000000000000000003'
@@ -21,8 +12,6 @@ const abi = parseAbi([
 	'function prepareBranch(uint248 source,uint256 outcome) returns (uint248)',
 	'function startBranch(uint248 source,uint256 outcome) returns (uint248)',
 	'function finalizeBranch(uint248 child)',
-	'function recoverUnchosenCash(uint248 source,uint256 questionId,uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)',
-	'function transferSecurityPoolRecoveryRights(uint248 sourceUniverse,address recipient,uint256[3] amountsAttoShares)',
 ])
 function fixture(overrides: Record<string, unknown> = {}) {
 	const calls: { functionName: string; address: Address; blockNumber: bigint }[] = []
@@ -31,7 +20,8 @@ function fixture(overrides: Record<string, unknown> = {}) {
 		securityPool,
 		zoltar: protocol,
 		getForkSchedule: [2n, 1000n, 2000n, 3000n],
-		forks: [50n, 40n, 30n, 30n, 10n, 0n, 0n, true, false, true],
+		forks: [50n, 40n, 30n, 30n, 16n, true, true],
+		lockedForkCash: 11n,
 		choices: [7n, true],
 		getChildUniverseId: 42n,
 		getBranchStatus: [1n, 8n, 7n, 20n, 16n, 10n, zeroAddress, 900n, 0n, false],
@@ -51,25 +41,13 @@ function fixture(overrides: Record<string, unknown> = {}) {
 	return { client, calls }
 }
 describe('bounded security pool fork SDK', () => {
-	test('one owner choice, shared activation and source-only complete-set recovery encode exact identities', () => {
+	test('one owner choice and shared activation encode exact identities', () => {
 		const base = { owner, controller, universeId: 8n }
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkChoiceRequest({ ...base, outcomeIndex: 7n, position: { rep: 20n, commitment: 8n }, deadline: 900n }).data })).toEqual({ functionName: 'choose', args: [8n, 7n, 20n, 8n, 900n] })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkPreparationRequest({ ...base, outcomeIndex: 7n }).data })).toEqual({ functionName: 'prepareBranch', args: [8n, 7n] })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkStartRequest({ ...base, outcomeIndex: 7n }).data })).toEqual({ functionName: 'startBranch', args: [8n, 7n] })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkFinalizeRequest({ ...base, universeId: 42n }).data })).toEqual({ functionName: 'finalizeBranch', args: [42n] })
-		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkRecoveryRequest({ ...base, questionId: 123n, shares: 99n, minimumCash: 23n, deadline: 1000n }).data })).toEqual({ functionName: 'recoverUnchosenCash', args: [8n, 123n, 99n, 23n, 1000n] })
-		expect(() => buildSecurityPoolForkRecoveryRequest({ ...base, questionId: 123n, shares: 0n, minimumCash: 0n, deadline: 1000n })).toThrow('positive')
 		expect(() => buildSecurityPoolForkChoiceRequest({ ...base, universeId: 1n << 248n, outcomeIndex: 7n, position: { rep: 20n, commitment: 8n }, deadline: 900n })).toThrow('Universe is out of range.')
-	})
-	test('independent recovery transfers bind the source, share token, recipient and all three outcome amounts', () => {
-		const parameters = { owner, shareToken: capital, universeId: 8n, recipient: securityPool, amountsAttoShares: [4n, 0n, 7n] satisfies readonly [bigint, bigint, bigint] }
-		const request = buildSecurityPoolRecoveryRightsTransferRequest(parameters)
-		expect(request).toMatchObject({ account: owner, to: capital, value: 0n })
-		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'transferSecurityPoolRecoveryRights', args: [8n, securityPool, [4n, 0n, 7n]] })
-		expect(() => buildSecurityPoolRecoveryRightsTransferRequest({ ...parameters, amountsAttoShares: [0n, 0n, 0n] })).toThrow('positive')
-		expect(() => buildSecurityPoolRecoveryRightsTransferRequest({ ...parameters, amountsAttoShares: [-1n, 0n, 1n] })).toThrow('Recovery rights amount is out of range.')
-		expect(() => buildSecurityPoolRecoveryRightsTransferRequest({ ...parameters, recipient: zeroAddress })).toThrow('nonzero')
-		expect(() => buildSecurityPoolRecoveryRightsTransferRequest({ ...parameters, recipient: owner })).toThrow('different recipient address')
 	})
 
 	test('reads one chosen branch at a pinned block without owner, question or ancestor history', async () => {
@@ -83,7 +61,7 @@ describe('bounded security pool fork SDK', () => {
 		expect(new Set(calls.map(c => c.blockNumber))).toEqual(new Set([10n]))
 		expect(calls.filter(c => c.functionName === 'getForkSchedule' || c.functionName === 'getBranchStatus').map(c => c.address)).toEqual([controller, controller])
 		expect(calls.length).toBeLessThan(20)
-		expect(snapshot.fork).toMatchObject({ assignedCash: 10n, frozen: true, migrationPrepared: true })
+		expect(snapshot.fork).toMatchObject({ chosenCommitment: 16n, lockedCash: 11n, frozen: true, migrationPrepared: true })
 	})
 	test('unprepared arbitrary outcomes do not require child deployment and foreign branches are rejected', async () => {
 		const unborn = fixture({ choices: [0n, false], getBranchStatus: [0n, 0n, 0n, 0n, 0n, 0n, zeroAddress, 0n, 0n, false] })
@@ -99,7 +77,7 @@ describe('bounded security pool fork SDK', () => {
 	})
 	test('malformed deadlines, inconsistent accounting and reorgs fail closed', async () => {
 		await expect(loadSecurityPoolForkSnapshot({ client: fixture({ getForkSchedule: [2n, 1000n, 1000n, 3000n] }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('deadlines')
-		await expect(loadSecurityPoolForkSnapshot({ client: fixture({ forks: [50n, 40n, 30n, 30n, 31n, 0n, 0n, true, false, true] }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('accounting')
+		for (const override of [{ forks: [50n, 40n, 30n, 30n, 41n, true, true] }, { lockedForkCash: 31n }]) await expect(loadSecurityPoolForkSnapshot({ client: fixture(override).client, securityPool, owner, universeId: 8n })).rejects.toThrow('accounting')
 		for (const phase of [3n, 4n, 5n]) await expect(loadSecurityPoolForkSnapshot({ client: fixture({ getForkSchedule: [phase, 1000n, 2000n, 3000n] }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('phase')
 		await expect(loadSecurityPoolForkSnapshot({ client: fixture({ getBranchStatus: [4n, 8n, 7n, 0n, 0n, 0n, zeroAddress, 0n, 0n, false] }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('stage')
 		const reorg = fixture()

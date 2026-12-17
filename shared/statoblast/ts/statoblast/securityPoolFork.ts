@@ -11,15 +11,14 @@ const abi = parseAbi([
 	'function getChildUniverseId(uint248 universeId,uint256 outcome) pure returns (uint248)',
 	'function getRepToken(uint248 universeId) view returns (address)',
 	'function capitalLedger(uint248 universeId) view returns (address)',
-	'function forks(uint248 universeId) view returns (uint256 backing,uint256 commitment,uint256 cash,uint256 units,uint256 assignedCash,uint256 neutralCash,uint256 recoveredUnits,bool frozen,bool recoveryFunded,bool migrationPrepared)',
+	'function forks(uint248 universeId) view returns (uint256 backing,uint256 commitment,uint256 cash,uint256 units,uint256 chosenCommitment,bool frozen,bool migrationPrepared)',
+	'function lockedForkCash(uint248 source) view returns (uint256)',
 	'function choices(uint248 source,address owner) view returns (uint256 outcome,bool recorded)',
 	'function freeze(uint248 source)',
 	'function choose(uint248 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)',
 	'function prepareBranch(uint248 source,uint256 outcome) returns (uint248)',
 	'function startBranch(uint248 source,uint256 outcome) returns (uint248)',
 	'function finalizeBranch(uint248 child)',
-	'function recoverUnchosenCash(uint248 source,uint256 questionId,uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)',
-	'function transferSecurityPoolRecoveryRights(uint248 sourceUniverse,address recipient,uint256[3] amountsAttoShares)',
 ])
 function address(value: unknown, allowZero = false): Address {
 	if (typeof value !== 'string' || !isAddress(value) || (!allowZero && getAddress(value) === zeroAddress)) throw new Error('Choose a nonzero contract address.')
@@ -44,20 +43,6 @@ export function buildSecurityPoolForkStartRequest(parameters: ForkRequest & { ou
 export function buildSecurityPoolForkFinalizeRequest(parameters: ForkRequest) {
 	return request(parameters, 'finalizeBranch')
 }
-export function buildSecurityPoolForkRecoveryRequest(parameters: ForkRequest & { questionId: bigint; shares: bigint; minimumCash: bigint; deadline: bigint }) {
-	const shares = decodeUint(parameters.shares, 'Complete sets')
-	if (shares === 0n) throw new Error('Recovery shares must be positive.')
-	return request(parameters, 'recoverUnchosenCash', [decodeUint(parameters.questionId, 'Question'), shares, decodeUint(parameters.minimumCash, 'Minimum collateral'), decodeUint(parameters.deadline, 'Deadline')])
-}
-/** Transfer only source cash-recovery rights, in Invalid/Yes/No order, without moving branch shares. */
-export function buildSecurityPoolRecoveryRightsTransferRequest(parameters: { owner: Address; shareToken: Address; universeId: bigint; recipient: Address; amountsAttoShares: readonly [bigint, bigint, bigint] }) {
-	const owner = address(parameters.owner)
-	const recipient = address(parameters.recipient)
-	if (owner === recipient) throw new Error('Enter a different recipient address.')
-	const amounts = parameters.amountsAttoShares.map(amount => decodeUint(amount, 'Recovery rights amount'))
-	if (amounts.length !== 3 || amounts.every(amount => amount === 0n)) throw new Error('Choose positive recovery rights for at least one of three outcomes.')
-	return { account: owner, to: address(parameters.shareToken), value: 0n, data: encodeFunctionData({ abi, functionName: 'transferSecurityPoolRecoveryRights', args: [decodeUint(parameters.universeId, 'Universe', 248), recipient, amounts] }) }
-}
 // The coordinator owns both enum orders. Unknown values fail closed.
 export function decodeForkPhase(value: unknown) {
 	const phase = (['inactive', 'operational', 'choosing', 'recapitalizing', 'finalizable'] as const)[Number(decodeUint(value, 'Fork phase', 8))]
@@ -79,23 +64,29 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 	const [controllerValue, zoltarValue] = await Promise.all([read(securityPool, 'forkController'), read(securityPool, 'zoltar')])
 	const controller = address(controllerValue)
 	const zoltar = address(zoltarValue)
-	const [authority, protocol, scheduleValue, forkValue, choiceValue] = await Promise.all([read(controller, 'securityPool'), read(controller, 'zoltar'), read(controller, 'getForkSchedule', [universeId]), read(controller, 'forks', [universeId]), read(controller, 'choices', [universeId, owner])])
+	const [authority, protocol, scheduleValue, forkValue, lockedValue, choiceValue] = await Promise.all([
+		read(controller, 'securityPool'),
+		read(controller, 'zoltar'),
+		read(controller, 'getForkSchedule', [universeId]),
+		read(controller, 'forks', [universeId]),
+		read(controller, 'lockedForkCash', [universeId]),
+		read(controller, 'choices', [universeId, owner]),
+	])
 	if (address(authority) !== securityPool || address(protocol) !== zoltar) throw new Error('The fork contract belongs to a different security pool.')
-	const f = decodeFields(forkValue, ['backing', 'commitment', 'cash', 'units', 'assignedCash', 'neutralCash', 'recoveredUnits', 'frozen', 'recoveryFunded', 'migrationPrepared'], 'Invalid security pool fork response.')
+	const f = decodeFields(forkValue, ['backing', 'commitment', 'cash', 'units', 'chosenCommitment', 'frozen', 'migrationPrepared'], 'Invalid security pool fork response.')
 	const c = decodeFields(choiceValue, ['outcome', 'recorded'], 'Invalid security pool fork response.')
 	const fork = {
 		backing: decodeUint(f[0], 'Fork backing'),
 		commitment: decodeUint(f[1], 'Fork commitment'),
 		cash: decodeUint(f[2], 'Fork cash'),
 		units: decodeUint(f[3], 'Fork units'),
-		assignedCash: decodeUint(f[4], 'Assigned cash'),
-		neutralCash: decodeUint(f[5], 'Neutral cash'),
-		recoveredUnits: decodeUint(f[6], 'Recovered units'),
-		frozen: decodeBool(f[7], 'Invalid security pool fork state.'),
-		recoveryFunded: decodeBool(f[8], 'Invalid security pool fork state.'),
-		migrationPrepared: decodeBool(f[9], 'Invalid security pool fork state.'),
+		chosenCommitment: decodeUint(f[4], 'Chosen fork commitment'),
+		frozen: decodeBool(f[5], 'Invalid security pool fork state.'),
+		migrationPrepared: decodeBool(f[6], 'Invalid security pool fork state.'),
+		/** Cash no branch receives. It is a projection until the choice window closes. */
+		lockedCash: decodeUint(lockedValue, 'Locked fork cash'),
 	}
-	if (fork.assignedCash > fork.cash || fork.recoveredUnits > fork.units) throw new Error('Invalid fork accounting.')
+	if (fork.chosenCommitment > fork.commitment || fork.lockedCash > fork.cash) throw new Error('Invalid fork accounting.')
 	const choice = { outcomeIndex: decodeUint(c[0], 'Chosen outcome'), recorded: decodeBool(c[1], 'Invalid security pool fork state.') }
 	const chosenOutcome = choice.recorded ? choice.outcomeIndex : undefined
 	const outcomeIndex = parameters.outcomeIndex === undefined ? chosenOutcome : decodeUint(parameters.outcomeIndex, 'Fork outcome')

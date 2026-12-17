@@ -149,7 +149,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const [backing] = await context.owner.readContract({ ...target, functionName: 'forks', args: [context.child] })
 		expect(backing).toBe(ownerPrincipal + won.principalAttoRep)
 		const grandchild = await e2e.startBranch(context.child, YES)
-		// The idle winner's REP did not follow anyone: this branch's shortfall is below one lot, so it is burned, not sold.
+		// The idle winner's REP did not follow anyone. The owner's commitment carries all the cash, so nothing needs that REP and it is burned, not sold.
 		const started = await branch(context, grandchild)
 		expect(started.chosenBacking).toBe(ownerPrincipal)
 		expect(started.repairAuction).toBe(zeroAddress)
@@ -191,7 +191,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		expect(activation).toBeGreaterThanOrEqual(context.deadline)
 		const childCash = (await e2e.collateralStateTotals(child))[0]
 		expect(childCash).toBe((await branch(context, child)).parentCash + firstLots * firstLot)
-		// ---- the child's fork: only the first auction's winner chooses, so the owner's backing is left to sell ----
+		// ---- the child's fork: only the first auction's winner chooses, so its small commitment leaves a shortfall and the owner's backing to sell ----
 		await claim(context, [first.id])
 		await e2e.choose(other, child, YES)
 		await expect(owner.simulateContract({ ...target, functionName: 'startBranch', args: [child, BigInt(YES)], gas: BRANCH_GAS })).rejects.toThrow('Fork choices still open')

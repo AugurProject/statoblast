@@ -92,7 +92,7 @@ export type LiveBalances = Readonly<{ scope: ShareBalanceScope; yes: bigint; no:
 /** The outcome share balances, in display order. */
 export const OUTCOME_BALANCE_KEYS = ['yes', 'no', 'invalid'] as const
 
-/** Shares whose transfers are locked by migration or spending source-backed recovery rights. */
+/** Shares whose transfers are locked by migration. */
 export function lockedSourceBalance(balances: Pick<LiveBalances, 'invalid' | 'yes' | 'no' | 'sourceLocks'>, outcome: 'INVALID' | 'YES' | 'NO') {
 	let key: 'invalid' | 'yes' | 'no' = 'no'
 	if (outcome === 'INVALID') key = 'invalid'

@@ -55,7 +55,7 @@ const ledgerOutputs: Outputs = {
 	totalFreeAttoRep: [5n],
 	retirementCashAttoRep: [1n],
 	forkController: [controller],
-	forks: [0n, 0n, 0n, 0n, 0n, 0n, 0n, false, false, false],
+	forks: [0n, 0n, 0n, 0n, 0n, false, false],
 	lastPositionId: [9n],
 	priceFeed: [feed],
 	collateralToken: [token],

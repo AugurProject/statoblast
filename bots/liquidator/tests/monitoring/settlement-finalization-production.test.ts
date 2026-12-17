@@ -69,11 +69,11 @@ describe('security pool settlement finalizer', () => {
 		const finalizer = fixture.other()
 		await fixture.prepare()
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(fixture.base.genesisUniverse), functionName: 'transfer', args: [finalizer.account.address, 1_000n * unit] }))
-		// The second provider never chooses the branch, so the child activates with a collateral deficit.
+		// The second provider chooses another branch, so the child activates with a collateral deficit.
 		await fixture.deposit(1_000n * unit, finalizer)
 		await fixture.authorize(200n * unit, finalizer)
 		await fixture.mint(100n * unit)
-		const { child, forks, forkTime } = await fixture.forkAndStartYesBranch()
+		const { child, forks, forkTime } = await fixture.forkAndStartContestedYesBranch()
 		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ address: forks, abi: forkArtifact.abi, functionName: 'finalizeBranch', args: [child] }))
 		const scan = async () => {

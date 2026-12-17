@@ -457,17 +457,9 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-partial-recovery"><code>I-PARTIAL-RECOVERY</code></a>
+								<a href="#i-locked-fork-cash"><code>I-LOCKED-FORK-CASH</code></a>
 							</td>
-							<td>Partial recovery across questions</td>
-							<td>Conservation</td>
-							<td>Tested property</td>
-						</tr>
-						<tr>
-							<td>
-								<a href="#i-recovery-rights"><code>I-RECOVERY-RIGHTS</code></a>
-							</td>
-							<td>Transferable recovery rights</td>
+							<td>Collateral no branch carries stays locked</td>
 							<td>Conservation</td>
 							<td>Tested property</td>
 						</tr>
@@ -1679,13 +1671,13 @@
 					</details>
 				</div>
 			</section>
-			<section id="fork-choices-and-recovery">
-				<h2>Fork choices and recovery</h2>
+			<section id="fork-choices">
+				<h2>Fork choices</h2>
 				<div class="invariant-list">
 					<details class="invariant-entry" id="i-branch-cash">
 						<summary><code>I-BRANCH-CASH</code><span class="invariant-title">Cash follows chosen commitment</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">At a frozen source with cash <code>C</code> and commitment <code>K&gt;0</code>, a branch with chosen commitment <code>k</code> receives <code>⌊C × k / K⌋</code> before child funding adjustments. Grouping or reordering owners who make the same choices cannot change that amount.</div>
+							<div class="invariant-property">At a frozen source with cash <code>C</code> and commitment <code>K&gt;0</code>, multiplier <code>M</code> and total chosen commitment <code>S</code>, a branch with chosen commitment <code>k&gt;0</code> receives <code>max(⌊C × k / K⌋, min(⌊C × k / S⌋, ⌊k × M × 0.6⌋))</code> before child funding adjustments. Grouping or reordering owners who make the same choices cannot change that amount.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1707,7 +1699,7 @@
 					<details class="invariant-entry" id="i-branch-rounding">
 						<summary><code>I-BRANCH-ROUNDING</code><span class="invariant-title">Rounding across fully chosen branches</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">If all source commitment chooses among <code>b&gt;0</code> nonempty branches, unassigned cash from rounding is between zero and <code>b−1</code> raw units. If any commitment remains unchosen, this bound no longer applies to the entire neutral cash balance.</div>
+							<div class="invariant-property">If all source commitment chooses among <code>b&gt;0</code> nonempty branches, unassigned cash from rounding is between zero and <code>b−1</code> raw units. If any commitment remains unchosen, the carried limit can leave more cash locked.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1726,10 +1718,10 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="i-partial-recovery">
-						<summary><code>I-PARTIAL-RECOVERY</code><span class="invariant-title">Partial recovery across questions</span></summary>
+					<details class="invariant-entry" id="i-locked-fork-cash">
+						<summary><code>I-LOCKED-FORK-CASH</code><span class="invariant-title">Collateral no branch carries stays locked</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For eligible recovery questions at a fixed source snapshot, neutral cash <code>N</code>, total units <code>U&gt;0</code>, question units <code>uᵢ</code>, supply <code>sᵢ&gt;0</code> and cumulative recovered shares <code>xᵢ</code>, total cash paid from zero recovered shares equals <code>⌊N × Σ ⌊uᵢ × xᵢ / sᵢ⌋ / U⌋</code>. Splitting or reordering claims that end at the same vector leaves total payout unchanged. Individual claimants may receive different rounding units.</div>
+							<div class="invariant-property">After choices close, the cash of a frozen source that no branch carries stays in settlement custody. No operation pays it out or assigns it to a universe. If no commitment chose a branch, all of that cash stays.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1743,28 +1735,6 @@
 									<dt>Primary evidence</dt>
 									<dd>
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts"><code>securityPoolForkCoordinator.test.ts</code></a>
-									</dd>
-								</div>
-							</dl>
-						</div>
-					</details>
-					<details class="invariant-entry" id="i-recovery-rights">
-						<summary><code>I-RECOVERY-RIGHTS</code><span class="invariant-title">Transferable recovery rights</span></summary>
-						<div class="invariant-details">
-							<div class="invariant-property">In an eligible source, a holder’s recovery rights for each outcome equal source shares less previously detached rights, plus independently received credits. Forwarding credits spends them first. Consuming <code>x</code> complete sets reduces each of the three rights by exactly <code>x</code> and leaves child shares unchanged.</div>
-							<dl class="invariant-metadata">
-								<div>
-									<dt>Type</dt>
-									<dd>Conservation</dd>
-								</div>
-								<div>
-									<dt>Enforcement status</dt>
-									<dd>Tested property</dd>
-								</div>
-								<div>
-									<dt>Primary evidence</dt>
-									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/shareTokenSecurityPoolRecovery.test.ts"><code>shareTokenSecurityPoolRecovery.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -2638,9 +2608,9 @@
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralLedger.test.ts"><code>securityPoolCollateralLedger.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditSettlementRecoveryFuzz.test.ts"><code>auditSettlementRecoveryFuzz.test.ts</code></a>
 					</dd>
-					<dt>Recovery rights</dt>
+					<dt>Fork migration eligibility</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/shareTokenSecurityPoolRecovery.test.ts"><code>shareTokenSecurityPoolRecovery.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/shareTokenForkMigration.test.ts"><code>shareTokenForkMigration.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/forkMigrationRecovery.test.ts"><code>forkMigrationRecovery.test.ts</code></a>
 					</dd>
 				</dl>

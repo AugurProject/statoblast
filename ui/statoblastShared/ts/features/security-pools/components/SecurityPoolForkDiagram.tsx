@@ -19,7 +19,7 @@ import type { ForkPageDisplay } from '../../../protocol/forkDisplayCache.js'
 import type { SecurityPoolAccountSnapshot } from '../../../protocol/securityPool.js'
 import { securityPoolUnsignedId } from '../lib/draft.js'
 import * as common from '@zoltar/ui-core-shared/copy/common.js'
-import { invalid } from '../../../copy/forkRecovery.js'
+import { invalid } from '../../../copy/securityPoolForkPage.js'
 import * as copy from '../../../copy/securityPoolForkDiagram.js'
 
 type KnownChild = Pick<ZoltarChildUniverseSummary, 'outcomeIndex' | 'universeId' | 'exists'>

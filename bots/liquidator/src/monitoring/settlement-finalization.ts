@@ -43,7 +43,7 @@ const collateralLedgerAbi = [
 	{
 		type: 'function',
 		stateMutability: 'view',
-		name: 'hasLiveForkRecoveryRight',
+		name: 'isLiveAtFork',
 		inputs: [{ type: 'uint64' }, { type: 'uint256' }, { type: 'uint48' }],
 		outputs: [{ type: 'bool' }],
 	},
@@ -79,7 +79,7 @@ export async function settlementFinalizationCandidate(client: Reader, securityPo
 	const [state, frozenStateId] = await client.readContract({ ...collateralLedger, functionName: 'question', args: [collateralStateId, questionId] })
 	if (frozenStateId !== 0n || state.wholeUnits === 0n || BigInt(state.finalAfter) === 0n || state.finalAfter >= cutoff) return undefined
 	// This predicate also applies the child collateral state's minimum finality time.
-	if (await client.readContract({ ...collateralLedger, functionName: 'hasLiveForkRecoveryRight', args: [collateralStateId, questionId, cutoff] })) return undefined
+	if (await client.readContract({ ...collateralLedger, functionName: 'isLiveAtFork', args: [collateralStateId, questionId, cutoff] })) return undefined
 	const [cash] = await client.readContract({ ...collateralLedger, functionName: 'previewRedemptionWithFeeCutoff', args: [collateralStateId, questionId, state.outcomeSupplyAttoShares, cutoff, cutoff] })
 	if (cash < minimumCash) return undefined
 	return { settlement, universeId, questionId, cash }
