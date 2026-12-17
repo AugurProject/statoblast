@@ -67,6 +67,8 @@ for (const viewport of qaViewports) {
 				expect(events).not.toContain('universe 0')
 				expect(events).toContain('position 7 · 12,650 REP backing 100 USDC · target health 120%')
 				expect(events).toContain('Principal deposit')
+				expect(events).toContain('Earnings claim')
+				expect(events).toContain('2.5 USDC')
 				// The report operation was sponsored by another owner and is not part of this history.
 				expect(events).not.toContain('Report operation')
 				expect(await evaluate(noOverflow)).toBe(true)

@@ -104,7 +104,7 @@ export type Model = {
 	streams: { start: bigint; end: bigint; eth: bigint }[]
 	releasedThrough: bigint
 	fundedEth: bigint
-	unassignedEth: bigint
+	unassignedRawCollateral: bigint
 	creditEvents: bigint
 	auctionPositionId: bigint
 	auctionPositionLots: bigint
@@ -145,7 +145,7 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	streams: [],
 	releasedThrough,
 	fundedEth: 0n,
-	unassignedEth: 0n,
+	unassignedRawCollateral: 0n,
 	creditEvents: 0n,
 	auctionPositionId: 0n,
 	auctionPositionLots: 0n,
@@ -210,7 +210,7 @@ const creditEarnings = (m: Model, eth: bigint) => {
 	if (eth === 0n) return
 	const total = totalCommitment(m)
 	if (total === 0n) {
-		m.unassignedEth += eth
+		m.unassignedRawCollateral += eth
 		return
 	}
 	requireModel(!m.importing, 'Commitment imports are open')

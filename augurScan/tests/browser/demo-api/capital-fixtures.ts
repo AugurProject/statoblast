@@ -179,6 +179,7 @@ export const demoCapitalDetail = (ledger: string, owner: string, blockNumber: st
 		events: {
 			items: [
 				...demoLiquidations(blockNumber).filter(item => item.source_owner === position.owner_address || item.receiver_owner === position.owner_address || item.event_data['sponsor'] === position.owner_address),
+				event('EarningsClaimed', 2, { owner: position.owner_address, amountRawCollateral: '2500000' }),
 				event('CommitmentAuthorized', 1, { owner: position.owner_address, positionId: position.read_result['positionId'], rep: rep(12_650n), commitment: usdcUnits(100n), targetHealthFactorBps: '12000' }),
 				event('PrincipalDeposited', 0, { owner: position.owner_address, amountAttoRep: rep(12_650n) }),
 			],

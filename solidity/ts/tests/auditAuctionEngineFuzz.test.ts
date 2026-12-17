@@ -514,7 +514,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		expect(await reasonOf(bid(1n, 14n), bidder)).not.toBe('no revert')
 		await send(token, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'mint', args: [bidder, 1n] }))
 		expect(await reasonOf(bid(1n, 14n), bidder)).toBe('no revert')
-		expect(await reasonOf(bid(0n, 14n), bidder)).toContain('exact whole ETH lots')
+		expect(await reasonOf(bid(0n, 14n), bidder)).toContain('exact whole lots')
 		expect(await reasonOf(bid(1n, 0n), bidder)).toContain('does not back its lots')
 		expect(await reasonOf(bid(1n, 6n), bidder)).toContain('does not back its lots')
 		expect(await reasonOf(bid(1n, 15n), bidder)).toContain('REP price grid')

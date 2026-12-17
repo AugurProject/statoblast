@@ -33,7 +33,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	event PrincipalDeposited(address indexed owner, uint256 amountAttoRep);
 	event ReductionExecuted(uint256 releasedAttoRep, uint256 commitmentReductionRawCollateral);
-	event UnassignedFeesBurned(uint256 ethAmount);
+	event UnassignedFeesBurned(uint256 amountRawCollateral);
 
 	function underwriterOperationsDelegate() public view returns (SecurityPoolUnderwriterOperationsDelegate) {
 		return SecurityPoolUnderwriterOperationsDelegate(SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.UNDERWRITER_OPERATIONS_DELEGATE, SecurityPoolCapitalBindings.WORDS));

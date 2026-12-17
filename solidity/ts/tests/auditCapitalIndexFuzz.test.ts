@@ -63,7 +63,7 @@ type Model = {
 	released: bigint
 	reducedCommitment: bigint
 	creditedEth: bigint
-	unassignedEth: bigint
+	unassignedRawCollateral: bigint
 }
 
 const find = (m: Model, id: bigint) => (id === 0n ? undefined : m.positions[Number(id) - 1])
@@ -154,7 +154,7 @@ const credit = (m: Model, eth: bigint) => {
 	const recipients = live(m)
 	const share = recipients.reduce((sum, p) => sum + p.k, 0n)
 	if (share === 0n) {
-		m.unassignedEth += eth
+		m.unassignedRawCollateral += eth
 		return
 	}
 	operational(m)
@@ -593,7 +593,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 				cached(functionName, () => encodeFunctionData({ abi: indexAbi, functionName })),
 			),
 		)
-		const tallies = (['releasedRep', 'reducedCommitment', 'unassignedEth'] as const).map(functionName =>
+		const tallies = (['releasedRep', 'reducedCommitment', 'unassignedRawCollateral'] as const).map(functionName =>
 			add(
 				harness,
 				cached(functionName, () => encodeFunctionData({ abi: harnessAbi, functionName })),
@@ -635,7 +635,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		const wide = random.chance(0.5)
 		const capacity = random.pick([6, 20, 60, 150, 300])
 		const imports = random.chance(0.25)
-		let m: Model = { now: genesis, lastOrder: 0n, positions: [], currentBatch: 0n, nextBatch: 1n, lastBatch: 1n, observedPrice: 0n, importsOpen: false, imported: false, released: 0n, reducedCommitment: 0n, creditedEth: 0n, unassignedEth: 0n }
+		let m: Model = { now: genesis, lastOrder: 0n, positions: [], currentBatch: 0n, nextBatch: 1n, lastBatch: 1n, observedPrice: 0n, importsOpen: false, imported: false, released: 0n, reducedCommitment: 0n, creditedEth: 0n, unassignedRawCollateral: 0n }
 		const trace: Operation[] = []
 		const total = fixed === undefined ? steps : fixed.length
 		for (let step = 0; step < total; step++) {
@@ -698,7 +698,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 				check('POSITIONS.count', a.scalars[2], BigInt(m.positions.length))
 				check('RETIRED.rep', a.tallies[0], m.released)
 				check('RETIRED.commitment', a.tallies[1], m.reducedCommitment)
-				check('FEES.unassignedEth', a.tallies[2], m.unassignedEth)
+				check('FEES.unassignedRawCollateral', a.tallies[2], m.unassignedRawCollateral)
 				prices.forEach((price, offset) => {
 					check(`ELIGIBLE[${price}]`, a.eligible[offset], eligible(m, price))
 					check(`ELIGIBLE.active[${price}]`, a.active[offset], eligibleActive(m, price))

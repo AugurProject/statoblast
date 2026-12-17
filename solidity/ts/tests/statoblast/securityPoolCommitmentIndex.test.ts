@@ -477,7 +477,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await credit(6n)
 		expect(await account(1n)).toMatchObject({ feesRawCollateral: 14n })
 		expect(await account(2n)).toMatchObject({ feesRawCollateral: 7n })
-		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedEth' })).toBe(2n)
+		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedRawCollateral' })).toBe(2n)
 	})
 
 	test('active and both retiring batches earn on full outstanding commitments until exit', async () => {

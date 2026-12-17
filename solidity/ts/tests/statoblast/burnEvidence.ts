@@ -51,12 +51,12 @@ export const burnedCollateralBalance = (client: ReadClient, configuration: Addre
 /** Sum every unassigned-fee burn a transaction reports. */
 export const receiptBurns = async (client: ReadClient, hash: Hash) => {
 	const receipt = await client.getTransactionReceipt({ hash })
-	let unassignedEth = 0n
+	let unassignedRawCollateral = 0n
 	for (const log of receipt.logs) {
 		if (log.topics[0]?.toLowerCase() !== unassignedBurnSelector) continue
 		const decoded = decodeEventLog({ abi: capitalArtifact.abi, data: log.data, topics: log.topics })
 		if (decoded.eventName !== 'UnassignedFeesBurned') throw new Error('Unexpected capital burn event')
-		unassignedEth += decoded.args.ethAmount
+		unassignedRawCollateral += decoded.args.amountRawCollateral
 	}
-	return { unassignedEth }
+	return { unassignedRawCollateral }
 }

@@ -196,7 +196,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		const native = fixture.poolFor(fixture.base.questionId)
 		const shares = await balanceOfShares(fixture.other(), native.shareToken, fixture.base.genesisUniverse, fixture.other().account.address)
 		const hash = await redeemCompleteSet(fixture.other(), native.questionLedger, shares[0])
-		expect((await receiptBurns(fixture.owner(), hash)).unassignedEth).toBe(0n)
+		expect((await receiptBurns(fixture.owner(), hash)).unassignedRawCollateral).toBe(0n)
 		expect(await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'pendingBurnCash' })).toBe(0n)
 		expect(await outstanding('resolution')).toBe(0n)
 		expect((await questionState()).outcomeSupplyAttoShares).toBe(0n)

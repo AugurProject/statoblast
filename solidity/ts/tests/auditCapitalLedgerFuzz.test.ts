@@ -994,7 +994,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	check('CONSERVATION.eth', ledgerEth + serviceEth, pendingEth + ownerEth + a.auctionPositionUnallocatedEth + a.outstandingRawCollateral + a.pendingBurn)
 	// (c) every funded unit is credited, still vesting, or burned: no dust is created or lost.
 	check('FEES.totalEth', pendingEth + ownerEth + a.auctionPositionUnallocatedEth + earnedEth + burnedEth + a.outstandingRawCollateral + a.pendingBurn, m.fundedEth)
-	check('FEES.unassignedEth', burnedEth + a.pendingBurn, m.unassignedEth)
+	check('FEES.unassignedRawCollateral', burnedEth + a.pendingBurn, m.unassignedRawCollateral)
 	// No capital path burns REP: supply moves only by REP minted to the ledger.
 	check('SUPPLY.rep', a.supply, m.genesisSupply + m.mintedToLedger)
 	// (b) commitment never falls below demand.

@@ -29,7 +29,7 @@ abstract contract SecurityPoolCapitalState {
 	// emits them in the ledger's context, and the ledger's ABI carries them.
 	event HealthTargetSet(address indexed owner, uint256 targetHealthFactorBps);
 	event PrincipalWithdrawn(address indexed owner, address indexed recipient, uint256 amountAttoRep);
-	event EarningsClaimed(address indexed owner, uint256 ethAmount);
+	event EarningsClaimed(address indexed owner, uint256 amountRawCollateral);
 	event CommitmentAuthorized(address indexed owner, uint96 indexed positionId, uint256 rep, uint256 commitment, uint256 targetHealthFactorBps);
 	/// @dev Claiming a winning auction bid pledged the owner's free REP. Anyone can claim, so the owner may not have called.
 	event FreePrincipalPledged(address indexed owner, uint96 indexed positionId, uint256 amountAttoRep, uint256 rep, uint256 commitment);

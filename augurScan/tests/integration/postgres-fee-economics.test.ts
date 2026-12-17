@@ -59,12 +59,12 @@ test.skipIf(url === undefined)('fee economics sum each universe’s own collater
 			event(1, 2, claimLedger, 'FeeStreamReplaced', { collateralStateId: '1', questionId: '42', claimUnitsPerSecond: '2', end: '1800000000' }),
 			event(2, 0, claimLedger, 'AggregateFeesAccrued', { collateralStateId: '1', securityPoolTimestamp: '100', rawCash: '11' }),
 			event(2, 1, claimLedger, 'AggregateFeesAccrued', { collateralStateId: '1', securityPoolTimestamp: '200', rawCash: '9' }),
-			event(2, 2, ledger, 'EarningsClaimed', { owner, ethAmount: '15' }),
-			event(2, 3, ledger, 'UnassignedFeesBurned', { ethAmount: '1' }),
+			event(2, 2, ledger, 'EarningsClaimed', { owner, amountRawCollateral: '15' }),
+			event(2, 3, ledger, 'UnassignedFeesBurned', { amountRawCollateral: '1' }),
 			// The child universe's own purchase, collateral state and ledger events must not be added to the origin universe.
 			event(2, 4, securityPool, 'CompleteSetsFunded', { universeId: '7', questionId: '42', recipient: owner, cashRawCollateral: '500', shares: '500', purchaseFeeRawCollateral: '99' }),
 			event(2, 5, claimLedger, 'AggregateFeesAccrued', { collateralStateId: '2', securityPoolTimestamp: '200', rawCash: '77' }),
-			event(2, 6, childLedger, 'EarningsClaimed', { owner, ethAmount: '55' }),
+			event(2, 6, childLedger, 'EarningsClaimed', { owner, amountRawCollateral: '55' }),
 			// A later replacement is the question's current stream; another question has ended its stream.
 			event(3, 0, claimLedger, 'FeeStreamReplaced', { collateralStateId: '1', questionId: '42', claimUnitsPerSecond: '3', end: '1900000000' }),
 			event(3, 1, claimLedger, 'FeeStreamReplaced', { collateralStateId: '1', questionId: '43', claimUnitsPerSecond: '0', end: '0' }),

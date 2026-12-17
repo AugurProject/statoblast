@@ -442,19 +442,19 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @dev Credit each batch root before lazy propagation to its owners. Each batch
 	/// takes a floored share of the remaining fees, so the last nonempty batch
 	/// receives the balance. Only an empty index leaves fees unassigned.
-	function creditProportionalFees(uint256 ethAmount) external onlyUnderwriterLedger returns (uint256 unassignedEth) {
+	function creditProportionalFees(uint256 amountRawCollateral) external onlyUnderwriterLedger returns (uint256 unassignedRawCollateral) {
 		(, uint256 remainingCommitment) = totals();
-		if (remainingCommitment == 0) return ethAmount;
+		if (remainingCommitment == 0) return amountRawCollateral;
 		require(!importsOpen, 'Commitment imports are open');
 		uint256[3] memory batchRoots = [roots[ACTIVE_BATCH], _currentRoot(), roots[nextBatch]];
 		for (uint256 i; i < 3; i++) {
 			Node storage root = nodes[batchRoots[i]];
 			uint256 commitment = root.commitment;
 			if (commitment == 0) continue;
-			uint256 batchFees = Math.mulDiv(ethAmount, commitment, remainingCommitment);
+			uint256 batchFees = Math.mulDiv(amountRawCollateral, commitment, remainingCommitment);
 			_addFees(root, batchFees);
 			remainingCommitment -= commitment;
-			ethAmount -= batchFees;
+			amountRawCollateral -= batchFees;
 		}
 		return 0;
 	}

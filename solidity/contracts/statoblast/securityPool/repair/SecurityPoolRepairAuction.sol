@@ -175,7 +175,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		minimumCollateralAttoRepPerLot = floor;
 		require(floor <= inventory, 'Collateral repair auction inventory cannot back one lot');
 		require(_fundedQuote(feed, block.timestamp, REQUIRE_FRESH_QUOTE), 'Collateral repair auction quote does not cover final lots');
-		require(targetLots <= type(uint128).max / lotRawCollateral, 'Auction ETH target is outside the supported range');
+		require(targetLots <= type(uint128).max / lotRawCollateral, 'Auction collateral target is outside the supported range');
 		require(inventory <= Constants.MAX_ATTO_REP, 'Auction REP inventory is outside the supported range');
 		// The inventory backs at least one grid-aligned lot floor, so the maximum bid is positive.
 		uint256 maximum = inventory - (inventory % repGrid());
@@ -193,7 +193,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		require(opened, 'Auction is not accepting bids');
 		require(block.timestamp < closesAt(), 'Auction bidding window is closed');
 		uint256 lot = lotRawCollateral;
-		require(lots > 0 && lots <= type(uint128).max / lot, 'Auction bid must fund exact whole ETH lots');
+		require(lots > 0 && lots <= type(uint128).max / lot, 'Auction bid must fund exact whole lots');
 		uint256 bidCash = lots * lot;
 		require(bidCash <= maximumCash, 'Bid exceeds maximum collateral');
 		require(bidCash <= type(uint128).max - depositedRawCollateral, 'Auction deposits exceed the supported range');

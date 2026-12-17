@@ -2100,7 +2100,7 @@ export const securityPoolUnderwriterLedgerAbi = [
 		anonymous: false,
 		inputs: [
 			{ name: 'owner', type: 'address', internalType: 'address', indexed: true },
-			{ name: 'ethAmount', type: 'uint256', internalType: 'uint256', indexed: false },
+			{ name: 'amountRawCollateral', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
 	},
 	{
@@ -2164,7 +2164,7 @@ export const securityPoolUnderwriterLedgerAbi = [
 			{ name: 'commitment', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
 	},
-	{ type: 'event', name: 'UnassignedFeesBurned', anonymous: false, inputs: [{ name: 'ethAmount', type: 'uint256', internalType: 'uint256', indexed: false }] },
+	{ type: 'event', name: 'UnassignedFeesBurned', anonymous: false, inputs: [{ name: 'amountRawCollateral', type: 'uint256', internalType: 'uint256', indexed: false }] },
 	{
 		type: 'event',
 		name: 'UnbackedCommitmentRemoved',
@@ -2687,7 +2687,7 @@ export const securityPoolCommitmentIndexAbi = [
 		],
 		outputs: [{ name: '', type: 'uint96', internalType: 'uint96' }],
 	},
-	{ type: 'function', name: 'creditProportionalFees', stateMutability: 'nonpayable', inputs: [{ name: 'ethAmount', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: 'unassignedEth', type: 'uint256', internalType: 'uint256' }] },
+	{ type: 'function', name: 'creditProportionalFees', stateMutability: 'nonpayable', inputs: [{ name: 'amountRawCollateral', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: 'unassignedRawCollateral', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'currentBatch', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint96', internalType: 'uint96' }] },
 	{
 		type: 'function',
@@ -5236,6 +5236,6 @@ export const securityPoolRuntimeIdentities = {
 			],
 		},
 	},
-	SecurityPoolRepairAuction: { runtimeCodeHash: '0x256cfb6e49f18fc55b28d5955f3df5ff7ea334009154ef48ba33140f777e4dd4', runtimeCodeLength: 15846, immutableReferences: {} },
+	SecurityPoolRepairAuction: { runtimeCodeHash: '0x7e4978d5c7bd4edcb2305e6f43b2c00e22fc8fdf70e1cab7d2409abe67ef3af0', runtimeCodeLength: 15849, immutableReferences: {} },
 	Multicall3: { runtimeCodeHash: '0xad55caea7364f94219be562b8d5eb0484d8262cd419014bec8f8c943fd7ed0db', runtimeCodeLength: 2575, immutableReferences: {} },
 } as const

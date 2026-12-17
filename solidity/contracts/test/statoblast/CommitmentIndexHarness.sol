@@ -56,7 +56,7 @@ contract CommitmentIndexHarness {
 	uint256 public releasedRep;
 	uint256 public reducedCommitment;
 	uint96 public positionIdToReprice;
-	uint256 public unassignedEth;
+	uint256 public unassignedRawCollateral;
 	mapping(uint96 => uint256) public paidRep;
 	mapping(uint96 => uint256) public paidFeesRawCollateral;
 
@@ -133,8 +133,8 @@ contract CommitmentIndexHarness {
 	function removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) external {
 		index.removeUnbackedCommitment(id, price, multiplier, minimumCommitment, demand, target, ownerExit);
 	}
-	function credit(uint256 ethAmount) external {
-		unassignedEth += index.creditProportionalFees(ethAmount);
+	function credit(uint256 amountRawCollateral) external {
+		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral);
 	}
 	function executeReduction(uint256 price, uint256 demand) external {
 		_recordReduction(index.executeReduction(price, demand, 0));
@@ -152,8 +152,8 @@ contract CommitmentIndexHarness {
 		paidRep[id] += rep;
 		paidFeesRawCollateral[id] += feesRawCollateral;
 	}
-	function creditAndClaim(uint256 ethAmount, uint96[3] calldata ids) external {
-		unassignedEth += index.creditProportionalFees(ethAmount);
+	function creditAndClaim(uint256 amountRawCollateral, uint96[3] calldata ids) external {
+		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral);
 		for (uint256 i; i < 3; i++) {
 			(uint256 rep, uint256 feesRawCollateral, ) = index.claim(ids[i]);
 			paidRep[ids[i]] += rep;

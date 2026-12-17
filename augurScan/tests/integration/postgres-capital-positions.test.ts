@@ -101,7 +101,7 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 			event(2, 2, feed, 'ReportOperationAttempted', { reportId: '7', sponsor: bob, operationIndex: '0', success: true }),
 			// Position 5 of the other ledger is unresolved and must not be attributed across ledgers.
 			event(3, 0, otherLedger, 'UnbackedCommitmentRemoved', { positionId: '5', removedCommitment: '1' }),
-			event(3, 1, ledger, 'EarningsClaimed', { owner: alice, ethAmount: '3' }),
+			event(3, 1, ledger, 'EarningsClaimed', { owner: alice, amountRawCollateral: '3' }),
 		]
 		for (const item of events) await storeLogProjections(connection, chainId, item)
 

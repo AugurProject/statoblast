@@ -648,8 +648,8 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await getAnvilWindowEthereum().advanceTime(200n)
 		const refresh = await price(E)
 		const refreshBurns = await receiptBurns(alice, refresh)
-		expect(refreshBurns.unassignedEth).toBe(0n)
-		expect(await burnedCollateralBalance(alice, harness)).toBe(burnedBefore + refreshBurns.unassignedEth)
+		expect(refreshBurns.unassignedRawCollateral).toBe(0n)
+		expect(await burnedCollateralBalance(alice, harness)).toBe(burnedBefore + refreshBurns.unassignedRawCollateral)
 		expect(await collateralBalance(alice, harness, harness)).toBe(harnessBefore)
 		const before = await position(id)
 		expect(before.feesRawCollateral).toBeGreaterThanOrEqual(200n * E)
@@ -962,7 +962,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		const burnHash = await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'flushBurn' }))
 		const burned = (await burnedCollateralBalance(alice, harness)) - burnedBefore
 		expect(burned).toBeGreaterThan(0n)
-		expect((await receiptBurns(alice, burnHash)).unassignedEth).toBe(burned)
+		expect((await receiptBurns(alice, burnHash)).unassignedRawCollateral).toBe(burned)
 		expect((await position(id)).feesRawCollateral).toBe(0n)
 		for (let i = 0; i < 3; i++) {
 			await getAnvilWindowEthereum().advanceTime(100n)

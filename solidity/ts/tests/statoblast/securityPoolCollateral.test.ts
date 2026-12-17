@@ -1,6 +1,6 @@
 import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
-import { decodeEventLog, encodeDeployData, encodeFunctionData, maxUint256, parseAbi, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, encodeDeployData, encodeFunctionData, maxUint256, parseAbi, toEventSelector, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
 	test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
@@ -306,6 +306,22 @@ describe('ERC20 security pool collateral', () => {
 		const capital = await buyer.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'underwriterLedger', args: [fixture.base.genesisUniverse] })
 		const streams = await buyer.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'feeStreams' })
 		expect(await buyer.readContract({ abi: streamsArtifact.abi, address: streams, functionName: 'outstandingRawCollateral', args: [0] })).toBe(quote)
+		const earningsSnapshot = await fixture.base.mockWindow.anvilSnapshot()
+		try {
+			await fixture.base.mockWindow.advanceTime(securityPoolEconomics.purchaseFeePeriod)
+			const ownerBalance = () => owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [owner.account.address] })
+			const beforeClaim = await ownerBalance()
+			const hash = await writeContractAndWait(owner, () => owner.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimEarnings', args: [owner.account.address] }))
+			const receipt = await owner.getTransactionReceipt({ hash })
+			const event = capitalArtifact.abi.find(item => item.type === 'event' && item.name === 'EarningsClaimed')
+			if (event === undefined) throw new Error('Missing EarningsClaimed event ABI')
+			const logs = receipt.logs.filter(log => log.address.toLowerCase() === capital.toLowerCase() && log.topics[0] === toEventSelector(event))
+			const paid = (await ownerBalance()) - beforeClaim
+			expect(paid).toBeGreaterThan(0n)
+			expect(logs.map(log => decodeEventLog({ abi: [event], topics: log.topics, data: log.data }).args)).toEqual([{ owner: owner.account.address, amountRawCollateral: paid }])
+		} finally {
+			await fixture.base.mockWindow.anvilRevert(earningsSnapshot)
+		}
 		// The fee goes straight to capital; only purchase cash enters settlement.
 		expect(transfers.some(transfer => transfer.from === buyer.account.address && transfer.to === capital && transfer.amount === quote)).toBe(true)
 		expect(transfers.filter(transfer => transfer.to === settlement)).toHaveLength(1)

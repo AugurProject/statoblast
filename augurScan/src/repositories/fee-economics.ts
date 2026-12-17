@@ -31,11 +31,11 @@ export const feeEconomicsRows = async (sql: SQL, chainId: number, snapshotBlock:
 			-- Owner entries are keyed by ledger and owner, so claims are summed once per ledger in a single pass.
 			claims AS (
 				SELECT split_part(entry.entity_identity, ':', 1) AS ledger_address,
-					sum((entry.summary_data->>'ethAmount')::numeric)::text AS eth, count(*)::integer AS events
+					sum((entry.summary_data->>'amountRawCollateral')::numeric)::text AS eth, count(*)::integer AS events
 				FROM protocol_timeline_entries entry
 				WHERE entry.chain_id = ${chainId} AND entry.canonical AND entry.block_number <= ${snapshotBlock} AND entry.entity_type = 'vault'
 					AND entry.semantic_event_kind = 'EarningsClaimed'
-					AND entry.summary_data->>'ethAmount' ~ '^[0-9]+$'
+					AND entry.summary_data->>'amountRawCollateral' ~ '^[0-9]+$'
 				GROUP BY 1
 			)
 		SELECT ledger.ledger_address, ledger.read_result->>'securityPool' AS "securityPool", ledger.read_result->>'universeId' AS universe_id,
@@ -72,11 +72,11 @@ export const feeEconomicsRows = async (sql: SQL, chainId: number, snapshotBlock:
 		) purchases
 		LEFT JOIN claims claimed ON claimed.ledger_address = ledger.ledger_address
 		CROSS JOIN LATERAL (
-			SELECT COALESCE(sum((entry.summary_data->>'ethAmount')::numeric), 0)::text AS eth, count(*)::integer AS events
+			SELECT COALESCE(sum((entry.summary_data->>'amountRawCollateral')::numeric), 0)::text AS eth, count(*)::integer AS events
 			FROM protocol_timeline_entries entry
 			WHERE entry.chain_id = ${chainId} AND entry.canonical AND entry.block_number <= ${snapshotBlock} AND entry.entity_type = 'security-pool'
 				AND entry.entity_identity = ledger.ledger_address AND entry.semantic_event_kind = 'UnassignedFeesBurned'
-				AND entry.summary_data->>'ethAmount' ~ '^[0-9]+$'
+				AND entry.summary_data->>'amountRawCollateral' ~ '^[0-9]+$'
 		) burned
 		ORDER BY ledger.ledger_address LIMIT 250
 	`
