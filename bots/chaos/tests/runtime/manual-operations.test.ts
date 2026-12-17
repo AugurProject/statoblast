@@ -576,3 +576,19 @@ test('a commitment already at its minimum can still be increased in token units'
 	expect(preview['blockers']).toEqual([])
 	expect(preview['previewId']).toBeString()
 })
+
+test('a WETH commitment can increase before the first question is added', async () => {
+	const definitionId = 'statoblast.capital.set-commitment'
+	const { controller, scan } = fixture(definitionId)
+	const capital = { ...capitalFixture(scan.snapshot), collateralToken: scan.snapshot.deployments.weth }
+	capital.commitmentRawCollateral = capital.minimumCommitmentRawCollateral
+	scan.snapshot.securityPoolCapital = [capital]
+	scan.snapshot.pools = []
+	scan.snapshot.questions = []
+	const inspected = object(await controller.handle({ action: 'inspect', definitionId }))
+	expect(inspected['fields']).toContainEqual(expect.objectContaining({ key: 'commitmentRawCollateral', kind: 'amount', decimals: 18, label: 'Commitment (WETH)' }))
+	const inputs = { commitmentRawCollateral: { source: 'custom', value: '100000000000000000', decimals: 18 } }
+	const preview = object(await controller.handle({ action: 'preview', definitionId, inputs }))
+	expect(preview['blockers']).toEqual([])
+	expect(preview['previewId']).toBeString()
+})

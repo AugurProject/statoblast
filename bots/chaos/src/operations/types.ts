@@ -1,4 +1,4 @@
-import type { SecurityPoolCapitalSnapshot } from './security-pool-types.ts'
+import type { CollateralMetadata, SecurityPoolCapitalSnapshot } from './security-pool-types.ts'
 import type { ForkedCarryWithdrawalPresenceSnapshot, ForkedCarryWithdrawalSnapshot } from './carry-types.ts'
 import type { UniverseUniswapSnapshot } from './uniswap-types.ts'
 import type { OperationInputValues } from './input-values.ts'
@@ -83,15 +83,12 @@ export interface QuestionSnapshot {
 }
 
 /** Immutable coordinator inputs used to bound inclusion-time oracle funding. */
-export interface OracleRequestFundingSnapshot {
+export interface OracleRequestFundingSnapshot extends Partial<CollateralMetadata> {
 	minimumRepReportAttoRep?: CanonicalUintString
 	/** Shared feeds budget public settlement at this request-time fee multiplier. */
 	settlementBountyMultiplierBps?: CanonicalUintString
 	/** Shared feed collateral stake floor, in raw token units. */
 	minimumReportCollateral?: CanonicalUintString
-	collateralToken?: Address
-	collateralDecimals?: number
-	collateralSymbol?: string
 	escalationHaltMultiplierBps: CanonicalUintString
 	initialReportPriorityFeeAttoEthPerGas: CanonicalUintString
 	settlementCallbackGasLimit: CanonicalUintString

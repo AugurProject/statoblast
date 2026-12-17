@@ -1,3 +1,4 @@
+import { discoverCollateralMetadata } from './discovery-collateral.ts'
 import { collectCountedPages } from './discovery-registry.ts'
 import { limitsWithDefaults } from './discovery-context.ts'
 import { zoltarAbi, securityPoolFactoryAbi, securityPoolAbi, securityPoolUnderwriterLedgerAbi, securityPoolCommitmentIndexAbi, securityPoolForkCoordinatorAbi } from '@zoltar/bot-shared/contracts/abi'
@@ -80,7 +81,11 @@ export async function discoverSecurityPoolCapital(context: EcosystemDiscoveryCon
 				}
 			}
 		}
+		// Before admission there is no question feed to supply token precision.
+		const hasQuestion = pools.some(pool => pool.securityPool === scope.securityPool)
+		const collateralToken = hasQuestion ? undefined : getAddress(await client.readContract({ address: scope.securityPool, abi: securityPoolAbi, functionName: 'collateralToken', blockNumber }))
 		result.push({
+			...(collateralToken === undefined ? {} : await discoverCollateralMetadata(client, collateralToken, blockNumber)),
 			admissibleQuestionIds,
 			securityPool: scope.securityPool,
 			universeId: canonicalUintString(scope.universeId),

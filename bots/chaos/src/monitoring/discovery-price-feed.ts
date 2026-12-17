@@ -1,4 +1,5 @@
-import { erc20Abi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
+import { discoverCollateralMetadata } from './discovery-collateral.ts'
+import { sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
 import { getAddress, zeroAddress, type Address } from '@zoltar/bot-shared/ethereum'
 import { sameAddress } from '@zoltar/core-shared/evm/address'
 import { assertAnchoredOracleRequestFunding, oracleRequestPriceCostAttoEth } from '../operations/oracle-request-funding.ts'
@@ -9,18 +10,14 @@ import type { CanonicalCoordinatorReportRoute } from './protocol-index.ts'
 export async function discoverPoolPriceFeed(client: ChaosReadClient, coordinator: Address, blockNumber: bigint, funding: OracleRequestFundingSnapshot, baseFee: bigint, pendingReportId: bigint, retainedReportIds: readonly bigint[] = []) {
 	const priceFeed = coordinator
 	const oracleExposureRawCollateral = await client.readContract({ abi: sharedPoolPriceFeedAbi, address: priceFeed, blockNumber, functionName: 'aggregateExposureRawCollateral' })
+	const collateralToken = getAddress(await client.readContract({ abi: sharedPoolPriceFeedAbi, address: priceFeed, blockNumber, functionName: 'collateralToken' }))
 	const oracleRequestFunding = {
 		...funding,
 		minimumRepReportAttoRep: (await client.readContract({ abi: sharedPoolPriceFeedAbi, address: priceFeed, blockNumber, functionName: 'minimumToken2ReportAttoRep' })).toString(),
 		settlementBountyMultiplierBps: (await client.readContract({ abi: sharedPoolPriceFeedAbi, address: priceFeed, blockNumber, functionName: 'maxSettlementBaseFeeMultiplierBps' })).toString(),
-		collateralToken: getAddress(await client.readContract({ abi: sharedPoolPriceFeedAbi, address: priceFeed, blockNumber, functionName: 'collateralToken' })),
+		...(await discoverCollateralMetadata(client, collateralToken, blockNumber)),
 		minimumReportCollateral: (await client.readContract({ abi: sharedPoolPriceFeedAbi, address: priceFeed, blockNumber, functionName: 'minimumReportCollateral' })).toString(),
 	}
-	// Missing ERC-20 metadata disables manual amount entry without preventing discovery.
-	const token = { address: oracleRequestFunding.collateralToken, blockNumber }
-	const [decimals, symbol] = await Promise.all([client.readContract({ ...token, abi: erc20Abi, functionName: 'decimals' }).catch(() => undefined), client.readContract({ ...token, abi: erc20Abi, functionName: 'symbol' }).catch(() => undefined)])
-	if (typeof decimals === 'bigint' && decimals >= 0n && decimals <= 255n) oracleRequestFunding.collateralDecimals = Number(decimals)
-	if (typeof symbol === 'string' && symbol.trim() !== '') oracleRequestFunding.collateralSymbol = symbol
 	// Canonical shared-feed stake floors do not inspect BASEFEE. Ordinary calls
 	// must work even when the public RPC client's default sender has no funds.
 	const minimumReport = await client.readContract({ abi: sharedPoolPriceFeedAbi, address: coordinator, blockNumber, functionName: 'minimumToken1ReportRawCollateral' })

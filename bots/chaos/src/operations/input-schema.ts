@@ -11,7 +11,7 @@ export function manualTokenUnit(snapshot: EcosystemSnapshot, metadata: Operation
 	if (field.unit === undefined) return undefined
 	const pair = snapshot.pairs.find(item => item.address === metadata?.['pair'])
 	const pool = snapshot.pools.find(item => item.address === (metadata?.['pool'] ?? pair?.pool) || item.securityPool === metadata?.['securityPool'])
-	const funding = pool?.oracleRequestFunding
+	const funding = pool?.oracleRequestFunding ?? snapshot.securityPoolCapital.find(capital => capital.securityPool === metadata?.['securityPool'])
 	const token = funding?.collateralToken
 	if (token === undefined) return { decimals: undefined, symbol: '' }
 	const wrapped = token.toLowerCase() === snapshot.deployments.weth.toLowerCase()
