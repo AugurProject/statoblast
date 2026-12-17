@@ -32,18 +32,20 @@ describe('Statoblast: inherited activation delay and finality', () => {
 		const pool = fixture.poolFor(base.questionId).questionLedger
 		const p = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
 		const bond = await owner.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'initialEscalationGameDepositAttoRep' })
+		const opening = (bond * 13n + 9n) / 10n
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		await approveToken(owner, getRepTokenAddress(base.genesisUniverse), pool)
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [1, bond] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [1, opening] }))
 		const game = await owner.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'escalationGame' })
 		const activation = await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'startTime' })
 		await base.mockWindow.setTime(activation - 1n)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [2, 2n * bond] }))
 		expect((await owner.getBlock()).timestamp).toBe(activation)
 		const end = await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'getEscalationGameEndDate' })
-		// The flip restarts no response period: the deadline is the curve crossing of the start-bond median.
+		// The flip restarts no response period: the deadline is the curve crossing of the opening stake.
+		expect(end).toBeGreaterThanOrEqual(activation + DAY)
 		expect(end).toBeLessThan(activation + 3n * DAY)
-		expect(end).toBe(activation + (await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'computeTimeSinceStartFromAttritionCostAttoRep', args: [bond + 1n] })) - 1n)
+		expect(end).toBe(activation + (await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'computeTimeSinceStartFromAttritionCostAttoRep', args: [opening + 1n] })) - 1n)
 		const engine = await owner.readContract({ ...p, functionName: 'collateralCustody' })
 		const claimLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [base.genesisUniverse] })

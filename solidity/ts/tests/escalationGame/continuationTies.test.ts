@@ -49,7 +49,7 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 
 	test('zero-live-balance carries are backed by aggregate REP rather than vault escrow', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
+		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 		const parentCarryTotal = await readCarryTotal(client, parent.escalationGameAddress, QuestionOutcome.Yes)
 
 		// Fork migration credits the aggregate backing before the canonical forker starts the continuation.

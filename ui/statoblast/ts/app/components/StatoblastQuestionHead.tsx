@@ -1,3 +1,4 @@
+import { firstReportMinimum } from '@zoltar/ui-statoblast-shared/features/reporting/lib/reportingDomain.js'
 import * as pageCopy from '@zoltar/ui-statoblast-shared/copy/questionPage.js'
 import { AddressText, AddressValue } from '@zoltar/ui-core-shared/components/AddressValue.js'
 import { Badge } from '@zoltar/ui-core-shared/components/Badge.js'
@@ -162,7 +163,7 @@ export function StatoblastQuestionHead({
 						<div>
 							<dt>{pageCopy.minimumFirstReport}</dt>
 							<dd>
-								<CurrencyValue value={reporting.startBondAttoRep} suffix={pageCopy.rep} />
+								<CurrencyValue value={firstReportMinimum(reporting)} rounding='up' suffix={pageCopy.rep} />
 							</dd>
 						</div>
 					)}

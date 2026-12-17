@@ -89,7 +89,7 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 	const cash = requireBigintValue(Reflect.get(snapshot, 'questionCash'), 'question cash')
 	return {
 		securityPoolAddress: securityPool,
-		collateralCustodyAddress: requireAddressValue(collateralCustodyValue, 'collateral custody contract'),
+		collateralCustodyAddress: collateralCustody,
 		feePrincipalRawCollateral: requireBigintValue(Reflect.get(stream, 'feePrincipalCash'), 'holding fee base amount'),
 		centralSettlement: true as const,
 		priceValidUntil: requireBigintValue(validUntilValue, 'accepted price expiry'),

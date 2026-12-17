@@ -27,7 +27,7 @@ export function getReportingMaxContribution({
 	if (remainingCapacity <= 0n) return { amountAttoRep: undefined, reason: reportingCopy.selectedSideCapacityEmpty }
 	if (details.status === 'not-started') {
 		const cappedAmount = availableReportingRep < remainingCapacity ? availableReportingRep : remainingCapacity
-		if (cappedAmount < details.startBondAttoRep) return { amountAttoRep: undefined, reason: reportingCopy.selectedSideBelowMinimumReason }
+		if (previewReportingContribution(details, selectedOutcome, cappedAmount).reason !== undefined) return { amountAttoRep: undefined, reason: reportingCopy.selectedSideBelowMinimumReason }
 		return { amountAttoRep: cappedAmount, reason: undefined }
 	}
 	const selectedSide = details.sides.find(side => side.key === selectedOutcome)

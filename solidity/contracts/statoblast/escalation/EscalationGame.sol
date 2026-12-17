@@ -417,7 +417,7 @@ contract EscalationGame is IEscalationGameEvents {
 		require(outcomeState[uint8(outcome)].balanceAttoRep < nonDecisionThresholdAttoRep, 'Outcome full');
 		uint256 minimumBefore = _minimumOutcomeBalance();
 		// Continuations register before resuming. Ordinary games register on their first deposit.
-		bool firstOrdinaryDeposit = !forkContinuation && !_hasLocalDeposits();
+		bool firstOrdinaryDeposit = _isFirstOrdinaryDeposit();
 		depositId = _appendDeposit(depositor, outcome, amountAttoRep, expectedCumulativeRepAmountAttoRep);
 		address authority = EscalationGameRepCustody.securityPool(ledger);
 		// An accepted deposit leaves the question open, so the curve has not passed the median: its crossing, the new
@@ -470,6 +470,10 @@ contract EscalationGame is IEscalationGameEvents {
 		EscalationGameRepCustody.transfer(ledger, ledger, amount);
 		IQuestionLedger(ledger).burnEscalationWinnerHaircut(amount);
 		emit EscalationSurplusBurned(amount, minimumBalance);
+	}
+
+	function _isFirstOrdinaryDeposit() private view returns (bool) {
+		return !forkContinuation && !_hasLocalDeposits();
 	}
 
 	function _hasLocalDeposits() private view returns (bool) {
@@ -632,12 +636,21 @@ contract EscalationGame is IEscalationGameEvents {
 		_resumeFromFork();
 	}
 
+	function _minimumDepositAttoRep() private view returns (uint256) {
+		if (!_isFirstOrdinaryDeposit()) return startBondAttoRep;
+		// At the reference 1.1 REP bond and 275,000 REP threshold, one day on the 49-day
+		// curve costs (275,000 / 1.1)^(1/49) ≈ 1.289 bonds. Round to a fixed 1.3×.
+		// Round up to whole attoREP, capped at the most an outcome can accept.
+		uint256 openingMinimum = (startBondAttoRep * 13 + 9) / 10;
+		return openingMinimum < nonDecisionThresholdAttoRep ? openingMinimum : nonDecisionThresholdAttoRep;
+	}
+
 	function previewDepositOnOutcome(BinaryOutcomes.BinaryOutcome outcome, uint256 amountAttoRep) public view returns (uint256 acceptedAmountAttoRep, uint256 resultingCumulativeAmountAttoRep) {
 		// One reason covers every rejection: the question ledger runs this preview inside its deposit after
 		// reporting its own 'Forked' and 'Pool inactive' failures.
 		// Deposits close once the curve passes the median and a provisional leader exists.
 		require((!forkContinuation || (forkResumed && fixedQuestionOutcome == BinaryOutcomes.BinaryOutcome.None)) && _getUniverseForkTime() == 0 && outcome != BinaryOutcomes.BinaryOutcome.None && nonDecisionState == NonDecisionState.None && getQuestionResolution() == BinaryOutcomes.BinaryOutcome.None, 'Invalid deposit preview');
-		require(amountAttoRep >= startBondAttoRep, 'Invalid deposit preview');
+		require(amountAttoRep >= _minimumDepositAttoRep(), 'Invalid deposit preview');
 		// A full outcome has no room, so the math accepts nothing and the check below rejects it.
 		(acceptedAmountAttoRep, resultingCumulativeAmountAttoRep) = EscalationGameMath.computeAcceptedDepositAmount(uint256(outcome), amountAttoRep, nonDecisionThresholdAttoRep, getOutcomeBalancesAttoRep());
 		require(acceptedAmountAttoRep != 0, 'Invalid deposit preview');

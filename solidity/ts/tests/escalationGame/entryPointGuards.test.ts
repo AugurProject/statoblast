@@ -32,6 +32,19 @@ describe('Escalation Game: deposits and entry-point guards', () => {
 		client = fixture.client
 	})
 
+	test('the opening minimum rounds up to whole attoREP and never exceeds the outcome cap', async () => {
+		for (const [threshold, minimum] of [
+			[100n, 15n],
+			[12n, 12n],
+		] as const) {
+			const { escalationGameAddress } = await deployEscalationGameWithProofPool()
+			await startEscalation(escalationGameAddress, 11n, threshold)
+			const preview = (amount: bigint) => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'previewDepositOnOutcome', args: [QuestionOutcome.Yes, amount] })
+			await assert.rejects(preview(minimum - 1n), /Invalid deposit preview/)
+			assert.deepStrictEqual(await preview(minimum), [minimum, minimum])
+		}
+	})
+
 	test('escrow and settlement entry points cover authorization, argument, lifecycle, and residual-state guards', async () => {
 		const deployment = await deployEscalationGameTestQuestionLedger()
 		await assert.rejects(
@@ -68,7 +81,7 @@ describe('Escalation Game: deposits and entry-point guards', () => {
 		)
 
 		const unresolved = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(unresolved.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
+		await depositOnOutcomeViaProofTestQuestionLedger(unresolved.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 		const activationTime = await getActivationTime(client, unresolved.escalationGameAddress)
 		await mockWindow.setTime(activationTime + ESCALATION_DURATION + 1n)
 		await assert.rejects(
@@ -127,20 +140,21 @@ describe('Escalation Game: deposits and entry-point guards', () => {
 
 	test('depositOnOutcome accepts a start-bond deposit that the tie adjustment leaves one attoREP below the bond', async () => {
 		const { escalationGameAddress, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Invalid, reportBond)
+		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Invalid, 2n * reportBond)
+		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
 		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
 		const balances = await getBalances(client, escalationGameAddress)
-		assert.strictEqual(balances.invalid, reportBond, 'original leading balance should stay untouched')
-		assert.strictEqual(balances.yes, reportBond - 1n, 'the start bond applies to the offered amount, before the tie adjustment')
+		assert.strictEqual(balances.invalid, 2n * reportBond, 'original leading balance should stay untouched')
+		assert.strictEqual(balances.yes, 2n * reportBond - 1n, 'the start bond applies to the offered amount, before the tie adjustment')
 		// The pool previews the offered amount first, so an offer below the start bond never reaches the recorder.
 		await assert.rejects(depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, reportBond - 1n), /Invalid deposit preview/, 'an offered amount below the start bond must still revert')
-		// The preview trims every tie with the leader, so a start-bond offer again lands one attoREP under it.
-		assert.deepStrictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'previewDepositOnOutcome', args: [QuestionOutcome.No, reportBond] }), [reportBond - 1n, reportBond - 1n])
+		// The preview trims every tie with the leader, including a tie from a single larger offer.
+		assert.deepStrictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'previewDepositOnOutcome', args: [QuestionOutcome.No, 2n * reportBond] }), [2n * reportBond - 1n, 2n * reportBond - 1n])
 	})
 
 	test('getEscalationGameDeposits paginates deposits without adding synthetic entries', async () => {
 		const { escalationGameAddress: escalationGame, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
+		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond * 2n)
 
 		for (const [outcome, expected] of [
@@ -185,14 +199,14 @@ describe('Escalation Game: deposits and entry-point guards', () => {
 		{ name: 'out of enum range', outcome: 4, depositFirst: false },
 	])('local claimLocalDeposit reverts when outcome is $name', async ({ outcome, depositFirst }) => {
 		const { escalationGameAddress: escalationGame, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
-		if (depositFirst) await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
+		if (depositFirst) await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 		await mockWindow.setTime((await getActivationTime(client, escalationGame)) + ESCALATION_DURATION + 1n)
 		await assert.rejects(claimLocalDepositViaTestQuestionLedger(testQuestionLedgerAddress, 0n, outcome))
 	})
 
 	test('both local and carried withdrawals accept only the question ledger', async () => {
 		const { escalationGameAddress: escalationGame, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
+		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 		await mockWindow.setTime((await getActivationTime(client, escalationGame)) + ESCALATION_DURATION + 1n)
 		await assert.rejects(client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGame, functionName: 'claimLocalDeposit', args: [0n, QuestionOutcome.Yes] }), /Only question ledger/)
 		await assert.rejects(client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGame, functionName: 'claimCarriedDeposit', args: [escalationGame, QuestionOutcome.Yes, 0n] }), /Only question ledger/)

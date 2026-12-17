@@ -94,7 +94,7 @@ describe('Statoblast: bounded fork initialization', () => {
 		await base.mockWindow.setTime(fixture.secondEndTime + 1n)
 		await approveToken(owner(), getRepTokenAddress(base.genesisUniverse), parent)
 		for (const outcome of outcomes) {
-			await writeContractAndWait(owner(), () => owner().writeContract({ abi: poolArtifact.abi, address: parent, functionName: 'depositWalletRepToEscalationGame', args: [outcome, 11n * 10n ** 17n * BigInt(outcome + 1)] }))
+			await writeContractAndWait(owner(), () => owner().writeContract({ abi: poolArtifact.abi, address: parent, functionName: 'depositWalletRepToEscalationGame', args: [outcome, 2n * 10n ** 18n * BigInt(outcome + 1)] }))
 		}
 		const parentGame = await getQuestionLedgersEscalationGame(owner(), parent)
 		// The installed carry is three totals and three balances whatever the parent's deposit history.

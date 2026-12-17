@@ -9,7 +9,7 @@ import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zol
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 // The game's deadline is the last second the forward attrition curve is at or below the
-// median balance. Any deposit of at least the start bond is accepted while the game is open;
+// median balance. Any later deposit of at least the start bond is accepted while the game is open;
 // a change of leader buys no extra response time, and no game outlasts its escalation interval.
 describe('escalation game: pure attrition curve', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
@@ -41,6 +41,26 @@ describe('escalation game: pure attrition curve', () => {
 		expect(await curveAt(game, elapsed + 1n)).toBeGreaterThan(median)
 		return end
 	}
+
+	test('a 1.3x opening report funds a full day after a last-second first challenge at the standard threshold', async () => {
+		await prepare()
+		const leader = fixture.other()
+		const bond = await leader.readContract({ abi: poolArtifact.abi, address: pool(), functionName: 'initialEscalationGameDepositAttoRep' })
+		const minimum = (bond * 13n + 9n) / 10n
+		await expect(leader.simulateContract({ abi: poolArtifact.abi, address: pool(), functionName: 'depositWalletRepToEscalationGame', args: [YES, minimum - 1n] })).rejects.toThrow('Invalid deposit preview')
+		await depositRaw(leader, YES, minimum)
+		const game = await gameFor(pool())
+		expect(await readGame(game, 'startBondAttoRep')).toBe(bond)
+		expect(await curveAt(game, 86_400n)).toBeLessThanOrEqual(minimum)
+		const end = await readGame(game, 'getEscalationGameEndDate')
+		expect(end).toBe((await latestBlockTimestamp()) + 3n * 86_400n)
+		await fixture.base.mockWindow.setTime(end - 1n)
+		await depositRaw(fixture.owner(), NO, minimum + 1n)
+		expect(await latestBlockTimestamp()).toBe(end)
+		expect(await expectCurveDeadline(game)).toBeGreaterThanOrEqual(end + 86_400n)
+		await depositRaw(leader, YES, bond)
+		expect((await readGame(game, 'getOutcomeBalancesAttoRep'))[YES]).toBe(minimum + bond)
+	})
 
 	test('a start-bond deposit whose cumulative stays below the curve is accepted while the game is open', async () => {
 		await prepare()
@@ -103,7 +123,7 @@ describe('escalation game: pure attrition curve', () => {
 		await prepare()
 		const leader = fixture.other()
 		const challenger = fixture.owner()
-		const firstReport = await fixture.owner().readContract({ abi: poolArtifact.abi, address: pool(), functionName: 'initialEscalationGameDepositAttoRep' })
+		const firstReport = 2n * unit
 		await depositRaw(leader, YES, firstReport)
 		const game = await gameFor(pool())
 		const activation = await readGame(game, 'startTime')
