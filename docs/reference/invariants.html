@@ -867,7 +867,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/Zoltar.sol"><code>childMigrationRepAmountsAttoRep</code></a>
+										<code>splitMigrationRep</code> enforces the limit. <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/Zoltar.sol"><code>getChildMigrationRepAmountsAttoRep</code></a> reads the amounts minted per child.
 									</dd>
 								</div>
 							</dl>
@@ -915,8 +915,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/Zoltar.sol"><code>childUniverseTheoreticalSupplySnapshotsAttoRep</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">common child supply snapshot test</a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/Zoltar.sol"><code>forkUniverse</code></a> stores the parent’s pre-fork supply minus the haircut in the private mapping <code>childSupplyCapAttoRep</code>. <code>ensureChild</code> uses it to initialize each child. See the <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/zoltar.test.ts">common child supply snapshot test</a>.
 									</dd>
 								</div>
 							</dl>
