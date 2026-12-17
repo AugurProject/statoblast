@@ -114,8 +114,8 @@ const expectRecentTakeovers = async ({ database, operationsChainId, oracle }: Op
 	const overview = (await overviewResponse.json()) as { data: Record<string, unknown> & { risk: Record<string, unknown>; totals: Record<string, unknown> } }
 	// The liquidation feed names the owner that the read of position 1 supplied; position 2 has not been read.
 	const takeover = { event_name: 'CommitmentTakenOver', source_contract: oracle.toLowerCase(), event_data: { sourceId: '1', receiverId: '2', commitment: '90', takeoverRewardAttoRep: '5' }, source_owner: address.toLowerCase(), receiver_owner: null }
-	const cure = { event_name: 'CommitmentCured', event_data: { positionId: '1', removedCommitment: '10' }, source_owner: address.toLowerCase(), receiver_owner: null }
-	expect(overview.data.risk['recentLiquidations']).toEqual([expect.objectContaining(takeover), expect.objectContaining(cure)])
+	const removal = { event_name: 'UnbackedCommitmentRemoved', event_data: { positionId: '1', removedCommitment: '10' }, source_owner: address.toLowerCase(), receiver_owner: null }
+	expect(overview.data.risk['recentLiquidations']).toEqual([expect.objectContaining(takeover), expect.objectContaining(removal)])
 	expect(overview.data.risk).toMatchObject({ capitalPositions: [], capitalPositionTotal: 0, capitalLedgers: [] })
 	for (const removed of ['vaults', 'approvalEvents', 'recentTakeovers']) expect(overview.data.risk).not.toHaveProperty(removed)
 	const api = async (path: string) => {
@@ -128,7 +128,7 @@ const expectRecentTakeovers = async ({ database, operationsChainId, oracle }: Op
 	const firstPage = (await liquidations.json()) as { data: { items: unknown[]; hasMore: boolean; nextCursor: string } }
 	expect(firstPage.data).toMatchObject({ items: [takeover], hasMore: true })
 	const secondPage = (await (await api(`/api/v1/state/liquidations?chainId=${operationsChainId}&limit=1&cursor=${encodeURIComponent(firstPage.data.nextCursor)}`)).json()) as { data: { items: unknown[]; hasMore: boolean } }
-	expect(secondPage.data).toMatchObject({ items: [cure], hasMore: false })
+	expect(secondPage.data).toMatchObject({ items: [removal], hasMore: false })
 	expect(await (await api(`/api/v1/state/liquidations?chainId=${operationsChainId}&owner=${promotedAddress}`)).json()).toMatchObject({ data: { items: [] } })
 	// A cursor belongs to the filter it was issued for.
 	expect((await api(`/api/v1/state/liquidations?chainId=${operationsChainId}&owner=${address}&cursor=${encodeURIComponent(firstPage.data.nextCursor)}`)).status).toBe(400)

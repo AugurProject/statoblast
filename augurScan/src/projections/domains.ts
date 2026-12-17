@@ -58,7 +58,7 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	...definitions('risk', 'vault', ['PrincipalDeposited', 'PrincipalWithdrawn', 'CommitmentAuthorized', 'FreePrincipalPledged', 'HealthTargetSet', 'EarningsClaimed'], ['owner']),
 	// Claiming a winning bid moves its lots into its bidder's own capital account, so the bidder is the owner.
 	...definitions('risk', 'vault', ['RepairAuctionBidClaimed'], ['bidder']),
-	...definitions('risk', 'capital-position', ['CommitmentCured', 'CommitmentTakenOver', 'RepairAuctionCohortInstalled'], ['positionId', 'sourceId']),
+	...definitions('risk', 'capital-position', ['UnbackedCommitmentRemoved', 'CommitmentTakenOver', 'RepairAuctionCohortInstalled'], ['positionId', 'sourceId']),
 	...definitions('risk', 'security-pool', ['QuestionRegistered', 'CompleteSetsFunded', 'UniversePrepared', 'RetirementServed', 'CapitalPriceAccepted', 'UnassignedFeesBurned']),
 	...definitions('risk', 'security-pool', ['SecurityPoolDeployed'], ['securityPool']),
 	...definitions('oracle', 'price-feed', ['SharedPriceFeedRegistered'], ['priceFeed']),

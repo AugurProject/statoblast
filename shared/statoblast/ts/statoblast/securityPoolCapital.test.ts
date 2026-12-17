@@ -7,7 +7,7 @@ import {
 	buildSecurityPoolCapitalServeRetirementRequest,
 	buildSecurityPoolCapitalSetCommitmentRequest,
 	buildSecurityPoolCapitalSetHealthRequest,
-	buildSecurityPoolCapitalCureRequest,
+	buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest,
 	buildSecurityPoolCapitalTakeOverWithBoundsRequest,
 	buildSecurityPoolCapitalWithdrawPrincipalRequest,
 	loadSecurityPoolCapitalSnapshot,
@@ -134,11 +134,11 @@ describe('personal security pool capital SDK', () => {
 		expect(() => buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...parameters, bounds: { ...bounds, expectedSourceBatch: 1n << 96n } })).toThrow('Expected reduction batch ID is out of range.')
 		expect(() => buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...parameters, bounds: { ...bounds, maximumOwnerPrincipal: -1n } })).toThrow('Maximum pledged REP is out of range.')
 	})
-	test('an unpaid cure asks for no takeover reward and consents to no exposure', () => {
-		const request = buildSecurityPoolCapitalCureRequest({ ...base, positionId: 3n, commitment: 20n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n })
+	test('an unpaid removal of unbacked commitment asks for no takeover reward and consents to no exposure', () => {
+		const request = buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest({ ...base, positionId: 3n, commitment: 20n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n })
 		expect(request).toMatchObject({ account: owner, to: capitalLedger, value: 0n })
 		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'takeOverWithBounds', args: [3n, 20n, 0n, 0n, { maximumOwnerPrincipal: 0n, maximumOwnerCommitment: 0n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n }] })
-		expect(() => buildSecurityPoolCapitalCureRequest({ ...base, positionId: 0n, commitment: 20n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n })).toThrow('Position ID')
+		expect(() => buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest({ ...base, positionId: 0n, commitment: 20n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n })).toThrow('Position ID')
 	})
 	test('retirement service requires the owner position instead of global processing', () => {
 		expect(() => buildSecurityPoolCapitalServeRetirementRequest({ ...base, positionId: 0n })).toThrow('Position ID')

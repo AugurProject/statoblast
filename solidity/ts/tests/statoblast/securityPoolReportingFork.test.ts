@@ -85,7 +85,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		const token = getRepTokenAddress(fixture.base.genesisUniverse)
 		const keeperWallet = await getERC20Balance(owner, token, owner.account.address)
 		expect(before[1]).toBe(200n * unit)
-		// Holding fees released demand before reporting. The preliminary cure uses that
+		// Holding fees released demand before reporting. Removing unbacked commitment uses that
 		// spare commitment, so the fully vested reward is proportional to the residual.
 		const [, total] = await owner.readContract({ ...capital, functionName: 'totals' })
 		const demand = await owner.readContract({ ...capital, functionName: 'demandAttoEth' })
@@ -142,7 +142,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		const keeperPrincipal = (await readOwnerCollateral(owner, capital.address, owner.account.address))[0]
 		const keeperWallet = await getERC20Balance(owner, token, owner.account.address)
 		expect(before[1]).toBe(200n * unit)
-		// Holding fees released demand before reporting. The preliminary cure uses that
+		// Holding fees released demand before reporting. Removing unbacked commitment uses that
 		// spare commitment, so the fully vested reward is proportional to the residual.
 		const [, total] = await owner.readContract({ ...capital, functionName: 'totals' })
 		const demand = await owner.readContract({ ...capital, functionName: 'demandAttoEth' })

@@ -105,14 +105,14 @@ export const capitalEventPresentation = (item: Readonly<Record<string, unknown>>
 
 const liquidationTitles: Readonly<Record<string, string>> = {
 	CommitmentTakenOver: 'Commitment take-over',
-	CommitmentCured: 'Commitment cure',
+	UnbackedCommitmentRemoved: 'Unbacked commitment removal',
 	ReportOperationAttempted: 'Report operation',
 }
 
 export const liquidationTitle = (item: Readonly<Record<string, unknown>>): string => liquidationTitles[String(item['event_name'] ?? '')] ?? String(item['event_name'] ?? 'Capital event')
 
 /**
- * A take-over, cure or report operation with the attribution the chain supports: the universe of its ledger
+ * A take-over, removal of unbacked commitment or report operation with the attribution the chain supports: the universe of its ledger
  * and the owners of the positions it names. None of them belongs to a single question pool.
  */
 export const liquidationSummary = (item: Readonly<Record<string, unknown>>, { universe: showUniverse = true }: { readonly universe?: boolean } = {}): string => {
@@ -129,7 +129,7 @@ export const liquidationSummary = (item: Readonly<Record<string, unknown>>, { un
 		case 'CommitmentTakenOver':
 			parts = [[owner(data['sourceId'], item['source_owner']), owner(data['receiverId'], item['receiver_owner'])].filter(part => part !== undefined).join(' → '), `${amount(data['commitment'], collateral.decimals, collateral.symbol)} commitment`, `${amount(data['takeoverRewardAttoRep'], 18, 'REP')} takeover reward`]
 			break
-		case 'CommitmentCured':
+		case 'UnbackedCommitmentRemoved':
 			parts = [owner(data['positionId'], item['source_owner']), `${amount(data['removedCommitment'], collateral.decimals, collateral.symbol)} commitment removed`]
 			break
 		case 'ReportOperationAttempted':

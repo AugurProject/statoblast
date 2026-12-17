@@ -6,12 +6,12 @@ import { addressString } from '../testSupport/simulator/utils/bigint'
 import { BURN_ADDRESS } from '../testSupport/simulator/utils/constants'
 import { capitalUnit as E, useCapitalTestFixture } from './statoblast/securityPoolCapitalTestFixture'
 
-// Audit regression for the bounds of the unpaid cure a takeover call applies. The cure
+// Audit regression for the bounds of the unbacked commitment a takeover call removes first. The removal
 // originally removed the unbacked part of a commitment, rounded up to the economic minimum, and
 // applied no rule to what it left: a position slightly under water kept a commitment below the
-// minimum, which its owner could not restate. Whatever a cure leaves is now at least the minimum,
+// minimum, which its owner could not restate. Whatever a removal leaves is now at least the minimum,
 // except for an owner leaving entirely, whose rest waits in the retirement queue.
-describe('audit: the unpaid cure never leaves a commitment below the minimum', () => {
+describe('audit: removing unbacked commitment never leaves a commitment below the minimum', () => {
 	const fixture = useCapitalTestFixture()
 	const alice = 0
 	const bob = 1
@@ -40,9 +40,9 @@ describe('audit: the unpaid cure never leaves a commitment below the minimum', (
 		return { id, required, supported }
 	}
 
-	// One and a half minimums with a quarter-minimum deficit: the cure removes exactly the deficit,
+	// One and a half minimums with a quarter-minimum deficit: the call removes exactly the deficit,
 	// so the pledged principal still backs all of the remaining commitment (#2053).
-	test('a takeover cures a deficit below the minimum without releasing backed principal', async () => {
+	test('a takeover removes a deficit below the minimum without releasing backed principal', async () => {
 		const commitment = (3n * MINIMUM) / 2n
 		const { id, required, supported } = await underwater(commitment, 0n, (12n * E) / 10n)
 		expect(commitment - supported).toBe(MINIMUM / 4n)
@@ -55,14 +55,14 @@ describe('audit: the unpaid cure never leaves a commitment below the minimum', (
 	})
 
 	// At a higher price the same position supports less than the minimum. Removing the deficit would leave
-	// too little and removing everything would release backed principal, so the cure is refused.
-	test('a cure that would leave less than the minimum keeps the full position for takeover or retirement', async () => {
+	// too little and removing everything would release backed principal, so the removal is refused.
+	test('a removal that would leave less than the minimum keeps the full position for takeover or retirement', async () => {
 		const commitment = (3n * MINIMUM) / 2n
 		const { id, required, supported } = await underwater(commitment, 0n, (16n * E) / 10n)
 		expect(supported).toBeLessThan(MINIMUM)
 		expect(commitment - supported).toBeLessThan(MINIMUM)
 
-		// A caller with no principal cannot turn a minimum-sized cure into a free exit.
+		// A caller with no principal cannot turn a minimum-sized removal into a free exit.
 		await expect(takeOver(id, commitment)).rejects.toThrow('Receiver collateral insufficient')
 		expect(await fixture.position(id)).toMatchObject({ rep: required, commitment })
 		expect(await started(id)).toBeGreaterThan(0n)
@@ -71,7 +71,7 @@ describe('audit: the unpaid cure never leaves a commitment below the minimum', (
 		expect((await totals())[2]).toBe(100n * E)
 	})
 
-	// Without spare the cure removes nothing. A repair needs only the quarter-minimum deficit,
+	// Without spare the call removes nothing. A repair needs only the quarter-minimum deficit,
 	// which is too small for a new receiver position.
 	test('a subminimum receiver cannot acquire the source remainder or its REP', async () => {
 		const commitment = (3n * MINIMUM) / 2n
@@ -98,8 +98,8 @@ describe('audit: the unpaid cure never leaves a commitment below the minimum', (
 		})
 
 	// The minimum-rest rule protects a takeover, whose rest stays live. An owner's full exit
-	// queues the rest for retirement instead, so its cure still removes the whole deficit.
-	test('an owner leaving entirely is cured of the whole deficit even when the queued rest is below the minimum', async () => {
+	// queues the rest for retirement instead, so its reduction still removes the whole deficit.
+	test('an owner leaving entirely has the whole deficit removed even when the queued rest is below the minimum', async () => {
 		const commitment = (3n * MINIMUM) / 2n
 		const { id, supported } = await underwater(commitment, 100n * E + MINIMUM / 20n, (15n * E) / 2n)
 		expect(supported).toBe(MINIMUM / 5n)
@@ -116,7 +116,7 @@ describe('audit: the unpaid cure never leaves a commitment below the minimum', (
 	// Design property, not a defect: between the liquidation price (accepted / (1 + error)) and
 	// the conservative price (accepted / (1 - error)) a position is neither healthy capacity nor
 	// in distress. It still underwrites existing demand and earns its proportional fees.
-	test('commitment inside the price error band earns fees and cannot be cured or taken over', async () => {
+	test('commitment inside the price error band earns fees and cannot be removed or taken over', async () => {
 		await fixture.fundOwners()
 		await harnessWrite('setPriceError', 200_000n)
 		await fixture.price(E)

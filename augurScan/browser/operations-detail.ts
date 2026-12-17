@@ -499,7 +499,7 @@ export const renderOperationsDetail = (deps: OperationsDetailDeps, response: Ope
 	const evidenceHasMore = evidencePage['hasMore'] === true && typeof evidencePage['nextCursor'] === 'string'
 	if (operationsDetailEvidencePanelVisible(route.kind, evidenceItems.length, evidenceHasMore, renderContext.focusLoadMore)) {
 		const evidenceTitles: Partial<Record<OperationsDetailRoute['kind'], string>> = { report: 'Report rounds', capital: 'Capital and liquidation events' }
-		// A take-over or cure names positions of one universe ledger; the chain does not tie it to a question pool.
+		// A take-over or removal of unbacked commitment names positions of one universe ledger; the chain does not tie it to a question pool.
 		const evidencePanel = operationsPanel(
 			evidenceTitles[route.kind] ?? 'Lifecycle timeline',
 			detailEvidenceRowsFor(route.kind, evidenceItems, route.kind === 'trading' ? collateralUnit(isPlainRecord(data['summary']) ? data['summary'] : {}) : auctionCollateral),

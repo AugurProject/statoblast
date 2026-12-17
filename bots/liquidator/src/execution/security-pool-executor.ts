@@ -97,7 +97,7 @@ export async function executeSecurityPoolTakeover(
 					})
 				: { to: base.capitalLedger, value: 0n, data: encodeFunctionData({ abi: securityPoolCapitalLedgerAbi, functionName: 'takeOverRepairAuctionBid', args: [positionId.bidId, plan.requestedCommitment ?? plan.commitment, plan.minimumTakeoverReward, plan.maximumOwnRep, bounds] }) }
 		label = typeof positionId === 'bigint' ? `Take over security pool position ${positionId}` : `Take over auction bid ${positionId.bidId} bidder ${positionId.bidder} position`
-		if (plan.unpaidCure) label = typeof positionId === 'bigint' ? `Cure security pool position ${positionId} without a takeover reward` : `Cure auction bid ${positionId.bidId} bidder ${positionId.bidder} position without a takeover reward`
+		if (plan.unpaidRemoval) label = typeof positionId === 'bigint' ? `Remove unbacked commitment from security pool position ${positionId} without a takeover reward` : `Remove unbacked commitment from auction bid ${positionId.bidId} bidder ${positionId.bidder} position without a takeover reward`
 	}
 	const preSubmit = async () => {
 		const latest = await refresh(action === 'takeover' && plan.requestedCommitment === undefined ? plan.commitment : undefined)
@@ -111,8 +111,8 @@ export async function executeSecurityPoolTakeover(
 		pool,
 		{
 			...request,
-			// A cure spends none of the owner's principal, so funding recorded for a takeover stays recorded.
-			securityPoolFunding: action === 'approval' || plan.unpaidCure ? undefined : { key: `${base.capitalLedger.toLowerCase()}:${base.owner.toLowerCase()}`, operation: action === 'principal' ? 'fund' : 'consume', target: positionId, amount: action === 'principal' ? plan.ownFunding : 0n },
+			// A removal of unbacked commitment spends none of the owner's principal, so funding recorded for a takeover stays recorded.
+			securityPoolFunding: action === 'approval' || plan.unpaidRemoval ? undefined : { key: `${base.capitalLedger.toLowerCase()}:${base.owner.toLowerCase()}`, operation: action === 'principal' ? 'fund' : 'consume', target: positionId, amount: action === 'principal' ? plan.ownFunding : 0n },
 			capFeeToGasBudget: action === 'takeover',
 			gas: 'estimate',
 			gasBudgetExceeded: () => {
@@ -128,11 +128,11 @@ export async function executeSecurityPoolTakeover(
 
 /** @internal Revalidate funding, exposure and cohort consent after each prerequisite. */
 export function assertSecurityPoolPlanStillAllowed(original: SecurityPoolTakeover, current: SecurityPoolTakeover, action: 'approval' | 'principal' | 'takeover') {
-	if (original.expectedTotalCommitment !== current.expectedTotalCommitment || original.expectedDemand !== current.expectedDemand) throw new SecurityPoolOpportunityExpired('Security pool cure capacity changed before submission')
+	if (original.expectedTotalCommitment !== current.expectedTotalCommitment || original.expectedDemand !== current.expectedDemand) throw new SecurityPoolOpportunityExpired('Security pool spare commitment changed before submission')
 	const commitmentCovered = original.requestedCommitment !== undefined && current.commitment >= original.commitment && current.commitment <= original.requestedCommitment
 	if ((!commitmentCovered && original.commitment !== current.commitment) || original.expectedSourceBatch !== current.expectedSourceBatch || original.maximumOwnerPrincipal > current.maximumOwnerPrincipal || original.maximumOwnerCommitment > current.maximumOwnerCommitment)
 		throw new SecurityPoolOpportunityExpired('Security pool exposure or cohort changed before submission')
-	if (original.unpaidCure !== current.unpaidCure) throw new SecurityPoolOpportunityExpired('Security pool takeover terms changed before submission')
+	if (original.unpaidRemoval !== current.unpaidRemoval) throw new SecurityPoolOpportunityExpired('Security pool takeover terms changed before submission')
 	if ((action === 'approval' || action === 'principal') && original.ownFunding !== current.ownFunding) throw new SecurityPoolOpportunityExpired('Security pool funding requirement changed before submission')
 	if (action === 'takeover' && (current.ownFunding !== 0n || current.minimumTakeoverReward < original.minimumTakeoverReward || current.maximumOwnRep > original.maximumOwnRep)) throw new SecurityPoolOpportunityExpired('Security pool takeover terms changed before submission')
 }

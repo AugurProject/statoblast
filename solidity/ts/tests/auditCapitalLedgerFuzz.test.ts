@@ -38,7 +38,7 @@ import {
 	ceilDiv,
 	checkpoint,
 	collateral,
-	cure,
+	removeUnbackedCommitment,
 	eligible,
 	eligibleActive,
 	findPosition,
@@ -150,15 +150,15 @@ const generateTakeover = (m: Model, random: Random, owners: number): Operation =
 	const candidates = distressed.length !== 0 && random.chance(0.9) ? distressed : m.positions
 	if (candidates.length === 0) return { c: 'takeover', o, id: BigInt(1 + random.int(3)), k: MINC, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: undefined }
 	const source = random.pick(candidates)
-	// A healing cure may shrink the source before the quote; size the request on the cured position.
-	const cured = structuredClone(m)
-	cured.now += 1n
+	// Removing unbacked commitment may shrink the source before the quote; size the request on the reduced position.
+	const reduced = structuredClone(m)
+	reduced.now += 1n
 	let available = source.k
 	try {
-		checkpoint(cured)
-		serve(cured, 0n)
-		if (started(cured, source.id) !== 0n && priceValid(cured)) cure(cured, source.id, 0n, false)
-		available = positionOf(cured, source.id).k
+		checkpoint(reduced)
+		serve(reduced, 0n)
+		if (started(reduced, source.id) !== 0n && priceValid(reduced)) removeUnbackedCommitment(reduced, source.id, 0n, false)
+		available = positionOf(reduced, source.id).k
 	} catch (error) {
 		if (!(error instanceof ModelRevert)) throw error
 	}
@@ -176,7 +176,7 @@ const generateTakeover = (m: Model, random: Random, owners: number): Operation =
 	if (random.chance(0.5) && backable >= MINC && backable < k && available - backable >= MINC) k = backable
 	const probe = probeTakeover(m, o, source.id, k)
 	const takeoverReward = probe === undefined ? 0n : probe.takeoverReward
-	const minimumTakeoverReward = probe?.cured && random.chance(0.8) ? 0n : random.pick([0n, 0n, 0n, takeoverReward, takeoverReward, takeoverReward + 1n, 1n])
+	const minimumTakeoverReward = probe?.removalOnly && random.chance(0.8) ? 0n : random.pick([0n, 0n, 0n, takeoverReward, takeoverReward, takeoverReward + 1n, 1n])
 	const free = ownerOf(m, o).free
 	const maxOwn = random.pick([MAX_UINT, MAX_UINT, free, free === 0n ? 0n : free - 1n])
 	if (random.chance(0.6)) return { c: 'takeover', o, id: source.id, k, minimumTakeoverReward, maxOwn, bounds: undefined }
@@ -1067,7 +1067,7 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 			if (after.eligibleCommitment < after.demand) issues.push(`ORDER.demand: targeted service of ${op.id} left healthy ${after.eligibleCommitment} below demand ${after.demand}`)
 		}
 	}
-	const paid = result !== undefined && !result.cured ? result : undefined
+	const paid = result !== undefined && !result.removalOnly ? result : undefined
 	let sum = 0n
 	for (let o = 0; o < owners; o++) {
 		const delta = principalOf(after, o) - principalOf(before, o)
@@ -1108,13 +1108,13 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 		// (d) the takeover reward never exceeds the source position's own principal.
 		if (source !== undefined && op.c === 'takeover' && paid.takeoverReward > source.rep) issues.push(`TAKEOVER.takeoverReward: ${paid.takeoverReward} exceeds the source principal ${source.rep}`)
 	}
-	// (d) an unpaid cure leaves its target eligible at the conservative price, or at only the
+	// (d) an unpaid removal leaves its target eligible at the conservative price, or at only the
 	// economic minimum that needs additional capacity, and pays the caller nothing (#1571).
-	if (result?.cured && op.c === 'takeover') {
-		const cured = after.accounts[Number(op.id) - 1]
-		if (cured !== undefined && cured.commitment > MINC) {
-			if (after.startedAt[Number(op.id) - 1] !== 0n) issues.push(`TAKEOVER.cure: position ${op.id} is still in distress after an unpaid cure`)
-			if (cured.maxHealthyPrice < after.conservative) issues.push(`TAKEOVER.cure: position ${op.id} is still below the conservative price`)
+	if (result?.removalOnly && op.c === 'takeover') {
+		const restored = after.accounts[Number(op.id) - 1]
+		if (restored !== undefined && restored.commitment > MINC) {
+			if (after.startedAt[Number(op.id) - 1] !== 0n) issues.push(`TAKEOVER.removal: position ${op.id} is still in distress after an unpaid removal`)
+			if (restored.maxHealthyPrice < after.conservative) issues.push(`TAKEOVER.removal: position ${op.id} is still below the conservative price`)
 		}
 	}
 	// (a)(b) the withdrawable view is exact: more than it reports never leaves the ledger.

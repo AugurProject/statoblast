@@ -329,8 +329,8 @@ export const serve = (m: Model, id: bigint) => {
 		ledgerReplace(m, boundary.id, boundary.rep, boundary.k)
 	}
 }
-// Owners cure at the liquidation price; a takeover cures to the conservative price it repairs to (#1571).
-export const cure = (m: Model, id: bigint, target: bigint, ownerExit: boolean, price = m.liq) => {
+// Owners remove unbacked commitment at the liquidation price; a takeover removes it at the conservative price it repairs to (#1571).
+export const removeUnbackedCommitment = (m: Model, id: bigint, target: bigint, ownerExit: boolean, price = m.liq) => {
 	requireModel(id !== 0n && id !== m.cohortId, 'Claim an individual repair auction bid')
 	const p = findPosition(m, id)
 	if (p === undefined || !inTree(p) || !(p.k > target)) return fail('Position is not live')
@@ -345,14 +345,14 @@ export const cure = (m: Model, id: bigint, target: bigint, ownerExit: boolean, p
 	// An owner-initiated reduction with a sub-minimum deficit queues instead of cutting a whole minimum (#1364, #1449).
 	if ((ownerExit || target !== 0n) && reduction < MINC) return 0n
 	let removed = min(p.k - target, min(reduction, spare))
-	// A takeover cures a smaller deficit exactly, or leaves the position to a paid takeover (#2053).
+	// A takeover removes a smaller deficit exactly, or leaves the position to a paid takeover (#2053).
 	if (removed < MINC && removed !== reduction) removed = 0n
 	const rest = p.k - target - removed
 	if (!ownerExit && rest !== 0n && rest < MINC) {
 		const shortfall = MINC - rest
 		removed = removed >= MINC + shortfall ? removed - shortfall : 0n
 	}
-	// A cure may not release principal while any commitment remains supported.
+	// The removal may not release principal while any commitment remains supported.
 	if (p.rep !== 0n && removed === p.k) removed = 0n
 	const remaining = p.k - removed
 	if (removed !== 0n) {
@@ -429,7 +429,7 @@ export type Operation =
 	| { c: 'export'; o: number }
 	| { c: 'releaseBacking' }
 
-export type TakeoverResult = { cured: boolean; full: boolean; merged: boolean; takeoverReward: bigint; debit: bigint; sourceOwner: number; sourceBatch: bigint; receiverPrincipal: bigint; receiverCommitment: bigint }
+export type TakeoverResult = { removalOnly: boolean; full: boolean; merged: boolean; takeoverReward: bigint; debit: bigint; sourceOwner: number; sourceBatch: bigint; receiverPrincipal: bigint; receiverCommitment: bigint }
 const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverReward: bigint, maxOwn: bigint, bounds: Bounds | undefined, sponsored = false): TakeoverResult => {
 	if (started(m, id) === 0n) fail('Adverse observation missing')
 	const source = positionOf(m, id)
@@ -437,10 +437,10 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	requireModel(k > 0n && k <= source.k, 'Invalid takeover commitment')
 	const start = source.auctionStart ?? started(m, id)
 	const penaltyPaid = source.penaltyStarted === start ? (source.penaltyPaid ?? 0n) : 0n
-	// A cure limited by nominal spare continues into a receiver-funded repair.
-	if (cure(m, id, 0n, false, m.cons) !== 0n && (!inTree(source) || source.price >= m.cons)) {
+	// A removal limited by nominal spare continues into a receiver-funded repair.
+	if (removeUnbackedCommitment(m, id, 0n, false, m.cons) !== 0n && (!inTree(source) || source.price >= m.cons)) {
 		requireModel(minimumTakeoverReward === 0n, 'Takeover reward below minimum')
-		return { cured: true, full: false, merged: false, takeoverReward: 0n, debit: 0n, sourceOwner: source.owner, sourceBatch: source.batch, receiverPrincipal: 0n, receiverCommitment: 0n }
+		return { removalOnly: true, full: false, merged: false, takeoverReward: 0n, debit: 0n, sourceOwner: source.owner, sourceBatch: source.batch, receiverPrincipal: 0n, receiverCommitment: 0n }
 	}
 	requireModel(start !== 0n, 'Adverse observation missing')
 	requireModel(k > 0n, 'Invalid takeover commitment')
@@ -515,7 +515,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	m.totalFree -= free
 	if (source.owner !== ADAPTER) ownerOf(m, source.owner).free += debit - takeoverReward
 	m.totalFree += debit - takeoverReward
-	return { cured: false, full: remainingK === 0n, merged: existing !== undefined, takeoverReward, debit, sourceOwner: source.owner, sourceBatch, receiverPrincipal: existingRep + received, receiverCommitment: existingK + k }
+	return { removalOnly: false, full: remainingK === 0n, merged: existing !== undefined, takeoverReward, debit, sourceOwner: source.owner, sourceBatch, receiverPrincipal: existingRep + received, receiverCommitment: existingK + k }
 }
 /** Anyone claims one bid: its winning lots join the bidder's account; a bid that won nothing only stops counting. */
 const materialize = (m: Model, bidId: bigint) => {
@@ -729,7 +729,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			if (p === undefined) throw new Error('Model reduction without a position')
 			requireModel(op.value === 0n || op.value >= MINC, 'Commitment below minimum')
 			let left = current
-			if (priceValid(m)) left -= cure(m, p.id, op.value, op.value === 0n)
+			if (priceValid(m)) left -= removeUnbackedCommitment(m, p.id, op.value, op.value === 0n)
 			if (left > op.value && !pending) {
 				requireModel(p.batch === 0n && p.k !== 0n, 'Position is not active')
 				requireModel(op.value === 0n || (op.value >= MINC && p.k - op.value >= MINC), 'Retirement below economic minimum')

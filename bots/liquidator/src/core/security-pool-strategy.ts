@@ -2,7 +2,7 @@ import { PRIVATE_INTENT_FINALITY_BLOCKS } from '#core/cycle-control'
 import type { OperatorSettings } from '#config/settings'
 import type { SecurityPoolObservation, SecurityPoolPosition } from '#monitoring/security-pool-monitor'
 import { securityPoolTakeoverFill, securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
-import { securityPoolCureOutcome, securityPoolLegalFill } from './security-pool-cure-state.ts'
+import { securityPoolUnbackedRemovalOutcome, securityPoolLegalFill } from './security-pool-unbacked-removal.ts'
 import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { DEFAULT_TRANSACTION_VALIDITY_BLOCKS } from '@zoltar/bot-shared/execution/transaction-submission'
 import { securityPoolTarget, type SecurityPoolTarget } from '#monitoring/security-pool-auction'
@@ -16,9 +16,9 @@ const PREREQUISITE_BLOCKS = PRIVATE_INTENT_FINALITY_BLOCKS + 2n
 // A partial is planned shortly before signing, so allow two more slots than the signed transaction's validity.
 const PARTIAL_WINDOW_SECONDS = (DEFAULT_TRANSACTION_VALIDITY_BLOCKS + 2n) * SIGNED_TRANSACTION_SLOT_SECONDS
 
-function takeoverWindowBlocks(afterCure: boolean, funding: bigint, allowance: bigint | undefined) {
+function takeoverWindowBlocks(afterRemoval: boolean, funding: bigint, allowance: bigint | undefined) {
 	let blocks = DEFAULT_TRANSACTION_VALIDITY_BLOCKS
-	if (afterCure) blocks += PREREQUISITE_BLOCKS
+	if (afterRemoval) blocks += PREREQUISITE_BLOCKS
 	if (funding > 0n) blocks += PREREQUISITE_BLOCKS
 	// Scans know the minimum window. The executor checks the wallet allowance again before signing.
 	if (allowance !== undefined && funding > allowance) blocks += PREREQUISITE_BLOCKS
@@ -36,7 +36,7 @@ type FundingProjectionInput = {
 	position: SecurityPoolPosition
 	fill: ReturnType<typeof securityPoolTakeoverFill>
 	maximumTakeoverCommitment: bigint
-	afterCure: boolean
+	afterRemoval: boolean
 	allowance: bigint | undefined
 }
 
@@ -48,24 +48,24 @@ type FundingProjection = {
 
 /**
  * Partial fills stay fixed. For full repairs, retain the largest deficit seen as the reward vests.
- * Each repeat must add a deposit or approval to the window. The cure is fixed and funding never
+ * Each repeat must add a deposit or approval to the window. The removal is fixed and funding never
  * decreases, so neither step can disappear and at most three projections are needed.
  */
-function projectTakeoverFunding({ snapshot, position, fill, maximumTakeoverCommitment, afterCure, allowance }: FundingProjectionInput): FundingProjection {
+function projectTakeoverFunding({ snapshot, position, fill, maximumTakeoverCommitment, afterRemoval, allowance }: FundingProjectionInput): FundingProjection {
 	const deficit = (amount: bigint, reward: bigint) => requiredPrincipal(snapshot, amount) - snapshot.ownerPrincipalAttoRep - reward
 	const initial = deficit(fill.commitment, fill.takeoverReward)
 	let ownFunding = initial > 0n ? initial : 0n
 	if (fill.commitment !== maximumTakeoverCommitment) return { ownFunding, reservedCommitment: fill.commitment, reservedReward: fill.takeoverReward }
 
 	const elapsed = position.liquidationElapsed ?? (snapshot.timestamp > position.liquidationStarted ? snapshot.timestamp - position.liquidationStarted : 0n)
-	let blocks = takeoverWindowBlocks(afterCure, 0n, allowance)
+	let blocks = takeoverWindowBlocks(afterRemoval, 0n, allowance)
 	for (;;) {
 		const horizon = blocks * SIGNED_TRANSACTION_SLOT_SECONDS
 		const future = securityPoolTakeoverSource({ ...snapshot, timestamp: snapshot.timestamp + horizon }, { ...position, liquidationElapsed: elapsed + horizon })
 		const { maximumTakeoverCommitment: reservedCommitment, maximumTakeoverReward: reservedReward } = future
 		const projectedDeficit = deficit(reservedCommitment, reservedReward)
 		if (projectedDeficit > ownFunding) ownFunding = projectedDeficit
-		const requiredBlocks = takeoverWindowBlocks(afterCure, ownFunding, allowance)
+		const requiredBlocks = takeoverWindowBlocks(afterRemoval, ownFunding, allowance)
 		if (requiredBlocks <= blocks) return { ownFunding, reservedCommitment, reservedReward }
 		blocks = requiredBlocks
 	}
@@ -85,30 +85,30 @@ export type SecurityPoolTakeover = {
 	expectedDemand: bigint
 	expectedSourceBatch: bigint
 	netRewardAttoEth: bigint
-	/** The ledger's preliminary cure alone restores the target: the call pays no takeover reward and must ask for none. */
-	unpaidCure: boolean
+	/** Removing unbacked commitment alone restores the target: the call pays no takeover reward and must ask for none. */
+	unpaidRemoval: boolean
 	unlockedTarget?: SecurityPoolTarget
 }
 
 /**
- * A cure that heals its target consumes shared spare and pays nothing. It is worth its gas only when
- * another position, itself curable until then, is left without spare and becomes a profitable takeover.
+ * Removing unbacked commitment until the target is healthy consumes shared spare and pays nothing. It is worth its gas
+ * only when another position, which the same spare could have restored until then, is left without spare and becomes a profitable takeover.
  */
-function unlockingCurePlan(observation: SecurityPoolObservation, position: SecurityPoolPosition, removed: bigint, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, allowance: bigint | undefined): { reason: string; plan?: SecurityPoolTakeover } {
+function unlockingRemovalPlan(observation: SecurityPoolObservation, position: SecurityPoolPosition, removed: bigint, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, allowance: bigint | undefined): { reason: string; plan?: SecurityPoolTakeover } {
 	const { snapshot } = observation
-	const curedSnapshot = { ...snapshot, totalCommitmentAttoEth: snapshot.totalCommitmentAttoEth - removed }
-	const cured = { ...observation, snapshot: curedSnapshot, positions: observation.positions.filter(candidate => candidate !== position) }
-	const cureGas = settings.strategy.maximumGasCostAttoEth
-	for (const candidate of cured.positions) {
-		if (candidate.commitment === 0n || candidate.liquidationStarted === 0n || candidate.maxHealthyPrice >= snapshot.liquidationPrice || !securityPoolCureOutcome(observation, candidate).healthy) continue
-		const unlocked = paidTakeoverPlan(cured, candidate, settings, totalPrincipal, marketAllowed, { afterCure: true, allowance }).plan
-		if (unlocked === undefined || unlocked.netRewardAttoEth - cureGas < settings.securityPoolPolicy.minimumNetRewardAttoEth) continue
+	const reducedSnapshot = { ...snapshot, totalCommitmentAttoEth: snapshot.totalCommitmentAttoEth - removed }
+	const reduced = { ...observation, snapshot: reducedSnapshot, positions: observation.positions.filter(candidate => candidate !== position) }
+	const removalGas = settings.strategy.maximumGasCostAttoEth
+	for (const candidate of reduced.positions) {
+		if (candidate.commitment === 0n || candidate.liquidationStarted === 0n || candidate.maxHealthyPrice >= snapshot.liquidationPrice || !securityPoolUnbackedRemovalOutcome(observation, candidate).healthy) continue
+		const unlocked = paidTakeoverPlan(reduced, candidate, settings, totalPrincipal, marketAllowed, { afterRemoval: true, allowance }).plan
+		if (unlocked === undefined || unlocked.netRewardAttoEth - removalGas < settings.securityPoolPolicy.minimumNetRewardAttoEth) continue
 		if (observation.walletAttoEth < settings.strategy.maximumGasCostAttoEth * 4n + settings.securityPoolPolicy.walletReserveAttoEth) continue
 		return {
-			reason: settings.securityPoolPolicy.allowFundedTakeovers ? 'Unpaid cure ready; it opens another position to takeover' : 'Unpaid cure ready; automation is disabled',
+			reason: settings.securityPoolPolicy.allowFundedTakeovers ? 'Unpaid commitment removal ready; it opens another position to takeover' : 'Unpaid commitment removal ready; automation is disabled',
 			plan: {
 				positionId: position.id,
-				// The ledger ignores every bound below when the cure heals. If it does not, zero consent makes the call revert.
+				// The ledger ignores every bound below when the removal restores the target. If it does not, zero consent makes the call revert.
 				commitment: position.commitment,
 				minimumTakeoverReward: 0n,
 				ownFunding: 0n,
@@ -119,31 +119,31 @@ function unlockingCurePlan(observation: SecurityPoolObservation, position: Secur
 				expectedSourceBatch: 0n,
 				expectedTotalCommitment: snapshot.totalCommitmentAttoEth,
 				expectedDemand: snapshot.demandAttoEth,
-				netRewardAttoEth: unlocked.netRewardAttoEth - cureGas,
-				unpaidCure: true,
+				netRewardAttoEth: unlocked.netRewardAttoEth - removalGas,
+				unpaidRemoval: true,
 				unlockedTarget: securityPoolTarget(candidate),
 			},
 		}
 	}
-	return { reason: 'Cure restores target health without a takeover' }
+	return { reason: 'Removing unbacked commitment restores target health without a takeover' }
 }
 
-/** Quote the complete residual after the transaction’s deterministic preliminary cure, or the unpaid cure when it alone heals the target. */
+/** Quote the complete residual after the transaction removes unbacked commitment, or the unpaid removal when it alone restores the target. */
 export function securityPoolTakeoverPlan(observation: SecurityPoolObservation, position: SecurityPoolPosition, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, requestedCommitment?: bigint, allowance?: bigint): { reason: string; plan?: SecurityPoolTakeover } {
-	const result = paidTakeoverPlan(observation, position, settings, totalPrincipal, marketAllowed, { afterCure: false, requestedCommitment, allowance })
-	if (result.healingCure === undefined) return result
-	return unlockingCurePlan(observation, position, result.healingCure, settings, totalPrincipal, marketAllowed, allowance)
+	const result = paidTakeoverPlan(observation, position, settings, totalPrincipal, marketAllowed, { afterRemoval: false, requestedCommitment, allowance })
+	if (result.restoringRemoval === undefined) return result
+	return unlockingRemovalPlan(observation, position, result.restoringRemoval, settings, totalPrincipal, marketAllowed, allowance)
 }
 
-/** A takeover that asks for a takeover reward. A target its own model predicts the cure will heal never gets one. */
+/** A takeover that asks for a takeover reward. A target its own model predicts the removal will restore never gets one. */
 function paidTakeoverPlan(
 	observation: SecurityPoolObservation,
 	position: SecurityPoolPosition,
 	settings: OperatorSettings,
 	totalPrincipal: bigint | undefined,
 	marketAllowed: boolean,
-	{ afterCure, requestedCommitment, allowance }: { afterCure: boolean; requestedCommitment?: bigint | undefined; allowance: bigint | undefined },
-): { reason: string; plan?: SecurityPoolTakeover; healingCure?: bigint } {
+	{ afterRemoval, requestedCommitment, allowance }: { afterRemoval: boolean; requestedCommitment?: bigint | undefined; allowance: bigint | undefined },
+): { reason: string; plan?: SecurityPoolTakeover; restoringRemoval?: bigint } {
 	const { snapshot } = observation
 	const policy = settings.securityPoolPolicy
 	const reject = (reason: string) => ({ reason })
@@ -154,8 +154,8 @@ function paidTakeoverPlan(
 	if (position.owner === snapshot.owner || position.commitment === 0n || position.maxHealthyPrice >= snapshot.liquidationPrice || position.liquidationStarted === 0n) return reject('Position is not an external takeover target')
 	if (snapshot.ownerAccount.targetHealthFactorBps !== policy.targetHealthFactorBps) return reject('Receiver health target does not match the configured target')
 	const receiver = snapshot.positions.find(position => position.commitment > 0n)
-	const source = securityPoolCureOutcome(observation, position)
-	if (source.healthy) return source.removed === 0n ? reject('Cure restores target health without a takeover') : { reason: 'Cure restores target health without a takeover', healingCure: source.removed }
+	const source = securityPoolUnbackedRemovalOutcome(observation, position)
+	if (source.healthy) return source.removed === 0n ? reject('Removing unbacked commitment restores target health without a takeover') : { reason: 'Removing unbacked commitment restores target health without a takeover', restoringRemoval: source.removed }
 	// A new position inherits the source cohort. An active receiver can merge a retiring source.
 	if (receiver === undefined && source.batch !== 0n) return reject('A retiring target requires an existing receiver position')
 	if (receiver !== undefined && receiver.batch !== 0n && receiver.batch !== source.batch) return reject('Receiver and target retirement cohorts differ')
@@ -190,7 +190,7 @@ function paidTakeoverPlan(
 	if (snapshot.ownerCommitmentAttoEth + commitment < snapshot.economics.minimumCommitmentAttoEth) return reject('Receiver commitment would be below the economic minimum')
 	const maximumOwnerCommitment = policy.maximumCommitmentAttoEth - (observation.managedCommitmentAttoEth ?? snapshot.ownerCommitmentAttoEth) + snapshot.ownerCommitmentAttoEth
 	if (policy.takeoverIncomeHorizonSeconds === 0 && takeoverReward === 0n) return reject('Repair earns future income; configure an income horizon before automation')
-	const { ownFunding, reservedCommitment, reservedReward } = projectTakeoverFunding({ snapshot, position, fill, maximumTakeoverCommitment: source.maximumTakeoverCommitment, afterCure, allowance })
+	const { ownFunding, reservedCommitment, reservedReward } = projectTakeoverFunding({ snapshot, position, fill, maximumTakeoverCommitment: source.maximumTakeoverCommitment, afterRemoval, allowance })
 	if (snapshot.ownerCommitmentAttoEth + reservedCommitment > maximumOwnerCommitment) return reject('Owner commitment limit would be exceeded')
 	if (ownFunding > 0n && receiver !== undefined && receiver.maxHealthyPrice < snapshot.liquidationPrice) return reject('Receiver position is liquidating; principal top-ups are unavailable')
 	const poolPrincipalHeadroom = policy.maximumPrincipalAttoRep - (observation.managedPrincipalAttoRep ?? snapshot.ownerPrincipalAttoRep) + snapshot.ownerPrincipalAttoRep
@@ -224,7 +224,7 @@ function paidTakeoverPlan(
 			expectedTotalCommitment: snapshot.totalCommitmentAttoEth,
 			expectedDemand: snapshot.demandAttoEth,
 			netRewardAttoEth,
-			unpaidCure: false,
+			unpaidRemoval: false,
 		},
 	}
 }

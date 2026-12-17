@@ -3,12 +3,12 @@ import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './statoblast/securityPoolCapitalTestFixture'
 
-// Audit regression: `_takeOver` cures the target first and then requires it to still be
-// unhealthy. When the target's own deficit fit in `totalCommitment - demand`, the cure healed
-// it, the quote reverted, and the revert undid the cure. The spare was never consumed, so with
+// Audit regression: `_takeOver` removes unbacked target commitment first and then requires it to still be
+// unhealthy. When the target's own deficit fit in `totalCommitment - demand`, the removal restored
+// it, the quote reverted, and the revert undid the removal. The spare was never consumed, so with
 // several unhealthy owners whose combined deficit exceeded it, no position could be taken over
-// while outstanding demand stayed under-backed. A healing cure now stands without a takeover reward.
-describe('audit: a curable target no longer blocks every takeover', () => {
+// while outstanding demand stayed under-backed. A removal that restores the target now stands without a takeover reward.
+describe('audit: a target restored by removing unbacked commitment no longer blocks every takeover', () => {
 	const fixture = useCapitalTestFixture()
 	const alice = 0
 	const bob = 1
@@ -18,7 +18,7 @@ describe('audit: a curable target no longer blocks every takeover', () => {
 	const totals = () => fixture.client().readContract({ ...fixture.capital, functionName: 'totals' })
 	const started = (id: bigint) => fixture.client().readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
 
-	test('the first call applies the cure, and the position left without spare is taken over', async () => {
+	test('the first call removes unbacked commitment, and the position left without spare is taken over', async () => {
 		await fixture.fundOwners()
 		// Two owners each back 100 ETH of commitment exactly (multiplier 1.05, price 1).
 		await fixture.deposit(alice, 105n * E)
@@ -35,7 +35,7 @@ describe('audit: a curable target no longer blocks every takeover', () => {
 
 		await fixture.deposit(keeper, 1_000n * E)
 		await fixture.getAnvilWindowEthereum().advanceTime(7_200n)
-		// Alice's deficit fits the spare. The call cures her and pays no takeover reward.
+		// Alice's deficit fits the spare. The call restores her position and pays no takeover reward.
 		await takeOver(a, 100n * E)
 		expect(await fixture.position(a)).toMatchObject({ rep: 105n * E, commitment: 50n * E })
 		expect(await started(a)).toBe(0n)

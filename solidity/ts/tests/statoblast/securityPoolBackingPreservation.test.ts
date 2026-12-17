@@ -92,7 +92,7 @@ describe('Statoblast: distress repair preserves pledged backing', () => {
 		expect((await f.position((await f.owner(2)).positionId)).rep).toBeGreaterThan(500n * E)
 	})
 
-	test('a full request remains valid after a partial embedded cure and transfers only the residual deficit', async () => {
+	test('a full request remains valid after a partial removal of unbacked commitment and transfers only the residual deficit', async () => {
 		const source = await prepare()
 		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemand', args: [190n * E] }))
 		const keeper = f.client(2)

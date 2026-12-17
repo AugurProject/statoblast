@@ -12,7 +12,7 @@ const takenOverTopic = keccak256(toHex('CommitmentTakenOver(uint96,uint96,uint25
 type ReceiptLogs = { logs: readonly Pick<TransactionReceipt['logs'][number], 'address' | 'data' | 'topics'>[] }
 
 /**
- * The in-call cure can heal a target and return successfully without a takeover. Only a
+ * Removing unbacked commitment in the call can restore a target and return successfully without a takeover. Only a
  * `CommitmentTakenOver` log from the called ledger for the signed source proves the position moved.
  */
 function takeoverAcquiredTarget(intent: PendingTransactionIntent, receipt: ReceiptLogs) {
@@ -53,13 +53,13 @@ export async function resolveFinalizedReceipt(path: string, state: RuntimeState,
 	if (expiredReason !== undefined) next.lastExpiredTakeoverBlock = receipt.blockNumber
 	resolveRecoveredIntentJournal(next, intent.hash, receipt.status)
 	// Funding deposited for a takeover stays journaled, and so returnable, until a takeover actually acquires the target.
-	const curedWithoutTakeover = outcome.type === 'terminal-success' && applySuccessfulSecurityPoolFunding(next, intent, receipt)
+	const restoredWithoutTakeover = outcome.type === 'terminal-success' && applySuccessfulSecurityPoolFunding(next, intent, receipt)
 	// Consume reverted instructions too: retrying a deliberate financial action requires a new operator instruction.
 	completeSecurityPoolInstruction(next, intent)
 	const operations = outcome.type === 'terminal-success' ? reportOperationOutcomes(intent, receipt) : undefined
 	let result: { message: string; status: 'confirmed' | 'failed' | 'info' } = operations ?? { message: `${intent.label}: completed`, status: 'confirmed' }
 	if (outcome.type === 'terminal-failure') result = { message: `${intent.label} failed: ${outcome.reason}`, status: 'failed' }
-	else if (curedWithoutTakeover) result = { message: `${intent.label}: takeover cured target; no position acquired`, status: 'info' }
+	else if (restoredWithoutTakeover) result = { message: `${intent.label}: removing unbacked commitment restored the target; no position acquired`, status: 'info' }
 	recordActivity(next, {
 		hash: intent.hash,
 		details: expiredReason === undefined || receipt.effectiveGasPrice === undefined ? expiredReason : `${expiredReason}. Gas cost ${receipt.gasUsed * receipt.effectiveGasPrice} attoETH.`,

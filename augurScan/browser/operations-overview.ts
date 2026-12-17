@@ -155,7 +155,7 @@ export const renderOperationsOverview = (deps: OperationsOverviewDeps, response:
 	})
 	const liquidationRows = recentLiquidations.map(item => {
 		const eventData = isPlainRecord(item['event_data']) ? item['event_data'] : {}
-		// A take-over or cure opens the source owner's position. A report operation opens its sponsor's address, since a sponsor need not hold a position.
+		// A take-over or removal of unbacked commitment opens the source owner's position. A report operation opens its sponsor's address, since a sponsor need not hold a position.
 		const sponsor = eventData['sponsor']
 		let href: string | undefined
 		if (typeof item['source_owner'] === 'string' && typeof item['ledger_address'] === 'string') href = operationsHref(capitalPositionPath(item['ledger_address'], item['source_owner']))
@@ -269,7 +269,7 @@ export const renderOperationsOverview = (deps: OperationsOverviewDeps, response:
 					label: capitalPositionListLabel(capitalPositions.length, Number(risk['capitalPositionTotal'] ?? capitalPositions.length)),
 				}),
 				operationsPanel('Capital ledgers', capitalLedgerRows, 'No capital ledger is indexed.'),
-				operationsPanel('Liquidation feed', liquidationRows, 'No take-over, cure or report operation matches this view.', { label: 'Latest 25 · attributed to universe and owner, not to a question pool' }),
+				operationsPanel('Liquidation feed', liquidationRows, 'No take-over, removal of unbacked commitment or report operation matches this view.', { label: 'Latest 25 · attributed to universe and owner, not to a question pool' }),
 				operationsPanel('Fee economics', feeRows, 'No capital ledger has been read yet.'),
 				operationsPanel('Question fee streams', feeStreamRows, 'No question fee stream has been set.', { label: 'Latest 25 changes' }),
 				riskPoolPanel,

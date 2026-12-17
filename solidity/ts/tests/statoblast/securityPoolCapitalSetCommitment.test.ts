@@ -58,9 +58,9 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await setBaselineSnapshot()
 	})
 
-	test('only the owner can shrink its commitment: the ledger has no third-party cure', async () => {
+	test('only the owner can shrink its commitment: the ledger has no third-party removal of unbacked commitment', async () => {
 		const names = new Set<string>(artifact.abi.flatMap(item => (item.type === 'function' ? [item.name] : [])))
-		for (const removed of ['cure', 'cureAuctionBid', 'authorize', 'authorizeWithReport', 'requestRetirement', 'cancelRetirement']) expect(names.has(removed)).toBe(false)
+		for (const removed of ['removeUnbackedCommitment', 'removeUnbackedCommitmentFromAuctionBid', 'authorize', 'authorizeWithReport', 'requestRetirement', 'cancelRetirement']) expect(names.has(removed)).toBe(false)
 		const id = await commit(alice, 105n * E, 100n * E)
 		await demand(100n * E)
 		await price(2n * E)
@@ -83,11 +83,11 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect(healthyBefore).toBe(200n * E)
 		// Alice's 105 REP backs 50 ETH at this price, so her 50 ETH deficit is removed without queueing.
 		await setCommitment(alice, 50n * E)
-		const cured = await position(aliceId)
-		expect(cured.commitment).toBe(50n * E)
-		expect(cured.batch).toBe(0n)
-		expect(cured.rep).toBe(105n * E)
-		// The cured remainder adds 50 spare, but Bob's full request remains all-or-nothing and owner-served.
+		const reduced = await position(aliceId)
+		expect(reduced.commitment).toBe(50n * E)
+		expect(reduced.batch).toBe(0n)
+		expect(reduced.rep).toBe(105n * E)
+		// The reduced remainder adds 50 spare, but Bob's full request remains all-or-nothing and owner-served.
 		expect((await position(bobId)).commitment).toBe(100n * E)
 		expect(await healthy()).toBe(250n * E)
 		await demand(150n * E)
@@ -97,7 +97,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [aliceId] })).toBe(0n)
 	})
 
-	test('lowering below the backed amount cures at once and queues only the rest', async () => {
+	test('lowering below the backed amount removes the unbacked part at once and queues only the rest', async () => {
 		const id = await commit(alice, 105n * E, 100n * E)
 		await commit(carol, 420n * E, 100n * E)
 		await demand(150n * E)
@@ -109,7 +109,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect(account.remainingCommitment).toBe(20n * E)
 	})
 
-	test('without enough spare, a cure never leaves a partial queued reduction below the economic minimum', async () => {
+	test('without enough spare, a removal never leaves a partial queued reduction below the economic minimum', async () => {
 		const id = await commit(alice, 105n * E, 100n * E)
 		await commit(carol, 420n * E, 100n * E)
 		await demand(150n * E)
@@ -123,7 +123,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await expect(setCommitment(carol, 100n * E - MINIMUM / 2n)).rejects.toThrow('Retirement below economic minimum')
 	})
 
-	test('a sub-minimum rest queues as a whole minimum even when spare covers it, and a takeover call cures what is left for free', async () => {
+	test('a sub-minimum rest queues as a whole minimum even when spare covers it, and a takeover call removes what is left for free', async () => {
 		const id = await commit(alice, 105n * E, 100n * E)
 		await commit(carol, 420n * E, 100n * E)
 		// Spare is 60 ETH, more than the 50 ETH deficit plus the sub-minimum rest.
@@ -142,7 +142,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
 	})
 
-	test('a stale price queues the whole reduction without curing', async () => {
+	test('a stale price queues the whole reduction without removing anything', async () => {
 		const id = await commit(alice, 105n * E, 100n * E)
 		await demand(100n * E)
 		await price(2n * E, 100)
@@ -169,7 +169,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect(await position(id)).toMatchObject({ batch: promoted, commitment: 100n * E, remainingCommitment: 50n * E })
 	})
 
-	// Healthy capacity (carol's 100 ETH) stays below demand, so the queue serves nothing and only the owner's cure can act.
+	// Healthy capacity (carol's 100 ETH) stays below demand, so the queue serves nothing and only the owner's own removal can act.
 	const queueUnderwaterRequest = async (target: bigint) => {
 		const id = await commit(alice, 105n * E, 100n * E)
 		await commit(carol, 420n * E, 100n * E)
@@ -182,7 +182,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		return id
 	}
 
-	test('repeating a pending value while underwater cures in place and completes the request at its target', async () => {
+	test('repeating a pending value while underwater removes unbacked commitment in place and completes the request at its target', async () => {
 		const id = await queueUnderwaterRequest(50n * E)
 		await setCommitment(alice, 50n * E)
 		const account = await position(id)
@@ -192,7 +192,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
 	})
 
-	test('repeating a pending value while underwater cures in place and keeps the rest queued in its cohort', async () => {
+	test('repeating a pending value while underwater removes unbacked commitment in place and keeps the rest queued in its cohort', async () => {
 		const id = await queueUnderwaterRequest(45n * E)
 		const batch = (await position(id)).batch
 		expect(batch).not.toBe(0n)
@@ -207,7 +207,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		const id = await commit(alice, 105n * E, 100n * E)
 		await demand(100n * E)
 		await price(2n * E)
-		// No spare exists, so nothing is cured and the whole exit waits without any health check.
+		// No spare exists, so nothing is removed and the whole exit waits without any health check.
 		await setCommitment(alice, 0n)
 		expect((await position(id)).batch).not.toBe(0n)
 		expect((await position(id)).commitment).toBe(100n * E)

@@ -197,21 +197,21 @@ function underwaterSnapshot() {
 	const snapshot = capitalSnapshot()
 	return { ...snapshot, liquidationPrice: 4n * unit, positions: snapshot.positions.map(position => ({ ...position, maxHealthyPrice: 2n * unit })) }
 }
-test('the retirement review omits the immediate cure for a covered position', async () => {
+test('the retirement review omits the immediate removal for a covered position', async () => {
 	const { hook, requests } = await setup()
 	await act(() => hook.state().setCommitmentAmount('0'))
 	await act(() => hook.state().retire(1n))
 	expect(requests[0]?.reviewDescription).not.toContain('at once')
 	expect(requests[0]?.reviewDescription).toContain('The reduction waits for free capacity')
 })
-test('the retirement review states the immediate cure for a position underwater at a fresh price', async () => {
+test('the retirement review states the immediate removal for a position underwater at a fresh price', async () => {
 	const { hook, requests } = await setup(underwaterSnapshot())
 	await act(() => hook.state().setCommitmentAmount('0'))
 	await act(() => hook.state().retire(1n))
 	// 30 REP at a 10,500 bps multiplier and a liquidation price of 4 backs 7.142857… WETH, shown rounded down.
 	expect(requests[0]?.reviewDescription).toContain('Your REP covers only 7.1428 WETH at the current price. The uncovered part can be removed at once if there is enough free capacity. The rest waits in queue.')
 })
-test.each(['0', '5'])('the retirement review queues target %s when the uncovered deficit is below the minimum cure', async remaining => {
+test.each(['0', '5'])('the retirement review queues target %s when the uncovered deficit is below the minimum removal', async remaining => {
 	const snapshot = underwaterSnapshot()
 	const { hook, requests } = await setup({ ...snapshot, economics: { ...snapshot.economics, minimumCommitmentAttoEth: 3n * unit } })
 	await act(() => {
@@ -280,7 +280,7 @@ test('repeating a queued retirement just below the covered amount warns without 
 	expect(requests[0]?.reviewDescription).toContain('some or all of the uncovered part may wait in queue.')
 	expect(requests[0]?.reviewDescription).not.toContain('To remove it all at once')
 })
-test('the retirement review omits the immediate cure at a stale price', async () => {
+test('the retirement review omits the immediate removal at a stale price', async () => {
 	const { hook, requests } = await setup({ ...underwaterSnapshot(), priceValid: false })
 	await act(() => hook.state().setCommitmentAmount('0'))
 	await act(() => hook.state().retire(1n))

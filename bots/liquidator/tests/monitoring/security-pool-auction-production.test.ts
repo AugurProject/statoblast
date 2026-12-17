@@ -63,7 +63,7 @@ describe('security pool operator funded auction capital integration', () => {
 			if (method === 'eth_estimateGas' && typeof result === 'string') estimates.push(BigInt(result))
 		})
 		try {
-			// Cures are unpaid, so the keeper never cures standalone and both winners stay virtual until a funded acquisition.
+			// Removing unbacked commitment is unpaid, so the keeper never does it on its own and both winners stay virtual until a funded acquisition.
 			expect((await bidPosition(reader, context.capital, first.id)).claimed).toBe(false)
 			await context.mock.setBalance(account.address, 100n * unit)
 			const { next, winner } = await distressedSecondWinner(context, keeperOperator, second.id)

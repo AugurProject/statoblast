@@ -130,8 +130,8 @@ contract CommitmentIndexHarness {
 		index.replace(id, rep, commitment, price);
 		index.clearLiquidation(id);
 	}
-	function cure(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) external {
-		index.cure(id, price, multiplier, minimumCommitment, demand, target, ownerExit);
+	function removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) external {
+		index.removeUnbackedCommitment(id, price, multiplier, minimumCommitment, demand, target, ownerExit);
 	}
 	function credit(uint256 ethAmount) external {
 		unassignedEth += index.creditProportionalFees(ethAmount);

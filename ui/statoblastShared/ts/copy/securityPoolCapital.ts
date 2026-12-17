@@ -73,7 +73,7 @@ export const retirementPreviewStatus = {
 	ready: 'Enough free capacity now',
 }
 export const reductionWaits = 'The reduction waits for free capacity in queue order.'
-export const reductionWithCure = (covered: string, keepsCoveredCommitment: boolean) => {
+export const reductionWithImmediateRemoval = (covered: string, keepsCoveredCommitment: boolean) => {
 	const coverage = `Your REP covers only ${covered} at the current price.`
 	if (keepsCoveredCommitment) return `${coverage} The reduction can happen at once if there is enough free capacity. Any remainder goes in queue.`
 	return `${coverage} The uncovered part can be removed at once if there is enough free capacity. The rest waits in queue.`

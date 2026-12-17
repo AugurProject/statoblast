@@ -857,17 +857,17 @@ describe('Statoblast: exact shared commitment and retirement index', () => {
 		expect(await liquidationStarted(second)).toBe(later)
 	})
 
-	test('partial cure preserves distress until enough unused commitment is removed', async () => {
+	test('partial removal of unbacked commitment preserves distress until enough unused commitment is removed', async () => {
 		const unit = 10n ** 18n
 		const id = await create(105n * unit, 100n * unit, unit)
 		await observe(unit)
 		await observe(2n * unit)
 		const started = await liquidationStarted(id)
-		const cure = (demand: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'cure', args: [id, 2n * unit, 10_500n, 10n * unit, demand, 0n, false] }))
-		await cure(75n * unit)
+		const removeUnbacked = (demand: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'removeUnbackedCommitment', args: [id, 2n * unit, 10_500n, 10n * unit, demand, 0n, false] }))
+		await removeUnbacked(75n * unit)
 		expect((await account(id)).commitment).toBe(75n * unit)
 		expect(await liquidationStarted(id)).toBe(started)
-		await cure(50n * unit)
+		await removeUnbacked(50n * unit)
 		expect((await account(id)).commitment).toBe(50n * unit)
 		expect(await liquidationStarted(id)).toBe(0n)
 		await getAnvilWindowEthereum().advanceTime(100n)
@@ -875,35 +875,35 @@ describe('Statoblast: exact shared commitment and retirement index', () => {
 		expect(await liquidationStarted(id)).toBe((await client.getBlock()).timestamp)
 	})
 
-	test('a cure never cuts below its target or past the deficit, and lifts a sub-minimum partial rest to the minimum', async () => {
+	test('a removal never cuts below its target or past the deficit, and lifts a sub-minimum partial rest to the minimum', async () => {
 		const unit = 10n ** 18n
-		const cure = (id: bigint, target: bigint, demand = 0n) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'cure', args: [id, 2n * unit, 10_500n, 10n * unit, demand, target, false] }))
+		const removeUnbacked = (id: bigint, target: bigint, demand = 0n) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'removeUnbackedCommitment', args: [id, 2n * unit, 10_500n, 10n * unit, demand, target, false] }))
 		// At this price 105 REP backs 50 ETH, a 50 ETH deficit.
 		const bounded = await create(105n * unit, 100n * unit, unit)
-		await cure(bounded, 70n * unit)
+		await removeUnbacked(bounded, 70n * unit)
 		expect((await account(bounded)).commitment).toBe(70n * unit)
 		// A 5 ETH rest is below the 10 ETH minimum; even ample spare stops the cut where the rest is the minimum.
 		const lifted = await create(105n * unit, 100n * unit, unit)
-		await cure(lifted, 45n * unit)
+		await removeUnbacked(lifted, 45n * unit)
 		expect((await account(lifted)).commitment).toBe(55n * unit)
 		// Spare of 52 ETH, just above the deficit, gives the same result.
 		const limited = await create(105n * unit, 100n * unit, unit)
-		await cure(limited, 45n * unit, 215n * unit - 52n * unit)
+		await removeUnbacked(limited, 45n * unit, 215n * unit - 52n * unit)
 		expect((await account(limited)).commitment).toBe(55n * unit)
 		const exit = await create(105n * unit, 100n * unit, unit)
-		await cure(exit, 0n)
+		await removeUnbacked(exit, 0n)
 		expect((await account(exit)).commitment).toBe(50n * unit)
-		await expect(cure(exit, 50n * unit)).rejects.toThrow('Position is not live')
+		await expect(removeUnbacked(exit, 50n * unit)).rejects.toThrow('Position is not live')
 	})
 
-	test('a cure removes a position with no REP backing entirely and frees no REP', async () => {
+	test('removing unbacked commitment clears a position with no REP backing entirely and frees no REP', async () => {
 		const unit = 10n ** 18n
 		const unbacked = await create(0n, 40n * unit, unit)
 		const backed = await create(105n * unit, 100n * unit, unit)
 		const args = [unbacked, 2n * unit, 10_500n, 10n * unit, 0n, 0n, false] as const
-		const { result } = await client.simulateContract({ abi: artifact.abi, address, functionName: 'cure', args, account: harness })
+		const { result } = await client.simulateContract({ abi: artifact.abi, address, functionName: 'removeUnbackedCommitment', args, account: harness })
 		expect(result).toMatchObject({ removed: 40n * unit, freedRep: 0n })
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'cure', args }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'removeUnbackedCommitment', args }))
 		expect(await account(unbacked)).toMatchObject({ rep: 0n, commitment: 0n })
 		expect(await account(backed)).toMatchObject({ rep: 105n * unit, commitment: 100n * unit })
 		expect(await totals()).toEqual([105n * unit, 100n * unit])

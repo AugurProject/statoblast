@@ -62,7 +62,7 @@ test('collateral-backed authorization needs no separate ETH execution budget', (
 	expect(capitalAuthorizationReason(snapshot, 11n * unit)).toBeUndefined()
 })
 
-test('a pending retirement can repeat only its saved target for an in-place cure', () => {
+test('a pending retirement can repeat only its saved target for an in-place removal of unbacked commitment', () => {
 	const snapshot = capitalSnapshot()
 	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, remainingCommitment: 5n * unit })) }
 	expect(capitalRetirementReason(pending, 1n, 5n * unit)).toBeUndefined()

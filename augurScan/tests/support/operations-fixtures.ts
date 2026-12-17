@@ -36,7 +36,7 @@ export const storeOperationsEvidenceBlock = async ({ database, operationsChainId
 		const capitalEvidence = [
 			{ name: 'PrincipalDeposited', argumentsValue: { owner: address, amountAttoRep: 120n.toString() } },
 			{ name: 'CommitmentAuthorized', argumentsValue: { owner: address, positionId: '1', rep: '120', commitment: '100', targetHealthFactorBps: '12000' } },
-			{ name: 'CommitmentCured', argumentsValue: { positionId: '1', removedCommitment: '10' } },
+			{ name: 'UnbackedCommitmentRemoved', argumentsValue: { positionId: '1', removedCommitment: '10' } },
 			{ name: 'CommitmentTakenOver', argumentsValue: { sourceId: '1', receiverId: '2', commitment: '90', takeoverRewardAttoRep: 5n.toString() } },
 			// The decoder keeps the uint8 reason as a number.
 			{ name: 'QuestionAccountingCheckpoint', argumentsValue: { reason: 2, settlementCollateralAttoEth: 40n.toString(), shareTokenSupplyAttoShares: 40n.toString(), lastSettlementSecurityPoolTime: '1767225620' } },
@@ -71,7 +71,7 @@ export const storeOperationsEvidenceBlock = async ({ database, operationsChainId
 		expect(storedCapitalEvents).toEqual([
 			{ semantic_event_kind: 'PrincipalDeposited', entity_type: 'vault', entity_identity: `${oracle.toLowerCase()}:${address.toLowerCase()}` },
 			{ semantic_event_kind: 'CommitmentAuthorized', entity_type: 'vault', entity_identity: `${oracle.toLowerCase()}:${address.toLowerCase()}` },
-			{ semantic_event_kind: 'CommitmentCured', entity_type: 'capital-position', entity_identity: `${oracle.toLowerCase()}:1` },
+			{ semantic_event_kind: 'UnbackedCommitmentRemoved', entity_type: 'capital-position', entity_identity: `${oracle.toLowerCase()}:1` },
 			{ semantic_event_kind: 'CommitmentTakenOver', entity_type: 'capital-position', entity_identity: `${oracle.toLowerCase()}:1` },
 			{ semantic_event_kind: 'QuestionAccountingCheckpoint', entity_type: 'pool', entity_identity: oracle.toLowerCase() },
 		])
