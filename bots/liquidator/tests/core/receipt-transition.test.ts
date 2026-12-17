@@ -59,6 +59,21 @@ test('an owner rescuing its position in place one transaction ahead explains the
 	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: neverLiquidating.client, endpoint: 'https://read.example' }], 1)).toBeUndefined()
 })
 
+test('#2078 a claim that became final before inclusion explains a reverted takeover although stored demand is unchanged', async () => {
+	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
+	receipt.status = 'reverted'
+	receipt.blockNumber = 123n
+	const explain = async (maturedAtSubmission: bigint, maturedAtReceipt: bigint) => {
+		const base = securityPoolClient().observation.snapshot
+		receipt.blockHash = base.blockHash
+		const poolState = (_args: readonly unknown[], blockNumber?: bigint) => ({ ...base, maturedDemandRawCollateral: blockNumber === intent.submissionBlock ? maturedAtSubmission : maturedAtReceipt })
+		return explainTakeoverReceiptExpiry(intent, receipt, [{ client: securityPoolClient({ acceptedPriceEpoch: 2n, poolState }).client, endpoint: 'https://read.example' }], 1)
+	}
+	expect(await explain(0n, 5n)).toBe('Security pool demand changed')
+	// Claims that were already final when the takeover was signed do not explain its revert.
+	expect(await explain(5n, 5n)).toBeUndefined()
+})
+
 test('a claimed repair auction bid that won no lots reports no position change for a reverted takeover', async () => {
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverRepairAuctionBid')
 	receipt.status = 'reverted'
