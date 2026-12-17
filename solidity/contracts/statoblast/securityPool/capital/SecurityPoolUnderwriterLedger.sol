@@ -546,7 +546,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		commitmentIndex.sealImports();
 		importing = false;
 		demandRawCollateral = fundedDemand;
-		if (isPriceValid()) commitmentIndex.observeHealthy(liquidationPrice, conservativePrice, fundedDemand);
+		if (isPriceValid()) commitmentIndex.recordObservation(liquidationPrice, conservativePrice, fundedDemand);
 	}
 
 	/// @notice Send the frozen pledged backing to the fork coordinator, which migrates it once.

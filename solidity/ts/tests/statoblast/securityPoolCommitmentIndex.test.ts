@@ -30,8 +30,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	const replace = (id: bigint, rep: bigint, commitment: bigint, price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'updatePosition', args: [id, rep, commitment, price] }))
 	const request = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'request', args: [id] }))
 	const requestPartial = (id: bigint, targetCommitment: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requestPartial', args: [id, targetCommitment] }))
-	const observe = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'observeHealthy', args: [price] }))
-	const lastObservedHealthyEpoch = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'lastObservedHealthyEpoch', args: [id] })
+	const observe = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservation', args: [price] }))
 	const liquidationStarted = async (id: bigint) => BigInt(await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationStarted', args: [id] }))
 	const credit = (eth: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'credit', args: [eth] }))
 	// Simulate each owner's independent claim in this accounting-only harness.
@@ -647,11 +646,13 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	})
 
 	test('mixed full-width rekeys and exact fee funding agree with a naive live ledger', async () => {
-		type Entry = { id: bigint; rep: bigint; commitment: bigint; price: bigint; lastObservedHealthyEpoch: bigint }
+		type Entry = { id: bigint; rep: bigint; commitment: bigint; price: bigint; createdAfter: number }
 		const entries: Entry[] = []
+		const observations: { price: bigint; timestamp: bigint }[] = []
+		// The first later price above the current threshold, found by scanning the whole history.
+		const expectedStart = (entry: Entry) => observations.slice(entry.createdAfter).find(observation => observation.price > entry.price)?.timestamp ?? 0n
 		let seed = 19n
 		let fundedEth = 0n
-		let epoch = 0n
 		for (let step = 0; step < 80; step++) {
 			seed = (seed * 6364136223846793005n + 1442695040888963407n) % (1n << 64n)
 			const price = (seed % 101n) << BigInt(step % 192)
@@ -659,7 +660,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 			const rep = commitment * 7n
 			if (step < 20 || step % 5 === 0) {
 				const id = await create(rep, commitment, price)
-				entries.push({ id, rep, commitment, price, lastObservedHealthyEpoch: 0n })
+				entries.push({ id, rep, commitment, price, createdAfter: observations.length })
 			} else {
 				const entry = entries[Number(seed % BigInt(entries.length))]
 				if (entry === undefined) throw new Error('Missing commitment model entry')
@@ -670,13 +671,11 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 			expect(await eligible(cutoff)).toBe(entries.reduce((sum, entry) => sum + (entry.price >= cutoff ? entry.commitment : 0n), 0n))
 			expect(await totals()).toEqual([entries.reduce((sum, entry) => sum + entry.rep, 0n), entries.reduce((sum, entry) => sum + entry.commitment, 0n)])
 			await validate()
-			// Observe after checking inherited stamps: a new member cannot receive
-			// the old subtree observation merely by joining or rotating into it.
-			for (const entry of entries) expect(await lastObservedHealthyEpoch(entry.id)).toBe(entry.lastObservedHealthyEpoch)
+			for (const entry of entries) expect(await liquidationStarted(entry.id)).toBe(expectedStart(entry))
 			if (step % 3 === 0) {
+				await getAnvilWindowEthereum().advanceTime(1n)
 				await observe(cutoff)
-				epoch++
-				for (const entry of entries) if (entry.price >= cutoff) entry.lastObservedHealthyEpoch = epoch
+				observations.push({ price: cutoff, timestamp: (await client.getBlock()).timestamp })
 			}
 			if (step % 7 === 0) {
 				const eth = (seed % 101n) + 1n
@@ -687,7 +686,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		let actualEth = 0n
 		for (const entry of entries) {
 			const state = await account(entry.id)
-			expect(await lastObservedHealthyEpoch(entry.id)).toBe(entry.lastObservedHealthyEpoch)
+			expect(await liquidationStarted(entry.id)).toBe(expectedStart(entry))
 			expect(state).toMatchObject({ rep: entry.rep, commitment: entry.commitment, maxHealthyPrice: entry.price })
 			actualEth += state.feesRawCollateral
 		}
@@ -727,28 +726,18 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	test('successive FIFO owner claims preserve balanced health trees and all detached entitlements', async () => {
 		for (let i = 0; i < 128; i += 8) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'createSparse', args: [BigInt(i), 8n, true] }))
 		await credit(129n)
-		await observe(0n)
-		const epochs = new Map(Array.from({ length: 128 }, (_, i) => [BigInt(i + 1), 1n]))
-		let epoch = 1n
 		let remaining = 128n
 		for (const amount of [1n, 2n, 31n, 17n, 48n, 28n]) {
 			remaining -= amount
 			await tryExecuteReduction(0n, remaining)
 			await validate()
 			expect(await totals()).toEqual([remaining * 10n, remaining])
-			await observe(0n)
-			epoch++
-			for (let id = 129n - remaining; id <= 128n; id++) epochs.set(id, epoch)
 		}
 		let feesEth = 0n
 		let releasedRep = 0n
 		for (let id = 1n; id <= 128n; id++) {
 			const state = await account(id)
-			const expectedEpoch = epochs.get(id)
-			if (expectedEpoch === undefined) throw new Error('Missing released position epoch')
-			expect(await lastObservedHealthyEpoch(id)).toBe(expectedEpoch)
 			await claim(id)
-			expect(await lastObservedHealthyEpoch(id)).toBe(expectedEpoch)
 			feesEth += state.feesRawCollateral
 			releasedRep += state.releasedRep
 			expect(state.commitment).toBe(id === 128n ? 1n : 0n)
@@ -756,50 +745,54 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect([feesEth, releasedRep]).toEqual([129n, 1270n])
 	})
 
-	test('health observations survive batch moves, splitting, merging and detached reduction claims', async () => {
+	test('liquidation starts survive batch moves, splitting, merging and detached reduction claims', async () => {
 		await create(100n, 10n, 20n)
 		await create(100n, 10n, 10n)
 		await create(100n, 10n, 30n)
 		await observe(0n)
 		await observe(20n)
-		expect(await Promise.all([1n, 2n, 3n].map(lastObservedHealthyEpoch))).toEqual([2n, 1n, 2n])
+		const first = (await client.getBlock()).timestamp
+		expect(await Promise.all([1n, 2n, 3n].map(liquidationStarted))).toEqual([0n, first, 0n])
+		await getAnvilWindowEthereum().advanceTime(100n)
 		await request(1n)
 		await request(2n)
 		await tryExecuteReduction(0n, 30n)
 		await request(3n)
 		await observe(25n)
+		const second = (await client.getBlock()).timestamp
 		const receiver = await split(2n, 50n, 5n, 10n, 10n)
-		expect(await lastObservedHealthyEpoch(receiver)).toBe(0n)
+		expect(await liquidationStarted(receiver)).toBe(0n)
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'transferToExistingPosition', args: [1n, receiver, 50n, 5n, 20n, 10n] }))
-		expect(await Promise.all([1n, 2n, 3n, receiver].map(lastObservedHealthyEpoch))).toEqual([2n, 1n, 3n, 0n])
+		expect(await Promise.all([1n, 2n, 3n, receiver].map(liquidationStarted))).toEqual([second, first, 0n, 0n])
 		await credit(90n)
 		await tryExecuteReduction(0n, 0n)
 		await create(100n, 10n, 30n)
 		await observe(0n)
 		for (const [id, expected] of [
-			[1n, 4n],
-			[2n, 4n],
-			[3n, 3n],
+			[1n, second],
+			[2n, first],
+			[3n, 0n],
 			[receiver, 0n],
 		]) {
-			if (id === undefined || expected === undefined) throw new Error('Missing epoch expectation')
-			expect(await lastObservedHealthyEpoch(id)).toBe(expected)
+			if (id === undefined || expected === undefined) throw new Error('Missing start expectation')
+			expect(await liquidationStarted(id)).toBe(expected)
 			await claim(id)
-			expect(await lastObservedHealthyEpoch(id)).toBe(expected)
+			expect(await liquidationStarted(id)).toBe(expected)
 		}
-		expect(await lastObservedHealthyEpoch(5n)).toBe(4n)
+		expect(await liquidationStarted(5n)).toBe(0n)
 		await validate()
 	})
 
-	test('same-block healthy observations use epochs and never replace a newer child stamp with an older parent', async () => {
+	test('same-block observations start only the positions below the higher price', async () => {
 		await create(10n, 1n, 10n)
 		await create(10n, 1n, 20n)
 		await create(10n, 1n, 30n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'observeHealthyTwice', args: [0n, 20n] }))
-		expect(await Promise.all([1n, 2n, 3n].map(lastObservedHealthyEpoch))).toEqual([1n, 2n, 2n])
+		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservationTwice', args: [0n, 20n] }))
+		const start = (await client.getBlock()).timestamp
+		expect(await Promise.all([1n, 2n, 3n].map(liquidationStarted))).toEqual([start, 0n, 0n])
 		await replace(1n, 10n, 1n, 40n)
 		await create(10n, 1n, 25n)
-		expect(await Promise.all([1n, 2n, 3n, 4n].map(lastObservedHealthyEpoch))).toEqual([1n, 2n, 2n, 0n])
+		expect(await Promise.all([1n, 2n, 3n, 4n].map(liquidationStarted))).toEqual([0n, 0n, 0n, 0n])
 		await validate()
 	})
 
@@ -825,7 +818,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await observe(11n)
 		const previous = await liquidationStarted(id)
 		await getAnvilWindowEthereum().advanceTime(100n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'observeHealthyTwice', args: [10n, 11n] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservationTwice', args: [10n, 11n] }))
 		expect(await liquidationStarted(id)).toBe(previous)
 	})
 
@@ -938,7 +931,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'create', args: [owner(1), 10n, 10n, 10n] }))).rejects.toThrow('Only underwriter ledger')
 		await create(10n, 10n, 10n)
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'claim', args: [1n] }))).rejects.toThrow('Only underwriter ledger')
-		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'observeHealthy', args: [0n, 0n, 0n] }))).rejects.toThrow('Only underwriter ledger')
+		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'recordObservation', args: [0n, 0n, 0n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'clearLiquidation', args: [1n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'tryExecuteReduction', args: [10n, 0n, 1n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [1n] }))).rejects.toThrow('Only underwriter ledger')

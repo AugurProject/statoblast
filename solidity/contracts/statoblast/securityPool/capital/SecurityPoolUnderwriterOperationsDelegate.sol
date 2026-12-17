@@ -71,7 +71,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		priceValidUntil = validUntil;
 		// Child reports can fund the fork auction before capital activation.
 		// Imported positions have no operating health history until imports seal.
-		if (!importing) commitmentIndex.observeHealthy(liquidationPrice, conservativePrice, demandRawCollateral);
+		if (!importing) commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral);
 		emit CapitalPriceAccepted(price, validUntil);
 	}
 
@@ -111,11 +111,11 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	function _pledgeFreePrincipal(address ownerAddress) private {
 		Owner storage owner = owners[ownerAddress].account;
 		uint96 id = owner.positionId;
+		if (commitmentIndex.liquidationStarted(id) != 0) return;
 		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
 		uint256 free = owner.freeAttoRep;
 		uint256 rep = position.rep + free;
 		uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(rep, position.commitment, securityMultiplierBps());
-		if (commitmentIndex.liquidationStarted(id) != 0) return;
 		owner.freeAttoRep = 0;
 		totalFreeAttoRep -= free;
 		_replaceAndClear(id, rep, position.commitment, maxPrice);
@@ -280,47 +280,62 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		_creditOwner(bidder);
 		require(!state.forkChoiceExported, 'Auction bidder already exported');
 		bool forked = zoltar().getForkTime(universeId()) != 0;
-		uint96 existing = account.positionId;
 		uint96 source;
 		uint256 principal;
 		uint256 commitment;
 		if (isolated == 0) {
-			UnclaimedAuctionPosition storage auctionPosition = unclaimedAuctionPosition;
-			account.feesRawCollateral += _claimAuctionPositionFees(auctionPosition, bid.filledLots);
-			principal = bid.filledLots * auctionPosition.repPerLot;
-			commitment = bid.filledLots * auctionPosition.commitmentPerLot;
-			auctionPosition.remainingLots -= bid.filledLots;
-			source = auctionPosition.positionId;
-			if (!forked && existing != 0 && commitmentIndex.liquidationStarted(source) != 0) {
-				isolated = commitmentIndex.moveRepairAuctionShare(source, bidder, 0, principal, commitment, 0);
-				isolatedBidPosition[bidId] = isolated;
-				emit RepairAuctionBidIsolated(bidId, bidder, isolated);
-				return isolated;
-			}
+			(source, principal, commitment) = _claimWinningLots(account, bid.filledLots);
+			if (!forked && account.positionId != 0 && commitmentIndex.liquidationStarted(source) != 0) return _isolateBid(bidId, bidder, source, principal, commitment);
 		} else {
 			if (!forked && commitmentIndex.liquidationStarted(isolated) != 0) return isolated;
-			SecurityPoolCommitmentIndex.Account memory rest = commitmentIndex.accountOf(isolated);
-			(, uint256 fees, ) = commitmentIndex.claim(isolated);
-			account.feesRawCollateral += fees;
-			principal = rest.rep;
-			commitment = rest.commitment;
 			source = isolated;
-			delete isolatedBidPosition[bidId];
+			(principal, commitment) = _settleIsolatedBid(bidId, account, isolated);
 		}
 		state.unclaimedRepairAuctionBids -= 1;
-		if (commitment != 0) {
-			require(forked || commitmentIndex.liquidationStarted(existing) == 0, 'Liquidation active');
-			if (existing == 0 && isolated != 0) {
-				account.positionId = isolated;
-			} else {
-				SecurityPoolCommitmentIndex.Account memory current = commitmentIndex.accountOf(existing);
-				uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(current.rep + principal, current.commitment + commitment, securityMultiplierBps());
-				account.positionId = commitmentIndex.moveRepairAuctionShare(source, bidder, existing, principal, commitment, maxPrice);
-			}
-			if (account.freeAttoRep != 0 && !forked) _pledgeFreePrincipal(bidder);
-		}
+		// A takeover can have emptied an isolated position, leaving only its fees to claim.
+		if (commitment != 0) _joinOwnerPosition(bidder, source, principal, commitment, forked);
 		emit RepairAuctionBidClaimed(bidId, bidder, account.positionId, principal, commitment);
 		return account.positionId;
+	}
+
+	/// @dev Debit a bid's lots and fees from the unclaimed auction position, which still holds the backing.
+	function _claimWinningLots(Owner storage account, uint256 filledLots) private returns (uint96 source, uint256 principal, uint256 commitment) {
+		UnclaimedAuctionPosition storage auctionPosition = unclaimedAuctionPosition;
+		account.feesRawCollateral += _claimAuctionPositionFees(auctionPosition, filledLots);
+		auctionPosition.remainingLots -= filledLots;
+		return (auctionPosition.positionId, filledLots * auctionPosition.repPerLot, filledLots * auctionPosition.commitmentPerLot);
+	}
+
+	/// @dev Move distressed lots into their own position. The bid stays unclaimed until that auction ends.
+	function _isolateBid(uint256 bidId, address bidder, uint96 source, uint256 principal, uint256 commitment) private returns (uint96 isolated) {
+		isolated = commitmentIndex.moveRepairAuctionShare(source, bidder, 0, principal, commitment, 0);
+		isolatedBidPosition[bidId] = isolated;
+		emit RepairAuctionBidIsolated(bidId, bidder, isolated);
+	}
+
+	/// @dev Collect an isolated position's fees and return what its auction left there.
+	function _settleIsolatedBid(uint256 bidId, Owner storage account, uint96 isolated) private returns (uint256 principal, uint256 commitment) {
+		SecurityPoolCommitmentIndex.Account memory remainder = commitmentIndex.accountOf(isolated);
+		(, uint256 fees, ) = commitmentIndex.claim(isolated);
+		account.feesRawCollateral += fees;
+		delete isolatedBidPosition[bidId];
+		return (remainder.rep, remainder.commitment);
+	}
+
+	/// @dev Merge a bid's backing into its owner's position. An owner without one adopts an isolated
+	/// position as it stands; lots from the unclaimed auction position open a new position.
+	function _joinOwnerPosition(address bidder, uint96 source, uint256 principal, uint256 commitment, bool forked) private {
+		Owner storage account = owners[bidder].account;
+		uint96 existing = account.positionId;
+		require(forked || commitmentIndex.liquidationStarted(existing) == 0, 'Liquidation active');
+		if (existing == 0 && source != unclaimedAuctionPosition.positionId) {
+			account.positionId = source;
+		} else {
+			SecurityPoolCommitmentIndex.Account memory current = commitmentIndex.accountOf(existing);
+			uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(current.rep + principal, current.commitment + commitment, securityMultiplierBps());
+			account.positionId = commitmentIndex.moveRepairAuctionShare(source, bidder, existing, principal, commitment, maxPrice);
+		}
+		if (account.freeAttoRep != 0 && !forked) _pledgeFreePrincipal(bidder);
 	}
 
 	/// @dev Accrue against the pre-claim lot count, then debit only this bid's share.

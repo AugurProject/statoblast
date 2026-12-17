@@ -553,7 +553,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 				case 'removeUnbacked':
 					return encodeFunctionData({ abi, functionName: 'removeUnbackedCommitment', args: [op.id, op.price, op.multiplier, op.minimum, op.demand, op.target, op.ownerExit] })
 				case 'observe':
-					return op.second === undefined ? encodeFunctionData({ abi, functionName: 'observeHealthy', args: [op.first] }) : encodeFunctionData({ abi, functionName: 'observeHealthyTwice', args: [op.first, op.second] })
+					return op.second === undefined ? encodeFunctionData({ abi, functionName: 'recordObservation', args: [op.first] }) : encodeFunctionData({ abi, functionName: 'recordObservationTwice', args: [op.first, op.second] })
 				case 'credit':
 					return encodeFunctionData({ abi, functionName: 'credit', args: [op.eth] })
 				case 'claim':

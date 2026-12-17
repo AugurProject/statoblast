@@ -123,7 +123,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						price = random(12n) + 1n
 						for (const entry of live()) if (price > entry.peak) entry.peak = price
 						trace.push(`${step}:price(${price})`)
-						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'observeHealthy', args: [price] }))
+						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservation', args: [price] }))
 					} else if (operation === 2 || operation === 3) {
 						const entry = pick(live().filter(entry => entry.batch === 0n))
 						if (entry !== undefined) {

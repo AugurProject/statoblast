@@ -452,7 +452,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	const source = positionOf(m, id)
 	const terms = m.history[source.trigger ?? -1]
 	if (terms === undefined) throw new Error('Missing auction terms')
-	requireModel(source.owner !== o, 'Position does not need takeover')
+	requireModel(source.owner !== o, 'Cannot take over own position')
 	requireModel(k > 0n && k <= source.k, 'Invalid takeover commitment')
 	const start = source.auctionStart ?? started(m, id)
 	const takeoverRewardPaidAttoRep = source.takeoverRewardStarted === start ? (source.takeoverRewardPaidAttoRep ?? 0n) : 0n
@@ -474,8 +474,6 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	if (source.k - k !== 0n && source.k - k < MINC) k = source.k - min(source.k, MINC)
 	requireModel(k !== 0n, 'Takeover commitment below minimum')
 	const takeoverReward = (unpaidTakeoverReward * k) / fullK
-	const remainingBacking = ((source.rep - takeoverReward) * BPS) / MULTIPLIER
-	requireModel(k === fullK || source.k - k <= (remainingBacking * WAD) / terms.cons || source.k - k > (remainingBacking * WAD) / terms.liq, 'Takeover would strand source between prices')
 	const debit = k === source.k ? source.rep : takeoverReward
 	requireModel(takeoverReward >= minimumTakeoverReward, 'Takeover reward below minimum')
 	settle(m, o)

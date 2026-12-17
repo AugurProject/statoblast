@@ -231,7 +231,7 @@ test.each([true, false])('unused pool commitment enables an unpaid removal, neve
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
 })
 
-test('#1570 a partial takeover that would leave the source between the two prices stays disabled', async () => {
+test('a partial takeover may leave the source between the two prices', async () => {
 	// Position 2 backs 10 with 15 REP: about 6.49 at the conservative 2.2 and 8.93 at the liquidation 1.6.
 	const snapshot = { ...capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit }), conservativePrice: (22n * unit) / 10n, liquidationPrice: (16n * unit) / 10n }
 	snapshot.ownerPrincipalAttoRep = 40n * unit
@@ -243,10 +243,28 @@ test('#1570 a partial takeover that would leave the source between the two price
 	const fields = Array.from(view.container.querySelectorAll('input'))
 	for (const [offset, value] of ['2', '2', '20', '200', '100'].entries()) await fill(fields[offset], value)
 	await openTypedPosition(view)
-	await waitFor(() => expect(view.container.textContent).toContain('Take over the maximum, or a smaller amount that keeps the position below liquidation.'))
-	expect(button.disabled).toBe(true)
-	await fill(fields[1], '1')
 	await waitFor(() => expect(button.disabled).toBe(false))
+	await fill(fields[1], '10')
+	await waitFor(() => expect(button.disabled).toBe(false))
+})
+
+test.each([
+	['between the two prices', (16n * unit) / 10n],
+	['below the liquidation price', 2n * unit],
+])('a position at the minimum commitment %s must be taken over whole', async (_, liquidationPrice) => {
+	const base = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit })
+	const snapshot = { ...base, conservativePrice: (22n * unit) / 10n, liquidationPrice, economics: { ...base.economics, minimumCommitmentRawCollateral: 10n * unit } }
+	snapshot.ownerPrincipalAttoRep = 400n * unit
+	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 400n * unit }))
+	installTakeoverReader(snapshot)
+	const view = await renderTakeover(snapshot, idleActions)
+	const button = action(view, 'Take over position')
+	if (button === undefined) throw new Error('Missing takeover button')
+	const fields = Array.from(view.container.querySelectorAll('input'))
+	for (const [offset, value] of ['2', '2', '1000', '1000', '1000'].entries()) await fill(fields[offset], value)
+	await openTypedPosition(view)
+	await waitFor(() => expect(view.container.textContent).toContain('Take over the whole commitment. A smaller amount would leave less than the security pool minimum.'))
+	expect(button.disabled).toBe(true)
 	await fill(fields[1], '10')
 	await waitFor(() => expect(button.disabled).toBe(false))
 })

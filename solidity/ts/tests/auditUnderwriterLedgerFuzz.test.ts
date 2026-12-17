@@ -488,7 +488,7 @@ const KNOWN_REVERTS = [
 	'Takeover owner target changed',
 	'Takeover source batch changed',
 	'Receiver reduction differs',
-	'Takeover would strand source between prices',
+	'Cannot take over own position',
 	'Receiver consent exceeded',
 	'Receiver collateral insufficient',
 	'Takeover owner principal exceeds limit',

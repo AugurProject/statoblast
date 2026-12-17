@@ -9,7 +9,7 @@ import { requiredSecurityPoolCollateral } from '../lib/capital.js'
 import * as collateralCopy from '../../../copy/collateral.js'
 import { useSignal } from '@preact/signals'
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks'
-import { minimumSecurityPoolHealthFactorBps, buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest, buildSecurityPoolCapitalTakeOverWithBoundsRequest, securityPoolTakeoverSource, securityPoolTakeoverFill, securityPoolTakeoverTransfer } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { minimumSecurityPoolHealthFactorBps, buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest, buildSecurityPoolCapitalTakeOverWithBoundsRequest, securityPoolTakeoverSource, securityPoolTakeoverFill } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
 import { CurrencyValue } from '@zoltar/ui-core-shared/components/CurrencyValue.js'
@@ -192,7 +192,7 @@ export function SecurityPoolTakeover({
 		const receiver = snapshot.positions.find(position => position.id === snapshot.ownerAccount.positionId)
 		const principal = (receiver?.rep ?? 0n) + snapshot.ownerAccount.freeAttoRep + takeoverReward
 		const totalCommitment = (receiver?.commitment ?? 0n) + transferred
-		if (securityPoolTakeoverTransfer(source, commitment) === undefined) reason = copy.strandsSource
+		if (transferred === 0n) reason = copy.wholeCommitmentRequired
 		else if (snapshot.ownerAccount.positionId !== 0n && receiver === undefined) reason = copy.receiverMissing
 		else if (receiver !== undefined && receiver.liquidationStarted !== 0n) reason = copy.receiverLiquidating
 		else if (receiver !== undefined && receiver.batch !== 0n && receiver.batch !== source.batch) reason = copy.receiverBatch

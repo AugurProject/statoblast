@@ -311,14 +311,14 @@ describe('direct takeover against a holding-fee security pool', () => {
 })
 
 for (const annualFeeBps of [100n, 1_000n])
-	describe(`partial takeover at the liquidation boundary with a ${annualFeeBps} bps holding fee`, () => {
+	describe(`partial takeover limited by keeper principal with a ${annualFeeBps} bps holding fee`, () => {
 		const fixture = useSecurityPoolFixture({ annualFeeBps })
 
 		test('the signed amount remains valid when included at the end of its window (#2030)', async () => {
 			const buyer = fixture.other()
 			await fixture.prepare(220n * E, 100n * E)
 			await fixture.mint(95n * E)
-			// Enough principal for the largest legal partial, but not for the full repair.
+			// Enough principal for a partial, but not for the full repair.
 			await fixture.deposit(100n * E, buyer)
 			await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }))
 			await fixture.refreshPrice(fixture.base.questionId, (15n * E) / 10n)

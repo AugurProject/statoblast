@@ -2,7 +2,7 @@ import { PRIVATE_INTENT_FINALITY_BLOCKS } from '#core/cycle-control'
 import type { OperatorSettings } from '#config/settings'
 import type { SecurityPoolObservation, SecurityPoolPosition } from '#monitoring/security-pool-monitor'
 import { securityPoolTakeoverFill, securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
-import { securityPoolUnbackedRemovalOutcome, securityPoolLegalFill } from './security-pool-unbacked-removal.ts'
+import { securityPoolUnbackedRemovalOutcome, securityPoolStableFill } from './security-pool-unbacked-removal.ts'
 import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { DEFAULT_TRANSACTION_VALIDITY_BLOCKS } from '@zoltar/bot-shared/execution/transaction-submission'
 import { securityPoolTarget, type SecurityPoolTarget } from '#monitoring/security-pool-auction'
@@ -161,10 +161,10 @@ function paidTakeoverPlan(
 	// A new position inherits the source batch. An active receiver can merge a queued source.
 	if (receiver === undefined && source.batch !== 0n) return reject('A target queued for reduction requires an existing receiver position')
 	if (receiver !== undefined && receiver.batch !== 0n && receiver.batch !== source.batch) return reject('Receiver and target reduction batches differ')
-	// A new partial must stay legal through its whole inclusion window. A signed one already reserved that window,
-	// so revalidation only requires it to be legal after the fees accrued so far.
-	const legalFill = securityPoolLegalFill(observation, position, requestedCommitment === undefined ? PARTIAL_WINDOW_SECONDS : 0n)
-	const quote = (commitment: bigint) => securityPoolTakeoverFill(source, legalFill(commitment), snapshot.economics.minimumCommitmentRawCollateral)
+	// A new partial must keep its size through its whole inclusion window. A signed one already reserved that window,
+	// so revalidation only accounts for the fees accrued so far.
+	const stableFill = securityPoolStableFill(observation, position, requestedCommitment === undefined ? PARTIAL_WINDOW_SECONDS : 0n)
+	const quote = (commitment: bigint) => securityPoolTakeoverFill(source, stableFill(commitment), snapshot.economics.minimumCommitmentRawCollateral)
 	// Price each candidate at today's reward and fee rate. Projected income cannot pay for gas.
 	const gasBudget = settings.strategy.maximumGasCostAttoEth * 3n
 	const annualFees = (snapshot.demandRawCollateral * snapshot.economics.annualFeeBps) / BPS

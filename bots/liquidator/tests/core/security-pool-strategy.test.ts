@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { securityPoolUnbackedRemovalOutcome } from '../../src/core/security-pool-unbacked-removal.ts'
 import { securityPoolTakeoverPlan } from '../../src/core/security-pool-strategy.ts'
-import { securityPoolTakeoverSource, securityPoolTakeoverTransfer } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { securityPoolTakeoverFill, securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { assertSecurityPoolPlanStillAllowed } from '../../src/execution/security-pool-executor.ts'
 import { initialRuntimeState, operatorSnapshot } from '../../src/state/operator-state.ts'
 import { securityPoolScanMetrics } from '../../src/state/security-pool-view.ts'
@@ -439,10 +439,8 @@ test('#1920 after a partial repair, fund past finality when the only supported f
 	const target = observation.positions[0]
 	if (target === undefined) throw new Error('Missing target')
 	Object.assign(target, { rep: 105n * unit - 10n, liquidationElapsed: 500n, takeoverRewardPaidAttoRep: 10n * unit })
-	Object.assign(observation.snapshot, { ownerCommitmentRawCollateral: 10n * unit, ownerPrincipalAttoRep: 22n * unit, conservativePrice: (11n * unit) / 10n, ownerConservativePrice: (11n * unit) / 10n })
+	Object.assign(observation.snapshot, { ownerCommitmentRawCollateral: 10n * unit, ownerPrincipalAttoRep: (1733n * unit) / 100n, conservativePrice: (11n * unit) / 10n, ownerConservativePrice: (11n * unit) / 10n })
 	const source = securityPoolUnbackedRemovalOutcome(observation, target)
-	expect(source.maximumPartialCommitment).toBeGreaterThan(0n)
-	expect(source.maximumPartialCommitment).toBeLessThan(100n)
 	const funding = evaluate(observation).plan
 	if (funding === undefined) throw new Error('Missing full repair funding')
 	expect(funding.commitment).toBe(source.maximumTakeoverCommitment)
@@ -494,7 +492,7 @@ function partialRepairObservation(annualFeeBps: bigint, principal = 105n * unit)
 	return { observation, target }
 }
 
-test('#2030 a boundary partial stays legal as holding fees lower demand through the inclusion window', () => {
+test('#2030 a partial keeps its size as holding fees lower demand through the inclusion window', () => {
 	const settings = securityPoolSettings()
 	const year = 31_536_000n
 	for (const annualFeeBps of [0n, 100n, 1_000n, 10_000n])
@@ -507,13 +505,10 @@ test('#2030 a boundary partial stays legal as holding fees lower demand through 
 			const stored = securityPoolUnbackedRemovalOutcome(observation, target)
 			expect(plan).toMatchObject({ ownFunding: 0n, unpaidRemoval: false })
 			expect(plan.commitment).toBeLessThan(stored.maximumTakeoverCommitment)
-			// Only the projected fee decrease is given up, plus its small effect on the takeover reward share.
-			if (annualFeeBps === 0n) expect(plan.commitment).toBe(stored.maximumPartialCommitment)
-			expect(stored.maximumPartialCommitment - plan.commitment).toBeLessThanOrEqual((feesOver(elapsedSeconds + 400n) * 101n) / 100n)
 			for (const seconds of [0n, 12n, 150n, 300n]) {
 				const at = { ...observation.snapshot, demandRawCollateral: 95n * unit - feesOver(elapsedSeconds + seconds) }
 				const source = securityPoolTakeoverSource(at, { ...target, liquidationElapsed: 24n + seconds })
-				expect(securityPoolTakeoverTransfer(source, plan.commitment)).toBe(plan.commitment)
+				expect(securityPoolTakeoverFill(source, plan.commitment, unit).commitment).toBe(plan.commitment)
 				expect((source.maximumTakeoverReward * plan.commitment) / source.maximumTakeoverCommitment).toBeGreaterThanOrEqual(plan.minimumTakeoverReward)
 			}
 			// A later block revalidates the signed amount without reserving a second window.
@@ -536,18 +531,7 @@ test('#2030 the fee projection uses the observed rate when a decayed pool charge
 	const { plan } = securityPoolTakeoverPlan(observation, target, securityPoolSettings(), 0n, true)
 	if (plan === undefined) throw new Error('Missing partial plan')
 	const source = securityPoolTakeoverSource({ ...observation.snapshot, demandRawCollateral: 95n * unit - (13n * 10n ** 15n) / 10n }, target)
-	expect(securityPoolTakeoverTransfer(source, plan.commitment)).toBe(plan.commitment)
-})
-
-test('#2030 fees beyond the projection expire a signed partial before submission', () => {
-	const { observation, target } = partialRepairObservation(100n)
-	const settings = securityPoolSettings()
-	const { plan } = securityPoolTakeoverPlan(observation, target, settings, 0n, true)
-	if (plan === undefined) throw new Error('Missing partial plan')
-	observation.holdingFees = { accruedRawCollateral: unit / 10n, elapsedSeconds: 12n }
-	const current = securityPoolTakeoverPlan(observation, target, settings, 0n, true, plan.commitment).plan
-	if (current === undefined) throw new Error('Missing revalidated plan')
-	expect(() => assertSecurityPoolPlanStillAllowed(plan, current, 'takeover')).toThrow('exposure or batch changed')
+	expect(securityPoolTakeoverFill(source, plan.commitment, unit).commitment).toBe(plan.commitment)
 })
 
 test('#2030 holding fees do not change a full repair, its funding projection or an unpaid removal of unbacked commitment', () => {
@@ -570,27 +554,41 @@ function healingPartialObservation(annualFeeBps: bigint, principal = 5n * unit) 
 	return { observation, target }
 }
 
-test('#2045 a partial that restores conservative backing is not capped at the liquidation boundary', () => {
+test('#2045 a partial that restores conservative backing may leave only the minimum commitment', () => {
 	const settings = securityPoolSettings()
 	for (const annualFeeBps of [0n, 100n, 1_000n]) {
 		const { observation, target } = healingPartialObservation(annualFeeBps)
 		const { plan, reason } = securityPoolTakeoverPlan(observation, target, settings, 0n, true)
 		if (plan === undefined) throw new Error(`Missing partial plan: ${reason}`)
-		const source = securityPoolUnbackedRemovalOutcome(observation, target)
 		expect(plan).toMatchObject({ commitment: (15n * unit) / 10n, ownFunding: 0n })
-		expect(plan.commitment).toBeGreaterThan(source.maximumPartialCommitment)
 		const current = securityPoolTakeoverPlan(observation, target, settings, 0n, true, plan.commitment).plan
 		if (current === undefined) throw new Error('Missing revalidated plan')
 		expect(() => assertSecurityPoolPlanStillAllowed(plan, current, 'takeover')).not.toThrow()
 	}
 })
 
-test('#2045 a partial that restores conservative backing leaves the minimum commitment after fees shrink the source', () => {
-	const settings = securityPoolSettings()
+/** The removal uses all spare commitment, so each fee charge removes more of a source that a partial leaves at its minimum. */
+function shrinkingSourceObservation() {
 	const { observation, target } = healingPartialObservation(1_000n, 12n * unit)
-	// The removal uses all spare commitment, so each fee charge removes more of the source.
 	Object.assign(target, { rep: (612n * unit) / 100n, commitment: (35n * unit) / 10n, maxHealthyPrice: (612n * unit) / 700n })
 	Object.assign(observation.snapshot, { totalCommitmentRawCollateral: 50n * unit, demandRawCollateral: 49n * unit, ownerPrincipalAttoRep: 5n * unit })
+	return { observation, target }
+}
+
+test('#2030 fees beyond the projection expire a signed partial before submission', () => {
+	const { observation, target } = shrinkingSourceObservation()
+	const settings = securityPoolSettings()
+	const { plan } = securityPoolTakeoverPlan(observation, target, settings, 0n, true)
+	if (plan === undefined) throw new Error('Missing partial plan')
+	observation.holdingFees = { accruedRawCollateral: unit / 10n, elapsedSeconds: 12n }
+	const current = securityPoolTakeoverPlan(observation, target, settings, 0n, true, plan.commitment).plan
+	if (current === undefined) throw new Error('Missing revalidated plan')
+	expect(() => assertSecurityPoolPlanStillAllowed(plan, current, 'takeover')).toThrow('exposure or batch changed')
+})
+
+test('#2045 a partial that restores conservative backing leaves the minimum commitment after fees shrink the source', () => {
+	const settings = securityPoolSettings()
+	const { observation, target } = shrinkingSourceObservation()
 	const { plan, reason } = securityPoolTakeoverPlan(observation, target, settings, 0n, true)
 	if (plan === undefined) throw new Error(`Missing partial plan: ${reason}`)
 	expect(plan.ownFunding).toBe(0n)
@@ -599,13 +597,13 @@ test('#2045 a partial that restores conservative backing leaves the minimum comm
 	for (const seconds of [0n, 12n, 150n, 300n]) {
 		const fees = (49n * unit * seconds) / 10n / 31_536_000n
 		const source = securityPoolTakeoverSource({ ...observation.snapshot, demandRawCollateral: 49n * unit - fees }, { ...target, liquidationElapsed: 2_100n + seconds })
-		expect(securityPoolTakeoverTransfer(source, plan.commitment)).toBe(plan.commitment)
+		expect(securityPoolTakeoverFill(source, plan.commitment, unit).commitment).toBe(plan.commitment)
 	}
 })
 
-test('#2045 a partial that restores conservative backing stays legal while the takeover reward vests', () => {
+test('#2045 a partial that restores conservative backing keeps its size while the takeover reward vests', () => {
 	const settings = securityPoolSettings()
-	let restoring = 0
+	let partials = 0
 	for (const annualFeeBps of [0n, 100n, 1_000n]) {
 		for (const principal of [(33n * unit) / 10n, 4n * unit, 5n * unit]) {
 			for (let elapsed = 2_100n; elapsed <= 3_600n; elapsed += 25n) {
@@ -615,14 +613,14 @@ test('#2045 a partial that restores conservative backing stays legal while the t
 				const { plan } = securityPoolTakeoverPlan(observation, target, settings, 0n, true)
 				const planned = securityPoolUnbackedRemovalOutcome(observation, target)
 				if (plan === undefined || plan.commitment === planned.maximumTakeoverCommitment) continue
-				if (plan.commitment > planned.maximumPartialCommitment) restoring++
+				partials++
 				for (let seconds = 0n; seconds <= 300n; seconds += 12n) {
 					const fees = (observation.snapshot.demandRawCollateral * annualFeeBps * seconds) / 10_000n / 31_536_000n
 					const source = securityPoolTakeoverSource({ ...observation.snapshot, demandRawCollateral: observation.snapshot.demandRawCollateral - fees }, { ...target, liquidationElapsed: elapsed + seconds })
-					expect(securityPoolTakeoverTransfer(source, plan.commitment)).toBe(plan.commitment)
+					expect(securityPoolTakeoverFill(source, plan.commitment, unit).commitment).toBe(plan.commitment)
 				}
 			}
 		}
 	}
-	expect(restoring).toBeGreaterThan(0)
+	expect(partials).toBeGreaterThan(0)
 })

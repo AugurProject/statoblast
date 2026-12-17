@@ -2,14 +2,13 @@
  * The ledger removes unbacked commitment, within spare capacity, before quoting a takeover. No REP leaves the target and
  * nobody is paid in that step. It measures health at the conservative repair price; `healthy` means the removal alone
  * restores the position and settles the takeover with no transfer.
- * A fill must restore conservative backing or leave the source below the liquidation price, open to repair:
- * `maximumPartialCommitment` is a search bound; each fill checks its exact post-takeover-reward backing (#1570).
+ * A smaller fill leaves the auction open until the source meets the conservative repair price.
  */
 export function securityPoolTakeoverSource(
-	snapshot: { timestamp?: bigint; conservativePrice: bigint; liquidationPrice: bigint; securityMultiplierBps: bigint; totalCommitmentRawCollateral: bigint; demandRawCollateral: bigint; economics: { minimumCommitmentRawCollateral: bigint } },
+	snapshot: { timestamp?: bigint; conservativePrice: bigint; securityMultiplierBps: bigint; totalCommitmentRawCollateral: bigint; demandRawCollateral: bigint; economics: { minimumCommitmentRawCollateral: bigint } },
 	position: { rep: bigint; commitment: bigint; batch: bigint; targetCommitment: bigint; liquidationTerms?: readonly [bigint, bigint, bigint]; liquidationStarted?: bigint; takeoverRewardPaidAttoRep?: bigint; liquidationElapsed?: bigint },
 ) {
-	const [liquidationPrice, conservativePrice, allowance] = position.liquidationTerms?.[0] ? position.liquidationTerms : [snapshot.liquidationPrice, snapshot.conservativePrice, undefined]
+	const [, conservativePrice, allowance] = position.liquidationTerms?.[0] ? position.liquidationTerms : [undefined, snapshot.conservativePrice, undefined]
 	if (conservativePrice <= 0n || snapshot.securityMultiplierBps <= 0n) throw new Error('Takeover requires a valid collateral price and multiplier')
 	const minimum = snapshot.economics.minimumCommitmentRawCollateral
 	const backing = (position.rep * 10_000n) / snapshot.securityMultiplierBps
@@ -38,25 +37,8 @@ export function securityPoolTakeoverSource(
 	const repairSupported = ((((position.rep - maximumTakeoverReward) * 10_000n) / snapshot.securityMultiplierBps) * 10n ** 18n) / conservativePrice
 	let maximumTakeoverCommitment = commitment > repairSupported ? commitment - repairSupported : 0n
 	if (maximumTakeoverCommitment !== 0n && commitment - maximumTakeoverCommitment < minimum) maximumTakeoverCommitment = commitment
-	let low = 0n
-	let high = maximumTakeoverCommitment > 0n ? maximumTakeoverCommitment - 1n : 0n
-	const legalRemainder = commitment > minimum ? commitment - minimum : 0n
-	if (high > legalRemainder) high = legalRemainder
-	while (low < high) {
-		const middle = (low + high + 1n) / 2n
-		const takeoverReward = maximumTakeoverCommitment === 0n ? 0n : (maximumTakeoverReward * middle) / maximumTakeoverCommitment
-		const postBacking = ((position.rep - takeoverReward) * 10_000n) / snapshot.securityMultiplierBps
-		if (liquidationPrice > 0n && commitment - middle > (postBacking * 10n ** 18n) / liquidationPrice) low = middle
-		else high = middle - 1n
-	}
-	const maximumPartialCommitment = low
 	return {
 		removed,
-		liquidationPrice,
-		conservativePrice,
-		securityMultiplierBps: snapshot.securityMultiplierBps,
-		maximumPartialCommitment,
-		minimumCommitment: minimum,
 		maximumTakeoverCommitment,
 		maximumTakeoverReward,
 		commitment,
@@ -73,15 +55,4 @@ export function securityPoolTakeoverFill(source: { commitment: bigint; maximumTa
 	if (source.commitment - commitment !== 0n && source.commitment - commitment < minimum) commitment = source.commitment > minimum ? source.commitment - minimum : 0n
 	const takeoverReward = source.maximumTakeoverCommitment === 0n ? 0n : (source.maximumTakeoverReward * commitment) / source.maximumTakeoverCommitment
 	return { commitment, takeoverReward }
-}
-
-/** Reject partial fills that would strand the source between liquidation and conservative prices. */
-export function securityPoolTakeoverTransfer(
-	source: { commitment: bigint; maximumTakeoverCommitment: bigint; maximumTakeoverReward: bigint; maximumPartialCommitment: bigint; minimumCommitment: bigint; rep: bigint; conservativePrice: bigint; liquidationPrice: bigint; securityMultiplierBps: bigint },
-	requested: bigint,
-) {
-	const fill = securityPoolTakeoverFill(source, requested, source.minimumCommitment)
-	const backing = (((source.rep - fill.takeoverReward) * 10_000n) / source.securityMultiplierBps) * 10n ** 18n
-	const remaining = source.commitment - fill.commitment
-	return fill.commitment === source.maximumTakeoverCommitment || remaining <= backing / source.conservativePrice || (source.liquidationPrice > 0n && remaining > backing / source.liquidationPrice) ? fill.commitment : undefined
 }
