@@ -1,3 +1,4 @@
+import { openCapital } from '../operations/statoblast/capital.ts'
 import { TransactionAwaitingRecovery } from '../execution/receipt-validation.ts'
 import { publicFailureReason } from '../execution/preflight-failure.ts'
 import { manualExecutionFeedback, type ManualExecution } from './operation-feedback.ts'
@@ -152,13 +153,20 @@ export function createManualOperationController(options: Options) {
 				blockers.push('The operation exceeds the configured spending caps')
 			}
 		}
+		// The default target is the minimum. At that target there is no plan until the operator enters a higher amount.
+		let inputMetadata = candidates[0]?.metadata
+		if (inputMetadata === undefined && id === 'statoblast.capital.set-commitment') {
+			const pools = new Set(openCapital(scan.snapshot, resolved).map(capital => capital.securityPool))
+			const [securityPool] = pools
+			if (pools.size === 1 && securityPool !== undefined) inputMetadata = { securityPool }
+		}
 		return {
 			blockers: [...new Set(blockers)],
 			candidates,
 			fields: [
 				...manualInputFields(defaults).map(field => ({ ...field, kind: field.key === 'seed' ? 'integer' : 'amount', advanced: true })),
 				...operationInputSchema(id).map(field => {
-					const unit = manualTokenUnit(scan.snapshot, candidates[0]?.metadata, field)
+					const unit = manualTokenUnit(scan.snapshot, inputMetadata, field)
 					if (unit !== undefined && unit.decimals === undefined) return { key: field.key, label: `${field.label} (token precision unavailable)`, kind: 'unavailable', value: '', advanced: false }
 					const label = unit === undefined || unit.symbol === 'shares' ? field.label : `${field.label} (${unit.symbol})`
 					return { key: field.key, label, kind: field.kind, decimals: unit?.decimals, value: inputFieldValue(field, candidates[0]), choices: inputChoices(field, scan.snapshot), advanced: false }

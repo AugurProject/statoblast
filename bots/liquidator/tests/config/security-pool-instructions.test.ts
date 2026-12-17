@@ -7,12 +7,14 @@ const bid = { ...scope, action: 'auction-bid', lots: '3', minimumRepPerLot: '5',
 test('explicit bid and branch instructions round trip using decimal token amounts', () => {
 	const input = [
 		bid,
+		{ ...scope, id: 'reduce', action: 'capital-reduce', targetCommitmentCollateral: '70' },
 		{ ...scope, id: 'choose-branch', action: 'fork-choice', outcome: '1' },
 		{ ...scope, id: 'withdraw-capital', action: 'capital-withdraw', amountRep: '0.0123' },
 		{ ...scope, id: 'set-health', action: 'capital-health', targetHealthFactorBps: '15000' },
 		{ ...scope, id: 'claim-bids', action: 'auction-claim', bidIds: ['4', '7'] },
 	]
 	expect(parseSecurityPoolInstructions(input)[0]).toMatchObject({ minimumAttoRepPerLot: 5000000000000000000n, maximumRawCollateral: 100000000000000000n })
+	expect(parseSecurityPoolInstructions(input)[1]).toMatchObject({ commitmentRawCollateral: 70n * 10n ** 18n })
 	expect(serializeSecurityPoolInstructions(parseSecurityPoolInstructions(input))).toEqual(input)
 	expect(parseSecurityPoolInstructions(undefined)).toEqual([])
 })

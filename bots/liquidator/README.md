@@ -254,7 +254,7 @@ The example address and terms are placeholders. A bid must satisfy the auction�
 | `auction-refund` | `bidId` | Claim eligible unused collateral, including credited refunds |
 | `capital-deposit` | `amountRep`, `targetHealthFactorBps` | Approve exact REP to the underwriter ledger, then deposit and set the health target after a fresh check |
 | `capital-health` | `targetHealthFactorBps` | Change the signer’s health target |
-| `capital-reduce` | `commitmentCollateral` | Reduce its commitment; any reduction queue still applies |
+| `capital-reduce` | `targetCommitmentCollateral` | To reduce a commitment from 100 WETH to 70 WETH, enter `"70"`. The reduction queue still applies. |
 | `capital-withdraw` | `amountRep` | Withdraw currently available principal to the signer |
 | `capital-earnings` | none | Collect the signer’s earnings |
 | `fork-choice` | `outcome` | Record the signer’s irreversible choice |

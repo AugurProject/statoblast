@@ -70,7 +70,7 @@ export function parseSecurityPoolInstructions(value: unknown): SecurityPoolInstr
 		// Claimed winning auction lots join the operator's own capital account; these act on it directly.
 		if (action === 'capital-earnings') return { ...base, action }
 		if (action === 'capital-health') return { ...base, action, targetHealthFactorBps: health() }
-		if (action === 'capital-reduce') return { ...base, action, commitmentRawCollateral: tokenAmount('commitmentCollateral') }
+		if (action === 'capital-reduce') return { ...base, action, commitmentRawCollateral: tokenAmount('targetCommitmentCollateral') }
 		if (action === 'capital-withdraw') return { ...base, action, amountAttoRep: tokenAmount('amountRep') }
 		if (action === 'capital-deposit') return { ...base, action, amountAttoRep: tokenAmount('amountRep'), targetHealthFactorBps: health() }
 		throw new Error('Unsupported security pool instruction action')
@@ -85,7 +85,7 @@ function serializeValue(value: unknown): unknown {
 }
 
 export function serializeSecurityPoolInstructions(instructions: readonly SecurityPoolInstruction[]) {
-	const amounts: Readonly<Record<string, string>> = { amountAttoRep: 'amountRep', minimumAttoRepPerLot: 'minimumRepPerLot', commitmentRawCollateral: 'commitmentCollateral', maximumRawCollateral: 'maximumCollateral' }
+	const amounts: Readonly<Record<string, string>> = { amountAttoRep: 'amountRep', minimumAttoRepPerLot: 'minimumRepPerLot', commitmentRawCollateral: 'targetCommitmentCollateral', maximumRawCollateral: 'maximumCollateral' }
 	return instructions.map(instruction =>
 		Object.fromEntries(
 			Object.entries(instruction).map(([key, value]) => {

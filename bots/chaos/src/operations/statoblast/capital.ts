@@ -19,7 +19,7 @@ function ownerCapital(snapshot: EcosystemSnapshot, options: PlanningOptions) {
 	)
 }
 
-function openCapital(snapshot: EcosystemSnapshot, options: PlanningOptions) {
+export function openCapital(snapshot: EcosystemSnapshot, options: PlanningOptions) {
 	return ownerCapital(snapshot, options).filter(capital => !capital.frozen && !capital.importing && !capital.forkChoiceExported && amount(capital.forkTime) === 0n)
 }
 
