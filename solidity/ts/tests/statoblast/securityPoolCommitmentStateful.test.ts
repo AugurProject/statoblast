@@ -8,7 +8,7 @@ import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 import { deployCommitmentIndexHarness } from './securityPoolCommitmentIndexHarness'
 
-type Position = { id: bigint; rep: bigint; commitment: bigint; price: bigint; batch: bigint; remaining: bigint; order: bigint; released: bigint; paid: bigint; eth: bigint; paidEth: bigint }
+type Position = { peak: bigint; id: bigint; rep: bigint; commitment: bigint; price: bigint; batch: bigint; remaining: bigint; order: bigint; released: bigint; paid: bigint; eth: bigint; paidEth: bigint }
 const sum = (positions: Position[], value: (position: Position) => bigint) => positions.reduce((total, position) => total + value(position), 0n)
 const priority = (a: Position, b: Position) => {
 	if (a.order < b.order) return -1
@@ -85,7 +85,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						entry => entry.commitment - entry.remaining,
 					)
 					const reduction = target.commitment - target.remaining
-					if (available >= ahead + (target.price >= price ? reduction : 0n)) reduce(target, reduction)
+					if (target.peak <= target.price && available >= ahead + (target.price >= price ? reduction : 0n)) reduce(target, reduction)
 					return
 				}
 			}
@@ -117,12 +117,13 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						const id = BigInt(entries.length + 1)
 						trace.push(`${step}:create(${id},${rep},${commitment},${threshold})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args: [addressString(0x1000n + id), rep, commitment, threshold] }))
-						entries.push({ id, rep, commitment, price: threshold, batch: 0n, remaining: 0n, order: 0n, released: 0n, paid: 0n, eth: 0n, paidEth: 0n })
+						entries.push({ peak: 0n, id, rep, commitment, price: threshold, batch: 0n, remaining: 0n, order: 0n, released: 0n, paid: 0n, eth: 0n, paidEth: 0n })
 						principal += rep
 					} else if (operation === 1) {
 						price = random(12n) + 1n
+						for (const entry of live()) if (price > entry.peak) entry.peak = price
 						trace.push(`${step}:price(${price})`)
-						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'observeHealthy', args: [price] }))
+						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservation', args: [price] }))
 					} else if (operation === 2 || operation === 3) {
 						const entry = pick(live().filter(entry => entry.batch === 0n))
 						if (entry !== undefined) {
@@ -154,7 +155,8 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 							)
 							const reduction = target.commitment - target.remaining
 							let status = 5n
-							if (eligible < demand) status = 2n
+							if (target.peak > target.price) status = 6n
+							else if (eligible < demand) status = 2n
 							else if (spare < ahead) status = 3n
 							else if (target.price >= price && spare - ahead < reduction) status = 4n
 							expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewReduction', args: [target.id, price, demand] })).toMatchObject({

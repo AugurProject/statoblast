@@ -183,7 +183,7 @@ test('#1999 blocked winning claims show the price requirement and keep the bid v
 	Object.assign(fixture.values, { finalized: true, isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, 1n], liquidationStarted: 30n })
 	const view = await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />)
 	lifecycle.trackRendered(view)
-	await waitFor(() => expect(view.container.textContent).toContain('fresh price'))
+	await waitFor(() => expect(view.container.textContent).toContain('liquidation ends'))
 	expect(button(view.container, 'Claim bid').disabled).toBe(true)
 	expect(button(view.container, 'Claim all bids').disabled).toBe(true)
 	expect(metric(view.container, 'REP pledged by this bid')).toContain('100.00')

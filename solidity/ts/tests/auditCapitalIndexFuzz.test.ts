@@ -30,7 +30,7 @@ const WAD = 10n ** 18n
 const BPS = 10_000n
 // Tolerated base units of tree rounding per credit event a position takes part in.
 const DUST_PER_CREDIT = 24n
-const STATUS = ['NoRequest', 'ImportsOpen', 'DemandExceedsHealthy', 'EarlierRequests', 'InsufficientSpare', 'Ready'] as const
+const STATUS = ['NoRequest', 'ImportsOpen', 'DemandExceedsHealthy', 'EarlierRequests', 'InsufficientSpare', 'Ready', 'Liquidating'] as const
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
 const max = (a: bigint, b: bigint) => (a > b ? a : b)
@@ -49,7 +49,7 @@ const requireModel = (condition: boolean, reason: string) => {
 	if (!condition) throw new ModelRevert(reason)
 }
 
-type Position = { id: bigint; order: bigint; batch: bigint; rep: bigint; k: bigint; price: bigint; remaining: bigint; released: boolean; repClaimed: boolean; distress: bigint | undefined; feesRawCollateral: bigint; dust: bigint; paidRep: bigint; paidEth: bigint }
+type Position = { id: bigint; order: bigint; batch: bigint; rep: bigint; k: bigint; price: bigint; remaining: bigint; released: boolean; repClaimed: boolean; boundary: number; pinned?: number; feesRawCollateral: bigint; dust: bigint; paidRep: bigint; paidEth: bigint }
 type Model = {
 	now: bigint
 	lastOrder: bigint
@@ -57,7 +57,8 @@ type Model = {
 	currentBatch: bigint
 	nextBatch: bigint
 	lastBatch: bigint
-	observedPrice: bigint
+	history: { price: bigint; time: bigint; limit: bigint }[]
+	spent: bigint
 	importsOpen: boolean
 	imported: boolean
 	released: bigint
@@ -76,7 +77,8 @@ const batchMembers = (m: Model, batch: bigint) =>
 const eligible = (m: Model, price: bigint) => live(m).reduce((sum, p) => sum + (p.price >= price ? p.k : 0n), 0n)
 const activeCommitment = (p: { batch: bigint; k: bigint; remaining: bigint }) => (p.batch === 0n ? p.k : p.remaining)
 const eligibleActive = (m: Model, price: bigint) => live(m).reduce((sum, p) => sum + (p.price >= price ? activeCommitment(p) : 0n), 0n)
-const started = (m: Model, p: Position) => (!inTree(p) || p.price >= m.observedPrice ? 0n : (p.distress ?? 0n))
+const trigger = (m: Model, p: Position) => p.pinned ?? m.history.findIndex((entry, i) => i >= p.boundary && entry.price > p.price)
+const started = (m: Model, p: Position) => (inTree(p) ? (m.history[trigger(m, p)]?.time ?? 0n) : 0n)
 const operational = (m: Model) => requireModel(!m.importsOpen, 'Commitment imports are open')
 const known = (m: Model, id: bigint) => {
 	const p = find(m, id)
@@ -92,7 +94,7 @@ const reinsert = (p: Position) => {
 const create = (m: Model, batch: bigint, rep: bigint, k: bigint, price: bigint, remaining: bigint) => {
 	requireModel(k !== 0n, 'Invalid commitment position')
 	const id = BigInt(m.positions.length + 1)
-	m.positions.push({ id, order: batch === 0n ? 0n : ++m.lastOrder, batch, rep, k, price, remaining, released: false, repClaimed: false, distress: undefined, feesRawCollateral: 0n, dust: 0n, paidRep: 0n, paidEth: 0n })
+	m.positions.push({ id, order: batch === 0n ? 0n : ++m.lastOrder, batch, rep, k, price, remaining, released: false, repClaimed: false, boundary: m.history.length, feesRawCollateral: 0n, dust: 0n, paidRep: 0n, paidEth: 0n })
 	return id
 }
 const replace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigint) => {
@@ -126,6 +128,7 @@ const preview = (m: Model, id: bigint, price: bigint, demand: bigint) => {
 		.reduce((sum, q) => sum + q.k - q.remaining, 0n)
 	const statusOf = (): (typeof STATUS)[number] => {
 		if (m.importsOpen) return 'ImportsOpen'
+		if (trigger(m, p) >= 0) return 'Liquidating'
 		if (healthy < demand) return 'DemandExceedsHealthy'
 		if (spare < ahead) return 'EarlierRequests'
 		return p.price >= price && spare - ahead < reduction ? 'InsufficientSpare' : 'Ready'
@@ -141,6 +144,7 @@ const tryExecuteReduction = (m: Model, price: bigint, demand: bigint, id: bigint
 	if (result.status !== 'Ready') return
 	const p = known(m, id)
 	m.reducedCommitment += result.reduction
+	m.spent += result.reduction
 	if (p.remaining === 0n) {
 		m.released += p.rep
 		p.released = true
@@ -188,7 +192,7 @@ const apply = (m: Model, op: Operation) => {
 			return
 		case 'updatePosition':
 			replace(m, op.id, op.rep, op.k, op.price)
-			if (op.recover) known(m, op.id).distress = undefined
+			if (op.recover) known(m, op.id).boundary = m.history.length
 			return
 		case 'request': {
 			operational(m)
@@ -250,13 +254,19 @@ const apply = (m: Model, op: Operation) => {
 			operational(m)
 			const p = find(m, op.id)
 			if (p === undefined || !inTree(p) || !(p.k > op.target)) throw new ModelRevert('Position is not live')
-			const supported = (((p.rep * BPS) / op.multiplier) * WAD) / op.price
+			const epoch = trigger(m, p)
+			const terms = m.history[epoch]
+			const supported = (((p.rep * BPS) / op.multiplier) * WAD) / (terms?.price ?? op.price)
 			if (supported >= p.k) {
-				p.distress = undefined
+				p.boundary = m.history.length
 				return
 			}
 			const total = live(m).reduce((sum, q) => sum + q.k, 0n)
-			const spare = total > op.demand ? total - op.demand : 0n
+			let spare = total > op.demand ? total - op.demand : 0n
+			if (terms !== undefined) {
+				spare = min(spare, terms.limit > m.spent ? terms.limit - m.spent : 0n)
+				if (op.ownerExit) spare = min(spare, p.k - min(p.k, op.minimum))
+			}
 			if ((op.ownerExit || op.target !== 0n) && p.k - supported < op.minimum) return
 			const reduction = p.k - supported
 			let removed = min(p.k - op.target, min(reduction, spare))
@@ -271,17 +281,17 @@ const apply = (m: Model, op: Operation) => {
 				if (remaining === 0n) replace(m, p.id, 0n, 0n, 0n)
 				else replace(m, p.id, p.rep, remaining, (((p.rep * BPS) / op.multiplier) * WAD) / remaining)
 			}
-			if (remaining <= supported) p.distress = undefined
+			m.spent += removed
+			if (remaining <= supported) {
+				delete p.pinned
+				p.boundary = epoch < 0 ? m.history.length : epoch + 1
+			} else if (epoch >= 0 && removed !== 0n) p.pinned = epoch
 			return
 		}
 		case 'observe':
 			operational(m)
 			for (const price of op.second === undefined ? [op.first] : [op.first, op.second]) {
-				m.observedPrice = price
-				for (const p of live(m)) {
-					if (p.price >= price) p.distress = undefined
-					else if (p.distress === undefined) p.distress = m.now
-				}
+				m.history.push({ price, time: m.now, limit: m.spent + live(m).reduce((total, entry) => total + entry.k, 0n) })
 			}
 			return
 		case 'credit':
@@ -543,7 +553,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 				case 'removeUnbacked':
 					return encodeFunctionData({ abi, functionName: 'removeUnbackedCommitment', args: [op.id, op.price, op.multiplier, op.minimum, op.demand, op.target, op.ownerExit] })
 				case 'observe':
-					return op.second === undefined ? encodeFunctionData({ abi, functionName: 'observeHealthy', args: [op.first] }) : encodeFunctionData({ abi, functionName: 'observeHealthyTwice', args: [op.first, op.second] })
+					return op.second === undefined ? encodeFunctionData({ abi, functionName: 'recordObservation', args: [op.first] }) : encodeFunctionData({ abi, functionName: 'recordObservationTwice', args: [op.first, op.second] })
 				case 'credit':
 					return encodeFunctionData({ abi, functionName: 'credit', args: [op.eth] })
 				case 'claim':
@@ -635,7 +645,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		const wide = random.chance(0.5)
 		const capacity = random.pick([6, 20, 60, 150, 300])
 		const imports = random.chance(0.25)
-		let m: Model = { now: genesis, lastOrder: 0n, positions: [], currentBatch: 0n, nextBatch: 1n, lastBatch: 1n, observedPrice: 0n, importsOpen: false, imported: false, released: 0n, reducedCommitment: 0n, creditedEth: 0n, unassignedRawCollateral: 0n }
+		let m: Model = { now: genesis, lastOrder: 0n, positions: [], currentBatch: 0n, nextBatch: 1n, lastBatch: 1n, history: [], spent: 0n, importsOpen: false, imported: false, released: 0n, reducedCommitment: 0n, creditedEth: 0n, unassignedRawCollateral: 0n }
 		const trace: Operation[] = []
 		const total = fixed === undefined ? steps : fixed.length
 		for (let step = 0; step < total; step++) {

@@ -168,6 +168,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 			</nav>
 			<SectionBlock className='statoblast-capital-position' title={positionTitle}>
 				{snapshot !== undefined && snapshot.unclaimedRepairAuctionBids > 0n && <UserMessage tone='warning' detail={copy.unclaimedAuctionBidsDetail(snapshot.unclaimedRepairAuctionBids)} />}
+				{currentPosition !== undefined && currentPosition.liquidationStarted !== 0n && <UserMessage tone='warning' detail={copy.auctionInProgress} />}
 				<div className='statoblast-health-gauge'>
 					<strong>{health === undefined ? pageCopy.healthUnavailable : pageCopy.formatHealth(health.toLocaleString('en-US', { maximumFractionDigits: 1 }))}</strong>
 					{health !== undefined && (

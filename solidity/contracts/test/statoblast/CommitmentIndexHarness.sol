@@ -119,12 +119,12 @@ contract CommitmentIndexHarness {
 	function requestWithMinimum(uint96 id, uint256 targetCommitment, uint256 minimumCommitment) external {
 		index.requestReduction(id, targetCommitment, minimumCommitment);
 	}
-	function observeHealthy(uint256 price) external {
-		index.observeHealthy(price);
+	function recordObservation(uint256 price) external {
+		index.recordObservation(price, price, 0);
 	}
-	function observeHealthyTwice(uint256 first, uint256 second) external {
-		index.observeHealthy(first);
-		index.observeHealthy(second);
+	function recordObservationTwice(uint256 first, uint256 second) external {
+		index.recordObservation(first, first, 0);
+		index.recordObservation(second, second, 0);
 	}
 	function recover(uint96 id, uint256 rep, uint256 commitment, uint256 price) external {
 		index.updatePosition(id, rep, commitment, price);

@@ -55,9 +55,9 @@ export const reductionRequested = 'A commitment reduction is already in queue.'
 export const minimumCommitment = 'Minimum commitment (collateral)'
 export const minimumCommitmentHint = 'The minimum collateral commitment; fork auction lots may be larger.'
 const unclaimedAuctionBids = (count: bigint) => (count === 1n ? '1 repair auction bid to claim' : `${count} repair auction bids to claim`)
-const unclaimedAuctionBidsHint = 'Claim them in the branch’s repair auction. Winning lots join this position once claimed. Unclaimed bids block your next fork choice.'
+const unclaimedAuctionBidsHint = 'Claim them in the branch’s repair auction. If lots stay separate, claim them again when liquidation ends or the universe forks. Unclaimed bids block your next fork choice.'
 export const unclaimedAuctionBidsDetail = (count: bigint) => `${unclaimedAuctionBids(count)}. ${unclaimedAuctionBidsHint}`
-const liquidationDefence = 'Keep extra REP as a buffer. Reducing your commitment may have to wait for free capacity.'
+const liquidationDefence = 'Deposit extra REP before an adverse price is accepted. Later deposits and price recovery cannot stop liquidation.'
 export const liquidationHint = (duration?: string) => `The liquidation penalty grows${duration === undefined ? '' : ` for ${duration}`} after liquidation starts. The new backer can receive up to all of your pledged REP. ${liquidationDefence}`
 export const formatFeeVesting = (purchasePeriod: string, resolutionPeriod: string) => `More earnings vest over time: purchase fees over ${purchasePeriod}, resolution fees over ${resolutionPeriod}.`
 export const reduceCommitment = 'Reduce commitment'
@@ -71,6 +71,7 @@ export const reductionPreviewStatus = {
 	'imports-open': 'Branch preparation in progress',
 	'demand-exceeds-healthy': 'Capacity in use exceeds available backing',
 	'earlier-requests': 'Capacity reserved for earlier reductions',
+	liquidating: 'Liquidation in progress',
 	'insufficient-spare': 'Waiting for free capacity',
 	ready: 'Enough free capacity now',
 }
@@ -106,7 +107,7 @@ export const reportChanged = 'Report terms changed. Review the commitment again.
 
 export { readUnavailable } from './securityPool.js'
 
-export const depositRescueRequired = (amount: string) => `This position is liquidating. Deposit at least ${amount} REP to back it fully and end the liquidation.`
+export const liquidationActive = 'This position is liquidating. Deposits and commitment increases are locked.'
 
 export const resubmitReduction = 'Retry reduction'
 export const preview = 'Preview'
@@ -147,3 +148,5 @@ export const commitmentBelowHealthTarget = 'Collateral is below your saved healt
 export const forkPreventsWithdrawal = 'Pledged REP cannot be withdrawn during fork preparation.'
 export const withdrawalNeedsCurrentPrice = 'A new accepted REP price is required before withdrawing pledged REP.'
 export const amountAboveWithdrawable = 'Amount exceeds withdrawable REP. Reduce commitment to release more pledged REP.'
+export const lockedReduction = 'Only spare capacity left from the triggering price can remove unbacked commitment. The queue cannot release REP during liquidation.'
+export const auctionInProgress = 'Liquidation is in progress. Current health can improve, but the auction keeps its original prices and start time.'

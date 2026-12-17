@@ -48,6 +48,7 @@ const proofAbi = [
 
 /** Describe what a reduction can remove at once and the portion that can still queue. */
 function reductionQueueDescription(snapshot: SecurityPoolCapitalSnapshot, position: SecurityPoolCapitalSnapshot['positions'][number] | undefined, targetCommitment: bigint, collateral: Readonly<{ decimals: number; symbol: string }>) {
+	if (position !== undefined && position.liquidationStarted !== 0n) return capitalCopy.lockedReduction
 	const covered = position === undefined ? undefined : coveredUnderwaterCommitment(snapshot, position)
 	const minimum = snapshot.economics.minimumCommitmentRawCollateral
 	if (position === undefined || covered === undefined || position.commitment - covered < minimum) return capitalCopy.reductionWaits
@@ -170,7 +171,7 @@ export function useSecurityPoolAggregate(
 	}, [snapshot?.chainId, snapshot?.securityPool, snapshot?.owner, snapshot?.universeId, snapshot?.ownerAccount.targetHealthFactorBps])
 	const positive = (value: bigint | undefined) => (value === undefined || value === 0n ? transactionCopy.positiveAmountRequired : undefined)
 	const fundingReason =
-		ownerReason ?? inactiveReason ?? admissionReason ?? (snapshot === undefined ? undefined : capitalDepositReason(snapshot, depositAttoRep)) ?? positive(depositAttoRep) ?? (snapshot !== undefined && depositAttoRep !== undefined && depositAttoRep > snapshot.walletAttoRep ? transactionCopy.insufficientRep : undefined)
+		ownerReason ?? inactiveReason ?? admissionReason ?? (snapshot === undefined ? undefined : capitalDepositReason(snapshot)) ?? positive(depositAttoRep) ?? (snapshot !== undefined && depositAttoRep !== undefined && depositAttoRep > snapshot.walletAttoRep ? transactionCopy.insufficientRep : undefined)
 	const depositReason = fundingReason ?? (snapshot !== undefined && depositAttoRep !== undefined && depositAttoRep > snapshot.allowanceAttoRep ? transactionCopy.approveBeforeDeposit : undefined)
 	const withdrawReason = ownerReason ?? (snapshot === undefined ? undefined : capitalWithdrawalReason(snapshot, withdrawAttoRep))
 	const healthReason = ownerReason ?? (snapshot === undefined ? undefined : capitalHealthReason(snapshot, healthBps))
@@ -178,7 +179,7 @@ export function useSecurityPoolAggregate(
 		ownerReason ??
 		inactiveReason ??
 		admissionReason ??
-		(snapshot === undefined ? undefined : capitalDepositReason(snapshot, healthDepositAttoRep)) ??
+		(snapshot === undefined ? undefined : capitalDepositReason(snapshot)) ??
 		positive(healthDepositAttoRep) ??
 		(snapshot !== undefined && healthDepositAttoRep !== undefined && healthDepositAttoRep > snapshot.walletAttoRep ? transactionCopy.insufficientRep : undefined) ??
 		(snapshot === undefined ? undefined : capitalHealthReason(snapshot, healthBps, healthDepositAttoRep))
@@ -236,7 +237,7 @@ export function useSecurityPoolAggregate(
 						const latest = await loadSecurityPoolCapitalSnapshot({ client: securityPoolReadClient(reader), securityPool: selected.securityPool, owner: selected.owner, universeId: selected.universeId })
 						if (latest.chainId !== selected.chainId || latest.underwriterLedger !== selected.underwriterLedger) throw new Error(poolChanged)
 						if (['depositSecurityPoolRep', 'depositSecurityPoolHealthRep', 'approveSecurityPoolRep', 'approveSecurityPoolHealthRep'].includes(action)) {
-							const reason = capitalDepositReason(latest, action === 'depositSecurityPoolHealthRep' || action === 'approveSecurityPoolHealthRep' ? healthDepositAttoRep : depositAttoRep)
+							const reason = capitalDepositReason(latest)
 							if (reason !== undefined) throw new Error(reason)
 						}
 						await validate?.(latest)

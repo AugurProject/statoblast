@@ -162,13 +162,25 @@ describe('audit fuzz: collateral repair auction closing-price floor on the full 
 				order[index] = second
 				order[other] = first
 			}
-			for (const bid of order) await writeContractAndWait(bid.bidder, () => bid.bidder.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
+			let blockedLots = 0n
+			const blockedBids = new Set<bigint>()
+			for (const bid of order) {
+				const id = (await accountOf(bid.bidder)).positionId
+				const lots = expected.fills.get(bid.id) ?? 0n
+				const claim = () => writeContractAndWait(bid.bidder, () => bid.bidder.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
+				if (lots !== 0n && id !== 0n && BigInt(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'liquidationStarted', args: [id] })) !== 0n) {
+					await expect(claim()).rejects.toThrow('Liquidation active')
+					blockedLots += lots
+					blockedBids.add(bid.id)
+					expect((await repairAuctionPositionOf(context.owner, context.capital, bid.id)).claimed).toBe(false)
+				} else await claim()
+			}
 			for (const [slot, bidder] of bidders.entries()) {
 				const base = bases[slot]
 				if (base === undefined) throw new Error('Bidder base missing')
 				const owner = await accountOf(bidder)
-				const won = bids.filter(bid => bid.bidder === bidder).reduce((sum, bid) => sum + (expected.fills.get(bid.id) ?? 0n), 0n)
-				expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'unclaimedRepairAuctionBids', args: [bidder.account.address] })).toBe(0n)
+				const won = bids.filter(bid => bid.bidder === bidder && !blockedBids.has(bid.id)).reduce((sum, bid) => sum + (expected.fills.get(bid.id) ?? 0n), 0n)
+				expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'unclaimedRepairAuctionBids', args: [bidder.account.address] })).toBe(BigInt(bids.filter(bid => bid.bidder === bidder && blockedBids.has(bid.id)).length))
 				if (won === 0n) {
 					expect(owner.positionId).toBe(base.positionId)
 					continue
@@ -182,7 +194,7 @@ describe('audit fuzz: collateral repair auction closing-price floor on the full 
 				expect(BigInt(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'liquidationStarted', args: [owner.positionId] }))).toBe(0n)
 				expect(position.rep).toBeGreaterThanOrEqual(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'requiredRep', args: [position.commitment, 10_000n] }))
 			}
-			expect((await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'unclaimedAuctionPosition' }))[2]).toBe(0n)
+			expect((await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'unclaimedAuctionPosition' }))[2]).toBe(blockedLots)
 			for (const bidder of [context.owner, context.other]) {
 				const owed = bids.filter(bid => bid.bidder === bidder).reduce((sum, bid) => sum + (bid.lots - (expected.fills.get(bid.id) ?? 0n)) * lot, 0n)
 				const before = await collateralBalance(context.owner, fixture.securityPool, bidder.account.address)

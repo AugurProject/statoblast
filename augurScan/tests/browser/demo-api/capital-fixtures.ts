@@ -74,7 +74,7 @@ const positionStates = [
 ]
 
 const risks = [
-	{ protocol_state: 'takeover-preconditions-met', scanner_severity: 'critical', scanner_reason: 'Pledged REP is below the requirement at the liquidation price and an adverse price observation has started the take-over clock' },
+	{ protocol_state: 'takeover-preconditions-met', scanner_severity: 'critical', scanner_reason: 'The take-over clock has started. Later prices cannot cancel liquidation. The ledger first removes eligible unbacked commitment for free. If that restores health, no commitment transfers.' },
 	{ protocol_state: 'healthy', scanner_severity: 'warning', scanner_reason: 'Health factor is below the scanner warning threshold of 12000 bps.' },
 	{ protocol_state: 'uncommitted', scanner_severity: 'healthy', scanner_reason: 'No commitment is authorized, so no principal backs open interest' },
 ]
@@ -179,6 +179,7 @@ export const demoCapitalDetail = (ledger: string, owner: string, blockNumber: st
 		events: {
 			items: [
 				...demoLiquidations(blockNumber).filter(item => item.source_owner === position.owner_address || item.receiver_owner === position.owner_address || item.event_data['sponsor'] === position.owner_address),
+				event('RepairAuctionBidIsolated', 3, { bidder: position.owner_address, bidId: '4', positionId: '13' }),
 				event('EarningsClaimed', 2, { owner: position.owner_address, amountRawCollateral: '2500000' }),
 				event('CommitmentAuthorized', 1, { owner: position.owner_address, positionId: position.read_result['positionId'], rep: rep(12_650n), commitment: usdcUnits(100n), targetHealthFactorBps: '12000' }),
 				event('PrincipalDeposited', 0, { owner: position.owner_address, amountAttoRep: rep(12_650n) }),

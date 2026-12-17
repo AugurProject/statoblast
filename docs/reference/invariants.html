@@ -345,9 +345,9 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-self-rescue"><code>I-SELF-RESCUE</code></a>
+								<a href="#i-liquidation-lock"><code>I-LIQUIDATION-LOCK</code></a>
 							</td>
-							<td>In-place liquidation rescue</td>
+							<td>Irreversible liquidation</td>
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
@@ -1037,7 +1037,7 @@
 					<details class="invariant-entry" id="i-capital-health">
 						<summary><code>I-CAPITAL-HEALTH</code><span class="invariant-title">Owner commitments and loss isolation</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each owner authorizes its commitment and health target. Health counts that owner’s pledged principal against its full commitment. Before a fork, claiming a winning repair-auction bid pledges the owner’s free principal too, unless the position is liquidating and the principal could not fully rescue it. A liquidation affects the target’s position; other owners do not absorb its penalty. Fee income is paid in collateral and never counts as principal.</div>
+							<div class="invariant-property">Each owner authorizes its commitment and health target. Health counts that owner’s pledged principal against its full commitment. Before a fork, claiming a winning repair-auction bid pledges the owner’s free principal too, unless the position is liquidating. A liquidation affects the target’s position; other owners do not absorb its penalty. Fee income is paid in collateral and never counts as principal.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1344,7 +1344,7 @@
 					<details class="invariant-entry" id="i-distress-age">
 						<summary><code>I-DISTRESS-AGE</code><span class="invariant-title">Distress age after a bid claim</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Claiming a winning bid for a bidder without a position transfers the auction position’s adverse-observation history to the new position. Merging the bid’s lots into the bidder’s live position never gives the receiving position the lots’ distress age, because anyone can claim a bid. A receiver with an open liquidation keeps its own clock, which a merge that leaves it distressed can neither reset nor shorten, and a liquidation penalty it already paid in that liquidation keeps counting. A receiver healthy at the latest observation that the lots make distressed starts a fresh one-hour auction at the merge, so a takeover cannot vest faster than if the bidder had claimed the lots itself. A merge that restores health at a fresh price clears the liquidation clock. Ordinary new owners and imported positions have their own first applicable observation. A later return to the same price does not reconstruct the prior distress age.</div>
+							<div class="invariant-property">Winning lots retain the first adverse observation when split. Before a fork, a claim cannot combine a liquidating position with another position or add free REP to its reward. A separate bid position must settle before fork export.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1386,10 +1386,10 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="i-self-rescue">
-						<summary><code>I-SELF-RESCUE</code><span class="invariant-title">In-place liquidation rescue</span></summary>
+					<details class="invariant-entry" id="i-liquidation-lock">
+						<summary><code>I-LIQUIDATION-LOCK</code><span class="invariant-title">Irreversible liquidation</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">An owner can rescue a liquidating position with a single REP deposit that fully restores backing at the last accepted conservative repair price, even after expiry. A smaller deposit reverts and leaves the liquidation clock unchanged. A successful rescue clears the clock and moves no REP to any other owner.</div>
+							<div class="invariant-property">After the initial free removal, an unresolved auction retains its triggering prices, clock and cumulative payouts through expiry and subsequent reports. Deposits cannot rescue it. Later spare cannot fund another cut after a paid fill, and a pending reduction cannot release its backing.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

@@ -153,6 +153,7 @@ test('earlier reductions and free capacity remain visible when a release cannot 
 		})),
 	}
 	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
+	expect(view.container.textContent).toContain(copy.auctionInProgress)
 	const queue = view.container.querySelector('section:has([id$="-commitment"])')
 	const text = queue?.textContent?.replaceAll('\u00a0', ' ')
 	expect(text).toContain(copy.queueAhead)

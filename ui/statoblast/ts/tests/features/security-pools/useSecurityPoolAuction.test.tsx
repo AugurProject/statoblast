@@ -236,20 +236,20 @@ test('winners expose live principal and fees until their bid is claimed', async 
 	expect(state.hook.state().bidClaimReason(firstBid(state, 'claimed bid'))).toBe('This bid is claimed.')
 })
 
-test('#1999 rechecks the reviewed claim batch when a stale price blocks a winning merge', async () => {
+test('#1999 rechecks the reviewed claim batch when liquidation blocks a winning merge', async () => {
 	const state = await setup(({ values }) => {
 		values['finalized'] = true
 		values['isPriceValid'] = true
 		values['ownerAccount'] = [0n, 0n, 12_000n, 9n]
-		values['liquidationStarted'] = 30n
+		values['liquidationStarted'] = 0n
 	})
 	await act(() => state.hook.state().claimAllBids())
-	state.values['isPriceValid'] = false
-	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('fresh price')
+	state.values['liquidationStarted'] = 30n
+	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('liquidation ends')
 	await act(() => state.hook.state().refresh())
 	await waitFor(() => expect(state.hook.state().claimableBidIds).toEqual([]))
-	await waitFor(() => expect(state.hook.state().claimAllReason).toContain('fresh price'))
-	expect(state.hook.state().bidClaimReason(firstBid(state, 'winning bid'))).toContain('fresh price')
+	await waitFor(() => expect(state.hook.state().claimAllReason).toContain('liquidation ends'))
+	expect(state.hook.state().bidClaimReason(firstBid(state, 'winning bid'))).toContain('liquidation ends')
 })
 
 test('claiming all bids sends every claimable bid in one transaction, losing bids included', async () => {

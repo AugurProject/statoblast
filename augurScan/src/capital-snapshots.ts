@@ -257,14 +257,17 @@ const unclaimedRepairAuctionLots = async (ledger: Address, adapter: Address, own
 	for (const [slot, bidId] of bidIds.entries()) {
 		const bid = struct(positions[slot], 'repairAuctionPositions')
 		if (address(bid['bidder'], 'repairAuctionPositions.bidder') !== owner) throw new Error('Auction bid bidder does not match capital owner')
-		const lots = quantity(bid['principal'], 'repairAuctionPositions.principal')
-		// A claimed bid's lots and earnings are already in the owner's account; a bid that won nothing has none.
-		if (flag(bid['claimed'], 'repairAuctionPositions.claimed') || lots === 0n) continue
+		if (flag(bid['claimed'], 'repairAuctionPositions.claimed')) continue
+		const bidPrincipal = quantity(bid['principal'], 'repairAuctionPositions.principal')
+		const bidCommitment = quantity(bid['commitment'], 'repairAuctionPositions.commitment')
+		const bidFees = quantity(bid['earnedRawCollateral'], 'repairAuctionPositions.earnedRawCollateral')
+		// A full take-over can leave only fees in an isolated position.
+		if (bidPrincipal === 0n && bidCommitment === 0n && bidFees === 0n) continue
 		unclaimedIds.push(bidId.toString())
-		principal += lots
-		commitment += quantity(bid['commitment'], 'repairAuctionPositions.commitment')
-		earnedRawCollateral += quantity(bid['earnedRawCollateral'], 'repairAuctionPositions.earnedRawCollateral')
-		// Every unclaimed lot sits in the one unclaimed auction position, so the bids share its liquidation start.
+		principal += bidPrincipal
+		commitment += bidCommitment
+		earnedRawCollateral += bidFees
+		// Isolated bids can have different clocks. Report the earliest active one.
 		const started = quantity(bid['liquidationStarted'], 'repairAuctionPositions.liquidationStarted')
 		if (started !== 0n && (liquidationStarted === 0n || started < liquidationStarted)) liquidationStarted = started
 	}
@@ -294,7 +297,7 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 	let pledged = principal - freeAttoRep
 	let unclaimedFeesRawCollateral = quantity(owned['accruedFeesRawCollateral'], 'ownerState.accruedFeesRawCollateral')
 	let position: Record<string, unknown> = {}
-	// A bidder's winning lots stay in the auction position until someone claims the bid. `ownerCollateral` covers only the
+	// Pending lots can sit in the aggregate auction position or a separate liquidating position. `ownerCollateral` covers only the
 	// account's own position, so the unclaimed lots' REP, commitment and earnings are read per bid and added here once.
 	const unclaimedBids = adapter === owner ? 0n : quantity(owned['unclaimedRepairAuctionBids'], 'unclaimedRepairAuctionBids')
 	const pending = unclaimedBids === 0n || adapter === zeroAddress ? undefined : await unclaimedRepairAuctionLots(ledger, adapter, owner, read)
@@ -325,7 +328,7 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 			// What a take-over needs before the ledger removes unbacked commitment: an open universe and a started clock, even after price expiry.
 			// The ledger first removes unbacked commitment without payment; if that restores health, the call succeeds with zero transfer.
 			// The removal also depends on the public minimum commitment. An unclaimed auction position is taken over per bid, never as a whole.
-			takeoverPreconditionsMet: auctionPositionId === 0n && belowLiquidationPrice && liquidationStartedAt !== 0n && !state.frozen && !state.importing && !state.universeForked,
+			takeoverPreconditionsMet: auctionPositionId === 0n && liquidationStartedAt !== 0n && !state.frozen && !state.importing && !state.universeForked,
 		}
 	} else if (pending !== undefined) {
 		// Before a claim the auction position holds the bids' commitment and shares out indexed fees per bid;
@@ -340,6 +343,7 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 		position = {
 			...position,
 			repairAuctionPendingBidIds: pending.bidIds,
+			repairAuctionPendingLiquidationStartedAt: pending.liquidationStarted.toString(),
 			repairAuctionPendingPrincipalAttoRep: pending.principal.toString(),
 			repairAuctionPendingCommitmentRawCollateral: pending.commitment.toString(),
 			repairAuctionPendingEarnedRawCollateral: pending.earnedRawCollateral.toString(),

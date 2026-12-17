@@ -112,7 +112,7 @@ export function securityPoolAuctionClaimReason(snapshot: SecurityPoolAuctionSnap
 	const bid = auction.bids.find(candidate => candidate.id === uint(bidId, 'Bid ID'))
 	if (bid === undefined) return 'Choose a bid from this auction page.'
 	if (bid.claimed) return 'This bid is claimed.'
-	if (bid.position !== undefined && auction.mergeReason !== undefined) return auction.mergeReason
+	if (bid.claimBlocked !== undefined) return bid.claimBlocked
 	if (!bid.claimable) return 'This bid can be claimed after the auction closes.'
 	if (auction.capitalImporting) return 'Bids can be claimed after the branch finishes importing capital.'
 	return undefined
@@ -134,17 +134,15 @@ export function buildSecurityPoolAuctionMaterializeRequest(snapshot: SecurityPoo
 	if (bidIds.length === 0) throw new Error('Choose at least one bid to claim.')
 	if (bidIds.length > MAX_REPAIR_AUCTION_CLAIM_BATCH) throw new Error(`Claim at most ${MAX_REPAIR_AUCTION_CLAIM_BATCH} bids per transaction.`)
 	if (new Set(bidIds).size !== bidIds.length) throw new Error('Choose each bid once.')
-	let distressedWin = false
-	for (const bidId of bidIds) {
+	const ordered = [...bidIds].sort((a, b) => {
+		const distressed = (id: bigint) => Number((snapshot.auction?.bids.find(bid => bid.id === id)?.position?.liquidationStarted ?? 0n) !== 0n)
+		return distressed(a) - distressed(b)
+	})
+	for (const bidId of ordered) {
 		const reason = securityPoolAuctionClaimReason(snapshot, bidId)
 		if (reason !== undefined) throw new Error(reason)
-		const position = snapshot.auction?.bids.find(bid => bid.id === bidId)?.position
-		if (snapshot.auction?.stale && position !== undefined) {
-			if (distressedWin) throw new Error('Claim one winning bid at a time until the price refreshes.')
-			distressedWin = position.liquidationStarted !== 0n
-		}
 	}
-	return { account: snapshot.bidder, to: snapshot.underwriterLedger, value: 0n, data: encodeFunctionData({ abi, functionName: 'claimRepairAuctionBids', args: [[...bidIds]] }) }
+	return { account: snapshot.bidder, to: snapshot.underwriterLedger, value: 0n, data: encodeFunctionData({ abi, functionName: 'claimRepairAuctionBids', args: [ordered] }) }
 }
 /**
  * Claims the bidder's bids that can be claimed now, across all pages: the first

@@ -3,7 +3,7 @@ import type { SecurityPoolReadClient } from './securityPoolRead.js'
 import { decodeAddress, decodeBool, decodeFields, decodeUint } from './securityPoolDecoding.js'
 
 const abi = parseAbi([
-	'function isPriceValid() view returns (bool)',
+	'function isolatedBidPosition(uint256 bidId) view returns (uint96)',
 	'function ownerAccount(address owner) view returns ((uint256 freeAttoRep,uint256 feesRawCollateral,uint256 targetHealthFactorBps,uint96 positionId) account)',
 	'function liquidationStarted(uint96 id) view returns (uint48)',
 	'function lens() view returns (address)',
@@ -63,8 +63,9 @@ export type SecurityPoolAuctionBid = {
 	minimumAttoRepPerLot: bigint
 	refundSettled: boolean
 	earlyRefundRawCollateral: bigint
-	/** Finalized or excluded and refunded, with no stale-price merge restriction. */
+	/** Finalized or excluded and refunded, and able to settle or split. */
 	claimable: boolean
+	claimBlocked?: string | undefined
 	/** Every bid must be claimed, winning or not, before its bidder can choose a branch in a later fork. A claimed bid's winning lots joined the bidder's own capital account, whose earnings then include theirs. */
 	claimed: boolean
 	/** A winning bid's lots; its liquidation clock and earnings are reported here only until the bid is claimed. */
@@ -132,13 +133,11 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 	if (finalBlock.hash !== block.hash || finalChain !== chainId) throw new Error('Auction state changed. Refresh and retry.')
 	return { ...base, auction }
 
-	// Match _moveWinningLots at the snapshot block. Only the receiving position
-	// matters here, even if the unclaimed lots have their own liquidation clock.
 	async function winningClaimReason() {
 		const account = decodeFields(await read(underwriterLedger, 'ownerAccount', [bidder]), ['freeAttoRep', 'feesRawCollateral', 'targetHealthFactorBps', 'positionId'], 'Invalid bidder position data.')
 		const id = decodeUint(account[3], 'Bidder position', 96)
 		if (id === 0n || decodeUint(await read(underwriterLedger, 'liquidationStarted', [id]), 'Liquidation start', 48) === 0n) return undefined
-		return 'A fresh price is required to add winning lots to a position in liquidation.'
+		return 'Winning lots cannot merge until your liquidation ends.'
 	}
 
 	async function readAuction(auctionAddress: Address) {
@@ -225,24 +224,27 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 			}
 		}
 		const totalBidCount = decodeUint(count, 'Bid count')
-		const stale = finalized && !terms.capitalImporting && terms.unclaimedBidCount > 0n && base.forkTime === 0n && !decodeBool(await read(underwriterLedger, 'isPriceValid'), 'Invalid capital price state.')
-		const mergeReason = stale ? await winningClaimReason() : undefined
+		const mergeReason = finalized && !terms.capitalImporting && terms.unclaimedBidCount > 0n && base.forkTime === 0n ? await winningClaimReason() : undefined
 		const start = bidStart > totalBidCount ? totalBidCount : bidStart
 		const remaining = totalBidCount - start
 		const size = Number(remaining < BigInt(pageSize) ? remaining : BigInt(pageSize))
 		const pageBids = await Promise.all(Array.from({ length: size }, (_, offset) => readBid(decodeUint(start + BigInt(offset), 'Bid ID'))))
 		const claimableIds = pageBids.filter(bid => bid.claimable).map(bid => bid.id)
 		const ledgerPositions = claimableIds.length === 0 ? [] : decodeRepairAuctionPositions(await read(decodeAddress(await read(underwriterLedger, 'lens'), 'Capital lens'), 'repairAuctionPositions', [underwriterLedger, claimableIds]), claimableIds.length)
-		const bids = pageBids.map((bid): SecurityPoolAuctionBid => {
-			const index = claimableIds.indexOf(bid.id)
-			const current = index === -1 ? undefined : ledgerPositions[index]
-			if (current === undefined) return { ...bid, position: undefined }
-			// The ledger reports the auction's own claim flag.
-			if (current.bidder !== bidder || bid.claimed !== current.claimed) throw new Error('Auction capital position identity mismatch.')
-			if ((bid.fill?.filledLots ?? 0n) === 0n) return { ...bid, position: undefined }
-			const { principalAttoRep, commitmentRawCollateral, liquidationStarted, earnedRawCollateral } = current
-			return { ...bid, claimable: mergeReason === undefined, position: { principalAttoRep, commitmentRawCollateral, liquidationStarted, earnedRawCollateral } }
-		})
+		const bids = await Promise.all(
+			pageBids.map(async (bid): Promise<SecurityPoolAuctionBid> => {
+				const index = claimableIds.indexOf(bid.id)
+				const current = index === -1 ? undefined : ledgerPositions[index]
+				if (current === undefined) return { ...bid, position: undefined }
+				// The adapter retires isolated wins while the ledger still needs a final claim.
+				const isolated = bid.claimed && !current.claimed && decodeUint(await read(underwriterLedger, 'isolatedBidPosition', [bid.id]), 'Isolated bid position', 96) !== 0n
+				if (current.bidder !== bidder || (!isolated && bid.claimed !== current.claimed)) throw new Error('Auction capital position identity mismatch.')
+				if ((bid.fill?.filledLots ?? 0n) === 0n) return { ...bid, position: undefined }
+				const { principalAttoRep, commitmentRawCollateral, liquidationStarted, earnedRawCollateral } = current
+				const claimBlocked = bidClaimBlock(base.forkTime, mergeReason, commitmentRawCollateral, liquidationStarted, isolated)
+				return { ...bid, claimed: current.claimed, claimBlocked, claimable: claimBlocked === undefined, position: { principalAttoRep, commitmentRawCollateral, liquidationStarted, earnedRawCollateral } }
+			}),
+		)
 		let clearing: { attoRepPerLot: bigint; filledLots: bigint; raisedRawCollateral: bigint; soldAttoRep: bigint; raiseLimitReached: boolean } | undefined
 		if (opened && finalized) {
 			const result = decodeFields(await read(auctionAddress, 'clearing'), ['attoRepPerLot', 'filledLots', 'raisedRawCollateral', 'soldAttoRep', 'raiseLimitReached'], 'Invalid auction response.')
@@ -254,7 +256,7 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 				raiseLimitReached: decodeBool(result[4], 'Invalid auction state.'),
 			}
 		}
-		return { ...terms, stale, mergeReason, price, clearing, totalBidCount, bidStart: start, bids }
+		return { ...terms, mergeReason, price, clearing, totalBidCount, bidStart: start, bids }
 
 		async function readBid(index: bigint): Promise<Omit<SecurityPoolAuctionBid, 'position'>> {
 			const id = decodeUint(await read(auctionAddress, 'bidderBidId', [bidder, index]), 'Bid ID')
@@ -300,26 +302,26 @@ function decodeRepairAuctionPositions(value: unknown, length: number) {
 	})
 }
 
-/**
- * Select bids that can be claimed together across all pages. With a stale price,
- * one distressed win can start liquidation and block a second merge in this call.
- * Re-read the receiving position after the first claim. Losers never merge.
- */
+function bidClaimBlock(forkTime: bigint, mergeReason: string | undefined, commitment: bigint, started: bigint, isolated: boolean) {
+	if (forkTime !== 0n || commitment === 0n) return undefined
+	if (started === 0n) return mergeReason
+	if (isolated) return 'Claim this bid again after its liquidation ends.'
+	return undefined
+}
+
+/** Settle healthy lots first so a newly split distressed win cannot block their merge. */
 export async function loadSecurityPoolAuctionClaimableBidIds(client: AuctionReadClient, snapshot: SecurityPoolAuctionSnapshot) {
 	const auction = snapshot.auction
 	if (auction === undefined || auction.unclaimedBidCount === 0n) return []
 	const unclaimed: bigint[] = []
-	let distressedWin = false
-	function include(id: bigint, principal: bigint, liquidationStarted: bigint) {
-		if (principal > 0n && auction?.stale) {
-			if (auction.mergeReason !== undefined || distressedWin) return
-			distressedWin = liquidationStarted !== 0n
-		}
-		unclaimed.push(id)
+	const distressed: bigint[] = []
+	function include(id: bigint, started: bigint) {
+		if (started !== 0n) distressed.push(id)
+		else unclaimed.push(id)
 	}
 	if (auction.bidStart === 0n && BigInt(auction.bids.length) === auction.totalBidCount) {
-		for (const bid of auction.bids) if (bid.claimable && !bid.claimed) include(bid.id, bid.position?.principalAttoRep ?? 0n, bid.position?.liquidationStarted ?? 0n)
-		return unclaimed
+		for (const bid of auction.bids) if (bid.claimable && !bid.claimed) include(bid.id, bid.position?.liquidationStarted ?? 0n)
+		return [...unclaimed, ...distressed]
 	}
 	const { blockNumber } = snapshot
 	const read = (target: Address, functionName: string, args: readonly AbiValue[] = []) => client.readContract({ address: target, abi, functionName, args, blockNumber })
@@ -339,11 +341,17 @@ export async function loadSecurityPoolAuctionClaimableBidIds(client: AuctionRead
 	for (let start = 0; start < claimable.length; start += 64) {
 		const chunk = claimable.slice(start, start + 64)
 		const positions = decodeRepairAuctionPositions(await read(lens, 'repairAuctionPositions', [snapshot.underwriterLedger, chunk]), chunk.length)
-		positions.forEach((position, index) => {
-			const id = chunk[index]
-			if (id === undefined || position.bidder !== snapshot.bidder) throw new Error('Auction capital position identity mismatch.')
-			if (!position.claimed) include(id, position.principalAttoRep, position.liquidationStarted)
-		})
+		const eligible = await Promise.all(
+			positions.map(async (position, index) => {
+				const id = chunk[index]
+				if (id === undefined || position.bidder !== snapshot.bidder) throw new Error('Auction capital position identity mismatch.')
+				if (position.claimed) return undefined
+				const isolated = position.liquidationStarted !== 0n && decodeUint(await read(snapshot.underwriterLedger, 'isolatedBidPosition', [id]), 'Isolated bid position', 96) !== 0n
+				if (bidClaimBlock(snapshot.forkTime, auction.mergeReason, position.commitmentRawCollateral, position.liquidationStarted, isolated)) return undefined
+				return { id, started: position.liquidationStarted }
+			}),
+		)
+		for (const bid of eligible) if (bid !== undefined) include(bid.id, bid.started)
 	}
-	return unclaimed
+	return [...unclaimed, ...distressed]
 }

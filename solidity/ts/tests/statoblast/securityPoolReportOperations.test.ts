@@ -117,14 +117,14 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		return attempts
 	}
 
-	test('#1466 reductions queued while the price is stale do not starve a sponsor operation funded at 1.25x its estimate', async () => {
+	test.each([false, true])('#1466 sponsor deposit at 1.25x estimated gas respects liquidation before batch execution (adverse=%s)', async adverse => {
 		// A bystander, the sponsor's 100 ETH position on 400 REP, and two 3 ETH positions that queue reductions.
 		await fixture.prepare(20_000n * unit, 200n * unit)
 		const owner = fixture.owner()
 		const sponsor = fixture.other()
 		const attackers = [TEST_ADDRESSES[2], TEST_ADDRESSES[3]].map(address => createWriteClient(fixture.base.mockWindow, address))
 		const rep = await owner.readContract({ ...capital(), functionName: 'repToken' })
-		for (const [client, amount] of [[sponsor, 3400n * unit], ...attackers.map(attacker => [attacker, 100n * unit] as const)] as const) {
+		for (const [client, amount] of [[sponsor, 5400n * unit], ...attackers.map(attacker => [attacker, 100n * unit] as const)] as const) {
 			await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: rep, functionName: 'transfer', args: [client.account.address, amount] }))
 		}
 		await fixture.deposit(400n * unit, sponsor)
@@ -153,11 +153,11 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const operations = [{ gasLimit: (benign * 125n) / 100n, data: encodeFunctionData(deposit) }]
 		// The report moves the price to 1.5, which the sponsor's position still backs. At the issue's price of 4 the
 		// position is liquidating, and a deposit is refused whatever its gas, so it cannot undo the adverse condition.
-		expect((await run({ sponsor, feed }, operations, (3n * unit) / 2n, undefined, queueReductions)).map(event => event.success)).toEqual([true])
+		expect((await run({ sponsor, feed }, operations, adverse ? 4n * unit : (3n * unit) / 2n, undefined, queueReductions)).map(event => event.success)).toEqual([!adverse])
 		// The sponsor’s call did not execute either owner’s pending reduction.
 		await expectQueued()
-		expect((await readOwnerCollateral(owner, capital().address, sponsor.account.address))[0]).toBe(3400n * unit)
-		expect(await owner.readContract({ ...index, functionName: 'liquidationStarted', args: [await positionOf(sponsor)] })).toBe(0n)
+		expect((await readOwnerCollateral(owner, capital().address, sponsor.account.address))[0]).toBe((adverse ? 400n : 3400n) * unit)
+		expect((await owner.readContract({ ...index, functionName: 'liquidationStarted', args: [await positionOf(sponsor)] })) !== 0n).toBe(adverse)
 	})
 
 	test('#1340 equal-time rival settlements cannot suppress a funded sponsor operation', async () => {
