@@ -71,7 +71,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 	let releaseLabel = copy.releaseReduction
 	if (model.serveReason === copy.waitingForFreeCapacity) releaseLabel = copy.waitingForFreeCapacity
 	else if (actions.lastFailedAction === 'serveSecurityPoolReduction') releaseLabel = copy.retryRelease
-	else if (snapshot !== undefined && queuedReduction !== undefined) releaseLabel = copy.releaseKeeping(formatCurrencyBalanceWithUnit(queuedReduction.reductionTargetCommitment, snapshot.collateral.symbol, snapshot.collateral.decimals))
+	else if (snapshot !== undefined && queuedReduction !== undefined) releaseLabel = copy.releaseKeeping(formatCurrencyBalanceWithUnit(queuedReduction.targetCommitment, snapshot.collateral.symbol, snapshot.collateral.decimals))
 	const waitingReasonId = model.serveReason === copy.waitingForFreeCapacity ? `${capitalId}-waiting` : undefined
 	const previewCommitment = model.commitmentRawCollateral ?? snapshot?.ownerCommitmentRawCollateral
 	const previewTarget = model.healthBps

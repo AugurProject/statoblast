@@ -185,7 +185,7 @@ describe('atomic unbacked commitment removal and security pool takeover', () => 
 			await ethereum.setBalance(account.address, 100n * E)
 			const buyer = createWriteClient(ethereum, BigInt(account.address))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'beginImport' }))
-			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'importChoice', args: [sender.account.address, { rep: 105n * E, commitment: 100n * E, batch: reductionTarget === 0n ? 0n : 1n, reductionTargetCommitment: reductionTarget, reductionOrder: 0n }, 10_000n] }))
+			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'importChoice', args: [sender.account.address, { rep: 105n * E, commitment: 100n * E, batch: reductionTarget === 0n ? 0n : 1n, targetCommitment: reductionTarget, reductionOrder: 0n }, 10_000n] }))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'mint', args: [fixture.capital.address, 105n * E] }))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'finishImport', args: [90n * E] }))
 			await fixture.price(2n * E)
@@ -232,7 +232,7 @@ describe('atomic unbacked commitment removal and security pool takeover', () => 
 			const current = await refresh(wallet, settings, [], pool, securityPoolObservation(), 1n)
 			const target = current.observation.positions[0]
 			if (target === undefined) throw new Error('Missing test target')
-			expect(target).toMatchObject({ rep: 105n * E, commitment: 100n * E, batch: reductionTarget === 0n ? 0n : 1n, reductionTargetCommitment: reductionTarget })
+			expect(target).toMatchObject({ rep: 105n * E, commitment: 100n * E, batch: reductionTarget === 0n ? 0n : 1n, targetCommitment: reductionTarget })
 			expect(securityPoolTakeoverPlan(current.observation, target, settings, current.totalPrincipal, true).plan).toMatchObject({ commitment: 90n * E, minimumTakeoverReward: 105n * E, ownFunding: 0n, expectedSourceBatch: 0n })
 			let submitted = 0
 			const submit: typeof submitCall = async (_wallet, _settings, _state, _pool, call) => {
@@ -247,7 +247,7 @@ describe('atomic unbacked commitment removal and security pool takeover', () => 
 			expect(submitted).toBe(1)
 			expect(await fixture.position(1n)).toMatchObject({ rep: 0n, commitment: 0n })
 			const receiver = await buyer.readContract({ ...fixture.capital, functionName: 'ownerAccount', args: [account.address] })
-			expect(await fixture.position(receiver.positionId)).toMatchObject({ rep: 305n * E, commitment: 90n * E, batch: 0n, reductionTargetCommitment: 0n })
+			expect(await fixture.position(receiver.positionId)).toMatchObject({ rep: 305n * E, commitment: 90n * E, batch: 0n, targetCommitment: 0n })
 		})
 })
 

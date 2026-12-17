@@ -73,7 +73,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 					entry.batch = 0n
 				}
 			}
-			const serve = (demand: bigint, target?: Position) => {
+			const executeReduction = (demand: bigint, target?: Position) => {
 				if (target === undefined) return
 				if (target !== undefined) promote()
 				const eligible = sum(healthy(), entry => entry.commitment)
@@ -96,7 +96,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 					const state = actual[i]
 					if (entry === undefined || state === undefined) throw new Error('Model entry missing')
 					expect(state).toMatchObject({ rep: entry.rep, commitment: entry.commitment, releasedRep: entry.released, ethFees: entry.eth })
-					if (entry.commitment !== 0n) expect(state).toMatchObject({ batch: entry.batch, maxHealthyPrice: entry.price, reductionTargetCommitment: entry.remaining })
+					if (entry.commitment !== 0n) expect(state).toMatchObject({ batch: entry.batch, maxHealthyPrice: entry.price, targetCommitment: entry.remaining })
 				}
 				expect([...(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'totals' }))]).toEqual([sum(live(), entry => entry.rep), sum(live(), entry => entry.commitment)])
 				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitment', args: [price] })).toBe(sum(healthy(), entry => entry.commitment))
@@ -144,7 +144,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 					} else if (operation === 5 || operation === 6) {
 						const demand = random(sum(healthy(), entry => entry.commitment) + 2n)
 						const target = pick(queued())
-						trace.push(`${step}:serve(${price},${demand},${target?.id ?? 0n})`)
+						trace.push(`${step}:executeReduction(${price},${demand},${target?.id ?? 0n})`)
 						if (target !== undefined) {
 							const eligible = sum(healthy(), entry => entry.commitment)
 							const spare = eligible > demand ? eligible - demand : 0n
@@ -168,7 +168,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						}
 						if (target === undefined) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'executeReduction', args: [price, demand] }))
 						else await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'executePositionReduction', args: [target.id, price, demand] }))
-						serve(demand, target)
+						executeReduction(demand, target)
 					} else if (operation === 7) {
 						const ethRate = random(5n) + 1n
 						const total = sum(live(), entry => entry.commitment)

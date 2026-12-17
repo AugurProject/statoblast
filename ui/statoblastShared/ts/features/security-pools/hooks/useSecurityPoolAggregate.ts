@@ -47,14 +47,14 @@ const proofAbi = [
 ] as const
 
 /** Describe what a reduction can remove at once and the portion that can still queue. */
-function reductionQueueDescription(snapshot: SecurityPoolCapitalSnapshot, position: SecurityPoolCapitalSnapshot['positions'][number] | undefined, reductionTargetCommitment: bigint, collateral: Readonly<{ decimals: number; symbol: string }>) {
+function reductionQueueDescription(snapshot: SecurityPoolCapitalSnapshot, position: SecurityPoolCapitalSnapshot['positions'][number] | undefined, targetCommitment: bigint, collateral: Readonly<{ decimals: number; symbol: string }>) {
 	const covered = position === undefined ? undefined : coveredUnderwaterCommitment(snapshot, position)
 	const minimum = snapshot.economics.minimumCommitmentRawCollateral
 	if (position === undefined || covered === undefined || position.commitment - covered < minimum) return capitalCopy.reductionWaits
 	// Rounding down keeps "covers only" and the suggested commitment conservative.
 	const display = (amount: bigint) => `${formatRoundedCurrencyBalance(amount, collateral.decimals, 4, 'down')} ${collateral.symbol}`
 	// The queued rest must be a whole minimum, so a commitment this close below the covered amount removes less now.
-	if (reductionTargetCommitment !== 0n && reductionTargetCommitment < covered && covered - reductionTargetCommitment < minimum) {
+	if (targetCommitment !== 0n && targetCommitment < covered && covered - targetCommitment < minimum) {
 		const warning = capitalCopy.reductionJustBelowCovered(display(covered))
 		// The suggestion is shown rounded down to four decimals, and that number must itself be an allowed commitment.
 		const displayStep = 10n ** BigInt(Math.max(collateral.decimals - 4, 0))
@@ -63,7 +63,7 @@ function reductionQueueDescription(snapshot: SecurityPoolCapitalSnapshot, positi
 		if (position.batch !== 0n || safeCommitment < minimum) return warning
 		return `${warning} ${capitalCopy.removeUncoveredAtOnce(display(safeCommitment))}`
 	}
-	return capitalCopy.reductionWithImmediateRemoval(display(covered), reductionTargetCommitment >= covered)
+	return capitalCopy.reductionWithImmediateRemoval(display(covered), targetCommitment >= covered)
 }
 
 async function readAuthorizationProof(snapshot: SecurityPoolCapitalSnapshot, reportId: bigint, commitment: bigint) {
@@ -452,13 +452,13 @@ export function useSecurityPoolAggregate(
 					if (latest.forkTime > 0n || latest.frozen || latest.importing) throw new Error(transactionCopy.reductionsClosed)
 					if (pendingReduction === undefined) throw new Error(transactionCopy.reductionRequired)
 					const current = latest.positions.find(position => position.id === pendingReduction.id && position.commitment > 0n && position.batch !== 0n)
-					if (current === undefined || current.reductionTargetCommitment !== pendingReduction.reductionTargetCommitment) throw new Error(transactionCopy.reductionChanged)
+					if (current === undefined || current.targetCommitment !== pendingReduction.targetCommitment) throw new Error(transactionCopy.reductionChanged)
 					if (pendingReduction.reductionPreview?.status === 'ready' && current.reductionPreview?.status !== 'ready') throw new Error(transactionCopy.freeCapacityChanged)
 				},
 				(latest, collateral) => {
 					const current = latest.positions.find(position => position.id === pendingReduction?.id)
 					const label = accountAddress?.toLowerCase() === latest.owner.toLowerCase() ? capitalCopy.commitment : capitalCopy.positionCommitment
-					return current === undefined ? [] : [commitmentComparison(collateral, label, current.commitment, current.reductionTargetCommitment)]
+					return current === undefined ? [] : [commitmentComparison(collateral, label, current.commitment, current.targetCommitment)]
 				},
 			),
 		reduceCommitment: (id: bigint, requestedCommitment = commitmentRawCollateral) =>

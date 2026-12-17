@@ -100,7 +100,7 @@ test('branch auction loading rejects another fork route, ledger, custody authori
 	for (const [address, getter, value] of [
 		[auction, 'capital', token],
 		[capital, 'forkAuthority', token],
-		[capital, 'underwriterOperations', token],
+		[capital, 'underwriterOperationsDelegate', token],
 		[capital, 'commitmentIndex', token],
 		[capital, 'feeStreams', token],
 		[capital, 'settlement', token],

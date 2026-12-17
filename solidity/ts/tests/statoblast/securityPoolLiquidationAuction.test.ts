@@ -10,7 +10,7 @@ describe('Statoblast: one-hour liquidation auction', () => {
 		await f.deposit(0, 105n * E)
 		const source = await f.authorize(0, 100n * E)
 		await f.deposit(2, 105n * E)
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'reserveDemand', args: [100n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandAfterPurchase', args: [100n * E] }))
 		await f.price(2n * E)
 		return source
 	}
@@ -52,7 +52,7 @@ describe('Statoblast: one-hour liquidation auction', () => {
 		for (const amount of [25n * E, 10n * E]) {
 			await take(source, amount, 0n)
 			const current = await f.position(source)
-			const paid = await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaid', args: [source] })
+			const paid = await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })
 			const started = await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })
 			const elapsed = (await f.client().getBlock()).timestamp - started
 			expect(paid).toBe(105n * E - current.rep)
@@ -104,7 +104,7 @@ describe('Statoblast: one-hour liquidation auction', () => {
 		await f.getAnvilWindowEthereum().advanceTime(900n)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'isPriceValid' })).toBe(false)
 		await take(source, 25n * E, 0n)
-		const paid = await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaid', args: [source] })
+		const paid = await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })
 		expect(paid).toBeGreaterThan(0n)
 		expect(paid).toBe(105n * E - (await f.position(source)).rep)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(started)
@@ -115,7 +115,7 @@ describe('Statoblast: one-hour liquidation auction', () => {
 		await f.price(2n * E)
 		const resumed = await f.client().readContract({ ...f.capital, functionName: 'liquidationElapsed', args: [source] })
 		expect(resumed).toBeGreaterThanOrEqual(beforeGap + 7200n)
-		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaid', args: [source] })).toBe(paid)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(paid)
 		const remaining = await f.position(source)
 		await take(source, remaining.commitment, remaining.rep)
 		expect(await f.position(source)).toMatchObject({ rep: 0n, commitment: 0n })

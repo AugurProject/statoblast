@@ -17,7 +17,7 @@ export function securityPoolSettings() {
 	})
 }
 export function securityPoolObservation(): SecurityPoolObservation {
-	const position = { id: 1n, owner: targetAddress, batch: 0n, rep: 99n * unit, commitment: 100n * unit, maxHealthyPrice: unit - 1n, reductionTargetCommitment: 0n, liquidationStarted: 100n, reductionStatus: 'No pending reduction', stalledReduction: false }
+	const position = { id: 1n, owner: targetAddress, batch: 0n, rep: 99n * unit, commitment: 100n * unit, maxHealthyPrice: unit - 1n, targetCommitment: 0n, liquidationStarted: 100n, reductionStatus: 'No pending reduction', stalledReduction: false }
 	return {
 		selection: { address: securityPoolAddress, universeId: 0n },
 		selected: true,

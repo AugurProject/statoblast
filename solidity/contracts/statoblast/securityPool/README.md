@@ -47,7 +47,7 @@ A child collateral state is created in the same activation transaction that fini
 
 The claim ledger restores backing before reserving mature claims. Completed payouts and reserves made at par stay unchanged. If a fork seals the source collateral state first, mature claims stay with the source at the rate available at sealing.
 
-Finalizing a claim during runoff already removed its cash from demand, so restoring the repairable reserve needs no underwriting. Compare active cash after reservation with demand at the opening checkpoint. An increase needs underwriting approval through `restoreDemand`. The closing checkpoint releases any decrease. If all claims have matured, the entire restored balance is reserved and demand falls to zero.
+Finalizing a claim during runoff already removed its cash from demand, so restoring the repairable reserve needs no underwriting. Compare active cash after reservation with demand at the opening checkpoint. An increase needs underwriting approval through `setDemandAfterTopUp`. The closing checkpoint releases any decrease. If all claims have matured, the entire restored balance is reserved and demand falls to zero.
 
 ## Reconcile one universe’s collateral
 
@@ -86,7 +86,7 @@ At a transaction boundary, read the settlement clone's collateral balance. For a
 
 A sealed collateral state retains a historical cash value. Counting that value alongside the cash assigned to children would double count collateral. For example, after sealing with 100 available, a child funded with 60 from the parent and 15 from auction proceeds leaves 40 available and holds 75 active. Custody grew by just 15. A second child can draw at most 40 from this parent.
 
-Follow `sealUniverse`, `createChildUniverse` and `withdrawUnchosenCash` in settlement. Then compare the [custody model](../../../ts/tests/auditSettlementCustodyFuzz.test.ts) with the [three-generation fork test](../../../ts/tests/statoblast/securityPoolForkGas.test.ts). The latter checks real token balances before and after each exit with up to 128 funded questions.
+Follow `sealUniverse`, `createChildUniverse` and `withdrawUnassignedCash` in settlement. Then compare the [custody model](../../../ts/tests/auditSettlementCustodyFuzz.test.ts) with the [three-generation fork test](../../../ts/tests/statoblast/securityPoolForkGas.test.ts). The latter checks real token balances before and after each exit with up to 128 funded questions.
 
 ## Trace a capital change
 
@@ -95,7 +95,7 @@ Start at [UnderwriterLedger](capital/SecurityPoolUnderwriterLedger.sol). For a p
 | Boundary | Caller and permitted effect |
 | --- | --- |
 | Ledger checkpoint | Capital calls `checkpointCapitalFees`. Settlement-initiated operations use the same claim ledger calculation locally and pass the result to `checkpointFromSettlement`. The custody lock guards claim ledger writes and debt reservation. Capital applies the returned credit and demand locally after the call returns. |
-| Reserve or release demand | A purchase calls `reserveDemand` before minting. An increase needs enough active capacity at the last accepted conservative price, even after expiry. `applySettlement` credits fees before reducing or preserving the reservation. The fork authority uses `releaseDemand` at sealing. |
+| Reserve or release demand | A purchase calls `setDemandAfterPurchase` before minting. An increase needs enough active capacity at the last accepted conservative price, even after expiry. `applySettlement` credits fees before reducing or preserving the reservation. The fork authority uses `reduceDemandTo` at sealing. |
 | Repair | Under the custody lock, settlement pulls the deficit, reserves mature claims and records any increase in live demand. The capital checkpoint after repair runs outside that lock. |
 | Payout | Settlement keeps deferred fees until the authorized underwriter ledger withdraws them. The claim ledger has already released that escrow. |
 

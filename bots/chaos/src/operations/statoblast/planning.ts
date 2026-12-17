@@ -192,7 +192,7 @@ export function oracleRequestPreparation(snapshot: EcosystemSnapshot, pool: Pool
 			maximumNativePrincipalAttoEth: (nativeInventory < maximumEthPrincipal ? nativeInventory : maximumEthPrincipal).toString(),
 			maximumRepPrincipalAttoRep: (repInventory < maximumRepPrincipal ? repInventory : maximumRepPrincipal).toString(),
 			maximumWethPrincipalAttoEth: (amount(weth.balance) < maximumEthPrincipal ? amount(weth.balance) : maximumEthPrincipal).toString(),
-			proposedRepPerEthPrice: price.toString(),
+			proposedRepPerCollateralPrice: price.toString(),
 			settlementCeilingRawCollateral: poolOracleExposure(pool),
 		}
 		const currentEnvelope = oracleRequestFundingEnvelope(envelopeParameters)

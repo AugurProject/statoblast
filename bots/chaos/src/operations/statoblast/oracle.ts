@@ -31,9 +31,10 @@ function oracleRequestMetadata(snapshot: EcosystemSnapshot, pool: PoolSnapshot, 
 		oracleRequestEnvelopeVersion: ORACLE_REQUEST_ENVELOPE_VERSION,
 		pool: pool.address,
 		preparedAtBlock: snapshot.anchor.blockNumber,
+		// Version 1 workflows persist these field names across approval and cleanup steps.
 		proposedRepPerEthPrice: prepared.price.toString(),
 		repToken: pool.repToken,
-		settlementCeilingRawCollateral: prepared.settlementCeilingRawCollateral.toString(),
+		settlementCollateralCeilingAttoEth: prepared.settlementCeilingRawCollateral.toString(),
 		weth: snapshot.deployments.weth,
 	}
 }
@@ -121,10 +122,10 @@ function persistedOracleRequest(plan: OperationPlan) {
 		prepared: {
 			envelope,
 			price: amount(requiredOracleMetadataUint(plan.metadata, 'proposedRepPerEthPrice')),
-			settlementCeilingRawCollateral: amount(requiredOracleMetadataUint(plan.metadata, 'settlementCeilingRawCollateral')),
+			settlementCeilingRawCollateral: amount(requiredOracleMetadataUint(plan.metadata, 'settlementCollateralCeilingAttoEth')),
 		},
 		repToken: getAddress(requiredOracleMetadataString(plan.metadata, 'repToken')),
-		settlementCeilingRawCollateral: amount(requiredOracleMetadataUint(plan.metadata, 'settlementCeilingRawCollateral')),
+		settlementCeilingRawCollateral: amount(requiredOracleMetadataUint(plan.metadata, 'settlementCollateralCeilingAttoEth')),
 		weth: getAddress(requiredOracleMetadataString(plan.metadata, 'weth')),
 	}
 }
@@ -170,7 +171,7 @@ function oracleRequestContinuationIsSafe(snapshot: EcosystemSnapshot, pool: Pool
 		assertOracleRequestFundingEnvelope({
 			coordinator: pool.oracleRequestFunding,
 			envelope: persisted.envelope,
-			proposedRepPerEthPrice: persisted.prepared.price.toString(),
+			proposedRepPerCollateralPrice: persisted.prepared.price.toString(),
 			settlementRawCollateral: currentCollateral.toString(),
 			subject: `Coordinator ${pool.coordinator}`,
 		})

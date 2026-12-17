@@ -26,7 +26,7 @@ abstract contract SecurityPoolCommitmentTree {
 		uint16 height;
 		bool released;
 		uint64 lastObservedHealthyEpoch;
-		uint256 reductionTargetCommitment;
+		uint256 targetCommitment;
 	}
 	struct Position {
 		address owner;
@@ -53,7 +53,7 @@ abstract contract SecurityPoolCommitmentTree {
 		node.highestMaxHealthyPrice = right.highestMaxHealthyPrice;
 		node.positionId = left.positionId;
 		node.height = uint16(Math.max(left.height, right.height) + 1);
-		node.reductionTargetCommitment = left.reductionTargetCommitment + right.reductionTargetCommitment;
+		node.targetCommitment = left.targetCommitment + right.targetCommitment;
 	}
 
 	/// @dev The caller attaches the new branch to its parent.
@@ -172,13 +172,13 @@ abstract contract SecurityPoolCommitmentTree {
 	function _healthyAmount(uint256 cursor, uint256 price, bool retained) internal view returns (uint256 amount) {
 		while (cursor != 0) {
 			Node storage node = nodes[cursor];
-			if (retained && node.reductionTargetCommitment == 0) return amount;
-			if (node.lowestMaxHealthyPrice >= price) return amount + (retained ? node.reductionTargetCommitment : node.commitment);
+			if (retained && node.targetCommitment == 0) return amount;
+			if (node.lowestMaxHealthyPrice >= price) return amount + (retained ? node.targetCommitment : node.commitment);
 			if (node.highestMaxHealthyPrice < price) return amount;
 			if (nodes[node.right].lowestMaxHealthyPrice < price) {
 				cursor = node.right;
 			} else {
-				amount += retained ? nodes[node.right].reductionTargetCommitment : nodes[node.right].commitment;
+				amount += retained ? nodes[node.right].targetCommitment : nodes[node.right].commitment;
 				cursor = node.left;
 			}
 		}

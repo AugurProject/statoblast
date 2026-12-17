@@ -193,7 +193,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				if (wethBalanceAttoEth !== credited) throw new Error(`${label}: ledger holds ${wethBalanceAttoEth} collateral for ${credited} credited and ${earned} owed fees: ${context()}`)
 				const totals = await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'totals' })
 				const free = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'totalFreeAttoRep' })
-				const reduction = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'uncreditedReleasedAttoRep' })
+				const reduction = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'pendingCreditAttoRep' })
 				const balance = await caller.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [capital] })
 				if (balance !== totals[0] + free + reduction || balance !== totalLots * repPerLot + keeperDeposit) throw new Error(`${label}: ledger REP ${balance} != pledged ${totals[0]} + free ${free} + reduction ${reduction} (expected ${totalLots * repPerLot + keeperDeposit}): ${context()}`)
 				if (!owners.some(holder => holder.takenOver) && totals[1] !== totalLots * LOT) throw new Error(`${label}: total commitment ${totals[1]} != ${totalLots * LOT}: ${context()}`)

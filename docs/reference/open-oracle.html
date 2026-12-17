@@ -107,7 +107,7 @@
 				</div>
 				<p>Evaluate <a href="./security-model.html#incentive-analysis">correction incentives</a> even at zero exposure, where only the floor and REP requirement apply. The feed uses no collateral/ETH quote. Raising the floor requires a new pool.</p>
 
-				<p>The feed requires <code>requestedInitialRawCollateral</code> to meet <code>minimumToken1ReportRawCollateralForPrice(proposedRepPerEthPrice)</code> at inclusion. It uses the signed collateral amount as OpenOracle's <code>currentAmount1</code> and derives <code>amount2 = ⌈currentAmount1 × proposedRepPerEthPrice / 1e18⌉</code>.</p>
+				<p><code>proposedRepPerCollateralPrice</code> is the number of attoREP per raw collateral unit, scaled by 10<sup>18</sup>. The feed requires <code>requestedInitialRawCollateral</code> to meet <code>minimumToken1ReportRawCollateralForPrice(proposedRepPerCollateralPrice)</code> at inclusion. It uses the signed collateral amount as OpenOracle's <code>currentAmount1</code> and derives <code>amount2 = ⌈currentAmount1 × proposedRepPerCollateralPrice / 1e18⌉</code>.</p>
 
 				<h3 id="formula-inputs">Report configuration</h3>
 				<p>Default report configuration comes from <code>shared/statoblast/ts/initialReport/oracleInitialReport.ts</code> and is copied into the shared feed configuration.</p>

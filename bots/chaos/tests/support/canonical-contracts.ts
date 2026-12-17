@@ -34,7 +34,7 @@ export const CANONICAL_MUTATING_CONTRACT_MANIFEST: readonly CanonicalMutatingCon
 	{ artifactSource: 'contracts/trading/TwoWayConstantProductRouter.sol', contract: 'TwoWayConstantProductRouter', exposure: 'static-endpoint' },
 	{ artifactSource: 'contracts/statoblast/securityPool/capital/SecurityPoolCapitalFeeStreams.sol', contract: 'SecurityPoolCapitalFeeStreams', exposure: 'dynamic-endpoint' },
 	{ artifactSource: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol', contract: 'SecurityPoolUnderwriterLedger', exposure: 'dynamic-endpoint' },
-	{ artifactSource: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperations.sol', contract: 'SecurityPoolUnderwriterOperations', exposure: 'delegate-module' },
+	{ artifactSource: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol', contract: 'SecurityPoolUnderwriterOperationsDelegate', exposure: 'delegate-module' },
 	{ artifactSource: 'contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol', contract: 'SecurityPoolCommitmentIndex', exposure: 'dynamic-endpoint' },
 	{ artifactSource: 'contracts/statoblast/securityPool/SecurityPool.sol', contract: 'SecurityPool', exposure: 'dynamic-endpoint' },
 	{ artifactSource: 'contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol', contract: 'SecurityPoolRepairAuction', exposure: 'dynamic-endpoint' },

@@ -57,7 +57,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 maxHealthyPrice;
 		uint256 releasedRep;
 		uint256 ethFees;
-		uint256 reductionTargetCommitment;
+		uint256 targetCommitment;
 	}
 
 	struct UnbackedRemoval {
@@ -117,11 +117,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		importsOpen = true;
 	}
 
-	function importPosition(address owner, uint256 rep, uint256 commitment, uint256 maxHealthyPrice, uint96 batch, uint256 reductionTargetCommitment, uint64 order) external onlyUnderwriterLedger returns (uint96) {
+	function importPosition(address owner, uint256 rep, uint256 commitment, uint256 maxHealthyPrice, uint96 batch, uint256 targetCommitment, uint64 order) external onlyUnderwriterLedger returns (uint96) {
 		require(importsOpen, 'Commitment imports are sealed');
 		require(batch == ACTIVE_BATCH || batch == currentBatch || batch == nextBatch, 'Unknown imported batch');
-		require(reductionTargetCommitment < commitment && (batch != ACTIVE_BATCH || reductionTargetCommitment == 0), 'Invalid imported reduction target');
-		return _create(owner, batch, rep, commitment, maxHealthyPrice, reductionTargetCommitment, order);
+		require(targetCommitment < commitment && (batch != ACTIVE_BATCH || targetCommitment == 0), 'Invalid imported reduction target');
+		return _create(owner, batch, rep, commitment, maxHealthyPrice, targetCommitment, order);
 	}
 
 	function sealImports() external onlyUnderwriterLedger {
@@ -215,7 +215,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		to.rep += rep;
 		to.commitment += commitment;
 		to.lowestMaxHealthyPrice = receiverMaxPrice;
-		if (receiver.batch != ACTIVE_BATCH) to.reductionTargetCommitment += commitment;
+		if (receiver.batch != ACTIVE_BATCH) to.targetCommitment += commitment;
 		_reinsert(receiver);
 	}
 
@@ -244,7 +244,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		to.lowestMaxHealthyPrice = receiverMaxPrice;
 		uint256 inheritedTarget = _takeExcessTarget(from);
 		// Never leave the receiver a residual target below the economic minimum (#1563).
-		if (receiver.batch != ACTIVE_BATCH && to.reductionTargetCommitment + inheritedTarget >= minimumCommitment) to.reductionTargetCommitment += inheritedTarget;
+		if (receiver.batch != ACTIVE_BATCH && to.targetCommitment + inheritedTarget >= minimumCommitment) to.targetCommitment += inheritedTarget;
 		_reinsert(source);
 		_reinsert(receiver);
 	}
@@ -321,11 +321,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 	}
 
-	function takeoverRewardPaid(uint96 id) public view returns (uint256) {
-		return _takeoverRewardPaid(id, _distressObservation(id));
+	function takeoverRewardPaidAttoRep(uint96 id) public view returns (uint256) {
+		return _takeoverRewardPaidAttoRep(id, _distressObservation(id));
 	}
 
-	function _takeoverRewardPaid(uint96 id, uint64 observation) private view returns (uint256) {
+	function _takeoverRewardPaidAttoRep(uint96 id, uint64 observation) private view returns (uint256) {
 		return paidTakeoverRewards[id].started == observationTimes[observation] ? paidTakeoverRewards[id].paidAttoRep : 0;
 	}
 
@@ -335,7 +335,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	// Unbacked commitment removal and takeovers
 
-	/// @dev Remove unbacked nominal K, down to `reductionTargetCommitment`, under exactly the ordinary
+	/// @dev Remove unbacked nominal K, down to `targetCommitment`, under exactly the ordinary
 	/// collateral floor. Custody remains with the controller. The cut uses only
 	/// unhealthy K, so it never consumes the healthy spare that reductions wait
 	/// for. Any reduction left between the result and that target must be at least
@@ -345,14 +345,14 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// An owner's own reduction (`ownerExit` or a nonzero target) whose deficit is
 	/// below the minimum cuts nothing and queues instead; only a takeover removes
 	/// it, by cutting exactly that deficit.
-	function removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 reductionTargetCommitment, bool ownerExit) public onlyUnderwriterLedger operational returns (UnbackedRemoval memory result) {
-		return _removeUnbackedCommitment({ id: id, price: price, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, reductionTargetCommitment: reductionTargetCommitment, ownerExit: ownerExit });
+	function removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 targetCommitment, bool ownerExit) public onlyUnderwriterLedger operational returns (UnbackedRemoval memory result) {
+		return _removeUnbackedCommitment({ id: id, price: price, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, targetCommitment: targetCommitment, ownerExit: ownerExit });
 	}
 
 	// An owner's own removal requires a fresh price. A takeover's removal requires an existing adverse observation.
-	function _removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 reductionTargetCommitment, bool ownerExit) private returns (UnbackedRemoval memory result) {
+	function _removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 targetCommitment, bool ownerExit) private returns (UnbackedRemoval memory result) {
 		Account memory account = accountOf(id);
-		require(account.owner != address(0) && account.commitment > reductionTargetCommitment, 'Position is not live');
+		require(account.owner != address(0) && account.commitment > targetCommitment, 'Position is not live');
 		uint256 supported = CapitalMath.repBackedAmount(account.rep, multiplier, price);
 		result.owner = account.owner;
 		if (supported >= account.commitment) {
@@ -361,7 +361,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 		(, uint256 totalCommitment) = totals();
 		uint256 spare = totalCommitment > demand ? totalCommitment - demand : 0;
-		uint256 removed = CapitalMath.removableUnbackedCommitment(account.commitment, account.rep, supported, reductionTargetCommitment, minimumCommitment, spare, ownerExit);
+		uint256 removed = CapitalMath.removableUnbackedCommitment(account.commitment, account.rep, supported, targetCommitment, minimumCommitment, spare, ownerExit);
 		uint256 remaining = account.commitment - removed;
 		result.removed = removed;
 		if (removed != 0) {
@@ -382,7 +382,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint64 observation = _distressObservation(id);
 		require(observation != 0, 'Adverse observation missing');
 		uint256 elapsed = block.timestamp - _auctionStart(id, observation);
-		uint256 rewardPaid = _takeoverRewardPaid(id, observation);
+		uint256 rewardPaid = _takeoverRewardPaidAttoRep(id, observation);
 		{
 			// An adverse observation implies a live, unreleased leaf.
 			Node storage leaf = nodes[positions[id].node];
@@ -390,7 +390,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			require(requested > 0 && requested <= leaf.commitment, 'Invalid takeover commitment');
 		}
 		require(id != auctionPositionId, 'Claim an individual repair auction bid');
-		removal = _removeUnbackedCommitment({ id: id, price: conservativePrice, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, reductionTargetCommitment: 0, ownerExit: false });
+		removal = _removeUnbackedCommitment({ id: id, price: conservativePrice, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, targetCommitment: 0, ownerExit: false });
 		source = accountOf(id);
 		// Minimum-size commitments can be replaced: REP not paid as a takeover reward returns to
 		// the source owner's free principal rather than transferred to the receiver.
@@ -459,28 +459,28 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return 0;
 	}
 
-	// Reduction requests and service
+	// Reduction requests and execution
 
-	function requestReduction(uint96 id, uint256 reductionTargetCommitment, uint256 minimumCommitment) external onlyUnderwriterLedger operational {
+	function requestReduction(uint96 id, uint256 targetCommitment, uint256 minimumCommitment) external onlyUnderwriterLedger operational {
 		_touch(id);
 		Position storage position = positions[id];
 		Node storage leaf = nodes[position.node];
 		require(position.batch == ACTIVE_BATCH && leaf.commitment != 0, 'Position is not active');
-		require(reductionTargetCommitment < leaf.commitment, 'Reduction must lower commitment');
-		require(reductionTargetCommitment == 0 || (reductionTargetCommitment >= minimumCommitment && leaf.commitment - reductionTargetCommitment >= minimumCommitment), 'Reduction below economic minimum');
+		require(targetCommitment < leaf.commitment, 'Reduction must lower commitment');
+		require(targetCommitment == 0 || (targetCommitment >= minimumCommitment && leaf.commitment - targetCommitment >= minimumCommitment), 'Reduction below economic minimum');
 		_detach(ACTIVE_BATCH, position.node);
 		position.batch = nextBatch;
 		_assignReductionOrder(id);
-		leaf.reductionTargetCommitment = reductionTargetCommitment;
+		leaf.targetCommitment = targetCommitment;
 		_insert(nextBatch, position.node);
-		_syncReservation(id, leaf.commitment - reductionTargetCommitment);
+		_syncReservation(id, leaf.commitment - targetCommitment);
 	}
 
-	/// @notice Serves exactly the requested position when ready. A position without
+	/// @notice Reduces only the requested position when ready. A position without
 	/// a pending request, including zero, is left unchanged.
 	/// @dev A requested position may finish without processing earlier owners,
 	/// provided their queued reductions remain fully reserved. Targeted
-	/// service is all-or-nothing: partial rekeying could otherwise jump the same
+	/// execution is all-or-nothing: partial rekeying could otherwise jump the same
 	/// earlier requests on a subsequent call without adding any collateral.
 	function executeReduction(uint256 conservativePrice, uint256 demand, uint96 id) external onlyUnderwriterLedger operational returns (Reduction memory result) {
 		ReductionPreview memory preview = previewReduction(id, conservativePrice, demand);
@@ -493,31 +493,31 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		_detach(position.batch, position.node);
 		result.commitment = preview.commitmentReduction;
 		_syncReservation(id, 0);
-		if (leaf.reductionTargetCommitment == 0) {
+		if (leaf.targetCommitment == 0) {
 			result.rep = leaf.rep;
 			// Detached above, so the closed leaf has no ancestors.
 			leaf.released = true;
 		} else {
-			leaf.commitment = leaf.reductionTargetCommitment;
+			leaf.commitment = leaf.targetCommitment;
 			_reinsert(position);
 			// Only the underwriter ledger knows the multiplier. It must reprice this
-			// leaf with the reduced commitment before serving another request.
+			// leaf with the reduced commitment before executing another request.
 			result.positionIdToReprice = id;
 		}
 	}
 
-	/// @notice Exact current-state readiness for all-or-nothing targeted service.
+	/// @notice Exact current-state readiness for executing a specific reduction in full.
 	/// @dev The ledger may checkpoint matured demand before execution. Price
 	/// freshness and ledger freeze/import authorization remain its responsibility.
-	/// Requested amounts are populated even when readiness is blocked. A served
+	/// Requested amounts are populated even when readiness is blocked. An executed
 	/// reduction is read from the position's own leaf without mutating claims.
 	function previewReduction(uint96 id, uint256 conservativePrice, uint256 demand) public view returns (ReductionPreview memory result) {
 		result.effectiveCurrentBatch = currentBatch;
 		if (_currentRoot() == 0) result.effectiveCurrentBatch = roots[nextBatch] == 0 ? 0 : nextBatch;
 		Account memory account = accountOf(id);
 		if (account.batch == ACTIVE_BATCH || account.commitment == 0) return result;
-		result.commitmentReduction = account.commitment - account.reductionTargetCommitment;
-		if (account.reductionTargetCommitment == 0) result.releasedRep = account.rep;
+		result.commitmentReduction = account.commitment - account.targetCommitment;
+		if (account.targetCommitment == 0) result.releasedRep = account.rep;
 		result.healthyCommitment = healthyCommitment(conservativePrice);
 		result.spareCommitment = result.healthyCommitment > demand ? result.healthyCommitment - demand : 0;
 		result.queuedAheadCommitment = _queuedAhead(id);
@@ -630,7 +630,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		account.owner = position.owner;
 		account.batch = position.batch;
 		account.maxHealthyPrice = leaf.lowestMaxHealthyPrice;
-		account.reductionTargetCommitment = leaf.reductionTargetCommitment;
+		account.targetCommitment = leaf.targetCommitment;
 		(bool released, uint256 collateralFees) = _preview(position.node);
 		account.ethFees = collateralFees;
 		if (released) {
@@ -643,15 +643,15 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @dev A position queued for reduction takes `order` when it is nonzero, which keeps an imported
 	/// position's place in the reduction queue, and the next order otherwise.
-	function _create(address owner, uint96 batch, uint256 rep, uint256 commitment, uint256 price, uint256 reductionTargetCommitment, uint64 order) private returns (uint96 id) {
+	function _create(address owner, uint96 batch, uint256 rep, uint256 commitment, uint256 price, uint256 targetCommitment, uint64 order) private returns (uint96 id) {
 		require(owner != address(0) && commitment != 0, 'Invalid commitment position');
 		require(lastPositionId != type(uint96).max, 'Commitment IDs exhausted');
 		id = ++lastPositionId;
 		uint256 node = ++lastNode;
-		nodes[node] = Node({ parent: 0, left: 0, right: 0, rep: rep, commitment: commitment, collateralFees: 0, lowestMaxHealthyPrice: price, highestMaxHealthyPrice: price, positionId: id, height: 0, released: false, lastObservedHealthyEpoch: 0, reductionTargetCommitment: reductionTargetCommitment });
+		nodes[node] = Node({ parent: 0, left: 0, right: 0, rep: rep, commitment: commitment, collateralFees: 0, lowestMaxHealthyPrice: price, highestMaxHealthyPrice: price, positionId: id, height: 0, released: false, lastObservedHealthyEpoch: 0, targetCommitment: targetCommitment });
 		positions[id] = Position({ owner: owner, batch: batch, node: node, releasedRepClaimed: false, lastRestoredHealthyEpoch: latestObservationEpoch });
 		_insert(batch, node);
-		if (batch != ACTIVE_BATCH) _registerReduction(id, order, commitment - reductionTargetCommitment);
+		if (batch != ACTIVE_BATCH) _registerReduction(id, order, commitment - targetCommitment);
 	}
 
 	/// @dev Split and merge both debit a detached source at its post-transfer price.
@@ -667,9 +667,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// For example, transferring 60 from 100 with a target of 70 leaves a target
 	/// of 40 here and passes 30 to the receiver before the minimum-size check.
 	function _takeExcessTarget(Node storage source) private returns (uint256 excess) {
-		if (source.reductionTargetCommitment > source.commitment) {
-			excess = source.reductionTargetCommitment - source.commitment;
-			source.reductionTargetCommitment = source.commitment;
+		if (source.targetCommitment > source.commitment) {
+			excess = source.targetCommitment - source.commitment;
+			source.targetCommitment = source.commitment;
 		}
 	}
 
@@ -677,11 +677,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// Forced reductions can also fulfill a pending voluntary residual goal.
 	function _reinsert(Position storage position) private {
 		Node storage leaf = nodes[position.node];
-		if (leaf.reductionTargetCommitment != 0 && leaf.commitment <= leaf.reductionTargetCommitment) {
-			leaf.reductionTargetCommitment = 0;
+		if (leaf.targetCommitment != 0 && leaf.commitment <= leaf.targetCommitment) {
+			leaf.targetCommitment = 0;
 			position.batch = ACTIVE_BATCH;
 		}
 		if (leaf.commitment != 0) _insert(position.batch, position.node);
-		_syncReservation(leaf.positionId, position.batch == ACTIVE_BATCH || leaf.commitment == 0 ? 0 : leaf.commitment - leaf.reductionTargetCommitment);
+		_syncReservation(leaf.positionId, position.batch == ACTIVE_BATCH || leaf.commitment == 0 ? 0 : leaf.commitment - leaf.targetCommitment);
 	}
 }

@@ -219,7 +219,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		}
 		// Cash no provider carried into a branch is recovered at the source with complete sets.
 		const before = await e2e.cash(trader.account.address)
-		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [C, q2, 10n * unit, 0n, MAX_UINT256], gas: BRANCH_GAS }))
+		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [C, q2, 10n * unit, 0n, MAX_UINT256], gas: BRANCH_GAS }))
 		const neutralC = (await e2e.cash(trader.account.address)) - before
 		expect(g1.parentCash + g2.parentCash + neutralC).toBeLessThanOrEqual(cash)
 		expect(cash - (g1.parentCash + g2.parentCash + neutralC)).toBeLessThanOrEqual(4n)
@@ -231,14 +231,14 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		const neutral: bigint[] = []
 		for (const questionId of [q1, q2]) {
 			const start = await e2e.cash(trader.account.address)
-			await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [U0, questionId, 10n * unit, 0n, MAX_UINT256], gas: BRANCH_GAS }))
+			await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [U0, questionId, 10n * unit, 0n, MAX_UINT256], gas: BRANCH_GAS }))
 			neutral.push((await e2e.cash(trader.account.address)) - start)
-			await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [U0, questionId, 1n, 0n, MAX_UINT256] })).rejects.toThrow()
+			await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [U0, questionId, 1n, 0n, MAX_UINT256] })).rejects.toThrow()
 		}
 		expect(neutral).toEqual([5n * unit, 5n * unit])
-		await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [C, q2, 1n, 0n, MAX_UINT256] })).rejects.toThrow()
+		await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [C, q2, 1n, 0n, MAX_UINT256] })).rejects.toThrow()
 		// The finalized fork question had no live recovery right in the forked child.
-		await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [C, q1, 1n, 0n, MAX_UINT256] })).rejects.toThrow()
+		await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [C, q1, 1n, 0n, MAX_UINT256] })).rejects.toThrow()
 		const custody = await cashOf({ settlement, coordinator: coordinator.address, auction: context.auction, capitalC: context.capital, capitalG1, capitalG2 })
 		// Settlement custody ends at the rounding dust of the three-way split.
 		expect(custody['settlement']).toBe(cash - g1.parentCash - g2.parentCash - neutralC)

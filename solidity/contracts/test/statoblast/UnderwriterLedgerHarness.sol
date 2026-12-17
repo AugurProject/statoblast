@@ -39,19 +39,19 @@ contract UnderwriterLedgerZoltarMock {
 /// @dev Clones the shared capital module implementations the way a security pool does.
 contract UnderwriterLedgerTestComponents {
 	address public immutable capitalImplementation;
-	address public immutable underwriterOperations;
+	address public immutable underwriterOperationsDelegate;
 	address public immutable commitmentIndexImplementation;
 	address public immutable feeStreamsImplementation;
 	constructor(address capital, address lifecycle, address commitments, address fees) {
 		capitalImplementation = capital;
-		underwriterOperations = lifecycle;
+		underwriterOperationsDelegate = lifecycle;
 		commitmentIndexImplementation = commitments;
 		feeStreamsImplementation = fees;
 	}
 	/// @dev `pool` initializes the ledger atomically and also stands in for settlement; `forkAuthority` supplies the fork coordinator.
 	function createCapital(address pool, Zoltar zoltar, uint248 universeId, uint256 multiplier, uint256 minimumCommitment, address forkAuthority) external returns (SecurityPoolUnderwriterLedger) {
 		address rep = address(zoltar.getRepToken(universeId));
-		return SecurityPoolUnderwriterLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(universeId, rep, pool, zoltar, multiplier, minimumCommitment, underwriterOperations, pool, forkAuthority)));
+		return SecurityPoolUnderwriterLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(universeId, rep, pool, zoltar, multiplier, minimumCommitment, underwriterOperationsDelegate, pool, forkAuthority)));
 	}
 	function createIndex(address authority) external returns (SecurityPoolCommitmentIndex) {
 		return SecurityPoolCommitmentIndex(SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(authority)));
@@ -127,9 +127,9 @@ contract UnderwriterLedgerHarness {
 		ledger.acceptPrice(price, until, acceptedEpoch, targetPriceErrorForDispute);
 		require(ledger.liquidationPrice() != 0, 'Liquidation price rounds to zero');
 	}
-	function reserveDemand(uint256 demand) external {
+	function setDemandAfterPurchase(uint256 demand) external {
 		ledger.checkpoint();
-		ledger.reserveDemand(demand);
+		ledger.setDemandAfterPurchase(demand);
 	}
 	function fundFees() external payable {
 		collateralToken.deposit{ value: msg.value }();

@@ -19,7 +19,7 @@ test('a spoofed module fails closed before approvals can be offered', async () =
 	await expect(loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)).rejects.toThrow('Could not verify the code or linked addresses for the payout contract.')
 })
 test('an underwriter ledger that names another lifecycle delegate fails closed before approvals', async () => {
-	for (const getter of ['underwriterOperations']) {
+	for (const getter of ['underwriterOperationsDelegate']) {
 		const fixture = capitalClient()
 		fixture.setRead(getter, modules.engine)
 		await expect(loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)).rejects.toThrow('The capital contract is linked to unexpected helper contracts.')
@@ -113,9 +113,9 @@ test('claimable earnings include what the next checkpoint credits, read at the s
 	if (position === undefined) throw new Error('Missing position')
 	fixture.setRead('checkpoint', undefined)
 	fixture.setRead('ownerAccount', { ...credited.ownerAccount, feesRawCollateral: credited.ownerAccount.feesRawCollateral + 5n })
-	fixture.setRead('accountOf', { owner, batch: position.batch, rep: position.rep, commitment: position.commitment, maxHealthyPrice: position.maxHealthyPrice, releasedRep: position.releasedRep, ethFees: position.feesRawCollateral + 2n, reductionTargetCommitment: position.reductionTargetCommitment })
+	fixture.setRead('accountOf', { owner, batch: position.batch, rep: position.rep, commitment: position.commitment, maxHealthyPrice: position.maxHealthyPrice, releasedRep: position.releasedRep, ethFees: position.feesRawCollateral + 2n, targetCommitment: position.targetCommitment })
 	fixture.setRead('ownerAccount', credited.ownerAccount, capital)
-	fixture.setRead('accountOf', { owner, batch: position.batch, rep: position.rep, commitment: position.commitment, maxHealthyPrice: position.maxHealthyPrice, releasedRep: position.releasedRep, ethFees: position.feesRawCollateral, reductionTargetCommitment: position.reductionTargetCommitment }, index)
+	fixture.setRead('accountOf', { owner, batch: position.batch, rep: position.rep, commitment: position.commitment, maxHealthyPrice: position.maxHealthyPrice, releasedRep: position.releasedRep, ethFees: position.feesRawCollateral, targetCommitment: position.targetCommitment }, index)
 	const snapshot = await loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)
 	expect(snapshot.ownerAccount).toEqual(credited.ownerAccount)
 	expect(snapshot.accruedFeesRawCollateral).toBe(credited.accruedFeesRawCollateral)

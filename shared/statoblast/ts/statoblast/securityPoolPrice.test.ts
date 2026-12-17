@@ -17,7 +17,7 @@ const supportedOperation = encodeFunctionData({ abi: parseAbi(['function setHeal
 const hash: Hex = `0x${'11'.repeat(32)}`
 const abi = parseAbi([
 	'function ensurePriceFeed(address securityPool,uint248 universeId) returns (address)',
-	'function requestSecurityPoolPrice(uint256 proposedRepPerEthPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth) payable returns (uint256)',
+	'function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth) payable returns (uint256)',
 	'function approve(address spender,uint256 amount) returns (bool)',
 	'function deposit() payable',
 ])

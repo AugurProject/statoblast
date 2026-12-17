@@ -29,7 +29,7 @@ const abi = [
 		'function minimumOutcomeExchangeRate() view returns (uint256)',
 		'function checkpoint()',
 		'function ownerAccount(address owner) view returns ((uint256 freeAttoRep,uint256 feesRawCollateral,uint256 targetHealthFactorBps,uint96 positionId) account)',
-		'function accountOf(uint96 id) view returns ((address owner,uint96 batch,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 releasedRep,uint256 ethFees,uint256 reductionTargetCommitment) account)',
+		'function accountOf(uint96 id) view returns ((address owner,uint96 batch,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 releasedRep,uint256 ethFees,uint256 targetCommitment) account)',
 		'function deposit(uint256 amount)',
 		'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
 		'function withdrawPrincipal(uint256 amount,address recipient)',
@@ -74,9 +74,9 @@ type SecurityPoolCapitalPosition = {
 	releasedRep: bigint
 	feesRawCollateral: bigint
 	liquidationStarted: bigint
-	takeoverRewardPaid?: bigint
+	takeoverRewardPaidAttoRep?: bigint
 	liquidationElapsed?: bigint
-	reductionTargetCommitment: bigint
+	targetCommitment: bigint
 	/** Advisory at this snapshot block, before the next ledger checkpoint. */
 	reductionPreview: SecurityPoolReductionPreview | undefined
 }
@@ -311,65 +311,39 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 		read(securityPool, 'resolutionFeePeriod'),
 	])
 	const [poolValue, ownerStateValue] = states
-	const [
-		pool,
-		poolUniverse,
-		indexValue,
-		tokenValue,
-		multiplier,
-		price,
-		conservative,
-		liquidation,
-		_epoch,
-		validUntil,
-		valid,
-		demand,
-		free,
-		_uncreditedReleased,
-		totalRep,
-		totalK,
-		healthyK,
-		current,
-		next,
-		_lastPosition,
-		availableCapacity,
-		forkTimeValue,
-		choiceDeadlineValue,
-		recapitalizationDeadlineValue,
-		frozen,
-		importing,
-	] = decodeFields(
-		poolValue,
-		[
-			'securityPool',
-			'universeId',
-			'commitmentIndex',
-			'repToken',
-			'securityMultiplierBps',
-			'acceptedPrice',
-			'conservativePrice',
-			'liquidationPrice',
-			'acceptedPriceEpoch',
-			'priceValidUntil',
-			'priceValid',
-			'demandRawCollateral',
-			'totalFreeAttoRep',
-			'uncreditedReleasedAttoRep',
-			'totalPledgedAttoRep',
-			'totalCommitmentRawCollateral',
-			'healthyCommitmentRawCollateral',
-			'currentBatch',
-			'nextBatch',
-			'lastPositionId',
-			'availableMintCapacityRawCollateral',
-			'forkTime',
-			'forkChoiceDeadline',
-			'forkRecapitalizationDeadline',
-			'frozen',
-			'importing',
-		],
-		'Invalid capital pool snapshot.',
-	)
+	const [pool, poolUniverse, indexValue, tokenValue, multiplier, price, conservative, liquidation, _epoch, validUntil, valid, demand, free, _pendingCredit, totalRep, totalK, healthyK, current, next, _lastPosition, availableCapacity, forkTimeValue, choiceDeadlineValue, recapitalizationDeadlineValue, frozen, importing] =
+		decodeFields(
+			poolValue,
+			[
+				'securityPool',
+				'universeId',
+				'commitmentIndex',
+				'repToken',
+				'securityMultiplierBps',
+				'acceptedPrice',
+				'conservativePrice',
+				'liquidationPrice',
+				'acceptedPriceEpoch',
+				'priceValidUntil',
+				'priceValid',
+				'demandRawCollateral',
+				'totalFreeAttoRep',
+				'pendingCreditAttoRep',
+				'totalPledgedAttoRep',
+				'totalCommitmentRawCollateral',
+				'healthyCommitmentRawCollateral',
+				'currentBatch',
+				'nextBatch',
+				'lastPositionId',
+				'availableMintCapacityRawCollateral',
+				'forkTime',
+				'forkChoiceDeadline',
+				'forkRecapitalizationDeadline',
+				'frozen',
+				'importing',
+			],
+			'Invalid capital pool snapshot.',
+		)
 	if (decodeAddress(pool, 'Security pool') !== securityPool || decodeUint(poolUniverse, 'Universe ID', 248) !== universeId) throw new Error('Capital pool snapshot identity mismatch.')
 	const commitmentIndex = decodeAddress(indexValue, 'Pool capacity contract')
 
@@ -385,7 +359,7 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 	if (owner !== undefined) {
 		const [ownerValue, position, deposited, pledged, allowance, ownerFloor, creditedFees, isExported, unclaimed, started, elapsed, paid, reduction] = decodeFields(
 			ownerStateValue,
-			['account', 'position', 'principal', 'commitment', 'withdrawable', 'ownerConservativePrice', 'accruedFeesRawCollateral', 'forkChoiceExported', 'unclaimedRepairAuctionBids', 'liquidationStarted', 'liquidationElapsed', 'takeoverRewardPaid', 'reduction'],
+			['account', 'position', 'principal', 'commitment', 'withdrawable', 'ownerConservativePrice', 'accruedFeesRawCollateral', 'forkChoiceExported', 'unclaimedRepairAuctionBids', 'liquidationStarted', 'liquidationElapsed', 'takeoverRewardPaidAttoRep', 'reduction'],
 			'Invalid capital owner snapshot.',
 		)
 		account = ownerAccount(ownerValue)
@@ -397,7 +371,7 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 		unclaimedBids = unclaimed
 		accruedFeesRawCollateral = decodeUint(creditedFees, 'Credited collateral fees')
 		if (account.positionId !== 0n) {
-			const [holder, batch, rep, positionCommitment, maximum, released, eth, remaining] = decodeFields(position, ['owner', 'batch', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'ethFees', 'reductionTargetCommitment'], 'Invalid capital accounting response.')
+			const [holder, batch, rep, positionCommitment, maximum, released, eth, remaining] = decodeFields(position, ['owner', 'batch', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'ethFees', 'targetCommitment'], 'Invalid capital accounting response.')
 			if (decodeAddress(holder, 'Position owner') !== owner) throw new Error('Capital position belongs to another owner.')
 			const batchId = decodeUint(batch, 'Reduction batch ID', 96)
 			const liveCommitment = decodeUint(positionCommitment, 'Commitment')
@@ -410,10 +384,10 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 				maxHealthyPrice: decodeUint(maximum, 'Maximum healthy price'),
 				releasedRep: decodeUint(released, 'Released REP'),
 				feesRawCollateral: decodeUint(eth, 'ETH earnings'),
-				reductionTargetCommitment: decodeUint(remaining, 'Remaining commitment'),
+				targetCommitment: decodeUint(remaining, 'Remaining commitment'),
 				liquidationStarted: decodeUint(started, 'Liquidation start', 48),
 				liquidationElapsed: decodeUint(elapsed, 'Liquidation elapsed'),
-				takeoverRewardPaid: decodeUint(paid, 'Takeover reward paid'),
+				takeoverRewardPaidAttoRep: decodeUint(paid, 'Takeover reward paid'),
 				reductionPreview: batchId !== 0n && liveCommitment !== 0n ? reductionPreview(reduction) : undefined,
 			})
 		}

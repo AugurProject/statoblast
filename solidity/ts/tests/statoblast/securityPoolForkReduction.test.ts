@@ -161,7 +161,7 @@ describe('Statoblast: chosen underwriting and claimant recovery remain separate'
 		const index = await owner.readContract({ ...ledger(childCapital), functionName: 'commitmentIndex' })
 		const holder = await owner.readContract({ ...ledger(childCapital), functionName: 'ownerAccount', args: [bob.account.address] })
 		const childPosition = () => owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [holder.positionId] })
-		expect(await childPosition()).toMatchObject({ commitment: 99n * E, reductionTargetCommitment: 80n * E })
+		expect(await childPosition()).toMatchObject({ commitment: 99n * E, targetCommitment: 80n * E })
 		await moveTo(forkTime + 9n * week)
 		await finalize(child)
 		const now = (await owner.getBlock()).timestamp
@@ -169,6 +169,6 @@ describe('Statoblast: chosen underwriting and claimant recovery remain separate'
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'registerQuestion', args: [child, 1n, buyer.account.address] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [child, 1n, 100n * E, buyer.account.address] }))
 		await writeContractAndWait(bob, () => bob.writeContract({ ...ledger(childCapital), functionName: 'executeReduction', args: [holder.positionId] }))
-		expect(await childPosition()).toMatchObject({ rep: 104n * E, commitment: 80n * E, reductionTargetCommitment: 0n, batch: 0n, releasedRep: 0n })
+		expect(await childPosition()).toMatchObject({ rep: 104n * E, commitment: 80n * E, targetCommitment: 0n, batch: 0n, releasedRep: 0n })
 	})
 })

@@ -72,7 +72,7 @@ export type ModelPosition = {
 	distress: bigint | undefined
 	auctionStart?: bigint | undefined
 	takeoverRewardStarted?: bigint
-	takeoverRewardPaid?: bigint
+	takeoverRewardPaidAttoRep?: bigint
 	ethFees: bigint
 	dust: bigint
 }
@@ -318,8 +318,8 @@ const reduceOne = (m: Model, id: bigint): Reduction => {
 	}
 	return result
 }
-// Owner paths serve only the owner's own position; the public entry point alone rejects the auction position.
-export const serve = (m: Model, id: bigint) => {
+// Owner operations execute reductions only on that owner’s position; the public entry point alone rejects the auction position.
+export const executeReduction = (m: Model, id: bigint) => {
 	const pending = findPosition(m, id)
 	if (id === 0n || pending === undefined || !inTree(pending) || pending.batch === 0n || !priceValid(m) || m.frozen || m.forkTime !== 0n) return
 	const result = reduceOne(m, id)
@@ -412,7 +412,7 @@ export type Operation =
 	| { c: 'withdraw'; o: number; amount: bigint; to: number; sponsored?: boolean }
 	| { c: 'target'; o: number; target: bigint; sponsored?: boolean }
 	| { c: 'commit'; o: number; value: bigint; sponsored?: boolean }
-	| { c: 'serve'; o: number; id: bigint; sponsored?: boolean }
+	| { c: 'executeReduction'; o: number; id: bigint; sponsored?: boolean }
 	| { c: 'claim'; o: number; sponsored?: boolean }
 	| { c: 'takeover'; o: number; id: bigint; k: bigint; minimumTakeoverReward: bigint; maxOwn: bigint; bounds: Bounds | undefined; sponsored?: boolean }
 	| { c: 'takeoverBid'; o: number; bid: bigint; k: bigint; minimumTakeoverReward: bigint; maxOwn: bigint; bounds: Bounds }
@@ -436,7 +436,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	requireModel(source.owner !== o && source.price < m.liq, 'Position does not need takeover')
 	requireModel(k > 0n && k <= source.k, 'Invalid takeover commitment')
 	const start = source.auctionStart ?? started(m, id)
-	const takeoverRewardPaid = source.takeoverRewardStarted === start ? (source.takeoverRewardPaid ?? 0n) : 0n
+	const takeoverRewardPaidAttoRep = source.takeoverRewardStarted === start ? (source.takeoverRewardPaidAttoRep ?? 0n) : 0n
 	// A removal limited by nominal spare continues into a receiver-funded repair.
 	if (removeUnbackedCommitment(m, id, 0n, false, m.cons) !== 0n && (!inTree(source) || source.price >= m.cons)) {
 		requireModel(minimumTakeoverReward === 0n, 'Takeover reward below minimum')
@@ -445,8 +445,8 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	requireModel(start !== 0n, 'Adverse observation missing')
 	requireModel(k > 0n, 'Invalid takeover commitment')
 	const elapsed = max(0n, m.now - start)
-	const vestedTakeoverReward = ((source.rep + takeoverRewardPaid) * min(elapsed, HOUR)) / HOUR
-	const unpaidTakeoverReward = max(0n, vestedTakeoverReward - takeoverRewardPaid)
+	const vestedTakeoverReward = ((source.rep + takeoverRewardPaidAttoRep) * min(elapsed, HOUR)) / HOUR
+	const unpaidTakeoverReward = max(0n, vestedTakeoverReward - takeoverRewardPaidAttoRep)
 	const supported = ((((source.rep - unpaidTakeoverReward) * BPS) / MULTIPLIER) * WAD) / m.cons
 	let fullK = source.k - min(source.k, supported)
 	if (source.k - fullK < MINC) fullK = source.k
@@ -484,7 +484,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 		requireModel(existingK + k <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit')
 	}
 	source.takeoverRewardStarted = start
-	source.takeoverRewardPaid = takeoverRewardPaid + takeoverReward
+	source.takeoverRewardPaidAttoRep = takeoverRewardPaidAttoRep + takeoverReward
 	source.rep = remainingRep
 	source.k = remainingK
 	source.price = maxHealthyPrice(remainingRep, remainingK)
@@ -575,7 +575,7 @@ const materialize = (m: Model, bidId: bigint) => {
 			existing.distress = m.now
 			existing.auctionStart = m.now
 			delete existing.takeoverRewardStarted
-			delete existing.takeoverRewardPaid
+			delete existing.takeoverRewardPaidAttoRep
 		}
 		// A merge healthy at a fresh price ends the receiver's liquidation (#1812).
 		if (priceValid(m) && existing.price >= m.liq) clear(existing)
@@ -631,14 +631,14 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireOpen(m)
 			checkpoint(m)
 			if (op.value > m.demand) {
-				serve(m, 0n)
+				executeReduction(m, 0n)
 				requireModel(m.accepted !== 0n && op.value <= eligibleActive(m, m.cons), 'Healthy commitment insufficient')
 			}
 			m.demand = op.value
-			serve(m, 0n)
+			executeReduction(m, 0n)
 			return undefined
 		case 'syncDemand':
-			requireModel(op.value <= m.demand, 'Sync cannot add demand')
+			requireModel(op.value <= m.demand, 'Cannot increase demand during release')
 			m.demand = op.value
 			return undefined
 		case 'deposit':
@@ -659,7 +659,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			}
 			requireModel(owner.walletRep >= op.amount, 'TOKEN')
 			owner.walletRep -= op.amount
-			serve(m, 0n)
+			executeReduction(m, 0n)
 			if (op.c === 'deposit') return undefined
 			return applyModel(m, { c: 'target', o: op.o, target: op.target })
 		}
@@ -679,7 +679,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 		}
 		case 'withdraw': {
 			checkpoint(m)
-			serve(m, ownerOf(m, op.o).positionId)
+			executeReduction(m, ownerOf(m, op.o).positionId)
 			requireModel(op.amount > 0n, 'Invalid capital withdrawal')
 			settle(m, op.o)
 			const owner = ownerOf(m, op.o)
@@ -704,7 +704,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 		case 'commit': {
 			requireOpen(m)
 			checkpoint(m)
-			serve(m, 0n)
+			executeReduction(m, 0n)
 			settle(m, op.o)
 			const owner = ownerOf(m, op.o)
 			const p = findPosition(m, owner.positionId)
@@ -737,14 +737,14 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				p.order = m.positions.reduce((last, q) => max(last, q.order), 0n) + 1n
 				p.remaining = op.value
 			}
-			serve(m, p.id)
+			executeReduction(m, p.id)
 			return undefined
 		}
-		case 'serve':
+		case 'executeReduction':
 			requireOpen(m)
 			checkpoint(m)
 			requireModel(op.id === 0n || op.id !== m.auctionPositionId, 'Claim an individual repair auction bid')
-			serve(m, op.id)
+			executeReduction(m, op.id)
 			return undefined
 		case 'claim':
 			checkpoint(m)
@@ -753,13 +753,13 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 		case 'takeover':
 			requireOpen(m)
 			checkpoint(m)
-			serve(m, 0n)
+			executeReduction(m, 0n)
 			return takeover(m, op.o, op.id, op.k, op.minimumTakeoverReward, op.maxOwn, op.bounds, op.sponsored === true)
 		case 'takeoverBid': {
 			requireOpen(m)
 			checkpoint(m)
 			const id = materialize(m, op.bid)
-			serve(m, 0n)
+			executeReduction(m, 0n)
 			return takeover(m, op.o, id, op.k, op.minimumTakeoverReward, op.maxOwn, op.bounds)
 		}
 		case 'fundEth': {

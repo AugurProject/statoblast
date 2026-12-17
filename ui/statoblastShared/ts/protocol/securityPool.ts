@@ -53,7 +53,7 @@ const linksAbi = parseAbi([
 	'function zoltar() view returns (address)',
 	'function claimLedger() view returns (address)',
 	'function feeStreams() view returns (address)',
-	'function underwriterOperations() view returns (address)',
+	'function underwriterOperationsDelegate() view returns (address)',
 	'function repairAuctionImplementation() view returns (address)',
 	'function settlement() view returns (address)',
 	'function forkAuthority() view returns (address)',
@@ -125,7 +125,7 @@ export async function verifyUnderwriterLedgerClone(client: ReadClient, securityP
 		zoltar: infrastructure.zoltar,
 		securityMultiplierBps,
 		minimumCommitmentRawCollateral,
-		underwriterOperations: infrastructure.securityPoolUnderwriterOperations,
+		underwriterOperationsDelegate: infrastructure.securityPoolUnderwriterOperationsDelegate,
 		settlementAuthority: services,
 		forkAuthority,
 	})
@@ -181,7 +181,7 @@ export async function loadSecurityPoolAccount(client: ReadClient, securityPool: 
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'reporters', blockNumber }),
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'forkController', blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: linksAbi, functionName: 'feeStreams', blockNumber }),
-		client.readContract({ address: snapshot.underwriterLedger, abi: linksAbi, functionName: 'underwriterOperations', blockNumber }),
+		client.readContract({ address: snapshot.underwriterLedger, abi: linksAbi, functionName: 'underwriterOperationsDelegate', blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: linksAbi, functionName: 'settlement', blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: linksAbi, functionName: 'forkAuthority', blockNumber }),
 		client.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'questionCount', blockNumber }),
@@ -191,7 +191,7 @@ export async function loadSecurityPoolAccount(client: ReadClient, securityPool: 
 	const infrastructure = getInfraContractAddresses()
 	if (getAddress(factory) !== getAddress(infrastructure.securityPoolFactory) || getAddress(zoltar) !== getAddress(infrastructure.zoltar)) throw new Error(poolErrors.protocolMismatch)
 	// The underwriter ledger clone binds its lifecycle delegate; this check reports a mismatch before the clone verification does.
-	if (getAddress(requireAddressValue(lifecycleValue, 'pool setup contract')) !== getAddress(infrastructure.securityPoolUnderwriterOperations)) throw new Error(poolErrors.capitalDelegatesMismatch)
+	if (getAddress(requireAddressValue(lifecycleValue, 'pool setup contract')) !== getAddress(infrastructure.securityPoolUnderwriterOperationsDelegate)) throw new Error(poolErrors.capitalDelegatesMismatch)
 	if (getAddress(requireAddressValue(auctionImplementationValue, 'auction contract')) !== getAddress(infrastructure.securityPoolRepairAuctionImplementation)) throw new Error(poolErrors.auctionContractMismatch)
 	if (requireAddressValue(capitalSettlementValue, 'pool operations address') !== getAddress(settlement)) throw new Error(poolErrors.poolServicesMismatch)
 	if (requireAddressValue(capitalForkValue, 'fork settings for pool capital') !== getAddress(forkController)) throw new Error(poolErrors.poolForkMismatch)

@@ -9,7 +9,7 @@ import { statoblast_Multicall3_Multicall3 } from '@zoltar/ui-core-shared/contrac
 import {
 	statoblast_questions_QuestionForker_QuestionForker,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger,
-	statoblast_securityPool_capital_SecurityPoolUnderwriterOperations_SecurityPoolUnderwriterOperations,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterOperationsDelegate_SecurityPoolUnderwriterOperationsDelegate,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex,
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams,
 	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger,
@@ -33,7 +33,7 @@ type ModuleArtifact = { evm: { bytecode: { object: string }; deployedBytecode: {
 /** Compiled artifact and deployment label of each shared security pool module implementation. */
 const SECURITY_POOL_MODULES: Readonly<Record<SecurityPoolModuleId, { artifact: ModuleArtifact; label: string }>> = {
 	securityPoolUnderwriterLedgerImplementation: { artifact: statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger, label: deploymentCopy.poolUnderwriterLedgerImplementation },
-	securityPoolUnderwriterOperations: { artifact: statoblast_securityPool_capital_SecurityPoolUnderwriterOperations_SecurityPoolUnderwriterOperations, label: deploymentCopy.poolUnderwriterOperations },
+	securityPoolUnderwriterOperationsDelegate: { artifact: statoblast_securityPool_capital_SecurityPoolUnderwriterOperationsDelegate_SecurityPoolUnderwriterOperationsDelegate, label: deploymentCopy.poolUnderwriterOperationsDelegate },
 	securityPoolCommitmentIndexImplementation: { artifact: statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex, label: deploymentCopy.poolCommitmentIndexImplementation },
 	securityPoolCapitalFeeStreamsImplementation: { artifact: statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams, label: deploymentCopy.poolFeeStreamsImplementation },
 	securityPoolClaimLedgerImplementation: { artifact: statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger, label: deploymentCopy.poolClaimLedgerImplementation },

@@ -55,7 +55,7 @@ function moduleRuntimeCode(module: (typeof securityPoolModuleDeployments)[number
 		case 'securityPoolUnderwriterLedgerImplementation':
 			return runtimeWithImmutables(module.artifact, [getCreateAddress({ from: address, nonce: 1n })])
 		// Capital delegates pin their own address to reject direct (non-delegate) calls.
-		case 'securityPoolUnderwriterOperations':
+		case 'securityPoolUnderwriterOperationsDelegate':
 			return runtimeWithImmutables(module.artifact, [address])
 		// The claim ledger implementation stores the fee-end granularity it was deployed with.
 		case 'securityPoolClaimLedgerImplementation':

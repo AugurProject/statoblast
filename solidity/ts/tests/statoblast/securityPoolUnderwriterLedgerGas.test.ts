@@ -65,7 +65,7 @@ describe('Statoblast: production capital reduction gas', () => {
 				const after = await sender.readContract({ ...fixture.capital, functionName: 'totals' })
 				expect(before[1] - after[1]).toBe(10n * E)
 				expect(after[0]).toBe(before[0])
-				expect(await fixture.position(2n)).toMatchObject({ batch: 0n, commitment: 10n * E, reductionTargetCommitment: 0n })
+				expect(await fixture.position(2n)).toMatchObject({ batch: 0n, commitment: 10n * E, targetCommitment: 0n })
 				for (const gas of [checkpoint, preview, targeted, claim]) expect(gas).toBeLessThan(3_000_000n)
 				measurements.push({ owners: count, checkpoint, preview, targeted, claim })
 			}

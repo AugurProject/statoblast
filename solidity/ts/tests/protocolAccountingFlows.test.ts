@@ -69,7 +69,7 @@ describe('Accounting across liquidation fills', () => {
 				const position = model.position(root, holder)
 				expect((await readOwnerCollateral(owner, address, holder)).slice(0, 2)).toEqual([position.rep, position.commitment])
 			}
-			if (model.position(root, owner.account.address).commitment) expect(await owner.readContract({ ...host, functionName: 'takeoverRewardPaid', args: [positionId] })).toBe(expected.paid)
+			if (model.position(root, owner.account.address).commitment) expect(await owner.readContract({ ...host, functionName: 'takeoverRewardPaidAttoRep', args: [positionId] })).toBe(expected.paid)
 			expect(await chain.rep(root, address)).toBe(model.capital(root).rep)
 			expect(await chain.rep(root, receiver.account.address)).toBe(wallet)
 			expect(await chain.cash(await chain.settlement())).toBe(model.custody().settlement)

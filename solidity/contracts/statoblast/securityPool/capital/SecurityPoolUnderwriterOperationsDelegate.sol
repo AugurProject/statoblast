@@ -13,9 +13,9 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 import { IERC20 } from '../../../IERC20.sol';
 import { SafeERC20Ops } from '../../../SafeERC20Ops.sol';
 
-/// @notice Capital owner operations, price acceptance and settlement repair in the custody ledger's context.
+/// @notice Runs owner operations, price acceptance and collateral top-ups by delegatecall in the underwriter ledger’s storage.
 /// @dev Direct mutations are rejected; ledger wrappers authorize owners and authenticate accounting callers.
-contract SecurityPoolUnderwriterOperations is SecurityPoolCapitalState {
+contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	using SafeERC20Ops for IERC20;
 
 	address public immutable implementation = address(this);
@@ -49,12 +49,12 @@ contract SecurityPoolUnderwriterOperations is SecurityPoolCapitalState {
 	}
 
 	/// @notice Record the ledger-authenticated settlement donation without changing index weights.
-	function restoreDemand(uint256 demand) external onlyDelegateCall {
+	function setDemandAfterTopUp(uint256 newDemandRawCollateral) external onlyDelegateCall {
 		_requireOpen();
-		require(demand >= demandRawCollateral, 'Repair cannot remove demand');
+		require(newDemandRawCollateral >= demandRawCollateral, 'Repair cannot remove demand');
 		(, uint256 commitment) = commitmentIndex.totals();
-		require(demand <= commitment, 'Repair exceeds underwriting commitment');
-		demandRawCollateral = demand;
+		require(newDemandRawCollateral <= commitment, 'Repair exceeds underwriting commitment');
+		demandRawCollateral = newDemandRawCollateral;
 	}
 
 	/// @dev The ledger has authenticated the canonical feed, which validated the price (open
@@ -157,9 +157,9 @@ contract SecurityPoolUnderwriterOperations is SecurityPoolCapitalState {
 		emit EarningsClaimed(ownerAddress, collateralFees);
 	}
 
-	function removeUnbackedCommitment(uint96 id, uint256 reductionTargetCommitment, bool ownerExit) external onlyDelegateCall returns (uint256 removed) {
+	function removeUnbackedCommitment(uint96 id, uint256 targetCommitment, bool ownerExit) external onlyDelegateCall returns (uint256 removed) {
 		// The ledger passes only the caller's own live position, never the unclaimed auction position.
-		SecurityPoolCommitmentIndex.UnbackedRemoval memory result = commitmentIndex.removeUnbackedCommitment(id, liquidationPrice, securityMultiplierBps(), minimumCommitmentRawCollateral(), demandRawCollateral, reductionTargetCommitment, ownerExit);
+		SecurityPoolCommitmentIndex.UnbackedRemoval memory result = commitmentIndex.removeUnbackedCommitment(id, liquidationPrice, securityMultiplierBps(), minimumCommitmentRawCollateral(), demandRawCollateral, targetCommitment, ownerExit);
 		removed = result.removed;
 		_recordUnbackedRemoval(id, result);
 	}

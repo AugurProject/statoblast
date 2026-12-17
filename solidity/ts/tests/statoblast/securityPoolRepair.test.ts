@@ -104,7 +104,7 @@ describe('Statoblast: permissionless settlement repair', () => {
 		expect(await collateralBalance(owner, fixture.securityPool, other.account.address)).toBe(donor - deficit)
 		expect(await owner.readContract({ ...rep, functionName: 'totalSupply' })).toBe(supply)
 		const capital = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'underwriterLedger', args: [child] })
-		await expect(owner.writeContract({ abi: parseAbi(['function restoreDemand(uint256)']), address: capital, functionName: 'restoreDemand', args: [units + 1n] })).rejects.toThrow('Only canonical settlement')
+		await expect(owner.writeContract({ abi: parseAbi(['function setDemandAfterTopUp(uint256)']), address: capital, functionName: 'setDemandAfterTopUp', args: [units + 1n] })).rejects.toThrow('Only canonical settlement')
 		expect(await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'demandRawCollateral' })).toBe(units)
 		expect(await owner.readContract({ ...claimLedger, functionName: 'quoteMint', args: [collateralStateId, fixture.secondQuestionId, unit] })).toBe(unit)
 		const infrastructure = getInfraContractAddresses()

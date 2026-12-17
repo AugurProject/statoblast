@@ -8,5 +8,5 @@ test('the capital custody ledger and lifecycle delegate use only their shared st
 	expect(shared.length).toBeGreaterThan(0)
 	// Compare nested mapping and struct members as well as top-level slots and packing.
 	expect(layout('SecurityPoolUnderwriterLedger')).toEqual(shared)
-	expect(layout('SecurityPoolUnderwriterOperations')).toEqual(shared)
+	expect(layout('SecurityPoolUnderwriterOperationsDelegate')).toEqual(shared)
 })

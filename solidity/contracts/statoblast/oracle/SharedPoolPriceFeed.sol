@@ -205,10 +205,11 @@ contract SharedPoolPriceFeed {
 	function minimumToken2ReportAttoRep() public view returns (uint256) {
 		return Math.ceilDiv(securityPool().oracleRepExposure(universeId()), OPEN_INTEREST_DIVIDER);
 	}
-	function minimumToken1ReportRawCollateralForPrice(uint256 proposedRepPerEthPrice) public view returns (uint256) {
-		require(proposedRepPerEthPrice != 0, 'Initial oracle price zero');
-		require(OraclePriceMath.liquidationPrice(proposedRepPerEthPrice, targetPriceErrorForDispute) != 0, 'Oracle liquidation price is zero');
-		return Math.max(minimumToken1ReportRawCollateral(), Math.mulDiv(minimumToken2ReportAttoRep(), SecurityPoolUtils.PRICE_PRECISION, proposedRepPerEthPrice, Math.Rounding.Ceil));
+	/// @param proposedRepPerCollateralPrice AttoREP per raw collateral unit, scaled by 1e18.
+	function minimumToken1ReportRawCollateralForPrice(uint256 proposedRepPerCollateralPrice) public view returns (uint256) {
+		require(proposedRepPerCollateralPrice != 0, 'Initial oracle price zero');
+		require(OraclePriceMath.liquidationPrice(proposedRepPerCollateralPrice, targetPriceErrorForDispute) != 0, 'Oracle liquidation price is zero');
+		return Math.max(minimumToken1ReportRawCollateral(), Math.mulDiv(minimumToken2ReportAttoRep(), SecurityPoolUtils.PRICE_PRECISION, proposedRepPerCollateralPrice, Math.Rounding.Ceil));
 	}
 
 	function getSettlementCallbackGasLimit() public pure returns (uint32) {
@@ -234,15 +235,15 @@ contract SharedPoolPriceFeed {
 	/// receives the candidate's returned funding, as OpenOracle internal balance it withdraws
 	/// from OpenOracle. No pool collateral funds reports. A sponsor contract must be able to call
 	/// `OpenOracle.withdraw` or `withdrawTo`; otherwise its returned funding stays in OpenOracle.
-	function requestSecurityPoolPrice(uint256 proposedRepPerEthPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth) external payable returns (uint256 reportId) {
-		reportId = _requestPrice(proposedRepPerEthPrice, requestedInitialRawCollateral, bountyAttoEth, getSettlementCallbackGasLimit());
+	function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth) external payable returns (uint256 reportId) {
+		reportId = _requestPrice(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, getSettlementCallbackGasLimit());
 		_refundExcessBounty(bountyAttoEth);
 	}
 
 	/// @notice Anyone may settle, but these ordered operations retain the funding sponsor.
 	/// Returned funding follows `requestSecurityPoolPrice`, including its sponsor contract requirement.
 	/// Count is limited only by the declared gas budget and transaction gas limits.
-	function requestSecurityPoolPriceWithOperations(uint256 proposedRepPerEthPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth, IReportOperations.Batch calldata batch) external payable returns (uint256 reportId) {
+	function requestSecurityPoolPriceWithOperations(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth, IReportOperations.Batch calldata batch) external payable returns (uint256 reportId) {
 		require(batch.deadline >= block.timestamp + settlementTime, 'Report operations expire before settlement');
 		require(batch.maximumPrice >= batch.minimumPrice && batch.maximumPrice != 0, 'Invalid operation price bounds');
 		require(batch.operations.length != 0, 'No report operations');
@@ -255,7 +256,7 @@ contract SharedPoolPriceFeed {
 		require(requiredGas <= batch.gasLimit, 'Operation gas budget insufficient');
 		uint256 callbackGas = uint256(getSettlementCallbackGasLimit()) + batch.gasLimit;
 		require(callbackGas <= MAXIMUM_REPORT_CALLBACK_GAS, 'Callback gas exceeds limit');
-		reportId = _requestPrice(proposedRepPerEthPrice, requestedInitialRawCollateral, bountyAttoEth, uint32(callbackGas));
+		reportId = _requestPrice(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, uint32(callbackGas));
 		IReportOperations.Batch storage stored = operationBatches[reportId];
 		stored.gasLimit = batch.gasLimit;
 		stored.minimumPrice = batch.minimumPrice;
@@ -275,11 +276,11 @@ contract SharedPoolPriceFeed {
 	}
 
 	/// @dev The caller funds the report and becomes its sponsor.
-	function _requestPrice(uint256 proposedRepPerEthPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth, uint32 callbackGasLimit) private returns (uint256 reportId) {
+	function _requestPrice(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth, uint32 callbackGasLimit) private returns (uint256 reportId) {
 		require(securityPool().forkController().isPriceReportingOpen(universeId()), 'Security pool reporting window closed');
 		require(bountyAttoEth >= _minimumSettlementBounty(callbackGasLimit), 'Oracle bounty too small');
 		require(msg.value >= bountyAttoEth, 'Not enough ETH for oracle bounty');
-		ReportFundingQuote memory quote = _quoteReportFunding(proposedRepPerEthPrice, requestedInitialRawCollateral, bountyAttoEth);
+		ReportFundingQuote memory quote = _quoteReportFunding(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth);
 		reportId = _submitReport(msg.sender, quote.collateralAmount, quote.repAttoRep, quote.haltRawCollateral, bountyAttoEth, callbackGasLimit);
 		pendingReportId = reportId;
 		reports[reportId] = ReportCandidate({ sponsor: msg.sender, outcome: REPORT_PENDING, maxSettlementBaseFee: quote.maxSettlementBaseFeeAttoEthPerGas });
@@ -288,10 +289,10 @@ contract SharedPoolPriceFeed {
 	}
 
 	/// @dev Quote first; custody changes and report submission stay in the request path.
-	function _quoteReportFunding(uint256 proposedRepPerEthPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth) private view returns (ReportFundingQuote memory quote) {
-		require(requestedInitialRawCollateral >= minimumToken1ReportRawCollateralForPrice(proposedRepPerEthPrice), 'Report funding below minimum');
+	function _quoteReportFunding(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth) private view returns (ReportFundingQuote memory quote) {
+		require(requestedInitialRawCollateral >= minimumToken1ReportRawCollateralForPrice(proposedRepPerCollateralPrice), 'Report funding below minimum');
 		quote.collateralAmount = requestedInitialRawCollateral;
-		quote.repAttoRep = Math.mulDiv(quote.collateralAmount, proposedRepPerEthPrice, SecurityPoolUtils.PRICE_PRECISION, Math.Rounding.Ceil);
+		quote.repAttoRep = Math.mulDiv(quote.collateralAmount, proposedRepPerCollateralPrice, SecurityPoolUtils.PRICE_PRECISION, Math.Rounding.Ceil);
 		quote.haltRawCollateral = Math.mulDiv(quote.collateralAmount, escalationHaltMultiplierBps, SecurityPoolUtils.BPS_DENOMINATOR);
 		uint256 exposureEscalationHaltRawCollateral = Math.ceilDiv(aggregateExposureRawCollateral(), OPEN_INTEREST_DIVIDER);
 		if (exposureEscalationHaltRawCollateral > quote.haltRawCollateral) quote.haltRawCollateral = exposureEscalationHaltRawCollateral;

@@ -195,13 +195,13 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				const amount = model.shares(root, q)
 				const part = draw(amount - 1n) + 1n
 				for (const source of [root, child]) {
-					const recover = (shares: bigint) => writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [source, q, shares, 0n, MAX_UINT256], gas: BRANCH_GAS }))
+					const recover = (shares: bigint) => writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [source, q, shares, 0n, MAX_UINT256], gas: BRANCH_GAS }))
 					for (const shares of [part, amount - part]) {
 						await recover(shares)
 						model.recover(source, q, shares)
 						await reconcile()
 					}
-					await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [source, q, 1n, 0n, MAX_UINT256] })).rejects.toThrow('Recovery requires unclaimed complete sets')
+					await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [source, q, 1n, 0n, MAX_UINT256] })).rejects.toThrow('Recovery requires unclaimed complete sets')
 				}
 				for (const id of [left, right]) {
 					await redeem(id, q, part)

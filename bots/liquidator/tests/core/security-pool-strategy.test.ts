@@ -118,7 +118,7 @@ test('receiver batch and exact health consent are required; dust spare capacity 
 	observation.snapshot.ownerAccount.targetHealthFactorBps = 10_000n
 	expect(evaluate(observation).reason).toContain('health target')
 	observation.snapshot.ownerAccount.targetHealthFactorBps = 15_000n
-	observation.snapshot.positions = [{ id: 2n, owner: observation.snapshot.owner, batch: 2n, rep: unit, commitment: unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 0n, reductionTargetCommitment: 0n, reductionPreview: undefined }]
+	observation.snapshot.positions = [{ id: 2n, owner: observation.snapshot.owner, batch: 2n, rep: unit, commitment: unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }]
 	expect(evaluate(observation).reason).toContain('batches differ')
 	observation.snapshot.positions = []
 	observation.snapshot.demandRawCollateral--
@@ -297,12 +297,12 @@ test('#1255 active keepers accept queued targets while queued keepers retain the
 	const observation = securityPoolObservation()
 	const position = observation.positions[0]
 	if (position === undefined) throw new Error('Fixture position missing')
-	Object.assign(position, { rep: 105n * unit, batch: 2n, reductionTargetCommitment: 90n * unit })
+	Object.assign(position, { rep: 105n * unit, batch: 2n, targetCommitment: 90n * unit })
 	Object.assign(observation.snapshot, { demandRawCollateral: 90n * unit, liquidationPrice: 2n * unit, ownerConservativePrice: 2n * unit, conservativePrice: 2n * unit, ownerPrincipalAttoRep: 200n * unit })
 	observation.snapshot.ownerAccount.freeAttoRep = 200n * unit
 	const result = evaluate(observation)
 	expect(result.plan).toMatchObject({ commitment: 90n * unit, expectedSourceBatch: 0n })
-	const receiver = { id: 2n, owner: observation.snapshot.owner, batch: 0n, rep: 200n * unit, commitment: unit, maxHealthyPrice: 100n * unit, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 0n, reductionTargetCommitment: 0n, reductionPreview: undefined }
+	const receiver = { id: 2n, owner: observation.snapshot.owner, batch: 0n, rep: 200n * unit, commitment: unit, maxHealthyPrice: 100n * unit, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }
 	observation.snapshot.positions = [receiver]
 	observation.snapshot.ownerAccount.freeAttoRep = 0n
 	observation.snapshot.ownerCommitmentRawCollateral = unit
@@ -311,7 +311,7 @@ test('#1255 active keepers accept queued targets while queued keepers retain the
 	expect(evaluate(observation).plan).toMatchObject({ commitment: 90n * unit, expectedSourceBatch: 0n })
 	receiver.batch = 2n
 	expect(evaluate(observation).reason).toContain('batches differ')
-	position.reductionTargetCommitment = 80n * unit
+	position.targetCommitment = 80n * unit
 	expect(evaluate(observation).plan).toMatchObject({ commitment: 90n * unit, expectedSourceBatch: 2n })
 	receiver.batch = 0n
 	expect(evaluate(observation).plan).toMatchObject({ commitment: 90n * unit, expectedSourceBatch: 2n })
@@ -321,12 +321,12 @@ test('inherited dust does not reset reduction intent when no unbacked commitment
 	const observation = securityPoolObservation()
 	const position = observation.positions[0]
 	if (position === undefined) throw new Error('Fixture position missing')
-	Object.assign(position, { rep: 1n, commitment: 9n, batch: 2n, reductionTargetCommitment: 8n })
+	Object.assign(position, { rep: 1n, commitment: 9n, batch: 2n, targetCommitment: 8n })
 	observation.snapshot.totalCommitmentRawCollateral = 9n
 	observation.snapshot.demandRawCollateral = 1n
-	expect(securityPoolUnbackedRemovalOutcome(observation, position)).toMatchObject({ removed: 0n, commitment: 9n, batch: 2n, reductionTargetCommitment: 8n })
+	expect(securityPoolUnbackedRemovalOutcome(observation, position)).toMatchObject({ removed: 0n, commitment: 9n, batch: 2n, targetCommitment: 8n })
 	observation.snapshot.demandRawCollateral = 0n
-	expect(securityPoolUnbackedRemovalOutcome(observation, position)).toMatchObject({ removed: 0n, commitment: 9n, batch: 2n, reductionTargetCommitment: 8n, healthy: false })
+	expect(securityPoolUnbackedRemovalOutcome(observation, position)).toMatchObject({ removed: 0n, commitment: 9n, batch: 2n, targetCommitment: 8n, healthy: false })
 })
 
 test('pending auction commitments consume the same managed commitment budget as direct takeovers', () => {
@@ -351,7 +351,7 @@ test('a pledged takeover reward can justify repair without projecting future fee
 
 test('#1448: a liquidating keeper cannot plan a forbidden principal top-up', () => {
 	const observation = securityPoolObservation()
-	observation.snapshot.positions = [{ id: 2n, owner: observation.snapshot.owner, batch: 0n, rep: unit, commitment: unit, maxHealthyPrice: 0n, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 1n, reductionTargetCommitment: 0n, reductionPreview: undefined }]
+	observation.snapshot.positions = [{ id: 2n, owner: observation.snapshot.owner, batch: 0n, rep: unit, commitment: unit, maxHealthyPrice: 0n, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 1n, targetCommitment: 0n, reductionPreview: undefined }]
 	observation.snapshot.ownerPrincipalAttoRep = unit
 	observation.snapshot.ownerCommitmentRawCollateral = unit
 	const result = evaluate(observation)
@@ -438,7 +438,7 @@ test('#1920 after a partial repair, fund past finality when the only supported f
 	const observation = securityPoolObservation()
 	const target = observation.positions[0]
 	if (target === undefined) throw new Error('Missing target')
-	Object.assign(target, { rep: 105n * unit - 10n, liquidationElapsed: 500n, takeoverRewardPaid: 10n * unit })
+	Object.assign(target, { rep: 105n * unit - 10n, liquidationElapsed: 500n, takeoverRewardPaidAttoRep: 10n * unit })
 	Object.assign(observation.snapshot, { ownerCommitmentRawCollateral: 10n * unit, ownerPrincipalAttoRep: 22n * unit, conservativePrice: (11n * unit) / 10n, ownerConservativePrice: (11n * unit) / 10n })
 	const source = securityPoolUnbackedRemovalOutcome(observation, target)
 	expect(source.maximumPartialCommitment).toBeGreaterThan(0n)

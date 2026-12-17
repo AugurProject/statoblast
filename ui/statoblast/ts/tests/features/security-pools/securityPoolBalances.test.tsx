@@ -25,7 +25,7 @@ test.each(['ready', 'insufficient-spare', 'retry'] as const)('redesigned reducti
 		positions: base.positions.map(position => ({
 			...position,
 			batch: 1n,
-			reductionTargetCommitment: 6n * unit,
+			targetCommitment: 6n * unit,
 			reductionPreview: { status: coversAll ? ('ready' as const) : ('insufficient-spare' as const), effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: (coversAll ? 9n : 3n) * unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 4n * unit, releasedRep: 0n },
 		})),
 	}
@@ -143,7 +143,7 @@ test('earlier reductions and free capacity remain visible when a release cannot 
 		positions: base.positions.map(position => ({
 			...position,
 			batch: 1n,
-			reductionTargetCommitment: 5n * unit,
+			targetCommitment: 5n * unit,
 			liquidationStarted: 900n,
 			reductionPreview: { status: 'earlier-requests' as const, effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 5n * unit, releasedRep: 0n },
 		})),
@@ -211,7 +211,7 @@ test('claims remain usable and describe the age of the last successful Capital r
 
 test('a pending reduction keeps the saved amount locked', async () => {
 	const base = capitalSnapshot()
-	const snapshot = { ...base, positions: base.positions.map(position => ({ ...position, batch: 1n, reductionTargetCommitment: 5n * unit })) }
+	const snapshot = { ...base, positions: base.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 5n * unit })) }
 	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
 	const queue = view.container.querySelector('section:has([id$="-commitment"])')
 	expect(queue?.textContent?.replaceAll('\u00a0', ' ')).toContain('5 WETH')

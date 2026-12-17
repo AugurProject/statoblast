@@ -50,10 +50,10 @@ export const STEP_DEFINITIONS: Readonly<Record<string, StepDefinition>> = {
 		compilerProfile: 'main',
 		contractName: 'SecurityPoolUnderwriterLedger',
 	},
-	securityPoolUnderwriterOperations: {
-		artifactPath: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperations.sol',
+	securityPoolUnderwriterOperationsDelegate: {
+		artifactPath: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol',
 		compilerProfile: 'main',
-		contractName: 'SecurityPoolUnderwriterOperations',
+		contractName: 'SecurityPoolUnderwriterOperationsDelegate',
 	},
 	securityPoolCommitmentIndexImplementation: {
 		artifactPath: 'contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol',

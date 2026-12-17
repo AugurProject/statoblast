@@ -11,7 +11,7 @@ export function getTestSecurityPoolModules() {
 	const infrastructure = getInfraContractAddresses()
 	return {
 		capital: infrastructure.securityPoolUnderwriterLedgerImplementation,
-		capitalLifecycle: infrastructure.securityPoolUnderwriterOperations,
+		underwriterOperationsDelegate: infrastructure.securityPoolUnderwriterOperationsDelegate,
 		commitments: infrastructure.securityPoolCommitmentIndexImplementation,
 		fees: infrastructure.securityPoolCapitalFeeStreamsImplementation,
 		claimLedger: infrastructure.securityPoolClaimLedgerImplementation,

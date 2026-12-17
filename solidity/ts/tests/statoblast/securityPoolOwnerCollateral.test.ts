@@ -32,7 +32,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		const now = (await alice.getBlock()).timestamp
 		return writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [amount, Number(now) + duration] }))
 	}
-	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'reserveDemand', args: [amount] }))
+	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandAfterPurchase', args: [amount] }))
 	const authorize = async (client: WriteClient, commitment: bigint) => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment] }))
 		const owner = await account(client)
@@ -116,9 +116,9 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await demand(100n * E)
 		await exitCommitment(alice)
 		expect((await position(id)).batch).not.toBe(0n)
-		// A pending exit is locked until served, so a raise cannot replace it.
+		// A pending exit is locked until it executes, so a raise cannot replace it.
 		await expect(authorize(alice, 150n * E)).rejects.toThrow('Reduction pending')
-		expect(await position(id)).toMatchObject({ rep: 210n * E, commitment: 100n * E, reductionTargetCommitment: 0n })
+		expect(await position(id)).toMatchObject({ rep: 210n * E, commitment: 100n * E, targetCommitment: 0n })
 	})
 
 	test('oracle recovery preserves equal underwriting income before and after the price change', async () => {

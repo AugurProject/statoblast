@@ -648,7 +648,7 @@ test('received recovery sets can be redeemed independently of source balances an
 	await act(() => hook.state().recover())
 	const request = requests[0]
 	if (request === undefined) throw new Error('Recovery request missing')
-	expect(decodeFunctionData({ abi: parseAbi(['function recoverUnchosenCash(uint248 source,uint256 questionId,uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)']), data: request.data })).toEqual({ functionName: 'recoverUnchosenCash', args: [0n, 7n, 3n * unit, 2n * unit, 3_200n] })
+	expect(decodeFunctionData({ abi: parseAbi(['function recoverUnassignedCash(uint248 source,uint256 questionId,uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)']), data: request.data })).toEqual({ functionName: 'recoverUnassignedCash', args: [0n, 7n, 3n * unit, 2n * unit, 3_200n] })
 	expect(request.reviewDescription).toContain('Received recovery rights are consumed first')
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.()).toEqual([

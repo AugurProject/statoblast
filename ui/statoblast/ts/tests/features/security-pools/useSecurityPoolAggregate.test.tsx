@@ -124,7 +124,7 @@ test('raising a saved health target requires present collateral and a fresh pric
 })
 test('a pending reduction locks the commitment: no cancel, no new request and no raise', async () => {
 	const snapshot = capitalSnapshot()
-	const queued = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, reductionTargetCommitment: 5n * unit })) }
+	const queued = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 5n * unit })) }
 	const { hook } = await setup(queued)
 	expect(Object.keys(hook.state().positionReasons(1n))).toEqual(['reduceCommitment'])
 	expect('cancelReduction' in hook.state()).toBe(false)
@@ -274,7 +274,7 @@ test.each([
 })
 test('repeating a queued reduction just below the covered amount warns without suggesting a different commitment', async () => {
 	const snapshot = underwaterSnapshot()
-	const { hook, requests } = await setup({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, reductionTargetCommitment: (13n * unit) / 2n })) })
+	const { hook, requests } = await setup({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, targetCommitment: (13n * unit) / 2n })) })
 	await act(() => hook.state().setCommitmentAmount('6.5'))
 	await act(() => hook.state().reduceCommitment(1n))
 	expect(requests[0]?.reviewDescription).toContain('some or all of the uncovered part may wait in queue.')
@@ -380,7 +380,7 @@ test('reduction service stays disabled while the owner request lacks capacity', 
 		positions: base.positions.map(position => ({
 			...position,
 			batch: 1n,
-			reductionTargetCommitment: 5n * unit,
+			targetCommitment: 5n * unit,
 			reductionPreview: { status: 'insufficient-spare' as const, effectiveCurrentBatch: 1n, healthyCommitment: base.healthyCommitmentRawCollateral, spareCommitment: 0n, queuedAheadCommitment: 0n, commitmentReduction: 5n * unit, releasedRep: 0n },
 		})),
 	}
@@ -400,7 +400,7 @@ test('reduction service without an owner request cannot process other owners', a
 test('a reduction reviewed as ready is stopped if its capacity disappears before submission', async () => {
 	const base = capitalSnapshot()
 	const preview = { status: 'ready' as const, effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, queuedAheadCommitment: 0n, commitmentReduction: 5n * unit, releasedRep: 0n }
-	const snapshot = { ...base, positions: base.positions.map(position => ({ ...position, batch: 1n, reductionTargetCommitment: 5n * unit, reductionPreview: preview })) }
+	const snapshot = { ...base, positions: base.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 5n * unit, reductionPreview: preview })) }
 	const { hook, requests, transport } = await setup(snapshot)
 	await act(() => hook.state().serve())
 	const request = requests[0]
@@ -554,7 +554,7 @@ test('a position that enters liquidation during review blocks an already planned
 
 test('re-submits the saved pending target while keeping other reduction values locked', async () => {
 	const snapshot = capitalSnapshot()
-	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, reductionTargetCommitment: 5n * unit })) }
+	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 5n * unit })) }
 	const { hook, requests } = await setup(pending)
 	expect(hook.state().positionReasons(1n, 5n * unit).reduceCommitment).toBeUndefined()
 	expect(hook.state().positionReasons(1n, 4n * unit).reduceCommitment).toBe('A commitment reduction is already in queue.')
@@ -573,7 +573,7 @@ test('#1677 another connected signer can serve a selected owners ready reduction
 		positions: base.positions.map(position => ({
 			...position,
 			batch: 1n,
-			reductionTargetCommitment: 5n * unit,
+			targetCommitment: 5n * unit,
 			reductionPreview: { status: 'ready' as const, effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, queuedAheadCommitment: 0n, commitmentReduction: 5n * unit, releasedRep: 0n },
 		})),
 	}

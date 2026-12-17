@@ -84,7 +84,7 @@ export const questionForkerContractReference: ContractReference = {
 		{
 			call: '`prepare(questionLedger, targetUniverse)`',
 			caller: 'Anyone',
-			effect: 'Deploys the canonical target question contract in an already forked universe without activating it or installing a continuation game, so holders can recover unchosen collateral there. Repeating the call returns the existing contract.',
+			effect: 'Deploys the canonical target question contract in an already forked universe without activating it or installing a continuation game, so holders can recover unassigned collateral there. Repeating the call returns the existing contract.',
 			declarations: [
 				{
 					name: 'prepare',

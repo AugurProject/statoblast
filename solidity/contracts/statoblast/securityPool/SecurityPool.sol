@@ -49,7 +49,7 @@ interface ISecurityPoolReporterIdentity {
 /// demand. Capital credits old weights, releases demand and vests both schedules
 /// before changing positions. Only withdrawCapitalFees moves reserved cash to capital.
 ///
-/// Takeover: UnderwriterLedger checkpoints -> UnderwriterOperations runs in ledger storage
+/// Takeover: UnderwriterLedger checkpoints -> UnderwriterOperationsDelegate runs in ledger storage
 /// -> CommitmentIndex removes unbacked source commitment. If risk remains, the
 /// delegate checks bounds, moves commitment and reconciles REP. The index never has token custody.
 ///
@@ -67,7 +67,7 @@ contract SecurityPool is ISecurityPool {
 	/// module is a clone of one of them with the pool's own bindings appended to its code.
 	struct Modules {
 		address capital;
-		address capitalLifecycle;
+		address underwriterOperationsDelegate;
 		address commitments;
 		address fees;
 		address claimLedger;
@@ -96,7 +96,7 @@ contract SecurityPool is ISecurityPool {
 	address public immutable repairAuctionImplementation;
 	// Shared implementations every pool clones its modules from, in `Modules` order.
 	address private immutable capitalImplementation;
-	address private immutable underwriterOperations;
+	address private immutable underwriterOperationsDelegate;
 	address private immutable commitmentIndexImplementation;
 	address private immutable feeStreamsImplementation;
 	address private immutable claimLedgerImplementation;
@@ -121,7 +121,7 @@ contract SecurityPool is ISecurityPool {
 		factory = ISecurityPoolFactory(msg.sender);
 		zoltar = _zoltar;
 		capitalImplementation = deployment.capital;
-		underwriterOperations = deployment.capitalLifecycle;
+		underwriterOperationsDelegate = deployment.underwriterOperationsDelegate;
 		commitmentIndexImplementation = deployment.commitments;
 		feeStreamsImplementation = deployment.fees;
 		claimLedgerImplementation = deployment.claimLedger;
@@ -216,7 +216,7 @@ contract SecurityPool is ISecurityPool {
 	}
 
 	function _validateModules() private view {
-		require(capitalImplementation.code.length != 0 && underwriterOperations.code.length != 0 && commitmentIndexImplementation.code.length != 0 && feeStreamsImplementation.code.length != 0 && claimLedgerImplementation.code.length != 0 && settlementImplementation.code.length != 0 && reporterLedgerImplementation.code.length != 0 && forkCoordinatorImplementation.code.length != 0 && repairAuctionImplementation.code.length != 0, 'Security pool module has no code');
+		require(capitalImplementation.code.length != 0 && underwriterOperationsDelegate.code.length != 0 && commitmentIndexImplementation.code.length != 0 && feeStreamsImplementation.code.length != 0 && claimLedgerImplementation.code.length != 0 && settlementImplementation.code.length != 0 && reporterLedgerImplementation.code.length != 0 && forkCoordinatorImplementation.code.length != 0 && repairAuctionImplementation.code.length != 0, 'Security pool module has no code');
 	}
 
 	function _validateOrigin(SecurityPoolBindings.OriginConfig memory origin) private view {
@@ -401,7 +401,7 @@ contract SecurityPool is ISecurityPool {
 		config.zoltar = address(zoltar);
 		config.securityMultiplierBps = statoblastSecurityMultiplierBps();
 		config.minimumCommitmentRawCollateral = minimumCommitmentRawCollateral();
-		config.underwriterOperations = underwriterOperations;
+		config.underwriterOperationsDelegate = underwriterOperationsDelegate;
 		config.settlement = address(settlement);
 		config.forkAuthority = address(forkController);
 		capital = SecurityPoolUnderwriterLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(config)));

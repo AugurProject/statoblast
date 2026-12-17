@@ -180,7 +180,7 @@ contract SecurityPoolCollateralCustody {
 		require(cash <= availableMintCapacity(universeId), 'Purchase exceeds healthy capacity');
 		require(recipient != address(0) && recipient != address(this), 'Invalid share recipient');
 		// Reserve capacity before minting because applySettlement cannot increase demand.
-		capital.reserveDemand(capital.demandRawCollateral() + cash);
+		capital.setDemandAfterPurchase(capital.demandRawCollateral() + cash);
 	}
 
 	function availableMintCapacity(uint248 universeId) public view returns (uint256) {
@@ -449,7 +449,7 @@ contract SecurityPoolCollateralCustody {
 		claimLedger.freezeMatured(collateralStateId, _collateralStatus(collateralStateId).poolTime);
 		uint256 live = _collateralStatus(collateralStateId).activeCash;
 		// Record increases here. The closing checkpoint releases any decrease.
-		if (live > demand) capital.restoreDemand(live);
+		if (live > demand) capital.setDemandAfterTopUp(live);
 		emit CollateralToppedUp(universeId, msg.sender, cash);
 	}
 
@@ -510,7 +510,7 @@ contract SecurityPoolCollateralCustody {
 	}
 
 	/// @notice Transfer an explicit part of unassigned source cash to the security pool's recovery collateral state.
-	function withdrawUnchosenCash(uint248 universeId, uint256 rawCash) external onlyForkAuthority custodyLock {
+	function withdrawUnassignedCash(uint248 universeId, uint256 rawCash) external onlyForkAuthority custodyLock {
 		require(rawCash <= universes[universeId].availableForkCash, 'Fork settlement cash insufficient');
 		universes[universeId].availableForkCash -= rawCash;
 		Collateral.send(collateralToken(), msg.sender, rawCash);

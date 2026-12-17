@@ -25,7 +25,7 @@ abstract contract SecurityPoolCapitalState {
 		uint96 expectedSourceBatch;
 	}
 
-	// The ledger and its lifecycle delegate share these events: the delegate
+	// The ledger and its underwriter operations delegate share these events: the delegate
 	// emits them in the ledger's context, and the ledger's ABI carries them.
 	event HealthTargetSet(address indexed owner, uint256 targetHealthFactorBps);
 	event PrincipalWithdrawn(address indexed owner, address indexed recipient, uint256 amountAttoRep);
@@ -47,7 +47,7 @@ abstract contract SecurityPoolCapitalState {
 	uint256 public demandRawCollateral;
 	uint256 public pendingBurnCash;
 	uint256 public totalFreeAttoRep;
-	uint256 public uncreditedReleasedAttoRep;
+	uint256 public pendingCreditAttoRep;
 	bool public frozen;
 	bool public importing;
 	bool internal entered;
@@ -65,7 +65,7 @@ abstract contract SecurityPoolCapitalState {
 		uint256 rep;
 		uint256 commitment;
 		uint96 batch;
-		uint256 reductionTargetCommitment;
+		uint256 targetCommitment;
 		uint64 reductionOrder;
 	}
 
@@ -172,7 +172,7 @@ abstract contract SecurityPoolCapitalState {
 		(uint256 rep, uint256 collateralFees, uint256 commitment) = commitmentIndex.claim(id);
 		account.freeAttoRep += rep;
 		totalFreeAttoRep += rep;
-		uncreditedReleasedAttoRep -= rep;
+		pendingCreditAttoRep -= rep;
 		account.feesRawCollateral += collateralFees;
 		if (commitment == 0) account.positionId = 0;
 	}

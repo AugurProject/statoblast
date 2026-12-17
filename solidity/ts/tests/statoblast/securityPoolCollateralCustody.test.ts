@@ -151,7 +151,7 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 		await redeem(childPool, 200n, 100)
 		expect((await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [2n] }))[0]).toBe(120n)
 		expect(await collateralBalance(address)).toBe(520n)
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'withdrawUnchosenCash', args: [0n, 300n] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'withdrawUnassignedCash', args: [0n, 300n] }))
 		await redeem(finalPool, 100n, 100)
 		await register(addressString(0x900n), 1n, 3n)
 		expect(await client.readContract({ ...target(), functionName: 'snapshotQuestion', args: [addressString(0x900n)] })).toMatchObject({ outcomeSupplyAttoShares: 0n, questionCash: 0n })
@@ -207,7 +207,7 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 		await redeem(childPool, shares / 2n, 1)
 		expect(await collateralBalance(addressString(TEST_ADDRESSES[1]))).toBe(recipientBefore)
 		expect(await client.readContract({ ...target(), functionName: 'snapshotQuestion', args: [childPool] })).toMatchObject({ outcomeSupplyAttoShares: 0n, questionCash: 0n })
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'withdrawUnchosenCash', args: [0n, 1n] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'withdrawUnassignedCash', args: [0n, 1n] }))
 		// Fees collected before the fork stay owed to the frozen source universe's ledger.
 		expect(await owedCapitalFees(1n)).toBe(0n)
 		await withdrawCapitalFees()

@@ -5,7 +5,7 @@ import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
-	statoblast_securityPool_capital_SecurityPoolUnderwriterOperations_SecurityPoolUnderwriterOperations as lifecycleArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterOperationsDelegate_SecurityPoolUnderwriterOperationsDelegate as lifecycleArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streamsArtifact,
 	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
@@ -170,7 +170,7 @@ describe('audit: only security pools the factory deployed are canonical', () => 
 					zoltar,
 					securityMultiplierBps: await read('statoblastSecurityMultiplierBps'),
 					minimumCommitmentRawCollateral: await read('minimumCommitmentRawCollateral'),
-					underwriterOperations: infra.securityPoolUnderwriterOperations,
+					underwriterOperationsDelegate: infra.securityPoolUnderwriterOperationsDelegate,
 					settlementAuthority: await read('settlement'),
 					forkAuthority: await read('forkController'),
 				}),
@@ -190,7 +190,7 @@ describe('audit: only security pools the factory deployed are canonical', () => 
 		const implementations: readonly [string, Address, RuntimeArtifact][] = [
 			['security pool', securityPoolImplementation, securityPoolArtifact],
 			...clones.map(([label, , implementation, , artifact]): [string, Address, RuntimeArtifact] => [label, implementation, artifact]),
-			['capital lifecycle delegate', infra.securityPoolUnderwriterOperations, lifecycleArtifact],
+			['capital lifecycle delegate', infra.securityPoolUnderwriterOperationsDelegate, lifecycleArtifact],
 			['repair auction', infra.securityPoolRepairAuctionImplementation, repairAuctionArtifact],
 		]
 		for (const [label, clone, implementation, bindings] of clones) {

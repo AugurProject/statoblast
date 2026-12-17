@@ -18,7 +18,7 @@ export const CONSERVATIVE_DEPLOYMENT_GAS: Readonly<Record<string, bigint>> = {
 	reputationToken: 1_250_000n,
 	multicall3: 1_250_000n,
 	securityPoolUnderwriterLedgerImplementation: 6_500_000n,
-	securityPoolUnderwriterOperations: 6_000_000n,
+	securityPoolUnderwriterOperationsDelegate: 6_000_000n,
 	securityPoolCommitmentIndexImplementation: 6_750_000n,
 	securityPoolCapitalFeeStreamsImplementation: 1_250_000n,
 	securityPoolClaimLedgerImplementation: 9_000_000n,

@@ -119,13 +119,13 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		const q2FromA1 = (await cash(trader.account.address)) - before
 		expect(q2FromA1).toBe(quoteA1)
 		// Recovery of unassigned cash at both generations.
-		const originRecovery = await trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [U0, q2, 10n * unit, 0n, MAX_UINT256] })
+		const originRecovery = await trader.simulateContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [U0, q2, 10n * unit, 0n, MAX_UINT256] })
 		before = await cash(trader.account.address)
-		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [U0, q2, 10n * unit, 0n, MAX_UINT256] }))
+		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [U0, q2, 10n * unit, 0n, MAX_UINT256] }))
 		const q2FromU0 = (await cash(trader.account.address)) - before
 		expect(originRecovery.result).toBe(q2FromU0)
 		before = await cash(trader.account.address)
-		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [A, q2, 10n * unit, 0n, MAX_UINT256] }))
+		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [A, q2, 10n * unit, 0n, MAX_UINT256] }))
 		const q2FromA = (await cash(trader.account.address)) - before
 
 		// ---- Q1 (final in the forked, never materialized A) ----
@@ -142,9 +142,9 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: pool1A, functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 		const q1FromA = (await cash(trader.account.address)) - before
 		before = await cash(trader.account.address)
-		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [U0, q1, 10n * unit, 0n, MAX_UINT256] }))
+		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [U0, q1, 10n * unit, 0n, MAX_UINT256] }))
 		const q1FromU0 = (await cash(trader.account.address)) - before
-		await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnchosenCash', args: [A, q1, 10n * unit, 0n, MAX_UINT256] })).rejects.toThrow()
+		await expect(trader.simulateContract({ ...coordinator, functionName: 'recoverUnassignedCash', args: [A, q1, 10n * unit, 0n, MAX_UINT256] })).rejects.toThrow()
 
 		const engineAfter = await cash(engine)
 		const coordinatorCash = await cash(coordinator.address)

@@ -9,7 +9,7 @@ export function SecurityPoolReductionPreview({ snapshot, position }: { snapshot:
 	const preview = position.reductionPreview
 	const closed = snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported
 	const current = !closed && snapshot.priceValid
-	const reduction = position.commitment - position.reductionTargetCommitment
+	const reduction = position.commitment - position.targetCommitment
 	const total = (preview?.queuedAheadCommitment ?? 0n) + reduction
 	const percentage = (amount: bigint) => (total <= 0n ? 0 : Number(((amount >= total ? total : amount) * 10_000n) / total) / 100)
 	const value = (amount: bigint) => <CurrencyValue value={amount} suffix={snapshot.collateral.symbol} units={snapshot.collateral.decimals} />
@@ -24,7 +24,7 @@ export function SecurityPoolReductionPreview({ snapshot, position }: { snapshot:
 			<div className='statoblast-queue-totals'>
 				<span>{copy.queueCommitment}</span>
 				<strong>
-					{value(position.commitment)} <span>→</span> {value(position.reductionTargetCommitment)}
+					{value(position.commitment)} <span>→</span> {value(position.targetCommitment)}
 				</strong>
 			</div>
 			{current && preview !== undefined && total > 0n && (

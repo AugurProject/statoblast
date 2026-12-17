@@ -29,7 +29,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 			[settlement, 'mintCompleteSets(address,address,uint256,address,uint256,uint256)'],
 			[claimLedger, 'checkpointFees(uint64,uint48)'],
 			[capital, 'checkpointFromSettlement((bool,uint256,uint256))'],
-			[capital, 'reserveDemand(uint256)'],
+			[capital, 'setDemandAfterPurchase(uint256)'],
 			[claimLedger, 'mint(uint64,uint256,uint256,uint48)'],
 			[capital, 'applySettlement(uint256,uint256)'],
 			[claimLedger, 'replaceFeeStream(uint64,uint256,uint128,uint48,uint48)'],
@@ -118,7 +118,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const pause = call(claimLedger.address, 'setFeeAccrualEnabled(uint64,bool,uint48)')
 		const accrue = call(claimLedger.address, 'checkpointFees(uint64,uint48)')
 		const credit = call(capital.address, 'applySettlement(uint256,uint256)')
-		const sync = call(capital.address, 'releaseDemand(uint256)')
+		const sync = call(capital.address, 'reduceDemandTo(uint256)')
 		const index = await client.readContract({ ...capital, functionName: 'commitmentIndex' })
 		const allocate = call(index, 'creditProportionalFees(uint256)')
 		const collect = call(claimLedger.address, 'collectFees(uint64,uint256)')

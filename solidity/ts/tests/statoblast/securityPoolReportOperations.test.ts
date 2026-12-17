@@ -154,7 +154,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		// The report moves the price to 1.5, which the sponsor's position still backs. At the issue's price of 4 the
 		// position is liquidating, and a deposit is refused whatever its gas, so it cannot undo the adverse condition.
 		expect((await run({ sponsor, feed }, operations, (3n * unit) / 2n, undefined, queueReductions)).map(event => event.success)).toEqual([true])
-		// Each owner's reduction is served only by that owner's own operations, so none of it ran in the sponsor's call.
+		// The sponsor’s call did not execute either owner’s pending reduction.
 		await expectQueued()
 		expect((await readOwnerCollateral(owner, capital().address, sponsor.account.address))[0]).toBe(3400n * unit)
 		expect(await owner.readContract({ ...index, functionName: 'liquidationStarted', args: [await positionOf(sponsor)] })).toBe(0n)
@@ -377,7 +377,12 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 	test('an exhausted operation and a privileged selector cannot block a later owner withdrawal', async () => {
 		const context = await prepare()
 		const spoofedOwner = encodeFunctionData({ abi: parseAbi(['function setHealthTarget(address owner,uint256 targetHealthFactorBps)']), functionName: 'setHealthTarget', args: [fixture.owner().account.address, 15_000n] })
-		const operations = [{ ...withdraw(unit, context.sponsor.account.address), gasLimit: 10_000n }, { gasLimit: 300_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'reserveDemand', args: [0n] }) }, { gasLimit: 300_000n, data: spoofedOwner }, withdraw(unit, context.sponsor.account.address)]
+		const operations = [
+			{ ...withdraw(unit, context.sponsor.account.address), gasLimit: 10_000n },
+			{ gasLimit: 300_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setDemandAfterPurchase', args: [0n] }) },
+			{ gasLimit: 300_000n, data: spoofedOwner },
+			withdraw(unit, context.sponsor.account.address),
+		]
 		expect((await run(context, operations)).map(event => event.success)).toEqual([false, false, false, true])
 		expect((await context.sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [context.sponsor.account.address] })).freeAttoRep).toBe(2999n * unit)
 	})

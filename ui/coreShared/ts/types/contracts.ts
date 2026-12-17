@@ -12,7 +12,7 @@ export type DeploymentStepId =
 	| 'escalationGameFactory'
 	| 'securityPoolFactory'
 	| 'securityPoolUnderwriterLedgerImplementation'
-	| 'securityPoolUnderwriterOperations'
+	| 'securityPoolUnderwriterOperationsDelegate'
 	| 'securityPoolCapitalRepairAuctionDelegate'
 	| 'securityPoolCommitmentIndexImplementation'
 	| 'securityPoolCapitalFeeStreamsImplementation'

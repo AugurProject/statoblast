@@ -116,7 +116,7 @@ describe('Statoblast: bounded fork initialization', () => {
 		const ledger = { abi: capitalArtifact.abi, address: childLedger } as const
 		expect(await owner().readContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(childUniverse), functionName: 'allowance', args: [childLedger, getZoltarAddress()] })).toBe(0n)
 		await expect(other().simulateContract({ ...ledger, functionName: 'initialize', args: emptyModules })).rejects.toThrow('Only security pool')
-		for (const functionName of ['underwriterOperations'] as const) {
+		for (const functionName of ['underwriterOperationsDelegate'] as const) {
 			const origin = await owner().readContract({ ...ledger, address: fixture.underwriterLedger, functionName })
 			expect(await owner().readContract({ ...ledger, functionName })).toBe(origin)
 		}
@@ -129,7 +129,7 @@ describe('Statoblast: bounded fork initialization', () => {
 			zoltar: getZoltarAddress(),
 			securityMultiplierBps: await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'statoblastSecurityMultiplierBps' }),
 			minimumCommitmentRawCollateral: await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'minimumCommitmentRawCollateral' }),
-			underwriterOperations: infrastructure.securityPoolUnderwriterOperations,
+			underwriterOperationsDelegate: infrastructure.securityPoolUnderwriterOperationsDelegate,
 			settlementAuthority: await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }),
 			forkAuthority: await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'forkController' }),
 		})

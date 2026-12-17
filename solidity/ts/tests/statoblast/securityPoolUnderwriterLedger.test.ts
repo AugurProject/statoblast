@@ -32,7 +32,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		const now = (await alice.getBlock()).timestamp
 		return writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [amount, Number(now) + duration] }))
 	}
-	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'reserveDemand', args: [amount] }))
+	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandAfterPurchase', args: [amount] }))
 	const deposit = (client: WriteClient, amount: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'deposit', args: [amount] }))
 	const authorize = async (client: WriteClient, commitment: bigint) => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment] }))
@@ -95,7 +95,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await authorize(bob, 100n * E)
 		await demand(190n * E)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [0n] }))
-		// Not ready: serving leaves the request queued.
+		// Not ready: execution leaves the request queued.
 		await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [id] }))
 		expect((await position(id)).commitment).toBe(100n * E)
 		await demand(100n * E)
@@ -252,7 +252,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect((await position(id)).rep).toBe(105n * E + rescue)
 		await price(3n * E)
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationElapsed', args: [id] })).toBe(0n)
-		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'takeoverRewardPaid', args: [id] })).toBe(0n)
+		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'takeoverRewardPaidAttoRep', args: [id] })).toBe(0n)
 	})
 
 	test('security pool underbacking blocks pledged withdrawals until another healthy owner supplies capacity', async () => {
@@ -329,7 +329,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await price(3n * E)
 		const supported = (100n * E * E) / (3n * E)
 		await setCommitment(alice, supported)
-		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 80n * E, reductionTargetCommitment: supported })
+		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 80n * E, targetCommitment: supported })
 		expect((await position(id)).batch).not.toBe(0n)
 		const totals = await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'totals' })
 		expect(totals[1]).toBe(80n * E)
@@ -350,9 +350,9 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await demand(100n * E - minimumK)
 		await setCommitment(alice, 100n * E - minimumK)
 		// The deficit is far below the minimum, so the owner's reduction queues instead of cutting a whole minimum (#1449).
-		expect(await position(id)).toMatchObject({ commitment: 100n * E, reductionTargetCommitment: 100n * E - minimumK, rep: 105n * E })
+		expect(await position(id)).toMatchObject({ commitment: 100n * E, targetCommitment: 100n * E - minimumK, rep: 105n * E })
 		await setCommitment(alice, 100n * E - minimumK)
-		expect(await position(id)).toMatchObject({ commitment: 100n * E, reductionTargetCommitment: 100n * E - minimumK })
+		expect(await position(id)).toMatchObject({ commitment: 100n * E, targetCommitment: 100n * E - minimumK })
 	})
 
 	test('increasing authorized capacity needs only sufficient REP collateral', async () => {
@@ -395,7 +395,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await price(2n * E)
 		await getAnvilWindowEthereum().advanceTime(3601n)
 		await writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, source, 50n * E, 0n, 0n)))
-		expect(await position(receiver)).toMatchObject({ commitment: 150n * E, batch: 0n, reductionTargetCommitment: 0n })
+		expect(await position(receiver)).toMatchObject({ commitment: 150n * E, batch: 0n, targetCommitment: 0n })
 		expect(await position(source)).toMatchObject({ rep: (105n * E) / 2n, commitment: 50n * E, batch: 0n })
 	})
 
@@ -512,15 +512,15 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(repaired.commitment).toBeLessThan(100n * E)
 		expect(repaired.commitment).toBeGreaterThan(0n)
 		expect(repaired.rep).toBe(105n * E - reward)
-		const clock = (functionName: 'liquidationElapsed' | 'liquidationStarted' | 'takeoverRewardPaid') => alice.readContract({ abi: artifact.abi, address: ledger, functionName, args: [id] })
+		const clock = (functionName: 'liquidationElapsed' | 'liquidationStarted' | 'takeoverRewardPaidAttoRep') => alice.readContract({ abi: artifact.abi, address: ledger, functionName, args: [id] })
 		expect(await clock('liquidationStarted')).toBe(0n)
 		expect(await clock('liquidationElapsed')).toBe(0n)
-		expect(await clock('takeoverRewardPaid')).toBe(0n)
+		expect(await clock('takeoverRewardPaidAttoRep')).toBe(0n)
 		await getAnvilWindowEthereum().advanceTime(3601n)
 		await price(3n * E)
 		expect(await clock('liquidationStarted')).toBe((await alice.getBlock()).timestamp)
 		expect(await clock('liquidationElapsed')).toBe(0n)
-		expect(await clock('takeoverRewardPaid')).toBe(0n)
+		expect(await clock('takeoverRewardPaidAttoRep')).toBe(0n)
 	})
 
 	test('oracle-only recovery clears the old distress interval before a later price decline', async () => {
@@ -715,7 +715,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await price(2n * E)
 		const before = await position(id)
 		await setCommitment(alice, 50n * E)
-		expect(await position(id)).toMatchObject({ rep: before.rep, commitment: 90n * E, reductionTargetCommitment: 50n * E })
+		expect(await position(id)).toMatchObject({ rep: before.rep, commitment: 90n * E, targetCommitment: 50n * E })
 		await setCommitment(alice, 50n * E)
 		expect(await position(id)).toMatchObject({ rep: before.rep, commitment: 90n * E })
 	})
@@ -726,7 +726,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await demand(99n * E)
 		await price(((1n << 256n) - 1n) / 4n)
 		await setCommitment(alice, 0n)
-		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 99n * E, reductionTargetCommitment: 0n })
+		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 99n * E, targetCommitment: 0n })
 	})
 
 	test('reduction preserves supported commitment when the unbacked deficit is below the economic minimum (#1364)', async () => {
@@ -740,7 +740,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 
 		await setCommitment(alice, 0n)
 
-		expect(await position(id)).toMatchObject({ rep: required, commitment, reductionTargetCommitment: 0n })
+		expect(await position(id)).toMatchObject({ rep: required, commitment, targetCommitment: 0n })
 		expect((await account(alice)).freeAttoRep).toBe(0n)
 	})
 
@@ -758,12 +758,12 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await demand((1005n * E) / 10n)
 		await price((101n * E) / 100n)
 		await setCommitment(keeper, 0n)
-		expect((await position(queued)).reductionTargetCommitment).toBe(0n)
+		expect((await position(queued)).targetCommitment).toBe(0n)
 		expect((await position(queued)).commitment).toBeGreaterThan(0n)
 
 		await setCommitment(alice, minimum)
 
-		expect(await position(id)).toMatchObject({ rep: required, commitment, reductionTargetCommitment: minimum })
+		expect(await position(id)).toMatchObject({ rep: required, commitment, targetCommitment: minimum })
 		expect((await account(alice)).freeAttoRep).toBe(0n)
 	})
 
@@ -826,8 +826,8 @@ describe('Statoblast: individual shared-custody capital', () => {
 
 			const removed = (minimum * removedBps) / 10_000n
 			expect(removed).toBeLessThanOrEqual(commitment - supported)
-			expect(await position(id)).toMatchObject({ rep: required, commitment: commitment - removed, reductionTargetCommitment: minimum })
-			expect(await position(queued)).toMatchObject({ commitment: E, reductionTargetCommitment: 0n })
+			expect(await position(id)).toMatchObject({ rep: required, commitment: commitment - removed, targetCommitment: minimum })
+			expect(await position(queued)).toMatchObject({ commitment: E, targetCommitment: 0n })
 			expect((await account(alice)).freeAttoRep).toBe(0n)
 			await expect(withdraw(alice, minimum / 100n)).rejects.toThrow('Owner collateral too low')
 		})
@@ -856,7 +856,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(combined).toMatchObject({ rep: 105n * E, commitment: 50n * E })
 		await getAnvilWindowEthereum().anvilRevert(baseline)
 		await setCommitment(alice, 50n * E)
-		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 90n * E, reductionTargetCommitment: 50n * E })
+		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 90n * E, targetCommitment: 50n * E })
 		await demand(0n)
 		// Repeating the pending value keeps the request and removes the rest of the deficit.
 		await setCommitment(alice, 50n * E)
@@ -874,7 +874,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await price(E + 1n)
 		await setCommitment(alice, 100n * E - minimumK, 2_000_000_000n)
 		// The deficit is below the minimum, so the reduction queues instead of cutting (#1449).
-		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 100n * E, reductionTargetCommitment: 100n * E - minimumK })
+		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 100n * E, targetCommitment: 100n * E - minimumK })
 		expect((await account(keeper)).feesRawCollateral).toBe(0n)
 	})
 

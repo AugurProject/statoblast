@@ -18,7 +18,7 @@ export function capitalPoolStateFixture(values: Readonly<Record<string, unknown>
 		priceValid: values['isPriceValid'],
 		demandRawCollateral: values['demandRawCollateral'],
 		totalFreeAttoRep: values['totalFreeAttoRep'],
-		uncreditedReleasedAttoRep: values['uncreditedReleasedAttoRep'] ?? 0n,
+		pendingCreditAttoRep: values['pendingCreditAttoRep'] ?? 0n,
 		totalPledgedAttoRep: totals[0],
 		totalCommitmentRawCollateral: totals[1],
 		healthyCommitmentRawCollateral: totals[2],
@@ -36,11 +36,11 @@ export function capitalPoolStateFixture(values: Readonly<Record<string, unknown>
 export function capitalOwnerStateFixture(values: Readonly<Record<string, unknown>>) {
 	const [free, fees, health, id] = decodeFields(values['ownerAccount'], ['freeAttoRep', 'feesRawCollateral', 'targetHealthFactorBps', 'positionId'], 'Fixture owner missing')
 	const active = decodeUint(id, 'Fixture position ID') !== 0n
-	const position = active ? decodeFields(values['accountOf'], ['owner', 'batch', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'ethFees', 'reductionTargetCommitment'], 'Fixture position missing') : [zeroAddress, 0n, 0n, 0n, 0n, 0n, 0n, 0n]
+	const position = active ? decodeFields(values['accountOf'], ['owner', 'batch', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'ethFees', 'targetCommitment'], 'Fixture position missing') : [zeroAddress, 0n, 0n, 0n, 0n, 0n, 0n, 0n]
 	const collateral = decodeFields(values['ownerCollateral'], ['principal', 'commitment', 'withdrawable'], 'Fixture collateral missing')
 	return {
 		account: { freeAttoRep: free, feesRawCollateral: fees, targetHealthFactorBps: health, positionId: id },
-		position: Object.fromEntries(['owner', 'batch', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'ethFees', 'reductionTargetCommitment'].map((name, index) => [name, position[index]])),
+		position: Object.fromEntries(['owner', 'batch', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'ethFees', 'targetCommitment'].map((name, index) => [name, position[index]])),
 		principal: collateral[0],
 		commitment: collateral[1],
 		withdrawable: collateral[2],
@@ -50,7 +50,7 @@ export function capitalOwnerStateFixture(values: Readonly<Record<string, unknown
 		unclaimedRepairAuctionBids: values['unclaimedRepairAuctionBids'] ?? 0n,
 		liquidationStarted: active ? (values['liquidationStarted'] ?? 0n) : 0n,
 		liquidationElapsed: active ? (values['liquidationElapsed'] ?? 0n) : 0n,
-		takeoverRewardPaid: active ? (values['takeoverRewardPaid'] ?? 0n) : 0n,
+		takeoverRewardPaidAttoRep: active ? (values['takeoverRewardPaidAttoRep'] ?? 0n) : 0n,
 		reduction: active && position[1] !== 0n && position[3] !== 0n ? values['previewReduction'] : [0n, 0n, 0n, 0n, 0n, 0n, 0n],
 	}
 }

@@ -99,7 +99,7 @@ const expectedCanonicalManifest = [
 	'TwoWayConstantProductRouter:contracts/trading/TwoWayConstantProductRouter.sol:static-endpoint',
 	'SecurityPoolCapitalFeeStreams:contracts/statoblast/securityPool/capital/SecurityPoolCapitalFeeStreams.sol:dynamic-endpoint',
 	'SecurityPoolUnderwriterLedger:contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol:dynamic-endpoint',
-	'SecurityPoolUnderwriterOperations:contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperations.sol:delegate-module',
+	'SecurityPoolUnderwriterOperationsDelegate:contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol:delegate-module',
 	'SecurityPoolCommitmentIndex:contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol:dynamic-endpoint',
 	'SecurityPool:contracts/statoblast/securityPool/SecurityPool.sol:dynamic-endpoint',
 	'SecurityPoolRepairAuction:contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol:dynamic-endpoint',

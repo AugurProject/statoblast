@@ -45,13 +45,13 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		const now = (await caller.getBlock()).timestamp
 		return writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [price, Number(now + seconds)] }))
 	}
-	type Choice = { rep: bigint; commitment: bigint; batch: bigint; reductionTargetCommitment: bigint; reductionOrder: bigint }
+	type Choice = { rep: bigint; commitment: bigint; batch: bigint; targetCommitment: bigint; reductionOrder: bigint }
 	/** Import a branch choice for `holder` during the import phase, with its custody. */
 	const importChoice = async (holder: Address, choice: Choice, target = 10_000n) => {
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [capital, choice.rep] }))
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importChoice', args: [holder, choice, target] }))
 	}
-	const active = (rep: bigint, commitment: bigint): Choice => ({ rep, commitment, batch: 0n, reductionTargetCommitment: 0n, reductionOrder: 0n })
+	const active = (rep: bigint, commitment: bigint): Choice => ({ rep, commitment, batch: 0n, targetCommitment: 0n, reductionOrder: 0n })
 	const activate = async (demand = 3n * LOT) => {
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [capital, 3n * REP] }))
 		await call('installRepairAuction')
@@ -184,7 +184,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect((await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'totals' })).commitment).toBe(2n * LOT)
 		expect((await owner(caller.account.address)).feesRawCollateral).toBe(0n)
 		// Once healthy commitment covers the returned demand, the queued unbacked exit completes with all its REP.
-		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'reserveDemand', args: [LOT] }))
+		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandAfterPurchase', args: [LOT] }))
 		expect(await position(secondId)).toMatchObject({ commitment: LOT, releasedRep: 0n })
 		await writeContractAndWait(second, () => second.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'executeReduction', args: [secondId] }))
 		expect(await position(secondId)).toMatchObject({ commitment: 0n, releasedRep: REP })
@@ -517,14 +517,14 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'approve', args: [capital, 10n * REP] }))
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'deposit', args: [10n * REP] }))
 		await writeContractAndWait(caller, async () => caller.sendTransaction(await takeoverRequest(caller, capital, existing, LOT, 0n, 10n * REP)))
-		const paid = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeoverRewardPaid', args: [existing] })
+		const paid = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeoverRewardPaidAttoRep', args: [existing] })
 		expect(paid).toBeGreaterThan(0n)
 		expect((await position(existing)).commitment).toBe(LOT)
 		const existingStart = await liquidationStarted(existing)
 		await materialize(1n)
 		expect(await liquidationStarted(existing)).toBe(existingStart)
 		// Without carrying the payment, the same clock would reopen the whole penalty on REP that already paid it.
-		expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeoverRewardPaid', args: [existing] })).toBe(paid)
+		expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeoverRewardPaidAttoRep', args: [existing] })).toBe(paid)
 	})
 
 	test('a restarted auction does not reuse a penalty paid in an earlier liquidation from the same report', async () => {
@@ -551,22 +551,22 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect(await liquidationStarted(existing)).toBe(0n)
 		const mergedAt = await blockTime(await materialize(1n))
 		expect(await liquidationStarted(existing)).toBe(mergedAt)
-		expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeoverRewardPaid', args: [existing] })).toBe(0n)
+		expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeoverRewardPaidAttoRep', args: [existing] })).toBe(0n)
 	})
 
 	test.each([1n, 2n])('lots merged into a queued reduction (batch %s) keep the owner’s requested reduction', async batch => {
-		await importChoice(first.account.address, { rep: 4n * REP, commitment: 2n * LOT, batch, reductionTargetCommitment: LOT, reductionOrder: 1n })
+		await importChoice(first.account.address, { rep: 4n * REP, commitment: 2n * LOT, batch, targetCommitment: LOT, reductionOrder: 1n })
 		await activate(0n)
 		const existing = (await owner(first.account.address)).positionId
 		const preview = (id: bigint) => caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewReduction', args: [id, ATTO_ETH_PER_ETH, 0n] })
 		expect((await preview(existing)).commitmentReduction).toBe(LOT)
 		await materialize(1n)
 		const merged = await position(existing)
-		expect(merged).toMatchObject({ rep: 6n * REP, commitment: 4n * LOT, reductionTargetCommitment: 3n * LOT })
+		expect(merged).toMatchObject({ rep: 6n * REP, commitment: 4n * LOT, targetCommitment: 3n * LOT })
 		expect(merged.batch).not.toBe(0n)
 		expect((await preview(existing)).commitmentReduction).toBe(LOT)
 		await writeContractAndWait(first, () => first.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'executeReduction', args: [existing] }))
-		// Serving the request removes only the requested reduction; the winning lots stay committed.
+		// Executing the request removes only the requested reduction; the winning lots stay committed.
 		expect(await position(existing)).toMatchObject({ rep: 6n * REP, commitment: 3n * LOT, batch: 0n })
 	})
 

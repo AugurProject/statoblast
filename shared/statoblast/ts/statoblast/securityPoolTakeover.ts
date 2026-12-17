@@ -7,7 +7,7 @@
  */
 export function securityPoolTakeoverSource(
 	snapshot: { timestamp?: bigint; conservativePrice: bigint; liquidationPrice: bigint; securityMultiplierBps: bigint; totalCommitmentRawCollateral: bigint; demandRawCollateral: bigint; economics: { minimumCommitmentRawCollateral: bigint } },
-	position: { rep: bigint; commitment: bigint; batch: bigint; reductionTargetCommitment: bigint; liquidationStarted?: bigint; takeoverRewardPaid?: bigint; liquidationElapsed?: bigint },
+	position: { rep: bigint; commitment: bigint; batch: bigint; targetCommitment: bigint; liquidationStarted?: bigint; takeoverRewardPaidAttoRep?: bigint; liquidationElapsed?: bigint },
 ) {
 	if (snapshot.conservativePrice <= 0n || snapshot.securityMultiplierBps <= 0n) throw new Error('Takeover requires a valid collateral price and multiplier')
 	const minimum = snapshot.economics.minimumCommitmentRawCollateral
@@ -26,13 +26,13 @@ export function securityPoolTakeoverSource(
 	}
 	if (position.rep !== 0n && removed === position.commitment) removed = 0n
 	const commitment = position.commitment - removed
-	const reductionFulfilled = removed !== 0n && position.reductionTargetCommitment !== 0n && commitment <= position.reductionTargetCommitment
+	const reductionFulfilled = removed !== 0n && position.targetCommitment !== 0n && commitment <= position.targetCommitment
 	const started = position.liquidationStarted ?? 0n
 	const elapsed = position.liquidationElapsed ?? (started === 0n || snapshot.timestamp === undefined || snapshot.timestamp <= started ? 0n : snapshot.timestamp - started)
-	const takeoverRewardPaid = position.takeoverRewardPaid ?? 0n
-	const vestedTakeoverReward = ((position.rep + takeoverRewardPaid) * (elapsed < 3600n ? elapsed : 3600n)) / 3600n
+	const takeoverRewardPaidAttoRep = position.takeoverRewardPaidAttoRep ?? 0n
+	const vestedTakeoverReward = ((position.rep + takeoverRewardPaidAttoRep) * (elapsed < 3600n ? elapsed : 3600n)) / 3600n
 	const healthy = commitment <= supported
-	const maximumTakeoverReward = !healthy && vestedTakeoverReward > takeoverRewardPaid ? vestedTakeoverReward - takeoverRewardPaid : 0n
+	const maximumTakeoverReward = !healthy && vestedTakeoverReward > takeoverRewardPaidAttoRep ? vestedTakeoverReward - takeoverRewardPaidAttoRep : 0n
 	const repairSupported = ((((position.rep - maximumTakeoverReward) * 10_000n) / snapshot.securityMultiplierBps) * 10n ** 18n) / snapshot.conservativePrice
 	let maximumTakeoverCommitment = commitment > repairSupported ? commitment - repairSupported : 0n
 	if (maximumTakeoverCommitment !== 0n && commitment - maximumTakeoverCommitment < minimum) maximumTakeoverCommitment = commitment
@@ -60,7 +60,7 @@ export function securityPoolTakeoverSource(
 		commitment,
 		rep: position.rep,
 		batch: reductionFulfilled ? 0n : position.batch,
-		reductionTargetCommitment: reductionFulfilled ? 0n : position.reductionTargetCommitment,
+		targetCommitment: reductionFulfilled ? 0n : position.targetCommitment,
 		healthy,
 	}
 }

@@ -38,10 +38,10 @@ describe('capital repairs never leave a position between the liquidation and con
 		const now = (await mallory.getBlock()).timestamp
 		return writeContractAndWait(mallory, () => mallory.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [amount, Number(now) + 100_000] }))
 	}
-	const demand = (amount: bigint) => writeContractAndWait(mallory, () => mallory.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'reserveDemand', args: [amount] }))
+	const demand = (amount: bigint) => writeContractAndWait(mallory, () => mallory.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandAfterPurchase', args: [amount] }))
 	const deposit = (client: WriteClient, amount: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'deposit', args: [amount] }))
 	const setCommitment = (client: WriteClient, commitment: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment] }))
-	const serve = (client: WriteClient, id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [id] }))
+	const executeReduction = (client: WriteClient, id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'executeReduction', args: [id] }))
 	const take = (client: WriteClient, id: bigint, amount: bigint) => writeContractAndWait(client, async () => client.sendTransaction(await takeoverRequest(client, ledger, id, amount, 0n, 10_000n * E)))
 	const commit = async (client: WriteClient, rep: bigint, commitment: bigint) => {
 		await deposit(client, rep)
@@ -69,7 +69,7 @@ describe('capital repairs never leave a position between the liquidation and con
 		await setBaselineSnapshot()
 	})
 
-	test('#1552 anyone can serve a ready request whose position sits in the band, freeing the spare it reserves', async () => {
+	test('#1552 anyone can execute a ready request whose position sits in the band, freeing the spare it reserves', async () => {
 		await priceError(200_000n)
 		await price(E)
 		const malloryId = await commit(mallory, (10715n * E) / 100n, 100n * E)
@@ -88,11 +88,11 @@ describe('capital repairs never leave a position between the liquidation and con
 		expect((await position(bobId)).commitment).toBe(100n * E)
 		expect((await preview(malloryId)).status).toBe(READY)
 		// Bob executes Mallory's own ready request; her principal stays hers.
-		await serve(bob, malloryId)
+		await executeReduction(bob, malloryId)
 		expect((await position(malloryId)).commitment).toBe(0n)
 		expect((await readOwnerCollateral(mallory, ledger, mallory.account.address)).withdrawable).toBe((10715n * E) / 100n)
 		expect((await preview(bobId)).status).toBe(READY)
-		await serve(bob, bobId)
+		await executeReduction(bob, bobId)
 		expect((await position(bobId)).commitment).toBe(0n)
 	})
 
@@ -175,17 +175,17 @@ describe('capital repairs never leave a position between the liquidation and con
 		await demand(100n * E + 10n * MIN)
 		// Alice queues a partial reduction from 10 to 4 minimums; no spare, so it waits.
 		await setCommitment(mallory, 4n * MIN)
-		expect((await position(aliceId)).reductionTargetCommitment).toBe(4n * MIN)
+		expect((await position(aliceId)).targetCommitment).toBe(4n * MIN)
 		// At 3x the price Alice supports ~3.33 minimums, below her 4-minimum target.
 		await price(3n * E)
 		// Taking just enough to push Alice 1 attoETH below her retained target.
 		await take(bob, aliceId, 6n * MIN + 1n)
 		const bobId = (await account(bob)).positionId
 		const receiver = await position(bobId)
-		expect(receiver.reductionTargetCommitment === 0n || receiver.reductionTargetCommitment >= MIN).toBe(true)
+		expect(receiver.targetCommitment === 0n || receiver.targetCommitment >= MIN).toBe(true)
 		await demand(0n)
-		await serve(bob, bobId)
-		const served = await position(bobId)
-		expect(served.commitment === 0n || served.commitment >= MIN).toBe(true)
+		await executeReduction(bob, bobId)
+		const afterReduction = await position(bobId)
+		expect(afterReduction.commitment === 0n || afterReduction.commitment >= MIN).toBe(true)
 	})
 })

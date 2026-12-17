@@ -64,7 +64,7 @@ test('collateral-backed authorization needs no separate ETH execution budget', (
 
 test('a pending reduction can repeat only its saved target for an in-place removal of unbacked commitment', () => {
 	const snapshot = capitalSnapshot()
-	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, reductionTargetCommitment: 5n * unit })) }
+	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 5n * unit })) }
 	expect(capitalReductionReason(pending, 1n, 5n * unit)).toBeUndefined()
 	expect(capitalReductionReason(pending, 1n, 4n * unit)).toBe('A commitment reduction is already in queue.')
 })

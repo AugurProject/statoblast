@@ -35,7 +35,7 @@ export interface OracleRequestFundingEnvelopeParameters {
 	maximumNativePrincipalAttoEth: CanonicalUintString
 	maximumRepPrincipalAttoRep: CanonicalUintString
 	maximumWethPrincipalAttoEth: CanonicalUintString
-	proposedRepPerEthPrice: CanonicalUintString
+	proposedRepPerCollateralPrice: CanonicalUintString
 	settlementCeilingRawCollateral: CanonicalUintString
 }
 
@@ -102,10 +102,10 @@ function requestPriceCostAttoEth(baseFeePerGas: bigint, funding: CoordinatorFund
 	return bounty
 }
 
-function fundingBoundsForMaximumBaseFee(parameters: { funding: CoordinatorFundingValues; maximumBaseFeePerGas: bigint; proposedRepPerEthPrice: bigint; settlementRawCollateral: bigint }): OracleRequestFundingBounds {
-	const maximumInitialAttoWeth = minimumToken1ReportRawCollateral(parameters.maximumBaseFeePerGas, parameters.settlementRawCollateral, parameters.funding, parameters.proposedRepPerEthPrice)
+function fundingBoundsForMaximumBaseFee(parameters: { funding: CoordinatorFundingValues; maximumBaseFeePerGas: bigint; proposedRepPerCollateralPrice: bigint; settlementRawCollateral: bigint }): OracleRequestFundingBounds {
+	const maximumInitialAttoWeth = minimumToken1ReportRawCollateral(parameters.maximumBaseFeePerGas, parameters.settlementRawCollateral, parameters.funding, parameters.proposedRepPerCollateralPrice)
 	if (maximumInitialAttoWeth > UINT128_MAXIMUM) throw oracleRequestFundingError('WETH report exceeds uint128')
-	const maximumInitialAttoRep = mulDivCeil(maximumInitialAttoWeth, parameters.proposedRepPerEthPrice, PRICE_PRECISION, 'REP report')
+	const maximumInitialAttoRep = mulDivCeil(maximumInitialAttoWeth, parameters.proposedRepPerCollateralPrice, PRICE_PRECISION, 'REP report')
 	if (maximumInitialAttoRep > UINT128_MAXIMUM) throw oracleRequestFundingError('REP report exceeds uint128')
 	const percentageEscalationHalt = (maximumInitialAttoWeth * parameters.funding.escalationHaltMultiplierBps) / BPS_DENOMINATOR
 	if (percentageEscalationHalt > UINT256_MAXIMUM) throw oracleRequestFundingError('Oracle escalation halt exceeds uint256')
@@ -156,13 +156,13 @@ export function oracleRequestFundingEnvelope(parameters: OracleRequestFundingEnv
 	const maximumNativePrincipalAttoEth = uint256(parameters.maximumNativePrincipalAttoEth, 'maximumNativePrincipalAttoEth')
 	const maximumRepPrincipalAttoRep = uint256(parameters.maximumRepPrincipalAttoRep, 'maximumRepPrincipalAttoRep')
 	const maximumWethPrincipalAttoEth = uint256(parameters.maximumWethPrincipalAttoEth, 'maximumWethPrincipalAttoEth')
-	const proposedRepPerEthPrice = uint256(parameters.proposedRepPerEthPrice, 'proposedRepPerEthPrice')
-	if (proposedRepPerEthPrice === 0n) throw oracleRequestFundingError('proposedRepPerEthPrice must be positive')
+	const proposedRepPerCollateralPrice = uint256(parameters.proposedRepPerCollateralPrice, 'proposedRepPerCollateralPrice')
+	if (proposedRepPerCollateralPrice === 0n) throw oracleRequestFundingError('proposedRepPerCollateralPrice must be positive')
 	const settlementRawCollateral = uint256(parameters.settlementCeilingRawCollateral, 'settlementCeilingRawCollateral')
 
 	const feasibleFunding = (maximumBaseFeePerGas: bigint) => {
 		try {
-			const bounds = fundingBoundsForMaximumBaseFee({ funding, maximumBaseFeePerGas, proposedRepPerEthPrice, settlementRawCollateral })
+			const bounds = fundingBoundsForMaximumBaseFee({ funding, maximumBaseFeePerGas, proposedRepPerCollateralPrice, settlementRawCollateral })
 			const wethPrincipal = BigInt(bounds.maximumInitialAttoWeth)
 			const nativePrincipal = BigInt(bounds.maximumRequestPriceCostAttoEth)
 			const cumulativeEthPrincipal = checkedAdd(wethPrincipal, nativePrincipal, 'oracle request ETH principal')
@@ -201,18 +201,18 @@ export function oracleRequestSettlementCollateralCeiling(parameters: { coordinat
 }
 
 /** Fails closed when a persisted envelope no longer covers current pool state. */
-export function assertOracleRequestFundingEnvelope(parameters: { coordinator: OracleRequestFundingSnapshot; envelope: OracleRequestFundingBounds; proposedRepPerEthPrice: CanonicalUintString; settlementRawCollateral: CanonicalUintString; subject?: string }) {
+export function assertOracleRequestFundingEnvelope(parameters: { coordinator: OracleRequestFundingSnapshot; envelope: OracleRequestFundingBounds; proposedRepPerCollateralPrice: CanonicalUintString; settlementRawCollateral: CanonicalUintString; subject?: string }) {
 	const subject = parameters.subject ?? 'Oracle request'
 	const funding = coordinatorFundingValues(parameters.coordinator)
 	const maximumBaseFeePerGas = uint256(parameters.envelope.maximumBaseFeePerGas, 'maximumBaseFeePerGas')
-	const proposedRepPerEthPrice = uint256(parameters.proposedRepPerEthPrice, 'proposedRepPerEthPrice')
-	if (proposedRepPerEthPrice === 0n) throw oracleRequestFundingError('proposedRepPerEthPrice must be positive')
+	const proposedRepPerCollateralPrice = uint256(parameters.proposedRepPerCollateralPrice, 'proposedRepPerCollateralPrice')
+	if (proposedRepPerCollateralPrice === 0n) throw oracleRequestFundingError('proposedRepPerCollateralPrice must be positive')
 	const settlementRawCollateral = uint256(parameters.settlementRawCollateral, 'settlementRawCollateral')
 	const persistedInitialAttoWeth = uint256(parameters.envelope.maximumInitialAttoWeth, 'maximumInitialAttoWeth')
 	if (persistedInitialAttoWeth > UINT128_MAXIMUM) throw oracleRequestFundingError(`${subject} WETH report exceeds uint128`)
-	const currentMinimumAttoWeth = minimumToken1ReportRawCollateral(maximumBaseFeePerGas, settlementRawCollateral, funding, proposedRepPerEthPrice)
+	const currentMinimumAttoWeth = minimumToken1ReportRawCollateral(maximumBaseFeePerGas, settlementRawCollateral, funding, proposedRepPerCollateralPrice)
 	if (currentMinimumAttoWeth > persistedInitialAttoWeth) throw oracleRequestFundingError(`${subject} no longer covers the current WETH report`)
-	const expectedInitialAttoRep = mulDivCeil(persistedInitialAttoWeth, proposedRepPerEthPrice, PRICE_PRECISION, 'REP report')
+	const expectedInitialAttoRep = mulDivCeil(persistedInitialAttoWeth, proposedRepPerCollateralPrice, PRICE_PRECISION, 'REP report')
 	if (expectedInitialAttoRep > UINT128_MAXIMUM || expectedInitialAttoRep !== uint256(parameters.envelope.maximumInitialAttoRep, 'maximumInitialAttoRep')) {
 		throw oracleRequestFundingError(`${subject} REP report does not match its persisted funding inputs`)
 	}

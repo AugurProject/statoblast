@@ -48,7 +48,7 @@ export function capitalReductionReason(snapshot: SecurityPoolCapitalSnapshot, id
 	const position = snapshot.positions.find(item => item.id === id && item.commitment > 0n)
 	if (position === undefined) return copy.positionInactive
 	if (remaining === undefined || remaining < 0n) return copy.remainingCommitmentRequired
-	if (position.batch !== 0n) return remaining === position.reductionTargetCommitment ? undefined : copy.reductionRequested
+	if (position.batch !== 0n) return remaining === position.targetCommitment ? undefined : copy.reductionRequested
 	if (remaining >= position.commitment) return copy.smallerRemainingCommitmentRequired
 	if (remaining !== 0n && (remaining < snapshot.economics.minimumCommitmentRawCollateral || position.commitment - remaining < snapshot.economics.minimumCommitmentRawCollateral)) return copy.reductionBelowMinimum
 	return undefined

@@ -74,8 +74,8 @@ describe('security pool absolute configuration bounds', () => {
 	// every underwriter ledger clone then binds exactly the pinned lifecycle delegate.
 	test('#1626 underwriter ledgers bind the pinned lifecycle delegate', async () => {
 		const infrastructure = getInfraContractAddresses()
-		const expected = { underwriterOperations: infrastructure.securityPoolUnderwriterOperations }
-		for (const name of ['underwriterOperations'] as const) {
+		const expected = { underwriterOperationsDelegate: infrastructure.securityPoolUnderwriterOperationsDelegate }
+		for (const name of ['underwriterOperationsDelegate'] as const) {
 			const delegate = await f.owner().readContract({ abi: capitalArtifact.abi, address: f.underwriterLedger, functionName: name })
 			expect(delegate).toBe(expected[name])
 			expect((await f.owner().getCode({ address: delegate })) ?? '0x').not.toBe('0x')

@@ -72,7 +72,7 @@ describe('pool and capital binding schemas', () => {
 		const decoded = decodeFunctionData({ abi: factoryArtifact.abi, data: request.data })
 		if (decoded.functionName !== 'deploySecurityPool') throw new Error('Unexpected deployment request')
 		expect(decoded.args[0]).toBe(await client.readContract({ abi: artifact.abi, address, functionName: 'encodePool', args: [{ origin, questionAdmissionPolicy: two, economics }] }))
-		const capital = { universeId: 6n, repToken: one, securityPool: two, zoltar: one, securityMultiplierBps: 12500n, minimumCommitmentRawCollateral: 8n, underwriterOperations: two, settlement: one, forkAuthority: two }
+		const capital = { universeId: 6n, repToken: one, securityPool: two, zoltar: one, securityMultiplierBps: 12500n, minimumCommitmentRawCollateral: 8n, underwriterOperationsDelegate: two, settlement: one, forkAuthority: two }
 		expect(capitalCloneBindings({ ...capital, settlementAuthority: capital.settlement })).toBe(await client.readContract({ abi: artifact.abi, address, functionName: 'encodeCapital', args: [capital] }))
 	})
 })

@@ -277,7 +277,7 @@ test('authenticated refresh preserves position controls while disabling transact
 
 test('a pending reduction shows its locked request without an editable form', async () => {
 	const snapshot = capitalSnapshot()
-	const source = capitalClient({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, reductionTargetCommitment: 0n })) })
+	const source = capitalClient({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 0n })) })
 	source.install()
 	const view = await renderSecurityPools()
 	await waitFor(() => expect(view.container.querySelector('.statoblast-queue-totals')).not.toBeNull())

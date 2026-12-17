@@ -68,7 +68,7 @@ function liquidationReview(
 		validateBeforeSubmit: async () => {
 			const { epoch, position, client, blockNumber } = await readTarget()
 			const original = baseline.position
-			if (epoch !== baseline.epoch || position.rep !== original.rep || position.commitment !== original.commitment || position.owner !== original.owner || position.batch !== original.batch || position.reductionTargetCommitment !== original.reductionTargetCommitment) throw new Error(changedSinceReview)
+			if (epoch !== baseline.epoch || position.rep !== original.rep || position.commitment !== original.commitment || position.owner !== original.owner || position.batch !== original.batch || position.targetCommitment !== original.targetCommitment) throw new Error(changedSinceReview)
 			rows = await compare(position, client, blockNumber)
 		},
 	}
@@ -166,7 +166,7 @@ export function SecurityPoolTakeover({
 	}, [preview, target.displayedAt, visible])
 	const displayedSource =
 		displayedSnapshot !== undefined && preview !== undefined && displayedSnapshot.conservativePrice > 0n && displayedSnapshot.liquidationPrice > 0n && displayedSnapshot.securityMultiplierBps > 0n
-			? securityPoolTakeoverSource(displayedSnapshot, { ...preview.position, liquidationStarted: preview.started, takeoverRewardPaid: preview.takeoverRewardPaid, liquidationElapsed: preview.elapsed })
+			? securityPoolTakeoverSource(displayedSnapshot, { ...preview.position, liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: preview.elapsed })
 			: undefined
 	const source = fresh === undefined ? undefined : displayedSource
 	const commitment = securityPoolAmountOrUndefined(commitmentInput.value, snapshot?.collateral.decimals ?? 18)
@@ -255,9 +255,11 @@ export function SecurityPoolTakeover({
 	const liveTakeover =
 		displayedSnapshot === undefined || preview === undefined || displayedSource === undefined || liveElapsed === undefined || elapsedSinceRead === 0n
 			? displayedSource
-			: securityPoolTakeoverSource(displayedSnapshot, { ...preview.position, liquidationStarted: preview.started, takeoverRewardPaid: preview.takeoverRewardPaid, liquidationElapsed: liveElapsed })
+			: securityPoolTakeoverSource(displayedSnapshot, { ...preview.position, liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: liveElapsed })
 	const laterTakeover =
-		displayedSnapshot === undefined || preview === undefined || displayedSource === undefined || duration === undefined ? undefined : securityPoolTakeoverSource(displayedSnapshot, { ...preview.position, liquidationStarted: preview.started, takeoverRewardPaid: preview.takeoverRewardPaid, liquidationElapsed: duration })
+		displayedSnapshot === undefined || preview === undefined || displayedSource === undefined || duration === undefined
+			? undefined
+			: securityPoolTakeoverSource(displayedSnapshot, { ...preview.position, liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: duration })
 	const receiver = displayedSnapshot?.positions.find(position => position.id === displayedSnapshot.ownerAccount.positionId)
 	const fill = displayedSnapshot === undefined || displayedSource === undefined || commitment === undefined ? undefined : securityPoolTakeoverFill(displayedSource, commitment, displayedSnapshot.economics.minimumCommitmentRawCollateral)
 	const pledgedBefore = receiver?.rep ?? 0n

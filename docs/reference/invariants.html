@@ -1082,7 +1082,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperations.sol"><code>SecurityPoolUnderwriterOperations.sol</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol"><code>SecurityPoolUnderwriterOperationsDelegate.sol</code></a>
 										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalLifecycle.test.ts"><code>securityPoolCapitalLifecycle.test.ts</code></a>
 									</dd>
 								</div>
@@ -1707,7 +1707,7 @@
 					<details class="invariant-entry" id="i-branch-rounding">
 						<summary><code>I-BRANCH-ROUNDING</code><span class="invariant-title">Rounding across fully chosen branches</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">If all source commitment chooses among <code>b&gt;0</code> nonempty branches, unassigned cash from rounding is between zero and <code>b−1</code> raw units. If any commitment remains unchosen, this bound no longer applies to the entire unchosen cash balance.</div>
+							<div class="invariant-property">If all source commitment chooses among <code>b&gt;0</code> nonempty branches, unassigned cash from rounding is between zero and <code>b−1</code> raw units. If any commitment remains unchosen, this bound no longer applies to the entire unassigned cash balance.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1729,7 +1729,7 @@
 					<details class="invariant-entry" id="i-partial-recovery">
 						<summary><code>I-PARTIAL-RECOVERY</code><span class="invariant-title">Partial recovery across questions</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For eligible recovery questions at a fixed source snapshot, unchosen cash <code>N</code>, total units <code>U&gt;0</code>, question units <code>uᵢ</code>, supply <code>sᵢ&gt;0</code> and cumulative recovered shares <code>xᵢ</code>, total cash paid from zero recovered shares equals <code>⌊N × Σ ⌊uᵢ × xᵢ / sᵢ⌋ / U⌋</code>. Splitting or reordering claims that end at the same vector leaves total payout unchanged. Individual claimants may receive different rounding units.</div>
+							<div class="invariant-property">For eligible recovery questions at a fixed source snapshot, unassigned cash <code>N</code>, total units <code>U&gt;0</code>, question units <code>uᵢ</code>, supply <code>sᵢ&gt;0</code> and cumulative recovered shares <code>xᵢ</code>, total cash paid from zero recovered shares equals <code>⌊N × Σ ⌊uᵢ × xᵢ / sᵢ⌋ / U⌋</code>. Splitting or reordering claims that end at the same vector leaves total payout unchanged. Individual claimants may receive different rounding units.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1876,7 +1876,7 @@
 									<dt>Primary evidence</dt>
 									<dd>
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol"><code>SecurityPoolUnderwriterLedger.claimRepairAuctionBids</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperations.sol"><code>SecurityPoolUnderwriterOperations.exportChoice</code></a
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol"><code>SecurityPoolUnderwriterOperationsDelegate.exportChoice</code></a
 										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts"><code>securityPoolCapitalAuction.test.ts</code></a>
 									</dd>
 								</div>

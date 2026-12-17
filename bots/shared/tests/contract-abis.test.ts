@@ -127,7 +127,7 @@ const contractSourcePaths: Readonly<Record<string, string>> = {
 	SecurityPoolClaimLedger: 'contracts/statoblast/securityPool/settlement/SecurityPoolClaimLedger.sol',
 	SecurityPoolReporterLedger: 'contracts/statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol',
 	SecurityPoolForkCoordinator: 'contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol',
-	SecurityPoolUnderwriterOperations: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperations.sol',
+	SecurityPoolUnderwriterOperationsDelegate: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol',
 	SecurityPoolRepairAuction: 'contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol',
 	Multicall3: 'contracts/statoblast/Multicall3.sol',
 }

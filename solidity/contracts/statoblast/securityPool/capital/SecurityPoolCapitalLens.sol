@@ -39,7 +39,7 @@ contract SecurityPoolCapitalLens {
 		bool priceValid;
 		uint256 demandRawCollateral;
 		uint256 totalFreeAttoRep;
-		uint256 uncreditedReleasedAttoRep;
+		uint256 pendingCreditAttoRep;
 		uint256 totalPledgedAttoRep;
 		uint256 totalCommitmentRawCollateral;
 		uint256 healthyCommitmentRawCollateral;
@@ -65,7 +65,7 @@ contract SecurityPoolCapitalLens {
 		uint256 unclaimedRepairAuctionBids;
 		uint48 liquidationStarted;
 		uint256 liquidationElapsed;
-		uint256 takeoverRewardPaid;
+		uint256 takeoverRewardPaidAttoRep;
 		SecurityPoolCommitmentIndex.ReductionPreview reduction;
 	}
 	/// @notice Canonical current pool state, including usable capacity and the coordinator's fork windows.
@@ -85,7 +85,7 @@ contract SecurityPoolCapitalLens {
 		result.priceValid = host.isPriceValid();
 		result.demandRawCollateral = host.demandRawCollateral();
 		result.totalFreeAttoRep = host.totalFreeAttoRep();
-		result.uncreditedReleasedAttoRep = host.uncreditedReleasedAttoRep();
+		result.pendingCreditAttoRep = host.pendingCreditAttoRep();
 		(result.totalPledgedAttoRep, result.totalCommitmentRawCollateral, result.healthyCommitmentRawCollateral) = host.totals();
 		result.currentBatch = result.commitmentIndex.currentBatch();
 		result.nextBatch = result.commitmentIndex.nextBatch();
@@ -114,7 +114,7 @@ contract SecurityPoolCapitalLens {
 		if (result.account.positionId != 0) {
 			result.liquidationStarted = index.liquidationStarted(result.account.positionId);
 			result.liquidationElapsed = index.liquidationElapsed(result.account.positionId);
-			result.takeoverRewardPaid = index.takeoverRewardPaid(result.account.positionId);
+			result.takeoverRewardPaidAttoRep = index.takeoverRewardPaidAttoRep(result.account.positionId);
 		}
 	}
 	/// @notice Account principal and withdrawable REP in attoREP, and commitment in raw collateral.
@@ -133,7 +133,7 @@ contract SecurityPoolCapitalLens {
 		if (host.importing() || host.forkChoiceExported(holder) || host.zoltar().getForkTime(host.universeId()) != 0 || !host.isPriceValid() || index.healthyCommitment(host.conservativePrice()) < host.demandRawCollateral()) return (principal, commitment, withdrawable, reduction);
 		uint256 target = owner.targetHealthFactorBps == 0 ? SecurityPoolUtils.BPS_DENOMINATOR : owner.targetHealthFactorBps;
 		uint256 withdrawalCommitment = commitment;
-		if (position.batch != 0 && reduction.status == SecurityPoolCommitmentIndex.ReductionStatus.Ready) withdrawalCommitment -= position.commitment - position.reductionTargetCommitment;
+		if (position.batch != 0 && reduction.status == SecurityPoolCommitmentIndex.ReductionStatus.Ready) withdrawalCommitment -= position.commitment - position.targetCommitment;
 		uint256 required = CapitalMath.requiredRepOf(withdrawalCommitment, ownerPrice, host.securityMultiplierBps(), target);
 		if (position.rep > required) withdrawable += position.rep - required;
 	}

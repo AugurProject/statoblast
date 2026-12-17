@@ -11,7 +11,7 @@ import { requireCanonicalSecurityPool, securityPoolReadClient, verifyUnderwriter
 import { requireAddressValue } from './decoders.js'
 
 const custodyAbi = parseAbi([
-	'function underwriterOperations() view returns (address)',
+	'function underwriterOperationsDelegate() view returns (address)',
 	'function commitmentIndex() view returns (address)',
 	'function feeStreams() view returns (address)',
 	'function settlement() view returns (address)',
@@ -146,7 +146,7 @@ export function securityPoolAuctionCache(profile: NetworkProfile, pool: Address,
 async function verifyAuctionCapitalCustody(client: ReadClient, securityPool: Address, underwriterLedger: Address, blockNumber: bigint) {
 	const read = (address: Address, functionName: string) => client.readContract({ abi: custodyAbi, address, functionName, blockNumber })
 	const [lifecycle, index, fees, capitalSettlement, poolSettlement, auctionImplementation] = await Promise.all([
-		read(underwriterLedger, 'underwriterOperations'),
+		read(underwriterLedger, 'underwriterOperationsDelegate'),
 		read(underwriterLedger, 'commitmentIndex'),
 		read(underwriterLedger, 'feeStreams'),
 		read(underwriterLedger, 'settlement'),
@@ -160,7 +160,7 @@ async function verifyAuctionCapitalCustody(client: ReadClient, securityPool: Add
 		throw new Error(auctionErrors.collateralContractMismatch)
 	const infrastructure = getInfraContractAddresses()
 	// The underwriter ledger clone binds its lifecycle delegate, so they must be the shared infrastructure delegate.
-	if (getAddress(requireAddressValue(lifecycle, 'pool setup contract')) !== getAddress(infrastructure.securityPoolUnderwriterOperations)) throw new Error(auctionErrors.collateralContractMismatch)
+	if (getAddress(requireAddressValue(lifecycle, 'pool setup contract')) !== getAddress(infrastructure.securityPoolUnderwriterOperationsDelegate)) throw new Error(auctionErrors.collateralContractMismatch)
 	const collateralToken = requireAddressValue(await read(securityPool, 'collateralToken'), 'collateral token')
 	await Promise.all([
 		verifyCapitalModuleClone(client, requireAddressValue(index, 'pool capacity contract'), infrastructure.securityPoolCommitmentIndexImplementation, underwriterLedger, 'pool capacity contract', blockNumber),

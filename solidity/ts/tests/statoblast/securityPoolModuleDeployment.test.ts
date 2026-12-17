@@ -10,7 +10,7 @@ import {
 	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
-	statoblast_securityPool_capital_SecurityPoolUnderwriterOperations_SecurityPoolUnderwriterOperations as lifecycleArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterOperationsDelegate_SecurityPoolUnderwriterOperationsDelegate as lifecycleArtifact,
 } from '../../types/contractArtifact'
 import { getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { useSecurityPoolFixture } from './securityPoolFixture'
@@ -114,7 +114,7 @@ describe('Statoblast: production security pool module deployment', () => {
 		const minimum = await client.readContract({ ...pool, functionName: 'minimumCommitmentRawCollateral' })
 		const settlement = await client.readContract({ ...pool, functionName: 'settlement' })
 		const forks = await client.readContract({ ...pool, functionName: 'forkController' })
-		const expected = [fixture.base.genesisUniverse, rep, fixture.securityPool, getZoltarAddress(), multiplier, minimum, infrastructure.securityPoolUnderwriterOperations, settlement, forks] as const
+		const expected = [fixture.base.genesisUniverse, rep, fixture.securityPool, getZoltarAddress(), multiplier, minimum, infrastructure.securityPoolUnderwriterOperationsDelegate, settlement, forks] as const
 		const code = await client.getCode({ address: fixture.underwriterLedger })
 		if (code === undefined) throw new Error('Capital clone runtime missing')
 		expect(`0x${code.slice(2 + 45 * 2)}`).toBe(encodeAbiParameters(parseAbiParameters('uint248,address,address,address,uint256,uint256,address,address,address'), expected))
@@ -125,7 +125,7 @@ describe('Statoblast: production security pool module deployment', () => {
 			client.readContract({ ...capital, functionName: 'zoltar' }),
 			client.readContract({ ...capital, functionName: 'securityMultiplierBps' }),
 			client.readContract({ ...capital, functionName: 'minimumCommitmentRawCollateral' }),
-			client.readContract({ ...capital, functionName: 'underwriterOperations' }),
+			client.readContract({ ...capital, functionName: 'underwriterOperationsDelegate' }),
 			client.readContract({ ...capital, functionName: 'settlement' }),
 			client.readContract({ ...capital, functionName: 'forkAuthority' }),
 		])
@@ -138,7 +138,7 @@ describe('Statoblast: production security pool module deployment', () => {
 		const firstCapital = fixture.underwriterLedger
 		const secondCapital = await client.readContract({ abi: securityPoolArtifact.abi, address: second, functionName: 'underwriterLedger', args: [fixture.base.genesisUniverse] })
 		expect(secondCapital).not.toBe(firstCapital)
-		for (const functionName of ['underwriterOperations'] as const) {
+		for (const functionName of ['underwriterOperationsDelegate'] as const) {
 			const first = await client.readContract({ abi: capitalArtifact.abi, address: firstCapital, functionName })
 			expect(await client.readContract({ abi: capitalArtifact.abi, address: secondCapital, functionName })).toBe(first)
 		}
@@ -151,7 +151,7 @@ describe('Statoblast: production security pool module deployment', () => {
 		expect(firstOwner.targetHealthFactorBps).toBe(15_000n)
 		expect(secondOwner.targetHealthFactorBps).not.toBe(15_000n)
 		expect(secondOwner.freeAttoRep).toBe(200n)
-		const lifecycle = await client.readContract({ abi: capitalArtifact.abi, address: firstCapital, functionName: 'underwriterOperations' })
+		const lifecycle = await client.readContract({ abi: capitalArtifact.abi, address: firstCapital, functionName: 'underwriterOperationsDelegate' })
 		await expect(client.writeContract({ abi: lifecycleArtifact.abi, address: lifecycle, functionName: 'setHealthTarget', args: [client.account.address, 15_000n] })).rejects.toThrow('Only capital delegatecall')
 	})
 
@@ -159,7 +159,7 @@ describe('Statoblast: production security pool module deployment', () => {
 		const client = fixture.owner()
 		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
 		const settlement = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const lifecycle = await client.readContract({ ...capital, functionName: 'underwriterOperations' })
+		const lifecycle = await client.readContract({ ...capital, functionName: 'underwriterOperationsDelegate' })
 		expect(await client.readContract({ ...capital, functionName: 'securityPool' })).toBe(fixture.securityPool)
 		expect(await client.readContract({ ...capital, functionName: 'settlement' })).toBe(settlement)
 		expect(await client.readContract({ abi: lifecycleArtifact.abi, address: lifecycle, functionName: 'implementation' })).toBe(lifecycle)

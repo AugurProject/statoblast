@@ -34,14 +34,14 @@ library SecurityPoolCapitalMath {
 	/// @dev Called for an underbacked position with the reduction target below its commitment.
 	/// The removal spends only spare capacity and, while any REP is pledged, never exceeds the
 	/// deficit: a larger cut would free supported REP ahead of the reduction queue.
-	/// Any unserved owner reduction enters that queue.
-	function removableUnbackedCommitment(uint256 commitment, uint256 amountAttoRep, uint256 supported, uint256 reductionTargetCommitment, uint256 minimumCommitment, uint256 spare, bool ownerExit) internal pure returns (uint256 removed) {
-		uint256 requested = commitment - reductionTargetCommitment;
+	/// Any remaining owner reduction enters that queue.
+	function removableUnbackedCommitment(uint256 commitment, uint256 amountAttoRep, uint256 supported, uint256 targetCommitment, uint256 minimumCommitment, uint256 spare, bool ownerExit) internal pure returns (uint256 removed) {
+		uint256 requested = commitment - targetCommitment;
 		// `supported` rounds down, so the deficit rounds up and removing it leaves
 		// a residual that the remaining REP fully backs.
 		uint256 reduction = commitment - supported;
 		// Preserve supported commitment when an owner's reduction queues (#1364, #1449).
-		if ((ownerExit || reductionTargetCommitment != 0) && reduction < minimumCommitment) return 0;
+		if ((ownerExit || targetCommitment != 0) && reduction < minimumCommitment) return 0;
 		removed = Math.min(requested, Math.min(reduction, spare));
 		// A cut below the minimum is allowed only when it covers the exact deficit,
 		// as a takeover may for a position slightly underwater (#2053).

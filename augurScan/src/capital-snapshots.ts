@@ -191,7 +191,7 @@ export const underwriterLedgerSnapshot = async (ledger: Address, read: StateRead
 	const totals = [pool['totalPledgedAttoRep'], pool['totalCommitmentRawCollateral'], pool['healthyCommitmentRawCollateral']]
 	const demand = pool['demandRawCollateral']
 	const free = pool['totalFreeAttoRep']
-	const uncreditedReleased = pool['uncreditedReleasedAttoRep']
+	const pendingCredit = pool['pendingCreditAttoRep']
 	const lastPositionId = pool['lastPositionId']
 	// The fork coordinator keeps the pledged backing and commitment the ledger froze at the universe's fork.
 	const fork = tuple(await call(address(controller, 'forkController'), 'securityPoolForkCoordinator', 'forks', [state.universeId]), 10, 'forks')
@@ -206,7 +206,7 @@ export const underwriterLedgerSnapshot = async (ledger: Address, read: StateRead
 		// Commitment above demand. While it covers a position's deficit, the ledger restores that position by removing its unbacked commitment instead of allowing a take-over.
 		spareCommitmentRawCollateral: (quantity(totals[1], 'totals.commitment') > quantity(demand, 'demandRawCollateral') ? quantity(totals[1], 'totals.commitment') - quantity(demand, 'demandRawCollateral') : 0n).toString(),
 		totalFreeAttoRep: quantity(free, 'totalFreeAttoRep').toString(),
-		uncreditedReleasedAttoRep: quantity(uncreditedReleased, 'uncreditedReleasedAttoRep').toString(),
+		pendingCreditAttoRep: quantity(pendingCredit, 'pendingCreditAttoRep').toString(),
 		frozenBackingAttoRep: quantity(fork[0], 'forks.pledgedAttoRep').toString(),
 		frozenCommitmentRawCollateral: quantity(fork[1], 'forks.commitment').toString(),
 		lastPositionId: quantity(lastPositionId, 'lastPositionId').toString(),
@@ -319,7 +319,7 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 			maxHealthyPrice: maxHealthyPrice.toString(),
 			releasedAttoRep: quantity(indexed['releasedRep'], 'accountOf.releasedRep').toString(),
 			reductionBatch: quantity(indexed['batch'], 'accountOf.batch').toString(),
-			reductionTargetCommitmentRawCollateral: quantity(indexed['reductionTargetCommitment'], 'accountOf.reductionTargetCommitment').toString(),
+			targetCommitmentRawCollateral: quantity(indexed['targetCommitment'], 'accountOf.targetCommitment').toString(),
 			liquidationStartedAt: liquidationStartedAt.toString(),
 			belowLiquidationPrice,
 			// What a take-over needs before the ledger removes unbacked commitment: an open universe and a started clock, even after price expiry.

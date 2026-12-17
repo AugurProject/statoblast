@@ -15,7 +15,7 @@ const links = [
 	parseAbiItem('function reporters() view returns (address)'),
 	parseAbiItem('function forkController() view returns (address)'),
 	parseAbiItem('function feeStreams() view returns (address)'),
-	parseAbiItem('function underwriterOperations() view returns (address)'),
+	parseAbiItem('function underwriterOperationsDelegate() view returns (address)'),
 	parseAbiItem('function collateralToken() view returns (address)'),
 ] as const
 const poolConfiguration = [
@@ -68,9 +68,9 @@ export async function verifySecurityPoolCustody(client: ReadClient, snapshot: Se
 		readUint('minimumOutcomeRate'),
 	])
 	const [purchaseFeePeriod, resolutionFeePeriod] = await Promise.all([readPeriod('purchaseFeePeriod'), readPeriod('resolutionFeePeriod')])
-	const [fees, underwriterOperations, claimLedger, capitalSettlement, forkAuthority] = await Promise.all([
+	const [fees, underwriterOperationsDelegate, claimLedger, capitalSettlement, forkAuthority] = await Promise.all([
 		readAddress(snapshot.underwriterLedger, 'feeStreams'),
-		readAddress(snapshot.underwriterLedger, 'underwriterOperations'),
+		readAddress(snapshot.underwriterLedger, 'underwriterOperationsDelegate'),
 		readAddress(settlement, 'claimLedger'),
 		readAddress(snapshot.underwriterLedger, 'settlement'),
 		readAddress(snapshot.underwriterLedger, 'forkAuthority'),
@@ -78,7 +78,7 @@ export async function verifySecurityPoolCustody(client: ReadClient, snapshot: Se
 	if (capitalSettlement !== settlement) throw new Error('Underwriter ledger uses another settlement authority')
 	if (forkAuthority !== fork) throw new Error('Underwriter ledger uses another fork authority')
 	const pool = snapshot.securityPool
-	const capitalBindings = capitalCloneBindings({ universeId: snapshot.universeId, repToken: snapshot.repToken, securityPool: pool, zoltar: protocol, securityMultiplierBps, minimumCommitmentRawCollateral, underwriterOperations, settlementAuthority: settlement, forkAuthority: fork })
+	const capitalBindings = capitalCloneBindings({ universeId: snapshot.universeId, repToken: snapshot.repToken, securityPool: pool, zoltar: protocol, securityMultiplierBps, minimumCommitmentRawCollateral, underwriterOperationsDelegate, settlementAuthority: settlement, forkAuthority: fork })
 	const ledgerBindings = addressCloneBindings(snapshot.underwriterLedger)
 	await Promise.all([
 		verifyClone(snapshot.underwriterLedger, 'SecurityPoolUnderwriterLedger', capitalBindings),
@@ -88,6 +88,6 @@ export async function verifySecurityPoolCustody(client: ReadClient, snapshot: Se
 		verifyClone(claimLedger, 'SecurityPoolClaimLedger', encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [settlement, minimumOutcomeRate])),
 		verifyClone(reporters, 'SecurityPoolReporterLedger', encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [pool, protocol])),
 		verifyClone(fork, 'SecurityPoolForkCoordinator', encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'uint248' }], [pool, protocol, originUniverseId])),
-		verifyDelegate(underwriterOperations, 'SecurityPoolUnderwriterOperations'),
+		verifyDelegate(underwriterOperationsDelegate, 'SecurityPoolUnderwriterOperationsDelegate'),
 	])
 }

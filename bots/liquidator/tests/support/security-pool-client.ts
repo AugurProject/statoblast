@@ -15,7 +15,7 @@ const contractSourcePaths: Readonly<Record<string, string>> = {
 	SecurityPoolClaimLedger: 'contracts/statoblast/securityPool/settlement/SecurityPoolClaimLedger.sol',
 	SecurityPoolReporterLedger: 'contracts/statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol',
 	SecurityPoolForkCoordinator: 'contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol',
-	SecurityPoolUnderwriterOperations: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperations.sol',
+	SecurityPoolUnderwriterOperationsDelegate: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol',
 	SecurityPoolRepairAuction: 'contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol',
 	Multicall3: 'contracts/statoblast/Multicall3.sol',
 }
@@ -24,7 +24,18 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 	const settings = securityPoolSettings()
 	const observation = securityPoolObservation()
 	const snapshot = observation.snapshot
-	const names = ['SecurityPool', 'SecurityPoolUnderwriterLedger', 'SecurityPoolCommitmentIndex', 'SecurityPoolCapitalFeeStreams', 'SecurityPoolCollateralCustody', 'SecurityPoolClaimLedger', 'SecurityPoolReporterLedger', 'SecurityPoolForkCoordinator', 'SecurityPoolUnderwriterOperations', 'SecurityPoolRepairAuction']
+	const names = [
+		'SecurityPool',
+		'SecurityPoolUnderwriterLedger',
+		'SecurityPoolCommitmentIndex',
+		'SecurityPoolCapitalFeeStreams',
+		'SecurityPoolCollateralCustody',
+		'SecurityPoolClaimLedger',
+		'SecurityPoolReporterLedger',
+		'SecurityPoolForkCoordinator',
+		'SecurityPoolUnderwriterOperationsDelegate',
+		'SecurityPoolRepairAuction',
+	]
 	const modules = new Map(names.map((name, index) => [name, index === 0 ? snapshot.securityPool : getAddress(`0x${(256 + index).toString(16).padStart(40, '0')}`)]))
 	const module = (name: string) => {
 		const address = modules.get(name)
@@ -73,7 +84,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 			zoltar: protocol,
 			securityMultiplierBps,
 			minimumCommitmentRawCollateral: snapshot.economics.minimumCommitmentRawCollateral,
-			underwriterOperations: module('SecurityPoolUnderwriterOperations'),
+			underwriterOperationsDelegate: module('SecurityPoolUnderwriterOperationsDelegate'),
 			settlementAuthority: module('SecurityPoolCollateralCustody'),
 			forkAuthority: module('SecurityPoolForkCoordinator'),
 		}),
@@ -118,7 +129,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		forkController: module('SecurityPoolForkCoordinator'),
 		forkAuthority: module('SecurityPoolForkCoordinator'),
 		feeStreams: module('SecurityPoolCapitalFeeStreams'),
-		underwriterOperations: module('SecurityPoolUnderwriterOperations'),
+		underwriterOperationsDelegate: module('SecurityPoolUnderwriterOperationsDelegate'),
 		repairAuctions: '0x0000000000000000000000000000000000000000',
 		...auctionTerms,
 		bidderBidCount: 0n,
@@ -160,9 +171,9 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		lastPositionId: 1n,
 		balanceOf: observation.walletRep,
 		liquidationStarted: 100n,
-		takeoverRewardPaid: 0n,
+		takeoverRewardPaidAttoRep: 0n,
 		liquidationElapsed: snapshot.timestamp - 100n,
-		accountOf: { owner: targetAddress, batch: 0n, rep: 99n * 10n ** 18n, commitment: snapshot.totalCommitmentRawCollateral, maxHealthyPrice: 1n, releasedRep: 0n, ethFees: 0n, reductionTargetCommitment: 0n },
+		accountOf: { owner: targetAddress, batch: 0n, rep: 99n * 10n ** 18n, commitment: snapshot.totalCommitmentRawCollateral, maxHealthyPrice: 1n, releasedRep: 0n, ethFees: 0n, targetCommitment: 0n },
 		...overrides,
 	}
 	const network = createPublicClient({

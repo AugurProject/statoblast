@@ -60,7 +60,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 				zoltar: infra.zoltar,
 				securityMultiplierBps: snapshot.securityMultiplierBps,
 				minimumCommitmentRawCollateral: economics.minimumCommitmentRawCollateral ?? snapshot.economics.minimumCommitmentRawCollateral,
-				underwriterOperations: infra.securityPoolUnderwriterOperations,
+				underwriterOperationsDelegate: infra.securityPoolUnderwriterOperationsDelegate,
 				settlementAuthority: modules.engine,
 				forkAuthority: modules.fork,
 			}),
@@ -116,7 +116,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 				return typeof scoped === 'function' ? Reflect.apply(scoped, undefined, [request.args]) : scoped
 			}
 			// Deriving deployment addresses hashes large init codes; unrelated reads need no derivation.
-			const infrastructure = ['zoltar', 'factory', 'repairAuctionImplementation', 'underwriterOperations'].includes(request.functionName) ? fixtureInfrastructure() : undefined
+			const infrastructure = ['zoltar', 'factory', 'repairAuctionImplementation', 'underwriterOperationsDelegate'].includes(request.functionName) ? fixtureInfrastructure() : undefined
 			const values: Record<string, unknown> = {
 				collateralToken: snapshot.collateralToken,
 				originUniverseId: snapshot.originUniverseId,
@@ -130,7 +130,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 				repToken: token,
 				getRepToken: token,
 				claimLedger: modules.claimLedger,
-				underwriterOperations: infrastructure?.securityPoolUnderwriterOperations,
+				underwriterOperationsDelegate: infrastructure?.securityPoolUnderwriterOperationsDelegate,
 				repairAuctionImplementation: infrastructure?.securityPoolRepairAuctionImplementation,
 				forkAuthority: modules.fork,
 				minimumOutcomeExchangeRate: snapshot.economics.minimumOutcomeRate,
@@ -190,10 +190,10 @@ export function capitalClient(initial = capitalSnapshot()) {
 				return capitalOwnerStateFixture({
 					...values,
 					ownerAccount: account,
-					accountOf: position === undefined ? undefined : [position.owner, position.batch, position.rep, position.commitment, position.maxHealthyPrice, position.releasedRep, position.feesRawCollateral, position.reductionTargetCommitment],
+					accountOf: position === undefined ? undefined : [position.owner, position.batch, position.rep, position.commitment, position.maxHealthyPrice, position.releasedRep, position.feesRawCollateral, position.targetCommitment],
 					liquidationStarted: position?.liquidationStarted ?? 0n,
 					liquidationElapsed: position?.liquidationElapsed ?? 0n,
-					takeoverRewardPaid: position?.takeoverRewardPaid ?? 0n,
+					takeoverRewardPaidAttoRep: position?.takeoverRewardPaidAttoRep ?? 0n,
 					previewReduction: preview === undefined ? [0n, snapshot.currentBatch, 0n, 0n, 0n, 0n, 0n] : [BigInt(statuses.indexOf(preview.status)), preview.effectiveCurrentBatch, preview.healthyCommitment, preview.spareCommitment, preview.queuedAheadCommitment, preview.commitmentReduction, preview.releasedRep],
 				})
 			}
@@ -201,11 +201,11 @@ export function capitalClient(initial = capitalSnapshot()) {
 				if (request.address === modules.claimLedger) return modules.engine
 				return securityPool
 			}
-			if (request.functionName === 'accountOf' || request.functionName === 'liquidationStarted' || request.functionName === 'takeoverRewardPaid' || request.functionName === 'liquidationElapsed') {
+			if (request.functionName === 'accountOf' || request.functionName === 'liquidationStarted' || request.functionName === 'takeoverRewardPaidAttoRep' || request.functionName === 'liquidationElapsed') {
 				const position = snapshot.positions.find(position => position.id === request.args?.[0])
 				if (position === undefined) throw new Error('Unknown position')
-				if (request.functionName === 'accountOf') return [position.owner, position.batch, position.rep, position.commitment, position.maxHealthyPrice, position.releasedRep, position.feesRawCollateral, position.reductionTargetCommitment]
-				return request.functionName === 'takeoverRewardPaid' ? (position.takeoverRewardPaid ?? 0n) : position.liquidationStarted
+				if (request.functionName === 'accountOf') return [position.owner, position.batch, position.rep, position.commitment, position.maxHealthyPrice, position.releasedRep, position.feesRawCollateral, position.targetCommitment]
+				return request.functionName === 'takeoverRewardPaidAttoRep' ? (position.takeoverRewardPaidAttoRep ?? 0n) : position.liquidationStarted
 			}
 			if (request.functionName === 'previewReduction') {
 				const preview = snapshot.positions.find(position => position.id === request.args?.[0])?.reductionPreview

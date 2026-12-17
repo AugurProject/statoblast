@@ -65,7 +65,7 @@
 							<td><code>prepare(questionLedger, targetUniverse)</code><wbr /></td>
 							<td>Anyone</td>
 							<td>The target universe has forked (<code>Only a forked universe prepares without activation</code>); otherwise the same canonical-ledger, target-branch, source-finality and factory checks as <code>materialize</code>. A live universe has no prepare-only state: <code>materialize</code> activates the question there in the same call.</td>
-							<td>Deploys the canonical target question contract in an already forked universe without activating it or installing a continuation game, so holders can recover unchosen collateral there. Repeating the call returns the existing contract.</td>
+							<td>Deploys the canonical target question contract in an already forked universe without activating it or installing a continuation game, so holders can recover unassigned collateral there. Repeating the call returns the existing contract.</td>
 							<td>When the target is new, in emitted order: <code>SharedPriceFeedRegistered</code> when the branch feed is new, then <code>DeployQuestionLedger</code> from the factory, then <code>SystemStateSet</code> with PoolForked from the child’s settlement initialization.</td>
 						</tr>
 						<tr>

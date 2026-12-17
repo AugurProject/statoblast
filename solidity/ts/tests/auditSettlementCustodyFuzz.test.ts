@@ -200,8 +200,8 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 				} else if (choice < 10) {
 					const amount = random.pick([available, random.big(available), available + 1n])
 					const before = await balance(collateral, owner)
-					problem = await attempt(`withdrawUnchosenCash u${universe.id} ${amount} of ${available}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'withdrawUnchosenCash', args: [universe.id, amount] }), async () =>
-						(await balance(collateral, owner)) - before === amount ? checkCustody() : 'unchosen cash not received',
+					problem = await attempt(`withdrawUnassignedCash u${universe.id} ${amount} of ${available}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'withdrawUnassignedCash', args: [universe.id, amount] }), async () =>
+						(await balance(collateral, owner)) - before === amount ? checkCustody() : 'unassigned cash not received',
 					)
 				} else if (choice < 12) problem = await attempt(`checkpointUniverse sealed u${universe.id}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'checkpointUniverse', args: [universe.id, collateralState.ts] }))
 				else if (choice < 18) problem = await redeem(universe, question, supply === 0n ? 1n : random.pick([supply, random.big(supply - 1n) + 1n]), collateralState.ts)

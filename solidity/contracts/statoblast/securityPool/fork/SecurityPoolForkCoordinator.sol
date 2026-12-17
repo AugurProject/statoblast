@@ -61,7 +61,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		uint256 cash;
 		uint256 units;
 		uint256 assignedCash;
-		uint256 unchosenCash;
+		uint256 unassignedCash;
 		uint256 recoveredUnits;
 		bool frozen;
 		bool recoveryFunded;
@@ -98,7 +98,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	event BranchChosen(uint248 indexed universeId, address indexed owner, uint256 indexed outcome, uint256 pledgedAttoRep, uint256 commitment);
 	event BranchStarted(uint248 indexed universeId, uint256 parentCash);
 	event BranchActivated(uint248 indexed universeId, uint256 fundedCash);
-	event UnchosenCashRecovered(uint248 indexed universeId, uint256 indexed questionId, address indexed owner, uint256 shares, uint256 cash);
+	event UnassignedCashRecovered(uint248 indexed universeId, uint256 indexed questionId, address indexed owner, uint256 shares, uint256 cash);
 
 	function securityPool() public view returns (ISecurityPool) {
 		return ISecurityPool(SecurityPoolBoundClones.boundAddress(SECURITY_POOL_BINDING_INDEX, BINDING_WORDS));
@@ -302,7 +302,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
 		(fork.pledgedAttoRep, fork.commitment) = capital.freeze();
 		(fork.cash, fork.units) = securityPool().settlement().sealUniverse(universeId, _securityPoolTimeAt(universeId, forkTime, USE_FIRST_ACTIVE_SECOND));
-		capital.releaseDemand(fork.cash);
+		capital.reduceDemandTo(fork.cash);
 		securityPool().reporters().freezeFork(universeId);
 		fork.frozen = true;
 		// Capital.freeze checkpoints every pre-fork earned fee before weights freeze.
@@ -539,7 +539,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 
 	/// @notice Unassigned source cash requires complete sets, independently of
 	/// every child token mint. Spending this right never burns branch entitlements.
-	function recoverUnchosenCash(uint248 source, uint256 questionId, uint256 shares, uint256 minimumCash, uint256 deadline) external nonReentrant returns (uint256 cash) {
+	function recoverUnassignedCash(uint248 source, uint256 questionId, uint256 shares, uint256 minimumCash, uint256 deadline) external nonReentrant returns (uint256 cash) {
 		SecurityPoolUtils.checkDeadline(deadline);
 		_freeze(source);
 		_afterChoice(source);
@@ -552,15 +552,15 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		cash = _recordRecovery(source, questionId, shares, supply, units);
 		require(cash >= minimumCash, 'Recovery below minimum');
 		Collateral.send(securityPool().collateralToken(), msg.sender, cash);
-		emit UnchosenCashRecovered(source, questionId, msg.sender, shares, cash);
+		emit UnassignedCashRecovered(source, questionId, msg.sender, shares, cash);
 	}
 
 	function _fundRecoveryIfNeeded(uint248 source, SecurityPoolCollateralCustody settlement) private {
 		Fork storage fork = forks[source];
 		if (fork.recoveryFunded) return;
 		fork.recoveryFunded = true;
-		fork.unchosenCash = fork.cash - fork.assignedCash;
-		if (fork.unchosenCash != 0) settlement.withdrawUnchosenCash(source, fork.unchosenCash);
+		fork.unassignedCash = fork.cash - fork.assignedCash;
+		if (fork.unassignedCash != 0) settlement.withdrawUnassignedCash(source, fork.unassignedCash);
 	}
 
 	function _recordRecovery(uint248 source, uint256 questionId, uint256 shares, uint256 supply, uint256 questionUnits) private returns (uint256 cash) {
@@ -570,8 +570,8 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		require(afterShares <= supply, 'Recovery exceeds source supply');
 		recoveredQuestionShares[source][questionId] = afterShares;
 		uint256 units = SecurityPoolUtils.cumulativeShare(questionUnits, beforeShares, afterShares, supply);
-		// Apply the same cumulative allocation to the fixed unchosen cash basket.
-		if (fork.units != 0) cash = SecurityPoolUtils.cumulativeShare(fork.unchosenCash, fork.recoveredUnits, fork.recoveredUnits + units, fork.units);
+		// Apply the same cumulative allocation to the fixed unassigned cash basket.
+		if (fork.units != 0) cash = SecurityPoolUtils.cumulativeShare(fork.unassignedCash, fork.recoveredUnits, fork.recoveredUnits + units, fork.units);
 		fork.recoveredUnits += units;
 	}
 }

@@ -120,7 +120,7 @@ export const auctionDetailData = async (sql: SQL, chainId: number, address: stri
 	return { bids, lotRawCollateral: typeof lotRawCollateral === 'string' && /^\d+$/.test(lotRawCollateral) ? lotRawCollateral : undefined, finalization: finalizations[0] }
 }
 
-// Security pool fork events name the forked universe (ForkFrozen, BranchChosen, UnchosenCashRecovered, ReporterForkFrozen,
+// Security pool fork events name the forked universe (ForkFrozen, BranchChosen, UnassignedCashRecovered, ReporterForkFrozen,
 // and ReporterChildCreated as sourceUniverseId) or one of its child universes (BranchStarted, BranchActivated). The event list shows every event naming the universe; the
 // summary counts a child's start and activation only for its parent's fork, through the child's universe record.
 export const forkDetailData = async (sql: SQL, query: { readonly snapshotBlock: string; readonly chainId: number; readonly identity: string; readonly page: PageBoundary }) => {
@@ -161,7 +161,7 @@ export const forkDetailData = async (sql: SQL, query: { readonly snapshotBlock: 
 			), '0') AS burned_atto_rep,
 			count(DISTINCT event.event_data->>'migrator') FILTER (WHERE event.event_data ? 'migrator')::integer AS migrator_count,
 			count(DISTINCT event.event_data->>'childUniverseId') FILTER (WHERE event.event_data ? 'childUniverseId')::integer AS child_count,
-			count(*) FILTER (WHERE event.event_name IN ('ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'UnchosenCashRecovered', 'ReporterForkFrozen', 'ReporterChildCreated'))::integer AS portfolio_fork_events,
+			count(*) FILTER (WHERE event.event_name IN ('ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'UnassignedCashRecovered', 'ReporterForkFrozen', 'ReporterChildCreated'))::integer AS portfolio_fork_events,
 			count(*) FILTER (WHERE event.event_name = 'ReporterForkFrozen')::integer AS reporter_fork_frozen_count,
 			COALESCE(sum((event.event_data->>'migrationAttoRep')::numeric) FILTER (WHERE event.event_name = 'ReporterForkFrozen'), 0)::text AS reporter_migration_atto_rep,
 			COALESCE(sum((event.event_data->>'protectedParentAttoRep')::numeric) FILTER (WHERE event.event_name = 'ReporterForkFrozen'), 0)::text AS reporter_protected_parent_atto_rep,

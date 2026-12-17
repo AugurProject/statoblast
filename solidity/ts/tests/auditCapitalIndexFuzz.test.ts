@@ -713,7 +713,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 					check(`${tag}.commitment`, account.commitment, inTree(p) ? p.k : 0n)
 					check(`${tag}.released`, account.releasedRep, p.released && !p.repClaimed ? p.rep : 0n)
 					check(`${tag}.price`, account.maxHealthyPrice, p.price)
-					check(`${tag}.remaining`, account.reductionTargetCommitment, p.remaining)
+					check(`${tag}.remaining`, account.targetCommitment, p.remaining)
 					if (inTree(p)) check(`${tag}.batch`, account.batch, p.batch)
 					check(`LIQUIDATION[${p.id}]`, snapshot.started, started(m, p))
 					check(`${tag}.paidRep`, snapshot.paidRep, p.paidRep)

@@ -11,14 +11,14 @@ const abi = parseAbi([
 	'function getChildUniverseId(uint248 universeId,uint256 outcome) pure returns (uint248)',
 	'function getRepToken(uint248 universeId) view returns (address)',
 	'function underwriterLedger(uint248 universeId) view returns (address)',
-	'function forks(uint248 universeId) view returns (uint256 pledgedAttoRep,uint256 commitment,uint256 cash,uint256 units,uint256 assignedCash,uint256 unchosenCash,uint256 recoveredUnits,bool frozen,bool recoveryFunded,bool migrationPrepared)',
+	'function forks(uint248 universeId) view returns (uint256 pledgedAttoRep,uint256 commitment,uint256 cash,uint256 units,uint256 assignedCash,uint256 unassignedCash,uint256 recoveredUnits,bool frozen,bool recoveryFunded,bool migrationPrepared)',
 	'function choices(uint248 source,address owner) view returns (uint256 outcome,bool recorded)',
 	'function freeze(uint248 source)',
 	'function choose(uint248 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)',
 	'function prepareBranch(uint248 source,uint256 outcome) returns (uint248)',
 	'function startBranch(uint248 source,uint256 outcome) returns (uint248)',
 	'function activateBranch(uint248 child)',
-	'function recoverUnchosenCash(uint248 source,uint256 questionId,uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)',
+	'function recoverUnassignedCash(uint248 source,uint256 questionId,uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)',
 	'function transferSecurityPoolRecoveryRights(uint248 sourceUniverse,address recipient,uint256[3] amountsAttoShares)',
 ])
 function address(value: unknown, allowZero = false): Address {
@@ -47,7 +47,7 @@ export function buildSecurityPoolForkFinalizeRequest(parameters: ForkRequest) {
 export function buildSecurityPoolForkRecoveryRequest(parameters: ForkRequest & { questionId: bigint; shares: bigint; minimumCash: bigint; deadline: bigint }) {
 	const shares = decodeUint(parameters.shares, 'Complete sets')
 	if (shares === 0n) throw new Error('Recovery shares must be positive.')
-	return request(parameters, 'recoverUnchosenCash', [decodeUint(parameters.questionId, 'Question'), shares, decodeUint(parameters.minimumCash, 'Minimum collateral'), decodeUint(parameters.deadline, 'Deadline')])
+	return request(parameters, 'recoverUnassignedCash', [decodeUint(parameters.questionId, 'Question'), shares, decodeUint(parameters.minimumCash, 'Minimum collateral'), decodeUint(parameters.deadline, 'Deadline')])
 }
 /** Transfer only source cash-recovery rights, in Invalid/Yes/No order, without moving branch shares. */
 export function buildSecurityPoolRecoveryRightsTransferRequest(parameters: { owner: Address; shareToken: Address; universeId: bigint; recipient: Address; amountsAttoShares: readonly [bigint, bigint, bigint] }) {
@@ -81,7 +81,7 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 	const zoltar = address(zoltarValue)
 	const [authority, protocol, scheduleValue, forkValue, choiceValue] = await Promise.all([read(controller, 'securityPool'), read(controller, 'zoltar'), read(controller, 'getForkSchedule', [universeId]), read(controller, 'forks', [universeId]), read(controller, 'choices', [universeId, owner])])
 	if (address(authority) !== securityPool || address(protocol) !== zoltar) throw new Error('The fork contract belongs to a different security pool.')
-	const f = decodeFields(forkValue, ['pledgedAttoRep', 'commitment', 'cash', 'units', 'assignedCash', 'unchosenCash', 'recoveredUnits', 'frozen', 'recoveryFunded', 'migrationPrepared'], 'Invalid security pool fork response.')
+	const f = decodeFields(forkValue, ['pledgedAttoRep', 'commitment', 'cash', 'units', 'assignedCash', 'unassignedCash', 'recoveredUnits', 'frozen', 'recoveryFunded', 'migrationPrepared'], 'Invalid security pool fork response.')
 	const c = decodeFields(choiceValue, ['outcome', 'recorded'], 'Invalid security pool fork response.')
 	const fork = {
 		pledgedAttoRep: decodeUint(f[0], 'Fork pledged REP'),
@@ -89,7 +89,7 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 		cash: decodeUint(f[2], 'Fork cash'),
 		units: decodeUint(f[3], 'Fork units'),
 		assignedCash: decodeUint(f[4], 'Assigned cash'),
-		unchosenCash: decodeUint(f[5], 'Unchosen cash'),
+		unassignedCash: decodeUint(f[5], 'Unassigned cash'),
 		recoveredUnits: decodeUint(f[6], 'Recovered units'),
 		frozen: decodeBool(f[7], 'Invalid security pool fork state.'),
 		recoveryFunded: decodeBool(f[8], 'Invalid security pool fork state.'),

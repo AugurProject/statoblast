@@ -4,7 +4,7 @@ import { getProxyDeployerCreate2Address } from '@zoltar/core-shared/deployment/d
 /** Shared security pool module implementations, in the security pool constructor's `Modules` order. */
 export const SECURITY_POOL_MODULE_IDS = [
 	'securityPoolUnderwriterLedgerImplementation',
-	'securityPoolUnderwriterOperations',
+	'securityPoolUnderwriterOperationsDelegate',
 	'securityPoolCommitmentIndexImplementation',
 	'securityPoolCapitalFeeStreamsImplementation',
 	'securityPoolClaimLedgerImplementation',
@@ -20,7 +20,7 @@ type SecurityPoolModuleAddresses = Record<SecurityPoolModuleId, Address>
 export function securityPoolModuleList<T>(record: Readonly<Record<SecurityPoolModuleId, T>>) {
 	return [
 		record.securityPoolUnderwriterLedgerImplementation,
-		record.securityPoolUnderwriterOperations,
+		record.securityPoolUnderwriterOperationsDelegate,
 		record.securityPoolCommitmentIndexImplementation,
 		record.securityPoolCapitalFeeStreamsImplementation,
 		record.securityPoolClaimLedgerImplementation,
@@ -35,7 +35,7 @@ export function securityPoolModuleList<T>(record: Readonly<Record<SecurityPoolMo
 export function mapSecurityPoolModules<T>(value: (id: SecurityPoolModuleId) => T): Record<SecurityPoolModuleId, T> {
 	return {
 		securityPoolUnderwriterLedgerImplementation: value('securityPoolUnderwriterLedgerImplementation'),
-		securityPoolUnderwriterOperations: value('securityPoolUnderwriterOperations'),
+		securityPoolUnderwriterOperationsDelegate: value('securityPoolUnderwriterOperationsDelegate'),
 		securityPoolCommitmentIndexImplementation: value('securityPoolCommitmentIndexImplementation'),
 		securityPoolCapitalFeeStreamsImplementation: value('securityPoolCapitalFeeStreamsImplementation'),
 		securityPoolClaimLedgerImplementation: value('securityPoolClaimLedgerImplementation'),

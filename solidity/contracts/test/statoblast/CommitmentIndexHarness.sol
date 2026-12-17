@@ -20,7 +20,7 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 		uint96 lastId;
 		uint16 height;
 		uint256 leaves;
-		uint256 reductionTargetCommitment;
+		uint256 targetCommitment;
 	}
 	function validate(uint96 batch) external view returns (uint256 leaves, uint16 height) {
 		if (roots[batch] == 0) return (0, 0);
@@ -34,9 +34,9 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 			require(node.right == 0 && node.height == 0 && node.lowestMaxHealthyPrice == node.highestMaxHealthyPrice, 'Invalid leaf');
 			require(positions[node.positionId].node == id && node.commitment != 0, 'Invalid leaf identity');
 			Position storage position = positions[node.positionId];
-			bool leafPartial = node.reductionTargetCommitment != 0;
-			require(!leafPartial || (position.batch != 0 && node.reductionTargetCommitment < node.commitment), 'Invalid partial reduction goal');
-			return Checked(node.rep, node.commitment, node.lowestMaxHealthyPrice, node.lowestMaxHealthyPrice, node.positionId, node.positionId, 0, 1, node.reductionTargetCommitment);
+			bool leafPartial = node.targetCommitment != 0;
+			require(!leafPartial || (position.batch != 0 && node.targetCommitment < node.commitment), 'Invalid partial reduction goal');
+			return Checked(node.rep, node.commitment, node.lowestMaxHealthyPrice, node.lowestMaxHealthyPrice, node.positionId, node.positionId, 0, 1, node.targetCommitment);
 		}
 		Checked memory left = _check(node.left, id);
 		Checked memory right = _check(node.right, id);
@@ -45,8 +45,8 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 		uint16 height = (left.height > right.height ? left.height : right.height) + 1;
 		require(node.rep == left.rep + right.rep && node.commitment == left.commitment + right.commitment, 'Wrong commitment aggregates');
 		require(node.height == height && node.lowestMaxHealthyPrice == left.lowestMaxHealthyPrice && node.highestMaxHealthyPrice == right.highestMaxHealthyPrice && node.positionId == left.firstId, 'Wrong commitment bounds');
-		uint256 retained = left.reductionTargetCommitment + right.reductionTargetCommitment;
-		require(node.reductionTargetCommitment == retained, 'Wrong partial reduction aggregate');
+		uint256 retained = left.targetCommitment + right.targetCommitment;
+		require(node.targetCommitment == retained, 'Wrong partial reduction aggregate');
 		return Checked(node.rep, node.commitment, node.lowestMaxHealthyPrice, node.highestMaxHealthyPrice, left.firstId, right.lastId, height, left.leaves + right.leaves, retained);
 	}
 }
@@ -91,8 +91,8 @@ contract CommitmentIndexHarness {
 	function importPosition(address owner, uint256 rep, uint256 commitment, uint256 price, uint96 batch) external {
 		index.importPosition(owner, rep, commitment, price, batch, 0, 0);
 	}
-	function importPartial(address owner, uint256 rep, uint256 commitment, uint256 price, uint96 batch, uint256 reductionTargetCommitment) external {
-		index.importPosition(owner, rep, commitment, price, batch, reductionTargetCommitment, 0);
+	function importPartial(address owner, uint256 rep, uint256 commitment, uint256 price, uint96 batch, uint256 targetCommitment) external {
+		index.importPosition(owner, rep, commitment, price, batch, targetCommitment, 0);
 	}
 
 	function sealImports() external {
@@ -113,11 +113,11 @@ contract CommitmentIndexHarness {
 	function request(uint96 id) external {
 		index.requestReduction(id, 0, 1);
 	}
-	function requestPartial(uint96 id, uint256 reductionTargetCommitment) external {
-		index.requestReduction(id, reductionTargetCommitment, 1);
+	function requestPartial(uint96 id, uint256 targetCommitment) external {
+		index.requestReduction(id, targetCommitment, 1);
 	}
-	function requestWithMinimum(uint96 id, uint256 reductionTargetCommitment, uint256 minimumCommitment) external {
-		index.requestReduction(id, reductionTargetCommitment, minimumCommitment);
+	function requestWithMinimum(uint96 id, uint256 targetCommitment, uint256 minimumCommitment) external {
+		index.requestReduction(id, targetCommitment, minimumCommitment);
 	}
 	function observeHealthy(uint256 price) external {
 		index.observeHealthy(price);
@@ -166,10 +166,10 @@ contract CommitmentIndexHarness {
 			if (retiring) index.requestReduction(id, 0, 1);
 		}
 	}
-	function createPartial(uint256 count, uint256 rep, uint256 commitment, uint256 price, uint256 reductionTargetCommitment) external {
+	function createPartial(uint256 count, uint256 rep, uint256 commitment, uint256 price, uint256 targetCommitment) external {
 		for (uint256 i; i < count; i++) {
 			uint96 id = index.create(address(uint160(i + 1)), rep, commitment, price);
-			index.requestReduction(id, reductionTargetCommitment, 1);
+			index.requestReduction(id, targetCommitment, 1);
 		}
 	}
 	function createSparse(uint256 start, uint256 count, bool retiring) external {

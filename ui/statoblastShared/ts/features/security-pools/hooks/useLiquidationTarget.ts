@@ -36,14 +36,14 @@ export type TakeoverSnapshot = Pick<
 
 async function loadTarget(snapshot: TakeoverSnapshot, id: bigint) {
 	const client = createConnectedReadClient()
-	const [position, started, epoch, takeoverRewardPaid, elapsed] = await Promise.all([
+	const [position, started, epoch, takeoverRewardPaidAttoRep, elapsed] = await Promise.all([
 		client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [id], blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'liquidationStarted', args: [id], blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber: snapshot.blockNumber }),
-		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'takeoverRewardPaid', args: [id], blockNumber: snapshot.blockNumber }),
+		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'takeoverRewardPaidAttoRep', args: [id], blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'liquidationElapsed', args: [id], blockNumber: snapshot.blockNumber }),
 	])
-	return { position, started, epoch, takeoverRewardPaid, elapsed }
+	return { position, started, epoch, takeoverRewardPaidAttoRep, elapsed }
 }
 
 export type LiquidationTarget = Awaited<ReturnType<typeof loadTarget>>
@@ -81,11 +81,11 @@ function decodeTarget(value: unknown) {
 					maxHealthyPrice: position.bigint('maxHealthyPrice'),
 					releasedRep: position.bigint('releasedRep'),
 					ethFees: position.bigint('ethFees'),
-					reductionTargetCommitment: position.bigint('reductionTargetCommitment'),
+					targetCommitment: position.bigint('targetCommitment'),
 				},
 				started: target.bigint('started'),
 				epoch: target.bigint('epoch'),
-				takeoverRewardPaid: target.bigint('takeoverRewardPaid'),
+				takeoverRewardPaidAttoRep: target.bigint('takeoverRewardPaidAttoRep'),
 				elapsed: target.bigint('elapsed'),
 			},
 		}
