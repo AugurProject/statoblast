@@ -9,6 +9,11 @@ export function securityPoolUnbackedRemovalOutcome(observation: SecurityPoolObse
 	return securityPoolTakeoverSource(observation.snapshot, position)
 }
 
+/** Seconds the target's takeover reward has vested at the snapshot. */
+function securityPoolLiquidationElapsed(snapshot: SecurityPoolObservation['snapshot'], position: SecurityPoolPosition) {
+	return position.liquidationElapsed ?? (snapshot.timestamp > position.liquidationStarted ? snapshot.timestamp - position.liquidationStarted : 0n)
+}
+
 /**
  * Lower bound on demand after the fee checkpoint of a takeover that lands `seconds` after the snapshot.
  * Streams charge original principal, which can exceed remaining demand, so the annual fee on demand alone
@@ -27,21 +32,62 @@ function demandAfterHoldingFees({ snapshot, holdingFees }: SecurityPoolObservati
 }
 
 /**
- * Caps a requested partial so the ledger still fills it in full after `seconds` of holding fees. Lower demand frees
- * spare commitment, so the ledger first removes more of the source, which shrinks both the full repair and the largest
- * partial that leaves the source its minimum commitment. A full repair needs no cap: the ledger sizes it at inclusion.
- * This reserves the size only. A partial's reward share still drops if vesting turns the full repair into the whole
- * commitment before inclusion, and the signed minimum reward then rejects the takeover.
+ * Quotes a fill the ledger still accepts after `seconds`. A full repair is quoted as it stands: the ledger sizes it at
+ * inclusion and its reward only grows. A partial is held to the size and reward that survive the whole window.
+ *
+ * Size: holding fees lower demand and free spare commitment, so the ledger first removes more of the source. That shrinks
+ * both the full repair and the largest partial that leaves the source its minimum commitment.
+ *
+ * Reward: a partial's share grows as the reward vests, except when vesting leaves the source too little backing for its
+ * minimum commitment. The full repair then becomes the whole commitment and the share drops once. Lower demand only
+ * raises the share, so the lowest one is either the current share or the share right after that drop. The highest one,
+ * which limits the receiver's principal, comes now, right before the drop or at the end of the window.
  */
 export function securityPoolStableFill(observation: SecurityPoolObservation, position: SecurityPoolPosition, seconds: bigint) {
 	const { snapshot } = observation
 	const minimum = snapshot.economics.minimumCommitmentRawCollateral
 	const stored = securityPoolUnbackedRemovalOutcome(observation, position)
-	const projected = securityPoolTakeoverSource({ ...snapshot, demandRawCollateral: demandAfterHoldingFees(observation, seconds) }, position)
+	const projectedSnapshot = { ...snapshot, demandRawCollateral: demandAfterHoldingFees(observation, seconds) }
+	const projected = securityPoolTakeoverSource(projectedSnapshot, position)
 	const largestRemainder = projected.commitment > minimum ? projected.commitment - minimum : 0n
 	const largestPartial = largestRemainder < projected.maximumTakeoverCommitment ? largestRemainder : projected.maximumTakeoverCommitment
+	const crossing = wholeCommitmentRepairDelay(snapshot, position, seconds)
+	const afterCrossing = crossing === undefined ? stored : securityPoolSourceAfter(snapshot, position, crossing)
+	const richest = [projected, securityPoolSourceAfter(projectedSnapshot, position, seconds)]
+	if (crossing !== undefined && crossing > 0n) richest.push(securityPoolSourceAfter(projectedSnapshot, position, crossing - 1n))
 	return (requested: bigint) => {
-		const { commitment } = securityPoolTakeoverFill(stored, requested, minimum)
-		return commitment === stored.maximumTakeoverCommitment || commitment <= largestPartial ? commitment : largestPartial
+		const current = securityPoolTakeoverFill(stored, requested, minimum)
+		if (current.commitment === stored.maximumTakeoverCommitment) return { ...current, highestTakeoverReward: current.takeoverReward }
+		const partial = current.commitment <= largestPartial ? current : securityPoolTakeoverFill(stored, largestPartial, minimum)
+		const rewardFrom = (source: typeof stored) => securityPoolTakeoverFill(source, partial.commitment, minimum).takeoverReward
+		const later = rewardFrom(afterCrossing)
+		return {
+			commitment: partial.commitment,
+			takeoverReward: later < partial.takeoverReward ? later : partial.takeoverReward,
+			highestTakeoverReward: richest.map(rewardFrom).reduce((highest, reward) => (reward > highest ? reward : highest), partial.takeoverReward),
+		}
 	}
+}
+
+/** The source once its takeover reward has vested for another `seconds`. */
+export function securityPoolSourceAfter(snapshot: SecurityPoolObservation['snapshot'], position: SecurityPoolPosition, seconds: bigint) {
+	return securityPoolTakeoverSource(snapshot, { ...position, liquidationElapsed: securityPoolLiquidationElapsed(snapshot, position) + seconds })
+}
+
+/** Seconds, at most `limit`, until the source's full repair becomes its whole commitment. */
+export function wholeCommitmentRepairDelay(snapshot: SecurityPoolObservation['snapshot'], position: SecurityPoolPosition, limit: bigint) {
+	const isWholeAfter = (seconds: bigint) => {
+		const source = securityPoolSourceAfter(snapshot, position, seconds)
+		return source.maximumTakeoverCommitment === source.commitment
+	}
+	if (!isWholeAfter(limit)) return undefined
+	// Vesting only lowers the source's backing, so once the full repair is the whole commitment it stays so.
+	let low = 0n
+	let high = limit
+	while (low < high) {
+		const middle = (low + high) / 2n
+		if (isWholeAfter(middle)) high = middle
+		else low = middle + 1n
+	}
+	return low
 }
