@@ -20,6 +20,7 @@ import { ISecurityPoolReporterLedger } from '../interfaces/ISecurityPoolReporter
 contract EscalationGame is IEscalationGameEvents {
 	// Storage and accounting state
 	uint256 internal constant ACTIVATION_DELAY = Constants.FORK_RESPONSE_DELAY;
+	uint256 private constant FIRST_REPORT_REPLY_TIME = 1 days;
 	// Every time below is security pool time (`ISecurityPoolForkCoordinator.securityPoolTime`), which pauses at
 	// forks; a continuation shares its source game's timeline. The curve starts at `startTime`.
 	uint256 public startTime;
@@ -417,7 +418,7 @@ contract EscalationGame is IEscalationGameEvents {
 		require(outcomeState[uint8(outcome)].balanceAttoRep < nonDecisionThresholdAttoRep, 'Outcome full');
 		uint256 minimumBefore = _minimumOutcomeBalance();
 		// Continuations register before resuming. Ordinary games register on their first deposit.
-		bool firstOrdinaryDeposit = !forkContinuation && !_hasLocalDeposits();
+		bool firstOrdinaryDeposit = _isFirstOrdinaryDeposit();
 		depositId = _appendDeposit(depositor, outcome, amountAttoRep, expectedCumulativeRepAmountAttoRep);
 		address authority = EscalationGameRepCustody.securityPool(ledger);
 		// An accepted deposit leaves the question open, so the curve has not passed the median: its crossing, the new
@@ -470,6 +471,10 @@ contract EscalationGame is IEscalationGameEvents {
 		EscalationGameRepCustody.transfer(ledger, ledger, amount);
 		IQuestionLedger(ledger).burnEscalationWinnerHaircut(amount);
 		emit EscalationSurplusBurned(amount, minimumBalance);
+	}
+
+	function _isFirstOrdinaryDeposit() private view returns (bool) {
+		return !forkContinuation && !_hasLocalDeposits();
 	}
 
 	function _hasLocalDeposits() private view returns (bool) {
@@ -632,19 +637,21 @@ contract EscalationGame is IEscalationGameEvents {
 		_resumeFromFork();
 	}
 
+	// If the first challenger overtakes at activation, the opening stake becomes the
+	// median. Fund one day of that same curve without moving the unopposed deadline.
+	function _minimumDepositAttoRep() private view returns (uint256) {
+		if (_isFirstOrdinaryDeposit()) return computeIterativeAttritionCostAttoRep(FIRST_REPORT_REPLY_TIME);
+		return startBondAttoRep;
+	}
+
 	function previewDepositOnOutcome(BinaryOutcomes.BinaryOutcome outcome, uint256 amountAttoRep) public view returns (uint256 acceptedAmountAttoRep, uint256 resultingCumulativeAmountAttoRep) {
 		// One reason covers every rejection: the question ledger runs this preview inside its deposit after
 		// reporting its own 'Forked' and 'Pool inactive' failures.
 		// Deposits close once the curve passes the median and a provisional leader exists.
 		require((!forkContinuation || (forkResumed && fixedQuestionOutcome == BinaryOutcomes.BinaryOutcome.None)) && _getUniverseForkTime() == 0 && outcome != BinaryOutcomes.BinaryOutcome.None && nonDecisionState == NonDecisionState.None && getQuestionResolution() == BinaryOutcomes.BinaryOutcome.None, 'Invalid deposit preview');
-		uint256[3] memory balances = getOutcomeBalancesAttoRep();
-		// If the first challenger overtakes at activation, the opening stake becomes the
-		// median. Fund one day of that same curve without moving the unopposed deadline.
-		uint256 minimumAttoRep = startBondAttoRep;
-		if (!forkContinuation && balances[0] == 0 && balances[1] == 0 && balances[2] == 0) minimumAttoRep = computeIterativeAttritionCostAttoRep(1 days);
-		require(amountAttoRep >= minimumAttoRep, 'Invalid deposit preview');
+		require(amountAttoRep >= _minimumDepositAttoRep(), 'Invalid deposit preview');
 		// A full outcome has no room, so the math accepts nothing and the check below rejects it.
-		(acceptedAmountAttoRep, resultingCumulativeAmountAttoRep) = EscalationGameMath.computeAcceptedDepositAmount(uint256(outcome), amountAttoRep, nonDecisionThresholdAttoRep, balances);
+		(acceptedAmountAttoRep, resultingCumulativeAmountAttoRep) = EscalationGameMath.computeAcceptedDepositAmount(uint256(outcome), amountAttoRep, nonDecisionThresholdAttoRep, getOutcomeBalancesAttoRep());
 		require(acceptedAmountAttoRep != 0, 'Invalid deposit preview');
 	}
 
