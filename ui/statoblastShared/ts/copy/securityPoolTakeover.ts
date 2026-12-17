@@ -26,7 +26,7 @@ export const inactive = 'Takeovers require an active universe.'
 export const notEligible = 'Choose another owner’s position in liquidation.'
 export const review = 'Take on the commitment and pledge the required backing. You earn future fees and the takeover reward stays pledged. The owner keeps their existing earnings.'
 export const notStarted = 'Not started'
-export const strandsSource = 'Take over the maximum, or a smaller amount that keeps the position below liquidation.'
+export const wholeCommitmentRequired = 'Take over the whole commitment. A smaller amount would leave less than the security pool minimum.'
 export const additionalBacking = 'This position needs more backing or free capacity before its commitment can be reduced.'
 export const receiverMinimum = 'Your resulting commitment would be below the security pool minimum.'
 
@@ -75,3 +75,4 @@ export const afterTakeover = 'Your position after takeover'
 export const formatTargetPosition = (id: string) => `Take over position #${id}`
 export const formatRepNeeded = (target: string) => `REP needed for ${target} health`
 export const noDepositNeeded = 'No deposit needed.'
+export const receiverLiquidating = 'A liquidating position cannot receive a takeover.'

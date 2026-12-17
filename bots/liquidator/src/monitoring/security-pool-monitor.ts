@@ -36,6 +36,7 @@ const securityPoolMonitorAbi = [
 	parseAbiItem('function getRepToken(uint248 universeId) view returns (address)'),
 	parseAbiItem('function lastPositionId() view returns (uint96)'),
 	parseAbiItem('function accountOf(uint96 id) view returns ((address owner,uint96 batch,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 releasedRep,uint256 feesRawCollateral,uint256 targetCommitment) account)'),
+	parseAbiItem('function liquidationTerms(uint96 id) view returns (uint256,uint256,uint256)'),
 	parseAbiItem('function liquidationStarted(uint96 id) view returns (uint48)'),
 	parseAbiItem('function takeoverRewardPaidAttoRep(uint96 id) view returns (uint256)'),
 	parseAbiItem('function liquidationElapsed(uint96 id) view returns (uint256)'),
@@ -52,6 +53,7 @@ export type SecurityPoolPosition = {
 	commitment: bigint
 	maxHealthyPrice: bigint
 	targetCommitment: bigint
+	liquidationTerms?: readonly [bigint, bigint, bigint]
 	liquidationStarted: bigint
 	takeoverRewardPaidAttoRep?: bigint
 	liquidationElapsed?: bigint
@@ -102,12 +104,14 @@ export function securityPoolPositionPage(scope: SecurityPoolScope, lastPositionI
 
 async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPoolCapitalSnapshot, id: bigint): Promise<SecurityPoolPosition> {
 	const blockNumber = snapshot.blockNumber
-	const [rawAccount, started, takeoverRewardPaidAttoRep, elapsed] = await Promise.all([
+	const [rawAccount, started, takeoverRewardPaidAttoRep, elapsed, terms] = await Promise.all([
 		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'accountOf', args: [id], blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'liquidationStarted', args: [id], blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'takeoverRewardPaidAttoRep', args: [id], blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'liquidationElapsed', args: [id], blockNumber }),
+		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'liquidationTerms', args: [id], blockNumber }),
 	])
+	if (!Array.isArray(terms) || terms.length !== 3) throw new Error('Invalid liquidation terms')
 	const account = record(rawAccount, 'Security pool position')
 	const owner = address(account['owner'])
 	let reductionStatus = 'No pending reduction'
@@ -116,7 +120,7 @@ async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPo
 		const preview = record(raw, 'Reduction preview')
 		const status = preview['status']
 		if (typeof status !== 'bigint' && typeof status !== 'number') throw new Error('Invalid reduction preview status')
-		const label = ['No pending reduction', 'Child preparation in progress', 'Demand exceeds healthy capacity', 'Capacity reserved for earlier requests', 'Waiting for enough spare capacity', 'Enough capacity at this snapshot'][Number(status)]
+		const label = ['No pending reduction', 'Child preparation in progress', 'Demand exceeds healthy capacity', 'Capacity reserved for earlier requests', 'Waiting for enough spare capacity', 'Enough capacity at this snapshot', 'Liquidation in progress'][Number(status)]
 		if (label === undefined) throw new Error('Invalid reduction preview status')
 		reductionStatus = label
 	}
@@ -130,6 +134,7 @@ async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPo
 		commitment: uint(account['commitment']),
 		maxHealthyPrice: uint(account['maxHealthyPrice']),
 		targetCommitment: uint(account['targetCommitment']),
+		liquidationTerms: [uint(terms[0]), uint(terms[1]), uint(terms[2])],
 		liquidationStarted: uint(started),
 		takeoverRewardPaidAttoRep: uint(takeoverRewardPaidAttoRep),
 		liquidationElapsed: uint(elapsed),

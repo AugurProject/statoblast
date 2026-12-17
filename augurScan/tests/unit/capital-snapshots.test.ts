@@ -233,6 +233,7 @@ test('a capital position snapshot reads the permanent owner of one id', async ()
 test('the auction adapter owns the auction position that the ledger keeps outside its owner account', async () => {
 	// The ledger reports zero principal and commitment for the adapter; the auction position's REP and commitment are in the index.
 	const auctionPositionReader = reader({
+		liquidationStarted: [0],
 		unclaimedAuctionPosition: [owner, 9n, 4n, 125n, 5n, 0n, 0n, 0n],
 		ownerAccount: [{ freeAttoRep: 0n, feesRawCollateral: 0n, targetHealthFactorBps: 0n, positionId: 0n }],
 		ownerCollateral: [0n, 0n, 0n],
@@ -248,7 +249,7 @@ test('the auction adapter owns the auction position that the ledger keeps outsid
 	expect(underwater.readResult).toMatchObject({ unclaimedAuctionPosition: true, belowLiquidationPrice: true, takeoverPreconditionsMet: false })
 	const auctionPositionRisk = capitalPositionRisk(underwater.readResult ?? {})
 	expect(auctionPositionRisk).toMatchObject({ protocolState: 'under-collateralized', scannerSeverity: 'critical' })
-	expect(auctionPositionRisk.scannerReason).toContain('taken over per bid')
+	expect(auctionPositionRisk.scannerReason).toContain('per bid')
 	expect(auctionPositionRisk.scannerReason).not.toContain('adverse observation')
 	expect(capitalPositionRisk(snapshot.readResult ?? {})).toMatchObject({ protocolState: 'healthy' })
 	// Any other owner is unaffected by an installed auction position.
@@ -297,7 +298,8 @@ test('take-over eligibility survives price expiry only once an adverse observati
 	// Zoltar forked the universe but the coordinator has not frozen the ledger yet: `_requireOpen` already rejects a take-over.
 	expect(await sample({ getForkTime: [1_700_000_500n] })).toMatchObject({ universeForked: true, frozen: false, belowLiquidationPrice: true, takeoverPreconditionsMet: false })
 	const healthy = { owner, batch: 0n, rep: 500n, commitment: 10n, maxHealthyPrice: 191n * 10n ** 18n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }
-	expect(await sample({ accountOf: () => [healthy] })).toMatchObject({ belowLiquidationPrice: false, takeoverPreconditionsMet: false })
+	expect(await sample({ accountOf: () => [healthy] })).toMatchObject({ belowLiquidationPrice: false, takeoverPreconditionsMet: true })
+	expect(await sample({ accountOf: () => [healthy], liquidationStarted: [0] })).toMatchObject({ belowLiquidationPrice: false, takeoverPreconditionsMet: false })
 })
 
 test('a bidder reports its unclaimed bids and the winning lots outside its account', async () => {
@@ -333,6 +335,7 @@ test('a bidder reports its unclaimed bids and the winning lots outside its accou
 		unclaimedFeesRawCollateral: '5',
 		repairAuctionUnclaimedBids: '2',
 		repairAuctionPendingBidIds: ['2'],
+		repairAuctionPendingLiquidationStartedAt: '1700000000',
 		repairAuctionPendingPrincipalAttoRep: '500',
 		repairAuctionPendingCommitmentRawCollateral: '10',
 		repairAuctionPendingEarnedRawCollateral: '5',
@@ -353,6 +356,13 @@ test('a bidder reports its unclaimed bids and the winning lots outside its accou
 	expect(merged).toMatchObject({ positionId: '7', principalAttoRep: '1020', commitmentRawCollateral: '20', pledgedAttoRep: '1000', withdrawableAttoRep: '30', unclaimedFeesRawCollateral: '10', repairAuctionPendingBidIds: ['2'] })
 	// The position's own take-over condition is unchanged by lots that still sit in the auction position.
 	expect(merged).toMatchObject({ belowLiquidationPrice: true, takeoverPreconditionsMet: true })
+
+	// A fully taken isolated bid can still hold fees until the bidder claims the remainder.
+	const residual = await sample({
+		...auction,
+		repairAuctionPositions: (args: readonly unknown[]) => [Array.isArray(args[1]) ? args[1].map(bidId => (bidId === 2n ? { ...lots(bidId), principal: 0n, commitment: 0n, liquidationStarted: 0 } : lots(bidId))) : []],
+	})
+	expect(residual).toMatchObject({ principalAttoRep: '520', commitmentRawCollateral: '10', unclaimedFeesRawCollateral: '10', repairAuctionPendingBidIds: ['2'] })
 
 	// Only the losing bid is unclaimed: it still blocks the fork choice but carries no lots.
 	const losing = await sample({
@@ -391,7 +401,7 @@ test('an owner without a position or a price has principal but no health factor'
 
 	// The requirement formula rejects a zero price, so a ledger that never accepted one is not asked.
 	const unpriced: string[] = []
-	const beforePrice = await sampleEntityStateWithRead({ entityType: 'capital-owner', entityIdentity: 'position', address: ledger, ownerAddress: owner }, reader({ liquidationPrice: [0n], isPriceValid: [false] }, unpriced))
+	const beforePrice = await sampleEntityStateWithRead({ entityType: 'capital-owner', entityIdentity: 'position', address: ledger, ownerAddress: owner }, reader({ liquidationPrice: [0n], isPriceValid: [false], liquidationStarted: [0] }, unpriced))
 	expect(beforePrice.readResult).toMatchObject({ commitmentRawCollateral: '10', belowLiquidationPrice: false, takeoverPreconditionsMet: false })
 	expect(beforePrice.readResult?.['healthFactorBps']).toBeUndefined()
 	expect(unpriced).not.toContain('securityPoolCommitmentIndex.requiredRep')
@@ -436,6 +446,9 @@ test('capital risk follows the ledger facts and adds only the scanner warning ba
 	expect(capitalPositionRisk({ ...base, healthFactorBps: undefined })).toMatchObject({ protocolState: 'unavailable', scannerSeverity: 'unavailable' })
 	expect(capitalPositionRisk({})).toMatchObject({ protocolState: 'unavailable', scannerSeverity: 'unavailable' })
 	expect(capitalPositionRisk({ ...base, priceValid: false }).scannerReason).toContain('accepted price has expired')
+	expect(capitalPositionRisk({ ...base, takeoverPreconditionsMet: true }).scannerReason).toContain('Later prices cannot cancel liquidation')
+	expect(capitalPositionRisk({ ...base, repairAuctionPendingLiquidationStartedAt: '1700000000' })).toMatchObject({ protocolState: 'under-collateralized', scannerSeverity: 'critical' })
+	expect(capitalPositionRisk({ ...base, unclaimedAuctionPosition: true, liquidationStartedAt: '1700000000' })).toMatchObject({ protocolState: 'under-collateralized', scannerSeverity: 'critical' })
 	const expired = capitalPositionRisk({ ...base, priceValid: false, belowLiquidationPrice: true, takeoverPreconditionsMet: true })
 	expect(expired).toMatchObject({ protocolState: 'takeover-preconditions-met', scannerSeverity: 'critical' })
 	expect(expired.scannerReason).toContain('last accepted price')

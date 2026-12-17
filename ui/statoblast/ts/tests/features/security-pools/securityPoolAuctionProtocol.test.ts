@@ -56,7 +56,7 @@ test('a remaining losing bid cannot authorize a previously reviewed mixed claim 
 	Object.assign(source.values, { bidderBidCount: 1n, bidderBidId: 3n, isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, 1n], liquidationStarted: 30n, previewBid: [owner, 0n, 0n, 0n, unit], repairAuctionPositions: [[owner, 0n, 0n, 0n, false, 0n]] })
 	const latest = await loadSecurityPoolBranchAuction(source.client, securityPool, owner, 42n)
 	expect(latest.claimableBidIds).toEqual([3n])
-	expect(() => validateAuctionClaimBatch(latest, [2n, 3n])).toThrow('fresh price')
+	expect(() => validateAuctionClaimBatch(latest, [2n, 3n])).toThrow('liquidation ends')
 	expect(() => validateAuctionClaimBatch(latest, [3n])).not.toThrow()
 })
 

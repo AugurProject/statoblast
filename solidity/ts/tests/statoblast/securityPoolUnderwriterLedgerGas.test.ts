@@ -15,7 +15,8 @@ async function fundHistoricalFees(fixture: ReturnType<typeof useCapitalTestFixtu
 	// Historical lazy fees and healthy observations cross both batches,
 	// including expired and still-vesting streams at measurement time.
 	for (let epoch = 0; epoch < 6; epoch++) {
-		const clusterBoundary = (alternating ? 4n : 2n) * E + (BigInt(count) * 10n ** 12n) / (21n * BigInt(epoch + 1))
+		// Keep position 2 eligible throughout history so this measures execution, not a locked request.
+		const clusterBoundary = (alternating ? 4n : 2n) * E
 		await fixture.price(epoch % 2 === 0 ? E : clusterBoundary)
 		await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'fundFees', value: BigInt(count) * E }))
 		await fixture.getAnvilWindowEthereum().advanceTime(18_000n)

@@ -36,25 +36,28 @@ export type TakeoverSnapshot = Pick<
 
 async function loadTarget(snapshot: TakeoverSnapshot, id: bigint) {
 	const client = createConnectedReadClient()
-	const [position, started, epoch, takeoverRewardPaidAttoRep, elapsed] = await Promise.all([
+	const [position, started, epoch, takeoverRewardPaidAttoRep, elapsed, liquidationTerms] = await Promise.all([
 		client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [id], blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'liquidationStarted', args: [id], blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'takeoverRewardPaidAttoRep', args: [id], blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'liquidationElapsed', args: [id], blockNumber: snapshot.blockNumber }),
+		client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [id], blockNumber: snapshot.blockNumber }),
 	])
-	return { position, started, epoch, takeoverRewardPaidAttoRep, elapsed }
+	return { position, started, epoch, takeoverRewardPaidAttoRep, elapsed, triggerPrice: liquidationTerms[0], repairPrice: liquidationTerms[1], spare: liquidationTerms[2] }
 }
 
 export type LiquidationTarget = Awaited<ReturnType<typeof loadTarget>>
 export type LiquidationHealth = { bps: bigint; threshold: bigint; belowLiquidation: boolean }
 
-export function liquidationHealth(pool: TakeoverSnapshot, position: Pick<LiquidationTarget['position'], 'commitment' | 'maxHealthyPrice'>): LiquidationHealth | undefined {
-	if (position.commitment === 0n || pool.conservativePrice <= 0n || pool.liquidationPrice <= 0n) return undefined
+export function liquidationHealth(pool: TakeoverSnapshot, position: Pick<LiquidationTarget['position'], 'commitment' | 'maxHealthyPrice'>, terms?: readonly bigint[]): LiquidationHealth | undefined {
+	const liquidation = terms?.[0] || pool.liquidationPrice
+	const repair = terms?.[1] || pool.conservativePrice
+	if (position.commitment === 0n || repair <= 0n || liquidation <= 0n) return undefined
 	return {
-		bps: (position.maxHealthyPrice * 10_000n) / pool.conservativePrice,
-		threshold: (pool.liquidationPrice * 10_000n) / pool.conservativePrice,
-		belowLiquidation: position.maxHealthyPrice < pool.liquidationPrice,
+		bps: (position.maxHealthyPrice * 10_000n) / repair,
+		threshold: (liquidation * 10_000n) / repair,
+		belowLiquidation: position.maxHealthyPrice < liquidation,
 	}
 }
 
@@ -87,6 +90,9 @@ function decodeTarget(value: unknown) {
 				epoch: target.bigint('epoch'),
 				takeoverRewardPaidAttoRep: target.bigint('takeoverRewardPaidAttoRep'),
 				elapsed: target.bigint('elapsed'),
+				triggerPrice: target.bigint('triggerPrice'),
+				repairPrice: target.bigint('repairPrice'),
+				spare: target.bigint('spare'),
 			},
 		}
 	})
@@ -124,7 +130,7 @@ export function useLiquidationTarget(snapshot: TakeoverSnapshot | undefined, pre
 				if (!current || !environment.isCurrent()) return
 				setResult({ key: requestKey, value })
 				setObserved({ identity, target: value, snapshot, savedAt: Date.now() })
-				cache?.write({ target: value, blockHash: snapshot.blockHash, health: liquidationHealth(snapshot, value.position) }, { number: snapshot.blockNumber, timestamp: snapshot.timestamp })
+				cache?.write({ target: value, blockHash: snapshot.blockHash, health: liquidationHealth(snapshot, value.position, [value.triggerPrice, value.repairPrice]) }, { number: snapshot.blockNumber, timestamp: snapshot.timestamp })
 			})
 			.catch(error => {
 				if (current && environment.isCurrent()) setResult({ key: requestKey, error: getErrorDetail(error, copy.unavailable) ?? copy.unavailable })
@@ -142,7 +148,7 @@ export function useLiquidationTarget(snapshot: TakeoverSnapshot | undefined, pre
 	return {
 		fresh: loaded?.value,
 		target,
-		health: target !== undefined && displaySnapshot !== undefined ? liquidationHealth(displaySnapshot, target.position) : lastSaved?.health,
+		health: target !== undefined && displaySnapshot !== undefined ? liquidationHealth(displaySnapshot, target.position, [target.triggerPrice, target.repairPrice]) : lastSaved?.health,
 		displayedAt: lastObserved?.savedAt ?? lastSaved?.savedAt,
 		displaySnapshot,
 		loading: identity !== undefined && loaded === undefined,

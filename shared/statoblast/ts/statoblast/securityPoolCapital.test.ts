@@ -236,7 +236,7 @@ describe('personal security pool capital SDK', () => {
 	})
 	test('reduction preview rejects an unknown status and does not inspect active or lazily closed history', async () => {
 		const queued = { owner, batch: 9n, rep: 200n, commitment: 20n, maxHealthyPrice: 20n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 7n }
-		await expect(loadSecurityPoolCapitalSnapshot({ client: fixture({ accountOf: queued, previewReduction: [6n, 9n, 50n, 10n, 0n, 13n, 0n] }).client, securityPool, owner })).rejects.toThrow('Invalid commitment reduction preview status')
+		await expect(loadSecurityPoolCapitalSnapshot({ client: fixture({ accountOf: queued, previewReduction: [7n, 9n, 50n, 10n, 0n, 13n, 0n] }).client, securityPool, owner })).rejects.toThrow('Invalid commitment reduction preview status')
 		for (const overrides of [{}, { accountOf: { ...queued, commitment: 0n, rep: 0n, releasedRep: 200n } }]) {
 			const { client, calls } = fixture(overrides)
 			const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool, owner })

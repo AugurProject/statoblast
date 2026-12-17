@@ -18,7 +18,6 @@ describe('Statoblast: auction position materialization preserves liquidation his
 	let outsider: WriteClient
 	let address: Address
 	const account = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'accountOf', args: [id] })
-	const epoch = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'lastObservedHealthyEpoch', args: [id] })
 	const started = async (id: bigint) => BigInt(await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationStarted', args: [id] }))
 	const totals = async () => [...(await client.readContract({ abi: artifact.abi, address, functionName: 'totals' }))]
 	const validate = () => client.readContract({ abi: artifact.abi, address, functionName: 'validate', args: [0n] })
@@ -30,7 +29,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'moveRepairAuctionShare', args: [id, receiver, 0n, rep, commitment, 0n] }))
 		return client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
 	}
-	const observe = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'observeHealthy', args: [price] }))
+	const observe = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'recordObservation', args: [price, price, 0n] }))
 	const credit = (eth: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [eth] }))
 	const claim = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'claim', args: [id] }))
 	const request = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'requestReduction', args: [id, 0n, 1n] }))
@@ -59,7 +58,6 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		const first = await split(source, 250n, 25n)
 		expect(await started(source)).toBe(distress)
 		expect(await started(first)).toBe(distress)
-		expect(await epoch(first)).toBe(await epoch(source))
 		expect(await account(source)).toMatchObject({ rep: 750n, commitment: 75n, maxHealthyPrice: 10n })
 		expect(await account(first)).toMatchObject({ owner: owner(2), rep: 250n, commitment: 25n, maxHealthyPrice: 10n })
 		const last = await split(source, 750n, 75n)
@@ -83,34 +81,30 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		expect(await started(receiver)).toBe(distress)
 	})
 
-	test('lazy ancestor recovery epochs survive splitting, reinsertion and later relapse without affecting neighbors', async () => {
+	test('the first adverse observation survives recovery, repeated splits and relapse without affecting neighbors', async () => {
 		const low = await create(1_000n, 100n, 10n)
 		const source = await create(1_000n, 100n, 20n)
 		const high = await create(1_000n, 100n, 30n)
 		await observe(0n)
 		await observe(21n)
 		await getAnvilWindowEthereum().advanceTime(100n)
-		// This recovery stamps the whole root lazily; the next observation only
-		// touches the healthy suffix, leaving source's stamp on its ancestors.
+		// A later healthy price cannot end an open auction.
 		await observe(10n)
 		await observe(21n)
 		const distress = await started(source)
-		expect(await epoch(source)).toBe(3n)
 		const receiver = await split(source, 250n, 25n)
-		expect(await Promise.all([low, source, receiver, high].map(epoch))).toEqual([3n, 3n, 3n, 4n])
 		expect(await Promise.all([low, source, receiver, high].map(started))).toEqual([distress, distress, distress, 0n])
 		await observe(0n)
 		const later = await split(receiver, 100n, 10n)
-		expect(await Promise.all([low, source, receiver, high, later].map(epoch))).toEqual([5n, 5n, 5n, 5n, 5n])
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await observe(31n)
 		const relapse = (await client.getBlock()).timestamp
-		expect(await Promise.all([low, source, receiver, high, later].map(started))).toEqual([relapse, relapse, relapse, relapse, relapse])
+		expect(await Promise.all([low, source, receiver, high, later].map(started))).toEqual([distress, distress, distress, relapse, distress])
 		expect(await totals()).toEqual([3_000n, 300n])
 		await validate()
 	})
 
-	test('controller-certified recovery newer than tree history is inherited independently', async () => {
+	test('a split inherits the boundary left by a controller-certified recovery', async () => {
 		const source = await create(100n, 10n, 10n)
 		await observe(11n)
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'updatePosition', args: [source, 120n, 10n, 12n] }))
@@ -119,10 +113,8 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		await observe(13n)
 		const distress = await started(source)
 		expect(distress).toBe((await client.getBlock()).timestamp)
-		expect(await epoch(source)).toBe(0n)
 		await getAnvilWindowEthereum().advanceTime(100n)
 		const receiver = await split(source, 60n, 5n)
-		expect(await epoch(receiver)).toBe(0n)
 		expect(await started(source)).toBe(distress)
 		expect(await started(receiver)).toBe(distress)
 	})
@@ -194,7 +186,6 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		const receiver = await client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
 		expect(await started(source)).toBe(distress)
 		expect(await started(receiver)).toBe(0n)
-		expect(await epoch(receiver)).toBe(0n)
 		await observe(11n)
 		expect(await started(receiver)).toBe((await client.getBlock()).timestamp)
 		expect(await started(source)).toBe(distress)

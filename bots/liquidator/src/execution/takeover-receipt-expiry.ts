@@ -1,38 +1,9 @@
 import { securityPoolCapitalLensAbi, securityPoolUnderwriterLedgerAbi, securityPoolCommitmentIndexAbi, zoltarAbi } from '@zoltar/bot-shared/contracts/abi'
-import { RpcError, decodeFunctionData, encodeAbiParameters, parseTransaction, toHex, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
-import { errorChain } from '@zoltar/core-shared/errors/errorChain'
-import { requestTransport } from '@zoltar/bot-shared/ethereum/rpc-transport'
+import { decodeFunctionData, parseTransaction, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
 import { settledQuorumValue } from '@zoltar/bot-shared/monitoring/read-quorum'
 import type { RpcQuorumRequirement } from '@zoltar/bot-shared/monitoring/rpc-quorum-policy'
 import type { ReadClient } from '#monitoring/read-client'
 import type { PendingTransactionIntent } from '#state/operator-state'
-
-const strandedReason = 'Takeover would strand source between prices'
-const strandedData = `0x08c379a0${encodeAbiParameters([{ type: 'string' }], [strandedReason]).slice(2)}`
-
-/** The endpoint pool wraps RPC failures with context, so the revert data can sit below the caught error. */
-function revertedAsStranded(error: unknown) {
-	return [...errorChain(error)].some(current => current instanceof RpcError && current.cause === strandedData)
-}
-
-/** Require a specific ledger rejection at inclusion and successful replay before vesting advanced. */
-async function newlyStranded(client: ReadClient, request: { from: string; to: string; data: string; gas: string }, submissionBlock: bigint, receiptBlock: bigint) {
-	const replay = (block: bigint) => requestTransport<unknown>(client.transport, { method: 'eth_call', params: [request, toHex(block)] })
-	try {
-		await replay(receiptBlock)
-		return false
-	} catch (error) {
-		if (!revertedAsStranded(error)) return false
-	}
-	try {
-		// Both ledger entry points return a single ABI-encoded uint96 receiver id.
-		const result = await replay(submissionBlock)
-		return typeof result === 'string' && /^0x0{40}[0-9a-fA-F]{24}$/.test(result)
-	} catch (error) {
-		if (!(error instanceof RpcError)) throw error
-		return false
-	}
-}
 
 /**
  * Explains a reverted takeover by a change after signing that the ledger rejects, so the revert is an
@@ -43,7 +14,6 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 	const signed = parseTransaction(intent.serializedTransaction)
 	if (signed.to === undefined || signed.data === undefined || signed.gas === undefined || receipt.gasUsed >= signed.gas) return undefined
 	const ledger = signed.to
-	const request = { from: intent.sender, to: ledger, data: signed.data, gas: toHex(signed.gas) }
 	const call = decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: signed.data })
 	if (call.functionName !== 'takeOverWithBounds' && call.functionName !== 'takeOverRepairAuctionBid') return undefined
 	const [target, , , , bounds] = call.args
@@ -68,7 +38,7 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 			const forkTime = await client.readContract({ address: zoltar, abi: zoltarAbi, functionName: 'getForkTime', args: [universeId], blockNumber })
 			const positionId = call.functionName === 'takeOverWithBounds' ? target : await claimedBidPositionId(client, atReceipt, target)
 			const position = positionId === 0n ? undefined : await client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'accountOf', args: [positionId], blockNumber })
-			// An owner may rescue its position in place; the rescue ends the liquidation without changing its commitment.
+			// A competing free cut or funded takeover may have completed the auction.
 			const [liquidationStarted, priorLiquidationStarted] =
 				positionId === 0n
 					? [undefined, undefined]
@@ -77,11 +47,10 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 							client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'liquidationStarted', args: [positionId], blockNumber: intent.submissionBlock }),
 						])
 			const priorPosition = call.functionName === 'takeOverWithBounds' ? await client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'accountOf', args: [target], blockNumber: intent.submissionBlock }) : undefined
-			const stranded = await newlyStranded(client, request, intent.submissionBlock, blockNumber)
 			const [receiptCheck, submissionCheck] = await Promise.all([client.getBlock({ blockNumber }), client.getBlock({ blockNumber: intent.submissionBlock })])
 			if (receiptCheck.hash !== confirmed.hash || submissionCheck.hash !== submission.hash) throw new Error('Takeover evidence changed during reconciliation')
 			const inactive = importing || frozen || forkTime !== 0n
-			return { endpoint, value: { stranded, epoch, oldDemand, demand, position, priorPosition, liquidationStarted, priorLiquidationStarted, inactive, submissionHash: submission.hash } }
+			return { endpoint, value: { epoch, oldDemand, demand, position, priorPosition, liquidationStarted, priorLiquidationStarted, inactive, submissionHash: submission.hash } }
 		}),
 		quorum,
 	)
@@ -93,14 +62,15 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 	// Only a liquidation that was running when the takeover was signed and ended before it landed is an expiry.
 	if (state.position !== undefined && state.priorLiquidationStarted !== 0n && state.priorLiquidationStarted !== undefined && state.liquidationStarted === 0n) return 'Target position is no longer liquidating'
 	if (state.position !== undefined && state.priorPosition !== undefined && (state.position.owner !== state.priorPosition.owner || state.position.commitment !== state.priorPosition.commitment)) return 'Target position changed'
-	if (state.stranded) return strandedReason
 	return undefined
 }
 
-/** A claimed bid's lots joined its bidder's own position; an unclaimed bid's lots are still in the auction position. A bid that won no lots joined no position. */
+/** Resolve isolated bids separately from a bidder's primary position. */
 async function claimedBidPositionId(client: ReadClient, atReceipt: { address: `0x${string}`; abi: typeof securityPoolUnderwriterLedgerAbi; blockNumber: bigint }, bidId: bigint) {
 	const lens = await client.readContract({ ...atReceipt, functionName: 'lens' })
 	const [bid] = await client.readContract({ ...atReceipt, address: lens, abi: securityPoolCapitalLensAbi, functionName: 'repairAuctionPositions', args: [atReceipt.address, [bidId]] })
-	if (bid === undefined || !bid.claimed || bid.principal === 0n) return 0n
+	if (bid === undefined) return 0n
+	if (!bid.claimed) return client.readContract({ ...atReceipt, functionName: 'isolatedBidPosition', args: [bidId] })
+	if (bid.principal === 0n) return 0n
 	return (await client.readContract({ ...atReceipt, functionName: 'ownerAccount', args: [bid.bidder] })).positionId
 }

@@ -52,7 +52,7 @@ export function securityPoolViews(state: RuntimeState, settings: OperatorSetting
 						id: position.auctionTarget === undefined ? position.id.toString() : `auction:${position.auctionTarget.bidId}`,
 						label: position.auctionTarget === undefined ? `Position ${position.id}` : `Auction bid ${position.auctionTarget.bidId} · bidder position after claim`,
 						commitmentEth: formatDecimalAmount(position.commitment),
-						distressed: position.maxHealthyPrice < snapshot.liquidationPrice,
+						distressed: position.liquidationStarted !== 0n,
 						reductionStatus: position.reductionStatus,
 						stalledReduction: position.stalledReduction,
 						takeoverStatus,

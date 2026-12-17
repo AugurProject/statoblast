@@ -37,8 +37,8 @@ describe('manual takeover against native security pool contracts', () => {
 			const original = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: owner.account.address, securityPool: fixture.securityPool })
 			const source = original.positions[0]
 			if (source === undefined) throw new Error('Missing distressed position')
-			if (scenario === 'expired') expect(source.liquidationStarted).toBe(initialSource.liquidationStarted)
-			else expect(source.liquidationStarted).toBeGreaterThan(initialSource.liquidationStarted)
+			expect(source.liquidationStarted).toBe(initialSource.liquidationStarted)
+			expect(source.liquidationTerms).toEqual(initialSource.liquidationTerms)
 			expect(source.liquidationElapsed).toBeGreaterThanOrEqual(3600n)
 			expect(snapshot.priceValid).toBe(scenario !== 'expired')
 			expect(snapshot.timestamp >= snapshot.priceValidUntil).toBe(scenario === 'expired')

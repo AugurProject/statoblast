@@ -151,7 +151,10 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				for (const holder of owners) {
 					const account = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'ownerAccount', args: [holder.address] })
 					const unclaimed = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'unclaimedRepairAuctionBids', args: [holder.address] })
-					const expectedUnclaimed = BigInt(bidsOf(holder).filter(bid => !bid.claimed).length)
+					const isolated = await Promise.all(bidsOf(holder).map(bid => caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'isolatedBidPosition', args: [bid.id] })))
+					let separateRep = 0n
+					let separateCommitment = 0n
+					const expectedUnclaimed = BigInt(bidsOf(holder).filter((bid, slot) => !bid.claimed || isolated[slot] !== 0n).length)
 					if (unclaimed !== expectedUnclaimed) throw new Error(`${label}: bidder ${holder.address} has ${unclaimed} unclaimed bids, expected ${expectedUnclaimed}: ${context()}`)
 					let ownerEarned = account.feesRawCollateral
 					if (account.positionId !== 0n) ownerEarned += (await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [account.positionId] })).feesRawCollateral
@@ -163,6 +166,17 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 					for (const [slot, bid] of bidsOf(holder).entries()) {
 						const position = views[slot]
 						if (position === undefined) throw new Error(`${label}: bid ${bid.id} view missing`)
+						const id = isolated[slot]
+						if (id !== undefined && id !== 0n) {
+							expect(bid.claimed).toBe(true)
+							const leaf = await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [id] })
+							expect(getAddress(leaf.owner)).toBe(holder.address)
+							expect(position).toMatchObject({ claimed: false, principal: leaf.rep, commitment: leaf.commitment, earnedRawCollateral: leaf.feesRawCollateral })
+							separateRep += leaf.rep
+							separateCommitment += leaf.commitment
+							ownerEarned += leaf.feesRawCollateral
+							continue
+						}
 						if (getAddress(position.bidder) !== holder.address || position.claimed !== bid.claimed) throw new Error(`${label}: bid ${bid.id} bidder or claim flag wrong: ${context()}`)
 						// A claimed bid's lots and earnings belong to its bidder's own position.
 						if (bid.claimed && ((account.positionId === 0n && !holder.takenOver) || position.earnedRawCollateral !== 0n || BigInt(position.liquidationStarted) !== 0n)) throw new Error(`${label}: claimed bid ${bid.id} is not part of its bidder's position ${account.positionId}: ${context()}`)
@@ -172,7 +186,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 					}
 					const collateral = await readOwnerCollateral(caller, capital, holder.address)
 					// Unclaimed lots stay in the auction position, outside the bidder's own account.
-					if (collateral[0] !== claimedLotsOf(holder) * repPerLot - holder.takeoverReward || collateral[1] !== claimedLotsOf(holder) * LOT - holder.removed) throw new Error(`${label}: ownerCollateral of ${holder.address} is ${collateral[0]}/${collateral[1]}: ${context()}`)
+					if (collateral[0] + separateRep !== claimedLotsOf(holder) * repPerLot - holder.takeoverReward || collateral[1] + separateCommitment !== claimedLotsOf(holder) * LOT - holder.removed) throw new Error(`${label}: ownerCollateral of ${holder.address} is ${collateral[0]}/${collateral[1]}: ${context()}`)
 					earned += ownerEarned
 					if (exactFees) {
 						// Exact share is the bids' expected scaled earnings / totalLots. Index rounding moves less than an attoETH
@@ -281,6 +295,13 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				await materialize(bid)
 				await check(`final claim ${bid.id}`)
 			}
+			if (!forked) {
+				const timestamp = (await caller.getBlock()).timestamp
+				await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [timestamp] }))
+			}
+			await writeContractAndWait(caller, () => caller.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimRepairAuctionBids', args: [bids.map(bid => bid.id)] }))
+			await check('fork settlement')
+			for (const holder of owners) expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'unclaimedRepairAuctionBids', args: [holder.address] })).toBe(0n)
 			// Claims pay floors of a per-lot accumulator; only their dust, below one attoETH per bid plus one, stays unallocated.
 			const emptied = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'unclaimedAuctionPosition' })
 			expect(emptied[2]).toBe(0n)

@@ -92,7 +92,7 @@ describe('Statoblast: distress repair preserves pledged backing', () => {
 		expect((await f.position((await f.owner(2)).positionId)).rep).toBeGreaterThan(500n * E)
 	})
 
-	test('a full request remains valid after a partial removal of unbacked commitment and transfers only the residual deficit', async () => {
+	test('a demand drop after acceptance does not enlarge the original free cut', async () => {
 		const source = await prepare()
 		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [190n * E] }))
 		const keeper = f.client(2)
@@ -100,8 +100,8 @@ describe('Statoblast: distress repair preserves pledged backing', () => {
 		const remaining = await f.position(source)
 		const received = await f.position((await f.owner(2)).positionId)
 		expect(remaining.rep + received.rep).toBe(605n * E)
-		expect(remaining.commitment + received.commitment).toBe(90n * E)
+		expect(remaining.commitment + received.commitment).toBe(100n * E)
 		expect(remaining.maxHealthyPrice).toBeGreaterThanOrEqual(2n * E)
-		expect([...(await keeper.readContract({ ...f.capital, functionName: 'totals' }))]).toEqual([710n * E, 190n * E, 90n * E])
+		expect([...(await keeper.readContract({ ...f.capital, functionName: 'totals' }))]).toEqual([710n * E, 200n * E, 100n * E])
 	})
 })
