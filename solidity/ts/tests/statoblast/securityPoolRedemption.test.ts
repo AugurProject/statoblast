@@ -300,8 +300,8 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const freezeHash = await writeContractAndWait(owner, () => owner.writeContract({ ...forks, functionName: 'freeze', args: [genesisUniverse], gas: 1_500_000n }))
 		expect((await settlementState()).frozenStateId).not.toBe(0n)
 		await writeContractAndWait(owner, () => writeForkChoice(owner, forks.address, genesisUniverse, 1n))
-		// The donor follows another branch, which leaves this child the deficit the repair below pays.
-		await writeContractAndWait(donor, () => writeForkChoice(donor, forks.address, genesisUniverse, 2n))
+		// The other provider follows another branch, which leaves this child underfunded.
+		await writeContractAndWait(other, () => writeForkChoice(other, forks.address, genesisUniverse, 2n))
 		const child = getChildUniverseId(genesisUniverse, 1)
 		await mockWindow.setTime(forkTime + 56n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forks, functionName: 'startBranch', args: [genesisUniverse, 1n] }))
