@@ -107,7 +107,7 @@ async function capitalInstructionRequest(context: Context, instruction: CapitalI
 			return { completes: true, request: buildSecurityPoolCapitalSetHealthRequest({ ...base, targetHealthFactorBps: instruction.targetHealthFactorBps }) }
 		case 'capital-retire':
 			if (instruction.commitmentAttoEth > snapshot.ownerCommitmentAttoEth) throw new Error('Capital retirement cannot increase commitment')
-			return { completes: true, request: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: instruction.commitmentAttoEth }) }
+			return { completes: true, request: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, expectedCommitment: snapshot.ownerCommitmentAttoEth, commitment: instruction.commitmentAttoEth }) }
 		case 'capital-withdraw':
 			if (instruction.amountAttoRep > snapshot.withdrawableAttoRep) throw new SecurityPoolOpportunityExpired('Capital principal is not yet withdrawable')
 			return { completes: true, request: buildSecurityPoolCapitalWithdrawPrincipalRequest({ ...base, amountAttoRep: instruction.amountAttoRep }) }
@@ -125,7 +125,7 @@ async function auctionInstructionRequest(context: Context, instruction: AuctionI
 		const auction = auctionSnapshot.auction
 		if (auction !== undefined && (auction.finalized || auctionSnapshot.timestamp >= auction.closesAt)) return { disposition: 'skip', reason: 'The auction can no longer accept bids' }
 		if (auction === undefined || !auction.opened) return { disposition: 'retry', reason: 'The auction is not open yet' }
-		if (auction.maximumAdmissibleBidAttoRepPerLot < auction.minimumCollateralAttoRepPerLot || instruction.minimumAttoRepPerLot > auction.maximumAdmissibleBidAttoRepPerLot) return { disposition: 'retry', reason: 'Better funded bids currently exclude these terms' }
+		if (auction.maximumAdmissibleBidAttoRepPerLot < auction.repGrid || instruction.minimumAttoRepPerLot > auction.maximumAdmissibleBidAttoRepPerLot) return { disposition: 'retry', reason: 'Better funded bids currently exclude these terms' }
 		const quote = quoteSecurityPoolAuctionBid(auctionSnapshot, instruction)
 		// Reserve the full possible award once per auction, including additional bids.
 		const reserved = observation.pendingAuction?.address === auction.address ? observation.pendingAuction.principal : 0n

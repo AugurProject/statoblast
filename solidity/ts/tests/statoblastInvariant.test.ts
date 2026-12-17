@@ -1,3 +1,4 @@
+import { currentCommitment } from '../testSupport/capitalLens'
 import { MAX_UINT256 } from '../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
 import { balanceOfShares, outcomeShareSupply } from '../testSupport/simulator/utils/contracts/statoblast'
@@ -157,7 +158,7 @@ describe('Security pool cross-question conservation model', () => {
 				question.cash = 0n
 				await verify()
 			}
-			await writeContractAndWait(owner, () => owner.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'setCommitment', args: [0n] }))
+			await writeContractAndWait(owner, async () => owner.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'setCommitment', args: [await currentCommitment(owner, fixture.capitalLedger), 0n] }))
 			const repBefore = await getERC20Balance(owner, getRepTokenAddress(fixture.base.genesisUniverse), owner.account.address)
 			await writeContractAndWait(owner, () => owner.writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'withdrawPrincipal', args: [1_000n * unit, owner.account.address] }))
 			expect(await getERC20Balance(owner, getRepTokenAddress(fixture.base.genesisUniverse), owner.account.address)).toBe(repBefore + 1_000n * unit)

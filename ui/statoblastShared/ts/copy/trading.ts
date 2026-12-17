@@ -89,6 +89,11 @@ export const limits = 'Limits'
 export const maximumMintFee = 'Max fee'
 export const minimumMintShares = 'Min complete sets'
 export const mintCollateral = 'Collateral'
+export const estimatedResolutionFee = 'Est. fee at reporting'
+export const paymentPercent = (amount: bigint, total: bigint) => {
+	const hundredths = (amount * 10_000n + total / 2n) / total
+	return hundredths === 0n ? '<0.01%' : `${hundredths / 100n}.${String(hundredths % 100n).padStart(2, '0')}%`
+}
 export const mintFee = 'Fee'
 export const youPay = 'You pay'
 export const sharesOfEachOutcome = 'Your shares of each outcome'

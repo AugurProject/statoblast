@@ -169,7 +169,7 @@ export function capitalAction(kind: CapitalAction): OperationDefinition {
 		let args: (bigint | string)[] = []
 		if (kind === 'withdraw') args = [amount(capital.withdrawableAttoRep), snapshot.wallet.address]
 		if (kind === 'claim') args = [snapshot.wallet.address]
-		if (kind === 'retire') args = [0n]
+		if (kind === 'retire') args = [amount(capital.commitmentAttoEth), 0n]
 		if (kind === 'serve-retirement') args = [amount(capital.positionId)]
 		return planBase({
 			definitionId: id,
@@ -253,7 +253,7 @@ export function capitalPolicy(kind: 'commitment' | 'health'): OperationDefinitio
 				postconditions: [label],
 				risk: 'medium',
 				snapshot,
-				steps: [encodeStep({ abi: securityPoolCapitalLedgerAbi, args: [candidate.value], functionName: method, id: kind, label, to: candidate.capital.capitalLedger })],
+				steps: [encodeStep({ abi: securityPoolCapitalLedgerAbi, args: kind === 'commitment' ? [amount(candidate.capital.commitmentAttoEth), candidate.value] : [candidate.value], functionName: method, id: kind, label, to: candidate.capital.capitalLedger })],
 			})
 		},
 	}

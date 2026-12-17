@@ -21,7 +21,7 @@ async function setup(balance = 0n, allowance = 0n) {
 	source.setRead('securityPoolFactory', token)
 	source.setRead('securityPoolOf', securityPool)
 	source.setRead('questionId', zeroHash)
-	source.setRead('purchaseQuote', 0n)
+	source.setRead('purchasePreview', [0n, 0n, true])
 	source.setRead('refreshSecurityPoolFees', undefined)
 	source.setRead('attoEthToAttoShares', 1_875_101n)
 	source.setRead('availableMintCapacity', 20_000_000n)
@@ -68,12 +68,13 @@ async function setup(balance = 0n, allowance = 0n) {
 test('mint preview uses quoted shares, fee and capacity with directional limits in collateral units', async () => {
 	const { source, hook, quoteBatches } = await setup(3_000_000n, 3_000_000n)
 	const before = quoteBatches.mock.calls.length
-	source.setRead('purchaseQuote', 25_001n)
+	source.setRead('purchasePreview', [25_001n, 35_000n, true])
 	await act(() => invalidateAppData())
 	await waitFor(() =>
 		expect(hook.state().mintQuote).toMatchObject({
 			amount: 2_000_000n,
 			fee: 25_001n,
+			estimatedResolutionFee: 35_000n,
 			shares: 1_875_101n,
 			capacity: 20_000_000n,
 			maximumFee: 27_502n,
@@ -81,7 +82,7 @@ test('mint preview uses quoted shares, fee and capacity with directional limits 
 		}),
 	)
 	expect(quoteBatches).toHaveBeenCalledTimes(before + 1)
-	expect(quoteBatches.mock.calls.at(-1)?.[0]).toEqual(['refreshSecurityPoolFees', 'purchaseQuote', 'attoEthToAttoShares', 'availableMintCapacity'])
+	expect(quoteBatches.mock.calls.at(-1)?.[0]).toEqual(['refreshSecurityPoolFees', 'purchasePreview', 'attoEthToAttoShares', 'availableMintCapacity'])
 })
 
 test('the current mint quote blocks an amount above free pool capacity', async () => {
@@ -99,7 +100,7 @@ test('Max finds the largest affordable amount with room for the fresh rounded fe
 	source.client.readContract = createReadContractStub(async request => {
 		blockNumbers.push(request.blockNumber)
 		const amount = request.args?.[2]
-		if (request.functionName === 'purchaseQuote' && typeof amount === 'bigint') return (amount * 7n + 99n) / 100n + 100n
+		if (request.functionName === 'purchasePreview' && typeof amount === 'bigint') return [(amount * 7n + 99n) / 100n + 100n, 0n, true]
 		return read(request)
 	})
 	const quote = hook.state().mintQuote
@@ -119,9 +120,9 @@ test('Max does not turn an unresolved quote into a lower verified maximum', asyn
 	const { source, hook } = await setup(3_000_000n)
 	const read = source.client.readContract
 	source.client.readContract = createReadContractStub(async request => {
-		if (request.functionName === 'purchaseQuote') {
+		if (request.functionName === 'purchasePreview') {
 			if (request.args?.[2] === 2_999_998n) throw new Error('Mint fee precision rate unsupported')
-			return 1n
+			return [1n, 0n, true]
 		}
 		return read(request)
 	})
@@ -171,7 +172,7 @@ test('external funding, approval, spending, revocation and fee changes refresh w
 	await act(() => invalidateAppData())
 	await waitFor(() => expect(hook.state().reason).toBe('Collateral approval required.'))
 	source.setRead('allowance', 3_000_000n)
-	source.setRead('purchaseQuote', 1_000_000n)
+	source.setRead('purchasePreview', [1_000_000n, 0n, true])
 	await act(() => invalidateAppData())
 	await waitFor(() => expect(hook.state().requiredCollateral).toBe(3_000_000n))
 	expect(hook.state().reason).toBeUndefined()
@@ -250,7 +251,7 @@ test('changing the account discards a pending refresh and disabling stops backgr
 
 test('typing keeps token identity visible and debounces quotes without reloading immutable identity', async () => {
 	const { source, hook, balanceReads } = await setup(30_000_000n, 30_000_000n)
-	const quotes = () => source.reads.filter(read => read.name === 'purchaseQuote').length
+	const quotes = () => source.reads.filter(read => read.name === 'purchasePreview').length
 	const beforeQuotes = quotes()
 	const identityReads = () => source.reads.filter(read => read.name === 'collateralToken').length
 	const before = identityReads()
@@ -276,4 +277,13 @@ test('quotes every amount the mint guard accepts, including a leading decimal po
 	await hook.setProps({ amountInput: '1 0' })
 	await waitFor(() => expect(hook.state().requiredCollateral).toBe(10_000_000n))
 	expect(hook.state().reason).toBeUndefined()
+})
+
+test('an exhausted fee budget clears the previous purchase quote and explains why minting stopped', async () => {
+	const { source, hook } = await setup(3_000_000n, 3_000_000n)
+	expect(hook.state().mintQuote).toBeDefined()
+	source.setRead('purchasePreview', [1n, 500_000n, false])
+	await act(() => invalidateAppData())
+	await waitFor(() => expect(hook.state().reason).toContain('cannot cover holding fees'))
+	expect(hook.state().mintQuote).toBeUndefined()
 })

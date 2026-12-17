@@ -1,3 +1,4 @@
+import { currentCommitment } from '../../testSupport/capitalLens'
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { collateralBalance } from './burnEvidence'
 import { beforeAll, describe, expect, test } from 'bun:test'
@@ -79,7 +80,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 			await writeContractAndWait(client, () => client.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'approve', args: [capital, 150n * E] }))
 			await writeContractAndWait(client, () => client.writeContract({ ...ledger(capital), functionName: 'deposit', args: [150n * E] }))
 			await writeContractAndWait(client, () => client.writeContract({ ...ledger(capital), functionName: 'setHealthTarget', args: [12_000n] }))
-			await writeContractAndWait(client, () => client.writeContract({ ...ledger(capital), functionName: 'setCommitment', args: [100n * E] }))
+			await writeContractAndWait(client, async () => client.writeContract({ ...ledger(capital), functionName: 'setCommitment', args: [await currentCommitment(client, ledger(capital).address), 100n * E] }))
 		}
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'mintQuestion', args: [1n], value: 200n * E }))
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'mintCompleteSets', args: [buyer.account.address, 200n * E] }))

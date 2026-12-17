@@ -1,3 +1,4 @@
+import { currentCommitment } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
@@ -75,11 +76,12 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 				[1_096n, 4n],
 			]) {
 				if (cash === undefined || expected === undefined) throw new Error('Missing rounding case')
-				const quote = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] })
+				const [quote, , available] = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchasePreview', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] })
+				expect(available).toBe(cash > 1n)
 				expect(quote).toBe(expected > minimum ? expected : minimum)
 			}
 			// These read-only quotes leave the collateral ledger empty, so basis equals cash.
-			const quoteCash = async (cash: bigint) => fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] })
+			const quoteCash = async (cash: bigint) => (await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchasePreview', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] }))[0]
 			for (const [a, b] of [
 				[1n, 1n],
 				[365n, 1n],
@@ -242,7 +244,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		const game = await report(fixture.owner(), 1)
 		await mature(game)
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'checkpoint' }))
-		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'setCommitment', args: [0n] }))
+		await writeContractAndWait(fixture.owner(), async () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'setCommitment', args: [await currentCommitment(fixture.owner(), fixture.capitalLedger), 0n] }))
 		await fixture.refreshPrice()
 		await fixture.deposit(10n * unit, fixture.other())
 		await fixture.authorize(unit, fixture.other())

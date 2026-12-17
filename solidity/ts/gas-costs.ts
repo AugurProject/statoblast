@@ -83,7 +83,7 @@ try {
 	await measure('2. Shared underwriting and trading', 'Deposit shared REP principal', owner, () => owner.writeContract({ ...capital, functionName: 'deposit', args: [1_000n * unit] }))
 	const coordinator = await owner.readContract({ ...pool, functionName: 'priceFeed' })
 	await manipulatePriceOracle(owner, anvil, coordinator, unit, 100n * unit)
-	await measure('2. Shared underwriting and trading', 'Set owner commitment', owner, () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [200n * unit] }))
+	await measure('2. Shared underwriting and trading', 'Set owner commitment', owner, () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [0n, 200n * unit] }))
 	const quote = await trader.readContract({ ...(await settlementOf(trader, securityPool.address)), functionName: 'purchaseQuote', args: [0n, questionId, 100n * unit] })
 	const collateral = await trader.readContract({ ...securityPool, functionName: 'collateralToken' })
 	const services = await trader.readContract({ ...securityPool, functionName: 'settlement' })

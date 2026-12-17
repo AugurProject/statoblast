@@ -88,7 +88,7 @@ export async function seedSecurityPoolScenario({ accounts, createReadClient, cre
 	await sendSecurityPoolTransaction(client, buildSecurityPoolCapitalSetHealthRequest({ owner, capitalLedger, targetHealthFactorBps: 12_000n }), poolSetup.setHealthTarget)
 	const required = await readClient.readContract({ address: capitalLedger, abi: capitalArtifact.abi, functionName: 'requiredRep', args: [commitment, 12_000n] })
 	if (required > depositAttoRep) throw new Error(poolSetup.insufficientBacking)
-	await sendSecurityPoolTransaction(client, buildSecurityPoolCapitalSetCommitmentRequest({ owner, capitalLedger, commitment }), poolSetup.authorizeCommitment)
+	await sendSecurityPoolTransaction(client, buildSecurityPoolCapitalSetCommitmentRequest({ expectedCommitment: 0n, owner, capitalLedger, commitment }), poolSetup.authorizeCommitment)
 	await reportStep(poolSetup.commitmentAuthorized)
 	for (const [index, pool] of pools.entries()) {
 		const request = await prepareSeededSecurityPoolMint(securityPoolReadClient(readClient), owner, securityPool, BigInt(pool.questionId), collateralUnit)

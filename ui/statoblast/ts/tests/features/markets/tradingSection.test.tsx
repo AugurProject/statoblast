@@ -345,13 +345,14 @@ void describe('TradingSection', () => {
 				{...props}
 				collateralFunding={{
 					...funding,
-					mintQuote: { amount: 10n ** 17n, fee: 10n ** 16n, shares: 10n ** 17n, capacity: 10n ** 18n, maximumFee: 2n * 10n ** 16n, minimumShares: 10n ** 17n },
+					mintQuote: { estimatedResolutionFee: 2000000000000000n, amount: 10n ** 17n, fee: 10n ** 16n, shares: 10n ** 17n, capacity: 10n ** 18n, maximumFee: 2n * 10n ** 16n, minimumShares: 10n ** 17n },
 				}}
 			/>,
 		)
 		cleanupRenderedComponent = rendered.cleanup
 		fireEvent.click(within(document.body).getByRole('tab', { name: 'Mint sets' }))
 		const form = within(document.body).getByRole('tabpanel')
+		expect(form.textContent).toContain('1.82%')
 		expect(within(form).getByText('Fee')).not.toBeNull()
 		expect(getExactValueTitles(form, '0.01 WETH')).toHaveLength(1)
 		expect(within(form).getByText('You pay')).not.toBeNull()

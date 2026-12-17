@@ -1,3 +1,4 @@
+import { currentCommitment } from '../../testSupport/capitalLens'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -34,7 +35,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 	}
 	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemand', args: [amount] }))
 	const deposit = (client: WriteClient, amount: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'deposit', args: [amount] }))
-	const setCommitment = (client: WriteClient, commitment: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment] }))
+	const setCommitment = (client: WriteClient, commitment: bigint) => writeContractAndWait(client, async () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [await currentCommitment(client, ledger), commitment] }))
 	const commit = async (client: WriteClient, rep: bigint, commitment: bigint) => {
 		await deposit(client, rep)
 		await setCommitment(client, commitment)

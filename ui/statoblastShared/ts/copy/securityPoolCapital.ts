@@ -38,6 +38,8 @@ export const increaseCommitment = 'Increase commitment'
 export const commitmentShortfall = (amount: string) => `Add ${amount} to back this commitment.`
 export const reductionLiquidationRisk = 'Your full current commitment stays active and can be liquidated until the reduction is released.'
 const reductionTradeoff = `${reductionLiquidationRisk} Reducing lowers your share of future fees.`
+export const commitmentChanged = 'Your commitment changed. Refresh the position and review the new amount.'
+export const smallCommitmentRisk = 'Below twice the minimum commitment, a price change can put your entire REP pledge at risk even when the pool has spare capacity. Keep extra REP pledged to reduce this risk.'
 export const reductionHint = `A reduction can complete right away if there’s enough free capacity. Queued reductions complete in order and can’t be changed. ${reductionTradeoff}`
 export const newCommitmentHint = (unit: string, suggestReduction: boolean) => (suggestReduction ? `Enter a lower amount in ${unit} to queue a reduction.` : `Enter the total you want to back in ${unit}.`)
 export const afterReduction = 'After reduction'

@@ -1,3 +1,4 @@
+import { currentCommitment } from '../../testSupport/capitalLens'
 import { readRepairAuctionPositions, readOwnerCollateral } from '../../testSupport/capitalLens'
 import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { collateralBalance } from './burnEvidence'
@@ -140,7 +141,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		await expect(writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'exportChoice', args: [adapter] }))).rejects.toThrow()
 	})
 
-	const setCommitment = (client: WriteClient, commitment: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'setCommitment', args: [commitment] }))
+	const setCommitment = (client: WriteClient, commitment: bigint) => writeContractAndWait(client, async () => client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'setCommitment', args: [await currentCommitment(client, capital), commitment] }))
 
 	test('a minimum winner retires ordinarily when demand is zero without releasing REP as unbacked', async () => {
 		await activate(0n)

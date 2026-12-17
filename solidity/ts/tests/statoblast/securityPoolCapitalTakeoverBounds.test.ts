@@ -1,3 +1,4 @@
+import { currentCommitment } from '../../testSupport/capitalLens'
 import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
 import { encodeFunctionData, parseAbi } from '@zoltar/core-shared/evm/ethereum'
@@ -29,7 +30,7 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		const source = await fixture.authorize(0, 100n * E)
 		const receiver = await fixture.authorize(1, 100n * E)
 		await writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'setDemand', args: [200n * E] }))
-		await writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [0n] }))
+		await writeContractAndWait(fixture.client(), async () => fixture.client().writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [await currentCommitment(fixture.client(), fixture.capital.address), 0n] }))
 		const queued = await fixture.position(source)
 		expect(queued.batch).not.toBe(0n)
 		await fixture.price(2n * E)
@@ -85,7 +86,7 @@ describe('Statoblast: takeover owner consent bounds', () => {
 			if (mutation === 'commitment') bounds.maximumOwnerCommitment--
 			if (mutation === 'target') await writeContractAndWait(buyer, () => buyer.writeContract({ ...fixture.capital, functionName: 'setHealthTarget', args: [12_000n] }))
 			if (mutation === 'price') await fixture.price(2n * E)
-			if (mutation === 'cohort') await writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [60n * E] }))
+			if (mutation === 'cohort') await writeContractAndWait(fixture.client(), async () => fixture.client().writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [await currentCommitment(fixture.client(), fixture.capital.address), 60n * E] }))
 			const previous = {
 				source: await fixture.position(source),
 				buyer: await fixture.owner(1),

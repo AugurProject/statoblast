@@ -62,7 +62,7 @@ describe('Statoblast: central capital SDK against production contracts', () => {
 		await approveToken(client, getRepTokenAddress(fixture.base.genesisUniverse), fixture.capitalLedger)
 		await writeContractAndWait(client, () => client.sendTransaction(buildSecurityPoolCapitalDepositRequest({ ...base, amountAttoRep: 1_000n * unit })))
 		await fixture.refreshPrice()
-		await writeContractAndWait(client, () => client.sendTransaction(buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: 100n * unit })))
+		await writeContractAndWait(client, () => client.sendTransaction(buildSecurityPoolCapitalSetCommitmentRequest({ ...base, expectedCommitment: 0n, commitment: 100n * unit })))
 		const snapshot = await loadSecurityPoolCapitalSnapshot({ client, owner, securityPool: fixture.securityPool })
 		expect(snapshot).toMatchObject({
 			universeId: fixture.base.genesisUniverse,
@@ -89,7 +89,7 @@ describe('Statoblast: central capital SDK against production contracts', () => {
 				buildSecurityPoolMintRequest({ trader: owner, securityPool: fixture.securityPool, universeId: fixture.base.genesisUniverse, questionId: fixture.base.questionId, mintAttoEth: 10n * unit, recipient: owner, minimumShares: quote.shares, maximumPurchaseFeeAttoEth: quote.maximumPurchaseFeeAttoEth }),
 			),
 		)
-		await writeContractAndWait(client, () => client.sendTransaction(buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: 0n })))
+		await writeContractAndWait(client, () => client.sendTransaction(buildSecurityPoolCapitalSetCommitmentRequest({ ...base, expectedCommitment: snapshot.ownerCommitmentAttoEth, commitment: 0n })))
 		const pool = fixture.poolFor(fixture.base.questionId)
 		const balances = await balanceOfShares(client, pool.shareToken, fixture.base.genesisUniverse, owner)
 		await redeemCompleteSet(client, pool.questionLedger, balances[0])

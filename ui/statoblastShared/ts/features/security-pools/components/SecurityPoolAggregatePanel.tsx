@@ -270,6 +270,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 						</table>
 					)}
 				</div>
+				{snapshot !== undefined && previewCommitment !== undefined && previewCommitment >= snapshot.economics.minimumCommitmentAttoEth && previewCommitment < 2n * snapshot.economics.minimumCommitmentAttoEth && <UserMessage tone='warning' detail={copy.smallCommitmentRisk} />}
 				{reducing && <UserMessage detail={copy.reductionHint} />}
 				{(addRep || targetChanged || increasing || reducing) && (
 					<ol className='statoblast-capital-actions'>

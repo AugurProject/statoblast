@@ -1,3 +1,4 @@
+import { currentCommitment } from '../../testSupport/capitalLens'
 import { readOwnerCollateral, readRepairAuctionPositions } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple } from '@zoltar/open-oracle-shared/openOracle/openOracle'
@@ -156,7 +157,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		await context.closingQuote()
 		await context.finalize()
 		const ledger = { abi: capitalArtifact.abi, address: context.capital }
-		await writeContractAndWait(context.owner, () => context.owner.writeContract({ ...ledger, functionName: 'setCommitment', args: [5n * unit] }))
+		await writeContractAndWait(context.owner, async () => context.owner.writeContract({ ...ledger, functionName: 'setCommitment', args: [await currentCommitment(context.owner, ledger.address), 5n * unit] }))
 		const reportId = await context.report(5n * unit)
 		await withdrawSettledReportFunding(context.owner, reportId)
 		await context.mock.advanceTime(3601n)

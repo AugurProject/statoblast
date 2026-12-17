@@ -234,7 +234,7 @@ export function buildSecurityPoolPriceOperationsRequest(snapshot: SecurityPoolPr
 			'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
 			'function withdrawPrincipal(uint256 amount,address recipient)',
 			'function setHealthTarget(uint256 targetHealthFactorBps)',
-			'function setCommitment(uint256 commitment) returns (uint96)',
+			'function setCommitment(uint256 expectedCommitment,uint256 commitment) returns (uint96)',
 			'function setCommitmentWithReport(uint256 reportId,uint256 commitment) returns (uint96)',
 			'function serveRetirement(uint96 id)',
 			'function claimEarnings(address recipient)',

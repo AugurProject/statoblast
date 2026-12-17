@@ -1,5 +1,3 @@
-import { minimumSecurityPoolHealthFactorBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
-
 import { formatEther, formatUnits } from '@zoltar/core-shared/evm/ethereum'
 export const title = 'Repair auction'
 export const description = 'Lowest REP asks fill first. Every winning lot gets the higher of the highest winning ask and the minimum REP needed to back a lot at closing.'
@@ -82,7 +80,7 @@ export const lotsWonAndBid = 'Lots won / bid'
 export const details = 'Bid details'
 export const yourAsk = 'Your ask'
 export const highestAsk = 'Highest now'
-export const baseAsk = `${formatUnits(minimumSecurityPoolHealthFactorBps, 2)}% health`
+export const baseAsk = 'Minimum ask'
 export const askScale = 'Your ask, REP per lot'
 export const askAmount = (amount: string) => `${amount} REP per lot`
 export const lotsForShortfall = (lots: bigint, value: string) => `${lots} ${lots === 1n ? 'lot' : 'lots'} of ${value} cover the shortfall`

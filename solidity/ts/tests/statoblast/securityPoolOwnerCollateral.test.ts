@@ -1,3 +1,4 @@
+import { currentCommitment } from '../../testSupport/capitalLens'
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { beforeAll, describe, expect, test } from 'bun:test'
@@ -34,12 +35,12 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 	}
 	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemand', args: [amount] }))
 	const authorize = async (client: WriteClient, commitment: bigint) => {
-		await writeContractAndWait(client, () => client.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment] }))
+		await writeContractAndWait(client, async () => client.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [await currentCommitment(client, ledger), commitment] }))
 		const owner = await account(client)
 		if (owner.positionId === 0n) throw new Error('Authorized owner position missing')
 		return owner.positionId
 	}
-	const retire = (client: WriteClient) => writeContractAndWait(client, () => client.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [0n] }))
+	const retire = (client: WriteClient) => writeContractAndWait(client, async () => client.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [await currentCommitment(client, ledger), 0n] }))
 	const healthy = async () => (await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'totals' }))[2]
 	const earnedEth = async (client: WriteClient, id: bigint) => (await account(client)).feesAttoEth + (await position(id)).ethFees
 
@@ -206,7 +207,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		const takeover = async () => writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, source, 50n * E, 0n, 0n)))
 		await expect(takeover()).rejects.toThrow('Receiver retirement differs')
 		expect((await position(receiver)).commitment).toBe(100n * E)
-		await expect(writeContractAndWait(keeper, () => keeper.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [100n * E] }))).rejects.toThrow('Retirement pending')
+		await expect(writeContractAndWait(keeper, async () => keeper.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [await currentCommitment(keeper, ledger), 100n * E] }))).rejects.toThrow('Retirement pending')
 		await deposit(keeper, 105n * E)
 		await expect(takeover()).rejects.toThrow('Receiver retirement differs')
 		expect((await position(receiver)).batch).not.toBe(0n)

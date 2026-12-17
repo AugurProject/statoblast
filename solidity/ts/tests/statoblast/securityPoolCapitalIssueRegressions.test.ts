@@ -1,3 +1,4 @@
+import { currentCommitment } from '../../testSupport/capitalLens'
 import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -65,7 +66,7 @@ describe('capital issue regressions', () => {
 	test('#1254 a minimum position cannot release backed REP by removing commitment', async () => {
 		const id = await setup(true)
 		await f.price((12n * E) / 10n)
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.capital, functionName: 'setCommitment', args: [0n] }))
+		await writeContractAndWait(f.client(), async () => f.client().writeContract({ ...f.capital, functionName: 'setCommitment', args: [await currentCommitment(f.client(), f.capital.address), 0n] }))
 		expect((await f.owner(0)).freeAttoRep).toBe(0n)
 		expect((await f.position(id)).rep).toBe(105n * 10n ** 13n)
 	})

@@ -1,3 +1,4 @@
+import { currentCommitment } from '../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { priceReportRejectionReason } from '@zoltar/statoblast-shared/statoblast/priceReportRejection'
 import { decodeEventLog, encodeFunctionData, keccak256, parseAbi } from '@zoltar/core-shared/evm/ethereum'
@@ -43,7 +44,7 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 		const lastSettlementBefore = await sponsor.readContract({ ...feed, functionName: 'lastSettlementTimestamp' })
 
 		// Griefing step: one attoETH more commitment, collateralised by spare REP the griefer already holds.
-		await writeContractAndWait(griefer, () => griefer.writeContract({ ...capital(), functionName: 'setCommitment', args: [100n * unit + 1n] }))
+		await writeContractAndWait(griefer, async () => griefer.writeContract({ ...capital(), functionName: 'setCommitment', args: [await currentCommitment(griefer, capital().address), 100n * unit + 1n] }))
 
 		await fixture.base.mockWindow.advanceTime(481n)
 		const receipt = await sponsor.waitForTransactionReceipt({ hash: await openOracleSettle(griefer, report) })
@@ -91,7 +92,7 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 		await writeContractAndWait(sponsor, () => sponsor.writeContract({ abi: batchAbi, address, functionName: 'requestSecurityPoolPriceWithOperations', args: [candidatePrice, minimum, bounty, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 2_000n, operations }], value: bounty }))
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 
-		await writeContractAndWait(griefer, () => griefer.writeContract({ ...capital(), functionName: 'setCommitment', args: [100n * unit + 1n] }))
+		await writeContractAndWait(griefer, async () => griefer.writeContract({ ...capital(), functionName: 'setCommitment', args: [await currentCommitment(griefer, capital().address), 100n * unit + 1n] }))
 		const [, ceiling] = await sponsor.readContract({ ...feed, functionName: 'reportCandidates', args: [report] })
 		await fixture.base.mockWindow.advanceTime(800n)
 		const freshFunding = await griefer.readContract({ ...feed, functionName: 'minimumToken1ReportAttoEthForPrice', args: [unit] })
@@ -128,7 +129,7 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [candidatePrice, minimum + 1n, bounty], value: bounty }))
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
-		await writeContractAndWait(griefer, () => griefer.writeContract({ ...capital(), functionName: 'setCommitment', args: [100n * unit + 1n] }))
+		await writeContractAndWait(griefer, async () => griefer.writeContract({ ...capital(), functionName: 'setCommitment', args: [await currentCommitment(griefer, capital().address), 100n * unit + 1n] }))
 		await fixture.base.mockWindow.advanceTime(481n)
 		const receipt = await sponsor.waitForTransactionReceipt({ hash: await openOracleSettle(griefer, report) })
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)

@@ -3,6 +3,7 @@ pragma solidity 0.8.39;
 
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { SecurityPoolReporterLedger } from '../reporting/SecurityPoolReporterLedger.sol';
+import { ClaimUnits } from './SecurityPoolSettlementState.sol';
 import { SecurityPoolFeePolicy } from './SecurityPoolFeePolicy.sol';
 import { IQuestionLedger } from '../../interfaces/IQuestionLedger.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
@@ -13,9 +14,16 @@ import { SecurityPoolCollateralLedger } from './SecurityPoolCollateralLedger.sol
 /// @dev Settlement supplies its own bindings and collateral state ID on every call. No caller
 /// can submit a computed quote or capacity to a settlement write.
 contract SecurityPoolSettlementPolicy {
-	function purchaseQuote(ISecurityPool poolRoot, SecurityPoolCollateralLedger collateralLedger, uint64 collateralStateId, uint256 questionId, uint256 cash) external view returns (uint256 fee) {
-		uint256 principalCash = collateralLedger.quoteMintPrincipal(collateralStateId, questionId, cash);
-		fee = SecurityPoolFeePolicy.purchase(cash, principalCash, poolRoot.annualFeeBps(), poolRoot.purchaseFeePeriod(), poolRoot.minimumPurchaseFeeAttoEth());
+	function purchaseQuote(ISecurityPool poolRoot, SecurityPoolCollateralLedger collateralLedger, uint64 collateralStateId, uint256 questionId, uint256 cash) external view returns (uint256 fee, uint256 estimatedResolutionFee, bool available) {
+		(uint256 principalCash, ClaimUnits principal, ClaimUnits budget) = collateralLedger.quoteMintPrincipal(collateralStateId, questionId, cash);
+		uint256 annualBps = poolRoot.annualFeeBps();
+		fee = SecurityPoolFeePolicy.purchase(cash, principalCash, annualBps, poolRoot.purchaseFeePeriod(), poolRoot.minimumPurchaseFeeAttoEth());
+		if (annualBps == 0 || cash == 0) return (fee, 0, true);
+		uint48 period = poolRoot.resolutionFeePeriod();
+		estimatedResolutionFee = SecurityPoolFeePolicy.charge(principalCash, annualBps * period);
+		(uint128 rate, uint256 spendable) = SecurityPoolFeePolicy.stream(principal, annualBps, period, budget);
+		(rate, ) = collateralLedger.normalizeFeeStream(rate, type(uint48).max, collateralLedger.feeTimestamp(collateralStateId), spendable);
+		available = rate != 0;
 	}
 
 	function availableMintCapacity(ISecurityPool poolRoot, SecurityPoolCollateralLedger collateralLedger, uint64 collateralStateId, uint248 universeId) external view returns (uint256) {

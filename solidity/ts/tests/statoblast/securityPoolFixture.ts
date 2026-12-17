@@ -1,3 +1,4 @@
+import { currentCommitment } from '../../testSupport/capitalLens'
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { beforeAll, expect } from 'bun:test'
@@ -80,7 +81,7 @@ export function useSecurityPoolFixture(economicsOverrides: Partial<SecurityPoolE
 	}
 	const authorize = async (commitment = 100n * unit, sender = owner(), namespace = securityPool) => {
 		const capital = await capitalFor(namespace)
-		return writeContractAndWait(sender, () => sender.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'setCommitment', args: [commitment] }))
+		return writeContractAndWait(sender, async () => sender.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'setCommitment', args: [await currentCommitment(sender, capital), commitment] }))
 	}
 	const prepare = async (rep = 1_000n * unit, commitment = 200n * unit) => {
 		await deposit(rep)
@@ -90,7 +91,7 @@ export function useSecurityPoolFixture(economicsOverrides: Partial<SecurityPoolE
 	const mint = async (amount = 10n * unit, question = base.questionId, options: { sender?: WriteClient; namespace?: Address; minimumShares?: bigint; budget?: bigint; recipient?: Address } = {}) => {
 		const sender = options.sender ?? other()
 		const namespace = options.namespace ?? securityPool
-		const quote = await sender.readContract({ ...(await settlementOf(sender, namespace)), functionName: 'purchaseQuote', args: [base.genesisUniverse, question, amount] })
+		const [quote] = await sender.readContract({ ...(await settlementOf(sender, namespace)), functionName: 'purchasePreview', args: [base.genesisUniverse, question, amount] })
 		const token = await sender.readContract({ abi: securityPoolArtifact.abi, address: namespace, functionName: 'collateralToken' })
 		const services = await sender.readContract({ abi: securityPoolArtifact.abi, address: namespace, functionName: 'settlement' })
 		const allowance = await sender.readContract({ abi: parseAbi(['function allowance(address,address) view returns (uint256)']), address: token, functionName: 'allowance', args: [sender.account.address, services] })

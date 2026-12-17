@@ -82,8 +82,8 @@ describe('audit fuzz: collateral repair auction closing-price floor on the full 
 			const multiplier = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'securityMultiplierBps' })
 			const requiredAt = (price: bigint, health: bigint) => context.owner.readContract({ abi: indexArtifact.abi, address: context.index, functionName: 'requiredRep', args: [lot, price, multiplier, health] })
 			const onGrid = (value: bigint) => ((value + grid - 1n) / grid) * grid
-			// Random bids with ties around a few price levels, every one backing its lots at the opening price.
-			const levels = [onGrid(await requiredAt(opening, 12_000n)), onGrid(await requiredAt(opening, 15_000n)), 6n * unit - ((6n * unit) % grid), 40n * unit - ((40n * unit) % grid)]
+			// Random bids with ties around a few price levels, including asks below the opening requirement.
+			const levels = [grid, onGrid(await requiredAt(opening, 12_000n)), onGrid(await requiredAt(opening, 15_000n)), 6n * unit - ((6n * unit) % grid), 40n * unit - ((40n * unit) % grid)]
 			const bids: ModelBid[] = []
 			const bidCount = 3 + below(4)
 			for (let index = 0; index < bidCount; index++) {

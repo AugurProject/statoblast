@@ -168,13 +168,13 @@ test('a timed-out bid check uses the review retry message and recalculates on re
 	}
 })
 
-test('collateral floor, integer lots and price grid are checked before sending, with no bid health target', async () => {
+test('integer lots and price grid are checked before sending, with no bid health target', async () => {
 	const state = await setup()
 	expect(state.hook.state()).not.toHaveProperty('setHealth')
 	expect(state.hook.state()).not.toHaveProperty('healthInput')
 	await terms(state)
 	await act(() => state.hook.state().setRep('3'))
-	expect(state.hook.state().bidReason).toContain('at least 4 REP to back each lot')
+	expect(state.hook.state().bidReason).toBeUndefined()
 	await act(() => {
 		state.hook.state().setRep('5')
 		state.hook.state().setLots('0')

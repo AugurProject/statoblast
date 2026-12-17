@@ -1,3 +1,4 @@
+import { currentCommitment } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { encodeDeployData, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { buildSecurityPoolAddQuestionRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
@@ -142,7 +143,7 @@ describe('Statoblast: pluggable question admission', () => {
 		const shares = await balanceOfShares(fixture.owner(), pool.shareToken, fixture.base.genesisUniverse, fixture.other().account.address)
 		await redeemCompleteSet(fixture.other(), pool.questionLedger, shares[0])
 		const capital = await fixture.capitalFor(securityPool)
-		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'setCommitment', args: [0n] }))
+		await writeContractAndWait(fixture.owner(), async () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'setCommitment', args: [await currentCommitment(fixture.owner(), capital), 0n] }))
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'withdrawPrincipal', args: [1_000n * unit, fixture.owner().account.address] }))
 	})
 

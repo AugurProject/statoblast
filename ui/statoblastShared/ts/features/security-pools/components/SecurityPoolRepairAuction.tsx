@@ -57,9 +57,9 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 	if (checking) deadlineReason = deadlineChecking
 	const isOpen = !checking && !closed && auction?.opened === true && !auction.finalized && snapshot !== undefined
 	const noSale = auction?.finalized === true && auction.shortfallAttoEth > 0n && (!auction.opened || auction.clearing?.filledLots === 0n)
-	const highest = isOpen && auction.maximumAdmissibleBidAttoRepPerLot >= auction.minimumCollateralAttoRepPerLot ? auction.maximumAdmissibleBidAttoRepPerLot : undefined
+	const highest = isOpen && auction.maximumAdmissibleBidAttoRepPerLot >= auction.repGrid ? auction.maximumAdmissibleBidAttoRepPerLot : undefined
 	let askHint = copy.priceHint(auction?.repGrid)
-	if (highest !== undefined && auction !== undefined) askHint = copy.askRange(formatCurrencyBalance(auction.minimumCollateralAttoRepPerLot), formatCurrencyBalance(highest))
+	if (highest !== undefined && auction !== undefined) askHint = copy.askRange(formatCurrencyBalance(auction.repGrid), formatCurrencyBalance(highest))
 	const collateral = snapshot?.collateral ?? { symbol: collateralCopy.fallback, decimals: 18 }
 	const collateralAmount = (amount: bigint | undefined) => <CurrencyValue value={amount} suffix={collateral.symbol} units={collateral.decimals} />
 	let status = copy.states.unopened
@@ -110,7 +110,7 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 						<SecurityPoolInput label={copy.lotCount} hint={copy.lotHint} value={model.lotsInput} onChange={model.setLots} disabled={disabled} />
 						<SecurityPoolInput label={copy.minimumRep} hint={askHint} value={model.repInput} onChange={model.setRep} disabled={disabled} numeric />
 					</MetricGrid>
-					{isOpen && <AuctionAskScale floor={auction.minimumCollateralAttoRepPerLot} ask={model.ask} highest={highest} />}
+					{isOpen && <AuctionAskScale floor={auction.repGrid} ask={model.ask} highest={highest} />}
 					<MetricGrid>
 						<MetricField label={copy.collateralLocked}>{collateralAmount(model.quote?.bidAttoEth)}</MetricField>
 						<MetricField label={copy.repIfFilled}>
@@ -231,7 +231,7 @@ function AuctionAskScale({ floor, ask, highest }: { floor: bigint; ask: bigint |
 					<div key={mark.label} data-tone={mark.color}>
 						<dt>{mark.label}</dt>
 						<dd>
-							<CurrencyValue value={mark.value} />
+							<CurrencyValue value={mark.value} exactWhenRoundedToZero />
 						</dd>
 					</div>
 				))}

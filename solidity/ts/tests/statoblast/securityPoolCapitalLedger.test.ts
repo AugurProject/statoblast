@@ -1,3 +1,4 @@
+import { currentCommitment } from '../../testSupport/capitalLens'
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { beforeAll, describe, expect, test } from 'bun:test'
@@ -35,12 +36,13 @@ describe('Statoblast: individual shared-custody capital', () => {
 	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemand', args: [amount] }))
 	const deposit = (client: WriteClient, amount: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'deposit', args: [amount] }))
 	const authorize = async (client: WriteClient, commitment: bigint) => {
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment] }))
+		await writeContractAndWait(client, async () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [await currentCommitment(client, ledger), commitment] }))
 		const owner = await account(client)
 		if (owner.positionId === 0n) throw new Error('Authorized position missing')
 		return owner.positionId
 	}
-	const setCommitment = (client: WriteClient, commitment: bigint, gasPrice?: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment], ...(gasPrice === undefined ? {} : { gasPrice }) }))
+	const setCommitment = (client: WriteClient, commitment: bigint, gasPrice?: bigint) =>
+		writeContractAndWait(client, async () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [await currentCommitment(client, ledger), commitment], ...(gasPrice === undefined ? {} : { gasPrice }) }))
 	const repSupply = () => alice.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })
 	const withdraw = (client: WriteClient, amount: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'withdrawPrincipal', args: [amount, client.account.address] }))
 
@@ -94,7 +96,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		const id = await authorize(alice, 100n * E)
 		await authorize(bob, 100n * E)
 		await demand(190n * E)
-		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [0n] }))
+		await writeContractAndWait(alice, async () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [await currentCommitment(alice, ledger), 0n] }))
 		// Not ready: serving leaves the request queued.
 		await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'serveRetirement', args: [id] }))
 		expect((await position(id)).commitment).toBe(100n * E)
@@ -611,7 +613,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		const a = await authorize(alice, 100n * E)
 		await authorize(bob, 100n * E)
 		await demand(200n * E)
-		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [0n] }))
+		await writeContractAndWait(alice, async () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [await currentCommitment(alice, ledger), 0n] }))
 		await demand(100n * E)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'serveRetirement', args: [a] }))
 		expect((await position(a)).releasedRep).toBe(210n * E)

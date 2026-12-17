@@ -1,3 +1,4 @@
+import { currentCommitment } from '../../testSupport/capitalLens'
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
@@ -58,7 +59,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		await fixture.authorize(0, 100n * E)
 		const retired = await fixture.authorize(2, 100n * E)
 		await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'setDemand', args: [200n * E] }))
-		await writeContractAndWait(fixture.client(2), () => fixture.client(2).writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [0n] }))
+		await writeContractAndWait(fixture.client(2), async () => fixture.client(2).writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [await currentCommitment(fixture.client(2), fixture.capital.address), 0n] }))
 		await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'setDemand', args: [100n * E] }))
 		await writeContractAndWait(fixture.client(2), () => fixture.client(2).writeContract({ ...fixture.capital, functionName: 'serveRetirement', args: [retired] }))
 		expect(await fixture.position(retired)).toMatchObject({ commitment: 0n, releasedRep: 315n * E })
@@ -180,7 +181,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			)
 			await action(
 				'alice lowers to her backed amount; the capacity-limited removal reaches the exact floor without charging REP',
-				() => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [60n * U] })),
+				() => writeContractAndWait(sender, async () => sender.writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [await currentCommitment(sender, fixture.capital.address), 60n * U] })),
 				() => {
 					alice.commitment = 60n * U
 				},
@@ -209,7 +210,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			)
 			await action(
 				'alice partial exit',
-				() => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [60n * U] })),
+				() => writeContractAndWait(sender, async () => sender.writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [await currentCommitment(sender, fixture.capital.address), 60n * U] })),
 				() => {
 					alice.remaining = 60n * U
 					alice.queued = true
@@ -217,7 +218,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			)
 			await action(
 				'bob full exit newer cohort',
-				() => writeContractAndWait(fixture.client(1), () => fixture.client(1).writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [0n] })),
+				() => writeContractAndWait(fixture.client(1), async () => fixture.client(1).writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [await currentCommitment(fixture.client(1), fixture.capital.address), 0n] })),
 				() => {
 					bob.queued = true
 				},
@@ -230,7 +231,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					price = (24n * E) / 10n
 				},
 			)
-			await action('repeating her request cannot remove unbacked commitment without nominal headroom', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [60n * U] })))
+			await action('repeating her request cannot remove unbacked commitment without nominal headroom', () => writeContractAndWait(sender, async () => sender.writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [await currentCommitment(sender, fixture.capital.address), 60n * U] })))
 			await action('raise healthy owner target', () => writeContractAndWait(fixture.client(3), () => fixture.client(3).writeContract({ ...fixture.capital, functionName: 'setHealthTarget', args: [12_000n] })))
 			await ethereum.advanceTime(3601n)
 			await action(
@@ -267,13 +268,13 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			)
 			await action(
 				'carol requests partial retirement',
-				() => writeContractAndWait(fixture.client(3), () => fixture.client(3).writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [50n * U] })),
+				() => writeContractAndWait(fixture.client(3), async () => fixture.client(3).writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [await currentCommitment(fixture.client(3), fixture.capital.address), 50n * U] })),
 				() => {
 					carol.queued = true
 					carol.remaining = 50n * U
 				},
 			)
-			await expect(writeContractAndWait(fixture.client(3), () => fixture.client(3).writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [carol.commitment] }))).rejects.toThrow('Retirement pending')
+			await expect(writeContractAndWait(fixture.client(3), async () => fixture.client(3).writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [await currentCommitment(fixture.client(3), fixture.capital.address), carol.commitment] }))).rejects.toThrow('Retirement pending')
 			await ethereum.advanceTime(86_401n)
 			await action('flush quarantined collateral', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'flushBurn' })))
 			await action('checkpoint all mature income', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'checkpoint' })))

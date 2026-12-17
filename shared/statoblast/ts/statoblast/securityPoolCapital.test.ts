@@ -26,7 +26,7 @@ const base = { owner, capitalLedger }
 const abi = parseAbi([
 	'function deposit(uint256 amount)',
 	'function withdrawPrincipal(uint256 amount,address recipient)',
-	'function setCommitment(uint256 commitment)',
+	'function setCommitment(uint256 expectedCommitment,uint256 commitment)',
 	'function setCommitmentWithReport(uint256 reportId,uint256 commitment)',
 	'function serveRetirement(uint96 id)',
 	'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
@@ -107,13 +107,13 @@ describe('personal security pool capital SDK', () => {
 	})
 
 	test('underwriting, retirement and takeovers carry explicit bounded authorization without ETH funding', () => {
-		expect(buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: 100n }).value).toBe(0n)
-		expect(decodeFunctionData({ abi, data: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: 100n }).data })).toEqual({ functionName: 'setCommitment', args: [100n] })
-		expect(decodeFunctionData({ abi, data: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: 0n }).data })).toEqual({ functionName: 'setCommitment', args: [0n] })
-		expect(decodeFunctionData({ abi, data: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: 100n, reportId: 4n }).data })).toEqual({ functionName: 'setCommitmentWithReport', args: [4n, 100n] })
+		expect(buildSecurityPoolCapitalSetCommitmentRequest({ ...base, expectedCommitment: 20n, commitment: 100n }).value).toBe(0n)
+		expect(decodeFunctionData({ abi, data: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, expectedCommitment: 20n, commitment: 100n }).data })).toEqual({ functionName: 'setCommitment', args: [20n, 100n] })
+		expect(decodeFunctionData({ abi, data: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, expectedCommitment: 20n, commitment: 0n }).data })).toEqual({ functionName: 'setCommitment', args: [20n, 0n] })
+		expect(decodeFunctionData({ abi, data: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, expectedCommitment: 20n, commitment: 100n, reportId: 4n }).data })).toEqual({ functionName: 'setCommitmentWithReport', args: [4n, 100n] })
 		expect(() => buildSecurityPoolCapitalSetHealthRequest({ ...base, targetHealthFactorBps: 9_999n })).toThrow('100%')
-		expect(() => buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: -1n })).toThrow('Commitment is out of range.')
-		expect(() => buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: 0n, reportId: 4n })).toThrow('positive')
+		expect(() => buildSecurityPoolCapitalSetCommitmentRequest({ ...base, expectedCommitment: 20n, commitment: -1n })).toThrow('Commitment is out of range.')
+		expect(() => buildSecurityPoolCapitalSetCommitmentRequest({ ...base, expectedCommitment: 20n, commitment: 0n, reportId: 4n })).toThrow('positive')
 		expect(() => buildSecurityPoolCapitalDepositRequest({ ...base, amountAttoRep: 0n })).toThrow('positive')
 	})
 	test('atomic health funding specifies the exact deposit and target without a second transaction', () => {

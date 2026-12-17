@@ -22,7 +22,7 @@ export const questionForkerContractReference: ContractReference = {
 			title: 'Repair auctions',
 			paragraphs: [
 				'The coordinator creates one [SecurityPoolRepairAuction](solidity/contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol) per eligible branch. For shortfall S and minimum commitment C, the initial lot size is `⌈S / ⌊S / C⌋⌉` in raw collateral units. Opening can enlarge lots so that all rounding together, to whole attoREP and to the REP grid, adds less than 1% to the exact backing unless a single lot is necessary. `lotAttoEth` and `targetLots` give the final terms.',
-				'Opening requires a fresh funded price, enough inventory for one lot and at least one day before closing. The bidder approves the auction for collateral. `submitBid(lots, minimumAttoRepPerLot, maximumCash, deadline)` caps the payment and time. The bid minimum must cover the opening backing floor and align to the REP grid `M / gcd(M, 10000)`, where M is the security multiplier in basis points.',
+				'Opening requires a fresh funded price, enough inventory for one lot and at least one day before closing. The bidder approves the auction for collateral. `submitBid(lots, minimumAttoRepPerLot, maximumCash, deadline)` caps the payment and time. The bid minimum must be positive, fit the inventory and align to the REP grid `M / gcd(M, 10000)`, where M is the security multiplier in basis points.',
 				'The closing quote must have become eligible in the final day and still cover pool exposure and auction REP inventory. Otherwise the sale cancels. A native child fork alone does not cancel it. [I-CLOSING-QUOTE](./invariants.html#i-closing-quote) specifies the price checks.',
 			],
 		},

@@ -1,3 +1,4 @@
+import { currentCommitment } from '../../testSupport/capitalLens'
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { withdrawSettledReportFunding, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
@@ -135,7 +136,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		}
 		// Owner operations are ordinary capital calls from the bidder's own wallet.
 		const setTarget = (label: string, client: WriteClient, target = health) => gasOf(label, client, () => client.writeContract({ ...capital, functionName: 'setHealthTarget', args: [target] }))
-		const setOwnCommitment = (label: string, client: WriteClient, commitment: bigint) => gasOf(label, client, () => client.writeContract({ ...capital, functionName: 'setCommitment', args: [commitment] }))
+		const setOwnCommitment = (label: string, client: WriteClient, commitment: bigint) => gasOf(label, client, async () => client.writeContract({ ...capital, functionName: 'setCommitment', args: [await currentCommitment(client, capital.address), commitment] }))
 		// Anvil consumes a snapshot on revert; restoring re-arms the same point.
 		const snapshot = async (): Promise<{ id: string }> => ({ id: await mock.anvilSnapshot() })
 		const restore = async (point: { id: string }) => {
@@ -253,7 +254,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		// Retirement with prior retirement history from another winner and the incumbent.
 		await materializedPositionId(partial)
 		await setOwnCommitment('retirement: another winner requests retirement', partial.bidder, 0n)
-		await gasOf('retirement: incumbent requests partial retirement', owner, () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [100n * unit] }))
+		await gasOf('retirement: incumbent requests partial retirement', owner, async () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [await currentCommitment(owner, capital.address), 100n * unit] }))
 		const retiringWinnerId = await materializedPositionId(winner)
 		await setOwnCommitment('retirement: winner requests retirement after history', other, 0n)
 		await gasOf('retirement: owner service after history', other, () => other.writeContract({ ...capital, functionName: 'serveRetirement', args: [retiringWinnerId] }))
@@ -279,7 +280,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		// materialized winner, after the REP price leaves the winner undercollateralized.
 		// The incumbent first retires its spare capacity so distressed commitment
 		// is needed by claims and must be taken over instead of simply losing its unbacked commitment.
-		await gasOf('retirement: incumbent retires all spare capacity', owner, () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [0n] }))
+		await gasOf('retirement: incumbent retires all spare capacity', owner, async () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [await currentCommitment(owner, capital.address), 0n] }))
 		await addRepToMigrationBalance(owner, context.source, 1_000n * unit)
 		await splitMigrationRep(owner, context.source, 1_000n * unit, [1])
 		await writeContractAndWait(owner, () => owner.writeContract({ ...token, functionName: 'transfer', args: [keeper.account.address, 600n * unit] }))

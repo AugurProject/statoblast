@@ -1,3 +1,4 @@
+import { currentCommitment } from '../../testSupport/capitalLens'
 import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { loadCompleteSetRedemptionQuote } from '../../../../ui/statoblastShared/ts/protocol/redemptionQuote.js'
 import { describe, expect, test } from 'bun:test'
@@ -101,7 +102,7 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		// One day at a 10% annual rate on a fresh question's principal, rounded up.
 		const fee = await quote(10n * unit)
 		expect(fee).toBe((10n * unit * 1_000n * 86_400n + 10_000n * 365n * 86_400n - 1n) / (10_000n * 365n * 86_400n))
-		expect(await quote(1n)).toBe(unit / 1_000n)
+		expect(await quote(2n)).toBe(unit / 1_000n)
 		await expect(fixture.mint(10n * unit, fixture.base.questionId, { budget: fee - 1n })).rejects.toThrow('Purchase fee exceeds budget')
 		expect(await fixture.owner().readContract({ ...capital(), functionName: 'demandAttoEth' })).toBe(0n)
 		await fixture.mint(10n * unit)
@@ -119,7 +120,7 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		await fixture.authorize(200n * unit, fixture.other())
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: poolArtifact.abi, address: fixture.poolFor(fixture.base.questionId).questionLedger, functionName: 'refreshSecurityPoolFees' }))
 		expect((await question()).scaledFeeCashPerSecond).toBe(initial.scaledFeeCashPerSecond)
-		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...capital(), functionName: 'setCommitment', args: [0n] }))
+		await writeContractAndWait(fixture.other(), async () => fixture.other().writeContract({ ...capital(), functionName: 'setCommitment', args: [await currentCommitment(fixture.other(), capital().address), 0n] }))
 		expect((await question()).scaledFeeCashPerSecond).toBe(initial.scaledFeeCashPerSecond)
 		// #1827: the stream rounds its claim-unit rate up.
 		const denominator = 10_000n * 365n * 86_400n
@@ -244,7 +245,7 @@ describe('Statoblast: security pool holding fee backing floor', () => {
 	// one ten-millionth of each share's value is left for it.
 	const minimumOutcomeRate = unit - (unit * 7n) / 3_650n - unit / 10_000_000n
 	const fixture = useSecurityPoolFixture({ minimumOutcomeRate })
-	test('capital checkpoints stop fees at the floor and purchases and redemptions remain available', async () => {
+	test('capital checkpoints stop fees at the floor and close purchases while preserving redemption', async () => {
 		await fixture.prepare()
 		// The budget above this floor and the reserve lasts about 31 seconds, and stream ends round down to the collateral state's
 		// granularity. Buy 20 seconds before a granularity boundary so the stream ends at that boundary.
@@ -267,18 +268,19 @@ describe('Statoblast: security pool holding fee backing floor', () => {
 		await fixture.base.mockWindow.advanceTime(100n)
 		await checkpoint()
 		expect(await demand()).toBe(remaining)
-		await fixture.mint(unit, fixture.base.questionId, { sender: fixture.owner() })
+		await expect(fixture.mint(unit)).rejects.toThrow('Holding fee budget exhausted')
+		expect(await demand()).toBe(remaining)
 		const pool = fixture.poolFor(fixture.base.questionId)
-		const ownShares = await balanceOfShares(fixture.owner(), pool.shareToken, fixture.base.genesisUniverse, fixture.owner().account.address)
-		await redeemCompleteSet(fixture.owner(), pool.questionLedger, ownShares[0])
-		expect(await demand()).toBeGreaterThanOrEqual(100n * minimumOutcomeRate)
+		const ownShares = await balanceOfShares(fixture.other(), pool.shareToken, fixture.base.genesisUniverse, fixture.other().account.address)
+		await redeemCompleteSet(fixture.other(), pool.questionLedger, ownShares[0])
+		expect(await demand()).toBe(0n)
 	})
 })
 
 describe('Statoblast: low-rate residual exits', () => {
 	// A full backing floor leaves no holding-fee budget, including for the final share.
-	const fixture = useSecurityPoolFixture({ annualFeeBps: 1n, minimumOutcomeRate: unit })
-	test('an exhausted residual can be redeemed even when its new fee rate rounds to zero', async () => {
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumOutcomeRate: unit })
+	test('a zero-fee pool allows purchases and final residual redemption at the full backing floor', async () => {
 		await fixture.prepare()
 		await fixture.mint(unit)
 		const buyer = fixture.other()
