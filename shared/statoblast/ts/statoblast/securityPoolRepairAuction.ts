@@ -26,6 +26,18 @@ function requireAuction(snapshot: SecurityPoolAuctionSnapshot) {
 	return snapshot.auction
 }
 
+type AuctionBackingTerms = Pick<NonNullable<SecurityPoolAuctionSnapshot['auction']>, 'lotAttoEth' | 'securityMultiplierBps' | 'repGrid'>
+/** REP that backs one lot at `conservativePrice`, rounded up to the REP grid as the contract does. */
+function backingAttoRepPerLot({ lotAttoEth, securityMultiplierBps, repGrid }: AuctionBackingTerms, conservativePrice: bigint) {
+	return ceilDiv(ceilDiv(ceilDiv(lotAttoEth * conservativePrice, ATTO_UNITS) * securityMultiplierBps, BPS), repGrid) * repGrid
+}
+/** The least REP a winning lot would receive if the auction closed at the latest accepted price. A later report can change it. */
+export function securityPoolAuctionCurrentBackingPerLot(snapshot: SecurityPoolAuctionSnapshot) {
+	const auction = requireAuction(snapshot)
+	const price = auction.price?.conservativePrice
+	return price === undefined || price === 0n ? undefined : backingAttoRepPerLot(auction, price)
+}
+
 /** Opening requires a funded observation; it cannot guarantee later profitability. */
 export function securityPoolAuctionOpeningReason(snapshot: SecurityPoolAuctionSnapshot): string | undefined {
 	const auction = snapshot.auction
@@ -40,7 +52,7 @@ export function securityPoolAuctionOpeningReason(snapshot: SecurityPoolAuctionSn
 	if (price.exposureLimitAttoEth < price.requiredExposureAttoEth || price.exposureLimitAttoRep < auction.inventoryAttoRep) return 'The price report must cover the branch collateral exposure and auction REP inventory.'
 	let targetLots = auction.targetLots
 	let lot = auction.lotAttoEth
-	const floorForLot = () => ceilDiv(ceilDiv(ceilDiv(lot * price.conservativePrice, ATTO_UNITS) * auction.securityMultiplierBps, BPS), auction.repGrid) * auction.repGrid
+	const floorForLot = () => backingAttoRepPerLot({ ...auction, lotAttoEth: lot }, price.conservativePrice)
 	// Measure all rounding against the lot's exact backing, as the contract does.
 	const roundingIsExcessive = (floor: bigint) => floor * ATTO_UNITS * BPS * 100n >= lot * price.conservativePrice * auction.securityMultiplierBps * 101n
 	let requiredCollateral = floorForLot()

@@ -4,7 +4,8 @@ import { installActiveEnvironmentForTesting, resetActiveEnvironmentForTesting } 
 import { createFakeBackend } from '@zoltar/ui-core-shared/tests/testUtils/fakeBackend.js'
 import { testDouble } from '@zoltar/ui-core-shared/tests/testUtils/testDouble.js'
 import type { ReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
-import { createWalletClient, custom, type Address } from '@zoltar/core-shared/evm/ethereum'
+import { createPublicClient, createWalletClient, custom, isHex, type Address } from '@zoltar/core-shared/evm/ethereum'
+import { waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { act } from 'preact/test-utils'
 import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
 import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
@@ -14,6 +15,7 @@ import { LiveLiquidityControls, type LiveLiquidityServices } from '../../feature
 import { estimateLiquidity, formatInitialLockPercent, outcomeSharesValueAttoEth } from '../../features/live/liquidityEstimate.js'
 import { DEFAULT_TRADE_SETTINGS } from '../../lib/tradeSettings.js'
 import { deploymentConfigurationFixture } from '../support/deploymentConfigurationFixture.js'
+import { feeAccountingRpcResult } from '../support/feeAccountingRpc.js'
 import { etherScaleMarketFixture } from '../support/liveMarketFixture.js'
 import { passthroughWorkflowPanelProps } from '../support/liveWorkflowPanelProps.js'
 
@@ -168,6 +170,30 @@ describe('liquidity panel', () => {
 			const preview = document.querySelector('section[aria-label="Liquidity estimate"]')?.textContent
 			expect(preview).toContain(`Purchase fee${feeText} (`)
 			expect(preview).toContain(`Estimated collateral spent${spentText}`)
+		} finally {
+			await rendered.cleanup()
+		}
+	})
+
+	test('shows the estimated reporting fee of an authoritative mint quote', async () => {
+		const market = etherScaleMarketFixture({ requiresMintQuote: true })
+		const client = createPublicClient({
+			transport: custom({
+				request: async ({ method, params }) => {
+					if (method === 'eth_getBlockByNumber') return { number: '0x1', hash: `0x${'01'.repeat(32)}`, timestamp: '0x1', transactions: [] }
+					const call: unknown = Array.isArray(params) ? params[0] : undefined
+					if (typeof call !== 'object' || call === null || !('data' in call) || typeof call.data !== 'string' || !isHex(call.data)) throw new Error(`Unexpected RPC ${method}`)
+					const result = feeAccountingRpcResult(`0x${call.data.slice(2)}`, market, 1n)
+					if (result === undefined) throw new Error(`Unexpected contract call ${call.data}`)
+					return result
+				},
+			}),
+		})
+		installActiveEnvironmentForTesting({ ...createFakeBackend(), createReadClient: () => client })
+		const rendered = await renderPanel(market, false)
+		try {
+			await typeAmount('0.5')
+			await waitFor(() => expect(document.querySelector('section[aria-label="Liquidity estimate"]')?.textContent).toMatch(/Est\. fee at reporting(≈ )?0\.010* ETH \(2\.00%\)/))
 		} finally {
 			await rendered.cleanup()
 		}

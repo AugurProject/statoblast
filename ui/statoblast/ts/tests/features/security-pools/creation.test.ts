@@ -23,9 +23,11 @@ test('creation configures pool fees and minimums while health remains a personal
 		{ resolutionFeePeriodDays: '' },
 		{ minimumCommitment: '0' },
 		{ minimumOutcomeRate: '1.01' },
+		{ minimumOutcomeRate: '1' },
 	])
 		expect(() => parseSecurityPoolCreationEconomics({ ...initialDeploymentDraft('0').economicsDraft, ...patch })).toThrow()
 	expect(() => parseSecurityPoolCreationEconomics({ ...initialDeploymentDraft('0').economicsDraft, purchaseFeePeriodDays: '1.5' })).toThrow('Purchase fee period must be a whole number of days.')
+	expect(() => parseSecurityPoolCreationEconomics({ ...initialDeploymentDraft('0').economicsDraft, minimumOutcomeRate: '1' })).toThrow('Lower the minimum collateral reserved per share')
 })
 test('fixed policy questions normalize duplicate IDs and preserve full uint256 precision', () => {
 	const draft = { ...initialDeploymentDraft('0'), admissionMode: 'fixed' as const }

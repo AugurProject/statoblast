@@ -208,6 +208,7 @@ describe('trade ticket states', () => {
 		// Fee headroom stays in the wallet; the review names the executable spend separately from the budget.
 		expect(container.querySelector('.trade-estimate details')?.textContent).toContain(`Purchase fee${feeText}`)
 		expect(container.querySelector('.trade-estimate details')?.textContent).toContain(`Estimated collateral spent${spent}`)
+		expect(container.querySelector('.trade-estimate details')?.textContent).toMatch(/Est\. fee at reporting(≈ )?0\.00\d+ ETH \(\d\.\d{2}%\)/)
 		expect(container.querySelector('.transaction-review-details')?.textContent).toContain(`Average price${average}`)
 		if (average !== budgetAverage) expect(container.querySelector('.transaction-review-details')?.textContent).not.toContain(`Average price${budgetAverage}`)
 	})

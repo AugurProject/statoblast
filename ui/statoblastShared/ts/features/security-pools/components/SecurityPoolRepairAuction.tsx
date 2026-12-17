@@ -114,8 +114,13 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 					<MetricGrid>
 						<MetricField label={copy.collateralLocked}>{collateralAmount(model.quote?.bidAttoEth)}</MetricField>
 						<MetricField label={copy.repIfFilled}>
-							<CurrencyValue value={model.quote?.minimumPrincipalAttoRep} suffix={common.rep} />
+							<CurrencyValue value={model.quote?.minimumPrincipalAttoRep} suffix={common.rep} exactWhenRoundedToZero />
 						</MetricField>
+						{isOpen && model.currentBackingAttoRepPerLot !== undefined && (
+							<MetricField label={copy.currentBacking}>
+								<CurrencyValue value={model.currentBackingAttoRepPerLot} suffix={common.rep} exactWhenRoundedToZero />
+							</MetricField>
+						)}
 					</MetricGrid>
 					<UserMessage tone='warning' detail={copy.ownership} />
 					<UserMessage detail={copy.fairness} />

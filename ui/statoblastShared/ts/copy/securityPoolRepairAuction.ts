@@ -90,7 +90,8 @@ export const lowerAsksFill = 'Lower asks already fill the auction.'
 export const earlierBidsFill = 'Better asks or earlier bids at the same ask take the available lots.'
 export const lockedCollateral = (amount: string) => `${amount} locked until closing.`
 export const collateralLocked = 'You lock until the auction closes'
-export const repIfFilled = 'REP you get if fully filled'
+export const repIfFilled = 'REP you get if fully filled, at least'
+export const currentBacking = 'Each winning lot gets at least, at the latest price'
 export const askRange = (minimum: string, maximum: string) => `Allowed now · ${minimum} to ${maximum} REP`
 export const approveCollateral = 'Adjust approval amount'
 export const collateralUsed = (symbol: string) => `${symbol} used`

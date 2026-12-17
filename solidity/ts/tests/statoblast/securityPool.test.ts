@@ -30,6 +30,29 @@ const securityPoolConfigurationInputs = parseAbiParameters(
 	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeAttoEth,uint256 minimumCommitmentAttoEth,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
 )
 
+// 10% for 7 + 1 days costs ceil(8e18 / 3650); 100% for 30 + 1 days costs ceil(31e18 / 365).
+const highestSellableRates = [
+	{ ...securityPoolEconomics, annualFeeBps: 1_000n, resolutionFeePeriod: 7n * 86_400n, minimumOutcomeRate: unit - 2_191_780_821_917_809n - 1n },
+	{ ...securityPoolEconomics, annualFeeBps: 10_000n, resolutionFeePeriod: 30n * 86_400n, minimumOutcomeRate: unit - 84_931_506_849_315_069n - 1n },
+]
+const unsellableEconomics = highestSellableRates.map(economics => ({ ...economics, minimumOutcomeRate: economics.minimumOutcomeRate + 1n }))
+
+for (const economics of highestSellableRates)
+	describe(`Statoblast: highest minimum outcome rate at ${economics.annualFeeBps} annual BPS`, () => {
+		const fixture = useSecurityPoolFixture(economics)
+		test('an accepted boundary pool sells a new question at any time of day', async () => {
+			await fixture.prepare()
+			const day = 86_400n
+			const now = await fixture.base.mockWindow.getTime()
+			// Fee ends round down to whole days, so a purchase just after a boundary loses the most.
+			await fixture.base.mockWindow.setTime((now / day + 1n) * day + 1n)
+			await fixture.mint(unit)
+			await fixture.base.mockWindow.setTime((now / day + 2n) * day - 2n)
+			await fixture.mint(unit, fixture.secondQuestionId)
+			expect(await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'demandAttoEth' })).toBeGreaterThan(unit)
+		})
+	})
+
 describe('Statoblast: central security pool and native question integration', () => {
 	const fixture = useSecurityPoolFixture()
 	const securityPool = () => ({ abi: securityPoolArtifact.abi, address: fixture.securityPool })
@@ -70,8 +93,14 @@ describe('Statoblast: central security pool and native question integration', ()
 		// a purchase fee period of 1 to 30 days and a resolution fee period of 3 to 30 days.
 		for (const purchaseFeePeriod of [0n, 1n, 86_399n, 30n * 86_400n + 1n, 2n ** 48n - 1n]) await expect(deploy({ ...securityPoolEconomics, purchaseFeePeriod })).rejects.toThrow('Invalid purchase fee period')
 		for (const resolutionFeePeriod of [0n, 86_400n, 3n * 86_400n - 1n, 30n * 86_400n + 1n, 2n ** 48n - 1n]) await expect(deploy({ ...securityPoolEconomics, resolutionFeePeriod })).rejects.toThrow('Invalid resolution fee period')
+		// A new question must afford the resolution fee plus the day that rounding a fee end down can remove.
+		for (const economics of unsellableEconomics) {
+			await expect(deploy(economics)).rejects.toThrow('Fee budget cannot support purchases')
+			await expect(deploy({ ...economics, minimumOutcomeRate: unit })).rejects.toThrow('Fee budget cannot support purchases')
+		}
 		expect(await securityPoolCount()).toBe(before)
-		// Both bounds of each range deploy.
+		// Both bounds of each range deploy. Without an annual fee there is no fee budget to protect.
+		await deploy({ ...securityPoolEconomics, annualFeeBps: 0n, minimumOutcomeRate: unit })
 		await deploy({ ...securityPoolEconomics, purchaseFeePeriod: 86_400n, resolutionFeePeriod: 30n * 86_400n })
 		await deploy({ ...securityPoolEconomics, purchaseFeePeriod: 30n * 86_400n, resolutionFeePeriod: 3n * 86_400n })
 		// A creator can no longer choose module implementations. `initialize` still rejects an implementation without code,

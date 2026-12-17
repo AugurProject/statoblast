@@ -69,6 +69,7 @@ export const permanentlyLocked = 'Permanently locked LP supply'
 export const minimumCompleteSets = 'Complete sets for at most 1% locked'
 export const totalInitialLp = 'Total initial LP'
 
+export { estimatedResolutionFee, paymentPercent } from '@zoltar/ui-statoblast-shared/copy/trading.js'
 export const totalPurchaseFee = 'Purchase fee'
 export const totalSpend = 'Estimated collateral spent'
 

@@ -14,6 +14,7 @@ import {
 	loadSecurityPoolAuctionSnapshot,
 	securityPoolAuctionOpeningReason,
 	quoteSecurityPoolAuctionBid,
+	securityPoolAuctionCurrentBackingPerLot,
 } from './securityPool.js'
 
 const bidder: Address = '0x0000000000000000000000000000000000000001'
@@ -230,6 +231,14 @@ describe('security pool collateral repair auction SDK', () => {
 		expect(quote.minimumPrincipalAttoRep).toBe(8n)
 		expect(quote).not.toHaveProperty('targetHealthFactorBps')
 		expect(quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 2n }).minimumPrincipalAttoRep).toBe(4n)
+	})
+	test('the current backing per lot follows the latest price on the REP grid, not the opening requirement', async () => {
+		const terms = { lotAttoEth: unit, securityMultiplierBps: 10_500n, repGrid: 21n, minimumCollateralAttoRepPerLot: 42n }
+		const backing = async (conservativePrice: bigint) => securityPoolAuctionCurrentBackingPerLot(await load(fixture({ ...terms, conservativePrice })))
+		expect(await backing(20n)).toBe(21n)
+		expect(await backing(21n)).toBe(42n)
+		expect(await backing(0n)).toBeUndefined()
+		expect(securityPoolAuctionCurrentBackingPerLot(await load(fixture({ priceFeed: zeroAddress })))).toBeUndefined()
 	})
 	test('one account can place any number of bids', async () => {
 		for (const count of [8n, 9n, 100n]) expect(quoteSecurityPoolAuctionBid(await load(fixture({ bidderBidCount: count })), bidTerms).lots).toBe(2n)

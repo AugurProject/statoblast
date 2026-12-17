@@ -35,8 +35,14 @@ export async function loadBudgetMintState(client: PublicClient, market: LiveMark
 	const fees = await loadMintFees(client, central, blockNumber)
 	const seed = mintWithMargin(budget, { ...fees, cashAttoEth: central.settlementCollateralAttoEth, outcomeSupplyAttoShares: central.shareTokenSupplyAttoShares })
 	if (seed === 0n) throw new Error('ETH budget is too small to cover the security pool purchase fee')
-	const { cash, fee } = await securityPoolMintForQuotedBudget(budget, seed, async amount => (await loadMintPurchaseQuote(client, market, central.settlementAddress, amount, blockNumber)).fee)
-	return { cash, fee, central }
+	let estimatedResolutionFee = 0n
+	// The search accepts the last amount it quotes, so the latest estimate belongs to the returned cash.
+	const { cash, fee } = await securityPoolMintForQuotedBudget(budget, seed, async amount => {
+		const quote = await loadMintPurchaseQuote(client, market, central.settlementAddress, amount, blockNumber)
+		estimatedResolutionFee = quote.estimatedResolutionFee
+		return quote.fee
+	})
+	return { cash, fee, estimatedResolutionFee, central }
 }
 
 export async function loadBudgetMint(client: PublicClient, market: LiveMarket, budget: bigint, blockNumber: bigint) {
@@ -73,5 +79,7 @@ export function estimatePurchaseCharges(market: LiveMarket, budget: bigint) {
 	const spent = estimateBudgetSpend(market, budget)
 	if (cash === undefined || spent === undefined || market.mintFees === undefined) return undefined
 	const fee = spent - cash
-	return { cash, fee, spent }
+	// Only an authoritative quote estimates the later reporting fee.
+	const estimatedResolutionFee = market.mintQuote?.budget === budget ? market.mintQuote.estimatedResolutionFee : 0n
+	return { cash, fee, spent, estimatedResolutionFee }
 }

@@ -5153,71 +5153,72 @@ export const deployQuestionLedgerEvent = {
 
 export const securityPoolRuntimeIdentities = {
 	SecurityPool: {
-		runtimeCodeHash: '0xe8e08060a383392df0334ef96aeef4df7afa054a0088a6b46b4b66e98305dcd7',
-		runtimeCodeLength: 15598,
+		runtimeCodeHash: '0xcdf0369a0172f9b6f0c62dd79aa7848889c90c4cc50bf503cd4e5666e30c00dc',
+		runtimeCodeLength: 16130,
 		immutableReferences: {
-			'30131': [
+			'30133': [
 				{ length: 32, start: 2212 },
 				{ length: 32, start: 2343 },
 				{ length: 32, start: 4234 },
-				{ length: 32, start: 9554 },
-				{ length: 32, start: 11633 },
-				{ length: 32, start: 12427 },
+				{ length: 32, start: 9562 },
+				{ length: 32, start: 11641 },
+				{ length: 32, start: 12435 },
 			],
-			'30134': [
+			'30136': [
 				{ length: 32, start: 2437 },
-				{ length: 32, start: 5160 },
-				{ length: 32, start: 8989 },
-				{ length: 32, start: 9396 },
-				{ length: 32, start: 12550 },
-				{ length: 32, start: 13028 },
-			],
-			'30158': [
-				{ length: 32, start: 8105 },
-				{ length: 32, start: 9327 },
+				{ length: 32, start: 5168 },
+				{ length: 32, start: 8997 },
+				{ length: 32, start: 9404 },
+				{ length: 32, start: 12558 },
+				{ length: 32, start: 13036 },
 			],
 			'30160': [
-				{ length: 32, start: 4825 },
-				{ length: 32, start: 13407 },
+				{ length: 32, start: 8113 },
+				{ length: 32, start: 9335 },
 			],
 			'30162': [
-				{ length: 32, start: 8399 },
-				{ length: 32, start: 13235 },
+				{ length: 32, start: 4825 },
+				{ length: 32, start: 13415 },
 			],
 			'30164': [
-				{ length: 32, start: 8357 },
-				{ length: 32, start: 13484 },
+				{ length: 32, start: 8407 },
+				{ length: 32, start: 13243 },
 			],
 			'30166': [
-				{ length: 32, start: 8315 },
-				{ length: 32, start: 13608 },
+				{ length: 32, start: 8365 },
+				{ length: 32, start: 13492 },
 			],
 			'30168': [
-				{ length: 32, start: 5981 },
-				{ length: 32, start: 8273 },
+				{ length: 32, start: 8323 },
+				{ length: 32, start: 13616 },
 			],
 			'30170': [
-				{ length: 32, start: 5661 },
-				{ length: 32, start: 8231 },
+				{ length: 32, start: 5989 },
+				{ length: 32, start: 8281 },
+				{ length: 32, start: 15431 },
 			],
 			'30172': [
-				{ length: 32, start: 5759 },
-				{ length: 32, start: 8189 },
+				{ length: 32, start: 5669 },
+				{ length: 32, start: 8239 },
 			],
 			'30174': [
-				{ length: 32, start: 5872 },
-				{ length: 32, start: 8147 },
+				{ length: 32, start: 5767 },
+				{ length: 32, start: 8197 },
+			],
+			'30176': [
+				{ length: 32, start: 5880 },
+				{ length: 32, start: 8155 },
 			],
 		},
 	},
-	SecurityPoolCapitalLedger: { runtimeCodeHash: '0xc664dd90b9bfe54db5530f5caa1dfd2aa1d6a8323b2ee412a8682177d9947960', runtimeCodeLength: 23264, immutableReferences: { '33150': [{ length: 32, start: 11609 }] } },
+	SecurityPoolCapitalLedger: { runtimeCodeHash: '0xc664dd90b9bfe54db5530f5caa1dfd2aa1d6a8323b2ee412a8682177d9947960', runtimeCodeLength: 23264, immutableReferences: { '33201': [{ length: 32, start: 11609 }] } },
 	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0xd3af72b762c09790f8af00796794ecdadd29669d44b8bc4716e25384742e0a2e', runtimeCodeLength: 20074, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0x3ef5c563cd0c9fbc1cd31a7cbaee63ec2690ee1a015380f75a9ebda3bd7619d6', runtimeCodeLength: 3345, immutableReferences: {} },
 	SecurityPoolSettlement: {
 		runtimeCodeHash: '0x168ae76cc3fa8a969147ab60b2fbe6553d987d9bf0604dd51d7388b521aed3a7',
 		runtimeCodeLength: 19078,
 		immutableReferences: {
-			'58152': [
+			'58203': [
 				{ length: 32, start: 12807 },
 				{ length: 32, start: 14375 },
 				{ length: 32, start: 15084 },
@@ -5246,7 +5247,7 @@ export const securityPoolRuntimeIdentities = {
 		runtimeCodeHash: '0xd3607c9c3ee8f1278577e0c3a921b5c51891eeffd25e1e47cf46071ba6552a19',
 		runtimeCodeLength: 13257,
 		immutableReferences: {
-			'37279': [
+			'37330': [
 				{ length: 32, start: 545 },
 				{ length: 32, start: 847 },
 				{ length: 32, start: 1590 },

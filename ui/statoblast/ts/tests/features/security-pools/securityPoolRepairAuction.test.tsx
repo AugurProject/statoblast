@@ -40,6 +40,9 @@ test('the auction shows its recapitalization deadline, lot layout, and the curre
 	expect(scale?.textContent).toContain('0.000000000000000002')
 	expect(scale?.textContent).not.toContain('Your lowest')
 	expect(scale?.textContent).toContain('Highest now')
+	// One lot at 2 REP and a 200% multiplier.
+	expect(metric(view.container, 'Each winning lot gets at least, at the latest price')).toContain('4.00')
+	expect(metric(view.container, 'REP you get if fully filled, at least')).toBeDefined()
 })
 
 test('an unaffordable default lot disables opening even when smaller lots would fit the inventory', async () => {

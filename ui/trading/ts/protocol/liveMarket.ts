@@ -9,7 +9,7 @@ export type LiveMarket = Readonly<{
 	requiresMintQuote?: boolean
 	mintQuoteEpoch?: string
 	mintQuoteError?: string | undefined
-	mintQuote?: { budget: bigint; cash: bigint; fee: bigint } | undefined
+	mintQuote?: { budget: bigint; cash: bigint; fee: bigint; estimatedResolutionFee: bigint } | undefined
 	collateral?: TradingCollateral | undefined
 	mintFees?: Omit<SecurityPoolMintFees, 'cashAttoEth' | 'outcomeSupplyAttoShares'>
 	loadError?: string

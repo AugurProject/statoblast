@@ -9,7 +9,7 @@ const address = { type: 'address' } as const
 const selector = (signature: string) => keccak256(stringToHex(signature)).slice(0, 10)
 
 /** One portfolio's checkpointed state, including Multicall3 reads pinned by transaction tests. */
-export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp: bigint, redemptionAttoEth?: bigint, questionCapacityAttoEth?: bigint, purchaseFeeAttoEth?: bigint, purchaseError?: string): Hex | undefined {
+export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp: bigint, redemptionAttoEth?: bigint, questionCapacityAttoEth?: bigint, purchaseFeeAttoEth?: bigint, purchaseError?: string, purchaseAvailable = true): Hex | undefined {
 	const signature = data.slice(0, 10)
 	if (signature === selector('refreshSecurityPoolFees()')) return '0x'
 	if (signature === selector('redeemShares(uint256,uint256)')) return encodeAbiParameters([uint256], [7n])
@@ -22,7 +22,7 @@ export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp:
 			[
 				calls.map((call: unknown) => {
 					if (typeof call !== 'object' || call === null || !('callData' in call) || typeof call.callData !== 'string' || !/^0x[0-9a-fA-F]*$/.test(call.callData)) throw new Error('Invalid multicall call')
-					const result = feeAccountingRpcResult(`0x${call.callData.slice(2)}`, market, timestamp, redemptionAttoEth, questionCapacityAttoEth, purchaseFeeAttoEth, purchaseError)
+					const result = feeAccountingRpcResult(`0x${call.callData.slice(2)}`, market, timestamp, redemptionAttoEth, questionCapacityAttoEth, purchaseFeeAttoEth, purchaseError, purchaseAvailable)
 					if (result === undefined) throw new Error(`Unexpected portfolio multicall ${call.callData}`)
 					return [true, result]
 				}),
@@ -54,12 +54,14 @@ export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp:
 	for (const [name, value] of integers) if (signature === selector(name)) return encodeAbiParameters([uint256], [value])
 	if (signature === selector('isCashFunded(uint64)')) return encodeAbiParameters([boolean], [true])
 	if (signature === selector('isPriceValid()')) return encodeAbiParameters([boolean], [true])
-	if (signature === selector('purchaseQuote(uint248,uint256,uint256)')) {
+	const preview = signature === selector('purchasePreview(uint248,uint256,uint256)')
+	if (preview || signature === selector('purchaseQuote(uint248,uint256,uint256)')) {
 		if (purchaseError !== undefined) throw new Error(purchaseError)
 		const cash = BigInt(`0x${data.slice(-64)}`)
 		const fees = market.mintFees
 		const fee = purchaseFeeAttoEth ?? (fees === undefined ? 0n : securityPoolMintFee(cash, { ...fees, cashAttoEth: market.settlementCollateralAttoEth, outcomeSupplyAttoShares: supply }))
-		return encodeAbiParameters([uint256], [fee])
+		// The fixture charges 2% of the purchase at reporting.
+		return preview ? encodeAbiParameters([uint256, uint256, boolean], [fee, cash / 50n, purchaseAvailable]) : encodeAbiParameters([uint256], [fee])
 	}
 	if (signature === selector('totals()')) return encodeAbiParameters([uint256, uint256, uint256], [100n, market.totalUnderwritingLimitAttoEth, market.healthyUnderwritingLimitAttoEth])
 	if (signature === selector('snapshotQuestion(address)')) return encodeAbiParameters([{ type: 'tuple', components: Array.from({ length: 3 }, () => uint256) }], [[supply, cash, timestamp]])

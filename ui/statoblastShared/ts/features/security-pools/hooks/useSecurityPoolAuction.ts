@@ -14,6 +14,7 @@ import {
 	securityPoolAuctionClaimReason,
 	securityPoolAuctionOpeningReason,
 	quoteSecurityPoolAuctionBid,
+	securityPoolAuctionCurrentBackingPerLot,
 	type SecurityPoolAuctionBid,
 	type SecurityPoolForkSnapshot,
 } from '@zoltar/statoblast-shared/statoblast/securityPool'
@@ -194,6 +195,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 		displayedAt: snapshot === undefined ? savedSnapshot?.savedAt : current?.readAt,
 		savedAt: savedSnapshot?.savedAt ?? (loading || current?.error !== undefined || fork?.branch === undefined ? current?.readAt : undefined),
 		quote,
+		currentBackingAttoRepPerLot: snapshot?.auction === undefined ? undefined : securityPoolAuctionCurrentBackingPerLot(snapshot),
 		loading,
 		error: current?.error,
 		lotsInput: lotsInput.value,
