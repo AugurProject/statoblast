@@ -63,7 +63,7 @@ function retirementQueueDescription(snapshot: SecurityPoolCapitalSnapshot, posit
 		if (position.batch !== 0n || safeCommitment < minimum) return warning
 		return `${warning} ${capitalCopy.removeUncoveredAtOnce(display(safeCommitment))}`
 	}
-	return capitalCopy.reductionWithCure(display(covered), remainingCommitment >= covered)
+	return capitalCopy.reductionWithImmediateRemoval(display(covered), remainingCommitment >= covered)
 }
 
 async function readAuthorizationProof(snapshot: SecurityPoolCapitalSnapshot, reportId: bigint, commitment: bigint) {

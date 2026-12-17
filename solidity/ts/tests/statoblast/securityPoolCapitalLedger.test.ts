@@ -271,7 +271,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await demand(200n * E)
 	})
 
-	test('minimal cure consumes only spare nominal commitments and never another vault principal', async () => {
+	test('minimal removal of unbacked commitment consumes only spare nominal commitments and never another vault principal', async () => {
 		await deposit(alice, 105n * E)
 		await deposit(bob, 210n * E)
 		const a = await authorize(alice, 100n * E)
@@ -286,7 +286,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect((await position(b)).commitment).toBe(100n * E)
 	})
 
-	test('an owner cure removes exactly the rounded-up deficit, pays no one and leaves the residual fully backed', async () => {
+	test('an owner reduction removes exactly the rounded-up deficit, pays no one and leaves the residual fully backed', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await price(3n * E)
@@ -306,23 +306,23 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(remaining.rep).toBeGreaterThanOrEqual(required)
 		expect(remaining.maxHealthyPrice).toBeGreaterThanOrEqual(3n * E)
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
-		const cured = (await alice.getTransactionReceipt({ hash })).logs
+		const removals = (await alice.getTransactionReceipt({ hash })).logs
 			.filter(log => log.address.toLowerCase() === ledger.toLowerCase())
 			.map(log => decodeEventLog({ abi: artifact.abi, data: log.data, topics: log.topics }))
-			.filter(log => log.eventName === 'CommitmentCured')
-		expect(cured.map(log => log.args)).toEqual([{ positionId: id, removedCommitment: removed }])
+			.filter(log => log.eventName === 'UnbackedCommitmentRemoved')
+		expect(removals.map(log => log.args)).toEqual([{ positionId: id, removedCommitment: removed }])
 		// Nobody is paid: no REP or ETH fee credit, no wallet transfer, no principal leaves the vault.
 		expect(await account(alice)).toEqual(ownerBefore)
 		expect((await account(keeper)).feesAttoEth).toBe(0n)
 		expect(await alice.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [alice.account.address] })).toBe(walletBefore)
 		expect(await alice.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [ledger] })).toBe(ledgerRepBefore)
-		// Repeating the cured value only keeps the healthy commitment.
+		// Repeating the reduced value only keeps the healthy commitment.
 		await setCommitment(alice, supported)
 		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: supported, batch: 0n })
 		expect(await account(alice)).toEqual(ownerBefore)
 	})
 
-	test('cure is capped by spare capacity, queues the rest and keeps a partial cure fully disclosed as still unhealthy', async () => {
+	test('removing unbacked commitment is capped by spare capacity, queues the rest and keeps a partial removal fully disclosed as still unhealthy', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(80n * E)
@@ -336,13 +336,13 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBeGreaterThan(0n)
 	})
 
-	test('subminimum cure headroom cannot make repeated tiny progress or pay anyone', async () => {
+	test('subminimum spare cannot make repeated tiny progress or pay anyone', async () => {
 		const minimumK = E / 1_000n
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E - minimumK + 1n)
 		await price(E + 1n)
-		// Spare is one atto-ETH short of the minimum, so nothing is cured and the reduction waits in the queue.
+		// Spare is one atto-ETH short of the minimum, so nothing is removed and the reduction waits in the queue.
 		await setCommitment(alice, 100n * E - minimumK)
 		expect((await position(id)).commitment).toBe(100n * E)
 		expect((await account(keeper)).feesAttoEth).toBe(0n)
@@ -729,7 +729,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 99n * E, remainingCommitment: 0n })
 	})
 
-	test('retirement preserves supported commitment when the cure is below the economic minimum (#1364)', async () => {
+	test('retirement preserves supported commitment when the unbacked deficit is below the economic minimum (#1364)', async () => {
 		const minimum = E / 1_000n
 		const commitment = minimum + 1n
 		const required = await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'requiredRep', args: [commitment, 10_000n] })
@@ -778,16 +778,16 @@ describe('Statoblast: individual shared-custody capital', () => {
 			await authorize(bob, 100n * E)
 			const supported = (commitment * 100n) / 112n
 			expect(commitment - supported).toBeLessThan(minimum)
-			const cureFromSecondAddress = () => writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 1n, 0n, 0n)))
+			const removeFromSecondAddress = () => writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 1n, 0n, 0n)))
 			const demandAtDeficit = 100n * E + supported
 			await demand(demandAtDeficit + 1n)
 			await price((112n * E) / 100n)
-			// Spare one attoETH short of the deficit cannot cure the position, and the caller has no REP for a takeover.
-			await expect(cureFromSecondAddress()).rejects.toThrow('Receiver collateral insufficient')
+			// Spare one attoETH short of the deficit cannot restore the position, and the caller has no REP for a takeover.
+			await expect(removeFromSecondAddress()).rejects.toThrow('Receiver collateral insufficient')
 			expect(await position(id)).toMatchObject({ rep: required, commitment })
 
 			await demand(spareLeft === 'ample' ? 90n * E : demandAtDeficit)
-			await cureFromSecondAddress()
+			await removeFromSecondAddress()
 
 			expect(await position(id)).toMatchObject({ rep: required, commitment: supported, batch: 0n })
 			expect((await account(alice)).freeAttoRep).toBe(0n)
@@ -844,7 +844,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await alice.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [ledger] })).toBe(105n * E)
 	})
 
-	test('splitting spare capacity across cures reaches the same residual as one cure', async () => {
+	test('splitting spare capacity across removals reaches the same residual as one removal', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(90n * E)
@@ -858,7 +858,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await setCommitment(alice, 50n * E)
 		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 90n * E, remainingCommitment: 50n * E })
 		await demand(0n)
-		// Repeating the pending value keeps the request and cures the rest of the deficit.
+		// Repeating the pending value keeps the request and removes the rest of the deficit.
 		await setCommitment(alice, 50n * E)
 		expect(await position(id)).toMatchObject({ rep: combined.rep, commitment: combined.commitment, batch: 0n })
 		for (let i = 0; i < 3; i++) await setCommitment(alice, 50n * E)
@@ -866,7 +866,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect((await account(keeper)).feesAttoEth).toBe(0n)
 	})
 
-	test('a higher transaction gas price changes neither the cure outcome nor any account fees', async () => {
+	test('a higher transaction gas price changes neither the removal outcome nor any account fees', async () => {
 		const minimumK = E / 1_000n
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
@@ -878,7 +878,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect((await account(keeper)).feesAttoEth).toBe(0n)
 	})
 
-	test('a higher transaction gas price changes neither a whole-minimum cure cut nor any account fees', async () => {
+	test('a higher transaction gas price changes neither a whole-minimum removal nor any account fees', async () => {
 		const minimumK = E / 1_000n
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)

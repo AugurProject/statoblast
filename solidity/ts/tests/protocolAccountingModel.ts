@@ -102,7 +102,7 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 		payouts += cash
 		return cash
 	}
-	// One adverse observation with no spare commitment to cure. A receiver's
+	// One adverse observation with no spare commitment for removing unbacked commitment. A receiver's
 	// idle deposit joins its active position on the first successful fill.
 	const liquidation = (owner: string, price: bigint, multiplier: bigint, minimumCommitment: bigint) => {
 		const source = required(root.positions.get(owner))

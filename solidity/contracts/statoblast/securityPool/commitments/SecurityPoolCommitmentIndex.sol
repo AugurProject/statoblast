@@ -60,7 +60,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 remainingCommitment;
 	}
 
-	struct Cure {
+	struct UnbackedRemoval {
 		uint256 removed;
 		uint256 freedRep;
 		address owner;
@@ -333,7 +333,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		liquidationPenalties[id] = LiquidationPenalty(observationTimes[observation], paidAttoRep);
 	}
 
-	// Cures and takeovers
+	// Unbacked commitment removal and takeovers
 
 	/// @dev Remove unbacked nominal K, down to `target`, under exactly the ordinary
 	/// collateral floor. Custody remains with the controller. The cut uses only
@@ -343,14 +343,14 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// `ownerExit` waives this for an owner leaving entirely, whose rest is queued
 	/// for retirement whatever its size.
 	/// An owner's own reduction (`ownerExit` or a nonzero target) whose deficit is
-	/// below the minimum cuts nothing and queues instead; only a takeover cures it,
-	/// by removing exactly that deficit.
-	function cure(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) public onlyCapitalLedger operational returns (Cure memory result) {
-		return _cure({ id: id, price: price, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, target: target, ownerExit: ownerExit });
+	/// below the minimum cuts nothing and queues instead; only a takeover removes
+	/// it, by cutting exactly that deficit.
+	function removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) public onlyCapitalLedger operational returns (UnbackedRemoval memory result) {
+		return _removeUnbackedCommitment({ id: id, price: price, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, target: target, ownerExit: ownerExit });
 	}
 
-	// Owner cures require a fresh price. Takeover cures require an existing adverse observation.
-	function _cure(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) private returns (Cure memory result) {
+	// An owner's own removal requires a fresh price. A takeover's removal requires an existing adverse observation.
+	function _removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) private returns (UnbackedRemoval memory result) {
 		Account memory account = accountOf(id);
 		require(account.owner != address(0) && account.commitment > target, 'Position is not live');
 		uint256 supported = CapitalMath.repBackedAmount(account.rep, multiplier, price);
@@ -361,7 +361,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 		(, uint256 totalCommitment) = totals();
 		uint256 spare = totalCommitment > demand ? totalCommitment - demand : 0;
-		uint256 removed = CapitalMath.curableCommitment(account.commitment, account.rep, supported, target, minimumCommitment, spare, ownerExit);
+		uint256 removed = CapitalMath.removableUnbackedCommitment(account.commitment, account.rep, supported, target, minimumCommitment, spare, ownerExit);
 		uint256 remaining = account.commitment - removed;
 		result.removed = removed;
 		if (removed != 0) {
@@ -375,10 +375,10 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		if (remaining <= supported) positions[id].healthyMutationEpoch = healthObservationEpoch;
 	}
 
-	/// @notice Cure at the conservative price, then quote a repair funded by the takeover reward.
-	/// The pre-cure observation retains liquidation auction age even if a spare-limited cure
+	/// @notice Remove unbacked commitment at the conservative price, then quote a repair funded by the takeover reward.
+	/// The observation read before the removal retains liquidation auction age even if a spare-limited removal
 	/// temporarily brings the source between the liquidation and repair prices.
-	function takeover(uint96 id, uint96 cohort, address receiver, uint256 requested, uint256 minimumCommitment, uint256 demand, uint256 price, uint256 repairPrice, uint256 multiplier) external onlyCapitalLedger operational returns (Cure memory cured, Account memory source, uint256 commitment, uint256 takeoverReward, uint256 debit) {
+	function takeover(uint96 id, uint96 cohort, address receiver, uint256 requested, uint256 minimumCommitment, uint256 demand, uint256 price, uint256 repairPrice, uint256 multiplier) external onlyCapitalLedger operational returns (UnbackedRemoval memory removal, Account memory source, uint256 commitment, uint256 takeoverReward, uint256 debit) {
 		uint64 observation = _distressObservation(id);
 		require(observation != 0, 'Adverse observation missing');
 		uint256 elapsed = block.timestamp - _auctionStart(id, observation);
@@ -390,12 +390,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			require(requested > 0 && requested <= leaf.commitment, 'Invalid takeover commitment');
 		}
 		require(id != cohort, 'Claim an individual repair auction bid');
-		cured = _cure({ id: id, price: repairPrice, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, target: 0, ownerExit: false });
+		removal = _removeUnbackedCommitment({ id: id, price: repairPrice, multiplier: multiplier, minimumCommitment: minimumCommitment, demand: demand, target: 0, ownerExit: false });
 		source = accountOf(id);
 		// Minimum-size commitments can be replaced: REP not paid as a takeover reward returns to
 		// the source owner's free principal rather than transferred to the receiver.
 		// A cut that alone repairs the position leaves nothing to take over.
-		if (cured.removed != 0 && (source.commitment == 0 || source.maxHealthyPrice >= repairPrice)) return (cured, source, 0, 0, 0);
+		if (removal.removed != 0 && (source.commitment == 0 || source.maxHealthyPrice >= repairPrice)) return (removal, source, 0, 0, 0);
 		uint256 availableTakeoverReward = _unpaidPenalty(source.rep, penaltyPaid, elapsed);
 		CapitalMath.TakeoverTerms memory terms = CapitalMath.TakeoverTerms({ minimumCommitment: minimumCommitment, multiplierBps: multiplier, liquidationPrice: price, repairPrice: repairPrice });
 		(commitment, takeoverReward, debit) = CapitalMath.quoteTakeover(source.rep, source.commitment, requested, availableTakeoverReward, terms);

@@ -77,7 +77,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		'stale price failure: withdraw pledged principal',
 		'retirement: incumbent retires all spare capacity',
 		'liquidation: keeper deposits principal',
-		'liquidation: winner cures its claimed lots',
+		'liquidation: winner removes unbacked commitment from its claimed lots',
 		'liquidation failure: takeover rejected by bounds',
 		'liquidation: keeper repairs an unmaterialized winner',
 		'liquidation: keeper repairs a materialized winner',
@@ -278,7 +278,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		// Liquidation of an unmaterialized winner by a keeper, then of a
 		// materialized winner, after the REP price leaves the winner undercollateralized.
 		// The incumbent first retires its spare capacity so distressed commitment
-		// is needed by claims and must be taken over instead of simply cured.
+		// is needed by claims and must be taken over instead of simply losing its unbacked commitment.
 		await gasOf('retirement: incumbent retires all spare capacity', owner, () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [0n] }))
 		await addRepToMigrationBalance(owner, context.source, 1_000n * unit)
 		await splitMigrationRep(owner, context.source, 1_000n * unit, [1])
@@ -299,10 +299,10 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		const demand = await owner.readContract({ ...capital, functionName: 'demandAttoEth' })
 		const acceptedPriceEpoch = await owner.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
 		const liquidation = await snapshot()
-		// Only the winner cures, after claiming its bid. Without spare capacity the cure has
+		// Only the winner removes unbacked commitment, after claiming its bid. Without spare capacity the removal has
 		// nothing to remove and the whole exit waits in the retirement queue.
 		await writeContractAndWait(other, () => other.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [[winner.id]] }))
-		await setOwnCommitment(totalCommitment > demand ? 'liquidation: winner cures its claimed lots' : 'liquidation: winner exit without spare capacity queues', other, 0n)
+		await setOwnCommitment(totalCommitment > demand ? 'liquidation: winner removes unbacked commitment from its claimed lots' : 'liquidation: winner exit without spare capacity queues', other, 0n)
 		await restore(liquidation)
 		const takeoverBounds = { maximumOwnerPrincipal: 1_000n * unit, maximumOwnerCommitment: 10n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: acceptedPriceEpoch, expectedSourceBatch: 0n }
 		const winnerCommitment = (await repairAuctionPositionOf(owner, context.capital, winner.id)).commitment

@@ -142,14 +142,14 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 
 	const setCommitment = (client: WriteClient, commitment: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'setCommitment', args: [commitment] }))
 
-	test('a minimum winner retires ordinarily when demand is zero without releasing REP through a cure', async () => {
+	test('a minimum winner retires ordinarily when demand is zero without releasing REP as unbacked', async () => {
 		await activate(0n)
 		await setPrice(3n * ATTO_ETH_PER_ETH)
 		const callerBefore = await owner(caller.account.address)
 		await materialize(2n)
 		const hash = await setCommitment(second, 0n)
 		const receipt = await caller.getTransactionReceipt({ hash })
-		expect(receipt.logs.some(log => log.topics[0] === keccak256('CommitmentCured(uint96,uint256)'))).toBe(false)
+		expect(receipt.logs.some(log => log.topics[0] === keccak256('UnbackedCommitmentRemoved(uint96,uint256)'))).toBe(false)
 		const secondOwner = await owner(second.account.address)
 		expect((await position(secondOwner.positionId)).commitment).toBe(0n)
 		// Zero demand lets the ordinary queue release the lot; owner settlement credits its REP.
@@ -162,18 +162,18 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect((await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'repairAuctionCohort' }))[2]).toBe(2n)
 	})
 
-	test('a cure never removes more than spare capacity and leaves each residual fully backed', async () => {
+	test('removing unbacked commitment never takes more than spare capacity and leaves each residual fully backed', async () => {
 		await activate(2n * LOT)
-		// At price 4 the first lot's deficit is a whole minimum, so the owner's reduction is cured
+		// At price 4 the first lot's deficit is a whole minimum, so the owner's reduction is applied
 		// rather than queued; a smaller deficit would queue (#1449).
 		await setPrice(4n * ATTO_ETH_PER_ETH)
 		await materialize(1n)
 		const firstId = (await owner(first.account.address)).positionId
 		await setCommitment(first, LOT)
-		const cured = await position(firstId)
-		expect(cured).toMatchObject({ rep: 2n * REP, commitment: LOT, batch: 0n })
-		const required = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'requiredRep', args: [cured.commitment, 10_000n] })
-		expect(cured.rep).toBeGreaterThanOrEqual(required)
+		const reduced = await position(firstId)
+		expect(reduced).toMatchObject({ rep: 2n * REP, commitment: LOT, batch: 0n })
+		const required = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'requiredRep', args: [reduced.commitment, 10_000n] })
+		expect(reduced.rep).toBeGreaterThanOrEqual(required)
 		expect((await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'totals' })).commitment).toBe(2n * LOT)
 		// Demand now consumes every remaining commitment, so the second winner's exit can only wait in the queue.
 		await materialize(2n)
@@ -395,7 +395,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 	test('a third-party claim of long-distressed lots starts a fresh auction for the healthy receiver (#1810)', async () => {
 		// The imported position stays healthy up to price 6, the lots up to 2, and the merged position up to 10/3.
 		await importChoice(first.account.address, active(3n * REP, LOT))
-		// Demand equals all commitment, so no spare lets a takeover cure instead.
+		// Demand equals all commitment, so no spare lets a takeover remove unbacked commitment instead.
 		await activate(4n * LOT)
 		const existing = (await owner(first.account.address)).positionId
 		// At 5.5 a takeover moves at least the one-lot minimum commitment.

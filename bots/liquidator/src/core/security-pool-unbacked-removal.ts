@@ -4,8 +4,8 @@ import { securityPoolTakeoverSource, securityPoolTakeoverTransfer } from '@zolta
 
 const BPS_SECONDS_PER_YEAR = 10_000n * 31_536_000n
 
-/** Match the authenticated index's unpaid atomic cure that precedes every takeover. */
-export function securityPoolCureOutcome(observation: SecurityPoolObservation, position: SecurityPoolPosition) {
+/** Match the authenticated index's unpaid removal of unbacked commitment that starts every takeover. */
+export function securityPoolUnbackedRemovalOutcome(observation: SecurityPoolObservation, position: SecurityPoolPosition) {
 	return securityPoolTakeoverSource(observation.snapshot, position)
 }
 
@@ -35,7 +35,7 @@ function restoresSource(source: ReturnType<typeof securityPoolTakeoverSource>, f
 
 /**
  * Adjusts a requested fill to one that stays legal for `seconds` while holding fees accrue and the takeover reward vests.
- * A partial may leave the source liquidatable. Lower demand frees spare commitment, so the cure removes more of the
+ * A partial may leave the source liquidatable. Lower demand frees spare commitment, so the ledger removes more of the
  * source and can strand such a partial. Vesting is not modeled for it: the reward normally grows, which moves the remainder
  * further below the liquidation price, but its share drops if vesting turns the full repair into the whole commitment.
  * A larger partial may instead restore the source's conservative backing. A growing reward takes REP from that source and
@@ -44,7 +44,7 @@ function restoresSource(source: ReturnType<typeof securityPoolTakeoverSource>, f
 export function securityPoolLegalFill(observation: SecurityPoolObservation, position: SecurityPoolPosition, seconds: bigint) {
 	const { snapshot } = observation
 	const elapsed = position.liquidationElapsed ?? (snapshot.timestamp > position.liquidationStarted ? snapshot.timestamp - position.liquidationStarted : 0n)
-	const stored = securityPoolCureOutcome(observation, position)
+	const stored = securityPoolUnbackedRemovalOutcome(observation, position)
 	const projected = securityPoolTakeoverSource({ ...snapshot, demandAttoEth: demandAfterHoldingFees(observation, seconds) }, position)
 	const vested = securityPoolTakeoverSource(snapshot, { ...position, liquidationElapsed: elapsed + seconds })
 	const boundary = projected.maximumPartialCommitment < stored.maximumPartialCommitment ? projected.maximumPartialCommitment : stored.maximumPartialCommitment

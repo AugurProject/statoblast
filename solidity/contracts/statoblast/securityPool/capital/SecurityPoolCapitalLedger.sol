@@ -207,10 +207,10 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	// Commitments and retirement
 	/// @notice Set the owner's single commitment, which all deposited principal backs.
 	/// @dev Raising or keeping it applies at once and must meet the owner's health
-	/// target at a fresh price. Lowering can cure an uncovered deficit immediately
+	/// target at a fresh price. Lowering can remove unbacked commitment immediately
 	/// when it meets the economic minimum and capacity permits; a smaller deficit
 	/// queues the whole reduction for partial and full exits alike. A pending
-	/// request accepts only its saved value, which may cure the position in place.
+	/// request accepts only its saved value, which may remove unbacked commitment in place.
 	function setCommitment(uint256 commitment) external nonReentrant returns (uint96 id) {
 		return _setCommitment(msg.sender, commitment, 0, USE_ACCEPTED_PRICE);
 	}
@@ -234,19 +234,19 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 		_reduceCommitment(id, position.commitment, commitment, pending);
 	}
 
-	/// @dev Cure the uncovered portion first. Queue only the remaining reduction
+	/// @dev Remove the unbacked portion first. Queue only the remaining reduction
 	/// and preserve an existing request's place when its owner retries.
 	function _reduceCommitment(uint96 id, uint256 current, uint256 target, bool pending) private {
 		require(target == 0 || target >= minimumCommitmentAttoEth(), 'Commitment below minimum');
-		if (isPriceValid()) current -= _cure(id, target, target == 0);
+		if (isPriceValid()) current -= _removeUnbackedCommitment(id, target, target == 0);
 		if (current > target && !pending) commitmentIndex.requestRetirement(id, target, minimumCommitmentAttoEth());
 		_serveRetirement(id);
 	}
 
-	/// @dev Cut unbacked commitment toward `target`. Only the owner's own
-	/// `setCommitment` and a takeover, which needs an adverse observation, cure.
-	function _cure(uint96 id, uint256 target, bool ownerExit) private returns (uint256) {
-		return abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.cure, (id, target, ownerExit))), (uint256));
+	/// @dev Remove unbacked commitment toward `target`. Only the owner's own
+	/// `setCommitment` and a takeover, which needs an adverse observation, do this.
+	function _removeUnbackedCommitment(uint96 id, uint256 target, bool ownerExit) private returns (uint256) {
+		return abi.decode(_invokeLifecycle(abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.removeUnbackedCommitment, (id, target, ownerExit))), (uint256));
 	}
 
 	/// @dev Authorization binds the new commitment to the position read after settlement.
@@ -492,8 +492,8 @@ contract SecurityPoolCapitalLedger is SecurityPoolCapitalState {
 	}
 
 	/// @dev The caller has required an open universe and checkpointed fees. The
-	/// index requires an adverse observation before the preliminary cure. Both
-	/// cure and transfer use the last accepted prices even after expiry.
+	/// index requires an adverse observation before it removes unbacked commitment.
+	/// Both that removal and the transfer use the last accepted prices even after expiry.
 	function _takeOver(address owner, EpochPolicy epochPolicy, uint96 id, TakeoverRequest memory request) private returns (uint96) {
 		bytes memory operation = abi.encodeCall(SecurityPoolCapitalLifecycleDelegate.takeOver, (owner, epochPolicy == EpochPolicy.AllowUnspecified, id, request.commitment, request.minimumReward, request.maximumOwnRep, request.bounds));
 		return abi.decode(_invokeLifecycle(operation), (uint96));

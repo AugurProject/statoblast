@@ -118,7 +118,7 @@ describe('capital repairs never leave a position between the liquidation and con
 		expect(await healthy()).toBeGreaterThanOrEqual(200n * E)
 	})
 
-	test('#1571 a takeover whose cure uses nominal spare repairs to the conservative price', async () => {
+	test('#1571 a takeover that removes unbacked commitment with nominal spare repairs to the conservative price', async () => {
 		await priceError(200_000n)
 		await price(E)
 		const malloryId = await commit(mallory, (10715n * E) / 100n, 100n * E)
@@ -132,7 +132,7 @@ describe('capital repairs never leave a position between the liquidation and con
 		expect(await healthy()).toBeGreaterThanOrEqual(await read('demandAttoEth'))
 	})
 
-	test('#1571 a cure limited by nominal spare continues into a receiver-funded transfer', async () => {
+	test('#1571 a removal limited by nominal spare continues into a receiver-funded transfer', async () => {
 		await priceError(200_000n)
 		await price(E)
 		const malloryId = await commit(mallory, (10715n * E) / 100n, 100n * E)
@@ -147,7 +147,7 @@ describe('capital repairs never leave a position between the liquidation and con
 		expect(await healthy()).toBeGreaterThanOrEqual(195n * E)
 	})
 
-	test('a spare-limited conservative cure preserves an accrued takeover reward through the price band', async () => {
+	test('a spare-limited conservative removal preserves an accrued takeover reward through the price band', async () => {
 		await priceError(200_000n)
 		await price(E)
 		const principal = (10715n * E) / 100n

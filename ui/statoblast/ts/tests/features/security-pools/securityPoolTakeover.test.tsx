@@ -73,7 +73,7 @@ test('the liquidation timeline and position comparison reflect the selected take
 	expect(comparison?.textContent).toContain('30.00 REP →')
 	expect(comparison?.textContent).toContain('Health')
 	expect(comparison?.textContent).toContain('142.85%')
-	expect(view.container.textContent).toContain('There is too little free capacity to cure this position.')
+	expect(view.container.textContent).toContain('There is too little free capacity to restore this position without a takeover.')
 	const suggested = [...view.container.querySelectorAll('button')].find(button => button.textContent === 'Use suggested REP limit')
 	if (suggested === undefined) throw new Error('Missing suggested REP limit')
 	await act(() => suggested.click())
@@ -97,11 +97,11 @@ test('keeps a saved target readable while the pool is loading and makes no reads
 	await waitFor(() => expect(positions()?.textContent).toContain('15.00 REP'))
 	expect(positions()?.textContent).toContain('Position #2')
 	expect(positions()?.textContent).toContain('50%')
-	const liveCure = [...live.container.querySelectorAll('button')].find(button => button.textContent === 'Cure position')
-	expect(liveCure?.disabled).toBe(false)
+	const liveRemoval = [...live.container.querySelectorAll('button')].find(button => button.textContent === 'Remove unbacked commitment')
+	expect(liveRemoval?.disabled).toBe(false)
 	const requests = reader.reads.length
 	await fill(live.container.querySelector('input') ?? undefined, '3')
-	expect(liveCure?.disabled).toBe(true)
+	expect(liveRemoval?.disabled).toBe(true)
 	expect(live.container.textContent).toContain('Open the entered position before continuing.')
 	expect(reader.reads).toHaveLength(requests)
 	const newerPool = { ...snapshot, blockHash: '0x1111111111111111111111111111111111111111111111111111111111111111' as const, conservativePrice: 4n * unit }
@@ -110,7 +110,7 @@ test('keeps a saved target readable while the pool is loading and makes no reads
 	await waitFor(() => expect(saved.container.querySelector('table')?.textContent).toContain('15.00 REP'))
 	expect(saved.container.querySelector('table')?.textContent).toContain('50%')
 	expect(saved.container.querySelector('.freshness-indicator')?.textContent).toContain('Updated')
-	const transactionButtons = [...saved.container.querySelectorAll('button')].filter(button => /^(Cure|Take over) position$/.test(button.textContent ?? ''))
+	const transactionButtons = [...saved.container.querySelectorAll('button')].filter(button => /^(Remove unbacked commitment|Take over position)$/.test(button.textContent ?? ''))
 	expect(transactionButtons).toHaveLength(2)
 	expect(transactionButtons.every(button => button.disabled)).toBe(true)
 	expect(reader.reads).toHaveLength(requests)
@@ -174,7 +174,7 @@ test.each([true, false])('manual takeover requires consent bounds even after pri
 	expect(button.disabled).toBe(true)
 })
 
-test.each([true, false])('unused pool commitment enables an unpaid cure, never a paid takeover (fresh=%s)', async priceValid => {
+test.each([true, false])('unused pool commitment enables an unpaid removal, never a paid takeover (fresh=%s)', async priceValid => {
 	// Half of the pool commitment is unused, which covers this position's deficit.
 	const snapshot = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 10n * unit, priceValid })
 	const reader = capitalClient(snapshot)
@@ -196,9 +196,9 @@ test.each([true, false])('unused pool commitment enables an unpaid cure, never a
 	const view = await renderIntoDocument(<SecurityPoolTakeover model={{ snapshot }} actions={actions} />)
 	lifecycle.trackRendered(view)
 	const takeOverButton = action(view, 'Take over position')
-	const cureButton = action(view, 'Cure position')
-	if (takeOverButton === undefined || cureButton === undefined) throw new Error('Missing takeover or cure button')
-	expect(cureButton.disabled).toBe(true)
+	const removeButton = action(view, 'Remove unbacked commitment')
+	if (takeOverButton === undefined || removeButton === undefined) throw new Error('Missing takeover or removal button')
+	expect(removeButton.disabled).toBe(true)
 	const fields = view.container.querySelectorAll('input')
 	// Every takeover bound is filled in, the takeover still stays unavailable.
 	for (const [offset, value] of ['2', '10', '20', '200', '100'].entries()) {
@@ -210,17 +210,17 @@ test.each([true, false])('unused pool commitment enables an unpaid cure, never a
 		})
 	}
 	await openTypedPosition(view)
-	await waitFor(() => expect(cureButton.disabled).toBe(false))
+	await waitFor(() => expect(removeButton.disabled).toBe(false))
 	expect(takeOverButton.disabled).toBe(true)
-	expect(view.container.textContent).toContain('Free capacity can restore this position. Curing it pays no takeover reward.')
+	expect(view.container.textContent).toContain('Free capacity can restore this position. Removing its unbacked commitment pays no takeover reward.')
 	await act(() => {
-		cureButton.click()
+		removeButton.click()
 	})
 	const request = requests[0]
-	if (request === undefined) throw new Error('Missing cure transaction')
+	if (request === undefined) throw new Error('Missing removal transaction')
 	const decoded = decodeFunctionData({ abi: capitalArtifact.abi, data: request.data })
-	if (decoded.functionName !== 'takeOverWithBounds') throw new Error('Wrong cure entry point')
-	// No takeover reward is requested, and zero consent keeps the call from acquiring anything if the cure stops being enough.
+	if (decoded.functionName !== 'takeOverWithBounds') throw new Error('Wrong removal entry point')
+	// No takeover reward is requested, and zero consent keeps the call from acquiring anything if the removal stops being enough.
 	expect(decoded.args).toEqual([2n, 10n * unit, 0n, 0n, { maximumOwnerPrincipal: 0n, maximumOwnerCommitment: 0n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 4n, expectedSourceBatch: 0n }])
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.()).toEqual([{ label: 'Target commitment', value: '10 WETH → 7.142857142857142857 WETH' }])
@@ -251,7 +251,7 @@ test('#1570 a partial takeover that would leave the source between the two price
 	await waitFor(() => expect(button.disabled).toBe(false))
 })
 
-test('a position the unused commitment cannot restore keeps the takeover and disables the cure', async () => {
+test('a position the unused commitment cannot restore keeps the takeover and disables the removal', async () => {
 	const snapshot = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 20n * unit })
 	const reader = capitalClient(snapshot)
 	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, ethFees: 0n, remainingCommitment: 0n }, index)
@@ -270,8 +270,8 @@ test('a position the unused commitment cannot restore keeps the takeover and dis
 		field.dispatchEvent(new Event('input', { bubbles: true }))
 	})
 	await openTypedPosition(view)
-	await waitFor(() => expect(view.container.textContent).toContain('There is too little free capacity to cure this position.'))
-	expect(action(view, 'Cure position')?.disabled).toBe(true)
+	await waitFor(() => expect(view.container.textContent).toContain('There is too little free capacity to restore this position without a takeover.'))
+	expect(action(view, 'Remove unbacked commitment')?.disabled).toBe(true)
 })
 
 test('opening another target clears the bounds typed for the previous position but a new block keeps them', async () => {
@@ -346,7 +346,7 @@ test('a disabled reason both actions share renders once and describes both butto
 	lifecycle.trackRendered(view)
 	const reason = 'Enter a positive position ID.'
 	expect(view.container.textContent?.split(reason)).toHaveLength(2)
-	const described = ['Take over position', 'Cure position'].map(label => action(view, label)?.getAttribute('aria-describedby'))
+	const described = ['Take over position', 'Remove unbacked commitment'].map(label => action(view, label)?.getAttribute('aria-describedby'))
 	expect(described).toHaveLength(2)
 	expect(described[0]).toBeTruthy()
 	expect(described[1]).toBe(described[0])

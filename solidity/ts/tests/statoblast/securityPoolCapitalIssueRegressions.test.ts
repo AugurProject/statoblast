@@ -43,7 +43,7 @@ describe('capital issue regressions', () => {
 		{ offset: 1, amount: 100n },
 		{ offset: 0, amount: 50n },
 	])
-		test(`#1245 takeover preserves a successful embedded cure for owner ${offset} amount ${amount}`, async () => {
+		test(`#1245 takeover preserves a successful removal of unbacked commitment for owner ${offset} amount ${amount}`, async () => {
 			await setup()
 			const id = (await f.owner(offset)).positionId
 			await f.price(2n * E)
@@ -53,7 +53,7 @@ describe('capital issue regressions', () => {
 			expect((await f.position(id)).rep).toBe(105n * E)
 			expect((await f.owner(2)).positionId).toBe(0n)
 		})
-	test('a positive minimum reward rejects an unpaid cure atomically', async () => {
+	test('a positive minimum reward rejects an unpaid removal atomically', async () => {
 		const id = await setup()
 		await f.price(2n * E)
 		await f.getAnvilWindowEthereum().advanceTime(3601n)
@@ -62,7 +62,7 @@ describe('capital issue regressions', () => {
 		expect(await f.position(id)).toEqual(before)
 		expect((await f.owner(2)).positionId).toBe(0n)
 	})
-	test('#1254 a minimum position cannot release backed REP through a cure', async () => {
+	test('#1254 a minimum position cannot release backed REP by removing commitment', async () => {
 		const id = await setup(true)
 		await f.price((12n * E) / 10n)
 		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.capital, functionName: 'setCommitment', args: [0n] }))

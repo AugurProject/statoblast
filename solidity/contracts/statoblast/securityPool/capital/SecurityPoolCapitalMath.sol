@@ -32,10 +32,10 @@ library SecurityPoolCapitalMath {
 	}
 
 	/// @dev Called for an underbacked position with target below commitment.
-	/// A cure spends only spare capacity and, while any REP is pledged, never removes more than the
+	/// The removal spends only spare capacity and, while any REP is pledged, never exceeds the
 	/// deficit: a larger cut would free supported REP ahead of the retirement queue.
 	/// Any unserved owner reduction enters that queue.
-	function curableCommitment(uint256 commitment, uint256 amountAttoRep, uint256 supported, uint256 target, uint256 minimumCommitment, uint256 spare, bool ownerExit) internal pure returns (uint256 removed) {
+	function removableUnbackedCommitment(uint256 commitment, uint256 amountAttoRep, uint256 supported, uint256 target, uint256 minimumCommitment, uint256 spare, bool ownerExit) internal pure returns (uint256 removed) {
 		uint256 requested = commitment - target;
 		// `supported` rounds down, so the deficit rounds up and removing it leaves
 		// a residual that the remaining REP fully backs.
@@ -67,9 +67,10 @@ library SecurityPoolCapitalMath {
 		uint256 repairPrice;
 	}
 
-	/// @dev Price the requested share of a post-cure deficit. A partial takeover
-	/// pays only its pro-rata reward. Closing the position also releases the
-	/// source owner's remaining REP, so the debit can exceed the reward.
+	/// @dev Price the requested share of the deficit left after removing unbacked
+	/// commitment. A partial takeover pays only its pro-rata reward. Closing the
+	/// position also releases the source owner's remaining REP, so the debit can
+	/// exceed the reward.
 	function quoteTakeover(uint256 principalAttoRep, uint256 outstanding, uint256 requested, uint256 availableTakeoverReward, TakeoverTerms memory terms) internal pure returns (uint256 commitment, uint256 takeoverReward, uint256 debit) {
 		uint256 supported = repBackedAmount(principalAttoRep - availableTakeoverReward, terms.multiplierBps, terms.repairPrice);
 		uint256 fullCommitment = outstanding - Math.min(outstanding, supported);

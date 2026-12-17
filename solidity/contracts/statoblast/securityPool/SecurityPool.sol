@@ -50,8 +50,8 @@ interface ISecurityPoolReporterIdentity {
 /// before changing positions. Only withdrawCapitalFees moves reserved cash to capital.
 ///
 /// Takeover: CapitalLedger checkpoints -> LifecycleDelegate runs in ledger storage
-/// -> CommitmentIndex cures the source. If risk remains, the delegate checks bounds,
-/// moves commitment and reconciles REP. The index never has token custody.
+/// -> CommitmentIndex removes unbacked source commitment. If risk remains, the
+/// delegate checks bounds, moves commitment and reconciles REP. The index never has token custody.
 ///
 /// Fork: ForkCoordinator freezes capital, settlement and reporters. A choice imports
 /// a position, not tokens. Starting a child splits REP and auctions or burns excess.

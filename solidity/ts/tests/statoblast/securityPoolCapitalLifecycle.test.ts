@@ -169,7 +169,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			}
 			const demand = (value: bigint) => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'setDemand', args: [value] }))
 			await check()
-			await action('limit cure capacity to the reward-free hard floor', () => demand(260n * U))
+			await action('limit spare commitment to the reward-free hard floor', () => demand(260n * U))
 			await action('target alice 12000', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'setHealthTarget', args: [12_000n] })))
 			await action(
 				'adverse price with unused nominal capacity',
@@ -179,7 +179,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 				},
 			)
 			await action(
-				'alice lowers to her backed amount; the capacity-limited cure reaches the exact floor without charging REP',
+				'alice lowers to her backed amount; the capacity-limited removal reaches the exact floor without charging REP',
 				() => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [60n * U] })),
 				() => {
 					alice.commitment = 60n * U
@@ -230,7 +230,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					price = (24n * E) / 10n
 				},
 			)
-			await action('repeating her request cannot cure without nominal headroom', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [60n * U] })))
+			await action('repeating her request cannot remove unbacked commitment without nominal headroom', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [60n * U] })))
 			await action('raise healthy owner target', () => writeContractAndWait(fixture.client(3), () => fixture.client(3).writeContract({ ...fixture.capital, functionName: 'setHealthTarget', args: [12_000n] })))
 			await ethereum.advanceTime(3601n)
 			await action(
