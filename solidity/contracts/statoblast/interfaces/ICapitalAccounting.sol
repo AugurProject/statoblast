@@ -7,8 +7,8 @@ uint8 constant RESOLUTION_FEE_SCHEDULE = 1;
 
 interface ICapitalFeeStreams {
 	function initialize() external;
-	function addStream(uint8 kind, uint256 ethAmount) external;
-	function checkpoint() external returns (uint256 ethAmount);
+	function addStream(uint8 kind, uint256 amountRawCollateral) external;
+	function checkpoint() external returns (uint256 amountRawCollateral);
 }
 
 /// @dev Raw collateral reserved by settlement for the calling ledger.
