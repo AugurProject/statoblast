@@ -103,7 +103,7 @@ test('recent rows show the pool address, age, star, and an Open link for the rec
 	}
 })
 
-test('a Fork and recovery open is retained as the destination for the pool', () => {
+test('opening the Fork tab is retained as the destination for the pool', () => {
 	const history = openHistory(profile)
 	const capital = { kind: 'pool', pool, tab: 'capital' } as const
 	const fork = { ...capital, tab: 'fork' } as const
