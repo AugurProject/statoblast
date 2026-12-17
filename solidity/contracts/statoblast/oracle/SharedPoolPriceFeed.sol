@@ -296,7 +296,7 @@ contract SharedPoolPriceFeed {
 		quote.haltRawCollateral = Math.mulDiv(quote.collateralAmount, escalationHaltMultiplierBps, SecurityPoolUtils.BPS_DENOMINATOR);
 		uint256 exposureEscalationHaltRawCollateral = Math.ceilDiv(aggregateExposureRawCollateral(), OPEN_INTEREST_DIVIDER);
 		if (exposureEscalationHaltRawCollateral > quote.haltRawCollateral) quote.haltRawCollateral = exposureEscalationHaltRawCollateral;
-		require(quote.collateralAmount <= type(uint128).max, 'WETH report exceeds uint128');
+		require(quote.collateralAmount <= type(uint128).max, 'Collateral report exceeds uint128');
 		require(quote.repAttoRep <= type(uint128).max, 'REP report exceeds uint128');
 		require(quote.haltRawCollateral <= type(uint128).max, 'Oracle escalation halt amount exceeds uint128 maximum');
 		require(bountyAttoEth <= type(uint96).max, 'Oracle settler reward exceeds uint96 maximum');
@@ -304,15 +304,15 @@ contract SharedPoolPriceFeed {
 	}
 
 	/// @dev OpenOracle credits `sponsor` (its currentReporter), not this pass-through feed.
-	function _submitReport(address sponsor, uint256 wethAmount, uint256 repAmount, uint256 haltAmount, uint256 bounty, uint32 callbackGasLimit) private returns (uint256 id) {
+	function _submitReport(address sponsor, uint256 amountRawCollateral, uint256 repAmount, uint256 haltAmount, uint256 bounty, uint32 callbackGasLimit) private returns (uint256 id) {
 		ReputationToken rep = reputationToken();
 		IERC20 collateral = collateralToken();
-		Collateral.pull(collateral, sponsor, address(this), wethAmount);
+		Collateral.pull(collateral, sponsor, address(this), amountRawCollateral);
 		require(rep.transferFrom(sponsor, address(this), repAmount), 'REP transfer for initial report failed');
-		collateral.safeApprove(address(openOracle), wethAmount);
+		collateral.safeApprove(address(openOracle), amountRawCollateral);
 		require(rep.approve(address(openOracle), repAmount), 'Oracle REP approval failed');
 		OpenOracle.OracleGame memory parameters;
-		parameters.currentAmount1 = uint128(wethAmount);
+		parameters.currentAmount1 = uint128(amountRawCollateral);
 		parameters.currentAmount2 = uint128(repAmount);
 		parameters.currentReporter = sponsor;
 		parameters.token1 = address(collateral);

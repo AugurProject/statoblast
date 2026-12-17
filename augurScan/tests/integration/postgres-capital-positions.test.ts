@@ -324,6 +324,16 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 
 		const richEarlier = await richListRows(connection, { chainId, address: lower(alice), snapshotBlock: '1', limit: 10, offset: 0, sort: 'transactions' })
 		expect((richEarlier[0]?.['capital_positions'] as readonly Record<string, unknown>[])[0]).toMatchObject({ healthFactorBps: '20000', blockNumber: '1' })
+		// All six kinds have an unsampled target. A limited batch must take them before even the oldest sampled ledger.
+		await connection`INSERT INTO contracts (chain_id, address, label, kind, provenance, canonical)
+			VALUES (${chainId}, ${lower(address('5'))}, 'New ledger', 'securityPoolUnderwriterLedger', 'test', true)`
+		await connection`INSERT INTO collateral_repair_auction_events (chain_id, block_number, block_hash, tx_hash, log_index, auction_address, event_name, event_data, canonical)
+			VALUES (${chainId}, 3, ${blockHash(3)}, ${blockHash(1_003)}, 121, ${lower(address('6'))}, 'BidSettled', '{}'::jsonb, true)`
+		await connection`INSERT INTO pools (chain_id, block_hash, tx_hash, log_index, block_number, pool_address, parent_address, universe_id, question_id, coordinator_address, share_token_address, security_multiplier_bps, initial_priority_fee_atto_eth_per_gas)
+			VALUES (${chainId}, ${blockHash(3)}, ${blockHash(1_003)}, 122, 3, ${lower(address('e'))}, ${lower(securityPool)}, 0, 1, ${lower(securityPool)}, ${lower(address('f'))}, 10000, 1)`
+		const batch = await database.stateSnapshotTargets(chainId, 3n, 6, undefined, connection)
+		expect(batch.map(target => target.entityType)).toEqual(['auction', 'underwriter-ledger', 'capital-owner', 'capital-position', 'escalation', 'pool'])
+
 		for (let index = 1; index <= 100; index++) {
 			const additionalLedger = `0x${index.toString(16).padStart(40, '0')}`
 			await connection`INSERT INTO contracts (chain_id, address, label, kind, provenance, canonical) VALUES (${chainId}, ${additionalLedger}, 'Ledger', 'securityPoolUnderwriterLedger', 'test', true)`

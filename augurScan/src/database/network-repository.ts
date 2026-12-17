@@ -342,24 +342,24 @@ const stateSnapshotTargetsFrom = async (sql: SQL, chainId: number, throughBlock:
 				FROM pools WHERE chain_id = ${chainId} AND canonical
 				ORDER BY pool_address, block_number DESC, log_index DESC
 			), candidates AS (
-				SELECT 'pool'::text AS entity_type, pool.pool_address AS entity_identity,
+				SELECT 6 AS priority, 'pool'::text AS entity_type, pool.pool_address AS entity_identity,
 					pool.pool_address AS address,
 					pool.coordinator_address,
 					NULL::text AS owner_address, NULL::text AS position_id
 				FROM latest_pools pool
 				UNION ALL
-				SELECT 'escalation', game_address, game_address, NULL, NULL, NULL
+				SELECT 5, 'escalation', game_address, game_address, NULL, NULL, NULL
 				FROM (SELECT DISTINCT game_address FROM escalation_game_events WHERE chain_id = ${chainId} AND canonical) game
 				UNION ALL
-				SELECT 'auction', auction_address, auction_address, NULL, NULL, NULL
+				SELECT 1, 'auction', auction_address, auction_address, NULL, NULL, NULL
 				FROM (SELECT DISTINCT auction_address FROM collateral_repair_auction_events WHERE chain_id = ${chainId} AND canonical) auction
 				UNION ALL
-				SELECT 'underwriter-ledger', ledger.address, ledger.address, NULL, NULL, NULL
+				SELECT 2, 'underwriter-ledger', ledger.address, ledger.address, NULL, NULL, NULL
 				FROM (SELECT address FROM contracts WHERE chain_id = ${chainId} AND canonical AND kind = 'securityPoolUnderwriterLedger') ledger
 				UNION ALL
 				-- Position ids are sequential, and a fork imports positions without any event. Every id up to the last one a ledger read
 				-- reported is read once for its owner; a position keeps its owner for life, so a successful read is never repeated.
-				SELECT 'capital-position', ledger.entity_identity || ':' || series.id::text, ledger.entity_identity, NULL, NULL, series.id::text
+				SELECT 4, 'capital-position', ledger.entity_identity || ':' || series.id::text, ledger.entity_identity, NULL, NULL, series.id::text
 				FROM (
 					-- One seek per registered ledger for its latest successful read.
 					SELECT contract.address AS entity_identity, latest.last_position_id FROM contracts contract
@@ -379,7 +379,7 @@ const stateSnapshotTargetsFrom = async (sql: SQL, chainId: number, throughBlock:
 						AND resolved.entity_identity = ledger.entity_identity || ':' || series.id::text AND resolved.canonical AND resolved.read_status = 'success')
 				UNION ALL
 				-- An owner is known from a capital event that names it or from the read of one of its positions.
-				SELECT 'capital-owner', owner.identity, split_part(owner.identity, ':', 1), NULL, split_part(owner.identity, ':', 2), NULL
+				SELECT 3, 'capital-owner', owner.identity, split_part(owner.identity, ':', 1), NULL, split_part(owner.identity, ':', 2), NULL
 				FROM (
 					SELECT entity_identity AS identity FROM protocol_timeline_entries
 					WHERE chain_id = ${chainId} AND canonical AND entity_type = 'vault'
@@ -404,8 +404,8 @@ const stateSnapshotTargetsFrom = async (sql: SQL, chainId: number, throughBlock:
 			)
 			SELECT entity_type, entity_identity, address, coordinator_address, owner_address, position_id
 			FROM ranked WHERE latest_snapshot_block IS NULL OR latest_snapshot_block < ${throughBlock.toString()}
-			-- A ledger read reveals owners and positions, so ledgers sort just before 'capital-owner' and 'capital-position'.
-			ORDER BY latest_snapshot_block NULLS FIRST, CASE entity_type WHEN 'underwriter-ledger' THEN 'capital' ELSE entity_type END, entity_identity LIMIT ${limit}
+			-- Break ties by sampling priority. Ledger reads reveal positions and owners for subsequent batches.
+			ORDER BY latest_snapshot_block NULLS FIRST, priority, entity_identity LIMIT ${limit}
 		`
 	return rows.map((row: Record<string, unknown>) => normalizeSnapshotTarget(row))
 }

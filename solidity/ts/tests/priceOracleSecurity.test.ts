@@ -860,7 +860,7 @@ describe('Shared security pool oracle security regressions', () => {
 		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [0n, 0n, cost], value: cost }), /Initial oracle price zero/)
 		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [1n, minimum, cost], value: cost }), /Oracle liquidation price is zero/)
 		await assert.rejects(recoverSettledPendingReport(client, priceOracle), /No report to recover/)
-		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [2n, 1n << 128n, cost], value: cost }), /WETH report exceeds uint128/)
+		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [2n, 1n << 128n, cost], value: cost }), /Collateral report exceeds uint128/)
 		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [(1n << 128n) * 10n ** 18n, minimum, cost], value: cost }), /REP report exceeds uint128/)
 		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [2n, (1n << 128n) / 10n + 1n, cost], value: cost }), /Oracle escalation halt amount exceeds uint128 maximum/)
 		assert.strictEqual(await nextId(), beforeId)
