@@ -1,5 +1,3 @@
-import { testDouble } from '@zoltar/ui-core-shared/tests/testUtils/testDouble.js'
-import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
 import { SecurityPoolSharedFork } from '@zoltar/ui-statoblast-shared/features/security-pools/components/SecurityPoolSharedFork.js'
 import * as forkCopy from '@zoltar/ui-statoblast-shared/copy/securityPoolSharedFork.js'
@@ -10,7 +8,7 @@ import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/
 import { getActiveBackend, installActiveEnvironmentForTesting, resetActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { createMockReadClient } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
 import { localEntityScopeForNetwork, setEntityFavorite } from '@zoltar/ui-core-shared/lib/localEntityStore.js'
-import { waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
+import { fireEvent, waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { createDeferred } from '@zoltar/ui-core-shared/tests/testUtils/deferred.js'
 import { unscopedTransaction } from '@zoltar/ui-core-shared/transactions/transactionScope.js'
 import { useSecurityPoolSharedFork, type SecurityPoolSharedForkParameters } from '@zoltar/ui-statoblast-shared/features/security-pools/hooks/useSecurityPoolSharedFork.js'
@@ -30,7 +28,6 @@ async function setup(overrides: Parameters<typeof capitalSnapshot>[0] = {}, extr
 	let forkReadError: Error | undefined
 	let readDelay = 0
 	const client = source.client.extend(() => ({
-		simulateContract: testDouble<ReadClient['simulateContract']>(async () => ({ result: extraValues['payout'] ?? 2n * unit })),
 		...createMockReadClient(async request => {
 			expectForkCoordinatorDeadlineRead(request)
 			if (request.functionName === 'getForkSchedule' && forkReadError !== undefined) throw forkReadError
@@ -45,7 +42,8 @@ async function setup(overrides: Parameters<typeof capitalSnapshot>[0] = {}, extr
 			if (ready) stage = 3n
 			const values: Record<string, unknown> = {
 				getForkSchedule: [phase, snapshot.forkTime, 2000n, 3000n],
-				forks: [100n * unit, 20n * unit, 10n * unit, 10n * unit, 0n, 0n, 0n, true, false, true],
+				forks: [100n * unit, 20n * unit, 10n * unit, 10n * unit, 5n * unit, true, true],
+				lockedForkCash: 4n * unit,
 				choices: [1n, chosen],
 				getChildUniverseId: 42n,
 				getRepToken: token,
@@ -111,15 +109,6 @@ async function setup(overrides: Parameters<typeof capitalSnapshot>[0] = {}, extr
 	}
 }
 
-/** Fills question 7, two shares to `capital`, and 1/2/3 Invalid/Yes/No rights; call inside one `act`. */
-function fillMigrationDraft(hook: Awaited<ReturnType<typeof setup>>['hook']) {
-	hook.state().setQuestion('7')
-	hook.state().setShares('2')
-	hook.state().setRecipient(capital)
-	hook.state().setInvalidRights('1')
-	hook.state().setYesRights('2')
-	hook.state().setNoRights('3')
-}
 test('a previously verified branch identifies its saved views before live fork data returns', async () => {
 	const { hook, parameters, snapshot, setChosen } = await setup()
 	const branch = hook.state().state?.branch
@@ -276,16 +265,13 @@ test('shared preparation waits until cutoff and activation waits until the activ
 })
 
 test('a forked child whose own branch is not yet active waits for activation instead of reporting a closed choice window', async () => {
-	const { hook, parameters } = await setup({}, { getForkSchedule: [0n, 900n, 0n, 0n] })
+	const { hook } = await setup({}, { getForkSchedule: [0n, 900n, 0n, 0n] })
 	const waiting = 'The fork choice window opens after this universe’s own branch activates.'
 	expect(hook.state().chooseReason).toBe(waiting)
 	expect(hook.state().startReason).toBe(waiting)
 	expect(hook.state().finalizeReason).toBe(waiting)
-	// Share recovery has not opened either, so the panel does not claim it has.
-	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...parameters} />))
-	await waitFor(() => expect([...view.container.querySelectorAll('section')].some(section => section.querySelector('h3')?.textContent === 'Recovery for share holders')).toBe(true))
-	const recovery = [...view.container.querySelectorAll('section')].find(section => section.querySelector('h3')?.textContent === 'Recovery for share holders')
-	expect(recovery?.textContent).not.toContain('Recovery open')
+	// The locked amount is still a projection, because no choice window has run.
+	expect(hook.state().lockedCollateralFinal).toBe(false)
 })
 
 test('a viewer can prepare, start and activate a branch using their own wallet', async () => {
@@ -296,8 +282,7 @@ test('a viewer can prepare, start and activate a branch using their own wallet',
 	await waitFor(() => expect(hook.state().state?.branch?.prepared).toBe(false))
 	expect(hook.state().chooseReason).toBe(ownerReason)
 	await act(() => hook.state().setQuestion('7'))
-	expect(hook.state().recoverReason).toBe(ownerReason)
-	expect(hook.state().transferReason).toBe(ownerReason)
+	expect(hook.state().prepareReason).toBe(ownerReason)
 	expect(hook.state().prepareBranchReason).toBeUndefined()
 	await act(() => hook.state().prepareBranch())
 
@@ -322,8 +307,8 @@ test('fork drafts survive a transient snapshot reload so a prepared branch can b
 	source.setSnapshot({ ...snapshot, timestamp: 3_001n })
 	await hook.setProps({ snapshot: { ...snapshot, blockHash: `0x${'44'.repeat(32)}` } })
 	await waitFor(() => expect(hook.state().state?.timestamp).toBe(3_001n))
-	await act(() => fillMigrationDraft(hook))
-	const draft = { sourceInput: '0', outcomeInput: '1', questionInput: '7', sharesInput: '2', recipientInput: capital, invalidRightsInput: '1', yesRightsInput: '2', noRightsInput: '3' }
+	await act(() => hook.state().setQuestion('7'))
+	const draft = { sourceInput: '0', outcomeInput: '1', questionInput: '7' }
 	await act(() => hook.state().start())
 	expect(requests).toHaveLength(1)
 	setStarted(true)
@@ -382,24 +367,21 @@ test.each([
 	const { hook, snapshot } = await setup()
 	await act(() => {
 		hook.state().setSource('2')
-		fillMigrationDraft(hook)
+		hook.state().setQuestion('7')
 	})
 	await hook.setProps({ snapshot: undefined })
 	const next = { ...snapshot, ...changed }
 	await hook.setProps({ snapshot: next })
-	expect(hook.state()).toMatchObject({ sourceInput: next.universeId.toString(), outcomeInput: '', questionInput: '', sharesInput: '', recipientInput: '', invalidRightsInput: '0', yesRightsInput: '0', noRightsInput: '0' })
+	expect(hook.state()).toMatchObject({ sourceInput: next.universeId.toString(), outcomeInput: '', questionInput: '' })
 })
 test('replacing the backend clears fork drafts even when the same security pool identity reloads', async () => {
 	const { hook, snapshot } = await setup()
-	await act(() => {
-		hook.state().setQuestion('7')
-		hook.state().setShares('2')
-	})
+	await act(() => hook.state().setQuestion('7'))
 	installActiveEnvironmentForTesting({ ...getActiveBackend() })
 	await hook.setProps({ snapshot: undefined })
-	expect(hook.state()).toMatchObject({ sourceInput: '', outcomeInput: '', questionInput: '', sharesInput: '' })
+	expect(hook.state()).toMatchObject({ sourceInput: '', outcomeInput: '', questionInput: '' })
 	await hook.setProps({ snapshot })
-	expect(hook.state()).toMatchObject({ sourceInput: '0', outcomeInput: '', questionInput: '', sharesInput: '' })
+	expect(hook.state()).toMatchObject({ sourceInput: '0', outcomeInput: '', questionInput: '' })
 })
 test('fork actions distinguish invalid source input from an automatic pending read', async () => {
 	const { hook, source } = await setup()
@@ -435,45 +417,48 @@ function withUnpreparedForkedLedger(source: Awaited<ReturnType<typeof setup>>['s
 	source.setRead('getQuestionLedger', (args: readonly unknown[] | undefined) => (args?.[2] === originUniverseId ? token : zeroAddress), getInfraContractAddresses().securityPoolFactory)
 }
 
-async function recoverySetup(extraValues: Record<string, unknown> = {}) {
+async function questionSetup(extraValues: Record<string, unknown> = {}) {
 	const fixture = await setup({}, extraValues)
 	fixture.source.setRead('reporters', token)
 	fixture.source.setRead('question', [{ balanceAttoRep: 0n, sourceGame: zeroAddress, finalAfter: 0, winnerHaircutPaidByFork: false }, false])
 	fixture.source.setRead('getQuestionLedger', token)
-	fixture.source.setRead('shareToken', token)
-	fixture.source.setRead('balanceOfSecurityPoolRecoveryRights', [3n * unit, 5n * unit, 4n * unit])
-	fixture.source.setRead('isSecurityPoolRecoveryEligible', true)
-	fixture.source.setRead('balanceOfShares', [0n, 0n, 0n])
-	fixture.source.setRead('isSourceBalanceLocked', false)
 	await act(() => fixture.hook.state().setQuestion('7'))
-	await waitFor(() => expect(fixture.hook.state().recovery?.availableShares).toBe(3n * unit))
 	return fixture
 }
+/** Moves past the choice deadline with question 7 unprepared in the forked universe, and builds its preparation. */
+async function prepareForkQuestion(extraValues: Record<string, unknown> = {}) {
+	const fixture = await questionSetup(extraValues)
+	const { hook, source, snapshot, requests } = fixture
+	withUnpreparedForkedLedger(source, snapshot.securityPool)
+	source.setSnapshot({ ...snapshot, timestamp: 2_000n })
+	await hook.setProps({ snapshot: { ...snapshot, blockHash: `0x${'45'.repeat(32)}` } })
+	await waitFor(() => expect(hook.state().prepareReason).toBeUndefined())
+	await act(() => hook.state().prepare())
+	const validate = requests[0]?.validateBeforeSubmit
+	if (validate === undefined) throw new Error('Question preparation request missing')
+	await expect(validate()).resolves.toBeUndefined()
+	return { ...fixture, validate }
+}
 
-test('share recovery opens saved questions or a submitted decimal or hexadecimal question ID', async () => {
-	const fixture = await recoverySetup()
+test('question preparation opens saved questions or a submitted decimal or hexadecimal question ID', async () => {
+	const fixture = await questionSetup()
 	const scope = localEntityScopeForNetwork(getActiveBackend().profile, 'statoblast', 'question')
 	setEntityFavorite(scope, `${fixture.snapshot.securityPool}:0x7`, true)
 	setEntityFavorite(scope, `${capital}:0x8`, true)
 	const view = await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} />)
 	lifecycle.trackRendered(view)
-	const recovery = [...view.container.querySelectorAll('section')].find(section => section.querySelector('h3')?.textContent === 'Recovery for share holders')
-	const picker = recovery?.querySelector('select')
-	if (picker === undefined || picker === null) throw new Error('Recovery question picker missing')
+	const preparation = view.container.querySelector('.statoblast-fork-question')
+	const picker = preparation?.querySelector('select')
+	if (picker === undefined || picker === null) throw new Error('Question picker missing')
 	expect([...picker.options].map(option => option.value)).toContain('0x7')
 	expect([...picker.options].map(option => option.value)).not.toContain('0x8')
-	await act(() => {
-		picker.value = '0x7'
-		picker.dispatchEvent(new Event('change', { bubbles: true }))
-	})
-	await waitFor(() => expect(recovery?.querySelector('.statoblast-recovery-rights')?.textContent).toContain('Yes'))
 	const openById = [...picker.options].find(option => option.textContent === 'Use a question ID')
 	if (openById === undefined) throw new Error('Open by ID option missing')
 	await act(() => {
 		picker.value = openById.value
 		picker.dispatchEvent(new Event('change', { bubbles: true }))
 	})
-	const input = [...(recovery?.querySelectorAll('input') ?? [])].find(field => field.labels?.[0]?.textContent === 'Question ID')
+	const input = [...(preparation?.querySelectorAll('input') ?? [])].find(field => field.labels?.[0]?.textContent === 'Question ID')
 	const form = input?.form
 	if (input === undefined || form === undefined || form === null) throw new Error('Open by ID input missing')
 	for (const [entered, id] of [
@@ -486,7 +471,6 @@ test('share recovery opens saved questions or a submitted decimal or hexadecimal
 		})
 		const readId = () => fixture.source.reads.some(read => read.name === 'getQuestionLedger' && read.args?.[1] === id)
 		expect(readId()).toBe(false)
-		expect(recovery?.querySelector('.statoblast-recovery-rights')).toBeNull()
 		await act(() => {
 			form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
 		})
@@ -494,188 +478,82 @@ test('share recovery opens saved questions or a submitted decimal or hexadecimal
 	}
 })
 
-test('selecting a different question clears amounts drafted against previous recovery rights', async () => {
-	const { hook } = await recoverySetup()
-	await act(() => fillMigrationDraft(hook))
-	await act(() => hook.state().setQuestion('0x7'))
-	expect(hook.state().sharesInput).toBe('2')
-	await act(() => hook.state().setQuestion('8'))
-	expect(hook.state()).toMatchObject({ sharesInput: '', recipientInput: '', invalidRightsInput: '0', yesRightsInput: '0', noRightsInput: '0' })
+test('locked collateral is a projection until choices close and uses collateral precision', async () => {
+	const fixture = await setup({}, { forks: [100n * unit, 20n * unit, 10_000_000n, 10_000_000n, 5n * unit, true, true], lockedForkCash: 4_000_000n })
+	const snapshot = capitalSnapshot({ ...fixture.snapshot, collateral: { address: token, symbol: 'USDC', decimals: 6 } })
+	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} snapshot={snapshot} />))
+	const section = () => [...view.container.querySelectorAll('section')].find(candidate => candidate.querySelector('h3')?.textContent === 'Shares and collateral')
+	await waitFor(() => expect(section()?.querySelector('.currency-value')?.getAttribute('title')?.trim()).toBe('4 USDC'))
+	expect(section()?.textContent).toContain('Final when the choice window closes')
+	expect(fixture.hook.state()).toMatchObject({ lockedCollateral: 4_000_000n, lockedCollateralFinal: false })
+	fixture.source.setSnapshot({ ...fixture.snapshot, timestamp: 2_000n })
+	await fixture.hook.setProps({ snapshot: { ...fixture.snapshot, blockHash: `0x${'47'.repeat(32)}` } })
+	await waitFor(() => expect(fixture.hook.state().lockedCollateralFinal).toBe(true))
 })
 
-test('a failed recovery refresh keeps the selected question rights visible and blocks sends until retry', async () => {
-	const { hook, source, snapshot } = await recoverySetup()
-	await act(() => {
-		hook.state().setRecipient(capital)
-		hook.state().setYesRights('1')
-	})
-	expect(hook.state().transferReason).toBeUndefined()
-	source.setRead('balanceOfSecurityPoolRecoveryRights', 'invalid')
-	await hook.setProps({ snapshot: { ...snapshot, blockHash: `0x${'44'.repeat(32)}` } })
-	await waitFor(() => expect(hook.state().recoveryError).toContain('collateral recovery rights'))
-	expect(hook.state().recovery?.availableShares).toBe(3n * unit)
-	await expect(hook.state().transfer()).rejects.toThrow('collateral recovery rights')
-	source.setRead('balanceOfSecurityPoolRecoveryRights', [2n * unit, 5n * unit, 4n * unit])
-	await act(() => {
-		hook.state().retryRecovery()
-	})
-	await waitFor(() => expect(hook.state().recovery?.availableShares).toBe(2n * unit))
-	expect(hook.state().transferReason).toBeUndefined()
+test('locked collateral stays hidden until the fork is frozen and its cash is known', async () => {
+	const { hook } = await setup({}, { forks: [0n, 0n, 0n, 0n, 0n, false, false], lockedForkCash: 0n })
+	expect(hook.state().lockedCollateral).toBeUndefined()
 })
 
-test('a cold recovery page displays verified rights for the same selected question without using them for sends', async () => {
-	const { parameters, snapshot, setForkReadError } = await recoverySetup()
-	setForkReadError(new Error('Fork RPC unavailable'))
-	const restored = lifecycle.trackRendered(await renderHookWithProps(useSecurityPoolSharedFork, { ...parameters, snapshot: undefined, presentationSnapshot: snapshot }))
-	await act(() => restored.state().setQuestion('7'))
-	expect(restored.state().recovery?.availableShares).toBe(3n * unit)
-	expect(restored.state().recoveryReadAt).toBeGreaterThan(0)
-	expect(restored.state().recoverReason).toBeDefined()
-	await act(() => restored.state().setQuestion('8'))
-	expect(restored.state().recovery).toBeUndefined()
-})
-
-test('preparing recovery rechecks that the specific question still needs preparation', async () => {
-	const { hook, source, snapshot, requests } = await recoverySetup()
-	const factory = getInfraContractAddresses().securityPoolFactory
-	withUnpreparedForkedLedger(source, snapshot.securityPool)
+test('preparing a question waits for the choice deadline and a missing ledger', async () => {
+	const { hook, source, snapshot } = await questionSetup()
+	await waitFor(() => expect(hook.state().prepareReason).toContain('choice deadline'))
 	source.setSnapshot({ ...snapshot, timestamp: 2_000n })
-	await hook.setProps({ snapshot: { ...snapshot, blockHash: `0x${'45'.repeat(32)}` } })
-	await waitFor(() => expect(hook.state().prepareReason).toBeUndefined())
-	await act(() => hook.state().prepare())
-	const request = requests[0]
-	if (request?.validateBeforeSubmit === undefined) throw new Error('Recovery preparation request missing')
-	await expect(request.validateBeforeSubmit()).resolves.toBeUndefined()
-	source.setRead('getQuestionLedger', token, factory)
-	await expect(request.validateBeforeSubmit()).rejects.toThrow('recovery status changed')
+	await hook.setProps({ snapshot: { ...snapshot, blockHash: `0x${'48'.repeat(32)}` } })
+	await waitFor(() => expect(hook.state().prepareReason).toContain('already prepared'))
+	await expect(hook.state().prepare()).rejects.toThrow('already prepared')
 })
-test('preparing recovery is not sent once the source fork has no schedule yet', async () => {
+
+test('a failed question read blocks preparation until retry', async () => {
+	const { hook, source, snapshot } = await questionSetup()
+	source.setRead('reporters', 'invalid')
+	await hook.setProps({ snapshot: { ...snapshot, blockHash: `0x${'44'.repeat(32)}` } })
+	await waitFor(() => expect(hook.state().questionError).toBeDefined())
+	expect(hook.state().prepareReason).toBe(hook.state().questionError)
+	source.setRead('reporters', token)
+	await act(() => {
+		hook.state().retryQuestion()
+	})
+	await waitFor(() => expect(hook.state().prepareReason).toContain('choice deadline'))
+	expect(hook.state().questionError).toBeUndefined()
+})
+
+test('a failed question read states its reason once and the disabled button refers to it', async () => {
+	const { parameters, source } = await setup()
+	source.setRead('reporters', 'invalid')
+	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...parameters} />))
+	const picker = () => view.container.querySelector('.statoblast-fork-question-picker form')
+	await waitFor(() => expect(picker()?.querySelector('input')?.disabled).toBe(false))
+	const input = picker()?.querySelector('input')
+	const form = picker()
+	if (!input || !form) throw new Error('Question ID form missing')
+	await act(() => {
+		fireEvent.input(input, { target: { value: '7' } })
+	})
+	await act(() => {
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+	})
+	const section = () => view.container.querySelector('.statoblast-fork-question')
+	const button = () => [...(section()?.querySelectorAll('button') ?? [])].find(node => node.textContent === forkCopy.prepare)
+	await waitFor(() => expect(section()?.querySelector('[role=alert]')).not.toBeNull())
+	const message = section()?.querySelector('[role=alert]')?.textContent ?? ''
+	expect(message).not.toBe('')
+	expect(section()?.textContent?.split(message)).toHaveLength(2)
+	expect(document.getElementById(button()?.getAttribute('aria-describedby') ?? '')?.textContent).toContain(message)
+})
+
+test('preparing a question rechecks that it still needs preparation', async () => {
+	const { source, validate } = await prepareForkQuestion()
+	source.setRead('getQuestionLedger', token, getInfraContractAddresses().securityPoolFactory)
+	await expect(validate()).rejects.toThrow('question or its status changed')
+})
+test('preparing a question is not sent once the source fork has no schedule yet', async () => {
 	// The coordinator reports zero deadlines for a forked universe whose own branch is not active.
 	const extraValues: Record<string, unknown> = {}
-	const { hook, source, snapshot, requests } = await recoverySetup(extraValues)
-	withUnpreparedForkedLedger(source, snapshot.securityPool)
-	source.setSnapshot({ ...snapshot, timestamp: 2_000n })
-	await hook.setProps({ snapshot: { ...snapshot, blockHash: `0x${'46'.repeat(32)}` } })
-	await waitFor(() => expect(hook.state().prepareReason).toBeUndefined())
-	await act(() => hook.state().prepare())
-	const request = requests[0]
-	if (request?.validateBeforeSubmit === undefined) throw new Error('Recovery preparation request missing')
-	await expect(request.validateBeforeSubmit()).resolves.toBeUndefined()
+	const { validate } = await prepareForkQuestion(extraValues)
 	extraValues['getForkSchedule'] = [0n, 900n, 0n, 0n]
-	await expect(request.validateBeforeSubmit()).rejects.toThrow('recovery status changed')
-})
-test('outcome recovery transfer reviews one exact transaction before the choice deadline and rechecks each right', async () => {
-	const { hook, source, requests } = await recoverySetup()
-	expect(hook.state().recoverReason).toContain('choice deadline')
-	await act(() => {
-		hook.state().setRecipient(capital)
-		hook.state().setInvalidRights('1')
-		hook.state().setNoRights('2')
-	})
-	expect(hook.state().transferReason).toBeUndefined()
-	await act(() => hook.state().transfer())
-	expect(requests).toHaveLength(1)
-	const request = requests[0]
-	if (request === undefined) throw new Error('Recovery transfer request missing')
-	expect(request).toMatchObject({ to: token, account: owner, value: 0n })
-	expect(decodeFunctionData({ abi: parseAbi(['function transferSecurityPoolRecoveryRights(uint248 source,address recipient,uint256[3] amounts)']), data: request.data })).toEqual({ functionName: 'transferSecurityPoolRecoveryRights', args: [0n, capital, [unit, 0n, 2n * unit]] })
-	expect(request.reviewDescription).toContain('1 Invalid, 0 Yes and 2 No')
-	expect(request.reviewDescription).toContain('question 0x7 in parent universe 0')
-	expect(request.reviewDescription).toContain(capital)
-	expect(request.reviewDescription).toContain('child migration rights remain yours')
-	await request.validateBeforeSubmit?.()
-	await act(() => hook.state().setNoRights('1'))
-	source.setRead('balanceOfSecurityPoolRecoveryRights', [3n * unit, 5n * unit, unit])
-	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('Recovery transfer prerequisites changed')
-	expect(requests).toHaveLength(1)
-})
-test('recovery transfer blocks invalid recipients, zero amounts, per-outcome overdrafts and missing source preparation', async () => {
-	const { hook, source, snapshot, requests } = await recoverySetup()
-	await act(() => hook.state().setRecipient(owner))
-	expect(hook.state().transferReason).toContain('another nonzero')
-	await act(() => hook.state().setRecipient(zeroAddress))
-	expect(hook.state().transferReason).toContain('another nonzero')
-	await act(() => hook.state().setRecipient(capital))
-	expect(hook.state().transferReason).toContain('at least one')
-	await act(() => hook.state().setInvalidRights('4'))
-	expect(hook.state().transferReason).toContain('Insufficient recovery rights')
-	await expect(hook.state().transfer()).rejects.toThrow('Insufficient recovery rights')
-	expect(requests).toHaveLength(0)
-	await act(() => hook.state().setInvalidRights('-1'))
-	expect(hook.state().transferReason).toContain('nonnegative')
-	await act(() => hook.state().setInvalidRights('1'))
-	withUnpreparedForkedLedger(source, snapshot.securityPool)
-	await act(() => hook.state().setQuestion('8'))
-	await waitFor(() => expect(hook.state().recovery?.pool).toBe(zeroAddress))
-	expect(hook.state().transferReason).toBe('Prepare this question first.')
-})
-async function openRecovery(extraValues: Record<string, unknown> = {}) {
-	const { hook, source, snapshot, requests } = await recoverySetup(extraValues)
-	source.setSnapshot({ ...snapshot, timestamp: 2_000n })
-	await hook.setProps({ snapshot: { ...snapshot, blockHash: `0x${'33'.repeat(32)}` } })
-	await waitFor(() => expect(hook.state().state?.timestamp).toBe(2_000n))
-	await waitFor(() => expect(hook.state().recovery?.availableShares).toBe(3n * unit))
-	await act(() => hook.state().setShares('3'))
-	await waitFor(() => expect(hook.state().recoveryLoading).toBe(false))
-	return { hook, source, requests }
-}
-
-test('recovery blocks empty baskets and zero rounded payouts before review', async () => {
-	const empty = await openRecovery({ forks: [100n * unit, 20n * unit, 10n * unit, 10n * unit, 10n * unit, 0n, 0n, true, false, true], payout: 0n })
-	await expect(empty.hook.state().recover()).rejects.toThrow('No unassigned collateral')
-	expect(empty.requests).toHaveLength(0)
-	const rounded = await openRecovery({ payout: 0n })
-	await expect(rounded.hook.state().recover()).rejects.toThrow('rounds to zero')
-	expect(rounded.requests).toHaveLength(0)
-})
-
-test('partial recovery shows full new locks only where received credits fall short', async () => {
-	const { hook, source, requests } = await openRecovery()
-	source.setRead('balanceOfSecurityPoolRecoveryRights', [10n * unit, 11n * unit, 10n * unit])
-	source.setRead('balanceOfShares', [10n * unit, 10n * unit, 10n * unit])
-	await act(() => hook.state().setShares('1'))
-	await act(() => hook.state().recover())
-	await requests[0]?.validateBeforeSubmit?.()
-	expect(requests[0]?.readReviewRows?.()).toContainEqual({ label: 'New transfer locks', value: '10 Invalid, 10 No' })
-	source.setRead('isSourceBalanceLocked', true)
-	await requests[0]?.validateBeforeSubmit?.()
-	expect(requests[0]?.readReviewRows?.()).toContainEqual({ label: 'New transfer locks', value: 'None' })
-})
-
-test('received recovery sets can be redeemed independently of source balances and preserve exact review context', async () => {
-	const { hook, source, requests } = await openRecovery()
-	await waitFor(() => expect(hook.state().recoverReason).toBeUndefined())
-	await act(() => hook.state().recover())
-	const request = requests[0]
-	if (request === undefined) throw new Error('Recovery request missing')
-	expect(decodeFunctionData({ abi: parseAbi(['function recoverUnassignedCash(uint248 source,uint256 questionId,uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)']), data: request.data })).toEqual({ functionName: 'recoverUnassignedCash', args: [0n, 7n, 3n * unit, 2n * unit, 3_200n] })
-	expect(request.reviewDescription).toContain('Received recovery rights are consumed first')
-	await request.validateBeforeSubmit?.()
-	expect(request.readReviewRows?.()).toEqual([
-		{ label: 'Expected collateral', value: '2 WETH' },
-		{ label: 'Complete sets available to redeem', value: '3 → 0' },
-		{ label: 'New transfer locks', value: 'None' },
-	])
-	source.setRead('balanceOfSecurityPoolRecoveryRights', [2n * unit, 5n * unit, 4n * unit])
-	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('Collateral recovery prerequisites changed')
-})
-
-test('finalized questions keep ordinary redemption and cannot detach source recovery rights', async () => {
-	const { hook, source, requests } = await recoverySetup()
-	await act(() => {
-		hook.state().setRecipient(capital)
-		hook.state().setInvalidRights('1')
-	})
-	await act(() => hook.state().transfer())
-	const request = requests[0]
-	if (request === undefined) throw new Error('Recovery transfer request missing')
-	source.setRead('isSecurityPoolRecoveryEligible', false)
-	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('Recovery transfer prerequisites changed')
-	await act(() => hook.state().setQuestion('8'))
-	await waitFor(() => expect(hook.state().transferReason).toContain('Redeem finalized shares'))
-	expect(hook.state().recoverReason).toContain('Redeem finalized shares')
-	await expect(hook.state().transfer()).rejects.toThrow('Redeem finalized shares')
-	expect(requests).toHaveLength(1)
+	await expect(validate()).rejects.toThrow('question or its status changed')
 })
 test('the first owner can record a choice for a fresh branch in one transaction', async () => {
 	const { hook, snapshot, requests, setPrepared, setChosen } = await setup()
@@ -691,26 +569,6 @@ test('the first owner can record a choice for a fresh branch in one transaction'
 	await expect(choose.validateBeforeSubmit?.()).resolves.toBeUndefined()
 	setChosen(true)
 	await expect(choose.validateBeforeSubmit?.()).rejects.toThrow('Fork choice is no longer available')
-})
-
-test('USDC source recovery quantities and outcome rights use collateral precision', async () => {
-	const fixture = await recoverySetup()
-	fixture.source.setRead('balanceOfSecurityPoolRecoveryRights', [3_000_000n, 5_000_000n, 4_000_000n])
-	const snapshot = capitalSnapshot({ ...fixture.snapshot, collateral: { address: token, symbol: 'USDC', decimals: 6 } })
-	const view = await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} snapshot={snapshot} />)
-	lifecycle.trackRendered(view)
-	const questionInput = [...view.container.querySelectorAll('label')].find(label => label.textContent === forkCopy.question)?.parentElement?.querySelector('input')
-	if (questionInput === undefined || questionInput === null) throw new Error('Question input missing')
-	await act(() => {
-		questionInput.value = '7'
-		questionInput.dispatchEvent(new Event('input', { bubbles: true }))
-	})
-	const open = view.container.querySelector<HTMLButtonElement>('.statoblast-recovery-picker button[type=submit]')
-	if (open === null) throw new Error('Missing recovery question submit')
-	await act(() => open.click())
-	const rights = () => [...view.container.querySelectorAll('.statoblast-recovery-rights .currency-value')].map(value => value.getAttribute('title')?.trim())
-	await waitFor(() => expect(rights()).toEqual(['5 Yes', '4 No', '3 Invalid']))
-	expect(view.container.textContent).toContain('3 sets available')
 })
 
 test('a prepared branch can activate without a separate migration-start transaction', async () => {

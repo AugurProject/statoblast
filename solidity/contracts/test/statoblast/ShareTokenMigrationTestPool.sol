@@ -1,46 +1,40 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-interface IShareTokenRecovery {
-	function consumeSecurityPoolRecoveryCompleteSets(uint248 sourceUniverse, address holder, uint256 amountAttoShares) external returns (uint256);
+interface IShareTokenSupply {
 	function mintCompleteSets(uint248 universeId, address account, uint256 amountAttoShares) external;
 	function burnCompleteSets(uint248 universeId, address account, uint256 amountAttoShares) external;
 	function burnTokenId(uint256 tokenId, address account) external returns (uint256);
 }
 
-/// @dev Minimal canonical token namespace for independent branch/recovery rights tests.
-contract ShareTokenRecoveryTestPool {
+/// @dev Minimal canonical token namespace for share migration tests. It also stands in for the security
+/// pool, its settlement and its fork coordinator unless `authority` is a contract.
+contract ShareTokenMigrationTestPool {
 	address public immutable shareToken;
 	uint248 public immutable universeId;
 	address public immutable parent;
 	address private immutable authority;
-	constructor(address token, uint248 universe, address source, address recoveryAuthority) {
+	constructor(address token, uint248 universe, address source, address poolAuthority) {
 		shareToken = token;
 		universeId = universe;
 		parent = source;
-		authority = recoveryAuthority;
+		authority = poolAuthority;
 	}
 	function securityPool() external view returns (address) {
 		return authority.code.length == 0 ? address(this) : authority;
 	}
-	/// @dev With an account as recovery authority, this pool also stands in for the security
-	/// pool and its fork coordinator, so the account consumes recovery rights through it.
 	function forkController() external view returns (address) {
 		return authority.code.length == 0 ? address(this) : authority;
 	}
-	function consumeSecurityPoolRecoveryCompleteSets(uint248 sourceUniverse, address holder, uint256 amountAttoShares) external returns (uint256) {
-		require(msg.sender == authority, 'Only test recovery authority');
-		return IShareTokenRecovery(shareToken).consumeSecurityPoolRecoveryCompleteSets(sourceUniverse, holder, amountAttoShares);
-	}
 	/// @dev Supply changes in this pool's universe, which only its share token's canonical ledger may make.
 	function mintCompleteSets(address account, uint256 amountAttoShares) external {
-		IShareTokenRecovery(shareToken).mintCompleteSets(universeId, account, amountAttoShares);
+		IShareTokenSupply(shareToken).mintCompleteSets(universeId, account, amountAttoShares);
 	}
 	function burnCompleteSets(address account, uint256 amountAttoShares) external {
-		IShareTokenRecovery(shareToken).burnCompleteSets(universeId, account, amountAttoShares);
+		IShareTokenSupply(shareToken).burnCompleteSets(universeId, account, amountAttoShares);
 	}
 	function burnTokenId(uint256 tokenId, address account) external returns (uint256) {
-		return IShareTokenRecovery(shareToken).burnTokenId(tokenId, account);
+		return IShareTokenSupply(shareToken).burnTokenId(tokenId, account);
 	}
 	function collateralCustody() external view returns (address) {
 		return address(this);
@@ -57,7 +51,7 @@ contract ShareTokenRecoveryTestPool {
 	function forkSecurityPoolTime(uint248) external pure returns (uint48) {
 		return 0;
 	}
-	function hasLiveForkRecoveryRight(uint64, uint256, uint48) external pure returns (bool) {
+	function isLiveAtFork(uint64, uint256, uint48) external pure returns (bool) {
 		return true;
 	}
 	function questionForker() external view returns (address) {

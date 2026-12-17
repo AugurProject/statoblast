@@ -7,7 +7,8 @@ export const questionForkerContractReference: ContractReference = {
 			title: 'Branch choices',
 			paragraphs: [
 				'The [fork coordinator](solidity/contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol) handles branch choices. Its `choose(source, outcome, expectedRep, expectedCommitment, deadline)` exports the caller’s pledged position once. Both amounts must match the capital lens’s `ownerState`. Inclusion must be no later than the caller’s deadline and strictly before the [branch-choice cutoff](./glossary.html#branch-choice-cutoff). `getForkChoiceDeadline` returns zero before the source forks or while a child source is inactive.',
-				'Idle principal and past earnings remain in the parent. The exported position retains its reduction request and [reduction batch](./glossary.html#commitment-reduction). The branch receives `⌊sourceCash × chosenCommitment / sourceCommitment⌋`. Extra REP does not increase its cash allocation.',
+				'Idle principal and past earnings remain in the parent. The exported position retains its reduction request and [reduction batch](./glossary.html#commitment-reduction). Extra REP does not increase the branch’s cash allocation.',
+				'For source cash C and commitment K, chosen commitment S across all branches, branch commitment k and multiplier M, the branch carries `max(⌊C × k / K⌋, min(⌊C × k / S⌋, ⌊k × M × 0.6⌋))`. The commitment that chose a branch therefore also carries the cash of commitment that chose none, up to 60% of the REP value the multiplier requires behind it. `CARRIED_COLLATERAL_LIMIT_BPS` is that 60%. The remaining cash stays locked in settlement permanently and no call withdraws it. `branches(child).parentCash` returns the carried cash. `lockedForkCash(source)` returns the locked cash, excluding up to one raw unit per chosen branch from rounding. Both are projections until choices close, then final.',
 			],
 		},
 		{
@@ -15,7 +16,7 @@ export const questionForkerContractReference: ContractReference = {
 			paragraphs: [
 				'`prepareBranch`, `choose` and `startBranch` can freeze the source and create the child contracts. Anyone may call `prepareSourceMigration` after the freeze to reserve admission backing. Preparation never extends a deadline.',
 				'`startBranch` migrates pledged REP once per branch. Unchosen backing supplies the [repair auction](#repair-auctions). If there are no live claims or the shortfall is below the minimum commitment, branch start burns that inventory instead. `activateBranch` can also trigger the start.',
-				'One week after choices close, finalization can install funded winning commitments and activate the branch with assigned cash plus auction proceeds. Missing or stale prices do not prevent activation. A shortfall blocks new minting and ordinary holding fees. Protected final claims retain their source collateral. [Share recovery](./contracts/sharetoken.html#source-recovery) consumes only live rights.',
+				'One week after choices close, finalization can install funded winning commitments and activate the branch with assigned cash plus auction proceeds. Missing or stale prices do not prevent activation. A shortfall blocks new minting and ordinary holding fees. Protected final claims retain their source collateral.',
 			],
 		},
 		{
@@ -84,7 +85,7 @@ export const questionForkerContractReference: ContractReference = {
 		{
 			call: '`prepare(questionLedger, targetUniverse)`',
 			caller: 'Anyone',
-			effect: 'Deploys the canonical target question contract in an already forked universe without activating it or installing a continuation game, so holders can recover unassigned collateral there. Repeating the call returns the existing contract.',
+			effect: 'Deploys the canonical target question contract in an already forked universe without activating it or installing a continuation game, so its shares can migrate. Repeating the call returns the existing contract.',
 			declarations: [
 				{
 					name: 'prepare',

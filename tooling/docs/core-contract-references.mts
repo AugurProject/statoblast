@@ -375,7 +375,7 @@ export const coreContractReferences: ContractReference[] = [
 				paragraphs: [
 					'Only the factory initializes a pool. It binds the ERC-20 collateral token, report stake floor, admission policy and economic settings, creates the settlement, reporter and fork modules, and activates the origin with its underwriter ledger and shared feed in the deployment transaction.',
 					'The collateral token must report 6 to 18 decimals. `OriginConfig.securityMultiplierBps` sets the protocol backing requirement. `EconomicsConfig` fixes `annualFeeBps` (up to 10,000), `minimumPurchaseFeeRawCollateral`, positive `minimumCommitmentRawCollateral`, and `minimumOutcomeRate` (10¹⁵ to 10¹⁸). The purchase and resolution fee periods are in seconds, respectively 1–30 and 3–30 days.',
-					'Anyone may register an eligible open question before the origin forks. `isQuestionAllowed` gates both registration and purchases, including purchases on registered questions. Policy denial or failure cannot block exits, claims or fork recovery. A horizon policy admits questions within its closing window and retains registered questions. A fixed policy stores a nonempty, duplicate-free list with at most 64 entries per read. Other policies can implement the same interface.',
+					'Anyone may register an eligible open question before the origin forks. `isQuestionAllowed` gates both registration and purchases, including purchases on registered questions. Policy denial or failure cannot block exits, claims or fork migration. A horizon policy admits questions within its closing window and retains registered questions. A fixed policy stores a nonempty, duplicate-free list with at most 64 entries per read. Other policies can implement the same interface.',
 				],
 			},
 			{

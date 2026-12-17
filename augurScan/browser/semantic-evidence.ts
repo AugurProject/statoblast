@@ -80,17 +80,16 @@ export const semanticSummary = (record: Readonly<Record<string, unknown>>, nativ
 				}
 	const data = record['event_data'] ?? record['summary_data'] ?? record['arguments'] ?? record['read_result'] ?? accounting
 	const eventName = record['event_name'] ?? record['semantic_event_kind']
-	const recovery = eventName === 'UnassignedCashRecovered'
 	const accruedFees = eventName === 'AggregateFeesAccrued'
 	const priceReported = eventName === 'PriceReported'
 	const priceFeed = record['entity_type'] === 'price-coordinator' || record['entity_type'] === 'price-feed'
 	const priceKey = priceReported ? 'canonicalPrice' : 'repPerCollateralScaled'
 	const priceRejected = eventName === 'PriceReportRejected'
 	const displayData =
-		(priceReported || priceFeed || priceRejected || recovery || accruedFees) && isPlainRecord(data)
+		(priceReported || priceFeed || priceRejected || accruedFees) && isPlainRecord(data)
 			? Object.fromEntries(
 					Object.entries(data).map(([key, value]) => {
-						if ((recovery && key === 'cash') || (accruedFees && key === 'rawCash')) return ['cashRawCollateral', value]
+						if (accruedFees && key === 'rawCash') return ['cashRawCollateral', value]
 						// The feed emits its rejection reason as an enum value.
 						if (priceRejected && key === 'reason') return [key, priceReportRejectionReason(String(value))]
 						return [key === 'price' ? priceKey : key, value]
@@ -98,7 +97,7 @@ export const semanticSummary = (record: Readonly<Record<string, unknown>>, nativ
 				)
 			: data
 	return isPlainRecord(displayData)
-		? semanticFields(displayData, nativeSymbol, recovery && collateral === undefined ? collateralUnit(record) : collateral)
+		? semanticFields(displayData, nativeSymbol, collateral)
 				.map(([name, value]) => `${name}: ${value}`)
 				.join(' · ') || 'No payload fields'
 		: 'Payload unavailable'

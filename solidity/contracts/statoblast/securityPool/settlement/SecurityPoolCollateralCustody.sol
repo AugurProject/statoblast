@@ -474,6 +474,7 @@ contract SecurityPoolCollateralCustody {
 
 	/// @dev The parent supplies existing collateral. The auction adds new
 	/// collateral. Only the former reduces the sealed source's available cash.
+	/// Available cash that no child receives stays locked here permanently.
 	struct ChildSettlement {
 		uint248 sourceUniverseId;
 		uint248 childUniverseId;
@@ -507,13 +508,6 @@ contract SecurityPoolCollateralCustody {
 			uint48 poolTime = _collateralStatus(collateralStateId).poolTime;
 			claimLedger.scheduleFinality(collateralStateId, child.fixedQuestionId, child.finalAfter, poolTime, ClaimUnits.wrap(0));
 		}
-	}
-
-	/// @notice Transfer an explicit part of unassigned source cash to the security pool's recovery collateral state.
-	function withdrawUnassignedCash(uint248 universeId, uint256 rawCash) external onlyForkAuthority custodyLock {
-		require(rawCash <= universes[universeId].availableForkCash, 'Fork settlement cash insufficient');
-		universes[universeId].availableForkCash -= rawCash;
-		Collateral.send(collateralToken(), msg.sender, rawCash);
 	}
 
 	// Decode the collateral state's public tuple once for every settlement path.

@@ -121,7 +121,7 @@ export const diagramGraphSpecs = {
 					node('child', 'Child questions', 'green', ['prepare on demand']),
 				],
 				[edge('fork-choices', 'fork', 'choices'), edge('choices-branch', 'choices', 'branch', 'after choice cutoff'), edge('branch-child', 'branch', 'child', 'settle or continue')],
-				{ title: 'Shared fork recovery' },
+				{ title: 'Shared fork migration' },
 			),
 		],
 	),

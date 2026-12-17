@@ -62,7 +62,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		return fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'previewRedemptionNow', args: [fixture.poolFor(questionId).questionLedger, question.outcomeSupplyAttoShares] })
 	}
 
-	test.each([false, true])('a question finalized before another question forks cannot detach recovery rights (checkpointed: %s)', async checkpointed => {
+	test.each([false, true])('a question finalized before another question forks cannot give its shares a fork migration (checkpointed: %s)', async checkpointed => {
 		const deadline = await prepareReportedQuestion()
 		await fixture.base.mockWindow.setTime(deadline + 1n)
 		if (checkpointed) await refresh()
@@ -74,8 +74,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const hash = await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: coordinatorArtifact.abi, address: controller, functionName: 'freeze', args: [fixture.base.genesisUniverse] }))
 		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ alreadyFinalized: checkpointed, forkFreezeGas: (await fixture.other().getTransactionReceipt({ hash })).gasUsed })
 		const target = { abi: shareArtifact.abi, address: fixture.poolFor(fixture.base.questionId).shareToken }
-		await expect(writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...target, functionName: 'transferSecurityPoolRecoveryRights', args: [fixture.base.genesisUniverse, fixture.owner().account.address, [0n, 1n, 0n]] }))).rejects.toThrow('No live source recovery right')
-		expect(await fixture.other().readContract({ ...target, functionName: 'balanceOfSecurityPoolRecoveryRights', args: [fixture.base.genesisUniverse, fixture.other().account.address] })).toEqual([0n, 0n, 0n])
+		expect(await fixture.other().readContract({ ...target, functionName: 'isForkMigrationEligible', args: [fixture.base.genesisUniverse] })).toBe(false)
 		const protectedBalances = await shares()
 		const forkTime = (await getUniverseData(fixture.owner(), fixture.base.genesisUniverse)).forkTime
 		for (const timestamp of [await fixture.base.mockWindow.getTime(), forkTime + 56n * DAY - 1n, forkTime + 63n * DAY]) {
@@ -301,6 +300,8 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const freezeHash = await writeContractAndWait(owner, () => owner.writeContract({ ...forks, functionName: 'freeze', args: [genesisUniverse], gas: 1_500_000n }))
 		expect((await settlementState()).frozenStateId).not.toBe(0n)
 		await writeContractAndWait(owner, () => writeForkChoice(owner, forks.address, genesisUniverse, 1n))
+		// The donor follows another branch, which leaves this child the deficit the repair below pays.
+		await writeContractAndWait(donor, () => writeForkChoice(donor, forks.address, genesisUniverse, 2n))
 		const child = getChildUniverseId(genesisUniverse, 1)
 		await mockWindow.setTime(forkTime + 56n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forks, functionName: 'startBranch', args: [genesisUniverse, 1n] }))

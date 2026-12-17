@@ -183,11 +183,7 @@ test('keeps native bounties separate from six-decimal collateral in the same rec
 	])
 })
 
-test('keeps unsampled fork recovery amounts raw and scales sampled collateral cash', () => {
-	const recovery = { entity_type: 'security-pool-branch', semantic_event_kind: 'UnassignedCashRecovered', summary_data: { shares: '1000000', cash: '1500000' } }
-	expect(semanticSummary({ event_name: 'UnassignedCashRecovered', event_data: recovery.summary_data }, 'ETH')).toBe('Shares: 1,000,000 raw share units · Cash: 1,500,000 collateral units')
-	expect(timelineTransitionSummary(recovery, 'ETH')).toBe('Shares: 1,000,000 raw share units · Cash: 1,500,000 collateral units')
+test('scales sampled collateral cash', () => {
 	const collateral = { symbol: 'USDC', decimals: 6 }
-	expect(timelineTransitionSummary({ ...recovery, collateral }, 'ETH')).toBe('Shares: 1 shares · Cash: 1.5 USDC')
 	expect(timelineTransitionSummary({ entity_type: 'collateral-state', semantic_event_kind: 'AggregateFeesAccrued', summary_data: { rawCash: '2500000' }, collateral }, 'ETH')).toBe('Cash: 2.5 USDC')
 })

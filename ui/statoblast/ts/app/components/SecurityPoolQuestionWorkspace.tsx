@@ -347,7 +347,7 @@ export function SecurityPoolQuestionWorkspace({ accountState, parameters, deploy
 							</button>
 						)}
 						<a href={destination} onClick={() => unavailable && openHistory(profile).add(forkPage, entry.pool, universeId)}>
-							{unavailable ? pageCopy.forkRecovery : pageCopy.watchlist}
+							{unavailable ? pageCopy.forkTab : pageCopy.watchlist}
 						</a>
 					</>
 				}
