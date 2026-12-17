@@ -12,6 +12,8 @@ import { loadSecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/stato
 import { useSecurityPoolFixture, unit } from '../../../../../../solidity/ts/tests/statoblast/securityPoolFixture'
 import { writeContractAndWait } from '../../../../../../solidity/ts/testSupport/simulator/utils/clients'
 import { getRepTokenAddress } from '../../../../../../solidity/ts/testSupport/simulator/utils/contracts/zoltar'
+import { redeemCompleteSet } from '../../../../../../solidity/ts/testSupport/simulator/utils/contracts/questionLedger'
+import { balanceOfShares } from '../../../../../../solidity/ts/testSupport/simulator/utils/contracts/statoblast'
 import { ReputationToken_ReputationToken as token } from '../../../../../../solidity/ts/types/contractArtifact'
 
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
@@ -112,4 +114,70 @@ describe('manual takeover against native security pool contracts', () => {
 			expect(retained.ownerCommitmentRawCollateral + acquired.ownerCommitmentRawCollateral).toBe(original.ownerCommitmentRawCollateral)
 			expect(acquired.ownerPrincipalAttoRep).toBe(snapshot.ownerPrincipalAttoRep + original.ownerPrincipalAttoRep)
 		}, 300_000)
+	test('#2072 takes over a position whose pending reduction the takeover itself fulfils', async () => {
+		await fixture.prepare()
+		await fixture.mint(190n * unit)
+		const owner = fixture.owner()
+		const keeper = fixture.other()
+		// Only 10 is spare, so the rest of the reduction to 150 stays pending.
+		await fixture.authorize(150n * unit)
+		const pool = fixture.poolFor(fixture.base.questionId)
+		const [invalidShares] = await balanceOfShares(keeper, pool.shareToken, fixture.base.genesisUniverse, keeper.account.address)
+		await redeemCompleteSet(keeper, pool.questionLedger, (invalidShares * 45n) / 190n)
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: token.abi, address: getRepTokenAddress(fixture.base.genesisUniverse), functionName: 'transfer', args: [keeper.account.address, 3000n * unit] }))
+		await fixture.deposit(3000n * unit, keeper)
+		await fixture.refreshPrice(fixture.base.questionId, 5n * unit)
+		await fixture.base.mockWindow.advanceTime(1800n)
+		const snapshot = { ...(await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: keeper.account.address, securityPool: fixture.securityPool })), collateral: { symbol: 'WETH', decimals: 18 } }
+		const source = (await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: owner.account.address, securityPool: fixture.securityPool })).positions[0]
+		if (source === undefined) throw new Error('Missing distressed position')
+		expect(source.batch).not.toBe(0n)
+		installActiveEnvironmentForTesting({ ...createFakeBackend({ accountAddress: keeper.account.address }), createReadClient: () => keeper })
+		let submitted = false
+		let failure: unknown
+		const actions = {
+			ownerReason: undefined,
+			scope: [],
+			busy: undefined,
+			runSecurityPoolAction: async (_action: string, _label: string, build: () => SecurityPoolTransaction | Promise<SecurityPoolTransaction>) => {
+				try {
+					const request = await build()
+					await request.validateBeforeSubmit?.()
+					// A retried review re-reads the target and must sign the same released batch.
+					const data = await request.refreshReviewData?.()
+					expect(data).toBe(request.data)
+					await writeContractAndWait(keeper, () => keeper.sendTransaction({ ...request, gas: 8_000_000n }))
+					submitted = true
+				} catch (error) {
+					failure = error
+				}
+			},
+		}
+		const view = await renderIntoDocument(<SecurityPoolTakeover positionId={source.id} model={{ snapshot }} actions={actions} />)
+		lifecycle.trackRendered(view)
+		const fields = view.container.querySelectorAll('input')
+		for (const [index, value] of [source.id.toString(), '200', '3000', '5000', '300'].entries()) {
+			const field = fields[index]
+			if (field === undefined) throw new Error('Missing takeover bound')
+			await act(() => {
+				field.value = value
+				field.dispatchEvent(new Event('input', { bubbles: true }))
+			})
+		}
+		const button = [...view.container.querySelectorAll('button')].find(candidate => candidate.textContent === 'Take over position')
+		if (button === undefined) throw new Error('Missing takeover action')
+		await waitFor(() => expect(button.disabled).toBe(false))
+		await act(() => button.click())
+		await waitFor(
+			() => {
+				if (failure !== undefined) throw failure
+				expect(submitted).toBe(true)
+			},
+			{ timeout: 30_000 },
+		)
+		const acquired = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: keeper.account.address, securityPool: fixture.securityPool })
+		expect(acquired.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
+		expect(acquired.ownerPrincipalAttoRep).toBeGreaterThan(snapshot.ownerPrincipalAttoRep)
+		expect(acquired.positions[0]?.batch).toBe(0n)
+	}, 300_000)
 })
