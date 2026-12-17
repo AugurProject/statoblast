@@ -17,6 +17,7 @@ export function capitalPoolStateFixture(values: Readonly<Record<string, unknown>
 		priceValidUntil: values['priceValidUntil'],
 		priceValid: values['isPriceValid'],
 		demandRawCollateral: values['demandRawCollateral'],
+		maturedDemandRawCollateral: values['maturedDemandRawCollateral'] ?? 0n,
 		totalFreeAttoRep: values['totalFreeAttoRep'],
 		pendingCreditAttoRep: values['pendingCreditAttoRep'] ?? 0n,
 		totalPledgedAttoRep: totals[0],

@@ -1607,7 +1607,7 @@
 					<details class="invariant-entry" id="i-runoff-target">
 						<summary><code>I-RUNOFF-TARGET</code><span class="invariant-title">Funding target through runoff</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Forking an underfunded universe with live units preserves its funding target. Repeated partial or zero funding cannot lower the amount required for those same liabilities. A universe with unchanged units is still in runoff at one raw unit below the target and is funded at equality. Claims finalized during runoff leave active cash and underwriting demand at the current rate and join one reserve that keeps the target they left at. <code>repairDeficit</code> is the active deficit plus that reserve’s deficit, and <code>topUp</code> restores both.</div>
+							<div class="invariant-property">Forking an underfunded universe with live units preserves its funding target. Repeated partial or zero funding cannot lower the amount required for those same liabilities. A universe with unchanged units is still in runoff at one raw unit below the target and is funded at equality. Claims finalized during runoff leave active cash and underwriting demand at the current rate and keep that rate in their own reserve. No call adds cash for existing claims.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

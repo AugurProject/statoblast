@@ -9,7 +9,7 @@ import { createQuestion } from '../../testSupport/simulator/utils/contracts/zolt
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { strictEqualTypeSafe } from '../../testSupport/simulator/utils/testUtils'
 import { beforeEach, describe, expect, test } from 'bun:test'
-import { decodeEventLog, encodeFunctionData, parseAbi, zeroAddress, type Abi, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, encodeFunctionData, zeroAddress, type Abi, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import {
 	statoblast_Multicall3_Multicall3,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
@@ -25,7 +25,6 @@ import {
 } from '../../types/contractArtifact'
 import { getMigrationRepBalanceAttoRep, getUniverseData, getUniverseTheoreticalSupplyAttoRep } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { isIgnorableLogDecodeError } from '../logDecodeErrors'
-import { BRANCH_GAS, createE2E, YES } from '../auditE2EHarness'
 import { settlementOf } from '../../testSupport/securityPoolModules'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -939,48 +938,6 @@ describe('event-only replay', () => {
 		expect(creator).toBe((await settlementOf(client, pool)).address)
 		expect(creator).not.toBe(trader.account.address)
 		expect(poolLogs.find(log => log.eventName === 'CompleteSetsFunded')?.args['recipient']).toBe(recipient)
-	})
-
-	test('#2004 a same-clock repair emits one checkpoint for the changed balance', async () => {
-		const e2e = createE2E(securityPoolFixture)
-		const other = securityPoolFixture.other()
-		const token = parseAbi(['function transfer(address,uint256) returns (bool)', 'function approve(address,uint256) returns (bool)'])
-		const universe = fixture.genesisUniverse
-		await writeContractAndWait(client, () => client.writeContract({ abi: token, address: getRepTokenAddress(universe), functionName: 'transfer', args: [other.account.address, 1_000n * unit] }))
-		await securityPoolFixture.prepare()
-		await securityPoolFixture.deposit(1_000n * unit, other)
-		await securityPoolFixture.authorize(200n * unit, other)
-		await securityPoolFixture.mint()
-		await e2e.forkOn(client, universe, await e2e.unrelatedQuestion('Same-clock repair'))
-		// Only one of the two equal underwriters chooses this branch.
-		await e2e.choose(client, universe, YES)
-		const child = await e2e.startAndActivateBranch(universe, YES)
-		const { pool: address } = await e2e.materialize(questionLedgerAddresses.questionLedger, child)
-		const abi = statoblast_questions_QuestionLedger_QuestionLedger.abi
-		const settlement = await settlementOf(client, securityPoolFixture.securityPool)
-		const collateral = await e2e.collateral()
-		const multicall = { address: getInfraContractAddresses().multicall3, abi: statoblast_Multicall3_Multicall3.abi }
-		const budget = 10n * unit
-		await writeContractAndWait(client, () => client.writeContract({ abi: token, address: collateral, functionName: 'transfer', args: [multicall.address, budget] }))
-		const update = { target: address, allowFailure: false, callData: encodeFunctionData({ abi, functionName: 'updateSettlementCollateral' }) }
-		const calls = [
-			update,
-			{ target: collateral, allowFailure: false, callData: encodeFunctionData({ abi: token, functionName: 'approve', args: [settlement.address, budget] }) },
-			{ target: settlement.address, allowFailure: false, callData: encodeFunctionData({ abi: settlement.abi, functionName: 'topUp', args: [child, budget] }) },
-			update,
-			update,
-		]
-		const hash = await writeContractAndWait(client, () => client.writeContract({ ...multicall, functionName: 'aggregate3', args: [calls], gas: BRANCH_GAS }))
-		const { blockNumber } = await client.getTransactionReceipt({ hash })
-		const logs = await getContractReplayLogs(address, abi, 0n, blockNumber)
-		const state = replayZoltarEvents(logs).pools.get(address)
-		for (const functionName of ['settlementRawCollateral', 'shareTokenSupplyAttoShares', 'lastSettlementSecurityPoolTime'] as const) {
-			expect(state?.[functionName]).toBe(await client.readContract({ address, abi, functionName, blockNumber }))
-		}
-		const checkpoints = logs.filter(log => log.transactionHash === hash && log.eventName === 'QuestionAccountingCheckpoint')
-		expect(checkpoints.map(log => log.args['reason'])).toEqual([0n, 0n])
-		expect(checkpoints[0]?.args['lastSettlementSecurityPoolTime']).toBe(checkpoints[1]?.args['lastSettlementSecurityPoolTime'])
-		expect(checkpoints[0]?.args['settlementRawCollateral']).not.toBe(checkpoints[1]?.args['settlementRawCollateral'])
 	})
 
 	test('shared question accounting and share balances replay across purchases and returns', async () => {

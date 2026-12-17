@@ -13,7 +13,7 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 import { IERC20 } from '../../../IERC20.sol';
 import { SafeERC20Ops } from '../../../SafeERC20Ops.sol';
 
-/// @notice Runs owner operations, price acceptance and collateral top-ups by delegatecall in the underwriter ledger’s storage.
+/// @notice Runs owner operations, price acceptance and takeovers by delegatecall in the underwriter ledger’s storage.
 /// @dev Direct mutations are rejected; ledger wrappers authorize owners and authenticate accounting callers.
 contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	using SafeERC20Ops for IERC20;
@@ -46,15 +46,6 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		}
 		owner.targetHealthFactorBps = targetHealthFactorBps;
 		emit HealthTargetSet(ownerAddress, targetHealthFactorBps);
-	}
-
-	/// @notice Record the ledger-authenticated settlement donation without changing index weights.
-	function setDemandAfterTopUp(uint256 newDemandRawCollateral) external onlyDelegateCall {
-		_requireOpen();
-		require(newDemandRawCollateral >= demandRawCollateral, 'Repair cannot remove demand');
-		(, uint256 commitment) = commitmentIndex.totals();
-		require(newDemandRawCollateral <= commitment, 'Repair exceeds underwriting commitment');
-		demandRawCollateral = newDemandRawCollateral;
 	}
 
 	/// @dev The ledger has authenticated the canonical feed, which validated the price (open

@@ -150,6 +150,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		priceValidUntil: snapshot.priceValidUntil,
 		isPriceValid: true,
 		demandRawCollateral: snapshot.demandRawCollateral,
+		maturedDemandRawCollateral: snapshot.maturedDemandRawCollateral,
 		availableMintCapacity: snapshot.availableMintCapacityRawCollateral,
 		totalFreeAttoRep: 0n,
 		frozen: false,

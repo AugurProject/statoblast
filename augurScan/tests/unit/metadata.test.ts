@@ -90,15 +90,6 @@ describe('ABI metadata', () => {
 		expect(unknown.displayArguments).toMatchObject({ rawCash: '1500001 collateral units', outcomeShares: '2500000 share units' })
 	})
 
-	test('formats both amounts of a settlement repair with the pool collateral', () => {
-		const abi = parseAbi(['event CollateralStateRepaired(uint64 indexed collateralStateId,uint256 rawCash,uint256 reserveRawCash)'])
-		const topics = requireTopics(encodeEventTopics({ abi, eventName: 'CollateralStateRepaired', args: { collateralStateId: 1n } }))
-		const data = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [250_000_000n, 100_000_000n])
-		const context = { nativeSymbol: 'ETH', collateral: { symbol: 'USDC', decimals: 6 } }
-		const decoded = decodeLogRecord('securityPoolClaimLedger', topics, data, new Map(), new Map(), account, new Map(), context)
-		expect(decoded.displayArguments).toMatchObject({ rawCash: '250 USDC', reserveRawCash: '100 USDC' })
-	})
-
 	test('keeps unknown pool collateral in base units while native action values use the network currency', () => {
 		const eventAbi = parseAbi(['event CompleteSetCreated(address indexed creator,uint256 settlementProvidedRawCollateral,uint256 completeSetsMintedAttoShares,uint256 resultingShareTokenSupplyAttoShares,uint256 resultingSettlementRawCollateral)'])
 		const topics = requireTopics(encodeEventTopics({ abi: eventAbi, eventName: 'CompleteSetCreated', args: { creator: account } }))

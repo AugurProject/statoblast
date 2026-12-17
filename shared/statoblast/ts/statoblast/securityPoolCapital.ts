@@ -106,6 +106,8 @@ export type SecurityPoolCapitalSnapshot = {
 	priceValidUntil: bigint
 	priceValid: boolean
 	demandRawCollateral: bigint
+	/** Part of the demand whose claims are already final. A takeover reserves it before it measures spare commitment. */
+	maturedDemandRawCollateral: bigint
 	totalPledgedAttoRep: bigint
 	totalCommitmentRawCollateral: bigint
 	healthyCommitmentRawCollateral: bigint
@@ -311,39 +313,67 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 		read(securityPool, 'resolutionFeePeriod'),
 	])
 	const [poolValue, ownerStateValue] = states
-	const [pool, poolUniverse, indexValue, tokenValue, multiplier, price, conservative, liquidation, _epoch, validUntil, valid, demand, free, _pendingCredit, totalRep, totalK, healthyK, current, next, _lastPosition, availableCapacity, forkTimeValue, choiceDeadlineValue, recapitalizationDeadlineValue, frozen, importing] =
-		decodeFields(
-			poolValue,
-			[
-				'securityPool',
-				'universeId',
-				'commitmentIndex',
-				'repToken',
-				'securityMultiplierBps',
-				'acceptedPrice',
-				'conservativePrice',
-				'liquidationPrice',
-				'acceptedPriceEpoch',
-				'priceValidUntil',
-				'priceValid',
-				'demandRawCollateral',
-				'totalFreeAttoRep',
-				'pendingCreditAttoRep',
-				'totalPledgedAttoRep',
-				'totalCommitmentRawCollateral',
-				'healthyCommitmentRawCollateral',
-				'currentBatch',
-				'nextBatch',
-				'lastPositionId',
-				'availableMintCapacityRawCollateral',
-				'forkTime',
-				'forkChoiceDeadline',
-				'forkRecapitalizationDeadline',
-				'frozen',
-				'importing',
-			],
-			'Invalid capital pool snapshot.',
-		)
+	const [
+		pool,
+		poolUniverse,
+		indexValue,
+		tokenValue,
+		multiplier,
+		price,
+		conservative,
+		liquidation,
+		_epoch,
+		validUntil,
+		valid,
+		demand,
+		maturedDemand,
+		free,
+		_pendingCredit,
+		totalRep,
+		totalK,
+		healthyK,
+		current,
+		next,
+		_lastPosition,
+		availableCapacity,
+		forkTimeValue,
+		choiceDeadlineValue,
+		recapitalizationDeadlineValue,
+		frozen,
+		importing,
+	] = decodeFields(
+		poolValue,
+		[
+			'securityPool',
+			'universeId',
+			'commitmentIndex',
+			'repToken',
+			'securityMultiplierBps',
+			'acceptedPrice',
+			'conservativePrice',
+			'liquidationPrice',
+			'acceptedPriceEpoch',
+			'priceValidUntil',
+			'priceValid',
+			'demandRawCollateral',
+			'maturedDemandRawCollateral',
+			'totalFreeAttoRep',
+			'pendingCreditAttoRep',
+			'totalPledgedAttoRep',
+			'totalCommitmentRawCollateral',
+			'healthyCommitmentRawCollateral',
+			'currentBatch',
+			'nextBatch',
+			'lastPositionId',
+			'availableMintCapacityRawCollateral',
+			'forkTime',
+			'forkChoiceDeadline',
+			'forkRecapitalizationDeadline',
+			'frozen',
+			'importing',
+		],
+		'Invalid capital pool snapshot.',
+	)
 	if (decodeAddress(pool, 'Security pool') !== securityPool || decodeUint(poolUniverse, 'Universe ID', 248) !== universeId) throw new Error('Capital pool snapshot identity mismatch.')
 	const commitmentIndex = decodeAddress(indexValue, 'Pool capacity contract')
 
@@ -424,6 +454,7 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 		priceValidUntil: decodeUint(validUntil, 'Price expiry', 48),
 		priceValid: decodeBool(valid, 'Price validity must be a boolean.'),
 		demandRawCollateral: decodeUint(demand, 'Demand'),
+		maturedDemandRawCollateral: decodeUint(maturedDemand, 'Matured demand'),
 		totalPledgedAttoRep: decodeUint(totalRep, 'Total pledged REP'),
 		totalCommitmentRawCollateral: decodeUint(totalK, 'Total commitment'),
 		healthyCommitmentRawCollateral: decodeUint(healthyK, 'Backed commitment'),

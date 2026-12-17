@@ -20,8 +20,15 @@ struct HoldingFeeCheckpoint {
 	uint256 demand;
 }
 
+/// @dev Whether a capital checkpoint leaves claims already final in demand, or first moves them all to a
+/// reserve. One aggregate covers every matured claim, so the cost does not grow with the question count.
+enum MaturedClaims {
+	KeepPending,
+	Reserve
+}
+
 interface ICapitalSettlementAccounting {
 	/// @dev Reserve holding fees through fork-aware pool time. The ledger applies the
 	/// returned credit and demand before changing underwriting weights.
-	function checkpointCapitalFees(uint248 universeId) external returns (HoldingFeeCheckpoint memory);
+	function checkpointCapitalFees(uint248 universeId, MaturedClaims maturedClaims) external returns (HoldingFeeCheckpoint memory);
 }

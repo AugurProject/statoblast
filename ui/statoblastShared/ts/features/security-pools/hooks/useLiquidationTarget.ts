@@ -30,6 +30,7 @@ export type TakeoverSnapshot = Pick<
 	| 'securityMultiplierBps'
 	| 'totalCommitmentRawCollateral'
 	| 'demandRawCollateral'
+	| 'maturedDemandRawCollateral'
 	| 'ownerAccount'
 	| 'positions'
 > & { collateral: { symbol: string; decimals: number }; liquidationDuration?: bigint | undefined }

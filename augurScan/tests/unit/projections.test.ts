@@ -380,15 +380,6 @@ describe('state projections', () => {
 		for (const [name, data, domain, entityType, entityIdentity] of cases) expect(projectionsFrom(log(name, data)).at(-1)).toMatchObject({ type: 'domainEvent', domain, entityType, entityIdentity, semanticEventKind: name })
 	})
 
-	test('repair funding evidence keeps custody universes separate from collateral state IDs', () => {
-		const emitter = pool.toLowerCase()
-		const rawCash = atomic(5n)
-		const stateRepair = { ...log('CollateralStateRepaired', { collateralStateId: '7', rawCash, reserveRawCash: atomic(2n) }), contractKind: 'securityPoolClaimLedger' as const }
-		const custodyRepair = { ...log('CollateralToppedUp', { universeId: '3', sponsor: vault, rawCash }), contractKind: 'securityPoolCollateralCustody' as const }
-		expect(projectionsFrom(stateRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'collateral-state', entityIdentity: `${emitter}:7`, data: { collateralStateId: '7', rawCash, reserveRawCash: atomic(2n) } })
-		expect(projectionsFrom(custodyRepair).at(-1)).toMatchObject({ domain: 'risk', entityType: 'security-pool-settlement', entityIdentity: `${emitter}:3`, data: { universeId: '3', sponsor: vault, rawCash } })
-	})
-
 	test('records standalone health changes in owner activity (#1418)', () => {
 		expect(projectionsFrom(log('HealthTargetSet', { owner: vault, targetHealthFactorBps: '12000' })).at(-1)).toMatchObject({
 			domain: 'risk',

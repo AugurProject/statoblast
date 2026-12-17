@@ -1,19 +1,21 @@
 /**
- * The ledger removes unbacked commitment, within spare capacity, before quoting a takeover. No REP leaves the target and
+ * The ledger first reserves claims that are already final, so they no longer count as demand. It then removes unbacked
+ * commitment, within spare capacity, before quoting a takeover. No REP leaves the target and
  * nobody is paid in that step. It measures health at the conservative repair price; `healthy` means the removal alone
  * restores the position and settles the takeover with no transfer.
  * A fill must restore conservative backing or leave the source below the liquidation price, open to repair:
  * `maximumPartialCommitment` is a search bound; each fill checks its exact post-takeover-reward backing (#1570).
  */
 export function securityPoolTakeoverSource(
-	snapshot: { timestamp?: bigint; conservativePrice: bigint; liquidationPrice: bigint; securityMultiplierBps: bigint; totalCommitmentRawCollateral: bigint; demandRawCollateral: bigint; economics: { minimumCommitmentRawCollateral: bigint } },
+	snapshot: { timestamp?: bigint; conservativePrice: bigint; liquidationPrice: bigint; securityMultiplierBps: bigint; totalCommitmentRawCollateral: bigint; demandRawCollateral: bigint; maturedDemandRawCollateral: bigint; economics: { minimumCommitmentRawCollateral: bigint } },
 	position: { rep: bigint; commitment: bigint; batch: bigint; targetCommitment: bigint; liquidationStarted?: bigint; takeoverRewardPaidAttoRep?: bigint; liquidationElapsed?: bigint },
 ) {
 	if (snapshot.conservativePrice <= 0n || snapshot.securityMultiplierBps <= 0n) throw new Error('Takeover requires a valid collateral price and multiplier')
 	const minimum = snapshot.economics.minimumCommitmentRawCollateral
 	const backing = (position.rep * 10_000n) / snapshot.securityMultiplierBps
 	const supported = (backing * 10n ** 18n) / snapshot.conservativePrice
-	const spare = snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n
+	const demand = snapshot.demandRawCollateral > snapshot.maturedDemandRawCollateral ? snapshot.demandRawCollateral - snapshot.maturedDemandRawCollateral : 0n
+	const spare = snapshot.totalCommitmentRawCollateral > demand ? snapshot.totalCommitmentRawCollateral - demand : 0n
 	let removed = 0n
 	if (supported < position.commitment) {
 		const reduction = position.commitment - supported

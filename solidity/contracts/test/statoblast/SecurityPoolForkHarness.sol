@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { HoldingFeeCheckpoint } from '../../statoblast/interfaces/ICapitalAccounting.sol';
+import { HoldingFeeCheckpoint, MaturedClaims } from '../../statoblast/interfaces/ICapitalAccounting.sol';
 
 interface ITestForkInitializer {
 	function activateOrigin() external;
@@ -184,13 +184,14 @@ contract SecurityPoolForkHarness {
 		collateralCustody.setFeesEnabled(u, true, securityPoolTime(u));
 		collateralCustody.replaceFeeStream(address(pools[u][q]), rate, end, securityPoolTime(u));
 	}
-	function checkpointCapitalFees(uint248 u) external returns (HoldingFeeCheckpoint memory result) {
+	function checkpointCapitalFees(uint248 u, MaturedClaims maturedClaims) external returns (HoldingFeeCheckpoint memory result) {
 		require(msg.sender == address(underwriterLedger[u]), 'Only capital');
 		uint64 collateralStateId = collateralCustody.collateralStateIds(u);
 		if (collateralStateId == 0) return result;
 		(, , , , bool isSealed, ) = collateralCustody.claimLedger().totals(collateralStateId);
 		if (isSealed) return result;
 		result.active = true;
+		if (maturedClaims == MaturedClaims.Reserve) collateralCustody.reserveMatured(u, securityPoolTime(u));
 		(result.earnedFees, result.demand) = collateralCustody.checkpointUniverse(u, securityPoolTime(u));
 	}
 	function registerQuestion(uint248 u, uint256 q, IQuestionLedger questionLedger) external {

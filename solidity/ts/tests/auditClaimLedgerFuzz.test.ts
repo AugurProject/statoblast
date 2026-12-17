@@ -62,7 +62,6 @@ type Op =
 	| { k: 'seal'; b: number; ts: number }
 	| { k: 'child'; b: number; cash: bigint }
 	| { k: 'finalize'; b: number; q: number; ts: number }
-	| { k: 'repair'; b: number }
 const show = (value: unknown) => JSON.stringify(value, (_key, item) => (typeof item === 'bigint' ? `${item}n` : item))
 
 // principal mirrors principalUnits: claim weights at mint, scaled down by redemptions, untouched by fees.
@@ -88,10 +87,6 @@ type ModelCollateralState = {
 	feesAccrued: bigint
 	// Times the collateral state emptied and reset its index; an operation that resets may legitimately raise the index.
 	empties: number
-	// The one frozen state pooling claims that matured here below target, and the target they left at.
-	reserve: number
-	reserveNumerator: bigint
-	reserveDenominator: bigint
 }
 type ModelFrozen = { cash: bigint; units: bigint; source: number }
 
@@ -128,14 +123,6 @@ const reserved = (model: Model, supply: bigint) => (supply * model.minimum + SCA
 const netCash = (collateralState: ModelCollateralState) => collateralState.cash * UNIT_SCALE - collateralState.remainder
 const requiredCash = (collateralState: ModelCollateralState) => ceilDiv(ceilDiv(collateralState.units * collateralState.targetNumerator, collateralState.targetDenominator) + collateralState.remainder, UNIT_SCALE)
 const isCashFunded = (collateralState: ModelCollateralState) => collateralState.cash >= requiredCash(collateralState)
-const repairDeficit = (model: Model, collateralState: ModelCollateralState) => {
-	const frozen = model.frozen.get(collateralState.reserve)
-	const missing = (target: bigint, cash: bigint) => (target > cash ? target - cash : 0n)
-	return {
-		active: missing(requiredCash(collateralState), collateralState.cash),
-		reserve: frozen === undefined ? 0n : missing(ceilDiv(ceilDiv(frozen.units * collateralState.reserveNumerator, collateralState.reserveDenominator), UNIT_SCALE), frozen.cash),
-	}
-}
 const isFunded = (collateralState: ModelCollateralState) => isCashFunded(collateralState) && collateralState.enabled
 const feeBudget = (model: Model, collateralState: ModelCollateralState, state: ModelQuestion) => {
 	const net = netCash(collateralState)
@@ -203,9 +190,6 @@ const initialModel = (minimum: bigint, granularity: bigint): Model => ({
 				cashPaid: 0n,
 				feesAccrued: 0n,
 				empties: 0,
-				reserve: 0,
-				reserveNumerator: 1n,
-				reserveDenominator: 1n,
 			},
 		],
 	]),
@@ -253,13 +237,9 @@ const advance = (model: Model, collateralStateId: number, collateralState: Model
 	const matured = due.reduce((total, state) => total + state.units, 0n)
 	if (matured === 0n) return undefined
 	// Only a fork seal's freeze keeps its rounding dust with the live units.
-	const funded = isCashFunded(collateralState)
-	const { targetNumerator, targetDenominator } = collateralState
 	const cash = releaseUnits(collateralState, matured, carryDust)
-	const shared = funded ? undefined : model.frozen.get(collateralState.reserve)
-	const frozenId = shared === undefined ? model.frozen.size + 1 : collateralState.reserve
-	model.frozen.set(frozenId, { cash: cash + (shared?.cash ?? 0n), units: matured + (shared?.units ?? 0n), source: collateralStateId })
-	if (!funded && shared === undefined) Object.assign(collateralState, { reserve: frozenId, reserveNumerator: targetNumerator, reserveDenominator: targetDenominator })
+	const frozenId = model.frozen.size + 1
+	model.frozen.set(frozenId, { cash, units: matured, source: collateralStateId })
 	for (const state of due) state.frozen = frozenId
 	frozenTouched.push(frozenId)
 	return undefined
@@ -387,15 +367,6 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 			if (problem !== undefined) return reject(problem)
 			return { ok: true, touched, frozenTouched }
 		}
-		case 'repair': {
-			if (collateralState.isSealed) return reject('sealed')
-			const deficit = repairDeficit(model, collateralState)
-			const frozen = model.frozen.get(collateralState.reserve)
-			if (frozen !== undefined) frozen.cash += deficit.reserve
-			collateralState.cash += deficit.active
-			collateralState.cashIn += deficit.active + deficit.reserve
-			return { ok: true, touched, frozenTouched }
-		}
 		case 'enable': {
 			const problem = active() ?? advance(model, op.b, collateralState, op.ts, frozenTouched)
 			if (problem !== undefined) return reject(problem)
@@ -447,9 +418,6 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 				cashPaid: 0n,
 				feesAccrued: 0n,
 				empties: 0,
-				reserve: 0,
-				reserveNumerator: 1n,
-				reserveDenominator: 1n,
 			})
 			collateralState.children++
 			return { ok: true, touched: [op.b, childId], frozenTouched, created: childId }
@@ -465,8 +433,8 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 // #2050: an operation first accrues fees and then mints or releases. The two steps are compared separately, because
 // measured together a mint from U1 to U' units multiplies the accrual's harmless remainder by U'/U1.
 const indexGrowthProblem = (model: Model, op: Op, before: ModelCollateralState, after: ModelCollateralState): string | undefined => {
-	// A repair raises the index to its target on purpose. An operation that empties the collateral state resets its index.
-	if (op.k === 'repair' || after.empties !== before.empties) return undefined
+	// An operation that empties the collateral state resets its index.
+	if (after.empties !== before.empties) return undefined
 	const exceeds = (step: string, from: ModelCollateralState, to: ModelCollateralState, dustLimit: bigint) => {
 		if (from.units === 0n || to.units === 0n) return undefined
 		const growth = netCash(to) * from.units - netCash(from) * to.units
@@ -482,15 +450,13 @@ const indexGrowthProblem = (model: Model, op: Op, before: ModelCollateralState, 
 	return exceeds('fee accrual', before, accrued, 1n) ?? exceeds(op.k, accrued, after, keepsDust ? UNIT_SCALE : 1n)
 }
 
-// Finalize mature claims and occasionally donate a whole deficit, mostly in underfunded states.
+// Finalize mature claims, mostly in underfunded states.
 const settleOps = (model: Model, random: Random): Op[] => {
 	if (random.int(4) !== 0) return []
 	const open = [...model.collateralStates].filter(([, state]) => !state.isSealed)
 	if (open.length === 0) return []
 	const underfunded = open.filter(([, state]) => !isCashFunded(state))
 	const [b, state] = random.pick(underfunded.length === 0 ? open : underfunded)
-	const { active, reserve } = repairDeficit(model, state)
-	if (active + reserve !== 0n && random.int(5) === 0) return [{ k: 'repair', b }]
 	return [{ k: 'finalize', b, q: random.pick(QUESTIONS), ts: state.ts }]
 }
 
@@ -674,9 +640,6 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 					case 'finalize':
 						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'finalizeQuestion', args: [b, BigInt(op.q), op.ts] }))
 						return { reverted: undefined }
-					case 'repair':
-						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'topUp', args: [b, await client.readContract({ ...target, functionName: 'repairDeficit', args: [b] })] }))
-						return { reverted: undefined }
 					case 'fee':
 						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'replaceFeeStream', args: [b, BigInt(op.q), op.rate, op.end, op.ts] }))
 						return { reverted: undefined }
@@ -725,9 +688,16 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 			const [chain, ...questions] = await Promise.all([readCollateralState(collateralStateId), ...QUESTIONS.map(id => client.readContract({ ...target, functionName: 'scaledQuestion', args: [BigInt(collateralStateId), BigInt(id)] }))])
 			const where = `collateral state ${collateralStateId}`
 			if (chain.required !== requiredCash(expected)) return `${where}: required cash ${chain.required} != model ${requiredCash(expected)}`
-			const deficit = repairDeficit(model, expected)
-			const chainDeficit = await client.readContract({ ...target, functionName: 'repairDeficit', args: [BigInt(collateralStateId)] })
-			if (chainDeficit !== deficit.active + deficit.reserve) return `${where}: repair deficit ${chainDeficit} != model ${show(deficit)}`
+			if (quotes) {
+				// The view must report what a bulk reservation would release before any new fees.
+				for (const timestamp of [expected.ts, expected.ts + 1, expected.ts + RESPONSE + 1]) {
+					const later = { ...expected, ts: timestamp }
+					const units = expected.isSealed ? 0n : [...expected.questions.values()].reduce((total, state) => (state.frozen === 0 && isMature(later, state) ? total + state.units : total), 0n)
+					const matured = await client.readContract({ ...target, functionName: 'maturedCash', args: [BigInt(collateralStateId), timestamp] })
+					const released = cashFor(expected.cash, expected.units, units, expected.remainder)
+					if (matured !== released) return `${where}: matured cash ${matured} != model ${released} at ${timestamp}`
+				}
+			}
 			if (chain.cash !== expected.cash) return `${where}: cash ${chain.cash} != model ${expected.cash}`
 			if (chain.units !== expected.units) return `${where}: units ${chain.units} != model ${expected.units}`
 			if (chain.feeCash !== expected.feeCash) return `${where}: feeCash ${chain.feeCash} != model ${expected.feeCash}`
@@ -760,13 +730,7 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 						return `${label}: cash view ${show(view)} != model ${show(projection)}`
 					}
 					const frozenCash = (collateralState: ModelFrozen) => (collateralState.source === collateralStateId ? cashFor(collateralState.cash, collateralState.units, want.units) : 0n)
-					const unfrozenCash = () => {
-						const released = cashFor(expected.cash, expected.units, want.units, expected.remainder)
-						// An underfunded mature claim is priced after joining the shared reserve.
-						const joined = isMature(expected, want) && !isCashFunded(expected) ? model.frozen.get(expected.reserve) : undefined
-						return joined === undefined ? released : cashFor(released + joined.cash, joined.units + want.units, want.units)
-					}
-					const wantCash = frozen === undefined ? unfrozenCash() : frozenCash(frozen)
+					const wantCash = frozen === undefined ? cashFor(expected.cash, expected.units, want.units, expected.remainder) : frozenCash(frozen)
 					const wantUnits = frozen !== undefined && frozen.source !== collateralStateId ? 0n : want.units
 					if (quoteCash !== wantCash || quoteUnits !== ceilDiv(wantUnits, UNIT_SCALE)) return `${label}: redemptionValueAtCheckpoint (${quoteCash}, ${quoteUnits}) != model (${wantCash}, ${wantUnits})`
 					const [localSupply, localCash] = await client.readContract({ ...target, functionName: 'questionClaim', args: [BigInt(collateralStateId), BigInt(id)] })
@@ -900,7 +864,7 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 		// Derived from the seed so the random stream, and every existing seed's operations, stay unchanged.
 		const granularity = [1n, 16n, 4_096n][seed % 3] ?? 1n
 		const recorded: Op[] = []
-		// A separate stream adds finalizations and donations between the generated operations.
+		// A separate stream adds finalizations between the generated operations.
 		const extra = makeRandom(seed ^ 0x2039)
 		let drained = false
 		const failure = await run(

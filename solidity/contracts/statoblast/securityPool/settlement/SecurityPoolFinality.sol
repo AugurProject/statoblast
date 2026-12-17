@@ -23,17 +23,21 @@ abstract contract SecurityPoolFinality is SecurityPoolSettlementState {
 		return deadline != 0 && deadline < securityPoolTimestamp && collateralState.minimumFinalAfter < securityPoolTimestamp;
 	}
 
-	function _takeMaturedWeight(UniverseCollateralState storage collateralState, uint48 securityPoolTimestamp) internal returns (ClaimUnits) {
-		if (securityPoolTimestamp <= collateralState.minimumFinalAfter) return ClaimUnits.wrap(0);
-		(uint256 prefix, ) = maturities.prefix(collateralState.finalityRoot, securityPoolTimestamp - 1);
+	/// @dev Weight that is final but still active, and the watermark that would record its reservation.
+	function _maturedWeight(UniverseCollateralState storage collateralState, uint48 securityPoolTimestamp) internal view returns (ClaimUnits, uint256 prefix) {
+		if (securityPoolTimestamp <= collateralState.minimumFinalAfter) return (ClaimUnits.wrap(0), collateralState.finalizedUnitsPrefix);
+		(prefix, ) = maturities.prefix(collateralState.finalityRoot, securityPoolTimestamp - 1);
 		uint256 units;
 		// Only pending deadlines can change. All newly matured scheduled units
 		// fit the live collateral state, so a modular prefix difference is their exact amount.
 		unchecked {
 			units = prefix - collateralState.finalizedUnitsPrefix;
 		}
-		collateralState.finalizedUnitsPrefix = prefix;
-		return ClaimUnits.wrap(units);
+		return (ClaimUnits.wrap(units), prefix);
+	}
+
+	function _takeMaturedWeight(UniverseCollateralState storage collateralState, uint48 securityPoolTimestamp) internal returns (ClaimUnits units) {
+		(units, collateralState.finalizedUnitsPrefix) = _maturedWeight(collateralState, securityPoolTimestamp);
 	}
 
 	function _recordBulkFreeze(UniverseCollateralState storage collateralState, uint48 securityPoolTimestamp, uint64 frozenStateId) internal {

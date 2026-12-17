@@ -13,7 +13,11 @@ import { minimumSecurityPoolHealthFactorBps, buildSecurityPoolCapitalRemoveUnbac
 import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
 import { CurrencyValue } from '@zoltar/ui-core-shared/components/CurrencyValue.js'
-import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capital, statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as index } from '../../../contractArtifact.js'
+import {
+	statoblast_securityPool_capital_SecurityPoolCapitalLens_SecurityPoolCapitalLens as capitalLens,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capital,
+	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as index,
+} from '../../../contractArtifact.js'
 import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/draft.js'
 import { SecurityPoolButton, SecurityPoolInput, type SecurityPoolActions } from './SecurityPoolControls.js'
 import { InlineHint } from '@zoltar/ui-core-shared/components/InlineHint.js'
@@ -210,11 +214,9 @@ export function SecurityPoolTakeover({
 			...build(fresh),
 			reviewDescription: copy.removeUnbackedReview,
 			...liquidationReview(snapshot, fresh, id, build, async (position, client, blockNumber) => {
-				const [[, totalCommitmentRawCollateral], demandRawCollateral] = await Promise.all([
-					client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'totals', blockNumber }),
-					client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'demandRawCollateral', blockNumber }),
-				])
-				const reduced = securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral, demandRawCollateral }, position)
+				const lens = await client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'lens', blockNumber })
+				const { totalCommitmentRawCollateral, demandRawCollateral, maturedDemandRawCollateral } = await client.readContract({ address: lens, abi: capitalLens.abi, functionName: 'poolState', args: [snapshot.underwriterLedger], blockNumber })
+				const reduced = securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral, demandRawCollateral, maturedDemandRawCollateral }, position)
 				if (!reduced.healthy || reduced.removed === 0n) throw new Error(changedSinceReview)
 				return [reviewBalance(copy.targetCommitment, position.commitment, reduced.commitment, snapshot.collateral.decimals, snapshot.collateral.symbol)]
 			}),

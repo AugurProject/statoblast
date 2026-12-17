@@ -314,7 +314,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		const liquidationElapsed = await owner.readContract({ ...capital, functionName: 'liquidationElapsed', args: [auctionPosition[1]] })
 		expect(liquidationElapsed).toBeGreaterThanOrEqual(3600n)
 		const repair = securityPoolTakeoverSource(
-			{ conservativePrice, liquidationPrice, securityMultiplierBps, totalCommitmentRawCollateral: totalCommitment, demandRawCollateral: demand, economics: { minimumCommitmentRawCollateral: unit } },
+			{ conservativePrice, liquidationPrice, securityMultiplierBps, totalCommitmentRawCollateral: totalCommitment, demandRawCollateral: demand, maturedDemandRawCollateral: 0n, economics: { minimumCommitmentRawCollateral: unit } },
 			{ rep: winnerPosition.principal, commitment: winnerPosition.commitment, batch: 0n, targetCommitment: 0n, liquidationElapsed },
 		)
 		expect(repair.maximumTakeoverReward).toBe(winnerPosition.principal)

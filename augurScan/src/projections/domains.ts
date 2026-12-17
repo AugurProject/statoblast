@@ -68,8 +68,6 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	// One claim ledger serves a security pool; each universe owns one numbered collateral state in it.
 	...definitions('risk', 'collateral-state', ['CollateralStateCreated', 'SettlementMinted', 'SettlementRedeemed', 'FinalityScheduled', 'FinalClaimsFrozen', 'FeeStreamReplaced', 'AggregateFeesAccrued'], ['collateralStateId']),
 	...definitions('risk', 'security-pool-settlement', ['ResolutionFeeCharged'], ['universeId']),
-	...definitions('risk', 'security-pool-settlement', ['CollateralToppedUp'], ['universeId']),
-	...definitions('risk', 'collateral-state', ['CollateralStateRepaired'], ['collateralStateId']),
 	...definitions('trading', 'amm', ['PositionExitedByTransfer', 'PairCreated', 'LiquidityAdded', 'LiquidityInitialized', 'LiquidityRemoved', 'PredeploymentSharesQuarantined', 'Swap', 'Sync', 'Transfer', 'Approval'], ['pair']),
 	...definitions('fork', 'fork', ['UniverseInitialized', 'UniverseForked', 'DeployChild', 'MigrationRepAdded', 'MigrationRepSplit', 'RepBurned'], ['universeId']),
 }
