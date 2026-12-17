@@ -497,6 +497,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		securityPool().underwriterLedger(child).finishForkImport(parentCash + raisedCollateral);
 		universeClocks[child].stage = BranchStage.Active;
 		securityPool().activateForkChild(child);
+		securityPool().underwriterLedger(child).recordActivationPrice();
 		emit BranchActivated(child, parentCash + raisedCollateral);
 	}
 

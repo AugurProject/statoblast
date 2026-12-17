@@ -548,7 +548,15 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		commitmentIndex.sealImports();
 		importing = false;
 		demandRawCollateral = fundedDemand;
-		if (isPriceValid()) commitmentIndex.recordObservation(liquidationPrice, conservativePrice, fundedDemand);
+	}
+
+	/// @notice Record a price accepted while the branch prepared as its first observation.
+	/// @dev The coordinator calls this once the child's clock runs, because the claims its fork decided are final only
+	/// from then. Reserve them first, as in `acceptPrice`. A child that has itself forked admits no takeovers.
+	function recordActivationPrice() external onlyForkAuthority {
+		if (!isPriceValid()) return;
+		if (zoltar().getForkTime(universeId()) == 0) _checkpointAccounting(MaturedClaims.Reserve);
+		commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral);
 	}
 
 	/// @notice Send the frozen pledged backing to the fork coordinator, which migrates it once.

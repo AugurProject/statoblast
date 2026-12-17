@@ -72,9 +72,11 @@ describe('Statoblast: underfunded settlement', () => {
 		const settlement = await e2e.settlement()
 		const capital = { abi: capitalArtifact.abi, address: auction.capital }
 		const demand = () => owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
-		const [cash, units] = await e2e.collateralStateTotals(child)
-		expect(cash).toBeLessThan(units)
-		expect(await demand()).toBe(cash)
+		// Activation reserved the fork question at the impaired rate, and finalizing it again changes nothing.
+		const [, cash] = await e2e.collateralStateQuestionClaim(child, question)
+		expect(cash).toBeGreaterThan(0n)
+		expect(cash).toBeLessThan(100n * unit)
+		expect(await demand()).toBe(0n)
 		await writeContractAndWait(other, () => other.writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'finalizeQuestion', args: [child, question] }))
 		expect(await demand()).toBe(0n)
 		const { positionId } = await owner.readContract({ ...capital, functionName: 'ownerAccount', args: [owner.account.address] })
@@ -85,6 +87,6 @@ describe('Statoblast: underfunded settlement', () => {
 		expect((await e2e.rep(child, owner.account.address)) - before).toBe(rep)
 		const { pool } = await e2e.materialize(fixture.poolFor(question).questionLedger, child)
 		await e2e.migrateShares(other, source, 1, [1], question)
-		expect((await e2e.redeemShares(other, pool)).cash).toBe((100n * unit * cash) / units)
+		expect((await e2e.redeemShares(other, pool)).cash).toBe(cash)
 	})
 })

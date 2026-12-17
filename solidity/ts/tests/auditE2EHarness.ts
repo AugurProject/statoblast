@@ -89,6 +89,7 @@ export function createE2E(fixture: Fixture) {
 	const claimLedger = async () => ({ abi: claimLedgerArtifact.abi, address: await owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'claimLedger' }) })
 	const collateralStateId = async (universe: bigint) => owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'collateralStateIds', args: [universe] })
 	const collateralStateQuestion = async (universe: bigint, questionId: bigint) => owner().readContract({ ...(await claimLedger()), functionName: 'question', args: [await collateralStateId(universe), questionId] })
+	const collateralStateQuestionClaim = async (universe: bigint, questionId: bigint) => owner().readContract({ ...(await claimLedger()), functionName: 'questionClaim', args: [await collateralStateId(universe), questionId] })
 	const collateralStateTotals = async (universe: bigint) => owner().readContract({ ...(await claimLedger()), functionName: 'totals', args: [await collateralStateId(universe)] })
 	const rep = (universe: bigint, holder: Address) => getERC20Balance(owner(), getRepTokenAddress(universe), holder)
 	const cash = async (holder: Address) => getERC20Balance(owner(), await collateral(), holder)
@@ -266,6 +267,7 @@ export function createE2E(fixture: Fixture) {
 		claimLedger,
 		collateralStateId,
 		collateralStateQuestion,
+		collateralStateQuestionClaim,
 		collateralStateTotals,
 		rep,
 		cash,

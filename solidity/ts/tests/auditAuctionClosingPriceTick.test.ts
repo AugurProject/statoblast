@@ -50,9 +50,9 @@ describe('audit: a higher closing price no longer cancels the collateral repair 
 		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const claimLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const collateralStateId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
-		const totals = await context.owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [collateralStateId] })
-		expect(totals[0]).toBe(10n * unit)
-		expect(totals[1]).toBe(10n * unit)
+		// Activation reserved the fork question, whose claims are final.
+		const [, reservedCash] = await context.owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'questionClaim', args: [collateralStateId, fixture.base.questionId] })
+		expect(reservedCash).toBe(10n * unit)
 	})
 
 	test('the same bids with an unchanged closing price repair the branch', async () => {

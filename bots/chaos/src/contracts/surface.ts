@@ -154,6 +154,7 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('SecurityPoolUnderwriterLedger', 'deposit', 'selectable', 'statoblast.capital.deposit'),
 	entry('SecurityPoolUnderwriterLedger', 'exportChoice', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolUnderwriterLedger', 'finishForkImport', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
+	entry('SecurityPoolUnderwriterLedger', 'recordActivationPrice', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolUnderwriterLedger', 'freeze', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolUnderwriterLedger', 'fundVestedFees', 'role-restricted', undefined, 'Only the security pool services module may vest a purchase fee it has already pulled from the buyer into the underwriter ledger.'),
 	entry('SecurityPoolUnderwriterLedger', 'fundDeferredResolutionFees', 'role-restricted', undefined, 'Only the bound Services contract may record a resolution fee stream for cash settlement keeps owed to this ledger.'),
