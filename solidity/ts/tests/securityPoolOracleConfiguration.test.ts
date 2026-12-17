@@ -130,7 +130,7 @@ describe('Security pool oracle configuration guards', () => {
 				await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${baseFee.toString(16)}`] })
 				await fixture.base.mockWindow.request({ method: 'evm_mine', params: [] })
 				assert.strictEqual((await client.getBlock()).baseFeePerGas, baseFee)
-				const minimum = await client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumToken1ReportAttoEth' })
+				const minimum = await client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumToken1ReportRawCollateral' })
 				assert.strictEqual(minimum, await client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumReportCollateral' }))
 				assert.strictEqual(await client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'timeType' }), true)
 				assert.strictEqual(await client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'trackDisputes' }), true)

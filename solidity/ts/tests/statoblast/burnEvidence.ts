@@ -3,7 +3,7 @@ import { keccak256, decodeEventLog, parseAbi, toEventSelector, type Hash, type A
 import { addressString } from '../../testSupport/simulator/utils/bigint'
 import type { ReadClient } from '../../testSupport/simulator/utils/clients'
 import { BURN_ADDRESS } from '../../testSupport/simulator/utils/constants'
-import { statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact } from '../../types/contractArtifact'
+import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '../../types/contractArtifact'
 
 // Follow external calls in execution order, skipping the delegatecall that repeats each clone's calldata.
 export function traceCalls(frame: unknown): string[] {
@@ -35,7 +35,7 @@ export async function expectCheckpointedBurn(client: ReadClient, calls: string[]
 const burnAddress = addressString(BURN_ADDRESS)
 
 const unassignedBurnEvent = capitalArtifact.abi.find(item => item.type === 'event' && item.name === 'UnassignedFeesBurned')
-if (unassignedBurnEvent === undefined) throw new Error('UnassignedFeesBurned event missing from capital ledger ABI')
+if (unassignedBurnEvent === undefined) throw new Error('UnassignedFeesBurned event missing from underwriter ledger ABI')
 const unassignedBurnSelector = toEventSelector(unassignedBurnEvent).toLowerCase()
 
 const collateralAbi = parseAbi(['function collateralToken() view returns (address)', 'function balanceOf(address owner) view returns (uint256)'])
@@ -51,12 +51,12 @@ export const burnedCollateralBalance = (client: ReadClient, configuration: Addre
 /** Sum every unassigned-fee burn a transaction reports. */
 export const receiptBurns = async (client: ReadClient, hash: Hash) => {
 	const receipt = await client.getTransactionReceipt({ hash })
-	let unassignedEth = 0n
+	let unassignedRawCollateral = 0n
 	for (const log of receipt.logs) {
 		if (log.topics[0]?.toLowerCase() !== unassignedBurnSelector) continue
 		const decoded = decodeEventLog({ abi: capitalArtifact.abi, data: log.data, topics: log.topics })
 		if (decoded.eventName !== 'UnassignedFeesBurned') throw new Error('Unexpected capital burn event')
-		unassignedEth += decoded.args.ethAmount
+		unassignedRawCollateral += decoded.args.amountRawCollateral
 	}
-	return { unassignedEth }
+	return { unassignedRawCollateral }
 }

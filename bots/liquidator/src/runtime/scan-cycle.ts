@@ -98,7 +98,7 @@ async function scanAndAct(runtime: LiquidatorRuntime, deps: LiquidatorDeps, scan
 	state.lastScannedBlockHash = scannedBlock.hash
 	state.lastScannedTimestamp = scannedBlock.timestamp
 	if (scanHead === 'replaced') {
-		state.securityPoolScopes = state.securityPoolScopes.map(scope => ({ ...scope, nextPositionId: 1n, sweepEnd: 0n, retirementObservations: [] }))
+		state.securityPoolScopes = state.securityPoolScopes.map(scope => ({ ...scope, nextPositionId: 1n, sweepEnd: 0n, reductionObservations: [] }))
 		recordActivity(state, {
 			details: `block=${scannedBlock.number.toString()}`,
 			kind: 'scan',

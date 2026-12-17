@@ -8,7 +8,7 @@ import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 import { deployCapitalTestComponents } from './statoblast/securityPoolCapitalTestComponents'
 import {
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	test_statoblast_CapitalRepairAuctionHarness_CapitalRepairAuctionHarness as harnessArtifact,
 	test_statoblast_CapitalRepairAuctionHarness_CapitalRepairAuctionAdapterMock as adapterArtifact,
@@ -16,9 +16,9 @@ import {
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../types/contractArtifact'
 
-// Section C of the audit brief: the capital auction cohort on the real ledger with a mock adapter.
+// Section C of the audit brief: the capital auction position on the real ledger with a mock adapter.
 // Each claimed bid's lots join its bidder's own account; one bidder may hold several bids.
-// Long run: AUDIT_FUZZ_SECONDS=20 (budget of the randomized cohort test) AUDIT_FUZZ_SEED=<n> bun ./tooling/testing/bun-test.mts --timeout 600000 solidity/ts/tests/auditAuctionCapitalCohortFuzz.test.ts
+// Long run: AUDIT_FUZZ_SECONDS=20 (budget of the randomized auction position test) AUDIT_FUZZ_SEED=<n> bun ./tooling/testing/bun-test.mts --timeout 600000 solidity/ts/tests/auditUnclaimedAuctionPositionFuzz.test.ts
 
 const SECONDS = Number(process.env['AUDIT_FUZZ_SECONDS'] ?? '3')
 let seed = Number(BigInt(process.env['AUDIT_FUZZ_SEED'] ?? '20261113') % 0xffffffffn)
@@ -39,7 +39,7 @@ const LOT = 10n ** 15n
 const UNIT = 10n ** 18n
 const GRID = 21n
 
-describe('audit fuzz: capital auction cohort owned by bidders', () => {
+describe('audit fuzz: capital auction position owned by bidders', () => {
 	const { getAnvilWindowEthereum, setBaselineSnapshot } = useIsolatedAnvilNode()
 	let clients: WriteClient[] = []
 	let caller: WriteClient
@@ -93,8 +93,8 @@ describe('audit fuzz: capital auction cohort owned by bidders', () => {
 		await setBaselineSnapshot()
 	})
 
-	// Runs randomized cohort scenarios from the current seed while `more` allows another one.
-	const runCohorts = async (more: (scenarios: number) => boolean) => {
+	// Runs randomized auction position scenarios from the current seed while `more` allows another one.
+	const runScenarios = async (more: (scenarios: number) => boolean) => {
 		let scenarios = 0
 		// Three bidders for up to five bids: bidders often hold several bids, which join their account together.
 		const bidders = clients.slice(1, 4)
@@ -131,7 +131,7 @@ describe('audit fuzz: capital auction cohort owned by bidders', () => {
 			expect(await reasonOf(() => caller.simulateContract({ abi: harnessArtifact.abi, address: harness, functionName: 'installRepairAuction', args: [adapter, totalLots, repPerLot + 1n, LOT] }))).toContain('Auction collateral ratio rounds per vault')
 			await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'installRepairAuction', args: [adapter, totalLots, repPerLot, LOT] }))
 			await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'finishImport', args: [exactFees ? totalLots * LOT : 0n] }))
-			const cohortId = (await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'repairAuctionCohort' }))[1]
+			const auctionPositionId = (await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'unclaimedAuctionPosition' }))[1]
 			let credited = 0n
 			let keeperDeposit = 0n
 			const setPrice = async (price: bigint) => {
@@ -139,22 +139,22 @@ describe('audit fuzz: capital auction cohort owned by bidders', () => {
 				await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [price, Number(now + 100_000_000n)] }))
 			}
 			const check = async (label: string) => {
-				const cohort = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'repairAuctionCohort' })
+				const auctionPosition = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'unclaimedAuctionPosition' })
 				const remaining = bids.filter(bid => !bid.claimed).reduce((sum, bid) => sum + bid.lots, 0n)
-				if (cohort[2] !== remaining) throw new Error(`${label}: cohort remainingLots ${cohort[2]} != ${remaining}: ${context()}`)
-				const aggregate = await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [cohortId] })
-				if (aggregate.rep !== remaining * repPerLot || aggregate.commitment !== remaining * LOT) throw new Error(`${label}: cohort position holds rep ${aggregate.rep} commitment ${aggregate.commitment}, expected ${remaining} lots: ${context()}`)
+				if (auctionPosition[2] !== remaining) throw new Error(`${label}: auction position remainingLots ${auctionPosition[2]} != ${remaining}: ${context()}`)
+				const aggregate = await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [auctionPositionId] })
+				if (aggregate.rep !== remaining * repPerLot || aggregate.commitment !== remaining * LOT) throw new Error(`${label}: auction position holds rep ${aggregate.rep} commitment ${aggregate.commitment}, expected ${remaining} lots: ${context()}`)
 				const scale = 10n ** 18n
-				const increment = aggregate.ethFees === 0n ? 0n : (aggregate.ethFees * scale + cohort[7]) / remaining
-				const previewPerLot = cohort[6] + increment
+				const increment = aggregate.feesRawCollateral === 0n ? 0n : (aggregate.feesRawCollateral * scale + auctionPosition[7]) / remaining
+				const previewPerLot = auctionPosition[6] + increment
 				let earned = 0n
 				for (const holder of owners) {
 					const account = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'ownerAccount', args: [holder.address] })
 					const unclaimed = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'unclaimedRepairAuctionBids', args: [holder.address] })
 					const expectedUnclaimed = BigInt(bidsOf(holder).filter(bid => !bid.claimed).length)
 					if (unclaimed !== expectedUnclaimed) throw new Error(`${label}: bidder ${holder.address} has ${unclaimed} unclaimed bids, expected ${expectedUnclaimed}: ${context()}`)
-					let ownerEarned = account.feesAttoEth
-					if (account.positionId !== 0n) ownerEarned += (await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [account.positionId] })).ethFees
+					let ownerEarned = account.feesRawCollateral
+					if (account.positionId !== 0n) ownerEarned += (await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [account.positionId] })).feesRawCollateral
 					const views = await readRepairAuctionPositions(
 						caller,
 						capital,
@@ -165,18 +165,18 @@ describe('audit fuzz: capital auction cohort owned by bidders', () => {
 						if (position === undefined) throw new Error(`${label}: bid ${bid.id} view missing`)
 						if (getAddress(position.bidder) !== holder.address || position.claimed !== bid.claimed) throw new Error(`${label}: bid ${bid.id} bidder or claim flag wrong: ${context()}`)
 						// A claimed bid's lots and earnings belong to its bidder's own position.
-						if (bid.claimed && ((account.positionId === 0n && !holder.takenOver) || position.earnedAttoEth !== 0n || BigInt(position.liquidationStarted) !== 0n)) throw new Error(`${label}: claimed bid ${bid.id} is not part of its bidder's position ${account.positionId}: ${context()}`)
+						if (bid.claimed && ((account.positionId === 0n && !holder.takenOver) || position.earnedRawCollateral !== 0n || BigInt(position.liquidationStarted) !== 0n)) throw new Error(`${label}: claimed bid ${bid.id} is not part of its bidder's position ${account.positionId}: ${context()}`)
 						if (position.principal !== bid.lots * repPerLot || position.commitment !== bid.lots * LOT) throw new Error(`${label}: bid ${bid.id} principal ${position.principal} commitment ${position.commitment}, expected ${bid.lots} lots: ${context()}`)
-						expect(position.earnedAttoEth).toBe(bid.claimed ? 0n : (bid.lots * previewPerLot) / scale)
-						ownerEarned += position.earnedAttoEth
+						expect(position.earnedRawCollateral).toBe(bid.claimed ? 0n : (bid.lots * previewPerLot) / scale)
+						ownerEarned += position.earnedRawCollateral
 					}
 					const collateral = await readOwnerCollateral(caller, capital, holder.address)
-					// Unclaimed lots stay in the cohort, outside the bidder's own account.
+					// Unclaimed lots stay in the auction position, outside the bidder's own account.
 					if (collateral[0] !== claimedLotsOf(holder) * repPerLot - holder.takeoverReward || collateral[1] !== claimedLotsOf(holder) * LOT - holder.removed) throw new Error(`${label}: ownerCollateral of ${holder.address} is ${collateral[0]}/${collateral[1]}: ${context()}`)
 					earned += ownerEarned
 					if (exactFees) {
 						// Exact share is the bids' expected scaled earnings / totalLots. Index rounding moves less than an attoETH
-						// per credit for the bidder's own position and for the cohort; each of its claimed bids floors once.
+						// per credit for the bidder's own position and for the auction position; each of its claimed bids floors once.
 						const expectedScaled = bidsOf(holder).reduce((sum, bid) => sum + bid.expectedAttoEthScaled, 0n)
 						const scaled = ownerEarned * totalLots - expectedScaled
 						const deviation = (scaled < 0n ? -scaled : scaled) / totalLots + 1n
@@ -189,13 +189,13 @@ describe('audit fuzz: capital auction cohort owned by bidders', () => {
 				const [ledgerCash, deferredCash] = await Promise.all([capital, harness].map(address => caller.readContract({ abi: wethArtifact.abi, address: weth, functionName: 'balanceOf', args: [address] })))
 				if (ledgerCash === undefined || deferredCash === undefined) throw new Error('Missing capital fee custody balances')
 				const wethBalanceAttoEth = ledgerCash + deferredCash
-				// Fees stay in custody until payout, even when a price change puts a cohort in distress.
+				// Fees stay in custody until payout, even when a price change puts an auction position in distress.
 				if (wethBalanceAttoEth !== credited) throw new Error(`${label}: ledger holds ${wethBalanceAttoEth} collateral for ${credited} credited and ${earned} owed fees: ${context()}`)
 				const totals = await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'totals' })
 				const free = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'totalFreeAttoRep' })
-				const retirement = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'retirementCashAttoRep' })
+				const reduction = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'pendingCreditAttoRep' })
 				const balance = await caller.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [capital] })
-				if (balance !== totals[0] + free + retirement || balance !== totalLots * repPerLot + keeperDeposit) throw new Error(`${label}: ledger REP ${balance} != pledged ${totals[0]} + free ${free} + retirement ${retirement} (expected ${totalLots * repPerLot + keeperDeposit}): ${context()}`)
+				if (balance !== totals[0] + free + reduction || balance !== totalLots * repPerLot + keeperDeposit) throw new Error(`${label}: ledger REP ${balance} != pledged ${totals[0]} + free ${free} + reduction ${reduction} (expected ${totalLots * repPerLot + keeperDeposit}): ${context()}`)
 				if (!owners.some(holder => holder.takenOver) && totals[1] !== totalLots * LOT) throw new Error(`${label}: total commitment ${totals[1]} != ${totalLots * LOT}: ${context()}`)
 			}
 			let forked = false
@@ -220,9 +220,9 @@ describe('audit fuzz: capital auction cohort owned by bidders', () => {
 					for (const winner of bids) if (!winner.owner.takenOver) winner.expectedAttoEthScaled += value * winner.lots
 				} else if (choice === 3 && !forked) await setPrice(pick([UNIT, UNIT / 2n, (UNIT * 3n) / 4n, UNIT - 1n]))
 				else if (choice === 4) {
-					// Third parties cannot act on the shared cohort position. A deposit credits only its caller.
-					expect(await reasonOf(async () => keeper.call(await takeoverRequest(keeper, capital, cohortId, LOT, 0n, 0n)))).not.toBe('no revert')
-					expect(await reasonOf(() => keeper.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'serveRetirement', args: [cohortId] }))).not.toBe('no revert')
+					// Third parties cannot act on the shared auction position. A deposit credits only its caller.
+					expect(await reasonOf(async () => keeper.call(await takeoverRequest(keeper, capital, auctionPositionId, LOT, 0n, 0n)))).not.toBe('no revert')
+					expect(await reasonOf(() => keeper.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'tryExecuteReduction', args: [auctionPositionId] }))).not.toBe('no revert')
 					expect(await reasonOf(() => keeper.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'registerRepairAuctionBidder', args: [keeper.account.address] }))).toContain('Only the repair auction')
 				} else if (choice === 5 && !forked && !owners.some(holder => holder.takenOver)) {
 					// Distress every winner, wait out the takeover reward ramp, and let a keeper take over one bidder.
@@ -274,7 +274,7 @@ describe('audit fuzz: capital auction cohort owned by bidders', () => {
 				} else await getAnvilWindowEthereum().advanceTime(BigInt(1 + below(5000)))
 				await check(`step ${step} choice ${choice}`)
 			}
-			// Every remaining bid can still be claimed (also after a fork), in random order, down to an empty cohort.
+			// Every remaining bid can still be claimed (also after a fork), in random order, down to an empty auction position.
 			for (let rest = bids.filter(bid => !bid.claimed); rest.length !== 0; rest = bids.filter(bid => !bid.claimed)) {
 				const bid = rest[below(rest.length)]
 				if (bid === undefined) throw new Error('Remaining bid missing')
@@ -282,9 +282,9 @@ describe('audit fuzz: capital auction cohort owned by bidders', () => {
 				await check(`final claim ${bid.id}`)
 			}
 			// Claims pay floors of a per-lot accumulator; only their dust, below one attoETH per bid plus one, stays unallocated.
-			const emptied = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'repairAuctionCohort' })
+			const emptied = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'unclaimedAuctionPosition' })
 			expect(emptied[2]).toBe(0n)
-			if (emptied[5] > BigInt(bids.length)) throw new Error(`cohort keeps ${emptied[5]} unallocated attoETH after ${bids.length} claims: ${context()}`)
+			if (emptied[5] > BigInt(bids.length)) throw new Error(`auction position keeps ${emptied[5]} unallocated attoETH after ${bids.length} claims: ${context()}`)
 			for (const holder of owners) {
 				if (holder.takenOver) continue
 				const owner = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'ownerAccount', args: [holder.address] })
@@ -296,14 +296,14 @@ describe('audit fuzz: capital auction cohort owned by bidders', () => {
 		}
 	}
 
-	test('C: random cohorts materialize in any order with fee credits, price changes, attacks and takeovers', async () => {
+	test('C: random auction positions materialize in any order with fee credits, price changes, attacks and takeovers', async () => {
 		const started = Date.now()
-		await runCohorts(() => Date.now() - started < SECONDS * 1000)
+		await runScenarios(() => Date.now() - started < SECONDS * 1000)
 	})
 
 	test('C: pinned seed 2 funds every keeper takeover from the receiver requirement (#1463)', async () => {
 		// Seed 2 reaches a takeover at ten times the price in its fourth scenario; four times the principal under-funded it.
 		seed = 2
-		await runCohorts(scenarios => scenarios < PINNED_SCENARIOS)
+		await runScenarios(scenarios => scenarios < PINNED_SCENARIOS)
 	})
 })

@@ -4,7 +4,7 @@ import { resetActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/act
 import { loadStatoblastQuestion } from '@zoltar/ui-statoblast-shared/protocol/questionLedgers.js'
 import { createBootstrappedSimulationBackendWithRetry, simulationSetupTimeoutMs } from '@zoltar/ui-core-shared/tests/simulation/testUtils.js'
 
-const abi = parseAbi(['function securityPool() view returns (address)', 'function capitalLedger(uint248 universeId) view returns (address)', 'function totals() view returns (uint256 rep,uint256 commitment,uint256 healthy)'])
+const abi = parseAbi(['function securityPool() view returns (address)', 'function underwriterLedger(uint248 universeId) view returns (address)', 'function totals() view returns (uint256 rep,uint256 commitment,uint256 healthy)'])
 for (const [scenario, count] of [
 	['security-pool', 1],
 	['securitypoolx2', 2],
@@ -23,7 +23,7 @@ for (const [scenario, count] of [
 					pools.map(async pool => {
 						const securityPool = await client.readContract({ address: pool.questionLedgerAddress, abi, functionName: 'securityPool' })
 						if (typeof securityPool !== 'string') throw new Error('Missing security pool address')
-						return await client.readContract({ address: getAddress(securityPool), abi, functionName: 'capitalLedger', args: [pool.universeId] })
+						return await client.readContract({ address: getAddress(securityPool), abi, functionName: 'underwriterLedger', args: [pool.universeId] })
 					}),
 				)
 				expect(new Set(capitals).size).toBe(1)

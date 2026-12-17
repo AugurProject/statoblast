@@ -50,7 +50,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		const repairAuction = { abi: repairAuctionArtifact.abi, address: yesBranch.repairAuction }
 		expect(repairAuction.address).not.toBe(zeroAddress)
 		const targetLots = await owner.readContract({ ...repairAuction, functionName: 'targetLots' })
-		const lot = await owner.readContract({ ...repairAuction, functionName: 'lotAttoEth' })
+		const lot = await owner.readContract({ ...repairAuction, functionName: 'lotRawCollateral' })
 		const inventory = await owner.readContract({ ...repairAuction, functionName: 'inventoryAttoRep' })
 		expect(inventory).toBe(K)
 		expect(targetLots * lot).toBeGreaterThan(0n)
@@ -88,7 +88,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		// A plain native fork on the question fixes Yes in the child without any reporter escrow.
 		const fork0 = await e2e.forkOn(owner, U0, q)
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		// Nobody materializes the question in A before A forks on an unrelated question.
 		await e2e.migrateWalletRep(r6, U0, 700n * K, [YES])
 		await base.mockWindow.setTime(fork0 + 10n * WEEK)
@@ -134,7 +134,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		expect(await owner.readContract({ ...ledger, functionName: 'systemState' })).toBe(OPERATIONAL)
 		expect(await owner.readContract({ ...ledger, functionName: 'securityPool' })).toBe(zeroAddress)
 		// Capacity and collateralized entry points call the security pool, which has no code here.
-		await expect(owner.readContract({ ...ledger, functionName: 'additionalMintCapacityAttoEth' })).rejects.toThrow()
+		await expect(owner.readContract({ ...ledger, functionName: 'additionalMintCapacityRawCollateral' })).rejects.toThrow()
 		await expect(owner.simulateContract({ ...ledger, functionName: 'applyCompleteSetMint', args: [unit, unit, { outcomeSupplyAttoShares: unit, questionCash: unit, poolTime: 0n }] })).rejects.toThrow()
 	})
 
@@ -194,7 +194,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		await fixture.mint(10n * unit)
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		await e2e.forkOn(owner, U0, q)
-		// The branch fixes Yes when prepared. Without reporter escrow its reporter copy has no deadline, and its collateral ledger only exists once it activates.
+		// The branch fixes Yes when prepared. Without reporter escrow its reporter copy has no deadline, and its claim ledger only exists once it activates.
 		const yes = await e2e.startBranch(U0, YES)
 		const [isFixed, fixedOutcome] = await owner.readContract({ ...(await forkCoordinatorOf(owner, e2e.securityPool().address)), functionName: 'inheritedFixedOutcome', args: [yes, q] })
 		expect(isFixed).toBe(true)

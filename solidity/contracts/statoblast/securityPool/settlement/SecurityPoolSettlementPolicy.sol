@@ -7,36 +7,36 @@ import { SecurityPoolFeePolicy } from './SecurityPoolFeePolicy.sol';
 import { IQuestionLedger } from '../../interfaces/IQuestionLedger.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
-import { SecurityPoolCollateralLedger } from './SecurityPoolCollateralLedger.sol';
+import { SecurityPoolClaimLedger } from './SecurityPoolClaimLedger.sol';
 
 /// @notice Shared read-only rules for purchases and holding fees.
 /// @dev Settlement supplies its own bindings and collateral state ID on every call. No caller
 /// can submit a computed quote or capacity to a settlement write.
 contract SecurityPoolSettlementPolicy {
-	function purchaseQuote(ISecurityPool poolRoot, SecurityPoolCollateralLedger collateralLedger, uint64 collateralStateId, uint256 questionId, uint256 cash) external view returns (uint256 fee) {
-		uint256 principalCash = collateralLedger.quoteMintPrincipal(collateralStateId, questionId, cash);
-		fee = SecurityPoolFeePolicy.purchase(cash, principalCash, poolRoot.annualFeeBps(), poolRoot.purchaseFeePeriod(), poolRoot.minimumPurchaseFeeAttoEth());
+	function purchaseQuote(ISecurityPool poolRoot, SecurityPoolClaimLedger claimLedger, uint64 collateralStateId, uint256 questionId, uint256 cash) external view returns (uint256 fee) {
+		uint256 principalCash = claimLedger.quoteMintPrincipal(collateralStateId, questionId, cash);
+		fee = SecurityPoolFeePolicy.purchase(cash, principalCash, poolRoot.annualFeeBps(), poolRoot.purchaseFeePeriod(), poolRoot.minimumPurchaseFeeRawCollateral());
 	}
 
-	function availableMintCapacity(ISecurityPool poolRoot, SecurityPoolCollateralLedger collateralLedger, uint64 collateralStateId, uint248 universeId) external view returns (uint256) {
+	function availableMintCapacity(ISecurityPool poolRoot, SecurityPoolClaimLedger claimLedger, uint64 collateralStateId, uint248 universeId) external view returns (uint256) {
 		ISecurityPoolForkCoordinator coordinator = poolRoot.forkController();
 		if (address(coordinator) == address(0) || !coordinator.isReady(universeId)) return 0;
-		uint256 capacity = poolRoot.capitalLedger(universeId).remainingActiveCapacity();
+		uint256 capacity = poolRoot.underwriterLedger(universeId).remainingActiveCapacity();
 		if (capacity == 0) return 0;
 		require(collateralStateId != 0, 'Unknown settlement universe');
-		return Math.min(capacity, collateralLedger.mintCapacity(collateralStateId));
+		return Math.min(capacity, claimLedger.mintCapacity(collateralStateId));
 	}
 
-	function feeStream(ISecurityPool poolRoot, SecurityPoolCollateralLedger collateralLedger, uint248 universeId, uint64 collateralStateId, IQuestionLedger pool) external view returns (uint128 rate, uint48 stop) {
-		uint256 questionId = pool.questionId();
-		if (address(pool.escalationGame()) != address(0)) return (0, 0);
+	function feeStream(ISecurityPool poolRoot, SecurityPoolClaimLedger claimLedger, uint248 universeId, uint64 collateralStateId, IQuestionLedger questionLedger) external view returns (uint128 rate, uint48 stop) {
+		uint256 questionId = questionLedger.questionId();
+		if (address(questionLedger.escalationGame()) != address(0)) return (0, 0);
 		(SecurityPoolReporterLedger.Question memory reporter, ) = poolRoot.reporters().question(universeId, questionId);
 		if (reporter.sourceGame != address(0)) return (0, 0);
 		require(collateralStateId != 0, 'Unknown settlement universe');
-		uint48 feeTime = collateralLedger.feeTimestamp(collateralStateId);
-		(SecurityPoolCollateralLedger.WeightedQuestion memory question, ) = collateralLedger.scaledQuestion(collateralStateId, questionId);
+		uint48 feeTime = claimLedger.feeTimestamp(collateralStateId);
+		(SecurityPoolClaimLedger.WeightedQuestion memory question, ) = claimLedger.scaledQuestion(collateralStateId, questionId);
 		if (question.finalAfter != 0) return (0, 0);
-		(uint128 perSecond, uint256 spendable) = SecurityPoolFeePolicy.stream(question.principalUnits, poolRoot.annualFeeBps(), poolRoot.resolutionFeePeriod(), collateralLedger.scaledAvailableFeeBudget(collateralStateId, questionId));
-		return collateralLedger.normalizeFeeStream(perSecond, type(uint48).max, feeTime, spendable);
+		(uint128 perSecond, uint256 spendable) = SecurityPoolFeePolicy.stream(question.principalUnits, poolRoot.annualFeeBps(), poolRoot.resolutionFeePeriod(), claimLedger.scaledAvailableFeeBudget(collateralStateId, questionId));
+		return claimLedger.normalizeFeeStream(perSecond, type(uint48).max, feeTime, spendable);
 	}
 }

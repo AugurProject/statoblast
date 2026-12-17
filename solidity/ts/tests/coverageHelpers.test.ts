@@ -25,7 +25,7 @@ import { TEST_ADDRESSES, MAX_UINT256 } from '../testSupport/simulator/utils/cons
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 import { shareTokenSupply } from '../testSupport/simulator/utils/contracts/statoblast'
 import {
-	DeploymentStatusOracle_DeploymentStatusOracle,
+	DeploymentStatusReader_DeploymentStatusReader,
 	ReputationToken_ReputationToken,
 	statoblast_factories_EscalationGameFactory_EscalationGameFactory,
 	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory,
@@ -235,12 +235,12 @@ describe('Solidity bytecode coverage helpers', () => {
 			}),
 		)
 
-	const deployDeploymentStatusOracle = async (deploymentAddresses: readonly Address[]) =>
+	const deployDeploymentStatusReader = async (deploymentAddresses: readonly Address[]) =>
 		await deployContract(
 			client,
 			encodeDeployData({
-				abi: DeploymentStatusOracle_DeploymentStatusOracle.abi,
-				bytecode: `0x${DeploymentStatusOracle_DeploymentStatusOracle.evm.bytecode.object}`,
+				abi: DeploymentStatusReader_DeploymentStatusReader.abi,
+				bytecode: `0x${DeploymentStatusReader_DeploymentStatusReader.evm.bytecode.object}`,
 				args: [deploymentAddresses],
 			}),
 		)
@@ -436,8 +436,8 @@ describe('Solidity bytecode coverage helpers', () => {
 			}),
 		)
 		const deploymentData = encodeDeployData({
-			abi: DeploymentStatusOracle_DeploymentStatusOracle.abi,
-			bytecode: `0x${DeploymentStatusOracle_DeploymentStatusOracle.evm.bytecode.object}`,
+			abi: DeploymentStatusReader_DeploymentStatusReader.abi,
+			bytecode: `0x${DeploymentStatusReader_DeploymentStatusReader.evm.bytecode.object}`,
 			args: [[client.account.address]],
 		})
 		const serializedTransaction = await rawAccount.signTransaction({
@@ -459,8 +459,8 @@ describe('Solidity bytecode coverage helpers', () => {
 
 		if (isCoverageEnabled()) {
 			await flushSolidityBytecodeCoverageForTest()
-			const deploymentStatusCoverage = await readCoverageFileSummary('/solidity/contracts/DeploymentStatusOracle.sol')
-			const constructorEventLine = await findLineNumberByExactSource('solidity/contracts/DeploymentStatusOracle.sol', 'emit DeploymentAddressesSet(_deploymentAddresses);')
+			const deploymentStatusCoverage = await readCoverageFileSummary('/solidity/contracts/DeploymentStatusReader.sol')
+			const constructorEventLine = await findLineNumberByExactSource('solidity/contracts/DeploymentStatusReader.sol', 'emit DeploymentAddressesSet(_deploymentAddresses);')
 			assert.ok((deploymentStatusCoverage.lineHits[constructorEventLine.toString()] ?? 0) > 0, 'raw deployment coverage should attribute the constructor event using input fetched by transaction hash')
 		}
 	})
@@ -468,19 +468,19 @@ describe('Solidity bytecode coverage helpers', () => {
 	test('traces deployment status, ERC20 metadata, and safe ERC20 success paths through transactions', async () => {
 		const helperAddress = await deployCoverageHelper()
 		const reputationTokenAddress = await deployReputationToken()
-		const deploymentStatusOracleAddress = await deployDeploymentStatusOracle([client.account.address, reputationTokenAddress])
+		const deploymentStatusReaderAddress = await deployDeploymentStatusReader([client.account.address, reputationTokenAddress])
 
 		await transact(
-			deploymentStatusOracleAddress,
+			deploymentStatusReaderAddress,
 			encodeFunctionData({
-				abi: DeploymentStatusOracle_DeploymentStatusOracle.abi,
+				abi: DeploymentStatusReader_DeploymentStatusReader.abi,
 				functionName: 'getDeploymentMask',
 			}),
 		)
 		assert.strictEqual(
 			await client.readContract({
-				abi: DeploymentStatusOracle_DeploymentStatusOracle.abi,
-				address: deploymentStatusOracleAddress,
+				abi: DeploymentStatusReader_DeploymentStatusReader.abi,
+				address: deploymentStatusReaderAddress,
 				functionName: 'getDeploymentMask',
 			}),
 			2n,
@@ -628,11 +628,11 @@ describe('Solidity bytecode coverage helpers', () => {
 				helperAddress,
 				encodeFunctionData({
 					abi: test_statoblast_CoverageHelpersHarness_CoverageHelpersHarness.abi,
-					functionName: 'deployDeploymentStatusOracle',
+					functionName: 'deployDeploymentStatusReader',
 					args: [tooManyDeploymentAddresses],
 				}),
 			),
-			/DeploymentStatusOracle supports at most 256 deployment steps/,
+			/DeploymentStatusReader supports at most 256 deployment steps/,
 		)
 	})
 

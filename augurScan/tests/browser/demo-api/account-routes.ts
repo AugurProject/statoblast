@@ -80,7 +80,7 @@ export async function demoAddressSecurityPoolRoute(env: DemoEnvironment, path: s
 			auction_claims: Array.from({ length: claimsTruncated ? 100 : 1 }, (_, index) => ({
 				type: 'BidSettled',
 				entity: demoAddress('8'),
-				data: { bidId: String(index + 1), bidder: address ?? demoAddress('1'), filledLots: '0', refundAttoEth: String(100001n) },
+				data: { bidId: String(index + 1), bidder: address ?? demoAddress('1'), filledLots: '0', refundRawCollateral: String(100001n) },
 				blockNumber: operations.asOf.blockNumber,
 				provenance: 'historical interaction',
 				collateral: { address: demoAddress('c0'), symbol: 'USDC', decimals: 6 },

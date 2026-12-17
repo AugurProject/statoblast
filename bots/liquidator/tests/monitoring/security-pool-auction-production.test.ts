@@ -2,7 +2,7 @@ import { readOwnerCollateral, readRepairAuctionPositions } from '../../../../sol
 import { SECURITY_POOL_CHECKPOINT_GAS_RESERVE } from '../../src/execution/gas-estimate.ts'
 import { describe, expect, test } from 'bun:test'
 import { paddedTransactionGas } from '@zoltar/bot-shared/execution/transaction-submission'
-import { securityPoolCapitalLedgerAbi as capitalAbi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolUnderwriterLedgerAbi as capitalAbi } from '@zoltar/bot-shared/contracts/abi'
 import type { Address } from '@zoltar/bot-shared/ethereum'
 import { useSecurityPoolFixture, unit } from '../../../../solidity/ts/tests/statoblast/securityPoolFixture'
 import { loadSecurityPoolObservation } from '../../src/monitoring/security-pool-monitor.ts'
@@ -41,13 +41,13 @@ describe('security pool operator funded auction capital integration', () => {
 		expect(firstLots.claimed).toBe(false)
 		expect(ownerExposure.snapshot.unclaimedRepairAuctionBids).toBe(1n)
 		expect(ownerExposure.managedPrincipalAttoRep).toBe(ownerExposure.snapshot.ownerPrincipalAttoRep + firstLots.principal)
-		expect(ownerExposure.managedCommitmentAttoEth).toBe(ownerExposure.snapshot.ownerCommitmentAttoEth + firstLots.commitment)
+		expect(ownerExposure.managedCommitmentRawCollateral).toBe(ownerExposure.snapshot.ownerCommitmentRawCollateral + firstLots.commitment)
 		expect(ownerExposure.pendingAuction).toBeUndefined()
 		const initial = await loadSecurityPoolObservation(reader, settings, account.address, scope, await reader.getBlockNumber())
 		const virtual = initial.positions.filter(position => position.auctionTarget !== undefined)
 		expect(virtual.map(position => position.auctionTarget?.bidId)).toEqual([first.id, second.id])
-		const cohort = await context.owner.readContract({ address: context.capital, abi: capitalAbi, functionName: 'repairAuctionCohort' })
-		expect(initial.positions.filter(position => position.auctionTarget === undefined).some(position => position.id === cohort[1])).toBe(false)
+		const auctionPosition = await context.owner.readContract({ address: context.capital, abi: capitalAbi, functionName: 'unclaimedAuctionPosition' })
+		expect(initial.positions.filter(position => position.auctionTarget === undefined).some(position => position.id === auctionPosition[1])).toBe(false)
 		// Each target is its bidder's whole position after that one bid is claimed into it.
 		expect(virtual.map(position => position.owner)).toEqual([first.bidder, second.bidder])
 		expect(virtual[0]?.rep).toBeGreaterThanOrEqual(firstLots.principal)

@@ -49,7 +49,7 @@ export const depositBeforeCommitment = 'Deposit the extra REP before setting you
 export const healthDepositReview = 'Your commitment stays the same. Raising the target for an active position requires enough REP, or both changes revert.'
 export const actionPending = 'Another security pool action is pending.'
 export const targetUnavailable = 'A valid target and current REP price are required.'
-export const retirementRequested = 'A commitment reduction is already in queue.'
+export const reductionRequested = 'A commitment reduction is already in queue.'
 export const minimumCommitment = 'Minimum commitment (collateral)'
 export const minimumCommitmentHint = 'The minimum collateral commitment; fork auction lots may be larger.'
 const unclaimedAuctionBids = (count: bigint) => (count === 1n ? '1 repair auction bid to claim' : `${count} repair auction bids to claim`)
@@ -58,14 +58,14 @@ export const unclaimedAuctionBidsDetail = (count: bigint) => `${unclaimedAuction
 const liquidationDefence = 'Keep extra REP as a buffer. Reducing your commitment may have to wait for free capacity.'
 export const liquidationHint = (duration?: string) => `The liquidation penalty grows${duration === undefined ? '' : ` for ${duration}`} after liquidation starts. The new backer can receive up to all of your pledged REP. ${liquidationDefence}`
 export const formatFeeVesting = (purchasePeriod: string, resolutionPeriod: string) => `More earnings vest over time: purchase fees over ${purchasePeriod}, resolution fees over ${resolutionPeriod}.`
-export const retire = 'Reduce commitment'
-export const retiring = 'Reducing commitment…'
+export const reduceCommitment = 'Reduce commitment'
+export const reducingCommitment = 'Reducing commitment…'
 export const serving = 'Releasing commitment…'
-export const retirementPreviewUnavailable = 'Preview unavailable'
-export const retirementPreviewStale = 'A new accepted REP price is required to assess readiness'
-export const retirementPreviewClosed = 'Universe closed to commitment reductions'
-export const retirementPreviewStatus = {
-	'not-retiring': 'No pending reduction',
+export const reductionPreviewUnavailable = 'Preview unavailable'
+export const reductionPreviewStale = 'A new accepted REP price is required to assess readiness'
+export const reductionPreviewClosed = 'Universe closed to commitment reductions'
+export const reductionPreviewStatus = {
+	'no-request': 'No pending reduction',
 	'imports-open': 'Branch preparation in progress',
 	'demand-exceeds-healthy': 'Capacity in use exceeds available backing',
 	'earlier-requests': 'Capacity reserved for earlier reductions',
@@ -106,7 +106,7 @@ export { readUnavailable } from './securityPool.js'
 
 export const depositRescueRequired = (amount: string) => `This position is liquidating. Deposit at least ${amount} REP to back it fully and end the liquidation.`
 
-export const resubmitRetirement = 'Retry reduction'
+export const resubmitReduction = 'Retry reduction'
 export const preview = 'Preview'
 export const adjustApproval = 'Adjust approval amount'
 export const previewBacking = 'REP needed for target'

@@ -1,7 +1,7 @@
 import { capitalFixture } from '../support/security-pool-fixtures.ts'
 import { expect, test } from 'bun:test'
 import { decodeFunctionData } from '@zoltar/bot-shared/ethereum'
-import { securityPoolCapitalLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
 import { capitalAction, capitalPolicy, depositCapital } from '../../src/operations/statoblast/capital.ts'
 import { address, planningOptionsFixture, snapshotFixture } from './fixture.ts'
 
@@ -20,8 +20,8 @@ test('capital deposit targets the shared ledger and preserves the chosen health 
 	if (draft === undefined) throw new Error('Missing capital deposit')
 	const step = draft.steps.at(-1)
 	if (step === undefined) throw new Error('Missing deposit step')
-	expect(step.to).toBe(capital.capitalLedger)
-	const decoded = decodeFunctionData({ abi: securityPoolCapitalLedgerAbi, data: step.data })
+	expect(step.to).toBe(capital.underwriterLedger)
+	const decoded = decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: step.data })
 	expect(decoded.functionName).toBe('deposit')
 	expect(decoded.args).toEqual([BigInt(String(draft.metadata['amountAttoRep']))])
 	expect(step.preflightCalls).toHaveLength(1)
@@ -35,7 +35,7 @@ test('capital continuation keeps the original deposit and revokes its confirmed 
 	const previousPlan = { ...draft, planningSeed: options.seed }
 	const token = snapshot.wallet.tokens.find(token => token.address === capital.repToken)
 	if (token === undefined) throw new Error('Missing wallet REP')
-	token.allowances[capital.capitalLedger] = String(draft.metadata['amountAttoRep'])
+	token.allowances[capital.underwriterLedger] = String(draft.metadata['amountAttoRep'])
 	const context = { previousPlan, confirmedStepIds: ['approve-capital-rep'] }
 	const continuation = depositCapital.buildContinuationPlan?.(snapshot, { ...options, seed: options.seed + 123 }, context)
 	expect(continuation?.steps.map(step => step.id)).toEqual(['deposit-capital'])
@@ -50,7 +50,7 @@ test('capital continuation cannot redirect an existing approval to another ledge
 	const { snapshot, capital, options } = fixture()
 	const draft = depositCapital.buildPlan(snapshot, options)
 	if (draft === undefined) throw new Error('Missing capital deposit')
-	capital.capitalLedger = address(999)
+	capital.underwriterLedger = address(999)
 	const cleanup = depositCapital.buildContinuationPlan?.(snapshot, options, { previousPlan: { ...draft, planningSeed: options.seed }, confirmedStepIds: ['approve-capital-rep'] })
 	expect(cleanup?.continuationDisposition).toBe('cleanup-only')
 	expect(cleanup?.steps[0]?.to).toBe(capital.repToken)
@@ -59,8 +59,8 @@ test('capital continuation cannot redirect an existing approval to another ledge
 for (const [kind, method, args] of [
 	['withdraw', 'withdrawPrincipal', [100n]],
 	['claim', 'claimEarnings', []],
-	['retire', 'setCommitment', [0n]],
-	['serve-retirement', 'serveRetirement', [1n]],
+	['reduce-to-zero', 'setCommitment', [0n]],
+	['try-execute-reduction', 'tryExecuteReduction', [1n]],
 ] as const) {
 	test(`security pool ${kind} uses one shared owner position`, () => {
 		const { snapshot, capital, options } = fixture()
@@ -68,8 +68,8 @@ for (const [kind, method, args] of [
 		const plan = operation.buildPlan(snapshot, options)
 		const step = plan?.steps[0]
 		if (step === undefined) throw new Error('Missing capital action')
-		expect(step.to).toBe(capital.capitalLedger)
-		const decoded = decodeFunctionData({ abi: securityPoolCapitalLedgerAbi, data: step.data })
+		expect(step.to).toBe(capital.underwriterLedger)
+		const decoded = decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: step.data })
 		expect(decoded.functionName).toBe(method)
 		expect(decoded.args ?? []).toEqual(kind === 'withdraw' || kind === 'claim' ? [...args, snapshot.wallet.address] : [...args])
 		capital.owner = address(998)
@@ -81,14 +81,14 @@ test('commitment changes respect owner health, protocol minimum, fresh prices an
 	const { snapshot, capital, options } = fixture()
 	const operation = capitalPolicy('commitment')
 	expect(operation.evaluate(snapshot, options).eligible).toBe(true)
-	expect(operation.evaluate(snapshot, { ...options, operationInputs: { commitmentAttoEth: 1n.toString() } }).eligible).toBe(false)
-	expect(operation.evaluate(snapshot, { ...options, operationInputs: { commitmentAttoEth: 1000000000000000000n.toString() } }).eligible).toBe(false)
+	expect(operation.evaluate(snapshot, { ...options, operationInputs: { commitmentRawCollateral: 1n.toString() } }).eligible).toBe(false)
+	expect(operation.evaluate(snapshot, { ...options, operationInputs: { commitmentRawCollateral: 1000000000000000000n.toString() } }).eligible).toBe(false)
 	capital.priceValid = false
-	expect(operation.evaluate(snapshot, { ...options, operationInputs: { commitmentAttoEth: 2000000000000000n.toString() } }).eligible).toBe(false)
+	expect(operation.evaluate(snapshot, { ...options, operationInputs: { commitmentRawCollateral: 2000000000000000n.toString() } }).eligible).toBe(false)
 	capital.priceValid = true
-	capital.retirementPending = true
+	capital.reductionPending = true
 	expect(operation.evaluate(snapshot, options).eligible).toBe(false)
-	expect(capitalAction('retire').evaluate(snapshot, options).eligible).toBe(false)
+	expect(capitalAction('reduce-to-zero').evaluate(snapshot, options).eligible).toBe(false)
 })
 
 test('owner can choose a lower voluntary health target without a fresh price', () => {
@@ -113,7 +113,7 @@ test('underwater owners can reduce commitment at a stale price', () => {
 	const { snapshot, capital, options } = fixture()
 	capital.priceValid = false
 	capital.principalAttoRep = '1'
-	expect(capitalPolicy('commitment').evaluate(snapshot, { ...options, operationInputs: { commitmentAttoEth: 500000000000000n.toString() } }).eligible).toBe(true)
+	expect(capitalPolicy('commitment').evaluate(snapshot, { ...options, operationInputs: { commitmentRawCollateral: 500000000000000n.toString() } }).eligible).toBe(true)
 })
 
 test('health increases cannot count already released principal as pledged collateral', () => {
@@ -122,23 +122,23 @@ test('health increases cannot count already released principal as pledged collat
 	expect(capitalPolicy('health').evaluate(snapshot, { ...options, operationInputs: { healthFactorBps: '20000' } }).eligible).toBe(false)
 })
 
-test('partial retirement must release at least the economic minimum even with stale pricing', () => {
+test('partial reduction must release at least the economic minimum even with stale pricing', () => {
 	const { snapshot, capital, options } = fixture()
-	capital.commitmentAttoEth = '1000'
-	capital.minimumCommitmentAttoEth = '100'
+	capital.commitmentRawCollateral = '1000'
+	capital.minimumCommitmentRawCollateral = '100'
 	const operation = capitalPolicy('commitment')
 	for (const fresh of [true, false]) {
 		capital.priceValid = fresh
-		expect(operation.evaluate(snapshot, { ...options, operationInputs: { commitmentAttoEth: 950n.toString() } }).eligible).toBe(false)
-		expect(operation.evaluate(snapshot, { ...options, operationInputs: { commitmentAttoEth: 900n.toString() } }).eligible).toBe(true)
+		expect(operation.evaluate(snapshot, { ...options, operationInputs: { commitmentRawCollateral: 950n.toString() } }).eligible).toBe(false)
+		expect(operation.evaluate(snapshot, { ...options, operationInputs: { commitmentRawCollateral: 900n.toString() } }).eligible).toBe(true)
 	}
 })
 
 test('automatic capital deposits can fund the minimum commitment instead of repeatedly depositing dust', () => {
 	const { snapshot, capital, options } = fixture()
 	capital.principalAttoRep = '0'
-	capital.commitmentAttoEth = '0'
-	capital.minimumCommitmentAttoEth = (10n ** 15n).toString()
+	capital.commitmentRawCollateral = '0'
+	capital.minimumCommitmentRawCollateral = (10n ** 15n).toString()
 	options.maxRepSpendAttoRep = (10n ** 16n).toString()
 	const plan = depositCapital.buildPlan(snapshot, options)
 	if (plan === undefined) throw new Error('Missing affordable initial deposit')
@@ -155,7 +155,7 @@ for (const priceValid of [true, false]) {
 		if (draft === undefined) throw new Error('Missing initial capital deposit')
 		const token = snapshot.wallet.tokens.find(token => token.address === capital.repToken)
 		if (token === undefined) throw new Error('Missing wallet REP')
-		token.allowances[capital.capitalLedger] = String(draft.metadata['amountAttoRep'])
+		token.allowances[capital.underwriterLedger] = String(draft.metadata['amountAttoRep'])
 		capital.ownerLiquidating = true
 		capital.priceValid = priceValid
 		expect(depositCapital.evaluate(snapshot, options).eligible).toBe(false)
@@ -171,7 +171,7 @@ for (const priceValid of [true, false]) {
 test('commitment increases reject the exact accepted-price expiry boundary', () => {
 	const { snapshot, capital, options } = fixture()
 	const operation = capitalPolicy('commitment')
-	const target = { ...options, operationInputs: { commitmentAttoEth: 2000000000000000n.toString() } }
+	const target = { ...options, operationInputs: { commitmentRawCollateral: 2000000000000000n.toString() } }
 	capital.priceValid = true
 	capital.priceValidUntil = (BigInt(snapshot.anchor.timestamp) + 1n).toString()
 	expect(operation.evaluate(snapshot, target).eligible).toBe(true)
@@ -181,8 +181,8 @@ test('commitment increases reject the exact accepted-price expiry boundary', () 
 
 test('#1680 retirement servicing requires an accepted price that is still fresh', () => {
 	const { snapshot, capital, options } = fixture()
-	const operation = capitalAction('serve-retirement')
-	capital.retirementReady = true
+	const operation = capitalAction('try-execute-reduction')
+	capital.reductionReady = true
 	capital.priceValid = false
 	expect(operation.evaluate(snapshot, options).eligible).toBe(false)
 	expect(operation.buildPlan(snapshot, options)).toBeUndefined()
@@ -192,5 +192,5 @@ test('#1680 retirement servicing requires an accepted price that is still fresh'
 	capital.priceValidUntil = (BigInt(snapshot.anchor.timestamp) + 1n).toString()
 	expect(operation.evaluate(snapshot, options).eligible).toBe(true)
 	const plan = operation.buildPlan(snapshot, options)
-	expect(plan?.steps[0]?.evidence).toContainEqual(expect.objectContaining({ kind: 'event', signature: 'RetirementServed(uint256,uint256)' }))
+	expect(plan?.steps[0]?.evidence).toContainEqual(expect.objectContaining({ kind: 'event', signature: 'ReductionExecuted(uint256,uint256)' }))
 })

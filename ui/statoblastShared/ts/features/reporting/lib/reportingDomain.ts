@@ -7,7 +7,7 @@ import {
 	minimumFirstReportAttoRep,
 	computeEscalationAttritionCostAttoRep,
 	computeEscalationFinalityElapsed,
-	ESCALATION_TIME_LENGTH,
+	ESCALATION_DURATION,
 	projectEscalationDeposit,
 	projectEscalationEndTime,
 	type EscalationBalanceTuple,
@@ -333,7 +333,7 @@ export function reportingReplyWindow(details: ReportingDetails | undefined, outc
 	const elapsed = projection.deadline - activation
 	function contribution(seconds: bigint) {
 		const target = elapsed + seconds
-		if (target >= ESCALATION_TIME_LENGTH) return undefined
+		if (target >= ESCALATION_DURATION) return undefined
 		const required = computeEscalationAttritionCostAttoRep(bond, threshold, target) - balance
 		const amount = required > minimum ? required : minimum
 		// At the threshold an opponent can only force non-decision, never overtake.

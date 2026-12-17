@@ -79,7 +79,7 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 		// The smallest outcome balance is irrevocable surplus and already left reporter custody.
 		expect(await e2e.gameBalance(game0)).toBe(totalDeposited - minimum)
 		expect(await e2e.rep(U0, ledger)).toBe(totalDeposited - minimum)
-		// The surplus reached the capital ledger as a vesting fee stream. The fixture's price is stale by
+		// The surplus reached the underwriter ledger as a vesting fee stream. The fixture's price is stale by
 		// now, so the part that already vested belongs to no underwriter and the ledger burned it.
 		expect((await e2e.rep(U0, capital0)) - capitalStart + (await e2e.burned()) - burnedStart).toBe(minimum)
 
@@ -131,7 +131,7 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 		await e2e.choose(owner, U0, YES)
 		const children = []
 		for (const outcome of OUTCOMES) {
-			const child = await e2e.activateBranch(U0, outcome)
+			const child = await e2e.startAndActivateBranch(U0, outcome)
 			expect(await e2e.rep(child, ledger)).toBe(liveBefore - haircut)
 			children.push({ outcome, child, ...(await e2e.materialize(source, child)) })
 		}

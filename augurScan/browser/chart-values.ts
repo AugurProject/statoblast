@@ -13,7 +13,7 @@ export interface UniswapPriceObservation {
 	quote_symbol: string
 	quote_decimals?: number | null
 	event_name: string
-	rep_per_eth_1e18: string
+	rep_per_quote_1e18: string
 	liquidity_value?: string | null
 	block_number: string
 	contract_address: string
@@ -63,7 +63,7 @@ const uniswapSeriesIdentities = <Observation extends UniswapPriceObservation>(ob
 export const uniswapPriceChartModel = (observations: readonly UniswapPriceObservation[]) => {
 	const quoteSymbols = new Set(observations.map(({ quote_symbol }) => quote_symbol))
 	const bounds = chartValueBounds(
-		observations.map(observation => Number(observation.rep_per_eth_1e18) / 1e18),
+		observations.map(observation => Number(observation.rep_per_quote_1e18) / 1e18),
 		undefined,
 	)
 	const identities = uniswapSeriesIdentities(observations)
@@ -73,7 +73,7 @@ export const uniswapPriceChartModel = (observations: readonly UniswapPriceObserv
 		.map(observation => {
 			const key = keys.get(`${observation.venue}:${observation.market_id}`)
 			if (key === undefined) throw new Error(`Missing chart series for ${observation.venue}:${observation.market_id}`)
-			return { ...observation, [key]: observation.rep_per_eth_1e18 }
+			return { ...observation, [key]: observation.rep_per_quote_1e18 }
 		})
 	return {
 		rows,

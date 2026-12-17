@@ -1,27 +1,27 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const questionForkerContractReference: ContractReference = {
-	compiledAbiFingerprint: '54ce8dde77ebaebc58e81a5d3e2175af549892950fa54abe96cd63e8cb8cab67',
+	compiledAbiFingerprint: '0edae6b7167a472b1a4cbe26f634d153b43e7678f82209b07b911f6493d8e05e',
 	name: 'QuestionForker',
 	moduleSections: [
 		{
 			title: 'Branch choices',
 			paragraphs: [
 				'The [fork coordinator](solidity/contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol) handles branch choices. Its `choose(source, outcome, expectedRep, expectedCommitment, deadline)` exports the caller’s pledged position once. Both amounts must match the capital lens’s `ownerState`. Inclusion must be no later than the caller’s deadline and strictly before the [branch-choice cutoff](./glossary.html#branch-choice-cutoff). `getForkChoiceDeadline` returns zero before the source forks or while a child source is inactive.',
-				'Idle principal and past earnings remain in the parent. The exported position retains its retirement request and cohort. The branch receives `⌊sourceCash × chosenCommitment / sourceCommitment⌋`. Extra REP does not increase its cash allocation.',
+				'Idle principal and past earnings remain in the parent. The exported position retains its reduction request and [reduction batch](./glossary.html#commitment-reduction). The branch receives `⌊sourceCash × chosenCommitment / sourceCommitment⌋`. Extra REP does not increase its cash allocation.',
 			],
 		},
 		{
 			title: 'Branch activation',
 			paragraphs: [
 				'`prepareBranch`, `choose` and `startBranch` can freeze the source and create the child contracts. Anyone may call `prepareSourceMigration` after the freeze to reserve admission backing. Preparation never extends a deadline.',
-				'`startBranch` migrates pledged REP once per branch. Unchosen backing supplies the [repair auction](#repair-auctions). If there are no live claims or the shortfall is below the minimum commitment, branch start burns that inventory instead. `finalizeBranch` can also trigger the start.',
+				'`startBranch` migrates pledged REP once per branch. Unchosen backing supplies the [repair auction](#repair-auctions). If there are no live claims or the shortfall is below the minimum commitment, branch start burns that inventory instead. `activateBranch` can also trigger the start.',
 				'One week after choices close, finalization can install funded winning commitments and activate the branch with assigned cash plus auction proceeds. Missing or stale prices do not prevent activation. A shortfall blocks new minting and ordinary holding fees. Protected final claims retain their source collateral. [Share recovery](./contracts/sharetoken.html#source-recovery) consumes only live rights.',
 			],
 		},
 		{
 			title: 'Repair auctions',
 			paragraphs: [
-				'The coordinator creates one [SecurityPoolRepairAuction](solidity/contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol) per eligible branch. For shortfall S and minimum commitment C, the initial lot size is `⌈S / ⌊S / C⌋⌉` in raw collateral units. Opening can enlarge lots so that all rounding together, to whole attoREP and to the REP grid, adds less than 1% to the exact backing unless a single lot is necessary. `lotAttoEth` and `targetLots` give the final terms.',
+				'The coordinator creates one [SecurityPoolRepairAuction](solidity/contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol) per eligible branch. For shortfall S and minimum commitment C, the initial lot size is `⌈S / ⌊S / C⌋⌉` in raw collateral units. Opening can enlarge lots so that all rounding together, to whole attoREP and to the REP grid, adds less than 1% to the exact backing unless a single lot is necessary. `lotRawCollateral` and `targetLots` give the final terms.',
 				'Opening requires a fresh funded price, enough inventory for one lot and at least one day before closing. The bidder approves the auction for collateral. `submitBid(lots, minimumAttoRepPerLot, maximumCash, deadline)` caps the payment and time. The bid minimum must cover the opening backing floor and align to the REP grid `M / gcd(M, 10000)`, where M is the security multiplier in basis points.',
 				'The closing quote must have become eligible in the final day and still cover pool exposure and auction REP inventory. Otherwise the sale cancels. A native child fork alone does not cancel it. [I-CLOSING-QUOTE](./invariants.html#i-closing-quote) specifies the price checks.',
 			],
@@ -31,21 +31,21 @@ export const questionForkerContractReference: ContractReference = {
 			paragraphs: [
 				'The auction ranks lower limits first and breaks ties by submission order. For inventory I, closing backing floor f rounded up to the grid and marginal minimum m, the uniform REP price per lot is `q = max(m, f)`. The largest prefix of F lots satisfying `F × q ≤ I` wins, capped by the target. At most one bid fills partially. The coordinator credits sold REP and burns the rest. The auction forwards at most the shortfall and burns excess collateral from lot rounding.',
 				'`bids(bidId)` uses IDs 1 through `bidCount()`. `previewSettlement()` projects the result from current bids and the latest accepted quote until finalization, then returns the recorded outcome. `maximumAdmissibleBidAttoRepPerLot()` returns zero if no new bid can qualify.',
-				'A bid at limit p is permanently excluded if earlier-ranked demand in lots reaches `min(targetLots, ⌊I / p⌋)`. The auction rejects such new bids. For an existing excluded bid, `earlyRefundAttoEth` quotes the full refund. Only the bidder can call `refundBid(bidId, recipient)` to recover unused collateral once, either before finalization for an excluded bid or afterward for unfilled lots.',
+				'A bid at limit p is permanently excluded if earlier-ranked demand in lots reaches `min(targetLots, ⌊I / p⌋)`. The auction rejects such new bids. For an existing excluded bid, `earlyRefundRawCollateral` quotes the full refund. Only the bidder can call `refundBid(bidId, recipient)` to recover unused collateral once, either before finalization for an excluded bid or afterward for unfilled lots.',
 			],
 		},
 		{
 			title: 'Auction claims',
 			paragraphs: [
-				'Branch finalization installs winning backing and commitment in the child capital ledger. Until claimed, winning lots share a protected position that cannot retire or be taken over. `repairAuctionPositions(ledger, bidIds)` on the lens reports those lots separately from each owner’s position.',
+				'Branch activation installs winning backing and commitment in the child underwriter ledger. Until claimed, winning lots share a protected position that cannot be reduced or taken over. `repairAuctionPositions(ledger, bidIds)` on the lens reports those lots separately from each owner’s position.',
 				'Once the child ledger finishes importing positions, anyone may call `claimRepairAuctionBids(bidIds)` on it. A win creates or augments the bidder’s position and pledges the bidder’s `freeAttoRep` into it, emitting `FreePrincipalPledged`. After a fork, or when that REP could not fully rescue a liquidating position, it stays free. Each claim evaluates the bidder’s position including the lots claimed so far, not its unclaimed bids, so the order of claims can decide whether the REP is pledged. A losing bid is marked claimed. Repeat claims are skipped. An early refund returns collateral but leaves the bid unclaimed until a separate claim succeeds. Every bid, including losing bids, must be claimed before its bidder can choose a branch in a later fork.',
 				'Before a fork, merging winning lots into a position in liquidation requires a fresh capital price. A blocked merge reverts the entire batch. A first win can start liquidation and block a second merge in the same call. After a fork, the bidder can claim before exporting even if the price expired.',
-				'`repairAuctionCohort()` reports remaining lots and unallocated fees. Each accrual divides fees among remaining lots at 10¹⁸ precision and carries the remainder forward. A claim pays `⌊filledLots × feesPerLot / 10¹⁸⌋`. Rounding dust remains unallocated. A merge preserves the receiver’s requested retirement reduction.',
+				'`unclaimedAuctionPosition()` reports remaining lots and unallocated fees. Each accrual divides fees among remaining lots at 10¹⁸ precision and carries the remainder forward. A claim pays `⌊filledLots × feesPerLot / 10¹⁸⌋`. Rounding dust remains unallocated. A merge preserves the receiver’s requested reduction.',
 			],
 		},
 	],
 	purpose: 'Executes question forks and lazy child question preparation using shared security pool state.',
-	readAbiFingerprint: 'b0388985e5969ec691cc6174c3f6deb67b8426d52c250afffa733716cd4a2938',
+	readAbiFingerprint: 'acee2c24fd629c8762a52779d723cb1e3cf5a18f509a55abf1bbbb7f9931429e',
 	readSurface:
 		'`zoltar` identifies the protocol root. `getQuestionOutcome` returns the fixed or finalized question outcome, or None while unresolved; the shared security pool clock protects pre-fork final claims. `getOwnForkAdmissionShortfall` returns the reporter ledger and the REP an own-question fork pulls from its caller.',
 	readDeclarations: [
@@ -84,7 +84,7 @@ export const questionForkerContractReference: ContractReference = {
 		{
 			call: '`prepare(questionLedger, targetUniverse)`',
 			caller: 'Anyone',
-			effect: 'Deploys the canonical target question contract in an already forked universe without activating it or installing a continuation game, so holders can recover unchosen collateral there. Repeating the call returns the existing contract.',
+			effect: 'Deploys the canonical target question contract in an already forked universe without activating it or installing a continuation game, so holders can recover unassigned collateral there. Repeating the call returns the existing contract.',
 			declarations: [
 				{
 					name: 'prepare',

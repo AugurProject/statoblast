@@ -1,17 +1,17 @@
 import { formatCurrencyInputBalance } from '@zoltar/ui-core-shared/lib/formatters.js'
 import { estimateBudgetMint } from '../../protocol/minting.js'
-import { attoSharesToCollateralAttoEth, collateralAttoEthToAttoShares } from '../../lib/shareValue.js'
+import { attoSharesToRawCollateral, rawCollateralToAttoShares } from '../../lib/shareValue.js'
 import type { LiquidityOperation, LiveMarket } from '../../protocol/live.js'
 
 import { MINIMUM_LIQUIDITY } from '@zoltar/trading-shared/trading/math'
 export { MINIMUM_LIQUIDITY }
 const BPS = 10_000n
 
-type PoolState = Pick<LiveMarket, 'mintFees' | 'yesReserve' | 'noReserve' | 'lpTotalSupply' | 'settlementCollateralAttoEth' | 'shareTokenSupplyAttoShares' | 'requiresMintQuote' | 'mintQuote' | 'mintQuoteError'>
+type PoolState = Pick<LiveMarket, 'mintFees' | 'yesReserve' | 'noReserve' | 'lpTotalSupply' | 'settlementRawCollateral' | 'shareTokenSupplyAttoShares' | 'requiresMintQuote' | 'mintQuote' | 'mintQuoteError'>
 
 /**
  * What a liquidity operation moves, in one shape for both the wallet simulation and the public-state estimate.
- * Deposits mint complete sets from ETH and keep `invalidReturned`, `yesReturned`, and `noReturned` in the wallet;
+ * Deposits mint complete sets from collateral and keep `invalidReturned`, `yesReturned`, and `noReturned` in the wallet;
  * a removal burns LP for `yesOut` and `noOut`.
  */
 export type LiquidityPreview = Readonly<{ operation: 'initialize' | 'add'; amount: bigint; liquidity: bigint; completeSets: bigint; yesUsed: bigint; noUsed: bigint; invalidReturned: bigint; yesReturned: bigint; noReturned: bigint }> | Readonly<{ operation: 'remove'; amount: bigint; yesOut: bigint; noOut: bigint }>
@@ -47,7 +47,7 @@ export function estimateLiquidity(market: PoolState, operation: LiquidityOperati
 		return yesOut === 0n && noOut === 0n ? undefined : { operation, amount, yesOut, noOut }
 	}
 	const mintAmount = estimateBudgetMint(market, amount)
-	const completeSets = mintAmount === undefined ? undefined : collateralAttoEthToAttoShares(mintAmount, market)
+	const completeSets = mintAmount === undefined ? undefined : rawCollateralToAttoShares(mintAmount, market)
 	if (completeSets === undefined || completeSets === 0n) return undefined
 	if (operation === 'initialize') {
 		if (initialYesBps === undefined || initialYesBps <= 0n || initialYesBps >= BPS) return undefined
@@ -67,13 +67,13 @@ export function estimateLiquidity(market: PoolState, operation: LiquidityOperati
 }
 
 /**
- * Approximate ETH value of YES and NO shares at the pool's current conditional price: each YES is worth the YES
+ * Approximate collateral value of YES and NO shares at the pool's current conditional price: each YES is worth the YES
  * price and each NO the rest, scaled by the pool's collateral per share. It assumes a valid resolution.
  */
-export function outcomeSharesValueAttoEth(market: PoolState, yes: bigint, no: bigint) {
+export function outcomeSharesValueRawCollateral(market: PoolState, yes: bigint, no: bigint) {
 	if (market.yesReserve + market.noReserve === 0n) return undefined
 	const weighted = yes * market.noReserve + no * market.yesReserve
-	return attoSharesToCollateralAttoEth(weighted / (market.yesReserve + market.noReserve), market)
+	return attoSharesToRawCollateral(weighted / (market.yesReserve + market.noReserve), market)
 }
 
 /** Show tiny positive locks without presenting a rounded percentage as the actual fraction. */

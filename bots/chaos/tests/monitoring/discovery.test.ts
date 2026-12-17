@@ -47,7 +47,7 @@ test('discovers a fully prepared security pool with no admitted questions', asyn
 	const identity = topologyIdentity()
 	const { chainId: _chainId, ...deployments } = identity
 	const capital = await discoverSecurityPoolCapital({ client: fake.client, deployments, wallet: address(1), anchorBlockNumber: 10n }, [], 10n)
-	expect(capital.map(item => item.securityPool)).toEqual([address(90)])
+	expect(capital).toEqual([expect.objectContaining({ securityPool: address(90), collateralToken: deployments.weth })])
 })
 
 test('discovers universes without reading unused universe supply', async () => {
@@ -71,7 +71,7 @@ test('monitors inventory for a known execution address without requiring a signe
 test('discovers live shared exposure despite oversized fresh accepted capacity', async () => {
 	const fake = refundBackfillClient(false, { sharedExposure: 10n })
 	const snapshot = await discoverEcosystemSnapshot({ anchorBlockNumber: 10n, client: fake.client, deployments: snapshotFixture().deployments, wallet: undefined })
-	expect(snapshot.pools[0]).toMatchObject({ priceFeed: address(21), oracleExposureAttoEth: 10n.toString(), settlementCollateralAttoEth: 0n.toString(), oracleRequestFunding: { settlementBountyMultiplierBps: '30000' } })
+	expect(snapshot.pools[0]).toMatchObject({ priceFeed: address(21), oracleExposureRawCollateral: 10n.toString(), settlementRawCollateral: 0n.toString(), oracleRequestFunding: { settlementBountyMultiplierBps: '30000' } })
 })
 
 test('authenticates latest and retained candidate sponsors at the same discovery block', async () => {
@@ -528,15 +528,15 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 					return pool
 				case 'factory':
 					return parameters.address === address(90) ? address(4) : address(8)
-				case 'capitalLedger':
+				case 'underwriterLedger':
 				case 'capital':
 					return address(91)
 				case 'lens':
 				case 'commitmentIndex':
 					return address(92)
-				case 'settlement':
+				case 'collateralCustody':
 					return address(93)
-				case 'collateralLedger':
+				case 'claimLedger':
 					return address(94)
 				case 'forkController':
 				case 'forkAuthority':
@@ -553,15 +553,15 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 					return [address(1), false, false, 1n, 100n]
 				case 'purchaseQuote':
 					return 0n
-				case 'attoSharesToAttoEth':
+				case 'attoSharesToRawCollateral':
 					return parameters.args?.[0]
-				case 'attoEthToAttoShares':
+				case 'rawCollateralToAttoShares':
 					return overrides.purchaseShares ?? 0n
 				case 'opened':
 					return overrides.auctionOpened ?? true
 				case 'frozen':
 				case 'importing':
-				case 'exported':
+				case 'forkChoiceExported':
 				case 'isApprovedForAll':
 					return false
 				case 'securityMultiplierBps':
@@ -574,22 +574,22 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 				case 'closesAt':
 					return 2000n
 				case 'repGrid':
-				case 'lotAttoEth':
+				case 'lotRawCollateral':
 				case 'minimumCollateralAttoRepPerLot':
 					return 1n
-				case 'acceptedExposureLimitAttoEth':
+				case 'acceptedExposureLimitRawCollateral':
 				case 'maximumBidAttoRepPerLot':
 				case 'maximumAdmissibleBidAttoRepPerLot':
 					return 1000n
 				case 'originUniverseId':
 				case 'annualFeeBps':
-				case 'minimumPurchaseFeeAttoEth':
-				case 'minimumCommitmentAttoEth':
+				case 'minimumPurchaseFeeRawCollateral':
+				case 'minimumCommitmentRawCollateral':
 				case 'purchaseFeePeriod':
 				case 'resolutionFeePeriod':
-				case 'demandAttoEth':
+				case 'demandRawCollateral':
 				case 'minimumOutcomeExchangeRate':
-				case 'settlementCollateralAttoEth':
+				case 'settlementRawCollateral':
 				case 'lastSettlementSecurityPoolTime':
 				case 'unclaimedRepairAuctionBids':
 				case 'universeId':
@@ -614,7 +614,7 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 				case 'priceValidUntil':
 				case 'pendingReportId':
 				case 'getQuestionOutcome':
-				case 'additionalMintCapacityAttoEth':
+				case 'additionalMintCapacityRawCollateral':
 				case 'getVaultOpenInterestAttoEth':
 				case 'vaultBadDebtAttoEth':
 					return 0n
@@ -630,7 +630,7 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 					return 100n
 				case 'lastPrice':
 					return 10n ** 18n
-				case 'aggregateExposureAttoEth':
+				case 'aggregateExposureRawCollateral':
 					expect(parameters.blockNumber).toBe(10n)
 					expect(parameters.address).toBe(address(21))
 					return overrides.sharedExposure ?? 0n
@@ -643,7 +643,7 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 					return [parameters.args?.[0] === 6n ? address(86) : zeroAddress, 1n]
 				case 'minimumReportCollateral':
 					return 10_001n
-				case 'minimumToken1ReportAttoEth':
+				case 'minimumToken1ReportRawCollateral':
 					return 10_001n + ((overrides.sharedExposure ?? 0n) + 99n) / 100n
 				case 'gasConsumedOpenOracleReportPrice':
 				case 'getSettlementCallbackGasLimit':
@@ -652,7 +652,7 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 					return 1n
 				case 'targetPriceErrorForDispute':
 					return 1_000n
-				case 'getVaultUnderwritingLimitAttoEth':
+				case 'getVaultUnderwritingLimitRawCollateral':
 				case 'minimumToken2ReportAttoRep':
 					return 0n
 				case 'openOracleSecurityMultiplierBps':
@@ -680,7 +680,7 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 					return pool
 				case 'openOracle':
 					return address(6)
-				case 'settlement':
+				case 'collateralCustody':
 					return address(79)
 				case 'collateralToken':
 				case 'weth':
@@ -691,7 +691,7 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 				case 'minBidSizeAttoEth':
 					return 1n
 				case 'previewBid':
-					return { bidder: address(1), filledLots: 1n, usedAttoEth: 1n, principalAttoRep: 100n, refundAttoEth: overrides.auctionRefundAttoEth ?? 1n }
+					return { bidder: address(1), filledLots: 1n, usedRawCollateral: 1n, principalAttoRep: 100n, refundRawCollateral: overrides.auctionRefundAttoEth ?? 1n }
 				case 'finalized':
 					return overrides.auctionFinalized ?? false
 				default:
@@ -713,7 +713,7 @@ describe('anchored ecosystem discovery', () => {
 		const snapshot = await discoverEcosystemSnapshot({ anchorBlockNumber: 10n, client: fake.client, deployments: snapshotFixture().deployments, wallet: undefined })
 		expect(snapshot.pools).toHaveLength(1)
 		expect(snapshot.pools[0]).toMatchObject({
-			minimumToken1ReportAttoEth: 10001n.toString(),
+			minimumToken1ReportRawCollateral: 10001n.toString(),
 			requestPriceCostAttoEth: (392_002n * 3n * (baseFeePerGas + 1n) + 101n).toString(),
 		})
 	})
@@ -1549,13 +1549,13 @@ test('#1506: purchase discovery uses additional capacity without subtracting exi
 	const { pools, deployments, wallet } = snapshotFixture()
 	const pool = pools[0]
 	if (pool === undefined) throw new Error('Missing purchase fixture')
-	Object.assign(pool, { additionalMintCapacityAttoEth: 100n.toString(), settlementCollateralAttoEth: 50n.toString() })
+	Object.assign(pool, { additionalMintCapacityRawCollateral: 100n.toString(), settlementRawCollateral: 50n.toString() })
 	const context = { anchorBlockNumber: 10n, client: refundBackfillClient(false, { purchaseShares: 50n }).client, deployments, wallet: wallet.address }
 	expect(await discoverPurchaseQuote({ ...context, purchaseQuoteAttoEth: 101n }, pool, 10n)).toBeUndefined()
-	expect(await discoverPurchaseQuote({ ...context, purchaseQuoteAttoEth: 100n }, pool, 10n)).toMatchObject({ mintAttoEth: 100n.toString() })
-	pool.settlementCollateralAttoEth = '101'
-	expect(await discoverPurchaseQuote({ ...context, purchaseQuoteAttoEth: 1n }, pool, 10n)).toMatchObject({ mintAttoEth: 1n.toString() })
-	pool.additionalMintCapacityAttoEth = '0'
+	expect(await discoverPurchaseQuote({ ...context, purchaseQuoteAttoEth: 100n }, pool, 10n)).toMatchObject({ mintRawCollateral: 100n.toString() })
+	pool.settlementRawCollateral = '101'
+	expect(await discoverPurchaseQuote({ ...context, purchaseQuoteAttoEth: 1n }, pool, 10n)).toMatchObject({ mintRawCollateral: 1n.toString() })
+	pool.additionalMintCapacityRawCollateral = '0'
 	expect(await discoverPurchaseQuote({ ...context, purchaseQuoteAttoEth: 1n }, pool, 10n)).toBeUndefined()
 })
 

@@ -71,7 +71,7 @@ function installChain() {
 		securityPoolOf: zeroAddress,
 		startBondAttoRep: 1n,
 		startTime: 1n,
-		totalCostAttoRep: 1n,
+		requiredSupportAttoRep: 1n,
 		universeId: 3n,
 	}
 	const deposit = (index: bigint) => ({ depositor: account, amountAttoRep: rep, cumulativeAmountAttoRep: (index + 1n) * rep })

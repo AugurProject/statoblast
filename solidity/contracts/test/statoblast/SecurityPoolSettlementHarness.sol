@@ -1,31 +1,31 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { SecurityPoolSettlement } from '../../statoblast/securityPool/settlement/SecurityPoolSettlement.sol';
+import { SecurityPoolCollateralCustody } from '../../statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol';
 
 /// @dev Isolated custody tests supply their own authenticated clock and funding.
-contract SecurityPoolSettlementHarness is SecurityPoolSettlement {
-	function mint(address pool, uint256 cash, uint48 timestamp) external onlySecurityPool returns (uint256 shares, Snapshot memory snapshot) {
-		return _mint(pool, cash, timestamp);
+contract SecurityPoolSettlementHarness is SecurityPoolCollateralCustody {
+	function mint(address questionLedger, uint256 cash, uint48 timestamp) external onlySecurityPool returns (uint256 shares, Snapshot memory snapshot) {
+		return _mint(questionLedger, cash, timestamp);
 	}
-	function redeem(address pool, address recipient, uint256 shares, uint48 timestamp) external onlySecurityPool returns (uint256 cashAttoEth, Snapshot memory snapshot) {
-		return _redeem(pool, recipient, shares, timestamp);
+	function redeem(address questionLedger, address recipient, uint256 shares, uint48 timestamp) external onlySecurityPool returns (uint256 cashRawCollateral, Snapshot memory snapshot) {
+		return _redeem(questionLedger, recipient, shares, timestamp);
 	}
-	function checkpointQuestion(address pool, uint48 timestamp) external onlySecurityPool returns (Snapshot memory snapshot) {
-		return _checkpointQuestion(pool, timestamp);
+	function checkpointQuestion(address questionLedger, uint48 timestamp) external onlySecurityPool returns (Snapshot memory snapshot) {
+		return _checkpointQuestion(questionLedger, timestamp);
 	}
-	function replaceFeeStream(address pool, uint128 rateAttoEthPerSecond, uint48 end, uint48 timestamp) external onlySecurityPool returns (Snapshot memory snapshot) {
-		return _replaceFeeStream(pool, rateAttoEthPerSecond, end, timestamp);
+	function replaceFeeStream(address questionLedger, uint128 rateRawCollateralPerSecond, uint48 end, uint48 timestamp) external onlySecurityPool returns (Snapshot memory snapshot) {
+		return _replaceFeeStream(questionLedger, rateRawCollateralPerSecond, end, timestamp);
 	}
-	function scheduleFinality(address pool, uint48 finalAfter, uint48 timestamp, uint256 resolutionFeeNumerator) external onlySecurityPool returns (Snapshot memory snapshot, uint256 resolutionFeeAttoEth) {
-		return _scheduleFinality(pool, finalAfter, timestamp, resolutionFeeNumerator);
+	function scheduleFinality(address questionLedger, uint48 finalAfter, uint48 timestamp, uint256 resolutionFeeNumerator) external onlySecurityPool returns (Snapshot memory snapshot, uint256 resolutionFeeRawCollateral) {
+		return _scheduleFinality(questionLedger, finalAfter, timestamp, resolutionFeeNumerator);
 	}
-	function checkpointUniverse(uint248 universeId, uint48 timestamp) external onlySecurityPool custodyLock returns (uint256 earnedFeesAttoEth, uint256 demandAttoEth) {
+	function checkpointUniverse(uint248 universeId, uint48 timestamp) external onlySecurityPool custodyLock returns (uint256 earnedFeesRawCollateral, uint256 demandRawCollateral) {
 		uint64 collateralStateId = _collateralStateId(universeId);
-		collateralLedger.checkpointFees(collateralStateId, timestamp);
-		(earnedFeesAttoEth, demandAttoEth, ) = _reserveCapitalFees(universeId, collateralStateId);
+		claimLedger.checkpointFees(collateralStateId, timestamp);
+		(earnedFeesRawCollateral, demandRawCollateral, ) = _reserveCapitalFees(universeId, collateralStateId);
 	}
-	function setFeesEnabled(uint248 universeId, bool enabled, uint48 timestamp) external onlySecurityPool returns (uint256 earnedFeesAttoEth, uint256 demandAttoEth) {
+	function setFeesEnabled(uint248 universeId, bool enabled, uint48 timestamp) external onlySecurityPool returns (uint256 earnedFeesRawCollateral, uint256 demandRawCollateral) {
 		return _setFeeMode(universeId, enabled, timestamp);
 	}
 }

@@ -1,6 +1,6 @@
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { approveToken, getERC20Balance, overrideGenesisTheoreticalSupply } from '../testSupport/simulator/utils/utilities'
-import { statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact } from '../types/contractArtifact'
+import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '../types/contractArtifact'
 import { statoblast_escalation_EscalationGame_EscalationGame } from '../types/contractArtifact'
 import { QuestionOutcome } from '../testSupport/simulator/types/types'
 import { getRepTokenAddress, getZoltarAddress, getZoltarNonDecisionThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
@@ -23,7 +23,7 @@ describe('Audit regression: escalation start configuration liveness', () => {
 		const { client, genesisUniverse, mockWindow, questionData, statoblastSecurityMultiplierBps } = fixture
 		const questionLedgerAddresses = securityPool.poolFor(fixture.questionId)
 		const openInterestAmount = 1n * 10n ** 18n
-		const underwritingLimitAttoEth = 25n * 10n ** 18n
+		const underwritingLimitRawCollateral = 25n * 10n ** 18n
 		const readNonDecisionThreshold = async () => await getZoltarNonDecisionThreshold(client, genesisUniverse)
 
 		assert.strictEqual(statoblastSecurityMultiplierBps, 20_000n, 'the fixture must use the normal origin-pool security multiplier')
@@ -40,10 +40,10 @@ describe('Audit regression: escalation start configuration liveness', () => {
 		assert.ok(reportBond > 10n ** 18n, 'the supply-based floor must exceed the one-REP minimum in this fixture')
 		assert.ok((await readNonDecisionThreshold()) > reportBond, 'the unmodified production configuration must allow the game to start')
 
-		await securityPool.prepare(1_000n * unit, underwritingLimitAttoEth)
+		await securityPool.prepare(1_000n * unit, underwritingLimitRawCollateral)
 		await securityPool.mint(openInterestAmount, fixture.questionId, { sender: client })
 
-		const vaultRepBeforeResolution = await getERC20Balance(client, getRepTokenAddress(genesisUniverse), securityPool.capitalLedger)
+		const vaultRepBeforeResolution = await getERC20Balance(client, getRepTokenAddress(genesisUniverse), securityPool.underwriterLedger)
 		const shareSupplyBeforeResolution = await getShareTokenSupplyAttoShares(client, questionLedgerAddresses.questionLedger)
 		const holderSharesBeforeResolution = await balanceOfShares(client, questionLedgerAddresses.shareToken, genesisUniverse, client.account.address)
 		assert.ok(vaultRepBeforeResolution > reportBond, 'the vault REP redemption must represent a funded claim')
@@ -122,9 +122,9 @@ describe('Audit regression: escalation start configuration liveness', () => {
 		await redeemShares(client, questionLedgerAddresses.questionLedger)
 		await securityPool.refreshPrice()
 		await securityPool.authorize(0n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: capitalArtifact.abi, address: securityPool.capitalLedger, functionName: 'withdrawPrincipal', args: [vaultRepBeforeResolution, client.account.address] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: capitalArtifact.abi, address: securityPool.underwriterLedger, functionName: 'withdrawPrincipal', args: [vaultRepBeforeResolution, client.account.address] }))
 
 		assert.strictEqual(await getShareTokenSupplyAttoShares(client, questionLedgerAddresses.questionLedger), 0n, 'resolved open interest must be fully redeemable')
-		assert.strictEqual(await getERC20Balance(client, getRepTokenAddress(genesisUniverse), securityPool.capitalLedger), 0n, 'the funded owner principal must be fully redeemable')
+		assert.strictEqual(await getERC20Balance(client, getRepTokenAddress(genesisUniverse), securityPool.underwriterLedger), 0n, 'the funded owner principal must be fully redeemable')
 	})
 })

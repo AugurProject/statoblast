@@ -877,7 +877,7 @@ function setupMintReview(alwaysReview: boolean) {
 		getBalance: async () => 10n ** 18n,
 		getBlock: async () => ({ ...createBlockWithTimestamp(1n), number: 1n }),
 		multicall: createMulticallStub(({ contracts }) => {
-			expect(contracts.map(contract => contract.functionName)).toEqual(['refreshSecurityPoolFees', 'purchaseQuote', 'attoEthToAttoShares', 'availableMintCapacity'])
+			expect(contracts.map(contract => contract.functionName)).toEqual(['refreshSecurityPoolFees', 'purchaseQuote', 'rawCollateralToAttoShares', 'availableMintCapacity'])
 			return [undefined, 0n, 10n ** 18n, 10n ** 18n]
 		}),
 		readContract: createReadContractStub(request => {
@@ -886,11 +886,11 @@ function setupMintReview(alwaysReview: boolean) {
 			if (request.functionName === 'securityPoolOf' || request.functionName === 'getQuestionLedger') return account
 			if (request.functionName === 'isSecurityPool') return true
 			if (request.functionName === 'collateralToken') return getActiveNetworkProfile().wethAddress
-			if (request.functionName === 'settlement') return account
+			if (request.functionName === 'collateralCustody') return account
 			if (request.functionName === 'balanceOf') return (balanceReads++ === 0 ? 100n : 90n) * 10n ** 18n
 			if (request.functionName === 'allowance') return 10n ** 20n
 			if (request.functionName === 'purchaseQuote') return 0n
-			if (request.functionName === 'availableMintCapacity' || request.functionName === 'attoEthToAttoShares') return 10n ** 18n
+			if (request.functionName === 'availableMintCapacity' || request.functionName === 'rawCollateralToAttoShares') return 10n ** 18n
 			if (request.functionName === 'questionData') return account
 			if (request.functionName === 'questionId') return 1n
 			if (request.functionName === 'shareToken') return account
@@ -899,7 +899,7 @@ function setupMintReview(alwaysReview: boolean) {
 			if (request.functionName === 'universeId') return 0n
 			if (request.functionName === 'priceFeed') return account
 			if (request.functionName === 'lastSettlementTimestamp') return 1n
-			if (request.functionName === 'additionalMintCapacityAttoEth') return 10n ** 18n
+			if (request.functionName === 'additionalMintCapacityRawCollateral') return 10n ** 18n
 			throw new Error(`Unexpected read: ${request.functionName}`)
 		}),
 		waitForTransactionReceipt: async () => ({ ...receipt, transactionHash: hash }),
@@ -1246,12 +1246,12 @@ test.each(['complete sets', 'winning shares'] as const)('aged %s review accepts 
 				estimateGas: async () => 100_000n,
 				getBlock: async () => ({ ...createBlockWithTimestamp(1n), number: 1n }),
 				multicall: createMulticallStub(({ contracts }) => {
-					expect(contracts.map(contract => contract.functionName)).toEqual(['refreshSecurityPoolFees', 'attoSharesToAttoEth'])
+					expect(contracts.map(contract => contract.functionName)).toEqual(['refreshSecurityPoolFees', 'attoSharesToRawCollateral'])
 					return [undefined, cash]
 				}),
 				readContract: createReadContractStub(request => {
 					if (request.functionName === 'collateralToken') return getActiveNetworkProfile().wethAddress
-					if (request.functionName === 'settlement' || request.functionName === 'shareToken' || request.functionName === 'questionForker') return account
+					if (request.functionName === 'collateralCustody' || request.functionName === 'shareToken' || request.functionName === 'questionForker') return account
 					if (request.functionName === 'securityPoolFactory' || request.functionName === 'securityPoolOf') return account
 					if (request.functionName === 'isSecurityPool') return true
 					if (request.functionName === 'universeId') return 0n

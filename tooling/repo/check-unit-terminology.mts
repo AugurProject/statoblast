@@ -41,15 +41,15 @@ const textFilePattern = /\.(?:css|html|json|md|mts|sol|ts|tsx)$/
 const legacyTerminology = /pool[ -]?ownership|poolOwnership|unpaidEthFees|feesOwedToVaults|completeSetCollateral|cashToShares|sharesToCash|pool-level REP|selectedVaultAddress|ChildPoolRepSwept|poolRepAtForkAttoRep|poolRepAmountAttoRep|resultingChildPoolRepBalanceAttoRep|\b(?:wei|gwei)\b|seiz(?:e|ed|ing)[^\n]{0,24}REP/i
 const missingAtomicSuffixIdentifiers =
 	/\b(?:ethBalance|wethBalance|requestPriceEthCost|getRequestPriceEthCost|getQueuedOperationEthCost|ethCost|queuedOperationEthCost|totalAccruedFees|requiredEthCost|walletEthBalance|liquidationMaxAmount|netProfitWeth|winningEth|candidateWinningEth|activeCumulativeEth|provisionalEthRaised|acceptedEth|profitBeforeGasWeth|wethRefund|expectedEth|initialWeth|pendingReportMaxSettlementBaseFee|calculateOracleMinimumWethReport|snapshotDenominator|snapshotPoolHeldRepBalanceAttoRep|snapshotPoolHeldRepBalanceBackingUnits)\b/
-const formattedAtomicStringField = /\b[A-Za-z_$][A-Za-z0-9_$]*(?:AttoEth|AttoRep|AttoShares)[A-Za-z0-9_$]*\??:\s*string\b/
-const humanDecimalUnderAtomicKey = /["'][A-Za-z_$][A-Za-z0-9_$]*(?:AttoEth|AttoRep|AttoShares)[A-Za-z0-9_$]*["']\s*:\s*["'](?:0|[1-9]\d*)(?:\.\d+)?["']/
-const humanDecimalUnderAtomicProperty = /\b[A-Za-z_$][A-Za-z0-9_$]*(?:AttoEth|AttoRep|AttoShares)[A-Za-z0-9_$]*\s*:\s*["'](?:0|[1-9]\d*)(?:\.\d+)?["']/
-const humanControlWithAtomicKey = /data-example-(?:input|output|value)=["'][^"']*(?:AttoEth|AttoRep|AttoShares)[^"']*["']/
+const formattedAtomicStringField = /\b[A-Za-z_$][A-Za-z0-9_$]*(?:AttoEth|AttoRep|AttoShares|RawCollateral)[A-Za-z0-9_$]*\??:\s*string\b/
+const humanDecimalUnderAtomicKey = /["'][A-Za-z_$][A-Za-z0-9_$]*(?:AttoEth|AttoRep|AttoShares|RawCollateral)[A-Za-z0-9_$]*["']\s*:\s*["'](?:0|[1-9]\d*)(?:\.\d+)?["']/
+const humanDecimalUnderAtomicProperty = /\b[A-Za-z_$][A-Za-z0-9_$]*(?:AttoEth|AttoRep|AttoShares|RawCollateral)[A-Za-z0-9_$]*\s*:\s*["'](?:0|[1-9]\d*)(?:\.\d+)?["']/
+const humanControlWithAtomicKey = /data-example-(?:input|output|value)=["'][^"']*(?:AttoEth|AttoRep|AttoShares|RawCollateral)[^"']*["']/
 const ambiguousRepStateTerminology = /\b(?:unlocked[^\n]{0,32}REP|REP[^\n]{0,32}unlocked|unlocked (?:vault|position|balances|state)|viewerVaultAvailableDisputeStakedAttoRep|loadingAvailableVaultRep|repPlacedAtRisk|availableVaultRepAfterReport|_migrateVaultUnlockedState)\b/i
-const repeatedAtomicSuffix = /(?:AttoEth|AttoRep|AttoShares){2}/
+const repeatedAtomicSuffix = /(?:AttoEth|AttoRep|AttoShares|RawCollateral){2}/
 const ambiguousAtomicScaleConstant = /\b(?:ONE_ETH|ONE_REP|ETH|REP)\s*=\s*10n\s*\*\*\s*18n\b/
-const atomicIdentifierWithHumanUnit = /\b[A-Za-z_$][A-Za-z0-9_$]*(?:AttoEth|AttoRep|AttoShares)\s+(?:ETH|REP|shares)\b/
-const atomicIdentifierAssignedHumanAmount = /\b[A-Za-z_$][A-Za-z0-9_$]*(?:AttoEth|AttoRep|AttoShares)(?:<\/code>)?\s*(?:=|:|is|of)\s*(?:<code>)?\d+(?:\.\d+)?\s*(?:ETH|REP|shares)\b/i
+const atomicIdentifierWithHumanUnit = /\b[A-Za-z_$][A-Za-z0-9_$]*(?:AttoEth|AttoRep|AttoShares|RawCollateral)\s+(?:ETH|REP|shares)\b/
+const atomicIdentifierAssignedHumanAmount = /\b[A-Za-z_$][A-Za-z0-9_$]*(?:AttoEth|AttoRep|AttoShares|RawCollateral)(?:<\/code>)?\s*(?:=|:|is|of)\s*(?:<code>)?\d+(?:\.\d+)?\s*(?:ETH|REP|shares)\b/i
 const bigintDeclaration = /\b([A-Za-z_$][A-Za-z0-9_$]*)\??:\s*bigint\b/g
 const ambiguousVaultBackingTerminology = /\bvault[ -]collateral\b/i
 const ambiguousVaultActorTerminology = /\b(?:REP vaults|vault users)\b/i
@@ -69,7 +69,7 @@ const uiLegacyDisputeStakeCopy = /\b(?:Total side stake|Your side stake|Total st
 const pathSpecificForbidden = new Map<string, RegExp>([
 	['bots/shared/src/monitoring/market-consensus.ts', /\bminimum(?:Ask|Bid)DepthEthPerSource\b/],
 	['shared/statoblast/ts/escalationGame/escalationMath.ts', /\b(?:balances|bindingCapital|depositAmount|depositEnd|depositStart|cumulativeAmount|postDepositCumulativeAmount|winningOutcomeBalance|attritionCost|acceptedAmount|projectedBalances)\b/],
-	['docs/charts/chartModels.ts', /\b(?:[A-Za-z_$][A-Za-z0-9_$]*(?:AttoEth|AttoRep|AttoShares)[A-Za-z0-9_$]*\??:\s*number|[A-Za-z_$][A-Za-z0-9_$]*Atomic[A-Za-z0-9_$]*)\b/],
+	['docs/charts/chartModels.ts', /\b(?:[A-Za-z_$][A-Za-z0-9_$]*(?:AttoEth|AttoRep|AttoShares|RawCollateral)[A-Za-z0-9_$]*\??:\s*number|[A-Za-z_$][A-Za-z0-9_$]*Atomic[A-Za-z0-9_$]*)\b/],
 	['docs/charts/chartRuntime.ts', /\b[A-Za-z_$][A-Za-z0-9_$]*Atomic[A-Za-z0-9_$]*\b/],
 	[
 		'docs/explanation/statoblast.html',

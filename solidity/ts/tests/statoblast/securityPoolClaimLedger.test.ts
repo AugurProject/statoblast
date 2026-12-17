@@ -1,12 +1,12 @@
 import { beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { decodeEventLog, encodeDeployData, parseAbi, type Address, type Hash } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as artifact, test_statoblast_SettlementPersistentMapHarness_SettlementPersistentMapHarness as mapArtifact } from '../../types/contractArtifact'
-import { deployCollateralLedger } from '../../testSupport/boundClones'
+import { statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as artifact, test_statoblast_SettlementPersistentMapHarness_SettlementPersistentMapHarness as mapArtifact } from '../../types/contractArtifact'
+import { deployClaimLedger } from '../../testSupport/boundClones'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
-import { createCollateralStateWithFees, createChildCollateralStateWithSourceFees } from './collateralLedgerFees'
+import { createCollateralStateWithFees, createChildCollateralStateWithSourceFees } from './claimLedgerFees'
 
 describe('Statoblast: central internal settlement units', () => {
 	const { getAnvilWindowEthereum, setBaselineSnapshot } = useIsolatedAnvilNode()
@@ -19,7 +19,7 @@ describe('Statoblast: central internal settlement units', () => {
 		const deployImplementation = (granularity: number) => client.sendTransaction({ data: encodeDeployData({ abi: artifact.abi, bytecode: `0x${artifact.evm.bytecode.object}`, args: [granularity] }), gas: 16_777_216n })
 		for (const granularity of [0, 2 ** 32 + 1]) await expect(deployImplementation(granularity)).rejects.toThrow('Invalid fee end granularity')
 		const implementation = (await client.waitForTransactionReceipt({ hash: await deployImplementation(2 ** 32) })).contractAddress
-		if (implementation == null) throw new Error('Collateral ledger implementation missing')
+		if (implementation == null) throw new Error('Claim ledger implementation missing')
 		// The shared implementation has no bound authority, so it cannot act as a collateral state itself.
 		await expect(client.simulateContract({ abi: artifact.abi, address: implementation, functionName: 'createCollateralState', args: [0] })).rejects.toThrow('Module requires a clone')
 	})
@@ -63,7 +63,7 @@ describe('Statoblast: central internal settlement units', () => {
 	const quote = async (collateralStateId: bigint, id: bigint, shares: bigint) => [...(await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [collateralStateId, id, shares] }))]
 
 	const deployLedgerWithFees = async (minimumRate: bigint) => {
-		address = await deployCollateralLedger(client, client.account.address, minimumRate, 1)
+		address = await deployClaimLedger(client, client.account.address, minimumRate, 1)
 		await createCollateralStateWithFees(client, address, 0)
 	}
 

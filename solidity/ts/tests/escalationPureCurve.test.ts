@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { parseAbiItem, toFunctionSelector, type Address } from '@zoltar/core-shared/evm/ethereum'
-import { ESCALATION_TIME_LENGTH } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
+import { ESCALATION_DURATION } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
 import * as contractArtifacts from '../types/contractArtifact'
 import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_escalation_EscalationGame_EscalationGame as gameArtifact } from '../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
@@ -18,7 +18,7 @@ describe('escalation game: pure attrition curve', () => {
 	const NO = 2
 	const pool = () => fixture.poolFor(fixture.base.questionId).questionLedger
 	const gameFor = (address: Address) => fixture.owner().readContract({ abi: poolArtifact.abi, address, functionName: 'escalationGame' })
-	const readGame = <const Name extends 'getFinalQuestionResolution' | 'getQuestionResolution' | 'totalCostAttoRep' | 'getEscalationGameEndDate' | 'startTime' | 'startBondAttoRep' | 'nonDecisionThresholdAttoRep' | 'getBindingCapitalAttoRep' | 'getOutcomeBalancesAttoRep'>(game: Address, functionName: Name) =>
+	const readGame = <const Name extends 'getFinalQuestionResolution' | 'getQuestionResolution' | 'requiredSupportAttoRep' | 'getEscalationGameEndDate' | 'startTime' | 'startBondAttoRep' | 'nonDecisionThresholdAttoRep' | 'getBindingCapitalAttoRep' | 'getOutcomeBalancesAttoRep'>(game: Address, functionName: Name) =>
 		fixture.owner().readContract({ abi: gameArtifact.abi, address: game, functionName })
 	const curveAt = (game: Address, elapsed: bigint) => fixture.owner().readContract({ abi: gameArtifact.abi, address: game, functionName: 'computeIterativeAttritionCostAttoRep', args: [elapsed] })
 	const depositRaw = (sender: WriteClient, outcome: number, amount: bigint) => writeContractAndWait(sender, () => sender.writeContract({ abi: poolArtifact.abi, address: pool(), functionName: 'depositWalletRepToEscalationGame', args: [outcome, amount] }))
@@ -71,7 +71,7 @@ describe('escalation game: pure attrition curve', () => {
 		const end = await expectCurveDeadline(game)
 		// Late in the game the curve has passed the start bond but not the median.
 		await fixture.base.mockWindow.setTime(end - 60n)
-		const cost = await readGame(game, 'totalCostAttoRep')
+		const cost = await readGame(game, 'requiredSupportAttoRep')
 		expect(cost).toBeGreaterThan(startBond)
 		await depositRaw(fixture.owner(), INVALID, startBond)
 		expect((await readGame(game, 'getOutcomeBalancesAttoRep'))[INVALID]).toBe(startBond)
@@ -134,13 +134,13 @@ describe('escalation game: pure attrition curve', () => {
 		await depositRaw(leader, YES, stake - firstReport)
 		await depositRaw(challenger, NO, stake)
 		const end = await expectCurveDeadline(game)
-		expect(end).toBeGreaterThan(activation + ESCALATION_TIME_LENGTH - 7n * 86_400n)
+		expect(end).toBeGreaterThan(activation + ESCALATION_DURATION - 7n * 86_400n)
 		await fixture.base.mockWindow.setTime(end - 1n)
 		await depositRaw(challenger, NO, startBond)
 		const flipped = await readGame(game, 'getOutcomeBalancesAttoRep')
 		expect(flipped[NO]).toBeGreaterThan(flipped[YES])
 		const flippedEnd = await expectCurveDeadline(game)
-		expect(flippedEnd).toBeLessThanOrEqual(activation + ESCALATION_TIME_LENGTH)
+		expect(flippedEnd).toBeLessThanOrEqual(activation + ESCALATION_DURATION)
 		await fixture.base.mockWindow.setTime(flippedEnd + 1n)
 		expect(await readGame(game, 'getFinalQuestionResolution')).toBe(BigInt(NO))
 	})

@@ -17,7 +17,7 @@ type ScaledNetCash is uint256;
 type PoolTime is uint48;
 type FeeTime is uint48;
 
-/// @dev Shared settlement types and storage; accounting behavior remains in the collateral ledger.
+/// @dev Shared settlement types and storage; accounting behavior remains in the claim ledger.
 abstract contract SecurityPoolSettlementState {
 	uint64 public lastCollateralStateId;
 	uint64 public lastFrozenStateId;

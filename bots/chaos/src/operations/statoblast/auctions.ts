@@ -1,6 +1,6 @@
 import { securityPoolAuctionClaimBatch } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { collateralSpendContinuation } from './collateral-approval.ts'
-import { erc20Abi, securityPoolCapitalLedgerAbi, securityPoolRepairAuctionAbi, securityPoolForkCoordinatorAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, securityPoolUnderwriterLedgerAbi, securityPoolRepairAuctionAbi, securityPoolForkCoordinatorAbi } from '@zoltar/bot-shared/contracts/abi'
 import { erc20WalletDebit, erc20AllowanceEvidence, amount, choose, eligible, encodeStep, mixSeed, optionAmount, planBase } from '../planning.ts'
 import { inputInteger, inputMatches } from '../input-values.ts'
 import { timestampDeadlineHasRequiredSafety } from '../timing.ts'
@@ -9,7 +9,7 @@ import type { AuctionSnapshot, EcosystemSnapshot, OperationDefinition, PlanningO
 function bidTerms(snapshot: EcosystemSnapshot, options: PlanningOptions, auction: AuctionSnapshot) {
 	if (auction.collateralToken.toLowerCase() !== snapshot.deployments.weth.toLowerCase()) return undefined
 	if (!inputMatches(options, 'auction', auction.address) || options.allowHighRisk !== true || !auction.opened || auction.finalized || !timestampDeadlineHasRequiredSafety(amount(snapshot.anchor.timestamp), amount(auction.endTime), options)) return undefined
-	const lot = amount(auction.lotAttoEth)
+	const lot = amount(auction.lotRawCollateral)
 	const grid = amount(auction.repGrid)
 	if (lot === 0n || grid === 0n) return undefined
 	const lots = inputInteger(options, 'lots', 1n, 1n)
@@ -91,7 +91,7 @@ function auctionBidDefinition(): OperationDefinition {
 type LifecycleKind = 'open' | 'finalize' | 'settle' | 'early-refund'
 function auctionLifecycle(kind: LifecycleKind): OperationDefinition {
 	const id = { open: 'statoblast.auction.start', finalize: 'statoblast.auction.finalize-route', settle: 'statoblast.auction.settle-bids', 'early-refund': 'statoblast.auction.refund' }[kind]
-	const method = { open: 'open', finalize: 'finalizeBranch', settle: 'refundBid', 'early-refund': 'refundBid' }[kind]
+	const method = { open: 'open', finalize: 'activateBranch', settle: 'refundBid', 'early-refund': 'refundBid' }[kind]
 	const label = { open: 'Open security pool collateral repair auction', finalize: 'Finalize security pool branch auction', settle: 'Refund unused auction bid collateral', 'early-refund': 'Refund provably losing bid' }[kind]
 	function candidates(snapshot: EcosystemSnapshot, options?: PlanningOptions) {
 		const now = amount(snapshot.anchor.timestamp)
@@ -162,18 +162,18 @@ function claimAuctionBidsDefinition(): OperationDefinition {
 			ecosystem: 'statoblast',
 			label,
 			metadata: metadata(auction),
-			postconditions: ['The capital ledger marks each listed bid claimed and moves winning lots into the wallet account'],
+			postconditions: ['The underwriter ledger marks each listed bid claimed and moves winning lots into the wallet account'],
 			priority: 'urgent',
 			risk: 'low',
 			snapshot,
-			steps: [encodeStep({ abi: securityPoolCapitalLedgerAbi, args: [batch(auction)], functionName: 'claimRepairAuctionBids', id: 'claimRepairAuctionBids', label, to: auction.capital })],
+			steps: [encodeStep({ abi: securityPoolUnderwriterLedgerAbi, args: [batch(auction)], functionName: 'claimRepairAuctionBids', id: 'claimRepairAuctionBids', label, to: auction.capital })],
 		})
 	}
 	return {
 		id,
 		label,
 		method: 'claimRepairAuctionBids',
-		contract: 'SecurityPoolCapitalLedger',
+		contract: 'SecurityPoolUnderwriterLedger',
 		classification: 'lifecycle-obligation',
 		ecosystem: 'statoblast',
 		risk: 'low',

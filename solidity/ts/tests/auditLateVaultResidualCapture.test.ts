@@ -10,7 +10,7 @@ import { createQuestion } from '../testSupport/simulator/utils/contracts/zoltarQ
 import {
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
 } from '../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
@@ -23,9 +23,9 @@ describe('Wallet reporting without standalone vault backing', () => {
 	const report = (sender = fixture.other(), outcome = 1, amount = 100n * unit) => writeContractAndWait(sender, () => sender.writeContract({ ...pool(), functionName: 'depositWalletRepToEscalationGame', args: [outcome, amount] }))
 	const snapshot = async (sender: WriteClient) => ({
 		wallet: await getERC20Balance(sender, token(), sender.account.address),
-		capital: await getERC20Balance(sender, token(), fixture.capitalLedger),
+		capital: await getERC20Balance(sender, token(), fixture.underwriterLedger),
 		game: await game(),
-		totals: await sender.readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'totals' }),
+		totals: await sender.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'totals' }),
 	})
 
 	test('a wallet funds the first report at question end without acquiring any pool capital', async () => {

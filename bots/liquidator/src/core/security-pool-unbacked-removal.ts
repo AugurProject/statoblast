@@ -16,12 +16,12 @@ export function securityPoolUnbackedRemovalOutcome(observation: SecurityPoolObse
  * it. When the ledger was checkpointed in the snapshot block, only the annual fee is known.
  */
 function demandAfterHoldingFees({ snapshot, holdingFees }: SecurityPoolObservation, seconds: bigint) {
-	const demand = snapshot.demandAttoEth - holdingFees.accruedAttoEth
+	const demand = snapshot.demandRawCollateral - holdingFees.accruedRawCollateral
 	const { annualFeeBps } = snapshot.economics
 	if (annualFeeBps === 0n || seconds === 0n) return demand
 	const annual = ceilDiv(demand * annualFeeBps * seconds, BPS_SECONDS_PER_YEAR)
 	// The ledger carries less than one attoETH of fees between checkpoints.
-	const observed = holdingFees.elapsedSeconds === 0n ? 0n : ceilDiv((holdingFees.accruedAttoEth + 1n) * seconds, holdingFees.elapsedSeconds)
+	const observed = holdingFees.elapsedSeconds === 0n ? 0n : ceilDiv((holdingFees.accruedRawCollateral + 1n) * seconds, holdingFees.elapsedSeconds)
 	const fees = (annual > observed ? annual : observed) + 1n
 	return demand > fees ? demand - fees : 0n
 }
@@ -45,7 +45,7 @@ export function securityPoolLegalFill(observation: SecurityPoolObservation, posi
 	const { snapshot } = observation
 	const elapsed = position.liquidationElapsed ?? (snapshot.timestamp > position.liquidationStarted ? snapshot.timestamp - position.liquidationStarted : 0n)
 	const stored = securityPoolUnbackedRemovalOutcome(observation, position)
-	const projected = securityPoolTakeoverSource({ ...snapshot, demandAttoEth: demandAfterHoldingFees(observation, seconds) }, position)
+	const projected = securityPoolTakeoverSource({ ...snapshot, demandRawCollateral: demandAfterHoldingFees(observation, seconds) }, position)
 	const vested = securityPoolTakeoverSource(snapshot, { ...position, liquidationElapsed: elapsed + seconds })
 	const boundary = projected.maximumPartialCommitment < stored.maximumPartialCommitment ? projected.maximumPartialCommitment : stored.maximumPartialCommitment
 	return (requested: bigint) => {

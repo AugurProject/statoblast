@@ -113,7 +113,7 @@ export async function demoOperationsCatalogRoute(env: DemoEnvironment, path: str
 					entity_identity: auction,
 					semantic_event_kind: 'BidSettled',
 					source_contract: auction,
-					summary_data: { bidId: '1', bidder: demoAddress('1'), filledLots: '0', refundAttoEth: refund },
+					summary_data: { bidId: '1', bidder: demoAddress('1'), filledLots: '0', refundRawCollateral: refund },
 					collateral,
 					block_number: operations.asOf.blockNumber,
 					block_hash: operations.asOf.blockHash,
@@ -124,7 +124,7 @@ export async function demoOperationsCatalogRoute(env: DemoEnvironment, path: str
 				}))
 			: []),
 	]
-	const tokenCollateral = context.pageUrl.searchParams.get('tradingCollateral') === 'usdc' ? { collateral: { symbol: 'USDC', decimals: 6 }, eth_volume_atto_eth: '250000000000', eth_volume_24h_atto_eth: '250000000000' } : {}
+	const tokenCollateral = context.pageUrl.searchParams.get('tradingCollateral') === 'usdc' ? { collateral: { symbol: 'USDC', decimals: 6 }, volume_raw_collateral: '250000000000', volume_24h_raw_collateral: '250000000000' } : {}
 	const demoTradingFixture = [
 		{
 			pair_address: demoAddress('fa'),
@@ -134,11 +134,11 @@ export async function demoOperationsCatalogRoute(env: DemoEnvironment, path: str
 			swap_count: 63,
 			lp_holder_count: 4,
 			price_block_number: operations.asOf.blockNumber,
-			eth_volume_atto_eth: '48250000000000000000',
-			eth_volume_24h_atto_eth: '6400000000000000000',
-			eth_volume_7d_atto_eth: '21700000000000000000',
-			eth_trade_count: 41,
-			eth_trade_count_24h: 5,
+			volume_raw_collateral: '48250000000000000000',
+			volume_24h_raw_collateral: '6400000000000000000',
+			volume_7d_raw_collateral: '21700000000000000000',
+			collateral_trade_count: 41,
+			collateral_trade_count_24h: 5,
 			...tokenCollateral,
 		},
 	]

@@ -3,12 +3,12 @@ import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 const secondsPerFeeYearBps = 10_000n * 365n * 86_400n
 
 export type SecurityPoolMintFees = Readonly<{
-	minimumPurchaseFeeAttoEth: bigint
+	minimumPurchaseFeeRawCollateral: bigint
 	annualFeeBps: bigint
 	/** Seconds of holding fee the purchase fee charges on the minted principal. */
 	purchaseFeePeriod: bigint
-	feePrincipalAttoEth: bigint
-	cashAttoEth: bigint
+	feePrincipalRawCollateral: bigint
+	cashRawCollateral: bigint
 	outcomeSupplyAttoShares: bigint
 }>
 
@@ -16,16 +16,16 @@ export type SecurityPoolMintFees = Readonly<{
 export function securityPoolMintFee(cash: bigint, state: SecurityPoolMintFees) {
 	if (cash < 0n || Object.values(state).some(value => value < 0n)) throw new Error('Negative security pool mint input')
 	const supply = state.outcomeSupplyAttoShares
-	if (supply !== 0n && state.cashAttoEth === 0n) throw new Error('Question backing exhausted')
-	const shares = supply === 0n ? cash : (cash * supply) / state.cashAttoEth
-	const principal = supply === 0n ? cash : ceilDiv(state.feePrincipalAttoEth * shares, supply)
+	if (supply !== 0n && state.cashRawCollateral === 0n) throw new Error('Question backing exhausted')
+	const shares = supply === 0n ? cash : (cash * supply) / state.cashRawCollateral
+	const principal = supply === 0n ? cash : ceilDiv(state.feePrincipalRawCollateral * shares, supply)
 	// A decayed question's principal exceeds the cash added; the cash caps the fee basis.
 	const basis = principal < cash ? principal : cash
 	const periodFee = ceilDiv(basis * state.annualFeeBps * state.purchaseFeePeriod, secondsPerFeeYearBps)
-	return periodFee > state.minimumPurchaseFeeAttoEth ? periodFee : state.minimumPurchaseFeeAttoEth
+	return periodFee > state.minimumPurchaseFeeRawCollateral ? periodFee : state.minimumPurchaseFeeRawCollateral
 }
 
-/** Off-chain integer search only; contract calls receive an explicit mint amount and ETH ceiling. */
+/** Off-chain integer search only; contract calls receive an explicit mint amount and collateral ceiling. */
 export function securityPoolMintWithinBudget(budget: bigint, state: SecurityPoolMintFees) {
 	if (budget < 0n || budget >= 1n << 256n) throw new Error('Mint budget must fit uint256')
 	let low = 0n
@@ -50,5 +50,5 @@ export async function securityPoolMintForQuotedBudget(budget: bigint, seed: bigi
 		if (deficit >= cash) break
 		cash -= deficit
 	}
-	throw new Error('ETH budget is too small to cover the security pool purchase fee')
+	throw new Error('Collateral budget is too small to cover the security pool purchase fee')
 }

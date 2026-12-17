@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as artifact } from '../types/contractArtifact'
-import { deployCollateralLedger } from '../testSupport/boundClones'
+import { statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as artifact } from '../types/contractArtifact'
+import { deployClaimLedger } from '../testSupport/boundClones'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
-import { createCollateralStateWithFees, forkChildFromSeededRoot, largestSingleShareCash, seedRootWithFeeDust } from './statoblast/collateralLedgerFees'
+import { createCollateralStateWithFees, forkChildFromSeededRoot, largestSingleShareCash, seedRootWithFeeDust } from './statoblast/claimLedgerFees'
 
 // I-SET-ROUND-TRIP: an actor's own complete-set mints and redemptions on one collateral state never return more raw collateral than
 // it deposited. Every sequence below runs only the actor's operations after setup, at one fixed collateral state clock (no fee
@@ -107,7 +107,7 @@ describe('Statoblast: complete-set round trips never return more than deposited 
 	beforeAll(async () => {
 		await setupTestAccounts(node.getAnvilWindowEthereum())
 		client = createWriteClient(node.getAnvilWindowEthereum(), TEST_ADDRESSES[0])
-		address = await deployCollateralLedger(client, client.account.address, 1n, 1)
+		address = await deployClaimLedger(client, client.account.address, 1n, 1)
 		await createCollateralStateWithFees(client, address, 0)
 		await node.setBaselineSnapshot()
 	})

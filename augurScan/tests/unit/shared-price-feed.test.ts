@@ -49,7 +49,7 @@ test('projects shared funding and price acceptance under the feed identity', () 
 	] as const) {
 		expect(projectionsFrom(log(name, args))).toContainEqual(expect.objectContaining({ type: 'domainEvent', domain: 'oracle', entityType: 'price-feed', entityIdentity: feed.toLowerCase(), semanticEventKind: name }))
 	}
-	expect(projectionsFrom(log('PriceReported', { reportId: 7n, price: 2000000000000000000n, lastSettlementTimestamp: 1000n }))).toContainEqual(expect.objectContaining({ type: 'repEthPrice', coordinatorAddress: feed.toLowerCase(), reportId: '7', repPerEth1e18: '2000000000000000000' }))
+	expect(projectionsFrom(log('PriceReported', { reportId: 7n, price: 2000000000000000000n, lastSettlementTimestamp: 1000n }))).toContainEqual(expect.objectContaining({ type: 'repCollateralPrice', coordinatorAddress: feed.toLowerCase(), reportId: '7', repPerCollateralScaled: '2000000000000000000' }))
 })
 
 test('accepted candidates at one observation time do not add candidate prices to canonical history', () => {
@@ -65,6 +65,6 @@ test('accepted candidates at one observation time do not add candidate prices to
 		expect(projectionsFrom({ ...occurrence, contractKind: 'shareToken' })).toEqual([])
 		expect(projections).toEqual([expect.objectContaining({ type: 'domainEvent', domain: 'oracle', entityType: 'price-feed', entityIdentity: feed.toLowerCase(), semanticEventKind: 'PriceCandidateAccepted' })])
 		expect(projections[0]).toHaveProperty('data', { reportId: reportId.toString(), candidatePrice: candidatePrice.toString(), canonicalPrice: canonicalPrice.toString(), observationTimestamp: timestamp.toString(), canonicalUpdated })
-		expect(projectionsFrom(log('PriceReported', { reportId, price: canonicalPrice, lastSettlementTimestamp: timestamp }))).toContainEqual(expect.objectContaining({ type: 'repEthPrice', reportId: reportId.toString(), repPerEth1e18: canonicalPrice.toString() }))
+		expect(projectionsFrom(log('PriceReported', { reportId, price: canonicalPrice, lastSettlementTimestamp: timestamp }))).toContainEqual(expect.objectContaining({ type: 'repCollateralPrice', reportId: reportId.toString(), repPerCollateralScaled: canonicalPrice.toString() }))
 	}
 })

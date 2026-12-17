@@ -35,12 +35,12 @@ const handleOracleReporting = async (client: WriteClient, mockWindow: AnvilWindo
 	assert.strictEqual(await getLastPrice(client, priceFeed), expectedSettledPrice, 'settled coordinator price should match the encoded pending report price')
 }
 
-export const manipulatePriceOracle = async (client: WriteClient, mockWindow: AnvilWindowEthereum, priceFeed: Address, forceRepEthPriceTo: bigint = PRICE_PRECISION, requestedInitialAttoWeth = 0n) => {
+export const manipulatePriceOracle = async (client: WriteClient, mockWindow: AnvilWindowEthereum, priceFeed: Address, forceRepEthPriceTo: bigint = PRICE_PRECISION, requestedInitialRawCollateral = 0n) => {
 	if (await getIsPriceValid(client, priceFeed)) {
 		const target = { abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi, address: priceFeed }
 		await mockWindow.setTime((await client.readContract({ ...target, functionName: 'priceValidUntil' })) + 1n)
 	}
 	const costAttoEth = await getRequestPriceCostAttoEth(client, priceFeed)
-	await requestPriceWithValue(client, priceFeed, costAttoEth, forceRepEthPriceTo, requestedInitialAttoWeth)
+	await requestPriceWithValue(client, priceFeed, costAttoEth, forceRepEthPriceTo, requestedInitialRawCollateral)
 	await handleOracleReporting(client, mockWindow, priceFeed, forceRepEthPriceTo)
 }

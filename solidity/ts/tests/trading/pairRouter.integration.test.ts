@@ -141,7 +141,7 @@ describe('factory, pair, and router integration', () => {
 			})
 		const holderBalances = () => Promise.all(([0n, 1n, 2n] as const).map(outcome => tokenBalance(account, outcome)))
 		const beforeShares = await holderBalances()
-		await expect(redeem(2n)).rejects.toThrow('Minimum ETH output')
+		await expect(redeem(2n)).rejects.toThrow('Minimum collateral output')
 		expect(await holderBalances()).toEqual(beforeShares)
 		expect(await client.getBalance({ address: recipient })).toBe(beforeEth)
 		await writeContractAndWait(client, () => redeem(1n))
@@ -159,7 +159,7 @@ describe('factory, pair, and router integration', () => {
 		const ids = [universe << 8n, (universe << 8n) | 1n, (universe << 8n) | 2n]
 		const beforeShares = await Promise.all(([0n, 1n, 2n] as const).map(outcome => tokenBalance(account, outcome)))
 		const request = encodeReceiveBasedRedeemRequest({ shareToken: token, pool, pair: zeroAddress, universeId: universe, questionId: question }, rate, 0n, recipient, 10n ** 12n)
-		await expect(client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'safeBatchTransferFrom', args: [account, router, ids, [rate, rate, rate], request] })).rejects.toThrow('Minimum ETH output')
+		await expect(client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'safeBatchTransferFrom', args: [account, router, ids, [rate, rate, rate], request] })).rejects.toThrow('Minimum collateral output')
 		expect(await Promise.all(([0n, 1n, 2n] as const).map(outcome => tokenBalance(account, outcome)))).toEqual(beforeShares)
 		expect(await client.getBalance({ address: recipient })).toBe(beforeEth)
 	})
@@ -429,9 +429,9 @@ describe('factory, pair, and router integration', () => {
 			return {
 				yesReserve,
 				noReserve,
-				mintFees: { minimumPurchaseFeeAttoEth: 0n, annualFeeBps: 0n, purchaseFeePeriod: 86_400n, feePrincipalAttoEth: 0n },
+				mintFees: { minimumPurchaseFeeRawCollateral: 0n, annualFeeBps: 0n, purchaseFeePeriod: 86_400n, feePrincipalRawCollateral: 0n },
 				lpTotalSupply: await client.readContract({ abi: pairArtifact.abi, address: pair, functionName: 'totalSupply' }),
-				settlementCollateralAttoEth: await client.readContract({ abi: mocks.TradingMockQuestionLedger.abi, address: pool, functionName: 'settlementCollateralAttoEth' }),
+				settlementRawCollateral: await client.readContract({ abi: mocks.TradingMockQuestionLedger.abi, address: pool, functionName: 'settlementRawCollateral' }),
 				shareTokenSupplyAttoShares: await client.readContract({ abi: mocks.TradingMockQuestionLedger.abi, address: pool, functionName: 'shareTokenSupplyAttoShares' }),
 			}
 		}
@@ -905,7 +905,7 @@ describe('factory, pair, and router integration', () => {
 			longOutcome = 3,
 			completeSetShares = redeemAmount,
 			maxLongSharesIn = 0n,
-			minEthOut = 1n,
+			minRawCollateralOut = 1n,
 			payoutRecipient = recipient,
 			refundRecipient = account,
 			requestDeadline = deadline,
@@ -917,11 +917,11 @@ describe('factory, pair, and router integration', () => {
 			longOutcome: number
 			completeSetShares: bigint
 			maxLongSharesIn: bigint
-			minEthOut: bigint
+			minRawCollateralOut: bigint
 			payoutRecipient: Address
 			refundRecipient: Address
 			requestDeadline: bigint
-		}> = {}) => encodeReceiveRequest([version, operation, questionLedger, configuredPair, longOutcome, completeSetShares, maxLongSharesIn, minEthOut, payoutRecipient, refundRecipient, requestDeadline])
+		}> = {}) => encodeReceiveRequest([version, operation, questionLedger, configuredPair, longOutcome, completeSetShares, maxLongSharesIn, minRawCollateralOut, payoutRecipient, refundRecipient, requestDeadline])
 		const requestData = encodeReceiveBasedRedeemRequest({ shareToken: token, pool, pair: currentPair, universeId: universe, questionId: question }, redeemAmount, 1n, recipient, deadline)
 		const sharesBeforeRedeem = await shareBalances(account)
 		expect(await client.readContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'isApprovedForAll', args: [account, currentRouter] })).toBe(false)
@@ -964,7 +964,7 @@ describe('factory, pair, and router integration', () => {
 			{ name: 'zero refund', data: redeemRequest({ refundRecipient: `0x${'00'.repeat(20)}` }) },
 			{ name: 'router refund', data: redeemRequest({ refundRecipient: currentRouter }) },
 			{ name: 'deadline', data: redeemRequest({ requestDeadline: 0n }) },
-			{ name: 'slippage', data: redeemRequest({ minEthOut: 2n }) },
+			{ name: 'slippage', data: redeemRequest({ minRawCollateralOut: 2n }) },
 		] as const
 		const redemptionBalances = async () => ({
 			owner: await shareBalances(account),
@@ -1124,7 +1124,7 @@ describe('factory, pair, and router integration', () => {
 		const yesBefore = await tokenBalance(account, 1n)
 		const entry = (await client.simulateContract(enterRequest(1_000n))).result
 		await expectSpent(1_000n, () => client.writeContract(enterRequest(1_000n)))
-		expect(entry.ethSpent).toBe(1_000n)
+		expect(entry.spentRawCollateral).toBe(1_000n)
 		expect((await tokenBalance(account, 1n)) - yesBefore).toBe(entry.totalLongShares)
 		expect(await collateralBalance(router)).toBe(0n)
 		expect(await client.getBalance({ address: router })).toBe(0n)

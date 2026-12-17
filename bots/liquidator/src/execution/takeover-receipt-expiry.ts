@@ -1,4 +1,4 @@
-import { securityPoolCapitalLensAbi, securityPoolCapitalLedgerAbi, securityPoolCommitmentIndexAbi, zoltarAbi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolCapitalLensAbi, securityPoolUnderwriterLedgerAbi, securityPoolCommitmentIndexAbi, zoltarAbi } from '@zoltar/bot-shared/contracts/abi'
 import { RpcError, decodeFunctionData, encodeAbiParameters, parseTransaction, toHex, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
 import { errorChain } from '@zoltar/core-shared/errors/errorChain'
 import { requestTransport } from '@zoltar/bot-shared/ethereum/rpc-transport'
@@ -44,7 +44,7 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 	if (signed.to === undefined || signed.data === undefined || signed.gas === undefined || receipt.gasUsed >= signed.gas) return undefined
 	const ledger = signed.to
 	const request = { from: intent.sender, to: ledger, data: signed.data, gas: toHex(signed.gas) }
-	const call = decodeFunctionData({ abi: securityPoolCapitalLedgerAbi, data: signed.data })
+	const call = decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: signed.data })
 	if (call.functionName !== 'takeOverWithBounds' && call.functionName !== 'takeOverRepairAuctionBid') return undefined
 	const [target, , , , bounds] = call.args
 	const state = await settledQuorumValue(
@@ -54,11 +54,11 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 			const [confirmed, submission] = await Promise.all([client.getBlock({ blockNumber }), client.getBlock({ blockNumber: intent.submissionBlock })])
 			if (confirmed.hash !== receipt.blockHash) throw new Error('Takeover receipt block changed during reconciliation')
 			if (submission.hash === undefined) throw new Error('Takeover submission block is missing')
-			const atReceipt = { address: ledger, abi: securityPoolCapitalLedgerAbi, blockNumber } as const
+			const atReceipt = { address: ledger, abi: securityPoolUnderwriterLedgerAbi, blockNumber } as const
 			const [epoch, oldDemand, demand, index, importing, frozen, zoltar, universeId] = await Promise.all([
 				client.readContract({ ...atReceipt, functionName: 'acceptedPriceEpoch' }),
-				client.readContract({ ...atReceipt, functionName: 'demandAttoEth', blockNumber: intent.submissionBlock }),
-				client.readContract({ ...atReceipt, functionName: 'demandAttoEth' }),
+				client.readContract({ ...atReceipt, functionName: 'demandRawCollateral', blockNumber: intent.submissionBlock }),
+				client.readContract({ ...atReceipt, functionName: 'demandRawCollateral' }),
 				client.readContract({ ...atReceipt, functionName: 'commitmentIndex' }),
 				client.readContract({ ...atReceipt, functionName: 'importing' }),
 				client.readContract({ ...atReceipt, functionName: 'frozen' }),
@@ -89,7 +89,7 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 	if (state.epoch !== bounds.expectedAcceptedPriceEpoch) return 'Accepted price epoch changed'
 	if (state.oldDemand !== state.demand) return 'Security pool demand changed'
 	if (state.position !== undefined && state.position.commitment === 0n) return 'Target position is no longer live'
-	if (state.position !== undefined && state.position.batch !== bounds.expectedSourceBatch) return 'Target retirement cohort changed'
+	if (state.position !== undefined && state.position.batch !== bounds.expectedSourceBatch) return 'Target reduction batch changed'
 	// Only a liquidation that was running when the takeover was signed and ended before it landed is an expiry.
 	if (state.position !== undefined && state.priorLiquidationStarted !== 0n && state.priorLiquidationStarted !== undefined && state.liquidationStarted === 0n) return 'Target position is no longer liquidating'
 	if (state.position !== undefined && state.priorPosition !== undefined && (state.position.owner !== state.priorPosition.owner || state.position.commitment !== state.priorPosition.commitment)) return 'Target position changed'
@@ -97,8 +97,8 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 	return undefined
 }
 
-/** A claimed bid's lots joined its bidder's own position; an unclaimed bid's lots are still in the auction cohort. A bid that won no lots joined no position. */
-async function claimedBidPositionId(client: ReadClient, atReceipt: { address: `0x${string}`; abi: typeof securityPoolCapitalLedgerAbi; blockNumber: bigint }, bidId: bigint) {
+/** A claimed bid's lots joined its bidder's own position; an unclaimed bid's lots are still in the auction position. A bid that won no lots joined no position. */
+async function claimedBidPositionId(client: ReadClient, atReceipt: { address: `0x${string}`; abi: typeof securityPoolUnderwriterLedgerAbi; blockNumber: bigint }, bidId: bigint) {
 	const lens = await client.readContract({ ...atReceipt, functionName: 'lens' })
 	const [bid] = await client.readContract({ ...atReceipt, address: lens, abi: securityPoolCapitalLensAbi, functionName: 'repairAuctionPositions', args: [atReceipt.address, [bidId]] })
 	if (bid === undefined || !bid.claimed || bid.principal === 0n) return 0n

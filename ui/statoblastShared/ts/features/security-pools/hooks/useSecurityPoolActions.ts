@@ -55,7 +55,7 @@ export function useSecurityPoolActions(model: ReturnType<typeof useSecurityPool>
 	const coordinationReason = journal.coordinationReason()
 	const snapshot = model.snapshot
 	const universeId = snapshot?.universeId ?? securityPoolUnsignedId(model.universeInput, 248) ?? 0n
-	const scope = mergeTransactionScopes(createTransactionScope('securityPool', snapshot?.securityPool), createTransactionScope('security-pool-capital', snapshot?.capitalLedger))
+	const scope = mergeTransactionScopes(createTransactionScope('securityPool', snapshot?.securityPool), createTransactionScope('security-pool-capital', snapshot?.underwriterLedger))
 	const walletReason = parameters.accountAddress === undefined ? (walletUnavailableReason ?? copy.connect) : undefined
 	const ownerReason =
 		walletReason ??

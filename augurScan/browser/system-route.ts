@@ -48,7 +48,7 @@ export const createSystemRoute = (deps: SystemRouteDeps) => {
 	}
 
 	const entityCopy = (type: StateTab, item: StateEntity): [string, string] => {
-		if (type === 'pools' && 'settlement_collateral_atto_eth' in item) return [item.question_title ?? short(item.pool_address), `${short(item.pool_address, 8, 6)} · ${exactUnit(item.settlement_collateral_atto_eth, collateralUnit(item).decimals, collateralUnit(item).symbol)}`]
+		if (type === 'pools' && 'settlement_raw_collateral' in item) return [item.question_title ?? short(item.pool_address), `${short(item.pool_address, 8, 6)} · ${exactUnit(item.settlement_raw_collateral, collateralUnit(item).decimals, collateralUnit(item).symbol)}`]
 		if (type === 'questions' && 'outcome_options' in item) return [item.title, `${questionStatus(item)} · ${counted(item.pool_count, 'pool')}`]
 		if ('universe_id' in item && 'pool_count' in item) return [item.universe_id === '0' ? 'Genesis universe' : `Universe ${shortUniverseId(item.universe_id)}`, `${counted(item.child_count, 'child', 'children')} · ${counted(item.pool_count, 'pool')}`]
 		throw new Error(`State entity does not match the selected ${type} tab`)
@@ -97,7 +97,7 @@ export const createSystemRoute = (deps: SystemRouteDeps) => {
 			if (!unchanged) {
 				// Re-rendering the same entity reopens its disclosures, such as exact chart data, and refocuses the control the reader was using.
 				const viewState = systemRouteState.renderedDetailKey === detailKey && !replaceWithLoading ? captureViewState(detail) : undefined
-				if (systemRouteState.activeType === 'pools' && 'settlement_collateral_atto_eth' in item) await renderPoolDetail(item, requestVersion, canonicalGeneration, loadedHistory)
+				if (systemRouteState.activeType === 'pools' && 'settlement_raw_collateral' in item) await renderPoolDetail(item, requestVersion, canonicalGeneration, loadedHistory)
 				if (systemRouteState.activeType === 'questions' && 'outcome_options' in item) await renderQuestionDetail(item, requestVersion, canonicalGeneration, loadedHistory)
 				if (systemRouteState.activeType === 'universes' && 'reputation_token_address' in item) await renderUniverseDetail(item, requestVersion, canonicalGeneration, loadedHistory)
 				if (viewState !== undefined && isCurrent()) restoreViewState(detail, viewState)

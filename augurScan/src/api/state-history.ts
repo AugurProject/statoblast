@@ -56,21 +56,21 @@ export const stateHistory = async (sql: SQL, parts: readonly string[], url: URL)
 	if (type === 'pools') {
 		const address = parts[2]?.toLowerCase()
 		if (parts.length !== 3 || address === undefined || !/^0x[0-9a-f]{40}$/.test(address)) return json({ error: 'Invalid pool address' }, 400)
-		const { snapshots, events, markets, ammPrices, repEthPrices, uniswapRepEthPrices, openOracleHistory } = await poolStateHistory(sql, address, {
+		const { snapshots, events, markets, ammPrices, repCollateralPrices, uniswapRepPrices, openOracleHistory } = await poolStateHistory(sql, address, {
 			chainId,
 			fromBlock,
 			toBlock,
 			queryLimit,
 			offset,
 		})
-		const truncated = snapshots.length > limit || events.length > limit || ammPrices.length > limit || repEthPrices.length > limit || uniswapRepEthPrices.length > limit || openOracleHistory.length > limit
+		const truncated = snapshots.length > limit || events.length > limit || ammPrices.length > limit || repCollateralPrices.length > limit || uniswapRepPrices.length > limit || openOracleHistory.length > limit
 		return json({
 			snapshots: chronological(snapshots),
 			events: chronological(events),
 			market: markets[0],
 			ammPrices: chronological(ammPrices),
-			repEthPrices: chronological(repEthPrices),
-			uniswapRepEthPrices: chronological(uniswapRepEthPrices),
+			repCollateralPrices: chronological(repCollateralPrices),
+			uniswapRepPrices: chronological(uniswapRepPrices),
 			openOracleHistory: chronological(openOracleHistory),
 			truncated,
 			limit,
@@ -79,8 +79,8 @@ export const stateHistory = async (sql: SQL, parts: readonly string[], url: URL)
 				snapshots: Math.min(snapshots.length, limit),
 				events: Math.min(events.length, limit),
 				ammPrices: Math.min(ammPrices.length, limit),
-				repEthPrices: Math.min(repEthPrices.length, limit),
-				uniswapRepEthPrices: Math.min(uniswapRepEthPrices.length, limit),
+				repCollateralPrices: Math.min(repCollateralPrices.length, limit),
+				uniswapRepPrices: Math.min(uniswapRepPrices.length, limit),
 				openOracleHistory: Math.min(openOracleHistory.length, limit),
 			}),
 		})

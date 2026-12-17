@@ -132,7 +132,7 @@ export async function discoverPools({
 			cachedDeployment ? Promise.resolve(BigInt(deployment.questionId)) : client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'questionId' }),
 			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'escalationGame' }),
 			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'systemState' }),
-			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'settlementCollateralAttoEth' }),
+			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'settlementRawCollateral' }),
 			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'lastSettlementSecurityPoolTime' }),
 			client
 				.readContract({ abi: abis.securityPoolAbi, address: securityPool, blockNumber, functionName: 'forkController' })
@@ -145,7 +145,7 @@ export async function discoverPools({
 			client.readContract({ abi: abis.sharedPoolPriceFeedAbi, address: coordinator, blockNumber, functionName: 'escalationHaltMultiplierBps' }),
 			client.readContract({ abi: abis.sharedPoolPriceFeedAbi, address: coordinator, blockNumber, functionName: 'pendingReportId' }),
 			client.readContract({ abi: abis.questionForkerAbi, address: deployments.questionForker, args: [address], blockNumber, functionName: 'getQuestionOutcome' }),
-			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'additionalMintCapacityAttoEth' }),
+			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'additionalMintCapacityRawCollateral' }),
 			cachedDeployment ? Promise.resolve(deployments.securityPoolFactory) : client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'securityPoolFactory' }),
 			cachedDeployment ? Promise.resolve(deployments.questionForker) : client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'questionForker' }),
 			cachedDeployment ? Promise.resolve(deployments.zoltar) : client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'zoltar' }),
@@ -252,7 +252,7 @@ export async function discoverPools({
 				: ([emptyEscalationDepositQuote(), emptyEscalationDepositQuote(), emptyEscalationDepositQuote()] satisfies PoolSnapshot['escalationDepositQuotes'])
 		const pendingReportSettled = pendingReportId === 0n ? false : (await client.readContract({ abi: abis.openOracleAbi, address: deployments.openOracle, args: [pendingReportId], blockNumber, functionName: 'storedGame' })).settlementTimestamp !== 0n
 		const forkQuestion = questionById.get(universe.forkQuestionId)
-		const projectedSettlementCollateral = await client.readContract({ abi: abis.questionLedgerAbi, address, args: [shareTokenSupply], blockNumber, functionName: 'attoSharesToAttoEth' })
+		const projectedSettlementCollateral = await client.readContract({ abi: abis.questionLedgerAbi, address, args: [shareTokenSupply], blockNumber, functionName: 'attoSharesToRawCollateral' })
 		let ownQuestionForkReady = false
 		let ownQuestionForkSpender = zeroAddress
 		let ownQuestionForkShortfallAttoRep = 0n
@@ -273,7 +273,7 @@ export async function discoverPools({
 			coordinator,
 			...priceFeedSnapshot,
 			childPoolPreparations: await discoverChildPoolPreparations(client, deployments.securityPoolFactory, deployments.zoltar, address, universeId, securityPool, questionId, systemState === 1n ? validForkOutcomeRoutes(forkQuestion, universe.knownChildOutcomes) : [], blockNumber),
-			additionalMintCapacityAttoEth: currentMintingCapacity.toString(),
+			additionalMintCapacityRawCollateral: currentMintingCapacity.toString(),
 			ownQuestionForkReady,
 			ownQuestionForkSpender,
 			ownQuestionForkShortfallAttoRep: ownQuestionForkShortfallAttoRep.toString(),
@@ -301,8 +301,8 @@ export async function discoverPools({
 			questionId: questionId.toString(),
 			questionOutcome: bigintToSafeNumber(questionOutcome),
 			repToken: getAddress(repToken),
-			projectedSettlementCollateralAttoEth: projectedSettlementCollateral.toString(),
-			settlementCollateralAttoEth: settlementCollateral.toString(),
+			projectedSettlementRawCollateral: projectedSettlementCollateral.toString(),
+			settlementRawCollateral: settlementCollateral.toString(),
 			shareTokenSupplyAttoShares: shareTokenSupply.toString(),
 			escalationRepBalanceAttoRep: escalationRepBalanceAttoRep.toString(),
 			escalationResidualSweepExpectedSuccess,

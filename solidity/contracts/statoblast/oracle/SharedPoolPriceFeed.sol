@@ -52,7 +52,7 @@ contract SharedPoolPriceFeed {
 	uint256 public immutable escalationHaltMultiplierBps;
 	uint256 public immutable maxSettlementBaseFeeMultiplierBps;
 	uint256 public pendingReportId;
-	uint256 public acceptedExposureLimitAttoEth;
+	uint256 public acceptedExposureLimitRawCollateral;
 	uint256 public acceptedRepExposureLimitAttoRep;
 	uint256 public acceptedEpoch;
 	bool private processingReport;
@@ -66,7 +66,7 @@ contract SharedPoolPriceFeed {
 		uint256 liquidationPrice;
 		uint256 timestamp;
 		uint256 validUntil;
-		uint256 exposureLimitAttoEth;
+		uint256 exposureLimitRawCollateral;
 		uint256 repExposureLimitAttoRep;
 	}
 
@@ -90,7 +90,7 @@ contract SharedPoolPriceFeed {
 	struct ReportFundingQuote {
 		uint256 collateralAmount;
 		uint256 repAttoRep;
-		uint256 haltAttoEth;
+		uint256 haltRawCollateral;
 		uint256 maxSettlementBaseFeeAttoEthPerGas;
 	}
 	/// @dev The sponsor is the report's OpenOracle reporter, so OpenOracle credits its
@@ -172,14 +172,14 @@ contract SharedPoolPriceFeed {
 		return securityPool().minimumReportCollateral();
 	}
 
-	function aggregateExposureAttoEth() public view returns (uint256) {
+	function aggregateExposureRawCollateral() public view returns (uint256) {
 		return securityPool().oracleExposure(universeId());
 	}
 
 	/// @notice Capital may grow only within an already challenged report's budget.
 	/// Pending candidates neither lower this budget nor grant premature capacity.
 	function validateExposure() external view {
-		require(aggregateExposureAttoEth() <= acceptedExposureLimitAttoEth, 'Accepted report exposure exceeded');
+		require(aggregateExposureRawCollateral() <= acceptedExposureLimitRawCollateral, 'Accepted report exposure exceeded');
 	}
 
 	/// @notice Conservative upper REP/collateral bound for entry, withdrawals and capacity.
@@ -195,8 +195,8 @@ contract SharedPoolPriceFeed {
 	/// @notice Report collateral covers aggregate standing commitment or funded demand.
 	/// Unused accepted capacity does not raise renewal funding. Concurrent growth
 	/// may require sponsor headroom: settlement rechecks actual exposure.
-	function minimumToken1ReportAttoEth() public view returns (uint256) {
-		return minimumReportCollateral() + Math.ceilDiv(aggregateExposureAttoEth(), OPEN_INTEREST_DIVIDER);
+	function minimumToken1ReportRawCollateral() public view returns (uint256) {
+		return minimumReportCollateral() + Math.ceilDiv(aggregateExposureRawCollateral(), OPEN_INTEREST_DIVIDER);
 	}
 
 	/// @notice Auction inventory needs a challenged REP-side budget as well as
@@ -205,10 +205,11 @@ contract SharedPoolPriceFeed {
 	function minimumToken2ReportAttoRep() public view returns (uint256) {
 		return Math.ceilDiv(securityPool().oracleRepExposure(universeId()), OPEN_INTEREST_DIVIDER);
 	}
-	function minimumToken1ReportAttoEthForPrice(uint256 proposedRepPerEthPrice) public view returns (uint256) {
-		require(proposedRepPerEthPrice != 0, 'Initial oracle price zero');
-		require(OraclePriceMath.liquidationPrice(proposedRepPerEthPrice, targetPriceErrorForDispute) != 0, 'Oracle liquidation price is zero');
-		return Math.max(minimumToken1ReportAttoEth(), Math.mulDiv(minimumToken2ReportAttoRep(), SecurityPoolUtils.PRICE_PRECISION, proposedRepPerEthPrice, Math.Rounding.Ceil));
+	/// @param proposedRepPerCollateralPrice AttoREP per raw collateral unit, scaled by 1e18.
+	function minimumToken1ReportRawCollateralForPrice(uint256 proposedRepPerCollateralPrice) public view returns (uint256) {
+		require(proposedRepPerCollateralPrice != 0, 'Initial oracle price zero');
+		require(OraclePriceMath.liquidationPrice(proposedRepPerCollateralPrice, targetPriceErrorForDispute) != 0, 'Oracle liquidation price is zero');
+		return Math.max(minimumToken1ReportRawCollateral(), Math.mulDiv(minimumToken2ReportAttoRep(), SecurityPoolUtils.PRICE_PRECISION, proposedRepPerCollateralPrice, Math.Rounding.Ceil));
 	}
 
 	function getSettlementCallbackGasLimit() public pure returns (uint32) {
@@ -234,15 +235,15 @@ contract SharedPoolPriceFeed {
 	/// receives the candidate's returned funding, as OpenOracle internal balance it withdraws
 	/// from OpenOracle. No pool collateral funds reports. A sponsor contract must be able to call
 	/// `OpenOracle.withdraw` or `withdrawTo`; otherwise its returned funding stays in OpenOracle.
-	function requestSecurityPoolPrice(uint256 proposedRepPerEthPrice, uint256 requestedInitialAttoWeth, uint256 bountyAttoEth) external payable returns (uint256 reportId) {
-		reportId = _requestPrice(proposedRepPerEthPrice, requestedInitialAttoWeth, bountyAttoEth, getSettlementCallbackGasLimit());
+	function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth) external payable returns (uint256 reportId) {
+		reportId = _requestPrice(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, getSettlementCallbackGasLimit());
 		_refundExcessBounty(bountyAttoEth);
 	}
 
 	/// @notice Anyone may settle, but these ordered operations retain the funding sponsor.
 	/// Returned funding follows `requestSecurityPoolPrice`, including its sponsor contract requirement.
 	/// Count is limited only by the declared gas budget and transaction gas limits.
-	function requestSecurityPoolPriceWithOperations(uint256 proposedRepPerEthPrice, uint256 requestedInitialAttoWeth, uint256 bountyAttoEth, IReportOperations.Batch calldata batch) external payable returns (uint256 reportId) {
+	function requestSecurityPoolPriceWithOperations(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth, IReportOperations.Batch calldata batch) external payable returns (uint256 reportId) {
 		require(batch.deadline >= block.timestamp + settlementTime, 'Report operations expire before settlement');
 		require(batch.maximumPrice >= batch.minimumPrice && batch.maximumPrice != 0, 'Invalid operation price bounds');
 		require(batch.operations.length != 0, 'No report operations');
@@ -255,7 +256,7 @@ contract SharedPoolPriceFeed {
 		require(requiredGas <= batch.gasLimit, 'Operation gas budget insufficient');
 		uint256 callbackGas = uint256(getSettlementCallbackGasLimit()) + batch.gasLimit;
 		require(callbackGas <= MAXIMUM_REPORT_CALLBACK_GAS, 'Callback gas exceeds limit');
-		reportId = _requestPrice(proposedRepPerEthPrice, requestedInitialAttoWeth, bountyAttoEth, uint32(callbackGas));
+		reportId = _requestPrice(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, uint32(callbackGas));
 		IReportOperations.Batch storage stored = operationBatches[reportId];
 		stored.gasLimit = batch.gasLimit;
 		stored.minimumPrice = batch.minimumPrice;
@@ -275,12 +276,12 @@ contract SharedPoolPriceFeed {
 	}
 
 	/// @dev The caller funds the report and becomes its sponsor.
-	function _requestPrice(uint256 proposedRepPerEthPrice, uint256 requestedInitialAttoWeth, uint256 bountyAttoEth, uint32 callbackGasLimit) private returns (uint256 reportId) {
+	function _requestPrice(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth, uint32 callbackGasLimit) private returns (uint256 reportId) {
 		require(securityPool().forkController().isPriceReportingOpen(universeId()), 'Security pool reporting window closed');
 		require(bountyAttoEth >= _minimumSettlementBounty(callbackGasLimit), 'Oracle bounty too small');
 		require(msg.value >= bountyAttoEth, 'Not enough ETH for oracle bounty');
-		ReportFundingQuote memory quote = _quoteReportFunding(proposedRepPerEthPrice, requestedInitialAttoWeth, bountyAttoEth);
-		reportId = _submitReport(msg.sender, quote.collateralAmount, quote.repAttoRep, quote.haltAttoEth, bountyAttoEth, callbackGasLimit);
+		ReportFundingQuote memory quote = _quoteReportFunding(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth);
+		reportId = _submitReport(msg.sender, quote.collateralAmount, quote.repAttoRep, quote.haltRawCollateral, bountyAttoEth, callbackGasLimit);
 		pendingReportId = reportId;
 		reports[reportId] = ReportCandidate({ sponsor: msg.sender, outcome: REPORT_PENDING, maxSettlementBaseFee: quote.maxSettlementBaseFeeAttoEthPerGas });
 		emit PriceRequested(reportId, quote.maxSettlementBaseFeeAttoEthPerGas);
@@ -288,30 +289,30 @@ contract SharedPoolPriceFeed {
 	}
 
 	/// @dev Quote first; custody changes and report submission stay in the request path.
-	function _quoteReportFunding(uint256 proposedRepPerEthPrice, uint256 requestedInitialAttoWeth, uint256 bountyAttoEth) private view returns (ReportFundingQuote memory quote) {
-		require(requestedInitialAttoWeth >= minimumToken1ReportAttoEthForPrice(proposedRepPerEthPrice), 'Report funding below minimum');
-		quote.collateralAmount = requestedInitialAttoWeth;
-		quote.repAttoRep = Math.mulDiv(quote.collateralAmount, proposedRepPerEthPrice, SecurityPoolUtils.PRICE_PRECISION, Math.Rounding.Ceil);
-		quote.haltAttoEth = Math.mulDiv(quote.collateralAmount, escalationHaltMultiplierBps, SecurityPoolUtils.BPS_DENOMINATOR);
-		uint256 exposureEscalationHaltAttoEth = Math.ceilDiv(aggregateExposureAttoEth(), OPEN_INTEREST_DIVIDER);
-		if (exposureEscalationHaltAttoEth > quote.haltAttoEth) quote.haltAttoEth = exposureEscalationHaltAttoEth;
-		require(quote.collateralAmount <= type(uint128).max, 'WETH report exceeds uint128');
+	function _quoteReportFunding(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth) private view returns (ReportFundingQuote memory quote) {
+		require(requestedInitialRawCollateral >= minimumToken1ReportRawCollateralForPrice(proposedRepPerCollateralPrice), 'Report funding below minimum');
+		quote.collateralAmount = requestedInitialRawCollateral;
+		quote.repAttoRep = Math.mulDiv(quote.collateralAmount, proposedRepPerCollateralPrice, SecurityPoolUtils.PRICE_PRECISION, Math.Rounding.Ceil);
+		quote.haltRawCollateral = Math.mulDiv(quote.collateralAmount, escalationHaltMultiplierBps, SecurityPoolUtils.BPS_DENOMINATOR);
+		uint256 exposureEscalationHaltRawCollateral = Math.ceilDiv(aggregateExposureRawCollateral(), OPEN_INTEREST_DIVIDER);
+		if (exposureEscalationHaltRawCollateral > quote.haltRawCollateral) quote.haltRawCollateral = exposureEscalationHaltRawCollateral;
+		require(quote.collateralAmount <= type(uint128).max, 'Collateral report exceeds uint128');
 		require(quote.repAttoRep <= type(uint128).max, 'REP report exceeds uint128');
-		require(quote.haltAttoEth <= type(uint128).max, 'Oracle escalation halt amount exceeds uint128 maximum');
+		require(quote.haltRawCollateral <= type(uint128).max, 'Oracle escalation halt amount exceeds uint128 maximum');
 		require(bountyAttoEth <= type(uint96).max, 'Oracle settler reward exceeds uint96 maximum');
 		quote.maxSettlementBaseFeeAttoEthPerGas = _maxSettlementBaseFee();
 	}
 
 	/// @dev OpenOracle credits `sponsor` (its currentReporter), not this pass-through feed.
-	function _submitReport(address sponsor, uint256 wethAmount, uint256 repAmount, uint256 haltAmount, uint256 bounty, uint32 callbackGasLimit) private returns (uint256 id) {
+	function _submitReport(address sponsor, uint256 amountRawCollateral, uint256 repAmount, uint256 haltAmount, uint256 bounty, uint32 callbackGasLimit) private returns (uint256 id) {
 		ReputationToken rep = reputationToken();
 		IERC20 collateral = collateralToken();
-		Collateral.pull(collateral, sponsor, address(this), wethAmount);
+		Collateral.pull(collateral, sponsor, address(this), amountRawCollateral);
 		require(rep.transferFrom(sponsor, address(this), repAmount), 'REP transfer for initial report failed');
-		collateral.safeApprove(address(openOracle), wethAmount);
+		collateral.safeApprove(address(openOracle), amountRawCollateral);
 		require(rep.approve(address(openOracle), repAmount), 'Oracle REP approval failed');
 		OpenOracle.OracleGame memory parameters;
-		parameters.currentAmount1 = uint128(wethAmount);
+		parameters.currentAmount1 = uint128(amountRawCollateral);
 		parameters.currentAmount2 = uint128(repAmount);
 		parameters.currentReporter = sponsor;
 		parameters.token1 = address(collateral);
@@ -418,12 +419,12 @@ contract SharedPoolPriceFeed {
 		require(priceTimestamp + validForSeconds <= type(uint48).max, 'Price clock overflow');
 		// Final report collateral may increase during disputes. Only its actually
 		// challenged final amount grants capacity, never a pending candidate.
-		acceptedExposureLimitAttoEth = _exposureLimit(amount1);
+		acceptedExposureLimitRawCollateral = _exposureLimit(amount1);
 		acceptedRepExposureLimitAttoRep = amount2 * OPEN_INTEREST_DIVIDER;
 		acceptedEpoch++;
 		lastSettlementTimestamp = priceTimestamp;
 		lastPrice = candidatePrice;
-		securityPool().capitalLedger(universeId()).acceptPrice(candidatePrice, uint48(priceTimestamp + validForSeconds), acceptedEpoch, targetPriceErrorForDispute);
+		securityPool().underwriterLedger(universeId()).acceptPrice(candidatePrice, uint48(priceTimestamp + validForSeconds), acceptedEpoch, targetPriceErrorForDispute);
 	}
 
 	function _executeReportOperations(uint256 reportId, address sponsor) private {
@@ -433,12 +434,12 @@ contract SharedPoolPriceFeed {
 		// A failing operation itself consumes only its own allowance and rolls back
 		// only that operation. Later operations are still attempted in order.
 		require(gasleft() > uint256(batch.gasLimit) + REPORT_OPERATION_GAS_OVERHEAD, 'Report operations gas too low');
-		address ledger = address(securityPool().capitalLedger(universeId()));
+		address ledger = address(securityPool().underwriterLedger(universeId()));
 		for (uint256 index = 0; index < batch.operations.length; index++) {
 			IReportOperations.Operation storage operation = batch.operations[index];
 			bool success;
 			if (block.timestamp <= batch.deadline && lastPrice >= batch.minimumPrice && lastPrice <= batch.maximumPrice) {
-				// The capital ledger rejects every call except its listed owner operations.
+				// The underwriter ledger rejects every call except its listed owner operations.
 				bytes memory data = abi.encodeCall(IReportOperations.executeReportOperation, (sponsor, operation.data));
 				uint256 operationGas = uint256(operation.gasLimit);
 				require(gasleft() > operationGas + Math.ceilDiv(operationGas, 63) + REPORT_OPERATION_GAS_OVERHEAD, 'Operation gas too low');
@@ -478,7 +479,7 @@ contract SharedPoolPriceFeed {
 		(, , , uint48 finalReportTimestamp, , , , , , , , , uint24 numReports, , , , , , , ) = openOracle.storedGame(reportId);
 		if (numReports == type(uint24).max) return (PriceReportRejectionReason.CounterSaturated, 0, 0);
 		// FLAG_TRACK_DISPUTES makes OpenOracle count the initial report, so a settled game has numReports >= 1.
-		if (!_isProfitableForExposure(amount1, aggregateExposureAttoEth())) return (PriceReportRejectionReason.Uneconomic, 0, 0);
+		if (!_isProfitableForExposure(amount1, aggregateExposureRawCollateral())) return (PriceReportRejectionReason.Uneconomic, 0, 0);
 		if (amount2 < minimumToken2ReportAttoRep()) return (PriceReportRejectionReason.RepBudgetInsufficient, 0, 0);
 		priceTimestamp = uint256(finalReportTimestamp) + settlementTime;
 		if (priceTimestamp < lastSettlementTimestamp) return (PriceReportRejectionReason.NotNewer, 0, 0);
@@ -493,7 +494,7 @@ contract SharedPoolPriceFeed {
 
 	/// @notice The current pool-wide observation. Expiry does not erase the last accepted evidence.
 	function canonicalObservation() external view returns (Observation memory observation, uint256 epoch) {
-		return (_observation(lastPrice, lastSettlementTimestamp, acceptedExposureLimitAttoEth, acceptedRepExposureLimitAttoRep), acceptedEpoch);
+		return (_observation(lastPrice, lastSettlementTimestamp, acceptedExposureLimitRawCollateral, acceptedRepExposureLimitAttoRep), acceptedEpoch);
 	}
 
 	function _observation(uint256 price, uint256 timestamp, uint256 exposureLimit, uint256 repLimit) private view returns (Observation memory observation) {
@@ -502,7 +503,7 @@ contract SharedPoolPriceFeed {
 		observation.liquidationPrice = OraclePriceMath.liquidationPrice(price, targetPriceErrorForDispute);
 		observation.timestamp = timestamp;
 		observation.validUntil = _validUntil(timestamp);
-		observation.exposureLimitAttoEth = exposureLimit;
+		observation.exposureLimitRawCollateral = exposureLimit;
 		observation.repExposureLimitAttoRep = repLimit;
 	}
 
@@ -524,7 +525,7 @@ contract SharedPoolPriceFeed {
 			proof.status = AuthorizationStatus.BaseFeeExceeded;
 		} else if (block.timestamp >= proof.observation.validUntil) {
 			proof.status = AuthorizationStatus.Stale;
-		} else if (newExposure > proof.observation.exposureLimitAttoEth) {
+		} else if (newExposure > proof.observation.exposureLimitRawCollateral) {
 			proof.status = AuthorizationStatus.InsufficientExposure;
 		} else {
 			proof.status = AuthorizationStatus.Eligible;

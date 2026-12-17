@@ -47,10 +47,10 @@
 				<p>Anyone can call <code>SecurityPoolFactory.ensurePriceFeed(securityPool, universeId)</code> for a known branch without a seed question. The pool ensures its origin feed at setup and child feeds at activation. The fork controller’s <code>isPriceReportingOpen(universeId)</code> permits requests and acceptance from <code>startBranch</code> until one week after the choice deadline, even if the child forks. Late preparation cannot extend this window. The observation then freezes until activation. Active branches accept reports only while unforked.</p>
 				<p>Preparation caches price and coverage without starting trading, holding fees or liquidation history. At activation, a fully funded, unforked branch starts accruing holding fees even without a price. Purchases require an accepted price, which can be stale. Starting a liquidation requires a fresh price. A closed window rejects prices but preserves funding recovery.</p>
 				<h3 id="shared-report-coverage">Shared report coverage and capital prices</h3>
-				<p><code>minimumToken2ReportAttoRep()</code> rounds up 1% of the sum of pledged REP and fresh fork-auction sale inventory. <code>minimumToken1ReportAttoEthForPrice(price)</code> raises the collateral minimum as needed to cover that REP at the proposed price. Final REP funding times 100 sets <code>acceptedRepExposureLimitAttoRep</code>.</p>
-				<p>A canonical acceptance sets <code>acceptedExposureLimitAttoEth</code> to <code>(final collateral − configured collateral stake floor) × 100</code> and increments <code>acceptedEpoch</code>. An ordinary <code>setCommitment</code> raise cannot lift aggregate exposure above that accepted limit. An owner can also call <code>setCommitmentWithReport(reportId, commitment)</code> using a fresh report the shared feed accepted whose final funding covers the projected exposure. <code>reportAuthorization(reportId, newExposure)</code> validates that proof even if a newer, smaller canonical report superseded it.</p>
+				<p><code>minimumToken2ReportAttoRep()</code> rounds up 1% of the sum of pledged REP and fresh fork-auction sale inventory. <code>minimumToken1ReportRawCollateralForPrice(price)</code> raises the collateral minimum as needed to cover that REP at the proposed price. Final REP funding times 100 sets <code>acceptedRepExposureLimitAttoRep</code>.</p>
+				<p>A canonical acceptance sets <code>acceptedExposureLimitRawCollateral</code> to <code>(final collateral − configured collateral stake floor) × 100</code> and increments <code>acceptedEpoch</code>. An ordinary <code>setCommitment</code> raise cannot lift aggregate exposure above that accepted limit. An owner can also call <code>setCommitmentWithReport(reportId, commitment)</code> using a fresh report the shared feed accepted whose final funding covers the projected exposure. <code>reportAuthorization(reportId, newExposure)</code> validates that proof even if a newer, smaller canonical report superseded it.</p>
 				<p><code>canonicalObservation()</code> returns the pool’s last accepted price, conservative and liquidation bounds, settlement-eligibility timestamp, exclusive expiry, collateral and REP exposure limits, and current epoch. The observation starts empty. After expiry, the last accepted price still governs purchase capacity and ongoing liquidations. See <a href="../explanation/statoblast.html#rep-price-validity">price requirements by operation</a>.</p>
-				<p><code>previewReportAuthorization(reportId, newExposure)</code> checks a specific report against projected aggregate exposure. It returns the report’s base fee ceiling, the current canonical epoch and a status. Only accepted reports include their own observation. Statuses in order from zero are <code>Unknown</code>, <code>Pending</code>, <code>Rejected</code>, <code>BaseFeeExceeded</code>, <code>Stale</code>, <code>InsufficientExposure</code> and <code>Eligible</code>. Eligibility applies to the report proof at the queried block. The capital ledger still checks the owner’s position at execution.</p>
+				<p><code>previewReportAuthorization(reportId, newExposure)</code> checks a specific report against projected aggregate exposure. It returns the report’s base fee ceiling, the current canonical epoch and a status. Only accepted reports include their own observation. Statuses in order from zero are <code>Unknown</code>, <code>Pending</code>, <code>Rejected</code>, <code>BaseFeeExceeded</code>, <code>Stale</code>, <code>InsufficientExposure</code> and <code>Eligible</code>. Eligibility applies to the report proof at the queried block. The underwriter ledger still checks the owner’s position at execution.</p>
 				<p>For accepted price <code>q</code>, target error <code>e</code>, and percentage precision <code>P = 10,000,000</code>, the upper bound is <code>q × P / (P − e)</code>, rounded up, and the liquidation bound is <code>q × P / (P + e)</code>, rounded down. Capital entry, withdrawals and capacity use the conservative upper bound. Rewarded adverse actions use the lower bound. Proof authorization also retains the higher of the owner’s current conservative price and the proof’s upper bound for that owner’s collateral checks until a later canonical epoch covers the enlarged live exposure. Selecting a smaller report cannot remove this owner-specific floor.</p>
 			</section>
 
@@ -83,8 +83,8 @@
 				<p><code>requestSecurityPoolPrice</code> takes the signed collateral amount and corresponding REP from the sponsor. Pool settlement funds stay untouched.</p>
 				<p id="refund-callback">Both shared-feed request methods commit the specified bounty and refund excess native ETH to the caller after storing the candidate and any operation batch. Rejecting that refund reverts the whole request.</p>
 				<h3 id="sponsor-takeover">Sponsor-authorized operation batches</h3>
-				<p><code>requestSecurityPoolPriceWithOperations(price, wethBudget, bounty, batch)</code> funds a direct report and records ordered capital-ledger calls. The funding caller supplies the owner authority for every call; withdrawal and earnings recipients remain explicit in the signed calldata. A batch fixes accepted-price bounds, an expiry, a total gas allowance, and an array of operations containing calldata and individual gas limits. There is no fixed operation-count cap; each operation's calldata is at most <code>MAXIMUM_REPORT_OPERATION_DATA_BYTES</code> (512 bytes).</p>
-				<p>The ledger supports <code>takeOverWithBounds</code>, <code>takeOverRepairAuctionBid</code>, <code>deposit</code>, <code>depositAndSetHealthTarget</code>, <code>withdrawPrincipal</code>, <code>setHealthTarget</code>, <code>setCommitment</code>, <code>setCommitmentWithReport</code>, <code>claimEarnings</code>, <code>serveRetirement</code> and <code>claimRepairAuctionBids</code>. Its <code>executeReportOperation</code> rejects every other selector, so privileged accounting and fork entrypoints are excluded. Each call retains its ordinary owner, collateral, cohort, funding and reentrancy checks. A report-bound takeover may use zero for <code>expectedAcceptedPriceEpoch</code> to accept the settlement epoch; direct takeovers retain exact epoch checks. Funding can be deposited beforehand or by an earlier batch operation with the required REP approval.</p>
+				<p><code>requestSecurityPoolPriceWithOperations(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, batch)</code> funds a direct report and records ordered underwriter-ledger calls. The funding caller supplies the owner authority for every call; withdrawal and earnings recipients remain explicit in the signed calldata. A batch fixes accepted-price bounds, an expiry, a total gas allowance, and an array of operations containing calldata and individual gas limits. There is no fixed operation-count cap; each operation's calldata is at most <code>MAXIMUM_REPORT_OPERATION_DATA_BYTES</code> (512 bytes).</p>
+				<p>The ledger supports <code>takeOverWithBounds</code>, <code>takeOverRepairAuctionBid</code>, <code>deposit</code>, <code>depositAndSetHealthTarget</code>, <code>withdrawPrincipal</code>, <code>setHealthTarget</code>, <code>setCommitment</code>, <code>setCommitmentWithReport</code>, <code>claimEarnings</code>, <code>tryExecuteReduction</code> and <code>claimRepairAuctionBids</code>. Its <code>executeReportOperation</code> rejects every other selector, so privileged accounting and fork entrypoints are excluded. Each call retains its ordinary owner, collateral, <a href="./glossary.html#commitment-reduction">reduction batch</a>, funding and reentrancy checks. A report-bound takeover may use zero for <code>expectedAcceptedPriceEpoch</code> to accept the settlement epoch; direct takeovers retain exact epoch checks. Funding can be deposited beforehand or by an earlier batch operation with the required REP approval.</p>
 				<p>Budget each operation’s gas limit plus 100,000 gas. Adding the batch to the ordinary 4,000,000 gas callback must fit 10,000,000 gas or the request reverts with <code>Callback gas exceeds limit</code>. See <a href="#callback-gas">callback gas</a> for underfunded settlements.</p>
 				<p>Only the canonical feed can call <code>executeReportOperation</code> with the authenticated sponsor. After mandatory checkpoints, each call runs in order with independent rollback, even on gas exhaustion. Expired or out-of-range batches record failures without execution. Check <code>ReportOperationAttempted(reportId, sponsor, operationIndex, success)</code> for each result.</p>
 				<p>Settlement grants no priority, reservation or reimbursement. <code>sponsorOperationReport(sponsor)</code> identifies the latest batch report. Its terms are in the request transaction.</p>
@@ -97,17 +97,17 @@
 
 				<p>The creator fixes a positive <code>minimumReportCollateral</code> in raw units for all branches. Renewals use live exposure regardless of price freshness or unused coverage. The <a href="#shared-report-coverage">REP requirement</a> can raise this minimum.</p>
 				<div class="equation" id="eq-openoracle-initial-report-size">
-					<math display="block" aria-label="minimum collateral report equals configured floor plus rounded up aggregate exposure divided by one hundred" data-source="minimumToken1ReportAttoEth = minimumReportCollateral + ⌈aggregateExposure / 100⌉"
+					<math display="block" aria-label="minimum collateral report equals configured floor plus rounded up aggregate exposure divided by one hundred" data-source="minimumToken1ReportRawCollateral = minimumReportCollateral + ⌈aggregateExposure / 100⌉"
 						><mrow
-							><mi>minimumToken1ReportAttoEth</mi><mo>=</mo><mi>minimumReportCollateral</mi><mo>+</mo><mo>⌈</mo><mfrac><mi>aggregateExposure</mi><mn>100</mn></mfrac
+							><mi>minimumToken1ReportRawCollateral</mi><mo>=</mo><mi>minimumReportCollateral</mi><mo>+</mo><mo>⌈</mo><mfrac><mi>aggregateExposure</mi><mn>100</mn></mfrac
 							><mo>⌉</mo></mrow
 						></math
 					>
-					<p class="equation-note">Amounts use raw collateral units, including accessors with legacy <code>AttoEth</code> names. The escalation halt remains the larger of one hundredth of aggregate exposure, rounded up, and the configured fraction of initial collateral funding.</p>
+					<p class="equation-note">Amounts use raw collateral units. The escalation halt remains the larger of one hundredth of aggregate exposure, rounded up, and the configured fraction of initial collateral funding.</p>
 				</div>
 				<p>Evaluate <a href="./security-model.html#incentive-analysis">correction incentives</a> even at zero exposure, where only the floor and REP requirement apply. The feed uses no collateral/ETH quote. Raising the floor requires a new pool.</p>
 
-				<p>The feed requires <code>requestedInitialAttoWeth</code> to meet <code>minimumToken1ReportAttoEthForPrice(proposedRepPerEthPrice)</code> at inclusion. It uses the signed collateral amount as OpenOracle's <code>currentAmount1</code> and derives <code>amount2 = ⌈currentAmount1 × proposedRepPerEthPrice / 1e18⌉</code>.</p>
+				<p><code>proposedRepPerCollateralPrice</code> is the number of attoREP per raw collateral unit, scaled by 10<sup>18</sup>. The feed requires <code>requestedInitialRawCollateral</code> to meet <code>minimumToken1ReportRawCollateralForPrice(proposedRepPerCollateralPrice)</code> at inclusion. It uses the signed collateral amount as OpenOracle's <code>currentAmount1</code> and derives <code>amount2 = ⌈currentAmount1 × proposedRepPerCollateralPrice / 1e18⌉</code>.</p>
 
 				<h3 id="formula-inputs">Report configuration</h3>
 				<p>Default report configuration comes from <code>shared/statoblast/ts/initialReport/oracleInitialReport.ts</code> and is copied into the shared feed configuration.</p>
@@ -131,7 +131,7 @@
 							<td>Immutable lineage configuration inherited by child question ledgers</td>
 						</tr>
 						<tr>
-							<td><code>aggregateExposureAttoEth</code></td>
+							<td><code>aggregateExposureRawCollateral</code></td>
 							<td>Current aggregate security pool exposure</td>
 							<td>Configured security pool (<code>oracleExposure(universeId)</code>)</td>
 						</tr>
@@ -256,13 +256,13 @@
 							<td>Defines the REP/collateral price pair used for security-pool solvency checks.</td>
 						</tr>
 						<tr>
-							<td><code>minimumToken1ReportAttoEth()</code></td>
+							<td><code>minimumToken1ReportRawCollateral()</code></td>
 							<td>See <a href="#security-guarantee">Report sizing and correction incentives</a>.<br />Configured collateral floor plus one hundredth of the aggregate exposure</td>
 							<td>Minimum initial collateral position for a feed report.</td>
 						</tr>
 						<tr>
 							<td>OpenOracle initial <code>currentAmount1</code></td>
-							<td>The sponsor’s <code>requestedInitialAttoWeth</code>, which must meet the current minimum</td>
+							<td>The sponsor’s <code>requestedInitialRawCollateral</code>, which must meet the current minimum</td>
 							<td>Initial collateral position; the sponsor may fund more than the minimum.</td>
 						</tr>
 						<tr>

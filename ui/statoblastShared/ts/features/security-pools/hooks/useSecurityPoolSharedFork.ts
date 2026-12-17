@@ -41,7 +41,7 @@ import type { NetworkProfile } from '@zoltar/ui-core-shared/wallet/networkProfil
 
 async function quoteRecovery(client: ReadClient, snapshot: SecurityPoolForkSnapshot, questionId: bigint, shares: bigint) {
 	const deadline = snapshot.timestamp + 1200n
-	const { result: minimumCash } = await client.simulateContract({ abi: forkArtifact.abi, address: snapshot.controller, account: snapshot.owner, functionName: 'recoverUnchosenCash', args: [snapshot.universeId, questionId, shares, 0n, deadline], blockNumber: snapshot.blockNumber })
+	const { result: minimumCash } = await client.simulateContract({ abi: forkArtifact.abi, address: snapshot.controller, account: snapshot.owner, functionName: 'recoverUnassignedCash', args: [snapshot.universeId, questionId, shares, 0n, deadline], blockNumber: snapshot.blockNumber })
 	if (minimumCash === 0n) throw new Error(snapshot.fork.cash === snapshot.fork.assignedCash ? recoveryCopy.emptyRecovery : recoveryCopy.roundedRecovery)
 	return { minimumCash, deadline }
 }
@@ -357,7 +357,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 						if (getActiveBackend() !== backend) throw new Error(transactionCopy.walletChanged)
 						const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 						const latest = await loadSecurityPoolBranchAuction(client, auction.securityPool, auction.bidder, auction.universeId)
-						if (latest.chainId !== auction.chainId || latest.capitalLedger !== auction.capitalLedger) throw new Error(transactionCopy.contextChanged)
+						if (latest.chainId !== auction.chainId || latest.underwriterLedger !== auction.underwriterLedger) throw new Error(transactionCopy.contextChanged)
 						validateAuctionClaimBatch(latest, auction.claimableBidIds)
 					},
 				}

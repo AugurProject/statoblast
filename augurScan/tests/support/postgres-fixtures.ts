@@ -76,7 +76,7 @@ export const accountingCheckpoint = (hash: BlockHash): StoredLog => ({
 		// The decoder keeps the uint8 reason as a number.
 		arguments: {
 			reason: 0,
-			settlementCollateralAttoEth: 85_000_000_000_000_000_000n.toString(),
+			settlementRawCollateral: 85_000_000_000_000_000_000n.toString(),
 			shareTokenSupplyAttoShares: 85_000_000_000_000_000_000n.toString(),
 			lastSettlementSecurityPoolTime: '1767225600',
 		},

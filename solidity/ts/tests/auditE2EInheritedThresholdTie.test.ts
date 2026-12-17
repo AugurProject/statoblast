@@ -58,8 +58,8 @@ describe('auditE2E: an inherited threshold tie resolves through a second-generat
 		expect(await owner.readContract({ ...e2e.game(game0), functionName: 'hasReachedNonDecision' })).toBe(true)
 		expect(await owner.readContract({ ...e2e.game(game0), functionName: 'canTriggerOwnFork' })).toBe(false)
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
-		const B = await e2e.activateBranch(U0, NO)
+		const A = await e2e.startAndActivateBranch(U0, YES)
+		const B = await e2e.startAndActivateBranch(U0, NO)
 		expect(await e2e.rep(A, ledger)).toBe(live)
 		expect(await e2e.rep(B, ledger)).toBe(live)
 		const childA = await e2e.materialize(source, A)
@@ -115,7 +115,7 @@ describe('auditE2E: an inherited threshold tie resolves through a second-generat
 		await e2e.choose(owner, A, YES)
 		const grandchildren = []
 		for (const outcome of OUTCOMES) {
-			const child = await e2e.activateBranch(A, outcome)
+			const child = await e2e.startAndActivateBranch(A, outcome)
 			expect(child).toBe(getChildUniverseId(A, outcome))
 			expect(await e2e.rep(child, ledger)).toBe(live - haircut)
 			grandchildren.push({ outcome, ...(await e2e.materialize(childA.pool, child)) })

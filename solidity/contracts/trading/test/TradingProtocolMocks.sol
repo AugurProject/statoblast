@@ -50,12 +50,12 @@ contract TradingMockQuestionData {
 contract TradingMockForker {
 	mapping(address => BinaryOutcomes.BinaryOutcome) public outcome;
 
-	function getQuestionOutcome(IQuestionLedger pool) external view returns (BinaryOutcomes.BinaryOutcome) {
-		return outcome[address(pool)];
+	function getQuestionOutcome(IQuestionLedger questionLedger) external view returns (BinaryOutcomes.BinaryOutcome) {
+		return outcome[address(questionLedger)];
 	}
 
-	function setQuestionOutcome(address pool, BinaryOutcomes.BinaryOutcome value) external {
-		outcome[pool] = value;
+	function setQuestionOutcome(address questionLedger, BinaryOutcomes.BinaryOutcome value) external {
+		outcome[questionLedger] = value;
 	}
 }
 
@@ -152,11 +152,11 @@ contract TradingMockShareToken {
 
 contract TradingMockCoreFactory {
 	mapping(address => address) public securityPools;
-	function setSecurityPool(address pool, address securityPool) external {
-		securityPools[pool] = securityPool;
+	function setSecurityPool(address questionLedger, address securityPool) external {
+		securityPools[questionLedger] = securityPool;
 	}
-	function securityPoolOf(IQuestionLedger pool) external view returns (address) {
-		return securityPools[address(pool)];
+	function securityPoolOf(IQuestionLedger questionLedger) external view returns (address) {
+		return securityPools[address(questionLedger)];
 	}
 }
 
@@ -177,7 +177,7 @@ contract TradingMockQuestionLedger {
 	TradingMockForker public immutable questionForker;
 	SystemState public systemState = SystemState.Operational;
 	TradingMockWeth public collateralToken = new TradingMockWeth();
-	function settlement() external view returns (address) {
+	function collateralCustody() external view returns (address) {
 		return address(this);
 	}
 	function weth() external view returns (TradingMockWeth) {
@@ -188,7 +188,7 @@ contract TradingMockQuestionLedger {
 	}
 	uint256 public sharesPerEth;
 	uint256 public shareTokenSupplyAttoShares;
-	uint256 public settlementCollateralAttoEth;
+	uint256 public settlementRawCollateral;
 	TradingMockSettlementSender public immutable settlementSender = new TradingMockSettlementSender();
 	bool public paysNoCollateral;
 	bool private nativeRedemptionCallback;
@@ -221,11 +221,11 @@ contract TradingMockQuestionLedger {
 		systemState = value;
 	}
 
-	function attoEthToAttoShares(uint256 amountAttoEth) public view returns (uint256) {
-		return amountAttoEth * sharesPerEth;
+	function rawCollateralToAttoShares(uint256 amountRawCollateral) public view returns (uint256) {
+		return amountRawCollateral * sharesPerEth;
 	}
 
-	function attoSharesToAttoEth(uint256 amountAttoShares) public view returns (uint256) {
+	function attoSharesToRawCollateral(uint256 amountAttoShares) public view returns (uint256) {
 		return paysNoCollateral ? 0 : amountAttoShares / sharesPerEth;
 	}
 
@@ -238,34 +238,34 @@ contract TradingMockQuestionLedger {
 	function createCompleteSet(uint248 universe, uint256 question, uint256 cash, address recipient, uint256 minimumShares, uint256) external returns (uint256 amount) {
 		require(universe == universeId && question == questionId, 'Invalid mock security pool purchase');
 		collateralToken.transferFrom(msg.sender, address(this), cash);
-		amount = attoEthToAttoShares(cash);
+		amount = rawCollateralToAttoShares(cash);
 		require(amount > 0 && amount >= minimumShares, 'Mint is zero');
 		shareTokenSupplyAttoShares += amount;
-		settlementCollateralAttoEth += cash;
+		settlementRawCollateral += cash;
 		shareToken.mintCompleteSets(universeId, recipient, amount);
 	}
 
 	function createCompleteSet() external payable {
 		collateralToken.deposit{ value: msg.value }();
-		uint256 amount = attoEthToAttoShares(msg.value);
+		uint256 amount = rawCollateralToAttoShares(msg.value);
 		require(amount > 0, 'Mint is zero');
 		shareTokenSupplyAttoShares += amount;
-		settlementCollateralAttoEth += msg.value;
+		settlementRawCollateral += msg.value;
 		shareToken.mintCompleteSets(universeId, msg.sender, amount);
 	}
 
-	function redeemCompleteSet(uint256 amount, uint256 minimumCash, uint256 deadline) external returns (uint256 ethAmount) {
+	function redeemCompleteSet(uint256 amount, uint256 minimumCash, uint256 deadline) external returns (uint256 amountRawCollateral) {
 		require(block.timestamp <= deadline, 'Execution deadline passed');
 		if (nativeRedemptionCallback) {
 			(bool success, ) = msg.sender.call('');
 			require(success, 'Redemption ETH callback');
 		}
-		ethAmount = attoSharesToAttoEth(amount);
-		require(ethAmount >= minimumCash, 'Minimum ETH output');
+		amountRawCollateral = attoSharesToRawCollateral(amount);
+		require(amountRawCollateral >= minimumCash, 'Minimum collateral output');
 		shareToken.burnCompleteSets(universeId, msg.sender, amount);
 		shareTokenSupplyAttoShares -= amount;
-		settlementCollateralAttoEth -= ethAmount;
-		collateralToken.transfer(msg.sender, ethAmount);
+		settlementRawCollateral -= amountRawCollateral;
+		collateralToken.transfer(msg.sender, amountRawCollateral);
 	}
 
 	receive() external payable {}
@@ -322,8 +322,8 @@ contract TradingMockSafe is IERC1155Receiver {
 		return returned;
 	}
 
-	function createCompleteSet(IQuestionLedger pool) external payable {
-		TradingMockQuestionLedger(payable(address(pool))).createCompleteSet{ value: msg.value }();
+	function createCompleteSet(IQuestionLedger questionLedger) external payable {
+		TradingMockQuestionLedger(payable(address(questionLedger))).createCompleteSet{ value: msg.value }();
 	}
 
 	function transferBatch(address token, address from, address to, uint256[] calldata ids, uint256[] calldata values, bytes calldata data) external {

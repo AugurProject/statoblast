@@ -56,8 +56,9 @@ const semanticUnit = (name: string, context: DecodeDisplayContext): { decimals: 
 	if (lower.includes('attoethpergas')) return { decimals: 18, symbol: `${context.nativeSymbol}/gas` }
 	if (lower.includes('attoeth') && /bounty|settlerreward|requestpricecost|^fundingattoeth$|^forwardedattoeth$/u.test(lower)) return { decimals: 18, symbol: context.nativeSymbol }
 	if (lower.includes('attorep')) return { decimals: 18, symbol: 'REP' }
-	const poolCash = context.collateralUnits && (lower.includes('attoweth') || ['rawCash', 'reserveRawCash', 'maximumCash', 'fundedCash', 'parentCash', 'auctionCash'].includes(name))
-	if (lower.includes('attoeth') || poolCash) return context.collateralUnits ? (context.collateral ?? { decimals: 0, symbol: 'collateral units' }) : { decimals: 18, symbol: context.nativeSymbol }
+	const poolCash = context.collateralUnits && ['rawCash', 'reserveRawCash', 'maximumCash', 'fundedCash', 'parentCash', 'auctionCash'].includes(name)
+	if (lower.includes('rawcollateral') || poolCash || (context.collateralUnits && lower.includes('attoeth'))) return context.collateral ?? { decimals: 0, symbol: 'collateral units' }
+	if (lower.includes('attoeth')) return { decimals: 18, symbol: context.nativeSymbol }
 	if (lower.includes('attoshares') || (context.collateralUnits && name === 'outcomeShares')) return context.collateralUnits ? { decimals: context.collateral?.decimals ?? 0, symbol: context.collateral === undefined ? 'share units' : 'shares' } : { decimals: 18, symbol: 'shares' }
 	return undefined
 }
@@ -287,7 +288,7 @@ const decodeWithEvents = (
 			const decodedArguments = result.args
 			const namedArguments = Array.isArray(decodedArguments) ? Object.fromEntries(event.inputs.map((input, index) => [input.name || String(index), decodedArguments[index]])) : decodedArguments
 			const argumentsValue = serializeArguments(namedArguments)
-			const displayArguments = argumentsValue === undefined ? undefined : (displayValue('', argumentsValue, labels, { ...context, capitalEvent: kind === 'securityPoolCapitalLedger' }) as SerializedArguments)
+			const displayArguments = argumentsValue === undefined ? undefined : (displayValue('', argumentsValue, labels, { ...context, capitalEvent: kind === 'securityPoolUnderwriterLedger' }) as SerializedArguments)
 			if (argumentsValue !== undefined && displayArguments !== undefined) applyTokenFormats(kind, result.eventName, argumentsValue, displayArguments, tokenMetadata, contractKinds, emitterAddress, context)
 			return {
 				name: result.eventName,

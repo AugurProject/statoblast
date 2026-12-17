@@ -86,7 +86,7 @@
 		{
 			"path": "reference/contracts/securitypoolfactory.html",
 			"title": "SecurityPoolFactory",
-			"summary": "Pool deployment, module authority, provider commitments, retirement and liquidation bounds.",
+			"summary": "Pool deployment, module authority, provider commitments, commitment reduction and liquidation bounds.",
 			"section": "reference",
 			"topic": "Contracts",
 			"keywords": ["factory", "deployment", "registration", "CREATE2"]
@@ -165,7 +165,7 @@
 		},
 		{
 			"path": "reference/deployment-status.html",
-			"title": "Deployment status oracle",
+			"title": "Deployment status reader",
 			"summary": "Deployment progress bitmask semantics, per-network bit mappings, and the 256-step limit.",
 			"section": "reference",
 			"topic": "Contracts",

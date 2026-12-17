@@ -6,11 +6,11 @@ import { loadStatoblastQuestion } from '@zoltar/ui-statoblast-shared/protocol/qu
 
 const abi = parseAbi([
 	'function securityPool() view returns (address)',
-	'function capitalLedger(uint248 universeId) view returns (address)',
+	'function underwriterLedger(uint248 universeId) view returns (address)',
 	'function priceFeed() view returns (address)',
 	'function totals() view returns (uint256 rep,uint256 commitment,uint256 healthy)',
-	'function aggregateExposureAttoEth() view returns (uint256)',
-	'function acceptedExposureLimitAttoEth() view returns (uint256)',
+	'function aggregateExposureRawCollateral() view returns (uint256)',
+	'function acceptedExposureLimitRawCollateral() view returns (uint256)',
 ])
 
 test(
@@ -27,7 +27,7 @@ test(
 			for (const pool of pools) {
 				const securityPool = await client.readContract({ address: pool.questionLedgerAddress, abi, functionName: 'securityPool' })
 				if (typeof securityPool !== 'string') throw new Error('Missing security pool address')
-				const capitalValue = await client.readContract({ address: getAddress(securityPool), abi, functionName: 'capitalLedger', args: [pool.universeId] })
+				const capitalValue = await client.readContract({ address: getAddress(securityPool), abi, functionName: 'underwriterLedger', args: [pool.universeId] })
 				if (typeof capitalValue !== 'string') throw new Error('Missing capital address')
 				const capital = getAddress(capitalValue)
 				if (capital === zeroAddress) continue
@@ -39,8 +39,8 @@ test(
 				if (typeof feedValue !== 'string') throw new Error('Missing feed address')
 				const feed = getAddress(feedValue)
 				feeds.add(feed)
-				const limit = await client.readContract({ address: feed, abi, functionName: 'acceptedExposureLimitAttoEth' })
-				const exposure = await client.readContract({ address: feed, abi, functionName: 'aggregateExposureAttoEth' })
+				const limit = await client.readContract({ address: feed, abi, functionName: 'acceptedExposureLimitRawCollateral' })
+				const exposure = await client.readContract({ address: feed, abi, functionName: 'aggregateExposureRawCollateral' })
 				if (typeof limit !== 'bigint' || typeof exposure !== 'bigint') throw new Error('Invalid feed exposure')
 				expect(commitment).toBe(10n * 10n ** 18n)
 				expect(limit).toBeGreaterThanOrEqual(commitment)

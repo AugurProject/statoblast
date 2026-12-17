@@ -3,7 +3,7 @@ import { priceReportRejectionReason } from '@zoltar/statoblast-shared/statoblast
 import { decodeEventLog, encodeFunctionData, keccak256, maxUint256, parseAbi, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_openOracle_OpenOracle_OpenOracle as oracleArtifact,
 } from '../../types/contractArtifact'
@@ -38,7 +38,7 @@ const feedEvents = (logs: readonly Log[], address: string) =>
 // it stays pending until a recovery at or below the ceiling completes it, or it goes stale.
 describe('Statoblast: shared price feed defers settlements above the report base-fee ceiling', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
-	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.capitalLedger })
+	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.underwriterLedger })
 	const setNextBlockBaseFee = async (baseFee: bigint) => await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${baseFee.toString(16)}`] })
 
 	const sponsorReportWithWithdrawal = async () => {
@@ -49,7 +49,7 @@ describe('Statoblast: shared price feed defers settlements above the report base
 		const address = await sponsor.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [fixture.base.genesisUniverse] })
 		const feed = { abi: feedArtifact.abi, address }
 		const weth = await sponsor.readContract({ ...feed, functionName: 'weth' })
-		const reportWeth = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportAttoEthForPrice', args: [unit] })
+		const reportWeth = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [unit] })
 		await wrapWeth(sponsor, reportWeth)
 		await approveToken(sponsor, weth, address)
 		await approveToken(sponsor, await sponsor.readContract({ ...feed, functionName: 'reputationToken' }), address)

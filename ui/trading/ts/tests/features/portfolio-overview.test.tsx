@@ -26,7 +26,7 @@ const openMarket = liveMarketFixture({
 	endTime: NOW + 2n * 24n * 60n * 60n,
 	initialReportPriorityFeeAttoEthPerGas: 1n,
 	shareTokenSupplyAttoShares: 100n * SET,
-	settlementCollateralAttoEth: 100n * 10n ** 18n,
+	settlementRawCollateral: 100n * 10n ** 18n,
 	tradingStatus: undefined,
 	yesReserve: 10n * SET,
 	noReserve: 10n * SET,

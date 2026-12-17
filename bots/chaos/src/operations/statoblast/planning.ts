@@ -4,7 +4,7 @@ import type { EcosystemSnapshot, OperationContinuationContext, OperationEvidence
 
 import { topologyMutationCapacityBlocker } from '../topology-capacity.ts'
 
-import { sharesToProjectedEth } from '../pool-economics.ts'
+import { sharesToProjectedRawCollateral } from '../pool-economics.ts'
 
 import { erc20Abi, escalationGameAbi } from '@zoltar/bot-shared/contracts/abi'
 import { abiEventDeclaration, abiEventSignature } from '../../contracts/abi-events.ts'
@@ -78,8 +78,8 @@ export function poolAccountingCurrentEvidence(snapshot: EcosystemSnapshot, pool:
 	}
 }
 
-export function sharesToEth(pool: PoolSnapshot, attoShares: bigint) {
-	return sharesToProjectedEth(pool, attoShares)
+export function sharesToRawCollateral(pool: PoolSnapshot, attoShares: bigint) {
+	return sharesToProjectedRawCollateral(pool, attoShares)
 }
 
 export function escalationWithdrawalSafe(snapshot: EcosystemSnapshot, pool: PoolSnapshot) {
@@ -150,7 +150,7 @@ export function approveCoordinatorToken(snapshot: EcosystemSnapshot, coordinator
 export type PreparedOracleRequest = {
 	envelope: OracleRequestFundingBounds
 	price: bigint
-	settlementCollateralCeilingAttoEth: bigint
+	settlementCeilingRawCollateral: bigint
 }
 
 function maximumWorkflowGasBudget(options: PlanningOptions, transactionCount: number) {
@@ -192,14 +192,14 @@ export function oracleRequestPreparation(snapshot: EcosystemSnapshot, pool: Pool
 			maximumNativePrincipalAttoEth: (nativeInventory < maximumEthPrincipal ? nativeInventory : maximumEthPrincipal).toString(),
 			maximumRepPrincipalAttoRep: (repInventory < maximumRepPrincipal ? repInventory : maximumRepPrincipal).toString(),
 			maximumWethPrincipalAttoEth: (amount(weth.balance) < maximumEthPrincipal ? amount(weth.balance) : maximumEthPrincipal).toString(),
-			proposedRepPerEthPrice: price.toString(),
-			settlementCollateralCeilingAttoEth: poolOracleExposure(pool),
+			proposedRepPerCollateralPrice: price.toString(),
+			settlementCeilingRawCollateral: poolOracleExposure(pool),
 		}
 		const currentEnvelope = oracleRequestFundingEnvelope(envelopeParameters)
-		const settlementCollateralCeilingAttoEth = amount(oracleRequestSettlementCollateralCeiling({ coordinator: pool.oracleRequestFunding, envelope: currentEnvelope }))
-		const envelope = oracleRequestFundingEnvelope({ ...envelopeParameters, settlementCollateralCeilingAttoEth: settlementCollateralCeilingAttoEth.toString() })
+		const settlementCeilingRawCollateral = amount(oracleRequestSettlementCollateralCeiling({ coordinator: pool.oracleRequestFunding, envelope: currentEnvelope }))
+		const envelope = oracleRequestFundingEnvelope({ ...envelopeParameters, settlementCeilingRawCollateral: settlementCeilingRawCollateral.toString() })
 		if (maximumFeePerGas(amount(snapshot.anchor.baseFeePerGas)) > amount(envelope.maximumBaseFeePerGas)) return undefined
-		const prepared = { envelope, price, settlementCollateralCeilingAttoEth }
+		const prepared = { envelope, price, settlementCeilingRawCollateral }
 		// Two exact approvals, one terminal request, and two possible cleanup approvals.
 		return oracleRequestInventoryIsFunded(snapshot, pool, options, prepared, 5) ? prepared : undefined
 	} catch (error) {

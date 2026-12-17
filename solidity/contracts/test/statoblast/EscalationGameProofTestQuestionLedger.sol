@@ -93,7 +93,7 @@ contract EscalationGameProofTestQuestionLedger {
 		return address(this);
 	}
 
-	function settlement() external pure returns (address) {
+	function collateralCustody() external pure returns (address) {
 		return address(0);
 	}
 

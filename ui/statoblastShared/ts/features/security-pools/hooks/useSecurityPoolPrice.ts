@@ -41,22 +41,22 @@ export type SecurityPoolPriceTarget = {
 	started: boolean
 	/** A branch report must settle before the branch activates. */
 	reportingDeadline: bigint | undefined
-	capitalLedger?: Address | undefined
+	underwriterLedger?: Address | undefined
 }
 export function branchPriceTarget(fork: SecurityPoolForkSnapshot | undefined): SecurityPoolPriceTarget | undefined {
 	const branch = fork?.branch
 	if (fork === undefined || branch === undefined) return undefined
-	return { securityPool: fork.securityPool, owner: fork.owner, universeId: branch.universeId, blockHash: fork.blockHash, started: branch.started, reportingDeadline: branch.ready ? undefined : fork.activationDeadline, capitalLedger: branch.capitalLedger }
+	return { securityPool: fork.securityPool, owner: fork.owner, universeId: branch.universeId, blockHash: fork.blockHash, started: branch.started, reportingDeadline: branch.ready ? undefined : fork.activationDeadline, underwriterLedger: branch.underwriterLedger }
 }
 /** A universe still importing a fork reports through its branch, which knows the activation deadline. */
-export function accountPriceTarget(account: Pick<SecurityPoolAccountSnapshot, 'securityPool' | 'owner' | 'universeId' | 'blockHash' | 'importing' | 'capitalLedger'> | undefined): SecurityPoolPriceTarget | undefined {
+export function accountPriceTarget(account: Pick<SecurityPoolAccountSnapshot, 'securityPool' | 'owner' | 'universeId' | 'blockHash' | 'importing' | 'underwriterLedger'> | undefined): SecurityPoolPriceTarget | undefined {
 	if (account === undefined) return undefined
-	return { securityPool: account.securityPool, owner: account.owner, universeId: account.universeId, blockHash: account.blockHash, started: !account.importing, reportingDeadline: undefined, capitalLedger: account.capitalLedger }
+	return { securityPool: account.securityPool, owner: account.owner, universeId: account.universeId, blockHash: account.blockHash, started: !account.importing, reportingDeadline: undefined, underwriterLedger: account.underwriterLedger }
 }
 const actionNames = {
 	prepare: 'prepareSecurityPoolPrice',
 	wrap: 'wrapSecurityPoolPrice',
-	approveWeth: 'approveSecurityPoolPriceWeth',
+	approveCollateral: 'approveSecurityPoolPriceCollateral',
 	approveRep: 'approveSecurityPoolPriceRep',
 	request: 'requestSecurityPoolPrice',
 	settle: 'settleSecurityPoolPrice',
@@ -83,7 +83,7 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 	const profile = getActiveNetworkProfile()
 	const scoped = copy.scopes[scope]
 	const priceInput = useSignal('')
-	const wethInput = useSignal('')
+	const collateralInput = useSignal('')
 	const reportInput = useSignal('')
 	const recipientInput = useSignal('')
 	const version = useSignal(0)
@@ -101,7 +101,7 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 		// The first verified read fills the route's identity without replacing a draft entered while it loaded.
 		if (last?.backend === backend && last.identity === undefined) return
 		priceInput.value = ''
-		wethInput.value = ''
+		collateralInput.value = ''
 		reportInput.value = ''
 		recipientInput.value = ''
 	}, [backend, identity])
@@ -136,7 +136,7 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 		loadedReference.current = {
 			backend,
 			identity,
-			collateralToken: observation?.weth,
+			collateralToken: observation?.collateralToken,
 			price: observation !== undefined && observation.lastSettlementTimestamp !== 0n ? observation.lastPrice : referencePrice,
 			latestReport: pending !== undefined && pending > 0n ? pending : loadedReference.current?.latestReport,
 		}
@@ -149,7 +149,7 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 		const abort = new AbortController()
 		reports.value = undefined
 		if (snapshot !== undefined && snapshot.observation !== undefined && reportId !== undefined && reportId > 0n) {
-			const collateralToken = snapshot.observation.weth
+			const collateralToken = snapshot.observation.collateralToken
 			void loadSecurityPoolPriceReport(withStatoblastRequestTimeout(createConnectedReadClient(), copy.readTimeout, abort.signal), snapshot, reportId)
 				.then(report => {
 					if (abort.signal.aborted || getActiveBackend() !== backend) return
@@ -177,16 +177,16 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 		if (!loading && !reportLoading) finishRefresh()
 	}, [loading, reportLoading, version.value])
 	const savedReport = report === undefined ? saved : undefined
-	const collateral = collateralPresentation(snapshot?.observation?.weth ?? savedReport?.value.collateralToken ?? loadedReference.current?.collateralToken)
+	const collateral = collateralPresentation(snapshot?.observation?.collateralToken ?? savedReport?.value.collateralToken ?? loadedReference.current?.collateralToken)
 	const price = securityPoolAmountOrUndefined(priceInput.value, 36 - collateral.decimals)
-	const requestedWeth = wethInput.value.trim() === '' ? 0n : securityPoolAmountOrUndefined(wethInput.value, collateral.decimals)
+	const requestedRawCollateral = collateralInput.value.trim() === '' ? 0n : securityPoolAmountOrUndefined(collateralInput.value, collateral.decimals)
 	let funding: ReturnType<typeof quoteSecurityPoolPriceFunding> | undefined
-	let minimumWethAttoEth: bigint | undefined
+	let minimumRawCollateral: bigint | undefined
 	let fundingError: string | undefined
-	if (snapshot?.reportingOpen && snapshot.observation !== undefined && price !== undefined && price > 0n && requestedWeth !== undefined) {
+	if (snapshot?.reportingOpen && snapshot.observation !== undefined && price !== undefined && price > 0n && requestedRawCollateral !== undefined) {
 		try {
-			funding = quoteSecurityPoolPriceFunding(snapshot, price, requestedWeth)
-			minimumWethAttoEth = funding.minimumWeth
+			funding = quoteSecurityPoolPriceFunding(snapshot, price, requestedRawCollateral)
+			minimumRawCollateral = funding.minimumRawCollateral
 		} catch (error) {
 			fundingError = getErrorMessage(error, copy.invalidReportFunding)
 		}
@@ -198,14 +198,14 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 	const earliestSettlement = snapshot?.reportingOpen && snapshot.observation !== undefined ? snapshot.timestamp + snapshot.observation.settlementSeconds : undefined
 	const tooLate = earliestSettlement !== undefined && reportingDeadline !== undefined && earliestSettlement >= reportingDeadline
 	const reportWindowReason = startReason ?? (snapshot?.observation === undefined ? scoped.prepareFirst : undefined) ?? (!snapshot?.reportingOpen ? scoped.closed : undefined) ?? (tooLate ? copy.tooLate : undefined)
-	const fundingReason = reportWindowReason ?? (price === undefined || price <= 0n ? copy.priceInvalid : undefined) ?? (requestedWeth === undefined ? copy.wethInvalid : undefined) ?? fundingError
+	const fundingReason = reportWindowReason ?? (price === undefined || price <= 0n ? copy.priceInvalid : undefined) ?? (requestedRawCollateral === undefined ? copy.collateralInvalid : undefined) ?? fundingError
 	const walletReason =
 		fundingReason ?? (snapshot !== undefined && funding !== undefined && snapshot.ethBalanceAttoEth < funding.requiredEth ? copy.insufficientEth : undefined) ?? (snapshot?.observation !== undefined && funding !== undefined && snapshot.observation.repBalanceAttoRep < funding.rep ? scoped.insufficientRep : undefined)
 	const wrapReason = walletReason ?? (collateral.symbol !== 'WETH' ? copy.wrappingUnavailable : undefined) ?? (funding?.wrap === 0n ? copy.noWrap : undefined)
 	const requestReason =
 		walletReason ??
-		(snapshot?.observation !== undefined && funding !== undefined && snapshot.observation.wethBalanceAttoEth < funding.weth ? copy.insufficientWeth : undefined) ??
-		(snapshot?.observation !== undefined && funding !== undefined && (snapshot.observation.wethAllowanceAttoEth < funding.weth || snapshot.observation.repAllowanceAttoRep < funding.rep) ? copy.approvalRequired : undefined)
+		(snapshot?.observation !== undefined && funding !== undefined && snapshot.observation.balanceRawCollateral < funding.amountRawCollateral ? copy.insufficientCollateral : undefined) ??
+		(snapshot?.observation !== undefined && funding !== undefined && (snapshot.observation.allowanceRawCollateral < funding.amountRawCollateral || snapshot.observation.repAllowanceAttoRep < funding.rep) ? copy.approvalRequired : undefined)
 	const selectedReportReason =
 		baseReason ??
 		(snapshot?.observation === undefined ? scoped.prepareFirst : undefined) ??
@@ -244,7 +244,7 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 						if (getActiveBackend() !== backend || previous.current?.identity !== identity) throw new Error(copy.priceEnvironmentChanged)
 						const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 						const latest = await loadSecurityPoolBranchPrice(client, selected.securityPool, selected.owner, selected.universeId)
-						if (latest.chainId !== selected.chainId || latest.feed !== selected.feed || latest.repToken !== selected.repToken || latest.factory !== selected.factory || latest.observation?.weth !== selected.observation?.weth || latest.observation?.openOracle !== selected.observation?.openOracle)
+						if (latest.chainId !== selected.chainId || latest.feed !== selected.feed || latest.repToken !== selected.repToken || latest.factory !== selected.factory || latest.observation?.collateralToken !== selected.observation?.collateralToken || latest.observation?.openOracle !== selected.observation?.openOracle)
 							throw new Error(copy.priceIdentityChanged)
 						reviewRows = (await check(latest, client)) ?? []
 						if (getActiveBackend() !== backend || previous.current?.identity !== identity) throw new Error(copy.priceEnvironmentChanged)
@@ -254,7 +254,7 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 			async () => undefined,
 			async result => {
 				if (getActiveBackend() !== backend) return
-				const ledger = target?.capitalLedger
+				const ledger = target?.underwriterLedger
 				if (snapshot?.observation !== undefined && ledger !== undefined && ledger !== zeroAddress) {
 					const accepted = acceptedSecurityPoolPriceReport(result.receipt, snapshot.feed, ledger, snapshot.observation.validitySeconds)
 					if (accepted !== undefined) acceptedCache?.write({ ...accepted, feed: snapshot.feed }, { number: result.receipt.blockNumber, timestamp: accepted.observedAt })
@@ -272,9 +272,9 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 	const freshFunding = (latest: SecurityPoolPriceSnapshot, submitsRequest = false) => {
 		if (!latest.reportingOpen) throw new Error(scoped.closed)
 		if (reportingDeadline !== undefined && latest.observation !== undefined && latest.timestamp + latest.observation.settlementSeconds >= reportingDeadline) throw new Error(copy.tooLate)
-		if (price === undefined || requestedWeth === undefined || funding === undefined) throw new Error(copy.priceInvalid)
-		const fresh = quoteSecurityPoolPriceFunding(latest, price, requestedWeth)
-		if (fresh.weth !== funding.weth || fresh.rep !== funding.rep || (submitsRequest && fresh.bounty > funding.bounty)) {
+		if (price === undefined || requestedRawCollateral === undefined || funding === undefined) throw new Error(copy.priceInvalid)
+		const fresh = quoteSecurityPoolPriceFunding(latest, price, requestedRawCollateral)
+		if (fresh.amountRawCollateral !== funding.amountRawCollateral || fresh.rep !== funding.rep || (submitsRequest && fresh.bounty > funding.bounty)) {
 			version.value += 1
 			throw new Error(copy.fundingChanged)
 		}
@@ -320,20 +320,20 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 		savedReportAt: savedReport?.savedAt,
 		savedReportTimestamp: savedReport?.timestamp,
 		funding,
-		minimumWethAttoEth,
+		minimumRawCollateral,
 		reportingDeadline,
 		earliestSettlement,
 		fundingReadError: current?.error ?? fundingError,
 		error: current?.error ?? reportState?.error ?? fundingError,
 		loading,
 		priceInput: priceInput.value,
-		wethInput: wethInput.value,
+		collateralInput: collateralInput.value,
 		reportInput: reportInput.value,
 		setPrice: (value: string) => {
 			priceInput.value = value
 		},
-		setWeth: (value: string) => {
-			wethInput.value = value
+		setCollateral: (value: string) => {
+			collateralInput.value = value
 		},
 		setReportId: (value: string) => {
 			reportInput.value = value
@@ -378,19 +378,19 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 				async latest => {
 					const fresh = freshFunding(latest)
 					if (fresh.wrap !== funding?.wrap || latest.ethBalanceAttoEth < fresh.requiredEth) throw new Error(copy.wrapFundingChanged)
-					const weth = latest.observation?.wethBalanceAttoEth
+					const weth = latest.observation?.balanceRawCollateral
 					if (weth === undefined) throw new Error(scoped.loading)
 					return [reviewBalance(walletBalance('ETH'), latest.ethBalanceAttoEth, latest.ethBalanceAttoEth - fresh.wrap, 18, 'ETH'), reviewBalance(walletBalance('WETH'), weth, weth + fresh.wrap, 18, 'WETH')]
 				},
 			),
-		approve: (token: 'weth' | 'rep', amount: bigint) =>
+		approve: (token: 'collateral' | 'rep', amount: bigint) =>
 			run(
-				securityPoolPriceAction(scope, token === 'weth' ? 'approveWeth' : 'approveRep'),
-				token === 'weth' ? copy.approveWeth : copy.approveRep,
+				securityPoolPriceAction(scope, token === 'collateral' ? 'approveCollateral' : 'approveRep'),
+				token === 'collateral' ? copy.approveCollateral : copy.approveRep,
 				fundingReason,
 				selected => ({
 					...buildSecurityPoolPriceApprovalRequest(selected, token, amount),
-					reviewDescription: scoped.formatApprovalReview(selected.feed, formatUnits(amount, token === 'weth' ? collateral.decimals : 18), token, collateral.symbol),
+					reviewDescription: scoped.formatApprovalReview(selected.feed, formatUnits(amount, token === 'collateral' ? collateral.decimals : 18), token, collateral.symbol),
 				}),
 				async latest => {
 					freshFunding(latest)
@@ -402,19 +402,19 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 				scoped.request,
 				requestReason,
 				selected => {
-					if (price === undefined || requestedWeth === undefined || funding === undefined) throw new Error(copy.priceInvalid)
+					if (price === undefined || requestedRawCollateral === undefined || funding === undefined) throw new Error(copy.priceInvalid)
 					return {
-						...buildSecurityPoolPriceRequest(selected, price, requestedWeth),
-						reviewDescription: scoped.formatRequestReview(formatUnits(funding.weth, collateral.decimals), formatEther(funding.rep), formatEther(funding.bounty), collateral.symbol),
+						...buildSecurityPoolPriceRequest(selected, price, requestedRawCollateral),
+						reviewDescription: scoped.formatRequestReview(formatUnits(funding.amountRawCollateral, collateral.decimals), formatEther(funding.rep), formatEther(funding.bounty), collateral.symbol),
 					}
 				},
 				async latest => {
 					const fresh = freshFunding(latest, true)
 					const observation = latest.observation
-					if (observation === undefined || observation.wethBalanceAttoEth < fresh.weth || observation.repBalanceAttoRep < fresh.rep || latest.ethBalanceAttoEth < fresh.bounty) throw new Error(copy.insufficientReportFunding)
-					if (observation.wethAllowanceAttoEth < fresh.weth || observation.repAllowanceAttoRep < fresh.rep) throw new Error(copy.approvalRequired)
+					if (observation === undefined || observation.balanceRawCollateral < fresh.amountRawCollateral || observation.repBalanceAttoRep < fresh.rep || latest.ethBalanceAttoEth < fresh.bounty) throw new Error(copy.insufficientReportFunding)
+					if (observation.allowanceRawCollateral < fresh.amountRawCollateral || observation.repAllowanceAttoRep < fresh.rep) throw new Error(copy.approvalRequired)
 					return [
-						reviewBalance(walletBalance(collateral.symbol), observation.wethBalanceAttoEth, observation.wethBalanceAttoEth - fresh.weth, collateral.decimals, collateral.symbol),
+						reviewBalance(walletBalance(collateral.symbol), observation.balanceRawCollateral, observation.balanceRawCollateral - fresh.amountRawCollateral, collateral.decimals, collateral.symbol),
 						reviewBalance(scoped.walletRep, observation.repBalanceAttoRep, observation.repBalanceAttoRep - fresh.rep, 18, 'REP'),
 						...(fresh.bounty === 0n ? [] : [reviewBalance(walletBalance('ETH'), latest.ethBalanceAttoEth, latest.ethBalanceAttoEth - fresh.bounty, 18, 'ETH')]),
 					]

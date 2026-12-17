@@ -59,8 +59,8 @@ export const timelineCatalogRows = async (sql: SQL, filters: TimelineFilters) =>
 					SELECT ledger.read_result->'collateral' FROM ledgers ledger
 					WHERE ledger.read_result->'collateral' IS NOT NULL AND lower(ledger.read_result->>'priceFeed') = lower(timeline.entity_identity)
 					LIMIT 1)
-				-- SecurityPool amounts are in the securityPool's collateral token, which its capital ledgers' tagged reads sample.
-				-- Each of these identities starts with the capital ledger, security pool, services or collateral ledger address.
+				-- SecurityPool amounts are in the securityPool's collateral token, which its underwriter ledgers' tagged reads sample.
+				-- Each of these identities starts with the underwriter ledger, security pool, services or claim ledger address.
 				WHEN timeline.entity_type IN ('pool', 'price-coordinator') AND timeline.canonical THEN (
                     SELECT sample.read_result->'collateral' FROM pools pool
                     JOIN entity_state_snapshots sample ON sample.chain_id = pool.chain_id AND sample.entity_type = 'pool'
@@ -73,7 +73,7 @@ export const timelineCatalogRows = async (sql: SQL, filters: TimelineFilters) =>
                 WHEN timeline.entity_type IN ('vault', 'capital-position', 'security-pool', 'security-pool-settlement', 'collateral-state') THEN (
 					SELECT ledger.read_result->'collateral' FROM ledgers ledger
 					WHERE ledger.read_result->'collateral' IS NOT NULL AND lower(split_part(timeline.entity_identity, ':', 1)) IN (
-						ledger.ledger_address, lower(ledger.read_result->>'securityPool'), lower(ledger.read_result->'fees'->>'settlement'), lower(ledger.read_result->'fees'->>'collateralLedger'))
+						ledger.ledger_address, lower(ledger.read_result->>'securityPool'), lower(ledger.read_result->'fees'->>'settlement'), lower(ledger.read_result->'fees'->>'claimLedger'))
 					LIMIT 1) END AS collateral
 			FROM (SELECT timeline.* FROM protocol_timeline_entries timeline ${timelineFilter()}
 			 AND (timeline.block_number, timeline.log_index, timeline.tx_hash, timeline.block_hash, timeline.entity_type, timeline.entity_identity) <
@@ -172,14 +172,14 @@ export const stateCatalogRows = async (sql: SQL, chainId: number | undefined, qu
 	const pools =
 		chainId === undefined
 			? await sql`SELECT p.*, (SELECT state.read_result->'collateral' FROM entity_state_snapshots state WHERE state.chain_id = p.chain_id AND state.entity_type = 'pool' AND state.entity_identity = p.pool_address AND state.canonical AND state.read_status = 'success' AND jsonb_typeof(state.read_result->'collateral') = 'object' ORDER BY state.block_number DESC, state.observed_at DESC LIMIT 1) AS collateral, n.id AS network_id, q.title AS question_title,
-				ps.settlement_collateral_atto_eth, ps.share_token_supply_atto_shares, ps.block_number AS snapshot_block,
+				ps.settlement_raw_collateral, ps.share_token_supply_atto_shares, ps.block_number AS snapshot_block,
 				(SELECT count(*) FROM pools child WHERE child.chain_id = p.chain_id AND child.parent_address = p.pool_address AND child.canonical) AS child_count
 				FROM pools p JOIN networks n USING (chain_id)
 				LEFT JOIN questions q ON q.chain_id = p.chain_id AND q.question_id = p.question_id AND q.canonical
 				LEFT JOIN LATERAL (SELECT * FROM pool_snapshots snapshot WHERE snapshot.chain_id = p.chain_id AND snapshot.pool_address = p.pool_address AND snapshot.canonical ORDER BY snapshot.block_number DESC, snapshot.log_index DESC LIMIT 1) ps ON true
 				WHERE p.canonical AND (${search ?? null}::text IS NULL OR p.pool_address ILIKE ${search ?? ''} OR q.title ILIKE ${search ?? ''}) ORDER BY p.block_number DESC, p.chain_id, p.pool_address LIMIT ${queryLimit} OFFSET ${offset}`
 			: await sql`SELECT p.*, (SELECT state.read_result->'collateral' FROM entity_state_snapshots state WHERE state.chain_id = p.chain_id AND state.entity_type = 'pool' AND state.entity_identity = p.pool_address AND state.canonical AND state.read_status = 'success' AND jsonb_typeof(state.read_result->'collateral') = 'object' ORDER BY state.block_number DESC, state.observed_at DESC LIMIT 1) AS collateral, n.id AS network_id, q.title AS question_title,
-				ps.settlement_collateral_atto_eth, ps.share_token_supply_atto_shares, ps.block_number AS snapshot_block,
+				ps.settlement_raw_collateral, ps.share_token_supply_atto_shares, ps.block_number AS snapshot_block,
 				(SELECT count(*) FROM pools child WHERE child.chain_id = p.chain_id AND child.parent_address = p.pool_address AND child.canonical) AS child_count
 				FROM pools p JOIN networks n USING (chain_id)
 				LEFT JOIN questions q ON q.chain_id = p.chain_id AND q.question_id = p.question_id AND q.canonical

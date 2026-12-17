@@ -262,7 +262,7 @@ test('trading catalog displays volumes using each market collateral unit', async
 			{ question_title: 'WETH market', volume: '2000000000000000000', collateral: { symbol: 'WETH', decimals: 18 }, pair_address: `0x${'2'.repeat(40)}` },
 			{ question_title: 'Unknown collateral market', volume: '25', pair_address: `0x${'3'.repeat(40)}` },
 		]
-		renderOverview({ chainId: '1', asOf: asOfBlock('100'), data: { trading: markets.map(market => ({ ...market, eth_volume_24h_atto_eth: market.volume, eth_volume_atto_eth: market.volume })) } }, false)
+		renderOverview({ chainId: '1', asOf: asOfBlock('100'), data: { trading: markets.map(market => ({ ...market, volume_24h_raw_collateral: market.volume, volume_raw_collateral: market.volume })) } }, false)
 		const rendered = document.body.textContent
 		for (const volume of ['250,000 USDC', '2 WETH', '25 collateral units']) {
 			expect(rendered).toContain(`${volume} 24-hour volume`)

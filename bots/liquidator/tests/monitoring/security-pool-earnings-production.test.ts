@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { createPublicClient, createWalletClient, privateKeyToAccount } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import { mainnet } from '@zoltar/core-shared/evm/ethereum'
-import { securityPoolCapitalLedgerAbi as capitalAbi, erc20Abi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolUnderwriterLedgerAbi as capitalAbi, erc20Abi } from '@zoltar/bot-shared/contracts/abi'
 import { useSecurityPoolFixture, unit } from '../../../../solidity/ts/tests/statoblast/securityPoolFixture'
 import { getInfraContractAddresses } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/deployStatoblast'
 import { getRepTokenAddress, getZoltarAddress } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/zoltar'
@@ -14,8 +14,8 @@ import { serveMockChainRpc } from '../support/mock-chain-rpc.ts'
 
 describe('security pool operator earnings integration', () => {
 	// No annual rate, so the minimum purchase fee is the whole charge and nothing accrues as a holding fee.
-	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeAttoEth: 10n * unit })
-	test('the keeper collects its own vested purchase fees through the live capital ledger', async () => {
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeRawCollateral: 10n * unit })
+	test('the keeper collects its own vested purchase fees through the live underwriter ledger', async () => {
 		const { base } = fixture
 		const mock = base.mockWindow
 		const account = privateKeyToAccount(`0x${'02'.repeat(32)}`)
@@ -44,8 +44,8 @@ describe('security pool operator earnings integration', () => {
 		const { pool, state, stop } = await serveMockChainRpc(mock, settings, account.address, scope)
 		try {
 			const observation = await loadSecurityPoolObservation(reader, settings, account.address, scope, await reader.getBlockNumber())
-			expect(observation.snapshot.ownerAccount.feesAttoEth).toBe(0n)
-			expect(observation.snapshot.accruedFeesAttoEth).toBeGreaterThan(settings.strategy.maximumGasCostAttoEth)
+			expect(observation.snapshot.ownerAccount.feesRawCollateral).toBe(0n)
+			expect(observation.snapshot.accruedFeesRawCollateral).toBeGreaterThan(settings.strategy.maximumGasCostAttoEth)
 			const collateralBefore = await reader.readContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'balanceOf', args: [account.address] })
 			await executeSecurityPoolEarnings(wallet, settings, state, pool, observation)
 			const claim = state.activities.find(activity => activity.status === 'confirmed')
@@ -53,10 +53,10 @@ describe('security pool operator earnings integration', () => {
 			const receipt = await reader.waitForTransactionReceipt({ hash: claim.hash })
 			expect(receipt.status).toBe('success')
 			const stored = await reader.readContract({ address: capital, abi: capitalAbi, functionName: 'ownerAccount', args: [account.address] })
-			expect(stored.feesAttoEth).toBe(0n)
+			expect(stored.feesRawCollateral).toBe(0n)
 			if (receipt.effectiveGasPrice === undefined) throw new Error('Earnings claim receipt has no effective gas price')
 			const paid = (await reader.readContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'balanceOf', args: [account.address] })) - collateralBefore
-			expect(paid).toBeGreaterThanOrEqual(observation.snapshot.ownerAccount.feesAttoEth)
+			expect(paid).toBeGreaterThanOrEqual(observation.snapshot.ownerAccount.feesRawCollateral)
 		} finally {
 			await stop()
 		}

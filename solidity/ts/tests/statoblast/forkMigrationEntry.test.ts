@@ -41,7 +41,7 @@ describe('Statoblast: shared security pool fork entry', () => {
 		const reporters = await owner.readContract({ ...securityPool, functionName: 'reporters' })
 		const forker = getInfraContractAddresses().questionForker
 		const token = getRepTokenAddress(universe)
-		for (const recipient of [fixture.capitalLedger, reporters, forker, controller]) {
+		for (const recipient of [fixture.underwriterLedger, reporters, forker, controller]) {
 			await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'transfer', args: [recipient, surplus] }))
 		}
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
@@ -85,7 +85,7 @@ describe('Statoblast: shared security pool fork entry', () => {
 		await fixture.base.mockWindow.setTime(time + 63n * DAY)
 		const child = getChildUniverseId(universe, 1)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: controller, functionName: 'startBranch', args: [universe, 1n] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: controller, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: controller, functionName: 'activateBranch', args: [child] }))
 		const materialize = () => writeContractAndWait(owner, () => owner.writeContract({ abi: forkerArtifact.abi, address: forker, functionName: 'materialize', args: [pool, child, true] }))
 		await materialize()
 		const childPool = await owner.readContract({ ...securityPool, functionName: 'getQuestionLedger', args: [fixture.base.questionId, child] })
@@ -98,9 +98,9 @@ describe('Statoblast: shared security pool fork entry', () => {
 		for (let retry = 0; retry < 2; retry++) await materialize()
 		expect(await sourceGameOf(owner, securityPool.address, child, fixture.base.questionId)).toBe(childGame)
 		expect(await owner.readContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'balanceOfGame', args: [childGame] })).toBe(reporterBacking)
-		const childCapital = await owner.readContract({ ...securityPool, functionName: 'capitalLedger', args: [child] })
+		const childCapital = await owner.readContract({ ...securityPool, functionName: 'underwriterLedger', args: [child] })
 		expect((await readOwnerCollateral(owner, childCapital, owner.account.address))[0]).toBe(1_000n * unit)
-		for (const address of [fixture.capitalLedger, reporters, forker, controller]) expect(await getERC20Balance(owner, token, address)).toBe(surplus)
+		for (const address of [fixture.underwriterLedger, reporters, forker, controller]) expect(await getERC20Balance(owner, token, address)).toBe(surplus)
 		const factory = { abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory }
 		expect(await owner.readContract({ ...factory, functionName: 'securityPoolOf', args: [childPool] })).toBe(fixture.securityPool)
 		expect(await owner.readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'parent' })).toBe(pool)

@@ -3,10 +3,10 @@ import { prepareSecurityPoolCollateralRepairAuction } from './statoblast/securit
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
-	statoblast_securityPool_settlement_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralLedger_SecurityPoolCollateralLedger as collateralLedgerArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
-	statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 } from '../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
@@ -33,12 +33,12 @@ describe('audit: a higher closing price no longer cancels the collateral repair 
 		await context.finalize()
 		const fill = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })
 		expect(fill.filledLots).toBe(5n)
-		expect(fill.refundAttoEth).toBe(0n)
+		expect(fill.refundRawCollateral).toBe(0n)
 		// Every winning lot is backed at the closing price, on the auction's REP grid.
 		const [capital, grid, lot] = await Promise.all([
 			context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'capital' }),
 			context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'repGrid' }),
-			context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'lotAttoEth' }),
+			context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'lotRawCollateral' }),
 		])
 		const required = await context.owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'requiredRep', args: [lot, 10_000n] })
 		const repPerLot = fill.principalAttoRep / fill.filledLots
@@ -47,10 +47,10 @@ describe('audit: a higher closing price no longer cancels the collateral repair 
 		expect(repPerLot).toBeGreaterThanOrEqual(required)
 		expect(repPerLot % grid).toBe(0n)
 		// The branch is fully repaired.
-		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const collateralLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralLedger' })
+		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
+		const claimLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const collateralStateId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
-		const totals = await context.owner.readContract({ abi: collateralLedgerArtifact.abi, address: collateralLedger, functionName: 'totals', args: [collateralStateId] })
+		const totals = await context.owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [collateralStateId] })
 		expect(totals[0]).toBe(10n * unit)
 		expect(totals[1]).toBe(10n * unit)
 	})

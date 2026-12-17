@@ -44,6 +44,6 @@ export const applyDemoBlock = (env: DemoEnvironment, payload: LiveEventPayload) 
 	const pool = demoPools.find(item => item.chain_id === chainId)
 	if (pool !== undefined) {
 		pool.snapshot_block = nextBlock
-		pool.settlement_collateral_atto_eth = (BigInt(pool.settlement_collateral_atto_eth) + 10_000_000_000_000_000n).toString()
+		pool.settlement_raw_collateral = (BigInt(pool.settlement_raw_collateral) + 10_000_000_000_000_000n).toString()
 	}
 }

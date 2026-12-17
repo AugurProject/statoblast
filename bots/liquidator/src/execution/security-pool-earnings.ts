@@ -2,7 +2,7 @@ import type { OperatorSettings } from '#config/settings'
 import { securityPoolEarningsCoverGas } from '#core/security-pool-earnings'
 import type { SecurityPoolObservation } from '#monitoring/security-pool-monitor'
 import type { RuntimeState } from '#state/operator-state'
-import { securityPoolCapitalLedgerAbi as capitalAbi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolUnderwriterLedgerAbi as capitalAbi } from '@zoltar/bot-shared/contracts/abi'
 import { encodeFunctionData, type Account, type Chain, type Transport, type WalletClient, type createRpcEndpointPool } from '@zoltar/bot-shared/ethereum'
 import { SecurityPoolGasBudgetExceeded, SecurityPoolOpportunityExpired, refreshSecurityPoolExecution } from './security-pool-executor.ts'
 import { submitCall } from './submit-call.ts'
@@ -27,7 +27,7 @@ export async function executeSecurityPoolEarnings(wallet: Wallet, settings: Oper
 		state,
 		pool,
 		{
-			to: current.snapshot.capitalLedger,
+			to: current.snapshot.underwriterLedger,
 			value: 0n,
 			data: encodeFunctionData({ abi: capitalAbi, functionName: 'claimEarnings', args: [wallet.account.address] }),
 			gas: 'estimate',

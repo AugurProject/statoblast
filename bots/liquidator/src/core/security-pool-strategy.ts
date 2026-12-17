@@ -26,7 +26,7 @@ function takeoverWindowBlocks(afterRemoval: boolean, funding: bigint, allowance:
 }
 
 function requiredPrincipal(snapshot: SecurityPoolObservation['snapshot'], commitment: bigint) {
-	const backing = ceilDiv((snapshot.ownerCommitmentAttoEth + commitment) * snapshot.ownerConservativePrice, UNIT)
+	const backing = ceilDiv((snapshot.ownerCommitmentRawCollateral + commitment) * snapshot.ownerConservativePrice, UNIT)
 	const secured = ceilDiv(backing * snapshot.securityMultiplierBps, BPS)
 	return ceilDiv(secured * snapshot.ownerAccount.targetHealthFactorBps, BPS)
 }
@@ -78,7 +78,7 @@ export type SecurityPoolTakeover = {
 	minimumTakeoverReward: bigint
 	ownFunding: bigint
 	approvalRep: bigint
-	maximumOwnRep: bigint
+	maximumOwnAttoRep: bigint
 	maximumOwnerPrincipal: bigint
 	maximumOwnerCommitment: bigint
 	expectedTotalCommitment: bigint
@@ -96,7 +96,7 @@ export type SecurityPoolTakeover = {
  */
 function unlockingRemovalPlan(observation: SecurityPoolObservation, position: SecurityPoolPosition, removed: bigint, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, allowance: bigint | undefined): { reason: string; plan?: SecurityPoolTakeover } {
 	const { snapshot } = observation
-	const reducedSnapshot = { ...snapshot, totalCommitmentAttoEth: snapshot.totalCommitmentAttoEth - removed }
+	const reducedSnapshot = { ...snapshot, totalCommitmentRawCollateral: snapshot.totalCommitmentRawCollateral - removed }
 	const reduced = { ...observation, snapshot: reducedSnapshot, positions: observation.positions.filter(candidate => candidate !== position) }
 	const removalGas = settings.strategy.maximumGasCostAttoEth
 	for (const candidate of reduced.positions) {
@@ -113,12 +113,12 @@ function unlockingRemovalPlan(observation: SecurityPoolObservation, position: Se
 				minimumTakeoverReward: 0n,
 				ownFunding: 0n,
 				approvalRep: 0n,
-				maximumOwnRep: 0n,
+				maximumOwnAttoRep: 0n,
 				maximumOwnerPrincipal: 0n,
 				maximumOwnerCommitment: 0n,
 				expectedSourceBatch: 0n,
-				expectedTotalCommitment: snapshot.totalCommitmentAttoEth,
-				expectedDemand: snapshot.demandAttoEth,
+				expectedTotalCommitment: snapshot.totalCommitmentRawCollateral,
+				expectedDemand: snapshot.demandRawCollateral,
 				netRewardAttoEth: unlocked.netRewardAttoEth - removalGas,
 				unpaidRemoval: true,
 				unlockedTarget: securityPoolTarget(candidate),
@@ -149,25 +149,25 @@ function paidTakeoverPlan(
 	const reject = (reason: string) => ({ reason })
 	if (!observation.selected || !observation.approvedUniverse) return reject('Security pool and universe must both be selected')
 	if (!marketAllowed) return reject('Independent REP price evidence is unavailable or disagrees')
-	if (snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.exported) return reject('Security pool capital is inactive')
+	if (snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return reject('Security pool capital is inactive')
 	if (snapshot.acceptedPrice === 0n || snapshot.ownerConservativePrice === 0n) return reject('An accepted REP price is required for takeover')
 	if (position.owner === snapshot.owner || position.commitment === 0n || position.maxHealthyPrice >= snapshot.liquidationPrice || position.liquidationStarted === 0n) return reject('Position is not an external takeover target')
 	if (snapshot.ownerAccount.targetHealthFactorBps !== policy.targetHealthFactorBps) return reject('Receiver health target does not match the configured target')
 	const receiver = snapshot.positions.find(position => position.commitment > 0n)
 	const source = securityPoolUnbackedRemovalOutcome(observation, position)
 	if (source.healthy) return source.removed === 0n ? reject('Removing unbacked commitment restores target health without a takeover') : { reason: 'Removing unbacked commitment restores target health without a takeover', restoringRemoval: source.removed }
-	// A new position inherits the source cohort. An active receiver can merge a retiring source.
-	if (receiver === undefined && source.batch !== 0n) return reject('A retiring target requires an existing receiver position')
-	if (receiver !== undefined && receiver.batch !== 0n && receiver.batch !== source.batch) return reject('Receiver and target retirement cohorts differ')
+	// A new position inherits the source batch. An active receiver can merge a queued source.
+	if (receiver === undefined && source.batch !== 0n) return reject('A target queued for reduction requires an existing receiver position')
+	if (receiver !== undefined && receiver.batch !== 0n && receiver.batch !== source.batch) return reject('Receiver and target reduction batches differ')
 	// A new partial must stay legal through its whole inclusion window. A signed one already reserved that window,
 	// so revalidation only requires it to be legal after the fees accrued so far.
 	const legalFill = securityPoolLegalFill(observation, position, requestedCommitment === undefined ? PARTIAL_WINDOW_SECONDS : 0n)
-	const quote = (commitment: bigint) => securityPoolTakeoverFill(source, legalFill(commitment), snapshot.economics.minimumCommitmentAttoEth)
+	const quote = (commitment: bigint) => securityPoolTakeoverFill(source, legalFill(commitment), snapshot.economics.minimumCommitmentRawCollateral)
 	// Price each candidate at today's reward and fee rate. Projected income cannot pay for gas.
 	const gasBudget = settings.strategy.maximumGasCostAttoEth * 3n
-	const annualFees = (snapshot.demandAttoEth * snapshot.economics.annualFeeBps) / BPS
+	const annualFees = (snapshot.demandRawCollateral * snapshot.economics.annualFeeBps) / BPS
 	const netReward = ({ commitment, takeoverReward }: ReturnType<typeof quote>) => {
-		const projectedIncome = (annualFees * commitment * BigInt(policy.takeoverIncomeHorizonSeconds)) / (snapshot.totalCommitmentAttoEth - source.removed) / 31_536_000n
+		const projectedIncome = (annualFees * commitment * BigInt(policy.takeoverIncomeHorizonSeconds)) / (snapshot.totalCommitmentRawCollateral - source.removed) / 31_536_000n
 		return (takeoverReward * UNIT) / snapshot.ownerConservativePrice + projectedIncome - gasBudget
 	}
 	let fill = quote(requestedCommitment ?? source.maximumTakeoverCommitment)
@@ -183,15 +183,15 @@ function paidTakeoverPlan(
 			else high = middle - 1n
 		}
 		const funded = quote(low)
-		if (funded.commitment > 0n && snapshot.ownerCommitmentAttoEth + funded.commitment >= snapshot.economics.minimumCommitmentAttoEth && netReward(funded) >= policy.minimumNetRewardAttoEth) fill = funded
+		if (funded.commitment > 0n && snapshot.ownerCommitmentRawCollateral + funded.commitment >= snapshot.economics.minimumCommitmentRawCollateral && netReward(funded) >= policy.minimumNetRewardAttoEth) fill = funded
 	}
 	const { commitment, takeoverReward } = fill
 	if (commitment === 0n) return reject('Minimum position needs additional backing or healthy capacity')
-	if (snapshot.ownerCommitmentAttoEth + commitment < snapshot.economics.minimumCommitmentAttoEth) return reject('Receiver commitment would be below the economic minimum')
-	const maximumOwnerCommitment = policy.maximumCommitmentAttoEth - (observation.managedCommitmentAttoEth ?? snapshot.ownerCommitmentAttoEth) + snapshot.ownerCommitmentAttoEth
+	if (snapshot.ownerCommitmentRawCollateral + commitment < snapshot.economics.minimumCommitmentRawCollateral) return reject('Receiver commitment would be below the economic minimum')
+	const maximumOwnerCommitment = policy.maximumCommitmentRawCollateral - (observation.managedCommitmentRawCollateral ?? snapshot.ownerCommitmentRawCollateral) + snapshot.ownerCommitmentRawCollateral
 	if (policy.takeoverIncomeHorizonSeconds === 0 && takeoverReward === 0n) return reject('Repair earns future income; configure an income horizon before automation')
 	const { ownFunding, reservedCommitment, reservedReward } = projectTakeoverFunding({ snapshot, position, fill, maximumTakeoverCommitment: source.maximumTakeoverCommitment, afterRemoval, allowance })
-	if (snapshot.ownerCommitmentAttoEth + reservedCommitment > maximumOwnerCommitment) return reject('Owner commitment limit would be exceeded')
+	if (snapshot.ownerCommitmentRawCollateral + reservedCommitment > maximumOwnerCommitment) return reject('Owner commitment limit would be exceeded')
 	if (ownFunding > 0n && receiver !== undefined && receiver.maxHealthyPrice < snapshot.liquidationPrice) return reject('Receiver position is liquidating; principal top-ups are unavailable')
 	const poolPrincipalHeadroom = policy.maximumPrincipalAttoRep - (observation.managedPrincipalAttoRep ?? snapshot.ownerPrincipalAttoRep) + snapshot.ownerPrincipalAttoRep
 	if (totalPrincipal === undefined) return reject('Managed principal exposure is unknown')
@@ -201,7 +201,7 @@ function paidTakeoverPlan(
 	if (maximumOwnerPrincipal < snapshot.ownerPrincipalAttoRep + ownFunding + reservedReward) return reject('Managed principal exposure limit would be exceeded')
 	if (ownFunding > policy.maximumOwnFundingAttoRep) return reject('Own REP funding limit would be exceeded')
 	if (observation.walletRep < ownFunding + settings.strategy.walletAttoRepReserve) return reject('Wallet REP reserve would be consumed')
-	const possibleCommitment = source.commitment < maximumOwnerCommitment - snapshot.ownerCommitmentAttoEth ? source.commitment : maximumOwnerCommitment - snapshot.ownerCommitmentAttoEth
+	const possibleCommitment = source.commitment < maximumOwnerCommitment - snapshot.ownerCommitmentRawCollateral ? source.commitment : maximumOwnerCommitment - snapshot.ownerCommitmentRawCollateral
 	const fullPrincipal = requiredPrincipal(snapshot, possibleCommitment)
 	const fullFunding = fullPrincipal > snapshot.ownerPrincipalAttoRep ? fullPrincipal - snapshot.ownerPrincipalAttoRep : 0n
 	const approvalRep = [fullFunding, policy.maximumOwnFundingAttoRep, maximumOwnerPrincipal - snapshot.ownerPrincipalAttoRep, observation.walletRep - settings.strategy.walletAttoRepReserve].reduce((a, b) => (a < b ? a : b))
@@ -217,12 +217,12 @@ function paidTakeoverPlan(
 			minimumTakeoverReward: takeoverReward,
 			ownFunding,
 			approvalRep,
-			maximumOwnRep: snapshot.ownerAccount.freeAttoRep + ownFunding + (receiver === undefined ? snapshot.positions.reduce((sum, position) => sum + position.releasedRep, 0n) : 0n),
+			maximumOwnAttoRep: snapshot.ownerAccount.freeAttoRep + ownFunding + (receiver === undefined ? snapshot.positions.reduce((sum, position) => sum + position.releasedRep, 0n) : 0n),
 			maximumOwnerPrincipal,
 			maximumOwnerCommitment,
 			expectedSourceBatch: source.batch,
-			expectedTotalCommitment: snapshot.totalCommitmentAttoEth,
-			expectedDemand: snapshot.demandAttoEth,
+			expectedTotalCommitment: snapshot.totalCommitmentRawCollateral,
+			expectedDemand: snapshot.demandRawCollateral,
 			netRewardAttoEth,
 			unpaidRemoval: false,
 		},

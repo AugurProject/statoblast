@@ -50,7 +50,7 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 		const target = await controller()
 		const child = getChildUniverseId(genesisUniverse, outcome)
 		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'startBranch', args: [genesisUniverse, outcome] }))
-		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'finalizeBranch', args: [child] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'activateBranch', args: [child] }))
 		if (materialize) await writeContractAndWait(client, () => client.writeContract({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'materialize', args: [source, child, true] }))
 		return child
 	}
@@ -150,7 +150,7 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 		await assert.rejects(openInterestHolder.writeContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: questionLedgerAddresses.shareToken, functionName: 'burnTokenId', args: [parentYesTokenId, holderAddress] }), /not authorized/)
 		// Recovery consumes independent rights, not locked branch entitlements.
 		const recoveryController = await controller()
-		await writeContractAndWait(openInterestHolder, () => openInterestHolder.writeContract({ ...recoveryController, functionName: 'recoverUnchosenCash', args: [genesisUniverse, questionId, 1n, 0n, MAX_UINT256] }))
+		await writeContractAndWait(openInterestHolder, () => openInterestHolder.writeContract({ ...recoveryController, functionName: 'recoverUnassignedCash', args: [genesisUniverse, questionId, 1n, 0n, MAX_UINT256] }))
 		assert.deepStrictEqual(await balanceOfShares(client, questionLedgerAddresses.shareToken, genesisUniverse, holderAddress), parentBalancesBeforeMigration)
 	})
 
@@ -220,7 +220,7 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 			await writeContractAndWait(sender, () => writeForkChoice(sender, target.address, genesisUniverse, outcome))
 		}
 		await finishChoiceWindow()
-		const settlement = await client.readContract({ ...securityPool(), functionName: 'settlement' })
+		const settlement = await client.readContract({ ...securityPool(), functionName: 'collateralCustody' })
 		const cashBefore = await collateralBalance(client, fixture.securityPool, settlement)
 		let paid = 0n
 		for (const outcome of [1n, 2n]) {

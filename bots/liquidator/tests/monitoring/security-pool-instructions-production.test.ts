@@ -1,6 +1,6 @@
 import { buildSecurityPoolInstructionRequest } from '../../src/execution/security-pool-instruction-request.ts'
 import { describe, expect, test } from 'bun:test'
-import { erc20Abi, zoltarAbi, securityPoolCapitalLedgerAbi as capitalAbi, securityPoolForkCoordinatorAbi as forkAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, zoltarAbi, securityPoolUnderwriterLedgerAbi as capitalAbi, securityPoolForkCoordinatorAbi as forkAbi } from '@zoltar/bot-shared/contracts/abi'
 import { decodeFunctionData, zeroAddress } from '@zoltar/bot-shared/ethereum'
 import { writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
 import { useSecurityPoolFixture, unit } from '../../../../solidity/ts/tests/statoblast/securityPoolFixture'
@@ -25,20 +25,20 @@ describe('explicit security pool instruction lifecycle', () => {
 		await context.mock.setBalance(account.address, 100n * unit)
 		settings.securityPoolPolicy.maximumPrincipalAttoRep = 1_000_000n * unit
 		settings.securityPoolPolicy.maximumTotalPrincipalAttoRep = 1_000_000n * unit
-		settings.securityPoolPolicy.maximumCommitmentAttoEth = 1000n * unit
+		settings.securityPoolPolicy.maximumCommitmentRawCollateral = 1000n * unit
 		settings.strategy.maximumGasCostAttoEth = unit
 		const { pool, state, stop } = await serveMockChainRpc(context.mock, settings, account.address, scope)
 		const terms = await repairAuctionTerms(context)
 		const bidLots = terms.lotCount > 2n ? 2n : 1n
 		const bidCollateral = terms.collateralPerLot * bidLots
 		const base = { securityPool: fixture.securityPool, universeId: context.child }
-		const bid = { ...base, id: 'one-bid', action: 'auction-bid' as const, lots: bidLots, minimumAttoRepPerLot: terms.minimumRepPerLot, maximumValueAttoEth: bidCollateral }
+		const bid = { ...base, id: 'one-bid', action: 'auction-bid' as const, lots: bidLots, minimumAttoRepPerLot: terms.minimumRepPerLot, maximumRawCollateral: bidCollateral }
 		try {
 			await expect(executeSecurityPoolInstruction(wallet, settings, state, pool, bid, async () => true)).rejects.toThrow('Insufficient wallet collateral for the bid')
 			expect(state.completedSecurityPoolInstructions?.[bid.id]).toBeUndefined()
 			await wallet.sendTransaction({ to: settings.deployment.weth, value: 10n * unit })
 			const lowBid = { ...bid, id: 'losing-bid', minimumAttoRepPerLot: terms.repPerLot * 2n }
-			await expect(executeSecurityPoolInstruction(wallet, settings, state, pool, { ...lowBid, maximumValueAttoEth: bidCollateral - 1n }, async () => true)).rejects.toThrow('exceeds collateral or commitment limits')
+			await expect(executeSecurityPoolInstruction(wallet, settings, state, pool, { ...lowBid, maximumRawCollateral: bidCollateral - 1n }, async () => true)).rejects.toThrow('exceeds collateral or commitment limits')
 			await wallet.writeContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'approve', args: [context.auction, 1n] })
 			expect(await executeSecurityPoolInstruction(wallet, settings, state, pool, lowBid, async () => true)).toBe(true)
 			expect(state.completedSecurityPoolInstructions?.[lowBid.id]).toBeUndefined()
@@ -107,7 +107,7 @@ describe('explicit security pool instruction lifecycle', () => {
 			// The early-refunded losing bid stays unclaimed until someone claims it.
 			expect(final.snapshot.unclaimedRepairAuctionBids).toBe(1n)
 			expect(final.managedPrincipalAttoRep).toBe(final.snapshot.ownerPrincipalAttoRep)
-			expect(final.snapshot.ownerCommitmentAttoEth).toBeGreaterThan(0n)
+			expect(final.snapshot.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
 			expect(final.snapshot.ownerAccount.targetHealthFactorBps).toBe(10_000n)
 			await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.token, abi: erc20Abi, functionName: 'transfer', args: [account.address, 11n * unit] }))
 			const deposit = { ...base, id: 'deposit', action: 'capital-deposit' as const, amountAttoRep: 10n * unit, targetHealthFactorBps: 10_000n }
@@ -131,10 +131,10 @@ describe('explicit security pool instruction lifecycle', () => {
 			if (earningsReceipt.effectiveGasPrice === undefined) throw new Error('Missing earnings gas price')
 			// The inherited second question keeps paying holding fees in the child, so the claim pays collateral out.
 			expect(await client.readContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'balanceOf', args: [account.address] })).toBeGreaterThan(beforeEarnings)
-			expect((await client.readContract({ address: context.capital, abi: capitalAbi, functionName: 'ownerAccount', args: [account.address] })).feesAttoEth).toBe(0n)
-			expect(await executeSecurityPoolInstruction(wallet, settings, state, pool, { ...base, id: 'retire', action: 'capital-retire', commitmentAttoEth: unit }, async () => true)).toBe(true)
-			const retired = await loadSecurityPoolObservation(client, settings, account.address, pending.nextScope, await client.getBlockNumber())
-			expect(retired.snapshot.ownerCommitmentAttoEth).toBe(unit)
+			expect((await client.readContract({ address: context.capital, abi: capitalAbi, functionName: 'ownerAccount', args: [account.address] })).feesRawCollateral).toBe(0n)
+			expect(await executeSecurityPoolInstruction(wallet, settings, state, pool, { ...base, id: 'reduce', action: 'capital-reduce', commitmentRawCollateral: unit }, async () => true)).toBe(true)
+			const reduced = await loadSecurityPoolObservation(client, settings, account.address, pending.nextScope, await client.getBlockNumber())
+			expect(reduced.snapshot.ownerCommitmentRawCollateral).toBe(unit)
 			const threshold = await getZoltarForkThreshold(context.owner, context.child)
 			await addRepToMigrationBalance(context.owner, context.source, threshold)
 			await splitMigrationRep(context.owner, context.source, threshold, [1])
@@ -147,7 +147,7 @@ describe('explicit security pool instruction lifecycle', () => {
 			expect(await client.readContract(childToken)).toBe(zeroAddress)
 			const choose = { ...base, id: 'choose', action: 'fork-choice' as const, outcome: 1n }
 			// Unclaimed bids, losing ones included, block the export, so the choice first claims the remaining losing bid.
-			const claimFirst = await buildSecurityPoolInstructionRequest({ client, settings, observation: retired, totalPrincipal: 0n, blockNumber: await client.getBlockNumber() }, choose)
+			const claimFirst = await buildSecurityPoolInstructionRequest({ client, settings, observation: reduced, totalPrincipal: 0n, blockNumber: await client.getBlockNumber() }, choose)
 			if (!('request' in claimFirst)) throw new Error('Fork choice did not claim the remaining bids first')
 			expect(claimFirst.completes).toBe(false)
 			expect(claimFirst.request.to).toBe(context.capital)
@@ -159,7 +159,7 @@ describe('explicit security pool instruction lifecycle', () => {
 			expect(await executeSecurityPoolInstruction(wallet, settings, state, pool, choose, async () => true)).toBe(true)
 			expect(await client.readContract(childToken)).not.toBe(zeroAddress)
 			expect([...(await client.readContract({ address: context.forks, abi: forkAbi, functionName: 'choices', args: [context.child, account.address] }))]).toEqual([1n, true])
-			expect(Object.keys(state.completedSecurityPoolInstructions ?? {})).toEqual(['losing-bid', 'early-refund', 'one-bid', 'closed-auction-bid', 'claim', 'already-claimed', 'health', 'deposit', 'withdraw', 'earnings', 'retire', 'choose'])
+			expect(Object.keys(state.completedSecurityPoolInstructions ?? {})).toEqual(['losing-bid', 'early-refund', 'one-bid', 'closed-auction-bid', 'claim', 'already-claimed', 'health', 'deposit', 'withdraw', 'earnings', 'reduce', 'choose'])
 		} finally {
 			await stop()
 		}
@@ -172,7 +172,7 @@ describe('explicit security pool instruction lifecycle', () => {
 		await context.mock.setBalance(account.address, 100n * unit)
 		settings.securityPoolPolicy.maximumPrincipalAttoRep = 1_000_000n * unit
 		settings.securityPoolPolicy.maximumTotalPrincipalAttoRep = 1_000_000n * unit
-		settings.securityPoolPolicy.maximumCommitmentAttoEth = 1000n * unit
+		settings.securityPoolPolicy.maximumCommitmentRawCollateral = 1000n * unit
 		const terms = await repairAuctionTerms(context)
 		await wallet.sendTransaction({ to: settings.deployment.weth, value: 10n * unit })
 		await wallet.writeContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'approve', args: [context.auction, terms.collateralPerLot] })
@@ -183,7 +183,7 @@ describe('explicit security pool instruction lifecycle', () => {
 		await forkUniverse(context.owner, context.child, fixture.base.questionId)
 		const blockNumber = await client.getBlockNumber()
 		const observation = await loadSecurityPoolObservation(client, settings, account.address, scope, blockNumber)
-		const bid = { securityPool: fixture.securityPool, universeId: context.child, id: 'forked-universe-bid', action: 'auction-bid' as const, lots: 1n, minimumAttoRepPerLot: terms.minimumRepPerLot, maximumValueAttoEth: terms.collateralPerLot }
+		const bid = { securityPool: fixture.securityPool, universeId: context.child, id: 'forked-universe-bid', action: 'auction-bid' as const, lots: 1n, minimumAttoRepPerLot: terms.minimumRepPerLot, maximumRawCollateral: terms.collateralPerLot }
 		const prepared = await buildSecurityPoolInstructionRequest({ client, settings, observation, totalPrincipal: observation.snapshot.ownerPrincipalAttoRep, blockNumber }, bid)
 		if (!('request' in prepared)) throw new Error(`The keeper did not bid: ${prepared.reason}`)
 		expect(decodeFunctionData({ abi: auctionAbi, data: prepared.request.data }).functionName).toBe('submitBid')
@@ -209,7 +209,7 @@ describe('explicit security pool instruction lifecycle', () => {
 			await context.finalize()
 			const bids = (await loadSecurityPoolAuctionSnapshot({ client, securityPool: fixture.securityPool, universeId: context.child, bidder: account.address, bidCount: 64 })).auction?.bids ?? []
 			expect(bids).toHaveLength(count)
-			const capital = (await loadSecurityPoolObservation(client, settings, account.address, scope, await client.getBlockNumber())).snapshot.capitalLedger
+			const capital = (await loadSecurityPoolObservation(client, settings, account.address, scope, await client.getBlockNumber())).snapshot.underwriterLedger
 			const unclaimed = () => client.readContract({ address: capital, abi: capitalAbi, functionName: 'unclaimedRepairAuctionBids', args: [account.address] })
 			const claim = { ...base, id: 'claim-many', action: 'auction-claim' as const, bidIds: bids.map(bid => bid.id) }
 			expect(await executeSecurityPoolInstruction(wallet, settings, state, pool, claim, async () => true)).toBe(true)

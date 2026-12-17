@@ -46,7 +46,7 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		await writeContractAndWait(r6, () => r6.writeContract({ abi: forkerArtifact.abi, address: e2e.forker().address, functionName: 'forkZoltarWithOwnEscalationGame', args: [source], gas: BRANCH_GAS }))
 		const backing = live - threshold / burnDivisor
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		expect(await e2e.rep(A, ledger)).toBe(backing)
 		// Nobody materializes the question in the Yes child. That child forks on an unrelated question right after it activates.
 		await e2e.migrateWalletRep(r6, U0, 700n * K, [YES])
@@ -77,7 +77,7 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		expect(await e2e.rep(A, ledger)).toBe(0n)
 		expect(supplyA - (await e2e.supply(A))).toBe(residual)
 		// The grandchildren inherit no reporter escrow for the already final question.
-		const AA = await e2e.activateBranch(A, YES)
+		const AA = await e2e.startAndActivateBranch(A, YES)
 		expect(await e2e.rep(AA, ledger)).toBe(0n)
 		const [stateAA] = await e2e.ledgerQuestion(AA, q)
 		expect(stateAA.balanceAttoRep).toBe(0n)
@@ -108,7 +108,7 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		const fork0 = await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('auditE2E lazy: first unrelated fork'))
 		expect(fork0).toBeLessThan(end0)
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		// The child clock resumes at actual activation with the origin's remaining time. Activation counts as the
 		// branch's first second of security pool time, so the resumed clock starts one second before it.
 		const inheritedEnd = (await e2e.activationTime(A)) - 1n + end0 - fork0
@@ -139,7 +139,7 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		expect(await e2e.rep(A, ledger)).toBe(0n)
 		expect(supplyA - (await e2e.supply(A))).toBe(backing - paid)
 		// No reporter escrow reaches the grandchildren, and the origin never paid.
-		const AA = await e2e.activateBranch(A, YES)
+		const AA = await e2e.startAndActivateBranch(A, YES)
 		expect(await e2e.rep(AA, ledger)).toBe(0n)
 		expect(await e2e.rep(U0, ledger)).toBe(0n)
 		await expect(owner.simulateContract({ abi: poolArtifact.abi, address: source, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow()
@@ -184,7 +184,7 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		const [state2] = await e2e.ledgerQuestion(U0, q2)
 		expect([state1.balanceAttoRep, state1.winnerHaircutPaidByFork]).toEqual([live1 - haircut, true])
 		expect([state2.balanceAttoRep, state2.winnerHaircutPaidByFork]).toEqual([live2, false])
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		expect(await e2e.rep(A, ledger)).toBe(live1 + live2 - haircut)
 		const child1 = await e2e.materialize(source1, A)
 		const child2 = await e2e.materialize(source2, A)

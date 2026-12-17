@@ -37,10 +37,10 @@ function fixture(definitionId: string) {
 
 			settlementCallbackGasLimit: '2',
 		}
-		pool.minimumToken1ReportAttoEth = '6'
+		pool.minimumToken1ReportRawCollateral = '6'
 		pool.requestPriceCostAttoEth = '784107'
-		pool.settlementCollateralAttoEth = '100'
-		pool.oracleExposureAttoEth = '100'
+		pool.settlementRawCollateral = '100'
+		pool.oracleExposureRawCollateral = '100'
 	}
 	snapshot.deployments.uniswapV3Factory = address(40)
 	snapshot.genesisUniswap = { factory: true, initialized: true, liquidity: definitionId.endsWith('add-liquidity') ? '1' : '0', pool: address(41), proxy: true, seeder: true }

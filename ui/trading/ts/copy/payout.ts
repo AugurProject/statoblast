@@ -27,7 +27,7 @@ export function formatLpWinningPayout(value: string) {
 	return `${value} winning payout`
 }
 
-/** The gain of a winning payout over the ETH paid for it, and that gain as a return. */
+/** The gain of a winning payout over the collateral paid for it, and that gain as a return. */
 export function formatGain(amount: string, returnPercent: string) {
 	return `${amount.startsWith('≈ ') ? `≈ +${amount.slice(2)}` : `+${amount}`} (+${returnPercent})`
 }

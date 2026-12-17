@@ -7,7 +7,7 @@ import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/
 import { waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { resetActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { SecurityPoolTakeover } from '@zoltar/ui-statoblast-shared/features/security-pools/components/SecurityPoolTakeover.js'
-import { statoblast_securityPool_capital_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
+import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
 import { changedSinceReview } from '@zoltar/ui-statoblast-shared/copy/app.js'
 import type { SecurityPoolAccountSnapshot, SecurityPoolTransaction } from '@zoltar/ui-statoblast-shared/protocol/securityPool.js'
 import { capitalSnapshot, index, capital, unit } from './capitalFixture.js'
@@ -19,10 +19,10 @@ const idleActions = { ownerReason: undefined, scope: [], busy: undefined, runSec
 /** Installs a capital reader whose position 2 is a liquidating 15 REP / 10 ETH account at accepted price epoch 4. */
 function installTakeoverReader(snapshot: SecurityPoolAccountSnapshot) {
 	const reader = capitalClient(snapshot)
-	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, ethFees: 0n, remainingCommitment: 0n }, index)
+	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
 	reader.setRead('acceptedPriceEpoch', 4n, capital)
-	reader.setRead('liquidationPenaltyPaid', 0n, capital)
+	reader.setRead('takeoverRewardPaidAttoRep', 0n, capital)
 	reader.setRead('liquidationElapsed', 0n, capital)
 	reader.install()
 	return reader
@@ -53,7 +53,7 @@ async function openTypedPosition(view: { container: HTMLElement }) {
 }
 
 test('the liquidation timeline and position comparison reflect the selected takeover', async () => {
-	const base = capitalSnapshot({ timestamp: 10_000n, liquidationDuration: 3_600n, demandAttoEth: 20n * unit })
+	const base = capitalSnapshot({ timestamp: 10_000n, liquidationDuration: 3_600n, demandRawCollateral: 20n * unit })
 	const snapshot = { ...base, ownerAccount: { ...base.ownerAccount, freeAttoRep: 2n * unit } }
 	const reader = installTakeoverReader(snapshot)
 	reader.setRead('liquidationStarted', 9_500n, capital)
@@ -82,7 +82,7 @@ test('the liquidation timeline and position comparison reflect the selected take
 })
 
 test('keeps a saved target readable while the pool is loading and makes no reads from saved addresses', async () => {
-	const snapshot = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 10n * unit })
+	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 10n * unit })
 	const reader = installTakeoverReader(snapshot)
 	const live = await renderIntoDocument(<SecurityPoolTakeover model={{ snapshot }} wallet={snapshot.owner} actions={idleActions} />)
 	lifecycle.trackRendered(live)
@@ -117,7 +117,7 @@ test('keeps a saved target readable while the pool is loading and makes no reads
 })
 
 test.each([true, false])('manual takeover requires consent bounds even after price expiry (fresh=%s)', async priceValid => {
-	const snapshot = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 20n * unit, priceValid, ...(priceValid ? {} : { priceValidUntil: 1n }) })
+	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit, priceValid, ...(priceValid ? {} : { priceValidUntil: 1n }) })
 	snapshot.ownerPrincipalAttoRep = 40n * unit
 	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))
 	const reader = installTakeoverReader(snapshot)
@@ -176,12 +176,12 @@ test.each([true, false])('manual takeover requires consent bounds even after pri
 
 test.each([true, false])('unused pool commitment enables an unpaid removal, never a paid takeover (fresh=%s)', async priceValid => {
 	// Half of the pool commitment is unused, which covers this position's deficit.
-	const snapshot = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 10n * unit, priceValid })
+	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 10n * unit, priceValid })
 	const reader = capitalClient(snapshot)
-	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, ethFees: 0n, remainingCommitment: 0n }, index)
+	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
 	reader.setRead('acceptedPriceEpoch', 4n, capital)
-	reader.setRead('liquidationPenaltyPaid', 0n, capital)
+	reader.setRead('takeoverRewardPaidAttoRep', 0n, capital)
 	reader.setRead('liquidationElapsed', 0n, capital)
 	reader.install()
 	const requests: SecurityPoolTransaction[] = []
@@ -224,16 +224,16 @@ test.each([true, false])('unused pool commitment enables an unpaid removal, neve
 	expect(decoded.args).toEqual([2n, 10n * unit, 0n, 0n, { maximumOwnerPrincipal: 0n, maximumOwnerCommitment: 0n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 4n, expectedSourceBatch: 0n }])
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.()).toEqual([{ label: 'Target commitment', value: '10 WETH → 7.142857142857142857 WETH' }])
-	reader.setRead('demandAttoEth', 20n * unit, capital)
+	reader.setRead('demandRawCollateral', 20n * unit, capital)
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
-	reader.setRead('demandAttoEth', 10n * unit, capital)
+	reader.setRead('demandRawCollateral', 10n * unit, capital)
 	reader.setRead('acceptedPriceEpoch', 5n, capital)
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
 })
 
 test('#1570 a partial takeover that would leave the source between the two prices stays disabled', async () => {
 	// Position 2 backs 10 with 15 REP: about 6.49 at the conservative 2.2 and 8.93 at the liquidation 1.6.
-	const snapshot = { ...capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 20n * unit }), conservativePrice: (22n * unit) / 10n, liquidationPrice: (16n * unit) / 10n }
+	const snapshot = { ...capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit }), conservativePrice: (22n * unit) / 10n, liquidationPrice: (16n * unit) / 10n }
 	snapshot.ownerPrincipalAttoRep = 40n * unit
 	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))
 	installTakeoverReader(snapshot)
@@ -252,12 +252,12 @@ test('#1570 a partial takeover that would leave the source between the two price
 })
 
 test('a position the unused commitment cannot restore keeps the takeover and disables the removal', async () => {
-	const snapshot = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 20n * unit })
+	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit })
 	const reader = capitalClient(snapshot)
-	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, ethFees: 0n, remainingCommitment: 0n }, index)
+	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
 	reader.setRead('acceptedPriceEpoch', 4n, capital)
-	reader.setRead('liquidationPenaltyPaid', 0n, capital)
+	reader.setRead('takeoverRewardPaidAttoRep', 0n, capital)
 	reader.setRead('liquidationElapsed', 0n, capital)
 	reader.install()
 	const actions = { ownerReason: undefined, scope: [], busy: undefined, runSecurityPoolAction: async () => undefined }
@@ -275,7 +275,7 @@ test('a position the unused commitment cannot restore keeps the takeover and dis
 })
 
 test('opening another target clears the bounds typed for the previous position but a new block keeps them', async () => {
-	const snapshot = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 20n * unit })
+	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit })
 	snapshot.ownerPrincipalAttoRep = 40n * unit
 	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))
 	installTakeoverReader(snapshot)
@@ -297,14 +297,14 @@ test('opening another target clears the bounds typed for the previous position b
 	await waitFor(() => expect(button.disabled).toBe(true))
 	for (const [offset, value] of ['10', '20', '200', '100'].entries()) await fill(fields[offset + 1], value)
 	await act(() => {
-		render(<SecurityPoolTakeover model={{ snapshot: { ...snapshot, capitalLedger: getAddress('0x0000000000000000000000000000000000000abc') } }} actions={idleActions} />, view.container)
+		render(<SecurityPoolTakeover model={{ snapshot: { ...snapshot, underwriterLedger: getAddress('0x0000000000000000000000000000000000000abc') } }} actions={idleActions} />, view.container)
 	})
 	await waitFor(() => expect(fields.slice(1).map(field => field.value)).toEqual(['', '', '', '']))
 	expect(fields[0]?.value).toBe('3')
 })
 
 test('bounds outlive a snapshot reload and a first target, and clear when an ID is retyped as another', async () => {
-	const snapshot = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 20n * unit })
+	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit })
 	installTakeoverReader(snapshot)
 	const view = await renderTakeover(snapshot, idleActions)
 	const fields = Array.from(view.container.querySelectorAll('input'))
@@ -353,18 +353,18 @@ test('a disabled reason both actions share renders once and describes both butto
 })
 
 test.each([
-	['cohort', 'Different queue rounds. Release your queued reduction first.'],
+	['batch', 'Different queue rounds. Release your queued reduction first.'],
 	['consent', 'Your unpledged REP exceeds the amount you agreed to add.'],
 	['collateral', 'Deposit more REP before taking over this commitment.'],
 	['principal', 'The resulting pledged REP exceeds your limit.'],
 	['commitment', 'Your resulting commitment exceeds the maximum total commitment.'],
 ] as const)('blocks an ineligible takeover receiver: %s', async (condition, reason) => {
-	const base = capitalSnapshot({ totalCommitmentAttoEth: 20n * unit, demandAttoEth: 20n * unit })
+	const base = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit })
 	const snapshot = {
 		...base,
-		ownerPrincipalAttoRep: { collateral: 1n, consent: 45n, cohort: 40n, principal: 40n, commitment: 40n }[condition] * unit,
+		ownerPrincipalAttoRep: { collateral: 1n, consent: 45n, batch: 40n, principal: 40n, commitment: 40n }[condition] * unit,
 		ownerAccount: { ...base.ownerAccount, freeAttoRep: condition === 'consent' ? 5n * unit : 0n },
-		positions: base.positions.map(position => ({ ...position, rep: (condition === 'collateral' ? 1n : 40n) * unit, batch: condition === 'cohort' ? 2n : 0n })),
+		positions: base.positions.map(position => ({ ...position, rep: (condition === 'collateral' ? 1n : 40n) * unit, batch: condition === 'batch' ? 2n : 0n })),
 	}
 	installTakeoverReader(snapshot)
 	const view = await renderTakeover(snapshot, idleActions)

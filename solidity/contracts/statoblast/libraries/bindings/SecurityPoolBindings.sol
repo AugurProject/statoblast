@@ -22,8 +22,8 @@ library SecurityPoolBindings {
 	/// holding rate for its charged principal; overlapping streams add their rates.
 	struct EconomicsConfig {
 		uint256 annualFeeBps;
-		uint256 minimumPurchaseFeeAttoEth;
-		uint256 minimumCommitmentAttoEth;
+		uint256 minimumPurchaseFeeRawCollateral;
+		uint256 minimumCommitmentRawCollateral;
 		uint256 minimumOutcomeRate;
 		uint48 purchaseFeePeriod;
 		uint48 resolutionFeePeriod;
@@ -43,8 +43,8 @@ library SecurityPoolBindings {
 		ReportPriorityFeeAttoEthPerGas,
 		QuestionAdmissionPolicy,
 		AnnualFeeBps,
-		MinimumPurchaseFeeAttoEth,
-		MinimumCommitmentAttoEth,
+		MinimumPurchaseFeeRawCollateral,
+		MinimumCommitmentRawCollateral,
 		MinimumOutcomeRate,
 		PurchaseFeePeriod,
 		ResolutionFeePeriod
