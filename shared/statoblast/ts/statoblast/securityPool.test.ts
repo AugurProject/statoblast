@@ -78,9 +78,24 @@ describe('shared capital security pool deployment', () => {
 		expect(() => validateSecurityPoolEconomics({ ...economics, annualFeeBps: 10_001n })).toThrow('100%')
 		expect(() => validateSecurityPoolEconomics({ ...economics, annualFeeBps: 0n })).not.toThrow()
 		for (const minimumOutcomeRate of [0n, 10n ** 15n - 1n, 10n ** 18n + 1n]) expect(() => validateSecurityPoolEconomics({ ...economics, minimumOutcomeRate })).toThrow('Minimum outcome exchange rate must be between 0.001 and 1.')
-		for (const minimumOutcomeRate of [10n ** 15n, 10n ** 18n]) expect(() => validateSecurityPoolEconomics({ ...economics, minimumOutcomeRate })).not.toThrow()
+		expect(() => validateSecurityPoolEconomics({ ...economics, minimumOutcomeRate: 10n ** 15n })).not.toThrow()
 		expect(() => validateSecurityPoolEconomics({ ...economics, purchaseFeePeriod: 2n ** 48n })).toThrow('Purchase fee period is out of range.')
 		expect(() => validateSecurityPoolEconomics({ ...economics, resolutionFeePeriod: 2n ** 48n })).toThrow('Resolution fee period is out of range.')
+	})
+
+	test('a positive annual fee must leave a new question a fee budget for purchases', () => {
+		const day = 86_400n
+		const unit = 10n ** 18n
+		// ceil(1e18 * rate * (resolution period + 1 day) / 1 year), as the contract rounds it.
+		for (const { annualFeeBps, resolutionFeePeriod, cost } of [
+			{ annualFeeBps: 1_000n, resolutionFeePeriod: 7n * day, cost: 2_191_780_821_917_809n },
+			{ annualFeeBps: 10_000n, resolutionFeePeriod: 30n * day, cost: 84_931_506_849_315_069n },
+		]) {
+			const limits = { ...economics, annualFeeBps, resolutionFeePeriod }
+			expect(() => validateSecurityPoolEconomics({ ...limits, minimumOutcomeRate: unit - cost - 1n })).not.toThrow()
+			for (const minimumOutcomeRate of [unit - cost, unit]) expect(() => validateSecurityPoolEconomics({ ...limits, minimumOutcomeRate })).toThrow('New questions need room')
+		}
+		expect(() => validateSecurityPoolEconomics({ ...economics, annualFeeBps: 0n, minimumOutcomeRate: unit })).not.toThrow()
 	})
 
 	test('validates explicit universe, security multiplier and oracle priority fee without a seed pool', () => {

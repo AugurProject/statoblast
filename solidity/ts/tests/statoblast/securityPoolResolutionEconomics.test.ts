@@ -75,11 +75,12 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 				[1_096n, 4n],
 			]) {
 				if (cash === undefined || expected === undefined) throw new Error('Missing rounding case')
-				const quote = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] })
+				const [quote, , available] = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchasePreview', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] })
+				expect(available).toBe(cash > 1n)
 				expect(quote).toBe(expected > minimum ? expected : minimum)
 			}
 			// These read-only quotes leave the claim ledger empty, so basis equals cash.
-			const quoteCash = async (cash: bigint) => fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] })
+			const quoteCash = async (cash: bigint) => (await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchasePreview', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] }))[0]
 			for (const [a, b] of [
 				[1n, 1n],
 				[365n, 1n],

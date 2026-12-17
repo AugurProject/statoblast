@@ -125,7 +125,8 @@ const requiredCash = (collateralState: ModelCollateralState) => ceilDiv(ceilDiv(
 const isCashFunded = (collateralState: ModelCollateralState) => collateralState.cash >= requiredCash(collateralState)
 const isFunded = (collateralState: ModelCollateralState) => isCashFunded(collateralState) && collateralState.enabled
 const feeBudget = (model: Model, collateralState: ModelCollateralState, state: ModelQuestion) => {
-	const net = netCash(collateralState)
+	// A paused stream is sized for the cash at which it resumes, in a later child funded to the inherited target.
+	const net = (isCashFunded(collateralState) ? collateralState.cash : requiredCash(collateralState)) * UNIT_SCALE - collateralState.remainder
 	if (net === 0n || collateralState.units === 0n) return 0n
 	const floor = reserved(model, state.supply)
 	if (floor > (state.units * net) / (collateralState.units * UNIT_SCALE)) return 0n

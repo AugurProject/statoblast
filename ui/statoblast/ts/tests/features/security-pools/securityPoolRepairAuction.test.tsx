@@ -36,10 +36,13 @@ test('the auction shows its recapitalization deadline, lot layout, and the curre
 	expect(view.container.querySelector('time')?.dateTime).toBe('1970-01-01T01:00:00.000Z')
 	expect(view.container.querySelector('[role="img"][aria-label*="10 lots"]')).not.toBeNull()
 	const scale = view.container.querySelector('.statoblast-auction-ask-scale')
-	expect(scale?.textContent).toContain('100% health')
-	expect(scale?.textContent).toContain('4.00')
+	expect(scale?.textContent).toContain('Minimum ask')
+	expect(scale?.textContent).toContain('0.000000000000000002')
 	expect(scale?.textContent).not.toContain('Your lowest')
 	expect(scale?.textContent).toContain('Highest now')
+	// One lot at 2 REP and a 200% multiplier.
+	expect(metric(view.container, 'Each winning lot gets at least, at the latest price')).toContain('4.00')
+	expect(metric(view.container, 'REP you get if fully filled, at least')).toBeDefined()
 })
 
 test('an unaffordable default lot disables opening even when smaller lots would fit the inventory', async () => {
@@ -121,9 +124,9 @@ test('a fully filled bid in a finalized auction offers no refund, because the en
 	expect([...view.container.querySelectorAll('button')].some(candidate => candidate.textContent === 'Withdraw this bid’s refund')).toBe(false)
 })
 
-test('#1371 a full book displays no admissible limit rather than a price below the backing floor', async () => {
+test('#1371 a full book with no admissible grid point reports no available limit', async () => {
 	const fixture = await auctionFixture()
-	fixture.values['maximumAdmissibleBidAttoRepPerLot'] = 3n * unit
+	fixture.values['maximumAdmissibleBidAttoRepPerLot'] = 0n
 	const view = await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />)
 	lifecycle.trackRendered(view)
 	await waitFor(() => expect(view.container.textContent).toContain('Bid 1'))
@@ -293,7 +296,6 @@ test.each([
 	{ maximumAcceptableBid: 0n, reason: 'Better funded bids leave no admissible new limit' },
 ])('#1371 excluded bids show $reason without an allowance-read failure', async ({ maximumAcceptableBid, reason }) => {
 	const fixture = await auctionFixture()
-	// The default 120% health target requires 4.8 REP per lot.
 	fixture.values['maximumAdmissibleBidAttoRepPerLot'] = maximumAcceptableBid
 	const view = await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />)
 	lifecycle.trackRendered(view)

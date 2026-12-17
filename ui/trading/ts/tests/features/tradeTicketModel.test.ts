@@ -426,7 +426,7 @@ test('#1757 buy economics use expected spend while retaining the funding ceiling
 test('#1773 unvalidated live mint output is withheld until the input-specific purchase quote passes', () => {
 	const pending = { ...market, requiresMintQuote: true }
 	expect(estimateBudgetSpend(pending, eth)).toBeUndefined()
-	const validated = { ...pending, mintQuote: { budget: eth, cash: eth / 2n, fee: 1n } }
+	const validated = { ...pending, mintQuote: { budget: eth, cash: eth / 2n, fee: 1n, estimatedResolutionFee: 0n } }
 	expect(estimateBudgetSpend(validated, eth)).toBe(eth / 2n + 1n)
 	expect(estimateBudgetSpend(validated, eth + 1n)).toBeUndefined()
 })
@@ -436,7 +436,7 @@ test('a refused buy names the same price-impact limit when the live market quote
 	const unquoted = tradeTicketModel({ ...ready, amount: '80', fundingBalanceRawCollateral: 1_000n * eth, acknowledgedImpactBps: 10_000n })
 	const cash = estimateBudgetMint(market, budget)
 	if (cash === undefined) throw new Error('Expected mint cash')
-	const quoted = tradeTicketModel({ ...ready, market: { ...market, requiresMintQuote: true, mintQuote: { budget, cash, fee: 0n } }, amount: '80', fundingBalanceRawCollateral: 1_000n * eth, acknowledgedImpactBps: 10_000n })
+	const quoted = tradeTicketModel({ ...ready, market: { ...market, requiresMintQuote: true, mintQuote: { budget, cash, fee: 0n, estimatedResolutionFee: 0n } }, amount: '80', fundingBalanceRawCollateral: 1_000n * eth, acknowledgedImpactBps: 10_000n })
 	expect(quoted.impactTier).toBe('blocked')
 	expect(quoted.availability.reason).toBe(unquoted.availability.reason)
 })

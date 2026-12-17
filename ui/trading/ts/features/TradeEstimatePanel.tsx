@@ -1,4 +1,5 @@
 import { estimatePurchaseCharges } from '../protocol/minting.js'
+import { formatResolutionFee } from './live/resolutionFee.js'
 import * as liquidityCopy from '../copy/liquidity.js'
 import { estimateBudgetSpend } from '../protocol/minting.js'
 import { collateralAsset, formatCollateralAmount } from '../protocol/collateral.js'
@@ -143,6 +144,7 @@ export function TradeEstimatePanel({
 			: [
 					{ label: liquidityCopy.totalPurchaseFee, value: `${formatCollateralAmount(charges.fee, market, collateralAsset(market).decimals, 'down')} (${liquidityCopy.purchaseFeeRateBasis(formatScaledPercentage(charges.cash === 0n ? 0n : (charges.fee * 10_000n) / charges.cash, 2), charges.fee > 0n)})` },
 					{ label: liquidityCopy.totalSpend, value: formatCollateralAmount(charges.spent, market, collateralAsset(market).decimals, 'down') },
+					...(charges.estimatedResolutionFee === 0n ? [] : [{ label: liquidityCopy.estimatedResolutionFee, value: formatResolutionFee(charges, market) }]),
 				]),
 		// A low price impact needs no attention, so it waits here until it reaches the caution tier.
 		...(impactTier === 'low' ? [impactRow] : []),

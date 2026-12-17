@@ -91,6 +91,16 @@ test('commitment changes respect owner health, protocol minimum, fresh prices an
 	expect(capitalAction('reduce-to-zero').evaluate(snapshot, options).eligible).toBe(false)
 })
 
+test('a commitment plan sends only the new total', () => {
+	const { snapshot, capital, options } = fixture()
+	const target = 500_000_000_000_000n
+	expect(BigInt(capital.commitmentRawCollateral)).not.toBe(target)
+	const plan = capitalPolicy('commitment').buildPlan(snapshot, { ...options, operationInputs: { commitmentRawCollateral: target.toString() } })
+	const step = plan?.steps[0]
+	if (step === undefined) throw new Error('Missing commitment step')
+	expect(decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: step.data })).toEqual({ functionName: 'setCommitment', args: [target] })
+})
+
 test('owner can choose a lower voluntary health target without a fresh price', () => {
 	const { snapshot, capital, options } = fixture()
 	capital.priceValid = false

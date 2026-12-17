@@ -277,15 +277,16 @@ describe('ERC20 security pool collateral', () => {
 		const linearFee = (cash * securityPoolEconomics.annualFeeBps * securityPoolEconomics.purchaseFeePeriod + denominator - 1n) / denominator
 		expect(quote).toBe(linearFee > 100n ? linearFee : 100n)
 		expect(quote).toBe(2_740n)
-		expect(await buyer.readContract({ ...(await settlementOf(buyer, securityPool)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, 1n] })).toBe(100n)
+		expect(await buyer.readContract({ ...(await settlementOf(buyer, securityPool)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, 2n] })).toBe(100n)
 		const balance = () => buyer.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [buyer.account.address] })
 		const snapshot = await fixture.base.mockWindow.anvilSnapshot()
 		try {
 			const beforeTiny = await balance()
-			await expect(fixture.mint(1n, fixture.base.questionId, { namespace: securityPool, budget: 99n })).rejects.toThrow('Purchase fee exceeds budget')
+			await expect(fixture.mint(1n, fixture.base.questionId, { namespace: securityPool })).rejects.toThrow('Holding fee budget exhausted')
+			await expect(fixture.mint(2n, fixture.base.questionId, { namespace: securityPool, budget: 99n })).rejects.toThrow('Purchase fee exceeds budget')
 			expect(await balance()).toBe(beforeTiny)
-			await fixture.mint(1n, fixture.base.questionId, { namespace: securityPool, budget: 100n })
-			expect(beforeTiny - (await balance())).toBe(101n)
+			await fixture.mint(2n, fixture.base.questionId, { namespace: securityPool, budget: 100n })
+			expect(beforeTiny - (await balance())).toBe(102n)
 		} finally {
 			await fixture.base.mockWindow.anvilRevert(snapshot)
 		}

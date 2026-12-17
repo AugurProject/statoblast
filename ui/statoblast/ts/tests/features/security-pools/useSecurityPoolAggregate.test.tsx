@@ -324,6 +324,21 @@ test('personal health and exact commitment consent are rechecked after the revie
 	transport.setSnapshot({ ...largerCommitment, positions: largerCommitment.positions.map(position => ({ ...position, commitment: 12n * unit })) })
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('Queue a reduction to lower an existing commitment.')
 })
+test.each([
+	['an increase', '11', false],
+	['a reduction', '5', true],
+])('%s is stopped before submission when a claim changed the commitment', async (_name, amount, reduces) => {
+	const snapshot = capitalSnapshot()
+	const { hook, requests, transport } = await setup(snapshot)
+	await act(() => hook.state().setCommitmentAmount(amount))
+	await act(() => (reduces ? hook.state().reduceCommitment(1n) : hook.state().authorize()))
+	const request = requests[0]
+	if (request?.validateBeforeSubmit === undefined) throw new Error('Missing commitment preflight')
+	await request.validateBeforeSubmit()
+	const commitment = (21n * unit) / 2n
+	transport.setSnapshot({ ...snapshot, ownerCommitmentRawCollateral: commitment, positions: snapshot.positions.map(position => ({ ...position, commitment })) })
+	await expect(request.validateBeforeSubmit()).rejects.toThrow('Your commitment changed')
+})
 test('custom admission blocks new underwriting while keeping existing owners exits available', async () => {
 	const snapshot = capitalSnapshot()
 	const { hook } = await setup({ ...snapshot, admission: { address: snapshot.questionAdmissionPolicy, mode: 'custom' } })

@@ -134,7 +134,7 @@ function mintSharesCall(questionLedger: Address, amount: bigint) {
 }
 
 function mintQuoteCalls({ collateralCustody, universeId, questionId }: TradingCollateral, questionLedger: Address, amount: bigint) {
-	return [{ address: collateralCustody, abi: purchaseAbi, functionName: 'purchaseQuote', args: [universeId, questionId, amount] }, mintSharesCall(questionLedger, amount)] as const
+	return [{ address: collateralCustody, abi: purchaseAbi, functionName: 'purchasePreview', args: [universeId, questionId, amount] }, mintSharesCall(questionLedger, amount)] as const
 }
 
 function mintCapacityCall({ collateralCustody, universeId }: TradingCollateral) {
@@ -145,10 +145,12 @@ export async function quoteTradingCollateral(client: ReadClient, collateral: Tra
 	const blockNumber = reviewBlock ?? (await client.getBlock()).number
 	if (blockNumber === undefined) throw new Error(shareErrors.mintReviewBlock)
 	const [, result, shares, capacity] = await readRequiredMulticall(client, [mintFeeCheckpoint(questionLedger), ...mintQuoteCalls(collateral, questionLedger, amount), mintCapacityCall(collateral)] as const, blockNumber)
-	if (typeof result !== 'bigint' || result < 0n) throw new Error(shareErrors.feeQuote)
+	if (!Array.isArray(result) || typeof result[2] !== 'boolean') throw new Error(shareErrors.feeQuote)
+	const [fee, estimatedResolutionFee, available] = result
+	if (typeof fee !== 'bigint' || fee < 0n || typeof estimatedResolutionFee !== 'bigint') throw new Error(shareErrors.feeQuote)
+	if (!available) throw new Error(shareErrors.exhausted)
 	requireBigintValue(shares, 'minted shares')
-	const fee = result
-	return { amount, fee, shares, capacity: requireBigintValue(capacity, 'mint capacity'), ...defaultMintLimits(fee, shares) }
+	return { amount, fee, estimatedResolutionFee, shares, capacity: requireBigintValue(capacity, 'mint capacity'), ...defaultMintLimits(fee, shares) }
 }
 
 type MintCandidate = { amount: bigint; fee: bigint; shares: bigint }
@@ -159,8 +161,8 @@ async function readMintCandidates(client: ReadClient, collateral: TradingCollate
 	return amounts.flatMap((amount, index): MintCandidate[] => {
 		const [fee, shares] = results.slice(index * 2, index * 2 + 2)
 		if (fee?.status !== 'success' || shares?.status !== 'success') return []
-		if (typeof fee.result !== 'bigint' || typeof shares.result !== 'bigint') return []
-		return [{ amount, fee: fee.result, shares: shares.result }]
+		if (!Array.isArray(fee.result) || typeof fee.result[0] !== 'bigint' || !fee.result[2] || typeof shares.result !== 'bigint') return []
+		return [{ amount, fee: fee.result[0], shares: shares.result }]
 	})
 }
 
@@ -381,7 +383,7 @@ const purchaseAbi = parseAbi([
 	'function securityPoolOf(address pool) view returns (address)',
 	'function isSecurityPool(address securityPool) view returns (bool)',
 	'function getQuestionLedger(uint256 questionId,uint248 universeId) view returns (address)',
-	'function purchaseQuote(uint248 universeId,uint256 questionId,uint256 amount) view returns (uint256 fee)',
+	'function purchasePreview(uint248 universeId,uint256 questionId,uint256 amount) view returns (uint256 fee,uint256 estimatedResolutionFee,bool available)',
 	'function availableMintCapacity(uint248 universeId) view returns (uint256)',
 	'function createCompleteSet(uint248 universeId,uint256 questionId,uint256 mintRawCollateral,address recipient,uint256 minimumShares,uint256 maximumFee)',
 ])

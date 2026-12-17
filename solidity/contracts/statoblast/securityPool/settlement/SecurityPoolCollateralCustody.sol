@@ -172,6 +172,13 @@ contract SecurityPoolCollateralCustody {
 	/// @dev Quotes use the current central checkpoint. The transaction checkpoints
 	/// again before enforcing the caller's total raw-collateral budget.
 	function purchaseQuote(uint248 universeId, uint256 questionId, uint256 cash) public view returns (uint256 fee) {
+		bool available;
+		(fee, , available) = purchasePreview(universeId, questionId, cash);
+		require(available, 'Holding fee budget exhausted');
+	}
+
+	/// @notice Estimate the buyer's share of the later resolution fee separately from the upfront charge.
+	function purchasePreview(uint248 universeId, uint256 questionId, uint256 cash) public view returns (uint256 fee, uint256 estimatedResolutionFee, bool available) {
 		return policy.purchaseQuote(securityPool(), claimLedger, _collateralStateId(universeId), questionId, cash);
 	}
 

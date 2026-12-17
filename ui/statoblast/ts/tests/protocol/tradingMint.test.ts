@@ -15,12 +15,12 @@ function mintShareQuote(shares: () => bigint, fee = () => 0n, capacity = 10n ** 
 		expect(blockNumber).toBe(1n)
 		expect(contracts.map(contract => [contract.address, contract.functionName])).toEqual([
 			[pool, 'refreshSecurityPoolFees'],
-			[securityPool, 'purchaseQuote'],
+			[securityPool, 'purchasePreview'],
 			[pool, 'rawCollateralToAttoShares'],
 			[securityPool, 'availableMintCapacity'],
 		])
 		if (expectedArgs !== undefined) expect(contracts[1]?.args).toEqual(expectedArgs)
-		return [undefined, fee(), shares(), capacity]
+		return [undefined, [fee(), 0n, true], shares(), capacity]
 	})
 }
 
@@ -40,7 +40,7 @@ function mintClient(send: Parameters<typeof createMockWriteClient>[0], currentTi
 				if (request.functionName === 'securityPoolOf') return securityPool
 				if (request.functionName === 'isSecurityPool') return true
 				if (request.functionName === 'getQuestionLedger') return pool
-				if (request.functionName === 'purchaseQuote') return 0n
+				if (request.functionName === 'purchasePreview') return [0n, 0n, true]
 				if (request.functionName === 'availableMintCapacity' || request.functionName === 'rawCollateralToAttoShares') return 10n ** 18n
 				if (request.functionName === 'questionData') return pool
 				if (request.functionName === 'getQuestionEndDate') return questionEndDate
@@ -438,9 +438,9 @@ test('Max, quote and submission use capacity reopened by holding fees at one blo
 			if (!names.includes('refreshSecurityPoolFees')) return [10n ** 18n, 0n]
 			expect(names[0]).toBe('refreshSecurityPoolFees')
 			if (names.includes('balanceOf')) return [undefined, 10n ** 18n, capacity]
-			if (allowFailure) return [undefined, fee, capacity].map(result => ({ status: 'success', result }))
-			expect(names).toEqual(['refreshSecurityPoolFees', 'purchaseQuote', 'rawCollateralToAttoShares', 'availableMintCapacity'])
-			return [undefined, fee, shares, capacity]
+			if (allowFailure) return [undefined, [fee, 0n, true], capacity].map(result => ({ status: 'success', result }))
+			expect(names).toEqual(['refreshSecurityPoolFees', 'purchasePreview', 'rawCollateralToAttoShares', 'availableMintCapacity'])
+			return [undefined, [fee, 0n, true], shares, capacity]
 		}),
 	}
 	const funding = await loadTradingCollateral(client, pool, pool)

@@ -14,6 +14,7 @@ import {
 	loadSecurityPoolAuctionSnapshot,
 	securityPoolAuctionOpeningReason,
 	quoteSecurityPoolAuctionBid,
+	securityPoolAuctionCurrentBackingPerLot,
 } from './securityPool.js'
 
 const bidder: Address = '0x0000000000000000000000000000000000000001'
@@ -219,18 +220,26 @@ describe('security pool collateral repair auction SDK', () => {
 		expect(() => buildSecurityPoolAuctionBidRequest(snapshot, bidTerms)).toThrow('Better funded bids')
 	})
 
-	test('#1371 a full book reports when no limit can meet the protocol backing floor', async () => {
-		const snapshot = await load(fixture({ maximumAdmissibleBidAttoRepPerLot: 3n * unit }))
+	test('#1371 a full book reports when no grid point is admissible', async () => {
+		const snapshot = await load(fixture({ maximumAdmissibleBidAttoRepPerLot: 0n }))
 		expect(() => quoteSecurityPoolAuctionBid(snapshot, bidTerms)).toThrow('no admissible new limit')
 	})
 
-	test('bids need only the protocol collateral floor because winning lots take the owner account health target later', async () => {
+	test('bids below the opening requirement remain eligible on the REP grid', async () => {
 		const snapshot = await load(fixture({ openingConservativePrice: 3n, securityMultiplierBps: 10_000n, repGrid: 2n, minimumCollateralAttoRepPerLot: 4n }))
 		const quote = quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 4n })
-		expect(quote.requiredPrincipalPerLotAttoRep).toBe(4n)
+		expect(quote.requiredPrincipalPerLotAttoRep).toBe(2n)
 		expect(quote.minimumPrincipalAttoRep).toBe(8n)
 		expect(quote).not.toHaveProperty('targetHealthFactorBps')
-		expect(() => quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 2n })).toThrow('at least 0.000000000000000004 REP to back each lot')
+		expect(quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 2n }).minimumPrincipalAttoRep).toBe(4n)
+	})
+	test('the current backing per lot follows the latest price on the REP grid, not the opening requirement', async () => {
+		const terms = { lotRawCollateral: unit, securityMultiplierBps: 10_500n, repGrid: 21n, minimumCollateralAttoRepPerLot: 42n }
+		const backing = async (conservativePrice: bigint) => securityPoolAuctionCurrentBackingPerLot(await load(fixture({ ...terms, conservativePrice })))
+		expect(await backing(20n)).toBe(21n)
+		expect(await backing(21n)).toBe(42n)
+		expect(await backing(0n)).toBeUndefined()
+		expect(securityPoolAuctionCurrentBackingPerLot(await load(fixture({ priceFeed: zeroAddress })))).toBeUndefined()
 	})
 	test('one account can place any number of bids', async () => {
 		for (const count of [8n, 9n, 100n]) expect(quoteSecurityPoolAuctionBid(await load(fixture({ bidderBidCount: count })), bidTerms).lots).toBe(2n)
@@ -240,7 +249,7 @@ describe('security pool collateral repair auction SDK', () => {
 		const quote = quoteSecurityPoolAuctionBid(snapshot, bidTerms)
 		expect(quote).toMatchObject({
 			bidRawCollateral: 2n * unit,
-			requiredPrincipalPerLotAttoRep: 4n * unit,
+			requiredPrincipalPerLotAttoRep: 2n,
 			minimumPrincipalAttoRep: 10n * unit,
 			maximumPrice: { rawCollateral: unit, attoRep: 5n * unit },
 		})
@@ -248,7 +257,7 @@ describe('security pool collateral repair auction SDK', () => {
 		expect(request).toMatchObject({ account: bidder, to: auction, value: 0n })
 		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'submitBid', args: [2n, 5n * unit, 2n * unit, 100_000n] })
 		expect(quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 4n * unit }).minimumPrincipalAttoRep).toBe(8n * unit)
-		for (const patch of [{ lots: 0n }, { minimumAttoRepPerLot: 1n }, { minimumAttoRepPerLot: 101n * unit }, { minimumAttoRepPerLot: 4n * unit - 2n }, { lots: 1n << 128n }]) expect(() => quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, ...patch })).toThrow()
+		for (const patch of [{ lots: 0n }, { minimumAttoRepPerLot: 1n }, { minimumAttoRepPerLot: 101n * unit }, { minimumAttoRepPerLot: 0n }, { lots: 1n << 128n }]) expect(() => quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, ...patch })).toThrow()
 	})
 	test('Collateral balance and closing deadline block submission without increasing signed funding', async () => {
 		const snapshot = await load(fixture({}, { walletAttoEth: 2n * unit - 1n }))

@@ -38,6 +38,8 @@ export const increaseCommitment = 'Increase commitment'
 export const commitmentShortfall = (amount: string) => `Add ${amount} to back this commitment.`
 export const reductionLiquidationRisk = 'Your full current commitment stays active and can be liquidated until the reduction is released.'
 const reductionTradeoff = `${reductionLiquidationRisk} Reducing lowers your share of future fees.`
+export const commitmentChanged = 'Your commitment changed. Refresh the position and review the new amount.'
+export const smallCommitmentRisk = 'Below twice the minimum commitment, a price change can put your entire REP pledge at risk even when the pool has spare capacity. Keep extra REP pledged to reduce this risk.'
 export const reductionHint = `A reduction can complete right away if there’s enough free capacity. Queued reductions complete in order and can’t be changed. ${reductionTradeoff}`
 export const newCommitmentHint = (unit: string, suggestReduction: boolean) => (suggestReduction ? `Enter a lower amount in ${unit} to queue a reduction.` : `Enter the total you want to back in ${unit}.`)
 export const afterReduction = 'After reduction'
@@ -91,7 +93,7 @@ export const purchaseFeePeriodHint = 'Each purchase pays the holding fee for thi
 export const resolutionFeePeriod = 'Resolution fee period (days)'
 export const resolutionFeePeriodHint = 'When reporting starts, each question pays the holding fee for this many days once, from collateral above its minimum backing. It vests over the same period.'
 export const outcomeRate = 'Minimum collateral reserved per share'
-export const outcomeRateHint = 'Holding fees stop before reducing backing below this rate. Fixed at creation; shares can pay less after a fork.'
+export const outcomeRateHint = 'Holding fees stop before reducing backing below this rate. With an annual fee, leave enough room below 1 for the resolution fee and some holding fees. Fixed at creation; shares can pay less after a fork.'
 
 export const annualFee = 'Annual holding fee (%)'
 export const annualFeeHint = 'Fixed for this security pool. While settlement is fully funded, holding fees continue even if the REP price expires.'

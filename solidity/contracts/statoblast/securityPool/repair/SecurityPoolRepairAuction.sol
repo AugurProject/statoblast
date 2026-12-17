@@ -184,12 +184,11 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		emit RepairAuctionOpened(deadline, lotRawCollateral, targetLots, inventory, price, floor, maximum);
 	}
 
-	/// @notice Pay collateral upfront and bid a minimum REP amount that backs each lot at the opening protocol floor.
-	/// Closing may raise that floor. Winning lots join the bidder's account, whose owner may choose a higher health target afterward.
+	/// @notice Pay collateral upfront and bid a positive grid-aligned minimum REP amount per lot.
+	/// The closing quote sets the backing floor independently of the opening price. Winning lots join the bidder's account, whose owner may choose a higher health target afterward.
 	/// Bids require at least one lot and an open auction, strictly before `closesAt`.
 	function submitBid(uint256 lots, uint256 minimumAttoRepPerLot, uint256 maximumCash, uint256 deadline) external nonReentrant returns (uint256 bidId) {
 		SecurityPoolUtils.checkDeadline(deadline);
-		require(minimumAttoRepPerLot >= minimumCollateralAttoRepPerLot, 'Auction bid does not back its lots');
 		require(opened, 'Auction is not accepting bids');
 		require(block.timestamp < closesAt(), 'Auction bidding window is closed');
 		uint256 lot = lotRawCollateral;

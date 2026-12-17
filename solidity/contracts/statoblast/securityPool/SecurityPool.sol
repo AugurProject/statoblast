@@ -22,6 +22,7 @@ import { ICapitalFeeStreams } from '../interfaces/ICapitalAccounting.sol';
 import { SecurityPoolCommitmentIndex } from './commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolCollateralCustody } from './settlement/SecurityPoolCollateralCustody.sol';
 import { SecurityPoolClaimLedger } from './settlement/SecurityPoolClaimLedger.sol';
+import { SecurityPoolFeePolicy } from './settlement/SecurityPoolFeePolicy.sol';
 import { SecurityPoolReporterLedger } from './reporting/SecurityPoolReporterLedger.sol';
 import { SecurityPoolBoundClones } from '../libraries/SecurityPoolBoundClones.sol';
 import { Math } from '../openOracle/openzeppelin/contracts/utils/math/Math.sol';
@@ -209,10 +210,21 @@ contract SecurityPool is ISecurityPool {
 		_validateModules();
 		require(config.purchaseFeePeriod >= MINIMUM_PURCHASE_FEE_PERIOD && config.purchaseFeePeriod <= MAXIMUM_FEE_PERIOD, 'Invalid purchase fee period');
 		require(config.resolutionFeePeriod >= MINIMUM_RESOLUTION_FEE_PERIOD && config.resolutionFeePeriod <= MAXIMUM_FEE_PERIOD, 'Invalid resolution fee period');
+		_validateFeeBudget(config);
 		_validateOrigin(origin);
 		_validateCollateral(address(origin.collateralToken));
 		require(origin.minimumReportCollateral > 0 && origin.minimumReportCollateral <= factory.maximumReportCollateral(), 'Invalid report collateral floor');
 		require(config.minimumCommitmentRawCollateral <= REPORT_EXPOSURE_DIVISOR * (uint256(type(uint128).max) - origin.minimumReportCollateral), 'Minimum commitment exceeds report exposure');
+	}
+
+	/// @dev A purchase needs a holding-fee stream after reserving the resolution fee. A new question
+	/// starts at 1e18 per share, and rounding a stream's end down can remove almost one whole bucket.
+	/// With less budget, purchases of a new question can fail depending on the time of day, or always. The strict bound absorbs
+	/// claim-unit rounding. Small purchases of low-decimal collateral can still lose their budget to raw-token rounding.
+	function _validateFeeBudget(SecurityPoolBindings.EconomicsConfig memory config) private view {
+		if (config.annualFeeBps == 0) return;
+		uint256 feeSeconds = uint256(config.resolutionFeePeriod) + SecurityPoolClaimLedger(claimLedgerImplementation).feeEndGranularity();
+		require(SecurityPoolFeePolicy.charge(1e18, config.annualFeeBps * feeSeconds) < 1e18 - config.minimumOutcomeRate, 'Fee budget cannot support purchases');
 	}
 
 	function _validateModules() private view {

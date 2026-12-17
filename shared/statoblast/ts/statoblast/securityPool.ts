@@ -1,5 +1,6 @@
 import { MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS, ORACLE_ESCALATION_HALT_MULTIPLIER_BPS } from '../initialReport/oracleInitialReport.js'
 export { securityPoolTakeoverSource, securityPoolTakeoverFill } from './securityPoolTakeover.js'
+import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { type Address, type Hex, encodeAbiParameters, encodeFunctionData, formatUnits, isAddress, isHex, getAddress, parseAbi, parseAbiItem, parseAbiParameters, toEventSelector, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 
 export type SecurityPoolOriginConfig = {
@@ -28,10 +29,13 @@ function address(value: Address, label: string) {
 export const minimumSecurityMultiplierBps = 10_500n
 const maximumFeeBps = 10_000n
 const minimumOutcomeRate = 10n ** 15n
+const outcomeRateScale = 10n ** 18n
 const secondsPerDay = 86_400n
 const minimumPurchaseFeePeriodDays = 1n
 const minimumResolutionFeePeriodDays = 3n
 const maximumFeePeriodDays = 30n
+/** Fee streams end on whole days, so rounding can remove up to one day of a question's fee budget. */
+const feeEndGranularityDays = 1n
 
 export function validateSecurityPoolEconomics(config: SecurityPoolEconomicsConfig) {
 	uint(config.annualFeeBps, 256, 'Annual fee')
@@ -45,7 +49,10 @@ export function validateSecurityPoolEconomics(config: SecurityPoolEconomicsConfi
 	if (config.minimumCommitmentRawCollateral === 0n) throw new Error('Minimum commitment must be positive.')
 	if (config.purchaseFeePeriod < minimumPurchaseFeePeriodDays * secondsPerDay || config.purchaseFeePeriod > maximumFeePeriodDays * secondsPerDay) throw new Error(`Purchase fee period must be between ${minimumPurchaseFeePeriodDays} and ${maximumFeePeriodDays} days.`)
 	if (config.resolutionFeePeriod < minimumResolutionFeePeriodDays * secondsPerDay || config.resolutionFeePeriod > maximumFeePeriodDays * secondsPerDay) throw new Error(`Resolution fee period must be between ${minimumResolutionFeePeriodDays} and ${maximumFeePeriodDays} days.`)
-	if (config.minimumOutcomeRate < minimumOutcomeRate || config.minimumOutcomeRate > 10n ** 18n) throw new Error(`Minimum outcome exchange rate must be between ${formatUnits(minimumOutcomeRate, 18)} and 1.`)
+	if (config.minimumOutcomeRate < minimumOutcomeRate || config.minimumOutcomeRate > outcomeRateScale) throw new Error(`Minimum outcome exchange rate must be between ${formatUnits(minimumOutcomeRate, 18)} and 1.`)
+	const feeSeconds = config.resolutionFeePeriod + feeEndGranularityDays * secondsPerDay
+	const requiredFeeBudget = ceilDiv(outcomeRateScale * config.annualFeeBps * feeSeconds, maximumFeeBps * 365n * secondsPerDay)
+	if (config.annualFeeBps > 0n && requiredFeeBudget >= outcomeRateScale - config.minimumOutcomeRate) throw new Error('New questions need room for the resolution fee and some holding fees. Lower the minimum collateral reserved per share, the annual fee or the resolution fee period.')
 }
 
 const securityPoolFactoryAbi = parseAbi(['function deploySecurityPool(bytes configuration) returns (address securityPool)'])
@@ -168,6 +175,7 @@ export {
 	loadSecurityPoolAuctionSnapshot,
 	securityPoolAuctionOpeningReason,
 	quoteSecurityPoolAuctionBid,
+	securityPoolAuctionCurrentBackingPerLot,
 	buildSecurityPoolAuctionOpenRequest,
 	buildSecurityPoolAuctionBidRequest,
 	buildSecurityPoolAuctionMaterializeRequest,

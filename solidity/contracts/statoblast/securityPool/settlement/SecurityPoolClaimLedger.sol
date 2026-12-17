@@ -149,8 +149,15 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		quote.creditedUnits = ClaimUnits.wrap(Math.mulDiv(quote.shares, state.units, state.outcomeSupplyAttoShares, Math.Rounding.Ceil));
 	}
 
-	function quoteMintPrincipal(uint64 collateralStateId, uint256 questionId, uint256 rawCash) external view returns (uint256) {
-		return SettlementMath.quoteMintPrincipal(_quoteMint(collateralStateId, questionId, rawCash));
+	function quoteMintPrincipal(uint64 collateralStateId, uint256 questionId, uint256 rawCash) external view returns (uint256 principalCash, ClaimUnits principal, ClaimUnits budget) {
+		SettlementMath.MintQuote memory quote = _quoteMint(collateralStateId, questionId, rawCash);
+		principalCash = SettlementMath.quoteMintPrincipal(quote);
+		// Project the same net backing as mint, including the uncredited fraction carried to fees.
+		uint256 remainder = quote.backing.remainder + SettlementMath.mintDust(quote);
+		ScaledNetCash net = SettlementMath.netCash(quote.backing.cash + rawCash, remainder);
+		SettlementMath.applyMint(quote);
+		principal = quote.question.principalUnits;
+		budget = ClaimUnits.wrap(SettlementMath.feeBudget(quote.question.units, quote.question.outcomeSupplyAttoShares, minimumOutcomeExchangeRate(), net, quote.backing.units + ClaimUnits.unwrap(quote.creditedUnits)));
 	}
 
 	function _netCash(uint64 collateralStateId, UniverseCollateralState storage collateralState) internal view returns (ScaledNetCash) {
@@ -158,7 +165,10 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 	}
 
 	function _feeBudget(uint64 collateralStateId, UniverseCollateralState storage collateralState, WeightedQuestion memory state) internal view returns (uint256) {
-		return SettlementMath.feeBudget(state.units, state.outcomeSupplyAttoShares, minimumOutcomeExchangeRate(), _netCash(collateralStateId, collateralState), collateralState.units);
+		// The fee clock pauses in runoff. Size the dormant stream for the cash at which
+		// it will resume, even if a later child inherits it without another refresh.
+		uint256 cash = Math.max(collateralState.rawCash, requiredCash(collateralStateId));
+		return SettlementMath.feeBudget(state.units, state.outcomeSupplyAttoShares, minimumOutcomeExchangeRate(), SettlementMath.netCash(cash, feeRemainders[collateralStateId]), collateralState.units);
 	}
 
 	function _collateralState(uint64 collateralStateId) internal view returns (UniverseCollateralState storage collateralState) {
