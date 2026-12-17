@@ -48,7 +48,7 @@ for (const viewport of qaViewports) {
 				const cards = await evaluate(`Object.fromEntries([...document.querySelectorAll('#operations-content .operations-metrics > *')].map(card => [card.querySelector('span')?.textContent, card.querySelector('strong')?.textContent]))`)
 				expect(cards).toMatchObject({ 'Protocol state': 'Take-over preconditions met', Principal: '12,350 REP', Commitment: '50 USDC', 'Health factor': '86.66%', Withdrawable: '0 REP', 'Credited fees awaiting claim': '1.5 USDC' })
 				const risk = await evaluate(`${panel('Current risk state')}.textContent`)
-				expect(risk).toContain('Critical · Pledged REP is below the requirement at the liquidation price')
+				expect(risk).toContain('Critical · The take-over clock has started. Later prices cannot cancel liquidation.')
 				expect(risk).toContain('190 REP/USDC')
 				// Fields shown as cards are not repeated, so no two rows share a label.
 				const labels = (await evaluate(`[...${panel('Current risk state')}.querySelectorAll('.operations-row strong')].map(node => node.textContent)`)) as string[]
@@ -63,6 +63,7 @@ for (const viewport of qaViewports) {
 				const events = await evaluate(`${panel('Capital and liquidation events')}.textContent`)
 				expect(events).toContain('Attributed to this owner and universe, not to a question pool')
 				expect(events).toContain('Commitment take-over')
+				expect(events).toContain('bid 4 held separately in position 13 during liquidation')
 				// The page is scoped to one ledger, so its rows do not repeat the universe.
 				expect(events).not.toContain('universe 0')
 				expect(events).toContain('position 7 · 12,650 REP backing 100 USDC · target health 120%')
