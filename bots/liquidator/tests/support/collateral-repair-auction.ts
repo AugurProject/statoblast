@@ -84,7 +84,7 @@ export async function repairAuctionTerms(context: RepairAuction) {
  * Keeps fee-bearing demand divisible without relying on the old one-ETH lots. With `feeBearingQuestion`, the source
  * also funds the fixture's second question before the fork, so the child inherits its holding-fee stream: the fork
  * question itself resolves at the fork and pays no fee in the child. With `liveClaimsOnly`, every claim is on that second
- * question. A takeover reserves claims on the fork question first, so they never count as its demand.
+ * question. Price acceptance in the child reserves claims on the fork question, so they would not count as its demand.
  */
 export async function prepareKeeperCollateralRepairAuction(fixture: ReturnType<typeof useSecurityPoolFixture>, { feeBearingQuestion = false, liveClaimsOnly = false } = {}) {
 	// An exact fee denominator makes the integer-per-second holding fee
