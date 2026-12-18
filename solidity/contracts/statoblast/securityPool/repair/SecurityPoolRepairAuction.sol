@@ -233,11 +233,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		}
 		// A higher closing floor can reduce the winning prefix without cancelling all bids.
 		if (sale.quoteEligible) sale.floorAttoRepPerLot = _lotFloor(sale.conservativePrice);
-		if (finalized) {
-			sale.gross = clearing;
-		} else if (sale.quoteEligible) {
-			sale.gross = _clear(targetLots, sale.floorAttoRepPerLot);
-		}
+		if (finalized || sale.quoteEligible) sale.gross = previewFinalization(targetLots, sale.floorAttoRepPerLot);
 		sale.burnedAttoRep = inventoryAttoRep() - sale.gross.soldAttoRep;
 		uint256 shortfall = shortfallRawCollateral();
 		sale.netRawCollateral = Math.min(sale.gross.raisedRawCollateral, shortfall);
@@ -346,9 +342,22 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	/// whatever its bid accepted. It lowers the lots the inventory can fund and
 	/// raises the clearing REP per lot, and never changes which bids rank first.
 	/// Once finalized, this returns the recorded clearing.
-	function previewFinalization(uint256 maximumFilledLots, uint256 floorAttoRepPerLot) external view returns (Clearing memory) {
+	/// @dev Zero capacity cancels safely. Otherwise the winning prefix must
+	/// fit the inventory at every winner's minimum collateral amount per lot.
+	function previewFinalization(uint256 maximumFilledLots, uint256 floorAttoRepPerLot) public view returns (Clearing memory result) {
 		if (finalized) return clearing;
-		return _clear(maximumFilledLots, floorAttoRepPerLot);
+		require(opened, 'Auction has not started');
+		require(maximumFilledLots <= targetLots, 'Auction raise limit exceeds its target');
+		require(floorAttoRepPerLot % repGrid() == 0, 'Auction floor must use the REP price grid');
+		if (maximumFilledLots == 0) return result;
+		result.filledLots = _fundedLots(maximumFilledLots, floorAttoRepPerLot);
+		if (result.filledLots == 0) return result;
+		uint256 marginal = bids[_lotAt(result.filledLots)].minimumAttoRepPerLot;
+		result.raiseLimitReached = result.filledLots == maximumFilledLots;
+		result.attoRepPerLot = Math.max(marginal, floorAttoRepPerLot);
+		result.raisedRawCollateral = result.filledLots * lotRawCollateral;
+		// Both bid limits and the floor are already REP-grid aligned.
+		result.soldAttoRep = result.filledLots * result.attoRepPerLot;
 	}
 
 	function previewBid(uint256 bidId) public view returns (Fill memory fill) {
@@ -419,23 +428,6 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	function _coveringLots(uint256 shortfall, uint256 requestedLots, uint256 minimumLot) private pure returns (uint256 lots, uint256 lot) {
 		lot = Math.max(minimumLot, Math.ceilDiv(shortfall, requestedLots));
 		lots = Math.ceilDiv(shortfall, lot);
-	}
-
-	/// @dev Zero capacity cancels safely. Otherwise the winning prefix must
-	/// fit the inventory at every winner's minimum collateral amount per lot.
-	function _clear(uint256 maximumFilledLots, uint256 floorAttoRepPerLot) private view returns (Clearing memory result) {
-		require(opened, 'Auction has not started');
-		require(maximumFilledLots <= targetLots, 'Auction raise limit exceeds its target');
-		require(floorAttoRepPerLot % repGrid() == 0, 'Auction floor must use the REP price grid');
-		if (maximumFilledLots == 0) return result;
-		result.filledLots = _fundedLots(maximumFilledLots, floorAttoRepPerLot);
-		if (result.filledLots == 0) return result;
-		uint256 marginal = bids[_lotAt(result.filledLots)].minimumAttoRepPerLot;
-		result.raiseLimitReached = result.filledLots == maximumFilledLots;
-		result.attoRepPerLot = Math.max(marginal, floorAttoRepPerLot);
-		result.raisedRawCollateral = result.filledLots * lotRawCollateral;
-		// Both bid limits and the floor are already REP-grid aligned.
-		result.soldAttoRep = result.filledLots * result.attoRepPerLot;
 	}
 
 	function _isBidExcluded(uint256 minimum) private view returns (bool) {

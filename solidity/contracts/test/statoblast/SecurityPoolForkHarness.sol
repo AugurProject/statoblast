@@ -7,7 +7,6 @@ interface ITestForkInitializer {
 	function activateOrigin() external;
 	function securityPoolTime(uint248 universeId) external view returns (uint48);
 	function forkSecurityPoolTime(uint248 universeId) external view returns (uint48);
-	function getForkRecapitalizationDeadline(uint248 universeId) external view returns (uint256);
 }
 
 import { WETH9 } from '../../statoblast/WETH9.sol';
@@ -15,7 +14,6 @@ import { ReputationToken } from '../../ReputationToken.sol';
 import { Zoltar } from '../../Zoltar.sol';
 import { IQuestionLedger } from '../../statoblast/interfaces/IQuestionLedger.sol';
 import { SecurityPoolUnderwriterLedger } from '../../statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol';
-import { ICapitalFeeStreams } from '../../statoblast/interfaces/ICapitalAccounting.sol';
 import { SecurityPoolSettlementHarness as SecurityPoolCollateralCustody } from './SecurityPoolSettlementHarness.sol';
 import { SecurityPoolClaimLedger } from '../../statoblast/securityPool/settlement/SecurityPoolClaimLedger.sol';
 import { SecurityPoolReporterLedger } from '../../statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol';
