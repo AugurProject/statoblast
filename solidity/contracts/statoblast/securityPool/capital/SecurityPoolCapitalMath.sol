@@ -6,6 +6,8 @@ import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 
 /// @dev Prices use PRICE_PRECISION. REP amounts use attoREP and commitments use raw collateral units.
 library SecurityPoolCapitalMath {
+	uint256 internal constant LIQUIDATION_AUCTION_DURATION = 2 hours;
+
 	/// @dev Commitment that `amountAttoRep` backs at price `divisor`, or equivalently the
 	/// highest price at which it backs commitment `divisor`. Both divisions round
 	/// down; preserve the intermediate rounding when changing the expression.
@@ -58,6 +60,26 @@ library SecurityPoolCapitalMath {
 		// Removing the whole commitment would release all pledged REP outside the
 		// queue, even when that REP supports none of it.
 		if (amountAttoRep != 0 && removed == commitment) removed = 0;
+	}
+
+	/// @dev An extreme price may make requiredRepOf overflow. Check whether twice
+	/// the pledge could cover the position first. Pledges are bounded by REP supply.
+	function repairShortfall(uint256 rep, uint256 commitment, uint256 price, uint256 multiplier) internal pure returns (uint256) {
+		if (maximumHealthyPriceOf(rep * 2, commitment, multiplier) < price) return rep;
+		return requiredRepOf(commitment, price, multiplier, SecurityPoolUtils.BPS_DENOMINATOR) - rep;
+	}
+
+	/// @dev Restore earlier payouts to the reward basis before applying elapsed
+	/// time. Repeated takeovers can collect only the unpaid part of that total.
+	function vestedRewardRemaining(uint256 remainingRep, uint256 paid, uint256 elapsed, uint256 firstHour) internal pure returns (uint256) {
+		if (elapsed >= LIQUIDATION_AUCTION_DURATION) return remainingRep;
+		uint256 vested;
+		if (elapsed <= 1 hours) {
+			vested = Math.mulDiv(firstHour, elapsed, 1 hours);
+		} else {
+			vested = firstHour + Math.mulDiv(remainingRep + paid - firstHour, elapsed - 1 hours, 1 hours);
+		}
+		return vested > paid ? vested - paid : 0;
 	}
 
 	struct TakeoverTerms {

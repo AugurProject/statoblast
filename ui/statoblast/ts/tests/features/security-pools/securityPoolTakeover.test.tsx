@@ -53,7 +53,7 @@ async function openTypedPosition(view: { container: HTMLElement }) {
 }
 
 test('the liquidation timeline and position comparison reflect the selected takeover', async () => {
-	const base = capitalSnapshot({ timestamp: 10_000n, liquidationDuration: 3_600n, demandRawCollateral: 20n * unit })
+	const base = capitalSnapshot({ timestamp: 10_000n, liquidationDuration: 7_200n, demandRawCollateral: 20n * unit })
 	const snapshot = { ...base, ownerAccount: { ...base.ownerAccount, freeAttoRep: 2n * unit } }
 	const reader = installTakeoverReader(snapshot)
 	reader.setRead('liquidationStarted', 9_500n, capital)
@@ -62,8 +62,8 @@ test('the liquidation timeline and position comparison reflect the selected take
 	lifecycle.trackRendered(view)
 	await waitFor(() => expect(view.container.querySelector('.statoblast-liquidation-reward')?.textContent).toContain('Takeover reward'))
 	const timeline = view.container.querySelector('.statoblast-liquidation-reward')
-	expect(Array.from(timeline?.querySelectorAll('time') ?? [], time => time.dateTime)).toEqual(['1970-01-01T02:38:20.000Z', '1970-01-01T02:46:40.000Z', '1970-01-01T03:31:40.000Z'])
-	expect(timeline?.querySelector('progress')?.value).toBe(0.25)
+	expect(Array.from(timeline?.querySelectorAll('time') ?? [], time => time.dateTime)).toEqual(['1970-01-01T02:38:20.000Z', '1970-01-01T02:46:40.000Z', '1970-01-01T04:31:40.000Z'])
+	expect(timeline?.querySelector('progress')?.value).toBe(0.1)
 	const commitment = [...view.container.querySelectorAll('label')].find(label => label.textContent?.startsWith('Commitment to take over'))?.control
 	await fill(commitment instanceof HTMLInputElement ? commitment : undefined, '1')
 	const comparison = view.container.querySelector('.statoblast-liquidation-comparison')
@@ -147,10 +147,10 @@ test.each([true, false])('manual takeover requires consent bounds even after pri
 	const decoded = decodeFunctionData({ abi: capitalArtifact.abi, data: request.data })
 	expect(decoded.functionName).toBe('takeOverWithBounds')
 	if (decoded.functionName !== 'takeOverWithBounds') throw new Error('Wrong takeover entry point')
-	expect(decoded.args).toEqual([2n, 10n * unit, (375n * unit) / 100n, 20n * unit, { maximumOwnerPrincipal: 200n * unit, maximumOwnerCommitment: 100n * unit, expectedTargetHealthFactorBps: snapshot.ownerAccount.targetHealthFactorBps, expectedAcceptedPriceEpoch: 4n, expectedSourceBatch: 0n }])
+	expect(decoded.args).toEqual([2n, 10n * unit, (15n * unit) / 10n, 20n * unit, { maximumOwnerPrincipal: 200n * unit, maximumOwnerCommitment: 100n * unit, expectedTargetHealthFactorBps: snapshot.ownerAccount.targetHealthFactorBps, expectedAcceptedPriceEpoch: 4n, expectedSourceBatch: 0n }])
 	await request.validateBeforeSubmit?.()
 	const rows = request.readReviewRows?.()
-	expect(rows).toContainEqual({ label: 'Takeover reward', value: '0 REP → at least 3.75 REP if taken over' })
+	expect(rows).toContainEqual({ label: 'Takeover reward', value: '0 REP → at least 1.5 REP if taken over' })
 	expect(rows).toContainEqual({ label: 'Additional commitment', value: '0 WETH → up to 10 WETH' })
 	reader.setRead('liquidationElapsed', 1800n, capital)
 	await request.validateBeforeSubmit?.()
@@ -184,7 +184,7 @@ test.each([
 	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))
 	const reader = installTakeoverReader(snapshot)
 	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 3n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 8n * unit }, index)
-	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 5n * unit], index)
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 5n * unit, 0n, false], index)
 	const requests: SecurityPoolTransaction[] = []
 	const view = await renderTakeover(snapshot, {
 		...idleActions,

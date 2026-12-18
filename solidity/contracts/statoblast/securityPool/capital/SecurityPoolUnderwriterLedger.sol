@@ -155,7 +155,9 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 			totalFreeAttoRep += amount;
 		} else {
 			SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(account.positionId);
-			_replace(account.positionId, position.rep + amount, position.commitment);
+			uint256 pledged = position.rep + amount;
+			uint256 threshold = CapitalMath.maximumHealthyPriceOf(pledged, position.commitment, securityMultiplierBps());
+			commitmentIndex.pledgeDeposit(account.positionId, pledged, threshold, isPriceValid() ? ownerConservativePrice(owner) : 0);
 		}
 		repToken().safeTransferFrom(owner, address(this), amount);
 		emit PrincipalDeposited(owner, amount);

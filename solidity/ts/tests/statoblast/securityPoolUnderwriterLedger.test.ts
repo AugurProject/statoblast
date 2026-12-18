@@ -242,14 +242,14 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await alice.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [ledger] })).toBe(305n * E)
 	})
 
-	test('a full deposit cannot interrupt a running auction even after expiry', async () => {
+	test('partial deposits and stale full deposits cannot interrupt a running auction', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
 		await price(2n * E, 20)
 		const started = await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'liquidationStarted', args: [id] })
 		expect(started).toBeGreaterThan(0n)
-		// Even enough REP to meet the conservative floor cannot interrupt liquidation.
+		// A short deposit cannot interrupt liquidation.
 		const rescue = (await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'requiredRep', args: [100n * E, 10_000n] })) - 105n * E
 		expect(rescue).toBeGreaterThan(0n)
 		await expect(deposit(alice, rescue - 1n)).rejects.toThrow('Liquidation active')
@@ -443,7 +443,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		const previousStart = await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })
 		expect(previousStart).toBeGreaterThan(0n)
 		await price(E)
-		await expect(deposit(alice, 105n * E)).rejects.toThrow('Liquidation active')
+		await expect(deposit(alice, 105n * E - 1n)).rejects.toThrow('Liquidation active')
 		await expect(authorize(alice, 100n * E)).rejects.toThrow('Liquidation active')
 		await getAnvilWindowEthereum().advanceTime(3601n)
 		await price(3n * E)
@@ -592,7 +592,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await authorize(keeper, E)
 		await demand(101n * E)
 		await price(E)
-		await getAnvilWindowEthereum().advanceTime(3601n)
+		await getAnvilWindowEthereum().advanceTime(7201n)
 		await writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 50n * E, 0n, 1_000n * E)))
 		expect(await position(id)).toMatchObject({ rep: (105n * E) / 2n, commitment: 50n * E })
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)

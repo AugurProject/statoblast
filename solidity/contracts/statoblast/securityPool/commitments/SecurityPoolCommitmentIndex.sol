@@ -38,7 +38,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	mapping(uint256 order => uint256 total) private reservedByOrderTree;
 	bool public importsOpen;
 	uint64 public latestObservationEpoch;
-	uint256 public constant LIQUIDATION_AUCTION_DURATION = 1 hours;
+	uint256 public constant LIQUIDATION_AUCTION_DURATION = CapitalMath.LIQUIDATION_AUCTION_DURATION;
 
 	/// @dev Terms fixed when a price report is accepted. Prices are attoREP per raw collateral unit,
 	/// scaled by SecurityPoolUtils.PRICE_PRECISION.
@@ -62,6 +62,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		/// A funded fill forfeits any further free cut.
 		bool funded;
 		uint256 rewardPaidAttoRep;
+		/// Fixed on the first transfer, even when it pays zero. Zero until then.
+		uint256 firstHourAttoRep;
 	}
 
 	mapping(uint64 epoch => Observation) private observations;
@@ -290,8 +292,10 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	/// @notice Prices and remaining free cut of the position's open auction, or zeros without one.
-	function liquidationTerms(uint96 id) public view returns (uint256 liquidation, uint256 conservative, uint256 spare) {
-		return _termsAt(id, _distressObservation(id));
+	function liquidationTerms(uint96 id) public view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 firstHourAttoRep, bool funded) {
+		(liquidation, conservative, spare) = _termsAt(id, _distressObservation(id));
+		Liquidation storage auction = liquidations[id];
+		return (liquidation, conservative, spare, auction.firstHourAttoRep, auction.funded);
 	}
 
 	function _termsAt(uint96 id, uint64 epoch) private view returns (uint256 liquidationPrice, uint256 conservativePrice, uint256 spareRawCollateral) {
@@ -321,6 +325,15 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @dev The caller has ruled out an open auction. Later lookups start after the latest observation.
 	function clearLiquidation(uint96 id) external onlyUnderwriterLedger {
 		positions[id].lastRestoredHealthyEpoch = latestObservationEpoch;
+	}
+
+	/// @dev Only a deposit may restore an open auction. The ledger supplies the fresh
+	/// owner floor, and the original repair floor applies even after price recovery.
+	function pledgeDeposit(uint96 id, uint256 rep, uint256 maxPrice, uint256 freshOwnerFloor) external onlyUnderwriterLedger {
+		uint64 epoch = _distressObservation(id);
+		if (epoch != 0) require(!liquidations[id].funded && freshOwnerFloor != 0 && maxPrice >= Math.max(freshOwnerFloor, observations[epoch].conservativePrice), 'Liquidation active');
+		updatePosition(id, rep, nodes[positions[id].node].commitment, maxPrice);
+		_resolveAt(id, latestObservationEpoch);
 	}
 
 	// Unbacked commitment removal and takeovers
@@ -419,7 +432,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			_resolveAt(id, observation);
 			return (removal, source, 0, 0, 0);
 		}
-		uint256 unpaidTakeoverReward = _unpaidTakeoverReward(source.rep, rewardPaid, elapsed);
+		uint256 firstHour = liquidations[id].firstHourAttoRep;
+		if (firstHour == 0) firstHour = CapitalMath.repairShortfall(source.rep, source.commitment, conservativePrice, multiplier);
+		uint256 unpaidTakeoverReward = CapitalMath.vestedRewardRemaining(source.rep, rewardPaid, elapsed, firstHour);
 		CapitalMath.TakeoverTerms memory terms = CapitalMath.TakeoverTerms({ minimumCommitment: minimumCommitment, multiplierBps: multiplier, conservativePrice: conservativePrice });
 		(commitment, takeoverReward, debit) = CapitalMath.quoteTakeover(source.rep, source.commitment, requested, unpaidTakeoverReward, terms);
 		uint256 remaining = source.commitment - commitment;
@@ -429,20 +444,14 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			auction.epoch = observation;
 			auction.funded = true;
 			auction.rewardPaidAttoRep = rewardPaid + takeoverReward;
+			auction.firstHourAttoRep = firstHour;
 		} else {
 			// A funded repair creates a new remainder now. If the current
 			// price is worse it needs a separate auction, never a backdated one.
 			uint64 latest = latestObservationEpoch;
 			_resolveAt(id, latest);
-			if (threshold < observations[latest].liquidationPrice) liquidations[id] = Liquidation({ epoch: latest, remainderStarted: CheckedCast.toUint48(block.timestamp), funded: true, rewardPaidAttoRep: 0 });
+			if (threshold < observations[latest].liquidationPrice) liquidations[id] = Liquidation({ epoch: latest, remainderStarted: CheckedCast.toUint48(block.timestamp), funded: true, rewardPaidAttoRep: 0, firstHourAttoRep: 0 });
 		}
-	}
-
-	/// @dev Restore earlier payouts to the reward basis before applying elapsed
-	/// time. Repeated takeovers can collect only the unpaid part of that total.
-	function _unpaidTakeoverReward(uint256 remainingRep, uint256 paid, uint256 elapsed) private pure returns (uint256) {
-		uint256 vested = Math.mulDiv(remainingRep + paid, Math.min(elapsed, LIQUIDATION_AUCTION_DURATION), LIQUIDATION_AUCTION_DURATION);
-		return vested > paid ? vested - paid : 0;
 	}
 
 	// Capacity and fee distribution

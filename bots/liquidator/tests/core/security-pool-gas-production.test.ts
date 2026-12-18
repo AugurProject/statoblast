@@ -193,7 +193,7 @@ describe('atomic unbacked commitment removal and security pool takeover', () => 
 			await writeContractAndWait(buyer, () => buyer.writeContract({ ...fixture.token, functionName: 'approve', args: [fixture.capital.address, 200n * E] }))
 			await writeContractAndWait(buyer, () => buyer.writeContract({ ...fixture.capital, functionName: 'depositAndSetHealthTarget', args: [200n * E, 15_000n] }))
 			await fixture.price(2n * E)
-			await ethereum.advanceTime(3601n)
+			await ethereum.advanceTime(7201n)
 			const wallet = createWalletClient({ account, chain: mainnet, transport: custom(ethereum) })
 			const settings = securityPoolSettings()
 			settings.runtime.execute = true
@@ -372,7 +372,7 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 		await fixture.deposit(5n * E, buyer)
 		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }))
 		await fixture.refreshPrice(fixture.base.questionId, (15n * E) / 10n)
-		await fixture.base.mockWindow.advanceTime(2_100n)
+		await fixture.base.mockWindow.advanceTime(5_200n)
 		const settings = securityPoolSettings()
 		const { securityPoolFactory, zoltar } = getInfraContractAddresses()
 		settings.deployment = { ...settings.deployment, securityPoolFactory, zoltar }

@@ -78,10 +78,12 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 100n * E })
 		expect(await healthy()).toBe(0n)
 		await price(E)
-		await expect(deposit(alice, 53n * E)).rejects.toThrow('Liquidation active')
+		await expect(deposit(alice, (525n * E) / 10n - 1n)).rejects.toThrow('Liquidation active')
 		expect(await healthy()).toBe(100n * E)
 		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBeGreaterThan(0n)
-		expect((await position(id)).commitment).toBe(100n * E)
+		await deposit(alice, (525n * E) / 10n)
+		expect(await position(id)).toMatchObject({ commitment: 100n * E, rep: (1575n * E) / 10n })
+		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
 	})
 
 	test('withdrawals stop at the owner collateral floor including a one-attoREP boundary', async () => {
@@ -189,7 +191,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect((await position(id)).rep).toBe(105n * E)
 		expect(await healthy()).toBe(0n)
 		await price(E)
-		await expect(deposit(alice, 53n * E)).rejects.toThrow('Liquidation active')
+		await expect(deposit(alice, (525n * E) / 10n - 1n)).rejects.toThrow('Liquidation active')
 		expect((await position(id)).rep).toBe(105n * E)
 		expect(await healthy()).toBe(100n * E)
 	})

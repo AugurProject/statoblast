@@ -44,13 +44,13 @@ async function loadTarget(snapshot: TakeoverSnapshot, id: bigint) {
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'liquidationElapsed', args: [id], blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [id], blockNumber: snapshot.blockNumber }),
 	])
-	return { position, started, epoch, takeoverRewardPaidAttoRep, elapsed, triggerPrice: liquidationTerms[0], repairPrice: liquidationTerms[1], spare: liquidationTerms[2] }
+	return { position, started, epoch, takeoverRewardPaidAttoRep, elapsed, triggerPrice: liquidationTerms[0], repairPrice: liquidationTerms[1], spare: liquidationTerms[2], firstHourAttoRep: liquidationTerms[3] }
 }
 
 export type LiquidationTarget = Awaited<ReturnType<typeof loadTarget>>
 export type LiquidationHealth = { bps: bigint; threshold: bigint; belowLiquidation: boolean }
 
-export function liquidationHealth(pool: TakeoverSnapshot, position: Pick<LiquidationTarget['position'], 'commitment' | 'maxHealthyPrice'>, terms?: readonly bigint[]): LiquidationHealth | undefined {
+export function liquidationHealth(pool: TakeoverSnapshot, position: Pick<LiquidationTarget['position'], 'commitment' | 'maxHealthyPrice'>, terms?: readonly [bigint, bigint, ...unknown[]]): LiquidationHealth | undefined {
 	const liquidation = terms?.[0] || pool.liquidationPrice
 	const repair = terms?.[1] || pool.conservativePrice
 	if (position.commitment === 0n || repair <= 0n || liquidation <= 0n) return undefined
@@ -93,6 +93,7 @@ function decodeTarget(value: unknown) {
 				triggerPrice: target.bigint('triggerPrice'),
 				repairPrice: target.bigint('repairPrice'),
 				spare: target.bigint('spare'),
+				firstHourAttoRep: target.bigint('firstHourAttoRep'),
 			},
 		}
 	})

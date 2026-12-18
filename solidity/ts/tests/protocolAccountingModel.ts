@@ -108,10 +108,13 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 	const liquidation = (owner: string, price: bigint, multiplier: bigint, minimumCommitment: bigint) => {
 		const source = required(root.positions.get(owner))
 		const original = source.rep
+		const backing = ceil(ceil(source.commitment * price, 10n ** 18n) * multiplier, 10000n)
+		const firstHour = minimum(original, backing - original)
 		let paid = 0n
 		return (receiver: string, requested: bigint, elapsed: bigint, deposit: bigint) => {
 			const target = root.positions.get(receiver) ?? { rep: 0n, commitment: 0n }
-			const rewardBudget = (original * minimum(elapsed, 3600n)) / 3600n - paid
+			const second = elapsed > 3600n ? minimum(elapsed - 3600n, 3600n) : 0n
+			const rewardBudget = (firstHour * minimum(elapsed, 3600n)) / 3600n + ((original - firstHour) * second) / 3600n - paid
 			const supported = ((((source.rep - rewardBudget) * 10000n) / multiplier) * 10n ** 18n) / price
 			const full = source.commitment - (supported < minimumCommitment ? 0n : supported)
 			let commitment = minimum(requested, full)

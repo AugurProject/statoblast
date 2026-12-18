@@ -57,7 +57,7 @@ export const minimumCommitmentHint = 'The minimum collateral commitment; fork au
 const unclaimedAuctionBids = (count: bigint) => (count === 1n ? '1 repair auction bid to claim' : `${count} repair auction bids to claim`)
 const unclaimedAuctionBidsHint = 'Claim them in the branch’s repair auction. If lots stay separate, claim them again when liquidation ends or the universe forks. Unclaimed bids block your next fork choice.'
 export const unclaimedAuctionBidsDetail = (count: bigint) => `${unclaimedAuctionBids(count)}. ${unclaimedAuctionBidsHint}`
-const liquidationDefence = 'Deposit extra REP before an adverse price is accepted. Later deposits and price recovery cannot stop liquidation.'
+const liquidationDefence = 'Before the first funded takeover, a deposit can stop liquidation if it fully backs your commitment at both the original and current repair prices.'
 export const liquidationHint = (duration?: string) => `The liquidation penalty grows${duration === undefined ? '' : ` for ${duration}`} after liquidation starts. The new backer can receive up to all of your pledged REP. ${liquidationDefence}`
 export const formatFeeVesting = (purchasePeriod: string, resolutionPeriod: string) => `More earnings vest over time: purchase fees over ${purchasePeriod}, resolution fees over ${resolutionPeriod}.`
 export const reduceCommitment = 'Reduce commitment'
@@ -107,7 +107,10 @@ export const reportChanged = 'Report terms changed. Review the commitment again.
 
 export { readUnavailable } from './securityPool.js'
 
-export const liquidationActive = 'This position is liquidating. Deposits and commitment increases are locked.'
+export const liquidationActive = 'This position is liquidating. This action is locked.'
+export const liquidationChanged = 'The position’s liquidating status changed. Review the deposit again.'
+export const recoveryNeedsPrice = 'This position is liquidating. A fresh price is required to restore backing.'
+export const recoveryDeposit = (amount: bigint) => `This position is liquidating. Deposit at least ${formatUnits(amount, 18)} REP before the first funded takeover to restore backing.`
 
 export const resubmitReduction = 'Retry reduction'
 export const preview = 'Preview'

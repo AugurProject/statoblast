@@ -171,7 +171,7 @@ export function SecurityPoolTakeover({
 	}, [preview, target.displayedAt, visible])
 	const displayedSource =
 		displayedSnapshot !== undefined && preview !== undefined && displayedSnapshot.conservativePrice > 0n && displayedSnapshot.liquidationPrice > 0n && displayedSnapshot.securityMultiplierBps > 0n
-			? securityPoolTakeoverSource(displayedSnapshot, { ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: preview.elapsed })
+			? securityPoolTakeoverSource(displayedSnapshot, { ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare, preview.firstHourAttoRep], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: preview.elapsed })
 			: undefined
 	const source = fresh === undefined ? undefined : displayedSource
 	const commitment = securityPoolAmountOrUndefined(commitmentInput.value, snapshot?.collateral.decimals ?? 18)
@@ -251,17 +251,17 @@ export function SecurityPoolTakeover({
 	}
 	const duration = displayedSnapshot?.liquidationDuration
 	const liveElapsed = preview === undefined ? undefined : preview.elapsed + elapsedSinceRead
-	const rewardProgress = getVisualRatio({ value: liveElapsed, maxValue: duration })
 	const now = displayedSnapshot === undefined ? undefined : displayedSnapshot.timestamp + elapsedSinceRead
 	const fullRewardAt = displayedSnapshot === undefined || preview === undefined || duration === undefined || displayedSnapshot.timestamp < preview.elapsed ? undefined : displayedSnapshot.timestamp - preview.elapsed + duration
 	const liveTakeover =
 		displayedSnapshot === undefined || preview === undefined || displayedSource === undefined || liveElapsed === undefined || elapsedSinceRead === 0n
 			? displayedSource
-			: securityPoolTakeoverSource(displayedSnapshot, { ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: liveElapsed })
+			: securityPoolTakeoverSource(displayedSnapshot, { ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare, preview.firstHourAttoRep], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: liveElapsed })
 	const laterTakeover =
 		displayedSnapshot === undefined || preview === undefined || displayedSource === undefined || duration === undefined
 			? undefined
-			: securityPoolTakeoverSource(displayedSnapshot, { ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: duration })
+			: securityPoolTakeoverSource(displayedSnapshot, { ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare, preview.firstHourAttoRep], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: duration })
+	const rewardProgress = getVisualRatio({ value: liveTakeover?.maximumTakeoverReward, maxValue: laterTakeover?.maximumTakeoverReward })
 	const receiver = displayedSnapshot?.positions.find(position => position.id === displayedSnapshot.ownerAccount.positionId)
 	const fill = displayedSnapshot === undefined || displayedSource === undefined || commitment === undefined ? undefined : securityPoolTakeoverFill(displayedSource, commitment, displayedSnapshot.economics.minimumCommitmentRawCollateral)
 	const pledgedBefore = receiver?.rep ?? 0n

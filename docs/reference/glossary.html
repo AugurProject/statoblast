@@ -133,7 +133,7 @@
 					<dt id="receiver-vault">Receiver vault</dt>
 					<dd>The vault that receives transferred commitment and a <a href="#takeover-reward">takeover reward</a> taken from the target vault’s pledged REP, supplies the remaining backing and earns future fees. It must remain healthy on its whole resulting commitment; the takeover reward remains pledged principal.</dd>
 					<dt id="takeover-reward">Takeover reward</dt>
-					<dd>REP a receiver vault gains by taking over distressed commitment. It is taken from the <a href="#target-vault">target vault</a>’s pledged REP, not paid by the protocol, and grows linearly from zero to all of that REP over one hour from the start of liquidation; a partial takeover receives a proportional share.</dd>
+					<dd>REP a receiver vault gains by taking over distressed commitment. It is taken from the <a href="#target-vault">target vault</a>’s pledged REP. The <a href="../explanation/liquidations.html#capacity-and-health">two-stage auction</a> first offers up to the REP shortfall and eventually the entire pledge.</dd>
 					<dt id="liquidation-penalty">Liquidation penalty</dt>
 					<dd>Pledged REP the <a href="#target-vault">target vault</a> loses to the receiver as the <a href="#takeover-reward">takeover reward</a>.</dd>
 					<dt id="operator">Operator</dt>

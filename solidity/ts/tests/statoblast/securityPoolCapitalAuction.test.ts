@@ -505,7 +505,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		await getAnvilWindowEthereum().advanceTime(600n)
 		await setPrice(7n * ATTO_ETH_PER_ETH)
 		expect(await liquidationStarted(existing)).toBeGreaterThan(auctionPositionStart)
-		await getAnvilWindowEthereum().advanceTime(3601n)
+		await getAnvilWindowEthereum().advanceTime(7201n)
 		await setPrice(7n * ATTO_ETH_PER_ETH)
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [caller.account.address, 10n * REP] }))
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'approve', args: [capital, 10n * REP] }))

@@ -6,7 +6,7 @@
  */
 export function securityPoolTakeoverSource(
 	snapshot: { timestamp?: bigint; conservativePrice: bigint; securityMultiplierBps: bigint; totalCommitmentRawCollateral: bigint; demandRawCollateral: bigint; economics: { minimumCommitmentRawCollateral: bigint } },
-	position: { rep: bigint; commitment: bigint; batch: bigint; targetCommitment: bigint; liquidationTerms?: readonly [bigint, bigint, bigint] | undefined; liquidationStarted?: bigint; takeoverRewardPaidAttoRep?: bigint; liquidationElapsed?: bigint },
+	position: { rep: bigint; commitment: bigint; batch: bigint; targetCommitment: bigint; liquidationTerms?: readonly [bigint, bigint, bigint, bigint?, boolean?] | undefined; liquidationStarted?: bigint; takeoverRewardPaidAttoRep?: bigint; liquidationElapsed?: bigint },
 ) {
 	const [, conservativePrice, allowance] = position.liquidationTerms?.[0] ? position.liquidationTerms : [undefined, snapshot.conservativePrice, undefined]
 	if (conservativePrice <= 0n || snapshot.securityMultiplierBps <= 0n) throw new Error('Takeover requires a valid collateral price and multiplier')
@@ -31,7 +31,14 @@ export function securityPoolTakeoverSource(
 	const started = position.liquidationStarted ?? 0n
 	const elapsed = position.liquidationElapsed ?? (started === 0n || snapshot.timestamp === undefined || snapshot.timestamp <= started ? 0n : snapshot.timestamp - started)
 	const takeoverRewardPaidAttoRep = position.takeoverRewardPaidAttoRep ?? 0n
-	const vestedTakeoverReward = ((position.rep + takeoverRewardPaidAttoRep) * (elapsed < 3600n ? elapsed : 3600n)) / 3600n
+	const pledge = position.rep + takeoverRewardPaidAttoRep
+	// Round each conversion up just as requiredRepOf does. A funded partial
+	// keeps its original shortfall even after changing both REP and commitment.
+	const base = (commitment * conservativePrice + 10n ** 18n - 1n) / 10n ** 18n
+	const shortfall = (base * snapshot.securityMultiplierBps + 9999n) / 10_000n - position.rep
+	const capped = shortfall > pledge ? pledge : shortfall
+	const firstHour = position.liquidationTerms?.[3] || (capped > 0n ? capped : 0n)
+	const vestedTakeoverReward = elapsed <= 3600n ? (firstHour * elapsed) / 3600n : firstHour + ((pledge - firstHour) * (elapsed < 7200n ? elapsed - 3600n : 3600n)) / 3600n
 	const healthy = commitment <= supported
 	const maximumTakeoverReward = !healthy && vestedTakeoverReward > takeoverRewardPaidAttoRep ? vestedTakeoverReward - takeoverRewardPaidAttoRep : 0n
 	const repairSupported = ((((position.rep - maximumTakeoverReward) * 10_000n) / snapshot.securityMultiplierBps) * 10n ** 18n) / conservativePrice

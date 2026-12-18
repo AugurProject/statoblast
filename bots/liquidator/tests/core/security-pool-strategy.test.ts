@@ -103,14 +103,14 @@ test('a growing full repair can require an approval only after projecting the de
 	if (position === undefined) throw new Error('Fixture target missing')
 	position.rep = (945n * unit) / 10n
 	position.liquidationStarted = observation.snapshot.timestamp - 900n
-	// After 324 seconds the 31.815 REP deficit fits the allowance. After the deposit
-	// wait it reaches 34.02 REP, so include approval and project again to 36.225 REP.
+	// The first hour vests only 10.5 REP. After the deposit
+	// wait the required backing exceeds 17 REP, so project the approval delay too.
 	const plan = (allowance: bigint) => securityPoolTakeoverPlan(observation, position, securityPoolSettings(), 0n, true, undefined, allowance).plan
-	const depositFunding = (3402n * unit) / 100n
+	const depositFunding = 17_780_000_000_000_000_002n
 	expect(plan(depositFunding)?.ownFunding).toBe(depositFunding)
 	observation.snapshot.priceValidUntil = observation.snapshot.timestamp
 	observation.snapshot.priceValid = false
-	expect(plan(32n * unit)?.ownFunding).toBe((36225n * unit) / 1000n)
+	expect(plan(17n * unit)?.ownFunding).toBe(18_025_000_000_000_000_002n)
 })
 
 test('receiver batch and exact health consent are required; dust spare capacity cannot block takeover', () => {
@@ -349,7 +349,7 @@ test('a pledged takeover reward can justify repair without projecting future fee
 	expect(evaluate(observation, settings).plan).toBeUndefined()
 })
 
-test('#1448: a liquidating keeper cannot plan a forbidden principal top-up', () => {
+test('#1448: a liquidating keeper cannot receive another position', () => {
 	const observation = securityPoolObservation()
 	observation.snapshot.positions = [{ id: 2n, owner: observation.snapshot.owner, batch: 0n, rep: unit, commitment: unit, maxHealthyPrice: 0n, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 1n, targetCommitment: 0n, reductionPreview: undefined }]
 	observation.snapshot.ownerPrincipalAttoRep = unit
@@ -424,7 +424,7 @@ test('#1912 a free-only keeper skips a queued source and remains available for a
 test('#1911 a full repair that grows past wallet or commitment limits cannot be signed at its snapshot amount', () => {
 	const observation = securityPoolObservation()
 	const settings = securityPoolSettings()
-	Object.assign(observation.snapshot, { timestamp: 160n, conservativePrice: (11n * unit) / 10n, ownerConservativePrice: (11n * unit) / 10n, demandRawCollateral: 91n * unit, ownerPrincipalAttoRep: 10n * unit })
+	Object.assign(observation.snapshot, { timestamp: 3760n, conservativePrice: (11n * unit) / 10n, ownerConservativePrice: (11n * unit) / 10n, demandRawCollateral: 91n * unit, ownerPrincipalAttoRep: 10n * unit })
 	observation.snapshot.ownerAccount.freeAttoRep = 10n * unit
 	const target = observation.positions[0]
 	if (target === undefined) throw new Error('Missing target')
@@ -439,7 +439,7 @@ test('#1911 a full repair that grows past wallet or commitment limits cannot be 
 	observation.snapshot.ownerPrincipalAttoRep = 0n
 	observation.snapshot.ownerAccount.freeAttoRep = 0n
 	const required = (full.maximumTakeoverCommitment * 17325n) / 10_000n
-	observation.walletRep = settings.strategy.walletAttoRepReserve + required
+	observation.walletRep = settings.strategy.walletAttoRepReserve + required - full.maximumTakeoverReward + 2n
 	expect(evaluate(observation, settings).reason).toContain('Wallet REP reserve')
 	observation.walletRep = 100n * unit
 	expect(evaluate(observation, settings).plan?.ownFunding).toBeGreaterThan(required - full.maximumTakeoverReward)
@@ -451,7 +451,7 @@ test('#1920 after a partial repair, fund past finality when the only supported f
 	const observation = securityPoolObservation()
 	const target = observation.positions[0]
 	if (target === undefined) throw new Error('Missing target')
-	Object.assign(target, { rep: 105n * unit - 10n, liquidationElapsed: 500n, takeoverRewardPaidAttoRep: 10n * unit })
+	Object.assign(target, { rep: 105n * unit - 10n, liquidationElapsed: 500n, liquidationTerms: [unit, (11n * unit) / 10n, 0n, 110n * unit], takeoverRewardPaidAttoRep: 10n * unit })
 	Object.assign(observation.snapshot, { ownerCommitmentRawCollateral: 10n * unit, ownerPrincipalAttoRep: (1733n * unit) / 100n, conservativePrice: (11n * unit) / 10n, ownerConservativePrice: (11n * unit) / 10n })
 	const source = securityPoolUnbackedRemovalOutcome(observation, target)
 	const funding = evaluate(observation).plan
@@ -469,7 +469,7 @@ test('#1920 after a partial repair, fund past finality when the only supported f
 
 test('#1920 a profitable partial still uses available capital before requesting a top-up', () => {
 	const observation = securityPoolObservation()
-	observation.snapshot.timestamp = 600n
+	observation.snapshot.timestamp = 4200n
 	observation.snapshot.ownerPrincipalAttoRep = 10n * unit
 	observation.snapshot.ownerAccount.freeAttoRep = 10n * unit
 	const target = observation.positions[0]
@@ -561,8 +561,8 @@ test('#2030 holding fees do not change a full repair, its funding projection or 
 /** A vault a few minimums large whose reward has vested enough that its full repair takes the whole position, while a partial can still restore conservative backing. */
 function healingPartialObservation(annualFeeBps: bigint, principal = 5n * unit) {
 	const { observation, target } = partialRepairObservation(annualFeeBps, principal)
-	Object.assign(target, { rep: (612n * unit) / 100n, commitment: (25n * unit) / 10n, maxHealthyPrice: (1_224n * unit) / 1_000n, liquidationElapsed: 2_100n })
-	Object.assign(observation.snapshot, { totalCommitmentRawCollateral: (25n * unit) / 10n, demandRawCollateral: (25n * unit) / 10n, timestamp: 2_200n })
+	Object.assign(target, { rep: (612n * unit) / 100n, commitment: (25n * unit) / 10n, maxHealthyPrice: (1_224n * unit) / 1_000n, liquidationElapsed: 5_200n })
+	Object.assign(observation.snapshot, { totalCommitmentRawCollateral: (25n * unit) / 10n, demandRawCollateral: (25n * unit) / 10n, timestamp: 5_300n })
 	observation.walletRep = unit
 	return { observation, target }
 }
@@ -609,7 +609,7 @@ test('#2045 a partial that restores conservative backing leaves the minimum comm
 	expect(plan.commitment).toBeGreaterThan((1_499n * unit) / 1_000n)
 	for (const seconds of [0n, 12n, 150n, 300n]) {
 		const fees = (49n * unit * seconds) / 10n / 31_536_000n
-		const source = securityPoolTakeoverSource({ ...observation.snapshot, demandRawCollateral: 49n * unit - fees }, { ...target, liquidationElapsed: 2_100n + seconds })
+		const source = securityPoolTakeoverSource({ ...observation.snapshot, demandRawCollateral: 49n * unit - fees }, { ...target, liquidationElapsed: 5_200n + seconds })
 		expect(securityPoolTakeoverFill(source, plan.commitment, unit).commitment).toBe(plan.commitment)
 	}
 })
@@ -620,8 +620,8 @@ test('#2045 a partial that restores conservative backing keeps its size, signed 
 	let crossings = 0
 	for (const annualFeeBps of [0n, 100n, 1_000n]) {
 		for (const principal of [(33n * unit) / 10n, (34n * unit) / 10n, (35n * unit) / 10n, 4n * unit, 5n * unit]) {
-			// The full repair becomes the whole commitment 1,800 seconds in, which lowers every partial's reward share.
-			for (let elapsed = 1_200n; elapsed <= 3_600n; elapsed += 25n) {
+			// The full repair becomes the whole commitment 4,800 seconds in, which lowers every partial's reward share.
+			for (let elapsed = 4_000n; elapsed <= 7_200n; elapsed += 25n) {
 				const { observation, target } = healingPartialObservation(annualFeeBps)
 				observation.snapshot.ownerPrincipalAttoRep = principal
 				target.liquidationElapsed = elapsed
@@ -629,7 +629,7 @@ test('#2045 a partial that restores conservative backing keeps its size, signed 
 				const planned = securityPoolUnbackedRemovalOutcome(observation, target)
 				if (plan === undefined || plan.commitment === planned.maximumTakeoverCommitment) continue
 				partials++
-				if (elapsed < 1_800n && elapsed + 324n > 1_800n) crossings++
+				if (elapsed < 4_800n && elapsed + 324n > 4_800n) crossings++
 				for (let seconds = 0n; seconds <= 324n; seconds += 12n) {
 					const fees = (observation.snapshot.demandRawCollateral * annualFeeBps * seconds) / 10_000n / 31_536_000n
 					const source = securityPoolTakeoverSource({ ...observation.snapshot, demandRawCollateral: observation.snapshot.demandRawCollateral - fees }, { ...target, liquidationElapsed: elapsed + seconds })
@@ -654,7 +654,7 @@ test('a partial stays inside a tight owner principal cap while its reward vests'
 	let partials = 0
 	for (const annualFeeBps of [0n, 1_000n])
 		for (const principal of [(34n * unit) / 10n, (35n * unit) / 10n, 5n * unit])
-			for (let elapsed = 1_400n; elapsed <= 3_600n; elapsed += 50n)
+			for (let elapsed = 4_400n; elapsed <= 7_200n; elapsed += 50n)
 				for (let headroom = unit / 2n; headroom <= 3n * unit; headroom += unit / 10n) {
 					const { observation, target } = healingPartialObservation(annualFeeBps, principal)
 					target.liquidationElapsed = elapsed
@@ -663,7 +663,7 @@ test('a partial stays inside a tight owner principal cap while its reward vests'
 					const { plan } = securityPoolTakeoverPlan(observation, target, settings, principal, true)
 					if (plan === undefined || plan.commitment === securityPoolUnbackedRemovalOutcome(observation, target).maximumTakeoverCommitment) continue
 					partials++
-					if (elapsed < 1_800n && elapsed + 324n > 1_800n) crossings++
+					if (elapsed < 4_800n && elapsed + 324n > 4_800n) crossings++
 					for (let seconds = 0n; seconds <= 324n; seconds += 12n) {
 						const demand = observation.snapshot.demandRawCollateral
 						const source = securityPoolTakeoverSource({ ...observation.snapshot, demandRawCollateral: demand - (demand * annualFeeBps * seconds) / 10_000n / 31_536_000n }, { ...target, liquidationElapsed: elapsed + seconds })
@@ -678,12 +678,12 @@ test('a full repair keeps its reward and funding when vesting turns it into the 
 	const settings = securityPoolSettings()
 	let crossings = 0
 	for (let principal = 8n * unit; principal <= 9n * unit; principal += unit / 10n) {
-		for (let elapsed = 1_464n; elapsed <= 1_900n; elapsed += 4n) {
+		for (let elapsed = 4_464n; elapsed <= 4_900n; elapsed += 4n) {
 			const { observation, target } = healingPartialObservation(0n, principal)
 			target.liquidationElapsed = elapsed
 			const { plan } = securityPoolTakeoverPlan(observation, target, settings, 0n, true)
 			if (plan === undefined || plan.ownFunding !== 0n || plan.commitment !== securityPoolUnbackedRemovalOutcome(observation, target).maximumTakeoverCommitment) continue
-			if (elapsed < 1_800n && elapsed + 324n > 1_800n) crossings++
+			if (elapsed < 4_800n && elapsed + 324n > 4_800n) crossings++
 			// The transaction is valid for 300 seconds from signing, which can be two slots after planning.
 			for (let seconds = 0n; seconds <= 324n; seconds += 12n) {
 				const source = securityPoolTakeoverSource(observation.snapshot, { ...target, liquidationElapsed: elapsed + seconds })
@@ -700,13 +700,13 @@ test('a full repair keeps its reward and funding when vesting turns it into the 
 
 test('a full repair that would need a top-up later yields to a partial the current principal backs', () => {
 	const { observation, target } = healingPartialObservation(0n, (82n * unit) / 10n)
-	target.liquidationElapsed = 1_700n
+	target.liquidationElapsed = 4_700n
 	const { plan, reason } = securityPoolTakeoverPlan(observation, target, securityPoolSettings(), 0n, true)
 	if (plan === undefined) throw new Error(`Missing partial plan: ${reason}`)
 	expect(plan.ownFunding).toBe(0n)
 	expect(plan.commitment).toBeLessThan(securityPoolUnbackedRemovalOutcome(observation, target).maximumTakeoverCommitment)
 	for (let seconds = 0n; seconds <= 324n; seconds += 12n) {
-		const fill = securityPoolTakeoverFill(securityPoolTakeoverSource(observation.snapshot, { ...target, liquidationElapsed: 1_700n + seconds }), plan.commitment, unit)
+		const fill = securityPoolTakeoverFill(securityPoolTakeoverSource(observation.snapshot, { ...target, liquidationElapsed: 4_700n + seconds }), plan.commitment, unit)
 		expect(fill.commitment).toBe(plan.commitment)
 		expect(fill.takeoverReward).toBeGreaterThanOrEqual(plan.minimumTakeoverReward)
 		expect((82n * unit) / 10n + fill.takeoverReward).toBeGreaterThanOrEqual((fill.commitment * 459n) / 100n)
@@ -719,7 +719,7 @@ test('an unpaid removal prices the partial it unlocks at the reward left once th
 	const { observation, target } = healingPartialObservation(0n, (34n * unit) / 10n)
 	const price = observation.snapshot.conservativePrice
 	// Its full repair becomes the whole commitment 400 seconds from now: after a direct takeover window, inside this one.
-	Object.assign(target, { liquidationElapsed: 1_400n, liquidationTerms: [observation.snapshot.liquidationPrice, price, unit] })
+	Object.assign(target, { liquidationElapsed: 4_400n, liquidationTerms: [observation.snapshot.liquidationPrice, price, unit] })
 	// The other position needs all the spare commitment, so removing it leaves the target to a takeover.
 	const removable = { ...target, id: 2n, rep: (306n * unit) / 10n, commitment: 11n * unit, liquidationTerms: [observation.snapshot.liquidationPrice, price, unit] as const }
 	observation.positions = [removable, target]
@@ -731,7 +731,7 @@ test('an unpaid removal prices the partial it unlocks at the reward left once th
 	const later = structuredClone(observation)
 	const laterTarget = later.positions[1]
 	if (laterTarget === undefined) throw new Error('Missing later target')
-	Object.assign(laterTarget, { liquidationElapsed: 1_568n, liquidationTerms: [observation.snapshot.liquidationPrice, price, 0n] })
+	Object.assign(laterTarget, { liquidationElapsed: 4_568n, liquidationTerms: [observation.snapshot.liquidationPrice, price, 0n] })
 	later.snapshot.totalCommitmentRawCollateral -= unit
 	const followUp = securityPoolTakeoverPlan(later, laterTarget, settings, 0n, true).plan
 	if (followUp === undefined) throw new Error('Missing follow-up plan')

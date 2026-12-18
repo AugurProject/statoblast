@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 
-describe('Statoblast: one-hour liquidation auction', () => {
+describe('Statoblast: two-stage liquidation auction', () => {
 	const f = useCapitalTestFixture()
 	const prepare = async () => {
 		await f.fundOwners()
@@ -16,7 +16,7 @@ describe('Statoblast: one-hour liquidation auction', () => {
 	}
 	const take = (source: bigint, commitment: bigint, minimumTakeoverReward: bigint) => writeContractAndWait(f.client(2), async () => f.client(2).sendTransaction(await takeoverRequest(f.client(2), f.capital.address, source, commitment, minimumTakeoverReward, 105n * E + 10n)))
 
-	test('only pre-trigger deposits protect principal and later capacity cannot fund a free cut', async () => {
+	test('pre-trigger deposits protect principal and later capacity cannot fund a free cut', async () => {
 		await f.fundOwners()
 		await f.deposit(0, 105n * E)
 		const protectedId = await f.authorize(0, 100n * E)
@@ -37,6 +37,63 @@ describe('Statoblast: one-hour liquidation auction', () => {
 		await f.getAnvilWindowEthereum().advanceTime(3600n)
 		await take(source, 100n * E, 105n * E)
 		expect(await f.position((await f.owner(2)).positionId)).toMatchObject({ commitment: 100n * E })
+	})
+
+	test('a full deposit covers both prices without changing the queued reduction', async () => {
+		const source = await prepare()
+		await f.authorize(0, 0n)
+		const queued = await f.position(source)
+		const order = () => f.client().readContract({ ...f.commitments, functionName: 'reductionOrder', args: [source] })
+		const before = await order()
+		await f.price(3n * E)
+		await expect(f.deposit(0, 210n * E - 1n)).rejects.toThrow('Liquidation active')
+		await f.deposit(0, 210n * E)
+		expect(await f.position(source)).toMatchObject({ rep: 315n * E, commitment: 100n * E, batch: queued.batch, targetCommitment: 0n })
+		expect(await order()).toBe(before)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(0n)
+		await expect(take(source, 100n * E, 0n)).rejects.toThrow('Adverse observation missing')
+	})
+
+	test('free removal leaves a small first-hour budget that stays fixed across partial fills and reaches the pledge after two hours', async () => {
+		await f.fundOwners()
+		await f.deposit(0, 105n * E)
+		const source = await f.authorize(0, 100n * E)
+		await f.deposit(2, 105n * E)
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [51n * E] }))
+		await f.price(2n * E)
+		await f.getAnvilWindowEthereum().advanceTime(1800n)
+		await take(source, E, 0n)
+		const budget = (21n * E) / 10n
+		const terms = () => f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] })
+		expect([...(await terms())]).toEqual([2n * E, 2n * E, 0n, budget, true])
+		const first = await f.position(source)
+		expect(first.commitment).toBe(50n * E)
+		expect(105n * E - first.rep).toBeGreaterThanOrEqual((7n * E) / 10n)
+		expect(105n * E - first.rep).toBeLessThan((71n * E) / 100n)
+		await expect(f.deposit(0, 200n * E)).rejects.toThrow('Liquidation active')
+		await f.getAnvilWindowEthereum().advanceTime(3600n)
+		await take(source, E, 0n)
+		expect((await terms())[3]).toBe(budget)
+		const remaining = await f.position(source)
+		expect(first.rep - remaining.rep).toBeGreaterThan(E)
+		await f.getAnvilWindowEthereum().advanceTime(1800n)
+		await take(source, remaining.commitment, remaining.rep)
+		expect((await f.position(source)).rep).toBe(0n)
+		expect((await f.position((await f.owner(2)).positionId)).rep).toBe(210n * E)
+	})
+
+	test('even a transfer rounded to zero reward closes owner recovery', async () => {
+		await f.fundOwners()
+		await f.deposit(0, 105n * E)
+		const source = await f.authorize(0, 100n * E)
+		await f.deposit(2, 105n * E)
+		await f.authorize(2, 10n * E)
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [110n * E] }))
+		await f.price(2n * E)
+		await take(source, 1n, 0n)
+		expect(await f.position(source)).toMatchObject({ rep: 105n * E, commitment: 100n * E - 1n })
+		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(0n)
+		await expect(f.deposit(0, 105n * E)).rejects.toThrow('Liquidation active')
 	})
 
 	test('two targets share one original free cut even after demand falls', async () => {
@@ -158,7 +215,7 @@ describe('Statoblast: one-hour liquidation auction', () => {
 		await f.getAnvilWindowEthereum().advanceTime(7200n)
 		await f.price(E)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationElapsed', args: [source] })).toBeGreaterThanOrEqual(7200n)
-		await expect(f.deposit(0, 200n * E)).rejects.toThrow('Liquidation active')
+		await expect(f.deposit(0, 105n * E - 1n)).rejects.toThrow('Liquidation active')
 		await take(source, 100n * E, 105n * E)
 		expect(await f.position(source)).toMatchObject({ rep: 0n, commitment: 0n })
 	})
@@ -190,7 +247,7 @@ describe('Statoblast: one-hour liquidation auction', () => {
 		await f.getAnvilWindowEthereum().advanceTime(1000n)
 		for (const price of [E, 3n * E, E]) {
 			await f.price(price)
-			expect([...(await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] }))]).toEqual([2n * E, 2n * E, 0n])
+			expect([...(await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] }))]).toEqual([2n * E, 2n * E, 0n, 105n * E, true])
 			expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(started)
 			expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(paid)
 		}

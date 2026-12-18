@@ -55,7 +55,7 @@ describe('Statoblast: distress repair preserves pledged backing', () => {
 		// report crosses it: auction ownership transfers remain oracle-dependent.
 		await f.price((208n * E) / 100n)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(0n)
-		for (let observation = 0; observation < 5; observation++) {
+		for (let observation = 0; observation < 10; observation++) {
 			await f.price((210184n * E) / 100000n)
 			await f.getAnvilWindowEthereum().advanceTime(780n)
 		}

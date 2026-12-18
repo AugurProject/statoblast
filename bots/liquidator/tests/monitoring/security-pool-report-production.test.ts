@@ -26,7 +26,7 @@ describe('liquidator stale price integration', () => {
 		await fixture.base.mockWindow.impersonateAccount(account.address)
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: erc20Abi, address: getRepTokenAddress(fixture.base.genesisUniverse), functionName: 'transfer', args: [account.address, 2000n * unit] }))
 		await reader.waitForTransactionReceipt({ hash: await wallet.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }) })
-		await fixture.base.mockWindow.advanceTime(3601n)
+		await fixture.base.mockWindow.advanceTime(7201n)
 		const settings = securityPoolSettings()
 		settings.deployment.securityPoolFactory = getInfraContractAddresses().securityPoolFactory
 		settings.deployment.zoltar = getZoltarAddress()

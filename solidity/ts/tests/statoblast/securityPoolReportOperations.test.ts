@@ -152,12 +152,12 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		}
 		const operations = [{ gasLimit: (benign * 125n) / 100n, data: encodeFunctionData(deposit) }]
 		// The report moves the price to 1.5, which the sponsor's position still backs. At the issue's price of 4 the
-		// position is liquidating, and a deposit is refused whatever its gas, so it cannot undo the adverse condition.
-		expect((await run({ sponsor, feed }, operations, adverse ? 4n * unit : (3n * unit) / 2n, undefined, queueReductions)).map(event => event.success)).toEqual([!adverse])
+		// position starts liquidating and the sponsor supplies enough backing to restore it.
+		expect((await run({ sponsor, feed }, operations, adverse ? 4n * unit : (3n * unit) / 2n, undefined, queueReductions)).map(event => event.success)).toEqual([true])
 		// The sponsor’s call did not execute either owner’s pending reduction.
 		await expectQueued()
-		expect((await readOwnerCollateral(owner, capital().address, sponsor.account.address))[0]).toBe((adverse ? 400n : 3400n) * unit)
-		expect((await owner.readContract({ ...index, functionName: 'liquidationStarted', args: [await positionOf(sponsor)] })) !== 0n).toBe(adverse)
+		expect((await readOwnerCollateral(owner, capital().address, sponsor.account.address))[0]).toBe(3400n * unit)
+		expect(await owner.readContract({ ...index, functionName: 'liquidationStarted', args: [await positionOf(sponsor)] })).toBe(0n)
 	})
 
 	test('#1340 equal-time rival settlements cannot suppress a funded sponsor operation', async () => {

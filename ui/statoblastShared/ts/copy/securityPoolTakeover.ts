@@ -63,8 +63,8 @@ export const takeoverLater = 'Max takeover at full reward'
 export const suggestLimit = 'Use suggested REP limit'
 export const startedPoint = 'Started'
 export const nowPoint = 'Now'
-export const fullRewardPoint = 'Full reward'
-export const formatRewardGrowth = (duration: string) => `The takeover reward and the amount you can take grow for ${duration}.`
+export const fullRewardPoint = 'Full reward by'
+export const formatRewardGrowth = (duration: string) => `The reward grows toward the REP shortfall in the first hour, then toward the full pledge. The maximum is available by ${duration}.`
 export const formatDataAge = (age: string) => `as of ${age} ago`
 export const formatUtcTime = (time: string) => `${time} UTC`
 export const takeoverOnly = 'Takeover only'

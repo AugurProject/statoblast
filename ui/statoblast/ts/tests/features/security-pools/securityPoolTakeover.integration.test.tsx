@@ -33,7 +33,7 @@ describe('manual takeover against native security pool contracts', () => {
 			if (initialSource === undefined) throw new Error('Missing distressed position')
 			expect(initialSource.liquidationStarted).toBeGreaterThan(0n)
 			// Let the triggering quote expire without renewal while the auction reaches full terms.
-			await fixture.base.mockWindow.advanceTime(3601n)
+			await fixture.base.mockWindow.advanceTime(7201n)
 			if (scenario !== 'expired') await fixture.refreshPrice(fixture.base.questionId, 3n * unit)
 			const snapshot = { ...(await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: keeper.account.address, securityPool: fixture.securityPool })), collateral: { symbol: 'WETH', decimals: 18 } }
 			const original = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: owner.account.address, securityPool: fixture.securityPool })
@@ -41,7 +41,7 @@ describe('manual takeover against native security pool contracts', () => {
 			if (source === undefined) throw new Error('Missing distressed position')
 			expect(source.liquidationStarted).toBe(initialSource.liquidationStarted)
 			expect(source.liquidationTerms).toEqual(initialSource.liquidationTerms)
-			expect(source.liquidationElapsed).toBeGreaterThanOrEqual(3600n)
+			expect(source.liquidationElapsed).toBeGreaterThanOrEqual(7200n)
 			expect(snapshot.priceValid).toBe(scenario !== 'expired')
 			expect(snapshot.timestamp >= snapshot.priceValidUntil).toBe(scenario === 'expired')
 			const backend = { ...createFakeBackend({ accountAddress: keeper.account.address }), createReadClient: () => keeper }

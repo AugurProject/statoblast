@@ -2743,6 +2743,8 @@ export const securityPoolCommitmentIndexAbi = [
 			{ name: 'liquidation', type: 'uint256', internalType: 'uint256' },
 			{ name: 'conservative', type: 'uint256', internalType: 'uint256' },
 			{ name: 'spare', type: 'uint256', internalType: 'uint256' },
+			{ name: 'firstHourAttoRep', type: 'uint256', internalType: 'uint256' },
+			{ name: 'funded', type: 'bool', internalType: 'bool' },
 		],
 	},
 	{
@@ -2760,6 +2762,18 @@ export const securityPoolCommitmentIndexAbi = [
 		outputs: [{ name: '', type: 'uint96', internalType: 'uint96' }],
 	},
 	{ type: 'function', name: 'nextBatch', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint96', internalType: 'uint96' }] },
+	{
+		type: 'function',
+		name: 'pledgeDeposit',
+		stateMutability: 'nonpayable',
+		inputs: [
+			{ name: 'id', type: 'uint96', internalType: 'uint96' },
+			{ name: 'rep', type: 'uint256', internalType: 'uint256' },
+			{ name: 'maxPrice', type: 'uint256', internalType: 'uint256' },
+			{ name: 'freshOwnerFloor', type: 'uint256', internalType: 'uint256' },
+		],
+		outputs: [],
+	},
 	{
 		type: 'function',
 		name: 'previewReduction',
@@ -5104,14 +5118,14 @@ export const securityPoolRuntimeIdentities = {
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0xe462738d669bc70d3411147cd77cbcb83e778d480d159aeec053ed57b85460c2', runtimeCodeLength: 21667, immutableReferences: { '35288': [{ length: 32, start: 11721 }] } },
-	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0xd4777ab8a973dc355b62927f8ccd1aef22a63b723932d2e9082dc7fb4946cb3d', runtimeCodeLength: 19970, immutableReferences: {} },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x11e8218484eea6aa1b1a19bb1f262a96f41787f89fa770eadfa315e90eb63fd6', runtimeCodeLength: 21769, immutableReferences: { '35393': [{ length: 32, start: 11721 }] } },
+	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0xb64bdc6dfe09c3df41775dffb489a0453b19fee9deca54921198c47e83ff42f6', runtimeCodeLength: 20880, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xc1e6aa334ec64d61a4a4907763eaf221e20e93abf18d3c8223d8338f5f203ebc', runtimeCodeLength: 3349, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0x9690443a89a0d934d811ae6bcfcc76438e8ee4d83cac8904cda36c23e675276b',
 		runtimeCodeLength: 18203,
 		immutableReferences: {
-			'56947': [
+			'57166': [
 				{ length: 32, start: 12111 },
 				{ length: 32, start: 13679 },
 				{ length: 32, start: 14388 },
@@ -5140,7 +5154,7 @@ export const securityPoolRuntimeIdentities = {
 		runtimeCodeHash: '0x72a2055cd8bbe10c130cbdcdf0599c8ccf528b7fbae1862b4e0fb3fcece804f7',
 		runtimeCodeLength: 16250,
 		immutableReferences: {
-			'38030': [
+			'38158': [
 				{ length: 32, start: 543 },
 				{ length: 32, start: 837 },
 				{ length: 32, start: 1698 },

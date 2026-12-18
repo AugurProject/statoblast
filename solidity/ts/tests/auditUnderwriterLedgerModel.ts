@@ -72,6 +72,7 @@ export type ModelPosition = {
 	distress: bigint | undefined
 	auctionStart?: bigint | undefined
 	trigger?: number
+	firstHour?: bigint
 	takeoverRewardStarted?: bigint
 	takeoverRewardPaidAttoRep?: bigint
 	feesRawCollateral: bigint
@@ -251,6 +252,7 @@ const clear = (p: ModelPosition) => {
 	p.distress = undefined
 	p.auctionStart = undefined
 	delete p.trigger
+	delete p.firstHour
 	delete p.takeoverRewardStarted
 	delete p.takeoverRewardPaidAttoRep
 }
@@ -464,7 +466,9 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	requireModel(start !== 0n, 'Adverse observation missing')
 	requireModel(k > 0n, 'Invalid takeover commitment')
 	const elapsed = max(0n, m.now - start)
-	const vestedTakeoverReward = ((source.rep + takeoverRewardPaidAttoRep) * min(elapsed, HOUR)) / HOUR
+	const pledge = source.rep + takeoverRewardPaidAttoRep
+	const firstHour = source.firstHour ?? min(pledge, requiredRep(source.k, terms.cons, BPS) - source.rep)
+	const vestedTakeoverReward = (firstHour * min(elapsed, HOUR)) / HOUR + ((pledge - firstHour) * min(max(0n, elapsed - HOUR), HOUR)) / HOUR
 	const unpaidTakeoverReward = max(0n, vestedTakeoverReward - takeoverRewardPaidAttoRep)
 	const supported = ((((source.rep - unpaidTakeoverReward) * BPS) / MULTIPLIER) * WAD) / terms.cons
 	let fullK = source.k - min(source.k, supported)
@@ -501,6 +505,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 		requireModel(existingRep + received <= bounds.maximumOwnerPrincipal, 'Takeover owner principal exceeds limit')
 		requireModel(existingK + k <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit')
 	}
+	source.firstHour = firstHour
 	source.takeoverRewardStarted = start
 	source.takeoverRewardPaidAttoRep = takeoverRewardPaidAttoRep + takeoverReward
 	source.rep = remainingRep
@@ -702,7 +707,11 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				m.totalFree += op.amount
 			} else {
 				const p = positionOf(m, owner.positionId)
-				requireModel(p.distress === undefined, 'Liquidation active')
+				if (p.distress !== undefined) {
+					const floor = max(m.cons, m.history[p.trigger ?? -1]?.cons ?? 0n)
+					requireModel(priceValid(m) && p.takeoverRewardStarted === undefined && p.rep + op.amount >= requiredRep(p.k, floor, BPS), 'Liquidation active')
+					clear(p)
+				}
 				ledgerReplace(m, p.id, p.rep + op.amount, p.k)
 			}
 			requireModel(owner.walletRep >= op.amount, 'TOKEN')

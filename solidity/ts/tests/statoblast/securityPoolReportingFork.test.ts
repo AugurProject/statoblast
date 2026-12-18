@@ -78,7 +78,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		const target = await owner.readContract({ ...capital, functionName: 'ownerAccount', args: [reporter.account.address] })
 		await fixture.deposit(3_000n * unit)
 		await fixture.refreshPrice(fixture.base.questionId, 4n * unit)
-		await fixture.base.mockWindow.advanceTime(3_601n)
+		await fixture.base.mockWindow.advanceTime(7_201n)
 		await fixture.refreshPrice(fixture.base.questionId, 4n * unit)
 		const before = await readOwnerCollateral(owner, capital.address, reporter.account.address)
 		const keeperPrincipal = (await readOwnerCollateral(owner, capital.address, owner.account.address))[0]
@@ -136,7 +136,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		expect(totalEscrow).toBeGreaterThan(100n * unit)
 		const target = await owner.readContract({ ...capital, functionName: 'ownerAccount', args: [reporter.account.address] })
 		await manipulatePriceOracle(owner, fixture.base.mockWindow, oracle, 4n * unit, 100n * unit)
-		await fixture.base.mockWindow.advanceTime(3_601n)
+		await fixture.base.mockWindow.advanceTime(7_201n)
 		await manipulatePriceOracle(owner, fixture.base.mockWindow, oracle, 4n * unit, 100n * unit)
 		const before = await readOwnerCollateral(owner, capital.address, reporter.account.address)
 		const keeperPrincipal = (await readOwnerCollateral(owner, capital.address, owner.account.address))[0]

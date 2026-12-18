@@ -130,7 +130,7 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 		multicallAddress: multicall3,
 	})
 	const terms = merged[5]
-	if (!Array.isArray(terms) || terms.length !== 3) throw new Error('Invalid liquidation terms')
+	if (!Array.isArray(terms) || terms.length !== 5) throw new Error('Invalid liquidation terms')
 	const account = record(merged[1], 'Merged auction position')
 	if (address(account['owner']) !== bidder) throw new Error('Merged auction position belongs to another owner')
 	const batch = uint(account['batch'])
@@ -143,7 +143,7 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 		commitment: uint(account['commitment']),
 		maxHealthyPrice: uint(account['maxHealthyPrice']),
 		targetCommitment: uint(account['targetCommitment']),
-		liquidationTerms: [uint(terms[0]), uint(terms[1]), uint(terms[2])],
+		liquidationTerms: [uint(terms[0]), uint(terms[1]), uint(terms[2]), uint(terms[3])],
 		liquidationStarted: uint(merged[2]),
 		liquidationElapsed: uint(merged[4]),
 		takeoverRewardPaidAttoRep: uint(merged[3]),

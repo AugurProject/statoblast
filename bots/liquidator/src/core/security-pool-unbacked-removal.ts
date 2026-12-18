@@ -39,8 +39,8 @@ function demandAfterHoldingFees({ snapshot, holdingFees }: SecurityPoolObservati
  * both the full repair and the largest partial that leaves the source its minimum commitment.
  *
  * Reward: a partial's share grows as the reward vests, except when vesting leaves the source too little backing for its
- * minimum commitment. The full repair then becomes the whole commitment and the share drops once. Lower demand only
- * raises the share, so the lowest one is either the current share or the share right after that drop. The highest one,
+ * minimum commitment. The full repair then becomes the whole commitment and the share drops once. A larger free cut can also shrink the first-hour
+ * budget. Bound its effect with the smallest projected reward against the larger stored repair. The highest share,
  * which limits the receiver's principal, comes now, right before the drop or at the end of the window.
  */
 export function securityPoolStableFill(observation: SecurityPoolObservation, position: SecurityPoolPosition, seconds: bigint) {
@@ -61,9 +61,10 @@ export function securityPoolStableFill(observation: SecurityPoolObservation, pos
 		const partial = current.commitment <= largestPartial ? current : securityPoolTakeoverFill(stored, largestPartial, minimum)
 		const rewardFrom = (source: typeof stored) => securityPoolTakeoverFill(source, partial.commitment, minimum).takeoverReward
 		const later = rewardFrom(afterCrossing)
+		const floor = rewardFrom({ ...stored, maximumTakeoverReward: projected.maximumTakeoverReward })
 		return {
 			commitment: partial.commitment,
-			takeoverReward: later < partial.takeoverReward ? later : partial.takeoverReward,
+			takeoverReward: later < floor ? later : floor,
 			highestTakeoverReward: richest.map(rewardFrom).reduce((highest, reward) => (reward > highest ? reward : highest), partial.takeoverReward),
 		}
 	}
