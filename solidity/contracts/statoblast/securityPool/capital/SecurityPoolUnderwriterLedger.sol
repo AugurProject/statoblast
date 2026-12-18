@@ -309,7 +309,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// report operation, and passes its new acceptance epoch and dispute uncertainty.
 	/// @dev Reserve claims already final before the observation fixes the takeover allowance; see `MaturedClaims`.
 	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty) external onlyPriceFeed {
-		_checkpointAccounting(MaturedClaims.Reserve);
+		_checkpointAndReserveMatured();
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.acceptPrice, (price, validUntil, epoch, uncertainty)));
 	}
 
@@ -326,10 +326,14 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _checkpointAccounting() private {
-		_checkpointAccounting(MaturedClaims.KeepPending);
+		_checkpointWith(MaturedClaims.KeepPending);
 	}
 
-	function _checkpointAccounting(MaturedClaims maturedClaims) private {
+	function _checkpointAndReserveMatured() private {
+		_checkpointWith(MaturedClaims.Reserve);
+	}
+
+	function _checkpointWith(MaturedClaims maturedClaims) private {
 		if (importing || checkpointing) return;
 		checkpointing = true;
 		_applyCheckpoint(ICapitalSettlementAccounting(collateralCustody()).checkpointCapitalFees(universeId(), maturedClaims));
@@ -545,10 +549,12 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	/// @notice Record a price accepted while the branch prepared as its first observation.
 	/// @dev The coordinator calls this once the child's clock runs, because the claims its fork decided are final only
-	/// from then. Reserve them first, as in `acceptPrice`. A child that has itself forked admits no takeovers.
+	/// from then. Reserve them first, as in `acceptPrice`. A child that has itself forked admits no takeovers, so it
+	/// leaves matured claims for its fork seal to reserve. It still records the observation, so its liquidation state
+	/// matches a child that forked after activation.
 	function recordActivationPrice() external onlyForkAuthority {
 		if (!isPriceValid()) return;
-		if (zoltar().getForkTime(universeId()) == 0) _checkpointAccounting(MaturedClaims.Reserve);
+		if (zoltar().getForkTime(universeId()) == 0) _checkpointAndReserveMatured();
 		commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral);
 	}
 
