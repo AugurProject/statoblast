@@ -41,20 +41,23 @@ function LiquidationTime({ timestamp }: { timestamp: bigint }) {
 	)
 }
 
-function liquidationReview(
-	snapshot: TakeoverSnapshot,
-	expected: Pick<LiquidationTarget, 'epoch' | 'position'>,
-	positionId: bigint,
-	build: (target: Pick<LiquidationTarget, 'epoch' | 'position'>) => { data: `0x${string}` },
-	compare: (position: LiquidationTarget['position'], client: ReturnType<typeof createConnectedReadClient>, blockNumber: bigint) => readonly ReviewRow[] | Promise<readonly ReviewRow[]>,
-) {
+/** `source` is the position after the ledger's own removal of unbacked commitment, which runs before it checks the signed reduction batch. */
+type ReviewTarget = Pick<LiquidationTarget, 'epoch' | 'position'> & { source: ReturnType<typeof securityPoolTakeoverSource> }
+
+function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, positionId: bigint, build: (target: ReviewTarget) => { data: `0x${string}` }, compare: (target: ReviewTarget) => readonly ReviewRow[]) {
 	let rows: readonly ReviewRow[] = []
 	const readTarget = async () => {
 		const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 		const { number: blockNumber } = await client.getBlock()
 		if (typeof blockNumber !== 'bigint') throw new Error(currentStateCheckFailed)
-		const [epoch, position] = await Promise.all([client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber }), client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [positionId], blockNumber })])
-		return { epoch, position, client, blockNumber }
+		const [epoch, position, [, totalCommitmentRawCollateral], demandRawCollateral, liquidationTerms] = await Promise.all([
+			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber }),
+			client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [positionId], blockNumber }),
+			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'totals', blockNumber }),
+			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'demandRawCollateral', blockNumber }),
+			client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [positionId], blockNumber }),
+		])
+		return { epoch, position, source: securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral, demandRawCollateral }, { ...position, liquidationTerms }) }
 	}
 	let baseline = expected
 	return {
@@ -66,10 +69,12 @@ function liquidationReview(
 			return data
 		},
 		validateBeforeSubmit: async () => {
-			const { epoch, position, client, blockNumber } = await readTarget()
+			const target = await readTarget()
+			const { epoch, position, source } = target
 			const original = baseline.position
-			if (epoch !== baseline.epoch || position.rep !== original.rep || position.commitment !== original.commitment || position.owner !== original.owner || position.batch !== original.batch || position.targetCommitment !== original.targetCommitment) throw new Error(changedSinceReview)
-			rows = await compare(position, client, blockNumber)
+			if (epoch !== baseline.epoch || position.rep !== original.rep || position.commitment !== original.commitment || position.owner !== original.owner || position.batch !== original.batch || position.targetCommitment !== original.targetCommitment || source.batch !== baseline.source.batch)
+				throw new Error(changedSinceReview)
+			rows = compare(target)
 		},
 	}
 }
@@ -205,18 +210,12 @@ export function SecurityPoolTakeover({
 
 	const removeUnbackedCommitment = async () => {
 		if (removalReason !== undefined || snapshot === undefined || fresh === undefined || source === undefined || id === undefined) throw new Error(removalReason ?? copy.notEligible)
-		const build = (target: Pick<LiquidationTarget, 'epoch' | 'position'>) =>
-			buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest({ owner: snapshot.owner, underwriterLedger: snapshot.underwriterLedger, positionId: id, commitment: target.position.commitment, expectedAcceptedPriceEpoch: target.epoch, expectedSourceBatch: target.position.batch })
+		const reviewed = { ...fresh, source }
+		const build = (target: ReviewTarget) => buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest({ owner: snapshot.owner, underwriterLedger: snapshot.underwriterLedger, positionId: id, commitment: target.position.commitment, expectedAcceptedPriceEpoch: target.epoch, expectedSourceBatch: target.position.batch })
 		await actions.runSecurityPoolAction('removeSecurityPoolUnbackedCommitment', copy.removeUnbacked, () => ({
-			...build(fresh),
+			...build(reviewed),
 			reviewDescription: copy.removeUnbackedReview,
-			...liquidationReview(snapshot, fresh, id, build, async (position, client, blockNumber) => {
-				const [[, totalCommitmentRawCollateral], demandRawCollateral, liquidationTerms] = await Promise.all([
-					client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'totals', blockNumber }),
-					client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'demandRawCollateral', blockNumber }),
-					client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [id], blockNumber }),
-				])
-				const reduced = securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral, demandRawCollateral }, { ...position, liquidationTerms })
+			...liquidationReview(snapshot, reviewed, id, build, ({ position, source: reduced }) => {
 				if (!reduced.healthy || reduced.removed === 0n) throw new Error(changedSinceReview)
 				return [reviewBalance(copy.targetCommitment, position.commitment, reduced.commitment, snapshot.collateral.decimals, snapshot.collateral.symbol)]
 			}),
@@ -225,7 +224,8 @@ export function SecurityPoolTakeover({
 	const takeOver = async () => {
 		if (reason !== undefined || snapshot === undefined || fresh === undefined || source === undefined || id === undefined || commitment === undefined || maximumOwnAttoRep === undefined || maximumOwnerPrincipal === undefined || maximumOwnerCommitment === undefined) throw new Error(reason ?? copy.enterBounds)
 		const minimumTakeoverReward = securityPoolTakeoverFill(source, commitment, snapshot.economics.minimumCommitmentRawCollateral).takeoverReward
-		const build = (target: Pick<LiquidationTarget, 'epoch' | 'position'>) =>
+		const reviewed = { ...fresh, source }
+		const build = (target: ReviewTarget) =>
 			buildSecurityPoolCapitalTakeOverWithBoundsRequest({
 				owner: snapshot.owner,
 				underwriterLedger: snapshot.underwriterLedger,
@@ -233,12 +233,12 @@ export function SecurityPoolTakeover({
 				commitment,
 				minimumTakeoverReward,
 				maximumOwnAttoRep,
-				bounds: { maximumOwnerPrincipal, maximumOwnerCommitment, expectedTargetHealthFactorBps: snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps, expectedAcceptedPriceEpoch: target.epoch, expectedSourceBatch: source.batch },
+				bounds: { maximumOwnerPrincipal, maximumOwnerCommitment, expectedTargetHealthFactorBps: snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps, expectedAcceptedPriceEpoch: target.epoch, expectedSourceBatch: target.source.batch },
 			})
 		await actions.runSecurityPoolAction('takeOverSecurityPoolPosition', copy.takeOver, () => ({
-			...build(fresh),
+			...build(reviewed),
 			reviewDescription: copy.review,
-			...liquidationReview(snapshot, fresh, id, build, position => {
+			...liquidationReview(snapshot, reviewed, id, build, ({ position }) => {
 				const maximumTransfer = [position.commitment, commitment, maximumOwnerCommitment].reduce((least, next) => (least < next ? least : next))
 				const { symbol, decimals } = snapshot.collateral
 				const rows = [{ label: copy.additionalCommitment, value: copy.addedUpTo(formatUnits(maximumTransfer, decimals), symbol) }]

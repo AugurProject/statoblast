@@ -174,6 +174,47 @@ test.each([true, false])('manual takeover requires consent bounds even after pri
 	expect(button.disabled).toBe(true)
 })
 
+test.each([
+	{ change: 'appears', reviewedDemand: 20n * unit, reviewedBatch: 3n, currentDemand: 18n * unit, currentBatch: 0n },
+	{ change: 'disappears', reviewedDemand: 18n * unit, reviewedBatch: 0n, currentDemand: 20n * unit, currentBatch: 3n },
+])('a takeover signs the reduction batch left by the current removal when spare capacity $change after review', async ({ reviewedDemand, reviewedBatch, currentDemand, currentBatch }) => {
+	// Removing 2 unbacked commitment fulfils the pending reduction to 8 without restoring health.
+	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: reviewedDemand })
+	snapshot.ownerPrincipalAttoRep = 40n * unit
+	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))
+	const reader = installTakeoverReader(snapshot)
+	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 3n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 8n * unit }, index)
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 5n * unit], index)
+	const requests: SecurityPoolTransaction[] = []
+	const view = await renderTakeover(snapshot, {
+		...idleActions,
+		runSecurityPoolAction: async (_action, _label, build) => {
+			requests.push(await build())
+		},
+	})
+	const button = action(view, 'Take over position')
+	if (button === undefined) throw new Error('Missing takeover button')
+	const fields = Array.from(view.container.querySelectorAll('input'))
+	for (const [offset, value] of ['2', '10', '20', '200', '100'].entries()) await fill(fields[offset], value)
+	await openTypedPosition(view)
+	await waitFor(() => expect(button.disabled).toBe(false))
+	await act(() => button.click())
+	const request = requests[0]
+	if (request === undefined) throw new Error('Missing takeover transaction')
+	const signedBatch = (data: SecurityPoolTransaction['data'] | undefined) => {
+		if (data === undefined) throw new Error('Missing takeover calldata')
+		const decoded = decodeFunctionData({ abi: capitalArtifact.abi, data })
+		if (decoded.functionName !== 'takeOverWithBounds') throw new Error('Wrong takeover entry point')
+		return decoded.args[4].expectedSourceBatch
+	}
+	expect(signedBatch(request.data)).toBe(reviewedBatch)
+	await request.validateBeforeSubmit?.()
+	reader.setRead('demandRawCollateral', currentDemand, capital)
+	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
+	expect(signedBatch(await request.refreshReviewData?.())).toBe(currentBatch)
+	await request.validateBeforeSubmit?.()
+})
+
 test.each([true, false])('unused pool commitment enables an unpaid removal, never a paid takeover (fresh=%s)', async priceValid => {
 	// Half of the pool commitment is unused, which covers this position's deficit.
 	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 10n * unit, priceValid })

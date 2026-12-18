@@ -40,6 +40,25 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		expect(await fixture.position(source)).toMatchObject({ rep: (525n * E) / 10n, commitment: 50n * E, batch: queued.batch })
 	})
 
+	test('#2072 a takeover whose own removal fulfils the queued reduction expects the released batch', async () => {
+		await fixture.fundOwners()
+		await fixture.deposit(0, 105n * E)
+		await fixture.deposit(1, 500n * E)
+		const source = await fixture.authorize(0, 100n * E)
+		const setDemand = (demand: bigint) => writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'setDemandForPurchase', args: [demand] }))
+		await setDemand(100n * E)
+		await writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [80n * E] }))
+		expect((await fixture.position(source)).batch).not.toBe(0n)
+		// Spare capacity appears, but nobody executes the queued reduction before the adverse price.
+		await setDemand(75n * E)
+		await fixture.price(2n * E)
+		await fixture.getAnvilWindowEthereum().advanceTime(3601n)
+		const buyer = fixture.client(1)
+		await writeContractAndWait(buyer, async () => buyer.sendTransaction(await takeoverRequest(buyer, fixture.capital.address, source, 25n * E, 0n, 500n * E)))
+		expect(await fixture.position((await fixture.owner(1)).positionId)).toMatchObject({ commitment: 25n * E, batch: 0n })
+		expect(await fixture.position(source)).toMatchObject({ commitment: 50n * E, batch: 0n, targetCommitment: 0n })
+	})
+
 	test('the removed unbounded selector cannot acquire a position', async () => {
 		const { source } = await prepare()
 		const buyer = fixture.client(1)
