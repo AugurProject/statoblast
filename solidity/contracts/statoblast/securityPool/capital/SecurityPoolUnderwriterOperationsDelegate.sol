@@ -277,14 +277,13 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		// Lots cannot join a liquidating owner position before a fork. They wait in their own
 		// position, so one waiting bid never reverts a batch of other bidders' claims (#2087).
 		bool ownerLiquidating = !forked && account.positionId != 0 && commitmentIndex.liquidationStarted(account.positionId) != 0;
-		bool mustWait;
 		if (isolated == 0) {
 			(source, principal, commitment) = _claimWinningLots(account, bid.filledLots);
-			// Distressed lots wait only when they would join an existing owner position.
-			mustWait = ownerLiquidating || (!forked && account.positionId != 0 && commitmentIndex.liquidationStarted(source) != 0);
+			// Lots wait if the owner is liquidating, or if distressed lots would join an existing position.
+			bool mustWait = ownerLiquidating || (!forked && account.positionId != 0 && commitmentIndex.liquidationStarted(source) != 0);
 			if (mustWait) return _isolateBid(bidId, bidder, source, principal, commitment);
 		} else {
-			mustWait = ownerLiquidating || (!forked && commitmentIndex.liquidationStarted(isolated) != 0);
+			bool mustWait = ownerLiquidating || (!forked && commitmentIndex.liquidationStarted(isolated) != 0);
 			if (mustWait) return isolated;
 			source = isolated;
 			(principal, commitment) = _settleIsolatedBid(bidId, account, isolated);
