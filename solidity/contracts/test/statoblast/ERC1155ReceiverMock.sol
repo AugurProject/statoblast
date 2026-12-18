@@ -69,7 +69,7 @@ contract ShareTokenAuthorizationPoolMock {
 	IShareToken public immutable shareToken;
 	uint248 public immutable universeId;
 	SystemState public systemState = SystemState.ForkMigration;
-	address public questionForker;
+	address public constant questionForker = address(0);
 
 	constructor(IShareToken _shareToken, uint248 _universeId) {
 		shareToken = _shareToken;

@@ -51,8 +51,10 @@ describe('Shared security pool child fee clock', () => {
 		await splitMigrationRep(owner, base.genesisUniverse, reportingRep, [1n])
 		const forkTime = (await getUniverseData(owner, base.genesisUniverse)).forkTime
 		const child = getChildUniverseId(base.genesisUniverse, 1n)
-		const sourceSettlement = await owner.readContract({ ...securityPool, functionName: 'collateralCustody' })
-		const frozenCash = await owner.readContract({ abi: settlementArtifact.abi, address: sourceSettlement, functionName: 'redemptionValueAtCheckpoint', args: [parent, 10n * unit] })
+		const engine = await owner.readContract({ ...securityPool, functionName: 'collateralCustody' })
+		const claimLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
+		const sourceStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [base.genesisUniverse] })
+		const [frozenCash] = await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'redemptionValueAtCheckpoint', args: [sourceStateId, base.questionId, 10n * unit] })
 		expect(frozenCash).toBeGreaterThan(0n)
 		expect(await owner.readContract({ ...(await settlementOf(owner, securityPool.address)), functionName: 'previewRedemptionNow', args: [parent, 10n * unit] })).toBe(0n)
 		await base.mockWindow.setTime(forkTime + 63n * DAY + delay)
@@ -65,10 +67,8 @@ describe('Shared security pool child fee clock', () => {
 		// Activation counts as the child's first second of security pool time, so the clock maps
 		// the inherited security pool time to one second before activation.
 		expect(await owner.readContract({ ...fork, functionName: 'securityPoolTime', args: [child] })).toBe(forkTime + 1n)
-		const engine = await owner.readContract({ ...securityPool, functionName: 'collateralCustody' })
 		const feeTimestamp = () => owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'feeTimestamp', args: [child] })
 		expect(await feeTimestamp()).toBe(activatedAt)
-		const claimLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [child] })
 		const feeRate = async () => (await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, base.questionId] }))[0].scaledFeeCashPerSecond
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'materialize', args: [parent, child, true] }))

@@ -559,9 +559,9 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		if (window.funded) _chargeFees(collateralStateId, collateralState, window.aggregateCharge);
 	}
 
-	function _finalizeQuestion(uint64 collateralStateId, UniverseCollateralState storage collateralState, uint256 questionId, WeightedQuestion memory state) private returns (uint64 frozenStateId) {
-		if (!_isMature(collateralState, state.finalAfter, collateralState.securityPoolTimestamp) || state.units == 0) return 0;
-		frozenStateId = _reserveClaim(collateralStateId, collateralState, ClaimUnits.wrap(state.units), DustPolicy.CreditToFees);
+	function _finalizeQuestion(uint64 collateralStateId, UniverseCollateralState storage collateralState, uint256 questionId, WeightedQuestion memory state) private {
+		if (!_isMature(collateralState, state.finalAfter, collateralState.securityPoolTimestamp) || state.units == 0) return;
+		uint64 frozenStateId = _reserveClaim(collateralStateId, collateralState, ClaimUnits.wrap(state.units), DustPolicy.CreditToFees);
 		_storeQuestion(collateralStateId, questionId, state, frozenStateId);
 	}
 

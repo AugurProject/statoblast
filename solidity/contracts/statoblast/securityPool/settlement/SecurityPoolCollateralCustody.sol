@@ -243,12 +243,6 @@ contract SecurityPoolCollateralCustody {
 		Collateral.send(collateralToken(), recipient, cash);
 	}
 
-	/// @notice Quote at the last collateral state checkpoint, without projecting later fees.
-	function redemptionValueAtCheckpoint(address questionLedger, uint256 shares) external view returns (uint256 rawCash) {
-		(QuestionSource memory source, uint64 collateralStateId) = _question(questionLedger);
-		(rawCash, ) = claimLedger.redemptionValueAtCheckpoint(collateralStateId, source.questionId, shares);
-	}
-
 	/// @notice Quote through the same fork-aware pool time used by the pre-burn checkpoint.
 	function previewRedemptionNow(address questionLedger, uint256 shares) external view returns (uint256 rawCash) {
 		(QuestionSource memory source, uint64 collateralStateId) = _question(questionLedger);
@@ -501,7 +495,7 @@ contract SecurityPoolCollateralCustody {
 
 	/// @dev A registered question's universe has a collateral state: registration requires one and a
 	/// nonzero collateral state ID is never replaced.
-	function _question(address questionLedger) private view returns (QuestionSource memory source, uint64 collateralStateId) {
+	function _question(address questionLedger) internal view returns (QuestionSource memory source, uint64 collateralStateId) {
 		source = questions[questionLedger];
 		require(source.registered, 'Unknown settlement question');
 		collateralStateId = universes[source.universeId].collateralStateId;
