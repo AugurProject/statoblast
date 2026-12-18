@@ -39,7 +39,7 @@ export const commitmentShortfall = (amount: string) => `Add ${amount} to back th
 export const reductionLiquidationRisk = 'Your full current commitment stays active and can be liquidated until the reduction is released.'
 const reductionTradeoff = `${reductionLiquidationRisk} Reducing lowers your share of future fees.`
 export const commitmentChanged = 'Your commitment changed. Refresh the position and review the new amount.'
-export const smallCommitmentRisk = 'Below twice the minimum commitment, a price change can put your entire REP pledge at risk even when the pool has spare capacity. Keep extra REP pledged to reduce this risk.'
+export const smallCommitmentRisk = 'Below twice the minimum commitment, a small reduction may have to wait in the queue. A severe shortage can still put your entire REP pledge at risk.'
 export const reductionHint = `A reduction can complete right away if there’s enough free capacity. Queued reductions complete in order and can’t be changed. ${reductionTradeoff}`
 export const newCommitmentHint = (unit: string, suggestReduction: boolean) => (suggestReduction ? `Enter a lower amount in ${unit} to queue a reduction.` : `Enter the total you want to back in ${unit}.`)
 export const afterReduction = 'After reduction'
@@ -55,10 +55,10 @@ export const reductionRequested = 'A commitment reduction is already in queue.'
 export const minimumCommitment = 'Minimum commitment (collateral)'
 export const minimumCommitmentHint = 'The minimum collateral commitment; fork auction lots may be larger.'
 const unclaimedAuctionBids = (count: bigint) => (count === 1n ? '1 repair auction bid to claim' : `${count} repair auction bids to claim`)
-const unclaimedAuctionBidsHint = 'Claim them in the branch’s repair auction. If lots stay separate, claim them again when liquidation ends or the universe forks. Unclaimed bids block your next fork choice.'
+const unclaimedAuctionBidsHint = 'Claim them in the branch’s repair auction. If lots stay separate, use Claim bid to check whether you can claim them again. Unclaimed bids block your next fork choice.'
 export const unclaimedAuctionBidsDetail = (count: bigint) => `${unclaimedAuctionBids(count)}. ${unclaimedAuctionBidsHint}`
-const liquidationDefence = 'New fees pause during liquidation. A deposit can stop liquidation if you meet both the original and current REP requirements for your remaining commitment.'
-export const liquidationHint = (duration?: string) => `The liquidation penalty grows${duration === undefined ? '' : ` for ${duration}`} after liquidation starts. The new backer can receive up to all of your pledged REP. ${liquidationDefence}`
+const liquidationDefence = 'Each takeover quote is capped at twice the current REP shortfall. A severe shortage can still cost your entire pledge. Only the backed part earns fees. Liquidation ends if a new price or a REP deposit restores full backing.'
+export const liquidationHint = (duration?: string) => `The liquidation penalty grows${duration === undefined ? '' : ` for ${duration}`} after liquidation starts. ${liquidationDefence}`
 export const formatFeeVesting = (purchasePeriod: string, resolutionPeriod: string) => `More earnings vest over time: purchase fees over ${purchasePeriod}, resolution fees over ${resolutionPeriod}.`
 export const reduceCommitment = 'Reduce commitment'
 export const reducingCommitment = 'Reducing commitment…'
@@ -128,7 +128,7 @@ export const queueFreeNow = (amount: string, total: string | undefined) => (tota
 export const releaseKeeping = (amount: string) => `Release reduction (keep ${amount})`
 export const walletBalanceHint = (amount: string) => `${amount} in your wallet`
 export const maximumWithdrawalHint = (amount: string) => `${amount} available to withdraw`
-export const takeoverThresholdNotice = (threshold: string, duration: string) => `Below ${threshold}% health, anyone can take over your commitment. The takeover reward can reach all your pledged REP within ${duration}. ${liquidationDefence}`
+export const takeoverThresholdNotice = (threshold: string, duration: string) => `Below ${threshold}% health, your commitment can be reduced. If the security pool lacks backing, someone else can take over. The takeover reward can grow for ${duration}. ${liquidationDefence}`
 
 export const releaseReduction = 'Release reduction'
 export const completedReductionCommitment = 'Commitment when reduction completes'
@@ -151,5 +151,5 @@ export const commitmentBelowHealthTarget = 'Collateral is below your saved healt
 export const forkPreventsWithdrawal = 'Pledged REP cannot be withdrawn during fork preparation.'
 export const withdrawalNeedsCurrentPrice = 'A new accepted REP price is required before withdrawing pledged REP.'
 export const amountAboveWithdrawable = 'Amount exceeds withdrawable REP. Reduce commitment to release more pledged REP.'
-export const lockedReduction = 'Only spare capacity left from the triggering price can remove unbacked commitment. The queue cannot release REP during liquidation.'
-export const auctionInProgress = 'Liquidation is in progress. Current health can improve, but the auction keeps its original prices and start time.'
+export const lockedReduction = 'The latest price and available capacity limit how much unbacked commitment you can remove. The queue cannot release REP during liquidation.'
+export const auctionInProgress = 'Liquidation is in progress. A new price updates the backing required without restarting the clock. Full backing ends liquidation.'

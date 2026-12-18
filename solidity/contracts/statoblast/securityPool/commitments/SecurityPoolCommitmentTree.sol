@@ -10,31 +10,29 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 abstract contract SecurityPoolCommitmentTree {
 	uint256 private constant MAX_DEPTH = 192;
 	uint256 internal lastNode;
-	// Leaves hold one position; internal nodes aggregate principal and commitment.
-	// Fee balances may remain lazy on internal nodes. Only a
-	// detached leaf is ever marked released.
-	/// Positions that have not yet been allocated spare in an open liquidation.
-	/// A zero count clears the entire subtree lazily, like a deferred fee credit.
-	struct Eligible {
-		uint256 commitment;
-		uint256 rep;
-		uint256 count;
-	}
+	uint256 internal backingMultiplierBps;
+	uint256 internal minimumPosition;
+	uint96 internal auctionId;
+	uint256 internal lotSize;
 
+	/// Leaves hold one position. Internal nodes defer fees in two independent
+	/// balances because later price changes can move a subtree across the
+	/// health boundary before either balance is distributed.
 	struct Node {
-		Eligible eligible;
+		uint256 backingUnits;
 		uint256 parent;
 		uint256 left;
 		uint256 right;
 		uint256 rep;
 		uint256 commitment;
 		uint128 collateralFees;
+		uint128 backingFees;
 		uint256 lowestMaxHealthyPrice;
 		uint256 highestMaxHealthyPrice;
 		uint96 positionId;
 		uint16 height;
 		bool released;
-		bool deferredExclusion;
+		uint96 members;
 		uint256 targetCommitment;
 	}
 	struct Position {
@@ -46,9 +44,6 @@ abstract contract SecurityPoolCommitmentTree {
 	}
 	mapping(uint256 => Node) internal nodes;
 	mapping(uint96 => Position) internal positions;
-	// Real batches always fit uint96. A disjoint tree holds one leaf per
-	// outstanding repair estimate, ordered by repair price and report epoch.
-	uint256 private constant BACKING_TREE = 1 << 96;
 	mapping(uint256 => uint256) internal roots;
 
 	uint96 internal constant ACTIVE_BATCH = 0;
@@ -75,7 +70,8 @@ abstract contract SecurityPoolCommitmentTree {
 		Node storage node = nodes[nodeId];
 		Node storage left = nodes[node.left];
 		Node storage right = nodes[node.right];
-		_sumEligible(node, left, right);
+		node.backingUnits = left.backingUnits + right.backingUnits;
+		node.members = left.members + right.members;
 		node.rep = left.rep + right.rep;
 		node.commitment = left.commitment + right.commitment;
 		node.lowestMaxHealthyPrice = left.lowestMaxHealthyPrice;
@@ -85,46 +81,10 @@ abstract contract SecurityPoolCommitmentTree {
 		node.targetCommitment = left.targetCommitment + right.targetCommitment;
 	}
 
-	function _sumEligible(Node storage node, Node storage left, Node storage right) private {
-		node.eligible.commitment = left.eligible.commitment + right.eligible.commitment;
-		node.eligible.rep = left.eligible.rep + right.eligible.rep;
-		node.eligible.count = left.eligible.count + right.eligible.count;
-	}
-
-	/// @dev Only the path crossing the threshold needs to descend. Fully
-	/// distressed subtrees contribute their aggregate once, across all reports.
-	function _collectDistress(uint256 cursor, uint256 price, Eligible memory total) internal {
-		if (cursor == 0) return;
-		Node storage node = nodes[cursor];
-		if (node.eligible.count == 0 || node.lowestMaxHealthyPrice >= price) return;
-		if (node.highestMaxHealthyPrice < price) {
-			total.rep += node.eligible.rep;
-			total.commitment += node.eligible.commitment;
-			total.count += node.eligible.count;
-			_excludeSubtree(node);
-			return;
-		}
-		// Allocate historical fees at their original weights before changing
-		// only part of the subtree.
-		_push(cursor);
-		_collectDistress(node.left, price, total);
-		_collectDistress(node.right, price, total);
-		_sumEligible(node, nodes[node.left], nodes[node.right]);
-	}
-
-	function _excludeSubtree(Node storage node) private {
-		if (node.eligible.count == 0) return;
-		delete node.eligible;
-		node.deferredExclusion = true;
-	}
-
-	function _exclude(uint256 cursor) internal {
-		delete nodes[cursor].eligible;
-		while (nodes[cursor].parent != 0) {
-			cursor = nodes[cursor].parent;
-			Node storage node = nodes[cursor];
-			_sumEligible(node, nodes[node.left], nodes[node.right]);
-		}
+	/// @dev Apply the first floor independently, before summing across leaves.
+	function _refreshBacking(Node storage leaf) internal virtual {
+		leaf.backingUnits = Math.mulDiv(leaf.rep, 10_000, backingMultiplierBps);
+		leaf.members = 1;
 	}
 
 	/// @dev The caller attaches the new branch to its parent.
@@ -240,83 +200,174 @@ abstract contract SecurityPoolCommitmentTree {
 		_refresh(replacement);
 	}
 
-	enum Capacity {
-		Full,
-		Retained,
-		OutsideLiquidation
+	/// @dev At one price the underbacked leaves form a prefix, the fully
+	/// covered leaves a suffix. Only the path crossing this boundary needs
+	/// to descend. The prefix shares a common second conversion divisor.
+	struct Coverage {
+		uint256 units;
+		uint256 members;
+		uint256 total;
+		uint256 fullBacking;
 	}
 
-	function _capacity(Node storage node, Capacity mode) private view returns (uint256) {
-		if (mode == Capacity.Retained) return node.targetCommitment;
-		if (mode == Capacity.OutsideLiquidation) return node.eligible.commitment;
-		return node.commitment;
-	}
-
-	function _healthyAmount(uint256 cursor, uint256 price, Capacity mode) internal view returns (uint256 amount) {
+	function _coverage(uint256 cursor, uint256 price, Coverage memory result) private view {
+		if (cursor == 0) return;
+		result.total += nodes[cursor].commitment;
+		if (cursor == roots[ACTIVE_BATCH] && auctionId != 0) {
+			Node storage auction = nodes[positions[auctionId].node];
+			// The multiplier conversion is exact for each installed lot. Allow
+			// for rounding the second conversion separately on every claim.
+			if (auction.commitment != 0 && auction.lowestMaxHealthyPrice < price) result.members += auction.commitment / lotSize - 1;
+		}
 		while (cursor != 0) {
 			Node storage node = nodes[cursor];
-			// A cleared ancestor overrides any stale eligibility below it.
-			if (_capacity(node, mode) == 0 || node.highestMaxHealthyPrice < price) return amount;
-			if (node.lowestMaxHealthyPrice >= price) return amount + _capacity(node, mode);
-			if (nodes[node.right].lowestMaxHealthyPrice < price) {
+			if (node.lowestMaxHealthyPrice >= price) {
+				result.fullBacking += node.commitment;
+				break;
+			}
+			if (node.highestMaxHealthyPrice < price) {
+				result.units += node.backingUnits;
+				result.members += node.members;
+				break;
+			}
+			Node storage right = nodes[node.right];
+			if (right.lowestMaxHealthyPrice < price) {
+				Node storage left = nodes[node.left];
+				result.units += left.backingUnits;
+				result.members += left.members;
 				cursor = node.right;
 			} else {
-				amount += _capacity(nodes[node.right], mode);
+				result.fullBacking += right.commitment;
 				cursor = node.left;
 			}
 		}
 	}
 
-	/// @dev Move exact fee balances one level down before changing a branch.
-	/// The right child receives division remainders so both child credits sum to the parent.
+	/// @dev The sum of n individual floors is at least the floor of their sum
+	/// minus n - 1 raw collateral units, irrespective of the cut budget.
+	function _backed(Coverage memory group, uint256 price) private pure returns (uint256) {
+		if (group.members == 0) return group.fullBacking;
+		uint256 support = Math.saturatingSub(Math.mulDiv(group.units, 1e18, price), group.members - 1);
+		return group.fullBacking + Math.min(group.total - group.fullBacking, support);
+	}
+
+	function _healthyRetained(uint256 cursor, uint256 price) private view returns (uint256 amount) {
+		while (cursor != 0) {
+			Node storage node = nodes[cursor];
+			if (node.targetCommitment == 0 || node.highestMaxHealthyPrice < price) return amount;
+			if (node.lowestMaxHealthyPrice >= price) return amount + node.targetCommitment;
+			if (nodes[node.right].lowestMaxHealthyPrice < price) {
+				cursor = node.right;
+			} else {
+				amount += nodes[node.right].targetCommitment;
+				cursor = node.left;
+			}
+		}
+	}
+
+	enum Weight {
+		Commitment,
+		Backing
+	}
+
+	/// @dev Move both balances before changing membership or weights.
 	function _push(uint256 id) private {
 		Node storage node = nodes[id];
 		if (node.left == 0) return;
-		Node storage left = nodes[node.left];
-		Node storage right = nodes[node.right];
-		// Cleared children still carry the weights used for the last credit.
-		// Split that credit before propagating the new exclusion.
 		if (node.collateralFees != 0) {
-			uint256 fees = _leftFees(left, right, node.collateralFees);
-			_addFees(left, fees);
-			_addFees(right, node.collateralFees - fees);
+			_splitFees(node, node.collateralFees, Weight.Commitment);
 			node.collateralFees = 0;
 		}
-		if (node.deferredExclusion) {
-			_excludeSubtree(left);
-			_excludeSubtree(right);
-			node.deferredExclusion = false;
+		if (node.backingFees != 0) {
+			_splitFees(node, node.backingFees, Weight.Backing);
+			node.backingFees = 0;
 		}
 	}
 
-	function _leftFees(Node storage left, Node storage right, uint256 fees) private view returns (uint256) {
-		if (fees == 0) return 0;
-		uint256 weight = left.eligible.commitment;
-		return Math.mulDiv(fees, weight, weight + right.eligible.commitment);
+	function _splitFees(Node storage node, uint256 fees, Weight weight) private {
+		uint256 leftFees = _leftFees(node, fees, weight);
+		_addFees(nodes[node.left], leftFees, weight);
+		_addFees(nodes[node.right], fees - leftFees, weight);
 	}
 
-	/// Split the earned share using only commitments outside liquidation.
-	function _creditEligible(uint256 amountRawCollateral, uint256 total) internal returns (uint256 unassignedRawCollateral) {
-		uint256 remaining = _healthyTotal(0, Capacity.OutsideLiquidation);
-		uint256 earned = Math.mulDiv(amountRawCollateral, remaining, total);
-		unassignedRawCollateral = amountRawCollateral - earned;
+	function _leftFees(Node storage node, uint256 fees, Weight weight) private view returns (uint256) {
+		if (fees == 0) return 0;
+		Node storage left = nodes[node.left];
+		if (weight == Weight.Backing) return Math.mulDiv(fees, left.backingUnits, node.backingUnits);
+		return Math.mulDiv(fees, left.commitment, node.commitment);
+	}
+
+	/// @dev Only the backed fraction earns fees. Floor once across the pool,
+	/// then assign every earned unit to a batch and one of its two weights.
+	function _creditEligible(uint256 amountRawCollateral, uint256 demand, uint256 price) internal returns (uint256 unassignedRawCollateral) {
 		uint256[3] memory batchRoots = [roots[ACTIVE_BATCH], _currentRoot(), roots[nextBatch]];
+		Coverage[3] memory batches;
+		uint256[3] memory backing;
+		uint256 remaining;
 		for (uint256 i; i < 3; i++) {
-			Node storage root = nodes[batchRoots[i]];
-			uint256 commitment = root.eligible.commitment;
-			if (commitment == 0) continue;
-			uint256 batchFees = Math.mulDiv(earned, commitment, remaining);
-			_addFees(root, batchFees);
-			remaining -= commitment;
+			_coverage(batchRoots[i], price, batches[i]);
+			backing[i] = _backed(batches[i], price);
+			remaining += backing[i];
+		}
+		// Removing unsupported commitment changes neither the fee weights
+		// nor the denominator. Only uncovered demand causes a fee burn.
+		if (remaining == 0) return amountRawCollateral;
+		uint256 earned = Math.mulDiv(amountRawCollateral, remaining, Math.max(remaining, demand));
+		unassignedRawCollateral = amountRawCollateral - earned;
+		for (uint256 i; i < 3; i++) {
+			uint256 backed = backing[i];
+			if (backed == 0) continue;
+			uint256 batchFees = Math.mulDiv(earned, backed, remaining);
+			uint256 prefixFees = Math.mulDiv(batchFees, backed - batches[i].fullBacking, backed);
+			_creditBatch(batchRoots[i], price, batches[i], prefixFees, batchFees - prefixFees);
+			remaining -= backed;
 			earned -= batchFees;
 		}
 	}
 
-	function _addFees(Node storage node, uint256 fees) private {
+	/// @dev Assign whole subtrees at their original weights. This need not
+	/// push earlier fees since no position or aggregate changes here.
+	function _creditBatch(uint256 cursor, uint256 price, Coverage memory batch, uint256 prefixFees, uint256 suffixFees) private {
+		while (prefixFees != 0 || suffixFees != 0) {
+			Node storage node = nodes[cursor];
+			if (node.lowestMaxHealthyPrice >= price) {
+				_addFees(node, suffixFees, Weight.Commitment);
+				return;
+			}
+			if (node.highestMaxHealthyPrice < price) {
+				_addFees(node, prefixFees, Weight.Backing);
+				return;
+			}
+			Node storage right = nodes[node.right];
+			if (right.lowestMaxHealthyPrice < price) {
+				Node storage left = nodes[node.left];
+				if (prefixFees != 0) {
+					uint256 fees = Math.mulDiv(prefixFees, left.backingUnits, batch.units);
+					_addFees(left, fees, Weight.Backing);
+					batch.units -= left.backingUnits;
+					prefixFees -= fees;
+				}
+				cursor = node.right;
+			} else {
+				if (suffixFees != 0) {
+					uint256 fees = Math.mulDiv(suffixFees, right.commitment, batch.fullBacking);
+					_addFees(right, fees, Weight.Commitment);
+					batch.fullBacking -= right.commitment;
+					suffixFees -= fees;
+				}
+				cursor = node.left;
+			}
+		}
+	}
+
+	function _addFees(Node storage node, uint256 fees, Weight weight) private {
 		if (fees == 0) return;
-		uint256 totalFees = uint256(node.collateralFees) + fees;
-		require(totalFees <= type(uint128).max, 'Fee budget exceeds token domain');
-		node.collateralFees = uint128(totalFees);
+		require(uint256(node.collateralFees) + node.backingFees + fees <= type(uint128).max, 'Fee budget exceeds token domain');
+		if (weight == Weight.Backing && node.left != 0) {
+			node.backingFees += uint128(fees);
+		} else {
+			node.collateralFees += uint128(fees);
+		}
 	}
 
 	/// @dev Push ancestors root-first so a position sees every pending credit.
@@ -341,15 +392,20 @@ abstract contract SecurityPoolCommitmentTree {
 			path[depth++] = cursor;
 			cursor = nodes[cursor].parent;
 		}
+		uint256 backingFees;
 		while (true) {
 			Node storage node = nodes[cursor];
 			collateralFees += node.collateralFees;
+			backingFees += node.backingFees;
 			if (depth == 0) break;
 			uint256 child = path[--depth];
-			uint256 leftFees = _leftFees(nodes[node.left], nodes[node.right], collateralFees);
+			uint256 leftFees = _leftFees(node, collateralFees, Weight.Commitment);
+			uint256 leftBackingFees = _leftFees(node, backingFees, Weight.Backing);
 			collateralFees = child == node.left ? leftFees : collateralFees - leftFees;
+			backingFees = child == node.left ? leftBackingFees : backingFees - leftBackingFees;
 			cursor = child;
 		}
+		collateralFees += backingFees;
 	}
 
 	// Batch roots, aggregate capacity and leaf accounting
@@ -375,94 +431,32 @@ abstract contract SecurityPoolCommitmentTree {
 		return (active.rep + current.rep + next.rep, active.commitment + current.commitment + next.commitment);
 	}
 
-	/// @notice Existing demand counts all healthy commitment until exit.
+	/// @notice Existing demand counts the covered portion of each live
+	/// commitment. Round once so joining the queue cannot change the result.
 	function healthyCommitment(uint256 conservativePrice) public view returns (uint256) {
-		uint256 full = _healthyTotal(conservativePrice, Capacity.Full);
-		if (roots[BACKING_TREE] == 0) return full;
-		return Math.max(full, _outsideWithBacking(conservativePrice));
+		Coverage memory group;
+		_coverage(roots[ACTIVE_BATCH], conservativePrice, group);
+		_coverage(_currentRoot(), conservativePrice, group);
+		_coverage(roots[nextBatch], conservativePrice, group);
+		return _backed(group, conservativePrice);
 	}
 
-	/// Reserved cuts are never available to a purchase, exit or another report.
-	uint256 public reservedSpareRawCollateral;
-	uint256 internal minimumPosition;
-
-	function _pendingBacking(uint256 price) internal view returns (uint256) {
-		return _healthyAmount(roots[BACKING_TREE], price, Capacity.Full);
-	}
-
-	function _outsideWithBacking(uint256 price) internal view returns (uint256) {
-		return _healthyTotal(price, Capacity.OutsideLiquidation) + _pendingBacking(price);
-	}
-
-	/// Only distressed queued positions can contribute to the estimate.
-	/// Exclude their full commitment so a purchase cannot borrow an exit.
-	function _activeBacking(uint256 price) internal view returns (uint256) {
-		Node storage current = nodes[_currentRoot()];
-		Node storage next = nodes[roots[nextBatch]];
-		uint256 queued = (current.commitment - current.eligible.commitment) + (next.commitment - next.eligible.commitment);
-		return Math.saturatingSub(_pendingBacking(price), queued);
-	}
-
-	/// An estimate is at most the sum of max(supported - minimum, 0)
-	/// across ordinary members. Subtract the virtual lots' backing first.
-	/// Separate prices let each group count again on price recovery.
-	function _includeBacking(uint64 epoch, uint256 price, uint256 supported, uint256 virtualBacking, uint256 count) internal returns (uint256 leafId) {
-		uint256 amount = Math.saturatingSub(Math.saturatingSub(supported, virtualBacking), count * minimumPosition);
-		if (amount == 0) return 0;
-		leafId = ++lastNode;
-		Node storage leaf = nodes[leafId];
-		leaf.positionId = epoch;
-		leaf.lowestMaxHealthyPrice = price;
-		leaf.commitment = amount;
-		_insert(BACKING_TREE, leafId);
-	}
-
-	/// This tree has no fees or deferred exclusions. Changing a balance
-	/// preserves the key, so only sums on its path need updating.
-	function _consumeBacking(uint256 cursor, uint256 amount) internal {
-		uint256 balance = nodes[cursor].commitment;
-		if (balance == 0 || amount == 0) return;
-		if (amount >= balance) {
-			_detach(BACKING_TREE, cursor);
-			delete nodes[cursor];
-			return;
-		}
-		while (cursor != 0) {
-			nodes[cursor].commitment -= amount;
-			cursor = nodes[cursor].parent;
-		}
-	}
-
-	function _unreserved(uint256 demand) internal view returns (uint256) {
-		return Math.saturatingSub(_spare(demand), reservedSpareRawCollateral);
-	}
-
-	/// A price recovery can make reserved commitment count as healthy again.
-	/// Protect against every outstanding cut landing on healthy positions,
-	/// without discounting healthy positions outside liquidation.
-	function _afterCuts(uint256 price, uint256 healthy) internal view returns (uint256) {
-		if (reservedSpareRawCollateral == 0) return healthy;
-		return Math.max(Math.saturatingSub(healthy, reservedSpareRawCollateral), _outsideWithBacking(price));
-	}
-
-	/// @notice New demand may use only the amount each reducing owner explicitly retains.
+	/// @notice Queued positions can back new purchases only to the extent
+	/// retained by owners whose full commitments remain covered.
 	function healthyCommitmentForNewDemand(uint256 conservativePrice) external view returns (uint256) {
-		uint256 active = _healthyAmount(roots[ACTIVE_BATCH], conservativePrice, Capacity.Full) + _healthyAmount(_currentRoot(), conservativePrice, Capacity.Retained) + _healthyAmount(roots[nextBatch], conservativePrice, Capacity.Retained);
-		if (reservedSpareRawCollateral == 0) return active;
-		// An exiting position cannot cover a reservation against active capacity.
-		// Count the unaffected active batch in full. Retained queued amounts
-		// can contribute only after reserving the worst-case cut.
-		uint256 unaffected = _healthyAmount(roots[ACTIVE_BATCH], conservativePrice, Capacity.OutsideLiquidation) + _activeBacking(conservativePrice);
-		return Math.min(_unreserved(0), Math.max(unaffected, Math.saturatingSub(active, reservedSpareRawCollateral)));
+		Coverage memory group;
+		_coverage(roots[ACTIVE_BATCH], conservativePrice, group);
+		uint256 active = _backed(group, conservativePrice);
+		if (_currentRoot() == 0 && roots[nextBatch] == 0) return active;
+		uint256 retained = _healthyRetained(_currentRoot(), conservativePrice) + _healthyRetained(roots[nextBatch], conservativePrice);
+		_coverage(_currentRoot(), conservativePrice, group);
+		_coverage(roots[nextBatch], conservativePrice, group);
+		return Math.min(active + retained, _backed(group, conservativePrice));
 	}
 
 	function _spare(uint256 demand) internal view returns (uint256) {
 		(, uint256 total) = totals();
 		return Math.saturatingSub(total, demand);
-	}
-
-	function _healthyTotal(uint256 price, Capacity mode) internal view returns (uint256) {
-		return _healthyAmount(roots[ACTIVE_BATCH], price, mode) + _healthyAmount(_currentRoot(), price, mode) + _healthyAmount(roots[nextBatch], price, mode);
 	}
 
 	function accountOf(uint96 id) public view returns (Account memory account) {

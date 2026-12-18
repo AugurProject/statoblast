@@ -357,7 +357,10 @@ for (const annualFeeBps of [100n, 1_000n])
 			}
 			const wallet = createWalletClient({ account: buyer.account, chain: mainnet, transport: custom(fixture.base.mockWindow) })
 			await executeSecurityPoolTakeover(wallet, settings, initialRuntimeState(false, buyer.account.address, 1), createRpcEndpointPool(['https://unused.example']), first, 1n, async () => true, { refresh, submit })
-			expect((await observe()).snapshot.ownerCommitmentRawCollateral).toBe(plan.commitment)
+			const settled = await observe()
+			expect(settled.snapshot.ownerCommitmentRawCollateral).toBe(plan.commitment)
+			expect(settled.snapshot.totalCommitmentRawCollateral).toBe(first.snapshot.totalCommitmentRawCollateral)
+			expect(settled.positions.find(position => position.id === target.id)?.commitment).toBe(target.commitment - plan.commitment)
 		})
 	})
 
@@ -366,7 +369,7 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 
 	test('a keeper without funds for the full repair restores a small vault (#2045)', async () => {
 		const buyer = fixture.other()
-		await fixture.prepare((612n * E) / 100n, (25n * E) / 10n)
+		await fixture.prepare(6n * E, (25n * E) / 10n)
 		await fixture.mint((24n * E) / 10n)
 		// Enough principal to restore the source, but not to take its whole commitment.
 		await fixture.deposit(5n * E, buyer)
@@ -390,7 +393,7 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 		if (target === undefined) throw new Error('Missing keeper target')
 		const { plan, reason } = securityPoolTakeoverPlan(observation, target, settings, observation.managedPrincipalAttoRep ?? 0n, true)
 		if (plan === undefined) throw new Error(`Keeper could not quote the distressed position: ${reason}`)
-		expect(plan).toMatchObject({ commitment: (15n * E) / 10n, ownFunding: 0n })
+		expect(plan).toMatchObject({ commitment: (14n * E) / 10n, ownFunding: 0n })
 		await writeContractAndWait(buyer, () =>
 			buyer.writeContract({
 				abi: securityPoolUnderwriterLedgerAbi,
@@ -409,7 +412,8 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 		const source = after.positions.find(position => position.id === 1n)
 		if (source === undefined) throw new Error('Missing source position')
 		expect(after.snapshot.ownerCommitmentRawCollateral).toBe(plan.commitment)
-		expect(source.commitment).toBe(E)
+		// The paid partial defers the 0.1 cut, leaving 1.1 committed.
+		expect(source.commitment).toBe((11n * E) / 10n)
 		expect(source.maxHealthyPrice).toBeGreaterThanOrEqual(observation.snapshot.conservativePrice)
 	})
 })

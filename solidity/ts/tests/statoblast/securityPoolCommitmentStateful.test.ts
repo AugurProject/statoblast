@@ -8,7 +8,7 @@ import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 import { deployCommitmentIndexHarness } from './securityPoolCommitmentIndexHarness'
 
-type Position = { earning: boolean; peak: bigint; id: bigint; rep: bigint; commitment: bigint; price: bigint; batch: bigint; remaining: bigint; order: bigint; released: bigint; paid: bigint; eth: bigint; paidEth: bigint }
+type Position = { lastReport: bigint; id: bigint; rep: bigint; commitment: bigint; price: bigint; batch: bigint; remaining: bigint; order: bigint; released: bigint; paid: bigint; eth: bigint; paidEth: bigint }
 const sum = (positions: Position[], value: (position: Position) => bigint) => positions.reduce((total, position) => total + value(position), 0n)
 const priority = (a: Position, b: Position) => {
 	if (a.order < b.order) return -1
@@ -46,6 +46,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 			let next = 1n
 			let lastOrder = 0n
 			let price = 5n
+			let feePrice = 0n
 			let principal = 0n
 			let fundedEth = 0n
 			let unassigned = 0n
@@ -72,7 +73,14 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 				} else if (entry.remaining !== 0n && entry.commitment === entry.remaining) {
 					entry.remaining = 0n
 					entry.batch = 0n
+					entry.lastReport = 0n
 				}
+			}
+			// Synthetic underbacked keys have zero backing units in this
+			// harness, so a complete exit can release a sub-minimum position.
+			const liquidating = (target: Position, demand: bigint, eligible: bigint) => {
+				const smallExit = target.remaining === 0n && target.price < price && eligible >= demand
+				return !smallExit && target.lastReport > target.price
 			}
 			const tryExecuteReduction = (demand: bigint, target?: Position) => {
 				if (target === undefined) return
@@ -86,7 +94,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						entry => entry.commitment - entry.remaining,
 					)
 					const reduction = target.commitment - target.remaining
-					if (target.peak <= target.price && available >= ahead + (target.price >= price ? reduction : 0n)) reduce(target, reduction)
+					if (!liquidating(target, demand, eligible) && available >= ahead + (target.price >= price ? reduction : 0n) && sum(live(), entry => entry.commitment) >= demand + ahead + reduction) reduce(target, reduction)
 					return
 				}
 			}
@@ -118,14 +126,12 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						const id = BigInt(entries.length + 1)
 						trace.push(`${step}:create(${id},${rep},${commitment},${threshold})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args: [addressString(0x1000n + id), rep, commitment, threshold] }))
-						entries.push({ earning: true, peak: 0n, id, rep, commitment, price: threshold, batch: 0n, remaining: 0n, order: 0n, released: 0n, paid: 0n, eth: 0n, paidEth: 0n })
+						entries.push({ lastReport: 0n, id, rep, commitment, price: threshold, batch: 0n, remaining: 0n, order: 0n, released: 0n, paid: 0n, eth: 0n, paidEth: 0n })
 						principal += rep
 					} else if (operation === 1) {
 						price = random(12n) + 1n
-						for (const entry of live()) {
-							if (price > entry.peak) entry.peak = price
-							if (price > entry.price) entry.earning = false
-						}
+						feePrice = price
+						for (const entry of live()) entry.lastReport = price
 						trace.push(`${step}:price(${price})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservation', args: [price] }))
 					} else if (operation === 2 || operation === 3) {
@@ -159,10 +165,10 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 							)
 							const reduction = target.commitment - target.remaining
 							let status = 5n
-							if (target.peak > target.price) status = 6n
+							if (liquidating(target, demand, eligible)) status = 6n
 							else if (eligible < demand) status = 2n
 							else if (spare < ahead) status = 3n
-							else if (target.price >= price && spare - ahead < reduction) status = 4n
+							else if ((target.price >= price && spare - ahead < reduction) || sum(live(), entry => entry.commitment) < demand + ahead + reduction) status = 4n
 							expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewReduction', args: [target.id, price, demand] })).toMatchObject({
 								status,
 								healthyCommitment: eligible,
@@ -177,20 +183,20 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						tryExecuteReduction(demand, target)
 					} else if (operation === 7) {
 						const ethRate = random(5n) + 1n
-						const total = sum(live(), entry => entry.commitment)
-						trace.push(`${step}:fees(${total * ethRate})`)
-						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'credit', args: [total * ethRate] }))
-						fundedEth += total * ethRate
-						for (const entry of live()) {
-							if (entry.earning) entry.eth += entry.commitment * ethRate
-							else unassigned += entry.commitment * ethRate
-						}
+						const backed = live().filter(entry => entry.price >= feePrice)
+						// Harness demand is zero. Keep the budget exactly divisible by
+						// all backed weights, or send a positive amount to burn if empty.
+						const amount = backed.length === 0 ? ethRate : sum(backed, entry => entry.commitment) * ethRate
+						trace.push(`${step}:fees(${amount})`)
+						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'credit', args: [amount] }))
+						fundedEth += amount
+						if (backed.length === 0) unassigned += amount
+						for (const entry of backed) entry.eth += entry.commitment * ethRate
 					} else if (operation === 8) {
 						const entry = pick(live())
 						if (entry === undefined) throw new Error('Live rekey absent')
 						// The harness rekeys directly without pinning a liquidation.
-						// Reinsertion resets the fee weight but keeps the price history.
-						entry.earning = true
+						// Both earnings and liquidation reflect the new key at the last report.
 						entry.price = random(12n) + 1n
 						const added = random(17n)
 						entry.rep += added

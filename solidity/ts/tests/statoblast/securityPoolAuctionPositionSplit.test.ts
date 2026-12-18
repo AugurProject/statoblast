@@ -30,7 +30,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		return client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
 	}
 	const observe = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'recordObservation', args: [price, price, 0n] }))
-	const credit = (eth: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [eth] }))
+	const credit = (eth: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [eth, 0n] }))
 	const claim = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'claim', args: [id] }))
 	const request = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'requestReduction', args: [id, 0n, 1n] }))
 
@@ -81,14 +81,14 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		expect(await started(receiver)).toBe(distress)
 	})
 
-	test('the first adverse observation survives recovery, repeated splits and relapse without affecting neighbors', async () => {
+	test('repeated splits inherit the latest breach after recovery', async () => {
 		const low = await create(1_000n, 100n, 10n)
 		const source = await create(1_000n, 100n, 20n)
 		const high = await create(1_000n, 100n, 30n)
 		await observe(0n)
 		await observe(21n)
 		await getAnvilWindowEthereum().advanceTime(100n)
-		// A later healthy price cannot end an open auction.
+		// The recovery ends all open auctions before the next breach.
 		await observe(10n)
 		await observe(21n)
 		const distress = await started(source)
@@ -99,7 +99,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await observe(31n)
 		const relapse = (await client.getBlock()).timestamp
-		expect(await Promise.all([low, source, receiver, high, later].map(started))).toEqual([distress, distress, distress, relapse, distress])
+		expect(await Promise.all([low, source, receiver, high, later].map(started))).toEqual([relapse, relapse, relapse, relapse, relapse])
 		expect(await totals()).toEqual([3_000n, 300n])
 		await validate()
 	})

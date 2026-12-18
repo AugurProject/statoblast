@@ -115,7 +115,7 @@
 			</section>
 			<section class="paper-section" id="fees-capacity-liquidations">
 				<h2>6. Fees, underwriting, and liquidations</h2>
-				<p><a href="./fees.html">Fees</a> accrue separately from principal. A position in <a href="./liquidations.html">liquidation</a> keeps earlier earnings but stops earning new fees. The pool can reduce unsupported commitment for free when spare capacity allows. A funded receiver can take over the remainder.</p>
+				<p><a href="./fees.html">Fees</a> accrue separately from principal. The backed part of a commitment earns fees even during <a href="./liquidations.html">liquidation</a>. The pool can remove unsupported commitment without transferring REP when spare capacity allows. A funded receiver can take over a remaining shortfall.</p>
 				<h3 id="rep-price-validity">When does the pool need a fresh REP price?</h3>
 				<p>Healthy commitment measures how much commitment the deposited REP backs at the last accepted conservative price. It is zero before the first accepted price. A price is fresh only until its expiry timestamp. Expiry alone leaves the measured amount unchanged, even if the market value of REP has fallen.</p>
 				<p>The table covers only the price requirement in an open pool. Funding, admission and other limits still apply.</p>
@@ -167,10 +167,10 @@
 								<td>Queue only</td>
 							</tr>
 							<tr>
-								<th scope="row">Execute a takeover, including the free cut of unbacked commitment</th>
+								<th scope="row">Execute a takeover or remove unbacked commitment in liquidation</th>
 								<td>Blocked</td>
 								<td>Allowed</td>
-								<td>Allowed on the original terms</td>
+								<td>Allowed at the last accepted price</td>
 							</tr>
 							<tr>
 								<th scope="row">Process queued reductions</th>
@@ -181,7 +181,7 @@
 						</tbody>
 					</table>
 				</div>
-				<p>Purchase capacity counts only active healthy commitment, excluding queued reductions. It cannot exceed total commitment less the amounts reserved for <a href="./liquidations.html#rule">free reductions</a>. When prices recover, the pool also protects healthy commitment that could still be removed by those cuts. It counts healthy active positions outside liquidation in full and can include a conservative estimate of the backing left after fully reserved cuts. While cuts are reserved, the pool may count less of the commitment that queued owners plan to keep. It subtracts existing demand from the resulting capacity. Returning complete sets reduces demand. If REP falls after expiry, purchases can increase demand before a new report reveals the shortfall.</p>
+				<p>New purchases can use the backed part of active commitments immediately, without waiting for <a href="./liquidations.html#rule">individual repairs</a>. A queued position contributes only the amount its owner plans to keep, and only if the whole position is backed. The pool caps this sum at total measured backing and subtracts existing demand. Returning complete sets reduces demand. If REP falls after expiry, purchases can increase demand before a new report reveals the shortfall.</p>
 			</section>
 			<section class="paper-section" id="question-security-pools">
 				<div class="section-heading">
@@ -193,7 +193,7 @@
 				<p>The creator chooses the admission policy. Registering a question consumes no capacity.</p>
 				<p id="question-admission-after-fork">When the origin universe forks, admissions close permanently. Children inherit registered questions. Adding a new question in an unforked child requires a new pool.</p>
 				<p id="security-pool-residual-rep">Reporters stake their own REP separately. The game burns <a href="./escalation-game.html#ordinary-surplus">ordinary dispute surplus</a> as it accrues.</p>
-				<p id="security-pool-withdrawal">With a fresh price, owners can withdraw pledged surplus REP if healthy commitment covers demand and the remaining backing meets their target. Reducing a commitment joins the <a href="../reference/contracts/securitypoolfactory.html#withdrawals-and-commitment-reduction">reduction queue</a>. Earlier requests have priority within the queue. An exit must leave room for reserved free reductions.</p>
+				<p id="security-pool-withdrawal">With a fresh price, owners can withdraw pledged surplus REP if healthy commitment covers demand and the remaining backing meets their target. A commitment reduction that cannot finish immediately joins the <a href="../reference/contracts/securitypoolfactory.html#withdrawals-and-commitment-reduction">reduction queue</a>. Exits must preserve backing for demand and respect earlier requests.</p>
 				<p id="security-pool-shared-forks">Each owner can make <a href="../reference/contracts/questionforker.html#branch-choices">one irreversible branch choice</a> for the whole commitment and deposit. Settlement collateral follows the commitment that chose each branch, <a href="./collateral-repair-auctions.html#carried-collateral">up to a limit</a>. The rest stays locked in the parent. Extra REP earns no extra collateral.</p>
 				<p>In each child, the pool can sell unchosen backing in a <a href="./collateral-repair-auctions.html#security-pool-auctions">repair auction</a> and burns unsold REP. If an owner misses the <a href="../reference/glossary.html#branch-choice-cutoff">cutoff</a>, every child treats that owner’s committed REP as unchosen. Claims share any remaining shortfall proportionally. Already finalized questions still redeem in the parent.</p>
 			</section>

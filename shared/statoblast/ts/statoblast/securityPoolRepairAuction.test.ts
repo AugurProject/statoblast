@@ -306,7 +306,8 @@ describe('security pool collateral repair auction SDK', () => {
 		expect(joined.auction?.bids[0]).toMatchObject({ claimed: true, position: { principalAttoRep: 6n * unit } })
 		const separate = { bids: [bidder, false, true, 2n, 5n * unit], isolatedBidPosition: 5n }
 		const pending = await load(fixture(separate, { finalized: true }))
-		expect(securityPoolAuctionClaimReason(pending, 1n)).toContain('after its liquidation ends')
+		expect(securityPoolAuctionClaimReason(pending, 1n)).toBeUndefined()
+		expect(pending.auction?.bids[0]?.repeatClaim).toBe('primary')
 		const settled = await load(fixture({ ...separate, repairAuctionPosition: [bidder, 0n, 0n, 0n, false, 0n] }, { finalized: true }))
 		expect(securityPoolAuctionClaimReason(settled, 1n)).toBeUndefined()
 		// A mismatched claim flag requires a real isolated position.
@@ -333,6 +334,31 @@ describe('security pool collateral repair auction SDK', () => {
 		source.client.getBlock = async parameters => ({ number: 10n, timestamp: 100n, hash: parameters?.blockNumber === undefined ? hash : `0x${'22'.repeat(32)}` })
 		await expect(load(source)).rejects.toThrow('state changed')
 		await expect(load(fixture({ previewBid: [bidder, 3n, unit, 2n * unit, unit] }, { finalized: true }))).rejects.toThrow('fill')
+	})
+	test('a bidder can claim a distressed remainder individually only with sufficient pledged backing at the fresh owner price', async () => {
+		const pledged = (86n * unit) / 10n + 5n
+		const isolated = {
+			bids: [bidder, false, true, 2n, 5n * unit],
+			isolatedBidPosition: 5n,
+			repairAuctionPosition: [bidder, unit, unit, 30n, false, 7n],
+			ownerAccount: [unit, 0n, 12_000n, 9n],
+			liquidationStarted: 0n,
+			ownerCollateral: [pledged + unit, unit, 0n],
+			ownerConservativePrice: 2n * unit + 1n,
+			isPriceValid: true,
+		}
+		const source = fixture(isolated, { finalized: true })
+		const snapshot = await load(source)
+		expect(snapshot.auction?.bids[0]).toMatchObject({ repeatClaim: 'merge', claimable: true })
+		expect(buildSecurityPoolAuctionMaterializeRequest(snapshot, [1n]).account).toBe(bidder)
+		expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, snapshot)).toEqual([])
+		expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, await load(source, 0n, 1))).toEqual([])
+		const read = async (changed: Record<string, unknown>) => load(fixture({ ...isolated, ...changed }, { finalized: true }))
+		expect(securityPoolAuctionClaimReason(await read({ ownerCollateral: [pledged + unit - 1n, unit, 0n] }), 1n)).toContain('health target')
+		expect(securityPoolAuctionClaimReason(await read({ isPriceValid: false }), 1n)).toContain('fresh price')
+		expect(securityPoolAuctionClaimReason(await read({ liquidationStarted: 30n }), 1n)).toContain('liquidation ends')
+		expect((await read({ ownerCollateral: [unit, 0n, unit], isPriceValid: false })).auction?.bids[0]?.repeatClaim).toBe('primary')
+		expect(securityPoolAuctionClaimReason(await read({ getForkTime: 50n, isPriceValid: false }), 1n)).toBeUndefined()
 	})
 	test('#1999 healthy wins cannot merge into liquidation even with a fresh price', async () => {
 		const stale = { repairAuctionPosition: [bidder, 6n * unit, unit, 0n, false, 7n], isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, 9n], liquidationStarted: 30n }

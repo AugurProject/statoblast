@@ -20,7 +20,7 @@ import { Constants } from '../../../Constants.sol';
 
 /// @notice Exact REP custody and individually authorized underwriting.
 /// @dev Each owner controls one primary position. Distressed auction bids
-/// stay separate until their original liquidation is resolved.
+/// stay separate until resolved or explicitly adopted by the bidder.
 /// Index paths, not the number of owners or questions, bound work.
 contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	using SafeERC20Ops for IERC20;
@@ -292,7 +292,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// @notice Adopt the canonical feed's newly accepted price. The feed calls only after it
 	/// has required open reporting, a fresh report and a nonzero liquidation price, outside any
 	/// report operation, and passes its new acceptance epoch and dispute uncertainty.
-	/// @dev Reserve claims already final before the observation fixes the takeover allowance; see `MaturedClaims`.
+	/// @dev Reserve final claims before determining whether a shortage starts; see `MaturedClaims`.
 	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty) external onlyPriceFeed {
 		_checkpoint(MaturedClaims.Reserve);
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.acceptPrice, (price, validUntil, epoch, uncertainty)));
@@ -303,7 +303,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_checkpoint(MaturedClaims.KeepPending);
 	}
 
-	/// @notice Anyone can apply one reserved repair or release an unusable
+	/// @notice Anyone can apply one complete repair within the available
 	/// allowance. Ordinary purchases and withdrawals never pay for this work.
 	function settleFreeCut(uint96 id) external nonReentrant {
 		_prepareOpenOperation();
@@ -337,7 +337,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// @dev Income earned with no outstanding underwriting cannot be claimed by future providers.
 	function _creditEarnings(uint256 collateralFees) private {
 		if (collateralFees == 0) return;
-		pendingBurnCash += commitmentIndex.creditProportionalFees(collateralFees);
+		pendingBurnCash += commitmentIndex.creditProportionalFees(collateralFees, demandRawCollateral);
 	}
 
 	/// @notice Flush quarantined collateral independently of REP operations.

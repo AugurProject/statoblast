@@ -1,8 +1,6 @@
 /**
- * The ledger removes unbacked commitment, within spare capacity, before quoting a takeover. No REP leaves the target and
- * nobody is paid in that step. It measures health at the conservative repair price; `healthy` means the removal alone
- * restores the position and settles the takeover with no transfer.
- * A smaller fill leaves the auction open until the source meets the conservative repair price.
+ * Quote a full takeover after the available unpaid cut. A cut that restores backing needs no transfer.
+ * For a paid transfer, use securityPoolTakeoverFill to determine whether the cut actually applies.
  */
 export function securityPoolTakeoverSource(
 	snapshot: { timestamp?: bigint; conservativePrice: bigint; securityMultiplierBps: bigint; totalCommitmentRawCollateral: bigint; demandRawCollateral: bigint; economics: { minimumCommitmentRawCollateral: bigint } },
@@ -15,15 +13,15 @@ export function securityPoolTakeoverSource(
 	const supported = (backing * 10n ** 18n) / conservativePrice
 	const available = snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n
 	const spare = allowance !== undefined && allowance < available ? allowance : available
+	// Only the owner can close a fully covered position too small to repair.
+	const minimumBlocked = allowance !== undefined && supported < minimum && supported < position.commitment && spare >= position.commitment - supported
 	let removed = 0n
-	if (supported < position.commitment) {
+	if (!minimumBlocked && supported < position.commitment) {
 		const reduction = position.commitment - supported
 		removed = reduction < spare ? reduction : spare
-		// A cut below the minimum is allowed only when it covers the exact deficit (#2053).
-		if (removed < minimum && removed !== reduction) removed = 0n
 		// What the removal leaves stays the owner's live commitment, so the cut shrinks to leave at least the minimum.
 		const rest = position.commitment - removed
-		if (rest !== 0n && rest < minimum) removed = removed >= 2n * minimum - rest ? removed - (minimum - rest) : 0n
+		if (rest !== 0n && rest < minimum) removed = position.commitment > minimum ? position.commitment - minimum : 0n
 	}
 	if (position.rep !== 0n && removed === position.commitment) removed = 0n
 	const commitment = position.commitment - removed
@@ -32,20 +30,25 @@ export function securityPoolTakeoverSource(
 	const elapsed = position.liquidationElapsed ?? (started === 0n || snapshot.timestamp === undefined || snapshot.timestamp <= started ? 0n : snapshot.timestamp - started)
 	const takeoverRewardPaidAttoRep = position.takeoverRewardPaidAttoRep ?? 0n
 	const pledge = position.rep + takeoverRewardPaidAttoRep
-	// Round each conversion up just as requiredRepOf does. A funded partial
-	// keeps its original shortfall even after changing both REP and commitment.
-	const base = (commitment * conservativePrice + 10n ** 18n - 1n) / 10n ** 18n
-	const shortfall = (base * snapshot.securityMultiplierBps + 9999n) / 10_000n - position.rep
-	const capped = shortfall > pledge ? pledge : shortfall
-	const firstHour = position.liquidationTerms?.[3] || (capped > 0n ? capped : 0n)
+	// Use all available relief before trimming a cut to the position minimum.
+	// A larger mandatory transfer must not inflate the reward. Round up at each conversion.
+	const rewardCommitment = position.commitment > spare ? position.commitment - spare : 0n
+	const base = (rewardCommitment * conservativePrice + 10n ** 18n - 1n) / 10n ** 18n
+	const required = (base * snapshot.securityMultiplierBps + 9999n) / 10_000n
+	const shortfall = required > position.rep ? required - position.rep : 0n
+	const firstHour = position.liquidationTerms?.[3] || (shortfall > position.rep ? position.rep : shortfall)
 	const vestedTakeoverReward = elapsed <= 3600n ? (firstHour * elapsed) / 3600n : firstHour + ((pledge - firstHour) * (elapsed < 7200n ? elapsed - 3600n : 3600n)) / 3600n
 	const healthy = commitment <= supported
-	const maximumTakeoverReward = !healthy && vestedTakeoverReward > takeoverRewardPaidAttoRep ? vestedTakeoverReward - takeoverRewardPaidAttoRep : 0n
+	const unpaid = !minimumBlocked && !healthy && vestedTakeoverReward > takeoverRewardPaidAttoRep ? vestedTakeoverReward - takeoverRewardPaidAttoRep : 0n
+	// Earlier fills have already been paid from the vesting schedule. Only the remaining quote is capped.
+	const maximumTakeoverReward = unpaid < 2n * shortfall ? unpaid : 2n * shortfall
 	const repairSupported = ((((position.rep - maximumTakeoverReward) * 10_000n) / snapshot.securityMultiplierBps) * 10n ** 18n) / conservativePrice
-	let maximumTakeoverCommitment = commitment > repairSupported ? commitment - repairSupported : 0n
+	let maximumTakeoverCommitment = !minimumBlocked && commitment > repairSupported ? commitment - repairSupported : 0n
 	if (maximumTakeoverCommitment !== 0n && commitment - maximumTakeoverCommitment < minimum) maximumTakeoverCommitment = commitment
 	return {
 		removed,
+		originalBatch: position.batch,
+		originalTargetCommitment: position.targetCommitment,
 		maximumTakeoverCommitment,
 		maximumTakeoverReward,
 		commitment,
@@ -53,13 +56,24 @@ export function securityPoolTakeoverSource(
 		batch: reductionFulfilled ? 0n : position.batch,
 		targetCommitment: reductionFulfilled ? 0n : position.targetCommitment,
 		healthy,
+		minimumBlocked,
 	}
 }
 
 /** Clamp a requested fill to a legal source remainder and allocate only its share of the current takeover reward. */
-export function securityPoolTakeoverFill(source: { commitment: bigint; maximumTakeoverCommitment: bigint; maximumTakeoverReward: bigint }, requested: bigint, minimum: bigint) {
+export function securityPoolTakeoverFill(source: ReturnType<typeof securityPoolTakeoverSource>, requested: bigint, minimum: bigint) {
 	let commitment = requested < source.maximumTakeoverCommitment ? requested : source.maximumTakeoverCommitment
 	if (source.commitment - commitment !== 0n && source.commitment - commitment < minimum) commitment = source.commitment > minimum ? source.commitment - minimum : 0n
 	const takeoverReward = source.maximumTakeoverCommitment === 0n ? 0n : (source.maximumTakeoverReward * commitment) / source.maximumTakeoverCommitment
-	return { commitment, takeoverReward }
+	// A partial keeps the same reward denominator but defers the entire cut.
+	// Batch and target describe the source immediately before the paid transfer.
+	const partial = commitment < source.maximumTakeoverCommitment
+	return {
+		commitment,
+		takeoverReward,
+		removed: partial ? 0n : source.removed,
+		batch: partial ? source.originalBatch : source.batch,
+		targetCommitment: partial ? source.originalTargetCommitment : source.targetCommitment,
+		remainingCommitment: source.commitment + (partial ? source.removed : 0n) - commitment,
+	}
 }

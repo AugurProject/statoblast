@@ -130,7 +130,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 			await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [capital, totalLots * repPerLot] }))
 			expect(await reasonOf(() => caller.simulateContract({ abi: harnessArtifact.abi, address: harness, functionName: 'installRepairAuction', args: [adapter, totalLots, repPerLot + 1n, LOT] }))).toContain('Auction collateral ratio rounds per vault')
 			await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'installRepairAuction', args: [adapter, totalLots, repPerLot, LOT] }))
-			await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'finishImport', args: [exactFees ? totalLots * LOT : 0n] }))
+			await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'finishImport', args: [exactFees || scenarios % 4 === 0 ? totalLots * LOT : 0n] }))
 			const auctionPositionId = (await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'unclaimedAuctionPosition' }))[1]
 			let credited = 0n
 			let keeperDeposit = 0n
@@ -259,7 +259,8 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 						takeoverHash = await writeContractAndWait(keeper, () => keeper.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeOverRepairAuctionBid', args: [bid.id, bid.lots * LOT, 0n, keeperDeposit, bounds] }))
 					})
 					if (outcome !== 'no revert') {
-						if (!outcome.includes('Position requires additional backing') && !outcome.includes('Receiver commitment below minimum')) throw new Error(`keeper takeover reverted unexpectedly: ${outcome}: ${context()}`)
+						if (outcome.includes('Backing already covers demand')) expect(scenarios % 4).toBe(2)
+						else if (!outcome.includes('Position requires additional backing') && !outcome.includes('Receiver commitment below minimum')) throw new Error(`keeper takeover reverted unexpectedly: ${outcome}: ${context()}`)
 						await check('minimum repair remains atomic')
 						continue
 					}

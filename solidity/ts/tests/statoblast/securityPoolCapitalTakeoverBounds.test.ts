@@ -40,7 +40,7 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		expect(await fixture.position(source)).toMatchObject({ rep: (525n * E) / 10n, commitment: 50n * E, batch: queued.batch })
 	})
 
-	test('#2072 a takeover whose own removal fulfils the queued reduction expects the released batch', async () => {
+	test.each([true, false])('#2072 only a complete fill applies the cut before assigning the receiver batch (complete %s)', async complete => {
 		await fixture.fundOwners()
 		await fixture.deposit(0, 105n * E)
 		await fixture.deposit(1, 500n * E)
@@ -48,15 +48,25 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		const setDemand = (demand: bigint) => writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'setDemandForPurchase', args: [demand] }))
 		await setDemand(100n * E)
 		await writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [80n * E] }))
-		expect((await fixture.position(source)).batch).not.toBe(0n)
+		const queuedBatch = (await fixture.position(source)).batch
+		expect(queuedBatch).not.toBe(0n)
 		// Spare capacity appears, but nobody executes the queued reduction before the adverse price.
 		await setDemand(75n * E)
 		await fixture.price(2n * E)
 		await fixture.getAnvilWindowEthereum().advanceTime(3601n)
 		const buyer = fixture.client(1)
-		await writeContractAndWait(buyer, async () => buyer.sendTransaction(await takeoverRequest(buyer, fixture.capital.address, source, 25n * E, 0n, 500n * E)))
-		expect(await fixture.position((await fixture.owner(1)).positionId)).toMatchObject({ commitment: 25n * E, batch: 0n })
-		expect(await fixture.position(source)).toMatchObject({ commitment: 50n * E, batch: 0n, targetCommitment: 0n })
+		await writeContractAndWait(buyer, async () => buyer.sendTransaction(await takeoverRequest(buyer, fixture.capital.address, source, complete ? 100n * E : 25n * E, 0n, 500n * E)))
+		const receiver = await fixture.position((await fixture.owner(1)).positionId)
+		const remaining = await fixture.position(source)
+		expect(remaining).toMatchObject({ batch: 0n, targetCommitment: 0n })
+		if (complete) {
+			expect(receiver.batch).toBe(0n)
+			expect(receiver.commitment + remaining.commitment).toBe(75n * E)
+			expect(remaining.maxHealthyPrice).toBeGreaterThanOrEqual(2n * E)
+		} else {
+			expect(receiver).toMatchObject({ commitment: 25n * E, batch: queuedBatch, targetCommitment: 5n * E })
+			expect(remaining.commitment).toBe(75n * E)
+		}
 	})
 
 	test('the removed unbounded selector cannot acquire a position', async () => {

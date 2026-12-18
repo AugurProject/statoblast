@@ -6,7 +6,6 @@ import { decodeEventLog, parseAbiItem, toEventSelector, getAddress, zeroAddress,
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
-	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as coordinatorArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
@@ -275,21 +274,17 @@ describe('Statoblast: central capital shared price feed', () => {
 		const normal = await getPendingReportId(owner, coordinator)
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, adverse)
-		// The fully reserved cut already contributes backed capacity. A
+		// Only current REP backing contributes capacity. A
 		// pending recovery cannot make the unsupported part saleable.
 		const afterAdverse = await capacity()
-		expect(afterAdverse).toBeGreaterThan(45n * unit)
-		expect(afterAdverse).toBeLessThan(46n * unit)
+		expect(afterAdverse).toBeGreaterThan(46n * unit)
+		expect(afterAdverse).toBeLessThan(47n * unit)
 		await expect(fixture.mint(afterAdverse + unit)).rejects.toThrow('Purchase exceeds healthy capacity')
 		await openOracleSettle(owner, normal)
-		// Recovery does not sell the part already set aside for the adverse report.
-		const address = await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'commitmentIndex' })
-		const reserved = await owner.readContract({ abi: indexArtifact.abi, address, functionName: 'reservedSpareRawCollateral' })
-		expect(reserved).toBeGreaterThan(0n)
 		const recovered = await capacity()
 		expect(recovered).toBeGreaterThan(0n)
-		expect(recovered + reserved).toBeGreaterThanOrEqual(99n * unit)
-		expect(recovered + reserved).toBeLessThan(100n * unit)
+		expect(recovered).toBeGreaterThanOrEqual(99n * unit)
+		expect(recovered).toBeLessThan(100n * unit)
 	})
 
 	test('more than 64 pending reports leave purchase capacity and its gas cost unchanged', async () => {

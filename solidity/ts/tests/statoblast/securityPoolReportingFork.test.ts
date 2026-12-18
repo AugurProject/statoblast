@@ -85,18 +85,25 @@ describe('Statoblast: native fork reporter registration', () => {
 		const token = getRepTokenAddress(fixture.base.genesisUniverse)
 		const keeperWallet = await getERC20Balance(owner, token, owner.account.address)
 		expect(before[1]).toBe(200n * unit)
-		// Holding fees released demand before reporting. Removing unbacked commitment uses that
-		// spare commitment, so the fully vested reward is proportional to the residual.
+		// Holding fees released demand before reporting. The quote uses that
+		// spare commitment to price the reward, but a partial fill defers the cut.
 		const [, total] = await owner.readContract({ ...capital, functionName: 'totals' })
 		const demand = await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
 		const outstanding = before[1] - (total - demand)
 		expect(outstanding).toBeGreaterThan(100n * unit)
 		expect(outstanding).toBeLessThan(before[1])
-		const reward = (before[0] * 100n * unit) / outstanding
+		const required = await owner.readContract({ ...capital, functionName: 'requiredRep', args: [outstanding, 10_000n] })
+		const capped = 2n * (required - before[0])
+		expect(capped).toBeLessThan(before[0])
+		const price = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
+		const multiplier = await owner.readContract({ ...capital, functionName: 'securityMultiplierBps' })
+		const full = outstanding - ((((before[0] - capped) * 10_000n) / multiplier) * unit) / price
+		expect(full).toBeGreaterThan(100n * unit)
+		const reward = (capped * 100n * unit) / full
 		await writeContractAndWait(owner, async () => owner.sendTransaction(await takeoverRequest(owner, capital.address, target.positionId, 100n * unit, 0n, 0n)))
 		const after = await readOwnerCollateral(owner, capital.address, reporter.account.address)
 		expect(after[0]).toBe(before[0] - reward)
-		expect(after[1]).toBe(outstanding - 100n * unit)
+		expect(after[1]).toBe(before[1] - 100n * unit)
 		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(keeperPrincipal + reward)
 		expect(await getERC20Balance(owner, token, owner.account.address)).toBe(keeperWallet)
 		expect(await escrow()).toBe(originalEscrow)
@@ -142,18 +149,25 @@ describe('Statoblast: native fork reporter registration', () => {
 		const keeperPrincipal = (await readOwnerCollateral(owner, capital.address, owner.account.address))[0]
 		const keeperWallet = await getERC20Balance(owner, token, owner.account.address)
 		expect(before[1]).toBe(200n * unit)
-		// Holding fees released demand before reporting. Removing unbacked commitment uses that
-		// spare commitment, so the fully vested reward is proportional to the residual.
+		// Holding fees released demand before reporting. The quote uses that
+		// spare commitment to price the reward, but a partial fill defers the cut.
 		const [, total] = await owner.readContract({ ...capital, functionName: 'totals' })
 		const demand = await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
 		const outstanding = before[1] - (total - demand)
 		expect(outstanding).toBeGreaterThan(100n * unit)
 		expect(outstanding).toBeLessThan(before[1])
-		const reward = (before[0] * 100n * unit) / outstanding
+		const required = await owner.readContract({ ...capital, functionName: 'requiredRep', args: [outstanding, 10_000n] })
+		const capped = 2n * (required - before[0])
+		expect(capped).toBeLessThan(before[0])
+		const price = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
+		const multiplier = await owner.readContract({ ...capital, functionName: 'securityMultiplierBps' })
+		const full = outstanding - ((((before[0] - capped) * 10_000n) / multiplier) * unit) / price
+		expect(full).toBeGreaterThan(100n * unit)
+		const reward = (capped * 100n * unit) / full
 		await writeContractAndWait(owner, async () => owner.sendTransaction(await takeoverRequest(owner, capital.address, target.positionId, 100n * unit, 0n, 0n)))
 		const after = await readOwnerCollateral(owner, capital.address, reporter.account.address)
 		expect(after[0]).toBe(before[0] - reward)
-		expect(after[1]).toBe(outstanding - 100n * unit)
+		expect(after[1]).toBe(before[1] - 100n * unit)
 		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(keeperPrincipal + reward)
 		expect(await getERC20Balance(owner, token, owner.account.address)).toBe(keeperWallet)
 		expect(await deposits()).toEqual(local)

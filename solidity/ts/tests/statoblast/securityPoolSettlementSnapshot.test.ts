@@ -120,7 +120,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const credit = call(capital.address, 'applySettlement(uint256,uint256)')
 		const sync = call(capital.address, 'reduceDemandTo(uint256)')
 		const index = await client.readContract({ ...capital, functionName: 'commitmentIndex' })
-		const allocate = call(index, 'creditProportionalFees(uint256)')
+		const allocate = call(index, 'creditProportionalFees(uint256,uint256)')
 		const collect = call(claimLedger.address, 'collectFees(uint64,uint256)')
 		const observed = [pause, accrue, collect, credit, sync, allocate]
 		// The ledger receives one result and applies the credit locally. Neither

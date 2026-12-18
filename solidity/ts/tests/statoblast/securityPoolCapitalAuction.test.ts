@@ -142,14 +142,14 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 
 	const setCommitment = (client: WriteClient, commitment: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'setCommitment', args: [commitment] }))
 
-	test('a minimum winner stays locked when demand is zero without releasing REP as unbacked', async () => {
+	test('a minimum winner can queue an exit without a keeper payment when demand is zero', async () => {
 		await activate(0n)
 		await setPrice(3n * ATTO_ETH_PER_ETH)
 		const callerBefore = await owner(caller.account.address)
 		await materialize(2n)
 		await setCommitment(second, 0n)
 		const secondOwner = await owner(second.account.address)
-		expect(await position(secondOwner.positionId)).toMatchObject({ commitment: LOT, rep: REP, releasedRep: 0n })
+		expect(await position(secondOwner.positionId)).toMatchObject({ commitment: 0n, rep: 0n, releasedRep: REP })
 		expect(secondOwner.freeAttoRep).toBe(0n)
 		expect(await owner(caller.account.address)).toEqual(callerBefore)
 		expect(await caller.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [capital] })).toBe(3n * REP)
@@ -178,11 +178,11 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect((await position(secondId)).batch).not.toBe(0n)
 		expect((await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'totals' })).commitment).toBe(2n * LOT)
 		expect((await owner(caller.account.address)).feesRawCollateral).toBe(0n)
-		// Later spare cannot release the distressed remainder.
+		// A demand drop now permits the queued exit.
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [LOT] }))
 		expect(await position(secondId)).toMatchObject({ commitment: LOT, releasedRep: 0n })
 		await writeContractAndWait(second, () => second.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'tryExecuteReduction', args: [secondId] }))
-		expect(await position(secondId)).toMatchObject({ commitment: LOT, releasedRep: 0n })
+		expect(await position(secondId)).toMatchObject({ commitment: 0n, releasedRep: REP })
 	})
 
 	test('materialization pays nothing regardless of gas price', async () => {
@@ -344,7 +344,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 	const liquidationStarted = (id: bigint) => caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'liquidationStarted', args: [id] })
 	const auctionPositionId = async () => (await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'unclaimedAuctionPosition' }))[1]
 
-	test('winning lots and a distressed bidder retain independent prices and clocks', async () => {
+	test('winning lots and a distressed bidder start vesting together when the pool becomes short', async () => {
 		// The imported position holds 1 ETH of commitment per REP lot: unhealthy above price 1, the lots above 2.
 		await importChoice(first.account.address, active(REP, 2n * LOT))
 		await activate()
@@ -362,7 +362,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		const separate = await isolated(1n)
 		expect(await position(separate)).toMatchObject({ rep: 2n * REP, commitment: 2n * LOT })
 		expect(await position(existing)).toMatchObject({ rep: REP, commitment: 2n * LOT })
-		expect(await liquidationStarted(existing)).toBe(existingStart)
+		expect(await liquidationStarted(existing)).toBe(auctionPositionStart)
 		expect(await liquidationStarted(separate)).toBe(auctionPositionStart)
 		expect(await unclaimed(first.account.address)).toBe(1n)
 		expect(await bidPosition(1n)).toMatchObject({ liquidationStarted: auctionPositionStart, claimed: false })
@@ -371,6 +371,52 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 	})
 
 	const liquidationElapsed = (id: bigint) => caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'liquidationElapsed', args: [id] })
+	test('an isolated bidder can fund the primary before retrying without combining two open auctions', async () => {
+		await importChoice(second.account.address, active(REP, LOT))
+		await activate(0n)
+		const primary = (await owner(second.account.address)).positionId
+		const retry = () => writeContractAndWait(second, () => second.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimRepairAuctionBids', args: [[2n]] }))
+		await setPrice(4n * ATTO_ETH_PER_ETH)
+		await materialize(2n)
+		const separate = await isolated(2n)
+		expect(separate).not.toBe(0n)
+		await retry()
+		expect(await isolated(2n)).toBe(separate)
+		const add = async () => {
+			await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [second.account.address, REP] }))
+			await writeContractAndWait(second, () => second.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'approve', args: [capital, REP] }))
+			await writeContractAndWait(second, () => second.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'deposit', args: [REP] }))
+		}
+		await add()
+		expect(await liquidationStarted(primary)).toBe(0n)
+		await retry()
+		expect(await isolated(2n)).toBe(separate)
+		expect(await unclaimed(second.account.address)).toBe(1n)
+		await add()
+		await retry()
+		expect(await isolated(2n)).toBe(0n)
+		expect(await unclaimed(second.account.address)).toBe(0n)
+		expect(await position(primary)).toMatchObject({ rep: 4n * REP, commitment: 2n * LOT })
+	})
+
+	test('only the bidder can restore an isolated minimum lot using existing surplus', async () => {
+		await importChoice(second.account.address, active(3n * REP, LOT))
+		await activate(0n)
+		const existing = (await owner(second.account.address)).positionId
+		await setPrice(4n * ATTO_ETH_PER_ETH)
+		await materialize(2n)
+		const separate = await isolated(2n)
+		expect(separate).not.toBe(0n)
+		await materialize(2n)
+		expect(await isolated(2n)).toBe(separate)
+		expect(await position(existing)).toMatchObject({ commitment: LOT, rep: 3n * REP })
+		await writeContractAndWait(second, () => second.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimRepairAuctionBids', args: [[2n]] }))
+		expect(await isolated(2n)).toBe(0n)
+		expect(await unclaimed(second.account.address)).toBe(0n)
+		expect(await position(existing)).toMatchObject({ commitment: 2n * LOT, rep: 4n * REP })
+		expect(await liquidationStarted(existing)).toBe(0n)
+	})
+
 	const isolated = (bidId: bigint) => caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'isolatedBidPosition', args: [bidId] })
 	const fundKeeper = async (amount: bigint) => {
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [caller.account.address, amount] }))
@@ -416,7 +462,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect(await position(existing)).toMatchObject({ rep: 3n * REP, commitment: LOT })
 	})
 
-	test('later claims preserve the same original auction on each isolated bid', async () => {
+	test('recovery clears both earlier and later isolated bids', async () => {
 		// A third winning bid lets the same bidder claim twice.
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: adapterArtifact.abi, address: adapter, functionName: 'setBid', args: [3n, first.account.address, 1n] }))
 		await importChoice(first.account.address, active(3n * REP, LOT))
@@ -431,10 +477,10 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		await getAnvilWindowEthereum().advanceTime(1800n)
 		await setPrice(ATTO_ETH_PER_ETH)
 		await materialize(3n)
-		expect(await position(existing)).toMatchObject({ rep: 3n * REP, commitment: LOT })
-		expect(await liquidationStarted(await isolated(1n))).toBe(await liquidationStarted(await isolated(3n)))
-		expect(await liquidationElapsed(await isolated(3n))).toBeGreaterThanOrEqual(5400n)
-		expect(await unclaimed(first.account.address)).toBe(2n)
+		expect(await position(existing)).toMatchObject({ rep: 4n * REP, commitment: 2n * LOT })
+		expect(await liquidationStarted(await isolated(1n))).toBe(0n)
+		expect(await isolated(3n)).toBe(0n)
+		expect(await unclaimed(first.account.address)).toBe(1n)
 	})
 
 	test('#1999 neither expiry nor fresh evidence permits merging into an open liquidation', async () => {
@@ -503,10 +549,10 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		const auctionPositionStart = await liquidationStarted(await auctionPositionId())
 		expect(auctionPositionStart).not.toBe(0n)
 		await getAnvilWindowEthereum().advanceTime(600n)
-		await setPrice(7n * ATTO_ETH_PER_ETH)
+		await setPrice(11n * ATTO_ETH_PER_ETH)
 		expect(await liquidationStarted(existing)).toBeGreaterThan(auctionPositionStart)
 		await getAnvilWindowEthereum().advanceTime(7201n)
-		await setPrice(7n * ATTO_ETH_PER_ETH)
+		await setPrice(11n * ATTO_ETH_PER_ETH)
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [caller.account.address, 10n * REP] }))
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'approve', args: [capital, 10n * REP] }))
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'deposit', args: [10n * REP] }))

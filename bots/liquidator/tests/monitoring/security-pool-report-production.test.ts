@@ -1,3 +1,4 @@
+import { securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { describe, expect, test } from 'bun:test'
 import { createPublicClient, createWalletClient, privateKeyToAccount } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
@@ -50,8 +51,15 @@ describe('liquidator stale price integration', () => {
 			expect(state.pendingTransactions).toHaveLength(0)
 			expect(state.activities.some(activity => activity.status === 'confirmed')).toBe(true)
 			const after = await observe()
-			expect(after.snapshot.ownerPrincipalAttoRep).toBeGreaterThan(700n * unit)
-			expect(after.snapshot.ownerCommitmentRawCollateral).toBe(100n * unit)
+			const quote = securityPoolTakeoverSource(observation.snapshot, target)
+			expect(quote.maximumTakeoverReward).toBeLessThan(target.rep)
+			expect(quote.maximumTakeoverReward).toBeGreaterThan(0n)
+			expect(after.snapshot.ownerCommitmentRawCollateral).toBe(quote.maximumTakeoverCommitment)
+			const required = await reader.readContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'requiredRep', args: [quote.maximumTakeoverCommitment, 15_000n] })
+			expect(after.snapshot.ownerPrincipalAttoRep).toBeGreaterThanOrEqual(required)
+			const repaired = after.positions.find(position => position.id === target.id)
+			expect(repaired?.rep).toBe(target.rep - quote.maximumTakeoverReward)
+			expect(repaired?.liquidationStarted).toBe(0n)
 			expect(after.snapshot.priceValid).toBe(false)
 			expect(after.acceptedPriceEpoch).toBe(observation.acceptedPriceEpoch)
 			expect(after.pendingOperationReport).toBeUndefined()

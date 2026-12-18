@@ -1,7 +1,7 @@
 import { formatEther, formatUnits } from '@zoltar/core-shared/evm/ethereum'
 export const title = 'Repair auction'
 export const description = 'Lowest REP asks fill first. Every winning lot gets the higher of the highest winning ask and the minimum REP needed to back a lot at closing.'
-export const ownership = 'Claiming a winning bid adds its lots to this wallet’s position on this branch at the minimum health. If the wallet already has a position there, the lots merge into it and share its health target, losses and pending reductions. Bid from a fresh address to keep them separate.'
+export const ownership = 'Winning lots normally join this wallet’s position and share its health target, losses and pending reductions. Lots in liquidation can stay separate. Bid from a fresh address to keep them separate.'
 export const fairness = 'Equal asks fill in submission order. Unfilled lots are refunded. Bids cannot be cancelled or changed.'
 export const connect = 'Connect a wallet to view and fund your auction bids.'
 export const selectBranch = 'Select a fork branch first.'
@@ -49,16 +49,22 @@ export const claimingBid = 'Claiming bid…'
 export const claimAvailableBids = 'Claim available bids'
 export const claimAllBids = 'Claim all bids'
 export const claimingAllBids = 'Claiming bids…'
-export const claimHint = 'Claim every bid, including bids that won nothing, before choosing a branch in a later fork. Anyone can claim any bid.'
+export const claimHint = 'Claim every bid, including bids that won nothing, before choosing a branch in a later fork. Anyone can start a claim. Use Claim bid to review a separate win still in liquidation.'
 export const allBidsClaimed = 'All your bids are claimed.'
 export const claimAfterClose = 'Bids can be claimed after the auction closes.'
+export const claimIndividually = 'Use Claim bid to review each remaining bid separately.'
 export const claimedStatus = 'Claimed'
-export const claimBidReview = (id: bigint, winning: boolean) => (winning ? `Claim bid ${id}. Its winning lots join this wallet’s position on this branch, merging into any existing one.` : `Claim bid ${id}. It won nothing, so this only marks it claimed.`)
+const claimTiming = 'If someone separates winning lots before this transaction runs, it can use surplus pledged REP to meet your health target at a fresh price.'
+export const claimBidReview = (id: bigint, winning: boolean, repeatClaim?: 'primary' | 'merge') => {
+	if (repeatClaim === 'primary') return `Claim bid ${id} again as this wallet’s main position. Its liquidation continues.`
+	if (repeatClaim === 'merge') return `Claim bid ${id} again. This uses surplus pledged REP from your healthy position to cover the remaining lots. The combined position must meet your health target at a fresh price.`
+	return winning ? `Claim bid ${id}. Its winning lots join this wallet’s position unless they need to stay separate during liquidation. ${claimTiming}` : `Claim bid ${id}. It won nothing, so this only marks it claimed.`
+}
 export const claimAllReview = (batch: number, total: number, partial = false) => {
-	if (partial) return `Claim ${batch} available ${batch === 1 ? 'bid' : 'bids'}. Check the remaining bids again after this transaction.`
+	if (partial) return `Claim ${batch} available ${batch === 1 ? 'bid' : 'bids'}. Check the remaining bids again after this transaction. ${claimTiming}`
 	let scope = batch === 1 ? 'your unclaimed bid' : `all ${batch} of your unclaimed bids`
 	if (batch < total) scope = `${batch} of your ${total} unclaimed bids now; claim again for the rest`
-	return `Claim ${scope}. Winning lots join this wallet’s position on this branch, merging into any existing one.`
+	return `Claim ${scope}. Winning lots can stay separate during liquidation. ${claimTiming}`
 }
 export const refresh = 'Refresh auction'
 export const refreshing = 'Refreshing auction…'

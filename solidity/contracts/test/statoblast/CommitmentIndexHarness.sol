@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { Math } from '../../statoblast/openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { SecurityPoolCommitmentTree } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentTree.sol';
 import { SecurityPoolCommitmentIndex } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from '../../statoblast/securityPool/capital/SecurityPoolCapitalMath.sol';
@@ -8,14 +9,29 @@ import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPool
 
 interface ICommitmentTreeValidation {
 	function validate(uint96 batch) external view;
+	function validateBacking() external view;
 }
 
 contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 	CommitmentTreeValidator private immutable validator = new CommitmentTreeValidator();
 
+	/// Ordering tests intentionally supply arbitrary health keys unrelated to
+	/// the collateral. Such keys still select the fully covered suffix but
+	/// cannot imply any partial backing below the threshold. Consistent keys
+	/// exercise the production conversion and rounding without modification.
+	function _refreshBacking(Node storage leaf) internal override {
+		super._refreshBacking(leaf);
+		if (CapitalMath.maximumHealthyPriceOf(leaf.rep, leaf.commitment, backingMultiplierBps) != leaf.lowestMaxHealthyPrice) leaf.backingUnits = 0;
+	}
+
 	/// Test-only delegate reads the clone's tree through the same base layout.
 	function validate(uint96 batch) external {
 		(bool valid, ) = address(validator).delegatecall(abi.encodeCall(CommitmentTreeValidator.validate, (batch)));
+		assert(valid);
+	}
+
+	function validateBacking() external {
+		(bool valid, ) = address(validator).delegatecall(abi.encodeCall(CommitmentTreeValidator.validateBacking, ()));
 		assert(valid);
 	}
 }
@@ -23,6 +39,30 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 contract CommitmentTreeValidator is SecurityPoolCommitmentTree {
 	function validate(uint96 batch) external view {
 		if (roots[batch] != 0) _check(roots[batch], 0);
+	}
+
+	/// Keep this distinct from the balance walk so the largest fixtures
+	/// can validate each family of invariants within an RPC gas limit.
+	function validateBacking() external view {
+		if (roots[ACTIVE_BATCH] != 0) _checkBacking(roots[ACTIVE_BATCH]);
+		if (_currentRoot() != 0) _checkBacking(_currentRoot());
+		if (roots[nextBatch] != 0) _checkBacking(roots[nextBatch]);
+	}
+
+	function _checkBacking(uint256 id) private view {
+		Node storage node = nodes[id];
+		if (node.left == 0) {
+			assert(node.members == 1 && node.backingFees == 0);
+			uint256 units = Math.mulDiv(node.rep, 10_000, backingMultiplierBps);
+			assert(node.backingUnits == (Math.mulDiv(units, 1e18, node.commitment) == node.lowestMaxHealthyPrice ? units : 0));
+			return;
+		}
+		_checkBacking(node.left);
+		_checkBacking(node.right);
+		Node storage left = nodes[node.left];
+		Node storage right = nodes[node.right];
+		assert(node.members == left.members + right.members && node.backingUnits == left.backingUnits + right.backingUnits);
+		assert(node.backingFees == 0 || node.backingUnits != 0);
 	}
 
 	/// Validate each subtree before relying on its stored aggregates. The only
@@ -69,6 +109,7 @@ contract CommitmentIndexHarness {
 
 	InspectableCommitmentIndex public immutable index;
 	uint256 public releasedRep;
+	uint256 public constant demandRawCollateral = 0;
 	uint256 public reducedCommitment;
 	uint256 public unassignedRawCollateral;
 	mapping(uint96 => uint256) public paidRep;
@@ -87,6 +128,7 @@ contract CommitmentIndexHarness {
 	}
 
 	function positionSnapshots(uint96 count) external view returns (PositionSnapshot[] memory snapshots) {
+		ICommitmentTreeValidation(address(index)).validateBacking();
 		snapshots = new PositionSnapshot[](count);
 		for (uint96 id = 1; id <= count; ++id) {
 			snapshots[id - 1] = PositionSnapshot(index.accountOf(id), index.liquidationStarted(id), paidRep[id], paidFeesRawCollateral[id]);
@@ -149,7 +191,7 @@ contract CommitmentIndexHarness {
 		index.removeUnbackedCommitment(id, price, multiplier, minimumCommitment, demand, target, ownerExit);
 	}
 	function credit(uint256 amountRawCollateral) external {
-		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral);
+		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, demandRawCollateral);
 	}
 	function tryExecuteReduction(uint256 price, uint256 demand) external {
 		_recordReduction(index.tryExecuteReduction(price, demand, 0, 0));
@@ -169,7 +211,7 @@ contract CommitmentIndexHarness {
 		paidFeesRawCollateral[id] += feesRawCollateral;
 	}
 	function creditAndClaim(uint256 amountRawCollateral, uint96[3] calldata ids) external {
-		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral);
+		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, demandRawCollateral);
 		for (uint256 i; i < 3; i++) {
 			(uint256 rep, uint256 feesRawCollateral, ) = index.claim(ids[i]);
 			paidRep[ids[i]] += rep;

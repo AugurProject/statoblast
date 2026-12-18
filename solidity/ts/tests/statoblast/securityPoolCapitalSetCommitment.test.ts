@@ -58,7 +58,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await setBaselineSnapshot()
 	})
 
-	test('only the owner can shrink its commitment: the ledger has no third-party removal of unbacked commitment', async () => {
+	test('setCommitment can only reduce the caller’s own commitment', async () => {
 		const names = new Set<string>(artifact.abi.flatMap(item => (item.type === 'function' ? [item.name] : [])))
 		for (const removed of ['removeUnbackedCommitment', 'removeUnbackedCommitmentFromAuctionBid', 'authorize', 'authorizeWithReport', 'requestReduction', 'cancelReduction']) expect(names.has(removed)).toBe(false)
 		const id = await commit(alice, 105n * E, 100n * E)
@@ -69,27 +69,27 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect((await position(id)).commitment).toBe(100n * E)
 	})
 
-	test('an owner’s cut replaces the group estimate without releasing a queued exit early', async () => {
+	test('an owner’s cut preserves backed capacity without releasing a queued exit early', async () => {
 		const aliceId = await commit(alice, 105n * E, 100n * E)
 		const bobId = await commit(bob, 210n * E, 100n * E)
 		await commit(carol, 420n * E, 100n * E)
 		await demand(200n * E)
 		await price(2n * E)
-		// Alice’s pending backing covers less than Bob’s whole exit.
+		// The 50 ETH surplus cannot cover Bob’s 100 ETH exit.
 		await setCommitment(bob, 0n)
 		expect((await position(bobId)).batch).not.toBe(0n)
 		expect((await position(bobId)).commitment).toBe(100n * E)
 		const healthyBefore = await healthy()
-		expect(healthyBefore).toBe(250n * E - E / 1000n)
+		expect(healthyBefore).toBe(250n * E)
 		// Alice's 105 REP backs 50 ETH at this price, so her 50 ETH deficit is removed without queueing.
 		await setCommitment(alice, 50n * E)
 		const reduced = await position(aliceId)
 		expect(reduced.commitment).toBe(50n * E)
 		expect(reduced.batch).toBe(0n)
 		expect(reduced.rep).toBe(105n * E)
-		// Only the conservative minimum discount disappears on settlement.
+		// Settlement neither adds backing nor gives Bob priority.
 		expect((await position(bobId)).commitment).toBe(100n * E)
-		expect(await healthy()).toBe(250n * E)
+		expect(await healthy()).toBe(healthyBefore)
 		await demand(150n * E)
 		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [bobId] }))
 		expect((await position(bobId)).commitment).toBe(0n)

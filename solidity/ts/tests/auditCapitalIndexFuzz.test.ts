@@ -51,7 +51,7 @@ const requireModel = (condition: boolean, reason: string) => {
 	if (!condition) throw new ModelRevert(reason)
 }
 
-type Position = { id: bigint; order: bigint; batch: bigint; rep: bigint; k: bigint; price: bigint; remaining: bigint; released: boolean; repClaimed: boolean; boundary: number; pinned?: number; share?: bigint; allocated?: boolean; feesRawCollateral: bigint; dust: bigint; paidRep: bigint; paidEth: bigint }
+type Position = { id: bigint; order: bigint; batch: bigint; rep: bigint; k: bigint; price: bigint; remaining: bigint; released: boolean; repClaimed: boolean; boundary: number; pinned?: number; feesRawCollateral: bigint; dust: bigint; paidRep: bigint; paidEth: bigint }
 type Model = {
 	now: bigint
 	lastOrder: bigint
@@ -59,8 +59,7 @@ type Model = {
 	currentBatch: bigint
 	nextBatch: bigint
 	lastBatch: bigint
-	history: { price: bigint; time: bigint; budget: bigint; bound: bigint; pending: number; left: bigint; backing: bigint }[]
-	reserved: bigint
+	history: { price: bigint; time: bigint }[]
 	importsOpen: boolean
 	imported: boolean
 	released: bigint
@@ -76,22 +75,39 @@ const batchMembers = (m: Model, batch: bigint) =>
 	live(m)
 		.filter(p => p.batch === batch)
 		.sort((a, b) => ascending(a.price, b.price) || ascending(a.id, b.id))
-const rawEligible = (m: Model, price: bigint) => live(m).reduce((sum, p) => sum + (p.price >= price ? p.k : 0n), 0n)
-const activeCommitment = (p: { batch: bigint; k: bigint; remaining: bigint }) => (p.batch === 0n ? p.k : p.remaining)
-const unreserved = (m: Model) => max(0n, live(m).reduce((sum, p) => sum + p.k, 0n) - m.reserved)
-const pendingBacking = (m: Model, price: bigint) => m.history.reduce((sum, entry) => sum + (entry.price >= price ? entry.backing : 0n), 0n)
-const outsideWithBacking = (m: Model, price: bigint) => live(m).reduce((sum, p) => sum + (p.price < price || p.allocated ? 0n : p.k), pendingBacking(m, price))
-const eligible = (m: Model, price: bigint) => max(rawEligible(m, price), outsideWithBacking(m, price))
-const afterCuts = (m: Model, price: bigint) => max(rawEligible(m, price) - m.reserved, outsideWithBacking(m, price))
-const eligibleActive = (m: Model, price: bigint) => {
-	const active = live(m).reduce((sum, p) => sum + (p.price >= price ? activeCommitment(p) : 0n), 0n)
-	if (m.reserved === 0n) return active
-	const queuedInDistress = live(m).reduce((sum, p) => sum + (p.allocated && p.batch !== 0n ? p.k : 0n), 0n)
-	const activeBacking = max(0n, pendingBacking(m, price) - queuedInDistress)
-	const unaffected = live(m).reduce((sum, p) => sum + (p.price < price || p.batch !== 0n || p.allocated ? 0n : p.k), 0n)
-	return min(unreserved(m), max(unaffected + activeBacking, active - m.reserved))
+// Only authentic health keys imply collateral-backed shortfalls. Deliberately
+// synthetic ordering keys retain all-or-nothing coverage in this harness.
+const unitsOf = (p: Position) => {
+	const units = (p.rep * BPS) / INDEX_MULTIPLIER
+	return (units * WAD) / p.k === p.price ? units : 0n
 }
-const trigger = (m: Model, p: Position) => p.pinned ?? m.history.findIndex((entry, i) => i >= p.boundary && entry.price > p.price)
+const supportAt = (p: Position, price: bigint) => (p.price >= price ? p.k : (unitsOf(p) * WAD) / price)
+const coverage = (positions: Position[], price: bigint) => {
+	const full = positions.filter(p => p.price >= price).reduce((sum, p) => sum + p.k, 0n)
+	const short = positions.filter(p => p.price < price)
+	const units = short.reduce((sum, p) => sum + unitsOf(p), 0n)
+	const partial = short.length === 0 ? 0n : max(0n, (units * WAD) / price - BigInt(short.length - 1))
+	return { covered: full + partial, full, partial, units }
+}
+const eligible = (m: Model, price: bigint) => coverage(live(m), price).covered
+const eligibleActive = (m: Model, price: bigint) => {
+	const active = coverage(batchMembers(m, 0n), price).covered
+	const retained = live(m).reduce((sum, p) => sum + (p.batch !== 0n && p.price >= price ? p.remaining : 0n), 0n)
+	return min(eligible(m, price), active + retained)
+}
+const trigger = (m: Model, p: Position) => {
+	// Equal trigger and conservative prices in this harness. Walk the
+	// uninterrupted adverse suffix instead of querying indexed history.
+	let first = m.history.length
+	while (first > p.boundary && (m.history[first - 1]?.price ?? 0n) > p.price) first--
+	if ((m.history.at(-1)?.price ?? 0n) <= p.price) return -1
+	if (first === p.boundary && p.pinned !== undefined) return p.pinned
+	return first === m.history.length ? -1 : first
+}
+const resolve = (m: Model, p: Position) => {
+	p.boundary = m.history.length
+	delete p.pinned
+}
 const started = (m: Model, p: Position) => (inTree(p) ? (m.history[trigger(m, p)]?.time ?? 0n) : 0n)
 const operational = (m: Model) => requireModel(!m.importsOpen, 'Commitment imports are open')
 const known = (m: Model, id: bigint) => {
@@ -100,7 +116,6 @@ const known = (m: Model, id: bigint) => {
 	return p
 }
 const reinsert = (p: Position) => {
-	p.allocated = p.pinned !== undefined
 	if (p.remaining !== 0n && p.k <= p.remaining) {
 		p.remaining = 0n
 		p.batch = 0n
@@ -137,16 +152,18 @@ const preview = (m: Model, id: bigint, price: bigint, demand: bigint) => {
 	if (p === undefined || !inTree(p) || p.batch === 0n) return { status: 'NoRequest' as const, reduction: 0n, ahead: 0n, effective }
 	const reduction = p.k - p.remaining
 	const healthy = eligible(m, price)
-	const spare = max(0n, afterCuts(m, price) - demand)
+	const spare = max(0n, healthy - demand)
 	const ahead = live(m)
 		.filter(q => q.batch !== 0n && q.order < p.order)
 		.reduce((sum, q) => sum + q.k - q.remaining, 0n)
 	const statusOf = (): (typeof STATUS)[number] => {
 		if (m.importsOpen) return 'ImportsOpen'
-		if (trigger(m, p) >= 0) return 'Liquidating'
+		const smallExit = p.remaining === 0n && supportAt(p, price) < INDEX_MINIMUM && healthy >= demand
+		if (!smallExit && trigger(m, p) >= 0) return 'Liquidating'
 		if (healthy < demand) return 'DemandExceedsHealthy'
 		if (spare < ahead) return 'EarlierRequests'
-		return (p.price >= price && spare - ahead < reduction) || unreserved(m) - demand < ahead + reduction ? 'InsufficientSpare' : 'Ready'
+		const total = live(m).reduce((sum, p) => sum + p.k, 0n)
+		return spare - ahead < max(0n, supportAt(p, price) - p.remaining) || total - demand < ahead + reduction ? 'InsufficientSpare' : 'Ready'
 	}
 	const status = statusOf()
 	return { status, reduction, ahead, effective }
@@ -164,7 +181,7 @@ const tryExecuteReduction = (m: Model, price: bigint, demand: bigint, id: bigint
 		p.released = true
 	} else {
 		p.k = p.remaining
-		p.boundary = m.history.length
+		resolve(m, p)
 		reinsert(p)
 	}
 }
@@ -177,13 +194,25 @@ const credit = (m: Model, eth: bigint) => {
 		return
 	}
 	operational(m)
-	const recipients = positions.filter(p => !p.allocated)
-	const share = recipients.reduce((sum, p) => sum + p.k, 0n)
-	const earned = (eth * share) / total
+	const price = m.history.at(-1)?.price ?? 0n
+	const batches = [...new Set(positions.map(p => p.batch))].map(batch => {
+		const members = batchMembers(m, batch)
+		return { members, ...coverage(members, price) }
+	})
+	const share = batches.reduce((sum, batch) => sum + batch.covered, 0n)
+	// The index harness reports zero demand. Any positive backing earns the entire credit.
+	const earned = share === 0n ? 0n : eth
 	m.unassignedRawCollateral += eth - earned
-	for (const p of recipients) {
-		p.feesRawCollateral += (earned * p.k * SCALE) / share
-		p.dust += DUST_PER_CREDIT
+	// Model fractional credits directly per member, independent of AVL
+	// shape, deferred pushes, and the ordering of price/batch partitions.
+	for (const batch of batches) {
+		for (const p of batch.members) {
+			const partialWeight = batch.units === 0n ? 0n : (batch.partial * unitsOf(p) * SCALE) / batch.units
+			const weight = p.price >= price ? p.k * SCALE : partialWeight
+			if (weight === 0n) continue
+			p.feesRawCollateral += (earned * weight) / share
+			p.dust += DUST_PER_CREDIT
+		}
 	}
 	m.creditedEth += earned
 }
@@ -211,7 +240,7 @@ const apply = (m: Model, op: Operation) => {
 			return
 		case 'updatePosition':
 			replace(m, op.id, op.rep, op.k, op.price)
-			if (op.recover) known(m, op.id).boundary = m.history.length
+			if (op.recover) resolve(m, known(m, op.id))
 			return
 		case 'request': {
 			operational(m)
@@ -274,88 +303,55 @@ const apply = (m: Model, op: Operation) => {
 			const p = find(m, op.id)
 			if (p === undefined || !inTree(p) || !(p.k > op.target)) throw new ModelRevert('Position is not live')
 			const epoch = trigger(m, p)
-			const terms = m.history[epoch]
-			const supported = (((p.rep * BPS) / op.multiplier) * WAD) / (terms?.price ?? op.price)
+			const report = m.history.at(-1)
+			const price = report?.price ?? 0n
+			const supported = (((p.rep * BPS) / op.multiplier) * WAD) / (epoch >= 0 ? price : op.price)
 			if (supported >= p.k) {
-				p.boundary = m.history.length
+				resolve(m, p)
 				return
 			}
 			const total = live(m).reduce((sum, q) => sum + q.k, 0n)
-			let spare = total > op.demand ? total - op.demand : 0n
-			if (terms !== undefined) {
-				const missing = max(0n, p.k - (((p.rep * BPS) / INDEX_MULTIPLIER) * WAD) / terms.price)
-				const share = p.share ?? (terms.budget === 0n ? 0n : (missing * terms.budget) / terms.bound)
-				spare = min(spare, share)
-				if (op.ownerExit) spare = min(spare, p.k - min(p.k, op.minimum))
-			} else spare = max(0n, spare - m.reserved)
+			const backed = eligible(m, price)
+			const available = max(0n, total - op.demand)
+			let spare = backed >= op.demand ? available : 0n
+			if (epoch >= 0) {
+				const missing = max(0n, p.k - (((p.rep * BPS) / INDEX_MULTIPLIER) * WAD) / price)
+				// Owners queue their requests during a shortage. Only the cut
+				// preceding a takeover can spend a share of the live spare.
+				if (backed >= op.demand) spare = missing
+				else if (!op.ownerExit && op.target === 0n) spare = (missing * available) / (total - backed)
+				if (op.ownerExit) spare = min(spare, max(0n, p.k - op.minimum))
+			}
+			if (epoch >= 0 && !op.ownerExit && op.target === 0n && supported < op.minimum) requireModel(spare < p.k - supported, 'Backing already covers demand')
 			if ((op.ownerExit || op.target !== 0n) && p.k - supported < op.minimum) return
 			const reduction = p.k - supported
 			let removed = min(p.k - op.target, min(reduction, spare))
-			if (removed < op.minimum && removed !== reduction) removed = 0n
+			const takeover = !op.ownerExit && op.target === 0n
+			if (takeover && (p.rep !== 0n || removed !== p.k)) removed = min(removed, max(0n, p.k - op.minimum))
+			else if (removed < op.minimum && removed !== reduction) removed = 0n
 			const rest = p.k - op.target - removed
-			if (!op.ownerExit && rest !== 0n && rest < op.minimum) {
+			if (!takeover && !op.ownerExit && rest !== 0n && rest < op.minimum) {
 				removed = removed >= op.minimum + (op.minimum - rest) ? removed - (op.minimum - rest) : 0n
 			}
-			if (p.rep !== 0n && removed === p.k) removed = 0n
+			if (!takeover && p.rep !== 0n && removed === p.k) removed = 0n
 			const remaining = p.k - removed
 			if (removed !== 0n) {
 				if (remaining === 0n) replace(m, p.id, 0n, 0n, 0n)
 				else replace(m, p.id, p.rep, remaining, (((p.rep * BPS) / op.multiplier) * WAD) / remaining)
 			}
-			if (removed > 0n && terms !== undefined) {
-				if (p.share === undefined) {
-					const originalK = remaining + removed
-					const missing = max(0n, originalK - (((p.rep * BPS) / INDEX_MULTIPLIER) * WAD) / terms.price)
-					p.share = (missing * terms.budget) / terms.bound
-					terms.left -= p.share
-					if (--terms.pending === 0) m.reserved -= terms.left
+			if (removed !== 0n) {
+				if (remaining <= supported) resolve(m, p)
+				else if (epoch >= 0) {
+					p.pinned = epoch
+					p.boundary = m.history.length
 				}
-				p.share -= removed
-				m.reserved -= removed
-				if (remaining > supported && (supported < op.minimum || remaining - supported > p.share)) {
-					const limit = min(p.share, max(0n, remaining - op.minimum))
-					let keep = p.share === remaining ? p.share : limit
-					if (limit < op.minimum) keep = 0n
-					m.reserved -= p.share - keep
-					p.share = keep
-				}
-				p.allocated = true
 			}
-			if (remaining <= supported) {
-				if (terms !== undefined && terms.backing !== 0n) {
-					const backed = (((p.rep * BPS) / INDEX_MULTIPLIER) * WAD) / terms.price
-					terms.backing = max(0n, terms.backing - max(0n, backed - INDEX_MINIMUM))
-				}
-				delete p.pinned
-				p.boundary = epoch < 0 ? m.history.length : epoch + 1
-				m.reserved -= p.share ?? 0n
-				delete p.share
-				const next = trigger(m, p)
-				p.allocated = next >= 0
-				if (next >= 0) {
-					p.pinned = next
-					p.share = 0n
-				}
-			} else if (epoch >= 0 && removed !== 0n) p.pinned = epoch
 			return
 		}
 		case 'observe':
 			operational(m)
 			for (const price of op.second === undefined ? [op.first] : [op.first, op.second]) {
-				// This harness varies health keys independently of REP. Use its bound multiplier for the
-				// reservation and the operation's own multiplier for the separate cut calculation.
-				const group = live(m).filter(p => !p.allocated && p.price < price)
-				for (const p of group) p.allocated = true
-				const rounding = max(0n, BigInt(group.length) - 1n)
-				const k = group.reduce((sum, p) => sum + p.k, 0n)
-				const backing = max(0n, (group.reduce((sum, p) => sum + p.rep, 0n) * BPS) / INDEX_MULTIPLIER - rounding)
-				const bound = price === 0n ? 0n : max(0n, k - max(0n, (backing * WAD) / price - rounding))
-				const budget = min(bound, unreserved(m))
-				// Exact funding leaves at least the group's commitment minus its deficit
-				// bound and one minimum per position. A later price probes each group separately.
-				const groupBacking = budget > 0n && budget === bound ? max(0n, k - bound - BigInt(group.length) * INDEX_MINIMUM) : 0n
-				m.history.push({ price, time: m.now, bound, budget, pending: group.length, left: budget, backing: groupBacking })
-				m.reserved += budget
+				m.history.push({ price, time: m.now })
 			}
 			return
 		case 'credit':
@@ -395,6 +391,7 @@ const apply = (m: Model, op: Operation) => {
 }
 
 const REVERTS = [
+	'Backing already covers demand',
 	'Unknown commitment position',
 	'Position is not live',
 	'Closed reduction commitment cannot increase',
@@ -709,7 +706,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		const wide = random.chance(0.5)
 		const capacity = random.pick([6, 20, 60, 150, 300])
 		const imports = random.chance(0.25)
-		let m: Model = { now: genesis, lastOrder: 0n, positions: [], currentBatch: 0n, nextBatch: 1n, lastBatch: 1n, history: [], reserved: 0n, importsOpen: false, imported: false, released: 0n, reducedCommitment: 0n, creditedEth: 0n, unassignedRawCollateral: 0n }
+		let m: Model = { now: genesis, lastOrder: 0n, positions: [], currentBatch: 0n, nextBatch: 1n, lastBatch: 1n, history: [], importsOpen: false, imported: false, released: 0n, reducedCommitment: 0n, creditedEth: 0n, unassignedRawCollateral: 0n }
 		const trace: Operation[] = []
 		const total = fixed === undefined ? steps : fixed.length
 		for (let step = 0; step < total; step++) {
@@ -742,7 +739,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 				m = structuredClone(m)
 				m.now += 1n
 			}
-			const prices = [0n, randomPrice(random, wide), randomPrice(random, wide), MAX_UINT]
+			const prices = [0n, randomPrice(random, wide), randomPrice(random, wide), MAX_UINT, m.history.at(-1)?.price ?? WAD]
 			const queued = live(m).filter(p => p.batch !== 0n)
 			const probes: Probe[] = []
 			for (let probe = 0; probe < 4 && queued.length !== 0; probe++) {
@@ -774,6 +771,12 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 				check('RETIRED.commitment', a.tallies[1], m.reducedCommitment)
 				check('FEES.unassignedRawCollateral', a.tallies[2], m.unassignedRawCollateral)
 				prices.forEach((price, offset) => {
+					// Bound actual capacity by summing individually rounded positions.
+					// These inequalities are independent of the aggregate formula.
+					const exact = live(m).reduce((sum, p) => sum + supportAt(p, price), 0n)
+					const rounding = BigInt(Math.max(0, live(m).filter(p => p.price < price).length - 1))
+					const reported = a.eligible[offset]
+					if (reported === undefined || reported > exact || reported + rounding < exact) issues.push(`BACKING[${price}]: reported ${reported}, exact ${exact}, rounding ${rounding}`)
 					check(`ELIGIBLE[${price}]`, a.eligible[offset], eligible(m, price))
 					check(`ELIGIBLE.active[${price}]`, a.active[offset], eligibleActive(m, price))
 				})
@@ -824,21 +827,21 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		return current
 	}
 
-	test('a fully funded observation contributes backing above the minimum at eligible prices (seed 3)', async () => {
+	test('extreme prices still credit support to the last raw collateral unit (seed 3)', async () => {
 		baseline = ''
 		const price = 268741927248384633117301079539712n
 		const trace: Operation[] = [
-			{ c: 'create', rep: 331253400000000000001n, k: 55208900000000000000n, price: 5n },
+			{ c: 'create', rep: 331253400000000000001n, k: 55208900000000000000n, price: (((331253400000000000001n * BPS) / INDEX_MULTIPLIER) * WAD) / 55208900000000000000n },
 			{ c: 'observe', first: price, second: undefined },
 		]
 		const outcome = await run(3, trace.length, trace)
 		expect(outcome.failure).toBeUndefined()
 		const pending = await read(1, [price, price + 1n], [])
-		expect(pending.eligible).toEqual([1173911n, 0n])
-		expect(pending.active).toEqual([1173911n, 0n])
+		expect(pending.eligible).toEqual([1173912n, 1173912n])
+		expect(pending.active).toEqual([1173912n, 1173912n])
 	})
 
-	test('a restored position replaces its pending backing at the observation price', async () => {
+	test('a restored position has no double credit and reprices at the next raw unit', async () => {
 		baseline = ''
 		const price = 2n * WAD
 		const trace: Operation[] = [
@@ -849,8 +852,64 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		const outcome = await run(3, trace.length, trace)
 		expect(outcome.failure).toBeUndefined()
 		const restored = await read(1, [price, price + 1n], [])
-		expect(restored.eligible).toEqual([50n, 0n])
-		expect(restored.active).toEqual([50n, 0n])
+		expect(restored.eligible).toEqual([50n, 49n])
+		expect(restored.active).toEqual([50n, 49n])
+	})
+
+	test('at zero demand only a complete absence of backing burns the fee credit', async () => {
+		baseline = ''
+		const trace: Operation[] = [
+			{ c: 'create', rep: 105n, k: 100n, price: WAD },
+			{ c: 'observe', first: 101n * WAD, second: undefined },
+			{ c: 'credit', eth: 10n },
+			{ c: 'observe', first: 100n * WAD, second: undefined },
+			{ c: 'credit', eth: 20n },
+		]
+		const outcome = await run(3, trace.length, trace)
+		expect(outcome.failure).toBeUndefined()
+		const { snapshots, tallies } = await read(1, [100n * WAD], [])
+		expect(tallies[2]).toBe(10n)
+		expect(snapshots[0]?.account.feesRawCollateral).toBe(20n)
+	})
+
+	test('real health keys preserve rounded backing and fees through rekeys, queue moves, recovery and relapse', async () => {
+		baseline = ''
+		const random = createRandom(535)
+		const trace: Operation[] = []
+		for (let i = 0; i < 12; ++i) {
+			const k = 100n + BigInt(random.int(1000))
+			const rep = k * BigInt(1 + random.int(6)) + 1n
+			trace.push({ c: 'create', rep, k, price: (((rep * BPS) / INDEX_MULTIPLIER) * WAD) / k })
+		}
+		for (let i = 0; i < 12; ++i) {
+			const id = BigInt(i + 1)
+			const rep = 500n + BigInt(random.int(500))
+			const k = 500n + BigInt(random.int(500))
+			trace.push({ c: 'observe', first: WAD / 4n, second: WAD * BigInt(1 + random.int(6)) }, { c: 'credit', eth: WAD }, { c: 'updatePosition', id, rep, k, price: (((rep * BPS) / INDEX_MULTIPLIER) * WAD) / k, recover: true }, { c: 'request', id, remaining: k / 2n, minimum: 1n }, { c: 'claim', id })
+		}
+		const outcome = await run(535, trace.length, trace)
+		expect(outcome.failure).toBeUndefined()
+	})
+
+	test('a live shortage queues voluntary reductions and limits the takeover cut to its current fraction', async () => {
+		baseline = ''
+		const price = 2n * WAD
+		const trace: Operation[] = [
+			{ c: 'create', rep: 105n, k: 100n, price: WAD },
+			{ c: 'create', rep: 105n, k: 100n, price: WAD },
+			{ c: 'observe', first: price, second: undefined },
+			{ c: 'removeUnbacked', id: 1n, price, multiplier: INDEX_MULTIPLIER, minimum: INDEX_MINIMUM, demand: 150n, target: 60n, ownerExit: false },
+			{ c: 'request', id: 1n, remaining: 60n, minimum: INDEX_MINIMUM },
+			{ c: 'removeUnbacked', id: 2n, price, multiplier: INDEX_MULTIPLIER, minimum: INDEX_MINIMUM, demand: 150n, target: 0n, ownerExit: true },
+			{ c: 'observe', first: price, second: undefined },
+			{ c: 'removeUnbacked', id: 2n, price, multiplier: INDEX_MULTIPLIER, minimum: INDEX_MINIMUM, demand: 150n, target: 0n, ownerExit: false },
+		]
+		const outcome = await run(19, trace.length, trace)
+		expect(outcome.failure).toBeUndefined()
+		const { snapshots } = await read(2, [price], [])
+		expect(snapshots[0]?.account).toMatchObject({ commitment: 100n, targetCommitment: 60n })
+		// 50 available units, 101 unsupported including the rounding bound.
+		expect(snapshots[1]?.account).toMatchObject({ commitment: 100n - (50n * 50n) / 101n, rep: 105n })
 	})
 
 	test('#1255 transfers into active capital discard acquired reduction requests in the reference model', async () => {
@@ -870,7 +929,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		expect(outcome.failure).toBeUndefined()
 	})
 
-	test('#1463 a removal that would cut the whole commitment of a REP-backed position removes nothing (seed 120000)', async () => {
+	test('#1463 a takeover cut leaves the minimum commitment and keeps the pledged REP (seed 120000)', async () => {
 		baseline = ''
 		const trace: Operation[] = [
 			{ c: 'create', rep: 138n, k: 34n, price: 1n },
@@ -880,6 +939,8 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		]
 		const outcome = await run(1, trace.length, trace)
 		expect(outcome.failure).toBeUndefined()
+		const { snapshots } = await read(2, [WAD], [])
+		expect(snapshots[0]?.account).toMatchObject({ commitment: 5n, rep: 10n })
 	})
 
 	test('#1463 an owner exit with a sub-minimum deficit keeps its commitment', async () => {

@@ -45,12 +45,13 @@ library SecurityPoolCapitalMath {
 		// Preserve supported commitment when an owner's reduction queues (#1364, #1449).
 		if ((ownerExit || targetCommitment != 0) && reduction < minimumCommitment) return 0;
 		removed = Math.min(requested, Math.min(reduction, spare));
-		// A cut below the minimum is allowed only when it covers the exact deficit,
-		// as a takeover may for a position slightly underwater (#2053).
+		// An atomic repair can use even a tiny allowance. A voluntary
+		// reduction still needs to satisfy the owner's size rules.
+		if (amountAttoRep == 0 && removed == commitment) return removed;
+		if (!ownerExit && targetCommitment == 0) return Math.min(removed, Math.saturatingSub(commitment, minimumCommitment));
 		if (removed < minimumCommitment && removed != reduction) removed = 0;
 		// A rest above the target must be at least the minimum: it is either queued
-		// as a partial reduction request or, on a takeover with a zero target, left
-		// as the owner's live commitment. An owner's full exit may queue any rest.
+		// as a partial reduction request or left as the owner's live commitment. An owner's full exit may queue any rest.
 		// Cut less so the rest is the minimum, or nothing if that cut is below the minimum.
 		uint256 residual = requested - removed;
 		if (!ownerExit && residual != 0 && residual < minimumCommitment) {
@@ -92,7 +93,7 @@ library SecurityPoolCapitalMath {
 	/// commitment. A partial takeover pays only its pro-rata reward. Closing the
 	/// position also releases the source owner's remaining REP, so the debit can
 	/// exceed the reward.
-	function quoteTakeover(uint256 principalAttoRep, uint256 outstanding, uint256 requested, uint256 unpaidTakeoverReward, TakeoverTerms memory terms) internal pure returns (uint256 commitment, uint256 takeoverReward, uint256 debit) {
+	function quoteTakeover(uint256 principalAttoRep, uint256 outstanding, uint256 requested, uint256 unpaidTakeoverReward, TakeoverTerms memory terms) internal pure returns (uint256 commitment, uint256 takeoverReward, uint256 debit, bool complete) {
 		uint256 supported = repBackedAmount(principalAttoRep - unpaidTakeoverReward, terms.multiplierBps, terms.conservativePrice);
 		uint256 fullCommitment = outstanding - Math.min(outstanding, supported);
 		if (outstanding - fullCommitment < terms.minimumCommitment) fullCommitment = outstanding;
@@ -103,6 +104,7 @@ library SecurityPoolCapitalMath {
 		require(commitment != 0, 'Takeover commitment below minimum');
 		takeoverReward = Math.mulDiv(unpaidTakeoverReward, commitment, fullCommitment);
 
+		complete = commitment == fullCommitment;
 		debit = commitment == outstanding ? principalAttoRep : takeoverReward;
 	}
 }

@@ -87,9 +87,8 @@ export async function authenticateSecurityPoolAuction(client: ReadClient, snapsh
 }
 
 /**
- * A takeover of a winning bid first claims that one bid, moving its lots into the bidder's own position (merging into
- * any position the bidder already held), so the target is that resulting position, not the bid's lots alone. The claim
- * is simulated at the pinned block to read the exact position the takeover would act on.
+ * Simulate the individual claim at the pinned block. A keeper's claim can leave
+ * distressed lots separate from an existing position, so use the returned ID.
  */
 export async function loadSecurityPoolAuctionPosition(client: ReadClient, multicall3: Address, snapshot: SecurityPoolCapitalSnapshot, auction: Awaited<ReturnType<typeof authenticateSecurityPoolAuction>>, bidId: bigint): Promise<SecurityPoolPosition | undefined> {
 	if (bidId <= 0n || bidId > auction.bidCount) throw new Error('Auction bid is outside the authenticated registry')

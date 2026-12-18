@@ -96,6 +96,13 @@ export function capitalClient(initial = capitalSnapshot()) {
 		multicall: createMulticallStub(async request =>
 			request.contracts.map(contract => {
 				const name = getContractFunctionName(contract)
+				if (request.contracts.length === 3 && getContractFunctionName(request.contracts[2]) === 'liquidationTerms') {
+					if (getContractFunctionName(request.contracts[0]) !== 'checkpoint') throw new Error('Expected checkpoint before takeover terms')
+					if (name === 'checkpoint') return undefined
+					const scoped = scopedOverrides.get(`${contract.address}:${name}`)
+					if (name === 'demandRawCollateral') return overrides[name] ?? scoped ?? snapshot.demandRawCollateral
+					if (name === 'liquidationTerms') return overrides[name] ?? scoped ?? [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n, 0n]
+				}
 				if (!(name in overrides)) throw new Error(`Unexpected capital multicall ${name}`)
 				multicallBlocks.push(request.blockNumber)
 				// With failures allowed, the client reports each call the node ran as its own success or failure entry.

@@ -15,7 +15,7 @@ describe('audit: a target restored by removing unbacked commitment no longer blo
 	const totals = () => fixture.client().readContract({ ...fixture.capital, functionName: 'totals' })
 	const started = (id: bigint) => fixture.client().readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
 
-	test.each([true, false])('both takeovers make progress without spending the other reservation (reverse %s)', async reverse => {
+	test.each([true, false])('both takeovers make progress without reducing the other share (reverse %s)', async reverse => {
 		await fixture.fundOwners()
 		// Two owners each back 100 ETH of commitment exactly (multiplier 1.05, price 1).
 		await fixture.deposit(alice, 105n * E)
@@ -28,14 +28,12 @@ describe('audit: a target restored by removing unbacked commitment no longer blo
 		await fixture.price(2n * E)
 		expect(await started(a)).toBeGreaterThan(0n)
 		expect(await started(b)).toBeGreaterThan(0n)
-		expect((await totals())[2]).toBe(0n)
+		expect((await totals())[2]).toBe(100n * E - 1n)
 
 		await fixture.deposit(keeper, 1_000n * E)
 		await fixture.getAnvilWindowEthereum().advanceTime(7_200n)
 		const [first, second] = reverse ? [b, a] : [a, b]
-		const reserved = () => fixture.client().readContract({ ...fixture.commitments, functionName: 'reservedSpareRawCollateral' })
 		const share = async (id: bigint) => (await fixture.client().readContract({ ...fixture.commitments, functionName: 'liquidationTerms', args: [id] }))[2]
-		expect(await reserved()).toBe(50n * E)
 		const cut = await share(first)
 		expect(cut).toBeGreaterThanOrEqual(25n * E - 2n)
 		expect(cut).toBeLessThanOrEqual(25n * E)
@@ -44,13 +42,13 @@ describe('audit: a target restored by removing unbacked commitment no longer blo
 		expect(await started(first)).toBe(0n)
 		const receiver = (await fixture.owner(keeper)).positionId
 		expect(await fixture.position(receiver)).toMatchObject({ rep: 1105n * E, commitment: 100n * E - cut })
-		expect(await share(second)).toBe(cut)
-		expect(await reserved()).toBe(50n * E - cut)
+		expect(await share(second)).toBe(50n * E - cut)
 		await expect(takeOver(first, 50n * E)).rejects.toThrow('Adverse observation missing')
 		await takeOver(second, 100n * E)
-		expect(await fixture.position(receiver)).toMatchObject({ rep: 1210n * E, commitment: 200n * E - 2n * cut })
+		// The second owner keeps the rounding remainder above twice their shortfall.
+		expect((await fixture.owner(reverse ? alice : bob)).freeAttoRep).toBe(4n)
+		expect(await fixture.position(receiver)).toMatchObject({ rep: 1210n * E - 4n, commitment: 150n * E })
 		expect(await fixture.position(second)).toMatchObject({ rep: 0n, commitment: 0n })
-		expect(await reserved()).toBe(0n)
 		expect((await totals())[2]).toBeGreaterThanOrEqual(150n * E)
 	})
 })

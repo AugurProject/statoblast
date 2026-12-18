@@ -30,30 +30,40 @@ async function fundHistoricalFees(fixture: ReturnType<typeof useCapitalTestFixtu
 // An eightfold population increase may grow logarithmic paths; it is not O(1).
 describe('Statoblast: production capital reduction gas', () => {
 	const fixture = useCapitalTestFixture()
-	test('separate reports keep their own backing through rotations, recovery and out-of-order settlement', async () => {
+	test('current backing tracks independent positions through rotations, recovery and out-of-order settlement', async () => {
 		const sender = fixture.client()
 		await importOwners(fixture, 64, false, 0n)
-		const estimates: { price: bigint; backed: bigint; id: bigint }[] = []
+		const estimates: { price: bigint; backing: bigint; id: bigint; commitment: bigint }[] = []
 		for (let i = 0n; i < 64n; ++i) {
 			const backing = ((42n * E + i * 10n ** 12n) * 10000n) / 10500n
 			const price = backing / 20n + 1n
 			const hash = await fixture.price(price)
 			expect((await sender.waitForTransactionReceipt({ hash })).gasUsed).toBeLessThan(3_000_000n)
-			estimates.push({ price, backed: (backing * E) / price - E / 1000n, id: i + 1n })
+			estimates.push({ price, backing, id: i + 1n, commitment: 20n * E })
 		}
 		const at = (price: bigint) => sender.readContract({ ...fixture.commitments, functionName: 'healthyCommitment', args: [price] })
-		for (const { price, id } of estimates) {
-			const expected = estimates.filter(entry => entry.price >= price).reduce((sum, entry) => sum + entry.backed, 0n)
-			expect(await at(price)).toBe(expected)
-			if (id % 2n === 0n) continue
-			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [id] }))
+		const check = async (price: bigint) => {
+			const exact = estimates.reduce((sum, entry) => {
+				const backed = (entry.backing * E) / price
+				return sum + (backed < entry.commitment ? backed : entry.commitment)
+			}, 0n)
+			const capacity = await at(price)
+			expect(capacity).toBeLessThanOrEqual(exact)
+			expect(capacity).toBeGreaterThanOrEqual(exact - 63n)
+		}
+		for (const entry of estimates) {
+			await check(entry.price)
+			if (entry.id % 2n === 0n) continue
+			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [entry.id] }))
+			entry.commitment = (await fixture.position(entry.id)).commitment
 		}
 		await fixture.price(2n * E)
-		for (const { id } of estimates) {
-			if (id % 2n === 0n) await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [id] }))
+		await check(2n * E)
+		for (const entry of estimates) {
+			if (entry.id % 2n === 0n) await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [entry.id] }))
+			expect((await fixture.position(entry.id)).commitment).toBe(entry.commitment)
 		}
-		expect(await sender.readContract({ ...fixture.commitments, functionName: 'reservedSpareRawCollateral' })).toBe(0n)
-		expect(await at(2n * E)).toBe(estimates.reduce((sum, entry) => sum + entry.backed + E / 1000n, 0n))
+		await check(2n * E)
 	})
 
 	test('1,000 distressed positions restore capacity together and a buyer pays for no individual cut', async () => {
@@ -65,13 +75,12 @@ describe('Statoblast: production capital reduction gas', () => {
 		const capacity = () => sender.readContract({ ...fixture.capital, functionName: 'remainingActiveCapacity' })
 		const before = await capacity()
 		expect(before).toBeGreaterThan(2600n * E)
-		const reserved = () => sender.readContract({ ...fixture.commitments, functionName: 'reservedSpareRawCollateral' })
-		const budget = await reserved()
+		const beforePosition = await fixture.position(1000n)
 		const hash = await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'setDemandForPurchase', args: [before] }))
 		const purchase = (await sender.waitForTransactionReceipt({ hash })).gasUsed
 		expect(purchase).toBeLessThan(1_000_000n)
 		expect(await capacity()).toBe(0n)
-		expect(await reserved()).toBe(budget)
+		expect(await fixture.position(1000n)).toEqual(beforePosition)
 		const cut = await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [1000n] }))
 		const repair = (await sender.waitForTransactionReceipt({ hash: cut })).gasUsed
 		expect(repair).toBeLessThan(3_000_000n)
@@ -207,7 +216,12 @@ describe('Statoblast: production bounded takeover gas', () => {
 				const receiver = await fixture.owner(1)
 				expect(receiver.freeAttoRep).toBe(0n)
 				const repaired = await fixture.position(receiver.positionId)
-				expect(repaired).toMatchObject({ owner: buyer.account.address, rep: owner.freeAttoRep + source.rep, batch: source.batch })
+				const required = await buyer.readContract({ ...fixture.capital, functionName: 'requiredRep', args: [source.commitment, 10_000n] })
+				const cap = 2n * (required - source.rep)
+				const reward = cap < source.rep ? cap : source.rep
+				expect(repaired).toMatchObject({ owner: buyer.account.address, rep: owner.freeAttoRep + reward, batch: source.batch })
+				const previous = await buyer.readContract({ ...fixture.capital, functionName: 'ownerAccount', args: [source.owner] })
+				expect(previous.freeAttoRep).toBe(source.rep - reward)
 				expect(repaired.commitment + (await fixture.position(id)).commitment).toBe(source.commitment)
 				expect((await buyer.readContract({ ...fixture.capital, functionName: 'totals' }))[1]).toBe(demand)
 				measurements.push({ owners: count, estimate, used })

@@ -87,7 +87,7 @@ export type SecurityPoolTakeover = {
 	netRewardAttoEth: bigint
 }
 
-/** Free cuts are reserved individually. Removing another position cannot improve the quote. */
+/** Evaluate the actual transfer against the price, demand and remaining backing in this observation. */
 export function securityPoolTakeoverPlan(observation: SecurityPoolObservation, position: SecurityPoolPosition, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, requestedCommitment?: bigint, allowance?: bigint): { reason: string; plan?: SecurityPoolTakeover } {
 	const { snapshot } = observation
 	const policy = settings.securityPoolPolicy
@@ -100,18 +100,22 @@ export function securityPoolTakeoverPlan(observation: SecurityPoolObservation, p
 	if (snapshot.ownerAccount.targetHealthFactorBps !== policy.targetHealthFactorBps) return reject('Receiver health target does not match the configured target')
 	const receiver = snapshot.positions.find(position => position.commitment > 0n)
 	const source = securityPoolUnbackedRemovalOutcome(observation, position)
+	if (source.minimumBlocked) return reject('Backing covers demand and the remainder is below the minimum')
 	if (source.healthy) return reject('Removing unbacked commitment restores target health without a takeover')
-	// A new position inherits the source batch. An active receiver can merge a queued source.
-	if (receiver === undefined && source.batch !== 0n) return reject('A target queued for reduction requires an existing receiver position')
-	if (receiver !== undefined && receiver.batch !== 0n && receiver.batch !== source.batch) return reject('Receiver and target reduction batches differ')
+	// A full cut may clear the source queue. A partial inherits the original batch.
+	const batchReason = (batch: bigint) => {
+		if (receiver === undefined && batch !== 0n) return reject('A target queued for reduction requires an existing receiver position')
+		if (receiver !== undefined && receiver.batch !== 0n && receiver.batch !== batch) return reject('Receiver and target reduction batches differ')
+		return undefined
+	}
 	// A new partial must keep its size and minimum reward through its whole inclusion window. A signed one already
 	// reserved that window, so revalidation only accounts for the fees accrued so far.
 	const quote = securityPoolStableFill(observation, position, requestedCommitment === undefined ? takeoverWindowBlocks(0n, allowance) * SIGNED_TRANSACTION_SLOT_SECONDS : 0n)
 	// Price each candidate at its quoted reward and today's fee rate. Projected income cannot pay for gas.
 	const gasBudget = settings.strategy.maximumGasCostAttoEth * 3n
 	const annualFees = (snapshot.demandRawCollateral * snapshot.economics.annualFeeBps) / BPS
-	const netReward = ({ commitment, takeoverReward }: ReturnType<typeof quote>) => {
-		const projectedIncome = (annualFees * commitment * BigInt(policy.takeoverIncomeHorizonSeconds)) / (snapshot.totalCommitmentRawCollateral - source.removed) / 31_536_000n
+	const netReward = ({ commitment, takeoverReward, removed }: ReturnType<typeof quote>) => {
+		const projectedIncome = (annualFees * commitment * BigInt(policy.takeoverIncomeHorizonSeconds)) / (snapshot.totalCommitmentRawCollateral - removed) / 31_536_000n
 		return (takeoverReward * UNIT) / snapshot.ownerConservativePrice + projectedIncome - gasBudget
 	}
 	let fill = quote(requestedCommitment ?? source.maximumTakeoverCommitment)
@@ -128,11 +132,13 @@ export function securityPoolTakeoverPlan(observation: SecurityPoolObservation, p
 			else high = middle - 1n
 		}
 		const funded = quote(low)
-		if (funded.commitment > 0n && snapshot.ownerCommitmentRawCollateral + funded.commitment >= snapshot.economics.minimumCommitmentRawCollateral && netReward(funded) >= policy.minimumNetRewardAttoEth) {
+		if (funded.commitment > 0n && batchReason(funded.batch) === undefined && snapshot.ownerCommitmentRawCollateral + funded.commitment >= snapshot.economics.minimumCommitmentRawCollateral && netReward(funded) >= policy.minimumNetRewardAttoEth) {
 			fill = funded
 			funding = projectTakeoverFunding({ snapshot, position, fill, source, allowance })
 		}
 	}
+	const blocked = batchReason(fill.batch)
+	if (blocked !== undefined) return blocked
 	const { commitment, takeoverReward } = fill
 	if (commitment === 0n) return reject('Minimum position needs additional backing or healthy capacity')
 	if (snapshot.ownerCommitmentRawCollateral + commitment < snapshot.economics.minimumCommitmentRawCollateral) return reject('Receiver commitment would be below the economic minimum')
@@ -168,7 +174,7 @@ export function securityPoolTakeoverPlan(observation: SecurityPoolObservation, p
 			maximumOwnAttoRep: snapshot.ownerAccount.freeAttoRep + ownFunding + (receiver === undefined ? snapshot.positions.reduce((sum, position) => sum + position.releasedRep, 0n) : 0n),
 			maximumOwnerPrincipal,
 			maximumOwnerCommitment,
-			expectedSourceBatch: source.batch,
+			expectedSourceBatch: fill.batch,
 			expectedTotalCommitment: snapshot.totalCommitmentRawCollateral,
 			expectedDemand: snapshot.demandRawCollateral,
 			netRewardAttoEth,

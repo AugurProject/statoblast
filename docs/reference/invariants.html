@@ -1344,7 +1344,7 @@
 					<details class="invariant-entry" id="i-distress-age">
 						<summary><code>I-DISTRESS-AGE</code><span class="invariant-title">Distress age after a bid claim</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Winning lots retain the first adverse observation when split. Before a fork, a claim cannot combine a liquidating position with another position or add free REP to its reward. A separate bid position must settle before fork export.</div>
+							<div class="invariant-property">Splitting winning lots preserves their current distress interval. A covering report ends that interval even for unclaimed lots. Before a fork, only the bidder can <a href="./contracts/questionforker.html#auction-claims">claim again to combine a distressed bid</a> with a healthy position that fully backs the combined commitment at the required target. Free REP stays outside the reward. A separate bid position must settle before fork export.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1389,7 +1389,7 @@
 					<details class="invariant-entry" id="i-liquidation-lock">
 						<summary><code>I-LIQUIDATION-LOCK</code><span class="invariant-title">Liquidation terms and recovery</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">After the initial free removal, an unresolved auction retains its triggering prices, clock and cumulative payouts through expiry and subsequent reports. A deposit can restore the remaining position at the stricter of the original and fresh conservative prices. Earlier transfers remain final. Later spare cannot fund another cut after a paid fill, and a pending reduction cannot release its backing.</div>
+							<div class="invariant-property">A continuously underbacked position in an underbacked pool keeps its auction clock and cumulative payouts through expiry and adverse reports. A new report changes the repair price. Full backing at that price ends liquidation even without a position update. A deposit can also restore the remainder at a fresh price. Earlier transfers remain final. A later breach starts a new auction.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1831,7 +1831,7 @@
 					<details class="invariant-entry" id="i-claim-before-fork">
 						<summary><code>I-CLAIM-BEFORE-FORK</code><span class="invariant-title">Unclaimed auction bids block fork choice</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">An owner’s fork choice cannot be exported while the owner has any unclaimed repair-auction bid, winning or losing. Each submitted bid adds one to its bidder’s unclaimed count. The first claim of a bid removes one and, for a winning bid, credits its filled lots to the recorded bidder’s position at that moment; repeated claims change nothing. Export requires the owner’s count to be zero, settles the owner’s released REP and accrued fees into the account, and then exports the position the owner holds at that moment. That position can differ from the credited lots, because ordinary position changes such as a takeover may move commitment between the claim and the export.</div>
+							<div class="invariant-property">An owner’s fork choice cannot be exported while the owner has any unclaimed repair-auction bid, winning or losing. Each submitted bid adds one to its bidder’s unclaimed count. Settling a bid removes one from the count. A <a href="./contracts/questionforker.html#auction-claims">distressed win held separately</a> stays in the count until a repeat claim settles it. The bidder receives the winning lots only once. Export requires the owner’s count to be zero, settles the owner’s released REP and accrued fees into the account, and then exports the position the owner holds at that moment. That position can differ from the credited lots, because ordinary position changes such as a takeover may move commitment between the claim and the export.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

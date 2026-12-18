@@ -38,13 +38,14 @@ import {
 	ceilDiv,
 	checkpoint,
 	collateral,
-	removeUnbackedCommitment,
+	quoteRemoval,
 	eligible,
 	eligibleActive,
-	reserved,
+	allowance,
 	findPosition,
 	inTree,
 	integral,
+	ledgerRegressionScenarios,
 	live,
 	max,
 	maxHealthyPrice,
@@ -141,8 +142,7 @@ const generateTakeover = (m: Model, random: Random, owners: number): Operation =
 	if (ownerOf(m, o).free === 0n && random.chance(0.6)) return { c: 'deposit', o, amount: randomAmount(random, 19, 20) }
 	const distressed = live(m).filter(p => started(m, p.id) !== 0n && p.owner !== o && (p.id !== m.auctionPositionId || random.chance(0.1)))
 	// Without a distressed position, usually move the price against the pool instead.
-	// A takeover pays only when the source's deficit exceeds total commitment minus demand, so
-	// first fill demand to the healthy capacity and then move the price against the pool.
+	// A paid takeover requires a pool shortage. Fill demand to the healthy capacity first.
 	if (distressed.length === 0 && random.chance(0.85)) {
 		if (m.accepted === 0n || !priceValid(m)) return generatePrice(m, random)
 		if (m.demand < eligible(m, m.cons)) return { c: 'demand', value: eligible(m, m.cons) }
@@ -158,8 +158,7 @@ const generateTakeover = (m: Model, random: Random, owners: number): Operation =
 	try {
 		checkpoint(reduced)
 		tryExecuteReduction(reduced, 0n)
-		if (started(reduced, source.id) !== 0n && priceValid(reduced)) removeUnbackedCommitment(reduced, source.id, 0n, false)
-		available = positionOf(reduced, source.id).k
+		if (started(reduced, source.id) !== 0n) available -= quoteRemoval(reduced, positionOf(reduced, source.id), 0n, false)
 	} catch (error) {
 		if (!(error instanceof ModelRevert)) throw error
 	}
@@ -485,6 +484,7 @@ const KNOWN_REVERTS = [
 	'Invalid capital price',
 	'Fork price already frozen',
 	'Adverse observation missing',
+	'Backing already covers demand',
 	'Position does not need takeover',
 	'Invalid takeover commitment',
 	'Takeover price epoch changed',
@@ -752,7 +752,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 				cached(`capital.${functionName}`, () => encodeFunctionData({ abi: capitalAbi, functionName })),
 				first,
 			)
-		const indexScalar = (functionName: 'currentBatch' | 'nextBatch' | 'lastPositionId' | 'reservedSpareRawCollateral') =>
+		const indexScalar = (functionName: 'currentBatch' | 'nextBatch' | 'lastPositionId') =>
 			add(
 				index,
 				cached(`index.${functionName}`, () => encodeFunctionData({ abi: indexAbi, functionName })),
@@ -791,7 +791,6 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			cached('index.totals', () => encodeFunctionData({ abi: indexAbi, functionName: 'totals' })),
 			pairFrom,
 		)
-		const spare = indexScalar('reservedSpareRawCollateral')
 		const currentBatch = indexScalar('currentBatch')
 		const nextBatch = indexScalar('nextBatch')
 		const lastPositionId = indexScalar('lastPositionId')
@@ -815,7 +814,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 		const auctionPosition = add(
 			ledger,
 			cached('capital.auctionPositionFees', () => encodeFunctionData({ abi: capitalAbi, functionName: 'unclaimedAuctionPosition' })),
-			data => ({ commitmentPerLot: word(data, 4), auctionPositionUnallocatedEth: word(data, 5) }),
+			data => ({ auctionId: word(data, 1), lots: word(data, 2), commitmentPerLot: word(data, 4), auctionPositionUnallocatedEth: word(data, 5) }),
 		)
 		const ids = Array.from({ length: positions }, (_unused, offset) => BigInt(offset + 1))
 		const addresses = Array.from({ length: count }, (_unused, o) => ownerAddress(o))
@@ -837,7 +836,14 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			add(
 				index,
 				cached(`index.terms.${id}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'liquidationTerms', args: [id] })),
-				data => ({ price: word(data, 1), spare: word(data, 2) }),
+				data => ({ trigger: word(data, 0), price: word(data, 1), spare: word(data, 2), firstHour: word(data, 3) }),
+			),
+		)
+		const rewardPaid = ids.map(id =>
+			add(
+				index,
+				cached(`index.paid.${id}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'takeoverRewardPaidAttoRep', args: [id] })),
+				first,
 			),
 		)
 		const stored = addresses.map(address =>
@@ -868,7 +874,6 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			demand: demand(),
 			totalFree: totalFree(),
 			pendingCredit: pendingCredit(),
-			reserved: spare(),
 			currentBatch: currentBatch(),
 			nextBatch: nextBatch(),
 			lastPositionId: lastPositionId(),
@@ -884,8 +889,11 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			indexTotals: indexTotals(),
 			addresses,
 			accounts: accounts.map(decode => decode()),
+			triggers: terms.map(decode => decode().trigger),
 			repairPrices: terms.map(decode => decode().price),
 			shares: terms.map(decode => decode().spare),
+			firstHour: terms.map(decode => decode().firstHour),
+			rewardPaid: rewardPaid.map(decode => decode()),
 			startedAt: startedAt.map(decode => decode()),
 			stored: stored.map(decode => decode()),
 			collaterals: collaterals.map(decode => decode()),
@@ -927,6 +935,8 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	check('PRICE.epoch', a.epoch, m.epoch)
 	check('PRICE.validUntil', a.validUntil, m.validUntil)
 	check('DEMAND', a.demand, m.demand)
+	check('AUCTION.id', a.auctionId, m.auctionPositionId)
+	check('AUCTION.lots', a.lots, m.auctionPositionLots)
 	check('AUCTION.commitmentPerLot', a.commitmentPerLot, m.commitmentPerLot)
 	check('FREE.total', a.totalFree, m.totalFree)
 	check('UNCREDITED.released', a.pendingCredit, m.retCash)
@@ -935,21 +945,26 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	check('INDEX.commitment', a.indexTotals[1], totalCommitment(m))
 	check('TOTALS.healthy', a.totals[2], m.accepted === 0n ? 0n : eligible(m, m.cons))
 	check('ELIGIBLE', a.healthyCommitment, eligible(m, m.cons))
-	check('RESERVATION', a.reserved, reserved(m))
 	check('ELIGIBLE.active', a.healthyCommitmentForNewDemand, eligibleActive(m, m.cons))
 	// Bound both views directly from on-chain REP, independently of the model's
-	// observation credits. Queued exits retain only their target for new demand.
+	// aggregate rounding. Queued exits retain only their target for new demand.
 	if (a.conservative > 0n) {
 		let backed = 0n
 		let retained = 0n
-		for (const account of a.accounts) {
-			const supported = (((account.rep * BPS) / MULTIPLIER) * WAD) / a.conservative
+		let rounding = 0n
+		for (const [offset, account] of a.accounts.entries()) {
+			const lots = !m.importing && a.auctionId === BigInt(offset + 1) && a.lots !== 0n ? a.lots : 1n
+			const supported = lots * (((((account.rep / lots) * BPS) / MULTIPLIER) * WAD) / a.conservative)
+			if (account.commitment > supported) rounding += lots
 			backed += min(account.commitment, supported)
 			retained += min(account.batch === 0n ? account.commitment : account.targetCommitment, supported)
 		}
+		if (a.healthyCommitment + max(0n, rounding - 1n) < backed) issues.push(`SOLVENCY.haircut: ${a.healthyCommitment} loses more than rounding against ${backed}`)
 		if (a.healthyCommitment > backed) issues.push(`SOLVENCY.healthy: ${a.healthyCommitment} exceeds backed commitment ${backed}`)
 		if (a.healthyCommitmentForNewDemand > retained) issues.push(`SOLVENCY.newDemand: ${a.healthyCommitmentForNewDemand} exceeds retained backing ${retained}`)
 	}
+	const allocated = a.shares.reduce((sum, share) => sum + share, 0n)
+	if (allocated > max(0n, a.indexTotals[1] - a.demand)) issues.push(`SOLVENCY.allowance: ${allocated} exceeds nominal spare`)
 	check('POSITIONS.count', a.lastPositionId, BigInt(m.positions.length))
 	check('STREAM.releasedThrough', a.releasedThrough, m.importing ? a.releasedThrough : m.releasedThrough)
 	const releasedEth = integral(m, m.releasedThrough)
@@ -976,8 +991,11 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 			check(`${tag}.key`, account.maxHealthyPrice, maxHealthyPrice(account.rep, account.commitment))
 		}
 		check(`LIQUIDATION[${p.id}].started`, a.startedAt[Number(p.id) - 1], started(m, p.id))
-		check(`LIQUIDATION[${p.id}].share`, a.shares[Number(p.id) - 1], inTree(p) ? (p.share ?? 0n) : 0n)
-		check(`LIQUIDATION[${p.id}].repairPrice`, a.repairPrices[Number(p.id) - 1], inTree(p) && p.trigger !== undefined ? m.history[p.trigger]?.cons : 0n)
+		check(`LIQUIDATION[${p.id}].share`, a.shares[Number(p.id) - 1], allowance(m, p))
+		check(`LIQUIDATION[${p.id}].trigger`, a.triggers[Number(p.id) - 1], inTree(p) ? (p.triggerPrice ?? 0n) : 0n)
+		check(`LIQUIDATION[${p.id}].repairPrice`, a.repairPrices[Number(p.id) - 1], inTree(p) && p.distress !== undefined ? m.cons : 0n)
+		check(`LIQUIDATION[${p.id}].firstHour`, a.firstHour[Number(p.id) - 1], inTree(p) ? (p.firstHour ?? 0n) : 0n)
+		check(`LIQUIDATION[${p.id}].rewardPaid`, a.rewardPaid[Number(p.id) - 1], inTree(p) ? (p.takeoverRewardPaidAttoRep ?? 0n) : 0n)
 		if (!within(account.feesRawCollateral, p.feesRawCollateral, p.dust)) issues.push(`FEES.position[${p.id}].eth: actual ${account.feesRawCollateral} model ${p.feesRawCollateral / SCALE} dust ${p.dust}`)
 		pendingEth += account.feesRawCollateral
 		sumRep += account.rep
@@ -1012,7 +1030,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 		const account = owner.positionId === 0n ? undefined : a.accounts[Number(owner.positionId) - 1]
 		const actualEth = owner.claimedEth + stored.feesRawCollateral + (account === undefined ? 0n : account.feesRawCollateral)
 		const dust = owner.dust + (p === undefined ? 0n : p.dust)
-		// (c) each owner's lifetime earnings equal its exact pro-rata share of every healthy interval.
+		// (c) each owner's lifetime earnings track its backed share in each interval.
 		if (!within(actualEth, owner.settledEth + (p === undefined ? 0n : p.feesRawCollateral), dust)) issues.push(`FEES.owner[${o}].eth: actual ${actualEth} model ${(owner.settledEth + (p === undefined ? 0n : p.feesRawCollateral)) / SCALE} dust ${dust}`)
 		free += stored.freeAttoRep
 		ownerEth += stored.feesRawCollateral
@@ -1072,25 +1090,17 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 				return sum + (account !== undefined && account.maxHealthyPrice >= snapshot.conservative ? account.commitment : 0n)
 			}, 0n)
 		const expected = backing(after) - backing(before)
-		// The healthy view also includes guaranteed backing from pending repairs.
+		// The healthy view includes the supported portion of distressed positions.
 		// Isolate the raw threshold change attributable to this claim.
 		const raw = (snapshot: Snapshot) => snapshot.accounts.reduce((sum, account) => sum + (account.maxHealthyPrice >= snapshot.conservative ? account.commitment : 0n), 0n)
 		const actual = raw(after) - raw(before)
 		if (actual !== expected) issues.push(`SOLVENCY.claimBacking: ${op.c} changed eligible backing by ${actual}, expected ${expected}`)
 	}
-	// A full, reserved restoration is independent of the FIFO queue. A recovered
-	// price can already count its old commitment in the healthy total.
-	const restored = (offset: number) => {
-		const was = before.accounts[offset]
-		const now = after.accounts[offset]
-		return was !== undefined && now !== undefined && before.startedAt[offset] !== 0n && was.commitment > now.commitment && was.commitment - now.commitment === before.shares[offset] && now.commitment >= MINC && now.rep === was.rep && now.maxHealthyPrice >= (before.repairPrices[offset] ?? MAX_UINT)
-	}
-	// Other fixed-price operations retain the healthy-shortfall monotonicity check.
+	// Cutting only unsupported commitment cannot worsen coverage, including after a price recovery.
 	if (claimed === undefined && op.c !== 'price' && op.c !== 'price2' && before.conservative === after.conservative) {
 		const shortfallBefore = before.demand > before.healthyCommitment ? before.demand - before.healthyCommitment : 0n
 		const shortfallAfter = after.demand > after.healthyCommitment ? after.demand - after.healthyCommitment : 0n
-		const recoveredCuts = before.accounts.reduce((sum, account, offset) => sum + (account.maxHealthyPrice >= before.conservative && restored(offset) ? (before.shares[offset] ?? 0n) : 0n), 0n)
-		if (shortfallAfter > shortfallBefore + recoveredCuts) issues.push(`SOLVENCY.shortfall: ${op.c} grew the healthy shortfall from ${shortfallBefore} to ${shortfallAfter}`)
+		if (shortfallAfter > shortfallBefore) issues.push(`SOLVENCY.shortfall: ${op.c} grew the healthy shortfall from ${shortfallBefore} to ${shortfallAfter}`)
 	}
 	// Checkpoints and reports never alter commitments. An explicit cut or reduction
 	// can only affect the specified position, even when it cannot be settled.
@@ -1165,21 +1175,40 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 		// A position admitted at its target is always counted as healthy capacity and never in distress.
 		if (riskier && account.maxHealthyPrice < after.conservative) issues.push(`HEALTH.eligible[${o}]: ${op.c} left threshold ${account.maxHealthyPrice} below the conservative price ${after.conservative}`)
 	}
+	// A paid transfer replaces backing at the current price. Even a combined
+	// bid claim may lose at most the final per-leaf conversion rounding.
+	if (paid !== undefined && before.conservative === after.conservative) {
+		if (!paid.full && before.indexTotals[1] !== after.indexTotals[1]) issues.push('TAKEOVER.partial: a partial transfer consumed shared spare')
+		let partialLeaves = 0n
+		for (const [offset, account] of after.accounts.entries()) {
+			if (account.commitment === 0n || account.maxHealthyPrice >= after.conservative) continue
+			partialLeaves += BigInt(offset + 1) === after.auctionId ? after.lots : 1n
+		}
+		const rounding = max(0n, partialLeaves - 1n)
+		if (after.healthyCommitment + rounding < before.healthyCommitment) issues.push(`TAKEOVER.backing: reduced backing from ${before.healthyCommitment} to ${after.healthyCommitment}, rounding bound ${rounding}`)
+	}
 	if (paid !== undefined && sum !== (claimed?.principal ?? 0n)) issues.push(`TAKEOVER.conservation: principal changed by ${sum}`)
 	if (paid !== undefined && 'id' in op) {
 		const source = before.accounts[Number(op.id) - 1]
-		// (d) the takeover reward never exceeds the source position's own principal.
-		if (source !== undefined && op.c === 'takeover' && paid.takeoverReward > source.rep) issues.push(`TAKEOVER.takeoverReward: ${paid.takeoverReward} exceeds the source principal ${source.rep}`)
+		// (d) Derive the repair cap from the live on-chain allowance before any minimum-size adjustment.
+		if (source !== undefined && op.c === 'takeover') {
+			if (paid.takeoverReward > source.rep) issues.push(`TAKEOVER.takeoverReward: ${paid.takeoverReward} exceeds the source principal ${source.rep}`)
+			const spare = before.shares[Number(op.id) - 1]
+			if (spare !== undefined && before.conservative === after.conservative) {
+				const shortfall = max(0n, requiredRep(source.commitment - spare, before.conservative, BPS) - source.rep)
+				if (paid.takeoverReward > 2n * shortfall) issues.push(`TAKEOVER.repairCap: ${paid.takeoverReward} exceeds twice the current shortfall ${shortfall}`)
+			}
+		}
 	}
-	// A later, worse observation may already threaten the smaller remainder.
-	// An unpaid cut must fully repair the original auction.
+	// One quote applies the current repair price to the whole position.
+	// An unpaid cut must fully restore the position.
 	if (result?.removalOnly && op.c === 'takeover') {
 		const slot = Number(op.id) - 1
 		const restored = after.accounts[slot]
 		const price = before.repairPrices[slot]
 		if (restored !== undefined && restored.commitment > MINC) {
-			if (!price || restored.maxHealthyPrice < price) issues.push(`TAKEOVER.removal: position ${op.id} is below its original repair price`)
-			if (after.startedAt[slot] !== 0n && after.startedAt[slot] === before.startedAt[slot] && after.repairPrices[slot] === price) issues.push(`TAKEOVER.removal: original auction for ${op.id} is still open`)
+			if (!price || restored.maxHealthyPrice < price) issues.push(`TAKEOVER.removal: position ${op.id} is below its current repair price`)
+			if (after.startedAt[slot] !== 0n) issues.push(`TAKEOVER.removal: original auction for ${op.id} is still open`)
 		}
 	}
 	// (a)(b) the withdrawable view is exact: more than it reports never leaves the ledger.
@@ -1364,96 +1393,15 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		return current
 	}
 
-	test('funded groups back new demand independently at each observation price', async () => {
-		baseline = ''
-		const until = genesis + 30n * DAY
-		const trace: Operation[] = [
-			{ c: 'price', price: WAD, until },
-			{ c: 'deposit', o: 0, amount: requiredRep(10n * MINC, WAD, BPS) },
-			{ c: 'commit', o: 0, value: 10n * MINC },
-			{ c: 'deposit', o: 1, amount: requiredRep(12n * MINC, WAD, BPS) },
-			{ c: 'commit', o: 1, value: 12n * MINC },
-			{ c: 'price', price: 2n * WAD, until },
-			{ c: 'demand', value: 8n * MINC },
-			{ c: 'checkpoint', o: 0 },
-			{ c: 'settleFreeCut', o: 0, id: 2n },
-			{ c: 'price2', first: 2n * WAD, second: 3n * WAD, until },
-			// Returning to the earlier price reactivates the first group's remaining credit.
-			{ c: 'price', price: 2n * WAD, until },
-			{ c: 'settleFreeCut', o: 1, id: 1n },
-			{ c: 'price', price: 3n * WAD, until },
-			{ c: 'settleFreeCut', o: 1, id: 2n },
-		]
-		const outcome = await run(1, trace.length, trace)
-		expect(outcome.failure?.issues).toBeUndefined()
-	})
-
-	test('only explicit settlement restores identical auction lots before bids claim their shares and resume earning', async () => {
-		baseline = ''
-		const until = genesis + 30n * DAY
-		const trace: Operation[] = [
-			{ c: 'beginImport' },
-			{ c: 'installRepairAuction', lots: 4n, repPerLot: requiredRep(4n * MINC, WAD, BPS), commitmentPerLot: 4n * MINC },
-			{ c: 'setBid', bid: 1n, o: 0, lots: 1n },
-			{ c: 'setBid', bid: 2n, o: 1, lots: 2n },
-			{ c: 'setBid', bid: 3n, o: 0, lots: 1n },
-			{ c: 'finishImport', demand: 0n },
-			{ c: 'price', price: 2n * WAD, until },
-			{ c: 'creditTimed', amount: WAD },
-			{ c: 'checkpoint', o: 0 },
-			{ c: 'tryExecuteReduction', o: 0, id: 0n },
-			{ c: 'demand', value: 0n },
-			{ c: 'settleFreeCut', o: 0, id: 1n },
-			{ c: 'settleFreeCut', o: 1, id: 1n },
-			{ c: 'creditTimed', amount: WAD },
-			{ c: 'materialize', o: 0, bid: 1n },
-			{ c: 'materialize', o: 0, bid: 3n },
-			{ c: 'materialize', o: 1, bid: 2n },
-		]
-		const outcome = await run(1, trace.length, trace)
-		expect(outcome.failure?.issues).toBeUndefined()
-	})
-
-	test('a two-lot bid can be restored after individual auction lots failed the minimum', async () => {
-		baseline = ''
-		const trace: Operation[] = [
-			{ c: 'beginImport' },
-			{ c: 'installRepairAuction', lots: 3n, repPerLot: requiredRep(MINC, WAD, BPS), commitmentPerLot: MINC },
-			{ c: 'setBid', bid: 1n, o: 0, lots: 1n },
-			{ c: 'setBid', bid: 2n, o: 1, lots: 2n },
-			{ c: 'finishImport', demand: 0n },
-			{ c: 'price', price: (3n * WAD) / 2n, until: genesis + 30n * DAY },
-			// Each lot supports less than the minimum. Grouping two lots also recovers one rounding unit.
-			{ c: 'settleFreeCut', o: 0, id: 1n },
-			{ c: 'materialize', o: 1, bid: 2n },
-			{ c: 'settleFreeCut', o: 0, id: 2n },
-			{ c: 'creditTimed', amount: WAD },
-			{ c: 'materialize', o: 0, bid: 1n },
-		]
-		const outcome = await run(1, trace.length, trace)
-		expect(outcome.failure?.issues).toBeUndefined()
-	})
-
-	test('#1463 an owner exit with a sub-minimum deficit keeps its supported commitment and queues it', async () => {
-		// The shared fixture reverts to its own snapshot before each test, which consumes ours.
-		baseline = ''
-		const commitment = 10n * MINC
-		const until = genesis + 30n * DAY
-		// A 5% price rise leaves owner 0 about half the economic minimum short. Demand leaves one minimum of
-		// spare that a cut could use, and keeps the queued exit from executing immediately.
-		const trace: Operation[] = [
-			{ c: 'price', price: WAD, until },
-			{ c: 'deposit', o: 0, amount: requiredRep(commitment, WAD, 10_000n) },
-			{ c: 'commit', o: 0, value: commitment },
-			{ c: 'deposit', o: 1, amount: 2n * requiredRep(100n * MINC, WAD, 10_000n) },
-			{ c: 'commit', o: 1, value: 100n * MINC },
-			{ c: 'demand', value: 109n * MINC },
-			{ c: 'price', price: (WAD * 105n) / 100n, until },
-			{ c: 'commit', o: 0, value: 0n },
-		]
-		const outcome = await run(1, trace.length, trace)
-		expect(outcome.failure?.issues).toBeUndefined()
-	})
+	for (const scenario of ledgerRegressionScenarios) {
+		test(scenario.name, async () => {
+			// Each test starts from the shared fixture's snapshot.
+			baseline = ''
+			const trace = scenario.trace(genesis)
+			const outcome = await run(1, trace.length, trace)
+			expect(outcome.failure?.issues).toBeUndefined()
+		})
+	}
 
 	test('random operation sequences keep the ledger equal to the reference model and every invariant intact', async () => {
 		// The shared fixture reverts to its own snapshot before each test, which consumes ours.

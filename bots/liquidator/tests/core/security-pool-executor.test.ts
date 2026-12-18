@@ -102,15 +102,15 @@ test('security pool lifecycle needs only REP approval, deposit and bounded acqui
 	await fixtureValue.run()
 	const second = fixtureValue.calls[1]
 	if (second === undefined) throw new Error('Missing deposit')
-	expect(decodeFunctionData({ abi, data: second.data })).toMatchObject({ functionName: 'deposit', args: [58_500_000_000_000_000_000n] })
-	fixtureValue.observation.snapshot.ownerPrincipalAttoRep = 58_500_000_000_000_000_000n
-	fixtureValue.observation.snapshot.ownerAccount.freeAttoRep = 58_500_000_000_000_000_000n
+	expect(decodeFunctionData({ abi, data: second.data })).toMatchObject({ functionName: 'deposit', args: [15_000_021_575_342_465_758n] })
+	fixtureValue.observation.snapshot.ownerPrincipalAttoRep = 15_000_021_575_342_465_758n
+	fixtureValue.observation.snapshot.ownerAccount.freeAttoRep = 15_000_021_575_342_465_758n
 	await fixtureValue.run()
 	const third = fixtureValue.calls[2]
 	if (third === undefined) throw new Error('Missing acquisition')
 	expect(decodeFunctionData({ abi, data: third.data })).toMatchObject({
 		functionName: 'takeOverWithBounds',
-		args: [1n, 100n * unit, 99n * unit, 58_500_000_000_000_000_000n, { maximumOwnerPrincipal: 1000n * unit, maximumOwnerCommitment: 1000n * unit, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: 3n, expectedSourceBatch: 0n }],
+		args: [1n, 17_142_857_142_857_142_858n, 11_999_978_424_657_534_244n, 15_000_021_575_342_465_758n, { maximumOwnerPrincipal: 1000n * unit, maximumOwnerCommitment: 1000n * unit, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: 3n, expectedSourceBatch: 0n }],
 	})
 	expect(fixtureValue.calls).toHaveLength(3)
 })
@@ -236,7 +236,7 @@ test('virtual winner takeover uses the bid API and rejects materialization or id
 	if (call === undefined) throw new Error('Missing auction takeover')
 	expect(decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: call.data })).toMatchObject({
 		functionName: 'takeOverRepairAuctionBid',
-		args: [44n, 100n * unit, 99n * unit, 100n * unit, { maximumOwnerPrincipal: 1000n * unit, maximumOwnerCommitment: 1000n * unit, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: 3n, expectedSourceBatch: 0n }],
+		args: [44n, 17_142_857_142_857_142_858n, 11_999_978_424_657_534_244n, 100n * unit, { maximumOwnerPrincipal: 1000n * unit, maximumOwnerCommitment: 1000n * unit, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: 3n, expectedSourceBatch: 0n }],
 	})
 	expect(call.label).toContain('auction bid 44')
 	delete position.auctionTarget

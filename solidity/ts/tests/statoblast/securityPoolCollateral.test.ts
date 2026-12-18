@@ -130,7 +130,7 @@ describe('ERC20 security pool collateral', () => {
 		if (mode === 'burn-blocked') {
 			// Distressed backing leaves subsequent prepaid income unassigned, exercising
 			// the capital burn queue.
-			await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [4n * unit, 100n * unit, bounty], value: bounty }))
+			await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [8n * unit, 50n * unit, bounty], value: bounty }))
 			const adverseReport = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'pendingReportId' })
 			await fixture.base.mockWindow.advanceTime(481n)
 			await openOracleSettle(owner, adverseReport)
