@@ -338,7 +338,7 @@ export const tryExecuteReduction = (m: Model, id: bigint) => {
 	}
 }
 // Owners remove unbacked commitment at the liquidation price; a takeover removes it at the conservative price it repairs to (#1571).
-export const removeUnbackedCommitment = (m: Model, id: bigint, target: bigint, ownerExit: boolean, price = m.liq, takeover = false) => {
+export const removeUnbackedCommitment = (m: Model, id: bigint, target: bigint, ownerExit: boolean, price = m.liq) => {
 	requireModel(id !== 0n && id !== m.auctionPositionId, 'Claim an individual repair auction bid')
 	const p = findPosition(m, id)
 	if (p === undefined || !inTree(p) || !(p.k > target)) return fail('Position is not live')
@@ -354,9 +354,6 @@ export const removeUnbackedCommitment = (m: Model, id: bigint, target: bigint, o
 		spare = p.takeoverRewardStarted === undefined ? min(spare, max(0n, terms.limit - m.spent)) : 0n
 		if (ownerExit) spare = min(spare, p.k - min(p.k, MINC))
 	}
-	// A takeover's cut keeps commitment that the latest conservative price still backs; an owner's own reduction does not (#2086).
-	const current = m.history.at(-1)?.cons ?? 0n
-	if (takeover && current !== 0n) spare = min(spare, max(0n, p.k - (((p.rep * BPS) / MULTIPLIER) * WAD) / current))
 	const reduction = p.k - supported
 	// An owner-initiated reduction with a sub-minimum deficit queues instead of cutting a whole minimum (#1364, #1449).
 	if ((ownerExit || target !== 0n) && reduction < MINC) return 0n
@@ -460,7 +457,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	const start = source.auctionStart ?? started(m, id)
 	const takeoverRewardPaidAttoRep = source.takeoverRewardStarted === start ? (source.takeoverRewardPaidAttoRep ?? 0n) : 0n
 	// A removal limited by nominal spare continues into a receiver-funded repair.
-	if (removeUnbackedCommitment(m, id, 0n, false, terms.cons, true) !== 0n && (!inTree(source) || source.price >= terms.cons)) {
+	if (removeUnbackedCommitment(m, id, 0n, false, terms.cons) !== 0n && (!inTree(source) || source.price >= terms.cons)) {
 		requireModel(minimumTakeoverReward === 0n, 'Takeover reward below minimum')
 		return { removalOnly: true, full: false, merged: false, takeoverReward: 0n, debit: 0n, sourceOwner: source.owner, sourceBatch: source.batch, receiverPrincipal: 0n, receiverCommitment: 0n }
 	}
@@ -476,18 +473,8 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	k = min(k, fullK)
 	if (source.k - k !== 0n && source.k - k < MINC) k = source.k - min(source.k, MINC)
 	requireModel(k !== 0n, 'Takeover commitment below minimum')
-	let takeoverReward = (unpaidTakeoverReward * k) / fullK
-	let debit = k === source.k ? source.rep : takeoverReward
-	// A remainder of a source that the latest conservative price backs stays healthy at it despite flooring (#2086).
-	const current = m.history.at(-1)?.cons ?? 0n
-	if (k !== source.k && current !== 0n && source.price >= current) {
-		const kept = requiredRep(source.k - k, current, BPS)
-		if (source.rep - debit < kept) {
-			const trim = min(kept - (source.rep - debit), takeoverReward)
-			takeoverReward -= trim
-			debit -= trim
-		}
-	}
+	const takeoverReward = (unpaidTakeoverReward * k) / fullK
+	const debit = k === source.k ? source.rep : takeoverReward
 	requireModel(takeoverReward >= minimumTakeoverReward, 'Takeover reward below minimum')
 	settle(m, o)
 	const receiver = ownerOf(m, o)

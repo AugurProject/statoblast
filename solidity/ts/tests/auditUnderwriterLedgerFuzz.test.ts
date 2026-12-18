@@ -157,7 +157,7 @@ const generateTakeover = (m: Model, random: Random, owners: number): Operation =
 	try {
 		checkpoint(reduced)
 		tryExecuteReduction(reduced, 0n)
-		if (started(reduced, source.id) !== 0n && priceValid(reduced)) removeUnbackedCommitment(reduced, source.id, 0n, false, reduced.liq, true)
+		if (started(reduced, source.id) !== 0n && priceValid(reduced)) removeUnbackedCommitment(reduced, source.id, 0n, false)
 		available = positionOf(reduced, source.id).k
 	} catch (error) {
 		if (!(error instanceof ModelRevert)) throw error
@@ -1052,14 +1052,28 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 		const actual = after.healthyCommitment - before.healthyCommitment
 		if (actual !== expected) issues.push(`SOLVENCY.claimBacking: ${op.c} changed eligible backing by ${actual}, expected ${expected}`)
 	}
-	// An owner's own reduction keeps the locked free cut while its auction is open, even after a recovery,
-	// so it may lower healthy commitment. A takeover's cut may not (#2086).
-	const ownPosition = op.c === 'commit' ? before.stored[op.o]?.positionId : undefined
-	const lockedOwnReduction = ownPosition !== undefined && ownPosition !== 0n && (before.startedAt[Number(ownPosition) - 1] ?? 0n) !== 0n
+	// Healthy commitment counts whole positions whose threshold reaches the price.
+	const healthyAt = (snapshot: Snapshot, price: (id: bigint) => bigint) => snapshot.accounts.reduce((sum, account, index) => (account.commitment !== 0n && account.maxHealthyPrice >= price(BigInt(index + 1)) ? sum + account.commitment : sum), 0n)
+	const current = healthyAt(after, () => after.conservative)
+	if (current !== after.healthyCommitment) issues.push(`SOLVENCY.healthyAt: positions sum to ${current}, ledger reports ${after.healthyCommitment}`)
+	// A takeover, and an owner's reduction while its auction is open, cut the position at the auction's locked
+	// repair price (#2082). After a recovery that cut can remove commitment the current price backs, so healthy
+	// commitment may fall below demand until unhealthy positions are repaired (#2086). Measure that position at
+	// its locked price when it exceeds the current one, where the cut can only restore backing, and every other
+	// position, including a takeover receiver, at the current price that the receiver is checked against. After a
+	// further decline the current price is the stricter one, so it applies to the position too.
+	let lockedId = 0n
+	if (op.c === 'takeover') lockedId = op.id
+	else if (op.c === 'commit') lockedId = before.stored[op.o]?.positionId ?? 0n
+	const locked = lockedId !== 0n && (before.startedAt[Number(lockedId) - 1] ?? 0n) !== 0n ? (before.repairPrices[Number(lockedId) - 1] ?? 0n) : 0n
 	// Other fixed-price operations retain the healthy-shortfall monotonicity check.
-	if (claimed === undefined && !lockedOwnReduction && op.c !== 'price' && op.c !== 'price2' && before.conservative === after.conservative) {
-		const shortfallBefore = before.demand > before.healthyCommitment ? before.demand - before.healthyCommitment : 0n
-		const shortfallAfter = after.demand > after.healthyCommitment ? after.demand - after.healthyCommitment : 0n
+	if (claimed === undefined && op.c !== 'price' && op.c !== 'price2' && before.conservative === after.conservative) {
+		const shortfall = (snapshot: Snapshot) => {
+			const healthy = healthyAt(snapshot, id => (id === lockedId && locked > snapshot.conservative ? locked : snapshot.conservative))
+			return snapshot.demand > healthy ? snapshot.demand - healthy : 0n
+		}
+		const shortfallBefore = shortfall(before)
+		const shortfallAfter = shortfall(after)
 		if (shortfallAfter > shortfallBefore) issues.push(`SOLVENCY.shortfall: ${op.c} grew the healthy shortfall from ${shortfallBefore} to ${shortfallAfter}`)
 	}
 	// (b) batch order: while the batch that was current still has members, the next batch is

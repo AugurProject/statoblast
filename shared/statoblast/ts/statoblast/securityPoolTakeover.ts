@@ -1,8 +1,7 @@
 /**
  * The ledger removes unbacked commitment, within spare capacity, before quoting a takeover. No REP leaves the target and
  * nobody is paid in that step. It measures health at the conservative repair price; `healthy` means the removal alone
- * restores the position and settles the takeover with no transfer. `snapshot.conservativePrice` is the ledger's latest
- * conservative price: the removal never cuts commitment that it still backs.
+ * restores the position and settles the takeover with no transfer.
  * A smaller fill leaves the auction open until the source meets the conservative repair price.
  */
 export function securityPoolTakeoverSource(
@@ -15,13 +14,7 @@ export function securityPoolTakeoverSource(
 	const backing = (position.rep * 10_000n) / snapshot.securityMultiplierBps
 	const supported = (backing * 10n ** 18n) / conservativePrice
 	const available = snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n
-	let spare = allowance !== undefined && allowance < available ? allowance : available
-	// The cut keeps commitment that the latest conservative price still backs, even when the price has recovered (#2086).
-	if (snapshot.conservativePrice > 0n) {
-		const currentlySupported = (backing * 10n ** 18n) / snapshot.conservativePrice
-		const currentDeficit = position.commitment > currentlySupported ? position.commitment - currentlySupported : 0n
-		if (currentDeficit < spare) spare = currentDeficit
-	}
+	const spare = allowance !== undefined && allowance < available ? allowance : available
 	let removed = 0n
 	if (supported < position.commitment) {
 		const reduction = position.commitment - supported
@@ -44,8 +37,6 @@ export function securityPoolTakeoverSource(
 	const repairSupported = ((((position.rep - maximumTakeoverReward) * 10_000n) / snapshot.securityMultiplierBps) * 10n ** 18n) / conservativePrice
 	let maximumTakeoverCommitment = commitment > repairSupported ? commitment - repairSupported : 0n
 	if (maximumTakeoverCommitment !== 0n && commitment - maximumTakeoverCommitment < minimum) maximumTakeoverCommitment = commitment
-	// A partial fill keeps a remainder that the latest conservative price backs healthy at it (#2086).
-	const currentlyHealthy = snapshot.conservativePrice > 0n && commitment !== 0n && (backing * 10n ** 18n) / commitment >= snapshot.conservativePrice
 	return {
 		removed,
 		maximumTakeoverCommitment,
@@ -55,23 +46,13 @@ export function securityPoolTakeoverSource(
 		batch: reductionFulfilled ? 0n : position.batch,
 		targetCommitment: reductionFulfilled ? 0n : position.targetCommitment,
 		healthy,
-		keepHealthyAt: currentlyHealthy ? { conservativePrice: snapshot.conservativePrice, securityMultiplierBps: snapshot.securityMultiplierBps } : undefined,
 	}
 }
 
-const ceilDiv = (numerator: bigint, denominator: bigint) => (numerator + denominator - 1n) / denominator
-
 /** Clamp a requested fill to a legal source remainder and allocate only its share of the current takeover reward. */
-export function securityPoolTakeoverFill(source: { commitment: bigint; maximumTakeoverCommitment: bigint; maximumTakeoverReward: bigint; rep?: bigint; keepHealthyAt?: { conservativePrice: bigint; securityMultiplierBps: bigint } | undefined }, requested: bigint, minimum: bigint) {
+export function securityPoolTakeoverFill(source: { commitment: bigint; maximumTakeoverCommitment: bigint; maximumTakeoverReward: bigint }, requested: bigint, minimum: bigint) {
 	let commitment = requested < source.maximumTakeoverCommitment ? requested : source.maximumTakeoverCommitment
 	if (source.commitment - commitment !== 0n && source.commitment - commitment < minimum) commitment = source.commitment > minimum ? source.commitment - minimum : 0n
-	let takeoverReward = source.maximumTakeoverCommitment === 0n ? 0n : (source.maximumTakeoverReward * commitment) / source.maximumTakeoverCommitment
-	// The ledger trims the few base units that flooring would cost a remainder the latest price backs (#2086).
-	const keep = source.keepHealthyAt
-	if (keep !== undefined && source.rep !== undefined && commitment !== 0n && commitment !== source.commitment) {
-		const kept = ceilDiv(ceilDiv(ceilDiv((source.commitment - commitment) * keep.conservativePrice, 10n ** 18n) * keep.securityMultiplierBps, 10_000n) * 10_000n, 10_000n)
-		const rest = source.rep - takeoverReward
-		if (rest < kept) takeoverReward -= kept - rest < takeoverReward ? kept - rest : takeoverReward
-	}
+	const takeoverReward = source.maximumTakeoverCommitment === 0n ? 0n : (source.maximumTakeoverReward * commitment) / source.maximumTakeoverCommitment
 	return { commitment, takeoverReward }
 }

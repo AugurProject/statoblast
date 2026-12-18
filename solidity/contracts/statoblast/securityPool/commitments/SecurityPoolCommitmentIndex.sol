@@ -7,7 +7,6 @@ import { SecurityPoolCommitmentTree } from './SecurityPoolCommitmentTree.sol';
 import { SecurityPoolPriceHistory } from './SecurityPoolPriceHistory.sol';
 import { SecurityPoolCapitalModule } from '../capital/SecurityPoolCapitalModule.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from '../capital/SecurityPoolCapitalMath.sol';
-import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 
 /// @notice Security pool-owned collateral, commitment, fee and reduction accounting.
 /// @dev The controller settles time and prices before mutations and owns token
@@ -410,7 +409,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			require(requested > 0 && requested <= leaf.commitment, 'Invalid takeover commitment');
 		}
 		require(id != auctionPositionId, 'Claim an individual repair auction bid');
-		removal = _removeUnbackedCommitment({ id: id, price: conservativePrice, multiplier: multiplier, minimumCommitment: minimumCommitment, spare: Math.min(Math.min(_spare(demand), spare), _currentDeficit(id, multiplier)), targetCommitment: 0, ownerExit: false });
+		removal = _removeUnbackedCommitment({ id: id, price: conservativePrice, multiplier: multiplier, minimumCommitment: minimumCommitment, spare: Math.min(_spare(demand), spare), targetCommitment: 0, ownerExit: false });
 		source = accountOf(id);
 		// Minimum-size commitments can be replaced: REP not paid as a takeover reward returns to
 		// the source owner's free principal rather than transferred to the receiver.
@@ -424,7 +423,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 unpaidTakeoverReward = _unpaidTakeoverReward(source.rep, rewardPaid, elapsed);
 		CapitalMath.TakeoverTerms memory terms = CapitalMath.TakeoverTerms({ minimumCommitment: minimumCommitment, multiplierBps: multiplier, conservativePrice: conservativePrice });
 		(commitment, takeoverReward, debit) = CapitalMath.quoteTakeover(source.rep, source.commitment, requested, unpaidTakeoverReward, terms);
-		(takeoverReward, debit) = _keepCurrentlyHealthy(source, commitment, takeoverReward, debit, multiplier);
 		uint256 remaining = source.commitment - commitment;
 		uint256 threshold = CapitalMath.maximumHealthyPriceOf(source.rep - debit, remaining, multiplier);
 		if (threshold < conservativePrice) {
@@ -439,22 +437,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			_resolveAt(id, latest);
 			if (threshold < observations[latest].liquidationPrice) liquidations[id] = Liquidation({ epoch: latest, remainderStarted: CheckedCast.toUint48(block.timestamp), funded: true, rewardPaidAttoRep: 0 });
 		}
-	}
-
-	/// @dev A takeover's free cut runs at the triggering observation's price but never removes commitment that the REP backs at the latest conservative price.
-	/// A third party could otherwise lower healthy commitment below demand after a recovery and block every owner's withdrawals and reductions (#2086). An owner's own reduction keeps the locked cut.
-	function _currentDeficit(uint96 id, uint256 multiplier) private view returns (uint256) {
-		Node storage leaf = nodes[positions[id].node];
-		return Math.saturatingSub(leaf.commitment, CapitalMath.repBackedAmount(leaf.rep, multiplier, observations[latestObservationEpoch].conservativePrice));
-	}
-
-	/// @dev A partial fill keeps the source's REP per commitment, but thresholds floor twice, so the remainder of a source that the latest conservative price backs could land a few base units below it
-	/// and drop out of healthy commitment (#2086). Trim those units from the reward; without any reward the smaller remainder stays healthy.
-	function _keepCurrentlyHealthy(Account memory source, uint256 commitment, uint256 takeoverReward, uint256 debit, uint256 multiplier) private view returns (uint256, uint256) {
-		uint256 price = observations[latestObservationEpoch].conservativePrice;
-		if (commitment == source.commitment || source.maxHealthyPrice < price) return (takeoverReward, debit);
-		uint256 trim = Math.min(Math.saturatingSub(CapitalMath.requiredRepOf(source.commitment - commitment, price, multiplier, SecurityPoolUtils.BPS_DENOMINATOR), source.rep - debit), takeoverReward);
-		return (takeoverReward - trim, debit - trim);
 	}
 
 	/// @dev Restore earlier payouts to the reward basis before applying elapsed

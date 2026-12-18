@@ -23,15 +23,6 @@ test('a removal leaving less than the minimum shrinks the same way however much 
 	for (const spare of [(5n * unit) / 2n, 100n * unit]) expect(securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral: 100n * unit + spare }, target)).toMatchObject({ removed: 2n * unit, commitment: unit, rep: target.rep, healthy: false })
 })
 
-test('#2086 a locked removal keeps commitment that the latest conservative price still backs', () => {
-	// 21 REP backs 10 at the locked price 2, and 20 at the current price 1.
-	const target = { ...position, rep: 21n * unit, commitment: 30n * unit, liquidationTerms: [2n * unit, 2n * unit, 100n * unit] as const }
-	const spare = { ...snapshot, totalCommitmentRawCollateral: 200n * unit }
-	expect(securityPoolTakeoverSource({ ...spare, conservativePrice: 2n * unit }, target)).toMatchObject({ removed: 20n * unit, commitment: 10n * unit, healthy: true })
-	expect(securityPoolTakeoverSource({ ...spare, conservativePrice: unit }, target)).toMatchObject({ removed: 10n * unit, commitment: 20n * unit, healthy: false })
-	expect(securityPoolTakeoverSource({ ...spare, conservativePrice: unit / 2n }, target)).toMatchObject({ removed: 0n, commitment: 30n * unit, healthy: false })
-})
-
 test('a position supporting zero commitment may still be removed entirely', () => {
 	expect(securityPoolTakeoverSource(snapshot, { ...position, rep: 0n })).toMatchObject({ removed: unit, commitment: 0n, healthy: true })
 })
@@ -78,27 +69,10 @@ test('a partial fill leaves the source at least the minimum commitment', () => {
 	expect(securityPoolTakeoverFill(source, (5n * unit) / 2n, unit).commitment).toBe(2n * unit)
 })
 
-test('a later report keeps the locked repair price and reward, but a recovery shrinks the free cut (#2086)', () => {
+test('a later report and spare cannot reprice or erase an active takeover preview', () => {
 	const target = { ...position, commitment: 100n * unit, rep: 105n * unit, liquidationTerms: [2n * unit, 2n * unit, 10n * unit] as const, liquidationElapsed: 1800n }
-	const quote = (price: bigint) => securityPoolTakeoverSource({ ...snapshot, conservativePrice: price, demandRawCollateral: 0n }, target)
-	expect(quote(3n * unit)).toMatchObject({ removed: 10n * unit, healthy: false, maximumTakeoverCommitment: 65n * unit, maximumTakeoverReward: (105n * unit) / 2n })
-	// A recovery keeps the auction and its terms, but the REP now backs every commitment, so nothing is removed for free (#2086).
-	expect(quote(unit)).toMatchObject({ removed: 0n, healthy: false, maximumTakeoverCommitment: 75n * unit, maximumTakeoverReward: (105n * unit) / 2n })
-})
-
-test('#2086 a paid partial fill keeps a remainder that the latest conservative price backs healthy', () => {
-	const rep = 49618943688230560914n
-	const commitment = 32692504576143372174n
-	const current = 1445473127819579231n
-	const requested = 29672616578597442259n
-	const target = { rep, commitment, batch: 0n, targetCommitment: 0n, liquidationTerms: [2n * unit, 2n * unit, 0n] as const, liquidationElapsed: 3600n }
-	const source = securityPoolTakeoverSource({ ...snapshot, conservativePrice: current, totalCommitmentRawCollateral: commitment, demandRawCollateral: commitment }, target)
-	expect(source).toMatchObject({ removed: 0n, maximumTakeoverReward: rep, keepHealthyAt: { conservativePrice: current, securityMultiplierBps: 10_500n } })
-	const fill = securityPoolTakeoverFill(source, requested, unit)
-	// The proportional reward would leave the remainder one base unit below the current price.
-	expect(fill.takeoverReward).toBe((rep * requested) / source.maximumTakeoverCommitment - 1n)
-	const threshold = ((((rep - fill.takeoverReward) * 10_000n) / 10_500n) * unit) / (commitment - fill.commitment)
-	expect(threshold).toBeGreaterThanOrEqual(current)
-	// Without the current price the fill keeps its proportional reward.
-	expect(securityPoolTakeoverFill({ ...source, keepHealthyAt: undefined }, requested, unit).takeoverReward).toBe((rep * requested) / source.maximumTakeoverCommitment)
+	for (const price of [unit, 3n * unit]) {
+		const quote = securityPoolTakeoverSource({ ...snapshot, conservativePrice: price, demandRawCollateral: 0n }, target)
+		expect(quote).toMatchObject({ removed: 10n * unit, healthy: false, maximumTakeoverCommitment: 65n * unit, maximumTakeoverReward: (105n * unit) / 2n })
+	}
 })
