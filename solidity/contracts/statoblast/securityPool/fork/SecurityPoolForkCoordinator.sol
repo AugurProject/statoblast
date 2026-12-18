@@ -10,7 +10,6 @@ import { IERC20 } from '../../../IERC20.sol';
 import { SafeERC20Ops } from '../../../SafeERC20Ops.sol';
 import { SecurityPoolUnderwriterLedger } from '../capital/SecurityPoolUnderwriterLedger.sol';
 import { SecurityPoolCollateralCustody } from '../settlement/SecurityPoolCollateralCustody.sol';
-import { SecurityPoolReporterLedger } from '../reporting/SecurityPoolReporterLedger.sol';
 import { SecurityPoolQuestionMap } from '../commitments/SecurityPoolQuestionMap.sol';
 import { SecurityPoolRepairAuction } from '../repair/SecurityPoolRepairAuction.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
