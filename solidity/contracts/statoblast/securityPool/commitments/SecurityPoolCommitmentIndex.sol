@@ -209,7 +209,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			if (liquidations[id].epoch != 0) {
 				liquidations[receiverId].epoch = liquidations[id].epoch;
 				liquidations[receiverId].spare = share;
-				_exclude(positions[receiverId].node);
+				// A group of claimed lots can clear the minimum even when one lot cannot.
+				_exclude(positions[receiverId].node, share == 0 ? 0 : ~liquidations[id].epoch + 1);
 			}
 		} else {
 			reservedSpareRawCollateral -= share;
@@ -279,9 +280,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		observation.conservativePrice = conservativePrice;
 		liquidationPrices.record(epoch, liquidationPrice);
 		Eligible memory group;
-		_collectDistress(roots[ACTIVE_BATCH], liquidationPrice, group);
-		_collectDistress(_currentRoot(), liquidationPrice, group);
-		_collectDistress(roots[nextBatch], liquidationPrice, group);
+		_collectDistress(roots[ACTIVE_BATCH], liquidationPrice, group, ~epoch + 1);
+		_collectDistress(_currentRoot(), liquidationPrice, group, ~epoch + 1);
+		_collectDistress(roots[nextBatch], liquidationPrice, group, ~epoch + 1);
 		if (group.count == 0) return;
 		uint256 rounding = group.count - 1;
 		uint256 backing = Math.saturatingSub(Math.mulDiv(group.rep, 10_000, backingMultiplierBps), rounding);
@@ -315,6 +316,39 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			if (--observation.count == 0) reservedSpareRawCollateral -= observation.unassigned;
 		}
 		auction.epoch = epoch;
+	}
+
+	/// @notice Review one candidate without funding a takeover. A virtual
+	/// auction must remain divisible into identical, independently valid lots.
+	function settleFreeCut(uint256 minimum) external onlyUnderwriterLedger returns (uint96 id, uint256 removed, uint256 newLotSize) {
+		id = _popReview();
+		if (id == 0) return (0, 0, 0);
+		uint64 epoch = _distressObservation(id);
+		_pin(id, epoch);
+		Node storage leaf = nodes[positions[id].node];
+		uint256 allowance = liquidations[id].spare;
+		if (allowance == 0) return (id, 0, 0);
+		uint256 lots = id == auctionId ? leaf.commitment / lotSize : 1;
+		// Claimed lots can support more together than the sum of their
+		// rounded per-lot limits. Release any excess allocation on resolution.
+		uint256 supported = CapitalMath.repBackedAmount(leaf.rep / lots, backingMultiplierBps, observations[epoch].conservativePrice);
+		uint256 remaining = supported * lots;
+		if (supported < minimum || remaining < leaf.commitment - allowance) return (id, 0, 0);
+		uint256 threshold = CapitalMath.maximumHealthyPriceOf(leaf.rep / lots, supported, backingMultiplierBps);
+		removed = leaf.commitment - remaining;
+		if (id == auctionId) {
+			lotSize = supported;
+			newLotSize = lotSize;
+		}
+		_restoreAfterCut(id, epoch, threshold);
+		updatePosition(id, leaf.rep, remaining, threshold);
+	}
+
+	function _restoreAfterCut(uint96 id, uint64 epoch, uint256 threshold) private {
+		_resolveAt(id, epoch);
+		// A later report may already have put the smaller position in
+		// distress. Preserve that clock without claiming a second allocation.
+		liquidations[id].epoch = liquidationPrices.firstAbove(epoch, latestObservationEpoch, threshold);
 	}
 
 	/// @dev The observation that triggered the position's open auction, or zero without one.
@@ -445,12 +479,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 				_pin(id, epoch);
 				liquidations[id].spare -= removed;
 				reservedSpareRawCollateral -= removed;
-				if (remaining <= supported) {
-					_resolveAt(id, epoch);
-					// The position was already in liquidation during intervening
-					// reports. Preserve their clock but never claim a second allocation.
-					liquidations[id].epoch = liquidationPrices.firstAbove(epoch, latestObservationEpoch, CapitalMath.maximumHealthyPriceOf(account.rep, remaining, multiplier));
-				}
+				if (remaining <= supported) _restoreAfterCut(id, epoch, CapitalMath.maximumHealthyPriceOf(account.rep, remaining, multiplier));
 			}
 			if (remaining == 0) {
 				updatePosition(id, 0, 0, 0);
@@ -461,41 +490,17 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 	}
 
-	/// @notice Remove unbacked commitment at the conservative price, then quote a repair funded by the takeover reward.
-	/// The observation read before the removal keeps the original auction open until the source meets its conservative price.
-	function takeover(uint96 id, uint96 auctionPositionId, address receiver, uint256 requested, uint256 minimumCommitment, uint256 multiplier) external onlyUnderwriterLedger operational returns (UnbackedRemoval memory removal, Account memory source, uint256 commitment, uint256 takeoverReward, uint256 debit) {
+	/// @notice Commit the ledger's funded quote immediately before its position
+	/// transfer. The whole operation, including any earlier cut, is atomic.
+	function recordTakeover(uint96 id, uint256 threshold, uint256 firstHour, uint256 takeoverReward) external onlyUnderwriterLedger {
 		uint64 observation = _distressObservation(id);
-		require(observation != 0, 'Adverse observation missing');
 		_pin(id, observation);
-		(, uint256 conservativePrice, uint256 spare) = _termsAt(id, observation);
-		uint256 elapsed = block.timestamp - _startedAt(id, observation);
-		uint256 rewardPaid = liquidations[id].rewardPaidAttoRep;
-		{
-			// An adverse observation implies a live, unreleased leaf.
-			Node storage leaf = nodes[positions[id].node];
-			require(requested > 0 && requested <= leaf.commitment, 'Invalid takeover commitment');
-		}
-		require(id != auctionPositionId, 'Claim an individual repair auction bid');
-		removal = _removeUnbackedCommitment({ id: id, price: conservativePrice, multiplier: multiplier, minimumCommitment: minimumCommitment, spare: spare, targetCommitment: 0, ownerExit: false });
-		source = accountOf(id);
-		// Minimum-size commitments can be replaced: REP not paid as a takeover reward returns to
-		// the source owner's free principal rather than transferred to the receiver.
-		// A cut that alone repairs the position leaves nothing to take over.
-		if (removal.removed != 0 && (source.commitment == 0 || source.maxHealthyPrice >= conservativePrice)) return (removal, source, 0, 0, 0);
-		require(source.owner != receiver, 'Cannot take over own position');
 		reservedSpareRawCollateral -= liquidations[id].spare;
 		liquidations[id].spare = 0;
-		uint256 firstHour = liquidations[id].firstHourAttoRep;
-		if (firstHour == 0) firstHour = CapitalMath.repairShortfall(source.rep, source.commitment, conservativePrice, multiplier);
-		uint256 unpaidTakeoverReward = CapitalMath.vestedRewardRemaining(source.rep, rewardPaid, elapsed, firstHour);
-		CapitalMath.TakeoverTerms memory terms = CapitalMath.TakeoverTerms({ minimumCommitment: minimumCommitment, multiplierBps: multiplier, conservativePrice: conservativePrice });
-		(commitment, takeoverReward, debit) = CapitalMath.quoteTakeover(source.rep, source.commitment, requested, unpaidTakeoverReward, terms);
-		uint256 remaining = source.commitment - commitment;
-		uint256 threshold = CapitalMath.maximumHealthyPriceOf(source.rep - debit, remaining, multiplier);
-		if (threshold < conservativePrice) {
+		if (threshold < observations[observation].conservativePrice) {
 			Liquidation storage auction = liquidations[id];
 			auction.epoch = observation;
-			auction.rewardPaidAttoRep = rewardPaid + takeoverReward;
+			auction.rewardPaidAttoRep += takeoverReward;
 			auction.firstHourAttoRep = firstHour;
 		} else {
 			// A funded repair creates a new remainder now. If the current
@@ -537,25 +542,26 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return Math.min(_unreserved(0), Math.max(unaffected, Math.saturatingSub(active, reservedSpareRawCollateral)));
 	}
 
-	/// @notice Every outstanding commitment earns its share until it leaves the index.
-	/// @dev Credit each batch root before lazy propagation to its owners. Each batch
-	/// takes a floored share of the remaining fees, so the last nonempty batch
-	/// receives the balance. Only an empty index leaves fees unassigned.
+	/// @notice Positions in liquidation keep earlier credits but earn nothing
+	/// more until restored. Quarantine their share rather than paying a windfall
+	/// to others. Floor once across the pool before dividing between batches.
 	function creditProportionalFees(uint256 amountRawCollateral) external onlyUnderwriterLedger returns (uint256 unassignedRawCollateral) {
-		(, uint256 remainingCommitment) = totals();
-		if (remainingCommitment == 0) return amountRawCollateral;
+		(, uint256 total) = totals();
+		if (total == 0) return amountRawCollateral;
 		require(!importsOpen, 'Commitment imports are open');
+		uint256 remaining = _healthyTotal(0, Capacity.OutsideLiquidation);
+		uint256 earned = Math.mulDiv(amountRawCollateral, remaining, total);
+		unassignedRawCollateral = amountRawCollateral - earned;
 		uint256[3] memory batchRoots = [roots[ACTIVE_BATCH], _currentRoot(), roots[nextBatch]];
 		for (uint256 i; i < 3; i++) {
 			Node storage root = nodes[batchRoots[i]];
-			uint256 commitment = root.commitment;
+			uint256 commitment = root.eligible.commitment;
 			if (commitment == 0) continue;
-			uint256 batchFees = Math.mulDiv(amountRawCollateral, commitment, remainingCommitment);
+			uint256 batchFees = Math.mulDiv(earned, commitment, remaining);
 			_addFees(root, batchFees);
-			remainingCommitment -= commitment;
-			amountRawCollateral -= batchFees;
+			remaining -= commitment;
+			earned -= batchFees;
 		}
-		return 0;
 	}
 
 	// Reduction requests and execution
@@ -709,7 +715,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		require(lastPositionId != type(uint96).max, 'Commitment IDs exhausted');
 		id = ++lastPositionId;
 		uint256 node = ++lastNode;
-		nodes[node] = Node({ eligible: Eligible(commitment, rep, 1), parent: 0, left: 0, right: 0, rep: rep, commitment: commitment, collateralFees: 0, lowestMaxHealthyPrice: price, highestMaxHealthyPrice: price, positionId: id, height: 0, released: false, targetCommitment: targetCommitment });
+		nodes[node] = Node({ eligible: Eligible(commitment, rep, 1), parent: 0, left: 0, right: 0, rep: rep, commitment: commitment, collateralFees: 0, lowestMaxHealthyPrice: price, highestMaxHealthyPrice: price, positionId: id, height: 0, released: false, priority: 0, deferredPriority: 0, targetCommitment: targetCommitment });
 		positions[id] = Position({ owner: owner, batch: batch, node: node, releasedRepClaimed: false, lastRestoredHealthyEpoch: latestObservationEpoch });
 		_insert(batch, node);
 		if (batch != ACTIVE_BATCH) _registerReduction(id, order, commitment - targetCommitment);
@@ -727,8 +733,10 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 		if (leaf.commitment != 0) {
 			if (liquidations[leaf.positionId].epoch == 0) {
+				leaf.priority = 0;
 				leaf.eligible = Eligible(leaf.commitment, leaf.rep, 1);
 			} else {
+				if (liquidations[leaf.positionId].spare == 0) leaf.priority = 0;
 				delete leaf.eligible;
 			}
 			_insert(position.batch, position.node);

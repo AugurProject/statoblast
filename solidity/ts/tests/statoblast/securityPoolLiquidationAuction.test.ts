@@ -16,6 +16,58 @@ describe('Statoblast: two-stage liquidation auction', () => {
 	}
 	const take = (source: bigint, commitment: bigint, minimumTakeoverReward: bigint) => writeContractAndWait(f.client(2), async () => f.client(2).sendTransaction(await takeoverRequest(f.client(2), f.capital.address, source, commitment, minimumTakeoverReward, 105n * E + 10n)))
 
+	const checkpoint = () => writeContractAndWait(f.client(3), () => f.client(3).writeContract({ ...f.capital, functionName: 'checkpoint' }))
+
+	test('normal accounting settles one free repair at a time without requiring the owner or a keeper', async () => {
+		await f.fundOwners()
+		for (const owner of [0, 1, 2]) {
+			await f.deposit(owner, 105n * E)
+			await f.authorize(owner, 100n * E)
+		}
+		await f.price(2n * E)
+		await checkpoint()
+		expect((await f.position(1n)).commitment).toBe(50n * E)
+		expect((await f.position(2n)).commitment).toBe(100n * E)
+		await writeContractAndWait(f.client(3), () => f.client(3).writeContract({ ...f.capital, functionName: 'tryExecuteReduction', args: [0n] }))
+		expect((await f.position(2n)).commitment).toBe(50n * E)
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [10n * E] }))
+		expect((await f.position(3n)).commitment).toBe(50n * E)
+		expect(await f.client().readContract({ ...f.commitments, functionName: 'reservedSpareRawCollateral' })).toBe(0n)
+		for (const id of [1n, 2n, 3n]) expect((await f.position(id)).rep).toBe(105n * E)
+	})
+
+	test('the last owner can settle a free cut directly after expiry without working through earlier positions', async () => {
+		await f.fundOwners()
+		for (const owner of [0, 1, 2]) {
+			await f.deposit(owner, 105n * E)
+			await f.authorize(owner, 100n * E)
+		}
+		await writeContractAndWait(f.client(), async () => f.client().writeContract({ ...f.harness, functionName: 'setPrice', args: [2n * E, Number((await f.client().getBlock()).timestamp + 60n)] }))
+		await f.getAnvilWindowEthereum().advanceTime(7200n)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'isPriceValid' })).toBe(false)
+		const reserved = () => f.client().readContract({ ...f.commitments, functionName: 'reservedSpareRawCollateral' })
+		const before = await reserved()
+		const owner = f.client(2)
+		await writeContractAndWait(owner, async () => owner.sendTransaction(await takeoverRequest(owner, f.capital.address, 3n, 100n * E, 0n, 0n)))
+		expect(await f.position(3n)).toMatchObject({ commitment: 50n * E, rep: 105n * E })
+		for (const id of [1n, 2n]) expect((await f.position(id)).commitment).toBe(100n * E)
+		expect(before - (await reserved())).toBe(50n * E)
+	})
+
+	test('a paid repair cannot block a later free repair or have its quote changed by maintenance', async () => {
+		const source = await prepare()
+		await f.deposit(1, 210n * E)
+		const later = await f.authorize(1, 100n * E)
+		await f.price(4n * E)
+		const terms = () => f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] })
+		const before = await terms()
+		await checkpoint()
+		await checkpoint()
+		expect((await f.position(later)).commitment).toBe(50n * E)
+		expect(await terms()).toEqual(before)
+		expect((await f.position(source)).commitment).toBe(100n * E)
+	})
+
 	test.each([false, true])('a keeper cannot spend another position’s share of a shortfall (reverse order %s)', async reverse => {
 		await f.fundOwners()
 		await f.deposit(0, 105n * E)
@@ -116,11 +168,10 @@ describe('Statoblast: two-stage liquidation auction', () => {
 		await demand(50n * E)
 		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.capital, functionName: 'tryExecuteReduction', args: [exit] }))
 		expect((await f.position(exit)).commitment).toBe(0n)
-		await writeContractAndWait(f.client(), async () => f.client().sendTransaction(await takeoverRequest(f.client(), f.capital.address, source, 100n * E, 0n, 0n)))
 		expect((await f.position(source)).commitment).toBe(50n * E)
 	})
 
-	test('a reserved cut survives purchases and exits after price recovery, including a self-submitted free cut', async () => {
+	test('a successful purchase settles a reserved cut after price recovery without delaying the exit', async () => {
 		await f.fundOwners()
 		await f.deposit(0, 105n * E)
 		const id = await f.authorize(0, 100n * E)
@@ -134,7 +185,6 @@ describe('Statoblast: two-stage liquidation auction', () => {
 		await demand(150n * E)
 		await f.authorize(1, 0n)
 		expect((await f.position(exit)).commitment).toBe(100n * E)
-		await writeContractAndWait(f.client(), async () => f.client().sendTransaction(await takeoverRequest(f.client(), f.capital.address, id, 100n * E, 0n, 0n)))
 		expect(await f.position(id)).toMatchObject({ rep: 105n * E, commitment: 50n * E })
 		expect(await f.client().readContract({ ...f.commitments, functionName: 'reservedSpareRawCollateral' })).toBe(0n)
 		await demand(50n * E)

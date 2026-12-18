@@ -6,6 +6,7 @@ import { decodeEventLog, parseAbiItem, toEventSelector, getAddress, zeroAddress,
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
+	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as coordinatorArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
@@ -277,8 +278,14 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(await capacity()).toBe(0n)
 		await expect(fixture.mint(unit)).rejects.toThrow('Purchase exceeds healthy capacity')
 		await openOracleSettle(owner, normal)
-		expect(await capacity()).toBeGreaterThanOrEqual(99n * unit)
-		expect(await capacity()).toBeLessThan(100n * unit)
+		// Recovery does not sell the part already set aside for the adverse report.
+		const address = await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'commitmentIndex' })
+		const reserved = await owner.readContract({ abi: indexArtifact.abi, address, functionName: 'reservedSpareRawCollateral' })
+		expect(reserved).toBeGreaterThan(0n)
+		const recovered = await capacity()
+		expect(recovered).toBeGreaterThan(0n)
+		expect(recovered + reserved).toBeGreaterThanOrEqual(99n * unit)
+		expect(recovered + reserved).toBeLessThan(100n * unit)
 	})
 
 	test('more than 64 pending reports leave purchase capacity and its gas cost unchanged', async () => {

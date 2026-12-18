@@ -34,6 +34,10 @@ abstract contract SecurityPoolCommitmentTree {
 		uint96 positionId;
 		uint16 height;
 		bool released;
+		// Inverted report numbers let zero denote no work. Older reports
+		// win across all three trees, including after rotations or requeues.
+		uint64 priority;
+		uint64 deferredPriority;
 		uint256 targetCommitment;
 	}
 	struct Position {
@@ -85,11 +89,12 @@ abstract contract SecurityPoolCommitmentTree {
 		node.eligible.commitment = left.eligible.commitment + right.eligible.commitment;
 		node.eligible.rep = left.eligible.rep + right.eligible.rep;
 		node.eligible.count = left.eligible.count + right.eligible.count;
+		node.priority = left.priority > right.priority ? left.priority : right.priority;
 	}
 
 	/// @dev Only the path crossing the threshold needs to descend. Fully
 	/// distressed subtrees contribute their aggregate once, across all reports.
-	function _collectDistress(uint256 cursor, uint256 price, Eligible memory total) internal {
+	function _collectDistress(uint256 cursor, uint256 price, Eligible memory total, uint64 priority) internal {
 		if (cursor == 0) return;
 		Node storage node = nodes[cursor];
 		if (node.eligible.count == 0 || node.lowestMaxHealthyPrice >= price) return;
@@ -97,16 +102,44 @@ abstract contract SecurityPoolCommitmentTree {
 			total.rep += node.eligible.rep;
 			total.commitment += node.eligible.commitment;
 			total.count += node.eligible.count;
-			delete node.eligible;
+			_schedule(node, priority);
 			return;
 		}
-		_collectDistress(node.left, price, total);
-		_collectDistress(node.right, price, total);
+		// Allocate historical fees at their original weights before changing
+		// only part of the subtree.
+		_push(cursor);
+		_collectDistress(node.left, price, total, priority);
+		_collectDistress(node.right, price, total, priority);
 		_sumEligible(node, nodes[node.left], nodes[node.right]);
 	}
 
-	function _exclude(uint256 cursor) internal {
+	function _schedule(Node storage node, uint64 priority) private {
+		if (node.eligible.count == 0) return;
+		delete node.eligible;
+		if (node.priority < priority) node.priority = priority;
+		node.deferredPriority = priority;
+	}
+
+	function _oldest(uint256 a, uint256 b) private view returns (uint256) {
+		return nodes[a].priority >= nodes[b].priority ? a : b;
+	}
+
+	/// Pop a single candidate even if its minimum or allowance requires a
+	/// paid takeover. An unrepairable position must never block the next one.
+	function _popReview() internal returns (uint96) {
+		uint256 cursor = _oldest(roots[ACTIVE_BATCH], _oldest(_currentRoot(), roots[nextBatch]));
+		if (nodes[cursor].priority == 0) return 0;
+		while (nodes[cursor].left != 0) {
+			_push(cursor);
+			cursor = _oldest(nodes[cursor].left, nodes[cursor].right);
+		}
+		_exclude(cursor, 0);
+		return nodes[cursor].positionId;
+	}
+
+	function _exclude(uint256 cursor, uint64 priority) internal {
 		delete nodes[cursor].eligible;
+		nodes[cursor].priority = priority;
 		while (nodes[cursor].parent != 0) {
 			cursor = nodes[cursor].parent;
 			Node storage node = nodes[cursor];
@@ -261,19 +294,29 @@ abstract contract SecurityPoolCommitmentTree {
 		if (node.left == 0) return;
 		Node storage left = nodes[node.left];
 		Node storage right = nodes[node.right];
-		if (node.eligible.count == 0) {
-			delete left.eligible;
-			delete right.eligible;
-		}
+		// Cleared children still carry the weights used for the last credit.
+		// Split that credit before propagating the new exclusion.
 		if (node.collateralFees != 0) {
-			uint256 fees = Math.mulDiv(node.collateralFees, left.commitment, node.commitment);
+			uint256 fees = _leftFees(left, right, node.collateralFees);
 			_addFees(left, fees);
 			_addFees(right, node.collateralFees - fees);
 			node.collateralFees = 0;
 		}
+		if (node.deferredPriority != 0) {
+			_schedule(left, node.deferredPriority);
+			_schedule(right, node.deferredPriority);
+			node.deferredPriority = 0;
+		}
+	}
+
+	function _leftFees(Node storage left, Node storage right, uint256 fees) private view returns (uint256) {
+		if (fees == 0) return 0;
+		uint256 weight = left.eligible.commitment;
+		return Math.mulDiv(fees, weight, weight + right.eligible.commitment);
 	}
 
 	function _addFees(Node storage node, uint256 fees) internal {
+		if (fees == 0) return;
 		uint256 totalFees = uint256(node.collateralFees) + fees;
 		require(totalFees <= type(uint128).max, 'Fee budget exceeds token domain');
 		node.collateralFees = uint128(totalFees);
@@ -306,7 +349,7 @@ abstract contract SecurityPoolCommitmentTree {
 			collateralFees += node.collateralFees;
 			if (depth == 0) break;
 			uint256 child = path[--depth];
-			uint256 leftFees = Math.mulDiv(collateralFees, nodes[node.left].commitment, node.commitment);
+			uint256 leftFees = _leftFees(nodes[node.left], nodes[node.right], collateralFees);
 			collateralFees = child == node.left ? leftFees : collateralFees - leftFees;
 			cursor = child;
 		}

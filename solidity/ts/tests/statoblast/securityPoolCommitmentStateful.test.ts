@@ -8,7 +8,7 @@ import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 import { deployCommitmentIndexHarness } from './securityPoolCommitmentIndexHarness'
 
-type Position = { peak: bigint; id: bigint; rep: bigint; commitment: bigint; price: bigint; batch: bigint; remaining: bigint; order: bigint; released: bigint; paid: bigint; eth: bigint; paidEth: bigint }
+type Position = { earning: boolean; peak: bigint; id: bigint; rep: bigint; commitment: bigint; price: bigint; batch: bigint; remaining: bigint; order: bigint; released: bigint; paid: bigint; eth: bigint; paidEth: bigint }
 const sum = (positions: Position[], value: (position: Position) => bigint) => positions.reduce((total, position) => total + value(position), 0n)
 const priority = (a: Position, b: Position) => {
 	if (a.order < b.order) return -1
@@ -48,6 +48,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 			let price = 5n
 			let principal = 0n
 			let fundedEth = 0n
+			let unassigned = 0n
 			const live = () => entries.filter(entry => entry.commitment !== 0n)
 			const healthy = () => live().filter(entry => entry.price >= price)
 			const queued = () =>
@@ -103,8 +104,8 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 				const retained = sum(healthy(), entry => (entry.batch === 0n ? entry.commitment : entry.remaining))
 				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe(retained)
 				expect(sum(entries, entry => entry.rep + entry.released + entry.paid)).toBe(principal)
-				expect(sum(entries, entry => entry.eth + entry.paidEth)).toBe(fundedEth)
-				expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedRawCollateral' })).toBe(0n)
+				expect(sum(entries, entry => entry.eth + entry.paidEth) + unassigned).toBe(fundedEth)
+				expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedRawCollateral' })).toBe(unassigned)
 				await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'validateAll' })
 			}
 			try {
@@ -117,11 +118,14 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						const id = BigInt(entries.length + 1)
 						trace.push(`${step}:create(${id},${rep},${commitment},${threshold})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args: [addressString(0x1000n + id), rep, commitment, threshold] }))
-						entries.push({ peak: 0n, id, rep, commitment, price: threshold, batch: 0n, remaining: 0n, order: 0n, released: 0n, paid: 0n, eth: 0n, paidEth: 0n })
+						entries.push({ earning: true, peak: 0n, id, rep, commitment, price: threshold, batch: 0n, remaining: 0n, order: 0n, released: 0n, paid: 0n, eth: 0n, paidEth: 0n })
 						principal += rep
 					} else if (operation === 1) {
 						price = random(12n) + 1n
-						for (const entry of live()) if (price > entry.peak) entry.peak = price
+						for (const entry of live()) {
+							if (price > entry.peak) entry.peak = price
+							if (price > entry.price) entry.earning = false
+						}
 						trace.push(`${step}:price(${price})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservation', args: [price] }))
 					} else if (operation === 2 || operation === 3) {
@@ -177,10 +181,16 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						trace.push(`${step}:fees(${total * ethRate})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'credit', args: [total * ethRate] }))
 						fundedEth += total * ethRate
-						for (const entry of live()) entry.eth += entry.commitment * ethRate
+						for (const entry of live()) {
+							if (entry.earning) entry.eth += entry.commitment * ethRate
+							else unassigned += entry.commitment * ethRate
+						}
 					} else if (operation === 8) {
 						const entry = pick(live())
 						if (entry === undefined) throw new Error('Live rekey absent')
+						// The harness rekeys directly without pinning a liquidation.
+						// Reinsertion resets the fee weight but keeps the price history.
+						entry.earning = true
 						entry.price = random(12n) + 1n
 						const added = random(17n)
 						entry.rep += added

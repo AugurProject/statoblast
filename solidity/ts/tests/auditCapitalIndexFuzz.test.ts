@@ -166,18 +166,22 @@ const tryExecuteReduction = (m: Model, price: bigint, demand: bigint, id: bigint
 }
 
 const credit = (m: Model, eth: bigint) => {
-	const recipients = live(m)
-	const share = recipients.reduce((sum, p) => sum + p.k, 0n)
-	if (share === 0n) {
+	const positions = live(m)
+	const total = positions.reduce((sum, p) => sum + p.k, 0n)
+	if (total === 0n) {
 		m.unassignedRawCollateral += eth
 		return
 	}
 	operational(m)
+	const recipients = positions.filter(p => !p.allocated)
+	const share = recipients.reduce((sum, p) => sum + p.k, 0n)
+	const earned = (eth * share) / total
+	m.unassignedRawCollateral += eth - earned
 	for (const p of recipients) {
-		p.feesRawCollateral += (eth * p.k * SCALE) / share
+		p.feesRawCollateral += (earned * p.k * SCALE) / share
 		p.dust += DUST_PER_CREDIT
 	}
-	m.creditedEth += eth
+	m.creditedEth += earned
 }
 
 type Operation =

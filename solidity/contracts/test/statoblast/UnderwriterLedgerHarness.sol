@@ -128,7 +128,7 @@ contract UnderwriterLedgerHarness {
 		require(ledger.liquidationPrice() != 0, 'Liquidation price rounds to zero');
 	}
 	function setDemandForPurchase(uint256 demand) external {
-		ledger.checkpoint();
+		ledger.checkpointFromSettlement(HoldingFeeCheckpoint(false, 0, 0));
 		ledger.setDemandForPurchase(demand);
 	}
 	function fundFees() external payable {

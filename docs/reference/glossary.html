@@ -68,7 +68,7 @@
 					<dt id="vault">Vault</dt>
 					<dd>An owner’s capital account: its own REP principal, commitment and fee claims in the shared underwriter ledger. Claiming a winning repair-auction bid moves its lots into the bidder’s own vault and normally pledges the bidder’s free REP.</dd>
 					<dt id="underwriting-commitment">Underwriting commitment</dt>
-					<dd>An owner’s authorized amount of collateral obligations. Every outstanding commitment earns a proportional share of fees. Only active commitment backed at the <a href="../explanation/statoblast.html#rep-price-validity">last accepted conservative price</a> contributes to purchase capacity, even after that price expires. Losses from a distressed position stay with its owner.</dd>
+					<dd>An owner’s authorized amount of collateral obligations. Commitment outside liquidation earns a proportional share of <a href="../explanation/fees.html#security-pool-fees">fees</a>. Only active commitment backed at the <a href="../explanation/statoblast.html#rep-price-validity">last accepted conservative price</a> contributes to purchase capacity, even after that price expires. Losses from a distressed position stay with its owner.</dd>
 					<dt id="commitment-reduction">Commitment reduction</dt>
 					<dd>An owner’s request to lower their underwriting commitment to a target, or to zero for a full exit. A request that cannot complete immediately waits in a queue. Queued requests are grouped into reduction batches: the current batch is closed to new requests, which join the next one. A position with a queued reduction can take over another only when both are in the same batch.</dd>
 					<dt id="security-multiplier">Security multiplier</dt>

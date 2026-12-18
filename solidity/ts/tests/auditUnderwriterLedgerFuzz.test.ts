@@ -325,7 +325,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 			let receiver = random.int(owners)
 			for (let candidate = 0; candidate < owners; candidate++) if (candidate !== bid.owner && ownerOf(m, candidate).free > ownerOf(m, receiver).free) receiver = candidate
 			if (ownerOf(m, receiver).free === 0n) return { c: 'deposit', o: receiver, amount: randomAmount(random, 19, 20) }
-			const k = random.chance(0.6) || bid.lots < 2n ? bid.lots * MINC : MINC * BigInt(1 + random.int(Number(bid.lots) - 1))
+			const k = random.chance(0.6) || bid.lots < 2n ? bid.lots * m.commitmentPerLot : m.commitmentPerLot * BigInt(1 + random.int(Number(bid.lots) - 1))
 			return { c: 'takeoverBid', o: receiver, bid: BigInt(bidId), k, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: targetOf(ownerOf(m, receiver)), expectedAcceptedPriceEpoch: m.epoch, expectedSourceBatch: 0n } }
 		}
 	}
@@ -389,7 +389,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 		const bid = bids.length === 0 || random.chance(0.1) ? BigInt(random.int(5)) : BigInt(random.pick(bids))
 		if (random.chance(0.6)) return { c: 'materialize', o, bid }
 		const lots = m.bids[bid.toString()]?.lots ?? 1n
-		const k = random.chance(0.7) ? lots * MINC : MINC
+		const k = random.chance(0.7) ? lots * m.commitmentPerLot : MINC
 		const free = ownerOf(m, o).free
 		return {
 			c: 'takeoverBid',
@@ -440,7 +440,7 @@ const createScenario = (random: Random, steps: number, now: bigint): Scenario =>
 			}
 		}
 		// The installed auction position holds exactly the winning bids' lots.
-		if (taken !== 0n) setup.splice(installAt, 0, { c: 'installRepairAuction', lots: taken, repPerLot })
+		if (taken !== 0n) setup.splice(installAt, 0, { c: 'installRepairAuction', lots: taken, repPerLot, commitmentPerLot: MINC })
 		if (random.chance(0.3)) setup.push({ c: 'price', price, until })
 		setup.push({ c: 'finishImport', demand: random.chance(0.5) ? 0n : MINC * BigInt(random.int(20_000)) })
 		setup.push({ c: 'price', price, until })
@@ -659,7 +659,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			case 'beginImport':
 				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'beginImport' }))]
 			case 'installRepairAuction':
-				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'mint', args: [ledger, op.lots * op.repPerLot] })), asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'installRepairAuction', args: [adapter, op.lots, op.repPerLot, MINC] }))]
+				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'mint', args: [ledger, op.lots * op.repPerLot] })), asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'installRepairAuction', args: [adapter, op.lots, op.repPerLot, op.commitmentPerLot] }))]
 			case 'setBid':
 				return [{ from: adminAddress, to: adapter, data: encodeFunctionData({ abi: adapterArtifact.abi, functionName: 'setBid', args: [op.bid, ownerAddress(op.o), op.lots] }) }]
 			case 'importChoice':
@@ -808,11 +808,10 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			cached('token.supply', () => encodeFunctionData({ abi: tokenAbi, functionName: 'totalSupply' })),
 			first,
 		)
-		// The auction position's claimed but unallocated fees, word 5 of `unclaimedAuctionPosition()`.
-		const auctionPositionUnallocatedEth = add(
+		const auctionPosition = add(
 			ledger,
 			cached('capital.auctionPositionFees', () => encodeFunctionData({ abi: capitalAbi, functionName: 'unclaimedAuctionPosition' })),
-			data => word(data, 5),
+			data => ({ commitmentPerLot: word(data, 4), auctionPositionUnallocatedEth: word(data, 5) }),
 		)
 		const ids = Array.from({ length: positions }, (_unused, offset) => BigInt(offset + 1))
 		const addresses = Array.from({ length: count }, (_unused, o) => ownerAddress(o))
@@ -875,7 +874,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			pendingBurn: pendingBurn(),
 			releasedThrough: releasedThrough(),
 			supply: supply(),
-			auctionPositionUnallocatedEth: auctionPositionUnallocatedEth(),
+			...auctionPosition(),
 			frozen: frozen() !== 0n,
 			totals: totals(),
 			indexTotals: indexTotals(),
@@ -924,6 +923,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	check('PRICE.epoch', a.epoch, m.epoch)
 	check('PRICE.validUntil', a.validUntil, m.validUntil)
 	check('DEMAND', a.demand, m.demand)
+	check('AUCTION.commitmentPerLot', a.commitmentPerLot, m.commitmentPerLot)
 	check('FREE.total', a.totalFree, m.totalFree)
 	check('UNCREDITED.released', a.pendingCredit, m.retCash)
 	check('FROZEN', a.frozen, m.frozen)
@@ -1058,11 +1058,19 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 		const actual = after.healthyCommitment - before.healthyCommitment
 		if (actual !== expected) issues.push(`SOLVENCY.claimBacking: ${op.c} changed eligible backing by ${actual}, expected ${expected}`)
 	}
+	// A full, reserved restoration is independent of the FIFO queue. A recovered
+	// price can already count its old commitment in the healthy total.
+	const restored = (offset: number) => {
+		const was = before.accounts[offset]
+		const now = after.accounts[offset]
+		return was !== undefined && now !== undefined && before.startedAt[offset] !== 0n && was.commitment > now.commitment && was.commitment - now.commitment === before.shares[offset] && now.commitment >= MINC && now.rep === was.rep && now.maxHealthyPrice >= (before.repairPrices[offset] ?? MAX_UINT)
+	}
 	// Other fixed-price operations retain the healthy-shortfall monotonicity check.
 	if (claimed === undefined && op.c !== 'price' && op.c !== 'price2' && before.conservative === after.conservative) {
 		const shortfallBefore = before.demand > before.healthyCommitment ? before.demand - before.healthyCommitment : 0n
 		const shortfallAfter = after.demand > after.healthyCommitment ? after.demand - after.healthyCommitment : 0n
-		if (shortfallAfter > shortfallBefore) issues.push(`SOLVENCY.shortfall: ${op.c} grew the healthy shortfall from ${shortfallBefore} to ${shortfallAfter}`)
+		const recoveredCuts = before.accounts.reduce((sum, account, offset) => sum + (account.maxHealthyPrice >= before.conservative && restored(offset) ? (before.shares[offset] ?? 0n) : 0n), 0n)
+		if (shortfallAfter > shortfallBefore + recoveredCuts) issues.push(`SOLVENCY.shortfall: ${op.c} grew the healthy shortfall from ${shortfallBefore} to ${shortfallAfter}`)
 	}
 	// (b) batch order: while the batch that was current still has members, the next batch is
 	// processed only through an explicit action on one of its positions, and a targeted execution
@@ -1074,13 +1082,13 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 			const was = before.accounts[offset]
 			const now = after.accounts[offset]
 			if (was === undefined || now === undefined || was.commitment === 0n || was.batch !== before.nextBatch) continue
-			if (now.commitment < was.commitment && !(op.c === 'tryExecuteReduction' && op.id === BigInt(offset + 1))) issues.push(`ORDER.batch: ${op.c} reduced next-batch position ${offset + 1} while the current batch still has members`)
+			if (now.commitment < was.commitment && !restored(offset) && !(op.c === 'tryExecuteReduction' && op.id === BigInt(offset + 1))) issues.push(`ORDER.batch: ${op.c} reduced next-batch position ${offset + 1} while the current batch still has members`)
 		}
 	}
 	if (op.c === 'tryExecuteReduction' && op.id !== 0n && after.timestamp < after.validUntil) {
 		const target = before.accounts[Number(op.id) - 1]
 		const afterReduction = after.accounts[Number(op.id) - 1]
-		if (target !== undefined && afterReduction !== undefined && afterReduction.commitment < target.commitment) {
+		if (target !== undefined && afterReduction !== undefined && afterReduction.commitment < target.commitment && !restored(Number(op.id) - 1)) {
 			const spare = after.healthyCommitment > after.demand ? after.healthyCommitment - after.demand : 0n
 			let reserved = 0n
 			const targetOrder = queueOrder.get(op.id)
@@ -1327,6 +1335,48 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		}
 		return current
 	}
+
+	test('a public checkpoint restores identical auction lots before bids claim their shares and resume earning', async () => {
+		baseline = ''
+		const until = genesis + 30n * DAY
+		const trace: Operation[] = [
+			{ c: 'beginImport' },
+			{ c: 'installRepairAuction', lots: 4n, repPerLot: requiredRep(4n * MINC, WAD, BPS), commitmentPerLot: 4n * MINC },
+			{ c: 'setBid', bid: 1n, o: 0, lots: 1n },
+			{ c: 'setBid', bid: 2n, o: 1, lots: 2n },
+			{ c: 'setBid', bid: 3n, o: 0, lots: 1n },
+			{ c: 'finishImport', demand: 0n },
+			{ c: 'price', price: 2n * WAD, until },
+			{ c: 'creditTimed', amount: WAD },
+			{ c: 'checkpoint', o: 0 },
+			{ c: 'creditTimed', amount: WAD },
+			{ c: 'materialize', o: 0, bid: 1n },
+			{ c: 'materialize', o: 0, bid: 3n },
+			{ c: 'materialize', o: 1, bid: 2n },
+		]
+		const outcome = await run(1, trace.length, trace)
+		expect(outcome.failure?.issues).toBeUndefined()
+	})
+
+	test('a two-lot bid can be restored after individual auction lots failed the minimum', async () => {
+		baseline = ''
+		const trace: Operation[] = [
+			{ c: 'beginImport' },
+			{ c: 'installRepairAuction', lots: 3n, repPerLot: requiredRep(MINC, WAD, BPS), commitmentPerLot: MINC },
+			{ c: 'setBid', bid: 1n, o: 0, lots: 1n },
+			{ c: 'setBid', bid: 2n, o: 1, lots: 2n },
+			{ c: 'finishImport', demand: 0n },
+			{ c: 'price', price: (3n * WAD) / 2n, until: genesis + 30n * DAY },
+			// Each lot supports less than the minimum. Grouping two lots also recovers one rounding unit.
+			{ c: 'checkpoint', o: 0 },
+			{ c: 'materialize', o: 1, bid: 2n },
+			{ c: 'checkpoint', o: 0 },
+			{ c: 'creditTimed', amount: WAD },
+			{ c: 'materialize', o: 0, bid: 1n },
+		]
+		const outcome = await run(1, trace.length, trace)
+		expect(outcome.failure?.issues).toBeUndefined()
+	})
 
 	test('#1463 an owner exit with a sub-minimum deficit keeps its supported commitment and queues it', async () => {
 		// The shared fixture reverts to its own snapshot before each test, which consumes ours.

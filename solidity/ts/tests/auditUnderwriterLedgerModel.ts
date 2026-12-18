@@ -72,6 +72,7 @@ export type ModelPosition = {
 	distress: bigint | undefined
 	auctionStart?: bigint | undefined
 	trigger?: number
+	review?: number
 	share?: bigint
 	unassigned?: number
 	firstHour?: bigint
@@ -113,6 +114,7 @@ export type Model = {
 	auctionPositionId: bigint
 	auctionPositionLots: bigint
 	repPerLot: bigint
+	commitmentPerLot: bigint
 	bids: Record<string, ModelBid>
 	auctionPositionUnallocatedEth: bigint
 	auctionPositionFeesPerLot: bigint
@@ -154,6 +156,7 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	auctionPositionId: 0n,
 	auctionPositionLots: 0n,
 	repPerLot: 0n,
+	commitmentPerLot: 0n,
 	bids: {},
 	auctionPositionUnallocatedEth: 0n,
 	auctionPositionFeesPerLot: 0n,
@@ -233,8 +236,12 @@ const creditEarnings = (m: Model, eth: bigint) => {
 	}
 	requireModel(!m.importing, 'Commitment imports are open')
 	m.creditEvents++
-	for (const p of live(m)) {
-		p.feesRawCollateral += (eth * p.k * SCALE) / total
+	const recipients = live(m).filter(p => p.distress === undefined)
+	const share = recipients.reduce((sum, p) => sum + p.k, 0n)
+	const earned = (eth * share) / total
+	m.unassignedRawCollateral += eth - earned
+	for (const p of recipients) {
+		p.feesRawCollateral += (earned * p.k * SCALE) / share
 		p.dust += DUST_PER_CREDIT
 	}
 }
@@ -274,11 +281,13 @@ const clear = (p: ModelPosition) => {
 	p.distress = undefined
 	p.auctionStart = undefined
 	delete p.trigger
+	delete p.review
 	delete p.firstHour
 	delete p.takeoverRewardStarted
 	delete p.takeoverRewardPaidAttoRep
 }
 const reinsert = (p: ModelPosition) => {
+	if ((p.share ?? 0n) === 0n) delete p.review
 	if (p.remaining !== 0n && p.k <= p.remaining) {
 		p.remaining = 0n
 		p.batch = 0n
@@ -359,6 +368,7 @@ export const tryExecuteReduction = (m: Model, id: bigint) => {
 		const boundary = positionOf(m, result.boundary)
 		ledgerReplace(m, boundary.id, boundary.rep, boundary.k)
 	}
+	return result.k !== 0n
 }
 // Owners remove unbacked commitment at the liquidation price; a takeover removes it at the conservative price it repairs to (#1571).
 export const removeUnbackedCommitment = (m: Model, id: bigint, target: bigint, ownerExit: boolean, price = m.liq) => {
@@ -431,12 +441,44 @@ const observe = (m: Model) => {
 	for (const p of group) {
 		observePosition(m, p, epoch)
 		p.unassigned = epoch
+		p.review = epoch
 		const lots = p.id === m.auctionPositionId ? m.auctionPositionLots : 1n
 		const supported = ((((p.rep / lots) * BPS) / MULTIPLIER) * WAD) / m.cons
 		p.share = lots * (((p.k / lots - supported) * budget) / bound)
 		entry.slack -= p.share
 	}
 	if (entry.slack < 0n) throw new Error('Overallocated spare')
+}
+// Scan in batch and tree-key order. An earlier observation takes precedence over either tie-breaker.
+const settleFreeCut = (m: Model) => {
+	if (m.importing || m.frozen || m.accepted === 0n || m.forkTime !== 0n) return
+	let candidate: ModelPosition | undefined
+	for (const batch of new Set([0n, m.currentBatch, m.nextBatch])) {
+		for (const p of batchMembers(m, batch)) {
+			if (p.review !== undefined && (candidate?.review === undefined || p.review < candidate.review)) candidate = p
+		}
+	}
+	if (candidate === undefined || candidate.review === undefined) return
+	const epoch = candidate.review
+	const terms = m.history[epoch]
+	if (terms === undefined || candidate.trigger !== epoch) throw new Error('Review without auction terms')
+	delete candidate.review
+	assign(m, candidate)
+	const allowance = candidate.share ?? 0n
+	const lots = candidate.id === m.auctionPositionId ? m.auctionPositionLots : 1n
+	const supported = ((((candidate.rep / lots) * BPS) / MULTIPLIER) * WAD) / terms.cons
+	const remaining = candidate.k - min(allowance, candidate.k - lots * supported)
+	if (allowance === 0n || remaining / lots < MINC) return
+	const price = maxHealthyPrice(candidate.rep / lots, remaining / lots)
+	if (price < terms.cons) return
+	if (candidate.id === m.auctionPositionId) m.commitmentPerLot = remaining / lots
+	indexReplace(m, candidate.id, candidate.rep, remaining, price)
+	clear(candidate)
+	for (let i = epoch + 1; i < m.history.length; ++i) observePosition(m, candidate, i)
+}
+const publicCheckpoint = (m: Model) => {
+	checkpoint(m)
+	settleFreeCut(m)
 }
 /** An unclaimed winning bid of `o`; its lots stay in the auction position, outside the owner's account. */
 export const virtualBid = (m: Model, o: number) => Object.values(m.bids).find(bid => m.auctionPositionId !== 0n && !bid.claimed && bid.owner === o && bid.lots !== 0n)
@@ -481,7 +523,7 @@ export type Operation =
 	| { c: 'checkpoint'; o: number }
 	| { c: 'materialize'; o: number; bid: bigint }
 	| { c: 'beginImport' }
-	| { c: 'installRepairAuction'; lots: bigint; repPerLot: bigint }
+	| { c: 'installRepairAuction'; lots: bigint; repPerLot: bigint; commitmentPerLot: bigint }
 	| { c: 'setBid'; bid: bigint; o: number; lots: bigint }
 	| { c: 'importChoice'; o: number; rep: bigint; k: bigint; batch: bigint; remaining: bigint; target: bigint }
 	| { c: 'finishImport'; demand: bigint }
@@ -652,7 +694,7 @@ const materialize = (m: Model, bidId: bigint) => {
 	const ownedEth = (bid.lots * m.auctionPositionFeesPerLot) / FEES_PER_LOT_SCALE
 	m.auctionPositionUnallocatedEth -= ownedEth
 	const principal = bid.lots * m.repPerLot
-	const k = bid.lots * MINC
+	const k = bid.lots * m.commitmentPerLot
 	requireModel(inTree(source) && source.batch === 0n, 'Auction position is not active')
 	requireModel(k <= source.k && (source.rep * k) / source.k === principal && (source.rep * k) % source.k === 0n, 'Auction split must be proportional')
 	assign(m, source)
@@ -660,6 +702,7 @@ const materialize = (m: Model, bidId: bigint) => {
 	if (source.share !== undefined) source.share -= share
 	source.rep -= principal
 	source.k -= k
+	reinsert(source)
 	m.auctionPositionLots -= bid.lots
 	const existing = findPosition(m, owner.positionId)
 	let id: bigint
@@ -670,6 +713,7 @@ const materialize = (m: Model, bidId: bigint) => {
 		positionOf(m, id).distress = source.distress
 		positionOf(m, id).auctionStart = source.auctionStart
 		if (source.trigger !== undefined) positionOf(m, id).trigger = source.trigger
+		if (share !== 0n && source.trigger !== undefined) positionOf(m, id).review = source.trigger
 		if (separate) {
 			bid.isolated = true
 			owner.unclaimed += 1n
@@ -710,7 +754,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			return undefined
 		case 'price':
 		case 'price2': {
-			if (op.c === 'price2') checkpoint(m)
+			if (op.c === 'price2') publicCheckpoint(m)
 			for (const price of op.c === 'price' ? [op.price] : [op.first, op.second]) {
 				m.harnessEpoch++
 				requireModel(m.forkTime === 0n, 'Fork price already frozen')
@@ -735,7 +779,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				requireModel(m.accepted !== 0n && op.value <= eligibleActive(m, m.cons), 'Healthy commitment insufficient')
 			}
 			m.demand = op.value
-			tryExecuteReduction(m, 0n)
+			settleFreeCut(m)
 			return undefined
 		case 'syncDemand':
 			requireModel(op.value <= m.demand, 'Cannot increase demand during release')
@@ -850,7 +894,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireOpen(m)
 			checkpoint(m)
 			requireModel(op.id === 0n || op.id !== m.auctionPositionId, 'Claim an individual repair auction bid')
-			tryExecuteReduction(m, op.id)
+			if (!tryExecuteReduction(m, op.id) && !op.sponsored) settleFreeCut(m)
 			return undefined
 		case 'claim':
 			checkpoint(m)
@@ -881,7 +925,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			creditEarnings(m, op.amount)
 			return undefined
 		case 'checkpoint':
-			checkpoint(m)
+			publicCheckpoint(m)
 			return undefined
 		case 'materialize':
 			checkpoint(m)
@@ -897,16 +941,17 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			return undefined
 		case 'installRepairAuction': {
 			requireModel(m.importing && m.auctionPositionId === 0n, 'Auction position installation unavailable')
-			requireModel(op.lots !== 0n && op.repPerLot !== 0n, 'Invalid auction position')
+			requireModel(op.lots !== 0n && op.repPerLot !== 0n && op.commitmentPerLot >= MINC, 'Invalid auction position')
 			requireModel((op.repPerLot * BPS) % MULTIPLIER === 0n, 'Auction collateral ratio rounds per vault')
 			m.mintedToLedger += op.lots * op.repPerLot
-			m.auctionPositionId = create(m, ADAPTER, 0n, op.lots * op.repPerLot, op.lots * MINC, maxHealthyPrice(op.repPerLot, MINC), 0n)
+			m.auctionPositionId = create(m, ADAPTER, 0n, op.lots * op.repPerLot, op.lots * op.commitmentPerLot, maxHealthyPrice(op.repPerLot, op.commitmentPerLot), 0n)
 			m.auctionPositionLots = op.lots
 			m.repPerLot = op.repPerLot
+			m.commitmentPerLot = op.commitmentPerLot
 			return undefined
 		}
 		case 'setBid':
-			requireModel(m.bids[op.bid.toString()] === undefined && Object.values(m.bids).every(bid => bid.owner !== op.o), 'Duplicate test bid')
+			requireModel(m.bids[op.bid.toString()] === undefined, 'Duplicate test bid')
 			m.bids[op.bid.toString()] = { owner: op.o, lots: op.lots, positionId: 0n, claimed: false }
 			ownerOf(m, op.o).unclaimed += 1n
 			return undefined

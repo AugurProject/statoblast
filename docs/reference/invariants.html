@@ -347,7 +347,7 @@
 							<td>
 								<a href="#i-liquidation-lock"><code>I-LIQUIDATION-LOCK</code></a>
 							</td>
-							<td>Irreversible liquidation</td>
+							<td>Liquidation terms and recovery</td>
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
@@ -1387,9 +1387,9 @@
 						</div>
 					</details>
 					<details class="invariant-entry" id="i-liquidation-lock">
-						<summary><code>I-LIQUIDATION-LOCK</code><span class="invariant-title">Irreversible liquidation</span></summary>
+						<summary><code>I-LIQUIDATION-LOCK</code><span class="invariant-title">Liquidation terms and recovery</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">After the initial free removal, an unresolved auction retains its triggering prices, clock and cumulative payouts through expiry and subsequent reports. Deposits cannot rescue it. Later spare cannot fund another cut after a paid fill, and a pending reduction cannot release its backing.</div>
+							<div class="invariant-property">After the initial free removal, an unresolved auction retains its triggering prices, clock and cumulative payouts through expiry and subsequent reports. A deposit can restore the remaining position at the stricter of the original and fresh conservative prices. Earlier transfers remain final. Later spare cannot fund another cut after a paid fill, and a pending reduction cannot release its backing.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

@@ -123,7 +123,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect(await position(id)).toMatchObject({ rep: 210n * E, commitment: 100n * E, targetCommitment: 0n })
 	})
 
-	test('oracle recovery preserves equal underwriting income before and after the price change', async () => {
+	test('price recovery leaves fees paused until a deposit restores the original backing', async () => {
 		await deposit(alice, 105n * E)
 		await deposit(bob, 210n * E)
 		const a = await authorize(alice, 100n * E)
@@ -138,15 +138,20 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		const restoredAt = (await alice.getBlock()).timestamp
 		const priorAlice = await earnedEth(alice, a)
 		const priorBob = await earnedEth(bob, b)
-		expect(priorAlice).toBe(((restoredAt - fundedAt) * E) / 2n)
-		// Both vaults underwrite the same amount despite different collateral health.
+		expect(priorAlice).toBe(0n)
 		expect(priorBob).toBe(((restoredAt - fundedAt) * E) / 2n)
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'checkpoint' }))
 		const laterAlice = (await earnedEth(alice, a)) - priorAlice
 		const laterBob = (await earnedEth(bob, b)) - priorBob
-		expect(laterAlice).toBeGreaterThanOrEqual(50n * E)
-		expect(laterAlice).toBe(laterBob)
+		expect(laterAlice).toBe(0n)
+		expect(laterBob).toBeGreaterThanOrEqual(50n * E)
+		await deposit(alice, 53n * E)
+		const resumedBob = await earnedEth(bob, b)
+		await getAnvilWindowEthereum().advanceTime(100n)
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'checkpoint' }))
+		expect(await earnedEth(alice, a)).toBeGreaterThanOrEqual(50n * E)
+		expect(await earnedEth(alice, a)).toBe((await earnedEth(bob, b)) - resumedBob)
 	})
 
 	test('a partial repair transfers a proportional pledged takeover reward without changing custody', async () => {

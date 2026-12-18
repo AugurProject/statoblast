@@ -453,7 +453,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await validate()
 	})
 
-	test('only fees without outstanding underwriting are unassigned, even with no price or all positions distressed', async () => {
+	test('distress pauses new fees without losing earlier deferred fees or enriching other owners', async () => {
 		await credit(2n)
 		await create(100n, 2n, 20n)
 		await create(100n, 1n, 5n)
@@ -464,16 +464,16 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect(await eligible(10n)).toBe(2n)
 		await credit(12n)
 		expect(await account(1n)).toMatchObject({ feesRawCollateral: 10n })
-		expect(await account(2n)).toMatchObject({ feesRawCollateral: 5n })
+		expect(await account(2n)).toMatchObject({ feesRawCollateral: 1n })
 		await observe(30n)
 		expect(await eligible(30n)).toBe(0n)
 		await credit(6n)
-		expect(await account(1n)).toMatchObject({ feesRawCollateral: 14n })
-		expect(await account(2n)).toMatchObject({ feesRawCollateral: 7n })
-		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedRawCollateral' })).toBe(2n)
+		expect(await account(1n)).toMatchObject({ feesRawCollateral: 10n })
+		expect(await account(2n)).toMatchObject({ feesRawCollateral: 1n })
+		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedRawCollateral' })).toBe(12n)
 	})
 
-	test('active and both retiring batches earn on full outstanding commitments until exit', async () => {
+	test('queued commitments earn until exit unless liquidation pauses their fees', async () => {
 		await create(100n, 10n, 20n)
 		await requestPartial(1n, 4n)
 		await tryExecuteReduction(10n, 10n)
@@ -487,13 +487,13 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect(await eligible(10n)).toBe(40n)
 		await credit(120n)
 		expect(await account(1n)).toMatchObject({ feesRawCollateral: 20n })
-		expect(await account(2n)).toMatchObject({ feesRawCollateral: 40n })
+		expect(await account(2n)).toMatchObject({ feesRawCollateral: 0n })
 		expect(await account(3n)).toMatchObject({ feesRawCollateral: 60n })
 		await tryExecutePositionReduction(1n, 10n, 0n)
 		await tryExecutePositionReduction(2n, 10n, 0n)
 		await credit(54n)
 		expect(await account(1n)).toMatchObject({ commitment: 4n, feesRawCollateral: 24n })
-		expect(await account(2n)).toMatchObject({ commitment: 20n, feesRawCollateral: 60n })
+		expect(await account(2n)).toMatchObject({ commitment: 20n, feesRawCollateral: 0n })
 		expect(await account(3n)).toMatchObject({ commitment: 30n, feesRawCollateral: 90n })
 	})
 
@@ -684,7 +684,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 			expect(state).toMatchObject({ rep: entry.rep, commitment: entry.commitment, maxHealthyPrice: entry.price })
 			actualEth += state.feesRawCollateral
 		}
-		expect(actualEth).toBe(fundedEth)
+		expect(actualEth + (await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedRawCollateral' }))).toBe(fundedEth)
 	})
 
 	test('adversarial full-width health prefixes have bounded point and fee gas', async () => {

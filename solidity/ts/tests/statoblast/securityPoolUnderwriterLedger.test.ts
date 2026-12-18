@@ -181,7 +181,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await expect(writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 100n * E, 0n, 1_000n * E)))).rejects.toThrow('Adverse observation missing')
 	})
 
-	test('healthy and distressed vaults earn by their outstanding underwriting amounts', async () => {
+	test('a distressed vault’s fee share is reserved for burn without increasing a healthy vault’s income', async () => {
 		await deposit(alice, 105n * E)
 		const aliceId = await authorize(alice, 100n * E)
 		await demand(100n * E)
@@ -194,9 +194,9 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await getAnvilWindowEthereum().request({ method: 'evm_increaseTime', params: [86_401] })
 		await getAnvilWindowEthereum().request({ method: 'evm_mine' })
 		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
-		expect((await account(alice)).feesRawCollateral + (await position(aliceId)).feesRawCollateral).toBe(100n * E)
+		expect((await account(alice)).feesRawCollateral + (await position(aliceId)).feesRawCollateral).toBe(0n)
 		expect((await account(bob)).feesRawCollateral + (await position(bobId)).feesRawCollateral).toBe(E)
-		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'pendingBurnCash' })).toBe(0n)
+		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'pendingBurnCash' })).toBe(100n * E)
 	})
 
 	test('a fork choice preserves principal and leaves no ETH funding to transfer', async () => {
@@ -347,23 +347,24 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBeGreaterThan(0n)
 	})
 
-	test('subminimum spare cannot make repeated tiny progress or pay anyone', async () => {
+	test('a subminimum repair cuts only the exact deficit before an existing request executes', async () => {
 		const minimumK = E / 1_000n
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E - minimumK + 1n)
 		await price(E + 1n)
-		// Spare is one atto-ETH short of the minimum, so nothing is removed and the reduction waits in the queue.
+		// The owner cannot force a subminimum voluntary cut. The request queues.
 		await setCommitment(alice, 100n * E - minimumK)
 		expect((await position(id)).commitment).toBe(100n * E)
 		expect((await account(keeper)).feesRawCollateral).toBe(0n)
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBeGreaterThan(0n)
 		await demand(100n * E - minimumK)
+		// The automatic cut covers only the 100-unit deficit. The already
+		// authorized reduction keeps its target and can now execute normally.
+		expect(await position(id)).toMatchObject({ commitment: 100n * E - 100n, targetCommitment: 100n * E - minimumK, rep: 105n * E })
 		await setCommitment(alice, 100n * E - minimumK)
-		// The deficit is far below the minimum, so the owner's reduction queues instead of cutting a whole minimum (#1449).
-		expect(await position(id)).toMatchObject({ commitment: 100n * E, targetCommitment: 100n * E - minimumK, rep: 105n * E })
-		await setCommitment(alice, 100n * E - minimumK)
-		expect(await position(id)).toMatchObject({ commitment: 100n * E, targetCommitment: 100n * E - minimumK })
+		expect(await position(id)).toMatchObject({ commitment: 100n * E - minimumK, targetCommitment: 0n, rep: 105n * E })
+		expect((await account(keeper)).feesRawCollateral).toBe(0n)
 	})
 
 	test('increasing authorized capacity needs only sufficient REP collateral', async () => {
@@ -651,7 +652,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 	})
 
 	for (const mode of ['stale', 'unhealthy', 'empty'] as const) {
-		test(`terminal ${mode} fee income goes to frozen commitments and burns only without underwriting (#1574)`, async () => {
+		test(`terminal ${mode} fee income follows frozen eligibility (#1574)`, async () => {
 			await deposit(alice, 105n * E)
 			const id = mode === 'empty' ? 0n : await authorize(alice, 100n * E)
 			await price(mode === 'unhealthy' ? 2n * E : E, mode === 'stale' ? 100 : 100_000)
@@ -663,7 +664,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 			await getAnvilWindowEthereum().advanceTime(200n)
 			const forkTime = (await alice.getBlock()).timestamp
 			await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [forkTime] }))
-			if (mode !== 'empty') {
+			if (mode === 'stale') {
 				await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
 				const atFork = await position(id)
 				expect(atFork.feesRawCollateral).toBeGreaterThan(0n)
@@ -677,7 +678,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 			await getAnvilWindowEthereum().advanceTime(86_401n)
 			await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
 			const earned = await position(id)
-			expect(earned.feesRawCollateral).toBe(mode === 'empty' ? 0n : 86_400n * E)
+			expect(earned.feesRawCollateral).toBe(mode !== 'stale' ? 0n : 86_400n * E)
 			expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'pendingBurnCash' })).toBe(86_400n * E - earned.feesRawCollateral)
 			expect(await burnedCollateralBalance(alice, harness)).toBe(burnedBefore)
 			await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'flushBurn' }))
@@ -688,8 +689,8 @@ describe('Statoblast: individual shared-custody capital', () => {
 			await getAnvilWindowEthereum().advanceTime(3n * 86_400n + 1n)
 			await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
 			const final = await position(id)
-			expect(final.feesRawCollateral).toBe(mode === 'empty' ? 0n : 86_401n * E)
-			expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'pendingBurnCash' })).toBe(mode === 'empty' ? E : 0n)
+			expect(final.feesRawCollateral).toBe(mode !== 'stale' ? 0n : 86_401n * E)
+			expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'pendingBurnCash' })).toBe(mode !== 'stale' ? E : 0n)
 			expect(await alice.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [ledger] })).toBe(originalRep)
 			expect(await repSupply()).toBe(supplyBefore)
 		})
@@ -966,7 +967,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await collateralBalance(alice, harness, ledger)).toBe(earned)
 	})
 
-	test('equal underwriting earns equally through stale time and an adverse price change', async () => {
+	test('stale time preserves equal fees, distress pauses them and automatic recovery resumes them', async () => {
 		await deposit(alice, 105n * E)
 		await deposit(bob, 210n * E)
 		const a = await authorize(alice, 100n * E)
@@ -984,8 +985,11 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(oldB).toBeLessThan(552n * E)
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
-		expect((await position(a)).feesRawCollateral).toBe((await position(b)).feesRawCollateral)
+		expect(await position(a)).toMatchObject({ feesRawCollateral: oldA, commitment: 50n * E })
 		expect((await position(b)).feesRawCollateral).toBeGreaterThanOrEqual(oldB + 50n * E)
 		expect((await position(b)).feesRawCollateral).toBeLessThan(oldB + 52n * E)
+		await getAnvilWindowEthereum().advanceTime(100n)
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
+		expect((await position(a)).feesRawCollateral).toBeGreaterThan(oldA + 33n * E)
 	})
 })
