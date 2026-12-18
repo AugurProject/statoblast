@@ -157,7 +157,7 @@ const generateTakeover = (m: Model, random: Random, owners: number): Operation =
 	try {
 		checkpoint(reduced)
 		tryExecuteReduction(reduced, 0n)
-		if (started(reduced, source.id) !== 0n && priceValid(reduced)) removeUnbackedCommitment(reduced, source.id, 0n, false)
+		if (started(reduced, source.id) !== 0n && priceValid(reduced)) removeUnbackedCommitment(reduced, source.id, 0n, false, reduced.liq, true)
 		available = positionOf(reduced, source.id).k
 	} catch (error) {
 		if (!(error instanceof ModelRevert)) throw error
@@ -1052,8 +1052,12 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 		const actual = after.healthyCommitment - before.healthyCommitment
 		if (actual !== expected) issues.push(`SOLVENCY.claimBacking: ${op.c} changed eligible backing by ${actual}, expected ${expected}`)
 	}
+	// An owner's own reduction keeps the locked free cut while its auction is open, even after a recovery,
+	// so it may lower healthy commitment. A takeover's cut may not (#2086).
+	const ownPosition = op.c === 'commit' ? before.stored[op.o]?.positionId : undefined
+	const lockedOwnReduction = ownPosition !== undefined && ownPosition !== 0n && (before.startedAt[Number(ownPosition) - 1] ?? 0n) !== 0n
 	// Other fixed-price operations retain the healthy-shortfall monotonicity check.
-	if (claimed === undefined && op.c !== 'price' && op.c !== 'price2' && before.conservative === after.conservative) {
+	if (claimed === undefined && !lockedOwnReduction && op.c !== 'price' && op.c !== 'price2' && before.conservative === after.conservative) {
 		const shortfallBefore = before.demand > before.healthyCommitment ? before.demand - before.healthyCommitment : 0n
 		const shortfallAfter = after.demand > after.healthyCommitment ? after.demand - after.healthyCommitment : 0n
 		if (shortfallAfter > shortfallBefore) issues.push(`SOLVENCY.shortfall: ${op.c} grew the healthy shortfall from ${shortfallBefore} to ${shortfallAfter}`)
@@ -1349,7 +1353,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		const steps = positiveFuzzInteger('AUDIT_FUZZ_STEPS', 70)
 		const failures: string[] = []
 		// Seeds 33 and 89 exercise idle REP on healthy and liquidating winning lots.
-		const seeds = auditFuzzSeeds([1, 8, 30, 33, 54, 65, 74, 89, 93, 96, 1536, 2598, 2644])
+		const seeds = auditFuzzSeeds([1, 8, 30, 33, 54, 65, 74, 89, 93, 96, 1536, 2598, 2644, 3692, 5050, 5119, 5138, 5153])
 		for (const seed of seeds) {
 			const outcome = await run(seed, steps, undefined)
 			if (seed === seeds[0]) await driver.verifyDecoding()

@@ -252,8 +252,9 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	}
 
 	/// @dev Permissionless claims must not combine different liquidation prices,
-	/// clocks or rewards. A distressed bid with an existing owner position gets
-	/// its own active leaf until a later claim can safely join the remainder.
+	/// clocks or rewards. A distressed bid with an existing owner position, or any
+	/// bid whose owner position is liquidating, gets its own active leaf until a
+	/// later claim can safely join the remainder.
 	function claimBid(uint256 bidId) external onlyDelegateCall returns (uint96) {
 		require(!importing, 'Auction capital unavailable');
 		ISecurityPoolRepairAuctionCapital.BidPosition memory bid = _repairAuction(forkAuthority(), universeId()).claimBid(bidId);
@@ -273,11 +274,14 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		uint96 source;
 		uint256 principal;
 		uint256 commitment;
+		// Lots cannot join a liquidating owner position before a fork. They wait in their own
+		// position, so one waiting bid never reverts a batch of other bidders' claims (#2087).
+		bool ownerLiquidating = !forked && commitmentIndex.liquidationStarted(account.positionId) != 0;
 		if (isolated == 0) {
 			(source, principal, commitment) = _claimWinningLots(account, bid.filledLots);
-			if (!forked && account.positionId != 0 && commitmentIndex.liquidationStarted(source) != 0) return _isolateBid(bidId, bidder, source, principal, commitment);
+			if (ownerLiquidating || (!forked && account.positionId != 0 && commitmentIndex.liquidationStarted(source) != 0)) return _isolateBid(bidId, bidder, source, principal, commitment);
 		} else {
-			if (!forked && commitmentIndex.liquidationStarted(isolated) != 0) return isolated;
+			if (ownerLiquidating || (!forked && commitmentIndex.liquidationStarted(isolated) != 0)) return isolated;
 			source = isolated;
 			(principal, commitment) = _settleIsolatedBid(bidId, account, isolated);
 		}

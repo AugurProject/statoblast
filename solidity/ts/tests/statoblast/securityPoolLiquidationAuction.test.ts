@@ -163,6 +163,50 @@ describe('Statoblast: one-hour liquidation auction', () => {
 		expect(await f.position(source)).toMatchObject({ rep: 0n, commitment: 0n })
 	})
 
+	test('a takeover after recovery cannot cut commitment that the current price backs (#2086)', async () => {
+		await f.fundOwners()
+		await f.deposit(0, 105n * E)
+		const source = await f.authorize(0, 100n * E)
+		await f.deposit(2, 105n * E)
+		// Half of the commitment is spare, so the trigger price alone would allow a free cut.
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [50n * E] }))
+		await f.price(2n * E)
+		await f.price(E)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).not.toBe(0n)
+		const conservative = await f.client().readContract({ ...f.capital, functionName: 'conservativePrice' })
+		const healthy = () => f.client().readContract({ ...f.commitments, functionName: 'healthyCommitment', args: [conservative] })
+		expect(await healthy()).toBe(100n * E)
+		await take(source, 25n * E, 0n)
+		// The auction survives the recovery, but the takeover pays for the repair instead of removing backed commitment.
+		expect((await f.client().readContract({ ...f.commitments, functionName: 'totals' }))[1]).toBe(100n * E)
+		expect((await f.position(source)).commitment).toBe(75n * E)
+		expect(await healthy()).toBe(100n * E)
+	})
+
+	test('a paid partial takeover after recovery keeps a currently backed remainder healthy (#2086)', async () => {
+		// Found by search: a proportional reward keeps the source's REP per commitment, but the
+		// remainder's floored threshold would land one base unit below the recovered price.
+		const rep = 49618943688230560914n
+		const commitment = 32692504576143372174n
+		const current = 1445473127819579231n
+		await f.fundOwners()
+		await f.deposit(0, rep)
+		const source = await f.authorize(0, commitment)
+		await f.deposit(2, 105n * E)
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [commitment] }))
+		await f.price(2n * E)
+		await f.getAnvilWindowEthereum().advanceTime(3601n)
+		await f.price(current)
+		expect((await f.position(source)).maxHealthyPrice).toBe(current)
+		const healthy = () => f.client().readContract({ ...f.commitments, functionName: 'healthyCommitment', args: [current] })
+		expect(await healthy()).toBe(commitment)
+		await take(source, 29672616578597442259n, 0n)
+		const remaining = await f.position(source)
+		expect(remaining.commitment).toBe(commitment - 29672616578597442259n)
+		expect(remaining.maxHealthyPrice).toBeGreaterThanOrEqual(current)
+		expect(await healthy()).toBe(commitment)
+	})
+
 	test('an expired healthy quote cannot authorize takeover without an adverse observation', async () => {
 		await f.fundOwners()
 		await f.deposit(0, 105n * E)

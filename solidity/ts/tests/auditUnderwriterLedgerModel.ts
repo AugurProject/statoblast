@@ -338,7 +338,7 @@ export const tryExecuteReduction = (m: Model, id: bigint) => {
 	}
 }
 // Owners remove unbacked commitment at the liquidation price; a takeover removes it at the conservative price it repairs to (#1571).
-export const removeUnbackedCommitment = (m: Model, id: bigint, target: bigint, ownerExit: boolean, price = m.liq) => {
+export const removeUnbackedCommitment = (m: Model, id: bigint, target: bigint, ownerExit: boolean, price = m.liq, takeover = false) => {
 	requireModel(id !== 0n && id !== m.auctionPositionId, 'Claim an individual repair auction bid')
 	const p = findPosition(m, id)
 	if (p === undefined || !inTree(p) || !(p.k > target)) return fail('Position is not live')
@@ -354,6 +354,9 @@ export const removeUnbackedCommitment = (m: Model, id: bigint, target: bigint, o
 		spare = p.takeoverRewardStarted === undefined ? min(spare, max(0n, terms.limit - m.spent)) : 0n
 		if (ownerExit) spare = min(spare, p.k - min(p.k, MINC))
 	}
+	// A takeover's cut keeps commitment that the latest conservative price still backs; an owner's own reduction does not (#2086).
+	const current = m.history.at(-1)?.cons ?? 0n
+	if (takeover && current !== 0n) spare = min(spare, max(0n, p.k - (((p.rep * BPS) / MULTIPLIER) * WAD) / current))
 	const reduction = p.k - supported
 	// An owner-initiated reduction with a sub-minimum deficit queues instead of cutting a whole minimum (#1364, #1449).
 	if ((ownerExit || target !== 0n) && reduction < MINC) return 0n
@@ -457,7 +460,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	const start = source.auctionStart ?? started(m, id)
 	const takeoverRewardPaidAttoRep = source.takeoverRewardStarted === start ? (source.takeoverRewardPaidAttoRep ?? 0n) : 0n
 	// A removal limited by nominal spare continues into a receiver-funded repair.
-	if (removeUnbackedCommitment(m, id, 0n, false, terms.cons) !== 0n && (!inTree(source) || source.price >= terms.cons)) {
+	if (removeUnbackedCommitment(m, id, 0n, false, terms.cons, true) !== 0n && (!inTree(source) || source.price >= terms.cons)) {
 		requireModel(minimumTakeoverReward === 0n, 'Takeover reward below minimum')
 		return { removalOnly: true, full: false, merged: false, takeoverReward: 0n, debit: 0n, sourceOwner: source.owner, sourceBatch: source.batch, receiverPrincipal: 0n, receiverCommitment: 0n }
 	}
@@ -473,8 +476,18 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	k = min(k, fullK)
 	if (source.k - k !== 0n && source.k - k < MINC) k = source.k - min(source.k, MINC)
 	requireModel(k !== 0n, 'Takeover commitment below minimum')
-	const takeoverReward = (unpaidTakeoverReward * k) / fullK
-	const debit = k === source.k ? source.rep : takeoverReward
+	let takeoverReward = (unpaidTakeoverReward * k) / fullK
+	let debit = k === source.k ? source.rep : takeoverReward
+	// A remainder of a source that the latest conservative price backs stays healthy at it despite flooring (#2086).
+	const current = m.history.at(-1)?.cons ?? 0n
+	if (k !== source.k && current !== 0n && source.price >= current) {
+		const kept = requiredRep(source.k - k, current, BPS)
+		if (source.rep - debit < kept) {
+			const trim = min(kept - (source.rep - debit), takeoverReward)
+			takeoverReward -= trim
+			debit -= trim
+		}
+	}
 	requireModel(takeoverReward >= minimumTakeoverReward, 'Takeover reward below minimum')
 	settle(m, o)
 	const receiver = ownerOf(m, o)
@@ -550,11 +563,13 @@ const materialize = (m: Model, bidId: bigint) => {
 	// The adapter reports no bidder for an unknown bid, including bid zero.
 	if (bid === undefined) return fail('Auction bid missing')
 	const owner = ownerOf(m, bid.owner)
+	// Before a fork, lots wait in their own position while the owner's position is liquidating (#2087).
+	const ownerLiquidating = () => m.forkTime === 0n && started(m, owner.positionId) !== 0n
 	if (bid.claimed) {
 		if (!bid.isolated) return owner.positionId
 		settle(m, bid.owner)
 		const rest = positionOf(m, bid.positionId)
-		if (m.forkTime === 0n && started(m, rest.id) !== 0n) return rest.id
+		if (ownerLiquidating() || (m.forkTime === 0n && started(m, rest.id) !== 0n)) return rest.id
 		owner.settledEth += rest.feesRawCollateral
 		owner.dust += rest.dust
 		rest.feesRawCollateral = 0n
@@ -612,7 +627,7 @@ const materialize = (m: Model, bidId: bigint) => {
 	m.auctionPositionLots -= bid.lots
 	const existing = findPosition(m, owner.positionId)
 	let id: bigint
-	const separate = existing !== undefined && source.distress !== undefined && m.forkTime === 0n
+	const separate = existing !== undefined && m.forkTime === 0n && (source.distress !== undefined || ownerLiquidating())
 	if (existing === undefined || separate) {
 		id = create(m, bid.owner, 0n, principal, k, source.price, 0n)
 		positionOf(m, id).distress = source.distress
