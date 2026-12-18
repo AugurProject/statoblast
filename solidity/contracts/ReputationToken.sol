@@ -5,6 +5,8 @@ import { DecimalStrings } from './DecimalStrings.sol';
 import { ERC20 } from './ERC20.sol';
 import { ERC20Authorization } from './vendor/authorization/ERC20Authorization.sol';
 
+/// @notice Represents REP in a child universe.
+/// @dev Only Zoltar initializes supply and authorizes mints and burns. Burning reduces theoretical supply.
 contract ReputationToken is ERC20Authorization {
 	uint256 private totalTheoreticalSupplyAttoRep;
 	address public immutable zoltar;
@@ -24,8 +26,8 @@ contract ReputationToken is ERC20Authorization {
 	}
 
 	function initialize(uint248 universeId_, uint256 totalTheoreticalSupplyAttoRep_, uint256 repNumber_) external isZoltar {
-		// Only Zoltar.deployChild calls this, once, right after deploying the token for a non-zero child universe id.
-		// It passes a positive REP number and its parent's fork snapshot, which is positive and no larger than the parent's bounded supply.
+		// Zoltar.ensureChild initializes each token immediately after deployment.
+		// Once-only initialization relies on that call path; this function has no separate guard.
 		universeId = universeId_;
 		repNumber = repNumber_;
 		string memory number = DecimalStrings.toString(repNumber_);
@@ -36,9 +38,8 @@ contract ReputationToken is ERC20Authorization {
 	}
 
 	function mint(address account, uint256 valueAttoRep) external isZoltar {
-		// Defense in depth: preserve the theoretical-supply invariant even if future
-		// migration accounting changes accidentally route an oversized mint here.
-		require(totalSupply() + valueAttoRep <= totalTheoreticalSupplyAttoRep, 'Mint exceeds theoretical supply');
+		// Zoltar caps cumulative child mints by parent migration credit. Child burns
+		// reduce actual and theoretical supply equally, preserving that bound.
 		_mint(account, valueAttoRep);
 	}
 

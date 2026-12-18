@@ -1,5 +1,6 @@
 import { beforeAll, test, expect } from 'bun:test'
 import { encodeDeployData, type Address } from '@zoltar/core-shared/evm/ethereum'
+import { seededBelow } from '../auditFuzzBudget'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { deployContract } from '../../testSupport/deployContract'
@@ -18,7 +19,7 @@ beforeAll(async () => {
 	await node.setBaselineSnapshot()
 })
 const unitScale = 10n ** 9n
-test('the first settlement mint redeems the full deposit from an empty book', async () => {
+test('the first settlement mint redeems the full deposit from an empty collateral state', async () => {
 	for (const deposit of [0n, 1n, 11n, ((1n << 128n) - 1n) / unitScale]) {
 		const added = await client.readContract({ abi: artifact.abi, address, functionName: 'mintUnits', args: [deposit, 0n, 0n] })
 		expect(added).toBe(deposit * unitScale)
@@ -26,6 +27,39 @@ test('the first settlement mint redeems the full deposit from an empty book', as
 		expect(paid).toBe(deposit)
 	}
 })
+
+test('mint capacity is the last deposit inside both strict collateral state bounds', async () => {
+	const limit = 1n << 128n
+	const check = async (cash: bigint, units: bigint, remainder: bigint) => {
+		const capacity = await client.readContract({ abi: artifact.abi, address, functionName: 'mintCapacity', args: [cash, units, remainder] })
+		const mint = (deposit: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'checkedMintUnits', args: [deposit, cash, units, remainder] })
+		const added = await mint(capacity)
+		expect(cash + capacity).toBeLessThan(limit)
+		expect(units + added).toBeLessThan(limit)
+		const next = capacity + 1n
+		await expect(mint(next)).rejects.toThrow(cash + next === limit ? 'Settlement cash too large' : 'Settlement units too large')
+	}
+
+	await check(0n, 0n, 0n)
+	for (const remainder of [0n, 1n, unitScale - 1n]) {
+		await check(limit - 1n, limit - 1n, remainder)
+		await check(limit - 3n, limit / 2n, remainder)
+		await check(1n, unitScale - remainder, remainder)
+		await check(199n, 198_000_000_001n, remainder)
+		await check((limit - 1n + remainder + unitScale - 1n) / unitScale, limit - 1n, remainder)
+	}
+
+	// Generate funded collateral states with at least one claim unit per raw cash unit.
+	// This keeps the separate minimum purchase precision check out of the way.
+	const below = seededBelow(2013)
+	for (let i = 0; i < 128; i++) {
+		const units = 1n + below(limit - 1n)
+		const remainder = below(unitScale)
+		const minimumCash = (units + remainder + unitScale - 1n) / unitScale
+		await check(minimumCash + below(units - minimumCash + 1n), units, remainder)
+	}
+})
+
 test('an immediate mint and redemption of new settlement units returns the cash deposited within one raw unit', async () => {
 	let roundedDown = 0
 	let exact = 0
@@ -107,7 +141,7 @@ test('settlement one-less/one-more bounds and oracle price brackets', async () =
 	}
 })
 
-test('INV-04 carry boundary and out-of-domain scaled overflow retain their specified outcomes', async () => {
+test('I-MIN-CASH carry boundary and out-of-domain scaled overflow retain their specified outcomes', async () => {
 	const quote = (units: bigint, remainder: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'requiredCash', args: [units, 1n, 1n, remainder] })
 	expect(await quote(unitScale, 0n)).toBe(1n)
 	expect(await quote(unitScale, 1n)).toBe(2n)
@@ -116,7 +150,7 @@ test('INV-04 carry boundary and out-of-domain scaled overflow retain their speci
 	await expect(quote(maxWord, 1n)).rejects.toThrow(/overflow|0x11/i)
 })
 
-test('INV-04 production allocation envelope fits with maximum fee carry and remains least-integer', async () => {
+test('I-MIN-CASH production allocation envelope fits with maximum fee carry and remains least-integer', async () => {
 	const limit = 1n << 128n
 	const maximumAllocation = (limit - 1n) * unitScale
 	// Funded-parent snapshots can have a large numerator and a small denominator.
@@ -156,7 +190,7 @@ test('oracle conservative bounds reject exactly unrepresentable prices', async (
 	}
 })
 
-test('INV-04 carry can change the minimum raw cash or overflow the scaled intermediate', async () => {
+test('I-MIN-CASH carry can change the minimum raw cash or overflow the scaled intermediate', async () => {
 	const quote = (units: bigint, remainder: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'requiredCash', args: [units, 1n, 1n, remainder] })
 	expect(await quote(unitScale, 0n)).toBe(1n)
 	expect(await quote(unitScale, 1n)).toBe(2n)

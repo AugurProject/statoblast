@@ -43,10 +43,10 @@ const shareUnit = (item: JsonRecord): string => {
 export const tradingActivitySummary = (item: JsonRecord, nativeSymbol: string): string => {
 	const collateral = item['native_collateral'] === true ? { decimals: 18, symbol: nativeSymbol } : collateralUnit(item)
 	const parts = [exactUnit(text(item['shares']) ?? '0', shareUnit(item) === 'LP tokens' ? 18 : collateral.decimals, shareUnit(item))]
-	const ethIn = text(item['eth_in_atto_eth'])
-	const ethOut = text(item['eth_out_atto_eth'])
-	if (ethIn !== undefined && ethIn !== '0') parts.push(`${exactUnit(ethIn, collateral.decimals, collateral.symbol)} paid`)
-	else if (ethOut !== undefined && ethOut !== '0') parts.push(`${exactUnit(ethOut, collateral.decimals, collateral.symbol)} received`)
+	const collateralIn = text(item['paid_raw_collateral'])
+	const collateralOut = text(item['received_raw_collateral'])
+	if (collateralIn !== undefined && collateralIn !== '0') parts.push(`${exactUnit(collateralIn, collateral.decimals, collateral.symbol)} paid`)
+	else if (collateralOut !== undefined && collateralOut !== '0') parts.push(`${exactUnit(collateralOut, collateral.decimals, collateral.symbol)} received`)
 	else parts.push(`No ${collateral.symbol} moved`)
 	const seconds = text(item['timestamp_seconds'])
 	if (seconds !== undefined) parts.push(utcDateTime(Number(seconds) * 1000))
@@ -56,9 +56,9 @@ export const tradingActivitySummary = (item: JsonRecord, nativeSymbol: string): 
 export const tradingVolumeRows = (summary: JsonRecord, { operationRow, operationCounted, nativeSymbol: _nativeSymbol }: { readonly operationRow: Components['operationRow']; readonly operationCounted: (value: unknown, singular: string, plural?: string) => string; readonly nativeSymbol: string }) => {
 	const asset = collateralUnit(summary)
 	return [
-		operationRow('24-hour volume', `${exactUnit(text(summary['eth_volume_24h_atto_eth']) ?? '0', asset.decimals, asset.symbol)} · ${operationCounted(summary['eth_trade_count_24h'], 'enter or exit', 'enters and exits')}`, undefined, undefined),
-		operationRow('Seven-day volume', exactUnit(text(summary['eth_volume_7d_atto_eth']) ?? '0', asset.decimals, asset.symbol), undefined, undefined),
-		operationRow('All-time volume', `${exactUnit(text(summary['eth_volume_atto_eth']) ?? '0', asset.decimals, asset.symbol)} · ${operationCounted(summary['eth_trade_count'], 'enter or exit', 'enters and exits')}`, undefined, undefined),
+		operationRow('24-hour volume', `${exactUnit(text(summary['volume_24h_raw_collateral']) ?? '0', asset.decimals, asset.symbol)} · ${operationCounted(summary['collateral_trade_count_24h'], 'enter or exit', 'enters and exits')}`, undefined, undefined),
+		operationRow('Seven-day volume', exactUnit(text(summary['volume_7d_raw_collateral']) ?? '0', asset.decimals, asset.symbol), undefined, undefined),
+		operationRow('All-time volume', `${exactUnit(text(summary['volume_raw_collateral']) ?? '0', asset.decimals, asset.symbol)} · ${operationCounted(summary['collateral_trade_count'], 'enter or exit', 'enters and exits')}`, undefined, undefined),
 	]
 }
 
@@ -76,7 +76,7 @@ export const tradingActivityPanel = (
 	)
 }
 
-const signedEth = (value: unknown, asset: ReturnType<typeof collateralUnit>): string => {
+const signedCollateral = (value: unknown, asset: ReturnType<typeof collateralUnit>): string => {
 	const amount = text(value)
 	if (amount === undefined) return 'unavailable'
 	return `${amount.startsWith('-') || amount === '0' ? '' : '+'}${exactUnit(amount, asset.decimals, asset.symbol)}`
@@ -89,13 +89,13 @@ export const tradingPnlSummary = (item: JsonRecord, _nativeSymbol: string): stri
 	let valueLabel = 'exit value'
 	if (valuation['method'] === 'winning-share-settlement') valueLabel = 'settlement value'
 	else if (valuation['method'] === 'complete-set-redemption') valueLabel = 'complete-set redemption value'
-	const exitValue = `${exactUnit(text(item['holdings_value_atto_eth']) ?? '0', asset.decimals, asset.symbol)} ${valueLabel}${valuation['partial'] === true ? ' (partial, some shares unvalued)' : ''}`
+	const exitValue = `${exactUnit(text(item['holdings_value_raw_collateral']) ?? '0', asset.decimals, asset.symbol)} ${valueLabel}${valuation['partial'] === true ? ' (partial, some shares unvalued)' : ''}`
 	const reason = String(valuation['reason'] ?? 'no valuation')
 	const holdings = valuation['status'] === 'available' ? exitValue : `holdings value unavailable (${reason.charAt(0).toLowerCase()}${reason.slice(1)})`
 	const unknownBasis = item['cost_basis_status'] === 'unknown'
-	const paidIn = exactUnit(text(item[unknownBasis ? 'known_cost_atto_eth' : 'cost_basis_atto_eth']) ?? '0', asset.decimals, asset.symbol)
-	const profit = unknownBasis ? ['Profit unavailable'] : [`realized ${signedEth(item['realized_pnl_atto_eth'], asset)}`, `unrealized ${signedEth(item['unrealized_pnl_atto_eth'], asset)}`, `net ${signedEth(item['net_pnl_atto_eth'], asset)}`]
-	return [unknownBasis ? `Unknown cost basis (${paidIn} indexed payments)` : `${paidIn} paid in`, `${exactUnit(text(item['proceeds_atto_eth']) ?? '0', asset.decimals, asset.symbol)} received`, holdings, ...profit].join(' · ')
+	const paidIn = exactUnit(text(item[unknownBasis ? 'known_cost_raw_collateral' : 'cost_basis_raw_collateral']) ?? '0', asset.decimals, asset.symbol)
+	const profit = unknownBasis ? ['Profit unavailable'] : [`realized ${signedCollateral(item['realized_pnl_raw_collateral'], asset)}`, `unrealized ${signedCollateral(item['unrealized_pnl_raw_collateral'], asset)}`, `net ${signedCollateral(item['net_pnl_raw_collateral'], asset)}`]
+	return [unknownBasis ? `Unknown cost basis (${paidIn} indexed payments)` : `${paidIn} paid in`, `${exactUnit(text(item['proceeds_raw_collateral']) ?? '0', asset.decimals, asset.symbol)} received`, holdings, ...profit].join(' · ')
 }
 
 export const lpBalanceSummary = (balance: unknown, observedDelta: unknown, unit: string): string => {
@@ -109,7 +109,7 @@ export const lpBalanceSummary = (balance: unknown, observedDelta: unknown, unit:
 export const sharePositionSummary = (position: JsonRecord): string => {
 	const asset = collateralUnit(position)
 	const shares = (key: string, unit: string) => exactUnit(text(position[key]) ?? '0', asset.decimals, unit)
-	return `${shares('invalid_atto_shares', 'INVALID')} · ${shares('yes_atto_shares', 'YES')} · ${shares('no_atto_shares', 'NO')} · ${shares('complete_sets_atto_shares', 'complete sets')}${position['migration_locked'] === true ? ' · Migrated source shares locked' : ''}${position['recovery_locked'] === true ? ' · Recovery-spent source shares locked' : ''}`
+	return `${shares('invalid_atto_shares', 'INVALID')} · ${shares('yes_atto_shares', 'YES')} · ${shares('no_atto_shares', 'NO')} · ${shares('complete_sets_atto_shares', 'complete sets')}${position['migration_locked'] === true ? ' · Migrated source shares locked' : ''}`
 }
 
 /** @internal Exported for presentation unit tests. */
@@ -118,7 +118,9 @@ export const tradingPnlHoldings = (item: JsonRecord): string => {
 	const lpPositions = operationRecords(item['lp_token_positions'])
 	const lpSummary = lpPositions.length > 1 ? `LP tokens across ${lpPositions.length} pairs` : lpBalanceSummary(item['lp_tokens'], item['observed_lp_delta'], 'LP tokens')
 	const holdings = `${exactUnit(text(item['invalid_atto_shares']) ?? '0', asset.decimals, 'INVALID')} · ${exactUnit(text(item['yes_atto_shares']) ?? '0', asset.decimals, 'YES')} · ${exactUnit(text(item['no_atto_shares']) ?? '0', asset.decimals, 'NO')} · ${lpSummary}`
-	return item['open'] === true ? `Open · ${holdings}` : 'Closed position'
+	if (item['open'] === true) return `Open · ${holdings}`
+	const residualShares = ['invalid_atto_shares', 'yes_atto_shares', 'no_atto_shares'].some(key => (text(item[key]) ?? '0') !== '0')
+	return residualShares ? `Closed position · ${holdings}` : 'Closed position'
 }
 
 export const tradingPnlPanel = (

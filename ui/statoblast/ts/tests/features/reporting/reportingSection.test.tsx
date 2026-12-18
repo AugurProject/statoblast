@@ -1,12 +1,8 @@
-import { getRuntimeNetworkProfile } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
-import { InheritedReporterClaims } from '@zoltar/ui-statoblast-shared/features/reporting/components/InheritedReporterClaims.js'
 import * as pricingCopy from '@zoltar/ui-core-shared/copy/pricing.js'
 import { createMarketDetails as marketDetailsFixture } from '@zoltar/ui-core-shared/tests/testUtils/marketFixtures.js'
 /// <reference types="bun-types" />
 
 import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
-import { formatRelativeTimestamp, formatTimestamp } from '@zoltar/ui-core-shared/lib/formatters.js'
-import * as zoltarCopy from '@zoltar/ui-zoltar-shared/copy/zoltar.js'
 import { getDecimalSeparatorError } from '@zoltar/ui-core-shared/forms/decimal.js'
 import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
 import { fireEvent, within } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
@@ -72,10 +68,9 @@ function createDeposit(overrides: Partial<EscalationDeposit> = {}): EscalationDe
 function createReportingDetails(overrides: Partial<ActiveReportingDetails> = {}): ActiveReportingDetails {
 	return {
 		bindingCapital: rep(10n),
-		settlementCollateralAttoEth: 1n,
+		settlementRawCollateral: 1n,
 		currentRequiredBond: rep(20n),
 		currentTime: 150n,
-		earliestForkTime: 0n,
 		escalationEndTime: 300n,
 		escalationGameAddress: zeroAddress,
 		forkThresholdAttoRep: rep(40n),
@@ -93,7 +88,7 @@ function createReportingDetails(overrides: Partial<ActiveReportingDetails> = {})
 		startBondAttoRep: rep(3n),
 		status: 'active',
 		systemState: 'operational',
-		totalCostAttoRep: rep(20n),
+		requiredSupportAttoRep: rep(20n),
 		universeId: 1n,
 		settlementState: 'locked',
 		parentWithdrawalEnabled: false,
@@ -120,10 +115,9 @@ function createDynamicReportingDetails(overrides: Partial<ActiveReportingDetails
 
 	const baseDetails: ActiveReportingDetails = {
 		bindingCapital,
-		settlementCollateralAttoEth: 1n,
+		settlementRawCollateral: 1n,
 		currentRequiredBond: rep(2n),
 		currentTime,
-		earliestForkTime: 0n,
 		escalationEndTime,
 		escalationGameAddress: zeroAddress,
 		forkThresholdAttoRep,
@@ -137,7 +131,7 @@ function createDynamicReportingDetails(overrides: Partial<ActiveReportingDetails
 		activationTime,
 		status: 'active',
 		systemState: 'operational',
-		totalCostAttoRep: 0n,
+		requiredSupportAttoRep: 0n,
 		universeId: 1n,
 		settlementState: 'locked',
 		parentWithdrawalEnabled: false,
@@ -161,7 +155,7 @@ function createDynamicReportingDetails(overrides: Partial<ActiveReportingDetails
 
 function createNotStartedReportingDetails(overrides: Partial<Extract<ReportingDetails, { status: 'not-started' }>> = {}): ReportingDetails {
 	return {
-		settlementCollateralAttoEth: 1n * ATTO_REP,
+		settlementRawCollateral: 1n * ATTO_REP,
 		currentTime: 150n,
 		forkThresholdAttoRep: rep(100n),
 		marketDetails: createMarketDetails(),
@@ -761,19 +755,31 @@ describe('ReportingSection', () => {
 		expectTransactionButtonEnabled(document.body, 'Trigger universe fork')
 	})
 
+	test('requires 1.3 times the bond for the first report even with a manual amount', async () => {
+		const details = createNotStartedReportingDetails({ startBondAttoRep: rep(11n) / 10n, nonDecisionThresholdAttoRep: rep(275000n) })
+		const rendered = await renderIntoDocument(<ReportingSectionHarness initialProps={{ reportingDetails: details, reportingForm: createReportingForm({ reportAmount: '' }) }} />)
+		cleanupRenderedComponent = rendered.cleanup
+		const queries = within(document.body)
+		await act(() => fireEvent.click(queries.getByRole('radio', { name: /^Yes/ })))
+		const input = queries.getByRole('textbox', { name: /^Report amount/ })
+		expect(input).toHaveProperty('value', '1.43')
+		expect(document.body.textContent).toContain('Above minimum')
+		await act(() => fireEvent.click(queries.getByRole('button', { name: /^\+48h/ })))
+		expect(document.body.textContent).toContain('48h 0m')
+		await act(() => fireEvent.click(queries.getByRole('button', { name: /^Min / })))
+		expect(input).toHaveProperty('value', '1.43')
+		expect(document.body.textContent).toContain('Time to reply if overtaken at the deadline 24h 49m')
+		expect(document.body.textContent).toContain('The first report normally requires')
+		await act(() => fireEvent.input(input, { target: { value: '1.2' } }))
+		expect(document.body.textContent).toContain('Enter at least 1.43')
+		expect(document.body.textContent).not.toContain('After this report')
+		await act(() => fireEvent.click(queries.getByRole('button', { name: /^\+24h/ })))
+		expect(input).toHaveProperty('value', '1.43')
+		expect(document.body.textContent).not.toContain('A last-second challenge')
+	})
+
 	test('shows explicit outcome-selection guidance before the first report starts escalation', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(
-				ReportingSection,
-				createProps({
-					reportingDetails: createNotStartedReportingDetails(),
-					reportingForm: createReportingForm({
-						reportAmount: '3',
-					}),
-				}),
-			),
-		)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		await renderReportingSection({ reportingDetails: createNotStartedReportingDetails(), reportingForm: createReportingForm({ reportAmount: '3' }) })
 
 		expect(document.body.textContent?.includes('Reporting is open. Select an outcome side below to enable reporting.')).toBe(false)
 		expect(document.body.textContent?.includes('Select an outcome side above to enable reporting.')).toBe(true)
@@ -781,21 +787,9 @@ describe('ReportingSection', () => {
 	})
 
 	test('disables report submission for a pre-start amount below the first-report minimum', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(
-				ReportingSection,
-				createProps({
-					reportingDetails: createNotStartedReportingDetails(),
-					reportingForm: createReportingForm({
-						reportAmount: '2',
-						selectedOutcome: 'yes',
-					}),
-				}),
-			),
-		)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		await renderReportingSection({ reportingDetails: createNotStartedReportingDetails(), reportingForm: createReportingForm({ reportAmount: '2', selectedOutcome: 'yes' }) })
 
-		expectTransactionButtonDisabled(document.body, reportingButtonLabel('Yes'), 'Enter at least 3 REP to start the reporting game.')
+		expectTransactionButtonDisabled(document.body, reportingButtonLabel('Yes'), 'Enter at least 3.9 REP to start the reporting game.')
 	})
 
 	test('shows the REP unit and reveals an invalid contribution only after blur', async () => {
@@ -1002,16 +996,16 @@ describe('ReportingSection', () => {
 		expect((amountInput as HTMLInputElement).value).toBe('6')
 	})
 
-	test('fills Min from the pool start bond', async () => {
+	test('fills Min from the opening curve requirement', async () => {
 		const renderedComponent = await renderIntoDocument(<ReportingSectionHarness initialProps={{ reportingDetails: createNotStartedReportingDetails(), reportingForm: createReportingForm({ selectedOutcome: 'yes' }) }} />)
 		cleanupRenderedComponent = renderedComponent.cleanup
 
 		await act(() => {
-			fireEvent.click(within(document.body).getByRole('button', { name: 'Min (3.00 REP)' }))
+			fireEvent.click(within(document.body).getByRole('button', { name: /^Min / }))
 		})
 
 		const amountInput = within(document.body).getByRole('textbox', { name: /^Report amount/ })
-		expect((amountInput as HTMLInputElement).value).toBe('3')
+		expect((amountInput as HTMLInputElement).value).toBe('3.9')
 	})
 
 	test('disables Full reward share before the escalation game exists', async () => {
@@ -1120,7 +1114,7 @@ describe('ReportingSection', () => {
 		expect(triggerZoltarForkCalls).toBe(1)
 	})
 
-	test('keeps only Open Fork & recovery visible after a fork-triggered pool has already entered its fork workflow', async () => {
+	test('keeps only Open Fork tab visible after a fork-triggered pool has already entered its fork workflow', async () => {
 		const renderedComponent = await renderIntoDocument(
 			h(
 				ReportingSection,
@@ -1138,7 +1132,7 @@ describe('ReportingSection', () => {
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.queryByRole('button', { name: 'Trigger universe fork' })).toBeNull()
-		expect(documentQueries.getByRole('button', { name: 'Open Fork & recovery' })).not.toBeNull()
+		expect(documentQueries.getByRole('button', { name: 'Open Fork tab' })).not.toBeNull()
 		expect(documentQueries.queryByRole('textbox', { name: /^Report amount/ })).toBeNull()
 	})
 
@@ -1202,60 +1196,13 @@ describe('ReportingSection', () => {
 		expect(triggerZoltarForkCalls).toBe(1)
 	})
 
-	test('disables Trigger universe fork until the parent fork response period ends', async () => {
-		let triggerZoltarForkCalls = 0
+	test('keeps a caller-disabled Trigger universe fork reason', async () => {
 		const renderedComponent = await renderIntoDocument(
 			h(
 				ReportingSection,
 				createProps({
-					currentTimestamp: 150n,
-					onTriggerZoltarFork: () => {
-						triggerZoltarForkCalls += 1
-					},
-					reportingDetails: createReportingDetails({
-						earliestForkTime: 200n,
-						hasReachedNonDecision: true,
-					}),
-				}),
-			),
-		)
-		cleanupRenderedComponent = renderedComponent.cleanup
-
-		expectTransactionButtonDisabled(document.body, 'Trigger universe fork', zoltarCopy.formatParentForkResponseActiveReason(formatTimestamp(200n), formatRelativeTimestamp(200n, 150n)))
-		await act(() => {
-			fireEvent.click(within(document.body).getByRole('button', { name: 'Trigger universe fork' }))
-		})
-		expect(triggerZoltarForkCalls).toBe(0)
-	})
-
-	test('enables Trigger universe fork once chain time reaches the earliest fork time', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(
-				ReportingSection,
-				createProps({
-					currentTimestamp: 200n,
 					onTriggerZoltarFork: () => undefined,
 					reportingDetails: createReportingDetails({
-						earliestForkTime: 200n,
-						hasReachedNonDecision: true,
-					}),
-				}),
-			),
-		)
-		cleanupRenderedComponent = renderedComponent.cleanup
-
-		expectTransactionButtonEnabled(document.body, 'Trigger universe fork')
-	})
-
-	test('keeps a caller-disabled Trigger universe fork reason during the parent fork response period', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(
-				ReportingSection,
-				createProps({
-					currentTimestamp: 150n,
-					onTriggerZoltarFork: () => undefined,
-					reportingDetails: createReportingDetails({
-						earliestForkTime: 200n,
 						hasReachedNonDecision: true,
 					}),
 					triggerZoltarForkAvailability: {
@@ -1268,29 +1215,6 @@ describe('ReportingSection', () => {
 		cleanupRenderedComponent = renderedComponent.cleanup
 
 		expectTransactionButtonDisabled(document.body, 'Trigger universe fork', 'Caller blocks the fork')
-	})
-
-	test('applies the parent fork response reason over a caller-enabled Trigger universe fork availability', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(
-				ReportingSection,
-				createProps({
-					currentTimestamp: 150n,
-					onTriggerZoltarFork: () => undefined,
-					reportingDetails: createReportingDetails({
-						earliestForkTime: 200n,
-						hasReachedNonDecision: true,
-					}),
-					triggerZoltarForkAvailability: {
-						disabled: false,
-						reason: undefined,
-					},
-				}),
-			),
-		)
-		cleanupRenderedComponent = renderedComponent.cleanup
-
-		expectTransactionButtonDisabled(document.body, 'Trigger universe fork', zoltarCopy.formatParentForkResponseActiveReason(formatTimestamp(200n), formatRelativeTimestamp(200n, 150n)))
 	})
 
 	test('disables preset buttons when reporting details are missing without showing the load reason inline', async () => {
@@ -1598,29 +1522,5 @@ describe('ReportingSection', () => {
 			expect(within(document.body).getAllByRole('button', { name: 'Connect wallet' })).toHaveLength(1)
 			expectWalletFixDescribesAction(document.body, /^Claim .* REP$/, 'Connect wallet')
 		})
-	})
-})
-
-describe('InheritedReporterClaims', () => {
-	installDomTestLifecycle()
-	test('inherited claims require a verified deposit and winning outcome', async () => {
-		const identity = { escalationGame: zeroAddress, outcome: 'yes' as const, snapshotRoot: `0x${'ab'.repeat(32)}` as const, snapshotLeafCount: 1n, amountAttoRep: rep(1n), cumulativeAmountAttoRep: rep(1n), depositor: zeroAddress, parentDepositIndex: 7n, leafIndex: 0n }
-		const parameters = { accountAddress: zeroAddress, onTransactionRequested: () => undefined, onTransactionSubmitted: () => undefined, onTransactionFinished: () => undefined, onTransactionPresented: () => undefined, refreshState: async () => undefined }
-		const details = createReportingDetails()
-		details.sides[1]?.importedUserDeposits.push(identity)
-		const view = await renderIntoDocument(<InheritedReporterClaims parameters={parameters} accountState={createAccountState({ chainId: getRuntimeNetworkProfile().chainIdHex })} details={details} onRefresh={async () => undefined} />)
-		const buttons = [...view.container.querySelectorAll('button')]
-		expect(buttons).toHaveLength(1)
-		expectTransactionButtonDisabled(view.container, 'Claim REP', 'Refresh to check this deposit.')
-		await act(() => render(<InheritedReporterClaims parameters={parameters} accountState={createAccountState({ chainId: getRuntimeNetworkProfile().chainIdHex })} details={{ ...details }} onRefresh={async () => undefined} />, view.container))
-		expect([...view.container.querySelectorAll('button')]).toEqual(buttons)
-		details.sides[1]?.importedUserDeposits.splice(0, 1, { ...identity, claimIdentity: identity })
-		await act(() => render(<InheritedReporterClaims parameters={parameters} accountState={createAccountState({ chainId: getRuntimeNetworkProfile().chainIdHex })} details={{ ...details, settlementState: 'resolved', questionOutcome: 'no' }} onRefresh={async () => undefined} />, view.container))
-		expect([within(view.container).queryByRole('button', { name: 'Claim REP' }), within(view.container).queryByText('Lost, no action needed')?.textContent]).toEqual([null, 'Lost, no action needed'])
-		await act(() => render(<InheritedReporterClaims parameters={parameters} accountState={createAccountState({ chainId: getRuntimeNetworkProfile().chainIdHex })} details={{ ...details, settlementState: 'resolved', questionOutcome: 'yes' }} onRefresh={async () => undefined} />, view.container))
-		expectTransactionButtonEnabled(view.container, 'Claim REP')
-		await act(() => render(<InheritedReporterClaims parameters={parameters} accountState={createAccountState({ address: undefined })} details={{ ...details, settlementState: 'resolved', questionOutcome: 'yes' }} onRefresh={async () => undefined} />, view.container))
-		expectTransactionButtonDisabled(view.container, 'Claim REP')
-		await view.cleanup()
 	})
 })

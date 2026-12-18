@@ -2,7 +2,6 @@ import { loadCompleteSetRedemptionQuote } from '@zoltar/ui-statoblast-shared/pro
 import { loadCentralSecurityPoolQuestion } from '@zoltar/ui-statoblast-shared/protocol/securityPoolState.js'
 import type { LinearFeeState } from '@zoltar/statoblast-shared/statoblast/linearFees'
 import type { WalletClient } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_QuestionLedger_QuestionLedger } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
 import { estimateMintCheckpoint } from '@zoltar/ui-statoblast-shared/features/markets/lib/trading.js'
 import type { LiveMarket } from './liveMarket.js'
 import * as copy from '../copy/availability.js'
@@ -12,17 +11,15 @@ export type FeeAccounting = Readonly<{
 	priceValidUntil?: bigint
 	centralCheckpointTimestamp?: bigint
 	centralSettlement?: boolean
-	settlementCollateralAttoEth: bigint
-	totalUnderwritingLimitAttoEth: bigint
-	feeEligibleUnderwritingLimitAttoEth: bigint
+	settlementRawCollateral: bigint
+	totalUnderwritingLimitRawCollateral: bigint
+	healthyUnderwritingLimitRawCollateral: bigint
 	lastFeeCheckpointNativeTime: bigint
 }>
 
 /** Pin the checkpoint and share supply to the simulation block, including after the user's other transactions. */
 export async function loadTransactionFeeMarket(client: WalletClient, market: LiveMarket, blockNumber: bigint, timestamp: bigint): Promise<LiveMarket> {
-	const abi = statoblast_QuestionLedger_QuestionLedger.abi
-	const capital = await client.readContract({ abi, address: market.pool, functionName: 'securityPoolCustody', blockNumber })
-	const central = await loadCentralSecurityPoolQuestion(client, market.pool, capital, blockNumber)
+	const central = await loadCentralSecurityPoolQuestion(client, market.pool, blockNumber)
 	return projectTransactionFeeMarket(market, central, timestamp)
 }
 
@@ -39,35 +36,35 @@ export function projectTransactionFeeMarket(market: LiveMarket, central: Awaited
 	return {
 		...market,
 		shareTokenSupplyAttoShares: central.shareTokenSupplyAttoShares,
-		settlementCollateralAttoEth: checkpoint.settlementCollateralAfterFeesAttoEth,
-		feeEligibleUnderwritingLimitAttoEth: feeAccounting.feeEligibleUnderwritingLimitAttoEth,
-		totalUnderwritingLimitAttoEth: feeAccounting.totalUnderwritingLimitAttoEth,
-		valuation: { timestamp, feeEndTime, projectedCollateralAttoEth: checkpoint.settlementCollateralAfterFeesAttoEth, feeAccounting },
+		settlementRawCollateral: checkpoint.settlementAfterFeesRawCollateral,
+		healthyUnderwritingLimitRawCollateral: feeAccounting.healthyUnderwritingLimitRawCollateral,
+		totalUnderwritingLimitRawCollateral: feeAccounting.totalUnderwritingLimitRawCollateral,
+		valuation: { timestamp, feeEndTime, projectedRawCollateral: checkpoint.settlementAfterFeesRawCollateral, feeAccounting },
 	}
 }
 
 function projectedCollateral(market: LiveMarket, deadline: bigint) {
 	const valuation = market.valuation
-	if (valuation?.feeAccounting !== undefined) return estimateMintCheckpoint({ ...valuation.feeAccounting, currentTimestamp: deadline, feeEndTimestamp: valuation.feeEndTime })?.settlementCollateralAfterFeesAttoEth
+	if (valuation?.feeAccounting !== undefined) return estimateMintCheckpoint({ ...valuation.feeAccounting, currentTimestamp: deadline, feeEndTimestamp: valuation.feeEndTime })?.settlementAfterFeesRawCollateral
 	// A market loaded without fee accounting has no fee stream to project.
-	return market.settlementCollateralAttoEth
+	return market.settlementRawCollateral
 }
 
 /** A minimum approved today must remain payable through the signed transaction's validity, without other state changes. */
-export function sellHoldingFeeBlocker(market: LiveMarket, completeSets: bigint, minimumAttoEth: bigint, deadline: bigint, currentPayoutAttoEth?: bigint) {
+export function sellHoldingFeeBlocker(market: LiveMarket, completeSets: bigint, minimumRawCollateral: bigint, deadline: bigint, currentPayoutRawCollateral?: bigint) {
 	const collateral = projectedCollateral(market, deadline)
 	if (collateral === undefined) return copy.holdingFeesUnavailableReason
-	const feeLoss = market.settlementCollateralAttoEth > collateral && market.shareTokenSupplyAttoShares > 0n ? ((market.settlementCollateralAttoEth - collateral) * completeSets + market.shareTokenSupplyAttoShares - 1n) / market.shareTokenSupplyAttoShares : 0n
+	const feeLoss = market.settlementRawCollateral > collateral && market.shareTokenSupplyAttoShares > 0n ? ((market.settlementRawCollateral - collateral) * completeSets + market.shareTokenSupplyAttoShares - 1n) / market.shareTokenSupplyAttoShares : 0n
 	let payout = market.shareTokenSupplyAttoShares === 0n ? completeSets : (completeSets * collateral) / market.shareTokenSupplyAttoShares
-	if (currentPayoutAttoEth !== undefined) payout = currentPayoutAttoEth > feeLoss ? currentPayoutAttoEth - feeLoss : 0n
-	return payout === 0n || payout < minimumAttoEth ? copy.holdingFeesBoundsReason : undefined
+	if (currentPayoutRawCollateral !== undefined) payout = currentPayoutRawCollateral > feeLoss ? currentPayoutRawCollateral - feeLoss : 0n
+	return payout === 0n || payout < minimumRawCollateral ? copy.holdingFeesBoundsReason : undefined
 }
 
-/** Fee accrual increases complete sets minted per ETH, so both directional deposit ceilings need time coverage. */
+/** Fee accrual increases complete sets minted per collateral unit, so both directional deposit ceilings need time coverage. */
 export function liquidityHoldingFeeBlocker(market: LiveMarket, amount: bigint, maximumYes: bigint, maximumNo: bigint, deadline: bigint, deposits: Readonly<{ completeSetShares: bigint; yesUsed: bigint; noUsed: bigint }>) {
 	const collateral = projectedCollateral(market, deadline)
 	if (collateral === undefined) return copy.holdingFeesUnavailableReason
-	if (collateral >= market.settlementCollateralAttoEth || market.shareTokenSupplyAttoShares === 0n) return undefined
+	if (collateral >= market.settlementRawCollateral || market.shareTokenSupplyAttoShares === 0n) return undefined
 	if (collateral === 0n || deposits.completeSetShares === 0n) return copy.holdingFeesBoundsReason
 	const completeSets = (amount * market.shareTokenSupplyAttoShares) / collateral
 	if (completeSets <= deposits.completeSetShares) return undefined

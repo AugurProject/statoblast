@@ -39,7 +39,7 @@ export const tradingVolumes = async (sql: SQL, query: { readonly chainId: number
 	return new Map(rows.map((row: Record<string, unknown>) => [String(row['pair_address']), Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'pair_address'))]))
 }
 
-export const EMPTY_TRADING_VOLUME = { eth_volume_atto_eth: '0', eth_volume_24h_atto_eth: '0', eth_volume_7d_atto_eth: '0', eth_trade_count: 0, eth_trade_count_24h: 0 }
+export const EMPTY_TRADING_VOLUME = { volume_raw_collateral: '0', volume_24h_raw_collateral: '0', volume_7d_raw_collateral: '0', collateral_trade_count: 0, collateral_trade_count_24h: 0 }
 
 const optionalBigint = (value: unknown): bigint | undefined => (typeof value === 'string' && /^-?\d+$/.test(value) ? BigInt(value) : undefined)
 const requiredBigint = (value: unknown): bigint => optionalBigint(value) ?? 0n
@@ -64,14 +64,14 @@ const settlementClaim = (value: unknown): SettledTradingClaim | undefined => {
 	const amount = (key: string) => optionalBigint(value[key])
 	const supply = amount('supply')
 	const questionUnits = amount('questionUnits')
-	const bookUnits = amount('bookUnits')
-	const bookCash = amount('bookCash')
-	if (supply === undefined || supply < 0n || questionUnits === undefined || questionUnits < 0n || bookUnits === undefined || bookUnits < 0n || bookCash === undefined || bookCash < 0n) return undefined
-	return { outcome, supply, questionUnits, bookUnits, bookCash }
+	const collateralUnits = amount('collateralUnits')
+	const collateralCash = amount('collateralCash')
+	if (supply === undefined || supply < 0n || questionUnits === undefined || questionUnits < 0n || collateralUnits === undefined || collateralUnits < 0n || collateralCash === undefined || collateralCash < 0n) return undefined
+	return { outcome, supply, questionUnits, collateralUnits, collateralCash }
 }
 
 const holdingsValuation = (holdings: TradingHoldings, exitOpen: boolean, redeemCompleteSets: boolean, market: TradingMarketState, claim: SettledTradingClaim | undefined) => {
-	if (Object.values(holdings).every(balance => balance === 0n)) return { valueAttoEth: 0n, completeSetsRedeemed: 0n, insuredExitSets: 0n, unvalued: holdings }
+	if (Object.values(holdings).every(balance => balance === 0n)) return { valueRawCollateral: 0n, completeSetsRedeemed: 0n, insuredExitSets: 0n, unvalued: holdings }
 	if (exitOpen) return tradingHoldingsValue(holdings, market)
 	if (claim !== undefined) return settledTradingHoldingsValue(holdings, market, claim)
 	if (!redeemCompleteSets) return undefined
@@ -89,10 +89,10 @@ export const accountTradingPnl = async (sql: SQL, query: { readonly chainId: num
 		const noReserve = optionalBigint(row['no_reserve'])
 		const sampledBlock = requiredBigint(row['pool_read_block'])
 		const currentAccountingRead = sampledBlock >= requiredBigint(row['settlement_collateral_block']) && sampledBlock >= requiredBigint(row['share_supply_block'])
-		const sampledCollateral = optionalBigint(row['sampled_redemption_atto_eth'])
+		const sampledCollateral = optionalBigint(row['sampled_redemption_raw_collateral'])
 		const sampledSupply = optionalBigint(row['sampled_share_supply'])
 		const useSampledRate = currentAccountingRead && sampledCollateral !== undefined && sampledCollateral >= 0n && sampledSupply !== undefined && sampledSupply > 0n
-		const collateral = useSampledRate ? sampledCollateral : optionalBigint(row['settlement_collateral_atto_eth'])
+		const collateral = useSampledRate ? sampledCollateral : optionalBigint(row['settlement_raw_collateral'])
 		const supply = useSampledRate ? sampledSupply : optionalBigint(row['share_supply_atto_shares'])
 		const questionEndTime = optionalBigint(row['question_end_time'])
 		const systemState = newerEvidence(row['pool_system_state'], row['pool_read_block'], row['system_state_event'], row['system_state_event_block'])
@@ -100,18 +100,17 @@ export const accountTradingPnl = async (sql: SQL, query: { readonly chainId: num
 			asOfTimestamp: requiredBigint(query.asOfTimestamp),
 			...(questionEndTime === undefined ? {} : { questionEndTime }),
 			...(systemState === undefined ? {} : { systemState }),
-			awaitingForkContinuation: newerEvidence(row['pool_awaiting_fork_continuation'], row['pool_read_block'], row['awaiting_fork_continuation_event'], row['awaiting_fork_continuation_event_block']) === 'true',
 			resolved: row['pool_escalation_resolved'] === 'true' || (typeof row['final_question_resolution'] === 'string' && row['final_question_resolution'] !== NO_OUTCOME),
 			universeForked: row['universe_forked'] === true,
 			settlementObserved: row['settlement_observed'] === true,
 		}
 		const exit = tradingExitAvailability(lifecycle)
-		const redeemCompleteSets = questionEndTime !== undefined && lifecycle.asOfTimestamp >= questionEndTime && systemState === '0' && !lifecycle.awaitingForkContinuation && !lifecycle.resolved && !lifecycle.settlementObserved && !lifecycle.universeForked
+		const redeemCompleteSets = questionEndTime !== undefined && lifecycle.asOfTimestamp >= questionEndTime && systemState === '0' && !lifecycle.resolved && !lifecycle.settlementObserved && !lifecycle.universeForked
 		const marketState = {
 			...(yesReserve === undefined || yesReserve < 0n || noReserve === undefined || noReserve < 0n ? {} : { reserves: { yes: yesReserve, no: noReserve } }),
 			feeBps: requiredBigint(row['fee_bps']),
 			lpTotalSupply: requiredBigint(row['lp_total_supply']),
-			...(collateral === undefined || supply === undefined ? {} : { completeSetRate: { settlementCollateralAttoEth: collateral, shareSupplyAttoShares: supply } }),
+			...(collateral === undefined || supply === undefined ? {} : { completeSetRate: { settlementRawCollateral: collateral, shareSupplyAttoShares: supply } }),
 		}
 		// A parent claim can remain payable after a fork. Require a tagged read at or after the fork in that case.
 		const claim = systemState === '0' && currentAccountingRead && sampledBlock >= requiredBigint(row['universe_fork_block']) ? settlementClaim(row['settlement_claim']) : undefined
@@ -124,7 +123,7 @@ export const accountTradingPnl = async (sql: SQL, query: { readonly chainId: num
 		const completeSetMethod = !exit.open && redeemCompleteSets && (valuation?.completeSetsRedeemed ?? 0n) > 0n ? { method: 'complete-set-redemption' } : {}
 		const valuationMethod = !exit.open && claim !== undefined ? { method: 'winning-share-settlement', settlement_block: row['pool_read_block'], winning_outcome: claim.outcome } : completeSetMethod
 		const unknownBasis = row['unknown_transfer_basis'] === true || incompleteLp || Object.values(holdings).some(balance => balance < 0n)
-		const pnl = tradingProfitAndLoss(requiredBigint(row['cost_basis_atto_eth']), requiredBigint(row['proceeds_atto_eth']), holdings, valuation?.valueAttoEth)
+		const pnl = tradingProfitAndLoss(requiredBigint(row['cost_basis_raw_collateral']), requiredBigint(row['proceeds_raw_collateral']), holdings, valuation)
 		return {
 			market_address: row['pair_address'],
 			collateral: row['collateral'],
@@ -137,14 +136,14 @@ export const accountTradingPnl = async (sql: SQL, query: { readonly chainId: num
 			lp_tokens: multipleLpPositions || incompleteLp ? null : row['lp_tokens'],
 			observed_lp_delta: multipleLpPositions ? undefined : holdings.lpTokens.toString(),
 			lp_token_positions: multipleLpPositions ? row['lp_token_positions'] : undefined,
-			known_cost_atto_eth: pnl.costBasisAttoEth.toString(),
+			known_cost_raw_collateral: pnl.costBasisRawCollateral.toString(),
 			cost_basis_status: unknownBasis ? 'unknown' : 'indexed',
-			cost_basis_atto_eth: unknownBasis ? undefined : pnl.costBasisAttoEth.toString(),
-			proceeds_atto_eth: pnl.proceedsAttoEth.toString(),
-			holdings_value_atto_eth: text(pnl.holdingsValueAttoEth),
-			realized_pnl_atto_eth: unknownBasis ? undefined : pnl.realizedAttoEth.toString(),
-			unrealized_pnl_atto_eth: unknownBasis ? undefined : text(pnl.unrealizedAttoEth),
-			net_pnl_atto_eth: unknownBasis ? undefined : text(pnl.netAttoEth),
+			cost_basis_raw_collateral: unknownBasis ? undefined : pnl.costBasisRawCollateral.toString(),
+			proceeds_raw_collateral: pnl.proceedsRawCollateral.toString(),
+			holdings_value_raw_collateral: text(pnl.holdingsValueRawCollateral),
+			realized_pnl_raw_collateral: unknownBasis ? undefined : pnl.realizedRawCollateral.toString(),
+			unrealized_pnl_raw_collateral: unknownBasis ? undefined : text(pnl.unrealizedRawCollateral),
+			net_pnl_raw_collateral: unknownBasis ? undefined : text(pnl.netRawCollateral),
 			open: pnl.open,
 			valuation:
 				valuation === undefined

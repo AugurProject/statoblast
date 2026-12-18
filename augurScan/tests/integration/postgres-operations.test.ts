@@ -107,16 +107,16 @@ const expectTradingObservationBoundary = async ({ database, operationsChainId, o
 			`
 }
 
-// The risk overview feeds the capital ledger's take-overs and no longer reports approvals or vaults.
+// The risk overview feeds the underwriter ledger's take-overs and no longer reports approvals or vaults.
 const expectRecentTakeovers = async ({ database, operationsChainId, oracle }: OperationsContext): Promise<void> => {
 	const overviewResponse = await handleApi(new Request(`http://localhost/api/v1/operations?chainId=${operationsChainId}`), database.sql)
 	if (overviewResponse === undefined) throw new Error('operations endpoint did not return a response')
 	const overview = (await overviewResponse.json()) as { data: Record<string, unknown> & { risk: Record<string, unknown>; totals: Record<string, unknown> } }
 	// The liquidation feed names the owner that the read of position 1 supplied; position 2 has not been read.
 	const takeover = { event_name: 'CommitmentTakenOver', source_contract: oracle.toLowerCase(), event_data: { sourceId: '1', receiverId: '2', commitment: '90', takeoverRewardAttoRep: '5' }, source_owner: address.toLowerCase(), receiver_owner: null }
-	const cure = { event_name: 'CommitmentCured', event_data: { positionId: '1', removedCommitment: '10' }, source_owner: address.toLowerCase(), receiver_owner: null }
-	expect(overview.data.risk['recentLiquidations']).toEqual([expect.objectContaining(takeover), expect.objectContaining(cure)])
-	expect(overview.data.risk).toMatchObject({ capitalPositions: [], capitalPositionTotal: 0, capitalLedgers: [] })
+	const removal = { event_name: 'UnbackedCommitmentRemoved', event_data: { positionId: '1', removedCommitment: '10' }, source_owner: address.toLowerCase(), receiver_owner: null }
+	expect(overview.data.risk['recentLiquidations']).toEqual([expect.objectContaining(takeover), expect.objectContaining(removal)])
+	expect(overview.data.risk).toMatchObject({ capitalPositions: [], capitalPositionTotal: 0, underwriterLedgers: [] })
 	for (const removed of ['vaults', 'approvalEvents', 'recentTakeovers']) expect(overview.data.risk).not.toHaveProperty(removed)
 	const api = async (path: string) => {
 		const response = await handleApi(new Request(`http://localhost${path}`), database.sql)
@@ -128,7 +128,7 @@ const expectRecentTakeovers = async ({ database, operationsChainId, oracle }: Op
 	const firstPage = (await liquidations.json()) as { data: { items: unknown[]; hasMore: boolean; nextCursor: string } }
 	expect(firstPage.data).toMatchObject({ items: [takeover], hasMore: true })
 	const secondPage = (await (await api(`/api/v1/state/liquidations?chainId=${operationsChainId}&limit=1&cursor=${encodeURIComponent(firstPage.data.nextCursor)}`)).json()) as { data: { items: unknown[]; hasMore: boolean } }
-	expect(secondPage.data).toMatchObject({ items: [cure], hasMore: false })
+	expect(secondPage.data).toMatchObject({ items: [removal], hasMore: false })
 	expect(await (await api(`/api/v1/state/liquidations?chainId=${operationsChainId}&owner=${promotedAddress}`)).json()).toMatchObject({ data: { items: [] } })
 	// A cursor belongs to the filter it was issued for.
 	expect((await api(`/api/v1/state/liquidations?chainId=${operationsChainId}&owner=${address}&cursor=${encodeURIComponent(firstPage.data.nextCursor)}`)).status).toBe(400)
@@ -138,7 +138,7 @@ const expectRecentTakeovers = async ({ database, operationsChainId, oracle }: Op
 	expect((await api(`/api/v1/state/capital/${operationsChainId}/${oracle}/${address}`)).status).toBe(404)
 	expect((await api(`/api/v1/state/capital/${operationsChainId}/${oracle}`)).status).toBe(400)
 	expect(overview.data.totals).not.toHaveProperty('vaults')
-	// The fixture's emitter is not a registered capital ledger, so no universe has fee economics.
+	// The fixture's emitter is not a registered underwriter ledger, so no universe has fee economics.
 	expect(overview.data['feeEconomics']).toEqual([])
 	const vaultRiskResponse = await handleApi(new Request(`http://localhost/api/v1/state/risk/vaults/${operationsChainId}/${oracle.toLowerCase()}/${address.toLowerCase()}`), database.sql)
 	expect(vaultRiskResponse?.status).toBe(400)
@@ -167,7 +167,7 @@ const expectRiskHistoryAndSeverity = async ({ database, operationsChainId, oracl
 		data: { history: Record<string, unknown> & { stateSnapshots: Array<{ id: string }>; accountingSnapshots: Array<Record<string, unknown>>; nextCursor: string } }
 	}
 	expect(firstRiskHistory.data.history.stateSnapshots).toHaveLength(1)
-	expect(firstRiskHistory.data.history.accountingSnapshots).toEqual([expect.objectContaining({ pool_address: oracle.toLowerCase(), reason: 2, settlement_collateral_atto_eth: '40', share_token_supply_atto_shares: '40' })])
+	expect(firstRiskHistory.data.history.accountingSnapshots).toEqual([expect.objectContaining({ pool_address: oracle.toLowerCase(), reason: 2, settlement_raw_collateral: '40', share_token_supply_atto_shares: '40' })])
 	expect(firstRiskHistory.data.history).not.toHaveProperty('liquidations')
 	expect(firstRiskHistory.data).not.toHaveProperty('approvalEvents')
 	expect(firstRiskHistory.data.history.nextCursor).toBeString()
@@ -275,8 +275,8 @@ const expectManifestResetRetention = async ({ database, operationsChainId, netwo
 
 const expectUniqueEscalationCollections = async ({ database, operationsChainId, oracle }: OperationsContext) => {
 	const game = '0x7777777777777777777777777777777777777777'
-	for (const [index, eventName] of ['DepositOnOutcome', 'LocalDepositAppended', 'ClaimDeposit'].entries()) {
-		const eventData = JSON.stringify({ depositor: address, outcome: 1, amountAttoRep: '100', parentDepositIndex: '7' })
+	for (const [index, eventName] of ['VaultEscrowUpdated', 'DepositOnOutcome', 'ClaimDeposit'].entries()) {
+		const eventData = JSON.stringify({ depositor: address, outcome: 1, amountAttoRep: '100', depositIndex: '7' })
 		const logIndex = 800_000 + index
 		await database.sql`
 			INSERT INTO logs (chain_id, block_hash, tx_hash, log_index, block_number, transaction_index, emitter_address, topics, data, event_name, arguments, decode_status, summary, canonical)
@@ -291,7 +291,7 @@ const expectUniqueEscalationCollections = async ({ database, operationsChainId, 
 	const response = await handleApi(new Request(`http://localhost/api/v1/state/escalations/${operationsChainId}/${game}`), database.sql)
 	if (response === undefined) throw new Error('Escalation detail missing')
 	expect(response.status).toBe(200)
-	expect(await response.json()).toMatchObject({ data: { deposits: [{ event_name: 'LocalDepositAppended' }], claims: [{ event_name: 'ClaimDeposit' }] } })
+	expect(await response.json()).toMatchObject({ data: { deposits: [{ event_name: 'DepositOnOutcome' }], claims: [{ event_name: 'ClaimDeposit' }] } })
 }
 
 postgresTest(

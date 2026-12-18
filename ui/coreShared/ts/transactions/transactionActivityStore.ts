@@ -1,10 +1,11 @@
 import { signal } from '@preact/signals'
-import type { Address, Hash } from '@zoltar/core-shared/evm/ethereum'
+import type { Address, Hash, ReplacementReason } from '@zoltar/core-shared/evm/ethereum'
 import { useEffect } from 'preact/hooks'
 import { createActiveEnvironmentGuard, getActiveBackend, getActiveNetworkProfile } from '../lib/activeEnvironment.js'
 import { getBrowserStorage } from '../lib/browserStorage.js'
 import { invalidateAppData } from '../lib/dataRefresh.js'
 import { createConnectedReadClient } from '../wallet/clients.js'
+import { transactionReceiptOutcome, type TransactionFailureKind } from './transactionLifecycle.js'
 import { createRecoveringReceiptWaiter } from './receiptRecovery.js'
 import {
 	MAX_PENDING_TRANSACTION_AGE_MILLISECONDS,
@@ -192,6 +193,12 @@ export function recordTransactionSettled(hash: Hash, outcome: TransactionActivit
 	update(entries => settleTransactionActivity(entries, hash, outcome, Date.now()))
 }
 
+/** A local action can fail after a successful broadcast. Only chain evidence settles its activity row. */
+export function recordBroadcastFailure(hash: Hash, kind: TransactionFailureKind) {
+	if (kind === 'reverted' || kind === 'replaced') recordTransactionSettled(hash, { status: 'failed', failureKind: kind })
+	else releaseTransactionActivityWatch(hash)
+}
+
 /** The initiating action stopped tracking a broadcast transaction; the activity watcher keeps waiting for its receipt. */
 export function releaseTransactionActivityWatch(hash: Hash) {
 	if (!watchedHashes.delete(hash)) return
@@ -236,7 +243,7 @@ export function useTransactionActivityReceiptWatcher() {
 			const watch = createActivityWatch()
 			watchedHashes.set(entry.hash, watch)
 			let current = entry.hash
-			let replacedOutsideApp = false
+			let replacedOutsideApp: ReplacementReason | undefined
 			// Stop polling once the network changes or the entry is settled, dismissed, or expired elsewhere.
 			const stillTracked = () => watchedHashes.get(current) === watch && watch.isCurrent() && isPendingInActivity(current)
 			const releaseWatch = () => {
@@ -255,7 +262,7 @@ export function useTransactionActivityReceiptWatcher() {
 						current = replacement.transaction.hash
 						return
 					}
-					replacedOutsideApp = true
+					replacedOutsideApp = replacement.reason
 				},
 			})
 				.then(receipt => {
@@ -263,8 +270,7 @@ export function useTransactionActivityReceiptWatcher() {
 						releaseWatch()
 						return
 					}
-					if (replacedOutsideApp) recordWatchedOutcome(current, { status: 'failed', failureKind: 'replaced' })
-					else recordWatchedOutcome(current, receipt.status === 'success' ? { status: 'confirmed' } : { status: 'failed', failureKind: 'reverted' })
+					recordWatchedOutcome(current, transactionReceiptOutcome(receipt.status, replacedOutsideApp))
 				})
 				.catch(() => {
 					// The network changed or the entry stopped being tracked; the next owner's list resumes its own pending entries.

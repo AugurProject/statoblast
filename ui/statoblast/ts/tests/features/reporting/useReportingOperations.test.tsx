@@ -45,10 +45,9 @@ function userDeposit(depositIndex: bigint, amountAttoRep: bigint, cumulativeAmou
 function createReportingDetails(questionLedgerAddress: Address, overrides: Partial<ActiveReportingDetails> = {}): ActiveReportingDetails {
 	return {
 		bindingCapital: 10n,
-		settlementCollateralAttoEth: 1n,
+		settlementRawCollateral: 1n,
 		currentRequiredBond: 2n,
 		currentTime: 150n,
-		earliestForkTime: 0n,
 		escalationEndTime: 300n,
 		escalationGameAddress: zeroAddress,
 		forkThresholdAttoRep: 40n,
@@ -61,7 +60,7 @@ function createReportingDetails(questionLedgerAddress: Address, overrides: Parti
 		activationTime: 120n,
 		startBondAttoRep: 1n,
 		status: 'active',
-		totalCostAttoRep: 0n,
+		requiredSupportAttoRep: 0n,
 		systemState: 'operational',
 		universeId: 1n,
 		settlementState: 'locked',
@@ -269,7 +268,7 @@ describe('useReportingOperations', () => {
 	test('reportOutcome blocks pre-start contributions that would exceed the remaining selected-side threshold capacity', async () => {
 		const questionLedgerAddress = getAddress('0x00000000000000000000000000000000000000d0')
 		const latestDetails: ReportingDetails = {
-			settlementCollateralAttoEth: 1n,
+			settlementRawCollateral: 1n,
 			currentTime: 150n,
 			forkThresholdAttoRep: 40n * ATTO_REP,
 			marketDetails: MARKET_DETAILS,
@@ -547,7 +546,7 @@ describe('useReportingOperations', () => {
 
 	test.each([
 		['poolForked', 'Claim winning deposits in the child question after it resolves.'],
-		['forkMigration', 'Set up the child questions in Fork & recovery. Your deposits carry to the child universes. Claim winning deposits there after resolution.'],
+		['forkMigration', 'Set up the child questions in the Fork tab. Your deposits carry to the child universes. Claim winning deposits there after resolution.'],
 	] as const)('withdrawEscalation explains what to do after a fork (%s)', async (systemState, reason) => {
 		const questionLedgerAddress = getAddress('0x00000000000000000000000000000000000000d1')
 		const loadReportingDetails = mock(async () => createReportingDetails(questionLedgerAddress, { systemState }))

@@ -5,7 +5,12 @@ import { DAY } from '../../testSupport/simulator/utils/constants'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { approveToken, getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
-import { statoblast_EscalationGame_EscalationGame as gameArtifact, statoblast_QuestionLedger_QuestionLedger as poolArtifact, statoblast_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact } from '../../types/contractArtifact'
+import {
+	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
+	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
+	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
+} from '../../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 describe('Statoblast: ordinary settlement with security pool reporter custody', () => {
@@ -24,9 +29,9 @@ describe('Statoblast: ordinary settlement with security pool reporter custody', 
 		await report(QuestionOutcome.No, bindingAttoRep)
 		for (const amount of splitWinner ? [10n * unit + 1n, 10n * unit + 1n, 10n * unit + 1n, 270n * unit - 3n] : [300n * unit]) await report(QuestionOutcome.Yes, amount)
 		const game = { abi: gameArtifact.abi, address: await fixture.owner().readContract({ ...pool(), functionName: 'escalationGame' }) }
-		const end = await fixture.owner().readContract({ ...game, functionName: 'activationTime' })
+		const end = await fixture.owner().readContract({ ...game, functionName: 'startTime' })
 		await fixture.base.mockWindow.setTime(end + 49n * DAY + 1n)
-		const ledger = await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'reporterLedger', args: [fixture.base.genesisUniverse] })
+		const ledger = await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'reporters' })
 		const balance = () => fixture.owner().readContract({ abi: reporterArtifact.abi, address: ledger, functionName: 'balanceOfGame', args: [game.address] })
 		const settle = () => writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...game, functionName: 'settleOrdinaryGame' }))
 		const sweep = () => writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...game, functionName: 'sweepResidualRepToQuestionLedger' }))
@@ -58,10 +63,11 @@ describe('Statoblast: ordinary settlement with security pool reporter custody', 
 		await settle()
 		for (const outcome of [QuestionOutcome.Invalid, QuestionOutcome.No]) {
 			expect(await fixture.owner().readContract({ ...game, functionName: 'getLocalUnresolvedPrincipalByVaultAndOutcome', args: [fixture.other().account.address, outcome] })).toBe(0n)
-			expect((await fixture.owner().readContract({ ...game, functionName: 'getDepositsByOutcome', args: [outcome, 0n, 1n] }))[0]?.amountAttoRep).toBe(0n)
+			// The deposit record stays as accepted; settlement retires the whole losing outcome instead.
+			expect((await fixture.owner().readContract({ ...game, functionName: 'getDeposits', args: [outcome, 0n, 1n] }))[0]?.amountAttoRep).toBeGreaterThan(0n)
 			const state = await fixture.owner().readContract({ ...game, functionName: 'getOutcomeState', args: [outcome] })
 			expect(state.localUnresolvedTotalAttoRep).toBe(0n)
-			expect(state.currentCarryTotalAttoRep).toBe(0n)
+			expect((await fixture.owner().readContract({ ...game, functionName: 'getCarryTotalsAttoRep' })).at(outcome)).toBe(0n)
 			await withdraw(outcome, 0n)
 			await withdraw(outcome, 0n)
 		}

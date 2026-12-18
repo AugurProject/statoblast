@@ -1,9 +1,8 @@
 import { zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { formatDuration } from '@zoltar/ui-core-shared/lib/formatters.js'
 import * as openOracleCopy from '../copy/openOracle.js'
+import { TRANSACTION_GAS_CAP } from './transactionGas.js'
 
-/** EIP-7825 per-transaction gas limit; a settle transaction asking for more is never included. */
-const TRANSACTION_GAS_CAP = 16_777_216n
 const DEFAULT_SETTLEMENT_GAS = 5_000_000n
 const SETTLEMENT_OVERHEAD_GAS = 600_000n
 // A longer game may be valid onchain, but the UI does not invite a new
@@ -14,8 +13,8 @@ type Callback = { callbackContract: Address; callbackGasLimit: bigint | number }
 
 /**
  * Includes EIP-150 forwarding, the post-call reserve settle checks and the callback's gas.
- * `trustedCallback` is true only for the escrow a factory-registered shared price feed opened
- * for this report: its known code returns no data, so it needs no return-data allowance.
+ * `trustedCallback` is true only when the callback is the settlement relay of the factory-registered
+ * shared price feed that opened this report: its known code returns no data, so it needs no return-data allowance.
  */
 function conservativeOpenOracleSettlementGas(game: Callback, trustedCallback: boolean) {
 	if (game.callbackContract === zeroAddress) return DEFAULT_SETTLEMENT_GAS

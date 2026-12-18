@@ -55,25 +55,27 @@ describe('chaos semantic receipt validation', () => {
 		).toBe('confirmed')
 	})
 
-	test('decodes the security pool setup stage instead of trusting the event topic alone', () => {
-		const signature = 'SetupAdvanced(uint8)'
-		const setupTopic = keccak256(toHex(signature))
-		const setupReceipt = {
+	test('decodes a security pool event field instead of trusting the event topic alone', () => {
+		const signature = 'UniversePrepared(uint248,address)'
+		const preparedTopic = keccak256(toHex(signature))
+		const underwriterLedger = '0x00000000000000000000000000000000000000c1'
+		const preparedReceipt = {
 			...receipt,
-			logs: [{ address: emitter, data: encodeAbiParameters([{ name: 'stage', type: 'uint8' }], [1]), topics: [setupTopic] }],
+			logs: [{ address: emitter, data: encodeAbiParameters([{ name: 'underwriterLedger', type: 'address' }], [underwriterLedger]), topics: [preparedTopic, encodeAbiParameters([{ type: 'uint248' }], [1n])] }],
 		}
 		const evidence = {
-			abi: 'event SetupAdvanced(uint8 stage)',
+			abi: 'event UniversePrepared(uint248 indexed universeId, address underwriterLedger)',
 			emitter,
-			equals: '2',
-			field: 'stage',
-			indexed: {},
+			equals: '0x00000000000000000000000000000000000000c2',
+			field: 'underwriterLedger',
+			indexed: { universeId: '1' },
 			kind: 'decoded-event-field' as const,
 			signature,
-			topic0: setupTopic,
+			topic0: preparedTopic,
 		}
-		expect(() => stepReceiptEvidenceDisposition(step([evidence]), setupReceipt)).toThrow('SetupAdvanced(uint8).stage to equal 2')
-		expect(stepReceiptEvidenceDisposition(step([{ ...evidence, equals: '1' }]), setupReceipt)).toBe('confirmed')
+		expect(() => stepReceiptEvidenceDisposition(step([evidence]), preparedReceipt)).toThrow('UniversePrepared(uint248,address).underwriterLedger to equal 0x00000000000000000000000000000000000000c2')
+		expect(() => stepReceiptEvidenceDisposition(step([{ ...evidence, equals: underwriterLedger, indexed: { universeId: '2' } }]), preparedReceipt)).toThrow('did not match the required indexed fields')
+		expect(stepReceiptEvidenceDisposition(step([{ ...evidence, equals: underwriterLedger }]), preparedReceipt)).toBe('confirmed')
 	})
 
 	test('does not treat an empty evidence declaration as verified', () => {

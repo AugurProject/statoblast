@@ -6,7 +6,6 @@ import { settledQuorumValue } from '@zoltar/bot-shared/monitoring/read-quorum'
 import type { RpcQuorumRequirement } from '@zoltar/bot-shared/monitoring/rpc-quorum-policy'
 import { readReceiptOrMissing } from '@zoltar/bot-shared/execution/receipt-quorum'
 import { transactionMaxBlockNumber } from '@zoltar/bot-shared/execution/transaction-submission'
-import { isSelfReport } from '#core/strategy'
 import type { StandardUniswapFee } from '#core/uniswap-v4'
 import type { Venue } from '#core/venue-strategy'
 
@@ -24,6 +23,7 @@ export function buildHedgeExecutionPayload(parameters: {
 	expectedParentBlockHash: Hex
 	executionIntent: Omit<ExecutionIntent, 'pool' | 'poolFee'>
 	hedgePool: Address
+	partialSell: boolean
 	hedgeWethLimitAttoEth: bigint
 	newAmount1: bigint
 	newAmount2: bigint
@@ -43,6 +43,7 @@ export function buildHedgeExecutionPayload(parameters: {
 		hedgeRequest: {
 			expectedParentBlockHash: parameters.expectedParentBlockHash,
 			hedgeWethLimitAttoEth: parameters.hedgeWethLimitAttoEth,
+			partialSell: parameters.partialSell,
 			newAmount1: parameters.newAmount1,
 			newAmount2: parameters.newAmount2,
 			openOracle: parameters.openOracle,
@@ -81,6 +82,10 @@ export function lifecycleWithdrawalMismatch(parameters: { currentReporter: boole
 		return 'Position does not have its exact withdrawable OpenOracle balances'
 	}
 	return undefined
+}
+
+export function publicDisputeSimulation<T extends { functionName: 'hedgeAndDispute' }>(request: T) {
+	return { ...request, blockTag: 'pending' as const }
 }
 
 export function openOracleDisputeTiming(quoteBlockNumber: bigint, quoteBlockTimestamp: bigint) {
@@ -161,10 +166,10 @@ export function executionFailureDecision(error: unknown): OpportunityDecision {
 	return isExecutionPausedError(error) ? 'paused' : 'execution-failed'
 }
 
-export function opportunityDecision(parameters: { account: Address | undefined; currentReporter: Address; execute: boolean; executionReady: boolean; hasRequiredInventory: boolean | undefined; paused?: boolean | undefined; profitable: boolean }): OpportunityDecision {
+export function opportunityDecision(parameters: { account: Address | undefined; hasTrackedReport?: boolean; execute: boolean; executionReady: boolean; hasRequiredInventory: boolean | undefined; paused?: boolean | undefined; profitable: boolean }): OpportunityDecision {
 	if (!parameters.profitable) return 'unprofitable'
 	if (parameters.execute && parameters.account === undefined) return 'signer-unavailable'
-	if (isSelfReport(parameters.account, parameters.currentReporter)) return 'self-report'
+	if (parameters.hasTrackedReport === true) return 'tracked-position'
 	if (parameters.execute && parameters.hasRequiredInventory !== true) return 'insufficient-inventory'
 	if (parameters.execute && parameters.paused === true) return 'paused'
 	if (parameters.execute && !parameters.executionReady) return 'history-unavailable'

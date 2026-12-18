@@ -23,23 +23,17 @@ export const dependencyDiscoveryKinds = {
 export const securityPoolComponentKinds = {
 	securityPool: { kind: 'securityPool', label: 'Security Pool' },
 	forkCoordinator: { kind: 'securityPoolForkCoordinator', label: 'Security Pool Fork Coordinator' },
-	services: { kind: 'securityPoolServices', label: 'Security Pool Services' },
-	settlement: { kind: 'securityPoolSettlement', label: 'Security Pool Settlement' },
-	settlementBook: { kind: 'securityPoolSettlementBook', label: 'Security Pool Settlement Book' },
+	settlement: { kind: 'securityPoolCollateralCustody', label: 'Security Pool Settlement' },
+	claimLedger: { kind: 'securityPoolClaimLedger', label: 'Claim Ledger' },
 	reporterLedger: { kind: 'securityPoolReporterLedger', label: 'Security Pool Reporter Ledger' },
-	capitalLedger: { kind: 'securityPoolCapitalLedger', label: 'Security Pool Capital Ledger' },
+	underwriterLedger: { kind: 'securityPoolUnderwriterLedger', label: 'Security Pool Underwriter Ledger' },
 	commitmentIndex: { kind: 'securityPoolCommitmentIndex', label: 'Capital Commitment Index' },
 	feeStreams: { kind: 'securityPoolCapitalFeeStreams', label: 'Capital Fee Streams' },
-	resolutionFeeStreams: { kind: 'securityPoolCapitalFeeStreams', label: 'Capital Resolution Fee Streams' },
 	securityPoolRepairAuction: { kind: 'securityPoolRepairAuction', label: 'Security Pool Collateral Repair Auction' },
-	uniformPriceAuction: { kind: 'securityPoolUniformPriceRepairAuction', label: 'Uniform Price Auction' },
-	reportEscrow: { kind: 'sharedPoolReportEscrow', label: 'Shared Report Escrow' },
 } as const satisfies Readonly<Record<string, { readonly kind: SystemContractKind; readonly label: string }>>
 
 // Registered so their addresses are labelled and their logs decoded, but never scanned by address. The commitment
-// index and fee streams declare no events. A report escrow emits one event in its lifetime, in the transaction of
-// the feed decision that registers it, so the receipt that transaction already supplies carries it; scanning a new
-// address for every price report would grow the log filter without bound.
-export const receiptOnlyContractKinds: ReadonlySet<string> = new Set<SystemContractKind>([securityPoolComponentKinds.commitmentIndex.kind, securityPoolComponentKinds.feeStreams.kind, securityPoolComponentKinds.reportEscrow.kind])
+// index and fee streams declare no events.
+export const receiptOnlyContractKinds: ReadonlySet<string> = new Set<SystemContractKind>([securityPoolComponentKinds.commitmentIndex.kind, securityPoolComponentKinds.feeStreams.kind])
 
 export const discoveredContractKinds: readonly SystemContractKind[] = [...new Set<SystemContractKind>([...Object.values(discoveries).flatMap(rules => rules.map(rule => rule.kind)), ...Object.values(dependencyDiscoveryKinds), ...Object.values(securityPoolComponentKinds).map(component => component.kind)])]

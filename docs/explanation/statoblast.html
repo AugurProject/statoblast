@@ -33,7 +33,7 @@
 					<h2>2. Normal market lifecycle</h2>
 					<a class="anchor-link" href="#normal-lifecycle" aria-label="Link to Normal market lifecycle">#</a>
 				</div>
-				<p>Vault owners deposit REP to back markets. Traders buy complete sets with the security pool’s <a href="../reference/security-model.html#assumption-a21">collateral token</a> and can exchange the shares through <a href="./trading.html">Trading</a>. After the question ends, the <a href="./escalation-game.html">Escalation Game</a> can determine which shares redeem.</p>
+				<p>Vault owners deposit REP to back markets. Traders buy complete sets with the security pool’s <a href="../reference/security-model.html#a-exact-transfers">collateral token</a> and can exchange the shares through <a href="./trading.html">Trading</a>. After the question ends, the <a href="./escalation-game.html">Escalation Game</a> can determine which shares redeem.</p>
 				<figure class="diagram" id="fig-statoblast-share-lifecycle">
 					<div class="plot-chart" data-plot-chart="fig-statoblast-share-lifecycle" data-plot-width="860" data-plot-height="606" role="img" aria-label="Complete set lifecycle"><span class="plot-chart-fallback">collateral mints Invalid, Yes, and No shares. Operational question ledgers redeem full sets, and finalized winning shares redeem through outcome settlement.</span></div>
 					<p class="diagram-caption"><span class="figure-label">Share lifecycle.</span> One unit of collateral mints matching Invalid, Yes, and No claims; the complete set can be burned while the question ledger is operational or the winning share redeemed after finalization.</p>
@@ -69,12 +69,12 @@
 						<tr>
 							<td>Settlement collateral</td>
 							<td>Backing for outstanding <a href="../reference/glossary.html#complete-set">complete sets</a></td>
-							<td>The security pool settlement contract holds collateral; the settlement book records its liabilities. Migration allocates rather than copies collateral.</td>
+							<td>The security pool settlement contract holds collateral; the <a href="../reference/glossary.html#claim-ledger">claim ledger</a> records its liabilities. Migration allocates rather than copies collateral.</td>
 						</tr>
 						<tr>
 							<td>REP</td>
 							<td>Universe-specific reporting and security capital; never settlement collateral</td>
-							<td>Wallets hold liquid REP, the capital ledger holds underwriting principal, and the reporter ledger holds reporting escrow. Escalation Games record the associated claims.</td>
+							<td>Wallets hold liquid REP, the <a href="../reference/glossary.html#underwriter-ledger">underwriter ledger</a> holds underwriting principal, and the reporter ledger holds reporting escrow. Escalation Games record the associated claims.</td>
 						</tr>
 						<tr>
 							<td>Outcome shares</td>
@@ -84,7 +84,7 @@
 						<tr>
 							<td>Underwriting commitment</td>
 							<td>collateral a vault owner agrees to underwrite; its share of the security pool's total underwriting commitment sets the vault's collateral obligations and fee rights</td>
-							<td>The security pool capital ledger</td>
+							<td>The security pool underwriter ledger</td>
 						</tr>
 						<tr>
 							<td>Escalation claims</td>
@@ -111,30 +111,91 @@
 
 			<section class="paper-section" id="forks-migration">
 				<h2>5. Forks and migration</h2>
-				<p>A question's non-decision or a fork on another question enters the same shared branch process. Owners choose once per security pool and universe. Questions, outcome tokens and reporter continuations are prepared lazily when used. See <a href="#security-pool-shared-forks">the choice windows and recovery rules below</a>.</p>
+				<p>A question's non-decision or a fork on another question enters the same shared branch process. Owners choose once per security pool and universe. Questions, outcome tokens and reporter continuations are prepared lazily when used. See <a href="#security-pool-shared-forks">how branch choices affect backing</a>.</p>
 			</section>
 			<section class="paper-section" id="fees-capacity-liquidations">
 				<h2>6. Fees, underwriting, and liquidations</h2>
-				<p>A purchase needs enough healthy underwriting commitment and a fresh funded price. Returning complete sets reduces demand and can free capacity for retirement. <a href="./fees.html">Fees</a> accrue separately from principal, while <a href="./liquidations.html">liquidation repairs</a> move unsupported commitment to a funded receiver.</p>
+				<p><a href="./fees.html">Fees</a> accrue separately from principal. Every outstanding commitment earns its proportional share regardless of the REP price. <a href="./liquidations.html">Liquidation repairs</a> move unsupported commitment to a funded receiver.</p>
+				<h3 id="rep-price-validity">When does the pool need a fresh REP price?</h3>
+				<p>Healthy commitment measures how much commitment the deposited REP backs at the last accepted conservative price. It is zero before the first accepted price. A price is fresh only until its expiry timestamp. Expiry alone leaves the measured amount unchanged, even if the market value of REP has fallen.</p>
+				<p>The table covers only the price requirement in an open pool. Funding, admission and other limits still apply.</p>
+				<div class="table-wrap" role="region" aria-labelledby="rep-price-validity" tabindex="0">
+					<table>
+						<thead>
+							<tr>
+								<th>Operation</th>
+								<th>Before the first accepted price</th>
+								<th>Fresh price</th>
+								<th>Expired price</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<th scope="row">Accrue holding fees, vest fees or claim earnings</th>
+								<td>Allowed</td>
+								<td>Allowed</td>
+								<td>Allowed</td>
+							</tr>
+							<tr>
+								<th scope="row">Redeem complete sets or withdraw free REP</th>
+								<td>Allowed</td>
+								<td>Allowed</td>
+								<td>Allowed</td>
+							</tr>
+							<tr>
+								<th scope="row">Deposit REP before liquidation</th>
+								<td>Allowed</td>
+								<td>Allowed</td>
+								<td>Allowed</td>
+							</tr>
+							<tr>
+								<th scope="row">Buy complete sets</th>
+								<td>Blocked</td>
+								<td>Within remaining capacity</td>
+								<td>Within remaining capacity at the last accepted price</td>
+							</tr>
+							<tr>
+								<th scope="row">Increase commitment, raise a live health target or withdraw pledged REP</th>
+								<td>Blocked</td>
+								<td>Allowed</td>
+								<td>Blocked</td>
+							</tr>
+							<tr>
+								<th scope="row">Request a commitment reduction</th>
+								<td>Queue only</td>
+								<td>Remove unbacked commitment or release spare commitment if possible, queue the rest</td>
+								<td>Queue only</td>
+							</tr>
+							<tr>
+								<th scope="row">Execute a takeover, including the free cut of unbacked commitment</th>
+								<td>Blocked</td>
+								<td>Allowed</td>
+								<td>Allowed on the original terms</td>
+							</tr>
+							<tr>
+								<th scope="row">Process queued reductions</th>
+								<td>Blocked</td>
+								<td>Allowed</td>
+								<td>Blocked</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+				<p>Purchase capacity counts only active healthy commitment, excluding queued reductions, and subtracts existing demand. Returning complete sets reduces demand. If REP falls after expiry, purchases can increase demand before a new report reveals the shortfall.</p>
 			</section>
 			<section class="paper-section" id="question-security-pools">
 				<div class="section-heading">
 					<h2>7. Managing several questions</h2>
 					<a class="anchor-link" href="#question-security-pools" aria-label="Link to Managing several questions">#</a>
 				</div>
-				<p>A <code>SecurityPool</code> lets traders buy outcomes for many questions against one aggregate backing. REP stays in a central capital ledger. Each owner has individually accounted principal and chooses how much standing commitment to authorize; liquidation can transfer pledged REP to a receiver. There is no common REP share price and no purchase from individual vaults. Questions retain separate outcome tokens and reporting games.</p>
-				<p>All REP deposited for an owner in one security pool and universe backs that owner's single commitment, including any surplus above its required backing. While the position is healthy at the current liquidation price, depositing more REP immediately strengthens that backing; there is no separate pledge or top-up step. Once the position is below the liquidation price, a deposit must rescue it completely; see <a href="./liquidations.html#rule">cure before takeover</a>. Each owner chooses a health target for authorizing commitment. A larger buffer supports less commitment with the same REP but gives more protection against price changes. Admission and surplus withdrawals use the conservative edge of the oracle’s configured error band. Repair eligibility uses the opposite edge and compares the entire deposit with required backing. Falling below the owner's chosen buffer alone does not trigger it. See <a href="./liquidations.html">liquidation repairs</a> for the price limits. New purchases require enough healthy commitment at a fresh shared REP/collateral price. New commitments must fit a finalized report’s funded exposure. Independent report candidates prevent one pending report from blocking another sponsor. An owner can authorize growth using an independently finalized, sufficiently funded report; its conservative collateral requirement stays attached to that owner until a new shared report covers the enlarged security pool.</p>
-				<p>The creator fixes an admission-policy contract, the annual time-fee rate, the question horizon and economic minimums. The interface offers either open admission or a permanently fixed question list. Other policies work onchain. Registration moves no REP and creates no claim obligation for owners. Every purchase checks admission, pays the <a href="./fees.html#purchase-fee-vesting">purchase fee</a>, and delivers its three outcomes atomically. Unused payment budget remains in the buyer’s wallet.</p>
-				<p id="question-admission-after-fork">A security pool admits new questions only while its origin universe remains unforked. Once that universe forks, admission closes permanently for that security pool, including its continuations in child universes. Children inherit the questions registered before the fork; continuing an existing question does not admit a new one. To introduce a new question in an unforked child universe, create a new security pool with that child as its origin universe. An open admission policy does not override this restriction.</p>
-				<p><a href="./fees.html#security-pool-fees">Holding fees</a> accrue to healthy commitments. Purchase and <a href="./fees.html#resolution-fee">resolution</a> fees <a href="./fees.html#purchase-fee-vesting">vest over time</a>; already earned income belongs to the provider who earned it.</p>
-				<p id="security-pool-residual-rep">Reporter REP has its own custody and cannot be taken from a vault's backing. <a href="./escalation-game.html#ordinary-surplus">Dispute surplus</a> from ordinary reports is burned as it accrues; the pool receives none of it. Final reporter claims and their required burns remain separately funded.</p>
-				<p>The chosen health target protects voluntary changes: authorizing more commitment or withdrawing backing requires enough REP at that target and a fresh conservative price. Receiving a takeover checks the same health target using the last accepted conservative valuation; an auction already started can execute after that report expires. Raising the target on a live position also requires sufficient backing; an owner can deposit REP and raise it in one transaction. Lowering the target never increases commitment automatically. A price move that leaves the position below its health target does not itself cause liquidation, and deposits and earned-fee claims remain available.</p>
-				<p>An owner can withdraw pledged surplus REP when healthy aggregate commitment covers demand and the remaining backing meets the owner's chosen target. Previously free principal and principal released by full retirement remain withdrawable. To reduce commitment, the owner sets a lower amount, including zero for a full exit, and the reduction is queued for retirement. Returning complete sets reduces aggregate demand, letting queued commitments retire before new purchases consume the spare capacity.</p>
-				<p>Retirement waits for spare capacity after earlier requested reductions. Purchases reserve that capacity without processing the queue. An owner can withdraw principal released by retirement. See the <a href="../reference/contract-inventory.html#security-pool-underwriting">underwriting reference</a> for the queue and indexed accounting.</p>
-				<p>Underbacked positions follow the <a href="./liquidations.html">liquidation rules</a>. Repairs release unused commitment first. A receiver can take over the remainder with fresh backing and earn future fees, while old earnings stay with their owners.</p>
-				<p id="security-pool-shared-forks">A native universe fork fixes an eight-week choice window. Each owner may make one irreversible branch choice for their commitment and its entire deposit in that universe, including the surplus buffer. Principal with no remaining commitment and old earnings stay separately claimable in the parent. After choices close, one shared migration prepares each requested branch. Each branch inherits the outstanding outcome claims, including tokens not yet materialized there. Source settlement collateral follows the fraction of total collateral commitment that chose the branch, so choosing excess REP cannot capture extra cash.</p>
-				<p>Chosen providers retain their REP, commitment, and health target. Outcome claims are backed by collateral only. In each branch, a <a href="./collateral-repair-auctions.html#security-pool-auctions">shared collateral repair auction</a> can sell the REP of providers who did not choose that branch to raise the missing collateral; REP it leaves unsold is burned, and when the coordinator creates no auction that REP is burned at branch start. A prepared branch can activate at week nine even without a sale. Redeeming claims then pays proportional collateral. A cash deficit closes new purchases and ordinary holding fees until a sponsor repairs the backing.</p>
-				<p>Missing the choice cutoff does not select a default branch: in every child, the owner’s committed REP is offered in the repair auction or burned. For questions still live at the fork, holders recover unassigned source settlement collateral by combining separate Invalid, Yes and No recovery rights. These rights transfer independently of child-token migration rights. Questions already final retain their collateral claims in the source question ledger; their shares redeem there and cannot migrate. Child forks cannot begin before week ten; late preparation does not restart these deadlines. Questions and reporter continuations are prepared lazily when used, and traders still migrate shares through each intervening universe. An intervening universe that forked before the question was prepared there needs no separate transaction: once its branch custody exists, the migration itself prepares the question’s ledger there. The <a href="../reference/contract-inventory.html#security-pool-shared-fork-choices">security pool fork reference</a> specifies the interfaces.</p>
+				<p>Suppose two questions share a security pool. A purchase on the first uses some of the capacity available to the second. Returning complete sets frees capacity for either question, subject to pending reductions. Each question still has its own shares, reporting game and outcome.</p>
+				<p>Each owner’s entire REP deposit backs one commitment across the pool. A higher health target gives the owner more protection against price changes but supports less commitment. Falling below that target alone does not trigger <a href="./liquidations.html#rule">liquidation</a>.</p>
+				<p>The creator chooses the admission policy. Registering a question consumes no capacity.</p>
+				<p id="question-admission-after-fork">When the origin universe forks, admissions close permanently. Children inherit registered questions. Adding a new question in an unforked child requires a new pool.</p>
+				<p id="security-pool-residual-rep">Reporters stake their own REP separately. The game burns <a href="./escalation-game.html#ordinary-surplus">ordinary dispute surplus</a> as it accrues.</p>
+				<p id="security-pool-withdrawal">With a fresh price, owners can withdraw pledged surplus REP if healthy commitment covers demand and the remaining backing meets their target. Reducing a commitment joins the <a href="../reference/contracts/securitypoolfactory.html#withdrawals-and-commitment-reduction">reduction queue</a>. Earlier requests get spare capacity first.</p>
+				<p id="security-pool-shared-forks">Each owner can make <a href="../reference/contracts/questionforker.html#branch-choices">one irreversible branch choice</a> for the whole commitment and deposit. Settlement collateral follows the commitment that chose each branch, <a href="./collateral-repair-auctions.html#carried-collateral">up to a limit</a>. The rest stays locked in the parent. Extra REP earns no extra collateral.</p>
+				<p>In each child, the pool can sell unchosen backing in a <a href="./collateral-repair-auctions.html#security-pool-auctions">repair auction</a> and burns unsold REP. If an owner misses the <a href="../reference/glossary.html#branch-choice-cutoff">cutoff</a>, every child treats that owner’s committed REP as unchosen. Claims share any remaining shortfall proportionally. Already finalized questions still redeem in the parent.</p>
 			</section>
 
 			<section class="paper-section" id="security">
@@ -144,10 +205,11 @@
 				</div>
 				<ul>
 					<li>REP-backed incentives do not prove objective truth; users and applications decide which branches retain activity.</li>
-					<li>OpenOracle depends on timely, profitable correction of inaccurate REP/collateral reports.</li>
-					<li>A fork gives each child only the collateral that migrates to it (<a href="./zoltar.html#non-guarantees">Zoltar's non-guarantees</a>).</li>
+					<li>OpenOracle depends on <a href="../reference/security-model.html#correction-test">timely correction</a> of inaccurate REP/collateral reports.</li>
+					<li>A fork gives each child only the collateral that migrates to it (<a href="../reference/security-model.html#excluded-guarantee-eg09">the rest stays locked</a>), and <a href="../reference/security-model.html#excluded-guarantee-eg08">repeated forks</a> can keep a security pool's exits closed.</li>
 					<li>Tokens or native ETH pushed into a question ledger outside its accounting create no collateral claim. Steps that anyone may trigger, such as forking or starting an auction, still need someone to send the transaction.</li>
 					<li>Spot prices from trading pools are manipulable and are never protocol oracles.</li>
+					<li>A provider whose backing falls too low can lose all its pledged REP. Purchases and provider exits <a href="./liquidations.html#demand-before-price">around an adverse price</a> can make that loss more likely.</li>
 				</ul>
 				<p>Normative assumptions and guarantees are listed in the <a href="../reference/security-model.html">security model</a> and <a href="../reference/invariants.html">invariant catalog</a>.</p>
 				<aside class="callout">

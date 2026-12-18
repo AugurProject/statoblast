@@ -4,7 +4,7 @@ pragma solidity 0.8.39;
 import { Zoltar } from '../../Zoltar.sol';
 import { IERC20 } from '../../IERC20.sol';
 import { SafeERC20Ops } from '../../SafeERC20Ops.sol';
-import { SecurityPoolReporterLedger } from '../../statoblast/SecurityPoolReporterLedger.sol';
+import { SecurityPoolReporterLedger } from '../../statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol';
 
 /// @dev A deliberately narrow canonical pool/game context for reporter-ledger tests.
 contract SecurityPoolReporterLedgerHarness {
@@ -72,8 +72,9 @@ contract SecurityPoolReporterAuthorityHarness {
 		uint256 forkTime = zoltar.getForkTime(universeId);
 		return uint48(forkTime == 0 ? block.timestamp : forkTime);
 	}
+	/// @dev This harness is also the fork coordinator: it supplies the clock and makes fork-authority calls through `execute`.
 	function forkController() external view returns (address) {
-		return owner;
+		return address(this);
 	}
 	function forkSecurityPoolTime(uint248 universeId) external view returns (uint48) {
 		uint256 forkTime = zoltar.getForkTime(universeId);

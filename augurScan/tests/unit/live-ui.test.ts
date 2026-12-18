@@ -611,9 +611,9 @@ test('summarizes loaded risk history with exact block boundaries and per-series 
 
 test('orders lifecycle evidence by canonical block, transaction, and log position', () => {
 	const takenOver = { event_name: 'CommitmentTakenOver', block_number: '23184712', transaction_index: 0, log_index: 0 }
-	const cured = { event_name: 'CommitmentCured', block_number: '23184711', transaction_index: 2, tx_hash: '0x01', log_index: 2 }
+	const removed = { event_name: 'UnbackedCommitmentRemoved', block_number: '23184711', transaction_index: 2, tx_hash: '0x01', log_index: 2 }
 	const authorized = { event_name: 'CommitmentAuthorized', block_number: '23184711', transaction_index: 1, tx_hash: '0xff', log_index: 3 }
-	expect([takenOver, cured, authorized].sort(compareCanonicalEventPosition).map(event => event.event_name)).toEqual(['CommitmentAuthorized', 'CommitmentCured', 'CommitmentTakenOver'])
+	expect([takenOver, removed, authorized].sort(compareCanonicalEventPosition).map(event => event.event_name)).toEqual(['CommitmentAuthorized', 'UnbackedCommitmentRemoved', 'CommitmentTakenOver'])
 })
 
 test('serializes pagination ahead of multiple queued live refreshes', async () => {
@@ -1212,10 +1212,10 @@ test('describes verified, absent, and pending contract deployments', () => {
 })
 
 test('identifies contract creation from the known deployed contract', () => {
-	expect(decodedActionLabel('Call 0x60806040', null, 'Deployment Status Oracle', '0xabc', '0xAbC')).toBe('Deploy Deployment Status Oracle')
+	expect(decodedActionLabel('Call 0x60806040', null, 'Deployment Status Reader', '0xabc', '0xAbC')).toBe('Deploy Deployment Status Reader')
 	expect(decodedActionLabel('Call 0x60806040', null, 'WETH', '0xdef', '0xabc')).toBe('Deploy contract')
 	expect(decodedActionLabel('Call 0x60806040', null, null)).toBe('Deploy contract')
-	expect(decodedActionLabel('submitReport(bytes32)', '0x1234', 'Deployment Status Oracle')).toBe('submitReport(bytes32)')
+	expect(decodedActionLabel('submitReport(bytes32)', '0x1234', 'Deployment Status Reader')).toBe('submitReport(bytes32)')
 })
 
 test('clears a log deep link from the current activity entry before route navigation', () => {
@@ -1435,7 +1435,7 @@ test('escalation activity follows conclusion history across claims and continuat
 	expect(isConcludedEscalation({ event_name: 'GameContinuedFromFork', concluded: false })).toBe(false)
 	expect(isConcludedEscalation({ event_name: 'GameContinuedFromFork' })).toBe(false)
 	expect(isConcludedEscalation({ event_name: 'ClaimDeposit', concluded: true })).toBe(true)
-	expect(isConcludedEscalation({ event_name: 'CarryDepositConsumed', concluded: true })).toBe(true)
+	expect(isConcludedEscalation({ event_name: 'LosingDepositSettled', concluded: true })).toBe(true)
 	expect(isConcludedEscalation({ event_name: 'OrdinarySettlementInitialized' })).toBe(true)
 })
 

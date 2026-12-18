@@ -1,11 +1,12 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_SecurityPoolSettlementBook_SecurityPoolSettlementBook as artifact } from '../../types/contractArtifact'
+import { statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as artifact } from '../../types/contractArtifact'
+import { deployClaimLedger } from '../../testSupport/boundClones'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
-import { createBookWithFees } from './settlementBookFees'
+import { createCollateralStateWithFees } from './claimLedgerFees'
 
 // Daily bucket numbers fit in 17 bits before the absolute fee-end ceiling.
 const GRANULARITY = 86_400n
@@ -28,12 +29,10 @@ describe('Statoblast: fee-stream end keys have a bounded depth', () => {
 	const target = () => ({ abi: artifact.abi, address, gas: CAP })
 	const mint = (questionId: bigint, cash: bigint) => gasOf(() => client.writeContract({ ...target(), functionName: 'mint', args: [1n, questionId, cash, 0] }))
 	const redeem = (questionId: bigint, shares: bigint) => gasOf(() => client.writeContract({ ...target(), functionName: 'redeem', args: [1n, questionId, shares, 0] }))
-	const stream = (questionId: bigint, rateAttoEthPerSecond: bigint, end: bigint) => gasOf(() => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, questionId, rateAttoEthPerSecond * UNIT_SCALE, Number(end), 0] }))
-	const deployBook = async (granularity: bigint) => {
-		const receipt = await client.waitForTransactionReceipt({ hash: await client.sendTransaction({ data: encodeDeployData({ abi: artifact.abi, bytecode: `0x${artifact.evm.bytecode.object}`, args: [client.account.address, 1n, granularity] }) }) })
-		if (receipt.contractAddress === undefined) throw new Error('Settlement book deployment address missing')
-		address = receipt.contractAddress
-		await createBookWithFees(client, address, 0)
+	const stream = (questionId: bigint, rateRawCollateralPerSecond: bigint, end: bigint) => gasOf(() => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, questionId, rateRawCollateralPerSecond * UNIT_SCALE, Number(end), 0] }))
+	const deployLedgerWithFees = async (granularity: bigint) => {
+		address = await deployClaimLedger(client, client.account.address, 1n, Number(granularity))
+		await createCollateralStateWithFees(client, address, 0)
 	}
 	const question = async (questionId: bigint) => (await client.readContract({ abi: artifact.abi, address, functionName: 'question', args: [1n, questionId] }))[0]
 	const feeEnd = async (questionId: bigint) => BigInt((await question(questionId)).feeEnd)
@@ -41,7 +40,7 @@ describe('Statoblast: fee-stream end keys have a bounded depth', () => {
 	// Gas of the fee-map work in a complete-set redemption: the redemption's own rate change and a
 	// refresh that moves the stream to another key (the worst case: both keys walk a deep path).
 	const measureRedemption = async (withNeighbours: boolean) => {
-		await deployBook(GRANULARITY)
+		await deployLedgerWithFees(GRANULARITY)
 		await mint(VICTIM, 10n ** 18n)
 		if (withNeighbours) {
 			for (const level of LEVELS) {
@@ -67,7 +66,7 @@ describe('Statoblast: fee-stream end keys have a bounded depth', () => {
 	})
 
 	test('stream ends round down to the granularity and stay below the end limit', async () => {
-		await deployBook(GRANULARITY)
+		await deployLedgerWithFees(GRANULARITY)
 		await mint(VICTIM, 10n ** 18n)
 		await stream(VICTIM, 1n, 5n * GRANULARITY + 12_345n)
 		expect(await feeEnd(VICTIM)).toBe(5n * GRANULARITY)
@@ -80,7 +79,7 @@ describe('Statoblast: fee-stream end keys have a bounded depth', () => {
 	})
 
 	test('rates sharing a daily bucket accrue by the second and stop at its exact boundary', async () => {
-		await deployBook(GRANULARITY)
+		await deployLedgerWithFees(GRANULARITY)
 		await mint(1n, 10n ** 18n)
 		await mint(2n, 10n ** 18n)
 		await stream(1n, 2n, GRANULARITY + 1n)
@@ -98,7 +97,7 @@ describe('Statoblast: fee-stream end keys have a bounded depth', () => {
 
 	test('the constructor rejects zero granularity or granularity above 2^32', async () => {
 		for (const granularity of [0n, (1n << 32n) + 1n]) {
-			const deployment = client.sendTransaction({ data: encodeDeployData({ abi: artifact.abi, bytecode: `0x${artifact.evm.bytecode.object}`, args: [client.account.address, 1n, granularity] }), gas: CAP })
+			const deployment = client.sendTransaction({ data: encodeDeployData({ abi: artifact.abi, bytecode: `0x${artifact.evm.bytecode.object}`, args: [Number(granularity)] }), gas: CAP })
 			await expect(deployment).rejects.toThrow('Invalid fee end granularity')
 		}
 	})

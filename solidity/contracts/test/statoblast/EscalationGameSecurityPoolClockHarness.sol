@@ -3,41 +3,44 @@ pragma solidity 0.8.39;
 
 import { Zoltar } from '../../Zoltar.sol';
 import { EscalationGameProofTestQuestionLedger } from './EscalationGameProofTestQuestionLedger.sol';
-import { SecurityPoolReporterLedger } from '../../statoblast/SecurityPoolReporterLedger.sol';
+import { SecurityPoolReporterLedger } from '../../statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol';
+import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 
-/// @dev Real game/report custody with a deterministic security pool clock for native clock tests.
+/// @dev Real game/report custody with a branch clock: it reads `inheritedTime` until the branch activates at
+/// `activatedAt`, then `inheritedTime + 1` onward, like the fork coordinator's child clock.
 contract EscalationGameSecurityPoolClockHarness is EscalationGameProofTestQuestionLedger {
-	uint48 public immutable wallAnchor;
-	uint48 public immutable securityPoolTimeAnchor;
-	SecurityPoolReporterLedger public immutable reporters;
+	uint48 public immutable activatedAt;
+	uint48 public immutable inheritedTime;
+	SecurityPoolReporterLedger public immutable reporterLedger;
 
-	constructor(Zoltar protocol, uint48 wallStart, uint48 securityPoolStartTime) EscalationGameProofTestQuestionLedger(protocol, 0) {
-		wallAnchor = wallStart;
-		securityPoolTimeAnchor = securityPoolStartTime;
-		reporters = new SecurityPoolReporterLedger(address(this), protocol, 0);
+	constructor(Zoltar protocol, uint48 activation, uint48 inherited) EscalationGameProofTestQuestionLedger(protocol, 0) {
+		activatedAt = activation;
+		inheritedTime = inherited;
+		reporterLedger = SecurityPoolReporterLedger(SecurityPoolBoundClones.create(address(new SecurityPoolReporterLedger()), abi.encode(address(this), protocol)));
+		reporterLedger.initialize(0);
 	}
 
 	function questionId() public pure override returns (uint256) {
 		return 17;
 	}
-	function reporterLedger(uint248) external view override returns (address) {
-		return address(reporters);
+	function reporters() external view override returns (address) {
+		return address(reporterLedger);
 	}
-	function securityPoolTime(uint248) external view returns (uint48) {
-		return securityPoolTimeForNative(0, uint48(block.timestamp));
-	}
-	function securityPoolTimeForNative(uint248, uint48 timestamp) public view override returns (uint48) {
-		return securityPoolTimeAnchor + (timestamp > wallAnchor ? timestamp - wallAnchor : 0);
+	function securityPoolTime(uint248) public view override returns (uint48) {
+		return block.timestamp < activatedAt ? inheritedTime : uint48(inheritedTime + 1 + block.timestamp - activatedAt);
 	}
 	function nativeTimeForSecurityPoolTime(uint248, uint48 timestamp) external view override returns (uint48) {
-		return wallAnchor + timestamp - securityPoolTimeAnchor;
+		return timestamp <= inheritedTime ? activatedAt - 1 : activatedAt - 1 + timestamp - inheritedTime;
 	}
 	function forkSecurityPoolTime(uint248) external view returns (uint48) {
-		return securityPoolTimeAnchor;
+		return securityPoolTime(0);
+	}
+	function fixedQuestionFinalAfter(uint248, uint256) external view override returns (uint48) {
+		return inheritedTime;
 	}
 	function registerReporterGame(address game) external override {
 		require(game == address(escalationGame), 'Wrong test game');
-		reporters.registerGame(universeId, questionId(), game);
+		reporterLedger.registerGame(universeId, questionId(), game);
 	}
 	/// @dev Real reporter custody credits a game only through its own deposits, and these
 	/// clock scenarios inherit no carried principal that would need funding.

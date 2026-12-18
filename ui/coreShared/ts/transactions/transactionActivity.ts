@@ -33,21 +33,26 @@ export function getTransactionActivityStorageKey({ account, backendId, chainId }
 	return `zoltar.transactionActivity.v1:${backendId}:${chainId}:${account.toLowerCase()}`
 }
 
-/** Newest first; pending entries are never evicted, settled ones beyond the cap are. */
-function capActivity(entries: readonly TransactionActivityEntry[]) {
+// A sleeping tab can still hold a pending copy (including an earlier hash) until its tracking window ends.
+// Keep those outcomes in the same atomic storage write, even after they leave the menu.
+function retainActivity(entries: readonly TransactionActivityEntry[], retainSince = Date.now() - MAX_PENDING_TRANSACTION_AGE_MILLISECONDS) {
 	const settledBudget = Math.max(0, MAX_TRANSACTION_ACTIVITY_ENTRIES - entries.filter(entry => entry.status === 'pending').length)
 	let settledKept = 0
 	return entries.filter(entry => {
 		if (entry.status === 'pending') return true
 		settledKept += 1
-		return settledKept <= settledBudget
+		return settledKept <= settledBudget || entry.submittedAt >= retainSince
 	})
+}
+
+export function visibleTransactionActivity(entries: readonly TransactionActivityEntry[]) {
+	return retainActivity(entries, Infinity)
 }
 
 export function recordSubmittedTransactionActivity(entries: readonly TransactionActivityEntry[], entry: TransactionActivityEntry) {
 	const existing = entries.find(candidate => candidate.hash === entry.hash)
 	if (existing !== undefined) return entries
-	return capActivity([entry, ...entries])
+	return retainActivity([entry, ...entries])
 }
 
 /** A replacement transaction takes over the entry of the transaction it replaced. */
@@ -65,7 +70,7 @@ export function settleTransactionActivity(entries: readonly TransactionActivityE
 		if (outcome.status === 'failed') return { ...entry, failureKind: outcome.failureKind, settledAt, status: 'failed' }
 		return { ...entry, settledAt, status: 'confirmed', ...(outcome.title === undefined ? {} : { title: outcome.title }) }
 	}
-	return capActivity(entries.map(entry => (entry.hash === hash ? settle(entry) : entry)))
+	return retainActivity(entries.map(entry => (entry.hash === hash ? settle(entry) : entry)))
 }
 
 /**
@@ -76,19 +81,21 @@ export function settleTransactionActivity(entries: readonly TransactionActivityE
 export function mergeStoredTransactionActivity(entries: readonly TransactionActivityEntry[], stored: readonly TransactionActivityEntry[]) {
 	let changed = false
 	const replacedHashes = new Set([...entries, ...stored].flatMap(entry => entry.replacedHashes ?? []))
+	const storedByHash = new Map(stored.map(entry => [entry.hash, entry]))
+	const localHashes = new Set(entries.map(entry => entry.hash))
 	const merged = entries.flatMap(entry => {
 		if (replacedHashes.has(entry.hash)) {
 			changed = true
 			return []
 		}
-		const other = stored.find(candidate => candidate.hash === entry.hash)
+		const other = storedByHash.get(entry.hash)
 		if (other === undefined || entry.status !== 'pending' || other.status === 'pending') return [entry]
 		changed = true
 		return [other]
 	})
-	const missing = stored.filter(candidate => !entries.some(entry => entry.hash === candidate.hash) && !replacedHashes.has(candidate.hash))
+	const missing = stored.filter(candidate => !localHashes.has(candidate.hash) && !replacedHashes.has(candidate.hash))
 	if (!changed && missing.length === 0) return entries
-	return capActivity([...merged, ...missing].sort((left, right) => right.submittedAt - left.submittedAt))
+	return retainActivity([...merged, ...missing].sort((left, right) => right.submittedAt - left.submittedAt))
 }
 
 /** Settles pending transactions older than the tracking window as dropped. */
@@ -158,7 +165,7 @@ export function parseStoredTransactionActivity(raw: string | null | undefined): 
 		throw error
 	}
 	if (!Array.isArray(parsed)) return []
-	return capActivity(parsed.flatMap(value => parseEntry(value) ?? []))
+	return retainActivity(parsed.flatMap(value => parseEntry(value) ?? []))
 }
 
 export function serializeTransactionActivity(entries: readonly TransactionActivityEntry[]) {

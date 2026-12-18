@@ -57,7 +57,7 @@ test('derives a stable executor address and canonical proxy calldata from a byte
 	const salt = `0x${'00'.repeat(32)}` as Hex
 	const plan = executorDeploymentPlan(salt)
 	expect(deterministicDeploymentProxy).toBe('0x4e59b44847b379578588920cA78FbF26c0B4956C')
-	expect(plan.address).toBe('0x6cC3b3e76480E52EB7f1C8E45c2465890EA5590F')
+	expect(plan.address).toBe('0x5588c25f86f5A25c06C7dBc1Fa8b355a161F5C67')
 	expect(plan.salt).toBe(salt)
 	expect(plan.calldata).toBe(`${salt}${plan.bytecode.slice(2)}` as Hex)
 })

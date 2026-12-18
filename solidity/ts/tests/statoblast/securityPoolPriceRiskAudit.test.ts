@@ -1,6 +1,11 @@
+import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
-import { statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact, statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, statoblast_SecurityPoolUniformPriceRepairAuction_SecurityPoolUniformPriceRepairAuction as engineArtifact } from '../../types/contractArtifact'
+import {
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
+	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
+} from '../../types/contractArtifact'
 import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
@@ -15,12 +20,12 @@ describe('Statoblast: remaining accepted-price assumptions (#1344)', () => {
 		await fixture.prepare(400n * unit, 100n * unit)
 		await fixture.mint(100n * unit)
 		const owner = fixture.owner()
-		const capital = { abi: capitalArtifact.abi, address: fixture.capitalLedger }
+		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
 		const withdraw = () => writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [340n * unit, owner.account.address] }))
 		await expect(withdraw()).rejects.toThrow('Owner collateral too low')
 		await fixture.refreshPrice(fixture.base.questionId, unit / 4n)
 		await withdraw()
-		expect((await owner.readContract({ ...capital, functionName: 'ownerCollateral', args: [owner.account.address] }))[0]).toBe(60n * unit)
+		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(60n * unit)
 		await fixture.refreshPrice(fixture.base.questionId, unit)
 		expect((await owner.readContract({ ...capital, functionName: 'totals' }))[2]).toBe(0n)
 	})
@@ -33,15 +38,15 @@ describe('Statoblast: remaining accepted-price assumptions (#1344)', () => {
 		const saved = await context.mock.anvilSnapshot()
 		await context.closingQuote()
 		await context.finalize()
-		const fair = await context.owner.readContract({ abi: engineArtifact.abi, address: context.engine, functionName: 'previewBid', args: [bid.id] })
+		const fair = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })
 		expect(fair.principalAttoRep).toBe(30n * unit)
 		await context.mock.anvilRevert(saved)
 		await context.mock.setTime(context.deadline - 1000n)
-		const reportStake = await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'minimumToken1ReportAttoEthForPrice', args: [50n * unit] })
+		const reportStake = await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [50n * unit] })
 		await context.report(50n * unit, reportStake)
 		await context.finalize()
-		const wrong = await context.owner.readContract({ abi: engineArtifact.abi, address: context.engine, functionName: 'previewBid', args: [bid.id] })
-		expect(wrong.usedAttoEth).toBe(fair.usedAttoEth)
+		const wrong = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })
+		expect(wrong.usedRawCollateral).toBe(fair.usedRawCollateral)
 		expect(wrong.filledLots).toBe(fair.filledLots)
 		expect(wrong.principalAttoRep).toBeGreaterThan(fair.principalAttoRep)
 	})

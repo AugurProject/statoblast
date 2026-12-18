@@ -1,33 +1,26 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { SecurityPoolCommitmentIndex, maximumHealthyPriceOf } from '../../statoblast/SecurityPoolCommitmentIndex.sol';
-import { SecurityPoolBoundClones } from '../../statoblast/SecurityPoolBoundClones.sol';
+import { SecurityPoolCommitmentIndex } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol';
+import { SecurityPoolCapitalMath as CapitalMath } from '../../statoblast/securityPool/capital/SecurityPoolCapitalMath.sol';
+import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 
 contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
-	/// @notice Credits fees to eligible commitment only; production credits proportionally.
-	/// @return assigned False when there are no healthy commitments.
-	function creditFees(uint256 acceptedPrice, uint256 ethAmount) external onlyCapitalLedger operational returns (bool assigned) {
-		uint256 total = eligibleCommitment(acceptedPrice);
-		if (total == 0) return false;
-		_creditFees(acceptedPrice, total, ethAmount);
-		return true;
-	}
 	/// @notice The maximum backing price; a zero commitment returns the uint256 maximum sentinel and
 	/// overflow reverts rather than saturating.
 	function maximumHealthyPrice(uint256 rep, uint256 commitment, uint256 multiplier) external pure returns (uint256) {
-		return maximumHealthyPriceOf(rep, commitment, multiplier);
+		return CapitalMath.maximumHealthyPriceOf(rep, commitment, multiplier);
 	}
 	struct Checked {
 		uint256 rep;
 		uint256 commitment;
-		uint256 minimumPrice;
-		uint256 maximumPrice;
+		uint256 lowestMaxHealthyPrice;
+		uint256 highestMaxHealthyPrice;
 		uint96 firstId;
 		uint96 lastId;
 		uint16 height;
 		uint256 leaves;
-		uint256 retainedCommitment;
+		uint256 targetCommitment;
 	}
 	function validate(uint96 batch) external view returns (uint256 leaves, uint16 height) {
 		if (roots[batch] == 0) return (0, 0);
@@ -36,42 +29,40 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 	}
 	function _check(uint256 id, uint256 parent) private view returns (Checked memory result) {
 		Node storage node = nodes[id];
-		require(node.parent == parent && !node.retired, 'Invalid live parent');
+		require(node.parent == parent && !node.released, 'Invalid live parent');
 		if (node.left == 0) {
-			require(node.right == 0 && node.height == 0 && node.price == node.maximumPrice, 'Invalid leaf');
+			require(node.right == 0 && node.height == 0 && node.lowestMaxHealthyPrice == node.highestMaxHealthyPrice, 'Invalid leaf');
 			require(positions[node.positionId].node == id && node.commitment != 0, 'Invalid leaf identity');
 			Position storage position = positions[node.positionId];
-			bool leafPartial = node.retainedCommitment != 0;
-			require(!leafPartial || (position.batch != 0 && node.retainedCommitment < node.commitment), 'Invalid partial retirement goal');
-			return
-				Checked(node.rep, node.commitment, node.price, node.price, node.positionId, node.positionId, 0, 1, node.retainedCommitment);
+			bool leafPartial = node.targetCommitment != 0;
+			require(!leafPartial || (position.batch != 0 && node.targetCommitment < node.commitment), 'Invalid partial reduction goal');
+			return Checked(node.rep, node.commitment, node.lowestMaxHealthyPrice, node.lowestMaxHealthyPrice, node.positionId, node.positionId, 0, 1, node.targetCommitment);
 		}
 		Checked memory left = _check(node.left, id);
 		Checked memory right = _check(node.right, id);
 		require(left.height <= right.height + 1 && right.height <= left.height + 1, 'Unbalanced commitment tree');
-		require(left.maximumPrice < right.minimumPrice || (left.maximumPrice == right.minimumPrice && left.lastId < right.firstId), 'Unordered commitment tree');
+		require(left.highestMaxHealthyPrice < right.lowestMaxHealthyPrice || (left.highestMaxHealthyPrice == right.lowestMaxHealthyPrice && left.lastId < right.firstId), 'Unordered commitment tree');
 		uint16 height = (left.height > right.height ? left.height : right.height) + 1;
 		require(node.rep == left.rep + right.rep && node.commitment == left.commitment + right.commitment, 'Wrong commitment aggregates');
-		require(node.height == height && node.price == left.minimumPrice && node.maximumPrice == right.maximumPrice && node.positionId == left.firstId, 'Wrong commitment bounds');
-		uint256 retained = left.retainedCommitment + right.retainedCommitment;
-		require(node.retainedCommitment == retained, 'Wrong partial retirement aggregate');
-		return
-			Checked(node.rep, node.commitment, node.price, node.maximumPrice, left.firstId, right.lastId, height, left.leaves + right.leaves, retained);
+		require(node.height == height && node.lowestMaxHealthyPrice == left.lowestMaxHealthyPrice && node.highestMaxHealthyPrice == right.highestMaxHealthyPrice && node.positionId == left.firstId, 'Wrong commitment bounds');
+		uint256 retained = left.targetCommitment + right.targetCommitment;
+		require(node.targetCommitment == retained, 'Wrong partial reduction aggregate');
+		return Checked(node.rep, node.commitment, node.lowestMaxHealthyPrice, node.highestMaxHealthyPrice, left.firstId, right.lastId, height, left.leaves + right.leaves, retained);
 	}
 }
 
 contract CommitmentIndexHarness {
 	InspectableCommitmentIndex public immutable index;
 	uint256 public releasedRep;
-	uint256 public retiredCommitment;
-	uint96 public boundaryPositionId;
-	uint256 public unassignedEth;
+	uint256 public reducedCommitment;
+	uint96 public positionIdToReprice;
+	uint256 public unassignedRawCollateral;
 	mapping(uint96 => uint256) public paidRep;
-	mapping(uint96 => uint256) public paidEthFees;
+	mapping(uint96 => uint256) public paidFeesRawCollateral;
 
 	constructor() {
 		InspectableCommitmentIndex implementation = new InspectableCommitmentIndex();
-		index = InspectableCommitmentIndex(SecurityPoolBoundClones.create(address(implementation), abi.encodePacked(address(this))));
+		index = InspectableCommitmentIndex(SecurityPoolBoundClones.create(address(implementation), abi.encode(address(this))));
 		index.initialize();
 	}
 	struct PositionSnapshot {
@@ -84,7 +75,7 @@ contract CommitmentIndexHarness {
 	function positionSnapshots(uint96 count) external view returns (PositionSnapshot[] memory snapshots) {
 		snapshots = new PositionSnapshot[](count);
 		for (uint96 id = 1; id <= count; ++id) {
-			snapshots[id - 1] = PositionSnapshot(index.accountOf(id), index.liquidationStarted(id), paidRep[id], paidEthFees[id]);
+			snapshots[id - 1] = PositionSnapshot(index.accountOf(id), index.liquidationStarted(id), paidRep[id], paidFeesRawCollateral[id]);
 		}
 	}
 
@@ -94,14 +85,14 @@ contract CommitmentIndexHarness {
 		if (current != 0) index.validate(current);
 		index.validate(index.nextBatch());
 	}
-	function initCohorts(uint96 currentId, uint96 nextId) external {
-		index.initCohorts(currentId, nextId);
+	function initBatches(uint96 currentId, uint96 nextId) external {
+		index.initBatches(currentId, nextId);
 	}
 	function importPosition(address owner, uint256 rep, uint256 commitment, uint256 price, uint96 batch) external {
 		index.importPosition(owner, rep, commitment, price, batch, 0, 0);
 	}
-	function importPartial(address owner, uint256 rep, uint256 commitment, uint256 price, uint96 batch, uint256 remainingCommitment) external {
-		index.importPosition(owner, rep, commitment, price, batch, remainingCommitment, 0);
+	function importPartial(address owner, uint256 rep, uint256 commitment, uint256 price, uint96 batch, uint256 targetCommitment) external {
+		index.importPosition(owner, rep, commitment, price, batch, targetCommitment, 0);
 	}
 
 	function sealImports() external {
@@ -110,84 +101,81 @@ contract CommitmentIndexHarness {
 	function create(address owner, uint256 rep, uint256 commitment, uint256 price) external returns (uint96) {
 		return index.create(owner, rep, commitment, price);
 	}
-	function replace(uint96 id, uint256 rep, uint256 commitment, uint256 price) external {
-		index.replace(id, rep, commitment, price);
+	function updatePosition(uint96 id, uint256 rep, uint256 commitment, uint256 price) external {
+		index.updatePosition(id, rep, commitment, price);
 	}
-	function split(uint96 id, address owner, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice) external returns (uint96) {
-		return index.split(id, owner, rep, commitment, oldPrice, newPrice, 0);
+	function transferToNewPosition(uint96 id, address owner, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice) external returns (uint96) {
+		return index.transferToNewPosition(id, owner, rep, commitment, oldPrice, newPrice, 0);
 	}
-	function transferTo(uint96 source, uint96 receiver, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice) external {
-		index.transferTo(source, receiver, rep, commitment, oldPrice, newPrice, 0);
+	function transferToExistingPosition(uint96 source, uint96 receiver, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice) external {
+		index.transferToExistingPosition(source, receiver, rep, commitment, oldPrice, newPrice, 0);
 	}
 	function request(uint96 id) external {
-		index.requestRetirement(id, 0, 1);
+		index.requestReduction(id, 0, 1);
 	}
-	function requestPartial(uint96 id, uint256 remainingCommitment) external {
-		index.requestRetirement(id, remainingCommitment, 1);
+	function requestPartial(uint96 id, uint256 targetCommitment) external {
+		index.requestReduction(id, targetCommitment, 1);
 	}
-	function requestWithMinimum(uint96 id, uint256 remainingCommitment, uint256 minimumCommitment) external {
-		index.requestRetirement(id, remainingCommitment, minimumCommitment);
+	function requestWithMinimum(uint96 id, uint256 targetCommitment, uint256 minimumCommitment) external {
+		index.requestReduction(id, targetCommitment, minimumCommitment);
 	}
-	function observeHealthy(uint256 price) external {
-		index.observeHealthy(price);
+	function recordObservation(uint256 price) external {
+		index.recordObservation(price, price, 0);
 	}
-	function observeHealthyTwice(uint256 first, uint256 second) external {
-		index.observeHealthy(first);
-		index.observeHealthy(second);
+	function recordObservationTwice(uint256 first, uint256 second) external {
+		index.recordObservation(first, first, 0);
+		index.recordObservation(second, second, 0);
 	}
 	function recover(uint96 id, uint256 rep, uint256 commitment, uint256 price) external {
-		index.replace(id, rep, commitment, price);
+		index.updatePosition(id, rep, commitment, price);
 		index.clearLiquidation(id);
 	}
-	function cure(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) external {
-		index.cure(id, price, multiplier, minimumCommitment, demand, target, ownerExit);
+	function removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) external {
+		index.removeUnbackedCommitment(id, price, multiplier, minimumCommitment, demand, target, ownerExit);
 	}
-	function credit(uint256 price, uint256 ethAmount) external {
-		require(index.creditFees(price, ethAmount), 'No eligible recipients');
+	function credit(uint256 amountRawCollateral) external {
+		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral);
 	}
-	function creditProportional(uint256 price, uint256 ethAmount) external {
-		unassignedEth += index.creditProportionalFees(price, ethAmount);
+	function tryExecuteReduction(uint256 price, uint256 demand) external {
+		_recordReduction(index.tryExecuteReduction(price, demand, 0));
 	}
-	function retire(uint256 price, uint256 demand) external {
-		_recordRetirement(index.retire(price, demand, 0));
+	function tryExecutePositionReduction(uint96 id, uint256 price, uint256 demand) external {
+		_recordReduction(index.tryExecuteReduction(price, demand, id));
 	}
-	function retirePosition(uint96 id, uint256 price, uint256 demand) external {
-		_recordRetirement(index.retire(price, demand, id));
-	}
-	function _recordRetirement(SecurityPoolCommitmentIndex.Retirement memory result) private {
+	function _recordReduction(SecurityPoolCommitmentIndex.Reduction memory result) private {
 		releasedRep += result.rep;
-		retiredCommitment += result.commitment;
-		boundaryPositionId = result.boundaryPositionId;
+		reducedCommitment += result.commitment;
+		positionIdToReprice = result.positionIdToReprice;
 	}
 	function claim(uint96 id) external {
-		(uint256 rep, uint256 ethFees, ) = index.claim(id);
+		(uint256 rep, uint256 feesRawCollateral, ) = index.claim(id);
 		paidRep[id] += rep;
-		paidEthFees[id] += ethFees;
+		paidFeesRawCollateral[id] += feesRawCollateral;
 	}
-	function creditAndClaim(uint256 price, uint256 ethAmount, uint96[3] calldata ids) external {
-		require(index.creditFees(price, ethAmount), 'No eligible recipients');
+	function creditAndClaim(uint256 amountRawCollateral, uint96[3] calldata ids) external {
+		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral);
 		for (uint256 i; i < 3; i++) {
-			(uint256 rep, uint256 ethFees, ) = index.claim(ids[i]);
+			(uint256 rep, uint256 feesRawCollateral, ) = index.claim(ids[i]);
 			paidRep[ids[i]] += rep;
-			paidEthFees[ids[i]] += ethFees;
+			paidFeesRawCollateral[ids[i]] += feesRawCollateral;
 		}
 	}
 	function createIdentical(uint256 count, uint256 rep, uint256 commitment, uint256 price, bool retiring) external {
 		for (uint256 i; i < count; i++) {
 			uint96 id = index.create(address(uint160(i + 1)), rep, commitment, price);
-			if (retiring) index.requestRetirement(id, 0, 1);
+			if (retiring) index.requestReduction(id, 0, 1);
 		}
 	}
-	function createPartial(uint256 count, uint256 rep, uint256 commitment, uint256 price, uint256 remainingCommitment) external {
+	function createPartial(uint256 count, uint256 rep, uint256 commitment, uint256 price, uint256 targetCommitment) external {
 		for (uint256 i; i < count; i++) {
 			uint96 id = index.create(address(uint160(i + 1)), rep, commitment, price);
-			index.requestRetirement(id, remainingCommitment, 1);
+			index.requestReduction(id, targetCommitment, 1);
 		}
 	}
 	function createSparse(uint256 start, uint256 count, bool retiring) external {
 		for (uint256 i; i < count; i++) {
 			uint96 id = index.create(address(uint160(start + i + 1)), 10, 1, uint256(1) << (start + i));
-			if (retiring) index.requestRetirement(id, 0, 1);
+			if (retiring) index.requestReduction(id, 0, 1);
 		}
 	}
 }

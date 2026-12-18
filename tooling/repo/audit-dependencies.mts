@@ -28,7 +28,7 @@ const inspectedGlobbingPackages: Readonly<Record<string, string>> = {
 	fdir: '6.5.0',
 	tinyglobby: '0.2.17',
 	vitest: '4.1.12',
-	vite: '8.3.3',
+	vite: '8.3.7',
 	unplugin: '3.3.0',
 	micromatch: '4.0.8',
 	'findup-sync': '5.0.0',

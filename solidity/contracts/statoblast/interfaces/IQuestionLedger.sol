@@ -4,10 +4,19 @@ pragma solidity 0.8.39;
 import { Zoltar } from '../../Zoltar.sol';
 import { IShareToken } from './IShareToken.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
-import { SharedPoolPriceFeed } from '../SharedPoolPriceFeed.sol';
-import { EscalationGame } from '../EscalationGame.sol';
+import { SharedPoolPriceFeed } from '../oracle/SharedPoolPriceFeed.sol';
+import { EscalationGame } from '../escalation/EscalationGame.sol';
 import { ZoltarQuestionData } from '../../ZoltarQuestionData.sol';
-import { BinaryOutcomes } from '../BinaryOutcomes.sol';
+import { BinaryOutcomes } from '../libraries/BinaryOutcomes.sol';
+import { ISecurityPool } from './ISecurityPool.sol';
+
+/// @dev Cash, demand and fees are raw collateral token amounts regardless of
+/// token decimals. Only outcome supply is denominated in attoShares.
+struct QuestionSnapshot {
+	uint256 outcomeSupplyAttoShares;
+	uint256 questionCash;
+	uint48 poolTime;
+}
 
 enum AccountingReason {
 	Accrual,
@@ -28,16 +37,14 @@ enum QuestionOutcome {
 }
 
 interface IQuestionLedger {
-	function securityPoolCustody() external view returns (address);
-	function setSecurityPoolCustody(address custody) external;
+	function securityPool() external view returns (ISecurityPool);
+	function initializeSettlement() external;
 	function refreshSecurityPoolFees() external;
 
-	// -------- View Functions --------
 	function questionId() external view returns (uint256);
 	function universeId() external view returns (uint248);
 	function zoltar() external view returns (Zoltar);
 	function statoblastSecurityMultiplierBps() external view returns (uint256);
-	function awaitingForkContinuation() external view returns (bool);
 	function parent() external view returns (IQuestionLedger);
 	function systemState() external view returns (SystemState);
 	function shareToken() external view returns (IShareToken);
@@ -46,21 +53,17 @@ interface IQuestionLedger {
 	function priceFeed() external view returns (SharedPoolPriceFeed);
 	function burnEscalationWinnerHaircut(uint256 amountAttoRep) external;
 
-	function setStartingParams() external;
-
 	function updateSettlementCollateral() external;
 
-	function createCompleteSet(uint256 cash, address recipient, uint256 minimumShares, uint256 fee) external returns (uint256);
-	function redeemCompleteSet(uint256 amountAttoShares) external;
+	function requireCompleteSetMintOpen() external view;
+	function applyCompleteSetMint(uint256 cash, uint256 minted, QuestionSnapshot calldata snapshot) external;
+	function mintCompleteSetShares(address recipient, uint256 minted) external;
+	function redeemCompleteSet(uint256 amountAttoShares, uint256 minimumCash, uint256 deadline) external returns (uint256 cash);
 
 	function escalationGame() external view returns (EscalationGame);
-	function initializeForkedEscalationGame(uint256 startBondAttoRep, uint256 nonDecisionThresholdAttoRep, int256 elapsedAtFork, BinaryOutcomes.BinaryOutcome fixedQuestionOutcome) external;
-	function initializeForkCarryOutcome(address sourceGame, bytes32 snapshotId, bytes32[64] memory peaks, uint256 leafCount, uint256 carryTotalAttoRep, uint256 resolutionBalanceAttoRep) external;
-	function resumeForkedEscalationGame() external;
-	function markAwaitingForkContinuation() external;
+	function initializeForkedEscalationGame(uint256 startBondAttoRep, uint256 nonDecisionThresholdAttoRep, BinaryOutcomes.BinaryOutcome fixedQuestionOutcome, address sourceGame) external;
+	function activate() external;
 	function activateForkMode() external;
-	function setSystemState(SystemState newState) external;
-	function authorizeChildQuestionLedger(IQuestionLedger pool) external;
 	function questionData() external view returns (ZoltarQuestionData);
 
 	function questionForker() external view returns (address);
@@ -70,7 +73,7 @@ interface ISecurityPoolFactory {
 	function maximumReportCollateral() external view returns (uint256);
 	function maximumReportPriorityFeeAttoEthPerGas() external view returns (uint256);
 	function zoltar() external view returns (Zoltar);
-	function prepareSecurityPoolPriceFeed(IQuestionLedger source, uint248 universeId) external returns (address);
+	function ensurePriceFeed(address securityPool, uint248 universeId) external returns (address);
 
 	struct QuestionLedgerDeployment {
 		IQuestionLedger questionLedger;
@@ -83,14 +86,10 @@ interface ISecurityPoolFactory {
 		uint256 initialReportPriorityFeeAttoEthPerGas;
 	}
 
-	function deployChildQuestionLedger(IQuestionLedger parent, IShareToken shareToken, uint248 universeId, uint256 questionId, uint256 statoblastSecurityMultiplierBps) external returns (IQuestionLedger questionLedger);
-	function deploySecurityPoolQuestionLedger(uint248 universeId, uint256 questionId, uint256 statoblastSecurityMultiplierBps, uint256 initialReportPriorityFeeAttoEthPerGas) external returns (IQuestionLedger questionLedger);
-	function getQuestionOriginId(address securityPool, uint248 originUniverseId, uint256 questionId, uint256 statoblastSecurityMultiplierBps, uint256 initialReportPriorityFeeAttoEthPerGas) external pure returns (bytes32 originId);
+	function deployChildQuestionLedger(IQuestionLedger parent, uint248 universeId) external returns (IQuestionLedger questionLedger);
+	function deploySecurityPoolQuestionLedger(uint248 universeId, uint256 questionId) external returns (IQuestionLedger questionLedger);
 	function securityPoolOf(IQuestionLedger questionLedger) external view returns (address securityPool);
-	function initializeSecurityPoolPriceFeed(uint248 universeId, uint256 priorityFee) external returns (address);
-	function initializeSecurityPoolPriceFeedForUniverse(uint248 universeId) external returns (address);
 	function sharedPriceFeeds(address securityPool, uint248 universeId) external view returns (address);
-	function getQuestionLedger(bytes32 originId, uint248 universeId) external view returns (IQuestionLedger questionLedger);
-	function getQuestionLedgerOriginId(IQuestionLedger questionLedger) external view returns (bytes32 originId);
+	function getQuestionLedger(address securityPool, uint256 questionId, uint248 universeId) external view returns (IQuestionLedger questionLedger);
 	function questionLedgerDeploymentsRange(uint256 startIndex, uint256 count) external view returns (QuestionLedgerDeployment[] memory deployments);
 }

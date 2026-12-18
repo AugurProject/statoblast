@@ -197,7 +197,7 @@ export const auctionCatalogData = async (sql: SQL, chainId: number, asOf: Record
 			ORDER BY event.block_number DESC, event.log_index DESC, event.tx_hash DESC LIMIT 1) latest ON true
 		LEFT JOIN LATERAL (SELECT * FROM collateral_repair_auction_events event WHERE event.chain_id = ${chainId}
 			AND event.auction_address = auction.auction_address AND event.canonical AND event.block_number <= ${snapshotBlock}
-			AND event.event_name = 'RepairAuctionStarted'
+			AND event.event_name = 'RepairAuctionOpened'
 			ORDER BY event.block_number DESC, event.log_index DESC, event.tx_hash DESC LIMIT 1) started ON true
 		LEFT JOIN LATERAL (SELECT * FROM collateral_repair_auction_events event WHERE event.chain_id = ${chainId}
 			AND event.auction_address = auction.auction_address AND event.canonical AND event.block_number <= ${snapshotBlock}
@@ -288,7 +288,7 @@ export const forkCatalogTotal = async (sql: SQL, chainId: number, snapshotBlock:
 	return Number(rows[0]?.['total'] ?? 0)
 }
 
-// Security pool fork events name the forked universe (ForkFrozen, BranchChosen, NeutralCashRecovered, ReporterForkFrozen,
+// Security pool fork events name the forked universe (ForkFrozen, BranchChosen, ReporterForkFrozen,
 // and ReporterChildCreated as sourceUniverseId) or one of its child universes (BranchStarted, BranchActivated).
 // A child's start and activation belong to its parent's fork, so they join only through the child's universe
 // record and never through their own universeId.
@@ -308,7 +308,7 @@ export const forkCatalogData = async (sql: SQL, { chainId, snapshotBlock, positi
 			COALESCE(sum((related.event_data->>'amountAttoRep')::numeric) FILTER
 				(WHERE related.event_name = 'MigrationRepSplit' AND related.event_data ? 'amountAttoRep'), 0)::text AS migrated_atto_rep,
 			${forkBurns(sql, snapshotBlock)} AS burned_atto_rep,
-			count(*) FILTER (WHERE related.event_name IN ('ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'NeutralCashRecovered', 'ReporterForkFrozen', 'ReporterChildCreated'))::integer AS portfolio_fork_events
+			count(*) FILTER (WHERE related.event_name IN ('ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'ReporterForkFrozen', 'ReporterChildCreated'))::integer AS portfolio_fork_events
 		FROM roots root
 		LEFT JOIN fork_migration_events related ON related.chain_id = root.chain_id AND related.canonical
 			AND related.block_number <= ${snapshotBlock} AND (

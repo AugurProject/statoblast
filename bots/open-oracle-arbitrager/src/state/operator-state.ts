@@ -114,6 +114,7 @@ export type PublicOperationEntry = Omit<OperationEntry, 'details' | 'reason'> & 
 export type MarketAvailabilityNotice = ({ kind: 'missing-deployment' } & MissingContractDeployment) | { kind: 'no-execution-pools'; chainId: number }
 
 type PollStatus = {
+	overdueSettlementReports?: readonly string[] | undefined
 	canonicalDeployments?: CanonicalDeploymentStatus | undefined
 	marketAvailability?: MarketAvailabilityNotice | undefined
 	lastError: string | undefined
@@ -478,6 +479,7 @@ export function operatorSnapshot(
 		endpointChecks: state.endpointChecks,
 		rpcEndpointHealth: state.rpcEndpointHealth ?? [],
 		gameCapital: state.gameCapital,
+		overdueSettlementReports: state.overdueSettlementReports,
 		marketAvailability: state.marketAvailability,
 		lastError: state.lastError,
 		lastPollAt: state.lastPollAt,

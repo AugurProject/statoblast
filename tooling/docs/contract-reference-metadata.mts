@@ -13,9 +13,8 @@ type Interaction = {
 	signals: string
 }
 
-// A `fallback-routed` declaration names a selector the documented contract reaches only through its fallback; `sourcePath` is the delegate source that implements it.
 export type ContractDeclaration = {
-	kind?: 'receive' | 'fallback-routed'
+	kind?: 'receive'
 	name: string
 	sourcePath?: string
 }
@@ -23,6 +22,7 @@ export type ContractDeclaration = {
 export type ContractReference = {
 	compiledAbiFingerprint: string
 	interactionNotes?: string
+	moduleSections?: { title: string; paragraphs: string[] }[]
 	interactions: Interaction[]
 	name: string
 	purpose: string
@@ -42,6 +42,6 @@ export const contractPagesDirectory = 'docs/reference/contracts'
 export function contractPageOutputPath(contractName: string): string {
 	return `${contractPagesDirectory}/${contractName.toLowerCase()}.html`
 }
-export const expectedProductionSoliditySourceFingerprint = '82ffb582d0f86aec212bda83ec071423a37709381a7d99a26d9868442c5610c4'
+export const expectedProductionSoliditySourceFingerprint = '4babde799fefb88d8224f7232057652d10ad51e9cdbaa440554caf1931454832'
 
 export const contractReferences: ContractReference[] = [...coreContractReferences, questionLedgerContractReference, questionForkerContractReference, ...forkEscalationContractReferences, ...oracleMarketContractReferences]

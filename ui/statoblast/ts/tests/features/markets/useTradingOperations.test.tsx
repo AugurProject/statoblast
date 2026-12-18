@@ -77,12 +77,12 @@ function createChildUniverse(parentUniverseId: bigint, outcomeIndex: bigint, out
 function createMintCapacity(overrides: Partial<MintCapacity> = {}): MintCapacity {
 	return {
 		currentTimestamp: 100n,
-		settlementCollateralAttoEth: ATTO_ETH_PER_ETH,
-		feeEligibleUnderwritingLimitAttoEth: 2n * ATTO_ETH_PER_ETH,
-		mintingCapacityAttoEth: 2n * ATTO_ETH_PER_ETH,
+		settlementRawCollateral: ATTO_ETH_PER_ETH,
+		healthyUnderwritingLimitRawCollateral: 2n * ATTO_ETH_PER_ETH,
+		mintingCapacityRawCollateral: 2n * ATTO_ETH_PER_ETH,
 		shareTokenSupplyAttoShares: ATTO_ETH_PER_ETH,
 		totalPoolHeldAttoRep: 20n * ATTO_ETH_PER_ETH,
-		totalUnderwritingLimitAttoEth: 2n * ATTO_ETH_PER_ETH,
+		totalUnderwritingLimitRawCollateral: 2n * ATTO_ETH_PER_ETH,
 		...overrides,
 	}
 }
@@ -142,9 +142,9 @@ describe('useTradingOperations', () => {
 			source.setRead('securityPoolFactory', token)
 			source.setRead('securityPoolOf', securityPool)
 			source.setRead('questionId', zeroHash)
-			source.setRead('purchaseQuote', 0n)
+			source.setRead('purchasePreview', [0n, 0n, true])
 			source.setRead('refreshSecurityPoolFees', undefined)
-			source.setRead('attoEthToAttoShares', 10n ** BigInt(collateralDecimals))
+			source.setRead('rawCollateralToAttoShares', 10n ** BigInt(collateralDecimals))
 			source.setRead('availableMintCapacity', 10_000_000n * 10n ** BigInt(collateralDecimals))
 			replaceEnvironment({ ...getActiveBackend(), createReadClient: () => source.client })
 		}
@@ -268,17 +268,17 @@ describe('useTradingOperations', () => {
 
 	test.each([
 		{
-			capacity: createMintCapacity({ settlementCollateralAttoEth: 0n, shareTokenSupplyAttoShares: 10n * ATTO_ETH_PER_ETH }),
+			capacity: createMintCapacity({ settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 10n * ATTO_ETH_PER_ETH }),
 			expectedMessage: 'Minting is unavailable because this question has complete-set shares but no collateral.',
 			name: 'latest pool capacity has no collateral exchange rate',
 		},
 		{
-			capacity: createMintCapacity({ settlementCollateralAttoEth: 0n, feeEligibleUnderwritingLimitAttoEth: 0n, mintingCapacityAttoEth: 0n, shareTokenSupplyAttoShares: 0n }),
+			capacity: createMintCapacity({ settlementRawCollateral: 0n, healthyUnderwritingLimitRawCollateral: 0n, mintingCapacityRawCollateral: 0n, shareTokenSupplyAttoShares: 0n }),
 			expectedMessage: 'No mint capacity. No position has an active commitment.',
-			name: 'total underwriting commitments exists but none is fee eligible',
+			name: 'outstanding underwriting exists but none is healthy',
 		},
 		{
-			capacity: createMintCapacity({ escalationGameActive: true, mintingCapacityAttoEth: 0n }),
+			capacity: createMintCapacity({ escalationGameActive: true, mintingCapacityRawCollateral: 0n }),
 			expectedMessage: 'Minting is closed for this question once reporting starts.',
 			name: 'an escalation game has started',
 		},
@@ -312,15 +312,15 @@ describe('useTradingOperations', () => {
 				getWalletEthBalance: mock(async () => 3n * ATTO_ETH_PER_ETH),
 				loadQuestionLedgerMintCapacity: mock(async () =>
 					createMintCapacity({
-						linearFee: { rateAttoEthPerSecond: ATTO_ETH_PER_ETH, endTime: 100n },
+						linearFee: { rateRawCollateralPerSecond: ATTO_ETH_PER_ETH, endTime: 100n },
 						currentTimestamp: 2n,
-						feeEligibleUnderwritingLimitAttoEth: 3n * ATTO_ETH_PER_ETH,
+						healthyUnderwritingLimitRawCollateral: 3n * ATTO_ETH_PER_ETH,
 						feeEndTimestamp: 100n,
 						lastFeeCheckpointNativeTime: 1n,
-						mintingCapacityAttoEth: 3n * ATTO_ETH_PER_ETH,
-						settlementCollateralAttoEth: 2n * ATTO_ETH_PER_ETH,
+						mintingCapacityRawCollateral: 3n * ATTO_ETH_PER_ETH,
+						settlementRawCollateral: 2n * ATTO_ETH_PER_ETH,
 						shareTokenSupplyAttoShares: 2n * ATTO_ETH_PER_ETH,
-						totalUnderwritingLimitAttoEth: 3n * ATTO_ETH_PER_ETH,
+						totalUnderwritingLimitRawCollateral: 3n * ATTO_ETH_PER_ETH,
 					}),
 				),
 			}),
@@ -411,7 +411,7 @@ describe('useTradingOperations', () => {
 		})
 		const hook = await renderTradingHook(
 			createMintDependencies({
-				loadQuestionLedgerMintCapacity: mock(async () => createMintCapacity({ settlementCollateralAttoEth: 0n, shareTokenSupplyAttoShares: 100n })),
+				loadQuestionLedgerMintCapacity: mock(async () => createMintCapacity({ settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 100n })),
 				loadTradingDetails: mock(async () => createTradingDetails({ maxRedeemableCompleteSetsAttoShares: 99n, shareBalances: { invalidAttoShares: 99n, noAttoShares: 99n, yesAttoShares: 99n } })),
 				redeemCompleteSetInQuestionLedger,
 			}),
@@ -455,7 +455,7 @@ describe('useTradingOperations', () => {
 		expect(hook.state().tradingForm.redeemAmount).toBe('')
 	})
 
-	test('passes the migrated outcome balance to the share-migration review', async () => {
+	test.each([0n, 5n, 7n])('reviews the source balance alongside a fresh child when the first child already received %s Yes', async previous => {
 		const migrateSharesFromUniverse = mock(async (_accountAddress: Address, _callbacks: unknown, questionLedgerAddress: Address, shareOutcome: 'invalid' | 'yes' | 'no', targetOutcomeIndexes: bigint[], _migratedAttoShares?: bigint) => ({
 			action: 'migrateShares' as const,
 			hash: zeroHash,
@@ -466,19 +466,21 @@ describe('useTradingOperations', () => {
 		}))
 		const hook = await renderTradingHook(
 			createTradingOperationsDependencies({
-				loadTradingDetails: mock(async () => createTradingDetails({ shareBalances: { invalidAttoShares: 0n, noAttoShares: ATTO_ETH_PER_ETH, yesAttoShares: 3n * ATTO_ETH_PER_ETH } })),
-				loadZoltarUniverseSummary: mock(async () => createUniverseSummary({ childUniverses: [createChildUniverse(1n, 0n, 'Invalid', 2n)], forkQuestionDetails: createMarketDetails(), hasForked: true })),
+				loadTradingDetails: mock(async () => createTradingDetails({ shareBalances: { invalidAttoShares: 0n, noAttoShares: ATTO_ETH_PER_ETH, yesAttoShares: 7n * ATTO_ETH_PER_ETH } })),
+				loadZoltarUniverseSummary: mock(async () => createUniverseSummary({ childUniverses: [createChildUniverse(1n, 0n, 'Invalid', 2n), createChildUniverse(1n, 1n, 'Yes', 3n)], forkQuestionDetails: createMarketDetails(), hasForked: true })),
+				loadShareMigrationTargets: async () => [0n, 1n].map(outcomeIndex => ({ outcomeIndex, canonicalPool: QUESTION_LEDGER_ADDRESS, migratedAttoShares: { invalidAttoShares: 0n, noAttoShares: 0n, yesAttoShares: outcomeIndex === 0n ? previous * ATTO_ETH_PER_ETH : 0n } })),
 				migrateSharesFromUniverse,
 			}),
 		)
 
-		await hook.setForm({ selectedShareOutcome: 'yes', targetOutcomeIndexes: '0' })
+		await hook.setForm({ selectedShareOutcome: 'yes', targetOutcomeIndexes: '0, 1' })
 		await act(async () => {
 			await hook.state().migrateShares()
 		})
 
 		expect(hook.onTransactionFailed.mock.calls).toEqual([])
-		expect(migrateSharesFromUniverse.mock.calls[0]?.[5]).toBe(3n * ATTO_ETH_PER_ETH)
+		expect(migrateSharesFromUniverse.mock.calls[0]?.[4]).toEqual([0n, 1n])
+		expect(migrateSharesFromUniverse.mock.calls[0]?.[5]).toBe(7n * ATTO_ETH_PER_ETH)
 	})
 
 	test('does not request a multi-target share migration while a selected child universe has no question ledger', async () => {

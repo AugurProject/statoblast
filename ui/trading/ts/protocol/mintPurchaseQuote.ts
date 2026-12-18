@@ -1,18 +1,21 @@
 import { readRequiredMulticall } from '@zoltar/ui-zoltar-shared/protocol/core.js'
-import { statoblast_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_QuestionLedger_QuestionLedger as poolArtifact } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
+import { statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as servicesArtifact, statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
+import { shareErrors } from '@zoltar/ui-statoblast-shared/copy/protocolErrors.js'
 import type { PublicClient, Address } from '@zoltar/core-shared/evm/ethereum'
 import type { LiveMarket } from './liveMarket.js'
 
 /** Quote after the purchase's own checkpoint so fractional fees use the same state. */
-export async function loadMintPurchaseQuote(client: Pick<PublicClient, 'multicall'>, market: Pick<LiveMarket, 'pool' | 'universeId' | 'questionId'>, securityPool: Address, cash: bigint, blockNumber: bigint) {
-	const [, value] = await readRequiredMulticall(
+export async function loadMintPurchaseQuote(client: Pick<PublicClient, 'multicall'>, market: Pick<LiveMarket, 'pool' | 'universeId' | 'questionId'>, services: Address, cash: bigint, blockNumber: bigint) {
+	const [, preview] = await readRequiredMulticall(
 		client,
 		[
 			{ abi: poolArtifact.abi, address: market.pool, functionName: 'refreshSecurityPoolFees', args: [] },
-			{ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'purchaseQuote', args: [market.universeId, market.questionId, cash] },
+			{ abi: servicesArtifact.abi, address: services, functionName: 'purchasePreview', args: [market.universeId, market.questionId, cash] },
 		],
 		blockNumber,
 	)
-	if (typeof value !== 'bigint') throw new Error('Invalid purchase quote')
-	return { fee: value }
+	const [fee, estimatedResolutionFee, available] = preview
+	if (typeof fee !== 'bigint' || typeof estimatedResolutionFee !== 'bigint' || typeof available !== 'boolean') throw new Error('Invalid purchase quote')
+	if (!available) throw new Error(shareErrors.exhausted)
+	return { fee, estimatedResolutionFee }
 }

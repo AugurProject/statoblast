@@ -23,6 +23,7 @@ export const isSnapshot = object<PublicOperatorSnapshot>({
 			}),
 		),
 	),
+	overdueSettlementReports: optional(array(stringValue)),
 	lastError: optional(stringValue),
 	lastPollAt: optional(stringValue),
 	lastPollFailureAt: optional(stringValue),
@@ -225,7 +226,7 @@ export const isSnapshot = object<PublicOperatorSnapshot>({
 			object({
 				centralizedPriceDeviationBps: optional(stringValue),
 				collateralSymbol: optional(stringValue),
-				decision: oneOf('dry-run-opportunity', 'eligible', 'execution-failed', 'history-unavailable', 'insufficient-inventory', 'market-risk', 'paused', 'risk-limit', 'selected', 'self-report', 'signer-unavailable', 'submitted', 'unprofitable'),
+				decision: oneOf('dry-run-opportunity', 'eligible', 'execution-failed', 'history-unavailable', 'insufficient-inventory', 'market-risk', 'paused', 'risk-limit', 'selected', 'tracked-position', 'signer-unavailable', 'submitted', 'unprofitable'),
 				direction: oneOf('buy-rep', 'sell-rep'),
 				estimatedNetProfitWeth: stringValue,
 				executablePriceRepPerEth: stringValue,

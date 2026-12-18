@@ -1,3 +1,4 @@
+import { readOwnerCollateral } from '../../../../solidity/ts/testSupport/capitalLens'
 import { evaluateOperationCatalog } from '../../src/operations/catalog.ts'
 import { selectExecutableOperationPlan } from '../../src/runtime/selection.ts'
 import { preflightOperationPreview } from '../../src/execution/operation-preview.ts'
@@ -18,7 +19,7 @@ import { executionProfileId } from '../../src/runtime/operator.ts'
 import { preflightTransactionSubmissionNetwork } from '../../src/runtime/submission-preflight.ts'
 import { loadRuntimeState } from '../../src/state/operator-state.ts'
 import { initialDurableState, initialRuntimeState } from '../../src/state/initial-state.ts'
-import { ZoltarQuestionData_ZoltarQuestionData, statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger, statoblast_WETH9_WETH9, trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory } from '../../../../solidity/ts/types/contractArtifact.ts'
+import { ZoltarQuestionData_ZoltarQuestionData, statoblast_WETH9_WETH9, trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory } from '../../../../solidity/ts/types/contractArtifact.ts'
 import { CHAOS_TEST_FINALITY_BLOCKS, CHAOS_TEST_PRIVATE_KEY, ONE_TOKEN, WETH_ADDRESS, createChaosAnvilFixture, type ChaosAnvilFixture, type ChaosRpcProxy } from './anvil-fixture.ts'
 
 const SCAN_SEED = 42
@@ -161,7 +162,7 @@ async function canonicalPlans(context: ReturnType<typeof runtimeContext>) {
 async function canonicalRescan(context: ReturnType<typeof runtimeContext>, previous?: Awaited<ReturnType<typeof performCanonicalScan>>) {
 	const scan = await performCanonicalScan(context.environment.settings, context.pool, context.account.address, SCAN_SEED, previous?.index, previous?.topologyCache, { clock: ANVIL_CLOCK })
 	expect(scan.indexComplete).toBeTrue()
-	expect(scan.carryProofsComplete).toBeTrue()
+	expect(scan.carriedDepositsComplete).toBeTrue()
 	context.state.evaluations = scan.evaluations
 	context.state.inventory = scan.inventory
 	context.state.lastScannedBlock = scan.anchor.blockNumber
@@ -318,14 +319,14 @@ describe('real ecosystem workflows through the production chaos runtime', () => 
 			expect(scan.index?.availableStartBlock).toBe('1')
 			expect(scan.index?.cursor.blockNumber).toBe(scan.anchor.blockNumber.toString())
 			expect(scan.indexComplete).toBe(false)
-			expect(scan.carryProofsComplete).toBe(true)
+			expect(scan.carriedDepositsComplete).toBe(true)
 			expect(scan.canonicalLifecyclePresenceComplete).toBe(false)
 			expect(scan.snapshot.warnings.join(' ')).toContain('unavailable for blocks 0 through 0')
 			expect(scan.executionReady).toBe(true)
 			const resumed = await performCanonicalScan(context.environment.settings, context.pool, context.account.address, SCAN_SEED, scan.index, scan.topologyCache, { clock: ANVIL_CLOCK })
 			expect(resumed.index?.availableStartBlock).toBe('1')
 			expect(resumed.indexComplete).toBe(false)
-			expect(resumed.carryProofsComplete).toBe(true)
+			expect(resumed.carriedDepositsComplete).toBe(true)
 			expect(proxy.rawTransactions).toEqual([])
 		} finally {
 			proxy.dispose()
@@ -367,7 +368,7 @@ describe('real ecosystem workflows through the production chaos runtime', () => 
 			const context = runtimeContext(settings)
 			const { plans, scan } = await canonicalPlans(context)
 			const capital = scan.snapshot.securityPoolCapital[0]
-			if (capital === undefined) throw new Error('Missing native capital ledger')
+			if (capital === undefined) throw new Error('Missing native underwriter ledger')
 			const readClient = createPublicClient({ chain: context.chain, transport: context.pool.transport })
 			const wethBefore = await readClient.readContract({ abi: statoblast_WETH9_WETH9.abi, address: getAddress(WETH_ADDRESS), args: [context.account.address], functionName: 'balanceOf' })
 
@@ -390,7 +391,7 @@ describe('real ecosystem workflows through the production chaos runtime', () => 
 				readClient.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: current.infra.zoltarQuestionData, functionName: 'getQuestionCount' }),
 				readClient.readContract({ abi: statoblast_WETH9_WETH9.abi, address: getAddress(WETH_ADDRESS), args: [context.account.address], functionName: 'balanceOf' }),
 				readClient.readContract({ abi: trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory.abi, address: current.tradingFactory, args: [current.pool], functionName: 'getPair' }),
-				readClient.readContract({ abi: statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger.abi, address: capital.capitalLedger, args: [context.account.address], functionName: 'ownerCollateral' }),
+				readOwnerCollateral(readClient, capital.underwriterLedger, context.account.address),
 			])
 			expect(questionCount).toBe(current.baselineQuestionCount + 1n)
 			expect(wethAfter).toBeGreaterThan(wethBefore)
@@ -471,7 +472,7 @@ describe('real ecosystem workflows through the production chaos runtime', () => 
 			const depositedCapital = scan.snapshot.securityPoolCapital.find(capital => capital.owner.toLowerCase() === context.account.address.toLowerCase())
 			if (depositedCapital === undefined) throw new Error('Deposit did not expose owner capital')
 			expect(BigInt(depositedCapital.principalAttoRep)).toBeGreaterThan(0n)
-			expect(BigInt(depositedCapital.commitmentAttoEth)).toBe(0n)
+			expect(BigInt(depositedCapital.commitmentRawCollateral)).toBe(0n)
 			await execute('statoblast.capital.set-commitment')
 			const purchaseWrap = requiredPlan(evaluateOperationCatalog(scan.snapshot, { ...planningOptions(settings, SCAN_SEED), operationInputs: { amount: (ONE_TOKEN / 100n).toString() } }), 'open-oracle.weth.wrap')
 			expect((await executeOperationPlan(context.environment, purchaseWrap)).status).toBe('completed')
@@ -495,7 +496,7 @@ describe('real ecosystem workflows through the production chaos runtime', () => 
 
 			await execute('trading.pair.create')
 			const uninitializedPair = scan.snapshot.pairs.find(pair => pair.pool.toLowerCase() === current.pool.toLowerCase())
-			expect(uninitializedPair?.status).toBe(6)
+			expect(uninitializedPair?.status).toBe(5)
 
 			await execute('trading.pair.initialize-eth')
 			const initializedPair = scan.snapshot.pairs.find(pair => pair.pool.toLowerCase() === current.pool.toLowerCase())

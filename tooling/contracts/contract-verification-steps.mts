@@ -1,4 +1,4 @@
-export type CompilerProfile = 'main' | 'openOracle'
+export type CompilerProfile = 'main' | 'openOracle' | 'claimLedger'
 
 type StepDefinition = {
 	artifactPath: string
@@ -10,29 +10,15 @@ type StepDefinition = {
 	inputPath?: string
 }
 
-// Manifest derivedContracts that no proxy-deployer step creates. Each is
-// created with CREATE by another deployed contract's constructor, so its
-// address is the creator's CREATE address at the given nonce.
-export const CREATE_DERIVED_CONTRACTS: Readonly<Record<string, StepDefinition & { createdBy: string; createNonce: bigint }>> = {
-	escalationGameProofVerifier: {
-		artifactPath: 'contracts/statoblast/EscalationGameProofVerifier.sol',
-		compilerProfile: 'main',
-		contractName: 'EscalationGameProofVerifier',
-		createdBy: 'escalationGameFactory',
-		// The factory's base constructor creates the two game creation-code carriers first.
-		createNonce: 3n,
-	},
-}
-
 export const UNVERIFIABLE_STEPS: Readonly<Record<string, string>> = {
 	proxyDeployer: 'raw EVM deterministic proxy with no Solidity source',
 }
 
 export const STEP_DEFINITIONS: Readonly<Record<string, StepDefinition>> = {
-	deploymentStatusOracle: {
-		artifactPath: 'contracts/DeploymentStatusOracle.sol',
+	deploymentStatusReader: {
+		artifactPath: 'contracts/DeploymentStatusReader.sol',
 		compilerProfile: 'main',
-		contractName: 'DeploymentStatusOracle',
+		contractName: 'DeploymentStatusReader',
 	},
 	weth: {
 		artifactPath: 'contracts/statoblast/WETH9.sol',
@@ -59,55 +45,50 @@ export const STEP_DEFINITIONS: Readonly<Record<string, StepDefinition>> = {
 		compilerProfile: 'main',
 		contractName: 'Zoltar',
 	},
-	securityPoolCapitalLedgerDeployer: {
-		artifactPath: 'contracts/statoblast/SecurityPoolModuleDeployers.sol',
+	securityPoolUnderwriterLedgerImplementation: {
+		artifactPath: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol',
 		compilerProfile: 'main',
-		contractName: 'SecurityPoolCapitalLedgerDeployer',
+		contractName: 'SecurityPoolUnderwriterLedger',
 	},
-	securityPoolCommitmentIndexDeployer: {
-		artifactPath: 'contracts/statoblast/SecurityPoolModuleDeployers.sol',
+	securityPoolUnderwriterOperationsDelegate: {
+		artifactPath: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol',
 		compilerProfile: 'main',
-		contractName: 'SecurityPoolCommitmentIndexDeployer',
+		contractName: 'SecurityPoolUnderwriterOperationsDelegate',
 	},
-	securityPoolCapitalFeeStreamsDeployer: {
-		artifactPath: 'contracts/statoblast/SecurityPoolModuleDeployers.sol',
+	securityPoolCommitmentIndexImplementation: {
+		artifactPath: 'contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol',
 		compilerProfile: 'main',
-		contractName: 'SecurityPoolCapitalFeeStreamsDeployer',
+		contractName: 'SecurityPoolCommitmentIndex',
 	},
-	securityPoolSettlementBookDeployer: {
-		artifactPath: 'contracts/statoblast/SecurityPoolModuleDeployers.sol',
+	securityPoolCapitalFeeStreamsImplementation: {
+		artifactPath: 'contracts/statoblast/securityPool/capital/SecurityPoolCapitalFeeStreams.sol',
 		compilerProfile: 'main',
-		contractName: 'SecurityPoolSettlementBookDeployer',
+		contractName: 'SecurityPoolCapitalFeeStreams',
 	},
-	securityPoolSettlementDeployer: {
-		artifactPath: 'contracts/statoblast/SecurityPoolModuleDeployers.sol',
-		compilerProfile: 'main',
-		contractName: 'SecurityPoolSettlementDeployer',
+	securityPoolClaimLedgerImplementation: {
+		artifactPath: 'contracts/statoblast/securityPool/settlement/SecurityPoolClaimLedger.sol',
+		compilerProfile: 'claimLedger',
+		contractName: 'SecurityPoolClaimLedger',
 	},
-	securityPoolServicesDeployer: {
-		artifactPath: 'contracts/statoblast/SecurityPoolModuleDeployers.sol',
+	securityPoolCollateralCustodyImplementation: {
+		artifactPath: 'contracts/statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol',
 		compilerProfile: 'main',
-		contractName: 'SecurityPoolServicesDeployer',
+		contractName: 'SecurityPoolCollateralCustody',
 	},
-	securityPoolReporterLedgerDeployer: {
-		artifactPath: 'contracts/statoblast/SecurityPoolModuleDeployers.sol',
+	securityPoolReporterLedgerImplementation: {
+		artifactPath: 'contracts/statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol',
 		compilerProfile: 'main',
-		contractName: 'SecurityPoolReporterLedgerDeployer',
+		contractName: 'SecurityPoolReporterLedger',
 	},
-	securityPoolForkCoordinatorDeployer: {
-		artifactPath: 'contracts/statoblast/SecurityPoolForkCoordinator.sol',
+	securityPoolForkCoordinatorImplementation: {
+		artifactPath: 'contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol',
 		compilerProfile: 'main',
-		contractName: 'SecurityPoolForkCoordinatorDeployer',
+		contractName: 'SecurityPoolForkCoordinator',
 	},
-	securityPoolRepairAuctionDeployer: {
-		artifactPath: 'contracts/statoblast/SecurityPoolRepairAuction.sol',
+	securityPoolRepairAuctionImplementation: {
+		artifactPath: 'contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol',
 		compilerProfile: 'main',
-		contractName: 'SecurityPoolRepairAuctionDeployer',
-	},
-	questionLedgerDelegate: {
-		artifactPath: 'contracts/statoblast/QuestionLedgerDelegate.sol',
-		compilerProfile: 'main',
-		contractName: 'QuestionLedgerDelegate',
+		contractName: 'SecurityPoolRepairAuction',
 	},
 	openOracle: {
 		artifactPath: 'contracts/statoblast/openOracle/OpenOracle.sol',
@@ -120,25 +101,15 @@ export const STEP_DEFINITIONS: Readonly<Record<string, StepDefinition>> = {
 		compilerProfile: 'main',
 		contractName: 'ShareTokenFactory',
 	},
-	sharedPoolPriceFeedDeploymentWorker: {
-		artifactPath: 'contracts/statoblast/factories/SharedPoolPriceFeedFactory.sol',
+	sharedPoolPriceFeedImplementation: {
+		artifactPath: 'contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 		compilerProfile: 'main',
-		contractName: 'SharedPoolPriceFeedDeploymentWorker',
-	},
-	sharedPoolPriceFeedFactory: {
-		artifactPath: 'contracts/statoblast/factories/SharedPoolPriceFeedFactory.sol',
-		compilerProfile: 'main',
-		contractName: 'SharedPoolPriceFeedFactory',
+		contractName: 'SharedPoolPriceFeed',
 	},
 	questionForker: {
-		artifactPath: 'contracts/statoblast/QuestionForker.sol',
+		artifactPath: 'contracts/statoblast/questions/QuestionForker.sol',
 		compilerProfile: 'main',
 		contractName: 'QuestionForker',
-	},
-	escalationGameDepositDelegate: {
-		artifactPath: 'contracts/statoblast/EscalationGameDepositDelegate.sol',
-		compilerProfile: 'main',
-		contractName: 'EscalationGameDepositDelegate',
 	},
 	escalationGameFactory: {
 		artifactPath: 'contracts/statoblast/factories/EscalationGameFactory.sol',

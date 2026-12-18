@@ -1,5 +1,3 @@
-import { minimumSecurityPoolHealthFactorBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
-
 import { formatEther, formatUnits } from '@zoltar/core-shared/evm/ethereum'
 export const title = 'Repair auction'
 export const description = 'Lowest REP asks fill first. Every winning lot gets the higher of the highest winning ask and the minimum REP needed to back a lot at closing.'
@@ -48,6 +46,7 @@ export const refundReview = (amountAttoEth: bigint, decimals = 18, symbol = 'col
 export const unclaimedBids = 'Bids to claim'
 export const claimBid = 'Claim bid'
 export const claimingBid = 'Claiming bid…'
+export const claimAvailableBids = 'Claim available bids'
 export const claimAllBids = 'Claim all bids'
 export const claimingAllBids = 'Claiming bids…'
 export const claimHint = 'Claim every bid, including bids that won nothing, before choosing a branch in a later fork. Anyone can claim any bid.'
@@ -55,7 +54,8 @@ export const allBidsClaimed = 'All your bids are claimed.'
 export const claimAfterClose = 'Bids can be claimed after the auction closes.'
 export const claimedStatus = 'Claimed'
 export const claimBidReview = (id: bigint, winning: boolean) => (winning ? `Claim bid ${id}. Its winning lots join this wallet’s position on this branch, merging into any existing one.` : `Claim bid ${id}. It won nothing, so this only marks it claimed.`)
-export const claimAllReview = (batch: number, total: number) => {
+export const claimAllReview = (batch: number, total: number, partial = false) => {
+	if (partial) return `Claim ${batch} available ${batch === 1 ? 'bid' : 'bids'}. Check the remaining bids again after this transaction.`
 	let scope = batch === 1 ? 'your unclaimed bid' : `all ${batch} of your unclaimed bids`
 	if (batch < total) scope = `${batch} of your ${total} unclaimed bids now; claim again for the rest`
 	return `Claim ${scope}. Winning lots join this wallet’s position on this branch, merging into any existing one.`
@@ -64,8 +64,8 @@ export const refresh = 'Refresh auction'
 export const refreshing = 'Refreshing auction…'
 export const busy = 'Wait for the current transaction.'
 export const pages = (start: bigint, count: number, total: bigint) => `${start + (count === 0 ? 0n : 1n)}–${start + BigInt(count)} of ${total} bids`
-export const bidReview = (lots: bigint, bidAttoEth: bigint, minimumAttoRepPerLot: bigint, decimals = 18, symbol = 'collateral') =>
-	`Bid ${formatUnits(bidAttoEth, decimals)} ${symbol} for ${lots} lots with at least ${formatEther(minimumAttoRepPerLot)} REP per winning lot. At closing, that REP backs the commitment of your winning lots; claim the bid to add them to your position. If your bid is outbid, you can get your collateral back early. Otherwise, unused collateral is refundable after closing.`
+export const bidReview = (lots: bigint, bidRawCollateral: bigint, minimumAttoRepPerLot: bigint, decimals = 18, symbol = 'collateral') =>
+	`Bid ${formatUnits(bidRawCollateral, decimals)} ${symbol} for ${lots} lots with at least ${formatEther(minimumAttoRepPerLot)} REP per winning lot. At closing, that REP backs the commitment of your winning lots; claim the bid to add them to your position. If your bid is outbid, you can get your collateral back early. Otherwise, unused collateral is refundable after closing.`
 
 export const noAdmissibleLimit = 'No admissible new limit'
 
@@ -80,7 +80,7 @@ export const lotsWonAndBid = 'Lots won / bid'
 export const details = 'Bid details'
 export const yourAsk = 'Your ask'
 export const highestAsk = 'Highest now'
-export const baseAsk = `${formatUnits(minimumSecurityPoolHealthFactorBps, 2)}% health`
+export const baseAsk = 'Minimum ask'
 export const askScale = 'Your ask, REP per lot'
 export const askAmount = (amount: string) => `${amount} REP per lot`
 export const lotsForShortfall = (lots: bigint, value: string) => `${lots} ${lots === 1n ? 'lot' : 'lots'} of ${value} cover the shortfall`
@@ -90,7 +90,8 @@ export const lowerAsksFill = 'Lower asks already fill the auction.'
 export const earlierBidsFill = 'Better asks or earlier bids at the same ask take the available lots.'
 export const lockedCollateral = (amount: string) => `${amount} locked until closing.`
 export const collateralLocked = 'You lock until the auction closes'
-export const repIfFilled = 'REP you get if fully filled'
+export const repIfFilled = 'REP you get if fully filled, at least'
+export const currentBacking = 'Each winning lot gets at least, at the latest price'
 export const askRange = (minimum: string, maximum: string) => `Allowed now · ${minimum} to ${maximum} REP`
 export const approveCollateral = 'Adjust approval amount'
 export const collateralUsed = (symbol: string) => `${symbol} used`

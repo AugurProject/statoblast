@@ -1,7 +1,8 @@
+import { readOwnerCollateral } from '../../../../solidity/ts/testSupport/capitalLens'
 import { createPublicClient, createWalletClient, privateKeyToAccount } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import { mainnet, parseAbi } from '@zoltar/core-shared/evm/ethereum'
-import { securityPoolCapitalLedgerAbi as capitalAbi, securityPoolCommitmentIndexAbi as indexAbi, erc20Abi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolUnderwriterLedgerAbi as capitalAbi, securityPoolCommitmentIndexAbi as indexAbi, erc20Abi } from '@zoltar/bot-shared/contracts/abi'
 import { expect } from 'bun:test'
 import { type useSecurityPoolFixture, unit } from '../../../../solidity/ts/tests/statoblast/securityPoolFixture'
 import { prepareSecurityPoolCollateralRepairAuction } from '../../../../solidity/ts/tests/statoblast/securityPoolCollateralRepairAuctionFixture'
@@ -30,13 +31,13 @@ export function repairAuctionKeeper(fixture: ReturnType<typeof useSecurityPoolFi
 	return { account, reader, scope, settings, wallet }
 }
 
-/** Retires the owner's capital down to claim demand, funds the keeper with REP, and returns the distressed second-bid winner the keeper can acquire. */
+/** Reduces the owner's commitment down to claim demand, funds the keeper with REP, and returns the distressed second-bid winner the keeper can acquire. */
 export async function distressedSecondWinner(context: RepairAuction, keeperOperator: KeeperOperator, secondBidId: bigint) {
 	const { account, reader, scope, settings } = keeperOperator
-	// Retire chosen capital down to claim demand so cure cannot change K. The owner's own
+	// Reduce the chosen commitment down to claim demand so removing unbacked commitment cannot change K. The owner's own
 	// winning lots join its position on this call, so they stay committed beside the 5 ETH.
 	await context.report(unit)
-	const [, ownerCommitment] = await reader.readContract({ address: context.capital, abi: capitalAbi, functionName: 'ownerCollateral', args: [context.owner.account.address] })
+	const [, ownerCommitment] = await readOwnerCollateral(reader, context.capital, context.owner.account.address)
 	const ownerPosition = await reader.readContract({ address: context.capital, abi: capitalAbi, functionName: 'ownerAccount', args: [context.owner.account.address] })
 	const ownerIndexCommitment = await reader.readContract({ address: context.index, abi: indexAbi, functionName: 'accountOf', args: [ownerPosition.positionId] })
 	const ownerWinningCommitment = ownerCommitment - ownerIndexCommitment.commitment
@@ -55,8 +56,8 @@ export async function distressedSecondWinner(context: RepairAuction, keeperOpera
 	const next = await loadSecurityPoolObservation(reader, settings, account.address, scope, await reader.getBlockNumber())
 	const winner = next.positions.find(position => position.auctionTarget?.bidId === secondBidId)
 	if (winner === undefined) throw new Error('Second auction target disappeared')
-	expect(next.snapshot.totalCommitmentAttoEth).toBeGreaterThanOrEqual(next.snapshot.demandAttoEth)
-	expect(next.snapshot.totalCommitmentAttoEth - next.snapshot.demandAttoEth).toBeLessThan(unit)
+	expect(next.snapshot.totalCommitmentRawCollateral).toBeGreaterThanOrEqual(next.snapshot.demandRawCollateral)
+	expect(next.snapshot.totalCommitmentRawCollateral - next.snapshot.demandRawCollateral).toBeLessThan(unit)
 	expect(next.snapshot.priceValid).toBe(true)
 	expect(next.snapshot.timestamp).toBeLessThan(next.snapshot.priceValidUntil)
 	expect(winner.liquidationStarted).toBe(initialWinner.liquidationStarted)
@@ -65,9 +66,9 @@ export async function distressedSecondWinner(context: RepairAuction, keeperOpera
 
 /** Reads current equal-lot terms instead of assuming the historical one-ETH lot. */
 export async function repairAuctionTerms(context: RepairAuction) {
-	const abi = parseAbi(['function lotAttoEth() view returns (uint256)', 'function targetLots() view returns (uint256)', 'function repGrid() view returns (uint256)', 'function minimumCollateralAttoRepPerLot() view returns (uint256)'])
+	const abi = parseAbi(['function lotRawCollateral() view returns (uint256)', 'function targetLots() view returns (uint256)', 'function repGrid() view returns (uint256)', 'function minimumCollateralAttoRepPerLot() view returns (uint256)'])
 	const [collateralPerLot, lotCount, grid, minimumRepPerLot] = await Promise.all([
-		context.owner.readContract({ address: context.auction, abi, functionName: 'lotAttoEth' }),
+		context.owner.readContract({ address: context.auction, abi, functionName: 'lotRawCollateral' }),
 		context.owner.readContract({ address: context.auction, abi, functionName: 'targetLots' }),
 		context.owner.readContract({ address: context.auction, abi, functionName: 'repGrid' }),
 		context.owner.readContract({ address: context.auction, abi, functionName: 'minimumCollateralAttoRepPerLot' }),
@@ -82,9 +83,10 @@ export async function repairAuctionTerms(context: RepairAuction) {
 /**
  * Keeps fee-bearing demand divisible without relying on the old one-ETH lots. With `feeBearingQuestion`, the source
  * also funds the fixture's second question before the fork, so the child inherits its holding-fee stream: the fork
- * question itself resolves at the fork and pays no fee in the child.
+ * question itself resolves at the fork and pays no fee in the child. With `liveClaimsOnly`, every claim is on that second
+ * question. Price acceptance in the child reserves claims on the fork question, so they would not count as its demand.
  */
-export async function prepareKeeperCollateralRepairAuction(fixture: ReturnType<typeof useSecurityPoolFixture>, { feeBearingQuestion = false } = {}) {
+export async function prepareKeeperCollateralRepairAuction(fixture: ReturnType<typeof useSecurityPoolFixture>, { feeBearingQuestion = false, liveClaimsOnly = false } = {}) {
 	// An exact fee denominator makes the integer-per-second holding fee
 	// divisible by eight at any whole basis-point rate, preserving that divisor at a fork.
 	const quantum = 365n * DAY * 10_000n * 8n
@@ -93,7 +95,7 @@ export async function prepareKeeperCollateralRepairAuction(fixture: ReturnType<t
 		mint: async (amount = 10n * unit, question, options) => {
 			const principal = amount - (amount % quantum)
 			expect(principal).toBeGreaterThan(0n)
-			const hash = await fixture.mint(principal, question, options)
+			const hash = await fixture.mint(principal, liveClaimsOnly ? fixture.secondQuestionId : question, options)
 			if (feeBearingQuestion) await fixture.mint(principal, fixture.secondQuestionId, options)
 			return hash
 		},

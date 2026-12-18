@@ -33,7 +33,7 @@ function retryReviewStatus(error: unknown) {
 async function describeTransaction(client: WriteClient, preview: TransactionRequestPreview & Pick<TransactionPlanStep, 'optional' | 'tokenFunding' | 'oracleOutcome' | 'approvalPurpose'>, requiredApprovalAmount?: bigint): Promise<TransactionStepDetails> {
 	const action = transactionCopy.reviewedActions[preview.functionName]
 	const details: TransactionStepDetails = {
-		proposedRepPerEthPrice: preview.functionName === 'requestPrice' && typeof preview.args?.[0] === 'bigint' ? preview.args[0] : undefined,
+		proposedRepPerCollateralPrice: preview.functionName === 'requestPrice' && typeof preview.args?.[0] === 'bigint' ? preview.args[0] : undefined,
 		optional: preview.optional ?? false,
 		oracleOutcome: preview.oracleOutcome,
 		tokenFunding: await Promise.all(
@@ -54,7 +54,7 @@ async function describeTransaction(client: WriteClient, preview: TransactionRequ
 		amount: undefined,
 		ethValueAttoEth: preview.value,
 	}
-	if (preview.functionName === 'depositRepOnOutcome' || preview.functionName === 'depositWalletRepToEscalationGame') {
+	if (preview.functionName === 'depositWalletRepToEscalationGame') {
 		const [outcome, amount] = preview.args ?? []
 		if (typeof amount !== 'bigint' || (outcome !== 0 && outcome !== 1 && outcome !== 2 && outcome !== 0n && outcome !== 1n && outcome !== 2n)) throw new Error(reviewErrors.reportingDeposit)
 		let label = commonCopy.no

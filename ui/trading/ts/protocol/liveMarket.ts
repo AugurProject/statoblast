@@ -9,9 +9,9 @@ export type LiveMarket = Readonly<{
 	requiresMintQuote?: boolean
 	mintQuoteEpoch?: string
 	mintQuoteError?: string | undefined
-	mintQuote?: { budget: bigint; cash: bigint; fee: bigint } | undefined
+	mintQuote?: { budget: bigint; cash: bigint; fee: bigint; estimatedResolutionFee: bigint } | undefined
 	collateral?: TradingCollateral | undefined
-	mintFees?: Omit<SecurityPoolMintFees, 'cashAttoEth' | 'outcomeSupplyAttoShares'>
+	mintFees?: Omit<SecurityPoolMintFees, 'cashRawCollateral' | 'outcomeSupplyAttoShares'>
 	loadError?: string
 	pool: Address
 	pair: Address | undefined
@@ -25,15 +25,14 @@ export type LiveMarket = Readonly<{
 	statoblastSecurityMultiplierBps: bigint
 	initialReportPriorityFeeAttoEthPerGas: bigint
 	systemState: number
-	awaitingForkContinuation: boolean
 	universeForkTime: bigint
 	shareTokenSupplyAttoShares: bigint
-	settlementCollateralAttoEth: bigint
-	valuation?: Readonly<{ timestamp: bigint; feeEndTime: bigint; projectedCollateralAttoEth: bigint; feeAccounting?: FeeAccounting }>
-	totalUnderwritingLimitAttoEth: bigint
-	feeEligibleUnderwritingLimitAttoEth: bigint
-	mintingCapacityCeilingAttoEth: bigint
-	availableMintingCapacityAttoEth: bigint
+	settlementRawCollateral: bigint
+	valuation?: Readonly<{ timestamp: bigint; feeEndTime: bigint; projectedRawCollateral: bigint; feeAccounting?: FeeAccounting }>
+	totalUnderwritingLimitRawCollateral: bigint
+	healthyUnderwritingLimitRawCollateral: bigint
+	mintingCapacityCeilingRawCollateral: bigint
+	availableMintingCapacityRawCollateral: bigint
 	feeBps: bigint
 	tradingStatus: number | undefined
 	questionOutcome: number
@@ -42,7 +41,7 @@ export type LiveMarket = Readonly<{
 	lpTotalSupply: bigint
 }>
 
-export type MarketLifecycle = Pick<LiveMarket, 'loadError' | 'tradingStatus' | 'systemState' | 'awaitingForkContinuation' | 'universeForkTime' | 'questionOutcome' | 'endTime'>
+export type MarketLifecycle = Pick<LiveMarket, 'loadError' | 'tradingStatus' | 'systemState' | 'universeForkTime' | 'questionOutcome' | 'endTime'>
 
 function resolvedOutcomeLabel(questionOutcome: number) {
 	const key = getReportingOutcomeKey(questionOutcome)
@@ -54,15 +53,13 @@ function resolvedOutcomeLabel(questionOutcome: number) {
 
 export function marketNewRiskBlocker(market: MarketLifecycle, nowSeconds: bigint) {
 	if (market.loadError !== undefined) return blockerCopy.marketDataUnavailable
-	if (market.tradingStatus !== undefined && market.tradingStatus !== 6) {
+	if (market.tradingStatus !== undefined && market.tradingStatus !== 5) {
 		if (market.tradingStatus === 1) return blockerCopy.questionEnded
 		if (market.tradingStatus === 2) return blockerCopy.poolInactive
-		if (market.tradingStatus === 3) return blockerCopy.awaitingForkContinuation
-		if (market.tradingStatus === 4) return blockerCopy.universeForked
-		if (market.tradingStatus === 5) return resolvedOutcomeLabel(market.questionOutcome)
+		if (market.tradingStatus === 3) return blockerCopy.universeForked
+		if (market.tradingStatus === 4) return resolvedOutcomeLabel(market.questionOutcome)
 	}
 	if (market.universeForkTime !== 0n) return blockerCopy.universeForked
-	if (market.awaitingForkContinuation) return blockerCopy.awaitingForkContinuation
 	if (market.systemState !== 0) return blockerCopy.poolInactive
 	if (market.questionOutcome !== 3) return resolvedOutcomeLabel(market.questionOutcome)
 	if (nowSeconds >= market.endTime) return blockerCopy.questionEnded
@@ -95,7 +92,7 @@ export type LiveBalances = Readonly<{ scope: ShareBalanceScope; yes: bigint; no:
 /** The outcome share balances, in display order. */
 export const OUTCOME_BALANCE_KEYS = ['yes', 'no', 'invalid'] as const
 
-/** Shares whose transfers are locked by migration or spending source-backed recovery rights. */
+/** Shares whose transfers are locked by migration. */
 export function lockedSourceBalance(balances: Pick<LiveBalances, 'invalid' | 'yes' | 'no' | 'sourceLocks'>, outcome: 'INVALID' | 'YES' | 'NO') {
 	let key: 'invalid' | 'yes' | 'no' = 'no'
 	if (outcome === 'INVALID') key = 'invalid'

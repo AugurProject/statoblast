@@ -28,7 +28,7 @@ const market = liveMarketFixture({
 	description: 'Scope fixture',
 	initialReportPriorityFeeAttoEthPerGas: 1n,
 	shareTokenSupplyAttoShares: 100n * 10n ** 18n,
-	settlementCollateralAttoEth: 100n * 10n ** 18n,
+	settlementRawCollateral: 100n * 10n ** 18n,
 	yesReserve: 0n,
 	noReserve: 0n,
 	lpTotalSupply: 0n,
@@ -136,7 +136,7 @@ describe('live portfolio scope', () => {
 	})
 
 	test('separates stable outcome quantities, conditional payouts, and finalized redemption', async () => {
-		const valuedMarket = { ...market, shareTokenSupplyAttoShares: 10n ** 18n, settlementCollateralAttoEth: 984_200_000_000_000_000n }
+		const valuedMarket = { ...market, shareTokenSupplyAttoShares: 10n ** 18n, settlementRawCollateral: 984_200_000_000_000_000n }
 		for (const [questionOutcome, systemState, expected] of [
 			[3, 0, '0.9842 ETH if the question resolves Yes'],
 			[1, 0, '0.9842 WETH redeemable'],
@@ -171,7 +171,7 @@ describe('live portfolio scope', () => {
 
 	test('explains conditional entry payout once without calling it a sale or guaranteed return', async () => {
 		// 1 ETH buys about 2 YES in an even pool; each YES pays 0.9842 ETH at current backing if YES wins.
-		const valued = liveMarketFixture({ settlementCollateralAttoEth: 984_200_000_000_000_000n })
+		const valued = liveMarketFixture({ settlementRawCollateral: 984_200_000_000_000_000n })
 		const estimate = ticketEstimateFor(valued, 'entry', '0.9842')
 		const rendered = await renderIntoDocument(<TradeEstimatePanel estimate={estimate} market={valued} settings={DEFAULT_TRADE_SETTINGS} impactTier='low' impactAcknowledged={false} disabled={false} onAcknowledgeImpact={() => undefined} />)
 		cleanupRendered = rendered.cleanup
@@ -183,7 +183,7 @@ describe('live portfolio scope', () => {
 	})
 
 	test('shows only the holding fee estimate clamped to the fee end', async () => {
-		const rendered = await renderIntoDocument(<BackingDetails market={{ ...market, shareTokenSupplyAttoShares: 10n ** 18n, settlementCollateralAttoEth: 10n ** 18n, valuation: { timestamp: 1n, feeEndTime: 2n, projectedCollateralAttoEth: 9n * 10n ** 17n } }} />)
+		const rendered = await renderIntoDocument(<BackingDetails market={{ ...market, shareTokenSupplyAttoShares: 10n ** 18n, settlementRawCollateral: 10n ** 18n, valuation: { timestamp: 1n, feeEndTime: 2n, projectedRawCollateral: 9n * 10n ** 17n } }} />)
 		cleanupRendered = rendered.cleanup
 		expect(rendered.container.querySelector('details')).toBeNull()
 		expect(rendered.container.textContent).toBe('Holding fee over next 30 days10%')
@@ -197,7 +197,7 @@ describe('live portfolio scope', () => {
 		[{ yes: 0n, no: 0n, invalid: 2n, lp: 1n }, '10% · 0.100000 ETH–0.150000 ETH depending on outcome'],
 	] as const) {
 		test(`shows the fee on wallet outcome holdings and LP claims: ${expected}`, async () => {
-			const valued = { ...market, shareTokenSupplyAttoShares: 2n * 10n ** 18n, settlementCollateralAttoEth: 10n ** 18n, yesReserve: 4n * 10n ** 18n, noReserve: 6n * 10n ** 18n, lpTotalSupply: 2n * 10n ** 18n, valuation: { timestamp: 1n, feeEndTime: 2n, projectedCollateralAttoEth: 9n * 10n ** 17n } }
+			const valued = { ...market, shareTokenSupplyAttoShares: 2n * 10n ** 18n, settlementRawCollateral: 10n ** 18n, yesReserve: 4n * 10n ** 18n, noReserve: 6n * 10n ** 18n, lpTotalSupply: 2n * 10n ** 18n, valuation: { timestamp: 1n, feeEndTime: 2n, projectedRawCollateral: 9n * 10n ** 17n } }
 			const balances = { scope: shareBalanceScope(valued), yes: holdings.yes * 10n ** 18n, no: holdings.no * 10n ** 18n, invalid: holdings.invalid * 10n ** 18n, lp: holdings.lp * 10n ** 18n }
 			const rendered = await renderIntoDocument(<BackingDetails market={valued} balances={balances} />)
 			cleanupRendered = rendered.cleanup
@@ -212,7 +212,7 @@ describe('live portfolio scope', () => {
 		[1, 9n * 10n ** 17n, 10n, '10% · 0.000000000000000001 ETH'],
 	] as const) {
 		test(`handles resolved, ended, and tiny holding fees: ${expected}`, async () => {
-			const valued = { ...market, questionOutcome, shareTokenSupplyAttoShares: 10n ** 18n, settlementCollateralAttoEth: 10n ** 18n, valuation: { timestamp: 1n, feeEndTime: 2n, projectedCollateralAttoEth: projected } }
+			const valued = { ...market, questionOutcome, shareTokenSupplyAttoShares: 10n ** 18n, settlementRawCollateral: 10n ** 18n, valuation: { timestamp: 1n, feeEndTime: 2n, projectedRawCollateral: projected } }
 			const balances = { scope: shareBalanceScope(valued), yes: amount, no: 0n, invalid: 0n, lp: 0n }
 			const rendered = await renderIntoDocument(<BackingDetails market={valued} balances={balances} />)
 			cleanupRendered = rendered.cleanup
@@ -221,7 +221,7 @@ describe('live portfolio scope', () => {
 	}
 
 	test('connects the market fee metric to the current wallet balances', async () => {
-		const valued = { ...market, valuation: { timestamp: 1n, feeEndTime: 2n, projectedCollateralAttoEth: 9n * 10n ** 19n } }
+		const valued = { ...market, valuation: { timestamp: 1n, feeEndTime: 2n, projectedRawCollateral: 9n * 10n ** 19n } }
 		const balances = { scope: shareBalanceScope(valued), yes: 10n ** 18n, no: 10n ** 18n, invalid: 10n ** 18n, lp: 0n }
 		const rendered = await renderIntoDocument(<MarketPosition market={valued} holdings={{ balances, balanceState: 'ready', balanceError: undefined, retry: async () => undefined }} wallet={{ networkMismatchReason: undefined }} disabled={false} ownsBalanceError={false} />)
 		cleanupRendered = rendered.cleanup
@@ -229,22 +229,29 @@ describe('live portfolio scope', () => {
 	})
 
 	test('does not show fees for holdings from another market', async () => {
-		const valued = { ...market, valuation: { timestamp: 1n, feeEndTime: 2n, projectedCollateralAttoEth: 9n * 10n ** 19n } }
+		const valued = { ...market, valuation: { timestamp: 1n, feeEndTime: 2n, projectedRawCollateral: 9n * 10n ** 19n } }
 		const balances = { scope: shareBalanceScope({ ...valued, pool: secondPool }), yes: 10n ** 18n, no: 0n, invalid: 0n, lp: 0n }
 		const rendered = await renderIntoDocument(<BackingDetails market={valued} balances={balances} />)
 		cleanupRendered = rendered.cleanup
 		expect(rendered.container.textContent).toBe('Holding fee over next 30 days10%')
 	})
 
-	for (const unavailable of [{ loadError: 'RPC unavailable' }, { valuation: undefined }, { shareTokenSupplyAttoShares: 0n }, { settlementCollateralAttoEth: 0n }]) {
+	for (const unavailable of [{ loadError: 'RPC unavailable' }, { valuation: undefined }, { shareTokenSupplyAttoShares: 0n }, { settlementRawCollateral: 0n }]) {
 		test(`does not invent a holding fee when ${Object.keys(unavailable)[0]} is unavailable`, async () => {
-			const base = { ...market, shareTokenSupplyAttoShares: 10n ** 18n, settlementCollateralAttoEth: 10n ** 18n }
-			const selected: LiveMarket = 'valuation' in unavailable ? base : { ...base, valuation: { timestamp: 1n, feeEndTime: 2n, projectedCollateralAttoEth: 9n * 10n ** 17n }, ...unavailable }
+			const base = { ...market, shareTokenSupplyAttoShares: 10n ** 18n, settlementRawCollateral: 10n ** 18n }
+			const selected: LiveMarket = 'valuation' in unavailable ? base : { ...base, valuation: { timestamp: 1n, feeEndTime: 2n, projectedRawCollateral: 9n * 10n ** 17n }, ...unavailable }
 			const rendered = await renderIntoDocument(<BackingDetails market={selected} />)
 			cleanupRendered = rendered.cleanup
 			expect(rendered.container.textContent).toBe('')
 		})
 	}
+
+	test('zero healthy commitment does not imply a REP price was accepted', async () => {
+		const rendered = await renderIntoDocument(<LiveQuestionLedgerDetails market={{ ...market, healthyUnderwritingLimitRawCollateral: 0n }} retry={() => undefined} workflowLocked={false} nowSeconds={market.endTime - 1n} />)
+		cleanupRendered = rendered.cleanup
+		expect(rendered.container.textContent).toContain('Total / healthy commitment')
+		expect(rendered.container.textContent).not.toContain('last accepted conservative REP price')
+	})
 
 	test('keeps live pool identifiers and operational details in the question ledger view', async () => {
 		const rendered = await renderIntoDocument(<LiveQuestionLedgerDetails market={{ ...market, feeBps: 47n, initialReportPriorityFeeAttoEthPerGas: 2_000_000_000n }} retry={() => undefined} workflowLocked={false} nowSeconds={market.endTime - 1n} />)
@@ -254,6 +261,7 @@ describe('live portfolio scope', () => {
 		expect(rendered.container.textContent).toContain('Outcome token IDs')
 		expect(rendered.container.textContent).toContain('Question stateOperational')
 		expect(rendered.container.textContent).toContain('Security multiplier2×')
+		expect(rendered.container.textContent).toContain('last accepted conservative REP price')
 		expect(rendered.container.querySelector('details')?.open).toBe(false)
 		const capacity = Array.from(rendered.container.querySelectorAll('.metric-label')).find(field => field.textContent?.includes('Minting capacity'))
 		expect(capacity).toBeDefined()

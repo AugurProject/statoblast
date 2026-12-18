@@ -1,7 +1,7 @@
 import type { Address, Hash } from '@zoltar/core-shared/evm/ethereum'
 import { hasPendingTransactionActivity, recordTransactionSettled, recordTransactionSubmitted, releaseTransactionActivityWatch } from '@zoltar/ui-core-shared/transactions/transactionActivityStore.js'
 import { createTransactionScope } from '@zoltar/ui-core-shared/transactions/transactionScope.js'
-import { getTransactionFailureKind } from '@zoltar/ui-core-shared/transactions/transactionLifecycle.js'
+import { getTransactionFailureKind, transactionReceiptOutcome } from '@zoltar/ui-core-shared/transactions/transactionLifecycle.js'
 
 function marketTransactionScope(market: Address) {
 	return createTransactionScope('market', market)
@@ -26,7 +26,7 @@ export function createMarketTransactionActivity(market: Address, title: string) 
 		},
 		receipt(status: 'success' | 'reverted') {
 			if (current === undefined) return
-			recordTransactionSettled(current, status === 'success' ? { status: 'confirmed' } : { status: 'failed', failureKind: 'reverted' })
+			recordTransactionSettled(current, transactionReceiptOutcome(status))
 		},
 		/** The ticket stopped waiting (its receipt read failed or it unmounted); the activity list keeps checking. */
 		handOff() {

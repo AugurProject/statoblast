@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { Create2Address } from '../Create2Address.sol';
-
 import { IQuestionLedger, ISecurityPoolFactory } from '../statoblast/interfaces/IQuestionLedger.sol';
 import { IShareToken } from '../statoblast/interfaces/IShareToken.sol';
 import { TwoWayConstantProductPair } from './TwoWayConstantProductPair.sol';
@@ -10,6 +8,7 @@ import { PredeploymentShareSink } from './PredeploymentShareSink.sol';
 import { ITwoWayConstantProductPair } from './interfaces/ITwoWayConstantProductPair.sol';
 import { TwoWayConstantProductMath } from './TwoWayConstantProductMath.sol';
 
+/// @notice Creates at most one pair per registered question ledger, using the factory-wide fee in basis points.
 contract TwoWayConstantProductFactory {
 	ISecurityPoolFactory public immutable securityPoolFactory;
 	uint256 public immutable feeBps;
@@ -27,31 +26,22 @@ contract TwoWayConstantProductFactory {
 		predeploymentShareSink = address(new PredeploymentShareSink());
 	}
 
-	function createPair(IQuestionLedger pool) external returns (ITwoWayConstantProductPair pair) {
-		(IShareToken shareToken, uint248 universeId) = _validateCanonicalPool(pool);
-		pair = getPair[pool];
+	function createPair(IQuestionLedger questionLedger) external returns (ITwoWayConstantProductPair pair) {
+		(IShareToken shareToken, uint248 universeId) = _validateCanonicalQuestionLedger(questionLedger);
+		pair = getPair[questionLedger];
 		if (address(pair) != address(0)) return pair;
-		bytes32 salt = keccak256(abi.encode(pool));
-		pair = ITwoWayConstantProductPair(address(new TwoWayConstantProductPair{salt: salt}(pool, feeBps, predeploymentShareSink)));
-		getPair[pool] = pair;
+		bytes32 salt = keccak256(abi.encode(questionLedger));
+		pair = ITwoWayConstantProductPair(address(new TwoWayConstantProductPair{ salt: salt }(questionLedger, feeBps, predeploymentShareSink)));
+		getPair[questionLedger] = pair;
 		isPair[address(pair)] = true;
-		emit PairCreated(pool, shareToken, universeId, pair, feeBps);
+		emit PairCreated(questionLedger, shareToken, universeId, pair, feeBps);
 	}
 
-	function predictPair(IQuestionLedger pool) external view returns (address predicted) {
-		bytes32 salt = keccak256(abi.encode(pool));
-		bytes32 initCodeHash = keccak256(abi.encodePacked(type(TwoWayConstantProductPair).creationCode, abi.encode(pool, feeBps, predeploymentShareSink)));
-		predicted = Create2Address.predict(address(this), salt, initCodeHash);
-	}
-
-	/// @dev Returns the canonical ledger's immutable share token and universe.
-	function _validateCanonicalPool(IQuestionLedger pool) private view returns (IShareToken shareToken, uint248 universeId) {
-		require(address(pool) != address(0), 'Question ledger is zero');
-		require(address(pool.securityPoolFactory()) == address(securityPoolFactory), 'Wrong security pool factory');
-		bytes32 originId = securityPoolFactory.getQuestionLedgerOriginId(pool);
-		universeId = pool.universeId();
-		require(address(securityPoolFactory.getQuestionLedger(originId, universeId)) == address(pool), 'Noncanonical question ledger');
-		shareToken = pool.shareToken();
-		require(address(shareToken.canonicalQuestionLedgerByUniverse(universeId)) == address(pool), 'Noncanonical share pool');
+	/// @dev Returns the canonical ledger's immutable share token and universe. The security pool factory
+	/// registers a ledger and makes it its share token's canonical ledger in the same call.
+	function _validateCanonicalQuestionLedger(IQuestionLedger questionLedger) private view returns (IShareToken shareToken, uint248 universeId) {
+		require(securityPoolFactory.securityPoolOf(questionLedger) != address(0), 'Noncanonical question ledger');
+		universeId = questionLedger.universeId();
+		shareToken = questionLedger.shareToken();
 	}
 }

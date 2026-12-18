@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { toEventSelector } from '@zoltar/core-shared/evm/ethereum'
 import { decodeFunctionData } from '@zoltar/bot-shared/ethereum'
 import { erc1155Abi, twoWayConstantProductPairAbi, twoWayConstantProductRouterAbi } from '@zoltar/bot-shared/contracts/abi'
 import { eligibleOperationPlans } from '../support/operation-plans.ts'
@@ -15,8 +16,8 @@ function openTradingSnapshot() {
 	const pool = snapshot.pools[0]
 	if (pool === undefined) throw new Error('Trading pool fixture is missing')
 	pool.escalationGame = '0x0000000000000000000000000000000000000000'
-	pool.additionalMintCapacityAttoEth = (2n * 10n ** 18n).toString()
-	pool.purchaseQuote = { spender: pool.coordinator, mintAttoEth: 1000000000000n.toString(), feeAttoEth: 30000000000n.toString(), minimumShares: '1000000000000' }
+	pool.additionalMintCapacityRawCollateral = (2n * 10n ** 18n).toString()
+	pool.purchaseQuote = { spender: pool.coordinator, mintRawCollateral: 1000000000000n.toString(), feeRawCollateral: 30000000000n.toString(), minimumShares: '1000000000000' }
 	pool.shareTokenSupplyAttoShares = '1000000000000000000'
 	shares.isApprovedForAll = Object.fromEntries(Object.keys(shares.isApprovedForAll).map(operator => [operator, true]))
 	const lp = snapshot.wallet.lpTokens[0]
@@ -50,14 +51,28 @@ describe('trading economic bounds', () => {
 		positive(exactOutput.args[2], 'direct exact-output maximum input')
 	})
 
+	test('#2014 router limits use only the shares charged for whole LP units', () => {
+		const snapshot = openTradingSnapshot()
+		const pair = snapshot.pairs[0]
+		const quote = snapshot.pools[0]?.purchaseQuote
+		if (pair === undefined || quote === undefined) throw new Error('Missing liquidity fixture')
+		Object.assign(pair, { yesReserve: '400000', noReserve: '400000', totalSupply: '2000' })
+		Object.assign(quote, { mintRawCollateral: 399n.toString(), minimumShares: '399' })
+		const add = decodeFunctionData({ abi: twoWayConstantProductRouterAbi, data: planData('trading.liquidity.add-eth', snapshot) })
+		// One LP unit costs 200 of each share. The router permits 1% slippage.
+		expect(add.args[7]).toBe(1n)
+		expect(add.args.slice(3, 5)).toEqual([202n, 202n])
+	})
+
 	test('uses nonzero anchored limits for router mutations', () => {
 		const add = decodeFunctionData({ abi: twoWayConstantProductRouterAbi, data: planData('trading.liquidity.add-eth') })
 		const enter = decodeFunctionData({ abi: twoWayConstantProductRouterAbi, data: planData('trading.position.enter') })
 		const exit = decodeFunctionData({ abi: erc1155Abi, data: planData('trading.position.exit') })
 		const redeem = decodeFunctionData({ abi: erc1155Abi, data: planData('trading.complete-set.redeem') })
-		positive(add.args[2], 'router add maximum YES')
-		positive(add.args[3], 'router add maximum NO')
-		positive(add.args[4], 'router add minimum liquidity')
+		// provideLiquidity(pool, mint, conditionalYesBps = 0 for an add, maxYes, maxNo, minYes, minNo, minLiquidity, ...)
+		positive(add.args[3], 'router add maximum YES')
+		positive(add.args[4], 'router add maximum NO')
+		positive(add.args[7], 'router add minimum liquidity')
 		positive(enter.args[3], 'router enter minimum long shares')
 		expect(exit.args[4]).not.toBe('0x')
 		expect(redeem.args[4]).not.toBe('0x')
@@ -67,7 +82,7 @@ describe('trading economic bounds', () => {
 		const directSnapshot = openTradingSnapshot()
 		const directPair = directSnapshot.pairs[0]
 		if (directPair === undefined) throw new Error('Trading pair fixture is missing')
-		directPair.status = 6
+		directPair.status = 5
 		directPair.totalSupply = '0'
 		directPair.yesReserve = '0'
 		directPair.noReserve = '0'
@@ -101,4 +116,13 @@ test('dust LP stays unavailable when both outputs round to zero', () => {
 	if (pair === undefined) throw new Error('Missing pair fixture')
 	Object.assign(pair, { totalSupply: '1000', walletLiquidity: '10', yesReserve: '1', noReserve: '1' })
 	expect(eligibleOperationPlans(snapshot, options).some(plan => plan.definitionId === 'trading.liquidity.remove')).toBe(false)
+})
+
+test.each(['trading.swap.exact-input', 'trading.swap.exact-output', 'trading.position.enter', 'trading.position.exit'])('%s checks the pair Swap topic on the receipt', definitionId => {
+	const snapshot = openTradingSnapshot()
+	const pair = snapshot.pairs[0]
+	const swap = twoWayConstantProductPairAbi.find(item => item.type === 'event' && item.name === 'Swap')
+	if (pair === undefined || swap === undefined) throw new Error('Missing pair or Swap event')
+	const plan = eligibleOperationPlans(snapshot, options).find(candidate => candidate.definitionId === definitionId)
+	expect(plan?.steps.at(-1)?.evidence).toContainEqual(expect.objectContaining({ kind: 'event', emitter: pair.address, topic0: toEventSelector(swap) }))
 })

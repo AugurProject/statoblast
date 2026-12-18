@@ -27,23 +27,22 @@ export interface StateRiskDeps {
 	readonly chartCard: StateComponents['chartCard']
 	readonly staticField: StateComponents['staticField']
 	readonly staticAddressField: StateComponents['staticAddressField']
-	readonly yesNoCheckpoint: (value: unknown) => string
 }
 
 export const renderPoolDetailPage = async (deps: StateRiskDeps, poolItem: PoolRecord, suppliedHistory?: EntityHistory): Promise<void> => {
-	const { lookup: $, fetchEntityHistory, isCurrent, stateHeader, historyCoverageNotice, element, operationsHref, operationsPanel, operationRow, metricCard, number, chartCard, staticField, staticAddressField, yesNoCheckpoint } = deps
+	const { lookup: $, fetchEntityHistory, isCurrent, stateHeader, historyCoverageNotice, element, operationsHref, operationsPanel, operationRow, metricCard, number, chartCard, staticField, staticAddressField } = deps
 	const history = suppliedHistory ?? (await fetchEntityHistory('pools', poolItem))
 	if (!isCurrent()) return
 	const poolCollateral = collateralUnit(poolItem)
-	const poolNativeSymbol = poolCollateral.symbol
+	const poolCollateralSymbol = poolCollateral.symbol
 	const ammPrices = history.ammPrices ?? []
-	const repEthPrices = history.repEthPrices ?? []
-	const uniswapRepEthPrices = history.uniswapRepEthPrices ?? []
+	const repCollateralPrices = history.repCollateralPrices ?? []
+	const uniswapRepPrices = history.uniswapRepPrices ?? []
 	const openOracleHistory = history.openOracleHistory ?? []
-	const uniswapChart = uniswapPriceChartModel(uniswapRepEthPrices)
-	const uniswapLiquidity = uniswapLiquidityChartModel(uniswapRepEthPrices)
+	const uniswapChart = uniswapPriceChartModel(uniswapRepPrices)
+	const uniswapLiquidity = uniswapLiquidityChartModel(uniswapRepPrices)
 	const latestAmmPrice = ammPrices.at(-1)
-	const latestRepEthPrice = repEthPrices.at(-1)
+	const latestRepCollateralPrice = repCollateralPrices.at(-1)
 	const latestUniswapPrice = uniswapChart.latestObservation
 	const fragment = document.createDocumentFragment()
 	fragment.append(stateHeader('Question ledger', poolItem.question_title ?? 'Unknown question', `${poolItem.pool_address} · universe ${shortUniverseId(poolItem.universe_id)}`, 'Latest available'))
@@ -67,12 +66,12 @@ export const renderPoolDetailPage = async (deps: StateRiskDeps, poolItem: PoolRe
 	)
 	const metrics = element('div', 'metric-grid')
 	metrics.append(
-		metricCard('Settlement collateral', poolItem.settlement_collateral_atto_eth == null ? 'No checkpoint' : exactUnit(poolItem.settlement_collateral_atto_eth, poolCollateral.decimals, poolNativeSymbol)),
+		metricCard('Settlement collateral', poolItem.settlement_raw_collateral == null ? 'No checkpoint' : exactUnit(poolItem.settlement_raw_collateral, poolCollateral.decimals, poolCollateralSymbol)),
 		metricCard('Share-token supply', poolItem.share_token_supply_atto_shares == null ? 'No checkpoint' : exactUnit(poolItem.share_token_supply_atto_shares, poolCollateral.decimals, 'shares')),
 		metricCard('Conditional YES', latestAmmPrice === undefined ? 'No AMM price' : exactUnit(latestAmmPrice.conditional_yes_bps, 2, '%')),
 		metricCard('Conditional NO', latestAmmPrice === undefined ? 'No AMM price' : exactUnit(latestAmmPrice.conditional_no_bps, 2, '%')),
-		metricCard(`REP / ${poolNativeSymbol}`, latestRepEthPrice === undefined ? 'No coordinator price' : exactUnit(latestRepEthPrice.rep_per_eth_1e18, collateralPriceDecimals(poolCollateral.decimals), `REP/${poolNativeSymbol}`)),
-		metricCard('Latest Uniswap spot', latestUniswapPrice === undefined ? 'No Uniswap price' : exactUnit(latestUniswapPrice.rep_per_eth_1e18, 18, `REP/${latestUniswapPrice.quote_symbol}`), latestUniswapPrice === undefined ? undefined : uniswapPriceProvenance(latestUniswapPrice)),
+		metricCard(`REP / ${poolCollateralSymbol}`, latestRepCollateralPrice === undefined ? 'No coordinator price' : exactUnit(latestRepCollateralPrice.rep_per_collateral_scaled, collateralPriceDecimals(poolCollateral.decimals), `REP/${poolCollateralSymbol}`)),
+		metricCard('Latest Uniswap spot', latestUniswapPrice === undefined ? 'No Uniswap price' : exactUnit(latestUniswapPrice.rep_per_quote_1e18, 18, `REP/${latestUniswapPrice.quote_symbol}`), latestUniswapPrice === undefined ? undefined : uniswapPriceProvenance(latestUniswapPrice)),
 		metricCard('AMM market', history.market === undefined ? 'Unavailable' : `${number(ammPrices.length)} observations`),
 	)
 	fragment.append(metrics)
@@ -81,10 +80,10 @@ export const renderPoolDetailPage = async (deps: StateRiskDeps, poolItem: PoolRe
 			'Pool accounting history',
 			history.snapshots,
 			[
-				{ key: 'settlement_collateral_atto_eth', label: 'Collateral', unit: poolNativeSymbol, decimals: poolCollateral.decimals },
+				{ key: 'settlement_raw_collateral', label: 'Collateral', unit: poolCollateralSymbol, decimals: poolCollateral.decimals },
 				{ key: 'share_token_supply_atto_shares', label: 'Share-token supply', unit: 'shares', decimals: poolCollateral.decimals, className: 'secondary' },
 			],
-			`Collateral is shown in ${poolNativeSymbol}; supply in shares.`,
+			`Collateral is shown in ${poolCollateralSymbol}; supply in shares.`,
 			{ zeroBaseline: true },
 		),
 		chartCard(
@@ -117,13 +116,13 @@ export const renderPoolDetailPage = async (deps: StateRiskDeps, poolItem: PoolRe
 			{ sharedRange: [0, 100], axisUnit: '%', emptyMessage: 'No Augur AMM reserve observations match this view.' },
 		),
 		chartCard(
-			`REP / ${poolNativeSymbol} coordinator price history`,
-			repEthPrices,
+			`REP / ${poolCollateralSymbol} coordinator price history`,
+			repCollateralPrices,
 			[
 				{
-					key: 'rep_per_eth_1e18',
-					label: `REP per ${poolNativeSymbol}`,
-					unit: `REP/${poolNativeSymbol}`,
+					key: 'rep_per_collateral_scaled',
+					label: `REP per ${poolCollateralSymbol}`,
+					unit: `REP/${poolCollateralSymbol}`,
 					decimals: collateralPriceDecimals(poolCollateral.decimals),
 				},
 			],
@@ -138,7 +137,6 @@ export const renderPoolDetailPage = async (deps: StateRiskDeps, poolItem: PoolRe
 	const currentState = poolItem.current_state ?? {}
 	currentGrid.append(
 		staticField('System state', currentState['systemState'] === undefined ? 'No lifecycle event yet' : (systemStates[Number(currentState['systemState'])] ?? `State ${currentState['systemState']}`)),
-		staticField('Awaiting fork continuation', yesNoCheckpoint(currentState['awaitingForkContinuation'])),
 		typeof currentState['escalationGame'] === 'string' && currentState['escalationGame'] !== '' ? staticAddressField('Escalation game', currentState['escalationGame'], poolItem.chain_id) : staticField('Escalation game', 'Not set'),
 	)
 	currentCard.append(currentGrid)

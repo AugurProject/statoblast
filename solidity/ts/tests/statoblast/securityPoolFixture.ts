@@ -1,14 +1,15 @@
+import { writeForkChoice } from '../../testSupport/capitalLens'
 import { wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { beforeAll, expect } from 'bun:test'
 import { encodeDeployData, parseAbi, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
-import { buildSecurityPoolDeploymentRequest, buildSecurityPoolPrepareNextRequest, securityPoolAddressFromDeploymentLogs, type SecurityPoolEconomicsConfig } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { buildSecurityPoolDeploymentRequest, securityPoolAddressFromDeploymentLogs, type SecurityPoolEconomicsConfig } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { DEFAULT_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS } from '@zoltar/statoblast-shared/initialReport/oracleInitialReport'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import {
-	statoblast_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	statoblast_SecurityPoolOpenAdmissionPolicy_SecurityPoolOpenAdmissionPolicy as openAdmissionArtifact,
-	statoblast_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_securityPool_admission_SecurityPoolHorizonAdmissionPolicy_SecurityPoolHorizonAdmissionPolicy as horizonAdmissionArtifact,
+	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 } from '../../types/contractArtifact'
 import { deployContract } from '../../testSupport/deployContract'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
@@ -19,13 +20,14 @@ import { forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress } f
 import { manipulatePriceOracle } from '../../testSupport/simulator/utils/contracts/statoblastTestUtils'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { useSecurityPoolProtocolFixture } from './securityPoolProtocolFixture'
+import { settlementOf } from '../../testSupport/securityPoolModules'
 
 export const unit = 10n ** 18n
 export const maximumQuestionHorizonSeconds = 20n * 365n * DAY
 export const securityPoolEconomics: SecurityPoolEconomicsConfig = {
 	annualFeeBps: 1_000n,
-	minimumPurchaseFeeAttoEth: unit / 1_000n,
-	minimumCommitmentAttoEth: unit,
+	minimumPurchaseFeeRawCollateral: unit / 1_000n,
+	minimumCommitmentRawCollateral: unit,
 	minimumOutcomeRate: 10n ** 15n,
 	purchaseFeePeriod: DAY,
 	resolutionFeePeriod: 7n * DAY,
@@ -36,13 +38,13 @@ export function useSecurityPoolFixture(economicsOverrides: Partial<SecurityPoolE
 	const base = useSecurityPoolProtocolFixture()
 	const securityMultiplierBps = multiplierOverride ?? base.statoblastSecurityMultiplierBps
 	let securityPool: Address
-	let capitalLedger: Address
+	let underwriterLedger: Address
 	let questionAdmissionPolicy: Address
 	let secondQuestionId: bigint
 	let secondEndTime: bigint
 	const owner = () => base.client
 	const other = () => createWriteClient(base.mockWindow, TEST_ADDRESSES[1])
-	const poolFor = (questionId: bigint, universeId = base.genesisUniverse, parent = zeroAddress, namespace = securityPool) => getQuestionLedgerAddresses(parent, universeId, questionId, securityMultiplierBps, base.genesisUniverse, DEFAULT_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS, namespace)
+	const poolFor = (questionId: bigint, universeId = base.genesisUniverse, parent = zeroAddress, namespace = securityPool) => getQuestionLedgerAddresses(parent, universeId, questionId, securityMultiplierBps, namespace)
 	const deploySecurityPool = async (policy = questionAdmissionPolicy, configuration = economics, originOverrides: Partial<{ collateralToken: Address; minimumReportCollateral: bigint; universeId: bigint; securityMultiplierBps: bigint; reportPriorityFeeAttoEthPerGas: bigint }> = {}) => {
 		const infrastructure = getInfraContractAddresses()
 		const origin = {
@@ -57,35 +59,20 @@ export function useSecurityPoolFixture(economicsOverrides: Partial<SecurityPoolE
 			owner: owner().account.address,
 			factory: infrastructure.securityPoolFactory,
 			origin,
-			maximumQuestionHorizonSeconds,
+
 			questionAdmissionPolicy: policy,
 			economics: configuration,
-			creationCode: `0x${securityPoolArtifact.evm.bytecode.object}`,
 		})
 		const receipt = await owner().waitForTransactionReceipt({ hash: await owner().sendTransaction({ ...request, gas: 16_777_216n }) })
 		if (receipt.status !== 'success') throw new Error('Security pool deployment must succeed within the transaction gas limit')
+		expect(receipt.gasUsed).toBeLessThanOrEqual(16_777_216n)
 		const created = securityPoolAddressFromDeploymentLogs(receipt.logs, infrastructure.securityPoolFactory)
-		const setupAbi = parseAbi(['function setupStage() view returns(uint8)'])
-		const setupGas = [receipt.gasUsed]
-		for (let stage = 1; stage <= 4; stage++) {
-			const sender = other()
-			await expect(sender.writeContract({ abi: securityPoolArtifact.abi, address: created, functionName: 'addQuestion', args: [base.questionId] })).rejects.toThrow('Security pool setup incomplete')
-			await expect(sender.writeContract({ abi: securityPoolArtifact.abi, address: created, functionName: 'createCompleteSet', args: [origin.universeId, base.questionId, unit, sender.account.address, 0n, 2n * unit - unit], value: 0n })).rejects.toThrow('Security pool setup incomplete')
-			const setup = buildSecurityPoolPrepareNextRequest({ caller: sender.account.address, securityPool: created })
-			const hash = await writeContractAndWait(sender, () => sender.sendTransaction({ ...setup, gas: 16_777_216n }))
-			const setupReceipt = await sender.waitForTransactionReceipt({ hash })
-			expect(setupReceipt.gasUsed).toBeLessThanOrEqual(16_777_216n)
-			expect(Number(await sender.readContract({ abi: setupAbi, address: created, functionName: 'setupStage' }))).toBe(stage)
-			setupGas.push(setupReceipt.gasUsed)
-		}
-		await writeContractAndWait(other(), () => other().sendTransaction(buildSecurityPoolPrepareNextRequest({ caller: other().account.address, securityPool: created })))
-		expect(Number(await owner().readContract({ abi: setupAbi, address: created, functionName: 'setupStage' }))).toBe(4)
-		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ securityPoolSetupGas: setupGas })
+		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ securityPoolSetupGas: receipt.gasUsed })
 		return created
 	}
-	const capitalFor = (namespace = securityPool) => owner().readContract({ abi: securityPoolArtifact.abi, address: namespace, functionName: 'capitalLedger', args: [base.genesisUniverse] })
+	const capitalFor = (namespace = securityPool) => owner().readContract({ abi: securityPoolArtifact.abi, address: namespace, functionName: 'underwriterLedger', args: [base.genesisUniverse] })
 	const register = (questionId: bigint, namespace = securityPool, sender = other()) => writeContractAndWait(sender, () => sender.writeContract({ abi: securityPoolArtifact.abi, address: namespace, functionName: 'addQuestion', args: [questionId] }))
-	const refreshPrice = (questionId = base.questionId, price = unit, namespace = securityPool, requestedInitialAttoWeth = 100n * unit) => manipulatePriceOracle(owner(), base.mockWindow, poolFor(questionId, base.genesisUniverse, zeroAddress, namespace).priceFeed, price, requestedInitialAttoWeth)
+	const refreshPrice = (questionId = base.questionId, price = unit, namespace = securityPool, requestedInitialRawCollateral = 100n * unit) => manipulatePriceOracle(owner(), base.mockWindow, poolFor(questionId, base.genesisUniverse, zeroAddress, namespace).priceFeed, price, requestedInitialRawCollateral)
 	const deposit = async (amount = 1_000n * unit, sender = owner(), namespace = securityPool) => {
 		const capital = await capitalFor(namespace)
 		await approveToken(sender, getRepTokenAddress(base.genesisUniverse), capital)
@@ -103,9 +90,9 @@ export function useSecurityPoolFixture(economicsOverrides: Partial<SecurityPoolE
 	const mint = async (amount = 10n * unit, question = base.questionId, options: { sender?: WriteClient; namespace?: Address; minimumShares?: bigint; budget?: bigint; recipient?: Address } = {}) => {
 		const sender = options.sender ?? other()
 		const namespace = options.namespace ?? securityPool
-		const quote = await sender.readContract({ abi: securityPoolArtifact.abi, address: namespace, functionName: 'purchaseQuote', args: [base.genesisUniverse, question, amount] })
+		const [quote] = await sender.readContract({ ...(await settlementOf(sender, namespace)), functionName: 'purchasePreview', args: [base.genesisUniverse, question, amount] })
 		const token = await sender.readContract({ abi: securityPoolArtifact.abi, address: namespace, functionName: 'collateralToken' })
-		const services = await sender.readContract({ abi: securityPoolArtifact.abi, address: namespace, functionName: 'services' })
+		const services = await sender.readContract({ abi: securityPoolArtifact.abi, address: namespace, functionName: 'collateralCustody' })
 		const allowance = await sender.readContract({ abi: parseAbi(['function allowance(address,address) view returns (uint256)']), address: token, functionName: 'allowance', args: [sender.account.address, services] })
 		if (typeof allowance !== 'bigint') throw new Error('Collateral allowance unavailable')
 		if (allowance < amount + quote) {
@@ -115,26 +102,34 @@ export function useSecurityPoolFixture(economicsOverrides: Partial<SecurityPoolE
 		const fee = options.budget ?? (quote * 10_100n + 9_999n) / 10_000n
 		return writeContractAndWait(sender, () => sender.writeContract({ abi: securityPoolArtifact.abi, address: namespace, functionName: 'createCompleteSet', args: [base.genesisUniverse, question, amount, options.recipient ?? sender.account.address, options.minimumShares ?? 0n, amount + fee - amount], value: 0n }))
 	}
-	/** Forks the genesis universe on the base question, has the owner choose Yes, and starts that branch 56 days after the fork. */
-	const forkAndStartYesBranch = async () => {
+	/** Forks the genesis universe on the base question, has the owner choose Yes, and starts that branch 56 days after the fork. `beforeStart` runs between the choice and the start. */
+	const forkAndStartYesBranch = async (beforeStart?: (child: bigint) => Promise<void>) => {
 		const source = base.genesisUniverse
 		const forks = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'forkController' })
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		await approveToken(owner(), getRepTokenAddress(source), getZoltarAddress())
 		await forkUniverse(owner(), source, base.questionId)
 		const forkTime = (await getUniverseData(owner(), source)).forkTime
-		await writeContractAndWait(owner(), () => owner().writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'choose', args: [source, 1n] }))
+		await writeContractAndWait(owner(), () => writeForkChoice(owner(), forks, source, 1n))
 		const child = getChildUniverseId(source, 1)
+		if (beforeStart !== undefined) await beforeStart(child)
 		await base.mockWindow.setTime(forkTime + 56n * DAY)
 		await writeContractAndWait(owner(), () => owner().writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'startBranch', args: [source, 1n] }))
 		return { forks, forkTime, child }
 	}
+	/** The other provider chooses No, which takes its proportional collateral away from Yes. A passive provider would leave no shortfall, because the chosen commitment carries its collateral. */
+	const forkAndStartContestedYesBranch = (beforeStart?: (child: bigint) => Promise<void>) =>
+		forkAndStartYesBranch(async child => {
+			const forks = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'forkController' })
+			await writeContractAndWait(other(), () => writeForkChoice(other(), forks, base.genesisUniverse, 2n))
+			await beforeStart?.(child)
+		})
 	beforeAll(async () => {
 		await wrapWeth(owner(), 10_000n * unit)
 		await wrapWeth(other(), 10_000n * unit)
-		questionAdmissionPolicy = await deployContract(owner(), encodeDeployData({ abi: openAdmissionArtifact.abi, bytecode: `0x${openAdmissionArtifact.evm.bytecode.object}` }))
+		questionAdmissionPolicy = await deployContract(owner(), encodeDeployData({ abi: horizonAdmissionArtifact.abi, bytecode: `0x${horizonAdmissionArtifact.evm.bytecode.object}`, args: [getInfraContractAddresses().zoltarQuestionData, maximumQuestionHorizonSeconds] }))
 		securityPool = await deploySecurityPool()
-		capitalLedger = await capitalFor()
+		underwriterLedger = await capitalFor()
 		await register(base.questionId)
 		secondEndTime = base.questionData.endTime + 365n * DAY
 		const secondQuestion = { ...makeQuestion('Security pool second question', secondEndTime), startTime: base.questionData.endTime + DAY }
@@ -157,11 +152,12 @@ export function useSecurityPoolFixture(economicsOverrides: Partial<SecurityPoolE
 		prepare,
 		mint,
 		forkAndStartYesBranch,
+		forkAndStartContestedYesBranch,
 		get securityPool() {
 			return securityPool
 		},
-		get capitalLedger() {
-			return capitalLedger
+		get underwriterLedger() {
+			return underwriterLedger
 		},
 		get questionAdmissionPolicy() {
 			return questionAdmissionPolicy

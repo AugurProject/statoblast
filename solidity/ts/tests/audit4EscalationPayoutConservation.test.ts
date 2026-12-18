@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { statoblast_EscalationGameProofVerifier_EscalationGameProofVerifier as verifierArtifact, statoblast_factories_EscalationGameFactory_EscalationGameFactory as factoryArtifact, statoblast_QuestionLedger_QuestionLedger as poolArtifact } from '../types/contractArtifact'
+import { deployEscalationGameMath } from '../testSupport/simulator/utils/contracts/escalationGame'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { BRANCH_GAS, createE2E, expectedWinningClaim, INVALID, median, NO, YES } from './auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
@@ -14,11 +14,9 @@ describe('audit4: escalation payouts conserve escrow whatever the fork threshold
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const e2e = createE2E(fixture)
 
-	test('the verifier never allocates more than winning principal plus binding capital', async () => {
+	test('the escalation math never allocates more than winning principal plus binding capital', async () => {
 		const owner = fixture.owner()
-		const pool = fixture.poolFor(fixture.base.questionId).questionLedger
-		const factory = await owner.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'escalationGameFactory' })
-		const verifier = { abi: verifierArtifact.abi, address: await owner.readContract({ abi: factoryArtifact.abi, address: factory, functionName: 'proofVerifier' }) }
+		const math = await deployEscalationGameMath(owner)
 		let seed = 0x9e3779b9n
 		const next = (bound: bigint) => {
 			seed = (seed * 6364136223846793005n + 1442695040888963407n) % 2n ** 64n
@@ -40,17 +38,17 @@ describe('audit4: escalation payouts conserve escrow whatever the fork threshold
 			let ordinaryBurned = 0n
 			for (const end of ends) {
 				const amount = end - start
-				const [payout, burn] = await owner.readContract({ ...verifier, functionName: 'computeAllocatedWinningWithdrawal', args: [amount, end, binding, winning] })
+				const [payout, burn] = await owner.readContract({ ...math, functionName: 'computeAllocatedWinningWithdrawal', args: [amount, end, binding, winning] })
 				expect({ payout, burn }).toEqual(expectedWinningClaim(amount, end, binding, winning))
 				expect(payout).toBeGreaterThanOrEqual(amount)
-				const [ordinaryPayout, ordinaryBurn] = await owner.readContract({ ...verifier, functionName: 'computeOrdinaryWinningWithdrawal', args: [amount, end, binding, winning] })
+				const [ordinaryPayout, ordinaryBurn] = await owner.readContract({ ...math, functionName: 'computeOrdinaryWinningWithdrawal', args: [amount, end, binding, winning] })
 				paid += payout
 				burned += burn
 				ordinaryPaid += ordinaryPayout
 				ordinaryBurned += ordinaryBurn
 				start = end
 			}
-			const [wholePayout, wholeBurn] = await owner.readContract({ ...verifier, functionName: 'computeAllocatedWinningWithdrawal', args: [winning, winning, binding, winning] })
+			const [wholePayout, wholeBurn] = await owner.readContract({ ...math, functionName: 'computeAllocatedWinningWithdrawal', args: [winning, winning, binding, winning] })
 			const context = `round ${round}: winning ${winning}, binding ${binding}, non-decision ${nonDecision}, parts ${ends.length}`
 			// Ordinary claims telescope to the reserve exactly.
 			expect(ordinaryPaid, context).toBe(wholePayout)
@@ -72,7 +70,7 @@ describe('audit4: escalation payouts conserve escrow whatever the fork threshold
 		const [r2, r3, r4, r5, r6] = [e2e.account(2), e2e.account(3), e2e.account(4), e2e.account(5), e2e.account(6)]
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
-		const ledger = await e2e.reporterLedger(U0)
+		const ledger = await e2e.reporterLedger()
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		const plan: readonly (readonly [WriteClient, number, bigint])[] = [
 			[r2, YES, 70n * K],
@@ -85,7 +83,7 @@ describe('audit4: escalation payouts conserve escrow whatever the fork threshold
 		expect(await e2e.gameBalance(game0)).toBe(120n * K)
 		await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('audit4 conservation: unrelated fork'))
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		const child = await e2e.materialize(source, A)
 		const everyone = [fixture.owner(), fixture.other(), r2, r3, r4, r5, r6]
 		for (const holder of everyone) {
@@ -123,7 +121,7 @@ describe('audit4: escalation payouts conserve escrow whatever the fork threshold
 		expect(firstExpected.payout).toBe(40n * K + 16n * K)
 		// #1541: inherited depletion cannot consume a reporter's child-local deposit.
 		expect((await owner.readContract({ ...g, functionName: 'getOutcomeState', args: [INVALID] })).inheritedUnresolvedTotalAttoRep).toBe(first.amount)
-		expect(await e2e.claimInherited(r6, child.pool, INVALID, inherited, [first])).toBe(firstExpected.payout)
+		expect(await e2e.claimInherited(r6, child.pool, INVALID, [first])).toBe(firstExpected.payout)
 		expect((await owner.readContract({ ...g, functionName: 'getOutcomeState', args: [INVALID] })).inheritedUnresolvedTotalAttoRep).toBe(0n)
 		expect(await owner.readContract({ ...g, functionName: 'disputeStakedRepByVaultAttoRep', args: [second.depositor] })).toBe(second.amount)
 		paid += firstExpected.payout
@@ -171,6 +169,6 @@ describe('audit4: escalation payouts conserve escrow whatever the fork threshold
 		expect(await e2e.rep(A, child.pool)).toBe(0n)
 		expect(paid + burned + residual).toBe(backing)
 		expect(supplyStart - (await e2e.supply(A))).toBe(externalBurn + burned + residual)
-		expect(await owner.readContract({ ...g, functionName: 'totalDisputeStakedAttoRep' })).toBe(0n)
+		expect(await owner.readContract({ ...g, functionName: 'getDisputeBackingAttoRep' })).toBe(0n)
 	})
 })

@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_QuestionLedger_QuestionLedger as poolArtifact, statoblast_QuestionForker_QuestionForker as forkerArtifact } from '../types/contractArtifact'
+import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_questions_QuestionForker_QuestionForker as forkerArtifact } from '../types/contractArtifact'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { DAY } from '../testSupport/simulator/utils/constants'
-import { BRANCH_GAS, createE2E, INVALID, median, NO, NONE, OUTCOMES, YES } from './auditE2EHarness'
+import { BRANCH_GAS, createE2E, INVALID, median, NO, OUTCOMES, YES } from './auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
+import { settlementOf } from '../testSupport/securityPoolModules'
+import { getZoltarNonDecisionThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
 
 type Variant = 'own-fork' | 'third-party-fork-in-non-decision' | 'third-party-fork-while-contested'
 
@@ -25,7 +27,7 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 		const thirdParty = e2e.account(6)
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
-		const ledger = await e2e.reporterLedger(U0)
+		const ledger = await e2e.reporterLedger()
 		const capital0 = await e2e.capital(U0)
 		const engine = await e2e.settlement()
 		const coordinator = (await e2e.coordinator()).address
@@ -33,7 +35,7 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		const F = await owner.readContract({ ...e2e.zoltar(), functionName: 'getForkThresholdAttoRep', args: [U0] })
-		const N = await owner.readContract({ ...e2e.zoltar(), functionName: 'getNonDecisionThresholdAttoRep', args: [U0] })
+		const N = await getZoltarNonDecisionThreshold(owner, U0)
 		const burnDivisor = await owner.readContract({ ...e2e.zoltar(), functionName: 'forkBurnDivisor' })
 		const walletStart = new Map<Address, bigint>()
 		for (const reporter of [...reporters, thirdParty]) walletStart.set(reporter.account.address, await e2e.rep(U0, reporter.account.address))
@@ -77,7 +79,7 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 		// The smallest outcome balance is irrevocable surplus and already left reporter custody.
 		expect(await e2e.gameBalance(game0)).toBe(totalDeposited - minimum)
 		expect(await e2e.rep(U0, ledger)).toBe(totalDeposited - minimum)
-		// The surplus reached the capital ledger as a vesting fee stream. The fixture's price is stale by
+		// The surplus reached the underwriter ledger as a vesting fee stream. The fixture's price is stale by
 		// now, so the part that already vested belongs to no underwriter and the ledger burned it.
 		expect((await e2e.rep(U0, capital0)) - capitalStart + (await e2e.burned()) - burnedStart).toBe(minimum)
 
@@ -114,7 +116,7 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 		const [state0] = await e2e.ledgerQuestion(U0, q)
 		expect(state0.balanceAttoRep).toBe(liveBefore - haircut)
 		expect(state0.winnerHaircutPaidByFork).toBe(variant === 'own-fork')
-		expect((await e2e.ledgerBook(U0)).isSealed).toBe(true)
+		expect((await e2e.ledgerState(U0)).isSealed).toBe(true)
 
 		// The parent pays nothing after its universe forked.
 		const parentLeaves = { [INVALID]: await e2e.lineageLeaves([game0], INVALID), [YES]: await e2e.lineageLeaves([game0], YES), [NO]: await e2e.lineageLeaves([game0], NO) }
@@ -129,38 +131,32 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 		await e2e.choose(owner, U0, YES)
 		const children = []
 		for (const outcome of OUTCOMES) {
-			const child = await e2e.activateBranch(U0, outcome)
+			const child = await e2e.startAndActivateBranch(U0, outcome)
 			expect(await e2e.rep(child, ledger)).toBe(liveBefore - haircut)
 			children.push({ outcome, child, ...(await e2e.materialize(source, child)) })
 		}
 		let claimedTotal = 0n
 		const table: Record<string, unknown>[] = []
 		for (const { outcome, child, pool, game } of children) {
-			const resumedAt = await e2e.activationTime(child)
+			// Activation counts as the branch's first second of security pool time, so the game resumes one second before it.
+			const resumedAt = (await e2e.activationTime(child)) - 1n
 			const g = e2e.game(game)
 			expect(await owner.readContract({ ...g, functionName: 'fixedQuestionOutcome' })).toBe(BigInt(outcome))
 			expect(await owner.readContract({ ...g, functionName: 'winnerHaircutPaidByFork' })).toBe(variant === 'own-fork')
-			expect(await owner.readContract({ ...g, functionName: 'forkResumedAt' })).toBe(resumedAt)
-			expect(await owner.readContract({ ...g, functionName: 'getEscalationGameEndDate' })).toBe(resumedAt + 3n * DAY)
+			expect(await owner.readContract({ ...g, functionName: 'forkResumed' })).toBe(true)
+			// The fork decided this question in the child, so it has no response period: it is final from activation.
+			expect(await owner.readContract({ ...g, functionName: 'getEscalationGameEndDate' })).toBe(resumedAt)
 			expect(await owner.readContract({ ...g, functionName: 'getOutcomeBalancesAttoRep' })).toEqual(balances)
 			expect(await e2e.gameBalance(game)).toBe(liveBefore - haircut)
 			// New reports are impossible in a child whose outcome the fork fixed.
 			await expect(r2.simulateContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [outcome, N / 10n] })).rejects.toThrow()
 			const leaves = parentLeaves[outcome] ?? []
-			const firstLeaf = leaves[0]
-			// The response period runs for three days from the fixed anchor: nothing is claimable at its last second.
-			if ((await base.mockWindow.getTime()) < resumedAt + 3n * DAY) {
-				await base.mockWindow.setTime(resumedAt + 3n * DAY)
-				expect(await owner.readContract({ ...g, functionName: 'getFinalQuestionResolution' })).toBe(NONE)
-				if (firstLeaf !== undefined) await expect(e2e.simulateInheritedClaim(owner, pool, outcome, leaves, firstLeaf)).rejects.toThrow('Question not final')
-				await base.mockWindow.setTime(resumedAt + 3n * DAY + 1n)
-			}
 			expect(await owner.readContract({ ...g, functionName: 'getFinalQuestionResolution' })).toBe(BigInt(outcome))
 			// Losers cannot claim in this child.
 			for (const losing of OUTCOMES) {
 				const loser = parentLeaves[losing]?.[0]
 				if (losing === outcome || loser === undefined) continue
-				await expect(e2e.simulateInheritedClaim(owner, pool, losing, parentLeaves[losing] ?? [], loser)).rejects.toThrow('Not winning outcome')
+				await expect(e2e.simulateInheritedClaim(owner, pool, losing, loser)).rejects.toThrow('Not winning outcome')
 			}
 			const supplyChild = await e2e.supply(child)
 			const winning = balances[outcome] ?? 0n
@@ -170,14 +166,14 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 			expect(burnedByClaims).toBe(variant === 'own-fork' ? 0n : burn)
 			const residual = await e2e.gameBalance(game)
 			expect(residual).toBe(liveBefore - haircut - paid - burnedByClaims)
-			const escrow = await owner.readContract({ ...g, functionName: 'totalDisputeStakedAttoRep' })
+			const escrow = await owner.readContract({ ...g, functionName: 'getDisputeBackingAttoRep' })
 			if (residual === 0n && escrow === 0n) await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('No sweepable REP')
 			else await e2e.sweep(thirdParty, game)
 			expect(await e2e.gameBalance(game)).toBe(0n)
 			expect(await e2e.rep(child, ledger)).toBe(0n)
 			expect(await e2e.rep(child, pool)).toBe(0n)
 			expect(supplyChild - (await e2e.supply(child))).toBe(burnedByClaims + residual)
-			expect(await owner.readContract({ ...g, functionName: 'totalDisputeStakedAttoRep' })).toBe(0n)
+			expect(await owner.readContract({ ...g, functionName: 'getDisputeBackingAttoRep' })).toBe(0n)
 			await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow()
 			table.push({ child: ['Invalid', 'Yes', 'No'][outcome], winning, paid, burnedByClaims, residualBurned: residual, backing: liveBefore - haircut })
 		}
@@ -191,7 +187,7 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 		let cashOut = 0n
 		for (const { outcome, child, pool } of children) {
 			for (const held of OUTCOMES) expect(await e2e.shareBalance(trader.account.address, child, held)).toBe(10n * unit)
-			const quoteCash = await owner.readContract({ ...e2e.securityPool(), functionName: 'quoteQuestionSettlement', args: [pool, 10n * unit] })
+			const quoteCash = await owner.readContract({ ...(await settlementOf(owner, e2e.securityPool().address)), functionName: 'previewRedemptionNow', args: [pool, 10n * unit] })
 			// Claims are collateral only: settlement never holds or pays REP.
 			expect(await e2e.rep(child, engine)).toBe(0n)
 			const got = await e2e.redeemShares(trader, pool)

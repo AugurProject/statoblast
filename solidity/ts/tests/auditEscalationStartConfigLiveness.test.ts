@@ -1,9 +1,9 @@
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { approveToken, getERC20Balance, overrideGenesisTheoreticalSupply } from '../testSupport/simulator/utils/utilities'
-import { statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact } from '../types/contractArtifact'
-import { statoblast_EscalationGame_EscalationGame } from '../types/contractArtifact'
+import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '../types/contractArtifact'
+import { statoblast_escalation_EscalationGame_EscalationGame } from '../types/contractArtifact'
 import { QuestionOutcome } from '../testSupport/simulator/types/types'
-import { getRepTokenAddress, getZoltarAddress } from '../testSupport/simulator/utils/contracts/zoltar'
+import { getRepTokenAddress, getZoltarAddress, getZoltarNonDecisionThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
 import { getQuestionLedgersEscalationGame, withdrawFromEscalationGame } from '../testSupport/simulator/utils/contracts/questionLedger'
 import assert from '../testSupport/simulator/utils/assert'
 import { describe, test } from 'bun:test'
@@ -11,7 +11,7 @@ import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { DEFAULT_PROTOCOL_CONFIG } from '@zoltar/core-shared/deployment/protocolConfig'
 import { balanceOfShares } from '../testSupport/simulator/utils/contracts/statoblast'
 import { getShareTokenSupplyAttoShares, redeemShares } from '../testSupport/simulator/utils/contracts/questionLedger'
-import { statoblast_QuestionLedger_QuestionLedger, Zoltar_Zoltar } from '../types/contractArtifact'
+import { statoblast_questions_QuestionLedger_QuestionLedger, Zoltar_Zoltar } from '../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 describe('Audit regression: escalation start configuration liveness', () => {
@@ -23,19 +23,13 @@ describe('Audit regression: escalation start configuration liveness', () => {
 		const { client, genesisUniverse, mockWindow, questionData, statoblastSecurityMultiplierBps } = fixture
 		const questionLedgerAddresses = securityPool.poolFor(fixture.questionId)
 		const openInterestAmount = 1n * 10n ** 18n
-		const underwritingLimitAttoEth = 25n * 10n ** 18n
-		const readNonDecisionThreshold = async () =>
-			await client.readContract({
-				abi: Zoltar_Zoltar.abi,
-				address: getZoltarAddress(),
-				functionName: 'getNonDecisionThresholdAttoRep',
-				args: [genesisUniverse],
-			})
+		const underwritingLimitRawCollateral = 25n * 10n ** 18n
+		const readNonDecisionThreshold = async () => await getZoltarNonDecisionThreshold(client, genesisUniverse)
 
 		assert.strictEqual(statoblastSecurityMultiplierBps, 20_000n, 'the fixture must use the normal origin-pool security multiplier')
 		assert.strictEqual(
 			await client.readContract({
-				abi: statoblast_QuestionLedger_QuestionLedger.abi,
+				abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 				address: questionLedgerAddresses.questionLedger,
 				functionName: 'initialEscalationGameDepositAttoRep',
 				args: [],
@@ -46,10 +40,10 @@ describe('Audit regression: escalation start configuration liveness', () => {
 		assert.ok(reportBond > 10n ** 18n, 'the supply-based floor must exceed the one-REP minimum in this fixture')
 		assert.ok((await readNonDecisionThreshold()) > reportBond, 'the unmodified production configuration must allow the game to start')
 
-		await securityPool.prepare(1_000n * unit, underwritingLimitAttoEth)
+		await securityPool.prepare(1_000n * unit, underwritingLimitRawCollateral)
 		await securityPool.mint(openInterestAmount, fixture.questionId, { sender: client })
 
-		const vaultRepBeforeResolution = await getERC20Balance(client, getRepTokenAddress(genesisUniverse), securityPool.capitalLedger)
+		const vaultRepBeforeResolution = await getERC20Balance(client, getRepTokenAddress(genesisUniverse), securityPool.underwriterLedger)
 		const shareSupplyBeforeResolution = await getShareTokenSupplyAttoShares(client, questionLedgerAddresses.questionLedger)
 		const holderSharesBeforeResolution = await balanceOfShares(client, questionLedgerAddresses.shareToken, genesisUniverse, client.account.address)
 		assert.ok(vaultRepBeforeResolution > reportBond, 'the vault REP redemption must represent a funded claim')
@@ -84,12 +78,12 @@ describe('Audit regression: escalation start configuration liveness', () => {
 		assert.strictEqual(await getQuestionLedgersEscalationGame(client, questionLedgerAddresses.questionLedger), zeroAddress, 'the first-deposit path must begin without a game')
 
 		await approveToken(client, getRepTokenAddress(genesisUniverse), questionLedgerAddresses.questionLedger)
-		await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddresses.questionLedger, functionName: 'depositWalletRepToEscalationGame', args: [1, reportBond] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddresses.questionLedger, functionName: 'depositWalletRepToEscalationGame', args: [1, reportBond] }))
 		const escalationGame = await getQuestionLedgersEscalationGame(client, questionLedgerAddresses.questionLedger)
 		assert.notStrictEqual(escalationGame, zeroAddress, 'the pool must deploy a live escalation game')
 		assert.strictEqual(
 			await client.readContract({
-				abi: statoblast_QuestionLedger_QuestionLedger.abi,
+				abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 				address: questionLedgerAddresses.questionLedger,
 				functionName: 'initialEscalationGameDepositAttoRep',
 				args: [],
@@ -99,7 +93,7 @@ describe('Audit regression: escalation start configuration liveness', () => {
 		)
 		assert.strictEqual(
 			await client.readContract({
-				abi: statoblast_EscalationGame_EscalationGame.abi,
+				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 				address: escalationGame,
 				functionName: 'startBondAttoRep',
 				args: [],
@@ -109,7 +103,7 @@ describe('Audit regression: escalation start configuration liveness', () => {
 		)
 		assert.strictEqual(
 			await client.readContract({
-				abi: statoblast_EscalationGame_EscalationGame.abi,
+				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 				address: escalationGame,
 				functionName: 'nonDecisionThresholdAttoRep',
 				args: [],
@@ -118,7 +112,7 @@ describe('Audit regression: escalation start configuration liveness', () => {
 			'the game must preserve the live non-decision threshold',
 		)
 		const escalationEndTime = await client.readContract({
-			abi: statoblast_EscalationGame_EscalationGame.abi,
+			abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 			address: escalationGame,
 			functionName: 'getEscalationGameEndDate',
 			args: [],
@@ -128,9 +122,9 @@ describe('Audit regression: escalation start configuration liveness', () => {
 		await redeemShares(client, questionLedgerAddresses.questionLedger)
 		await securityPool.refreshPrice()
 		await securityPool.authorize(0n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: capitalArtifact.abi, address: securityPool.capitalLedger, functionName: 'withdrawPrincipal', args: [vaultRepBeforeResolution, client.account.address] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: capitalArtifact.abi, address: securityPool.underwriterLedger, functionName: 'withdrawPrincipal', args: [vaultRepBeforeResolution, client.account.address] }))
 
 		assert.strictEqual(await getShareTokenSupplyAttoShares(client, questionLedgerAddresses.questionLedger), 0n, 'resolved open interest must be fully redeemable')
-		assert.strictEqual(await getERC20Balance(client, getRepTokenAddress(genesisUniverse), securityPool.capitalLedger), 0n, 'the funded owner principal must be fully redeemable')
+		assert.strictEqual(await getERC20Balance(client, getRepTokenAddress(genesisUniverse), securityPool.underwriterLedger), 0n, 'the funded owner principal must be fully redeemable')
 	})
 })

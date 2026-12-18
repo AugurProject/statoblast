@@ -10,16 +10,16 @@ import type { LinearFeeState } from '@zoltar/statoblast-shared/statoblast/linear
 import { decodeFunctionData, encodeFunctionData, getAddress, maxUint256, parseAbi, zeroAddress, type Address, type TransactionReceipt } from '@zoltar/core-shared/evm/ethereum'
 import { sortBigIntsAscending } from '@zoltar/core-shared/serialization/bigInt'
 import { assertNever } from '@zoltar/ui-core-shared/lib/assert.js'
-import { statoblast_QuestionLedger_QuestionLedger, statoblast_tokens_ShareToken_ShareToken } from '../contractArtifact.js'
+import { statoblast_questions_QuestionLedger_QuestionLedger, statoblast_tokens_ShareToken_ShareToken } from '../contractArtifact.js'
 import type { ReadClient, ReportingOutcomeKey, WriteClient, ZoltarChildUniverseSummary } from '@zoltar/ui-core-shared/types/contracts.js'
 import type { ShareMigrationTarget, TradingActionResult, TradingDetails, TradingShareBalances } from '../types/contracts.js'
 import { getMinBigintValue, isBigintTriple } from '@zoltar/ui-zoltar-shared/protocol/helpers.js'
 import { type WriteContractClient, readOptionalMulticall, readRequiredMulticall, writeContractAndWait } from '@zoltar/ui-zoltar-shared/protocol/core.js'
 import { readQuestionLedgerUniverseId } from './questionLedgerActions.js'
-import { formatAmount, formatCurrencyBalance, formatCurrencyBalanceWithUnit, formatValueWithUnit } from '@zoltar/ui-core-shared/lib/formatters.js'
+import { formatAmount, formatScaledPercentage, formatCurrencyBalance, formatCurrencyBalanceWithUnit, formatValueWithUnit } from '@zoltar/ui-core-shared/lib/formatters.js'
 import * as tradingCopy from '../copy/trading.js'
 import * as collateralCopy from '../copy/collateral.js'
-import { estimatedPurchaseFee, insufficientMintCapacity, invalidMintLimits, maximumMintAmountUnavailable, mintFeeChanged, mintSharesChanged, mintingAfterReportingStarts, mintReview, questionNotLinkedToSecurityPool, questionPoolVerificationFailed } from '../copy/securityPool.js'
+import { estimatedPurchaseFee, insufficientMintCapacity, invalidMintLimits, maximumMintAmountUnavailable, mintFeeChanged, mintSharesChanged, mintingAfterReportingStarts, mintReview, questionPoolVerificationFailed } from '../copy/securityPool.js'
 import { availableCapacity } from '../copy/securityPoolCapital.js'
 import * as commonCopy from '@zoltar/ui-core-shared/copy/common.js'
 import { ZoltarQuestionData_ZoltarQuestionData } from '@zoltar/ui-core-shared/contractArtifact.js'
@@ -32,45 +32,36 @@ type QuestionLedgerMintCapacity = {
 	centralSettlement?: boolean
 	linearFee?: LinearFeeState
 	currentTimestamp?: bigint
-	/** An open escalation game closes minting, which is why `mintingCapacityAttoEth` then reads zero. */
+	/** An open escalation game closes minting, which is why `mintingCapacityRawCollateral` then reads zero. */
 	escalationGameActive?: boolean
 	feeEndTimestamp?: bigint
 	lastFeeCheckpointNativeTime?: bigint
-	settlementCollateralAttoEth: bigint
-	feeEligibleUnderwritingLimitAttoEth: bigint
-	mintingCapacityAttoEth: bigint
+	settlementRawCollateral: bigint
+	healthyUnderwritingLimitRawCollateral: bigint
+	mintingCapacityRawCollateral: bigint
 	shareTokenSupplyAttoShares: bigint
 	totalPoolHeldAttoRep: bigint
-	totalUnderwritingLimitAttoEth: bigint
+	totalUnderwritingLimitRawCollateral: bigint
 }
 export async function loadQuestionLedgerMintCapacity(client: Pick<ReadClient, 'getBlock' | 'multicall'>, questionLedgerAddress: Address): Promise<QuestionLedgerMintCapacity> {
 	const currentBlock = await client.getBlock()
 	if (typeof currentBlock.number !== 'bigint') throw new Error(shareErrors.mintCapacityBlock)
-	const [escalationGame, custody] = await readRequiredMulticall(
-		client,
-		[
-			{ abi: statoblast_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'escalationGame', args: [] },
-			{ abi: statoblast_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'securityPoolCustody', args: [] },
-		],
-		currentBlock.number,
-	)
-	const capital = requireAddressValue(custody, 'pool collateral contract')
-	if (capital === zeroAddress) throw new Error(questionNotLinkedToSecurityPool)
-	const central = await loadCentralSecurityPoolQuestion(client, questionLedgerAddress, capital, currentBlock.number)
+	const [escalationGame] = await readRequiredMulticall(client, [{ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'escalationGame', args: [] }], currentBlock.number)
+	const central = await loadCentralSecurityPoolQuestion(client, questionLedgerAddress, currentBlock.number)
 	const escalationGameActive = requireAddressValue(escalationGame, 'question reporting address') !== zeroAddress
-	return { ...central, currentTimestamp: currentBlock.timestamp, escalationGameActive, mintingCapacityAttoEth: escalationGameActive ? 0n : central.mintingCapacityAttoEth }
+	return { ...central, currentTimestamp: currentBlock.timestamp, escalationGameActive, mintingCapacityRawCollateral: escalationGameActive ? 0n : central.mintingCapacityRawCollateral }
 }
 export async function loadTradingDetails(client: ReadClient, questionLedgerAddress: Address, accountAddress: Address | undefined): Promise<TradingDetails> {
 	const [universeId, shareTokenAddress] = await readRequiredMulticall(client, [
 		{
 			address: questionLedgerAddress,
-			abi: statoblast_QuestionLedger_QuestionLedger.abi,
+			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 			functionName: 'universeId',
 			args: [],
 		},
 		{
 			address: questionLedgerAddress,
-			abi: statoblast_QuestionLedger_QuestionLedger.abi,
+			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 			functionName: 'shareToken',
 			args: [],
 		},
@@ -108,57 +99,58 @@ export async function requireCanonicalSecurityPoolOf(client: Pick<ReadClient, 'r
 }
 
 async function loadTradingCollateralIdentity(client: Pick<ReadClient, 'readContract'>, pool: Address, blockNumber?: bigint) {
-	const factory = await client.readContract({ address: pool, abi: statoblast_QuestionLedger_QuestionLedger.abi, functionName: 'securityPoolFactory', blockNumber })
+	const factory = await client.readContract({ address: pool, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'securityPoolFactory', blockNumber })
 	const securityPool = await requireCanonicalSecurityPoolOf(client, factory, pool, blockNumber)
-	const [tokenValue, servicesValue] = await Promise.all([client.readContract({ address: securityPool, abi: purchaseAbi, functionName: 'collateralToken', blockNumber }), client.readContract({ address: securityPool, abi: purchaseAbi, functionName: 'services', blockNumber })])
+	const [tokenValue, servicesValue] = await Promise.all([client.readContract({ address: securityPool, abi: purchaseAbi, functionName: 'collateralToken', blockNumber }), client.readContract({ address: securityPool, abi: purchaseAbi, functionName: 'collateralCustody', blockNumber })])
 	const token = requireAddressValue(tokenValue, 'collateral token')
-	const services = requireAddressValue(servicesValue, 'collateral approval address')
-	return { ...collateralPresentation(token), token, services, securityPool }
+	// Services both quotes purchases and receives the collateral approval.
+	const collateralCustody = requireAddressValue(servicesValue, 'collateral approval address')
+	return { ...collateralPresentation(token), token, collateralCustody, securityPool }
 }
 
 async function loadTradingFundingIdentity(client: ReadClient, pool: Address) {
 	const [identity, universeId, questionId] = await Promise.all([
 		loadTradingCollateralIdentity(client, pool),
-		client.readContract({ address: pool, abi: statoblast_QuestionLedger_QuestionLedger.abi, functionName: 'universeId' }),
-		client.readContract({ address: pool, abi: statoblast_QuestionLedger_QuestionLedger.abi, functionName: 'questionId' }),
+		client.readContract({ address: pool, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'universeId' }),
+		client.readContract({ address: pool, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'questionId' }),
 	])
 	return { ...identity, universeId, questionId }
 }
 
 export async function loadTradingCollateral(client: ReadClient, pool: Address, owner: Address, cachedIdentity?: Awaited<ReturnType<typeof loadTradingFundingIdentity>>) {
 	const identity = cachedIdentity ?? (await loadTradingFundingIdentity(client, pool))
-	const { token, services } = identity
-	const [balance, allowance] = await Promise.all([client.readContract({ address: token, abi: ABIS.mainnet.erc20, functionName: 'balanceOf', args: [owner] }), client.readContract({ address: token, abi: ABIS.mainnet.erc20, functionName: 'allowance', args: [owner, services] })])
+	const { token, collateralCustody } = identity
+	const [balance, allowance] = await Promise.all([client.readContract({ address: token, abi: ABIS.mainnet.erc20, functionName: 'balanceOf', args: [owner] }), client.readContract({ address: token, abi: ABIS.mainnet.erc20, functionName: 'allowance', args: [owner, collateralCustody] })])
 	return { ...identity, balance, allowance, owner }
 }
 type TradingCollateral = Awaited<ReturnType<typeof loadTradingCollateral>>
 
 function mintFeeCheckpoint(questionLedger: Address) {
-	return { address: questionLedger, abi: statoblast_QuestionLedger_QuestionLedger.abi, functionName: 'refreshSecurityPoolFees', args: [] } as const
+	return { address: questionLedger, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'refreshSecurityPoolFees', args: [] } as const
 }
 
 function mintSharesCall(questionLedger: Address, amount: bigint) {
-	return { address: questionLedger, abi: statoblast_QuestionLedger_QuestionLedger.abi, functionName: 'attoEthToAttoShares', args: [amount] } as const
+	return { address: questionLedger, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'rawCollateralToAttoShares', args: [amount] } as const
 }
 
-async function readMintShares(client: Pick<ReadClient, 'multicall'>, questionLedger: Address, amount: bigint, blockNumber?: bigint) {
-	const [, shares] = await readRequiredMulticall(client, [mintFeeCheckpoint(questionLedger), mintSharesCall(questionLedger, amount)] as const, blockNumber)
-	return requireBigintValue(shares, 'minted shares')
+function mintQuoteCalls({ collateralCustody, universeId, questionId }: TradingCollateral, questionLedger: Address, amount: bigint) {
+	return [{ address: collateralCustody, abi: purchaseAbi, functionName: 'purchasePreview', args: [universeId, questionId, amount] }, mintSharesCall(questionLedger, amount)] as const
 }
 
-function mintQuoteCalls({ securityPool, universeId, questionId }: TradingCollateral, questionLedger: Address, amount: bigint) {
-	return [{ address: securityPool, abi: purchaseAbi, functionName: 'purchaseQuote', args: [universeId, questionId, amount] }, mintSharesCall(questionLedger, amount)] as const
+function mintCapacityCall({ collateralCustody, universeId }: TradingCollateral) {
+	return { address: collateralCustody, abi: purchaseAbi, functionName: 'availableMintCapacity', args: [universeId] } as const
 }
 
-function mintCapacityCall({ securityPool, universeId }: TradingCollateral) {
-	return { address: securityPool, abi: purchaseAbi, functionName: 'availableMintCapacity', args: [universeId] } as const
-}
-
-export async function quoteTradingCollateral(client: ReadClient, collateral: TradingCollateral, questionLedger: Address, amount: bigint) {
-	const [, result, shares, capacity] = await readRequiredMulticall(client, [mintFeeCheckpoint(questionLedger), ...mintQuoteCalls(collateral, questionLedger, amount), mintCapacityCall(collateral)] as const)
-	if (typeof result !== 'bigint') throw new Error(shareErrors.feeQuote)
-	const fee = result
-	return { amount, fee, shares, capacity: requireBigintValue(capacity, 'mint capacity'), ...defaultMintLimits(fee, shares) }
+export async function quoteTradingCollateral(client: ReadClient, collateral: TradingCollateral, questionLedger: Address, amount: bigint, reviewBlock?: bigint) {
+	const blockNumber = reviewBlock ?? (await client.getBlock()).number
+	if (blockNumber === undefined) throw new Error(shareErrors.mintReviewBlock)
+	const [, result, shares, capacity] = await readRequiredMulticall(client, [mintFeeCheckpoint(questionLedger), ...mintQuoteCalls(collateral, questionLedger, amount), mintCapacityCall(collateral)] as const, blockNumber)
+	if (!Array.isArray(result) || typeof result[2] !== 'boolean') throw new Error(shareErrors.feeQuote)
+	const [fee, estimatedResolutionFee, available] = result
+	if (typeof fee !== 'bigint' || fee < 0n || typeof estimatedResolutionFee !== 'bigint') throw new Error(shareErrors.feeQuote)
+	if (!available) throw new Error(shareErrors.exhausted)
+	requireBigintValue(shares, 'minted shares')
+	return { amount, fee, estimatedResolutionFee, shares, capacity: requireBigintValue(capacity, 'mint capacity'), ...defaultMintLimits(fee, shares) }
 }
 
 type MintCandidate = { amount: bigint; fee: bigint; shares: bigint }
@@ -169,8 +161,8 @@ async function readMintCandidates(client: ReadClient, collateral: TradingCollate
 	return amounts.flatMap((amount, index): MintCandidate[] => {
 		const [fee, shares] = results.slice(index * 2, index * 2 + 2)
 		if (fee?.status !== 'success' || shares?.status !== 'success') return []
-		if (typeof fee.result !== 'bigint' || typeof shares.result !== 'bigint') return []
-		return [{ amount, fee: fee.result, shares: shares.result }]
+		if (!Array.isArray(fee.result) || typeof fee.result[0] !== 'bigint' || !fee.result[2] || typeof shares.result !== 'bigint') return []
+		return [{ amount, fee: fee.result[0], shares: shares.result }]
 	})
 }
 
@@ -178,7 +170,7 @@ async function readMintCandidates(client: ReadClient, collateral: TradingCollate
 export async function loadMaximumTradingMintAmount(client: ReadClient, collateral: TradingCollateral, questionLedger: Address) {
 	const blockNumber = (await client.getBlock()).number
 	if (blockNumber === undefined) throw new Error(maximumMintAmountUnavailable)
-	const [wallet, capacity] = await readRequiredMulticall(client, [{ address: collateral.token, abi: ABIS.mainnet.erc20, functionName: 'balanceOf', args: [collateral.owner] }, mintCapacityCall(collateral)] as const, blockNumber)
+	const [, wallet, capacity] = await readRequiredMulticall(client, [mintFeeCheckpoint(questionLedger), { address: collateral.token, abi: ABIS.mainnet.erc20, functionName: 'balanceOf', args: [collateral.owner] }, mintCapacityCall(collateral)] as const, blockNumber)
 	const maximum = getMinBigintValue([wallet, requireBigintValue(capacity, 'mint capacity')]) ?? 0n
 	if (maximum === 0n) return undefined
 	const quote = (amounts: bigint[]) => readMintCandidates(client, collateral, questionLedger, blockNumber, amounts)
@@ -258,11 +250,15 @@ function getShareTokenId(universeId: bigint, outcome: ReportingOutcomeKey) {
 	const universeMask = (1n << 248n) - 1n
 	return ((universeId & universeMask) << 8n) | (getShareMigrationOutcomeValue(outcome) & 255n)
 }
+const redemptionAllowanceBps = 50n
+const redemptionValidityMinutes = 20n
+const redemptionValiditySeconds = redemptionValidityMinutes * 60n
+
 export async function redeemSharesInQuestionLedger(client: WriteClient, questionLedgerAddress: Address) {
 	const universeId = await readQuestionLedgerUniverseId(client, questionLedgerAddress)
 	const [shareToken, forker, initialBlock] = await Promise.all([
-		client.readContract({ address: questionLedgerAddress, abi: statoblast_QuestionLedger_QuestionLedger.abi, functionName: 'shareToken' }),
-		client.readContract({ address: questionLedgerAddress, abi: statoblast_QuestionLedger_QuestionLedger.abi, functionName: 'questionForker' }),
+		client.readContract({ address: questionLedgerAddress, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'shareToken' }),
+		client.readContract({ address: questionLedgerAddress, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'questionForker' }),
 		client.getBlock(),
 	])
 	const readBalance = async (blockNumber: bigint | undefined) => {
@@ -280,11 +276,11 @@ export async function redeemSharesInQuestionLedger(client: WriteClient, question
 	const [initialBalance, collateral] = await Promise.all([readBalance(initialBlock.number), loadTradingCollateralIdentity(client, questionLedgerAddress, initialBlock.number)])
 	let reviewedBalance = initialBalance
 	let reviewedQuote = await readRedemptionQuote(client, questionLedgerAddress, reviewedBalance.amount, reviewedBalance.blockNumber, collateral)
-	const callParams = {
+	let callParams = {
 		address: questionLedgerAddress,
-		abi: statoblast_QuestionLedger_QuestionLedger.abi,
+		abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 		functionName: 'redeemShares',
-		args: [],
+		args: [reviewedQuote.minimumCash, initialBlock.timestamp + redemptionValiditySeconds],
 	} as const
 	let reviewRows: ReturnType<typeof redemptionRows> = []
 	client.onTransactionPlan?.([
@@ -301,8 +297,10 @@ export async function redeemSharesInQuestionLedger(client: WriteClient, question
 				return decoded.args
 			},
 			refreshReviewData: async () => {
-				reviewedBalance = await readBalance((await client.getBlock()).number)
+				const block = await client.getBlock()
+				reviewedBalance = await readBalance(block.number)
 				reviewedQuote = await readRedemptionQuote(client, questionLedgerAddress, reviewedBalance.amount, reviewedBalance.blockNumber, collateral)
+				callParams = { ...callParams, args: [reviewedQuote.minimumCash, block.timestamp + redemptionValiditySeconds] }
 				return encodeFunctionData(callParams)
 			},
 			validateBeforeSubmit: async () => {
@@ -310,7 +308,7 @@ export async function redeemSharesInQuestionLedger(client: WriteClient, question
 				if (winner !== reviewedBalance.winner || amount !== reviewedBalance.amount) throw new Error(changedSinceReview)
 				if (amount === 0n) throw new Error(tradingCopy.redemptionInsufficientShares)
 				const quote = await readRedemptionQuote(client, questionLedgerAddress, amount, blockNumber, collateral)
-				reviewRows = redemptionRows(quote, amount, balances, [winner])
+				reviewRows = redemptionRows(quote, reviewedQuote, amount, balances, [winner])
 			},
 		},
 	])
@@ -346,28 +344,29 @@ export async function loadShareMigrationTargets(client: Pick<ReadClient, 'multic
 		}
 	})
 }
-/** Migrates the wallet's whole balance of `shareOutcome`; `migratedAttoShares` is that balance, shown in the transaction review. */
-export async function migrateSharesFromUniverse<TReceipt extends Pick<TransactionReceipt, 'status'>>(client: ReadWriteContractClient<TReceipt>, questionLedgerAddress: Address, shareOutcome: ReportingOutcomeKey, targetOutcomeIndexes: bigint[], migratedAttoShares?: bigint) {
+/** Each child receives only the part of the source balance it has not received before. */
+export async function migrateSharesFromUniverse<TReceipt extends Pick<TransactionReceipt, 'status'>>(client: ReadWriteContractClient<TReceipt>, questionLedgerAddress: Address, shareOutcome: ReportingOutcomeKey, targetOutcomeIndexes: bigint[], sourceAttoShares?: bigint) {
 	const sortedTargetOutcomeIndexes = sortBigIntsAscending(targetOutcomeIndexes)
 	const shareOutcomeLabel = getShareOutcomeLabel(shareOutcome)
 	const [universeId, shareTokenAddress] = await Promise.all([
 		readQuestionLedgerUniverseId(client, questionLedgerAddress),
 		client.readContract({
 			address: questionLedgerAddress,
-			abi: statoblast_QuestionLedger_QuestionLedger.abi,
+			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 			functionName: 'shareToken',
 			args: [],
 		}),
 	])
-	const collateral = migratedAttoShares === undefined ? undefined : await loadTradingCollateralIdentity(client, questionLedgerAddress)
+	const collateral = sourceAttoShares === undefined ? undefined : await loadTradingCollateralIdentity(client, questionLedgerAddress)
+	const reviewAmount = sourceAttoShares === undefined ? undefined : formatCurrencyBalanceWithUnit(sourceAttoShares, tradingCopy.formatOutcomeShares(shareOutcomeLabel, sourceAttoShares === 10n ** BigInt(collateral?.decimals ?? 18)), collateral?.decimals)
 	const hash = await writeContractAndWait(client, () => ({
 		address: shareTokenAddress,
 		abi: statoblast_tokens_ShareToken_ShareToken.abi,
 		functionName: 'migrate',
 		args: [getShareTokenId(universeId, shareOutcome), sortedTargetOutcomeIndexes],
 		reviewTitle: tradingCopy.formatMigrateSharesReviewTitle(shareOutcomeLabel),
-		reviewDescription: tradingCopy.formatMigrateSharesReviewDescription(shareOutcomeLabel),
-		...(migratedAttoShares === undefined ? {} : { reviewAmount: formatCurrencyBalanceWithUnit(migratedAttoShares, tradingCopy.formatOutcomeShares(shareOutcomeLabel), collateral?.decimals) }),
+		reviewDescription: tradingCopy.formatMigrateSharesReviewDescription(shareOutcomeLabel, reviewAmount),
+		...(reviewAmount === undefined ? {} : { reviewAmount }),
 	}))
 	return {
 		action: 'migrateShares',
@@ -380,43 +379,40 @@ export async function migrateSharesFromUniverse<TReceipt extends Pick<Transactio
 }
 const purchaseAbi = parseAbi([
 	'function collateralToken() view returns (address)',
-	'function services() view returns (address)',
+	'function collateralCustody() view returns (address)',
 	'function securityPoolOf(address pool) view returns (address)',
 	'function isSecurityPool(address securityPool) view returns (bool)',
 	'function getQuestionLedger(uint256 questionId,uint248 universeId) view returns (address)',
-	'function purchaseQuote(uint248 universeId,uint256 questionId,uint256 amount) view returns (uint256 fee)',
+	'function purchasePreview(uint248 universeId,uint256 questionId,uint256 amount) view returns (uint256 fee,uint256 estimatedResolutionFee,bool available)',
 	'function availableMintCapacity(uint248 universeId) view returns (uint256)',
-	'function createCompleteSet(uint248 universeId,uint256 questionId,uint256 mintAttoEth,address recipient,uint256 minimumShares,uint256 maximumFee)',
+	'function createCompleteSet(uint248 universeId,uint256 questionId,uint256 mintRawCollateral,address recipient,uint256 minimumShares,uint256 maximumFee)',
 ])
 
 export async function createCompleteSetInQuestionLedger(client: WriteClient, questionLedgerAddress: Address, amount: bigint, limits?: { maximumFee: bigint | undefined; minimumShares: bigint | undefined }) {
 	const validateBeforeSubmit = async () => {
-		const game = await client.readContract({ abi: statoblast_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'escalationGame' })
+		const game = await client.readContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'escalationGame' })
 		if (BigInt(game) !== 0n) throw new Error(mintingAfterReportingStarts)
 		const [questionData, questionId] = await Promise.all([
-			client.readContract({ abi: statoblast_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'questionData' }),
-			client.readContract({ abi: statoblast_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'questionId' }),
+			client.readContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'questionData' }),
+			client.readContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'questionId' }),
 		])
 		const [endTime, block] = await Promise.all([client.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: questionData, functionName: 'getQuestionEndDate', args: [questionId] }), client.getBlock()])
 		if (block.timestamp >= endTime) throw new Error(shareErrors.mintingClosed)
+		if (block.number === undefined) throw new Error(shareErrors.mintReviewBlock)
 		return { questionId, blockNumber: block.number }
 	}
 	const { questionId, blockNumber } = await validateBeforeSubmit()
-	const [universeId, factory] = await Promise.all([readQuestionLedgerUniverseId(client, questionLedgerAddress), client.readContract({ abi: statoblast_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'securityPoolFactory' })])
+	const [universeId, factory] = await Promise.all([readQuestionLedgerUniverseId(client, questionLedgerAddress), client.readContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'securityPoolFactory' })])
 	const securityPool = await requireCanonicalSecurityPoolOf(client, factory, questionLedgerAddress)
-	const quote = async () => {
+	const quote = async (collateral: TradingCollateral, block: bigint) => {
 		const canonicalPool = await client.readContract({ abi: purchaseAbi, address: securityPool, functionName: 'getQuestionLedger', args: [questionId, universeId] })
 		if (typeof canonicalPool !== 'string' || canonicalPool.toLowerCase() !== questionLedgerAddress.toLowerCase()) throw new Error(questionPoolVerificationFailed)
-		const [quoted, capacity] = await Promise.all([client.readContract({ abi: purchaseAbi, address: securityPool, functionName: 'purchaseQuote', args: [universeId, questionId, amount] }), client.readContract({ abi: purchaseAbi, address: securityPool, functionName: 'availableMintCapacity', args: [universeId] })])
-		if (typeof quoted !== 'bigint' || quoted < 0n) throw new Error(shareErrors.purchaseQuote)
-		const fee = quoted
-		if (typeof capacity !== 'bigint' || capacity < amount) throw new Error(insufficientMintCapacity)
-		return { fee, capacity }
+		const result = await quoteTradingCollateral(client, collateral, questionLedgerAddress, amount, block)
+		if (result.capacity < amount) throw new Error(insufficientMintCapacity)
+		return result
 	}
 	const collateral = await loadTradingCollateral(client, questionLedgerAddress, client.account.address)
-	const quoted = await quote()
-	const purchaseFee = quoted.fee
-	const estimatedShares = await readMintShares(client, questionLedgerAddress, amount, blockNumber)
+	const { fee: purchaseFee, shares: estimatedShares } = await quote(collateral, blockNumber)
 	const maximumFee = limits?.maximumFee ?? (purchaseFee * 10_100n + 9_999n) / 10_000n
 	const minimumShares = limits?.minimumShares ?? estimatedShares
 	validateMintLimits(purchaseFee, estimatedShares, { maximumFee, minimumShares })
@@ -448,13 +444,13 @@ export async function createCompleteSetInQuestionLedger(client: WriteClient, que
 			readReviewRows: () => reviewRows,
 			validateBeforeSubmit: async () => {
 				const latest = await loadTradingCollateral(client, questionLedgerAddress, client.account.address)
-				const fresh = await quote()
+				const { blockNumber } = await validateBeforeSubmit()
+				const fresh = await quote(latest, blockNumber)
 				if (fresh.fee > maximumFee) throw new Error(mintFeeChanged)
 				if (latest.allowance < amount + fresh.fee) throw new Error(collateralCopy.approvalRequired)
 				if (latest.balance < amount + fresh.fee) throw new Error(shareErrors.mintBalance)
-				const { blockNumber } = await validateBeforeSubmit()
-				if (blockNumber === undefined) throw new Error(shareErrors.mintReviewBlock)
-				const [shareToken, mintedShares] = await Promise.all([client.readContract({ abi: statoblast_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'shareToken', blockNumber }), readMintShares(client, questionLedgerAddress, amount, blockNumber)])
+				const mintedShares = fresh.shares
+				const shareToken = await client.readContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: questionLedgerAddress, functionName: 'shareToken', blockNumber })
 				validateMintLimits(fresh.fee, mintedShares, { maximumFee, minimumShares })
 				const [invalidShares, yesShares, noShares] = await client.readContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: shareToken, functionName: 'balanceOfShares', args: [universeId, client.account.address], blockNumber })
 				const shareRow = (outcome: ReportingOutcomeKey, balance: bigint) => ({
@@ -481,9 +477,9 @@ export async function redeemCompleteSetInQuestionLedger(client: WriteClient, que
 	const reviewedQuote = await readRedemptionQuote(client, questionLedgerAddress, amount, initialBlock.number, collateral)
 	const callParams = {
 		address: questionLedgerAddress,
-		abi: statoblast_QuestionLedger_QuestionLedger.abi,
+		abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 		functionName: 'redeemCompleteSet',
-		args: [amount],
+		args: [amount, reviewedQuote.minimumCash, initialBlock.timestamp + redemptionValiditySeconds],
 	} as const
 	let reviewRows: ReturnType<typeof redemptionRows> = []
 	client.onTransactionPlan?.([
@@ -498,13 +494,13 @@ export async function redeemCompleteSetInQuestionLedger(client: WriteClient, que
 				const { number: blockNumber } = await client.getBlock()
 				if (blockNumber === undefined) throw new Error(tradingCopy.redemptionNeedsBlock)
 				const readBalances = async () => {
-					const shareToken = await client.readContract({ address: questionLedgerAddress, abi: statoblast_QuestionLedger_QuestionLedger.abi, functionName: 'shareToken', blockNumber })
+					const shareToken = await client.readContract({ address: questionLedgerAddress, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'shareToken', blockNumber })
 					const balances = await client.readContract({ address: shareToken, abi: statoblast_tokens_ShareToken_ShareToken.abi, functionName: 'balanceOfShares', args: [universeId, client.account.address], blockNumber })
 					if (balances.some(balance => amount > balance)) throw new Error(tradingCopy.redemptionInsufficientShares)
 					return balances
 				}
 				const [balances, quote] = await Promise.all([readBalances(), readRedemptionQuote(client, questionLedgerAddress, amount, blockNumber, collateral)])
-				reviewRows = redemptionRows(quote, amount, balances, ['yes', 'no', 'invalid'])
+				reviewRows = redemptionRows(quote, reviewedQuote, amount, balances, ['yes', 'no', 'invalid'])
 			},
 		},
 	])
@@ -519,20 +515,27 @@ export async function redeemCompleteSetInQuestionLedger(client: WriteClient, que
 
 async function readRedemptionQuote(client: Pick<ReadClient, 'multicall'>, pool: Address, shares: bigint, blockNumber: bigint | undefined, collateral: Awaited<ReturnType<typeof loadTradingCollateralIdentity>>) {
 	const { cash } = await loadCompleteSetRedemptionQuote(client, pool, shares, blockNumber)
+	// Rounding the allowance down preserves positive dust payouts.
+	const minimumCash = cash - (cash * redemptionAllowanceBps) / 10_000n
 	const collateralAmount = formatCurrencyBalanceWithUnit(cash, collateral.symbol, collateral.decimals)
 	return {
+		cash,
+		minimumCash,
+		minimumAmount: formatCurrencyBalanceWithUnit(minimumCash, collateral.symbol, collateral.decimals),
 		collateralAmount,
 		decimals: collateral.decimals,
-		description: tradingCopy.redemptionEstimate(formatCurrencyBalanceWithUnit(shares, 'shares', collateral.decimals), collateralAmount),
+		description: tradingCopy.redemptionEstimate(formatCurrencyBalanceWithUnit(shares, 'shares', collateral.decimals), collateralAmount, formatScaledPercentage(redemptionAllowanceBps, 2), redemptionValidityMinutes),
 	}
 }
 
-function redemptionRows(quote: Awaited<ReturnType<typeof readRedemptionQuote>>, amount: bigint, balances: readonly [bigint, bigint, bigint], outcomes: readonly ReportingOutcomeKey[]) {
+function redemptionRows(quote: Awaited<ReturnType<typeof readRedemptionQuote>>, reviewed: Awaited<ReturnType<typeof readRedemptionQuote>>, amount: bigint, balances: readonly [bigint, bigint, bigint], outcomes: readonly ReportingOutcomeKey[]) {
+	if (quote.cash < reviewed.minimumCash) throw new Error(changedSinceReview)
 	return [
 		...outcomes.map(outcome => {
 			const balance = balances[getReportingOutcomeValue(outcome)]
 			return { label: tradingCopy.formatOutcomeShares(getShareOutcomeLabel(outcome)), value: `${formatCurrencyBalance(balance, quote.decimals)} → ${formatCurrencyBalance(balance - amount, quote.decimals)}` }
 		}),
+		{ label: tradingCopy.minimumRedemptionCollateral, value: reviewed.minimumAmount },
 		{ label: tradingCopy.estimatedRedemptionCollateral, value: quote.collateralAmount, allowValueChange: true },
 	]
 }

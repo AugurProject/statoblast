@@ -56,10 +56,10 @@ export function formatAcceptedAmountTail(trimmedByTie: boolean) {
 	if (trimmedByTie) return acceptedTieAmountTail
 	return acceptedWalletAmountTail
 }
-export const openForkAndMigration = 'Open Fork & recovery'
+export const openForkAndMigration = 'Open Fork tab'
 export const managePoolPrice = 'Manage security pool price'
 export const currentOraclePriceRequired = 'A current security pool oracle price is required before reporting.'
-export const forkMigrationRequiredDetail = 'Set up the child questions in Fork & recovery. Your deposits carry to the child universes. Claim winning deposits there after resolution.'
+export const forkMigrationRequiredDetail = 'Set up the child questions in the Fork tab. Your deposits carry to the child universes. Claim winning deposits there after resolution.'
 export const parentUniverseForked = 'Universe forked'
 export const submittingReportTitle = 'Submitting report'
 export const approvingRepTitle = 'Approving REP'
@@ -68,7 +68,8 @@ export const refreshFinalizedOutcomeReason = 'Reporting has ended. Refresh to ch
 export const questionFinalizationRequired = 'Claim deposits after the question resolves.'
 export const reportingAlreadyResolved = 'Reporting has already resolved.'
 export const invalidReportAmount = 'The reporting game would not accept this amount.'
-export const enterMinimumFirstReport = (amount: string) => `Enter at least ${amount} to meet the minimum first report.`
+export const enterMinimumReport = (amount: string) => `Enter at least ${amount} to meet the minimum report.`
+export const thresholdTooLow = 'The non-decision threshold is too low to open reporting.'
 export const minimumReportRequired = (amount: string) => `Enter at least ${amount} to start the reporting game.`
 export const reportPreviewUnavailable = 'Unable to check how much REP this report would stake.'
 export const claimWalletAction = 'claiming reporting deposits'
@@ -82,12 +83,21 @@ export const selectedSideIsUnavailable = 'Selected side is unavailable.'
 export const selectedSide = 'Selected side'
 export const triggeringZoltarFork = 'Triggering universe fork…'
 export const walletUnsettledDepositsEmpty = 'This wallet has no remaining reporting deposits.'
-export const forkCarriedSettlementRedirectDetail = 'Claim deposits carried from the parent universe in Fork & recovery.'
+export const forkCarriedSettlementRedirectDetail = 'Claim deposits carried from the parent universe in the Fork tab.'
 
 export const takeLeadBeforeFirstReport = 'Take the lead is available after the first report.'
 export const takeLeadForkReason = 'Two outcomes would reach the threshold and end reporting without a decision.'
-const minimumPresetLabels = { min: 'Min', takeLead: 'Take the lead' } as const
-/** The reporting presets fill the minimum first report or the smallest amount needed to take the lead. */
+export const replyDuration = (seconds: bigint, short: string) => (seconds >= 86400n ? `${seconds / 3600n}h ${(seconds % 3600n) / 60n}m` : short)
+export function replyWarning<Amount>(seconds: bigint, topUp: Amount | undefined): CopyParts<Amount> {
+	const warning = seconds === 0n ? 'A last-second challenge could win before you can reply.' : 'Less than 24h to respond.'
+	return topUp === undefined ? [warning] : [warning, ' Add ', topUp, ' for 24h.']
+}
+export const replyUnavailable = 'The requested reply time is unavailable before non-decision.'
+export const replyLabel = 'Time to reply if overtaken at the deadline'
+export const replyFirst = 'The first report normally requires 1.3 times the start bond. The time to reply depends on the curve. An unchallenged report still ends at the initial deadline.'
+export const replyStake = <Amount>(minimum: Amount, extra: Amount): CopyParts<Amount> => ['Minimum to lead ', minimum, ' · Above minimum ', extra]
+const minimumPresetLabels = { day: '+24h', twoDays: '+48h', min: 'Min', takeLead: 'Take the lead' } as const
+/** The reporting presets fill the minimum report or the smallest amount needed to take the lead. */
 export const minimumPreset = <Amount>(kind: keyof typeof minimumPresetLabels, amount?: Amount): CopyParts<Amount> => (amount === undefined ? [minimumPresetLabels[kind]] : [minimumPresetLabels[kind], ' (', amount, ')'])
 export const rewardPreset = <Amount>(amount?: Amount): CopyParts<Amount> => (amount === undefined ? ['Full reward share'] : ['Full reward share (', amount, ')'])
 export const reportAmountPlaceholder = '0'
@@ -105,11 +115,11 @@ export const claimedDeposits = (outcome: string, amount: string) => `Claimed ${a
 
 export const explainerTitle = 'How reporting works'
 export const explainerFirstReport = (bond: string) => `Put REP behind the outcome you believe is correct. The first report must be at least ${bond} REP.`
-export const explainerCompetition = 'Other reporters can overtake your side, even in the last seconds. A report that raises the middle of the three balances extends the response window.'
+export const explainerCompetition = 'The first report targets about 24h to reply if overtaken at the initial deadline. The actual time varies. Later reports can leave less time to reply.'
 export const explainerResolution = 'When the response window ends, the side with the most REP wins. Winning deposits get their REP back, and eligible early deposits may also earn a reward; losing deposits are lost.'
 export const explainerForkLead = 'If two sides both reach the '
 export const formatExplainerForkThresholdSeparator = (threshold: string) => ` (${threshold} REP), the game stops and a `
-export const explainerForkTail = ' can be triggered. Your REP then follows the outcome you backed through Fork & recovery.'
+export const explainerForkTail = ' can be triggered. Your REP then follows the outcome you backed through the Fork tab.'
 export const fullExplanation = 'Read the full explanation'
 export const tiedPosition = 'Tied'
 
@@ -124,7 +134,7 @@ export const reportingApprovalAction = 'reporting'
 export const reportAmountRequired = 'Enter a report amount.'
 export const forkTriggerConfirmationAndApprovalRequired = 'Confirm the non-decision warning and approve REP for this question before reporting.'
 export const maxBelowForkHint = <Amount>(amount: Amount): CopyParts<Amount> => ['Max stops at ', amount, ', just below the non-decision threshold. Confirm the warning to fill the side.']
-export const maxBelowForkReason = 'Max stops below the non-decision threshold, which leaves less than the minimum first report. Enter the amount that ends reporting without a decision.'
+export const maxBelowForkReason = 'Max stops below the non-decision threshold, which leaves less than the minimum report. Enter the amount that ends reporting without a decision.'
 export const reportAndEndReportingLabel = (outcome: string, amount: string) => `Report ${outcome} & end reporting · ${amount} REP`
 export const reportForkReviewTitle = (outcome: string, amount: string) => `Report ${outcome} & end reporting · ${amount}\u00a0REP`
 export const reportForkReviewDescription = (outcome: string) => `Fills ${outcome} to the non-decision threshold while another side is already there. Reporting ends without a decision, deposits lock, and the question can only resolve through a universe fork. This can’t be undone.`
@@ -155,19 +165,11 @@ export const claimWinningOutcomeRequired = 'Only deposits on the winning outcome
 export const inheritedClaimContextChanged = 'The question or wallet changed. Reopen the claim.'
 export const inheritedClaimDepositChanged = 'This deposit changed. Refresh and try again.'
 export const inheritedClaimSubmissionFailed = 'Could not claim inherited deposits.'
-export const inheritedClaimRequiresChildQuestion = 'Open the question in the child universe to claim inherited deposits.'
 export const inheritedClaimChildReportingUnavailable = 'Reporting is unavailable for this question in the child universe.'
-export const inheritedClaimParentDepositsUnavailable = 'Could not check deposits from the parent universe.'
-export const inheritedDepositAlreadyClaimed = (index: bigint) => `Deposit #${index} from the parent universe has already been claimed.`
-export const inheritedDepositUnavailable = (index: bigint) => `Deposit #${index} from the parent universe is unavailable.`
+export const inheritedDepositAlreadyClaimed = (index: bigint, game: string) => `Deposit #${index} in game ${game} has already been claimed.`
+export const inheritedDepositUnavailable = (index: bigint, game: string) => `Deposit #${index} in game ${game} is unavailable.`
 
 export const repUnit = 'REP'
-
-export const settleClaim = 'Claim REP'
-
-export const settlingClaim = 'Claiming REP'
-
-export const inheritedClaimIdentity = (outcome: string, index: string) => `${outcome} · Deposit #${index} ·`
 
 export const inheritedOutcomeReportingClosed = 'This branch inherits a fixed question outcome; new reports are closed.'
 export const continuationNotResumed = 'Resume the continuation game before reporting.'
@@ -178,7 +180,6 @@ export const claimPayoutReviewLabel = 'Claim payout'
 export const claimPayoutChangedSinceReview = 'The claim payout changed. Refresh and review the claim again.'
 export const stakedRepReviewLabel = (outcome: string) => `Your REP staked on ${outcome}`
 export const reportReviewInsufficientRep = 'Wallet REP changed. Add enough REP for this report and try again.'
-export const escalationPreparationChanged = 'Reporting is already prepared. Review the question again.'
 
 export const reportingReadFailed = 'Failed to load reporting details'
 export const invalidReportingAmount = 'Invalid report amount.'

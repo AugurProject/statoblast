@@ -6,7 +6,7 @@ export type TransactionFailureExplanation = Readonly<{ cause: string; nextStep: 
 
 type RevertExplanation = TransactionFailureExplanation & Readonly<{ reasons: readonly string[] }>
 
-const SLIPPAGE_REASONS = ['Minimum long shares', 'Maximum long shares', 'Minimum ETH output', 'Swap slippage', 'Liquidity slippage', 'Liquidity price slippage', 'Minimum liquidity', 'Refreshed estimate no longer satisfies']
+const SLIPPAGE_REASONS = ['Minimum long shares', 'Maximum long shares', 'Minimum collateral output', 'Swap slippage', 'Liquidity slippage', 'Liquidity price slippage', 'Minimum liquidity', 'Refreshed estimate no longer satisfies']
 
 // Contracts revert with plain strings (see solidity/contracts/trading and QuestionLedger); each group shares one explanation.
 const REVERT_EXPLANATIONS: readonly RevertExplanation[] = [
@@ -21,7 +21,7 @@ const REVERT_EXPLANATIONS: readonly RevertExplanation[] = [
 	// The router refuses an expired or already used liquidity permit before the pair checks the deadline.
 	{ reasons: ['LP permit or allowance'], cause: 'The liquidity permit expired or was already used.', nextStep: 'Try again to sign a new permit, or allow more time in Settings.' },
 	{
-		reasons: ['Question ended', 'Question resolved', 'Universe forked', 'Fork continuation pending', 'Pool inactive', 'Forked', 'Fork await'],
+		reasons: ['Question ended', 'Question resolved', 'Universe forked', 'Pool inactive', 'Forked'],
 		cause: 'Trading has ended for this market.',
 		nextStep: 'Reload the market to see its current status.',
 	},

@@ -1,4 +1,4 @@
-import { statoblast_QuestionLedger_QuestionLedger, statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
+import { statoblast_questions_QuestionLedger_QuestionLedger, statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { act } from 'preact/test-utils'
 import { ABIS } from '@zoltar/ui-core-shared/abis.js'
@@ -54,8 +54,8 @@ describe('USDC on-chain UI funding flows', () => {
 			const market = initial.markets[0]
 			if (market?.collateral === undefined) throw new Error(`Missing token market: ${initial.markets[0]?.loadError}`)
 			expect(market.collateral).toMatchObject({ symbol: 'USDC', decimals: 6, native: false })
-			const coordinator = await read.readContract({ address: market.pool, abi: statoblast_QuestionLedger_QuestionLedger.abi, functionName: 'priceFeed' })
-			const acceptedPrice = await read.readContract({ address: coordinator, abi: statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed.abi, functionName: 'lastPrice' })
+			const coordinator = await read.readContract({ address: market.pool, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'priceFeed' })
+			const acceptedPrice = await read.readContract({ address: coordinator, abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi, functionName: 'lastPrice' })
 			expect(acceptedPrice).toBe(10n ** 36n / backend.repPerUsdcPrice)
 
 			const token = market.collateral.token
@@ -122,7 +122,7 @@ describe('USDC on-chain UI funding flows', () => {
 			await act(() => buttonByLabel('Add liquidity').click())
 			await waitFor(async () => expect((await loadLiveBalances(read, market, account)).lp).toBeGreaterThan(previousLp), { timeout: 10_000, interval: 50 })
 			expect(requests).toHaveLength(beforeAdd + 1)
-			expect(requests.at(-1)).toMatchObject({ functionName: 'addLiquidityWithCollateral' })
+			expect(requests.at(-1)).toMatchObject({ functionName: 'provideLiquidity' })
 			expect(requests.at(-1)?.value ?? 0n).toBe(0n)
 			await waitFor(() => expect(buttonByLabel('Remove').disabled).toBe(false), { timeout: 10_000, interval: 50 })
 			await act(() => buttonByLabel('Remove').click())
@@ -150,7 +150,7 @@ describe('USDC on-chain UI funding flows', () => {
 						amount: '0.01',
 						submit: async estimate => {
 							if (estimate?.kind !== 'entry') throw new Error('Missing entry estimate')
-							const quote = await simulateEntry(client, configuration, market, account, 'YES', estimate.payAttoEth)
+							const quote = await simulateEntry(client, configuration, market, account, 'YES', estimate.payRawCollateral)
 							const hash = await submitFreshEntry(client, configuration, account, quote, async write => await write())
 							await read.waitForTransactionReceipt({ hash })
 							bought = true
@@ -168,7 +168,7 @@ describe('USDC on-chain UI funding flows', () => {
 			const beforeBuy = await balance()
 			await act(() => buttonByLabel('Buy Yes').click())
 			await waitFor(() => expect(bought).toBe(true), simulationWaitOptions)
-			expect(requests.at(-1)).toMatchObject({ functionName: 'enterPositionWithCollateral' })
+			expect(requests.at(-1)).toMatchObject({ functionName: 'enterPosition' })
 			expect(await balance()).toBeLessThan(beforeBuy)
 			rendered.cleanup()
 			rendered = undefined
@@ -234,7 +234,7 @@ describe('USDC on-chain UI funding flows', () => {
 				const current = await discoverLiveUniverseMarketPage(read, configuration, 0n)
 				expect(current.markets.find(candidate => candidate.pool === empty.pool)?.pair).toBeDefined()
 			}, simulationWaitOptions)
-			expect(requests.at(-1)).toMatchObject({ functionName: 'createPairAndInitializeWithCollateral' })
+			expect(requests.at(-1)).toMatchObject({ functionName: 'provideLiquidity' })
 		} finally {
 			rendered?.cleanup()
 			restore()

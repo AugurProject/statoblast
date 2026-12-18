@@ -23,7 +23,7 @@ describe('test impact recommendations', () => {
 	})
 
 	test('maps the subprocess formatter engine to its owning tests', () => {
-		expect(commandsFor(['tooling/contracts/prettier-solidity-batch.mjs'])).toEqual(['bun ./tooling/testing/bun-test.mts tooling/contracts/format-solidity-one-line.test.ts'])
+		expect(commandsFor(['tooling/contracts/prettier-solidity-batch.mjs'])).toEqual(['bun ./tooling/testing/bun-test.mts tooling/contracts/format-solidity.test.ts'])
 	})
 	test('maps test infrastructure to its focused runner tests', () => {
 		expect(commandsFor(['tooling/testing/test-timings.mts'])).toEqual([INFRASTRUCTURE_COMMAND])
@@ -87,7 +87,7 @@ describe('test impact recommendations', () => {
 	})
 
 	test('maps developer launch instructions to the documentation content check', () => {
-		expect(commandsFor(['docs/how-to/trading-set-up-development.html'])).toEqual(['bun run docs:check-content'])
+		expect(commandsFor(['README.md'])).toEqual(['bun run docs:check-content'])
 		expect(commandsFor(['testnetwork/README.md'])).toEqual(['bun ./tooling/testing/bun-test.mts tooling/testing/testnetwork.test.ts', 'bun run docs:check-content'])
 	})
 

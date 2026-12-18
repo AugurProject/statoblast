@@ -80,7 +80,7 @@ postgresTest(
 						(${historicalChainId}, ${firstTransactionHash}, ${firstHash}, 1, 0, 1, ${escalationAddress}, '[]'::jsonb, '0x',
 							'DepositOnOutcome', '{}'::jsonb, '[]'::jsonb, 'decoded', 'historical deposit', true, true),
 						(${historicalChainId}, ${firstTransactionHash}, ${firstHash}, 1, 0, 2, ${auctionAddress}, '[]'::jsonb, '0x',
-							'RepairAuctionStarted', '{}'::jsonb, '[]'::jsonb, 'decoded', 'historical auction', true, true),
+							'RepairAuctionOpened', '{}'::jsonb, '[]'::jsonb, 'decoded', 'historical auction', true, true),
 						(${historicalChainId}, ${firstTransactionHash}, ${firstHash}, 1, 0, 3, ${auctionAddress}, '[]'::jsonb, '0x',
 							'BidSubmitted', '{}'::jsonb, '[]'::jsonb, 'decoded', 'historical bid', true, true),
 						(${historicalChainId}, ${secondTransactionHash}, ${secondHash}, 2, 0, 0, ${reportAddress}, '[]'::jsonb, '0x',
@@ -115,14 +115,14 @@ postgresTest(
 					INSERT INTO collateral_repair_auction_events (
 						chain_id, block_hash, tx_hash, log_index, block_number, auction_address, event_name, event_data, canonical
 					) VALUES
-						(${historicalChainId}, ${firstHash}, ${firstTransactionHash}, 2, 1, ${auctionAddress}, 'RepairAuctionStarted',
-							'{"closesAt":"1767229200","lotAttoEth":"1000","targetLots":"10","inventoryAttoRep":"900","maximumAttoRepPerLot":"90"}'::jsonb, true),
+						(${historicalChainId}, ${firstHash}, ${firstTransactionHash}, 2, 1, ${auctionAddress}, 'RepairAuctionOpened',
+							'{"closesAt":"1767229200","lotRawCollateral":"1000","targetLots":"10","inventoryAttoRep":"900","maximumAttoRepPerLot":"90"}'::jsonb, true),
 						(${historicalChainId}, ${firstHash}, ${firstTransactionHash}, 3, 1, ${auctionAddress}, 'BidSubmitted',
 							'{"bidId":"1","bidder":"0x1000000000000000000000000000000000000001","lots":"4","minimumAttoRepPerLot":"60"}'::jsonb, true),
 						(${historicalChainId}, ${secondHash}, ${secondTransactionHash}, 2, 2, ${auctionAddress}, 'BidSubmitted',
 							'{"bidId":"2","bidder":"0x2000000000000000000000000000000000000002","lots":"3","minimumAttoRepPerLot":"30"}'::jsonb, true),
 						(${historicalChainId}, ${secondHash}, ${secondTransactionHash}, 3, 2, ${auctionAddress}, 'RepairAuctionFinalized',
-							'{"attoRepPerLot":"60","filledLots":"7","raisedAttoEth":"7000","soldAttoRep":"420"}'::jsonb, true)
+							'{"attoRepPerLot":"60","filledLots":"7","raisedRawCollateral":"7000","soldAttoRep":"420"}'::jsonb, true)
 				`
 			const response = await handleApi(new Request(`http://localhost/api/v1/state/risk?chainId=${historicalChainId}&atBlock=1&limit=1`), database.sql)
 			if (response === undefined) throw new Error('historical risk catalog did not return a response')
@@ -170,15 +170,15 @@ postgresTest(
 				report_data: { marker: 'historical' },
 			})
 			expect(operations.data.escalations).toEqual([expect.objectContaining({ block_number: '1', event_name: 'DepositOnOutcome', invalid_stake_atto_rep: null, balance_read_status: null })])
-			// Block 1 is stamped well before RepairAuctionStarted.closesAt.
+			// Block 1 is stamped well before RepairAuctionOpened.closesAt.
 			expect(operations.data.auctions).toEqual([expect.objectContaining({ block_number: '1', event_name: 'BidSubmitted', bid_count: 1, bidder_count: 1, status: 'Open' })])
 			const auctionDetailResponse = await handleApi(new Request(`http://localhost/api/v1/state/auctions/${historicalChainId}/${auctionAddress}`), database.sql)
 			expect(auctionDetailResponse?.status).toBe(200)
 			const auctionDetail = (await auctionDetailResponse?.json()) as { data: { demandCurve: unknown; demandCurveTruncated: boolean; finalization: { event_data: unknown } } }
-			// The lower REP-per-lot limit fills first; each lot is RepairAuctionStarted.lotAttoEth of collateral.
+			// The lower REP-per-lot limit fills first; each lot is RepairAuctionOpened.lotRawCollateral of collateral.
 			expect(auctionDetail.data.demandCurve).toEqual([
-				{ minimumAttoRepPerLot: '30', lots: '3', cumulativeLots: '3', amountAttoEth: '3000', cumulativeDemandAttoEth: '3000' },
-				{ minimumAttoRepPerLot: '60', lots: '4', cumulativeLots: '7', amountAttoEth: '4000', cumulativeDemandAttoEth: '7000' },
+				{ minimumAttoRepPerLot: '30', lots: '3', cumulativeLots: '3', amountRawCollateral: '3000', cumulativeDemandRawCollateral: '3000' },
+				{ minimumAttoRepPerLot: '60', lots: '4', cumulativeLots: '7', amountRawCollateral: '4000', cumulativeDemandRawCollateral: '7000' },
 			])
 			expect(auctionDetail.data.demandCurveTruncated).toBe(false)
 			expect(auctionDetail.data.finalization.event_data).toMatchObject({ attoRepPerLot: '60', filledLots: '7' })

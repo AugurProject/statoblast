@@ -63,62 +63,12 @@ export const diagramGraphSpecs = {
 				'invariant-layers',
 				[
 					node('authority', 'Authority', 'blue', ['canonical callers', 'one-time wiring']),
-					node('conservation', 'Conservation', 'green', ['ETH, REP, shares', 'claims and reserves']),
+					node('conservation', 'Conservation', 'green', ['collateral, REP, shares', 'claims and reserves']),
 					node('lifecycle', 'Lifecycle', 'gold', ['legal transitions', 'permissionless liveness']),
 					node('economics', 'Economics', 'red', ['arbitrage incentives', 'inclusion assumptions']),
 				],
 				[edge('invariant-authority-conservation', 'authority', 'conservation', 'supports'), edge('invariant-conservation-lifecycle', 'conservation', 'lifecycle', 'supports'), edge('invariant-lifecycle-economics', 'lifecycle', 'economics', 'supports')],
 			),
-		],
-	),
-	'fig-mmr-peaks': diagram(
-		{
-			ariaDescription: 'A leaf count of thirteen is shown as binary one one zero one, corresponding to occupied peaks at heights zero, two, and three which are later bagged into one root.',
-			ariaLabel: 'Merkle Mountain Range peaks are determined by set bits in the leaf count',
-			height: 300,
-			width: 920,
-		},
-		[
-			section(
-				'mmr-peaks',
-				[node('leaf-count', 'leafCount = 13', 'blue'), node('binary', 'binary 1101', 'slate', ['set bits: 0, 2, 3']), node('peak-0', 'peak 0', 'green'), node('peak-2', 'peak 2', 'green'), node('peak-3', 'peak 3', 'green'), node('root', 'MMR root', 'gold', ['bag occupied peaks'])],
-				[
-					edge('mmr-count-binary', 'leaf-count', 'binary'),
-					edge('mmr-binary-peak-0', 'binary', 'peak-0', 'bit 0'),
-					edge('mmr-binary-peak-2', 'binary', 'peak-2', 'bit 2'),
-					edge('mmr-binary-peak-3', 'binary', 'peak-3', 'bit 3'),
-					edge('mmr-peak-0-root', 'peak-0', 'root'),
-					edge('mmr-peak-2-root', 'peak-2', 'root'),
-					edge('mmr-peak-3-root', 'peak-3', 'root'),
-				],
-			),
-		],
-	),
-	'fig-mmr-proof-anatomy': diagram(
-		{
-			ariaDescription:
-				'The membership lane combines the carried deposit leaf with bottom-up siblings inside its selected peak, then with other occupied peak roots in ascending height order to reconstruct the snapshot root. The replay lane looks up the deposit’s parentDepositIndex in the game’s consumed-deposit record, which must not already contain it.',
-			ariaLabel: 'A carried-deposit claim has an MMR membership lane and a consumed-deposit replay check',
-			height: 470,
-			width: 940,
-		},
-		[
-			section(
-				'membership',
-				[
-					node('deposit-leaf', 'Deposit leaf', 'blue', ['global leafIndex']),
-					node('siblings', 'In-peak siblings', 'slate', ['bottom-up', 'count = peak height']),
-					node('selected-peak', 'Selected peak', 'green', ['peakIndex is its height']),
-					node('other-peaks', 'Other peak roots', 'slate', ['ascending height', 'bag right to left']),
-					node('snapshot-root', 'Snapshot root', 'gold'),
-				],
-				[edge('mmr-leaf-siblings', 'deposit-leaf', 'siblings', 'hash path'), edge('mmr-siblings-selected', 'siblings', 'selected-peak'), edge('mmr-selected-other', 'selected-peak', 'other-peaks', 'combine peaks'), edge('mmr-other-root', 'other-peaks', 'snapshot-root')],
-				{ description: 'Reconstruct the carried snapshot root', title: 'MMR membership lane' },
-			),
-			section('replay', [node('deposit-identity', 'parentDepositIndex', 'blue', ['stable deposit identity']), node('consumed-record', 'Consumed-deposit record', 'gold', ['per game and outcome', 'must not contain it'])], [edge('replay-identity-record', 'deposit-identity', 'consumed-record', 'lookup')], {
-				description: 'Reject a deposit identity this game already settled',
-				title: 'Replay check',
-			}),
 		],
 	),
 	'fig-statoblast-share-lifecycle': diagram(
@@ -167,11 +117,11 @@ export const diagramGraphSpecs = {
 				[
 					node('fork', 'Universe fork', 'red', ['local non-decision or another question']),
 					node('choices', 'Shared owner choices', 'gold', ['one per security pool and universe']),
-					node('branch', 'Branch accounting', 'blue', ['auction where ETH is short']),
+					node('branch', 'Branch accounting', 'blue', ['auction for missing collateral']),
 					node('child', 'Child questions', 'green', ['prepare on demand']),
 				],
 				[edge('fork-choices', 'fork', 'choices'), edge('choices-branch', 'choices', 'branch', 'after choice cutoff'), edge('branch-child', 'branch', 'child', 'settle or continue')],
-				{ title: 'Shared fork recovery' },
+				{ title: 'Shared fork migration' },
 			),
 		],
 	),

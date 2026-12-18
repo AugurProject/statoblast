@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { encodeDeployData } from '@zoltar/core-shared/evm/ethereum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
-import { statoblast_EscalationGame_EscalationGame as gameArtifact, statoblast_QuestionLedger_QuestionLedger as poolArtifact, statoblast_QuestionForker_QuestionForker as forkerArtifact, test_statoblast_ForkerSourceSpoof_ForkerSourceSpoof as spoofArtifact } from '../types/contractArtifact'
+import { statoblast_escalation_EscalationGame_EscalationGame as gameArtifact, statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_questions_QuestionForker_QuestionForker as forkerArtifact, test_statoblast_ForkerSourceSpoof_ForkerSourceSpoof as spoofArtifact } from '../types/contractArtifact'
 import { deployContract } from '../testSupport/deployContract'
 import { QuestionOutcome } from '../testSupport/simulator/types/types'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
@@ -56,9 +56,9 @@ describe('audit: the forker rejects a child pool resolved through a spoofed sour
 		expect(await systemState()).toBe(0n)
 
 		const spoof = await deployContract(owner, encodeDeployData({ abi: spoofArtifact.abi, bytecode: `0x${spoofArtifact.evm.bytecode.object}`, args: [child, pool().address] }))
-		// Genesis is an ancestor of the spoof's claimed universe, never a descendant, so the forker refuses before deploying.
-		await expect(owner.writeContract({ ...forker(), functionName: 'prepareSecurityPoolQuestion', args: [spoof, genesis] })).rejects.toThrow('Target universe does not descend from source')
-		await expect(owner.writeContract({ ...forker(), functionName: 'materializeSecurityPoolQuestion', args: [spoof, genesis] })).rejects.toThrow('Target universe does not descend from source')
+		// Genesis lies above the spoof's claimed origin, so no ancestor ledger can parent it and the forker refuses before deploying.
+		await expect(owner.writeContract({ ...forker(), functionName: 'materialize', args: [spoof, genesis, false] })).rejects.toThrow('Question has no source ledger')
+		await expect(owner.writeContract({ ...forker(), functionName: 'materialize', args: [spoof, genesis, true] })).rejects.toThrow('Question has no source ledger')
 		expect(await systemState()).toBe(0n)
 		await redeemShares(trader, pool().address)
 	})

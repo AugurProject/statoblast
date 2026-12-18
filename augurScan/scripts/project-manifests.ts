@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { encodeDeployData, getAddress, toHex } from '@zoltar/core-shared/evm/ethereum'
-import { CANONICAL_TRADING_FEE_BPS, createDeploymentStatusOracleAddressHelper, tradingDeploymentData, zoltarDeploymentStatusStepAddresses } from '@zoltar/core-shared/deployment/deploymentAddresses'
-import { DeploymentStatusOracle_DeploymentStatusOracle as statusOracleContract, trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory as factoryContract, trading_TwoWayConstantProductRouter_TwoWayConstantProductRouter as routerContract } from '../../solidity/ts/types/contractArtifact.ts'
+import { CANONICAL_TRADING_FEE_BPS, createDeploymentStatusReaderAddressHelper, tradingDeploymentData, zoltarDeploymentStatusStepAddresses } from '@zoltar/core-shared/deployment/deploymentAddresses'
+import { DeploymentStatusReader_DeploymentStatusReader as statusOracleContract, trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory as factoryContract, trading_TwoWayConstantProductRouter_TwoWayConstantProductRouter as routerContract } from '../../solidity/ts/types/contractArtifact.ts'
 import { systemContractMappings } from './project-system-contracts.ts'
 import { isPlainRecord } from '@zoltar/core-shared/validation/guards'
 
@@ -92,12 +92,12 @@ async function projectManifest(projectRoot: string, { id, network: networkId, ou
 		zoltarQuestionData: requiredDeploymentAddress('zoltarQuestionData'),
 		zoltar: requiredDeploymentAddress('zoltar'),
 	})
-	const zoltarStatusOracle = createDeploymentStatusOracleAddressHelper({
-		deploymentStatusOracleBytecode: () => encodeDeployData({ abi: statusOracleContract.abi, bytecode: `0x${statusOracleContract.evm.bytecode.object}`, args: [zoltarStepAddresses] }),
+	const zoltarStatusOracle = createDeploymentStatusReaderAddressHelper({
+		deploymentStatusReaderBytecode: () => encodeDeployData({ abi: statusOracleContract.abi, bytecode: `0x${statusOracleContract.evm.bytecode.object}`, args: [zoltarStepAddresses] }),
 		proxyDeployerAddress: requiredDeploymentAddress('proxyDeployer'),
 		zeroSalt: toHex(0, { size: 32 }),
-	}).getDeploymentStatusOracleAddress()
-	configured.push(manifestEntry(zoltarStatusOracle, 'Zoltar Deployment Status Oracle', 'deploymentStatusOracle'))
+	}).getDeploymentStatusReaderAddress()
+	configured.push(manifestEntry(zoltarStatusOracle, 'Zoltar Deployment Status Reader', 'deploymentStatusReader'))
 	configured.push(manifestEntry(deployment.network.genesisRepTokenAddress, 'Genesis REP', 'reputationToken'), manifestEntry(deployment.network.wethAddress, 'Wrapped Ether', 'weth'), manifestEntry(usdcAddress[networkId], 'USD Coin', 'usdc'))
 	const current = [...new Map(configured.map(entry => [entry[0].toLowerCase(), entry])).values()]
 	return serializeManifest(current)

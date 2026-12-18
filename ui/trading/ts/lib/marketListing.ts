@@ -2,7 +2,7 @@ import { bigintToSafeNumber } from '@zoltar/core-shared/evm/ethereum'
 import { getReportingOutcomeKey } from '@zoltar/ui-core-shared/lib/contractEnums.js'
 import { compareBigint } from '@zoltar/core-shared/math/bigint'
 import { marketAcceptsNewRisk, type LiveMarket } from '../protocol/liveMarket.js'
-import { attoSharesToCollateralAttoEth } from './shareValue.js'
+import { attoSharesToRawCollateral } from './shareValue.js'
 import { collateralAsset } from '../protocol/collateral.js'
 
 /** Market-list chips. `all` keeps ended but unresolved markets reachable; the others narrow the downloaded markets. */
@@ -58,18 +58,18 @@ export function marketPriceState(market: Parameters<typeof marketAcceptsNewRisk>
  * gives 2·Y·N / (Y + N) outcome-share pairs, which convert to collateral at the pool's current share rate. The result is in
  * base units of the market's own collateral, so compare markets only after accounting for each collateral's decimals.
  */
-export function marketLiquidityCollateralUnits(market: Pick<LiveMarket, 'loadError' | 'pair' | 'yesReserve' | 'noReserve' | 'settlementCollateralAttoEth' | 'shareTokenSupplyAttoShares'>) {
+export function marketLiquidityCollateralUnits(market: Pick<LiveMarket, 'loadError' | 'pair' | 'yesReserve' | 'noReserve' | 'settlementRawCollateral' | 'shareTokenSupplyAttoShares'>) {
 	if (market.loadError !== undefined || market.pair === undefined) return undefined
 	const total = market.yesReserve + market.noReserve
 	if (total === 0n) return 0n
-	return attoSharesToCollateralAttoEth((2n * market.yesReserve * market.noReserve) / total, market)
+	return attoSharesToRawCollateral((2n * market.yesReserve * market.noReserve) / total, market)
 }
 
 type LifecycleInputs = Parameters<typeof marketAcceptsNewRisk>[0]
 
 function marketIsResolved(market: LifecycleInputs) {
 	if (market.loadError !== undefined) return false
-	return market.questionOutcome !== 3 || market.tradingStatus === 5
+	return market.questionOutcome !== 3 || market.tradingStatus === 4
 }
 
 function marketMatchesFilter(market: LifecycleInputs, filter: MarketFilter, nowSeconds: bigint) {

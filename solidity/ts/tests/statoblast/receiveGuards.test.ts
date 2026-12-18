@@ -1,8 +1,10 @@
+import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
-import { statoblast_QuestionLedger_QuestionLedger as poolArtifact, statoblast_SecurityPool_SecurityPool as securityPoolArtifact } from '../../types/contractArtifact'
+import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact } from '../../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { settlementOf } from '../../testSupport/securityPoolModules'
 
 describe('Security pool question ETH custody boundaries', () => {
 	const fixture = useSecurityPoolFixture()
@@ -12,10 +14,11 @@ describe('Security pool question ETH custody boundaries', () => {
 		const owner = fixture.owner()
 		const pool = fixture.poolFor(fixture.base.questionId).questionLedger
 		const target = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
-		const services = await owner.readContract({ ...target, functionName: 'services' })
+		const services = await owner.readContract({ ...target, functionName: 'collateralCustody' })
 		const coordinator = await owner.readContract({ ...target, functionName: 'forkController' })
 		const supply = await owner.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'shareTokenSupplyAttoShares' })
-		const quote = () => owner.readContract({ ...target, functionName: 'quoteQuestionSettlement', args: [pool, supply] })
+		const settlement = await settlementOf(owner, fixture.securityPool)
+		const quote = () => owner.readContract({ ...settlement, functionName: 'previewRedemptionNow', args: [pool, supply] })
 		const before = await quote()
 		for (const to of [pool, coordinator, services, fixture.securityPool]) {
 			await expect(owner.sendTransaction({ to, value: unit })).rejects.toThrow()
@@ -23,7 +26,7 @@ describe('Security pool question ETH custody boundaries', () => {
 		}
 		expect(await quote()).toBeLessThanOrEqual(before)
 		expect(await owner.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'shareTokenSupplyAttoShares' })).toBe(supply)
-		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'redeemCompleteSet', args: [supply] }))
+		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'redeemCompleteSet', args: [supply, 0n, MAX_UINT256] }))
 	})
 
 	test('the native forker no longer accepts auction ETH', async () => {

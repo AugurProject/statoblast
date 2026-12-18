@@ -1,8 +1,9 @@
-import { openOracleAbi } from '@zoltar/bot-shared/contracts/abi'
+import { escalationGameAbi, openOracleAbi, securityPoolRepairAuctionAbi, zoltarAbi } from '@zoltar/bot-shared/contracts/abi'
 import { bigintToSafeNumber, encodeAbiParameters, getAddress, hexToBytes, keccak256, zeroAddress, zeroHash, type Address, type Chain, type Hash, type PublicClient, type Transport } from '@zoltar/bot-shared/ethereum'
 import { sameAddress } from '@zoltar/core-shared/evm/address'
-import { compareUnsignedStrings, type CanonicalUintString } from '../core/units.ts'
-import { eventTopic } from '../operations/planning.ts'
+import { compareUnsignedStrings } from '../core/units.ts'
+import { abiEventTopic } from '../contracts/abi-events.ts'
+import { escalationDepositId } from '../operations/carry-types.ts'
 import type { AuctionBidSnapshot, AuctionRefundSnapshot, EscalationDepositSnapshot, MigrationRepSplitProgressSnapshot, OracleGameSnapshot } from '../operations/types.ts'
 import { ChaosProtocolIndexReorgError, canonicalLogOrdinal, fetchProtocolLogs, orderedCanonicalLogs, protocolLogPrefixAvailable, recoverPrunedProtocolLogs, requireCanonicalBlock, validatePreviousProtocolIndex, type CanonicalLogPosition } from './protocol-index-context.ts'
 
@@ -53,7 +54,10 @@ export interface UpdateProtocolIndexContext {
 }
 
 export interface CanonicalCoordinatorReportRoute {
+	/** The shared feed that created the report. */
 	coordinator: Address
+	/** The OpenOracle settlement callback the feed bound into the report. */
+	callback: Address
 	pendingReportId: string
 	repToken: Address
 }
@@ -74,18 +78,17 @@ export interface ProtocolIndexUpdate {
 	toBlock: string
 }
 
-const REPORT_SUBMITTED = eventTopic('ReportSubmitted(uint256,bytes)')
-const REPORT_DISPUTED = eventTopic('ReportDisputed(uint256,bytes)')
-const REPORT_SETTLED = eventTopic('ReportSettled(uint256)')
-const BID_SUBMITTED = eventTopic('BidSubmitted(uint256,address,uint256,uint256)')
-const BID_SETTLED = eventTopic('BidSettled(uint256,address,uint256,uint256)')
-const REFUND_WITHDRAWN = eventTopic('RefundWithdrawn(address,address,uint256)')
-const LOCAL_DEPOSIT_APPENDED = eventTopic('LocalDepositAppended(uint256,uint8,address,uint256,uint256,uint256)')
-const DEPOSIT_ON_OUTCOME = eventTopic('DepositOnOutcome(address,uint8,uint256,uint256,uint256,uint256,uint256)')
-const ORDINARY_SETTLEMENT_INITIALIZED = eventTopic('OrdinarySettlementInitialized(uint8,uint256,uint256)')
-const CLAIM_DEPOSIT = eventTopic('ClaimDeposit(address,uint8,uint256,uint256,uint256,uint256,bool)')
-const CARRY_DEPOSIT_CONSUMED = eventTopic('CarryDepositConsumed(uint256,uint256,address,uint8,uint256,uint8,uint256,bytes32)')
-const MIGRATION_REP_SPLIT = eventTopic('MigrationRepSplit(address,uint248,uint256,uint248,uint256,uint256)')
+const REPORT_SUBMITTED = abiEventTopic(openOracleAbi, 'ReportSubmitted')
+const REPORT_DISPUTED = abiEventTopic(openOracleAbi, 'ReportDisputed')
+const REPORT_SETTLED = abiEventTopic(openOracleAbi, 'ReportSettled')
+const BID_SUBMITTED = abiEventTopic(securityPoolRepairAuctionAbi, 'BidSubmitted')
+const BID_SETTLED = abiEventTopic(securityPoolRepairAuctionAbi, 'BidSettled')
+const REFUND_WITHDRAWN = abiEventTopic(securityPoolRepairAuctionAbi, 'RefundWithdrawn')
+const DEPOSIT_ON_OUTCOME = abiEventTopic(escalationGameAbi, 'DepositOnOutcome')
+const ORDINARY_SETTLEMENT_INITIALIZED = abiEventTopic(escalationGameAbi, 'OrdinarySettlementInitialized')
+const CLAIM_DEPOSIT = abiEventTopic(escalationGameAbi, 'ClaimDeposit')
+const LOSING_DEPOSIT_SETTLED = abiEventTopic(escalationGameAbi, 'LosingDepositSettled')
+const MIGRATION_REP_SPLIT = abiEventTopic(zoltarAbi, 'MigrationRepSplit')
 const UINT248_LIMIT = 1n << 248n
 const MAXIMUM_ACTIVE_SIGNER_REPORTS = 64
 
@@ -108,18 +111,16 @@ function compiledReportTrustContext(context: TrustedOpenOracleReportContext) {
 	const maximumCallbackGasLimit = maximumTrustedCallbackGasLimit(context.maximumSettlementStepGasLimit)
 	const trustedRepTokens = new Set<string>()
 	for (const repToken of context.trustedRepTokens) trustedRepTokens.add(getAddress(repToken).toLowerCase())
-	const coordinators = new Set<string>()
-	const coordinatorReports = new Map<string, { coordinator: string; repToken: string }>()
+	const coordinatorReports = new Map<string, { callback: string; coordinator: string; repToken: string }>()
 	for (const route of context.coordinatorReports) {
 		const coordinator = getAddress(route.coordinator).toLowerCase()
+		const callback = getAddress(route.callback).toLowerCase()
 		const repToken = getAddress(route.repToken).toLowerCase()
 		const reportId = requireUnsignedReportId(route.pendingReportId, `Coordinator ${route.coordinator} pending report ID`)
 		if (reportId === 0n) throw new Error(`Coordinator ${route.coordinator} trusted report route cannot use report ID zero`)
 		if (!trustedRepTokens.has(repToken)) throw new Error(`Coordinator ${route.coordinator} report REP is not a canonical discovered token`)
-		if (coordinators.has(coordinator)) throw new Error(`Coordinator ${route.coordinator} has duplicate trusted report routes`)
 		if (coordinatorReports.has(route.pendingReportId)) throw new Error(`OpenOracle report ${route.pendingReportId} is assigned to multiple coordinators`)
-		coordinators.add(coordinator)
-		coordinatorReports.set(route.pendingReportId, { coordinator, repToken })
+		coordinatorReports.set(route.pendingReportId, { callback, coordinator, repToken })
 	}
 	return {
 		coordinatorReports,
@@ -147,7 +148,7 @@ export function trustedOpenOracleReportPredicate(context: TrustedOpenOracleRepor
 			return sameAddress(report.game.callbackContract, zeroAddress) && callbackGasLimit === 0n
 		}
 		const route = trusted.coordinatorReports.get(report.reportId)
-		return route !== undefined && route.repToken === report.token2.toLowerCase() && route.coordinator === report.helper.creator.toLowerCase() && route.coordinator === report.game.callbackContract.toLowerCase()
+		return route !== undefined && route.repToken === report.token2.toLowerCase() && route.coordinator === report.helper.creator.toLowerCase() && route.callback === report.game.callbackContract.toLowerCase()
 	}
 }
 
@@ -382,7 +383,7 @@ async function scanProtocolIndex(context: UpdateProtocolIndexContext): Promise<P
 			fetchProtocolLogs(context.client, { address: context.openOracle, fromBlock, toBlock, topics: [REPORT_SUBMITTED, REPORT_DISPUTED, REPORT_SETTLED] }),
 			fetchProtocolLogs(context.client, { address: context.zoltar, fromBlock, toBlock, topics: [MIGRATION_REP_SPLIT] }),
 			context.auctionAddresses.length === 0 ? [] : fetchProtocolLogs(context.client, { address: [...context.auctionAddresses], fromBlock, toBlock, topics: [BID_SUBMITTED, BID_SETTLED, REFUND_WITHDRAWN] }),
-			context.escalationGames.length === 0 ? [] : fetchProtocolLogs(context.client, { address: context.escalationGames.map(route => route.escalationGame), fromBlock, toBlock, topics: [LOCAL_DEPOSIT_APPENDED, DEPOSIT_ON_OUTCOME, CLAIM_DEPOSIT, CARRY_DEPOSIT_CONSUMED, ORDINARY_SETTLEMENT_INITIALIZED] }),
+			context.escalationGames.length === 0 ? [] : fetchProtocolLogs(context.client, { address: context.escalationGames.map(route => route.escalationGame), fromBlock, toBlock, topics: [DEPOSIT_ON_OUTCOME, CLAIM_DEPOSIT, LOSING_DEPOSIT_SETTLED, ORDINARY_SETTLEMENT_INITIALIZED] }),
 		])
 		const oracleLogs = orderedCanonicalLogs(rawOracleLogs, fromBlock, toBlock, 'OpenOracle report index')
 		for (const log of oracleLogs) {
@@ -470,7 +471,7 @@ async function scanProtocolIndex(context: UpdateProtocolIndexContext): Promise<P
 					const credit = readUnsigned(data, 32, 32)
 					if (credit > 0n) {
 						const prior = auctionRefunds[key]
-						// The engine pays each refund in the same call that settles the bid, so RefundWithdrawn follows
+						// The auction pays each refund in the same call that settles the bid, so RefundWithdrawn follows
 						// at once and clears this credit. Nothing reads the credit; the persisted index schema keeps it.
 						// After a missing prefix, skip it; the matching withdrawal is skipped too.
 						if (partialHistory && prior === undefined) continue
@@ -483,34 +484,24 @@ async function scanProtocolIndex(context: UpdateProtocolIndexContext): Promise<P
 		if (context.escalationGames.length > 0) {
 			const routeByGame = new Map(context.escalationGames.map(route => [route.escalationGame.toLowerCase(), route]))
 			const escalationLogs = orderedCanonicalLogs(rawEscalationLogs, fromBlock, toBlock, 'Escalation deposit index')
-			const pendingLocal: Array<{ game: Address; pool: Address; vault: Address; outcome: number; amountAttoRep: CanonicalUintString; parentDepositIndex: string; cumulative: string }> = []
+			// Claims and losing settlements name a game's own deposit by its packed id.
+			const consume = (game: Address, depositId: string) => {
+				const deposit = escalationDeposits.find(candidate => sameAddress(candidate.escalationGame, game) && candidate.depositId === depositId)
+				if (deposit !== undefined) deposit.claimed = true
+			}
 			for (const log of escalationLogs) {
 				const topic0 = log.topics[0]
 				const route = routeByGame.get(log.address.toLowerCase())
 				if (route === undefined) throw new Error(`Indexed escalation game ${log.address} has no pool route`)
-				if (topic0 === LOCAL_DEPOSIT_APPENDED) {
-					const data = hexToBytes(log.data)
-					pendingLocal.push({
-						amountAttoRep: readUnsigned(data, 0, 32).toString(),
-						cumulative: readUnsigned(data, 64, 32).toString(),
-						game: route.escalationGame,
-						outcome: bigintToSafeNumber(topicUnsigned(log.topics[2], 'Escalation outcome'), 'Escalation outcome'),
-						parentDepositIndex: readUnsigned(data, 32, 32).toString(),
-						pool: route.pool,
-						vault: topicAddress(log.topics[3], 'Escalation depositor'),
-					})
-				} else if (topic0 === DEPOSIT_ON_OUTCOME) {
+				if (topic0 === DEPOSIT_ON_OUTCOME) {
 					const data = hexToBytes(log.data)
 					const vault = topicAddress(log.topics[1], 'Escalation depositor')
 					const outcome = bigintToSafeNumber(topicUnsigned(log.topics[2], 'Escalation outcome'), 'Escalation outcome')
+					if (outcome > 2) throw new Error('Escalation deposit outcome is out of range')
 					const amountAttoRep = readUnsigned(data, 0, 32).toString()
-					const cumulative = readUnsigned(data, 64, 32).toString()
-					const pendingIndex = pendingLocal.findIndex(candidate => candidate.game.toLowerCase() === route.escalationGame.toLowerCase() && candidate.vault.toLowerCase() === vault.toLowerCase() && candidate.outcome === outcome && candidate.amountAttoRep === amountAttoRep && candidate.cumulative === cumulative)
-					const local = pendingIndex < 0 ? undefined : pendingLocal.splice(pendingIndex, 1)[0]
-					if (local === undefined) throw new Error(`DepositOnOutcome for ${vault} has no matching LocalDepositAppended event`)
-					const depositIndex = readUnsigned(data, 32, 32).toString()
-					const existing = escalationDeposits.find(deposit => deposit.escalationGame.toLowerCase() === route.escalationGame.toLowerCase() && deposit.outcome === outcome && deposit.depositIndex === depositIndex)
-					const deposit: EscalationDepositSnapshot = { amountAttoRep, claimed: false, depositIndex, escalationGame: route.escalationGame, outcome, parentDepositIndex: local.parentDepositIndex, pool: route.pool, vault }
+					const depositIndex = readUnsigned(data, 32, 32)
+					const existing = escalationDeposits.find(deposit => deposit.escalationGame.toLowerCase() === route.escalationGame.toLowerCase() && deposit.outcome === outcome && deposit.depositIndex === depositIndex.toString())
+					const deposit: EscalationDepositSnapshot = { amountAttoRep, claimed: false, depositId: escalationDepositId(route.escalationGame, outcome, depositIndex).toString(), depositIndex: depositIndex.toString(), escalationGame: route.escalationGame, outcome, pool: route.pool, vault }
 					if (existing === undefined) escalationDeposits.push(deposit)
 					else Object.assign(existing, deposit)
 				} else if (topic0 === ORDINARY_SETTLEMENT_INITIALIZED) {
@@ -521,20 +512,11 @@ async function scanProtocolIndex(context: UpdateProtocolIndexContext): Promise<P
 						if (sameAddress(deposit.escalationGame, route.escalationGame) && deposit.outcome !== winningOutcome) deposit.claimed = true
 					}
 				} else if (topic0 === CLAIM_DEPOSIT) {
-					const vault = topicAddress(log.topics[1], 'Escalation claimant')
-					const outcome = bigintToSafeNumber(topicUnsigned(log.topics[2], 'Escalation outcome'), 'Escalation outcome')
-					const parentDepositIndex = topicUnsigned(log.topics[3], 'Parent deposit index').toString()
-					const deposit = escalationDeposits.find(candidate => candidate.escalationGame.toLowerCase() === route.escalationGame.toLowerCase() && candidate.vault.toLowerCase() === vault.toLowerCase() && candidate.outcome === outcome && candidate.parentDepositIndex === parentDepositIndex)
-					if (deposit !== undefined) deposit.claimed = true
-				} else if (topic0 === CARRY_DEPOSIT_CONSUMED) {
-					const parentDepositIndex = topicUnsigned(log.topics[1], 'Consumed parent deposit index').toString()
-					const vault = topicAddress(log.topics[3], 'Consumed escalation depositor')
-					const outcome = bigintToSafeNumber(readUnsigned(hexToBytes(log.data), 0, 32), 'Consumed escalation outcome')
-					const deposit = escalationDeposits.find(candidate => candidate.escalationGame.toLowerCase() === route.escalationGame.toLowerCase() && candidate.vault.toLowerCase() === vault.toLowerCase() && candidate.outcome === outcome && candidate.parentDepositIndex === parentDepositIndex)
-					if (deposit !== undefined) deposit.claimed = true
+					consume(route.escalationGame, topicUnsigned(log.topics[3], 'Claimed deposit id').toString())
+				} else if (topic0 === LOSING_DEPOSIT_SETTLED) {
+					consume(route.escalationGame, topicUnsigned(log.topics[1], 'Settled deposit id').toString())
 				}
 			}
-			if (pendingLocal.length > 0) throw new Error('Escalation log range ended with unmatched local deposit events')
 		}
 		fromBlock = toBlock + 1n
 	}

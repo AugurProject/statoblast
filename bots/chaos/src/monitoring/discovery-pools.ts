@@ -1,3 +1,4 @@
+import { minimumFirstReportAttoRep } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
 import { discoverPurchaseQuote } from './discovery-purchase.ts'
 import type { DiscoveryRun } from './discovery-context.ts'
 
@@ -13,7 +14,7 @@ import { discoverPoolPriceFeed } from './discovery-price-feed.ts'
 import type { PoolSnapshot, QuestionSnapshot, UniverseSnapshot } from '../operations/types.ts'
 import { contractSimulationReverted, drainConcurrent } from './discovery-client.ts'
 
-import { discoverDirectEscalationDepositQuotes, emptyDirectEscalationDepositQuote } from './discovery-escalation.ts'
+import { discoverEscalationDepositQuotes, emptyEscalationDepositQuote } from './discovery-escalation.ts'
 import { assertCanonicalPoolGraph, authenticatePoolProtocolBindings, cachePoolDeployment } from './discovery-graph.ts'
 import { assertRegistryCountNotRegressed, collectCountedPages, cursorWithCanonicalCount, sameRegistryCursor, updateRegistryCommitment } from './discovery-registry.ts'
 
@@ -107,7 +108,6 @@ export async function discoverPools({
 			questionId,
 			escalationGame,
 			systemState,
-			awaitingForkContinuation,
 			settlementCollateral,
 			lastSettlementSecurityPoolTime,
 			securityPoolTime,
@@ -132,10 +132,11 @@ export async function discoverPools({
 			cachedDeployment ? Promise.resolve(BigInt(deployment.questionId)) : client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'questionId' }),
 			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'escalationGame' }),
 			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'systemState' }),
-			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'awaitingForkContinuation' }),
-			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'settlementCollateralAttoEth' }),
+			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'settlementRawCollateral' }),
 			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'lastSettlementSecurityPoolTime' }),
-			client.readContract({ abi: abis.securityPoolAbi, address: securityPool, blockNumber, functionName: 'securityPoolTime', args: [BigInt(deployment.universeId)] }),
+			client
+				.readContract({ abi: abis.securityPoolAbi, address: securityPool, blockNumber, functionName: 'forkController' })
+				.then(async forkController => await client.readContract({ abi: abis.securityPoolForkCoordinatorAbi, address: forkController, blockNumber, functionName: 'securityPoolTime', args: [BigInt(deployment.universeId)] })),
 			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'shareTokenSupplyAttoShares' }),
 			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'initialEscalationGameDepositAttoRep' }),
 			client.readContract({ abi: abis.sharedPoolPriceFeedAbi, address: coordinator, blockNumber, functionName: 'lastPrice' }),
@@ -144,7 +145,7 @@ export async function discoverPools({
 			client.readContract({ abi: abis.sharedPoolPriceFeedAbi, address: coordinator, blockNumber, functionName: 'escalationHaltMultiplierBps' }),
 			client.readContract({ abi: abis.sharedPoolPriceFeedAbi, address: coordinator, blockNumber, functionName: 'pendingReportId' }),
 			client.readContract({ abi: abis.questionForkerAbi, address: deployments.questionForker, args: [address], blockNumber, functionName: 'getQuestionOutcome' }),
-			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'additionalMintCapacityAttoEth' }),
+			client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'additionalMintCapacityRawCollateral' }),
 			cachedDeployment ? Promise.resolve(deployments.securityPoolFactory) : client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'securityPoolFactory' }),
 			cachedDeployment ? Promise.resolve(deployments.questionForker) : client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'questionForker' }),
 			cachedDeployment ? Promise.resolve(deployments.zoltar) : client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'zoltar' }),
@@ -193,8 +194,7 @@ export async function discoverPools({
 		const [
 			escalationCanTriggerOwnFork,
 			escalationForkContinuation,
-			escalationForkCarryFundingComplete,
-			escalationForkResumedAt,
+			escalationForkResumed,
 			escalationGameEndTime,
 			escalationHasReachedNonDecision,
 			escalationNonDecisionState,
@@ -202,16 +202,14 @@ export async function discoverPools({
 			escalationNonDecisionThresholdAttoRep,
 			escalationOutcomeBalancesAttoRep,
 			escalationResolved,
-			forkCarrySnapshotInitialized,
 			escalationFinalQuestionResolution,
 		] =
 			escalationAddress === zeroAddress
-				? [false, false, false, 0n, 0n, false, 0n, 0n, 0n, [0n, 0n, 0n] as const, false, false, 3n]
+				? [false, false, false, 0n, false, 0n, 0n, 0n, [0n, 0n, 0n] as const, false, 3n]
 				: await drainConcurrent([
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'canTriggerOwnFork' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'forkContinuation' }),
-						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'isForkCarryFundingComplete' }),
-						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'forkResumedAt' }),
+						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'forkResumed' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'getEscalationGameEndDate' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'hasReachedNonDecision' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'nonDecisionState' }),
@@ -219,7 +217,6 @@ export async function discoverPools({
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'nonDecisionThresholdAttoRep' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'getOutcomeBalancesAttoRep' }),
 						client.readContract({ abi: abis.questionLedgerAbi, address, blockNumber, functionName: 'isEscalationResolved' }),
-						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'forkCarrySnapshotInitialized' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'getFinalQuestionResolution' }),
 					])
 		const escalationRepBalanceAttoRep = escalationAddress === zeroAddress ? 0n : await client.readContract({ abi: abis.genesisReputationTokenAbi, address: getAddress(repToken), args: [escalationAddress], blockNumber, functionName: 'balanceOf' })
@@ -234,8 +231,9 @@ export async function discoverPools({
 			}
 		}
 		const safeEscalationDepositMaximumsAttoRep: [CanonicalUintString, CanonicalUintString, CanonicalUintString] = [canonicalUintString(0n), canonicalUintString(0n), canonicalUintString(0n)]
-		const escalationMaximum = escalationAddress === zeroAddress ? initialEscalationDeposit : escalationStartBondAttoRep
-		if (wallet !== undefined && systemState === 0n && !awaitingForkContinuation && escalationMaximum > 0n) {
+		const firstReportMinimum = minimumFirstReportAttoRep(initialEscalationDeposit, BigInt(universe.nonDecisionThresholdAttoRep)) ?? 0n
+		const escalationMaximum = escalationAddress === zeroAddress ? firstReportMinimum : escalationStartBondAttoRep
+		if (wallet !== undefined && systemState === 0n && escalationMaximum > 0n) {
 			await drainConcurrent(
 				[0, 1, 2].map(async outcome => {
 					try {
@@ -248,13 +246,13 @@ export async function discoverPools({
 				}),
 			)
 		}
-		const directEscalationDepositQuotes =
-			wallet !== undefined && escalationAddress !== zeroAddress && systemState === 0n && !awaitingForkContinuation && !escalationForkContinuation && universe.forkTime === '0'
-				? await discoverDirectEscalationDepositQuotes(client, wallet, escalationAddress, escalationMaximum, escalationOutcomeBalancesAttoRep, escalationNonDecisionThresholdAttoRep, blockNumber)
-				: ([emptyDirectEscalationDepositQuote(), emptyDirectEscalationDepositQuote(), emptyDirectEscalationDepositQuote()] satisfies PoolSnapshot['directEscalationDepositQuotes'])
+		const escalationDepositQuotes =
+			wallet !== undefined && escalationAddress !== zeroAddress && systemState === 0n && !escalationForkContinuation && universe.forkTime === '0'
+				? await discoverEscalationDepositQuotes(client, wallet, address, escalationAddress, escalationMaximum, escalationOutcomeBalancesAttoRep, escalationNonDecisionThresholdAttoRep, blockNumber)
+				: ([emptyEscalationDepositQuote(), emptyEscalationDepositQuote(), emptyEscalationDepositQuote()] satisfies PoolSnapshot['escalationDepositQuotes'])
 		const pendingReportSettled = pendingReportId === 0n ? false : (await client.readContract({ abi: abis.openOracleAbi, address: deployments.openOracle, args: [pendingReportId], blockNumber, functionName: 'storedGame' })).settlementTimestamp !== 0n
 		const forkQuestion = questionById.get(universe.forkQuestionId)
-		const projectedSettlementCollateral = await client.readContract({ abi: abis.questionLedgerAbi, address, args: [shareTokenSupply], blockNumber, functionName: 'attoSharesToAttoEth' })
+		const projectedSettlementCollateral = await client.readContract({ abi: abis.questionLedgerAbi, address, args: [shareTokenSupply], blockNumber, functionName: 'attoSharesToRawCollateral' })
 		let ownQuestionForkReady = false
 		let ownQuestionForkSpender = zeroAddress
 		let ownQuestionForkShortfallAttoRep = 0n
@@ -272,30 +270,27 @@ export async function discoverPools({
 		const pool: PoolSnapshot = {
 			address,
 			securityPool,
-			awaitingForkContinuation,
 			coordinator,
 			...priceFeedSnapshot,
 			childPoolPreparations: await discoverChildPoolPreparations(client, deployments.securityPoolFactory, deployments.zoltar, address, universeId, securityPool, questionId, systemState === 1n ? validForkOutcomeRoutes(forkQuestion, universe.knownChildOutcomes) : [], blockNumber),
-			additionalMintCapacityAttoEth: currentMintingCapacity.toString(),
+			additionalMintCapacityRawCollateral: currentMintingCapacity.toString(),
 			ownQuestionForkReady,
 			ownQuestionForkSpender,
 			ownQuestionForkShortfallAttoRep: ownQuestionForkShortfallAttoRep.toString(),
 			escalationCanTriggerOwnFork,
 			escalationForkContinuation,
-			escalationForkCarryFundingComplete,
-			escalationForkResumedAt: escalationForkResumedAt.toString(),
+			escalationForkResumed,
 			escalationGameEndTime: escalationGameEndTime.toString(),
 			escalationHasReachedNonDecision,
 			escalationNonDecisionState: bigintToSafeNumber(escalationNonDecisionState),
-			initialEscalationGameDepositAttoRep: initialEscalationDeposit.toString(),
+			initialEscalationGameDepositAttoRep: firstReportMinimum.toString(),
 			escalationStartBondAttoRep: escalationStartBondAttoRep.toString(),
 			escalationNonDecisionThresholdAttoRep: escalationNonDecisionThresholdAttoRep.toString(),
 			escalationOutcomeBalancesAttoRep: [escalationOutcomeBalancesAttoRep[0].toString(), escalationOutcomeBalancesAttoRep[1].toString(), escalationOutcomeBalancesAttoRep[2].toString()],
-			directEscalationDepositQuotes,
+			escalationDepositQuotes,
 			safeEscalationDepositMaximumsAttoRep,
 			escalationGame: escalationAddress,
 			escalationResolved,
-			forkCarrySnapshotInitialized,
 			escalationFinalQuestionResolution: bigintToSafeNumber(escalationFinalQuestionResolution),
 			lastRepPerEthPrice: lastPrice.toString(),
 			lastSettlementSecurityPoolTime: lastSettlementSecurityPoolTime.toString(),
@@ -306,8 +301,8 @@ export async function discoverPools({
 			questionId: questionId.toString(),
 			questionOutcome: bigintToSafeNumber(questionOutcome),
 			repToken: getAddress(repToken),
-			projectedSettlementCollateralAttoEth: projectedSettlementCollateral.toString(),
-			settlementCollateralAttoEth: settlementCollateral.toString(),
+			projectedSettlementRawCollateral: projectedSettlementCollateral.toString(),
+			settlementRawCollateral: settlementCollateral.toString(),
 			shareTokenSupplyAttoShares: shareTokenSupply.toString(),
 			escalationRepBalanceAttoRep: escalationRepBalanceAttoRep.toString(),
 			escalationResidualSweepExpectedSuccess,

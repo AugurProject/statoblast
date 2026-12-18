@@ -1,5 +1,6 @@
+import { writeForkChoice } from '../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
-import { encodeDeployData, parseAbi, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { encodeAbiParameters, encodeDeployData, getCreate2Address, keccak256, parseAbi, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { QuestionOutcome } from '../testSupport/simulator/types/types'
 import { DAY } from '../testSupport/simulator/utils/constants'
@@ -12,29 +13,31 @@ import { forkUniverse, getRepTokenAddress, getZoltarAddress } from '../testSuppo
 import { createQuestion, makeQuestion } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { approveToken, contractExists, getChildUniverseId } from '../testSupport/simulator/utils/utilities'
 import {
-	statoblast_EscalationGame_EscalationGame as gameArtifact,
-	statoblast_QuestionLedger_QuestionLedger as poolArtifact,
-	statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	statoblast_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
-	statoblast_QuestionForker_QuestionForker as forkerArtifact,
-	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
+	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
+	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
+	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
+	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
 	statoblast_factories_ShareTokenFactory_ShareTokenFactory as tokenFactoryArtifact,
+	statoblast_tokens_ShareToken_ShareToken as shareTokenArtifact,
 	test_statoblast_CompleteSetReentrantReceiver_CompleteSetReentrantReceiver as receiverArtifact,
 } from '../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
+import { settlementOf } from '../testSupport/securityPoolModules'
 
 describe('security pool security regression coverage', () => {
 	const fixture = useSecurityPoolFixture()
 	const securityPool = () => ({ abi: securityPoolArtifact.abi, address: fixture.securityPool })
 	const pool = () => ({ abi: poolArtifact.abi, address: fixture.poolFor(fixture.base.questionId).questionLedger })
 
-	test('stale collateral prices close minting even within standing commitments', async () => {
+	test('expired collateral prices preserve the standing commitment cap', async () => {
 		await fixture.prepare()
-		const until = await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'priceValidUntil' })
+		const until = await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'priceValidUntil' })
 		await fixture.base.mockWindow.setTime(until)
-		expect(await fixture.owner().readContract({ ...securityPool(), functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })).toBe(0n)
-		await expect(fixture.mint(unit)).rejects.toThrow('Purchase exceeds healthy capacity')
+		const capacity = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })
+		expect(capacity).toBeGreaterThan(0n)
+		await expect(fixture.mint(capacity + 1n)).rejects.toThrow('Purchase exceeds healthy capacity')
 		expect(await fixture.owner().readContract({ ...pool(), functionName: 'shareTokenSupplyAttoShares' })).toBe(0n)
 	})
 
@@ -45,7 +48,7 @@ describe('security pool security regression coverage', () => {
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'attack', args: [6n * unit, 6n * unit], value: 20n * unit, gas: 15_000_000n }))
 		expect(await fixture.owner().readContract({ abi: parseAbi(['function reentryRevertReason() view returns (string)']), address: receiver, functionName: 'reentryRevertReason' })).toBe('Security pool operation active')
 		expect(await fixture.owner().readContract({ ...pool(), functionName: 'shareTokenSupplyAttoShares' })).toBeGreaterThan(0n)
-		expect(await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'demandAttoEth' })).toBe(6n * unit)
+		expect(await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'demandRawCollateral' })).toBe(6n * unit)
 		expect((await fixture.owner().getLogs({ address: pool().address, fromBlock: before + 1n })).length).toBeGreaterThan(0)
 	})
 
@@ -55,7 +58,7 @@ describe('security pool security regression coverage', () => {
 		await depositOnOutcome(fixture.owner(), game, fixture.owner().account.address, QuestionOutcome.No, 25n * unit - 1n)
 		await depositOnOutcome(fixture.owner(), game, fixture.owner().account.address, QuestionOutcome.No, 10n * unit)
 		expect((await getEscalationGameOutcomeState(fixture.owner(), game, QuestionOutcome.No)).balanceAttoRep).toBe(25n * unit)
-		expect(await fixture.owner().readContract({ abi: gameArtifact.abi, address: game, functionName: 'nonDecisionTimestamp' })).toBeGreaterThan(0n)
+		expect(await fixture.owner().readContract({ abi: gameArtifact.abi, address: game, functionName: 'nonDecisionTime' })).toBeGreaterThan(0n)
 	})
 
 	test('external scalar forks support security pool choices and question continuation', async () => {
@@ -66,12 +69,12 @@ describe('security pool security regression coverage', () => {
 		await approveToken(fixture.owner(), getRepTokenAddress(fixture.base.genesisUniverse), getZoltarAddress())
 		await forkUniverse(fixture.owner(), fixture.base.genesisUniverse, getQuestionId(scalar, []))
 		const forks = { abi: forkArtifact.abi, address: await fixture.owner().readContract({ ...securityPool(), functionName: 'forkController' }) }
-		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...forks, functionName: 'choose', args: [fixture.base.genesisUniverse, outcome] }))
+		await writeContractAndWait(fixture.owner(), () => writeForkChoice(fixture.owner(), forks.address, fixture.base.genesisUniverse, outcome))
 		await fixture.base.mockWindow.advanceTime(63n * DAY)
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...forks, functionName: 'startBranch', args: [fixture.base.genesisUniverse, outcome] }))
 		const child = getChildUniverseId(fixture.base.genesisUniverse, outcome)
-		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...forks, functionName: 'finalizeBranch', args: [child] }))
-		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'prepareSecurityPoolQuestion', args: [pool().address, child] }))
+		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...forks, functionName: 'activateBranch', args: [child] }))
+		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'materialize', args: [pool().address, child, false] }))
 		const childPool = await fixture.owner().readContract({ ...securityPool(), functionName: 'getQuestionLedger', args: [fixture.base.questionId, child] })
 		expect(childPool).not.toBe(zeroAddress)
 		expect(await contractExists(fixture.owner(), childPool)).toBe(true)
@@ -82,13 +85,18 @@ describe('security pool security regression coverage', () => {
 		const id = getQuestionId(question, fixture.base.outcomes)
 		await createQuestion(fixture.owner(), question, fixture.base.outcomes)
 		const infrastructure = getInfraContractAddresses()
-		const priority = await fixture.owner().readContract({ ...securityPool(), functionName: 'initialReportPriorityFeeAttoEthPerGas' })
-		const salt = await fixture.owner().readContract({ abi: factoryArtifact.abi, address: infrastructure.securityPoolFactory, functionName: 'getQuestionOriginId', args: [fixture.securityPool, fixture.base.genesisUniverse, id, fixture.base.statoblastSecurityMultiplierBps, priority] })
+		// The security pool factory salts a question's share token with its security pool and question.
+		const salt = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [fixture.securityPool, id]))
 		const expected = fixture.poolFor(id)
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: tokenFactoryArtifact.abi, address: infrastructure.shareTokenFactory, functionName: 'deployShareToken', args: [salt, id] }))
+		// The caller is the token's constructor argument, so the outsider's token lands at an address of its own.
+		const squatted = getCreate2Address({ from: infrastructure.shareTokenFactory, salt, bytecode: encodeDeployData({ abi: shareTokenArtifact.abi, bytecode: `0x${shareTokenArtifact.evm.bytecode.object}`, args: [fixture.other().account.address, getZoltarAddress(), id] }) })
+		expect(squatted).not.toBe(expected.shareToken)
+		expect(await contractExists(fixture.owner(), squatted)).toBe(true)
 		expect(await contractExists(fixture.owner(), expected.shareToken)).toBe(false)
 		await fixture.register(id)
-		expect(await contractExists(fixture.owner(), expected.shareToken)).toBe(true)
 		expect(await contractExists(fixture.owner(), expected.questionLedger)).toBe(true)
+		expect(await fixture.owner().readContract({ abi: poolArtifact.abi, address: expected.questionLedger, functionName: 'shareToken' })).toBe(expected.shareToken)
+		expect(await fixture.owner().readContract({ abi: shareTokenArtifact.abi, address: expected.shareToken, functionName: 'securityPoolFactory' })).toBe(infrastructure.securityPoolFactory)
 	})
 })

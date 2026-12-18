@@ -103,8 +103,13 @@ export async function executeSecurityPoolAutomation(
 				const marketAllowed = marketPriceAllowsExecution(price, runtime.settings, state, !securityPool.snapshot.priceValid || securityPool.snapshot.timestamp >= securityPool.snapshot.priceValidUntil)
 				const { plan } = securityPoolTakeoverPlan(securityPool, position, runtime.settings, totalPrincipal, marketAllowed)
 				if (plan === undefined) continue
-				await execution.takeover(activeWallet, runtime.settings, state, runtime.readPool, securityPool, securityPoolTarget(position), priceAllowed, undefined, plan.unlockedTarget)
-				return true
+				try {
+					await execution.takeover(activeWallet, runtime.settings, state, runtime.readPool, securityPool, securityPoolTarget(position), priceAllowed, undefined, plan.unlockedTarget)
+					return true
+				} catch (error) {
+					if (!(error instanceof SecurityPoolOpportunityExpired) || state.pendingTransactions.length !== 0) throw error
+					recordActivity(state, { kind: 'liquidation', status: 'info', message: error.message })
+				}
 			}
 		}
 	}
@@ -126,7 +131,7 @@ export function runDryRunStep(runtime: LiquidatorRuntime, deps: LiquidatorDeps) 
 			const result = securityPoolTakeoverPlan(securityPool, position, runtime.settings, totalPrincipal, marketAllowed)
 			if (result.plan === undefined) continue
 			const label = position.auctionTarget === undefined ? `position=${position.id}` : `auction=${position.auctionTarget.auction} bid=${position.auctionTarget.bidId}`
-			const key = `securityPool:${securityPool.snapshot.capitalLedger}:${label}:${position.commitment}:${securityPool.acceptedPriceEpoch}`
+			const key = `securityPool:${securityPool.snapshot.underwriterLedger}:${label}:${position.commitment}:${securityPool.acceptedPriceEpoch}`
 			if (runtime.lastDryRunKey !== key)
 				recordActivity(state, {
 					kind: 'liquidation',

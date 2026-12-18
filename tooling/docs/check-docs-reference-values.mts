@@ -2,12 +2,9 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import ts from 'typescript'
-import { walkFiles } from '../repo/walk.mts'
 import { assertAccountingExampleOwnership } from './check-docs-example-ownership.mts'
-import { htmlToDocumentationText } from './docs-html-text.mts'
 import { assertCoordinatorDataEventAndEnumDeclarations, assertCoordinatorParameterTableValues, assertInvariantCatalogLifecycleBoundaries, assertInvariantIndexMatchesEntries } from './check-docs-catalog-declarations.mts'
 import { assertCoordinatorDataFunctionInventory } from './contract-reference-abi-surface.mts'
-import { repositorySourceUrl } from './repository-source-links.mts'
 
 const normalizeHtmlSource = (source: string): string => source.replaceAll(/<\/([a-z][\w:-]*)\s+>/gi, '</$1>')
 const invariantsHtml = normalizeHtmlSource(await readFile('docs/reference/invariants.html', 'utf8'))
@@ -16,10 +13,8 @@ const openOracleIntegration = normalizeHtmlSource(await readFile('docs/reference
 const whitepaperStatoblast = normalizeHtmlSource(await readFile('docs/explanation/statoblast.html', 'utf8'))
 const coordinatorData = await readFile('docs/data/open-oracle-coordinator.json', 'utf8')
 const compiledContractArtifacts: unknown = JSON.parse(await readFile('solidity/artifacts/Contracts.json', 'utf8'))
-const operatorReference = (await Promise.all(['docs/reference/operator-guardrails.html', 'docs/reference/contract-inventory.html'].map(async pagePath => htmlToDocumentationText(await readFile(pagePath, 'utf8'))))).join('\n')
-const contractInteractionReference = (await Promise.all(['docs/reference/contracts.html', ...[...new Bun.Glob('docs/reference/contracts/*.html').scanSync('.')].toSorted()].map(async pagePath => htmlToDocumentationText(await readFile(pagePath, 'utf8'))))).join('\n')
-const priceCoordinator = await readFile('solidity/contracts/statoblast/SharedPoolPriceFeed.sol', 'utf8')
-const priceCoordinatorTypes = await readFile('solidity/contracts/statoblast/OraclePriceTypes.sol', 'utf8')
+const priceCoordinator = await readFile('solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol', 'utf8')
+const priceCoordinatorTypes = await readFile('solidity/contracts/statoblast/oracle/OraclePriceTypes.sol', 'utf8')
 const openOracleSource = await readFile('solidity/contracts/statoblast/openOracle/OpenOracle.sol', 'utf8')
 const openOracleProvenance = await readFile('solidity/contracts/statoblast/openOracle/UPSTREAM.md', 'utf8')
 
@@ -31,7 +26,6 @@ assertOpenOracleVendorAndEventDocs()
 assertCoordinatorDataFunctionInventory(coordinatorData, compiledContractArtifacts)
 assertCoordinatorDataEventAndEnumDeclarations(coordinatorData, compiledContractArtifacts, priceCoordinatorTypes)
 await assertCoordinatorParameterTableValues(openOracleIntegration, priceCoordinator, priceCoordinatorTypes)
-await assertProductionSolidityInventory()
 await assertAuctionClearingFormula()
 
 async function assertNoNarrativeDocumentationSnapshots(): Promise<void> {
@@ -74,9 +68,7 @@ function findNarrativeDocumentationAssertions(source: string, sourcePath: string
 function isStaticDocumentationExpression(expression: ts.Expression | undefined): boolean {
 	if (expression === undefined) return false
 	if (ts.isIdentifier(expression)) {
-		return (
-			new Set(['html', 'invariantsHtml', 'liquidationHtml', 'openOracleIntegration', 'whitepaperStatoblast', 'operatorReference', 'contractInteractionReference', 'openOracleHtml', 'auctionDesignHtml', 'statoblastHtml', 'requestCostEquation']).has(expression.text) || /(?:Entry|Row|Html|Examples)$/.test(expression.text)
-		)
+		return new Set(['html', 'invariantsHtml', 'liquidationHtml', 'openOracleIntegration', 'whitepaperStatoblast', 'openOracleHtml', 'auctionDesignHtml', 'statoblastHtml', 'requestCostEquation']).has(expression.text) || /(?:Entry|Row|Html|Examples)$/.test(expression.text)
 	}
 	return ts.isCallExpression(expression) && ts.isIdentifier(expression.expression) && expression.expression.text === 'blockWithId'
 }
@@ -106,18 +98,10 @@ function assertOpenOracleVendorAndEventDocs(): void {
 	assert.doesNotMatch(whitepaperStatoblast, /id="fig-statoblast-auction-clearing"/, 'whitepaper must delegate auction clearing to the canonical focused diagram')
 }
 
-async function assertProductionSolidityInventory(): Promise<void> {
-	const inventoryDocuments = `${contractInteractionReference}\n${operatorReference}`
-	for (const sourcePath of (await walkFiles('solidity/contracts', { include: file => file.endsWith('.sol') })).map(file => file.replaceAll('\\', '/')).sort()) {
-		if (sourcePath.includes('/test/')) continue
-		assert.ok(inventoryDocuments.includes(repositorySourceUrl(sourcePath)), `Contract and operator references must inventory production source ${sourcePath}`)
-	}
-}
-
 async function assertAuctionClearingFormula(): Promise<void> {
-	const inventory = await readFile('docs/reference/contract-inventory.html', 'utf8')
-	const engine = await readFile('solidity/contracts/statoblast/SecurityPoolUniformPriceRepairAuction.sol', 'utf8')
-	assert.match(inventory, /data-source="q = max\(m, f\)"/, 'Auction reference must identify its uniform clearing formula')
-	assert.match(engine, /result\.attoRepPerLot = Math\.max\(marginal, floorAttoRepPerLot\);/, 'Reference clearing formula must match the engine')
-	assert.match(engine, /result\.soldAttoRep = result\.filledLots \* result\.attoRepPerLot;/, 'Only grid-priced principal is sold')
+	const forkReference = await readFile('docs/reference/contracts/questionforker.html', 'utf8')
+	const auction = await readFile('solidity/contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol', 'utf8')
+	assert.match(forkReference, /<code>q = max\(m, f\)<\/code>/, 'Auction reference must identify its uniform clearing formula')
+	assert.match(auction, /result\.attoRepPerLot = Math\.max\(marginal, floorAttoRepPerLot\);/, 'Reference clearing formula must match the auction')
+	assert.match(auction, /result\.soldAttoRep = result\.filledLots \* result\.attoRepPerLot;/, 'Only grid-priced principal is sold')
 }

@@ -13,7 +13,7 @@ import type { GlobalTransactionRow } from '../types/components.js'
 export type TokenFundingAmount = { amount: bigint; tokenSymbol: string; tokenUnits: number }
 
 export type TransactionStepDetails = {
-	proposedRepPerEthPrice?: bigint | undefined
+	proposedRepPerCollateralPrice?: bigint | undefined
 	approval?: { purpose?: string | undefined; requiredAmount: bigint; recommendedAmount?: bigint | undefined; approvedAmount: bigint; tokenSymbol: string; tokenUnits: number }
 	oracleOutcome?: TransactionPlanStep['oracleOutcome']
 	tokenFunding?: readonly TokenFundingAmount[]

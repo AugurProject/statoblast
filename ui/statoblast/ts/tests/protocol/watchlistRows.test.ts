@@ -16,7 +16,7 @@ const otherLedger: Address = '0x7777777777777777777777777777777777777777'
 const owner: Address = '0x8888888888888888888888888888888888888888'
 const hash = keccak256('0x01')
 
-test('saved questions and pools share a block-pinned fork read before reading a wallet’s selected branch', async () => {
+test('saved questions and pools share a block-pinned fork read before reading each pool coordinator’s window and the wallet’s selected branch', async () => {
 	const batches: string[][] = []
 	const entries: WatchlistEntity[] = [
 		{ kind: 'pool', id: pool, pool },
@@ -49,7 +49,10 @@ test('saved questions and pools share a block-pinned fork read before reading a 
 						expect(call.address).toBe(infrastructure.zoltar)
 						return result([8n, 1n, 0n, zeroAddress, 0n])
 					case 'getForkChoiceDeadline':
-						return result(20n)
+						// The second pool's own branch is not ready yet, so its coordinator reports no window.
+						expect([controller, secondController]).toContain(call.address)
+						expect(call.args).toEqual([0n])
+						return result(call.address === controller ? 20n : 0n)
 					case 'forkController':
 						return result(call.address === pool ? controller : secondController)
 					case 'choices':
@@ -62,9 +65,12 @@ test('saved questions and pools share a block-pinned fork read before reading a 
 						return result(7n)
 					case 'branches':
 						expect(call.address).toBe(controller)
-						return result([0n, 2n, 0n, 0n, 0n, true, false, false, zeroAddress, 0n])
+						return result([0n, 2n, 0n, 0n, 0n, true, false, zeroAddress, 0n])
+					case 'isReady':
+						expect(call.address).toBe(controller)
+						return result(false)
 					case 'annualFeeBps':
-					case 'minimumPurchaseFeeAttoEth':
+					case 'minimumPurchaseFeeRawCollateral':
 						return result(0n)
 					case 'purchaseFeePeriod':
 						return result(7 * 86_400)
@@ -81,14 +87,85 @@ test('saved questions and pools share a block-pinned fork read before reading a 
 	const rows = await loadWatchlistRows(client, entries, 0n, owner, MAINNET_NETWORK_PROFILE)
 	expect(rows).toMatchObject([
 		{ forkedAt: 8n, forkChoiceDeadline: 20n, forkChoiceRecorded: true, forkChoiceOutcome: 'No', forkChildUniverse: 7n, forkBranchStarted: false, forkBranchReady: false },
-		{ forkedAt: 8n, forkChoiceDeadline: 20n, forkChoiceRecorded: false },
+		{ forkedAt: 8n, forkChoiceRecorded: false },
 		{ status: 'invalid-pool' },
 		{ forkedAt: 8n, forkQuestionId: 1n, question: { universeHasForked: true, questionOutcome: 'none' } },
 		{ forkedAt: 8n, forkQuestionId: 1n, question: { universeHasForked: true, questionOutcome: 'no' } },
 	])
 	expect(batches.flat().filter(call => call === 'universes')).toHaveLength(1)
-	expect(batches.flat().filter(call => call === 'getForkChoiceDeadline')).toHaveLength(1)
+	expect(rows[1]?.forkChoiceDeadline).toBeUndefined()
+	expect(batches.flat().filter(call => call === 'getForkChoiceDeadline')).toHaveLength(2)
+	expect(batches.findIndex(batch => batch.includes('getForkChoiceDeadline'))).toBe(batches.findIndex(batch => batch.includes('choices')))
 	expect(batches.findIndex(batch => batch.includes('forkController'))).toBeGreaterThan(batches.findIndex(batch => batch.includes('isSecurityPool')))
 	expect(batches.findIndex(batch => batch.includes('choices'))).toBeGreaterThan(batches.findIndex(batch => batch.includes('forkController')))
 	expect(decodeWatchlistRows(rows)?.[0]).toMatchObject({ forkChoiceOutcome: 'No', forkChildUniverse: 7n, forkBranchStarted: false })
 })
+
+for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'position-failed', 'pool-partial', 'rounding'] as const) {
+	test(`pool watchlist uses lean pinned capital reads with ${state} state`, async () => {
+		const calls: string[] = []
+		const batches: string[][] = []
+		const client = testDouble<Parameters<typeof loadWatchlistRows>[0]>({
+			getBlock: async () => ({ ...createBlockWithTimestamp(10n), number: 15n, hash }),
+			multicall: createMulticallStub(({ blockNumber, contracts }) => {
+				expect(blockNumber).toBe(15n)
+				batches.push(contracts.map(call => call.functionName))
+				return contracts.map(call => {
+					calls.push(call.functionName)
+					const success = (result: unknown) => ({ status: 'success', result })
+					switch (call.functionName) {
+						case 'isSecurityPool':
+							return success(true)
+						case 'underwriterLedger':
+							return success(ledger)
+						case 'ownerAccount':
+							return state === 'owner-failed' ? { status: 'failure', error: new Error('RPC failed') } : success({ freeAttoRep: 0n, feesRawCollateral: 3n, targetHealthFactorBps: 10000n, positionId: state === 'idle' ? 0n : 1n })
+						case 'commitmentIndex':
+							return success(otherLedger)
+						case 'accountOf':
+							expect(call.address).toBe(otherLedger)
+							expect(call.args).toEqual([1n])
+							return state === 'position-failed' ? { status: 'failure', error: new Error('RPC failed') } : success({ owner, rep: state === 'rounding' ? 20n : 40n, commitment: state === 'rounding' ? 4n : 20n, releasedRep: 60n })
+						case 'ownerConservativePrice':
+							expect(call.args).toEqual([owner])
+							return success(state === 'rounding' ? 10n ** 18n / 3n + 1n : 10n ** 18n)
+						case 'securityMultiplierBps':
+							return success(state === 'rounding' ? 10500n : 10000n)
+						case 'totals':
+							return success([40n, 20n, 50n])
+						case 'demandRawCollateral':
+							return success(30n)
+						case 'isPriceValid':
+							return state === 'pool-partial' ? { status: 'failure', error: new Error('RPC failed') } : success(state !== 'stale')
+						case 'universes':
+							return success([0n, 0n, 0n, zeroAddress, 0n])
+						default:
+							return { status: 'failure', error: new Error('Unused metadata') }
+					}
+				})
+			}),
+		})
+		const [row] = await loadWatchlistRows(client, [{ kind: 'pool', id: pool, pool }], 0n, state === 'public' ? undefined : owner, MAINNET_NETWORK_PROFILE)
+		expect(row).toMatchObject({ capacity: 50n, demand: 30n })
+		expect(row?.priceValid).toBe(state === 'pool-partial' ? undefined : state !== 'stale')
+		if (state === 'public' || state === 'owner-failed' || state === 'position-failed') expect(row?.commitment).toBeUndefined()
+		else if (state === 'idle') expect(row).toMatchObject({ earnedCollateral: 3n, commitment: 0n, pledged: 0n })
+		else if (state === 'rounding') expect(row).toMatchObject({ earnedCollateral: 3n, commitment: 4n, pledged: 20n, healthBps: 66666n })
+		else {
+			expect(row).toMatchObject({ earnedCollateral: 3n, commitment: 20n, pledged: 40n })
+			expect(row?.healthBps).toBe(state === 'stale' || state === 'pool-partial' ? undefined : 20000n)
+		}
+		expect(calls).not.toContain('lens')
+		expect(calls).not.toContain('poolState')
+		expect(calls).not.toContain('ownerState')
+		expect(calls).not.toContain('ownerCollateral')
+		expect(calls.filter(name => name === 'totals')).toHaveLength(1)
+		const capitalBatch = batches.find(batch => batch.includes('totals'))
+		expect(capitalBatch).toHaveLength(state === 'public' ? 3 : 5)
+		expect(capitalBatch?.includes('ownerAccount')).toBe(state !== 'public')
+		const needsHealth = state === 'fresh' || state === 'rounding' || state === 'position-failed'
+		expect(calls.filter(name => name === 'ownerConservativePrice')).toHaveLength(needsHealth ? 1 : 0)
+		expect(calls.filter(name => name === 'securityMultiplierBps')).toHaveLength(needsHealth ? 1 : 0)
+		expect(calls.filter(name => name === 'accountOf')).toHaveLength(state === 'public' || state === 'owner-failed' || state === 'idle' ? 0 : 1)
+	})
+}

@@ -2,10 +2,10 @@ import { liveMarketFixture } from '../support/liveMarketFixture.js'
 import { createDeferred } from '@zoltar/ui-core-shared/tests/testUtils/deferred.js'
 import { describe, expect, test } from 'bun:test'
 import { getAddress } from '@zoltar/core-shared/evm/ethereum'
-import { formatEthAmountPair, formatRoundedUnits } from '../../lib/format.js'
+import { formatCollateralAmountPair, formatRoundedUnits } from '../../lib/format.js'
 import { parseNonNegativeDecimalInput, tryParseNonNegativeDecimalInput } from '@zoltar/ui-core-shared/forms/decimal.js'
 import { formatTrimmedUnits } from '@zoltar/ui-core-shared/lib/formatters.js'
-import { attoSharesToCollateralAttoEth, averagePriceBps, collateralAttoEthToAttoShares, formatCollateralEth, formatCompleteSetQuantity, formatLpQuantity, formatOutcomeQuantity } from '../../lib/shareValue.js'
+import { attoSharesToRawCollateral, averagePriceBps, rawCollateralToAttoShares, formatShareCollateralValue, formatCompleteSetQuantity, formatLpQuantity, formatOutcomeQuantity } from '../../lib/shareValue.js'
 import { forkMigrationBatchBlocker, forkMigrationBatchWarning, forkMigrationBranchBlocker, settlementBalanceLabel, settlementBalanceStatus, settlementInputBlocker, settlementUnavailableReason } from '../../features/LiveSettlementModel.js'
 import {
 	createQuestionLedgerDeploymentIndex,
@@ -141,7 +141,7 @@ describe('standalone trading UI model', () => {
 	})
 
 	test('formats Statoblast settings for display', () => {
-		expect(formatEthAmountPair(10_000n * 10n ** 18n, 9_500n * 10n ** 18n)).toBe('10\u00a0000.00 / 9\u00a0500.00 ETH')
+		expect(formatCollateralAmountPair(10_000n * 10n ** 18n, 9_500n * 10n ** 18n)).toBe('10\u00a0000.00 / 9\u00a0500.00 ETH')
 		expect(formatTrimmedUnits(999_999_996_848_000_000n, 18, 12)).toBe('0.999999996848')
 		expect(formatTrimmedUnits(999_999_977_880_000_000n, 18, 12)).toBe('0.99999997788')
 		expect(formatRoundedUnits(999_999_996_848_000_000n)).toBe('≈ 1.00')
@@ -153,25 +153,25 @@ describe('standalone trading UI model', () => {
 
 	test('separates fixed share quantities from settlement-collateral values', () => {
 		// Quantities use 18 decimal places; only ETH values use the current backing.
-		const genesis = { settlementCollateralAttoEth: 0n, shareTokenSupplyAttoShares: 0n }
-		expect(attoSharesToCollateralAttoEth(5n * 10n ** 15n, genesis)).toBe(5n * 10n ** 15n)
-		expect(collateralAttoEthToAttoShares(5n * 10n ** 15n, genesis)).toBe(5n * 10n ** 15n)
-		const rate = { settlementCollateralAttoEth: 9n * 10n ** 18n, shareTokenSupplyAttoShares: 10n * 10n ** 18n }
-		expect(attoSharesToCollateralAttoEth(10n ** 18n, rate)).toBe(9n * 10n ** 17n)
-		expect(collateralAttoEthToAttoShares(9n * 10n ** 17n, rate)).toBe(10n ** 18n)
-		expect(collateralAttoEthToAttoShares(1n, rate)).toBe(1n)
-		expect(collateralAttoEthToAttoShares(1n, { settlementCollateralAttoEth: 0n, shareTokenSupplyAttoShares: 1n })).toBeUndefined()
-		expect(() => attoSharesToCollateralAttoEth(-1n, rate)).toThrow('cannot be negative')
+		const genesis = { settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 0n }
+		expect(attoSharesToRawCollateral(5n * 10n ** 15n, genesis)).toBe(5n * 10n ** 15n)
+		expect(rawCollateralToAttoShares(5n * 10n ** 15n, genesis)).toBe(5n * 10n ** 15n)
+		const rate = { settlementRawCollateral: 9n * 10n ** 18n, shareTokenSupplyAttoShares: 10n * 10n ** 18n }
+		expect(attoSharesToRawCollateral(10n ** 18n, rate)).toBe(9n * 10n ** 17n)
+		expect(rawCollateralToAttoShares(9n * 10n ** 17n, rate)).toBe(10n ** 18n)
+		expect(rawCollateralToAttoShares(1n, rate)).toBe(1n)
+		expect(rawCollateralToAttoShares(1n, { settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 1n })).toBeUndefined()
+		expect(() => attoSharesToRawCollateral(-1n, rate)).toThrow('cannot be negative')
 		expect(formatOutcomeQuantity(10n ** 18n, 'YES')).toBe('1.00 Yes')
 		expect(formatCompleteSetQuantity(10n ** 18n)).toBe('1.00 complete set')
 		// Exactly 0.005 ETH of shares under a rate that no longer divides evenly still reads as 0.005, while limits round down.
-		const drifted = { settlementCollateralAttoEth: 9_999_999_999_999_999n, shareTokenSupplyAttoShares: 10n * 10n ** 18n }
-		const shares = collateralAttoEthToAttoShares(5n * 10n ** 15n, drifted)
+		const drifted = { settlementRawCollateral: 9_999_999_999_999_999n, shareTokenSupplyAttoShares: 10n * 10n ** 18n }
+		const shares = rawCollateralToAttoShares(5n * 10n ** 15n, drifted)
 		if (shares === undefined) throw new Error('Drifted rate must convert')
 		expect(formatOutcomeQuantity(shares, 'YES')).toBe('≈ 5.00 Yes')
 		expect(formatOutcomeQuantity(shares, 'YES', 4, 'down')).toBe('5 Yes')
-		expect(formatCollateralEth(shares, drifted, 'down')).toBe('0.0049 ETH')
-		expect(formatCollateralEth(shares, drifted)).toBe('≈ 0.0050 ETH')
+		expect(formatShareCollateralValue(shares, drifted, 'down')).toBe('0.0049 ETH')
+		expect(formatShareCollateralValue(shares, drifted)).toBe('≈ 0.0050 ETH')
 		expect(formatCompleteSetQuantity(10n ** 18n)).toBe('1.00 complete set')
 		expect(formatLpQuantity(10n ** 18n)).toBe('1.00 LP')
 		expect(averagePriceBps(6n * 10n ** 17n, 10n ** 18n, rate)).toBe(6_666n)
@@ -220,16 +220,14 @@ describe('standalone trading UI model', () => {
 	})
 
 	test('blocks new risk for every uninitialized lifecycle guard', () => {
-		const open = { tradingStatus: undefined, systemState: 0, awaitingForkContinuation: false, universeForkTime: 0n, questionOutcome: 3, endTime: 2_000n } satisfies Pick<LiveMarket, 'tradingStatus' | 'systemState' | 'awaitingForkContinuation' | 'universeForkTime' | 'questionOutcome' | 'endTime'>
+		const open = { tradingStatus: undefined, systemState: 0, universeForkTime: 0n, questionOutcome: 3, endTime: 2_000n } satisfies Pick<LiveMarket, 'tradingStatus' | 'systemState' | 'universeForkTime' | 'questionOutcome' | 'endTime'>
 		expect(marketAcceptsNewRisk(open, 1_000n)).toBeTrue()
-		expect(marketAcceptsNewRisk({ ...open, tradingStatus: 6 }, 1_000n)).toBeTrue()
-		expect(marketAcceptsNewRisk({ ...open, awaitingForkContinuation: true }, 1_000n)).toBeFalse()
+		expect(marketAcceptsNewRisk({ ...open, tradingStatus: 5 }, 1_000n)).toBeTrue()
 		expect(marketAcceptsNewRisk({ ...open, universeForkTime: 999n }, 1_000n)).toBeFalse()
 		expect(marketAcceptsNewRisk({ ...open, questionOutcome: 1 }, 1_000n)).toBeFalse()
 		expect(marketAcceptsNewRisk({ ...open, systemState: 3 }, 1_000n)).toBeFalse()
 		expect(marketAcceptsNewRisk(open, 2_000n)).toBeFalse()
 		expect(marketNewRiskBlocker({ ...open, tradingStatus: undefined, universeForkTime: 999n }, 1_000n)).toBe('Universe forked')
-		expect(marketNewRiskBlocker({ ...open, tradingStatus: undefined, awaitingForkContinuation: true }, 1_000n)).toBe('Awaiting fork continuation')
 		expect(marketNewRiskBlocker({ ...open, tradingStatus: undefined, systemState: 3 }, 1_000n)).toBe('Question inactive')
 		expect(marketNewRiskBlocker({ ...open, tradingStatus: undefined, questionOutcome: 0 }, 1_000n)).toBe('Resolved Invalid')
 		expect(marketNewRiskBlocker({ ...open, tradingStatus: undefined }, 2_000n)).toBe('Question ended')
@@ -404,7 +402,7 @@ describe('standalone trading UI model', () => {
 	})
 
 	test('derives bounded settlement actions from lifecycle and aggregate balances', () => {
-		const open = { tradingStatus: 6, systemState: 0, awaitingForkContinuation: false, universeForkTime: 0n, questionOutcome: 3, endTime: 2_000n }
+		const open = { tradingStatus: 5, systemState: 0, universeForkTime: 0n, questionOutcome: 3, endTime: 2_000n }
 		const balances = { invalid: 5n, yes: 7n, no: 6n }
 		expect(settlementAvailability(open, balances)).toEqual({ completeSets: 5n, winningBalance: 0n, canRedeemCompleteSets: true, canRedeemWinningShares: false, canMigrateShares: false })
 		expect(settlementAvailability({ ...open, questionOutcome: 2 }, balances)).toEqual({ completeSets: 5n, winningBalance: 6n, canRedeemCompleteSets: true, canRedeemWinningShares: true, canMigrateShares: false })
@@ -445,18 +443,18 @@ describe('standalone trading UI model', () => {
 		const activeWithoutPool = { canonicalPool: undefined, branchActive: true }
 		const inactive = { canonicalPool: undefined, branchActive: false }
 		expect(forkMigrationBranchBlocker([ready, activeWithoutPool])).toBeUndefined()
-		expect(forkMigrationBranchBlocker([inactive])).toContain('Activate this branch in Statoblast')
-		expect(forkMigrationBranchBlocker([ready, inactive])).toContain('Fork choices and recovery')
+		expect(forkMigrationBranchBlocker([inactive])).toContain('Activate this branch in the pool’s Fork tab')
+		expect(forkMigrationBranchBlocker([ready, inactive])).toContain('Fork tab in Statoblast')
 	})
 
 	test('explains every settlement input that keeps simulation disabled', () => {
-		const unit = { settlementCollateralAttoEth: 10n ** 18n, shareTokenSupplyAttoShares: 10n ** 18n }
+		const unit = { settlementRawCollateral: 10n ** 18n, shareTokenSupplyAttoShares: 10n ** 18n }
 		// A missing or zero amount uses the same neutral reasons as the trade and liquidity tickets.
 		expect(settlementInputBlocker('redeem-complete-set', undefined, 5n, undefined, [], 'YES', 1n, unit)).toBe('Enter an amount.')
 		expect(settlementInputBlocker('redeem-complete-set', undefined, 5n, 0n, [], 'YES', 1n, unit)).toBe('Enter an amount greater than 0.')
 		// The limit is stated in the field's unit, ETH, with the complete sets it corresponds to.
 		expect(settlementInputBlocker('redeem-complete-set', undefined, 5n * 10n ** 18n, 6n * 10n ** 18n, [], 'YES', 1n, unit)).toBe('Enter no more than 5 ETH (your 5 complete sets).')
-		expect(settlementInputBlocker('redeem-complete-set', undefined, 5n * 10n ** 18n, 1n, [], 'YES', 1n, { settlementCollateralAttoEth: 5n * 10n ** 17n, shareTokenSupplyAttoShares: 10n ** 18n })).toBe('Amount too small to redeem any collateral.')
+		expect(settlementInputBlocker('redeem-complete-set', undefined, 5n * 10n ** 18n, 1n, [], 'YES', 1n, { settlementRawCollateral: 5n * 10n ** 17n, shareTokenSupplyAttoShares: 10n ** 18n })).toBe('Amount too small to redeem any collateral.')
 		expect(settlementInputBlocker('migrate-shares', undefined, 0n, undefined, [], 'YES', 1n, unit)).toContain('at least one child universe')
 		expect(settlementInputBlocker('migrate-shares', undefined, 0n, undefined, [0n], 'YES', 0n, unit)).toBe('Your Yes balance is zero.')
 		expect(settlementInputBlocker('redeem-winning-shares', 'The question has not resolved yet.', 0n, undefined, [], 'NO', 0n, unit)).toBe('The question has not resolved yet.')
@@ -524,7 +522,7 @@ describe('standalone trading UI model', () => {
 	})
 
 	test('never presents unavailable settlement balances as zero', () => {
-		const unit = { settlementCollateralAttoEth: 10n ** 18n, shareTokenSupplyAttoShares: 10n ** 18n }
+		const unit = { settlementRawCollateral: 10n ** 18n, shareTokenSupplyAttoShares: 10n ** 18n }
 		expect(settlementBalanceLabel('disconnected', undefined, unit)).toBeUndefined()
 		expect(settlementBalanceLabel('loading', 0n, unit)).toBeUndefined()
 		expect(settlementBalanceLabel('error', 0n, unit)).toBeUndefined()
@@ -564,7 +562,7 @@ describe('standalone trading UI model', () => {
 
 	test('does not present a created pair as initialized before it has reserves and LP supply', () => {
 		const pair = '0x0000000000000000000000000000000000000001' as const
-		expect(livePairInitialized({ pair, lpTotalSupply: 0n, yesReserve: 0n, noReserve: 0n, tradingStatus: 6 })).toBeFalse()
+		expect(livePairInitialized({ pair, lpTotalSupply: 0n, yesReserve: 0n, noReserve: 0n, tradingStatus: 5 })).toBeFalse()
 		expect(livePairInitialized({ pair, lpTotalSupply: 1n, yesReserve: 1n, noReserve: 1n, tradingStatus: 0 })).toBeTrue()
 	})
 })

@@ -18,7 +18,7 @@ export const additionGuidance = 'Your collateral mints equal Yes, No, and Invali
 
 const removalLead = 'Removing liquidity returns Yes and No shares to your wallet, not collateral.'
 
-/** Removal pays out shares, not ETH, so the guidance names the next step that turns them into ETH. `path` is undefined while the market still trades. */
+/** Removal pays out shares, not collateral, so the guidance names the next step that turns them into collateral. `path` is undefined while the market still trades. */
 export function formatRemovalGuidance(path: MarketSettlementPath | undefined, questionOutcome: number) {
 	if (path === undefined) return `${removalLead} If you hold matching Invalid shares, you can sell insured shares on the Trade tab. You can also hold them until resolution.`
 	if (path === 'redeem-complete-sets') return `${removalLead} Next, redeem them with matching Invalid shares as complete sets on the Settlement tab, or hold them until the question resolves.`
@@ -69,6 +69,7 @@ export const permanentlyLocked = 'Permanently locked LP supply'
 export const minimumCompleteSets = 'Complete sets for at most 1% locked'
 export const totalInitialLp = 'Total initial LP'
 
+export { estimatedResolutionFee, paymentPercent } from '@zoltar/ui-statoblast-shared/copy/trading.js'
 export const totalPurchaseFee = 'Purchase fee'
 export const totalSpend = 'Estimated collateral spent'
 

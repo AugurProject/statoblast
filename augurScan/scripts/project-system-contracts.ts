@@ -3,7 +3,6 @@ import dependencySources from '../config/dependency-abi-sources.json'
 // Only scanner names that differ from compiler names need an explicit alias.
 const kindAliases: Readonly<Record<string, string>> = {
 	ERC20Authorization: 'usdc',
-	EscalationGameProofVerifier: 'escalationProofVerifier',
 	TwoWayConstantProductFactory: 'ammFactory',
 	TwoWayConstantProductPair: 'ammPair',
 	TwoWayConstantProductRouter: 'ammRouter',
@@ -26,10 +25,21 @@ export function systemContractMappings(contractNames: readonly string[], deploym
 			candidates.set(key, kind)
 		}
 	}
+	// A shared implementation that clones delegate to keeps its contract's ABI under its own kind, so it is never
+	// mistaken for a clone of that contract.
+	const implementationKind = (id: string) => {
+		const suffix = 'Implementation'
+		if (!id.endsWith(suffix)) return undefined
+		const contractKind = candidates.get(id.slice(0, -suffix.length).toLowerCase())
+		const contract = contractKind === undefined ? undefined : interfaces[contractKind]
+		if (contract === undefined) return undefined
+		interfaces[id] = contract
+		return id
+	}
 	const deploymentKinds: Record<string, string> = {}
 	for (const id of [...new Set(deploymentIds)].sort()) {
 		if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(id)) throw new Error(`Invalid deployment ID: ${id}`)
-		const kind = id === 'proxyDeployer' ? 'proxyDeployer' : candidates.get(id.toLowerCase())
+		const kind = id === 'proxyDeployer' ? 'proxyDeployer' : (candidates.get(id.toLowerCase()) ?? implementationKind(id))
 		if (kind === undefined) throw new Error(`Unmapped deployment ID: ${id}`)
 		deploymentKinds[id] = kind
 	}

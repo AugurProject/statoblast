@@ -92,7 +92,7 @@ async function getContractRevertReason<TCallParams extends ContractRevertReasonP
 	}
 }
 
-function isSubmissionRevert(error: unknown) {
+export function isSubmissionRevert(error: unknown) {
 	if (isWalletRejection(error) || isTransactionReviewCancellation(error)) return false
 	for (const cause of errorChain(error)) {
 		if (hasErrorCode(cause) && cause.code === 3) return true

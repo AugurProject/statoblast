@@ -4,7 +4,7 @@ import { formatScalarOutcomeLabel, getScalarOutcomeIndex, getScalarOutcomeIndexD
 import { ScalarOutcomePicker } from '@zoltar/ui-core-shared/components/ScalarOutcomePicker.js'
 import type { ComponentChildren } from 'preact'
 import type { MarketDetails, ZoltarChildUniverseSummary } from '@zoltar/ui-core-shared/types/contracts.js'
-import * as pageCopy from '../../../copy/forkRecovery.js'
+import * as pageCopy from '../../../copy/securityPoolForkPage.js'
 import { addToCalendar, deadlineChecking } from '../../../copy/questionPage.js'
 import { buildStatoblastCalendarEvent, downloadStatoblastCalendarEvent, LAST_CALENDAR_START } from '../../reporting/lib/escalationReminder.js'
 import { useOldActionDataNotice, useStatoblastRefreshError, type RegisterStatoblastPageRefresh } from '../../useStatoblastPageRefresh.js'
@@ -19,7 +19,7 @@ import { OnChainText } from '@zoltar/ui-core-shared/components/OnChainText.js'
 import { SecurityPoolButton } from './SecurityPoolControls.js'
 import { useSecurityPoolSharedFork, type SecurityPoolSharedForkParameters } from '../hooks/useSecurityPoolSharedFork.js'
 import { useSecurityPoolDeadline } from '../hooks/useSecurityPoolDeadline.js'
-import { SecurityPoolShareRecovery } from './SecurityPoolShareRecovery.js'
+import { SecurityPoolForkShares } from './SecurityPoolForkShares.js'
 import { SecurityPoolForkDiagram } from './SecurityPoolForkDiagram.js'
 import { SecurityPoolPriceReport } from './SecurityPoolPriceReport.js'
 import { branchPriceTarget } from '../hooks/useSecurityPoolPrice.js'
@@ -35,7 +35,6 @@ export function SecurityPoolSharedFork({
 	forkQuestionRead,
 	onBranchCommitted,
 	childUniverses,
-	forkRecapitalizationDeadline,
 	autoRefresh,
 	registerPageRefresh,
 	...parameters
@@ -44,7 +43,6 @@ export function SecurityPoolSharedFork({
 	forkQuestionRead?: ForkQuestionRead | undefined
 	onBranchCommitted?: ((committed: boolean) => void) | undefined
 	childUniverses?: readonly Pick<ZoltarChildUniverseSummary, 'outcomeIndex' | 'universeId' | 'exists'>[] | undefined
-	forkRecapitalizationDeadline?: bigint | undefined
 	autoRefresh?: boolean | undefined
 	registerPageRefresh?: RegisterStatoblastPageRefresh | undefined
 }) {
@@ -61,8 +59,10 @@ export function SecurityPoolSharedFork({
 	const positionToMove = shownPool?.positions.find(position => position.id === shownPool.ownerAccount.positionId)
 	const branchConfirmation =
 		shownPool === undefined || positionToMove === undefined ? pageCopy.branchConfirmation : pageCopy.formatMoveCommitment(formatCurrencyBalanceWithUnit(positionToMove.rep, common.rep), formatCurrencyBalanceWithUnit(positionToMove.commitment, shownPool.collateral.symbol, shownPool.collateral.decimals))
-	const choiceAt = display?.choiceDeadline ?? shownPool?.forkChoiceDeadline
-	const activationAt = display?.activationDeadline ?? forkRecapitalizationDeadline
+	// The fork coordinator reports zero deadlines until this universe's own branch is active, so no date is known yet.
+	const knownDeadline = (deadline: bigint | undefined) => (deadline === 0n ? undefined : deadline)
+	const choiceAt = knownDeadline(display?.choiceDeadline) ?? knownDeadline(shownPool?.forkChoiceDeadline)
+	const activationAt = knownDeadline(display?.activationDeadline) ?? knownDeadline(shownPool?.forkRecapitalizationDeadline)
 	const choiceTime = display?.timestamp ?? shownPool?.timestamp
 	const forkTime = display?.forkTime ?? shownPool?.forkTime ?? 0n
 	const nextDeadline = forkTime === 0n || choiceTime === undefined ? undefined : [choiceAt, activationAt].find(deadline => deadline !== undefined && deadline > choiceTime)
@@ -236,7 +236,7 @@ export function SecurityPoolSharedFork({
 					<ForkStep title={copy.open} done={opened} action={openBranch} />
 				</ol>
 			</SectionBlock>
-			<SecurityPoolShareRecovery model={model} actions={parameters.actions} snapshot={shownPool} forkQuestion={forkQuestion} />
+			<SecurityPoolForkShares model={model} actions={parameters.actions} snapshot={shownPool} forkQuestion={forkQuestion} />
 		</div>
 	)
 }

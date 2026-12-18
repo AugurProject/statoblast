@@ -2,16 +2,15 @@
 pragma solidity 0.8.39;
 
 import { Constants } from '../Constants.sol';
-import { ESCALATION_TIME_LENGTH } from '../statoblast/EscalationGameTypes.sol';
-import { EscalationGameStorage } from '../statoblast/EscalationGameStorage.sol';
+import { ESCALATION_DURATION } from '../statoblast/escalation/EscalationGameTypes.sol';
+import { EscalationGame } from '../statoblast/escalation/EscalationGame.sol';
 
 /// @dev Exposes the library and internal constants whose agreement or ordering several safety properties depend on (#1479).
-contract ConstantsCouplingHarness is EscalationGameStorage {
+contract ConstantsCouplingHarness is EscalationGame {
 	struct Coupling {
 		uint256 forkResponseDelay;
 		uint256 activationDelay;
-		uint256 forkResponseTime;
-		uint256 escalationTimeLength;
+		uint256 escalationDuration;
 		uint256 minimumForkBurnDivisor;
 		uint256 rewardNumerator;
 		uint256 burnNumerator;
@@ -19,7 +18,6 @@ contract ConstantsCouplingHarness is EscalationGameStorage {
 	}
 
 	function coupling() external pure returns (Coupling memory) {
-		return
-			Coupling(Constants.FORK_RESPONSE_DELAY, ACTIVATION_DELAY, Constants.FORK_RESPONSE_TIME, ESCALATION_TIME_LENGTH, Constants.MINIMUM_FORK_BURN_DIVISOR, Constants.ESCALATION_REWARD_NUMERATOR, Constants.ESCALATION_BURN_NUMERATOR, Constants.ESCALATION_PAYOUT_DENOMINATOR);
+		return Coupling(Constants.FORK_RESPONSE_DELAY, ACTIVATION_DELAY, ESCALATION_DURATION, Constants.MINIMUM_FORK_BURN_DIVISOR, Constants.ESCALATION_REWARD_NUMERATOR, Constants.ESCALATION_BURN_NUMERATOR, Constants.ESCALATION_PAYOUT_DENOMINATOR);
 	}
 }

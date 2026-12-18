@@ -1,13 +1,18 @@
 import { describe, expect, test } from 'bun:test'
-import { encodeDeployData, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
-import { deployContract } from '../testSupport/deployContract'
+import { deployStandaloneEscalationGame } from '../testSupport/simulator/utils/contracts/escalationGame'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { approveToken, getERC20Balance } from '../testSupport/simulator/utils/utilities'
 import { forkUniverse, getRepTokenAddress, getZoltarAddress } from '../testSupport/simulator/utils/contracts/zoltar'
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import { createQuestion } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
-import { statoblast_QuestionLedger_QuestionLedger as poolArtifact, statoblast_EscalationGame_EscalationGame as gameArtifact, statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact, statoblast_QuestionForker_QuestionForker as forkerArtifact } from '../types/contractArtifact'
+import {
+	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
+	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
+} from '../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 describe('Wallet reporting without standalone vault backing', () => {
@@ -18,9 +23,9 @@ describe('Wallet reporting without standalone vault backing', () => {
 	const report = (sender = fixture.other(), outcome = 1, amount = 100n * unit) => writeContractAndWait(sender, () => sender.writeContract({ ...pool(), functionName: 'depositWalletRepToEscalationGame', args: [outcome, amount] }))
 	const snapshot = async (sender: WriteClient) => ({
 		wallet: await getERC20Balance(sender, token(), sender.account.address),
-		capital: await getERC20Balance(sender, token(), fixture.capitalLedger),
+		capital: await getERC20Balance(sender, token(), fixture.underwriterLedger),
 		game: await game(),
-		totals: await sender.readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'totals' }),
+		totals: await sender.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'totals' }),
 	})
 
 	test('a wallet funds the first report at question end without acquiring any pool capital', async () => {
@@ -74,12 +79,12 @@ describe('Wallet reporting without standalone vault backing', () => {
 
 	test('an orphan game cannot accept wallet deposits or mutate canonical accounting', async () => {
 		const sender = fixture.other()
-		const infra = getInfraContractAddresses()
-		const orphan = await deployContract(sender, encodeDeployData({ abi: gameArtifact.abi, bytecode: `0x${gameArtifact.evm.bytecode.object}`, args: [pool().address, token(), infra.escalationGameProofVerifier, infra.escalationGameDepositDelegate] }))
+		const orphan = await deployStandaloneEscalationGame(sender, pool().address, token())
 		await writeContractAndWait(sender, () => sender.writeContract({ abi: gameArtifact.abi, address: orphan, functionName: 'start', args: [100n * unit, 200n * unit] }))
 		await approveToken(sender, token(), orphan)
 		const before = await snapshot(sender)
-		await expect(sender.writeContract({ abi: gameArtifact.abi, address: orphan, functionName: 'depositRepOnOutcome', args: [1, 100n * unit] })).rejects.toThrow('Game inactive')
+		// Deposits enter a game only through its question ledger, which records them only in its own game.
+		await expect(sender.writeContract({ abi: gameArtifact.abi, address: orphan, functionName: 'recordDepositFromQuestionLedger', args: [sender.account.address, 1, 100n * unit, 100n * unit] })).rejects.toThrow('Only question ledger')
 		expect(await snapshot(sender)).toEqual(before)
 	})
 

@@ -5,7 +5,8 @@ export const redeemCompleteSets = 'Redeem complete sets'
 export const estimatedRedemptionCollateral = 'Estimated collateral received'
 export const redemptionNeedsBlock = 'Couldn’t check the redemption at a confirmed block. Try again.'
 export const redemptionInsufficientShares = 'Your balance is too low for this redemption. Review the available shares and try again.'
-export const redemptionEstimate = (shares: string, collateral: string) => `Redeem ${shares} for approximately ${collateral} in this universe.`
+export const minimumRedemptionCollateral = 'Minimum collateral received'
+export const redemptionEstimate = (shares: string, collateral: string, feeAllowance: string, validityMinutes: bigint) => `Redeem ${shares} for approximately ${collateral} in this universe. This quote allows ${feeAllowance} for fees and expires after ${validityMinutes} minutes.`
 export const childDeployed = 'Created'
 export const childNotDeployed = 'Not created yet'
 export const clear = 'Clear'
@@ -68,8 +69,9 @@ export const formatShareOutcomeOption = (outcomeLabel: string, amount: string) =
 export const formatMigratingShares = (amount: string, outcomeLabel: string) => `Migrating ${amount} ${outcomeLabel} shares`
 export const shareMigrationIrreversible = 'Migration cannot be undone.'
 export const formatMigrateSharesReviewTitle = (outcomeLabel: string) => `Migrate ${outcomeLabel} shares`
-export const formatOutcomeShares = (outcomeLabel: string) => `${outcomeLabel} shares`
-export const formatMigrateSharesReviewDescription = (outcomeLabel: string) => `Creates your whole ${outcomeLabel} balance in each selected child universe and keeps the source balance locked. ${shareMigrationIrreversible}`
+export const formatOutcomeShares = (outcomeLabel: string, singular = false) => `${outcomeLabel} ${singular ? 'share' : 'shares'}`
+export const formatMigrateSharesReviewDescription = (outcomeLabel: string, amount: string | undefined) =>
+	`${amount === undefined ? '' : `Source balance is ${amount}. `}Each selected child receives your source ${outcomeLabel} balance minus the shares already migrated to that child. A fully migrated child receives nothing more. Your full source ${outcomeLabel} balance will be locked against transfers. ${shareMigrationIrreversible}`
 export const mintAmountRequired = 'Enter a mint amount.'
 export const redeemAmountRequired = 'Enter a redeem amount.'
 export const redeemCollateralLoading = 'Loading collateral details…'
@@ -87,6 +89,12 @@ export const limits = 'Limits'
 export const maximumMintFee = 'Max fee'
 export const minimumMintShares = 'Min complete sets'
 export const mintCollateral = 'Collateral'
+export const estimatedResolutionFee = 'Est. fee at reporting'
+export const paymentPercent = (amount: bigint, total: bigint) => {
+	const hundredths = (amount * 10_000n + total / 2n) / total
+	const displayed = hundredths === 0n ? 1n : hundredths
+	return `${hundredths === 0n ? '<' : ''}${displayed / 100n}.${String(displayed % 100n).padStart(2, '0')}%`
+}
 export const mintFee = 'Fee'
 export const youPay = 'You pay'
 export const sharesOfEachOutcome = 'Your shares of each outcome'

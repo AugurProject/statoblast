@@ -5,7 +5,7 @@ import { createWriteClient, type WriteClient } from '../../testSupport/simulator
 import { deployContract } from '../../testSupport/deployContract'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
-import { statoblast_EscalationGameProofVerifier_EscalationGameProofVerifier as artifact } from '../../types/contractArtifact'
+import { test_statoblast_EscalationGameMathHarness_EscalationGameMathHarness as artifact } from '../../types/contractArtifact'
 
 const node = useIsolatedAnvilNode()
 let client: WriteClient
@@ -56,27 +56,57 @@ test('ordinary payout and burn split exactly at any boundary, including reward-c
 			expect(burn).toBe(wholeB)
 		}
 })
-test('MMR peak geometry partitions every leaf without overlap across small and extreme counts', async () => {
-	const zero = `0x${'0'.repeat(64)}` as const
-	const ns = [...Array.from({ length: 35 }, (_, i) => BigInt(i + 1)), 2n ** 40n - 1n, 2n ** 40n, 2n ** 40n + 1n, 2n ** 63n - 1n, 2n ** 63n, 2n ** 63n + 1n, 2n ** 64n - 1n]
-	for (const n of ns) {
-		const peakCount = n
-			.toString(2)
-			.split('')
-			.filter(bit => bit === '1').length
-		// The verifier derives the peak from the global leaf position and accepts only that peak's height.
-		const rootFromPeak = (leafIndex: bigint, height: number) => client.readContract({ abi: artifact.abi, address, functionName: 'computeMerkleMountainRangeRootFromProof', args: [zero, n, leafIndex, BigInt(height), Array.from({ length: height + peakCount - 1 }, () => zero)] })
-		let offset = 0n
-		for (let height = 63; height >= 0; --height) {
-			const size = 1n << BigInt(height)
-			if (!(n & size)) continue
-			const points = n <= 35n ? Array.from({ length: Number(size) }, (_, i) => offset + BigInt(i)) : [offset, offset + size / 2n, offset + size - 1n]
-			for (const i of new Set(points)) {
-				await rootFromPeak(i, height)
-				await expect(rootFromPeak(i, height === 0 ? 1 : height - 1)).rejects.toThrow('Bad carry peak')
+
+test('threshold decisions preserve full-width balances, equality, and zero thresholds', async () => {
+	const maximum = (1n << 256n) - 1n
+	for (const a of [0n, 1n, maximum / 2n, maximum])
+		for (const b of [0n, 1n, maximum / 2n, maximum])
+			for (const c of [0n, 1n, maximum / 2n, maximum]) {
+				const balances = [a, b, c] as const
+				const sorted = [...balances].sort((left, right) => (left < right ? -1 : Number(left > right)))
+				const median = sorted[1]
+				if (median === undefined) throw new Error('Missing median balance')
+				expect(await client.readContract({ abi: artifact.abi, address, functionName: 'medianBalanceAttoRep', args: [balances] })).toBe(median)
+				for (const threshold of new Set([0n, 1n, a, b, c, maximum])) {
+					const nonDecision = balances.filter(balance => balance >= threshold).length >= 2
+					const maximumBalance = balances.reduce((highest, balance) => (balance > highest ? balance : highest), 0n)
+					const leaderCount = balances.filter(balance => balance === maximumBalance).length
+					expect(await client.readContract({ abi: artifact.abi, address, functionName: 'strictLeader', args: [balances] })).toBe(BigInt(leaderCount === 1 ? balances.indexOf(maximumBalance) : 3))
+					let expected = 3
+					if (!nonDecision) {
+						if (maximumBalance === 0n) expected = 0
+						else if (leaderCount === 1) expected = balances.indexOf(maximumBalance)
+					}
+					expect(await client.readContract({ abi: artifact.abi, address, functionName: 'resolveQuestion', args: [balances, threshold] })).toBe(BigInt(expected))
+					expect(await client.readContract({ abi: artifact.abi, address, functionName: 'hasReachedNonDecision', args: [balances, threshold] })).toBe(nonDecision)
+				}
 			}
-			offset += size
+})
+
+test('deposit tie trimming matches the capped-deposit model for every selected outcome', async () => {
+	const maximum = (1n << 256n) - 1n
+	for (const balances of [
+		[0n, 1n, 7n],
+		[7n, 7n, 0n],
+		[maximum - 3n, maximum - 2n, maximum - 1n],
+	] as const) {
+		for (const [outcome, current] of balances.entries()) {
+			for (const threshold of new Set([current, ...balances.filter(balance => balance >= current), maximum])) {
+				for (const requested of new Set([1n, 7n, threshold - current, maximum])) {
+					const accepted = requested < threshold - current ? requested : threshold - current
+					const result = current + accepted
+					const maximumBefore = balances.reduce((highest, balance) => (balance > highest ? balance : highest), 0n)
+					const otherHasMaximum = balances.some((balance, index) => index !== outcome && balance === maximumBefore)
+					const trim = result === maximumBefore && otherHasMaximum && maximumBefore < threshold ? 1n : 0n
+					const read = () => client.readContract({ abi: artifact.abi, address, functionName: 'computeAcceptedDepositAmount', args: [BigInt(outcome), requested, threshold, balances] })
+					if (accepted < trim) await expect(read()).rejects.toThrow()
+					else {
+						const [actualAccepted, actualBalance] = await read()
+						expect(actualAccepted).toBe(accepted - trim)
+						expect(actualBalance).toBe(result - trim)
+					}
+				}
+			}
 		}
-		expect(offset).toBe(n)
 	}
 })

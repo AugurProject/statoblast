@@ -13,7 +13,7 @@ export function securityPoolScanMetrics(state: RuntimeState, settings: OperatorS
 	for (const pool of state.securityPools) {
 		if (pool.selected) selectedPoolCount++
 		const { snapshot } = pool
-		if (!pool.selected || !pool.approvedUniverse || snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.exported) continue
+		if (!pool.selected || !pool.approvedUniverse || snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) continue
 		eligiblePoolCount++
 		if (state.wallet === undefined) continue
 		const marketAllowed = marketPriceAllowsExecution({ repToken: snapshot.repToken, lastPrice: snapshot.acceptedPrice }, settings, state, !snapshot.priceValid || snapshot.timestamp >= snapshot.priceValidUntil)
@@ -35,7 +35,7 @@ export function securityPoolViews(state: RuntimeState, settings: OperatorSetting
 			blockNumber: snapshot.blockNumber.toString(),
 			priceValid: snapshot.priceValid && snapshot.timestamp < snapshot.priceValidUntil,
 			principalRep: formatDecimalAmount(snapshot.ownerPrincipalAttoRep),
-			commitmentEth: formatDecimalAmount(snapshot.ownerCommitmentAttoEth),
+			commitmentEth: formatDecimalAmount(snapshot.ownerCommitmentRawCollateral),
 			managedPrincipalRep: totalPrincipal === undefined ? 'Unknown' : formatDecimalAmount(totalPrincipal),
 			maximumTotalPrincipalRep: formatDecimalAmount(settings.securityPoolPolicy.maximumTotalPrincipalAttoRep),
 			automation: settings.runtime.execute && !state.paused && securityPool.selected && securityPool.approvedUniverse && settings.securityPoolPolicy.allowFundedTakeovers,
@@ -52,9 +52,9 @@ export function securityPoolViews(state: RuntimeState, settings: OperatorSetting
 						id: position.auctionTarget === undefined ? position.id.toString() : `auction:${position.auctionTarget.bidId}`,
 						label: position.auctionTarget === undefined ? `Position ${position.id}` : `Auction bid ${position.auctionTarget.bidId} · bidder position after claim`,
 						commitmentEth: formatDecimalAmount(position.commitment),
-						distressed: position.maxHealthyPrice < snapshot.liquidationPrice,
-						retirementStatus: position.retirementStatus,
-						stalledRetirement: position.stalledRetirement,
+						distressed: position.liquidationStarted !== 0n,
+						reductionStatus: position.reductionStatus,
+						stalledReduction: position.stalledReduction,
 						takeoverStatus,
 					}
 				}),

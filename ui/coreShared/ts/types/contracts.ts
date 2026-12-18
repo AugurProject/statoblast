@@ -4,25 +4,23 @@ import type { UniverseLineageStep } from '../lib/universeLineage.js'
 import type { WriteClient as ClientsWriteClient } from '../wallet/clients.js'
 export type { ReadClient, WriteClient } from '../wallet/clients.js'
 
-type ZoltarDeploymentStepId = 'proxyDeployer' | 'deploymentStatusOracle' | 'reputationToken' | 'multicall3' | 'openOracle' | 'zoltarQuestionData' | 'zoltar' | 'shareTokenFactory' | 'sharedPoolPriceFeedFactory'
+type ZoltarDeploymentStepId = 'proxyDeployer' | 'deploymentStatusReader' | 'reputationToken' | 'multicall3' | 'openOracle' | 'zoltarQuestionData' | 'zoltar' | 'shareTokenFactory' | 'sharedPoolPriceFeedImplementation'
 
 export type DeploymentStepId =
 	| ZoltarDeploymentStepId
-	| 'sharedPoolPriceFeedDeploymentWorker'
 	| 'questionForker'
-	| 'questionLedgerDelegate'
-	| 'escalationGameDepositDelegate'
 	| 'escalationGameFactory'
 	| 'securityPoolFactory'
-	| 'securityPoolCapitalLedgerDeployer'
-	| 'securityPoolCommitmentIndexDeployer'
-	| 'securityPoolCapitalFeeStreamsDeployer'
-	| 'securityPoolSettlementBookDeployer'
-	| 'securityPoolSettlementDeployer'
-	| 'securityPoolServicesDeployer'
-	| 'securityPoolReporterLedgerDeployer'
-	| 'securityPoolForkCoordinatorDeployer'
-	| 'securityPoolRepairAuctionDeployer'
+	| 'securityPoolUnderwriterLedgerImplementation'
+	| 'securityPoolUnderwriterOperationsDelegate'
+	| 'securityPoolCapitalRepairAuctionDelegate'
+	| 'securityPoolCommitmentIndexImplementation'
+	| 'securityPoolCapitalFeeStreamsImplementation'
+	| 'securityPoolClaimLedgerImplementation'
+	| 'securityPoolCollateralCustodyImplementation'
+	| 'securityPoolReporterLedgerImplementation'
+	| 'securityPoolForkCoordinatorImplementation'
+	| 'securityPoolRepairAuctionImplementation'
 export type MarketType = 'binary' | 'categorical' | 'scalar'
 
 export type ReportingOutcomeKey = 'invalid' | 'yes' | 'no'
@@ -56,11 +54,8 @@ export type ZoltarUniverseSummary = {
 	relatedUniversesLoaded?: boolean
 	childUniverses: ZoltarChildUniverseSummary[]
 	forkBurnDivisor?: bigint
-	/** When Zoltar first accepts a fork of this universe: its parent's fork response period end, or 0 for genesis. */
-	earliestForkTime?: bigint
 	forkThresholdAttoRep: bigint
 	forkQuestionDetails: MarketDetails | undefined
-	forkRecapitalizationDeadline?: bigint
 	forkTime: bigint
 	forkingOutcomeIndex: bigint
 	hasForked: boolean

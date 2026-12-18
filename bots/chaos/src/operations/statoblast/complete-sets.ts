@@ -4,7 +4,7 @@ import type { EcosystemSnapshot, OperationDefinition, OperationWalletAssetDebit,
 
 import { inputInteger, inputMatches } from '../input-values.ts'
 
-import { BINARY_OUTCOME_NONE, operationalPools, shareTokenId, sharesToEth, walletShares } from './planning.ts'
+import { BINARY_OUTCOME_NONE, operationalPools, shareTokenId, sharesToRawCollateral, walletShares } from './planning.ts'
 
 import { allowance, tokenInventory, erc20AllowanceEvidence, amount, choose, eligible, encodeStep, erc20WalletDebit, erc1155WalletDebit, eventEvidence, mixSeed, optionAmount, planBase } from '../planning.ts'
 
@@ -20,9 +20,9 @@ function mintDeadline(snapshot: EcosystemSnapshot, pool: PoolSnapshot, options: 
 
 function purchase(snapshot: EcosystemSnapshot, pool: PoolSnapshot, options: PlanningOptions) {
 	const quote = pool.purchaseQuote
-	if (quote === undefined || !inputMatches(options, 'pool', pool.address) || !inputMatches(options, 'amount', quote.mintAttoEth) || !operationalPools(snapshot).includes(pool) || mintDeadline(snapshot, pool, options) === undefined) return undefined
-	const mint = amount(quote.mintAttoEth)
-	const value = mint + purchaseFeeBudget(amount(quote.feeAttoEth))
+	if (quote === undefined || !inputMatches(options, 'pool', pool.address) || !inputMatches(options, 'amount', quote.mintRawCollateral) || !operationalPools(snapshot).includes(pool) || mintDeadline(snapshot, pool, options) === undefined) return undefined
+	const mint = amount(quote.mintRawCollateral)
+	const value = mint + purchaseFeeBudget(amount(quote.feeRawCollateral))
 	if (
 		mint === 0n ||
 		amount(quote.minimumShares) === 0n ||
@@ -59,10 +59,10 @@ export function completeSetDefinition(kind: 'create' | 'redeem' | 'winning'): Op
 				if (shares === undefined) return false
 				if (kind === 'redeem') {
 					const complete = [shares.invalid, shares.yes, shares.no].map(balance => amount(balance)).reduce((minimum, balance) => (balance < minimum ? balance : minimum))
-					return complete > 0n && sharesToEth(pool, complete) > 0n && pool.systemState === 0 && snapshot.universes.find(universe => universe.id === pool.universeId)?.forkTime === '0'
+					return complete > 0n && sharesToRawCollateral(pool, complete) > 0n && pool.systemState === 0 && snapshot.universes.find(universe => universe.id === pool.universeId)?.forkTime === '0'
 				}
 				const winningBalance = [shares.invalid, shares.yes, shares.no][pool.questionOutcome]
-				return pool.systemState === 0 && pool.questionOutcome !== BINARY_OUTCOME_NONE && winningBalance !== undefined && amount(winningBalance) > 0n && sharesToEth(pool, amount(winningBalance)) > 0n
+				return pool.systemState === 0 && pool.questionOutcome !== BINARY_OUTCOME_NONE && winningBalance !== undefined && amount(winningBalance) > 0n && sharesToRawCollateral(pool, amount(winningBalance)) > 0n
 			})
 			const pool = choose(candidates, mixSeed(options.seed, id))
 			if (pool === undefined) return undefined
@@ -76,12 +76,13 @@ export function completeSetDefinition(kind: 'create' | 'redeem' | 'winning'): Op
 				if (shares === undefined) return undefined
 				spend = [amount(shares.invalid), amount(shares.yes), amount(shares.no)].reduce((minimum, value) => (value < minimum ? value : minimum))
 				spend = inputInteger(options, 'amount', spend, 1n, spend)
-				if (sharesToEth(pool, spend) === 0n) return undefined
+				if (sharesToRawCollateral(pool, spend) === 0n) return undefined
 			}
 			let args: (bigint | string)[] | undefined
-			if (kind === 'redeem') args = [spend]
-			if (kind === 'winning') args = []
-			if (kind === 'create' && quotedPurchase !== undefined) args = [amount(pool.universeId), amount(pool.questionId), spend, snapshot.wallet.address, amount(quotedPurchase.quote.minimumShares), purchaseFeeBudget(amount(quotedPurchase.quote.feeAttoEth))]
+			const deadline = amount(snapshot.anchor.timestamp) + 1200n
+			if (kind === 'redeem') args = [spend, 1n, deadline]
+			if (kind === 'winning') args = [1n, deadline]
+			if (kind === 'create' && quotedPurchase !== undefined) args = [amount(pool.universeId), amount(pool.questionId), spend, snapshot.wallet.address, amount(quotedPurchase.quote.minimumShares), purchaseFeeBudget(amount(quotedPurchase.quote.feeRawCollateral))]
 			const shares = walletShares(snapshot, pool)
 			if (kind !== 'create' && shares === undefined) return undefined
 			let walletAssetDebits: OperationWalletAssetDebit[] = quotedPurchase === undefined ? [] : [erc20WalletDebit(snapshot.deployments.weth, quotedPurchase.value, 'weth')]
@@ -134,10 +135,10 @@ export function completeSetDefinition(kind: 'create' | 'redeem' | 'winning'): Op
 				if (shares === undefined) return false
 				if (kind === 'redeem') {
 					const complete = [shares.invalid, shares.yes, shares.no].map(balance => amount(balance)).reduce((minimum, balance) => (balance < minimum ? balance : minimum))
-					return pool.systemState === 0 && snapshot.universes.find(universe => universe.id === pool.universeId)?.forkTime === '0' && complete > 0n && sharesToEth(pool, complete) > 0n
+					return pool.systemState === 0 && snapshot.universes.find(universe => universe.id === pool.universeId)?.forkTime === '0' && complete > 0n && sharesToRawCollateral(pool, complete) > 0n
 				}
 				const winningBalance = [shares.invalid, shares.yes, shares.no][pool.questionOutcome]
-				return pool.systemState === 0 && pool.questionOutcome !== BINARY_OUTCOME_NONE && winningBalance !== undefined && amount(winningBalance) > 0n && sharesToEth(pool, amount(winningBalance)) > 0n
+				return pool.systemState === 0 && pool.questionOutcome !== BINARY_OUTCOME_NONE && winningBalance !== undefined && amount(winningBalance) > 0n && sharesToRawCollateral(pool, amount(winningBalance)) > 0n
 			})
 			return eligible(possible ? undefined : 'No redeemable wallet shares')
 		},

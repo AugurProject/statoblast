@@ -1,33 +1,37 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { SecurityPoolCapitalFeeStreams } from '../../statoblast/SecurityPoolCapitalFeeStreams.sol';
-import { SecurityPoolBoundClones } from '../../statoblast/SecurityPoolBoundClones.sol';
+import { SecurityPoolCapitalFeeStreams } from '../../statoblast/securityPool/capital/SecurityPoolCapitalFeeStreams.sol';
+import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 
 contract CapitalFeeStreamsHarness {
 	SecurityPoolCapitalFeeStreams public immutable streams;
-	uint256 public releasedEth;
-	constructor(uint48 vestingDuration) {
+	uint256 public releasedRawCollateral;
+	constructor(uint48 purchaseDuration, uint48 resolutionDuration) {
 		SecurityPoolCapitalFeeStreams implementation = new SecurityPoolCapitalFeeStreams();
-		streams = SecurityPoolCapitalFeeStreams(SecurityPoolBoundClones.create(address(implementation), abi.encodePacked(address(this))));
-		streams.initialize(vestingDuration);
+		streams = SecurityPoolCapitalFeeStreams(SecurityPoolBoundClones.create(address(implementation), abi.encode(address(this), purchaseDuration, resolutionDuration)));
+		streams.initialize();
 	}
-	function add(uint256 ethAmount) external {
+	function add(uint256 amountRawCollateral) external {
 		_release(uint48(block.timestamp));
-		streams.addStream(ethAmount);
+		streams.addStream(streams.PURCHASE_FEES(), amountRawCollateral);
 	}
-	function addWithoutCheckpoint(uint256 ethAmount) external {
-		streams.addStream(ethAmount);
+	function addResolution(uint256 amountRawCollateral) external {
+		_release(uint48(block.timestamp));
+		streams.addStream(streams.RESOLUTION_FEES(), amountRawCollateral);
+	}
+	function addWithoutCheckpoint(uint256 amountRawCollateral) external {
+		streams.addStream(streams.PURCHASE_FEES(), amountRawCollateral);
 	}
 	function addTwice(uint256 firstEth, uint256 secondEth) external {
 		_release(uint48(block.timestamp));
-		streams.addStream(firstEth);
-		streams.addStream(secondEth);
+		streams.addStream(streams.PURCHASE_FEES(), firstEth);
+		streams.addStream(streams.PURCHASE_FEES(), secondEth);
 	}
 	function release(uint48 timestamp) external {
 		_release(timestamp);
 	}
 	function _release(uint48 timestamp) private {
-		releasedEth += streams.release(timestamp);
+		releasedRawCollateral += streams.release(timestamp);
 	}
 }

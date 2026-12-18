@@ -7,9 +7,14 @@ export type ProjectedEscalationDeposit = {
 	tieAdjusted: boolean
 }
 
-export const ESCALATION_TIME_LENGTH = 4233600n
+export const ESCALATION_DURATION = 4233600n
 /** Delay between the first report and the start of the curve, and the fixed response period a resumed fork continuation guarantees. */
 export const ESCALATION_ACTIVATION_DELAY = 259200n
+
+/** The escalation non-decision threshold: half of the universe's Zoltar fork threshold, rounded up. */
+export function nonDecisionThresholdAttoRep(forkThresholdAttoRep: bigint) {
+	return forkThresholdAttoRep / 2n + (forkThresholdAttoRep % 2n)
+}
 
 const SCALE = 1000000n
 const LN2_SCALED = 693147n
@@ -44,8 +49,8 @@ function computeLnRatioScaled(lowValue: bigint, highValue: bigint) {
 
 function computeIterativeAttritionCostAttoRep(startBondAttoRep: bigint, nonDecisionThresholdAttoRep: bigint, lnRatioScaled: bigint, timeSinceStart: bigint) {
 	if (timeSinceStart <= 0n) return startBondAttoRep
-	if (timeSinceStart >= ESCALATION_TIME_LENGTH) return nonDecisionThresholdAttoRep
-	const exponent = (lnRatioScaled * timeSinceStart) / ESCALATION_TIME_LENGTH
+	if (timeSinceStart >= ESCALATION_DURATION) return nonDecisionThresholdAttoRep
+	const exponent = (lnRatioScaled * timeSinceStart) / ESCALATION_DURATION
 	const exponentPow2 = exponent / LN2_SCALED
 	const exponentRemainder = exponent - exponentPow2 * LN2_SCALED
 	let expScaled = SCALE + exponentRemainder
@@ -61,11 +66,19 @@ function computeIterativeAttritionCostAttoRep(startBondAttoRep: bigint, nonDecis
 }
 
 export function computeEscalationAttritionCostAttoRep(startBondAttoRep: bigint, nonDecisionThresholdAttoRep: bigint, timeSinceStart: bigint) {
-	if (startBondAttoRep <= 0n || nonDecisionThresholdAttoRep <= startBondAttoRep) throw new Error('The reporting threshold must exceed the minimum first report.')
+	if (startBondAttoRep <= 0n || nonDecisionThresholdAttoRep <= startBondAttoRep) throw new Error('The reporting threshold must exceed the start bond.')
 	return computeIterativeAttritionCostAttoRep(startBondAttoRep, nonDecisionThresholdAttoRep, computeLnRatioScaled(startBondAttoRep, nonDecisionThresholdAttoRep), timeSinceStart)
 }
 
-/** The contract's `totalCostAttoRep`: zero until the curve starts, then the forward curve. */
+/** The factory clamps the configured start bond against the live threshold at opening. */
+export function minimumFirstReportAttoRep(startBondAttoRep: bigint, nonDecisionThresholdAttoRep: bigint) {
+	if (nonDecisionThresholdAttoRep <= 1n || startBondAttoRep <= 0n) return undefined
+	const bond = startBondAttoRep >= nonDecisionThresholdAttoRep ? nonDecisionThresholdAttoRep - 1n : startBondAttoRep
+	const openingMinimum = (bond * 13n + 9n) / 10n
+	return openingMinimum < nonDecisionThresholdAttoRep ? openingMinimum : nonDecisionThresholdAttoRep
+}
+
+/** The contract's `requiredSupportAttoRep`: zero until the curve starts, then the forward curve. */
 export function computeEscalationCurveAttoRep(startBondAttoRep: bigint, nonDecisionThresholdAttoRep: bigint, timeSinceStart: bigint) {
 	if (timeSinceStart <= 0n) return 0n
 	return computeEscalationAttritionCostAttoRep(startBondAttoRep, nonDecisionThresholdAttoRep, timeSinceStart)
@@ -73,12 +86,12 @@ export function computeEscalationCurveAttoRep(startBondAttoRep: bigint, nonDecis
 
 /** Last second before the forward curve strictly exceeds binding capital. */
 export function computeEscalationFinalityElapsed(startBondAttoRep: bigint, nonDecisionThresholdAttoRep: bigint, bindingCapitalAttoRep: bigint) {
-	if (startBondAttoRep <= 0n || nonDecisionThresholdAttoRep <= startBondAttoRep) throw new Error('The reporting threshold must exceed the minimum first report.')
+	if (startBondAttoRep <= 0n || nonDecisionThresholdAttoRep <= startBondAttoRep) throw new Error('The reporting threshold must exceed the start bond.')
 	if (bindingCapitalAttoRep < startBondAttoRep) return 0n
-	if (bindingCapitalAttoRep >= nonDecisionThresholdAttoRep) return ESCALATION_TIME_LENGTH
+	if (bindingCapitalAttoRep >= nonDecisionThresholdAttoRep) return ESCALATION_DURATION
 	const lnRatioScaled = computeLnRatioScaled(startBondAttoRep, nonDecisionThresholdAttoRep)
 	let lower = 0n
-	let upper = ESCALATION_TIME_LENGTH
+	let upper = ESCALATION_DURATION
 	while (upper - lower > 1n) {
 		const middle = lower + (upper - lower) / 2n
 		if (computeIterativeAttritionCostAttoRep(startBondAttoRep, nonDecisionThresholdAttoRep, lnRatioScaled, middle) <= bindingCapitalAttoRep) lower = middle
@@ -133,9 +146,10 @@ function setBalanceAtIndex(balancesAttoRep: EscalationBalanceTuple, index: numbe
 
 /**
  * Projects the deposit an open game accepts, or undefined when it rejects the amount.
- * Any deposit of at least the start bond is accepted while the game is open.
+ * The first ordinary offer must cover 1.3 times the effective start bond, rounded up to whole attoREP and capped at the threshold.
  */
 export function projectEscalationDeposit({
+	forkContinuation = false,
 	amountAttoRep,
 	balancesAttoRep,
 	nonDecisionThresholdAttoRep,
@@ -144,6 +158,7 @@ export function projectEscalationDeposit({
 }: {
 	amountAttoRep: bigint
 	balancesAttoRep: EscalationBalanceTuple
+	forkContinuation?: boolean | undefined
 	nonDecisionThresholdAttoRep: bigint
 	outcome: EscalationOutcomeKey
 	startBondAttoRep: bigint
@@ -151,6 +166,10 @@ export function projectEscalationDeposit({
 	const outcomeIndex = getEscalationOutcomeIndex(outcome)
 	const currentBalanceAttoRep = balancesAttoRep[outcomeIndex]
 	if (currentBalanceAttoRep >= nonDecisionThresholdAttoRep || amountAttoRep < startBondAttoRep) return undefined
+	if (!forkContinuation && balancesAttoRep.every(balance => balance === 0n)) {
+		const minimum = minimumFirstReportAttoRep(startBondAttoRep, nonDecisionThresholdAttoRep)
+		if (minimum === undefined || amountAttoRep < minimum) return undefined
+	}
 	const roomAttoRep = nonDecisionThresholdAttoRep - currentBalanceAttoRep
 	let acceptedAmountAttoRep = amountAttoRep > roomAttoRep ? roomAttoRep : amountAttoRep
 	let newBalanceAttoRep = currentBalanceAttoRep + acceptedAmountAttoRep
@@ -179,30 +198,15 @@ export function projectEscalationDeposit({
 /**
  * The contract's `getEscalationGameEndDate` for an unresolved game without a
  * fixed outcome, given `balancesAttoRep`: the last second the forward curve is at or
- * below the median balance. A resumed continuation rebases the curve to its
- * branch activation time without adding a new response period.
+ * below the median balance. `activationTime` is the native time the curve starts; a
+ * resumed continuation's lies on its branch's native timeline, so it adds no new response period.
  */
-export function projectEscalationEndTime({
-	activationTime,
-	balancesAttoRep,
-	continuation,
-	nonDecisionThresholdAttoRep,
-	startBondAttoRep,
-}: {
-	activationTime: bigint
-	balancesAttoRep: EscalationBalanceTuple
-	continuation?: { forkElapsedAtStart: bigint; forkResumedAt: bigint } | undefined
-	nonDecisionThresholdAttoRep: bigint
-	startBondAttoRep: bigint
-}) {
+export function projectEscalationEndTime({ activationTime, balancesAttoRep, nonDecisionThresholdAttoRep, startBondAttoRep }: { activationTime: bigint; balancesAttoRep: EscalationBalanceTuple; nonDecisionThresholdAttoRep: bigint; startBondAttoRep: bigint }) {
 	const [, medianBalanceAttoRep] = [...balancesAttoRep].sort((left, right) => {
 		if (left < right) return -1
 		return left > right ? 1 : 0
 	})
-	const finalityElapsed = computeEscalationFinalityElapsed(startBondAttoRep, nonDecisionThresholdAttoRep, medianBalanceAttoRep ?? 0n)
-	if (continuation === undefined) return activationTime + finalityElapsed
-	const curveEnd = finalityElapsed <= continuation.forkElapsedAtStart ? continuation.forkResumedAt : continuation.forkResumedAt + finalityElapsed - continuation.forkElapsedAtStart
-	return curveEnd
+	return activationTime + computeEscalationFinalityElapsed(startBondAttoRep, nonDecisionThresholdAttoRep, medianBalanceAttoRep ?? 0n)
 }
 
 function getWinningWithdrawalAmount({

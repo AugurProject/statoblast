@@ -11,7 +11,7 @@ import {
 	isNetworkRecordValue,
 	isPoolStateEntityValue,
 	isQuestionStateEntityValue,
-	isRepEthPriceValue,
+	isRepCollateralPriceValue,
 	isRichListRecordValue,
 	isUniswapPriceValue,
 	isUniverseStateEntityValue,
@@ -202,7 +202,7 @@ test('accepts production address identities and network startup states', () => {
 })
 
 test('validates nested state rows and complete specialized price records', () => {
-	expect(isChartRowValue({ timestamp: '2026-08-19T00:00:00.000Z', state: { systemState: '2', awaitingForkContinuation: true } })).toBeTrue()
+	expect(isChartRowValue({ timestamp: '2026-08-19T00:00:00.000Z', state: { systemState: '2' } })).toBeTrue()
 	const amm = {
 		timestamp: '2026-08-19T00:00:00.000Z',
 		block_number: '12',
@@ -211,12 +211,12 @@ test('validates nested state rows and complete specialized price records', () =>
 		yes_reserve_atto_shares: '49',
 		no_reserve_atto_shares: '51',
 	}
-	const repEth = {
+	const repCollateral = {
 		timestamp: '2026-08-19T00:00:00.000Z',
 		block_number: '12',
 		event_name: 'PriceReported',
 		report_id: '7',
-		rep_per_eth_1e18: '18000000000000000000',
+		rep_per_collateral_scaled: '18000000000000000000',
 		settlement_timestamp: '2026-08-19T00:00:00.000Z',
 	}
 	const uniswap = {
@@ -228,15 +228,15 @@ test('validates nested state rows and complete specialized price records', () =>
 		fee_hundredths_bip: '500',
 		quote_symbol: 'WETH',
 		event_name: 'Swap',
-		rep_per_eth_1e18: '18000000000000000000',
+		rep_per_quote_1e18: '18000000000000000000',
 	}
 	expect(isAmmPriceValue(amm)).toBeTrue()
-	expect(isRepEthPriceValue(repEth)).toBeTrue()
+	expect(isRepCollateralPriceValue(repCollateral)).toBeTrue()
 	expect(isUniswapPriceValue(uniswap)).toBeTrue()
 	for (const quote_decimals of [0, 6, 18, 255, null]) expect(isUniswapPriceValue({ ...uniswap, quote_decimals })).toBeTrue()
 	for (const quote_decimals of [-1, 256, 6.5, '18', Number.NaN]) expect(isUniswapPriceValue({ ...uniswap, quote_decimals })).toBeFalse()
 	expect(isAmmPriceValue({ ...amm, yes_reserve_atto_shares: undefined })).toBeFalse()
-	expect(isRepEthPriceValue({ ...repEth, event_name: null })).toBeFalse()
+	expect(isRepCollateralPriceValue({ ...repCollateral, event_name: null })).toBeFalse()
 	expect(isUniswapPriceValue({ ...uniswap, block_number: 12 })).toBeFalse()
 })
 
@@ -279,7 +279,7 @@ test('requires complete, renderable state catalog entities', () => {
 		share_token_address: 'shares',
 		security_multiplier_bps: '15000',
 		initial_priority_fee_atto_eth_per_gas: '1',
-		settlement_collateral_atto_eth: null,
+		settlement_raw_collateral: null,
 		share_token_supply_atto_shares: null,
 		child_count: '0',
 		snapshot_block: null,

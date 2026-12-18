@@ -5,16 +5,21 @@ import { approveToken, getERC20Balance } from '../../testSupport/simulator/utils
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { balanceOfShares } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { redeemShares } from '../../testSupport/simulator/utils/contracts/questionLedger'
-import { statoblast_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_EscalationGame_EscalationGame as gameArtifact, statoblast_QuestionLedger_QuestionLedger as poolArtifact, statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact } from '../../types/contractArtifact'
-import { statoblast_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact } from '../../types/contractArtifact'
+import {
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
+	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
+	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+} from '../../types/contractArtifact'
+import { statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact } from '../../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 describe('Statoblast: question end and security pool principal redemption', () => {
 	const fixture = useSecurityPoolFixture()
 	const pool = () => ({ abi: poolArtifact.abi, address: fixture.poolFor(fixture.base.questionId).questionLedger })
-	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.capitalLedger })
+	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.underwriterLedger })
 	const supply = () => fixture.owner().readContract({ ...pool(), functionName: 'shareTokenSupplyAttoShares' })
-	const demand = () => fixture.owner().readContract({ ...capital(), functionName: 'demandAttoEth' })
+	const demand = () => fixture.owner().readContract({ ...capital(), functionName: 'demandRawCollateral' })
 	const withdraw = (amount: bigint) => writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...capital(), functionName: 'withdrawPrincipal', args: [amount, fixture.owner().account.address] }))
 	const finalize = async () => {
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
@@ -31,7 +36,7 @@ describe('Statoblast: question end and security pool principal redemption', () =
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime - 600n)
 		await fixture.refreshPrice()
 		const collateral = await fixture.other().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
-		const services = await fixture.other().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'services' })
+		const services = await fixture.other().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		await approveToken(fixture.other(), collateral, services)
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime - 2n)
 		await fixture.mint(unit)
@@ -66,7 +71,7 @@ describe('Statoblast: question end and security pool principal redemption', () =
 		const game = await finalize()
 		await fixture.refreshPrice()
 		await expect(withdraw(1_000n * unit)).rejects.toThrow()
-		const settlement = await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
+		const settlement = await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'finalizeQuestion', args: [fixture.base.genesisUniverse, fixture.base.questionId] }))
 		await fixture.authorize(0n)
 		const beforeSupply = await supply()
@@ -77,7 +82,7 @@ describe('Statoblast: question end and security pool principal redemption', () =
 		expect(await demand()).toBe(0n)
 		expect(await supply()).toBe(beforeSupply)
 		// Reporting uses wallet REP; it neither escrows nor delays another owner's principal.
-		expect(await fixture.owner().readContract({ ...game, functionName: 'totalDisputeStakedAttoRep' })).toBe(100n * unit)
+		expect(await fixture.owner().readContract({ ...game, functionName: 'getDisputeBackingAttoRep' })).toBe(100n * unit)
 		await expect(withdraw(1n)).rejects.toThrow()
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...pool(), functionName: 'withdrawFromEscalationGame', args: [QuestionOutcome.Yes, [0n]] }))
 		await redeemShares(fixture.other(), pool().address)

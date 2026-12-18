@@ -3,16 +3,13 @@ pragma solidity 0.8.39;
 
 import { DecimalStrings } from '../../DecimalStrings.sol';
 
-import { DeploymentStatusOracle } from '../../DeploymentStatusOracle.sol';
+import { DeploymentStatusReader } from '../../DeploymentStatusReader.sol';
 import { IERC20 } from '../../IERC20.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
 import { SafeERC20Ops } from '../../SafeERC20Ops.sol';
 import { ScalarOutcomes } from '../../ScalarOutcomes.sol';
-import { BinaryOutcomes } from '../../statoblast/BinaryOutcomes.sol';
-import { EscalationGame } from '../../statoblast/EscalationGame.sol';
-import { EscalationGameProofVerifier } from '../../statoblast/EscalationGameProofVerifier.sol';
-import { MERKLE_MOUNTAIN_RANGE_MAX_PEAKS } from '../../statoblast/EscalationGameTypes.sol';
-import { MerkleMountainRange } from '../../statoblast/MerkleMountainRange.sol';
+import { BinaryOutcomes } from '../../statoblast/libraries/BinaryOutcomes.sol';
+import { EscalationGame } from '../../statoblast/escalation/EscalationGame.sol';
 import { EscalationGameFactory } from '../../statoblast/factories/EscalationGameFactory.sol';
 import { ERC1155 } from '../../statoblast/tokens/ERC1155.sol';
 import { TokenId } from '../../statoblast/tokens/TokenId.sol';
@@ -59,6 +56,8 @@ contract CoverageAttributionDecoy {
 
 contract EscalationGameFactoryCoverageQuestionLedger {
 	ReputationToken public immutable repToken;
+	/// @notice Stand-in source game start time a continuation started from this ledger copies.
+	uint256 public constant startTime = 1;
 
 	constructor(ReputationToken configuredRepToken) {
 		repToken = configuredRepToken;
@@ -68,8 +67,8 @@ contract EscalationGameFactoryCoverageQuestionLedger {
 		return address(0);
 	}
 
-	/// @dev An unbound ledger reports no security pool custody.
-	function securityPoolCustody() external pure returns (address) {
+	/// @dev An unbound ledger reports no security pool.
+	function securityPool() external pure returns (address) {
 		return address(0);
 	}
 
@@ -77,23 +76,16 @@ contract EscalationGameFactoryCoverageQuestionLedger {
 		return factory.deployEscalationGame(startBondAttoRep, nonDecisionThresholdAttoRep);
 	}
 
-	function deployForkedGame(EscalationGameFactory factory, uint256 startBondAttoRep, uint256 nonDecisionThresholdAttoRep, int256 elapsedAtFork) external returns (EscalationGame) {
-		return
-			factory.deployEscalationGameFromFork(startBondAttoRep, nonDecisionThresholdAttoRep, elapsedAtFork, BinaryOutcomes.BinaryOutcome.None);
+	function deployForkedGame(EscalationGameFactory factory, uint256 startBondAttoRep, uint256 nonDecisionThresholdAttoRep) external returns (EscalationGame) {
+		return factory.deployEscalationGameFromFork(startBondAttoRep, nonDecisionThresholdAttoRep, BinaryOutcomes.BinaryOutcome.None, address(this));
 	}
 }
 
 contract CoverageHelpersHarness {
 	using SafeERC20Ops for IERC20;
 
-	EscalationGameProofVerifier private immutable proofVerifier;
-
-	constructor() {
-		proofVerifier = new EscalationGameProofVerifier();
-	}
-
-	function deployDeploymentStatusOracle(address[] memory deploymentAddresses) external returns (DeploymentStatusOracle) {
-		return new DeploymentStatusOracle(deploymentAddresses);
+	function deployDeploymentStatusReader(address[] memory deploymentAddresses) external returns (DeploymentStatusReader) {
+		return new DeploymentStatusReader(deploymentAddresses);
 	}
 
 	function safeApproveToken(IERC20 token, address spender, uint256 amount) external {
@@ -118,35 +110,6 @@ contract CoverageHelpersHarness {
 
 	function getChildTokenId(uint256 tokenId, uint248 childUniverseId) external pure returns (uint256) {
 		return TokenId.getChildId(tokenId, childUniverseId);
-	}
-
-	function hashLeaf(address depositor, BinaryOutcomes.BinaryOutcome outcome, uint256 amount, uint256 parentDepositIndex, uint256 cumulativeAmount, uint256 sourceNodeId) external pure returns (bytes32) {
-		return
-			MerkleMountainRange.hashLeaf(depositor, outcome, amount, parentDepositIndex, cumulativeAmount, sourceNodeId);
-	}
-
-	function hashParent(bytes32 left, bytes32 right) external pure returns (bytes32) {
-		return MerkleMountainRange.hashParent(left, right);
-	}
-
-	function bagPeaks(bytes32[] memory peaks) external pure returns (bytes32) {
-		return MerkleMountainRange.bagPeaks(peaks);
-	}
-
-	function bagCarryPeaks(bytes32[MERKLE_MOUNTAIN_RANGE_MAX_PEAKS] memory peakHashes, uint256 leafCount) external view returns (bytes32) {
-		return proofVerifier.bagCarryPeaks(peakHashes, leafCount);
-	}
-
-	function bagCarryPeakSamples(bytes32 firstPeakHash, bytes32 secondPeakHash, uint256 leafCount) external view returns (bytes32) {
-		bytes32[MERKLE_MOUNTAIN_RANGE_MAX_PEAKS] memory peakHashes;
-		peakHashes[0] = firstPeakHash;
-		peakHashes[1] = secondPeakHash;
-		return proofVerifier.bagCarryPeaks(peakHashes, leafCount);
-	}
-
-	function computeMerkleMountainRangeRootFromProof(bytes32 leafHash, uint256 leafCount, uint256 leafIndex, uint256 peakHeight, bytes32[] calldata siblings) external view returns (bytes32) {
-		return
-			proofVerifier.computeMerkleMountainRangeRootFromProof(leafHash, leafCount, leafIndex, peakHeight, siblings);
 	}
 
 	function getScalarOutcomeName(uint256 payout, string memory unit, uint256 numTicks, int256 minValue, int256 maxValue) external pure returns (string memory) {

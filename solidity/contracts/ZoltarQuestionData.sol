@@ -2,10 +2,14 @@
 pragma solidity 0.8.39;
 
 import { Pagination } from './Pagination.sol';
-
 import { ScalarOutcomes } from './ScalarOutcomes.sol';
 
+/// @notice Content-addressed questions. An empty label list selects scalar answers.
+/// @dev The ID commits to the original labels and their order. Normalization
+/// is used only to reject ambiguous labels, never to rewrite the question.
 contract ZoltarQuestionData {
+	uint256 private constant PAYOUT_BITS = 120;
+	uint256 private constant SCALAR_FLAG_BIT = 255;
 	uint256 private constant SCALAR_RESERVED_BITS_MASK = ((uint256(1) << 15) - 1) << 240;
 
 	struct QuestionData {
@@ -36,21 +40,19 @@ contract ZoltarQuestionData {
 		require(questionCreatedTimestamp[questionId] == 0, 'Question already exists and cannot be created twice');
 		require(questionData.endTime >= questionData.startTime, 'Question end time must be on or after the start time');
 		if (outcomeOptions.length == 0) {
-			// scalar
 			require(questionData.displayValueMax > questionData.displayValueMin, 'Scalar question display max must be greater than display min');
 			require(questionData.numTicks > 0, 'Scalar question numTicks must be positive');
 		} else {
 			require(questionData.numTicks == 0 && questionData.displayValueMin == 0 && questionData.displayValueMax == 0 && bytes(questionData.answerUnit).length == 0, 'Categorical scalar fields must be zero or empty');
-			uint256 previous = type(uint256).max;
-			bytes32[] memory normalizedHashes = new bytes32[](outcomeOptions.length);
+			uint256 previousOrderingHash = type(uint256).max;
+			bytes32[] memory identityHashes = new bytes32[](outcomeOptions.length);
 			for (uint256 index = 0; index < outcomeOptions.length; index++) {
-				bytes32 normalizedHash = _validatedOutcomeLabelHash(bytes(outcomeOptions[index]));
-				for (uint256 previousIndex; previousIndex < index; previousIndex++)
-					require(normalizedHashes[previousIndex] != normalizedHash, 'Outcome labels must be unique ignoring case');
-				normalizedHashes[index] = normalizedHash;
-				uint256 iHash = uint256(keccak256(abi.encode(outcomeOptions[index])));
-				require(iHash < previous, 'Outcome option hashes must be provided in descending sorted order');
-				previous = iHash;
+				bytes32 identityHash = _validatedOutcomeLabelHash(bytes(outcomeOptions[index]));
+				for (uint256 previousIndex; previousIndex < index; previousIndex++) require(identityHashes[previousIndex] != identityHash, 'Outcome labels must be unique ignoring case');
+				identityHashes[index] = identityHash;
+				uint256 orderingHash = uint256(keccak256(abi.encode(outcomeOptions[index])));
+				require(orderingHash < previousOrderingHash, 'Outcome option hashes must be provided in descending sorted order');
+				previousOrderingHash = orderingHash;
 			}
 			outcomeLabels[questionId] = outcomeOptions;
 		}
@@ -71,7 +73,8 @@ contract ZoltarQuestionData {
 		for (uint256 i; i < label.length; i++) {
 			uint8 character = uint8(label[i]);
 			require(character >= 0x20 && character <= 0x7e && (character != 0x20 || (i != 0 && i + 1 < label.length && label[i - 1] != 0x20)), 'Outcome label must use 1-64 printable ASCII characters with single interior spaces');
-			if (character >= 65 && character <= 90) label[i] = bytes1(character + 32);
+			// Printable ASCII only. Uppercase A–Z fold to lowercase by adding 0x20.
+			if (character >= 0x41 && character <= 0x5a) label[i] = bytes1(character + 0x20);
 			if (character != 0x20) withoutSpaces[withoutSpacesLength++] = label[i];
 		}
 		assembly ('memory-safe') {
@@ -119,25 +122,24 @@ contract ZoltarQuestionData {
 			if (answer == 0) return 'Invalid';
 			return answer > labelCount ? 'Malformed' : outcomeLabels[questionId][answer - 1];
 		}
-		(bool malformed, bool invalid, uint120 secondPart) = _classifyScalarAnswer(questionId, answer);
+		(bool malformed, bool invalid, uint120 upperPayout) = _classifyScalarAnswer(questionId, answer);
 		if (malformed) return 'Malformed';
 		if (invalid) return 'Invalid';
 		QuestionData storage question = questions[questionId];
-		return
-			ScalarOutcomes.getScalarOutcomeName(secondPart, question.answerUnit, question.numTicks, question.displayValueMin, question.displayValueMax);
+		return ScalarOutcomes.getScalarOutcomeName(upperPayout, question.answerUnit, question.numTicks, question.displayValueMin, question.displayValueMax);
 	}
 
 	/// @dev Bit 255 is set for a non-invalid scalar answer; bits 240..254 are reserved and must be zero.
 	/// Bits 120..239 and 0..119 hold the two uint120 payout numerators. Invalid is only the all-zero
 	/// answer; a non-invalid answer is well formed iff its numerators sum to the question's numTicks.
 	/// An unregistered question has zero ticks and so no valid non-invalid scalar answer.
-	function _classifyScalarAnswer(uint256 questionId, uint256 answer) private view returns (bool malformed, bool invalid, uint120 secondPart) {
+	function _classifyScalarAnswer(uint256 questionId, uint256 answer) private view returns (bool malformed, bool invalid, uint120 upperPayout) {
 		if (answer & SCALAR_RESERVED_BITS_MASK != 0) return (true, false, 0);
-		invalid = answer >> 255 == 0;
-		uint120 firstPart = uint120(answer >> 120);
-		secondPart = uint120(answer);
-		if (invalid) return (firstPart != 0 || secondPart != 0, true, secondPart);
+		invalid = answer >> SCALAR_FLAG_BIT == 0;
+		uint120 lowerPayout = uint120(answer >> PAYOUT_BITS);
+		upperPayout = uint120(answer);
+		if (invalid) return (lowerPayout != 0 || upperPayout != 0, true, upperPayout);
 		uint256 numTicks = questions[questionId].numTicks;
-		malformed = numTicks == 0 || uint256(firstPart) + secondPart != numTicks;
+		malformed = numTicks == 0 || uint256(lowerPayout) + upperPayout != numTicks;
 	}
 }

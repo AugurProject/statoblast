@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import { useSecurityPoolFixture, unit, securityPoolEconomics } from './securityPoolFixture'
-import { statoblast_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_SecurityPoolSettlement_SecurityPoolSettlement as engineArtifact, statoblast_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact } from '../../types/contractArtifact'
+import {
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as engineArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
+} from '../../types/contractArtifact'
 
 describe('Statoblast: funded security pool time-fee horizon', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 10_000n })
@@ -8,23 +12,23 @@ describe('Statoblast: funded security pool time-fee horizon', () => {
 		await fixture.prepare()
 		await fixture.mint(unit, fixture.secondQuestionId)
 		const client = fixture.owner()
-		const engine = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const book = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'ledger' })
-		const bookId = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'bookIds', args: [fixture.base.genesisUniverse] })
-		const [question] = await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'question', args: [bookId, fixture.secondQuestionId] })
-		const [, , , timestamp] = await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'totals', args: [bookId] })
+		const engine = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
+		const claimLedger = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'claimLedger' })
+		const collateralStateId = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
+		const [question] = await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, fixture.secondQuestionId] })
+		const [, , , timestamp] = await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [collateralStateId] })
 		const reserve = (question.outcomeSupplyAttoShares * securityPoolEconomics.minimumOutcomeRate + unit - 1n) / unit
 		// The holding fee leaves the question's resolution fee in reserve.
-		const resolutionFee = (question.feePrincipalAttoEth * 10_000n * securityPoolEconomics.resolutionFeePeriod) / (10_000n * 365n * 86_400n)
-		const budget = question.units - reserve - resolutionFee
-		expect(question.feeRateAttoEthPerSecond).toBeGreaterThan(0n)
-		// The budget-limited end rounds down to the book's fee-end granularity.
-		const granularity = await client.readContract({ abi: bookArtifact.abi, address: book, functionName: 'feeEndGranularity' })
-		const unroundedEnd = BigInt(timestamp) + (budget * 1_000_000_000n) / question.feeRateAttoEthPerSecond
+		const resolutionFee = (question.feePrincipalCash * 10_000n * securityPoolEconomics.resolutionFeePeriod) / (10_000n * 365n * 86_400n)
+		const budget = question.wholeUnits - reserve - resolutionFee
+		expect(question.scaledFeeCashPerSecond).toBeGreaterThan(0n)
+		// The budget-limited end rounds down to the collateral state's fee-end granularity.
+		const granularity = await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'feeEndGranularity' })
+		const unroundedEnd = BigInt(timestamp) + (budget * 1_000_000_000n) / question.scaledFeeCashPerSecond
 		const expectedEnd = unroundedEnd - (unroundedEnd % granularity)
 		// Unit rounding of the reserve can move the end by one second, so allow the bucket just below.
 		expect([expectedEnd, expectedEnd - granularity]).toContain(BigInt(question.feeEnd))
 		expect(BigInt(question.feeEnd)).toBeLessThan(fixture.secondEndTime)
-		expect(question.feeRateAttoEthPerSecond * (BigInt(question.feeEnd) - BigInt(timestamp))).toBeLessThanOrEqual(budget * 1_000_000_000n)
+		expect(question.scaledFeeCashPerSecond * (BigInt(question.feeEnd) - BigInt(timestamp))).toBeLessThanOrEqual(budget * 1_000_000_000n)
 	})
 })

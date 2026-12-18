@@ -1,13 +1,13 @@
 import type { PlanningOptions } from './types.ts'
 
-export type ManualInput = { source: 'chaosbot' } | { source: 'custom'; value: string }
+export type ManualInput = { source: 'chaosbot' } | { source: 'custom'; value: string; decimals?: number }
 export type ManualInputs = Record<string, ManualInput>
 
 const amountFields = [
-	['maxEthSpendAttoEth', 'Maximum ETH spend (attoETH)', 'maximum'],
-	['maxRepSpendAttoRep', 'Maximum REP spend (attoREP)', 'maximum'],
-	['minimumEthReserveAttoEth', 'ETH reserve (attoETH)', 'minimum'],
-	['minimumRepReserveAttoRep', 'REP reserve (attoREP)', 'minimum'],
+	['maxEthSpendAttoEth', 'Maximum ETH spend', 'maximum'],
+	['maxRepSpendAttoRep', 'Maximum REP spend', 'maximum'],
+	['minimumEthReserveAttoEth', 'ETH reserve', 'minimum'],
+	['minimumRepReserveAttoRep', 'REP reserve', 'minimum'],
 ] as const
 
 export function manualInputFields(options: PlanningOptions) {

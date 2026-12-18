@@ -1,21 +1,20 @@
 import { encodeDeployData, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
-	statoblast_SecurityPoolModuleDeployers_SecurityPoolCapitalLedgerDeployer as capitalDeployer,
-	statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	test_statoblast_CapitalLedgerHarness_CapitalLedgerTestComponents as components,
-	test_statoblast_CapitalLedgerHarness_CapitalLedgerHarness as harnessArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	test_statoblast_UnderwriterLedgerHarness_UnderwriterLedgerTestComponents as components,
+	test_statoblast_UnderwriterLedgerHarness_UnderwriterLedgerHarness as harnessArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
+import { deployCapitalImplementations } from '../../testSupport/boundClones'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 
 export async function deployCapitalTestComponents(client: WriteClient) {
-	const deployer = await client.waitForTransactionReceipt({ hash: await client.sendTransaction({ data: `0x${capitalDeployer.evm.bytecode.object}` }) })
-	if (deployer.contractAddress === undefined) throw new Error('Capital deployer address missing')
-	return client.waitForTransactionReceipt({ hash: await client.sendTransaction({ data: encodeDeployData({ abi: components.abi, bytecode: `0x${components.evm.bytecode.object}`, args: [deployer.contractAddress] }) }) })
+	const { capital, lifecycle, commitments, fees } = await deployCapitalImplementations(client)
+	return client.waitForTransactionReceipt({ hash: await client.sendTransaction({ data: encodeDeployData({ abi: components.abi, bytecode: `0x${components.evm.bytecode.object}`, args: [capital, lifecycle, commitments, fees] }) }) })
 }
 
-/** Deploys a capital ledger harness over fresh test components and returns the harness with its ledger, commitment index, and REP token. */
-export async function deployCapitalLedgerHarness(client: WriteClient) {
+/** Deploys an underwriter ledger harness over fresh test components and returns the harness with its ledger, commitment index, and REP token. */
+export async function deployUnderwriterLedgerHarness(client: WriteClient) {
 	const componentsReceipt = await deployCapitalTestComponents(client)
 	if (componentsReceipt.contractAddress === undefined) throw new Error('Capital test components address missing')
 	const receipt = await client.waitForTransactionReceipt({ hash: await client.sendTransaction({ data: encodeDeployData({ abi: harnessArtifact.abi, bytecode: `0x${harnessArtifact.evm.bytecode.object}`, args: [componentsReceipt.contractAddress] }) }) })

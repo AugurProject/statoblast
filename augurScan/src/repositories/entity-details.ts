@@ -69,7 +69,7 @@ export const reportDetailData = async (
 			AND event.event_name IN ('ReportSubmitted', 'ReportDisputed')
 		ORDER BY event.block_number DESC, event.log_index DESC, event.tx_hash DESC LIMIT 1
 	`
-	// The feed emits the request and its decision. The report's escrow emits the completion and names the feed that created it.
+	// The feed emits the request and its decision.
 	const coordinatorDecisions = await sql`
 		WITH coordinators AS (
 			SELECT DISTINCT request.emitter_address
@@ -83,9 +83,8 @@ export const reportDetailData = async (
 		SELECT log.block_number::text, log.block_hash, log.tx_hash, log.log_index, log.emitter_address,
 			log.event_name, log.arguments, log.summary, block.timestamp AS block_timestamp
 		FROM logs log JOIN blocks block ON block.chain_id = log.chain_id AND block.hash = log.block_hash AND block.canonical
-		JOIN coordinators coordinator ON (coordinator.emitter_address = log.emitter_address
-				AND log.event_name IN ('PriceRequested', 'PriceReportDeferred', 'PriceReportRejected', 'PriceReported', 'PriceCandidateAccepted', 'PendingReportRecovered', 'ReportFundingAssigned'))
-			OR (log.event_name = 'ReportCompleted' AND lower(log.arguments->>'priceFeed') = coordinator.emitter_address)
+		JOIN coordinators coordinator ON coordinator.emitter_address = log.emitter_address
+			AND log.event_name IN ('PriceRequested', 'PriceReportDeferred', 'PriceReportRejected', 'PriceReported', 'PriceCandidateAccepted', 'PendingReportRecovered', 'ReportFundingAssigned')
 		WHERE log.chain_id = ${chainId} AND log.canonical AND log.block_number <= ${snapshotBlock} AND log.arguments->>'reportId' = ${reportId}
 			AND (log.event_name <> 'PriceCandidateAccepted' OR EXISTS (
 				SELECT 1 FROM contracts feed WHERE feed.chain_id = log.chain_id AND feed.address = log.emitter_address
@@ -112,16 +111,16 @@ export const auctionDetailData = async (sql: SQL, chainId: number, address: stri
 				AND canonical AND block_number <= ${snapshotBlock} AND event_name = 'BidSubmitted'
 				AND event_data->>'minimumAttoRepPerLot' ~ '^[0-9]+$' AND event_data->>'lots' ~ '^[0-9]+$'
 			GROUP BY event_data->>'minimumAttoRepPerLot' ORDER BY (event_data->>'minimumAttoRepPerLot')::numeric ASC LIMIT 1001`,
-		sql`SELECT event_data->>'lotAttoEth' AS lot_atto_eth FROM collateral_repair_auction_events WHERE chain_id = ${chainId} AND auction_address = ${address}
-			AND canonical AND block_number <= ${snapshotBlock} AND event_name = 'RepairAuctionStarted' ORDER BY block_number DESC, log_index DESC LIMIT 1`,
+		sql`SELECT event_data->>'lotRawCollateral' AS lot_raw_collateral FROM collateral_repair_auction_events WHERE chain_id = ${chainId} AND auction_address = ${address}
+			AND canonical AND block_number <= ${snapshotBlock} AND event_name = 'RepairAuctionOpened' ORDER BY block_number DESC, log_index DESC LIMIT 1`,
 		sql`SELECT * FROM collateral_repair_auction_events WHERE chain_id = ${chainId} AND auction_address = ${address}
 			AND canonical AND block_number <= ${snapshotBlock} AND event_name = 'RepairAuctionFinalized' ORDER BY block_number DESC, log_index DESC LIMIT 1`,
 	])
-	const lotAttoEth: unknown = starts[0]?.['lot_atto_eth']
-	return { bids, lotAttoEth: typeof lotAttoEth === 'string' && /^\d+$/.test(lotAttoEth) ? lotAttoEth : undefined, finalization: finalizations[0] }
+	const lotRawCollateral: unknown = starts[0]?.['lot_raw_collateral']
+	return { bids, lotRawCollateral: typeof lotRawCollateral === 'string' && /^\d+$/.test(lotRawCollateral) ? lotRawCollateral : undefined, finalization: finalizations[0] }
 }
 
-// Security pool fork events name the forked universe (ForkFrozen, BranchChosen, NeutralCashRecovered, ReporterForkFrozen,
+// Security pool fork events name the forked universe (ForkFrozen, BranchChosen, ReporterForkFrozen,
 // and ReporterChildCreated as sourceUniverseId) or one of its child universes (BranchStarted, BranchActivated). The event list shows every event naming the universe; the
 // summary counts a child's start and activation only for its parent's fork, through the child's universe record.
 export const forkDetailData = async (sql: SQL, query: { readonly snapshotBlock: string; readonly chainId: number; readonly identity: string; readonly page: PageBoundary }) => {
@@ -162,7 +161,7 @@ export const forkDetailData = async (sql: SQL, query: { readonly snapshotBlock: 
 			), '0') AS burned_atto_rep,
 			count(DISTINCT event.event_data->>'migrator') FILTER (WHERE event.event_data ? 'migrator')::integer AS migrator_count,
 			count(DISTINCT event.event_data->>'childUniverseId') FILTER (WHERE event.event_data ? 'childUniverseId')::integer AS child_count,
-			count(*) FILTER (WHERE event.event_name IN ('ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'NeutralCashRecovered', 'ReporterForkFrozen', 'ReporterChildCreated'))::integer AS portfolio_fork_events,
+			count(*) FILTER (WHERE event.event_name IN ('ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'ReporterForkFrozen', 'ReporterChildCreated'))::integer AS portfolio_fork_events,
 			count(*) FILTER (WHERE event.event_name = 'ReporterForkFrozen')::integer AS reporter_fork_frozen_count,
 			COALESCE(sum((event.event_data->>'migrationAttoRep')::numeric) FILTER (WHERE event.event_name = 'ReporterForkFrozen'), 0)::text AS reporter_migration_atto_rep,
 			COALESCE(sum((event.event_data->>'protectedParentAttoRep')::numeric) FILTER (WHERE event.event_name = 'ReporterForkFrozen'), 0)::text AS reporter_protected_parent_atto_rep,

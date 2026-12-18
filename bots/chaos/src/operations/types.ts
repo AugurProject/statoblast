@@ -1,4 +1,4 @@
-import type { SecurityPoolCapitalSnapshot } from './security-pool-types.ts'
+import type { CollateralMetadata, SecurityPoolCapitalSnapshot } from './security-pool-types.ts'
 import type { ForkedCarryWithdrawalPresenceSnapshot, ForkedCarryWithdrawalSnapshot } from './carry-types.ts'
 import type { UniverseUniswapSnapshot } from './uniswap-types.ts'
 import type { OperationInputValues } from './input-values.ts'
@@ -58,7 +58,6 @@ interface WalletInventory {
 }
 
 export interface UniverseSnapshot {
-	earliestForkTime: string
 	id: string
 	repToken: Address
 	forkTime: string
@@ -84,19 +83,18 @@ export interface QuestionSnapshot {
 }
 
 /** Immutable coordinator inputs used to bound inclusion-time oracle funding. */
-export interface OracleRequestFundingSnapshot {
+export interface OracleRequestFundingSnapshot extends Partial<CollateralMetadata> {
 	minimumRepReportAttoRep?: CanonicalUintString
 	/** Shared feeds budget public settlement at this request-time fee multiplier. */
 	settlementBountyMultiplierBps?: CanonicalUintString
 	/** Shared feed collateral stake floor, in raw token units. */
 	minimumReportCollateral?: CanonicalUintString
-	collateralToken?: Address
 	escalationHaltMultiplierBps: CanonicalUintString
 	initialReportPriorityFeeAttoEthPerGas: CanonicalUintString
 	settlementCallbackGasLimit: CanonicalUintString
 }
 
-interface DirectEscalationDepositQuoteSnapshot {
+interface EscalationDepositQuoteSnapshot {
 	/** Exact REP amount the game preview accepts from the wallet. */
 	acceptedAmountAttoRep: CanonicalUintString
 	/** Fixed calldata ceiling used by both the anchored preview and mutation. */
@@ -116,35 +114,34 @@ export interface PoolSnapshot {
 	repToken: Address
 	shareToken: Address
 	coordinator: Address
-	childPoolPreparations: Record<string, { securityPool: Address; branchReady: boolean; sourcePool: Address; sourceGame: Address; childUniverseId: string; childPool: Address; game: Address; historyOutcomesInitialized: number; historyReady: boolean }>
-	/** Canonical price authority, shared by security pool questions and authenticating candidate escrows. */
+	childPoolPreparations: Record<string, { securityPool: Address; branchReady: boolean; sourcePool: Address; sourceGame: Address; childUniverseId: string; childPool: Address; game: Address; historyReady: boolean }>
+	/** Canonical price authority, shared by security pool questions. It creates every candidate report. */
 	priceFeed: Address
-	/** Creator and callback authenticated for each current or retained shared candidate. */
-	reportEscrows?: Readonly<Record<string, Address>>
+	/** Settlement callback relay the feed binds into each report it creates. */
+	reportCallback?: Address
+	/** Funding sponsor of each current or retained shared candidate, keyed by report ID. */
+	reportSponsors?: Readonly<Record<string, Address>>
 	/** Conservative report exposure across this feed at the snapshot block. */
-	oracleExposureAttoEth: CanonicalUintString
+	oracleExposureRawCollateral: CanonicalUintString
 	escalationGame: Address
 	/** Canonical operational-resolution state used to classify inherited carry work. */
 	escalationResolved: boolean
-	/** Whether the escalation game has committed the carry snapshot required for inherited claims. */
-	forkCarrySnapshotInitialized: boolean
 	/** Canonical final escalation outcome, or the contract's unresolved sentinel. */
 	escalationFinalQuestionResolution: number
 	systemState: number
-	awaitingForkContinuation: boolean
 	questionOutcome: number
-	settlementCollateralAttoEth: CanonicalUintString
-	purchaseQuote?: { spender: Address; mintAttoEth: CanonicalUintString; feeAttoEth: CanonicalUintString; minimumShares: string } | undefined
-	projectedSettlementCollateralAttoEth: CanonicalUintString
+	settlementRawCollateral: CanonicalUintString
+	purchaseQuote?: { spender: Address; mintRawCollateral: CanonicalUintString; feeRawCollateral: CanonicalUintString; minimumShares: string } | undefined
+	projectedSettlementRawCollateral: CanonicalUintString
 	shareTokenSupplyAttoShares: CanonicalUintString
-	additionalMintCapacityAttoEth: CanonicalUintString
+	additionalMintCapacityRawCollateral: CanonicalUintString
 	securityPoolTime: string
 	lastSettlementSecurityPoolTime: string
 	escalationRepBalanceAttoRep: CanonicalUintString
 	escalationResidualSweepExpectedSuccess: boolean
 	requestPriceCostAttoEth: CanonicalUintString
 	lastRepPerEthPrice: string
-	minimumToken1ReportAttoEth: CanonicalUintString
+	minimumToken1ReportRawCollateral: CanonicalUintString
 	oracleRequestFunding: OracleRequestFundingSnapshot
 	pendingReportId: string
 	pendingReportSettled: boolean
@@ -153,8 +150,7 @@ export interface PoolSnapshot {
 	ownQuestionForkSpender: Address
 	escalationCanTriggerOwnFork: boolean
 	escalationForkContinuation: boolean
-	escalationForkCarryFundingComplete: boolean
-	escalationForkResumedAt: string
+	escalationForkResumed: boolean
 	escalationGameEndTime: string
 	escalationHasReachedNonDecision: boolean
 	escalationNonDecisionState: number
@@ -162,8 +158,8 @@ export interface PoolSnapshot {
 	escalationStartBondAttoRep: CanonicalUintString
 	escalationNonDecisionThresholdAttoRep: CanonicalUintString
 	escalationOutcomeBalancesAttoRep: [CanonicalUintString, CanonicalUintString, CanonicalUintString]
-	/** Anchored direct-wallet quotes for outcomes Invalid/Yes/No. */
-	directEscalationDepositQuotes: [DirectEscalationDepositQuoteSnapshot, DirectEscalationDepositQuoteSnapshot, DirectEscalationDepositQuoteSnapshot]
+	/** Anchored quotes for outcomes Invalid/Yes/No of a wallet deposit into the existing game through its question ledger. */
+	escalationDepositQuotes: [EscalationDepositQuoteSnapshot, EscalationDepositQuoteSnapshot, EscalationDepositQuoteSnapshot]
 	/** Maximum arguments proven by anchored simulation for outcomes Invalid/Yes/No. */
 	safeEscalationDepositMaximumsAttoRep: [CanonicalUintString, CanonicalUintString, CanonicalUintString]
 }
@@ -173,8 +169,10 @@ export interface EscalationDepositSnapshot {
 	escalationGame: Address
 	vault: Address
 	outcome: number
+	/** Index in the game's deposit list for `outcome`. */
 	depositIndex: string
-	parentDepositIndex: string
+	/** Game address, outcome and index packed as claims and settlements name the deposit. */
+	depositId: string
 	amountAttoRep: CanonicalUintString
 	claimed: boolean
 }
@@ -204,14 +202,13 @@ export interface AuctionSnapshot {
 	walletCollateral: CanonicalUintString
 	collateralAllowance: CanonicalUintString
 	address: Address
-	engine: Address
 	securityPool: Address
 	universeId: string
 	forkController: Address
 	endTime: string
 	opened: boolean
 	finalized: boolean
-	lotAttoEth: CanonicalUintString
+	lotRawCollateral: CanonicalUintString
 	repGrid: CanonicalUintString
 	unroundedCollateralAttoRepPerLot: CanonicalUintString
 	maximumBidAttoRepPerLot: CanonicalUintString
@@ -219,7 +216,7 @@ export interface AuctionSnapshot {
 	bids: AuctionBidSnapshot[]
 	/** The wallet's bids whose unused collateral it can take back at the anchor block. */
 	refundableBidIds: string[]
-	/** The capital ledger that records this auction's bids as claimed. */
+	/** The underwriter ledger that records this auction's bids as claimed. */
 	capital: Address
 	/** The wallet's bids the ledger has not marked claimed and can claim at the anchor block. */
 	claimableBidIds: string[]

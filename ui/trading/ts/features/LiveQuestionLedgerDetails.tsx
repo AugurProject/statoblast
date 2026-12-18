@@ -5,7 +5,7 @@ import { ActionLauncherButton } from '@zoltar/ui-core-shared/components/ActionLa
 import { TimestampValue } from '@zoltar/ui-core-shared/components/TimestampValue.js'
 import { BackingDetails } from './BackingDetails.js'
 import { formatMultiplier, formatTrimmedUnits } from '@zoltar/ui-core-shared/lib/formatters.js'
-import { formatEthAmountPair } from '../lib/format.js'
+import { formatCollateralAmountPair } from '../lib/format.js'
 import { formatInitialReportPriorityFee } from '@zoltar/ui-statoblast-shared/features/question-ledgers/lib/priorityFee.js'
 import { Badge } from '@zoltar/ui-core-shared/components/Badge.js'
 import { DataGrid } from '@zoltar/ui-core-shared/components/DataGrid.js'
@@ -117,7 +117,7 @@ export function LiveQuestionLedgerDetails({
 										)}
 									</MetricField>
 									{market.questionOutcome === 3 ? undefined : <MetricField label={liveCopy.outcome}>{questionOutcomeLabel(market.questionOutcome)}</MetricField>}
-									<MetricField label={liveCopy.mintingCapacity}>{formatEthAmountPair(market.settlementCollateralAttoEth, market.mintingCapacityCeilingAttoEth, collateralAsset(market))}</MetricField>
+									<MetricField label={liveCopy.mintingCapacity}>{formatCollateralAmountPair(market.settlementRawCollateral, market.mintingCapacityCeilingRawCollateral, collateralAsset(market))}</MetricField>
 								</DataGrid>
 							</div>
 							{market.pair === undefined ? (
@@ -138,7 +138,7 @@ export function LiveQuestionLedgerDetails({
 								<DataGrid dense>
 									<MetricField label={liveCopy.securityMultiplier}>{formatMultiplier(market.statoblastSecurityMultiplierBps, 4)}</MetricField>
 									<MetricField label={liveCopy.initialReportPriorityFee}>{formatInitialReportPriorityFee(market.initialReportPriorityFeeAttoEthPerGas)}</MetricField>
-									<MetricField label={liveCopy.commitmentLimits}>{formatEthAmountPair(market.totalUnderwritingLimitAttoEth, market.feeEligibleUnderwritingLimitAttoEth, collateralAsset(market))}</MetricField>
+									<MetricField label={market.healthyUnderwritingLimitRawCollateral > 0n ? liveCopy.commitmentAtAcceptedPrice : liveCopy.commitmentLimits}>{formatCollateralAmountPair(market.totalUnderwritingLimitRawCollateral, market.healthyUnderwritingLimitRawCollateral, collateralAsset(market))}</MetricField>
 								</DataGrid>
 							</ReadOnlyDetailAccordion>
 							<BackingDetails market={market} />

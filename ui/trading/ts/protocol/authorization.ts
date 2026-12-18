@@ -12,21 +12,21 @@ export function shareOperationRouter(configuration: DeploymentConfiguration) {
 	return configuration.router
 }
 
-function encodeReceiveBasedExitRequest(market: ReceiveMarket, side: 'YES' | 'NO', completeSetShares: bigint, maximumLongShares: bigint, minimumEthAttoEth: bigint, recipient: Address, deadline: bigint): Hex {
+function encodeReceiveBasedExitRequest(market: ReceiveMarket, side: 'YES' | 'NO', completeSetShares: bigint, maximumLongShares: bigint, minimumRawCollateral: bigint, recipient: Address, deadline: bigint): Hex {
 	if (market.pair === undefined) throw new Error('The trading pool is unavailable')
-	return encodeReceiveRequest([RECEIVE_REQUEST_VERSION, 0, market.pool, market.pair, side === 'YES' ? 1 : 2, completeSetShares, maximumLongShares, minimumEthAttoEth, recipient, recipient, deadline])
+	return encodeReceiveRequest([RECEIVE_REQUEST_VERSION, 0, market.pool, market.pair, side === 'YES' ? 1 : 2, completeSetShares, maximumLongShares, minimumRawCollateral, recipient, recipient, deadline])
 }
 
-export function encodeReceiveBasedRedeemRequest(market: ReceiveMarket, completeSetShares: bigint, minimumEthAttoEth: bigint, recipient: Address, deadline: bigint): Hex {
+export function encodeReceiveBasedRedeemRequest(market: ReceiveMarket, completeSetShares: bigint, minimumRawCollateral: bigint, recipient: Address, deadline: bigint): Hex {
 	const noLongOutcome = 3 // BinaryOutcomes.BinaryOutcome.None: redemption has no directional leg.
-	return encodeReceiveRequest([RECEIVE_REQUEST_VERSION, 1, market.pool, market.pair ?? zeroAddress, noLongOutcome, completeSetShares, 0n, minimumEthAttoEth, recipient, recipient, deadline])
+	return encodeReceiveRequest([RECEIVE_REQUEST_VERSION, 1, market.pool, market.pair ?? zeroAddress, noLongOutcome, completeSetShares, 0n, minimumRawCollateral, recipient, recipient, deadline])
 }
 
-export function receiveBasedExitArguments(market: ReceiveMarket, side: 'YES' | 'NO', completeSetShares: bigint, maximumLongShares: bigint, minimumEthAttoEth: bigint, recipient: Address, deadline: bigint) {
+export function receiveBasedExitArguments(market: ReceiveMarket, side: 'YES' | 'NO', completeSetShares: bigint, maximumLongShares: bigint, minimumRawCollateral: bigint, recipient: Address, deadline: bigint) {
 	const invalidTokenId = market.universeId << 8n
 	return {
 		ids: [invalidTokenId, invalidTokenId | (side === 'YES' ? 1n : 2n)],
 		amounts: [completeSetShares, maximumLongShares],
-		data: encodeReceiveBasedExitRequest(market, side, completeSetShares, maximumLongShares, minimumEthAttoEth, recipient, deadline),
+		data: encodeReceiveBasedExitRequest(market, side, completeSetShares, maximumLongShares, minimumRawCollateral, recipient, deadline),
 	}
 }

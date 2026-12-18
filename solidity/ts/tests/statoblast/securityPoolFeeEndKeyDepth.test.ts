@@ -1,10 +1,11 @@
+import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import {
-	statoblast_QuestionLedger_QuestionLedger as poolArtifact,
-	statoblast_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_SecurityPoolSettlement_SecurityPoolSettlement as engineArtifact,
-	statoblast_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as engineArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 } from '../../types/contractArtifact'
 import { createQuestion, makeQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
@@ -22,23 +23,23 @@ describe('Statoblast security pool: fee-stream end keys chosen by dust buyers', 
 		const attacker = fixture.owner()
 		const victim = fixture.other()
 		const window = fixture.base.mockWindow
-		const engine = await attacker.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' })
-		const book = await attacker.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'ledger' })
-		const bookId = await attacker.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'bookIds', args: [fixture.base.genesisUniverse] })
-		const feeEnd = async (questionId: bigint) => BigInt((await attacker.readContract({ abi: bookArtifact.abi, address: book, functionName: 'question', args: [bookId, questionId] }))[0].feeEnd)
-		const granularity = await attacker.readContract({ abi: bookArtifact.abi, address: book, functionName: 'feeEndGranularity' })
+		const engine = await attacker.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
+		const claimLedger = await attacker.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'claimLedger' })
+		const collateralStateId = await attacker.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
+		const feeEnd = async (questionId: bigint) => BigInt((await attacker.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, questionId] }))[0].feeEnd)
+		const granularity = await attacker.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'feeEndGranularity' })
 		expect(granularity).toBe(86_400n)
 		const annualFeeBps = await attacker.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'annualFeeBps' })
-		const minimumRate = await attacker.readContract({ abi: bookArtifact.abi, address: book, functionName: 'minimumOutcomeExchangeRate' })
+		const minimumRate = await attacker.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'minimumOutcomeExchangeRate' })
 		const resolutionFeePeriod = BigInt(await attacker.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'resolutionFeePeriod' }))
-		const services = await attacker.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'services' })
+		const services = await attacker.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const collateral = await attacker.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
 		await approveToken(attacker, collateral, services)
 		await approveToken(victim, collateral, services)
 		await fixture.prepare()
 
-		// Unrounded stream length of a first purchase of n attoETH into an empty question of a book whose
-		// unit price is exactly 1e-9 attoETH (SecurityPoolPurchase.feeStream and the book budget). The
+		// Unrounded stream length of a first purchase of n attoETH into an empty question of a collateral state whose
+		// unit price is exactly 1e-9 attoETH (SecurityPoolPurchase.feeStream and the collateral state budget). The
 		// stream leaves the question's resolution fee in reserve, and its rate rounds up as feeStream's does.
 		const duration = (n: bigint) => {
 			const units = n * 10n ** 9n
@@ -87,7 +88,7 @@ describe('Statoblast security pool: fee-stream end keys chosen by dust buyers', 
 		await fixture.mint(10n * unit, victimId, { sender: victim })
 		expect(await feeEnd(victimId)).toBe(key)
 		const redeemWithCap = async () => {
-			const hash = await victim.writeContract({ abi: poolArtifact.abi, address: victimPool, functionName: 'redeemCompleteSet', args: [unit], gas: CAP })
+			const hash = await victim.writeContract({ abi: poolArtifact.abi, address: victimPool, functionName: 'redeemCompleteSet', args: [unit, 0n, MAX_UINT256], gas: CAP })
 			return victim.waitForTransactionReceipt({ hash })
 		}
 		const snapshot = await window.anvilSnapshot()
@@ -119,7 +120,7 @@ describe('Statoblast security pool: fee-stream end keys chosen by dust buyers', 
 		const receipt = await redeemWithCap()
 		console.log({ victimFeeEndKey: key, placedLevels: placed.length, baselineRedeemCompleteSetGas: baseline.gasUsed, attackedRedeemCompleteSetGas: receipt.gasUsed })
 		expect(receipt.status).toBe('success')
-		// The settlement-book test separately covers all 17 possible branching levels.
+		// The settlement-collateral state test separately covers all 17 possible branching levels.
 		expect(receipt.gasUsed).toBeLessThan(10_000_000n)
 	})
 })

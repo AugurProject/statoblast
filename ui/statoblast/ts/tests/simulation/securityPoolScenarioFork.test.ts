@@ -122,10 +122,10 @@ test(
 			const auction = snapshot.auction
 			if (auction === undefined) throw new Error('Missing seeded auction')
 			expect(auction).toMatchObject({ opened: true, finalized: false })
-			const excluded = auction.bids.find(bid => bid.earlyRefundAttoEth > 0n)
-			const binding = auction.bids.find(bid => bid.earlyRefundAttoEth === 0n)
+			const excluded = auction.bids.find(bid => bid.earlyRefundRawCollateral > 0n)
+			const binding = auction.bids.find(bid => bid.earlyRefundRawCollateral === 0n)
 			if (excluded === undefined || binding === undefined) throw new Error('Missing excluded or binding demand')
-			expect(quoteSecurityPoolAuctionRefund(snapshot, excluded.id)).toBe(excluded.lots * auction.lotAttoEth)
+			expect(quoteSecurityPoolAuctionRefund(snapshot, excluded.id)).toBe(excluded.lots * auction.lotRawCollateral)
 			expect(() => quoteSecurityPoolAuctionRefund(snapshot, binding.id)).toThrow('may still win')
 		} finally {
 			resetActiveEnvironmentForTesting()

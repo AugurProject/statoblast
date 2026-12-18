@@ -6,6 +6,7 @@ import type { StateRead } from './snapshots.ts'
 const abi = parseAbi([
 	'function collateralToken() view returns (address)',
 	'function securityPool() view returns (address)',
+	'function settlementAuthority() view returns (address)',
 	'function questionLedger() view returns (address)',
 	'function securityPoolFactory() view returns (address)',
 	'function securityPoolOf(address) view returns (address)',
@@ -20,7 +21,7 @@ export type CollateralIdentityCache = Pick<Map<string, Address>, 'get' | 'set'>
 export const withCollateralIdentityCache =
 	(read: StateRead, cache?: CollateralIdentityCache): StateRead =>
 	async (address, abi, functionName, args) => {
-		const immutableIdentity = ['securityPoolFactory', 'securityPoolOf', 'collateralToken', 'securityPool', 'questionLedger'].includes(functionName)
+		const immutableIdentity = ['securityPoolFactory', 'securityPoolOf', 'collateralToken', 'securityPool', 'settlementAuthority', 'questionLedger'].includes(functionName)
 		const key = `${address.toLowerCase()}:${functionName}:${args?.join(':').toLowerCase() ?? ''}`
 		const cached = immutableIdentity ? cache?.get(key) : undefined
 		if (cached !== undefined) return cached
@@ -46,8 +47,8 @@ export async function readContractCollateral(address: Address, kind: string, rea
 		return getAddress(value)
 	}
 	const poolKinds = ['questionLedger', 'ammPair']
-	const securityPoolKinds = ['securityPoolReporterLedger', 'securityPoolSettlementBook', 'securityPoolServices', 'securityPoolPurchase', 'securityPoolCapitalLedger', 'securityPoolForkCoordinator', 'securityPoolRepairAuction']
-	const tokenKinds = ['securityPool', 'sharedPoolPriceFeed', 'securityPoolSettlement', 'securityPoolUniformPriceRepairAuction']
+	const securityPoolKinds = ['securityPoolReporterLedger', 'securityPoolClaimLedger', 'securityPoolCollateralCustody', 'securityPoolUnderwriterLedger', 'securityPoolForkCoordinator']
+	const tokenKinds = ['securityPool', 'sharedPoolPriceFeed', 'securityPoolCollateralCustody', 'securityPoolRepairAuction']
 	if (![...poolKinds, ...securityPoolKinds, ...tokenKinds].includes(kind)) return undefined
 	try {
 		let source = address
@@ -56,7 +57,7 @@ export async function readContractCollateral(address: Address, kind: string, rea
 			const factory = await readAddress(source, 'securityPoolFactory')
 			source = await readAddress(factory, 'securityPoolOf', [source])
 		} else if (securityPoolKinds.includes(kind)) {
-			source = await readAddress(source, 'securityPool')
+			source = await readAddress(source, kind === 'securityPoolClaimLedger' ? 'settlementAuthority' : 'securityPool')
 		}
 		return { unit: await readCollateralMetadata(await readAddress(source, 'collateralToken'), read) }
 	} catch (error) {

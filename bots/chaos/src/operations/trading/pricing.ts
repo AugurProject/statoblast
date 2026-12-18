@@ -63,17 +63,18 @@ export function proportionalLiquidity(pair: PairSnapshot, maxYes: bigint, maxNo:
 	const noReserve = amount(pair.noReserve)
 	const totalSupply = amount(pair.totalSupply)
 	if (yesReserve === 0n || noReserve === 0n || totalSupply === 0n || maxYes === 0n || maxNo === 0n) return undefined
-	const [yesUsed, noUsed] = maxYes * noReserve <= maxNo * yesReserve ? [maxYes, (maxYes * noReserve) / yesReserve] : [(maxNo * yesReserve) / noReserve, maxNo]
-	if (yesUsed === 0n || noUsed === 0n) return undefined
-	const yesLiquidity = (yesUsed * totalSupply) / yesReserve
-	const noLiquidity = (noUsed * totalSupply) / noReserve
+	const [yesLimit, noLimit] = maxYes * noReserve <= maxNo * yesReserve ? [maxYes, (maxYes * noReserve) / yesReserve] : [(maxNo * yesReserve) / noReserve, maxNo]
+	if (yesLimit === 0n || noLimit === 0n) return undefined
+	const yesLiquidity = (yesLimit * totalSupply) / yesReserve
+	const noLiquidity = (noLimit * totalSupply) / noReserve
 	const liquidity = yesLiquidity < noLiquidity ? yesLiquidity : noLiquidity
-	return liquidity === 0n ? undefined : { liquidity, noUsed, yesUsed }
+	if (liquidity === 0n) return undefined
+	return { liquidity, noUsed: ceilDiv(liquidity * noReserve, totalSupply), yesUsed: ceilDiv(liquidity * yesReserve, totalSupply) }
 }
 
 export function minimumPositivePayoutShares(pool: PoolSnapshot) {
 	const supply = amount(pool.shareTokenSupplyAttoShares)
-	const collateral = amount(pool.projectedSettlementCollateralAttoEth)
+	const collateral = amount(pool.projectedSettlementRawCollateral)
 	return supply <= 0n || collateral <= 0n ? undefined : ceilDiv(supply, collateral)
 }
 

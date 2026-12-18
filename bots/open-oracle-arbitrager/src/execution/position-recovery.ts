@@ -169,14 +169,23 @@ export async function finalizeEntryAfterFinalityWithQuorum(readClients: readonly
 export async function expireEntryWithQuorum(readClients: readonly ReadClient[], config: RecoveryConfiguration, position: PositionRecord, currentBlockNumber: bigint, expiredAt: string) {
 	if (position.entrySubmissionMode === undefined || position.entrySubmissionBlockNumber === undefined) throw new Error('Only a journaled atomic entry can expire without inclusion')
 	const targetBlockNumber = BigInt(position.entrySubmissionBlockNumber) + 1n
-	if (!attemptHasFinality(currentBlockNumber, targetBlockNumber)) throw new Error('Entry target block is not sufficiently confirmed')
-	const finalityDescendantBlockNumber = targetBlockNumber + REORG_OVERLAP_BLOCKS
-	await fixedBlockHashWithQuorum(readClients, config, `expired entry ${position.reportId} finality descendant`, finalityDescendantBlockNumber)
+	if (position.entryTransactionNonce === undefined) throw new Error('Atomic entry transaction nonce is missing')
+	if (attemptHasFinality(currentBlockNumber, targetBlockNumber)) {
+		await fixedBlockHashWithQuorum(readClients, config, `expired entry ${position.reportId} finality descendant`, targetBlockNumber + REORG_OVERLAP_BLOCKS)
+	} else {
+		// A private bundle can only execute in its target block. An unused nonce rules out
+		// inclusion even if a reader has not indexed the receipt yet.
+		if (position.entrySubmissionMode !== 'private' || position.status !== 'pending-entry' || currentBlockNumber < targetBlockNumber) throw new Error('Entry target block is not sufficiently confirmed')
+		const label = `private entry ${position.reportId} target`
+		const hash = await fixedBlockHashWithQuorum(readClients, config, label, targetBlockNumber)
+		const nonce = await confirmedNonceWithQuorum(readClients, config, position.account, targetBlockNumber)
+		if (nonce > BigInt(position.entryTransactionNonce)) throw new Error('Private entry nonce was consumed')
+		if (hash !== (await fixedBlockHashWithQuorum(readClients, config, label, targetBlockNumber))) throw new Error('Private entry target changed during recovery')
+	}
 	const optionalReceipts = await transactionReceiptsOrMissingWithQuorum(readClients, [config.connectivity.readRpcUrl, ...config.quorumRpcUrls], `expired entry ${position.reportId}`, [position.entryTransactionHash], config.rpcQuorum)
 	const executorReceipt = optionalReceipts.at(-1)
 	if (executorReceipt !== undefined) throw new Error('Entry executor receipt exists and requires normal recovery')
 	const transactionHash = position.entryTransactionHash
-	if (position.entryTransactionNonce === undefined) throw new Error('Atomic entry transaction nonce is missing')
 	return {
 		...position,
 		actualEntryGasCostEth: '0',
@@ -216,6 +225,7 @@ export async function reconcileExpiredAttemptsWithQuorum(readClients: readonly R
 		return receipt === undefined ? [] : [{ attempt, receipt }]
 	})
 	const finalityBlockNumber = currentBlockNumber > REORG_OVERLAP_BLOCKS ? currentBlockNumber - REORG_OVERLAP_BLOCKS : 0n
+	if (found.some(({ receipt }) => receipt.status === 'success' && receipt.blockNumber > finalityBlockNumber)) throw new Error('Previously expired transaction has a successful receipt awaiting finality')
 	const finalizedFound = found.filter(({ receipt }) => receipt.blockNumber <= finalityBlockNumber)
 	const confirmedNonce = await confirmedNonceWithQuorum(readClients, config, position.account, finalityBlockNumber)
 	const impossible = attempts.filter((attempt, index) => receipts[index] === undefined && BigInt(attempt.nonce) < confirmedNonce)

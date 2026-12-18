@@ -4,9 +4,25 @@ import type { ManualInputs } from './manual-inputs.ts'
 import { decodedTransaction } from './transaction-description.ts'
 
 type InputKind = 'integer' | 'amount' | 'text' | 'list' | 'choice' | 'address'
-export type InputField = { key: string; label: string; kind: InputKind; path: Array<string | number>; method?: string; minimum?: string; maximum?: string; choices?: 'tokens' | 'pools' | 'pairs' | 'universes' | 'questions' | 'auctions'; options?: Array<{ value: string; label: string }> }
+type InputField = { key: string; unit?: 'shares' | 'collateral'; label: string; kind: InputKind; path: Array<string | number>; method?: string; minimum?: string; maximum?: string; choices?: 'tokens' | 'pools' | 'pairs' | 'universes' | 'questions' | 'auctions'; options?: Array<{ value: string; label: string }> }
+
+// Outcome shares have the collateral precision. LP tokens, REP and native funding use 18 decimals.
+export function manualTokenUnit(snapshot: EcosystemSnapshot, metadata: OperationPlan['metadata'] | undefined, field: InputField) {
+	if (field.unit === undefined) return undefined
+	const pair = snapshot.pairs.find(item => item.address === metadata?.['pair'])
+	const pool = snapshot.pools.find(item => item.address === (metadata?.['pool'] ?? pair?.pool) || item.securityPool === metadata?.['securityPool'])
+	const funding = pool?.oracleRequestFunding ?? snapshot.securityPoolCapital.find(capital => capital.securityPool === metadata?.['securityPool'])
+	const token = funding?.collateralToken
+	if (token === undefined) return { decimals: undefined, symbol: '' }
+	const wrapped = token.toLowerCase() === snapshot.deployments.weth.toLowerCase()
+	const collateralSymbol = wrapped ? 'WETH' : (funding?.collateralSymbol ?? token)
+	return { decimals: wrapped ? 18 : funding?.collateralDecimals, symbol: field.unit === 'shares' ? 'shares' : collateralSymbol }
+}
+
 const integer = (key: string, label: string, path: Array<string | number>, minimum = '0', maximum?: string): InputField => ({ key, label, path, kind: 'integer', minimum, ...(maximum === undefined ? {} : { maximum }) })
 const amountField = (path: Array<string | number>, label = 'Token amount', key = 'amount', minimum = '1'): InputField => ({ key, label, path, kind: 'amount', minimum })
+const sharesField = (path: Array<string | number>, label: string, key = 'amount', minimum = '1'): InputField => ({ ...amountField(path, label, key, minimum), unit: 'shares' })
+const collateralField = (path: Array<string | number>, label: string, key: string, minimum = '1'): InputField => ({ ...amountField(path, label, key, minimum), unit: 'collateral' })
 const selectionKeys = { tokens: 'token', pools: 'pool', pairs: 'pair', universes: 'universeId', questions: 'questionId', auctions: 'auction' }
 const selection = (key: NonNullable<InputField['choices']>, label: string, path: Array<string | number>): InputField => ({ key: selectionKeys[key], label, kind: 'choice', choices: key, path })
 const pool = selection('pools', 'Question ledger', ['metadata', 'pool'])
@@ -44,7 +60,7 @@ const schemas: Record<string, InputField[]> = {
 	'trading.uniswap.remove-liquidity': [universe],
 	'trading.uniswap.collect-fees': [universe],
 	'statoblast.capital.deposit': [universe, amountField(['metadata', 'amountAttoRep'], 'REP amount')],
-	'statoblast.capital.set-commitment': [universe, amountField(['metadata', 'value'], 'Commitment ETH', 'commitmentAttoEth')],
+	'statoblast.capital.set-commitment': [universe, collateralField(['metadata', 'value'], 'Commitment', 'commitmentRawCollateral')],
 	'statoblast.capital.set-health': [universe, integer('healthFactorBps', 'Owner health target (basis points)', ['metadata', 'value'], '10000')],
 	'open-oracle.weth.wrap': [amountField(['value'], 'ETH amount')],
 	'open-oracle.weth.unwrap': [amountField(['args', 0], 'WETH amount')],
@@ -53,26 +69,22 @@ const schemas: Record<string, InputField[]> = {
 	'open-oracle.withdraw': [token, amountField(['args', 1])],
 	'open-oracle.withdraw-to': [token, amountField(['args', 1]), { key: 'recipient', label: 'Recipient address', kind: 'address', path: ['args', 2] }],
 	'open-oracle.push-or-credit': [token, amountField(['args', 2])],
-	'statoblast.auction.bid': [selection('auctions', 'Auction', ['metadata', 'auction']), integer('lots', 'ETH lots', ['metadata', 'lots'], '1'), amountField(['metadata', 'minimumAttoRepPerLot'], 'Minimum REP per lot', 'minimumAttoRepPerLot')],
-	'trading.pair.initialize-shares': [pair, amountField(['metadata', 'shareAmount'], 'Shares per outcome'), amountField(['metadata', 'minimumLiquidity'], 'Minimum LP tokens', 'minimumLiquidity')],
-	'trading.liquidity.add-shares': [pair, amountField(['metadata', 'shareAmount'], 'Shares per outcome'), amountField(['metadata', 'minimumLiquidity'], 'Minimum LP tokens', 'minimumLiquidity')],
-	'trading.swap.exact-input': [pair, swapDirection, amountField(['metadata', 'inputAmount'], 'Input shares'), amountField(['metadata', 'minimumOutput'], 'Minimum output shares', 'minimumOutput')],
-	'trading.swap.exact-output': [pair, swapDirection, amountField(['metadata', 'outputAmount'], 'Exact output', 'outputAmount'), amountField(['metadata', 'maximumInput'], 'Maximum input', 'maximumInput')],
+	'statoblast.auction.bid': [selection('auctions', 'Auction', ['metadata', 'auction']), integer('lots', 'WETH lots', ['metadata', 'lots'], '1'), amountField(['metadata', 'minimumAttoRepPerLot'], 'Minimum REP per lot', 'minimumAttoRepPerLot')],
+	'trading.pair.initialize-shares': [pair, sharesField(['metadata', 'shareAmount'], 'Shares per outcome'), amountField(['metadata', 'minimumLiquidity'], 'Minimum LP tokens', 'minimumLiquidity')],
+	'trading.liquidity.add-shares': [pair, sharesField(['metadata', 'shareAmount'], 'Shares per outcome'), amountField(['metadata', 'minimumLiquidity'], 'Minimum LP tokens', 'minimumLiquidity')],
+	'trading.swap.exact-input': [pair, swapDirection, sharesField(['metadata', 'inputAmount'], 'Input shares'), sharesField(['metadata', 'minimumOutput'], 'Minimum output shares', 'minimumOutput')],
+	'trading.swap.exact-output': [pair, swapDirection, sharesField(['metadata', 'outputAmount'], 'Exact output', 'outputAmount'), sharesField(['metadata', 'maximumInput'], 'Maximum input', 'maximumInput')],
 	'zoltar.migration.add': [universe, amountField(['args', 1], 'REP amount')],
 	'zoltar.rep.burn': [universe, amountField(['args', 1], 'REP amount')],
 }
-for (const id of ['statoblast.complete-set.create', 'statoblast.complete-set.redeem']) schemas[id] = [pool, amountField(['metadata', 'amount'], id.endsWith('.create') ? 'WETH amount' : 'Complete sets')]
+for (const id of ['statoblast.complete-set.create', 'statoblast.complete-set.redeem']) schemas[id] = [pool, id.endsWith('.create') ? amountField(['metadata', 'amount'], 'WETH amount') : sharesField(['metadata', 'amount'], 'Complete sets')]
 schemas['statoblast.shares.redeem-winning'] = [pool]
 for (const id of ['trading.pair.create-and-initialize', 'trading.pair.initialize-eth', 'trading.liquidity.add-eth', 'trading.position.enter']) {
 	const entering = id === 'trading.position.enter'
-	const adding = id === 'trading.liquidity.add-eth'
-	// Initialization takes the price, maximum deposits, and minimum YES and NO deposits before its minimum LP tokens.
-	const initializing = !entering && !adding
-	let minimumIndex = 4
-	if (entering) minimumIndex = 3
-	if (initializing) minimumIndex = 7
+	// provideLiquidity takes the price, maximum deposits, and minimum YES and NO deposits before its minimum LP tokens.
+	const minimumIndex = entering ? 3 : 7
 	schemas[id] = [
-		{ key: 'target', label: id === 'trading.pair.create-and-initialize' ? 'Question ledger' : 'Trading pair', kind: 'choice', choices: id === 'trading.pair.create-and-initialize' ? 'pools' : 'pairs', path: ['args', 0] },
+		{ key: 'target', label: id === 'trading.pair.create-and-initialize' ? 'Question ledger' : 'Trading pair', kind: 'choice', choices: id === 'trading.pair.create-and-initialize' ? 'pools' : 'pairs', path: ['metadata', 'target'] },
 		amountField(['args', 1], 'Mint cash (ETH, excluding fees)'),
 		amountField(['args', minimumIndex], entering ? 'Minimum long shares' : 'Minimum LP tokens', entering ? 'minimumOutput' : 'minimumLiquidity'),
 		integer('deadline', 'Deadline (Unix seconds)', ['args', minimumIndex + 2]),
@@ -93,12 +105,12 @@ for (const id of ['trading.pair.create-and-initialize', 'trading.pair.initialize
 	]
 }
 
-schemas['trading.liquidity.remove'] = [pair, amountField(['metadata', 'liquidity'], 'LP tokens'), amountField(['metadata', 'minimumYes'], 'Minimum YES shares', 'minimumYes', '0'), amountField(['metadata', 'minimumNo'], 'Minimum NO shares', 'minimumNo', '0')]
+schemas['trading.liquidity.remove'] = [pair, amountField(['metadata', 'liquidity'], 'LP tokens'), sharesField(['metadata', 'minimumYes'], 'Minimum YES shares', 'minimumYes', '0'), sharesField(['metadata', 'minimumNo'], 'Minimum NO shares', 'minimumNo', '0')]
 for (const id of ['trading.complete-set.redeem', 'trading.position.exit'])
 	schemas[id] = [
 		pair,
-		amountField(['metadata', 'completeAmount'], 'Complete sets'),
-		amountField(['metadata', 'minimumEthAttoEth'], 'Minimum collateral received', 'minimumEthAttoEth', '0'),
+		sharesField(['metadata', 'completeAmount'], 'Complete sets'),
+		collateralField(['metadata', 'minimumRawCollateral'], 'Minimum received', 'minimumRawCollateral', '0'),
 		...(id === 'trading.position.exit'
 			? [
 					{
@@ -183,7 +195,7 @@ export function resolveOperationInputs(id: string, inputs: ManualInputs, snapsho
 		const value = input.value
 		if (value.length > 16_384) throw new Error(`${field.label} is too long`)
 		if (field.kind === 'integer' || field.kind === 'amount') {
-			if (!/^-?(0|[1-9]\d*)$/.test(value) || value.length > 79) throw new Error(`${field.label} must be a whole number in base units`)
+			if (!/^-?(0|[1-9]\d*)$/.test(value) || value.length > 79) throw new Error(`${field.label} is not a valid number`)
 			const number = BigInt(value)
 			if (number < BigInt(field.minimum ?? '0') || number > BigInt(field.maximum ?? ((1n << 256n) - 1n).toString())) throw new Error(`${field.label} is out of range`)
 		}

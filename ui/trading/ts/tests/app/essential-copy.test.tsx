@@ -42,7 +42,7 @@ describe('essential trading copy', () => {
 	})
 
 	test('shows the average price, minimum received, trading fee, and price impact beside the conditional payout', async () => {
-		const market = liveMarketFixture({ feeBps: 125n, settlementCollateralAttoEth: 984_200_000_000_000_000n })
+		const market = liveMarketFixture({ feeBps: 125n, settlementRawCollateral: 984_200_000_000_000_000n })
 		const buy = ticketEstimateFor(market, 'entry', '1')
 		const sell = ticketEstimateFor(market, 'exit', '2', { scope: shareBalanceScope(market), yes: 10n * 10n ** 18n, no: 0n, invalid: 10n * 10n ** 18n, lp: 0n })
 		const entry = await renderIntoDocument(<TradeEstimatePanel estimate={buy} market={market} settings={DEFAULT_TRADE_SETTINGS} impactTier='low' impactAcknowledged={false} disabled={false} onAcknowledgeImpact={() => undefined} />)

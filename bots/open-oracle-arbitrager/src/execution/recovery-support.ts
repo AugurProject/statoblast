@@ -8,7 +8,8 @@ import { requiredBigint, requiredRpcAddress, requiredTuple } from '#core/rpc-val
 import { batchRead, batchValue, type BatchReader } from '#core/batch-read'
 import type { ActiveReport } from '#monitoring/oracle-log-state'
 import { endpointLabel } from '@zoltar/bot-shared/monitoring/connectivity'
-import { settledQuorumValue } from '@zoltar/bot-shared/monitoring/read-quorum'
+import { availableSettledValues, settledQuorumValue, sharedQuorumBlockNumber } from '@zoltar/bot-shared/monitoring/read-quorum'
+import { ConnectivityDegradedError } from '@zoltar/bot-shared/monitoring/resilience'
 import type { DurableTransactionIntent, PositionRecord } from '#state/position-store'
 import { decimalWeth } from '#state/operator-state'
 import type { OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
@@ -155,14 +156,17 @@ export async function confirmedNonceWithQuorum(clients: readonly ReadClient[], c
 	)
 }
 
-export async function currentBlockNumberWithQuorum(clients: readonly ReadClient[], config: Configuration, label: string) {
+/**
+ * The newest head the required number of readers has reached. A reader that is behind is lag, not a conflict. Callers
+ * compare the result with their quote block and then require agreement on that block's hash, which rejects a fork.
+ */
+export async function currentBlockNumberWithQuorum(clients: readonly Pick<ReadClient, 'getBlockNumber'>[], config: Pick<Configuration, 'connectivity' | 'quorumRpcUrls' | 'rpcQuorum'>, label: string) {
 	const endpoints = [config.connectivity.readRpcUrl, ...config.quorumRpcUrls]
-	return settledQuorumValue(
-		label,
-		clients.map(async (client, index) => ({
-			endpoint: endpointLabel(endpoints[index] ?? ''),
-			value: await client.getBlockNumber(),
-		})),
+	const settled = await Promise.allSettled(clients.map(async (client, index) => ({ endpoint: endpointLabel(endpoints[index] ?? ''), head: await client.getBlockNumber() })))
+	const available = availableSettledValues(settled, { requirement: config.rpcQuorum, endpointOf: observation => observation.endpoint })
+	if (new Set(available.map(observation => observation.endpoint)).size < config.rpcQuorum) throw new ConnectivityDegradedError(`${label} requires more available independent RPC endpoints`)
+	return sharedQuorumBlockNumber(
+		available.map(observation => observation.head),
 		config.rpcQuorum,
 	)
 }
@@ -222,12 +226,14 @@ export async function pendingCoordinatorReports(client: BatchReader, config: Pic
 	)
 	const pending = config.coordinatorAddresses.flatMap((coordinator, index) => {
 		const reportId = requiredBigint(batchValue(pendingIds[index], `Coordinator ${coordinator} pending report id`), `Coordinator ${coordinator} pending report id`)
-		const reportEscrows = policies.find(policy => policy.coordinator.toLowerCase() === coordinator.toLowerCase())?.reportEscrows
-		if (reportEscrows !== undefined) {
-			if (reportId !== 0n && reportEscrows[reportId.toString()] === undefined) throw new Error('Shared feed pending report is outside its authenticated candidate set')
-			return Object.entries(reportEscrows).map(([id, creator]) => ({ coordinator, reportId: BigInt(id), creator }))
+		const policy = policies.find(candidate => candidate.coordinator.toLowerCase() === coordinator.toLowerCase())
+		const callback = policy?.reportCallback ?? coordinator
+		const reportSponsors = policy?.reportSponsors
+		if (reportSponsors !== undefined) {
+			if (reportId !== 0n && reportSponsors[reportId.toString()] === undefined) throw new Error('Shared feed pending report is outside its authenticated candidate set')
+			return Object.keys(reportSponsors).map(id => ({ callback, coordinator, reportId: BigInt(id) }))
 		}
-		return reportId === 0n ? [] : [{ coordinator, reportId, creator: coordinator }]
+		return reportId === 0n ? [] : [{ callback, coordinator, reportId }]
 	})
 	const stored = await batchRead(
 		client,
@@ -238,10 +244,10 @@ export async function pendingCoordinatorReports(client: BatchReader, config: Pic
 		]),
 		blockNumber,
 	)
-	return pending.map(({ coordinator, reportId, creator }, index) => {
+	return pending.map(({ callback, coordinator, reportId }, index) => {
 		const report = decodeStoredReport(batchValue(stored[index * 2], `Stored OpenOracle game ${reportId.toString()}`), batchValue(stored[index * 2 + 1], `Stored OpenOracle helper ${reportId.toString()}`), reportId)
-		if (report.helper.creator.toLowerCase() !== creator.toLowerCase()) throw new Error(`Coordinator ${coordinator} pending report ${reportId.toString()} was created by ${report.helper.creator}`)
-		if (report.game.callbackContract.toLowerCase() !== creator.toLowerCase()) throw new Error(`Coordinator ${coordinator} pending report ${reportId.toString()} has an unauthenticated callback`)
+		if (report.helper.creator.toLowerCase() !== coordinator.toLowerCase()) throw new Error(`Coordinator ${coordinator} pending report ${reportId.toString()} was created by ${report.helper.creator}`)
+		if (report.game.callbackContract.toLowerCase() !== callback.toLowerCase()) throw new Error(`Coordinator ${coordinator} pending report ${reportId.toString()} has an unauthenticated callback`)
 		return report
 	})
 }

@@ -2,12 +2,12 @@ import { readCollateralMetadata } from './collateral-metadata.ts'
 import { isPlainRecord } from '@zoltar/core-shared/validation/guards'
 import { errorMessage } from '@zoltar/core-shared/errors/errorMessage'
 import { abiForKind } from './abi-catalog.ts'
-import { capitalLedgerSnapshot, capitalOwnerSnapshot, capitalPositionSnapshot } from './capital-snapshots.ts'
+import { underwriterLedgerSnapshot, capitalOwnerSnapshot, capitalPositionSnapshot } from './capital-snapshots.ts'
 import { sampleClaimPositions } from './claim-snapshots.ts'
 import { type Abi, type AbiValue, type Address, getAddress } from './ethereum.ts'
 import type { SystemContractKind } from './system-interfaces.ts'
 
-const snapshotEntityTypes = ['auction', 'capital-ledger', 'capital-owner', 'capital-position', 'escalation', 'pool'] as const
+const snapshotEntityTypes = ['auction', 'underwriter-ledger', 'capital-owner', 'capital-position', 'escalation', 'pool'] as const
 
 export type StateSnapshotTarget = {
 	readonly entityType: (typeof snapshotEntityTypes)[number]
@@ -38,7 +38,7 @@ const snapshotAbi = (kind: SystemContractKind): Abi => {
 const poolAbi = snapshotAbi('questionLedger')
 const coordinatorAbi = snapshotAbi('sharedPoolPriceFeed')
 const escalationAbi = snapshotAbi('escalationGame')
-const auctionAbi = snapshotAbi('securityPoolUniformPriceRepairAuction')
+const auctionAbi = snapshotAbi('securityPoolRepairAuction')
 
 export type StateRead = (address: Address, abi: Abi, functionName: string, args?: readonly AbiValue[]) => Promise<unknown>
 
@@ -62,67 +62,62 @@ const failureReason = (error: unknown): string => {
 	return raw.replace(/\s+/gu, ' ').trim().slice(0, 500) || 'Tagged contract read failed'
 }
 
-// Sample the source book used by SecurityPoolSettlementBook._quoteRedemption. A matured question with no
-// frozen book yet reserves its full-question cash first. In either case the wallet quote then uses two floors.
+// Sample the source collateral state used by SecurityPoolClaimLedger._quoteRedemption. A matured question with no
+// frozen collateral state yet reserves its full-question cash first. In either case the wallet quote then uses two floors.
 const settledClaimSnapshot = async (pool: Address, securityPool: Address, shareSupply: string, fullQuote: string, read: StateRead) => {
 	const call = (target: Address, kind: SystemContractKind, name: string, args?: readonly AbiValue[]) => read(target, snapshotAbi(kind), name, args)
 	const forker = getAddress(String(await read(pool, poolAbi, 'questionForker')))
 	const outcome = exact(await call(forker, 'questionForker', 'getQuestionOutcome', [pool]), 'getQuestionOutcome')
 	if (!['0', '1', '2'].includes(outcome)) return undefined
-	const [rawSettlement, rawUniverse, rawQuestion] = await Promise.all([call(securityPool, 'securityPool', 'settlement'), read(pool, poolAbi, 'universeId'), read(pool, poolAbi, 'questionId')])
+	const [rawSettlement, rawUniverse, rawQuestion] = await Promise.all([call(securityPool, 'securityPool', 'collateralCustody'), read(pool, poolAbi, 'universeId'), read(pool, poolAbi, 'questionId')])
 	const settlement = getAddress(String(rawSettlement))
 	const universe = BigInt(exact(rawUniverse, 'universeId'))
 	const question = BigInt(exact(rawQuestion, 'questionId'))
-	const [rawBook, rawId] = await Promise.all([call(settlement, 'securityPoolSettlement', 'ledger'), call(settlement, 'securityPoolSettlement', 'bookIds', [universe])])
-	const book = getAddress(String(rawBook))
-	const bookId = BigInt(exact(rawId, 'bookIds'))
-	const [rawState, rawFrozen] = tuple(await call(book, 'securityPoolSettlementBook', 'scaledQuestion', [bookId, question]), 2, 'scaledQuestion')
+	const [rawClaimLedger, rawId] = await Promise.all([call(settlement, 'securityPoolCollateralCustody', 'claimLedger'), call(settlement, 'securityPoolCollateralCustody', 'collateralStateIds', [universe])])
+	const claimLedger = getAddress(String(rawClaimLedger))
+	const collateralStateId = BigInt(exact(rawId, 'collateralStateIds'))
+	const [rawState, rawFrozen] = tuple(await call(claimLedger, 'securityPoolClaimLedger', 'scaledQuestion', [collateralStateId, question]), 2, 'scaledQuestion')
 	if (!isPlainRecord(rawState)) throw new Error('scaledQuestion returned an invalid question')
 	const questionUnits = exact(rawState['units'], 'question.units')
 	const supply = exact(rawState['outcomeSupplyAttoShares'], 'question.supply')
 	if (supply !== shareSupply) return undefined
-	const frozen = BigInt(exact(rawFrozen, 'scaledQuestion.frozenBookId'))
+	const frozen = BigInt(exact(rawFrozen, 'scaledQuestion.frozenStateId'))
 	if (frozen !== 0n) {
-		const [cash, units, source] = tuple(await call(book, 'securityPoolSettlementBook', 'frozenBooks', [frozen]), 3, 'frozenBooks')
-		if (source !== bookId) return undefined
-		return { outcome, supply, questionUnits, bookUnits: exact(units, 'frozenBook.units'), bookCash: exact(cash, 'frozenBook.cash') }
+		const [cash, units, source] = tuple(await call(claimLedger, 'securityPoolClaimLedger', 'frozenStates', [frozen]), 3, 'frozenStates')
+		if (source !== collateralStateId) return undefined
+		return { outcome, supply, questionUnits, collateralUnits: exact(units, 'frozenState.units'), collateralCash: exact(cash, 'frozenState.cash') }
 	}
-	const [rawBookState, rawClock] = await Promise.all([call(book, 'securityPoolSettlementBook', 'books', [bookId]), call(securityPool, 'securityPool', 'securityPoolTime', [universe])])
-	const bookState = tuple(rawBookState, 14, 'books')
+	const [rawCollateralState, rawClock] = await Promise.all([
+		call(claimLedger, 'securityPoolClaimLedger', 'collateralStates', [collateralStateId]),
+		call(securityPool, 'securityPool', 'forkController').then(async coordinator => await call(getAddress(String(coordinator)), 'securityPoolForkCoordinator', 'securityPoolTime', [universe])),
+	])
+	const collateralState = tuple(rawCollateralState, 14, 'collateralStates')
 	const clock = BigInt(exact(rawClock, 'securityPoolTime'))
 	const deadline = BigInt(exact(rawState['finalAfter'], 'question.finalAfter'))
-	if (bookState[7] !== false || deadline === 0n || deadline >= clock || BigInt(exact(bookState[11], 'book.minimumFinalAfter')) >= clock) return undefined
-	return { outcome, supply, questionUnits, bookUnits: questionUnits, bookCash: fullQuote }
+	if (collateralState[7] !== false || deadline === 0n || deadline >= clock || BigInt(exact(collateralState[11], 'collateralState.minimumFinalAfter')) >= clock) return undefined
+	return { outcome, supply, questionUnits, collateralUnits: questionUnits, collateralCash: fullQuote }
 }
 
 const poolSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
 	const address = target.address
-	const values = await Promise.all([
-		read(address, poolAbi, 'settlementCollateralAttoEth'),
-		read(address, poolAbi, 'systemState'),
-		read(address, poolAbi, 'awaitingForkContinuation'),
-		read(address, poolAbi, 'isEscalationResolved'),
-		read(address, poolAbi, 'shareTokenSupplyAttoShares'),
-		read(address, poolAbi, 'statoblastSecurityMultiplierBps'),
-	])
-	const supply = exact(values[4], 'shareTokenSupplyAttoShares')
-	const settlement = exact(await read(address, poolAbi, 'attoSharesToAttoEth', [BigInt(supply)]), 'attoSharesToAttoEth(supply)')
+	const values = await Promise.all([read(address, poolAbi, 'settlementRawCollateral'), read(address, poolAbi, 'systemState'), read(address, poolAbi, 'isEscalationResolved'), read(address, poolAbi, 'shareTokenSupplyAttoShares'), read(address, poolAbi, 'statoblastSecurityMultiplierBps')])
+	const supply = exact(values[3], 'shareTokenSupplyAttoShares')
+	const settlement = exact(await read(address, poolAbi, 'attoSharesToRawCollateral', [BigInt(supply)]), 'attoSharesToRawCollateral(supply)')
 	const result: Record<string, unknown> = {
-		settlementCollateralAttoEth: exact(values[0], 'settlementCollateralAttoEth'),
-		questionSettlementAttoEth: settlement,
+		settlementRawCollateral: exact(values[0], 'settlementRawCollateral'),
+		questionSettlementRawCollateral: settlement,
 		// Average value avoids requesting a whole share when less than one remains.
-		averageValueAttoEthPerShare: undefined,
+		averageRawCollateralPerShare: undefined,
 		systemState: exact(values[1], 'systemState'),
-		awaitingForkContinuation: flag(values[2], 'awaitingForkContinuation'),
-		escalationResolved: flag(values[3], 'isEscalationResolved'),
+		escalationResolved: flag(values[2], 'isEscalationResolved'),
 		shareTokenSupplyAttoShares: supply,
-		securityMultiplierBps: exact(values[5], 'statoblastSecurityMultiplierBps'),
+		securityMultiplierBps: exact(values[4], 'statoblastSecurityMultiplierBps'),
 	}
 	// ERC20 metadata is optional. A failed metadata read must not erase an otherwise valid accounting snapshot.
 	try {
 		const factory = getAddress(String(await read(address, poolAbi, 'securityPoolFactory')))
 		const securityPool = getAddress(String(await read(factory, snapshotAbi('securityPoolFactory'), 'securityPoolOf', [address])))
-		if (values[3] === true && result['systemState'] === '0') {
+		if (values[2] === true && result['systemState'] === '0') {
 			try {
 				const claim = await settledClaimSnapshot(address, securityPool, supply, settlement, read)
 				if (claim !== undefined) result['settlementClaim'] = claim
@@ -135,7 +130,7 @@ const poolSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promi
 			const metadata = await readCollateralMetadata(token, read)
 			const { decimals } = metadata
 			result['collateral'] = metadata
-			result['averageValueAttoEthPerShare'] = BigInt(supply) === 0n ? '0' : ((BigInt(settlement) * 10n ** BigInt(decimals)) / BigInt(supply)).toString()
+			result['averageRawCollateralPerShare'] = BigInt(supply) === 0n ? '0' : ((BigInt(settlement) * 10n ** BigInt(decimals)) / BigInt(supply)).toString()
 		} catch (error) {
 			result['collateralMetadataError'] = errorMessage(error)
 			result['collateral'] = { address: token.toLowerCase(), symbol: 'collateral units', decimals: 0 }
@@ -150,7 +145,7 @@ const poolSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promi
 		const feedAddress = coordinator
 		if (typeof feedAddress !== 'string') throw new Error('priceFeed returned an invalid address')
 		result['price'] = {
-			repPerEth1e18: exact(price[0], 'lastPrice'),
+			repPerCollateralScaled: exact(price[0], 'lastPrice'),
 			settlementTimestamp: exact(price[1], 'lastSettlementTimestamp'),
 			protocolValid: flag(price[2], 'isPriceValid'),
 			sourceContract: getAddress(feedAddress).toLowerCase(),
@@ -161,11 +156,11 @@ const poolSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promi
 
 const escalationSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
 	const values = await Promise.all([
-		read(target.address, escalationAbi, 'activationTime'),
+		read(target.address, escalationAbi, 'startTime'),
 		read(target.address, escalationAbi, 'startBondAttoRep'),
 		read(target.address, escalationAbi, 'nonDecisionThresholdAttoRep'),
-		read(target.address, escalationAbi, 'nonDecisionTimestamp'),
-		read(target.address, escalationAbi, 'totalDisputeStakedAttoRep'),
+		read(target.address, escalationAbi, 'nonDecisionTime'),
+		read(target.address, escalationAbi, 'getDisputeBackingAttoRep'),
 		read(target.address, escalationAbi, 'getEscalationGameEndDate'),
 		read(target.address, escalationAbi, 'getQuestionResolution'),
 		read(target.address, escalationAbi, 'getFinalQuestionResolution'),
@@ -174,11 +169,11 @@ const escalationSnapshot = async (target: StateSnapshotTarget, read: StateRead):
 	])
 	const balances = tuple(values[9], 3, 'getOutcomeBalancesAttoRep')
 	return {
-		activationTime: exact(values[0], 'activationTime'),
+		startTime: exact(values[0], 'startTime'),
 		startBondAttoRep: exact(values[1], 'startBondAttoRep'),
 		nonDecisionThresholdAttoRep: exact(values[2], 'nonDecisionThresholdAttoRep'),
-		nonDecisionTimestamp: exact(values[3], 'nonDecisionTimestamp'),
-		totalDisputeStakedAttoRep: exact(values[4], 'totalDisputeStakedAttoRep'),
+		nonDecisionTime: exact(values[3], 'nonDecisionTime'),
+		disputeBackingAttoRep: exact(values[4], 'getDisputeBackingAttoRep'),
 		endTimestamp: exact(values[5], 'getEscalationGameEndDate'),
 		questionResolution: exact(values[6], 'getQuestionResolution'),
 		finalQuestionResolution: exact(values[7], 'getFinalQuestionResolution'),
@@ -188,9 +183,9 @@ const escalationSnapshot = async (target: StateSnapshotTarget, read: StateRead):
 }
 
 const auctionSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
-	const quantities = ['closesAt', 'lotAttoEth', 'targetLots', 'inventoryAttoRep', 'maximumBidAttoRepPerLot', 'repGrid', 'depositedAttoEth', 'bidCount'] as const
+	const quantities = ['closesAt', 'lotRawCollateral', 'targetLots', 'inventoryAttoRep', 'maximumBidAttoRepPerLot', 'repGrid', 'depositedRawCollateral', 'bidCount'] as const
 	const values = await Promise.all(quantities.map(name => read(target.address, auctionAbi, name)))
-	const [initialized, finalized, rawClearing] = await Promise.all([read(target.address, auctionAbi, 'initialized'), read(target.address, auctionAbi, 'finalized'), read(target.address, auctionAbi, 'clearing')])
+	const [opened, finalized, rawClearing] = await Promise.all([read(target.address, auctionAbi, 'opened'), read(target.address, auctionAbi, 'finalized'), read(target.address, auctionAbi, 'clearing')])
 	const clearing = tuple(rawClearing, 5, 'clearing')
 	// Bids, clearing proceeds and refunds are amounts of the auction's collateral token, not native ETH.
 	// Token metadata is optional: a failed read keeps the accounting snapshot and leaves explicit raw collateral units.
@@ -208,12 +203,12 @@ const auctionSnapshot = async (target: StateSnapshotTarget, read: StateRead): Pr
 	}
 	return {
 		...Object.fromEntries(quantities.map((name, index) => [name, exact(values[index], name)])),
-		initialized: flag(initialized, 'initialized'),
+		opened: flag(opened, 'opened'),
 		finalized: flag(finalized, 'finalized'),
 		clearing: {
 			attoRepPerLot: exact(clearing[0], 'clearing.attoRepPerLot'),
 			filledLots: exact(clearing[1], 'clearing.filledLots'),
-			raisedAttoEth: exact(clearing[2], 'clearing.raisedAttoEth'),
+			raisedRawCollateral: exact(clearing[2], 'clearing.raisedRawCollateral'),
 			soldAttoRep: exact(clearing[3], 'clearing.soldAttoRep'),
 			raiseLimitReached: flag(clearing[4], 'clearing.raiseLimitReached'),
 		},
@@ -223,7 +218,7 @@ const auctionSnapshot = async (target: StateSnapshotTarget, read: StateRead): Pr
 
 const ENTITY_SNAPSHOTS: Record<StateSnapshotTarget['entityType'], (target: StateSnapshotTarget, read: StateRead) => Promise<Readonly<Record<string, unknown>>>> = {
 	auction: auctionSnapshot,
-	'capital-ledger': (target, read) => capitalLedgerSnapshot(target.address, read),
+	'underwriter-ledger': (target, read) => underwriterLedgerSnapshot(target.address, read),
 	'capital-owner': (target, read) => {
 		if (target.ownerAddress === undefined) throw new Error('Capital owner snapshot is missing its owner')
 		return capitalOwnerSnapshot(target.address, target.ownerAddress, read)

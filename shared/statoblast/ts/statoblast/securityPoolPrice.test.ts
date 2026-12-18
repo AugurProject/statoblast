@@ -16,8 +16,8 @@ const settlementBounty = 15_804_573n * 10_000_000_000n + 101n
 const supportedOperation = encodeFunctionData({ abi: parseAbi(['function setHealthTarget(uint256 target)']), functionName: 'setHealthTarget', args: [15000n] })
 const hash: Hex = `0x${'11'.repeat(32)}`
 const abi = parseAbi([
-	'function prepareSecurityPoolPriceFeed(address source,uint248 universeId) returns (address)',
-	'function requestSecurityPoolPrice(uint256 proposedRepPerEthPrice,uint256 requestedInitialAttoWeth,uint256 bountyAttoEth) payable returns (uint256)',
+	'function ensurePriceFeed(address securityPool,uint248 universeId) returns (address)',
+	'function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth) payable returns (uint256)',
 	'function approve(address spender,uint256 amount) returns (bool)',
 	'function deposit() payable',
 ])
@@ -28,25 +28,19 @@ function fixture(overrides: Record<string, unknown> = {}) {
 		collateralToken: weth,
 		factory,
 		originUniverseId: 0n,
-		getQuestions: [123n],
-		getQuestionLedger: seed,
 		zoltar,
 		priceFeed: feed,
+		forkController: securityPool,
 		isPriceReportingOpen: true,
-		securityPoolOf: securityPool,
-		getQuestionLedgerOriginId: hash,
-		// The factory's getQuestionLedger(originId, universeId) shares its name with the security pool's question lookup.
-		factoryGetQuestionLedger: seed,
 		sharedPriceFeeds: feed,
 		getRepToken: rep,
 		securityPool,
-		securityPoolFactory: factory,
 		reputationToken: rep,
 		weth,
 		openOracle: oracle,
 		oracleExposure: 100n * unit,
 		minimumReportCollateral: unit,
-		minimumToken1ReportAttoEth: 2n * unit,
+		minimumToken1ReportRawCollateral: 2n * unit,
 		minimumToken2ReportAttoRep: 0n,
 		initialReportPriorityFeeAttoEthPerGas: 10_000_000_000n,
 		getSettlementCallbackGasLimit: 4_000_000n,
@@ -71,9 +65,8 @@ function fixture(overrides: Record<string, unknown> = {}) {
 		readContract: async parameters => {
 			calls.push(parameters)
 			if (parameters.functionName === 'universeId') return parameters.address === seed ? 0n : 42n
-			const key = parameters.functionName === 'getQuestionLedger' && typeof parameters.args?.[0] === 'string' ? 'factoryGetQuestionLedger' : parameters.functionName
-			if (!(key in values)) throw new Error(`Unexpected read ${key}`)
-			return values[key]
+			if (!(parameters.functionName in values)) throw new Error(`Unexpected read ${parameters.functionName}`)
+			return values[parameters.functionName]
 		},
 	}
 	return { client, calls }
@@ -83,7 +76,7 @@ const load = (client: Parameters<typeof loadSecurityPoolPriceSnapshot>[0]['clien
 describe('security pool branch price SDK', () => {
 	test('#1341 exposes the report coverage and its remaining growth headroom', async () => {
 		const snapshot = await load(fixture().client)
-		expect(quoteSecurityPoolPriceFunding(snapshot, unit, (25n * unit) / 10n)).toMatchObject({ coveredExposureAttoEth: 150n * unit, growthHeadroomAttoEth: 50n * unit })
+		expect(quoteSecurityPoolPriceFunding(snapshot, unit, (25n * unit) / 10n)).toMatchObject({ coveredExposureRawCollateral: 150n * unit, growthHeadroomRawCollateral: 50n * unit })
 	})
 	test('#1252 operation batches fund the extra public settlement work', async () => {
 		const snapshot = await load(fixture({ getRequestPriceCostAttoEth: 1_000_000_101n }).client)
@@ -105,7 +98,7 @@ describe('security pool branch price SDK', () => {
 			if (bytes === 512) expect(build).not.toThrow()
 			else expect(build).toThrow('512 bytes')
 		}
-		const operationAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
+		const operationAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 amountRawCollateral,uint256 bounty,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 		expect(decodeFunctionData({ abi: operationAbi, data: request.data })).toEqual({ functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 2n * unit, 36_869_712n * 10_000_000_000n + 101n, batch] })
 		expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, { ...batch, gasLimit: batch.gasLimit - 1n })).toThrow('gas budget')
 		// The feed adds 4,000,000 settlement gas and rejects a callback above 10,000,000.
@@ -130,9 +123,9 @@ describe('security pool branch price SDK', () => {
 	})
 
 	test('prices the independently required auction REP challenge budget into the signed WETH amount', async () => {
-		const snapshot = await load(fixture({ minimumToken1ReportAttoEth: 2n, minimumToken2ReportAttoRep: 11n }).client)
+		const snapshot = await load(fixture({ minimumToken1ReportRawCollateral: 2n, minimumToken2ReportAttoRep: 11n }).client)
 		const quote = quoteSecurityPoolPriceFunding(snapshot, 3n * unit)
-		expect(quote.weth).toBe(4n)
+		expect(quote.amountRawCollateral).toBe(4n)
 		expect(quote.rep).toBe(12n)
 	})
 	test('#1252 derives the settlement bounty from pinned immutable settings and base fee', async () => {
@@ -152,7 +145,7 @@ describe('security pool branch price SDK', () => {
 		const { client, calls } = fixture()
 		const snapshot = await load(client)
 		expect(snapshot).toMatchObject({ owner, securityPool, factory, originUniverseId: 0n, feed, repToken: rep, universeId: 42n, reportingOpen: true })
-		expect(snapshot.observation).toMatchObject({ weth, openOracle: oracle, minimumWethAttoEth: 2n * unit, bounty: settlementBounty, repAllowanceAttoRep: 10n * unit })
+		expect(snapshot.observation).toMatchObject({ collateralToken: weth, openOracle: oracle, minimumRawCollateral: 2n * unit, bounty: settlementBounty, repAllowanceAttoRep: 10n * unit })
 		expect(new Set(calls.map(call => call.blockNumber))).toEqual(new Set([10n]))
 		expect(calls.length).toBeLessThan(40)
 		expect(calls.some(call => call.functionName === 'questionLedger' || call.functionName === 'stagedOperations')).toBe(false)
@@ -164,50 +157,48 @@ describe('security pool branch price SDK', () => {
 		expect(calls.some(call => call.address === zeroAddress)).toBe(false)
 		const request = buildSecurityPoolPricePreparationRequest(snapshot)
 		expect(request).toMatchObject({ account: owner, to: factory, value: 0n })
-		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'prepareSecurityPoolPriceFeed', args: [seed, 42n] })
+		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'ensurePriceFeed', args: [securityPool, 42n] })
 		expect(() => quoteSecurityPoolPriceFunding(snapshot, unit)).toThrow('Prepare')
 	})
-	test('a security pool without admitted questions has no preparation source but existing reports remain readable', async () => {
-		const snapshot = await load(fixture({ getQuestions: [] }).client)
-		expect(snapshot.sourcePool).toBeUndefined()
-		expect(snapshot.observation?.pendingReportId).toBe(9n)
-		expect(() => buildSecurityPoolPricePreparationRequest(snapshot)).toThrow('No registered origin question')
+	test('a security pool without admitted questions can still prepare a feed', async () => {
+		const snapshot = await load(fixture({ priceFeed: zeroAddress, sharedPriceFeeds: zeroAddress }).client)
+		expect(decodeFunctionData({ abi, data: buildSecurityPoolPricePreparationRequest(snapshot).data })).toEqual({ functionName: 'ensurePriceFeed', args: [securityPool, 42n] })
 	})
 	test('a predeployed feed stays readable before capital registration without exposure sizing', async () => {
 		const { client, calls } = fixture({ isPriceReportingOpen: false })
 		const snapshot = await load(client)
-		expect(snapshot.observation?.minimumWethAttoEth).toBeUndefined()
+		expect(snapshot.observation?.minimumRawCollateral).toBeUndefined()
 		expect(snapshot.observation?.pendingReportId).toBe(9n)
-		expect(calls.some(call => call.functionName === 'minimumToken1ReportAttoEth')).toBe(false)
+		expect(calls.some(call => call.functionName === 'minimumToken1ReportRawCollateral')).toBe(false)
 		expect(() => quoteSecurityPoolPriceFunding(snapshot, unit)).toThrow('closed')
 	})
-	test.each([{ securityPool: owner }, { securityPoolFactory: owner }, { reputationToken: owner }, { sharedPriceFeeds: owner }, { factoryGetQuestionLedger: owner }, { securityPoolOf: owner }])('rejects mismatched canonical identities %j', async overrides => {
+	test.each([{ securityPool: owner }, { reputationToken: owner }, { sharedPriceFeeds: owner }])('rejects mismatched canonical identities %j', async overrides => {
 		await expect(load(fixture(overrides).client)).rejects.toThrow()
 	})
 	test('quotes upward REP rounding and exact wrap and bounty requirements', async () => {
-		const snapshot = await load(fixture({ minimumToken1ReportAttoEth: 3n, balanceOf: 1n }).client)
-		expect(quoteSecurityPoolPriceFunding(snapshot, unit + 1n)).toEqual({ price: unit + 1n, weth: 3n, minimumWeth: 3n, rep: 4n, wrap: 2n, bounty: settlementBounty, requiredEth: settlementBounty + 2n, coveredExposureAttoEth: 0n, growthHeadroomAttoEth: 0n })
-		expect(quoteSecurityPoolPriceFunding(snapshot, unit, 7n)).toMatchObject({ weth: 7n, rep: 7n, wrap: 6n })
+		const snapshot = await load(fixture({ minimumToken1ReportRawCollateral: 3n, balanceOf: 1n }).client)
+		expect(quoteSecurityPoolPriceFunding(snapshot, unit + 1n)).toEqual({ price: unit + 1n, amountRawCollateral: 3n, minimumRawCollateral: 3n, rep: 4n, wrap: 2n, bounty: settlementBounty, requiredEth: settlementBounty + 2n, coveredExposureRawCollateral: 0n, growthHeadroomRawCollateral: 0n })
+		expect(quoteSecurityPoolPriceFunding(snapshot, unit, 7n)).toMatchObject({ amountRawCollateral: 7n, rep: 7n, wrap: 6n })
 		expect(() => quoteSecurityPoolPriceFunding(snapshot, 0n)).toThrow('positive')
 	})
 	test('funds a default report above the current minimum so exposure growth before settlement cannot void it', async () => {
-		const snapshot = await load(fixture({ minimumToken1ReportAttoEth: 101n * unit, minimumToken2ReportAttoRep: 1n }).client)
-		expect(quoteSecurityPoolPriceFunding(snapshot, unit).weth).toBe(101n * unit + (101n * unit) / 20n)
-		expect(quoteSecurityPoolPriceFunding(snapshot, unit, 200n * unit).weth).toBe(200n * unit)
+		const snapshot = await load(fixture({ minimumToken1ReportRawCollateral: 101n * unit, minimumToken2ReportAttoRep: 1n }).client)
+		expect(quoteSecurityPoolPriceFunding(snapshot, unit).amountRawCollateral).toBe(101n * unit + (101n * unit) / 20n)
+		expect(quoteSecurityPoolPriceFunding(snapshot, unit, 200n * unit).amountRawCollateral).toBe(200n * unit)
 	})
 	test('rejects prices and amounts outside the feed range', async () => {
 		const snapshot = await load(fixture().client)
 		expect(() => quoteSecurityPoolPriceFunding(snapshot, 1n << 255n)).toThrow('Initial REP report is out of range.')
-		expect(() => quoteSecurityPoolPriceFunding(snapshot, unit, 1n << 128n)).toThrow('WETH for the report is out of range.')
+		expect(() => quoteSecurityPoolPriceFunding(snapshot, unit, 1n << 128n)).toThrow('Collateral for the report is out of range.')
 	})
 	test('request, wrapping and editable approvals are distinct bounded transactions', async () => {
 		const snapshot = await load(fixture().client)
 		const request = buildSecurityPoolPriceRequest(snapshot, 3n * unit)
 		expect(request).toMatchObject({ account: owner, to: feed, value: settlementBounty })
 		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'requestSecurityPoolPrice', args: [3n * unit, (21n * unit) / 10n, settlementBounty] })
-		for (const token of ['weth', 'rep'] as const) {
+		for (const token of ['collateral', 'rep'] as const) {
 			const approval = buildSecurityPoolPriceApprovalRequest(snapshot, token, 99n * unit)
-			expect(approval.to).toBe(token === 'weth' ? weth : rep)
+			expect(approval.to).toBe(token === 'collateral' ? weth : rep)
 			expect(decodeFunctionData({ abi, data: approval.data })).toEqual({ functionName: 'approve', args: [feed, 99n * unit] })
 		}
 		expect(buildSecurityPoolPriceWrapRequest(snapshot, unit)).toMatchObject({ account: owner, to: weth, value: unit })
@@ -226,12 +217,12 @@ describe('security pool branch price SDK', () => {
 
 test('a non-WETH collateral report uses raw-unit pricing and never adds token funding to its ETH budget', async () => {
 	const collateralToken = '0x0000000000000000000000000000000000000010'
-	const snapshot = await load(fixture({ collateralToken, minimumToken1ReportAttoEth: 10_000n, minimumToken2ReportAttoRep: 0n }).client)
+	const snapshot = await load(fixture({ collateralToken, minimumToken1ReportRawCollateral: 10_000n, minimumToken2ReportAttoRep: 0n }).client)
 	const funding = quoteSecurityPoolPriceFunding(snapshot, 10n ** 30n, 1_000_000n)
 	expect(funding.rep).toBe(10n ** 18n)
 	expect(funding.wrap).toBe(0n)
 	expect(funding.requiredEth).toBe(funding.bounty)
-	expect(buildSecurityPoolPriceApprovalRequest(snapshot, 'weth', funding.weth).to).toBe(collateralToken)
+	expect(buildSecurityPoolPriceApprovalRequest(snapshot, 'collateral', funding.amountRawCollateral).to).toBe(collateralToken)
 	expect(() => buildSecurityPoolPriceWrapRequest(snapshot, 1n)).toThrow()
 })
 
@@ -239,18 +230,20 @@ test('#1637 explicit funding below the minimum is rejected by both request build
 	const snapshot = await load(fixture().client)
 	expect(() => buildSecurityPoolPriceRequest(snapshot, unit, unit)).toThrow('minimum')
 	expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, unit, { gasLimit: 200_000n, minimumPrice: unit, maximumPrice: unit, deadline: 2000n, operations: [{ gasLimit: 100_000n, data: '0x12345678' }] })).toThrow('minimum')
-	expect(quoteSecurityPoolPriceFunding(snapshot, unit, 0n).weth).toBeGreaterThan(2n * unit)
-	expect(quoteSecurityPoolPriceFunding(snapshot, unit, 2n * unit).weth).toBe(2n * unit)
+	expect(quoteSecurityPoolPriceFunding(snapshot, unit, 0n).amountRawCollateral).toBeGreaterThan(2n * unit)
+	expect(quoteSecurityPoolPriceFunding(snapshot, unit, 2n * unit).amountRawCollateral).toBe(2n * unit)
 })
 test('#1705 unsupported sponsored operations are rejected before funding', async () => {
 	const snapshot = await load(fixture().client)
 	expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, { gasLimit: 200_000n, minimumPrice: unit, maximumPrice: unit, deadline: 2000n, operations: [{ gasLimit: 100_000n, data: '0x12345678' }] })).toThrow('Unsupported report operation')
+	const data = encodeFunctionData({ abi: parseAbi(['function takeOver(uint96,uint256,uint256,uint256)']), functionName: 'takeOver', args: [1n, unit, 0n, unit] })
+	expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, { gasLimit: 200_000n, minimumPrice: unit, maximumPrice: unit, deadline: 2000n, operations: [{ gasLimit: 100_000n, data }] })).toThrow('Unsupported report operation')
 })
 
 test('#1756 report funding enforces the oracle dispute limit uint128 bound', async () => {
 	const snapshot = await load(fixture({ escalationHaltMultiplierBps: 30000n }).client)
 	const maximum = ((1n << 128n) - 1n) / 3n
-	expect(quoteSecurityPoolPriceFunding(snapshot, unit, maximum).weth).toBe(maximum)
+	expect(quoteSecurityPoolPriceFunding(snapshot, unit, maximum).amountRawCollateral).toBe(maximum)
 	expect(() => quoteSecurityPoolPriceFunding(snapshot, unit, maximum + 1n)).toThrow('Dispute limit is out of range.')
 })
 

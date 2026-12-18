@@ -1,7 +1,8 @@
+import { readRepairAuctionPositions } from '../../../../solidity/ts/testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
-import { securityPoolCapitalLedgerAbi as capitalAbi, erc20Abi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolUnderwriterLedgerAbi as capitalAbi, erc20Abi } from '@zoltar/bot-shared/contracts/abi'
 import { useSecurityPoolFixture, unit } from '../../../../solidity/ts/tests/statoblast/securityPoolFixture'
-import { writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
+import { createWriteClient, writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
 import { loadSecurityPoolObservation } from '../../src/monitoring/security-pool-monitor.ts'
 import { securityPoolTarget } from '../../src/monitoring/security-pool-auction.ts'
 import { executeUnusedSecurityPoolFunding, unusedSecurityPoolFunding } from '../../src/execution/security-pool-unused-funding.ts'
@@ -14,8 +15,8 @@ describe('security pool abandoned funding integration', () => {
 	// 1,971 bps makes per-second fees on whole ETH exact (year * 10,000 / 1,971 = 160,000,000),
 	// preserving multiple equal lots while retaining profitable holding-fee income.
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 1971n })
-	test('a restarted keeper returns only its journaled funding after the original target becomes healthy', async () => {
-		const context = await prepareKeeperCollateralRepairAuction(fixture)
+	test('a restarted keeper returns only its journaled funding after a competing keeper takes the position', async () => {
+		const context = await prepareKeeperCollateralRepairAuction(fixture, { liveClaimsOnly: true })
 		await context.report()
 		await context.open()
 		const terms = await repairAuctionTerms(context)
@@ -34,7 +35,7 @@ describe('security pool abandoned funding integration', () => {
 				const before = state.activities.filter(activity => activity.status === 'confirmed').length
 				await executeSecurityPoolTakeover(wallet, settings, state, pool, next, securityPoolTarget(winner), async () => true)
 				expect(state.activities.filter(activity => activity.status === 'confirmed')).toHaveLength(before + 1)
-				const [after] = await reader.readContract({ address: context.capital, abi: capitalAbi, functionName: 'repairAuctionPositions', args: [[second.id]] })
+				const [after] = await readRepairAuctionPositions(reader, context.capital, [second.id])
 				expect(after?.claimed).toBe(false)
 			}
 			const funded = await loadSecurityPoolObservation(reader, settings, account.address, scope, await reader.getBlockNumber())
@@ -44,8 +45,21 @@ describe('security pool abandoned funding integration', () => {
 			state.securityPoolFunding = restored.securityPoolFunding
 			expect(unusedSecurityPoolFunding(state, funded)).toEqual(journal)
 			await expect(executeUnusedSecurityPoolFunding(wallet, settings, state, pool, funded, async () => true)).rejects.toThrow('still viable')
-			// An accepted lower REP/ETH quote heals the target before the keeper can acquire it.
+			// Price recovery cannot invalidate a funded take-over.
 			await context.report(unit)
+			await expect(executeUnusedSecurityPoolFunding(wallet, settings, state, pool, funded, async () => true)).rejects.toThrow('still viable')
+			const competitor = createWriteClient(context.mock, 0xabcdef012345n)
+			const receiver = competitor.account.address
+			await context.mock.impersonateAccount(receiver)
+			await context.mock.setBalance(receiver, 10n * unit)
+			const funding = 40n * unit
+			await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.token, abi: erc20Abi, functionName: 'transfer', args: [receiver, funding] }))
+			await writeContractAndWait(competitor, () => competitor.writeContract({ address: context.token, abi: erc20Abi, functionName: 'approve', args: [context.capital, funding] }))
+			const ledger = { address: context.capital, abi: capitalAbi }
+			await writeContractAndWait(competitor, () => competitor.writeContract({ ...ledger, functionName: 'deposit', args: [funding] }))
+			const commitment = (terms.lotCount - 1n) * terms.collateralPerLot
+			const bounds = { maximumOwnerPrincipal: funding + (terms.lotCount - 1n) * terms.repPerLot, maximumOwnerCommitment: commitment, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: await reader.readContract({ ...ledger, functionName: 'acceptedPriceEpoch' }), expectedSourceBatch: 0n }
+			await writeContractAndWait(competitor, () => competitor.writeContract({ ...ledger, functionName: 'takeOverRepairAuctionBid', args: [second.id, commitment, 0n, funding, bounds] }))
 			// Unrelated manual deposits are not part of the operator's funding journal.
 			await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.token, abi: erc20Abi, functionName: 'transfer', args: [account.address, 5n * unit] }))
 			await writeContractAndWait(keeper, () => keeper.writeContract({ address: context.token, abi: erc20Abi, functionName: 'approve', args: [context.capital, 5n * unit] }))
@@ -56,7 +70,7 @@ describe('security pool abandoned funding integration', () => {
 			const returned = await loadSecurityPoolObservation(reader, settings, account.address, scope, await reader.getBlockNumber())
 			expect(unusedSecurityPoolFunding(state, returned).amount).toBe(0n)
 			expect(returned.snapshot.ownerPrincipalAttoRep).toBe(5n * unit)
-			expect((await reader.readContract({ address: context.capital, abi: capitalAbi, functionName: 'repairAuctionPositions', args: [[second.id]] }))[0]?.claimed).toBe(false)
+			expect((await readRepairAuctionPositions(reader, context.capital, [second.id]))[0]?.claimed).toBe(true)
 			const persisted = await loadDurableState(settings.runtime.stateFile, settings.network.chainId)
 			expect(persisted.securityPoolFunding).toEqual({})
 			expect(await executeUnusedSecurityPoolFunding(wallet, settings, state, pool, returned, async () => true)).toBe(false)

@@ -50,7 +50,7 @@ describe('market odds and liquidity', () => {
 		// 2·Y·N / (Y + N) with Y = 1, N = 3 tokens is 1.5 tokens.
 		expect(marketLiquidityCollateralUnits(market({ pool: address('01'), yesReserve: 10n ** 18n, noReserve: 3n * 10n ** 18n }))).toBe(15n * 10n ** 17n)
 		// Once collateral exists, the pool's own share rate applies.
-		expect(marketLiquidityCollateralUnits(market({ pool: address('01'), shareTokenSupplyAttoShares: 4n * 10n ** 18n, settlementCollateralAttoEth: 2n * 10n ** 18n }))).toBe(5n * 10n ** 17n)
+		expect(marketLiquidityCollateralUnits(market({ pool: address('01'), shareTokenSupplyAttoShares: 4n * 10n ** 18n, settlementRawCollateral: 2n * 10n ** 18n }))).toBe(5n * 10n ** 17n)
 		expect(marketLiquidityCollateralUnits(market({ pool: address('01'), yesReserve: 0n, noReserve: 0n }))).toBe(0n)
 		expect(marketLiquidityCollateralUnits(market({ pool: address('01'), pair: undefined }))).toBeUndefined()
 	})
@@ -61,7 +61,7 @@ describe('market filters and search', () => {
 	const open = market({ pool: address('01') })
 	const closingSoon = market({ pool: address('02'), endTime: NOW + CLOSING_SOON_WINDOW })
 	const ended = market({ pool: address('03'), endTime: NOW - DAY })
-	const resolved = market({ pool: address('04'), endTime: NOW - DAY, questionOutcome: 1, tradingStatus: 5 })
+	const resolved = market({ pool: address('04'), endTime: NOW - DAY, questionOutcome: 1, tradingStatus: 4 })
 	const broken = market({ pool: address('05'), loadError: 'unavailable' })
 	// The recent order keeps the list order, so the arrangement is a pure filter here.
 	const filtered = (markets: readonly LiveMarket[], filter: MarketFilter, query = '') => arrangeMarkets(markets, { filter, query, sort: 'recent' }, NOW)
@@ -125,8 +125,8 @@ describe('market ordering', () => {
 	test('liquidity compares markets in whole collateral units, not raw base units of different decimals', () => {
 		const usdc = { token: address('c6'), symbol: 'USDC', decimals: 6, native: false } as const
 		// One million USDC of depth (2·Y·N / (Y + N) pairs at a one-to-one share rate) against 0.01 ETH.
-		const deepUsdc = market({ pool: address('11'), collateral: usdc, yesReserve: 10n ** 12n, noReserve: 10n ** 12n, shareTokenSupplyAttoShares: 10n ** 12n, settlementCollateralAttoEth: 10n ** 12n })
-		const shallowEth = market({ pool: address('12'), yesReserve: 10n ** 16n, noReserve: 10n ** 16n, shareTokenSupplyAttoShares: 10n ** 16n, settlementCollateralAttoEth: 10n ** 16n })
+		const deepUsdc = market({ pool: address('11'), collateral: usdc, yesReserve: 10n ** 12n, noReserve: 10n ** 12n, shareTokenSupplyAttoShares: 10n ** 12n, settlementRawCollateral: 10n ** 12n })
+		const shallowEth = market({ pool: address('12'), yesReserve: 10n ** 16n, noReserve: 10n ** 16n, shareTokenSupplyAttoShares: 10n ** 16n, settlementRawCollateral: 10n ** 16n })
 		expect(pools(arrangeMarkets([shallowEth, deepUsdc], { filter: 'all', query: '', sort: 'liquidity' }, NOW))).toEqual(pools([deepUsdc, shallowEth]))
 	})
 

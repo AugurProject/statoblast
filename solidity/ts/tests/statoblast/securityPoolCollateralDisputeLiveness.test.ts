@@ -1,12 +1,14 @@
+import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
+import { writeForkChoice } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { encodeDeployData } from '@zoltar/core-shared/evm/ethereum'
 import {
 	test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact,
-	statoblast_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
-	statoblast_QuestionLedger_QuestionLedger as poolArtifact,
-	statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	statoblast_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
+	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
+	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 } from '../../types/contractArtifact'
 import { deployContract } from '../../testSupport/deployContract'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -127,7 +129,7 @@ describe('collateral-independent outcome disputes', () => {
 				abi: capitalArtifact.abi,
 				address: await owner.readContract({
 					...target,
-					functionName: 'capitalLedger',
+					functionName: 'underwriterLedger',
 					args: [fixture.base.genesisUniverse],
 				}),
 			}
@@ -165,18 +167,16 @@ describe('collateral-independent outcome disputes', () => {
 		})
 	}
 	test('#1337 quarantines collateral burns without blocking REP checkpoints', async () => {
-		const { owner, other, token, target, securityPool, feed } = await prepare()
-		const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...target, functionName: 'capitalLedger', args: [fixture.base.genesisUniverse] }) }
-		const bounty = await owner.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' })
-		await writeContractAndWait(owner, () => owner.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [4n * unit, 500n * unit, bounty], value: bounty }))
-		const report = await owner.readContract({ ...feed, functionName: 'pendingReportId' })
-		await fixture.base.mockWindow.advanceTime(481n)
-		await openOracleSettle(owner, report)
+		const { owner, other, token, target, securityPool, pool } = await prepare()
+		const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...target, functionName: 'underwriterLedger', args: [fixture.base.genesisUniverse] }) }
+		// Redeeming every set stops holding fees. The prepaid purchase fee still vests after the last vault exits.
+		await writeContractAndWait(other, () => other.writeContract({ ...pool, functionName: 'redeemCompleteSet', args: [100n * unit, 0n, MAX_UINT256] }))
+		await fixture.authorize(0n, owner, securityPool)
+		expect(await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })).toBe(0n)
+		expect((await owner.readContract({ ...capital, functionName: 'totals' }))[1]).toBe(0n)
 		const burn = '0xDeaDbeefdEAdbeefdEadbEEFdeadbeEFdEaDbeeF'
 		await writeContractAndWait(owner, () => owner.writeContract({ ...token, functionName: 'setBlocked', args: [burn, true] }))
 		await fixture.base.mockWindow.advanceTime(86_401n)
-		await expect(fixture.deposit(unit, owner, securityPool)).rejects.toThrow('Capital price stale')
-		// An idle provider can checkpoint the deferred burn without curing the liquidating owner.
 		await fixture.deposit(unit, other, securityPool)
 		const pending = await owner.readContract({ ...capital, functionName: 'pendingBurnCash' })
 		expect(pending).toBeGreaterThan(0n)
@@ -196,11 +196,11 @@ describe('collateral-independent outcome disputes', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ ...token, functionName: 'setPaused', args: [true] }))
 		const forks = { abi: forkArtifact.abi, address: await owner.readContract({ ...target, functionName: 'forkController' }) }
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forks, functionName: 'freeze', args: [fixture.base.genesisUniverse] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...forks, functionName: 'choose', args: [fixture.base.genesisUniverse, 1n] }))
+		await writeContractAndWait(owner, () => writeForkChoice(owner, forks.address, fixture.base.genesisUniverse, 1n))
 		const [outcome, chosen] = await owner.readContract({ ...forks, functionName: 'choices', args: [fixture.base.genesisUniverse, owner.account.address] })
 		expect(outcome).toBe(1n)
 		expect(chosen).toBe(true)
-		const capital = await owner.readContract({ ...target, functionName: 'capitalLedger', args: [fixture.base.genesisUniverse] })
-		expect(await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'exported', args: [owner.account.address] })).toBe(true)
+		const capital = await owner.readContract({ ...target, functionName: 'underwriterLedger', args: [fixture.base.genesisUniverse] })
+		expect(await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'forkChoiceExported', args: [owner.account.address] })).toBe(true)
 	})
 })

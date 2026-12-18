@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { securityPoolCapitalLedgerAbi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolUnderwriterLedgerAbi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
 import { encodeEventTopics } from '@zoltar/core-shared/evm/ethereum'
 import { encodeAbiParameters, getAddress, type Address, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -27,7 +27,7 @@ test('takeover expiry requires consistent final receipt-block evidence (#1372)',
 	expect(await explainTakeoverReceiptExpiry(intent, { ...receipt, gasUsed: 1_000_000n }, updatedReaders, 1)).toBeUndefined()
 })
 
-test('price expiry alone cannot explain a reverted auction fill; an inactive universe can', async () => {
+test('an inactive universe explains a reverted auction fill but price expiry alone does not', async () => {
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
@@ -44,15 +44,15 @@ test('price expiry alone cannot explain a reverted auction fill; an inactive uni
 	expect(await explain({ getForkTime: 1n })).toBe('Capital universe inactive')
 })
 
-test('an owner rescuing its position in place one transaction ahead explains the reverted takeover (#1448)', async () => {
+test('a competing repair one transaction ahead explains the reverted takeover (#1448)', async () => {
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
-	// Liquidating when the takeover was signed, rescued before it landed.
-	const rescued = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: (_args: readonly unknown[], blockNumber?: bigint) => (blockNumber === intent.submissionBlock ? 100n : 0n) })
-	receipt.blockHash = rescued.observation.snapshot.blockHash
-	// The rescue only adds REP: owner, commitment, cohort, demand and price epoch are unchanged.
-	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: rescued.client, endpoint: 'https://read.example' }], 1)).toBe('Target position is no longer liquidating')
+	// Liquidating when the takeover was signed, repaired before it landed.
+	const repaired = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: (_args: readonly unknown[], blockNumber?: bigint) => (blockNumber === intent.submissionBlock ? 100n : 0n) })
+	receipt.blockHash = repaired.observation.snapshot.blockHash
+	// Verify the clock transition independently of the commitment-change fallback.
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: repaired.client, endpoint: 'https://read.example' }], 1)).toBe('Target position is no longer liquidating')
 	// A takeover signed against a position that was never liquidating is not an expiry: it must still pause.
 	const neverLiquidating = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: 0n })
 	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: neverLiquidating.client, endpoint: 'https://read.example' }], 1)).toBeUndefined()
@@ -63,9 +63,9 @@ test('a claimed repair auction bid that won no lots reports no position change f
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
 	const bidder = getAddress('0x0000000000000000000000000000000000000077')
-	const claimedBid = (principal: bigint) => [{ bidder, principal, commitment: principal, liquidationStarted: 0, claimed: true, earnedAttoEth: 0n }]
+	const claimedBid = (principal: bigint) => [{ bidder, principal, commitment: principal, liquidationStarted: 0, claimed: true, earnedRawCollateral: 0n }]
 	// The bidder's own position closed, so reading it would wrongly report the target as no longer live.
-	const closedOwnPosition = { ownerAccount: { positionId: 7n }, accountOf: { owner: bidder, batch: 0n, rep: 0n, commitment: 0n, maxHealthyPrice: 0n, releasedRep: 0n, ethFees: 0n, remainingCommitment: 0n } }
+	const closedOwnPosition = { ownerAccount: { positionId: 7n }, accountOf: { owner: bidder, batch: 0n, rep: 0n, commitment: 0n, maxHealthyPrice: 0n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n } }
 	const explain = async (principal: bigint) => {
 		const fixture = securityPoolClient({ acceptedPriceEpoch: 2n, repairAuctionPositions: claimedBid(principal), ...closedOwnPosition })
 		receipt.blockHash = fixture.observation.snapshot.blockHash
@@ -73,6 +73,9 @@ test('a claimed repair auction bid that won no lots reports no position change f
 	}
 	expect(await explain(0n)).toBeUndefined()
 	expect(await explain(5n)).toBe('Target position is no longer live')
+	const isolated = securityPoolClient({ acceptedPriceEpoch: 2n, repairAuctionPositions: [{ bidder, principal: 0n, commitment: 0n, liquidationStarted: 0, claimed: false, earnedRawCollateral: 0n }], isolatedBidPosition: 8n, ...closedOwnPosition })
+	receipt.blockHash = isolated.observation.snapshot.blockHash
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: isolated.client, endpoint: 'https://read.example' }], 1)).toBe('Target position is no longer live')
 })
 
 test('a finalized takeover whose terms expired is recorded as failed and retires its intent (#1372)', async () => {
@@ -237,7 +240,10 @@ test('a settlement above the report base-fee ceiling is recorded as deferred', a
 	}
 })
 
-test.each(['Report stale', 'Report uneconomic'])('journals a finalized report rejection with no operations (%s)', async reason => {
+test.each([
+	[6, 'Report stale'],
+	[3, 'Report uneconomic'],
+] as const)('journals a finalized report rejection with no operations (%i: %s)', async (reasonCode, reason) => {
 	const directory = await mkdtemp(join(tmpdir(), 'report-rejection-'))
 	try {
 		const path = join(directory, 'state.json')
@@ -250,7 +256,7 @@ test.each(['Report stale', 'Report uneconomic'])('journals a finalized report re
 				blockHash: receipt.blockHash,
 				blockNumber: receipt.blockNumber,
 				topics: encodeEventTopics({ abi: sharedPoolPriceFeedAbi, eventName: 'PriceReportRejected', args: { reportId: 7n } }).filter(topic => topic !== null),
-				data: encodeAbiParameters([{ type: 'string' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [reason, 0n, 0n, 5n, 10n]),
+				data: encodeAbiParameters([{ type: 'uint8' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [reasonCode, 0n, 0n, 5n, 10n]),
 			},
 		]
 		const state = initialRuntimeState(false, intent.sender, 1)
@@ -269,7 +275,7 @@ function takenOverLog(receipt: TransactionReceipt, ledger: Address, sourceId: bi
 		address: ledger,
 		blockHash: receipt.blockHash,
 		blockNumber: receipt.blockNumber,
-		topics: encodeEventTopics({ abi: securityPoolCapitalLedgerAbi, eventName: 'CommitmentTakenOver', args: { sourceId, receiverId: 9n } }).filter(topic => topic !== null),
+		topics: encodeEventTopics({ abi: securityPoolUnderwriterLedgerAbi, eventName: 'CommitmentTakenOver', args: { sourceId, receiverId: 9n } }).filter(topic => topic !== null),
 		data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [10n, 0n]),
 	}
 }
@@ -295,12 +301,12 @@ async function resolveConsumedTakeover(logs: (receipt: TransactionReceipt, ledge
 	}
 }
 
-test('#1473 a successful takeover that the in-call cure healed keeps its funding journal and is not booked as completed', async () => {
+test('#1473 a successful takeover whose target was restored by removing unbacked commitment keeps its funding journal and is not booked as completed', async () => {
 	for (const logs of [() => [], (receipt: TransactionReceipt, ledger: Address) => [takenOverLog(receipt, ledger, 2n)], (receipt: TransactionReceipt) => [takenOverLog(receipt, getAddress('0x0000000000000000000000000000000000000041'), 1n)]]) {
 		const { saved, fundingKey } = await resolveConsumedTakeover(logs)
 		expect(saved.securityPoolFunding).toEqual({ [fundingKey]: { amount: 500n, target: 1n } })
 		expect(saved.pendingTransactions).toHaveLength(0)
-		expect(saved.activities[0]).toMatchObject({ status: 'info', message: 'Take over security pool position 1: takeover cured target; no position acquired' })
+		expect(saved.activities[0]).toMatchObject({ status: 'info', message: 'Take over security pool position 1: removing unbacked commitment restored the target; no position acquired' })
 	}
 })
 

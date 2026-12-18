@@ -3,11 +3,10 @@ import { toHex } from '@zoltar/core-shared/evm/ethereum'
 import { getContractOutput, loadContractsJson, normalizeStorageLayout } from '../contractArtifactHelpers'
 import { describe, expect, test } from 'bun:test'
 import {
-	statoblast_SecurityPoolUniformPriceRepairAuction_SecurityPoolUniformPriceRepairAuction as engineArtifact,
-	statoblast_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
-	statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	statoblast_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
-	statoblast_SecurityPool_SecurityPool as poolArtifact,
+	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as poolArtifact,
 } from '../../types/contractArtifact'
 import { DAY } from '../../testSupport/simulator/utils/constants'
 import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
@@ -21,7 +20,7 @@ describe('collateral repair auction safety bounds', () => {
 		await context.open()
 		await context.bid(context.owner, 1n)
 		await context.finalize()
-		const clearing = await context.owner.readContract({ abi: engineArtifact.abi, address: context.engine, functionName: 'clearing' })
+		const clearing = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'clearing' })
 		expect(clearing.filledLots).toBe(0n)
 		expect(clearing.soldAttoRep).toBe(0n)
 	})
@@ -35,13 +34,13 @@ describe('collateral repair auction safety bounds', () => {
 })
 
 describe('collateral repair auction REP precision', () => {
-	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumCommitmentAttoEth: 1n }, 10_500n)
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumCommitmentRawCollateral: 1n }, 10_500n)
 	test('#1634 opening rechecks the observation against final rounded exposure', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture, 10n * 10n ** 18n + 1n)
 		await context.report()
 		const exposure = await context.owner.readContract({ abi: poolArtifact.abi, address: fixture.securityPool, functionName: 'oracleExposure', args: [context.child] })
-		const layout = normalizeStorageLayout(getContractOutput(loadContractsJson(join(import.meta.dir, '..')), 'contracts/statoblast/SharedPoolPriceFeed.sol', 'SharedPoolPriceFeed'))
-		const field = layout.find(entry => entry.label === 'acceptedExposureLimitAttoEth')
+		const layout = normalizeStorageLayout(getContractOutput(loadContractsJson(join(import.meta.dir, '..')), 'contracts/statoblast/oracle/SharedPoolPriceFeed.sol', 'SharedPoolPriceFeed'))
+		const field = layout.find(entry => entry.label === 'acceptedExposureLimitRawCollateral')
 		if (field === undefined || field.offset !== 0) throw new Error('Missing whole-word observation coverage slot')
 		// Isolate the boundary after a normally accepted observation: cover the
 		// original terms exactly, while retaining its real REP budget and clocks.
@@ -54,9 +53,9 @@ describe('collateral repair auction REP precision', () => {
 		await context.report()
 		const auction = { abi: auctionArtifact.abi, address: context.auction }
 		await context.open()
-		const lot = await context.owner.readContract({ ...auction, functionName: 'lotAttoEth' })
+		const lot = await context.owner.readContract({ ...auction, functionName: 'lotRawCollateral' })
 		const lots = await context.owner.readContract({ ...auction, functionName: 'targetLots' })
-		const shortfall = await context.owner.readContract({ ...auction, functionName: 'shortfallAttoEth' })
+		const shortfall = await context.owner.readContract({ ...auction, functionName: 'shortfallRawCollateral' })
 		const rounded = await context.owner.readContract({ ...auction, functionName: 'minimumCollateralAttoRepPerLot' })
 		const price = await context.owner.readContract({ ...auction, functionName: 'openingConservativePrice' })
 		const multiplier = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'securityMultiplierBps' })

@@ -65,17 +65,19 @@ export async function discoverReports(runtime: OperatorRuntime, context: Operato
 		if (report.settled) runtime.reportBacklog.delete(id)
 		else runtime.reportBacklog.set(id, { creator: report.latest.helper.creator, settlementAt: report.latest.game.reportTimestamp + report.latest.game.settlementTime, timeType: (report.latest.game.flags & OPEN_ORACLE_FLAG_TIME_TYPE) !== 0n })
 	}
+	const previousSponsors = new Set(runtime.coordinatorPolicies.flatMap(policy => Object.keys(policy.reportSponsors ?? {})))
 	const work = scheduleReportWork(
 		[...runtime.reportBacklog].map(([reportId, entry]) => ({
 			...entry,
 			reportId,
+			authenticated: previousSponsors.has(reportId.toString()),
 			urgent: entry.settlementAt === undefined || entry.settlementAt > (entry.timeType ? block.timestamp : blockNumber),
 		})),
 		runtime.reportWorkCursor,
 	)
 	const retainedReportIds = work.reports.map(report => report.reportId)
 	runtime.coordinatorPolicies = await discoverCoordinatorPolicies(clients, config, blockNumber, blockHash, retainedReportIds, work.reports)
-	const authenticated = new Set(runtime.coordinatorPolicies.flatMap(policy => Object.keys(policy.reportEscrows ?? {})))
+	const authenticated = new Set(runtime.coordinatorPolicies.flatMap(policy => Object.keys(policy.reportSponsors ?? {})))
 	for (const report of work.reports) {
 		if (!authenticated.has(report.reportId.toString())) runtime.reportBacklog.delete(report.reportId)
 	}

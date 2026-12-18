@@ -2,7 +2,7 @@ import { getActiveNetworkProfile } from '@zoltar/ui-core-shared/lib/activeEnviro
 import { describe, expect, mock, test } from 'bun:test'
 import { decodeFunctionData, getAddress, parseAbi, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { createBlockWithTimestamp, createMulticallStub, createReadContractStub, createMockReadClient, createMockWriteClient, asWriteClient } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
-import { createCompleteSetInQuestionLedger, redeemCompleteSetInQuestionLedger, redeemSharesInQuestionLedger, migrateSharesFromUniverse, requireCanonicalSecurityPoolOf } from '@zoltar/ui-statoblast-shared/protocol/trading.js'
+import { loadMaximumTradingMintAmount, loadTradingCollateral, quoteTradingCollateral, createCompleteSetInQuestionLedger, redeemCompleteSetInQuestionLedger, redeemSharesInQuestionLedger, migrateSharesFromUniverse, requireCanonicalSecurityPoolOf } from '@zoltar/ui-statoblast-shared/protocol/trading.js'
 import { approveErc20 } from '@zoltar/ui-zoltar-shared/protocol/tokenActions.js'
 import type { TransactionPlanStep, TransactionRequestPreview } from '@zoltar/ui-core-shared/wallet/chainBackend.js'
 
@@ -10,14 +10,17 @@ type MockSentTransaction = Parameters<Parameters<typeof createMockWriteClient>[0
 
 const pool = getAddress('0x00000000000000000000000000000000000000a1')
 
-function mintShareQuote(shares: () => bigint) {
+function mintShareQuote(shares: () => bigint, fee = () => 0n, capacity = 10n ** 18n, expectedArgs?: readonly bigint[]) {
 	return createMulticallStub(({ contracts, blockNumber }) => {
 		expect(blockNumber).toBe(1n)
 		expect(contracts.map(contract => [contract.address, contract.functionName])).toEqual([
 			[pool, 'refreshSecurityPoolFees'],
-			[pool, 'attoEthToAttoShares'],
+			[securityPool, 'purchasePreview'],
+			[pool, 'rawCollateralToAttoShares'],
+			[securityPool, 'availableMintCapacity'],
 		])
-		return [undefined, shares()]
+		if (expectedArgs !== undefined) expect(contracts[1]?.args).toEqual(expectedArgs)
+		return [undefined, [fee(), 0n, true], shares(), capacity]
 	})
 }
 
@@ -27,7 +30,7 @@ function mintClient(send: Parameters<typeof createMockWriteClient>[0], currentTi
 		...asWriteClient(
 			createMockWriteClient(send, async request => {
 				if (request.functionName === 'collateralToken') return getActiveNetworkProfile().wethAddress
-				if (request.functionName === 'services' || request.functionName === 'settlement') return securityPool
+				if (request.functionName === 'collateralCustody') return securityPool
 				if (request.functionName === 'balanceOf' || request.functionName === 'allowance') return 10n ** 21n
 				if (request.functionName === 'escalationGame') return zeroAddress
 				if (request.functionName === 'shareToken') return pool
@@ -37,8 +40,8 @@ function mintClient(send: Parameters<typeof createMockWriteClient>[0], currentTi
 				if (request.functionName === 'securityPoolOf') return securityPool
 				if (request.functionName === 'isSecurityPool') return true
 				if (request.functionName === 'getQuestionLedger') return pool
-				if (request.functionName === 'purchaseQuote') return 0n
-				if (request.functionName === 'availableMintCapacity' || request.functionName === 'attoEthToAttoShares') return 10n ** 18n
+				if (request.functionName === 'purchasePreview') return [0n, 0n, true]
+				if (request.functionName === 'availableMintCapacity' || request.functionName === 'rawCollateralToAttoShares') return 10n ** 18n
 				if (request.functionName === 'questionData') return pool
 				if (request.functionName === 'getQuestionEndDate') return questionEndDate
 				throw new Error(`Unexpected read ${request.functionName}`)
@@ -72,7 +75,7 @@ void describe('complete-set mint submission', () => {
 const securityPool = getAddress('0x00000000000000000000000000000000000000b1')
 const securityPoolMintAbi = parseAbi(['function createCompleteSet(uint248 universeId,uint256 questionId,uint256 mintEth,address recipient,uint256 minimumShares,uint256 maximumFee)'])
 
-test.each(['winning shares', 'complete sets'] as const)('%s redemption allows the collateral estimate to fall without payout floor arguments', async operation => {
+test.each(['winning shares', 'complete sets'] as const)('%s redemption limits fee drift and expires after 20 minutes', async operation => {
 	const unit = 10n ** 18n
 	let review: TransactionRequestPreview | undefined
 	let plan: readonly TransactionPlanStep[] = []
@@ -83,18 +86,18 @@ test.each(['winning shares', 'complete sets'] as const)('%s redemption allows th
 	const send = mock((request: MockSentTransaction) => {
 		expect(request.to).toBe(pool)
 		if (request.data === undefined) throw new Error('Missing redemption calldata')
-		expect(decodeFunctionData({ abi: parseAbi(['function redeemShares()', 'function redeemCompleteSet(uint256)']), data: request.data })).toEqual({
+		expect(decodeFunctionData({ abi: parseAbi(['function redeemShares(uint256,uint256)', 'function redeemCompleteSet(uint256,uint256,uint256)']), data: request.data })).toEqual({
 			functionName: operation === 'winning shares' ? 'redeemShares' : 'redeemCompleteSet',
-			args: operation === 'winning shares' ? [] : [unit],
+			args: operation === 'winning shares' ? [unit - unit / 200n, 1300n] : [unit, unit - unit / 200n, 1300n],
 		})
 	})
 	const pinned: (bigint | undefined)[] = []
 	const client = {
 		...asWriteClient(
 			createMockWriteClient(send, async request => {
-				if (['collateralToken', 'services', 'securityPoolFactory', 'securityPoolOf', 'isSecurityPool'].includes(request.functionName)) identityReads += 1
+				if (['collateralToken', 'collateralCustody', 'securityPoolFactory', 'securityPoolOf', 'isSecurityPool'].includes(request.functionName)) identityReads += 1
 				if (request.functionName === 'collateralToken') return getActiveNetworkProfile().wethAddress
-				if (request.functionName === 'services' || request.functionName === 'settlement') return securityPool
+				if (request.functionName === 'collateralCustody') return securityPool
 				if (request.functionName === 'balanceOf' || request.functionName === 'allowance') return 10n ** 21n
 				if (request.functionName === 'universeId') return 1n
 				if (request.functionName === 'securityPoolFactory') return pool
@@ -113,7 +116,7 @@ test.each(['winning shares', 'complete sets'] as const)('%s redemption allows th
 			pinned.push(request.blockNumber)
 			expect(request.contracts.map(contract => ({ address: contract.address, functionName: contract.functionName, args: contract.args }))).toEqual([
 				{ address: pool, functionName: 'refreshSecurityPoolFees', args: [] },
-				{ address: pool, functionName: 'attoSharesToAttoEth', args: [operation === 'winning shares' ? balances[2] : unit] },
+				{ address: pool, functionName: 'attoSharesToRawCollateral', args: [operation === 'winning shares' ? balances[2] : unit] },
 			])
 			return [undefined, quotedCash]
 		}),
@@ -128,6 +131,7 @@ test.each(['winning shares', 'complete sets'] as const)('%s redemption allows th
 	else await redeemCompleteSetInQuestionLedger(client, pool, unit)
 	expect(pinned).toEqual(operation === 'winning shares' ? [99n, 99n, 99n] : [99n])
 	expect(review?.reviewDescription).toMatch(/1\sWETH/)
+	expect(review?.reviewDescription).toMatch(/0[.,]5% for fees and expires after 20 minutes/)
 	expect(review?.reviewDescription).not.toContain('REP')
 	expect(send).toHaveBeenCalledTimes(1)
 	expect(identityReads).toBe(5)
@@ -139,10 +143,11 @@ test.each(['winning shares', 'complete sets'] as const)('%s redemption allows th
 	expect(identityReads).toBe(5)
 	expect(pinned.slice(operation === 'winning shares' ? -3 : -2)).toEqual(operation === 'winning shares' ? [100n, 100n, 100n] : [100n, 100n])
 	expect(step.readReviewRows()).toContainEqual({ label: 'No shares', value: operation === 'winning shares' ? '3 → 0' : '3 → 2' })
-	expect(step.readReviewRows().some(row => row.label.startsWith('Minimum'))).toBe(false)
-	quotedCash = 0n
+	expect(step.readReviewRows()).toContainEqual({ label: 'Minimum collateral received', value: '0.995\u00a0WETH' })
+	quotedCash = unit - unit / 200n
 	await expect(step.validateBeforeSubmit()).resolves.toBeUndefined()
-	expect(step.readReviewRows()).toContainEqual({ label: 'Estimated collateral received', value: '0\u00a0WETH', allowValueChange: true })
+	quotedCash -= 1n
+	await expect(step.validateBeforeSubmit()).rejects.toThrow('Changed since you reviewed')
 	quotedCash = unit
 	expect(step.readReviewRows().some(row => row.label.includes('REP'))).toBe(false)
 	if (operation === 'winning shares') {
@@ -150,9 +155,9 @@ test.each(['winning shares', 'complete sets'] as const)('%s redemption allows th
 		await expect(step.validateBeforeSubmit()).rejects.toThrow('Changed since you reviewed')
 		if (step.refreshReviewData === undefined) throw new Error('Missing winning-share review refresh')
 		const data = await step.refreshReviewData()
-		expect(decodeFunctionData({ abi: parseAbi(['function redeemShares()']), data }).args).toEqual([])
+		expect(decodeFunctionData({ abi: parseAbi(['function redeemShares(uint256,uint256)']), data }).args).toEqual([unit - unit / 200n, 1300n])
 		if (step.readReviewArgs === undefined) throw new Error('Missing refreshed redemption argument reader')
-		expect(step.readReviewArgs(data)).toEqual([])
+		expect(step.readReviewArgs(data)).toEqual([unit - unit / 200n, 1300n])
 		await step.validateBeforeSubmit()
 		expect(identityReads).toBe(5)
 		expect(step.readReviewRows()).toContainEqual({ label: 'No shares', value: '4 → 0' })
@@ -164,7 +169,7 @@ test('complete-set redemption refreshes all three share balances and its payout 
 	const base = mintClient(() => undefined, 1n, 100n)
 	let plan: readonly TransactionPlanStep[] = []
 	let holdings = [unit, 2n * unit, 3n * unit]
-	let cash = 2n * unit
+	let cash = unit
 	const client = {
 		...base,
 		readContract: createReadContractStub(async request => {
@@ -172,7 +177,7 @@ test('complete-set redemption refreshes all three share balances and its payout 
 			return base.readContract(request)
 		}),
 		multicall: createMulticallStub(request => {
-			expect(request.contracts.map(contract => contract.functionName)).toEqual(['refreshSecurityPoolFees', 'attoSharesToAttoEth'])
+			expect(request.contracts.map(contract => contract.functionName)).toEqual(['refreshSecurityPoolFees', 'attoSharesToRawCollateral'])
 			return [undefined, cash]
 		}),
 		onTransactionPlan: (next: readonly TransactionPlanStep[]) => {
@@ -188,6 +193,7 @@ test('complete-set redemption refreshes all three share balances and its payout 
 		['Yes shares', '2 → 1'],
 		['No shares', '3 → 2'],
 		['Invalid shares', '1 → 0'],
+		['Minimum collateral received', '0.995\u00a0WETH'],
 		['Estimated collateral received', '1\u00a0WETH'],
 	])
 	holdings = [unit, 0n, 3n * unit]
@@ -224,7 +230,7 @@ for (const mode of ['purchase', 'insufficient backing', 'child pool'] as const) 
 			...asWriteClient(
 				createMockWriteClient(send, async request => {
 					if (request.functionName === 'collateralToken') return getActiveNetworkProfile().wethAddress
-					if (request.functionName === 'services' || request.functionName === 'settlement') return securityPool
+					if (request.functionName === 'collateralCustody') return securityPool
 					if (request.functionName === 'balanceOf') return walletBalance
 					if (request.functionName === 'allowance') return 10n ** 21n
 					reads.push(request.functionName)
@@ -247,13 +253,8 @@ for (const mode of ['purchase', 'insufficient backing', 'child pool'] as const) 
 							return mode === 'child pool' ? 0n : 1n
 						case 'getQuestionEndDate':
 							return 100n
-						case 'purchaseQuote':
-							expect(request.args).toEqual([1n, 7n, 100n])
-							return quoteFee
 						case 'availableMintCapacity':
-							return mode === 'insufficient backing' ? 99n : 100n
-						case 'attoEthToAttoShares':
-							return 90n
+							return 0n
 						case 'shareToken':
 							return pool
 						case 'balanceOfShares':
@@ -266,7 +267,12 @@ for (const mode of ['purchase', 'insufficient backing', 'child pool'] as const) 
 			account: { address: pool, type: 'json-rpc' as const },
 			getBlock: async () => ({ ...createBlockWithTimestamp(timestamp), number: 1n }),
 			getBalance: async () => walletBalance,
-			multicall: mintShareQuote(() => 90n),
+			multicall: mintShareQuote(
+				() => 90n,
+				() => quoteFee,
+				mode === 'insufficient backing' ? 99n : 100n,
+				[1n, 7n, 100n],
+			),
 			estimateGas: async () => 100_000n,
 			onTransactionPlan: (steps: readonly TransactionPlanStep[]) => {
 				plans = steps
@@ -275,7 +281,7 @@ for (const mode of ['purchase', 'insufficient backing', 'child pool'] as const) 
 		if (mode !== 'insufficient backing') {
 			await createCompleteSetInQuestionLedger(client, pool, 100n)
 			expect(send).toHaveBeenCalledTimes(1)
-			expect(reads).not.toContain('additionalMintCapacityAttoEth')
+			expect(reads).not.toContain('additionalMintCapacityRawCollateral')
 			const validate = plans[0]?.validateBeforeSubmit
 			if (validate === undefined) throw new Error('Missing purchase review validation')
 			await validate()
@@ -334,9 +340,12 @@ test('mint validation requires the fresh actual fee while preserving its signed 
 	const base = mintClient(() => undefined, 1n, 100n)
 	const client = {
 		...base,
+		multicall: mintShareQuote(
+			() => 100n,
+			() => fee,
+		),
 		estimateGas: async () => 100_000n,
 		readContract: createReadContractStub(async request => {
-			if (request.functionName === 'purchaseQuote') return fee
 			if (request.functionName === 'balanceOf') return balance
 			if (request.functionName === 'allowance') return allowance
 			return base.readContract(request)
@@ -369,11 +378,10 @@ test('mint binds chosen limits and rejects worse fees or shares before review an
 	const base = mintClient(send, 1n, 100n)
 	const client = {
 		...base,
-		multicall: mintShareQuote(() => shares),
-		readContract: createReadContractStub(async request => {
-			if (request.functionName === 'purchaseQuote') return fee
-			return base.readContract(request)
-		}),
+		multicall: mintShareQuote(
+			() => shares,
+			() => fee,
+		),
 		onTransactionPlan: (steps: readonly TransactionPlanStep[]) => {
 			validate = steps[0]?.validateBeforeSubmit
 		},
@@ -399,7 +407,7 @@ test('USDC share migration reviews the amount at six decimal precision', async (
 	const client = {
 		...asWriteClient(
 			createMockWriteClient(send, async request => {
-				const responses: Record<string, unknown> = { universeId: 1n, shareToken: pool, securityPoolFactory: pool, securityPoolOf: securityPool, isSecurityPool: true, collateralToken: getActiveNetworkProfile().usdcAddress, services: securityPool }
+				const responses: Record<string, unknown> = { universeId: 1n, shareToken: pool, securityPoolFactory: pool, securityPoolOf: securityPool, isSecurityPool: true, collateralToken: getActiveNetworkProfile().usdcAddress, collateralCustody: securityPool }
 				if (!(request.functionName in responses)) throw new Error(`Unexpected read ${request.functionName}`)
 				return responses[request.functionName]
 			}),
@@ -410,5 +418,38 @@ test('USDC share migration reviews the amount at six decimal precision', async (
 	}
 	await migrateSharesFromUniverse(client, pool, 'yes', [1n], 2_500_000n)
 	expect(review?.reviewAmount).toMatch(/2[.,]5/)
+	expect(review?.reviewDescription).toMatch(/Source balance.*2[.,]5/)
+	expect(review?.reviewDescription).toContain('minus the shares already migrated to that child')
+	expect(review?.reviewDescription).toContain('locked')
+	expect(send).toHaveBeenCalledTimes(1)
+})
+
+test('Max, quote and submission use capacity reopened by holding fees at one block', async () => {
+	const send = mock(() => undefined)
+	let capacity = 190258751902587n
+	const amount = 100000000000000n
+	const fee = 1000000000000000n
+	const shares = 100000095129466n
+	const client = {
+		...mintClient(send, 1n, 100n),
+		multicall: createMulticallStub(({ contracts, blockNumber, allowFailure }) => {
+			expect(blockNumber).toBe(1n)
+			const names = contracts.map(contract => contract.functionName)
+			if (!names.includes('refreshSecurityPoolFees')) return [10n ** 18n, 0n]
+			expect(names[0]).toBe('refreshSecurityPoolFees')
+			if (names.includes('balanceOf')) return [undefined, 10n ** 18n, capacity]
+			if (allowFailure) return [undefined, [fee, 0n, true], capacity].map(result => ({ status: 'success', result }))
+			expect(names).toEqual(['refreshSecurityPoolFees', 'purchasePreview', 'rawCollateralToAttoShares', 'availableMintCapacity'])
+			return [undefined, [fee, 0n, true], shares, capacity]
+		}),
+	}
+	const funding = await loadTradingCollateral(client, pool, pool)
+	expect(await loadMaximumTradingMintAmount(client, funding, pool)).toBe(capacity)
+	expect(await quoteTradingCollateral(client, funding, pool, amount)).toMatchObject({ fee, shares, capacity })
+	await createCompleteSetInQuestionLedger(client, pool, amount)
+	// Exhausting the remaining capacity prevents another purchase.
+	capacity = 0n
+	await expect(createCompleteSetInQuestionLedger(client, pool, amount)).rejects.toThrow('Insufficient shared REP')
+	expect(await loadMaximumTradingMintAmount(client, funding, pool)).toBeUndefined()
 	expect(send).toHaveBeenCalledTimes(1)
 })

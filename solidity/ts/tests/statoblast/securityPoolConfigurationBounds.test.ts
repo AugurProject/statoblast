@@ -1,11 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { encodeAbiParameters, parseAbiParameters, encodeDeployData, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_SecurityPool_SecurityPool as poolArtifact, statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact, statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact } from '../../types/contractArtifact'
+import { concatHex, toHex, encodeAbiParameters, parseAbiParameters } from '@zoltar/core-shared/evm/ethereum'
+import { statoblast_securityPool_SecurityPool_SecurityPool as poolArtifact, statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '../../types/contractArtifact'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
-import { getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
-import { useSecurityPoolFixture, securityPoolEconomics, maximumQuestionHorizonSeconds } from './securityPoolFixture'
+import { useSecurityPoolFixture, securityPoolEconomics } from './securityPoolFixture'
 
-const inputs = parseAbiParameters('address,uint256,uint248,uint256,uint256,uint256,address,uint256,uint256,uint256,uint256,uint48,uint48')
+const inputs = parseAbiParameters('address,uint256,uint248,uint256,uint256,address,uint256,uint256,uint256,uint256,uint48,uint48')
 const max128 = (1n << 128n) - 1n
 const maxRep = 11_000_000n * 10n ** 18n
 
@@ -22,17 +21,40 @@ describe('security pool absolute configuration bounds', () => {
 			f.base.genesisUniverse,
 			changes.multiplier ?? 20_000n,
 			10_000_000_000n,
-			maximumQuestionHorizonSeconds,
+
 			policy,
 			e.annualFeeBps,
-			changes.fee ?? e.minimumPurchaseFeeAttoEth,
-			changes.commitment ?? e.minimumCommitmentAttoEth,
+			changes.fee ?? e.minimumPurchaseFeeRawCollateral,
+			changes.commitment ?? e.minimumCommitmentRawCollateral,
 			e.minimumOutcomeRate,
 			e.purchaseFeePeriod,
 			e.resolutionFeePeriod,
 		])
-		return client.simulateContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory, functionName: 'deploySecurityPool', args: [`0x${poolArtifact.evm.bytecode.object}`, configuration] })
+		return client.simulateContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory, functionName: 'deploySecurityPool', args: [configuration] })
 	}
+	test('factory retains exact length checks and rejects noncanonical typed words', async () => {
+		const client = f.owner()
+		const code = await client.getCode({ address: f.securityPool })
+		if (code === undefined) throw new Error('Pool clone runtime missing')
+		const bindings = code.slice(2 + 45 * 2)
+		const words = Array.from({ length: 12 }, (_, index) => BigInt(`0x${bindings.slice(index * 64, (index + 1) * 64)}`))
+		const encodeWords = (values: bigint[]) => concatHex(values.map(value => toHex(value, { size: 32 })))
+		const simulate = (values: bigint[]) => client.simulateContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory, functionName: 'deploySecurityPool', args: [encodeWords(values)] })
+		await expect(simulate(words)).resolves.toBeDefined()
+		for (const values of [words.slice(0, 11), [...words, 0n]]) await expect(simulate(values)).rejects.toThrow('Security pool configuration length invalid')
+		for (const [index, bits] of [
+			[0, 160],
+			[2, 248],
+			[5, 160],
+			[10, 48],
+			[11, 48],
+		] as const) {
+			const invalid = [...words]
+			invalid[index] = 1n << BigInt(bits)
+			await expect(simulate(invalid)).rejects.toThrow()
+		}
+	})
+
 	test('#1725 rejects an immutable fee exceeding an empty stream capacity', async () => {
 		await expect(deploy({ fee: max128 + 1n })).rejects.toThrow('Minimum purchase fee exceeds fee stream capacity')
 		await expect(deploy({ fee: max128 })).resolves.toBeDefined()
@@ -48,12 +70,15 @@ describe('security pool absolute configuration bounds', () => {
 		await expect(deploy({ commitment: maximum + 1n })).rejects.toThrow('Minimum commitment exceeds report exposure')
 		await expect(deploy({ commitment: maximum })).resolves.toBeDefined()
 	})
-	test('#1626 rejects empty lifecycle and auction delegates', async () => {
-		for (const name of ['lifecycleDelegate', 'repairAuctionDelegate'] as const) {
-			const lifecycle = await f.owner().readContract({ abi: capitalArtifact.abi, address: f.capitalLedger, functionName: 'lifecycleDelegate' })
-			const auction = await f.owner().readContract({ abi: capitalArtifact.abi, address: f.capitalLedger, functionName: 'repairAuctionDelegate' })
-			const data = encodeDeployData({ abi: capitalArtifact.abi, bytecode: `0x${capitalArtifact.evm.bytecode.object}`, args: [f.securityPool, getZoltarAddress(), 20_000n, 1n, name === 'lifecycleDelegate' ? zeroAddress : lifecycle, name === 'repairAuctionDelegate' ? zeroAddress : auction] })
-			await expect(f.owner().call({ data })).rejects.toThrow('Capital delegate has no code')
+	// The pool constructor rejects any module, including the lifecycle delegate, without code (securityPool.test.ts);
+	// every underwriter ledger clone then binds exactly the pinned lifecycle delegate.
+	test('#1626 underwriter ledgers bind the pinned lifecycle delegate', async () => {
+		const infrastructure = getInfraContractAddresses()
+		const expected = { underwriterOperationsDelegate: infrastructure.securityPoolUnderwriterOperationsDelegate }
+		for (const name of ['underwriterOperationsDelegate'] as const) {
+			const delegate = await f.owner().readContract({ abi: capitalArtifact.abi, address: f.underwriterLedger, functionName: name })
+			expect(delegate).toBe(expected[name])
+			expect((await f.owner().getCode({ address: delegate })) ?? '0x').not.toBe('0x')
 		}
 	})
 })

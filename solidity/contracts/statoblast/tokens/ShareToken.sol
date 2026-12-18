@@ -10,19 +10,10 @@ import { Zoltar } from '../../Zoltar.sol';
 import { IQuestionLedger, SystemState } from '../interfaces/IQuestionLedger.sol';
 import { IQuestionForker } from '../interfaces/IQuestionForker.sol';
 import { IShareToken } from '../interfaces/IShareToken.sol';
-import { BinaryOutcomes } from '../BinaryOutcomes.sol';
+import { BinaryOutcomes } from '../libraries/BinaryOutcomes.sol';
 import { ERC1155 } from './ERC1155.sol';
-import { SecurityPoolSettlement } from '../SecurityPoolSettlement.sol';
-
-interface IShareTokenSecurityPoolForkAuthority {
-	function forkController() external view returns (address);
-	function settlement() external view returns (SecurityPoolSettlement);
-	function forkSecurityPoolTime(uint248 universeId) external view returns (uint48);
-}
-
-interface IShareTokenForkBranchReadiness {
-	function isReady(uint248 universeId) external view returns (bool);
-}
+import { SecurityPoolCollateralCustody } from '../securityPool/settlement/SecurityPoolCollateralCustody.sol';
+import { ISecurityPool } from '../interfaces/ISecurityPool.sol';
 
 /**
  * @title Share Token
@@ -32,67 +23,51 @@ contract ShareToken is ERC1155, IShareToken {
 	string public name;
 	string public symbol;
 	Zoltar public immutable zoltar;
-	mapping(address => bool) private authorized;
+	/// @notice The security pool factory that created this token, the only account that registers its question ledgers.
+	address public immutable securityPoolFactory;
+	/// @notice The canonical question ledger of each universe, the only account that mints or burns that universe's shares.
 	mapping(uint248 => IQuestionLedger) public canonicalQuestionLedgerByUniverse;
 	// Forked source shares remain as branch-independent entitlements. Once an
 	// account materializes any branch, its source balance is locked so a transfer
 	// cannot let both sender and receiver reproduce the same claim.
 	// Source token ID -> target universe ID -> account -> shares already materialized, in attoShares.
-	mapping(uint256 sourceTokenId => mapping(uint248 targetUniverseId => mapping(address holder => uint256 shares)))
-		private migratedShareAmountAttoShares;
-	// Recovery credits are independently transferable. Spending a source-backed
-	// right locks its source token; incoming credits alone never lock a recipient.
-	struct SourceAccount {
-		uint256 recoveryCredits;
-		uint256 recoverySourceSpent;
-		bool balanceLocked;
-	}
-	// Source token ID -> account -> branch-independent recovery and transfer state.
-	mapping(uint256 sourceTokenId => mapping(address holder => SourceAccount)) private sourceAccounts;
-	mapping(uint248 => mapping(address => uint256)) public recoveredCompleteSetShares;
-	event SecurityPoolRecoveryRightsTransferred(uint248 indexed universeId, address indexed from, address indexed to, uint256[3] amountsAttoShares);
-	event SecurityPoolRecoveryRightsConsumed(uint248 indexed universeId, address indexed holder, uint256 amountAttoShares, uint256 cumulativeAttoShares);
+	mapping(uint256 sourceTokenId => mapping(uint248 targetUniverseId => mapping(address holder => uint256 shares))) private migratedShareAmountAttoShares;
+	// Source token ID -> account -> whether migration locked transfers of the source balance.
+	mapping(uint256 sourceTokenId => mapping(address holder => bool)) public isSourceBalanceLocked;
 	event Migrate(address indexed migrator, uint256 indexed fromId, uint256 indexed toId, uint256 amountAttoShares);
 
-	constructor(address owner, Zoltar _zoltar, uint256 questionId) {
+	constructor(address _securityPoolFactory, Zoltar _zoltar, uint256 questionId) {
+		securityPoolFactory = _securityPoolFactory;
 		zoltar = _zoltar;
 		string memory questionIdString = DecimalStrings.toString(questionId);
 		name = string.concat('Shares-', questionIdString);
 		symbol = string.concat('SHARE-', questionIdString);
-		authorized[owner] = true;
-		emit AuthorizationUpdated(owner, msg.sender, true);
 	}
 
-	function authorize(IQuestionLedger _questionLedgerCandidate) external {
-		require(authorized[msg.sender], 'ShareToken caller is not authorized to add another authorized pool');
-		require(address(_questionLedgerCandidate.shareToken()) == address(this), 'ShareToken candidate must use this share token');
-		uint248 candidateUniverseId = _questionLedgerCandidate.universeId();
-		IQuestionLedger currentCanonicalPool = canonicalQuestionLedgerByUniverse[candidateUniverseId];
-		require(address(currentCanonicalPool) == address(0x0) || address(currentCanonicalPool) == address(_questionLedgerCandidate), 'ShareToken universe already has a canonical pool');
-		if (authorized[address(_questionLedgerCandidate)]) return;
-		canonicalQuestionLedgerByUniverse[candidateUniverseId] = _questionLedgerCandidate;
-		authorized[address(_questionLedgerCandidate)] = true;
-		emit AuthorizationUpdated(address(_questionLedgerCandidate), msg.sender, true);
+	/// @notice Factory only, once per universe, in the transaction that creates `questionLedger`.
+	function registerQuestionLedger(uint248 universeId, IQuestionLedger questionLedger) external {
+		require(msg.sender == securityPoolFactory, 'ShareToken caller is not its security pool factory');
+		require(address(canonicalQuestionLedgerByUniverse[universeId]) == address(0), 'ShareToken universe already has a canonical pool');
+		canonicalQuestionLedgerByUniverse[universeId] = questionLedger;
 	}
 
-	function isAuthorized(address account) external view returns (bool) {
-		return authorized[account];
+	function _requireCanonicalLedger(uint248 universeId, string memory reason) private view {
+		require(address(canonicalQuestionLedgerByUniverse[universeId]) == msg.sender, reason);
 	}
 
 	function mintCompleteSets(uint248 _universeId, address _account, uint256 amountAttoShares) external {
-		require(authorized[msg.sender], 'ShareToken caller is not authorized to mint complete sets');
+		_requireCanonicalLedger(_universeId, 'ShareToken caller is not authorized to mint complete sets');
 		require(amountAttoShares > 0, 'Exchange rate undefined');
 		(uint256[] memory _tokenIds, uint256[] memory _values) = _completeSet(_universeId, amountAttoShares);
 		_mintBatch(_account, _tokenIds, _values);
 	}
 
 	function burnCompleteSets(uint248 _universeId, address _owner, uint256 amountAttoShares) external {
-		require(authorized[msg.sender], 'ShareToken caller is not authorized to burn complete sets');
+		_requireCanonicalLedger(_universeId, 'ShareToken caller is not authorized to burn complete sets');
 		(uint256[] memory _tokenIds, uint256[] memory _values) = _completeSet(_universeId, amountAttoShares);
 		_burnBatch(_owner, _tokenIds, _values);
 	}
 
-	/// @dev Every outcome's token id in `_universeId`, each paired with `amountAttoShares`.
 	function _completeSet(uint248 _universeId, uint256 amountAttoShares) private pure returns (uint256[] memory _tokenIds, uint256[] memory _values) {
 		_tokenIds = new uint256[](Constants.NUM_OUTCOMES);
 		_values = new uint256[](Constants.NUM_OUTCOMES);
@@ -103,27 +78,9 @@ contract ShareToken is ERC1155, IShareToken {
 	}
 
 	function burnTokenId(uint256 _tokenId, address _owner) external returns (uint256 balanceAttoShares) {
-		require(authorized[msg.sender], 'ShareToken caller is not authorized to burn this token id');
+		_requireCanonicalLedger(TokenId.getUniverseId(_tokenId), 'ShareToken caller is not authorized to burn this token id');
 		balanceAttoShares = balanceOf(_owner, _tokenId);
 		_burn(_owner, _tokenId, balanceAttoShares);
-	}
-
-	function totalSupplyForOutcome(uint248 _universeId, BinaryOutcomes.BinaryOutcome _outcome) public view returns (uint256 totalSupplyAttoShares) {
-		uint256 _tokenId = getTokenId(_universeId, _outcome);
-		return totalSupply(_tokenId);
-	}
-
-	function maximumOutcomeSupply(uint248 _universeId) external view returns (uint256 maximumSupplyAttoShares) {
-		maximumSupplyAttoShares = totalSupplyForOutcome(_universeId, BinaryOutcomes.BinaryOutcome.Invalid);
-		uint256 yesSupplyAttoShares = totalSupplyForOutcome(_universeId, BinaryOutcomes.BinaryOutcome.Yes);
-		uint256 noSupplyAttoShares = totalSupplyForOutcome(_universeId, BinaryOutcomes.BinaryOutcome.No);
-		if (yesSupplyAttoShares > maximumSupplyAttoShares) maximumSupplyAttoShares = yesSupplyAttoShares;
-		if (noSupplyAttoShares > maximumSupplyAttoShares) maximumSupplyAttoShares = noSupplyAttoShares;
-	}
-
-	function balanceOfOutcome(uint248 _universeId, BinaryOutcomes.BinaryOutcome _outcome, address _account) public view returns (uint256 balanceAttoShares) {
-		uint256 _tokenId = getTokenId(_universeId, _outcome);
-		return balanceOf(_account, _tokenId);
 	}
 
 	function balanceOfShares(uint248 _universeId, address _account) public view returns (uint256[3] memory balancesAttoShares) {
@@ -134,11 +91,6 @@ contract ShareToken is ERC1155, IShareToken {
 
 	function getMigratedShareAmountAttoShares(uint256 fromId, uint248 targetUniverseId, address account) external view returns (uint256) {
 		return migratedShareAmountAttoShares[fromId][targetUniverseId][account];
-	}
-
-	/// @notice Whether this holder's source shares are transfer-locked by migration or spending source-backed recovery rights.
-	function isSourceBalanceLocked(uint256 id, address holder) external view returns (bool) {
-		return sourceAccounts[id][holder].balanceLocked;
 	}
 
 	function getTokenId(uint248 _universeId, BinaryOutcomes.BinaryOutcome _outcome) public pure returns (uint256 _tokenId) {
@@ -153,59 +105,72 @@ contract ShareToken is ERC1155, IShareToken {
 		uint256 fromIdBalanceAttoShares = balanceOf(msg.sender, fromId);
 		require(fromIdBalanceAttoShares > 0, 'ShareToken holder has no balance to migrate from the source token id');
 
+		_validateMigrationTargets(universeId, targetOutcomeIndexes);
+		(IQuestionLedger source, IQuestionForker forker) = _prepareMigrationSource(universeId);
+		uint248[] memory destinations = _prepareDestinations(source, forker, universeId, targetOutcomeIndexes);
+		_mintMigrationDeltas(fromId, fromIdBalanceAttoShares, destinations);
+	}
+
+	/// @dev Reject malformed, duplicate or unordered targets before changing any ledger.
+	function _validateMigrationTargets(uint248 universeId, uint256[] calldata targetOutcomeIndexes) private view {
 		(, uint256 questionId, , , ) = zoltar.universes(universeId);
-		uint256 targetOutcomeIndexesLength = targetOutcomeIndexes.length;
 		uint256 previousOutcomeIndex;
-		for (uint256 i = 0; i < targetOutcomeIndexesLength; i++) {
+		for (uint256 i = 0; i < targetOutcomeIndexes.length; i++) {
 			uint256 outcomeIndex = targetOutcomeIndexes[i];
 			require(!zoltar.zoltarQuestionData().isMalformedAnswerOption(questionId, outcomeIndex), 'ShareToken target outcome is malformed for the fork question');
-			if (i > 0)
-				require(outcomeIndex > previousOutcomeIndex, 'ShareToken target outcomes must be provided in strictly increasing order');
+			if (i > 0) require(outcomeIndex > previousOutcomeIndex, 'ShareToken target outcomes must be provided in strictly increasing order');
 			previousOutcomeIndex = outcomeIndex;
 		}
+	}
 
-		IQuestionLedger sourcePool = canonicalQuestionLedgerByUniverse[universeId];
+	function _prepareMigrationSource(uint248 universeId) private returns (IQuestionLedger sourcePool, IQuestionForker forker) {
+		sourcePool = canonicalQuestionLedgerByUniverse[universeId];
 		require(address(sourcePool) != address(0x0), 'ShareToken source universe is missing a canonical pool');
 		// A question whose claims became final before the fork settles in this
 		// universe. A ledger that was never activated there reports no outcome, so
-		// finality is read from the settlement schedule, as for recovery rights.
-		require(sourcePool.securityPoolCustody() == address(0) || isSecurityPoolRecoveryEligible(universeId), 'ShareToken question finalized before fork');
-		IQuestionForker forker = IQuestionForker(sourcePool.questionForker());
+		// finality is read from the settlement schedule.
+		require(isForkMigrationEligible(universeId), 'ShareToken question finalized before fork');
+		forker = IQuestionForker(sourcePool.questionForker());
 		// A source ledger that was prepared but never activated before its universe
 		// forked enters fork mode the same way an operational one does.
-		if (sourcePool.systemState() != SystemState.PoolForked) {
-			forker.initiateQuestionLedgerFork(sourcePool);
-		}
+		if (sourcePool.systemState() != SystemState.PoolForked) forker.initiateQuestionLedgerFork(sourcePool);
 		require(sourcePool.systemState() == SystemState.PoolForked, 'ShareToken source pool cannot migrate');
+	}
 
-		uint248[] memory targetUniverseIds = new uint248[](targetOutcomeIndexesLength);
-		for (uint256 i = 0; i < targetOutcomeIndexesLength; i++) {
+	/// @dev Resolve every child before the first ERC-1155 receiver callback.
+	/// Only a single-target migration may create a missing child.
+	function _prepareDestinations(IQuestionLedger sourcePool, IQuestionForker forker, uint248 universeId, uint256[] calldata targetOutcomeIndexes) private returns (uint248[] memory targetUniverseIds) {
+		targetUniverseIds = new uint248[](targetOutcomeIndexes.length);
+		for (uint256 i = 0; i < targetOutcomeIndexes.length; i++) {
 			uint256 outcomeIndex = targetOutcomeIndexes[i];
 			uint248 targetUniverseId = UniverseIds.child(universeId, outcomeIndex);
 			IQuestionLedger targetPool = canonicalQuestionLedgerByUniverse[targetUniverseId];
 			if (address(targetPool) == address(0x0)) {
-				require(targetOutcomeIndexesLength == 1, 'ShareToken bulk migration requires canonical child pools');
+				require(targetOutcomeIndexes.length == 1, 'ShareToken bulk migration requires canonical child pools');
 				// Activating a branch together with materializing its question can exceed the
 				// per-transaction gas cap, so migration only materializes into an active branch.
 				// The branch steps are separate permissionless coordinator transactions.
-				address securityPool = sourcePool.securityPoolFactory().securityPoolOf(sourcePool);
-				require(securityPool != address(0) && IShareTokenForkBranchReadiness(IShareTokenSecurityPoolForkAuthority(securityPool).forkController()).isReady(targetUniverseId), 'Fork branch not active: run prepareBranch, startBranch and finalizeBranch first');
-				forker.createChildUniverse(sourcePool, outcomeIndex);
+				require(sourcePool.securityPool().forkController().isReady(targetUniverseId), 'Fork branch not active: run prepareBranch, startBranch and activateBranch first');
+				forker.materialize(sourcePool, targetUniverseId, false);
 				targetPool = canonicalQuestionLedgerByUniverse[targetUniverseId];
 			}
-			require(address(targetPool) != address(0x0) && (address(targetPool.parent()) == address(sourcePool) || sourcePool.securityPoolCustody() != address(0)), 'ShareToken destination is missing a canonical child pool');
+			require(address(targetPool) != address(0x0), 'ShareToken destination is missing a canonical child pool');
 			targetUniverseIds[i] = targetUniverseId;
 		}
+	}
 
+	/// @dev Record each child's migrated balance and lock the source before minting.
+	/// A callback cannot migrate the same shares again to that child.
+	function _mintMigrationDeltas(uint256 fromId, uint256 fromIdBalanceAttoShares, uint248[] memory targetUniverseIds) private {
 		bool migratedAnyShares;
-		for (uint256 i = 0; i < targetOutcomeIndexesLength; i++) {
+		for (uint256 i = 0; i < targetUniverseIds.length; i++) {
 			uint248 targetUniverseId = targetUniverseIds[i];
 			uint256 alreadyMigratedAttoShares = migratedShareAmountAttoShares[fromId][targetUniverseId][msg.sender];
 			require(alreadyMigratedAttoShares <= fromIdBalanceAttoShares, 'ShareToken migrated amount exceeds source balance');
 			uint256 amountAttoShares = fromIdBalanceAttoShares - alreadyMigratedAttoShares;
 			if (amountAttoShares == 0) continue;
 			migratedShareAmountAttoShares[fromId][targetUniverseId][msg.sender] = fromIdBalanceAttoShares;
-			sourceAccounts[fromId][msg.sender].balanceLocked = true;
+			isSourceBalanceLocked[fromId][msg.sender] = true;
 			migratedAnyShares = true;
 			uint256 toId = TokenId.getChildId(fromId, targetUniverseId);
 			_mint(msg.sender, toId, amountAttoShares);
@@ -214,113 +179,28 @@ contract ShareToken is ERC1155, IShareToken {
 		require(migratedAnyShares, 'ShareToken has no new shares to migrate');
 	}
 
-	/// @notice Unspent recovery rights in Invalid, Yes, No order, including independently received rights.
-	function balanceOfSecurityPoolRecoveryRights(uint248 sourceUniverse, address holder) external view returns (uint256[3] memory amountsAttoShares) {
-		if (!isSecurityPoolRecoveryEligible(sourceUniverse)) return amountsAttoShares;
-		for (uint8 outcome; outcome < Constants.NUM_OUTCOMES; outcome++) {
-			uint256 id = TokenId.getTokenId(sourceUniverse, BinaryOutcomes.BinaryOutcome(outcome));
-			amountsAttoShares[outcome] =
-				balanceOf(holder, id) -
-				sourceAccounts[id][holder].recoverySourceSpent +
-				sourceAccounts[id][holder].recoveryCredits;
-		}
-	}
-
-	/// @notice Final claims keep ordinary redemption and cannot detach source recovery rights.
-	function isSecurityPoolRecoveryEligible(uint248 sourceUniverse) public view returns (bool) {
-		return address(_liveRecoveryAuthority(sourceUniverse)) != address(0);
-	}
-
-	/// @dev Returns the forked canonical source's security pool while its recovery right is live, otherwise zero.
-	function _liveRecoveryAuthority(uint248 sourceUniverse) private view returns (IShareTokenSecurityPoolForkAuthority securityPool) {
+	/// @notice Whether the canonical source's universe forked while the question was live, so its shares migrate to children.
+	/// Claims that were final before the fork keep ordinary redemption in the source.
+	function isForkMigrationEligible(uint248 sourceUniverse) public view returns (bool) {
 		IQuestionLedger source = canonicalQuestionLedgerByUniverse[sourceUniverse];
-		if (
-			address(source) == address(0) ||
-			source.securityPoolCustody() == address(0) ||
-			zoltar.getForkTime(sourceUniverse) == 0
-		) return securityPool;
-		securityPool = IShareTokenSecurityPoolForkAuthority(source.securityPoolFactory().securityPoolOf(source));
-		SecurityPoolSettlement settlement = securityPool.settlement();
-		if (
-			!settlement.ledger().hasLiveForkRecoveryRight(settlement.bookIds(sourceUniverse), source.questionId(), securityPool.forkSecurityPoolTime(sourceUniverse))
-		) securityPool = IShareTokenSecurityPoolForkAuthority(address(0));
+		if (address(source) == address(0) || zoltar.getForkTime(sourceUniverse) == 0) return false;
+		ISecurityPool securityPool = source.securityPool();
+		SecurityPoolCollateralCustody settlement = securityPool.collateralCustody();
+		return settlement.claimLedger().isLiveAtFork(settlement.collateralStateIds(sourceUniverse), source.questionId(), securityPool.forkController().forkSecurityPoolTime(sourceUniverse));
 	}
 
-	/// @notice Transfer only the caller's recovery rights; all source and child share balances stay intact.
-	function transferSecurityPoolRecoveryRights(uint248 sourceUniverse, address recipient, uint256[3] calldata amountsAttoShares) external {
-		_requireSecurityPoolRecoverySource(sourceUniverse);
-		require(recipient != address(0) && recipient != msg.sender, 'Recovery recipient must be another nonzero account');
-		bool transferred;
-		for (uint8 outcome; outcome < Constants.NUM_OUTCOMES; outcome++) {
-			uint256 amount = amountsAttoShares[outcome];
-			if (amount == 0) continue;
-			transferred = true;
-			uint256 id = TokenId.getTokenId(sourceUniverse, BinaryOutcomes.BinaryOutcome(outcome));
-			_spendSecurityPoolRecoveryRights(id, msg.sender, amount, 'Insufficient recovery rights');
-			sourceAccounts[id][recipient].recoveryCredits += amount;
-		}
-		require(transferred, 'Recovery transfer amount is zero');
-		emit SecurityPoolRecoveryRightsTransferred(sourceUniverse, msg.sender, recipient, amountsAttoShares);
-	}
-
-	function _requireSecurityPoolRecoverySource(uint248 sourceUniverse) private view returns (IShareTokenSecurityPoolForkAuthority securityPool) {
-		// Eligibility also requires a forked, security-pool-backed canonical source.
-		securityPool = _liveRecoveryAuthority(sourceUniverse);
-		require(address(securityPool) != address(0), 'No live source recovery right');
-	}
-
-	function _spendSecurityPoolRecoveryRights(uint256 id, address holder, uint256 amount, string memory insufficientReason) private {
-		SourceAccount storage account = sourceAccounts[id][holder];
-		uint256 credits = account.recoveryCredits;
-		if (amount <= credits) {
-			account.recoveryCredits = credits - amount;
-			return;
-		}
-		uint256 spent = account.recoverySourceSpent + (amount - credits);
-		require(spent <= balanceOf(holder, id), insufficientReason);
-		account.recoveryCredits = 0;
-		account.recoverySourceSpent = spent;
-		account.balanceLocked = true;
-	}
-
-	/// @notice Consume one independent recovery right per outcome, preserving every branch entitlement.
-	function consumeSecurityPoolRecoveryCompleteSets(uint248 sourceUniverse, address holder, uint256 amountAttoShares) external returns (uint256 cumulativeClaimedAttoShares) {
-		require(msg.sender == _requireSecurityPoolRecoverySource(sourceUniverse).forkController(), 'Only security pool recovery authority');
-		require(amountAttoShares != 0, 'Recovery amount is zero');
-		for (uint8 outcome; outcome < Constants.NUM_OUTCOMES; outcome++) {
-			uint256 id = TokenId.getTokenId(sourceUniverse, BinaryOutcomes.BinaryOutcome(outcome));
-			_spendSecurityPoolRecoveryRights(id, holder, amountAttoShares, 'Recovery requires unclaimed complete sets');
-		}
-		cumulativeClaimedAttoShares = recoveredCompleteSetShares[sourceUniverse][holder] + amountAttoShares;
-		recoveredCompleteSetShares[sourceUniverse][holder] = cumulativeClaimedAttoShares;
-		emit SecurityPoolRecoveryRightsConsumed(sourceUniverse, holder, amountAttoShares, cumulativeClaimedAttoShares);
-	}
-
-	function _burn(address account, uint256 id, uint256 value) internal override {
-		_requireUnseparatedBurn(account, id, value);
-		super._burn(account, id, value);
-	}
-
-	function _burnBatch(address account, uint256[] memory ids, uint256[] memory values) internal override {
-		for (uint256 i; i < ids.length; i++) _requireUnseparatedBurn(account, ids[i], values[i]);
-		super._burnBatch(account, ids, values);
-	}
-
-	function _requireUnseparatedBurn(address account, uint256 id, uint256 value) private view {
-		uint256 spent = sourceAccounts[id][account].recoverySourceSpent;
-		if (spent != 0)
-			require(value <= balanceOf(account, id) - spent, 'ShareToken source recovery rights already separated');
+	/// @dev Migration locks transfers, never burns.
+	function _requireTransferable(address from, uint256 id) private view {
+		require(!isSourceBalanceLocked[id][from], 'ShareToken migrated source balance is locked');
 	}
 
 	function _internalTransferFrom(address from, address to, uint256 id, uint256 value, bytes memory data) internal override {
-		require(!sourceAccounts[id][from].balanceLocked, 'ShareToken migrated source balance is locked');
+		_requireTransferable(from, id);
 		super._internalTransferFrom(from, to, id, value, data);
 	}
 
 	function _internalBatchTransferFrom(address from, address to, uint256[] memory ids, uint256[] memory values, bytes memory data) internal override {
-		for (uint256 i = 0; i < ids.length; i++) {
-			require(!sourceAccounts[ids[i]][from].balanceLocked, 'ShareToken migrated source balance is locked');
-		}
+		for (uint256 i; i < ids.length; i++) _requireTransferable(from, ids[i]);
 		super._internalBatchTransferFrom(from, to, ids, values, data);
 	}
 }

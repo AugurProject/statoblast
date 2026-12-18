@@ -8,6 +8,7 @@ import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { allowance, amount, cappedSpend, choose, disabled, eligible, encodeStep, erc20AllowanceEvidence, erc20WalletDebit, eventEvidence, eventTopic, mixSeed, ONE_TOKEN, optionAmount, planBase, tokenInventory } from './planning.ts'
 import type { EcosystemSnapshot, OperationContinuationContext, OperationDefinition, OperationEvidence, OperationPlan, PlanningOptions, QuestionSnapshot, UniverseSnapshot } from './types.ts'
 import { validForkOutcomeRoutes } from './fork-outcomes.ts'
+import { abiEventDeclaration, abiEventSignature } from '../contracts/abi-events.ts'
 import { configuredImmutableTopologyCapacity, INVALID_IMMUTABLE_TOPOLOGY_CAPACITY_BLOCKER, topologyMutationCapacityBlocker } from './topology-capacity.ts'
 
 const QUESTION_DISCOVERY_RESIDENT_UTF8_BYTES = 32 * 1024 * 1024
@@ -119,8 +120,8 @@ function forkOutcomes(snapshot: EcosystemSnapshot, universe: UniverseSnapshot) {
 	return outcomes.length === 0 ? undefined : outcomes
 }
 
-const MIGRATION_REP_SPLIT_SIGNATURE = 'MigrationRepSplit(address,uint248,uint256,uint248,uint256,uint256)'
-const MIGRATION_REP_SPLIT_ABI = 'event MigrationRepSplit(address indexed migrator, uint248 indexed universeId, uint256 outcomeIndex, uint248 indexed childUniverseId, uint256 amountAttoRep, uint256 childMigrationRepAmountAttoRep)'
+const MIGRATION_REP_SPLIT_SIGNATURE = abiEventSignature(zoltarAbi, 'MigrationRepSplit')
+const MIGRATION_REP_SPLIT_ABI = abiEventDeclaration(zoltarAbi, 'MigrationRepSplit')
 
 function childUniverseId(universeId: string, outcomeIndex: string) {
 	return (BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [BigInt(universeId), BigInt(outcomeIndex)]))) & ((1n << 248n) - 1n)).toString()
@@ -267,7 +268,7 @@ const forkUniverse: OperationDefinition = {
 		const candidates = snapshot.universes.filter(universe => {
 			const threshold = amount(universe.forkThresholdAttoRep)
 			const inventory = tokenInventory(snapshot, universe.repToken)
-			return universe.forkTime === '0' && amount(universe.earliestForkTime) <= amount(snapshot.anchor.timestamp) && threshold > 0n && threshold <= maximum && inventory !== undefined && amount(inventory.balance) >= threshold + reserve
+			return universe.forkTime === '0' && threshold > 0n && threshold <= maximum && inventory !== undefined && amount(inventory.balance) >= threshold + reserve
 		})
 		const universe = choose(candidates, mixSeed(options.seed, 'fork-universe'))
 		if (question === undefined || universe === undefined) return undefined
@@ -316,7 +317,6 @@ const forkUniverse: OperationDefinition = {
 			universe !== undefined &&
 			universe.repToken.toLowerCase() === repToken.toLowerCase() &&
 			universe.forkTime === '0' &&
-			amount(universe.earliestForkTime) <= amount(snapshot.anchor.timestamp) &&
 			amount(universe.forkThresholdAttoRep) === threshold &&
 			question !== undefined &&
 			amount(question.endTime) <= amount(snapshot.anchor.timestamp) &&
@@ -396,7 +396,7 @@ const deployChild: OperationDefinition = {
 					abi: zoltarAbi,
 					args: [BigInt(candidate.universe.id), BigInt(candidate.outcome)],
 					evidence: [eventEvidence(snapshot.deployments.zoltar, 'DeployChild(address,uint248,uint256,uint248,address,uint256)')],
-					functionName: 'deployChild',
+					functionName: 'ensureChild',
 					id: 'deploy-child',
 					label: 'Deploy child universe',
 					to: snapshot.deployments.zoltar,
@@ -415,7 +415,7 @@ const deployChild: OperationDefinition = {
 	},
 	id: 'zoltar.child.deploy',
 	label: 'Deploy child universe',
-	method: 'deployChild',
+	method: 'ensureChild',
 	risk: 'high',
 }
 
@@ -443,7 +443,8 @@ function migrationDefinition(mode: 'add' | 'split' | 'burn'): OperationDefinitio
 					steps: [
 						encodeStep({
 							abi: zoltarAbi,
-							args: [BigInt(route.universe.id), route.amountAttoRep, [BigInt(route.outcomeIndex)]],
+							// Zero preparation: chaos budgets wallet REP burns through the separate add operation.
+							args: [BigInt(route.universe.id), route.amountAttoRep, [BigInt(route.outcomeIndex)], 0n],
 							evidence: decodedMigrationSplitEvidence(snapshot, {
 								amountAttoRep: route.amountAttoRep,
 								childUniverseId: route.childUniverseId,

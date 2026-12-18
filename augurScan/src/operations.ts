@@ -149,12 +149,12 @@ export const reportLifecycle = (input: ReportLifecycleInput): LifecycleState => 
 export type AuctionLifecycleInput = {
 	readonly started: boolean
 	readonly finalized: boolean
-	/** `RepairAuctionStarted.closesAt`, in Unix seconds. Bidding opens when the auction starts. */
+	/** `RepairAuctionOpened.closesAt`, in Unix seconds. Bidding starts when the auction opens. */
 	readonly closesAt?: string | undefined
 	readonly indexedTimestamp: string
 }
 
-/** The bidding deadline from a stored `RepairAuctionStarted(closesAt, …)` event, in the field name auctionLifecycle reads. */
+/** The bidding deadline from a stored `RepairAuctionOpened(closesAt, …)` event, in the field name auctionLifecycle reads. */
 export const auctionStartedWindow = (eventData: Readonly<Record<string, unknown>>) => ({
 	closesAt: typeof eventData['closesAt'] === 'string' ? eventData['closesAt'] : undefined,
 })
@@ -301,10 +301,10 @@ export type AuctionBidLevel = { readonly minimumAttoRepPerLot: unknown; readonly
 
 // The uniform-price auction fills bids in ascending minimumAttoRepPerLot order: a
 // lower REP-per-lot limit accepts less REP for the fixed collateral lot and is therefore the
-// better bid. Demand accumulates in that fill order. A lot is `lotAttoEth` of
-// collateral, known only once RepairAuctionStarted is indexed.
-export const auctionDemandCurve = (bids: readonly AuctionBidLevel[], lotAttoEth: string | undefined) => {
-	const lotSize = lotAttoEth === undefined ? undefined : positiveInteger(lotAttoEth, 'lotAttoEth')
+// better bid. Demand accumulates in that fill order. A lot is `lotRawCollateral` of
+// collateral, known only once RepairAuctionOpened is indexed.
+export const auctionDemandCurve = (bids: readonly AuctionBidLevel[], lotRawCollateral: string | undefined) => {
+	const lotSize = lotRawCollateral === undefined ? undefined : positiveInteger(lotRawCollateral, 'lotRawCollateral')
 	const totals = new Map<bigint, bigint>()
 	for (const bid of bids) {
 		const level = positiveInteger(bid.minimumAttoRepPerLot, 'minimumAttoRepPerLot')
@@ -319,7 +319,7 @@ export const auctionDemandCurve = (bids: readonly AuctionBidLevel[], lotAttoEth:
 				minimumAttoRepPerLot: level.toString(),
 				lots: lots.toString(),
 				cumulativeLots: cumulativeLots.toString(),
-				...(lotSize === undefined ? {} : { amountAttoEth: (lots * lotSize).toString(), cumulativeDemandAttoEth: (cumulativeLots * lotSize).toString() }),
+				...(lotSize === undefined ? {} : { amountRawCollateral: (lots * lotSize).toString(), cumulativeDemandRawCollateral: (cumulativeLots * lotSize).toString() }),
 			}
 		})
 }
@@ -368,30 +368,29 @@ type CapitalPositionRisk = {
 }
 
 /**
- * Classifies one tagged `capital-owner` read. The protocol facts are the ledger's own: a position is under
- * its liquidation price when `maxHealthyPrice < liquidationPrice`, and a take-over additionally needs an open
- * universe and an adverse observation. The warning band is the scanner's, not the protocol's.
+ * A started clock takes priority over current health. The warning band applies only
+ * to positions without a pending liquidation and is set by the scanner.
  */
 export const capitalPositionRisk = (state: Readonly<Record<string, unknown>>): CapitalPositionRisk => {
 	const unsigned = (key: string): bigint | undefined => {
 		const value = state[key]
 		return typeof value === 'string' && /^\d+$/.test(value) ? BigInt(value) : undefined
 	}
-	const commitment = unsigned('commitmentAttoEth')
+	const commitment = unsigned('commitmentRawCollateral')
 	if (commitment === undefined) return { protocolState: 'unavailable', scannerSeverity: 'unavailable', scannerReason: 'The tagged read carries no commitment' }
 	if (state['frozen'] === true || state['universeForked'] === true || state['importing'] === true)
 		return { protocolState: 'frozen', scannerSeverity: 'unavailable', scannerReason: state['importing'] === true ? 'The ledger is importing fork choices and is not open yet' : 'The universe forked; the ledger accepts no owner operation and its positions await a branch choice' }
 	if (commitment === 0n) return { protocolState: 'uncommitted', scannerSeverity: 'healthy', scannerReason: 'No commitment is authorized, so no principal backs open interest' }
-	const stalePrice = state['priceValid'] === true ? '' : ' The accepted price has expired, so health is measured against the last accepted price.'
+	const stalePrice = state['priceValid'] === true ? '' : ' The accepted price has expired. Health uses the last accepted price.'
 	if (state['takeoverPreconditionsMet'] === true)
 		return {
 			protocolState: 'takeover-preconditions-met',
 			scannerSeverity: 'critical',
-			scannerReason: `Pledged REP is below the requirement at the liquidation price and an adverse price observation has started the take-over clock. The ledger cures the position first and rejects the take-over while spare commitment covers the deficit.${stalePrice}`,
+			scannerReason: `The take-over clock has started. Later prices cannot cancel liquidation. The ledger first removes eligible unbacked commitment for free. If that restores health, no commitment transfers.${stalePrice}`,
 		}
-	// A cohort holds the unclaimed winning bids of an auction; the ledger takes it over one claimed bid at a time.
-	if (state['belowLiquidationPrice'] === true && state['repairAuctionCohort'] === true)
-		return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `The auction cohort's pledged REP is below the requirement at the liquidation price; it is taken over per bid, after the take-over claims that bid into its bidder's account.${stalePrice}` }
+	if ((unsigned('repairAuctionPendingLiquidationStartedAt') ?? 0n) > 0n || (state['unclaimedAuctionPosition'] === true && (unsigned('liquidationStartedAt') ?? 0n) > 0n))
+		return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `An auction bid has an active liquidation clock. Take-overs proceed per bid even after price recovery.${stalePrice}` }
+	if (state['belowLiquidationPrice'] === true && state['unclaimedAuctionPosition'] === true) return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `The auction position's pledged REP is below the requirement at the liquidation price; take-overs proceed per bid.${stalePrice}` }
 	if (state['belowLiquidationPrice'] === true) return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `Pledged REP is below the requirement at the liquidation price; a take-over additionally needs an adverse observation that starts the clock.${stalePrice}` }
 	const health = unsigned('healthFactorBps')
 	// A bidder whose only commitment is still unclaimed auction lots has no index position to compare with the liquidation price.

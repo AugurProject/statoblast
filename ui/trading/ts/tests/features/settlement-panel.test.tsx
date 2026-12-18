@@ -89,8 +89,8 @@ describe('settlement panel', () => {
 
 	test('projects redemption holding fees from current chain time without a quote read', async () => {
 		const collateral = 10n * 10n ** 18n
-		const feeAccounting = { settlementCollateralAttoEth: collateral, totalUnderwritingLimitAttoEth: collateral, feeEligibleUnderwritingLimitAttoEth: collateral, lastFeeCheckpointNativeTime: 100n, linearFee: { rateAttoEthPerSecond: collateral / 100_000n, endTime: 10000n } }
-		const market = { ...closedMarket, valuation: { timestamp: 100n, feeEndTime: 10000n, projectedCollateralAttoEth: collateral, feeAccounting } }
+		const feeAccounting = { settlementRawCollateral: collateral, totalUnderwritingLimitRawCollateral: collateral, healthyUnderwritingLimitRawCollateral: collateral, lastFeeCheckpointNativeTime: 100n, linearFee: { rateRawCollateralPerSecond: collateral / 100_000n, endTime: 10000n } }
+		const market = { ...closedMarket, valuation: { timestamp: 100n, feeEndTime: 10000n, projectedRawCollateral: collateral, feeAccounting } }
 		const rendered = await renderPanel(market, { invalid: 2n * 10n ** 18n, yes: 2n * 10n ** 18n, no: 2n * 10n ** 18n }, 2000n, { ...DEFAULT_TRADE_SETTINGS, validityMinutes: 1n })
 		try {
 			await act(() => buttonByLabel('Max').click())
@@ -223,7 +223,7 @@ describe('settlement panel', () => {
 	for (const originUniverseId of [undefined, 0n])
 		test(`selects winning redemption and disables migration after a resolved ${originUniverseId === undefined ? 'ordinary' : 'inherited'} pool's universe forks`, async () => {
 			let forkContextLoads = 0
-			const market = { ...closedMarket, ...(originUniverseId === undefined ? {} : { originUniverseId }), questionOutcome: 1, universeForkTime: 9n, tradingStatus: 4 }
+			const market = { ...closedMarket, ...(originUniverseId === undefined ? {} : { originUniverseId }), questionOutcome: 1, universeForkTime: 9n, tradingStatus: 3 }
 			const rendered = await renderPanel(market, { invalid: 0n, yes: 10n ** 18n, no: 0n }, 100n, DEFAULT_TRADE_SETTINGS, {
 				services: {
 					...services,

@@ -126,7 +126,7 @@ describe('live workflow safety boundary', () => {
 			endTime: discoveredEndTime,
 			initialReportPriorityFeeAttoEthPerGas: 2_000_000_000n,
 			shareTokenSupplyAttoShares: 100n * 10n ** 18n,
-			settlementCollateralAttoEth: 100n * 10n ** 18n,
+			settlementRawCollateral: 100n * 10n ** 18n,
 		})
 		const secondMarket: LiveMarket = { ...market, pool: secondPool, shareToken: secondShareToken, questionId: 3n, title: 'Second rendered workflow market' }
 		const childMarket: LiveMarket = { ...market, pool: childPool, shareToken: childShareToken, universeId: 2n, questionId: 4n, title: 'Child-universe workflow market' }
@@ -188,8 +188,8 @@ describe('live workflow safety boundary', () => {
 			},
 			// Prices like the router so the pre-signing check agrees with the ticket's local estimate.
 			simulateEntry: async (_client: unknown, _configuration: unknown, quotedMarket: LiveMarket, _account: unknown, side: 'YES' | 'NO', amount: bigint) => {
-				const result = quoteEnterPosition(side, (amount * quotedMarket.shareTokenSupplyAttoShares) / quotedMarket.settlementCollateralAttoEth, quotedMarket)
-				return { blockNumber: 1n, blockHash: `0x${'aa'.repeat(32)}` as const, mintAttoEth: amount, amount, side, market: quotedMarket, deadline: now + 1_200n, slippageBps: 50n, minimumLongShares: 1n, result: { ...result, ethSpent: amount } }
+				const result = quoteEnterPosition(side, (amount * quotedMarket.shareTokenSupplyAttoShares) / quotedMarket.settlementRawCollateral, quotedMarket)
+				return { blockNumber: 1n, blockHash: `0x${'aa'.repeat(32)}` as const, mintRawCollateral: amount, amount, side, market: quotedMarket, deadline: now + 1_200n, slippageBps: 50n, minimumLongShares: 1n, result: { ...result, spentRawCollateral: amount } }
 			},
 			submitFreshEntry: async (_client: unknown, _configuration: unknown, _account: unknown, quote: { market: LiveMarket; minimumLongShares: bigint; result: { totalLongShares: bigint } }, guardedWrite: <T>(write: () => Promise<T>) => Promise<T>) => {
 				submittedEntries.push(quote)

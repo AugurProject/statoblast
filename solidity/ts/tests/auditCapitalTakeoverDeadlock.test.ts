@@ -1,23 +1,24 @@
+import { takeoverRequest } from '../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './statoblast/securityPoolCapitalTestFixture'
 
-// Audit regression: `_takeOver` cures the target first and then requires it to still be
-// unhealthy. When the target's own deficit fit in `totalCommitment - demand`, the cure healed
-// it, the quote reverted, and the revert undid the cure. The spare was never consumed, so with
+// Audit regression: `_takeOver` removes unbacked target commitment first and then requires it to still be
+// unhealthy. When the target's own deficit fit in `totalCommitment - demand`, the removal restored
+// it, the quote reverted, and the revert undid the removal. The spare was never consumed, so with
 // several unhealthy owners whose combined deficit exceeded it, no position could be taken over
-// while outstanding demand stayed under-backed. A healing cure now stands without a takeover reward.
-describe('audit: a curable target no longer blocks every takeover', () => {
+// while outstanding demand stayed under-backed. A removal that restores the target now stands without a takeover reward.
+describe('audit: a target restored by removing unbacked commitment no longer blocks every takeover', () => {
 	const fixture = useCapitalTestFixture()
 	const alice = 0
 	const bob = 1
 	const keeper = 2
-	const setDemand = (amount: bigint) => writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'setDemand', args: [amount] }))
-	const takeOver = (id: bigint, commitment: bigint) => writeContractAndWait(fixture.client(keeper), () => fixture.client(keeper).writeContract({ ...fixture.capital, functionName: 'takeOver', args: [id, commitment, 0n, 10_000n * E] }))
+	const setDemandForPurchase = (amount: bigint) => writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'setDemandForPurchase', args: [amount] }))
+	const takeOver = (id: bigint, commitment: bigint) => writeContractAndWait(fixture.client(keeper), async () => fixture.client(keeper).sendTransaction(await takeoverRequest(fixture.client(keeper), fixture.capital.address, id, commitment, 0n, 10_000n * E)))
 	const totals = () => fixture.client().readContract({ ...fixture.capital, functionName: 'totals' })
 	const started = (id: bigint) => fixture.client().readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
 
-	test('the first call applies the cure, and the position left without spare is taken over', async () => {
+	test('the first call removes unbacked commitment, and the position left without spare is taken over', async () => {
 		await fixture.fundOwners()
 		// Two owners each back 100 ETH of commitment exactly (multiplier 1.05, price 1).
 		await fixture.deposit(alice, 105n * E)
@@ -25,7 +26,7 @@ describe('audit: a curable target no longer blocks every takeover', () => {
 		const a = await fixture.authorize(alice, 100n * E)
 		const b = await fixture.authorize(bob, 100n * E)
 		// Traders hold 150 ETH of claims: spare commitment above demand is 50 ETH.
-		await setDemand(150n * E)
+		await setDemandForPurchase(150n * E)
 		// REP halves in value. Each owner's 105 REP now backs only 50 ETH: each has a 50 ETH deficit.
 		await fixture.price(2n * E)
 		expect(await started(a)).toBeGreaterThan(0n)
@@ -34,7 +35,7 @@ describe('audit: a curable target no longer blocks every takeover', () => {
 
 		await fixture.deposit(keeper, 1_000n * E)
 		await fixture.getAnvilWindowEthereum().advanceTime(7_200n)
-		// Alice's deficit fits the spare. The call cures her and pays no takeover reward.
+		// Alice's deficit fits the spare. The call restores her position and pays no takeover reward.
 		await takeOver(a, 100n * E)
 		expect(await fixture.position(a)).toMatchObject({ rep: 105n * E, commitment: 50n * E })
 		expect(await started(a)).toBe(0n)

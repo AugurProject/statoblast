@@ -4,6 +4,8 @@ import type { EcosystemSnapshot, OracleGameSnapshot, PoolSnapshot } from '../../
 import type { GenesisInitializationState } from '../../src/runtime/selection.ts'
 
 export const address = (value: number): Address => getAddress(`0x${value.toString(16).padStart(40, '0')}`)
+/** Settlement callback relay shared by every fixture feed. */
+export const reportCallback = address(79)
 export const hash = (value: number): Hash => `0x${value.toString(16).padStart(64, '0')}`
 
 /** Planning limits that admit every catalog operation above the standard wallet reserves; tests override what they exercise. */
@@ -48,19 +50,17 @@ export function snapshotFixture(): EcosystemSnapshot {
 			{
 				address: pool,
 				securityPool: address(501),
-				awaitingForkContinuation: false,
 				coordinator,
 				childPoolPreparations: {},
 				priceFeed: address(80),
-				oracleExposureAttoEth: (10n ** 18n).toString(),
-				additionalMintCapacityAttoEth: (10n ** 19n).toString(),
+				oracleExposureRawCollateral: (10n ** 18n).toString(),
+				additionalMintCapacityRawCollateral: (10n ** 19n).toString(),
 				ownQuestionForkReady: false,
 				ownQuestionForkShortfallAttoRep: 0n.toString(),
 				ownQuestionForkSpender: address(50),
 				escalationCanTriggerOwnFork: false,
 				escalationForkContinuation: false,
-				escalationForkCarryFundingComplete: false,
-				escalationForkResumedAt: '0',
+				escalationForkResumed: false,
 				escalationFinalQuestionResolution: 3,
 				escalationGame: address(15),
 				escalationGameEndTime: '2000001000',
@@ -68,7 +68,7 @@ export function snapshotFixture(): EcosystemSnapshot {
 				escalationNonDecisionState: 0,
 				escalationNonDecisionThresholdAttoRep: 1_000n.toString(),
 				escalationOutcomeBalancesAttoRep: ['0', '0', '0'],
-				directEscalationDepositQuotes: [
+				escalationDepositQuotes: [
 					{ acceptedAmountAttoRep: 1_000n.toString(), maximumDepositAttoRep: 1_000n.toString(), mutationExpectedSuccess: false, resultingCumulativeAmountAttoRep: 1_000n.toString() },
 					{ acceptedAmountAttoRep: 1_000n.toString(), maximumDepositAttoRep: 1_000n.toString(), mutationExpectedSuccess: false, resultingCumulativeAmountAttoRep: 1_000n.toString() },
 					{ acceptedAmountAttoRep: 1_000n.toString(), maximumDepositAttoRep: 1_000n.toString(), mutationExpectedSuccess: false, resultingCumulativeAmountAttoRep: 1_000n.toString() },
@@ -79,11 +79,10 @@ export function snapshotFixture(): EcosystemSnapshot {
 				escalationResidualSweepExpectedSuccess: false,
 				initialEscalationGameDepositAttoRep: 1000000000000000000n.toString(),
 				escalationStartBondAttoRep: 1_000n.toString(),
-				forkCarrySnapshotInitialized: false,
 				lastRepPerEthPrice: '1000000000000000000',
 				securityPoolTime: '2000000000',
 				lastSettlementSecurityPoolTime: '1999999999',
-				minimumToken1ReportAttoEth: 10_000_000_000_000_005n.toString(),
+				minimumToken1ReportRawCollateral: 10_000_000_000_000_005n.toString(),
 				oracleRequestFunding: {
 					escalationHaltMultiplierBps: '10000',
 					minimumReportCollateral: '5',
@@ -96,13 +95,14 @@ export function snapshotFixture(): EcosystemSnapshot {
 				},
 				pendingReportId: '0',
 				pendingReportSettled: false,
+				reportCallback,
 				parent: address(0),
 				questionId: '77',
 				questionOutcome: 3,
 				repToken: rep,
 				requestPriceCostAttoEth: 784_107n.toString(),
-				projectedSettlementCollateralAttoEth: (10n ** 18n).toString(),
-				settlementCollateralAttoEth: (10n ** 18n).toString(),
+				projectedSettlementRawCollateral: (10n ** 18n).toString(),
+				settlementRawCollateral: (10n ** 18n).toString(),
 				shareTokenSupplyAttoShares: (10n ** 36n).toString(),
 				shareToken,
 				systemState: 0,
@@ -115,7 +115,6 @@ export function snapshotFixture(): EcosystemSnapshot {
 		universes: [
 			{
 				forkQuestionId: '0',
-				earliestForkTime: '0',
 				forkThresholdAttoRep: (10n ** 18n).toString(),
 				forkTime: '0',
 				id: '0',
@@ -176,19 +175,19 @@ export function completeGenesisInitializationState(overrides: Partial<GenesisIni
 	}
 }
 
-/** The OpenOracle report with id 42 that `pool` has pending, created and called back through an authenticated report escrow; tests override what they exercise. */
+/** The OpenOracle report with id 42 that `pool` has pending, created by its shared price feed, with the feed's callback relay, for an authenticated sponsor; tests override what they exercise. */
 export function pendingPoolReportFixture(snapshot: EcosystemSnapshot, pool: PoolSnapshot, overrides: Partial<OracleGameSnapshot> = {}): OracleGameSnapshot {
-	const escrow = address(87)
-	pool.reportEscrows = { ...pool.reportEscrows, [overrides.reportId ?? '42']: escrow }
+	const sponsor = address(87)
+	pool.reportSponsors = { ...pool.reportSponsors, [overrides.reportId ?? '42']: sponsor }
 	return {
 		currentAmount1: '1000',
 		currentAmount2: '1000',
-		currentReporter: escrow,
+		currentReporter: sponsor,
 		disputeDelay: '60',
 		escalationHalt: '100000',
 		flags: 7,
-		game: { callbackContract: escrow, callbackGasLimit: 500000, feePercentage: 0, lastReportOppoTime: '1', numReports: 1, protocolFee: 0, protocolFeeRecipient: address(30), settlerReward: '0' },
-		helper: { blockNumber: '99', blockTimestamp: '1999999500', creator: escrow },
+		game: { callbackContract: reportCallback, callbackGasLimit: 500000, feePercentage: 0, lastReportOppoTime: '1', numReports: 1, protocolFee: 0, protocolFeeRecipient: address(30), settlerReward: '0' },
+		helper: { blockNumber: '99', blockTimestamp: '1999999500', creator: pool.priceFeed },
 		multiplier: 140,
 		openOracle: snapshot.deployments.openOracle,
 		reportId: '42',

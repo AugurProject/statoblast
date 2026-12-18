@@ -37,10 +37,10 @@ function fixture(definitionId: string) {
 
 			settlementCallbackGasLimit: '2',
 		}
-		pool.minimumToken1ReportAttoEth = '6'
+		pool.minimumToken1ReportRawCollateral = '6'
 		pool.requestPriceCostAttoEth = '784107'
-		pool.settlementCollateralAttoEth = '100'
-		pool.oracleExposureAttoEth = '100'
+		pool.settlementRawCollateral = '100'
+		pool.oracleExposureRawCollateral = '100'
 	}
 	snapshot.deployments.uniswapV3Factory = address(40)
 	snapshot.genesisUniswap = { factory: true, initialized: true, liquidity: definitionId.endsWith('add-liquidity') ? '1' : '0', pool: address(41), proxy: true, seeder: true }
@@ -68,7 +68,7 @@ describe('reuse sufficient ERC-20 allowances', () => {
 			for (const excess of [0n, 1n, (1n << 256n) - 1n]) {
 				const { snapshot, plan, approvals } = fixture(definitionId)
 				for (const approval of approvals) approval.token.allowances[approval.spender] = (excess > approval.amount ? excess : approval.amount + excess).toString()
-				for (const pool of snapshot.pools) for (const quote of pool.directEscalationDepositQuotes) quote.mutationExpectedSuccess = true
+				for (const pool of snapshot.pools) for (const quote of pool.escalationDepositQuotes) quote.mutationExpectedSuccess = true
 				const fresh = evaluateSelectableOperationDefinition(definitionId, snapshot, options).plan
 				expect(fresh?.steps.map(step => step.id)).toEqual(plan.steps.filter(step => !step.id.startsWith('approve-')).map(step => step.id))
 				for (const confirmedStepIds of [[], approvals.map(approval => approval.step.id)]) {
@@ -115,6 +115,6 @@ for (const definitionId of ['trading.genesis-uniswap.seed-pool', 'trading.univer
 test('reusing an externally supplied escalation allowance still requires a successful deposit simulation', () => {
 	const { snapshot, plan, approvals } = fixture('statoblast.escalation.deposit-wallet-rep')
 	for (const approval of approvals) approval.token.allowances[approval.spender] = approval.amount.toString()
-	for (const pool of snapshot.pools) for (const quote of pool.directEscalationDepositQuotes) quote.mutationExpectedSuccess = false
+	for (const pool of snapshot.pools) for (const quote of pool.escalationDepositQuotes) quote.mutationExpectedSuccess = false
 	expect(reevaluateOperationContinuation(snapshot, plan, options, { confirmedStepIds: [] }).plan).toBeUndefined()
 })

@@ -4,7 +4,7 @@ import { act } from 'preact/test-utils'
 import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
 import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
 import { installActiveEnvironmentForTesting, resetActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
-import { getAddress, TransactionLookupNotFoundError, zeroAddress, type Address, type Hash } from '@zoltar/core-shared/evm/ethereum'
+import { TransactionLookupNotFoundError, zeroAddress, type Address, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import { createMulticallStub, getContractFunctionName, mockTransactionHash } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
 import { getOpenOracleGameTuple } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { installStatoblastRouting } from '@zoltar/ui-statoblast-shared/lib/routing.js'
@@ -21,7 +21,7 @@ import { poolTabLabels, returnFundsOnly } from '@zoltar/ui-statoblast-shared/cop
 import { rememberSecurityPoolPriceReport, securityPoolPriceReportCache } from '@zoltar/ui-statoblast-shared/protocol/securityPoolPrice.js'
 import { capitalSnapshot, owner, securityPool } from './capitalFixture.js'
 import { capitalClient } from './capitalClient.js'
-import { priceEscrow, priceFeed, priceFixture, priceOracle, priceWeth } from './priceFixture.js'
+import { priceFeed, priceFixture, priceOracle, priceReportCallback, priceWeth } from './priceFixture.js'
 
 const lifecycle = installDomTestLifecycle({
 	url: `https://example.test/#/security-pools?securityPool=${securityPool}&owner=${owner}`,
@@ -40,7 +40,6 @@ const renderSecurityPools = async (tab: 'capital' | 'price' | 'liquidations' = '
 	lifecycle.trackRendered(view)
 	return view
 }
-const sectionTitled = (container: Element, title: string) => [...container.querySelectorAll('section')].find(section => section.querySelector('h3')?.textContent === title)
 
 test('walletless Capital shows the pool without reading a zero-address position and keeps explicit positions viewable', async () => {
 	installStatoblastRouting()
@@ -64,6 +63,7 @@ test('walletless Capital shows the pool without reading a zero-address position 
 	await waitFor(() => expect(view.container.querySelector('.statoblast-pool-state')?.textContent).toContain('Active'))
 	expect(addressReads).not.toContain(zeroAddress)
 	expect(source.reads.some(read => read.args?.includes(zeroAddress))).toBe(false)
+	expect(source.reads.some(read => read.name === 'ownerState')).toBe(false)
 	expect(view.container.textContent).toContain('Connect a wallet to see your position.')
 	expect(view.container.textContent).not.toContain('Your position')
 
@@ -71,7 +71,7 @@ test('walletless Capital shows the pool without reading a zero-address position 
 		window.history.replaceState({}, '', `${hash}?owner=${owner}`)
 		window.dispatchEvent(new Event('hashchange'))
 	})
-	await waitFor(() => expect(source.reads.some(read => read.name === 'ownerAccount' && read.args?.includes(owner))).toBe(true))
+	await waitFor(() => expect(source.reads.some(read => read.name === 'ownerState' && read.args?.includes(owner))).toBe(true))
 	await waitFor(() => expect(view.container.querySelector('.statoblast-capital-position h3')?.textContent).toBe('Position'))
 	expect(view.container.textContent).not.toContain('Connect a wallet to see your position.')
 })
@@ -94,7 +94,7 @@ test('Capital keeps the connected wallet position readable with a switch-network
 
 test('walletless fork page shows public context and keeps personal reads and transactions locked', async () => {
 	installStatoblastRouting()
-	const source = capitalClient(capitalSnapshot({ forkTime: 900n, forkChoiceDeadline: 2_000n }))
+	const source = capitalClient(capitalSnapshot({ forkTime: 900n, forkChoiceDeadline: 2_000n, forkRecapitalizationDeadline: 3_000n }))
 	installActiveEnvironmentForTesting(source.backend)
 	window.history.replaceState({}, '', `#/pool/${securityPool}/fork`)
 	const view = lifecycle.trackRendered(
@@ -106,7 +106,6 @@ test('walletless fork page shows public context and keeps personal reads and tra
 				enabled
 				environmentKey={0}
 				activeUniverseId={0n}
-				forkRecapitalizationDeadline={3_000n}
 				forkQuestion={{ answerUnit: '', createdAt: 1n, description: '', displayValueMax: 100n, displayValueMin: 0n, endTime: 800n, exists: true, marketType: 'binary', numTicks: 2n, outcomeLabels: ['Yes', 'No'], questionId: '0x07', startTime: 1n, title: 'Will this resolve?' }}
 			/>,
 		),
@@ -123,9 +122,9 @@ test('walletless fork page shows public context and keeps personal reads and tra
 		expect(step.textContent).toContain('Connect a wallet')
 		expect(step.querySelector('button')?.disabled).toBe(true)
 	}
-	const input = view.container.querySelector<HTMLInputElement>('.statoblast-recovery-picker input')
+	const input = view.container.querySelector<HTMLInputElement>('.statoblast-fork-question-picker input')
 	const form = input?.form
-	if (input === null || form === null || form === undefined) throw new Error('Recovery question ID input unavailable')
+	if (input === null || form === null || form === undefined) throw new Error('Question ID input unavailable')
 	await act(() => {
 		input.value = '7'
 		input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -133,9 +132,9 @@ test('walletless fork page shows public context and keeps personal reads and tra
 	await act(() => {
 		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
 	})
-	expect(view.container.textContent).toContain('Recovery for share holders')
-	expect(view.container.textContent).not.toContain('Checking recovery rights…')
-	expect(source.reads.some(read => read.args?.includes(zeroAddress) || read.name === 'choices' || read.name === 'balanceOfSecurityPoolRecoveryRights')).toBe(false)
+	expect(view.container.textContent).toContain('Shares and collateral')
+	expect(view.container.textContent).not.toContain('Checking this question…')
+	expect(source.reads.some(read => read.args?.includes(zeroAddress) || read.name === 'choices')).toBe(false)
 })
 const reduction = (container: Element) => {
 	const section = container.querySelector('section:has([id$="-commitment"])')
@@ -143,20 +142,20 @@ const reduction = (container: Element) => {
 	return section
 }
 
-test('deploy and setup shows all six persistent transaction controls in the same workflow', async () => {
+test('the deploy step shows both persistent transaction controls in the same workflow', async () => {
 	installStatoblastRouting()
 	window.history.replaceState({}, '', '#/deploy-pool')
 	capitalClient().install()
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolsSection deploying parameters={parameters} walletConnected enabled environmentKey={0} activeUniverseId={0n} />))
-	const step = [...view.container.querySelectorAll('button')].find(button => button.textContent?.includes('Deploy and set up'))
+	const step = [...view.container.querySelectorAll('button')].find(button => button.textContent?.includes('4. Deploy'))
 	if (step === undefined) throw new Error('Missing deployment step')
 	await act(() => step.click())
 	const workflow = view.container.querySelector('ol[aria-label="Deployment transactions"]')
 	const transactions = [...(workflow?.querySelectorAll('button.tx-action-button') ?? [])]
-	expect(transactions.map(button => button.textContent)).toEqual(['Prepare question rules', 'Deploy security pool', ...copy.prepareStages])
-	expect(transactions.map(button => button.hasAttribute('disabled'))).toEqual([false, true, true, true, true, true])
+	expect(transactions.map(button => button.textContent)).toEqual(['Prepare question rules', 'Deploy security pool'])
+	expect(transactions.map(button => button.hasAttribute('disabled'))).toEqual([false, true])
 	const panelTitles = () => [...view.container.querySelectorAll('.statoblast-deploy-layout > section .section-block-title-row')].map(heading => heading.textContent)
-	expect(panelTitles()).toEqual(['4. Deploy and set up', 'Fees and limits'])
+	expect(panelTitles()).toEqual(['4. Deploy', 'Fees and limits'])
 	expect(view.container.querySelector('.statoblast-deploy-summary input')).toBeNull()
 	const fees = [...view.container.querySelectorAll<HTMLButtonElement>('.statoblast-deploy-progress button')].find(button => button.textContent?.includes('3. Fees and limits'))
 	if (fees === undefined) throw new Error('Missing fees and limits step')
@@ -186,7 +185,7 @@ test('a hashless deployment offers a way to check the wallet again', async () =>
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolsSection deploying parameters={parameters} walletConnected enabled environmentKey={0} activeUniverseId={0n} />))
 	const findCheck = () => [...view.container.querySelectorAll('button')].find(button => button.textContent === 'Check again' && !button.disabled)
 	await waitFor(() => expect(findCheck()).toBeDefined(), { timeout: 1000 })
-	expect([...view.container.querySelectorAll('.statoblast-deploy-layout > section .section-block-title-row')].map(heading => heading.textContent)).toEqual(['4. Deploy and set up', 'Approved settings'])
+	expect([...view.container.querySelectorAll('.statoblast-deploy-layout > section .section-block-title-row')].map(heading => heading.textContent)).toEqual(['4. Deploy', 'Approved settings'])
 	const lockedSummary = view.container.querySelector('.statoblast-deploy-summary')
 	expect(lockedSummary?.textContent).toContain('200%')
 	expect(lockedSummary?.querySelectorAll('dt')).toHaveLength(10)
@@ -244,27 +243,12 @@ test('Check again rereads a dropped transaction estimate and restart asks the wa
 	}
 })
 
-test('completed setup preserves the four transaction controls in their original order with completion reasons', async () => {
-	const source = capitalClient()
-	source.setSetupStage(2n)
-	source.install()
+test('a factory-registered security pool opens without any setup step', async () => {
+	capitalClient().install()
 	const view = await renderSecurityPools()
-	await waitFor(() => expect(view.container.textContent).toContain(copy.prepareProgress(2)))
-	const setup = sectionTitled(view.container, copy.prepareTitle)
-	if (setup === undefined) throw new Error('Setup section missing')
-	const buttons = [...setup.querySelectorAll('button')]
-	expect(buttons.map(button => button.textContent)).toEqual(copy.prepareStages)
-	expect(buttons.map(button => button.disabled)).toEqual([true, true, false, true])
-
-	source.setSetupStage(4n)
-	await act(() => invalidateAppData())
-	await waitFor(() => expect(setup.textContent).toContain(copy.prepareProgress(4)))
-	expect(setup.textContent).not.toContain(copy.prepareHint)
-	expect(setup.isConnected).toBe(true)
-	expect([...setup.querySelectorAll('button')]).toEqual(buttons)
-	expect(buttons.map(button => button.disabled)).toEqual([true, true, true, true])
-	expect(setup.textContent?.match(/This setup stage is complete\./g)).toHaveLength(4)
-	expect(view.container.textContent?.split(copy.prepareProgress(4))).toHaveLength(2)
+	await waitFor(() => expect(view.container.querySelector('section:has([id$="-commitment"]) input')).not.toBeNull())
+	expect(view.container.textContent).not.toContain('setup stage')
+	expect(view.container.textContent).not.toContain('Complete security pool setup')
 	expect(view.container.textContent).not.toContain('Auction reserve')
 	expect(view.container.textContent).not.toContain('Execution reserve')
 })
@@ -291,15 +275,15 @@ test('authenticated refresh preserves position controls while disabling transact
 	expect(position.isConnected).toBe(true)
 })
 
-test('a pending retirement shows its locked request without an editable form', async () => {
+test('a pending reduction shows its locked request without an editable form', async () => {
 	const snapshot = capitalSnapshot()
-	const source = capitalClient({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, remainingCommitment: 0n })) })
+	const source = capitalClient({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 0n })) })
 	source.install()
 	const view = await renderSecurityPools()
 	await waitFor(() => expect(view.container.querySelector('.statoblast-queue-totals')).not.toBeNull())
 	const position = reduction(view.container)
 	expect([...position.querySelectorAll('input')].some(input => input.labels?.[0]?.textContent === copy.newCommitment)).toBe(false)
-	expect([...position.querySelectorAll('button')].map(button => button.textContent?.trim())).not.toContain(copy.retire)
+	expect([...position.querySelectorAll('button')].map(button => button.textContent?.trim())).not.toContain(copy.reduceCommitment)
 	expect(position.textContent).toContain(copy.queueCommitment)
 })
 
@@ -343,15 +327,15 @@ test('an unforked pool with an expired price can fund a price report from its RE
 	const button = (label: string) => [...view.container.querySelectorAll('button')].find(button => button.textContent === label)
 	await waitFor(() => expect(button(priceCopy.wrap)?.disabled).toBe(false))
 	expect(button(priceCopy.scopes.universe.request)?.disabled).toBe(true)
-	expect(view.container.textContent).toContain(priceCopy.insufficientWeth)
+	expect(view.container.textContent).toContain(priceCopy.insufficientCollateral)
 })
 
-test.each([undefined, owner] as const)('a forked pool on Capital checks other funders’ known reports regardless of wallet %s', async wallet => {
+test.each([undefined, owner] as const)('a forked pool on Capital flags only the connected wallet’s funds to return, reading known reports regardless of wallet %s', async wallet => {
 	installStatoblastRouting()
 	const fixture = priceFixture(capitalSnapshot({ forkTime: 100n, priceFeed }))
-	const olderEscrow = getAddress('0x0000000000000000000000000000000000000085')
-	const foreignEscrow = getAddress('0x0000000000000000000000000000000000000086')
-	let olderCredit = 20n
+	// Report 11 belongs to another funder; only the wallet's own OpenOracle balance flags the pool.
+	const foreignFunder = priceFeed
+	let walletCredit = 20n
 	let failFundingRead = false
 	let failedReads = 0
 	const readReportIds: bigint[] = []
@@ -369,21 +353,20 @@ test.each([undefined, owner] as const)('a forked pool on Capital checks other fu
 						return 8n
 					case 'openOracle':
 						return priceOracle
+					case 'reportCallback':
+						return priceReportCallback
 					case 'reportCandidates':
 						if (typeof first !== 'bigint') throw new Error('Expected report ID')
 						readReportIds.push(first)
-						if (first === 11n) return [foreignEscrow, priceFeed, 1n]
-						return [first === 8n ? olderEscrow : priceEscrow, owner, 1n]
+						return [first === 11n ? foreignFunder : owner, 1n]
 					case 'tokenHolder':
 						if (failFundingRead) {
 							failedReads++
 							throw new Error('RPC unavailable')
 						}
-						return first === foreignEscrow ? olderCredit : 1n
-					case 'storedGame': {
-						const callbackContract = first === 8n ? olderEscrow : priceEscrow
-						return getOpenOracleGameTuple({ ...fixture.game, settlementTimestamp: 1100n, callbackContract: first === 11n ? foreignEscrow : callbackContract })
-					}
+						return first === owner ? walletCredit : 20n
+					case 'storedGame':
+						return getOpenOracleGameTuple({ ...fixture.game, settlementTimestamp: 1100n })
 					default:
 						throw new Error(`Unexpected multicall ${name}`)
 				}
@@ -394,7 +377,7 @@ test.each([undefined, owner] as const)('a forked pool on Capital checks other fu
 	const savedBlock = { number: 9n, timestamp: 1100n }
 	if (wallet === undefined) {
 		const oldPreview = securityPoolPriceReportCache(fixture.backend.profile, securityPool, 0n, owner, 8n)
-		oldPreview.write({ reportId: 8n, sponsor: owner, outcome: 1n, state: { settled: true }, reportedAt: undefined, eligibleAt: 1100n, bounty: undefined, baseFeePerGas: undefined, maxSettlementBaseFee: 1n, wethCredit: 19n, repCredit: 0n, collateralToken: priceWeth }, savedBlock)
+		oldPreview.write({ reportId: 8n, sponsor: owner, outcome: 1n, state: { settled: true }, reportedAt: undefined, eligibleAt: 1100n, bounty: undefined, baseFeePerGas: undefined, maxSettlementBaseFee: 1n, collateralToken: priceWeth }, savedBlock)
 	}
 	rememberSecurityPoolPriceReport(fixture.backend.profile, securityPool, 0n, owner, 9n, savedBlock)
 	rememberSecurityPoolPriceReport(fixture.backend.profile, securityPool, 0n, priceFeed, 11n, savedBlock)
@@ -402,16 +385,22 @@ test.each([undefined, owner] as const)('a forked pool on Capital checks other fu
 	const view = await renderIntoDocument(<SecurityPoolsSection page={{ kind: 'pool', pool: securityPool, tab: 'capital' }} parameters={{ ...parameters, accountAddress: wallet }} walletConnected={wallet !== undefined} enabled environmentKey={0} activeUniverseId={0n} />)
 	lifecycle.trackRendered(view)
 	const priceTab = () => [...view.container.querySelectorAll('a')].find(link => link.hash.includes('/price'))
+	await waitFor(() => expect(new Set(readReportIds)).toEqual(new Set([8n, 9n, 11n])))
+	if (wallet === undefined) {
+		// Without a wallet there is no balance to return, whoever funded the known reports.
+		expect(priceTab()?.textContent).toContain(poolTabLabels.price)
+		expect(priceTab()?.textContent).not.toContain(returnFundsOnly)
+		return
+	}
 	await waitFor(() => expect(priceTab()?.textContent).toContain(returnFundsOnly))
-	expect([...view.container.querySelectorAll('.statoblast-pool-tab-select option')].map(option => option.textContent)).toEqual(['Capital · Limited', 'Questions · Minting closed', 'Return funds only', 'Fork & recovery · Action'])
-	expect(new Set(readReportIds)).toEqual(new Set([8n, 9n, 11n]))
+	expect([...view.container.querySelectorAll('.statoblast-pool-tab-select option')].map(option => option.textContent)).toEqual(['Capital · Limited', 'Questions · Minting closed', 'Return funds only', 'Fork · Action'])
 
 	failFundingRead = true
 	await act(() => invalidateAppData())
 	await waitFor(() => expect(failedReads).toBeGreaterThan(0))
 	expect(priceTab()?.textContent).toContain(returnFundsOnly)
 	failFundingRead = false
-	olderCredit = 1n
+	walletCredit = 1n
 	await act(() => invalidateAppData())
 	await waitFor(() => expect(priceTab()?.textContent).toContain(poolTabLabels.price))
 	expect(priceTab()?.textContent).not.toContain(returnFundsOnly)

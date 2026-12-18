@@ -110,7 +110,7 @@ test('a wallet-only pool action starts the wallet request without a page confirm
 test('reporting requires a separate button click for the deposit and report', async () => {
 	const { client, receipt, sendTransaction } = setup()
 	const reviewed = createReviewedClient({ ...client, sendTransaction, waitForTransactionReceipt: async parameters => ({ ...receipt, transactionHash: parameters.hash }) })
-	const steps = ['depositRepToVault', 'depositRepOnOutcome'].map(functionName => ({ functionName, contractAddress: account, args: [1n, 1n], data: '0x1234' as const }))
+	const steps = ['depositRepToVault', 'depositWalletRepToEscalationGame'].map(functionName => ({ functionName, contractAddress: account, args: [1n, 1n], data: '0x1234' as const }))
 	reviewed.onTransactionPlan?.(steps)
 	const action = (async () => {
 		for (const step of steps) {
@@ -199,7 +199,6 @@ test('titles transaction status from the prepared transaction labels instead of 
 
 for (const [functionName, title, args] of [
 	['depositWalletRepToEscalationGame', 'Report No · 2\u00a0REP', [2n, 2n * 10n ** 18n]],
-	['depositRepOnOutcome', 'Report No · 2\u00a0REP', [2n, 2n * 10n ** 18n]],
 	['settle', 'Settle report #7', [7n]],
 	['withdrawFromEscalationGame', 'Claim reporting deposits', []],
 	['report', 'Create oracle report', []],
@@ -208,7 +207,7 @@ for (const [functionName, title, args] of [
 	test(`uses explicit reporting copy for ${functionName}`, async () => {
 		const step = await sendPreparedTransaction({ functionName, contractAddress: account, args })
 		expect(step?.title).toBe(title)
-		if (functionName === 'depositWalletRepToEscalationGame' || functionName === 'depositRepOnOutcome') expect(step?.paidFrom).toBe('Wallet REP')
+		if (functionName === 'depositWalletRepToEscalationGame') expect(step?.paidFrom).toBe('Wallet REP')
 	})
 }
 
@@ -878,8 +877,8 @@ function setupMintReview(alwaysReview: boolean) {
 		getBalance: async () => 10n ** 18n,
 		getBlock: async () => ({ ...createBlockWithTimestamp(1n), number: 1n }),
 		multicall: createMulticallStub(({ contracts }) => {
-			expect(contracts.map(contract => contract.functionName)).toEqual(['refreshSecurityPoolFees', 'attoEthToAttoShares'])
-			return [undefined, 10n ** 18n]
+			expect(contracts.map(contract => contract.functionName)).toEqual(['refreshSecurityPoolFees', 'purchasePreview', 'rawCollateralToAttoShares', 'availableMintCapacity'])
+			return [undefined, [0n, 0n, true], 10n ** 18n, 10n ** 18n]
 		}),
 		readContract: createReadContractStub(request => {
 			if (request.functionName === 'escalationGame') return '0x0000000000000000000000000000000000000000'
@@ -887,11 +886,11 @@ function setupMintReview(alwaysReview: boolean) {
 			if (request.functionName === 'securityPoolOf' || request.functionName === 'getQuestionLedger') return account
 			if (request.functionName === 'isSecurityPool') return true
 			if (request.functionName === 'collateralToken') return getActiveNetworkProfile().wethAddress
-			if (request.functionName === 'services') return account
+			if (request.functionName === 'collateralCustody') return account
 			if (request.functionName === 'balanceOf') return (balanceReads++ === 0 ? 100n : 90n) * 10n ** 18n
 			if (request.functionName === 'allowance') return 10n ** 20n
-			if (request.functionName === 'purchaseQuote') return 0n
-			if (request.functionName === 'availableMintCapacity' || request.functionName === 'attoEthToAttoShares') return 10n ** 18n
+			if (request.functionName === 'purchasePreview') return [0n, 0n, true]
+			if (request.functionName === 'availableMintCapacity' || request.functionName === 'rawCollateralToAttoShares') return 10n ** 18n
 			if (request.functionName === 'questionData') return account
 			if (request.functionName === 'questionId') return 1n
 			if (request.functionName === 'shareToken') return account
@@ -900,7 +899,7 @@ function setupMintReview(alwaysReview: boolean) {
 			if (request.functionName === 'universeId') return 0n
 			if (request.functionName === 'priceFeed') return account
 			if (request.functionName === 'lastSettlementTimestamp') return 1n
-			if (request.functionName === 'additionalMintCapacityAttoEth') return 10n ** 18n
+			if (request.functionName === 'additionalMintCapacityRawCollateral') return 10n ** 18n
 			throw new Error(`Unexpected read: ${request.functionName}`)
 		}),
 		waitForTransactionReceipt: async () => ({ ...receipt, transactionHash: hash }),
@@ -1164,10 +1163,10 @@ test('a timeout in the funding preflight can recheck and send the chosen approva
 	expect(sendTransaction).toHaveBeenCalledWith(expect.objectContaining({ data: encodeFunctionData({ abi: ABIS.mainnet.erc20, functionName: 'approve', args: [account, 5n] }) }))
 })
 
-test('a timeout while re-reading a game preparation requirement can retry without opening the wallet', async () => {
+test('a timeout while re-reading a funding transaction requirement can retry without opening the wallet', async () => {
 	const { client, sendTransaction, receipt } = setup()
 	const reviewed = createReviewedClient({ ...client, sendTransaction, waitForTransactionReceipt: async () => ({ ...receipt, transactionHash: hash }) }, undefined, undefined, undefined, true)
-	const step = { functionName: 'prepareEscalationGame', contractAddress: account, data: '0x1234' } as const
+	const step = { functionName: 'deposit', contractAddress: account, data: '0x1234' } as const
 	const isRequired = mock(async () => true)
 	const funding = runFundingTransactions(
 		reviewed,
@@ -1190,7 +1189,7 @@ test('a timeout while re-reading a game preparation requirement can retry withou
 	confirm()
 	await Bun.sleep(5)
 	const check = transactionSteps.value?.reviewCheck
-	if (check?.status !== 'failed') throw new Error('Expected retryable game preparation check')
+	if (check?.status !== 'failed') throw new Error('Expected retryable funding requirement check')
 	expect(sendTransaction).not.toHaveBeenCalled()
 	check.retry()
 	await waitForTransactionStep(0)
@@ -1247,12 +1246,12 @@ test.each(['complete sets', 'winning shares'] as const)('aged %s review accepts 
 				estimateGas: async () => 100_000n,
 				getBlock: async () => ({ ...createBlockWithTimestamp(1n), number: 1n }),
 				multicall: createMulticallStub(({ contracts }) => {
-					expect(contracts.map(contract => contract.functionName)).toEqual(['refreshSecurityPoolFees', 'attoSharesToAttoEth'])
+					expect(contracts.map(contract => contract.functionName)).toEqual(['refreshSecurityPoolFees', 'attoSharesToRawCollateral'])
 					return [undefined, cash]
 				}),
 				readContract: createReadContractStub(request => {
 					if (request.functionName === 'collateralToken') return getActiveNetworkProfile().wethAddress
-					if (request.functionName === 'services' || request.functionName === 'settlement' || request.functionName === 'shareToken' || request.functionName === 'questionForker') return account
+					if (request.functionName === 'collateralCustody' || request.functionName === 'shareToken' || request.functionName === 'questionForker') return account
 					if (request.functionName === 'securityPoolFactory' || request.functionName === 'securityPoolOf') return account
 					if (request.functionName === 'isSecurityPool') return true
 					if (request.functionName === 'universeId') return 0n
@@ -1275,7 +1274,7 @@ test.each(['complete sets', 'winning shares'] as const)('aged %s review accepts 
 		const sending = redeem()
 		void sending.catch(() => undefined)
 		await waitForTransactionStep(0)
-		cash = 0n
+		cash = unit - 1n
 		now.mockReturnValue(31_000)
 		transactionSteps.value?.confirmStep(0)
 		for (let attempt = 0; attempt < 100 && sendTransaction.mock.calls.length === 0 && transactionSteps.value?.reviewCheck?.status !== 'changed'; attempt += 1) await Bun.sleep(1)
@@ -1284,7 +1283,7 @@ test.each(['complete sets', 'winning shares'] as const)('aged %s review accepts 
 		expect(sendTransaction).toHaveBeenCalledTimes(1)
 		const data = sendTransaction.mock.calls[0]?.[0].data
 		if (data === undefined) throw new Error('Missing native redemption calldata')
-		expect(decodeFunctionData({ abi: parseAbi(['function redeemShares()', 'function redeemCompleteSet(uint256)']), data }).args).toEqual(operation === 'complete sets' ? [unit] : [])
+		expect(decodeFunctionData({ abi: parseAbi(['function redeemShares(uint256,uint256)', 'function redeemCompleteSet(uint256,uint256,uint256)']), data }).args).toEqual(operation === 'complete sets' ? [unit, unit - unit / 200n, 1201n] : [unit - unit / 200n, 1201n])
 		transactionSteps.value?.cancel()
 		now.mockReturnValue(0)
 		// A new action also permits its collateral estimate to decrease.
@@ -1292,7 +1291,7 @@ test.each(['complete sets', 'winning shares'] as const)('aged %s review accepts 
 		const nextRedemption = redeem()
 		void nextRedemption.catch(() => undefined)
 		await waitForTransactionStep(0)
-		cash = 0n
+		cash = unit - 1n
 		now.mockReturnValue(31_000)
 		transactionSteps.value?.confirmStep(0)
 		await expect(nextRedemption).resolves.toMatchObject({ hash })
@@ -1409,7 +1408,9 @@ test('report review shows the wallet and staked REP at the freshly checked block
 		if (request.functionName === 'nonDecisionThresholdAttoRep') return 20n * rep
 		if (request.functionName === 'getOutcomeBalancesAttoRep') return [0n, 13n * rep, 14n * rep]
 		if (request.functionName === 'forkContinuation') return false
-		if (request.functionName === 'activationTime') return 1n
+		if (request.functionName === 'startTime') return 1n
+		if (request.functionName === 'finalAfter') return 1000n
+		if (request.functionName === 'fixedQuestionOutcome') return 3
 		if (request.functionName === 'startBondAttoRep') return rep
 		if (request.functionName === 'getLocalUnresolvedPrincipalByVaultAndOutcome') {
 			expect(request.blockNumber).toBe(1n)

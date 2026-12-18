@@ -13,11 +13,11 @@ for (const kind of ['create-and-initialize', 'initialize', 'add', 'enter'] as co
 		if (pool === undefined || pair === undefined || question === undefined) throw new Error('Missing fixture')
 		question.endTime = '2100000000'
 		pool.escalationGame = address(0)
-		pool.purchaseQuote = { spender: pool.coordinator, mintAttoEth: 1000000n.toString(), feeAttoEth: 300000n.toString(), minimumShares: '1000000' }
-		pool.projectedSettlementCollateralAttoEth = pool.shareTokenSupplyAttoShares
+		pool.purchaseQuote = { spender: pool.coordinator, mintRawCollateral: 1000000n.toString(), feeRawCollateral: 300000n.toString(), minimumShares: '1000000' }
+		pool.projectedSettlementRawCollateral = pool.shareTokenSupplyAttoShares
 		if (kind === 'create-and-initialize') snapshot.pairs = []
 		if (kind === 'initialize') {
-			pair.status = 6
+			pair.status = 5
 			pair.totalSupply = '0'
 			pair.yesReserve = '0'
 			pair.noReserve = '0'

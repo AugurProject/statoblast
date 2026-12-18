@@ -184,8 +184,7 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 		coreFactory = await deploy(coreFactoryArtifact)
 		pool = await deploy(poolArtifact, [share, coreFactory, zoltar, questionData, forker, 17n, 91n, 10n ** 18n])
 		await send(forker, encodeFunctionData({ abi: forkerArtifact.abi, functionName: 'setQuestionOutcome', args: [pool, 3] }))
-		await send(share, encodeFunctionData({ abi: shareArtifact.abi, functionName: 'setCanonicalPool', args: [17n, pool] }))
-		await send(coreFactory, encodeFunctionData({ abi: coreFactoryArtifact.abi, functionName: 'setPool', args: [pool, 17n] }))
+		await send(coreFactory, encodeFunctionData({ abi: coreFactoryArtifact.abi, functionName: 'setSecurityPool', args: [pool, pool] }))
 		await send(questionData, encodeFunctionData({ abi: questionDataArtifact.abi, functionName: 'setEndTime', args: [91n, 10n ** 12n] }))
 		await setBaselineSnapshot()
 	})
@@ -329,14 +328,17 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 					const accepted = (await sendRaw(pair, data)).succeeded
 					if (accepted !== (used.first > 0n && used.second > 0n && liquidity > 0n)) throw new Error(`addLiquidity(${maxYes}, ${maxNo}) ${accepted ? 'accepted' : 'rejected'} against the model: ${context()}`)
 					if (accepted) {
-						yes += used.first
-						no += used.second
+						const yesIn = (liquidity * yes + supply - 1n) / supply
+						const noIn = (liquidity * no + supply - 1n) / supply
+						if (yesIn > used.first || noIn > used.second) throw new Error('LP cost exceeds proportional deposit')
+						yes += yesIn
+						no += noIn
 						supply += liquidity
 						ownLiquidity += liquidity
 						// Removing exactly what was minted returns no more than was deposited.
 						const saved = await snapshot()
 						const { result } = await client.simulateContract({ account, abi: pairArtifact.abi, address: pair, functionName: 'removeLiquidity', args: [liquidity, 0n, 0n, account, 10n ** 12n] })
-						if (result[0] > used.first || result[1] > used.second) throw new Error(`add then remove profits: deposited ${used.first}/${used.second}, withdrew ${result[0]}/${result[1]}: ${context()}`)
+						if (result[0] > yesIn || result[1] > noIn) throw new Error(`add then remove profits: deposited ${yesIn}/${noIn}, withdrew ${result[0]}/${result[1]}: ${context()}`)
 						await revert(saved)
 					}
 				} else if (choice === 1 && ownLiquidity > 0n) {

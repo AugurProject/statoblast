@@ -54,7 +54,7 @@ function getDeploymentStepAddress(id: 'zoltar' | 'zoltarQuestionData') {
 	return step.address
 }
 
-async function loadOutcomeLabels(client: ReadClient, questionId: bigint) {
+async function loadOutcomeLabels(client: ReadClient, questionId: bigint, blockNumber?: bigint) {
 	let currentIndex = 0n
 	const outcomeLabels: string[] = []
 
@@ -64,6 +64,7 @@ async function loadOutcomeLabels(client: ReadClient, questionId: bigint) {
 			functionName: 'getOutcomeLabels',
 			address: getDeploymentStepAddress('zoltarQuestionData'),
 			args: [questionId, currentIndex, CONTRACT_PAGE_SIZE],
+			...(blockNumber === undefined ? {} : { blockNumber }),
 		})
 		if (!isStringArray(page)) throw new Error('Unexpected outcome labels response')
 		outcomeLabels.push(...page)
@@ -114,26 +115,30 @@ async function loadQuestionIdsPage(client: ReadClient, startIndex: bigint, count
 	return page
 }
 
-export async function loadMarketDetails(client: ReadClient, questionId: bigint): Promise<MarketDetails> {
-	const [question, createdAt] = await readRequiredMulticall(client, [
-		{
-			abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-			functionName: 'questions',
-			address: getDeploymentStepAddress('zoltarQuestionData'),
-			args: [questionId],
-		},
-		{
-			abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-			functionName: 'questionCreatedTimestamp',
-			address: getDeploymentStepAddress('zoltarQuestionData'),
-			args: [questionId],
-		},
-	])
+export async function loadMarketDetails(client: ReadClient, questionId: bigint, blockNumber?: bigint): Promise<MarketDetails> {
+	const [question, createdAt] = await readRequiredMulticall(
+		client,
+		[
+			{
+				abi: ZoltarQuestionData_ZoltarQuestionData.abi,
+				functionName: 'questions',
+				address: getDeploymentStepAddress('zoltarQuestionData'),
+				args: [questionId],
+			},
+			{
+				abi: ZoltarQuestionData_ZoltarQuestionData.abi,
+				functionName: 'questionCreatedTimestamp',
+				address: getDeploymentStepAddress('zoltarQuestionData'),
+				args: [questionId],
+			},
+		],
+		blockNumber,
+	)
 	const questionData: QuestionTuple = question
 	const [title, description, startTime, endTime, numTicks, displayValueMin, displayValueMax, answerUnit] = questionData
 
 	const exists = createdAt > 0n || title !== '' || description !== '' || startTime !== 0n || endTime !== 0n || numTicks !== 0n
-	const outcomeLabels = exists ? await loadOutcomeLabels(client, questionId) : []
+	const outcomeLabels = exists ? await loadOutcomeLabels(client, questionId, blockNumber) : []
 
 	return {
 		answerUnit,
@@ -243,7 +248,7 @@ export async function loadZoltarUniverseSummary(
 	zoltarAddress: Address = getDeploymentStepAddress('zoltar'),
 	{ includeRelatedUniverses = true, scalarOutcomeIndexes = [] }: { includeRelatedUniverses?: boolean; scalarOutcomeIndexes?: readonly bigint[] } = {},
 ): Promise<ZoltarUniverseSummary | undefined> {
-	const [repToken, universe, forkTime, forkThresholdAttoRep, forkBurnDivisor, forkRecapitalizationDeadline] = await readRequiredMulticall(client, [
+	const [repToken, universe, forkTime, forkThresholdAttoRep, forkBurnDivisor] = await readRequiredMulticall(client, [
 		{
 			abi: Zoltar_Zoltar.abi,
 			functionName: 'getRepToken',
@@ -274,22 +279,14 @@ export async function loadZoltarUniverseSummary(
 			address: zoltarAddress,
 			args: [],
 		},
-		{
-			abi: Zoltar_Zoltar.abi,
-			functionName: 'getForkRecapitalizationDeadline',
-			address: zoltarAddress,
-			args: [universeId],
-		},
 	])
 	if (repToken === zeroAddress) return undefined
 	const universeData: UniverseTuple = universe
 	const [storedForkTime, forkQuestionId, forkingOutcomeIndex, , parentUniverseId] = universeData
 	const hasForked = forkTime > 0n || storedForkTime > 0n
-	// The fork schedule exists only for a known universe; the getter reverts for an unknown one.
-	const [reputationTokenMetadata, totalTheoreticalSupplyAttoRep, earliestForkTime, lineage] = await Promise.all([
+	const [reputationTokenMetadata, totalTheoreticalSupplyAttoRep, lineage] = await Promise.all([
 		loadReputationTokenMetadata(client, repToken, universeId === 0n),
 		client.readContract({ abi: Zoltar_Zoltar.abi, functionName: 'getUniverseTheoreticalSupplyAttoRep', address: zoltarAddress, args: [universeId] }),
-		client.readContract({ abi: Zoltar_Zoltar.abi, functionName: 'getEarliestForkTime', address: zoltarAddress, args: [universeId] }),
 		includeRelatedUniverses ? loadUniverseLineage(client, universeId, universeData, zoltarAddress) : undefined,
 	])
 
@@ -368,10 +365,8 @@ export async function loadZoltarUniverseSummary(
 		childUniverses,
 		outcomeLabel,
 		relatedUniversesLoaded: includeRelatedUniverses,
-		earliestForkTime,
 		forkBurnDivisor,
 		forkQuestionDetails,
-		...(hasForked ? { forkRecapitalizationDeadline } : {}),
 		forkThresholdAttoRep,
 		forkTime,
 		forkingOutcomeIndex,

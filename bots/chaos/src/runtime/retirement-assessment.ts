@@ -1,4 +1,4 @@
-import { sharesToProjectedEth } from '../operations/pool-economics.ts'
+import { sharesToProjectedRawCollateral } from '../operations/pool-economics.ts'
 import type { Address, Hash } from '@zoltar/bot-shared/ethereum'
 import { buildRetirementLiquidityRemovalPlan } from '../operations/retirement-liquidity.ts'
 import type { EcosystemSnapshot, EvaluatedOperation, PlanningOptions } from '../operations/types.ts'
@@ -57,7 +57,7 @@ function classifyShares(snapshot: EcosystemSnapshot) {
 			const balance = balances[outcome]
 			if (balance === undefined || BigInt(balance) === 0n) continue
 			if (outcome !== pool.questionOutcome) residuals.push({ amount: balance, asset: `${shares.shareToken}:${outcome.toString()}`, category: 'losing-share', reason: 'The canonical pool resolution makes this outcome share nonredeemable' })
-			else if (sharesToProjectedEth(pool, BigInt(balance)) === 0n) residuals.push({ amount: balance, asset: `${shares.shareToken}:${outcome.toString()}`, category: 'accepted-dust', reason: 'The canonical winning-share payout rounds to zero' })
+			else if (sharesToProjectedRawCollateral(pool, BigInt(balance)) === 0n) residuals.push({ amount: balance, asset: `${shares.shareToken}:${outcome.toString()}`, category: 'accepted-dust', reason: 'The canonical winning-share payout rounds to zero' })
 		}
 	}
 	return { blockers, residuals }
@@ -69,7 +69,7 @@ function canonicalClaimableAssetCount(snapshot: EcosystemSnapshot, retirement: D
 	if (BigInt(snapshot.wallet.openOracleEthCredit) > 1n) count += 1
 	if (retirement.policies.migrateExistingClaims) count += snapshot.universes.filter(universe => BigInt(universe.migrationBalance) > 0n).length
 	for (const capital of snapshot.securityPoolCapital) {
-		if (BigInt(capital.feesAttoEth) > 0n) count += 1
+		if (BigInt(capital.feesRawCollateral) > 0n) count += 1
 		if (BigInt(capital.withdrawableAttoRep) > 0n) count += 1
 	}
 	for (const pool of snapshot.pools) {
@@ -78,7 +78,7 @@ function canonicalClaimableAssetCount(snapshot: EcosystemSnapshot, retirement: D
 		const balances = [BigInt(shares.invalid), BigInt(shares.yes), BigInt(shares.no)]
 		if (pool.systemState === 0 && balances.every(value => value > 0n)) count += 1
 		const winning = balances[pool.questionOutcome]
-		if (pool.systemState === 0 && pool.questionOutcome !== 3 && winning !== undefined && winning > 0n && BigInt(pool.shareTokenSupplyAttoShares) > 0n && sharesToProjectedEth(pool, winning) > 0n) count += 1
+		if (pool.systemState === 0 && pool.questionOutcome !== 3 && winning !== undefined && winning > 0n && BigInt(pool.shareTokenSupplyAttoShares) > 0n && sharesToProjectedRawCollateral(pool, winning) > 0n) count += 1
 	}
 	return count
 }
@@ -112,10 +112,10 @@ export function assessRetirement(parameters: {
 	const shareClassification = classifyShares(parameters.snapshot)
 	const blockers: RetirementBlocker[] = [...parameters.retirement.blockers.filter(blocker => blocker.category === 'ambiguous-position' && blocker.id.startsWith('v3-workflow:')), ...shareClassification.blockers]
 	for (const capital of parameters.snapshot.securityPoolCapital) {
-		if (BigInt(capital.pledgedAttoRep) > 0n || capital.retirementPending) blockers.push({ category: 'temporarily-locked', details: 'Owned capital is pledged or awaiting retirement release', id: `capital:${capital.capitalLedger}` })
+		if (BigInt(capital.pledgedAttoRep) > 0n || capital.reductionPending) blockers.push({ category: 'temporarily-locked', details: 'Owned capital is pledged or awaiting a commitment reduction', id: `capital:${capital.underwriterLedger}` })
 	}
 	for (const auction of parameters.snapshot.auctions) {
-		// A fully filled winning bid has no refund, so the engine never marks it settled; only a live bid, an unwithdrawn refund, or an unclaimed bid still holds value.
+		// A fully filled winning bid has no refund, so the auction never marks it settled; only a live bid, an unwithdrawn refund, or an unclaimed bid still holds value.
 		const liveBid = !auction.finalized && auction.bids.some(bid => !bid.settled && BigInt(bid.lots) > 0n)
 		if (liveBid || auction.refundableBidIds.length > 0 || auction.unclaimedBidIds.length > 0) blockers.push({ category: 'temporarily-locked', details: 'Owned auction bid awaits refund or claim', id: `auction:${auction.address}` })
 	}
@@ -127,7 +127,7 @@ export function assessRetirement(parameters: {
 			id: workflow.id,
 		})
 	}
-	if (!executionReady) blockers.push({ category: 'incomplete-discovery', details: 'The canonical lifecycle, carry-proof, or topology scan is incomplete', id: 'canonical-scan-incomplete' })
+	if (!executionReady) blockers.push({ category: 'incomplete-discovery', details: 'The canonical lifecycle, carried-deposit, or topology scan is incomplete', id: 'canonical-scan-incomplete' })
 	if (historyLimited) blockers.push({ category: 'incomplete-discovery', details: 'Earlier history is unavailable; recovery covers known claims only.', id: 'unavailable-history' })
 	const blockingWarnings = parameters.snapshot.warnings.filter(warning => !historyLimited || !warning.startsWith('Protocol log history is unavailable for blocks '))
 	if (blockingWarnings.length !== 0) blockers.push({ category: 'incomplete-discovery', details: blockingWarnings.join('; '), id: 'canonical-scan-warnings' })

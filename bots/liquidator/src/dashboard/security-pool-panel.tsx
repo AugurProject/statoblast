@@ -14,8 +14,8 @@ export function renderSecurityPools(securityPools: readonly SecurityPoolView[] |
 			<details class='security-pool-guidance'>
 				<summary>Monitoring limits</summary>
 				<p class='muted'>
-					Each scan reads one bounded page of positions and one bounded page of unclaimed auction winners. Winning bids already back claims before they are claimed into the bidder's account; a takeover claims that one bid and acts on the bidder's resulting position. Unchanged retirement warnings require repeated
-					observations; the monitor retains the latest 256 retiring positions per scope.
+					Each scan reads one bounded page of positions and one bounded page of unclaimed auction winners. Winning bids already back claims before they are claimed into the bidder's account; a takeover claims that one bid and acts on the bidder's resulting position. Unchanged reduction warnings require repeated
+					observations; the monitor retains the latest 256 queued positions per scope.
 				</p>
 			</details>
 			{stale && <p class='notice warning'>Connection lost. These security pool observations are stale.</p>}
@@ -47,8 +47,8 @@ export function renderSecurityPools(securityPools: readonly SecurityPoolView[] |
 										</strong>
 
 										<p>
-											{position.stalledRetirement ? 'Retirement stalled: ' : 'Retirement: '}
-											{position.retirementStatus}
+											{position.stalledReduction ? 'Reduction stalled: ' : 'Reduction: '}
+											{position.reductionStatus}
 										</p>
 										<p>{position.takeoverStatus}</p>
 									</li>

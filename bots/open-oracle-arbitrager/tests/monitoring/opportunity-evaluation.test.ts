@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test'
-import { createPublicClient, decodeFunctionData, encodeAbiParameters, getAddress, privateKeyToAccount, type Hex } from '@zoltar/bot-shared/ethereum'
+import { RpcError, createPublicClient, decodeFunctionData, encodeAbiParameters, getAddress, privateKeyToAccount, type Hex } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import type { OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { constantProductPairAbi, erc20Abi, openOracleAbi, poolAbi } from '#contracts/abi'
@@ -9,7 +9,7 @@ import { constantProductExactInput, constantProductExactOutput } from '#core/ven
 import { calculateFee, calculateNextAmount1, fundedCapitalAtRiskAttoWeth } from '#core/strategy'
 import { networkConfiguration } from '#config/network'
 import type { RiskLimits } from '#core/safety-controls'
-import { evaluate, executionReadQuorum, type EvaluationConfiguration } from '#monitoring/opportunity-evaluation'
+import { candidateRiskMismatch, evaluate, executionReadQuorum, type EvaluationConfiguration } from '#monitoring/opportunity-evaluation'
 import { executableVenueQuotes, quoteVenue } from '#monitoring/venue-quotes'
 import { inspectReport, type ReportInspectionConfiguration } from '#monitoring/report-inspection'
 import type { Pool } from '#core/operator-types'
@@ -219,12 +219,51 @@ describe('report inspection over batched pool evaluations', () => {
 		return createPublicClient({ chain: network.chain, transport: custom(provider) })
 	}
 
+	test('#1907 evaluates untracked wallet attribution normally and preserves the journal guard', async () => {
+		const wallet = { account: privateKeyToAccount(`0x${'22'.repeat(32)}`) }
+		const attributed = { ...report, game: { ...report.game, currentReporter: wallet.account.address } }
+		const client = poolQuoterClient(() => ({ buyIn: 132n * 10n ** 16n, replacementOut: 88n * 10n ** 18n, sellOut: 13n * 10n ** 17n }))
+		const decisions: string[] = []
+		const levels: (string | undefined)[] = []
+		const balances = { attoWeth: 10n ** 24n, ethAttoEth: 10n ** 18n, repAttoRep: 10n ** 24n, tokens: new Map([[rep.toLowerCase(), 10n ** 24n]]) }
+		const inspect = (hasTrackedReport: boolean) =>
+			inspectReport(
+				client,
+				wallet,
+				{ ...inspectionConfig, execute: true },
+				attributed,
+				[pool],
+				100n,
+				marketBlock.hash,
+				blockTimestamp,
+				10n ** 9n,
+				balances,
+				metadata,
+				true,
+				true,
+				false,
+				[policy],
+				(message, _reason, _details, level) => {
+					decisions.push(message)
+					levels.push(level)
+				},
+				undefined,
+				hasTrackedReport,
+			)
+		expect((await inspect(false))?.opportunity.decision).toBe('eligible')
+		expect(decisions).toContain('Wallet attributed to an untracked report')
+		expect(levels).toEqual(['warning'])
+		decisions.length = 0
+		expect((await inspect(true))?.opportunity.decision).toBe('tracked-position')
+		expect(decisions).toEqual([])
+	})
+
 	test('keeps the best pool when only another pool lost its replacement quote', async () => {
 		const logged = spyOn(console, 'log').mockImplementation(() => {})
 		try {
 			const client = poolQuoterClient(fee => (fee === 3000 ? { buyIn: 132n * 10n ** 16n, replacementOut: 88n * 10n ** 18n, sellOut: 13n * 10n ** 17n } : { buyIn: 9n * 10n ** 17n, replacementOut: undefined, sellOut: 11n * 10n ** 17n }))
 			const decisions: string[] = []
-			const evaluated = await inspectReport(client, undefined, inspectionConfig, report, [otherPool, pool], 100n, marketBlock.hash, blockTimestamp, 10n ** 9n, undefined, metadata, true, true, false, [policy], message => decisions.push(message))
+			const evaluated = await inspectReport(client, undefined, inspectionConfig, report, [{ ...otherPool, spotTick: -43400n, twapTick: -43400n }, pool], 100n, marketBlock.hash, blockTimestamp, 10n ** 9n, undefined, metadata, true, true, false, [policy], message => decisions.push(message))
 			expect(evaluated?.opportunity).toMatchObject({ decision: 'dry-run-opportunity', pool: pool.address })
 			expect(decisions).toEqual([])
 		} finally {
@@ -320,35 +359,38 @@ const reserveToken = 1_000_000n * 10n ** 18n
 const reserveWeth = 13_000n * 10n ** 18n
 const replacement = 88n * 10n ** 18n
 
-function independentClient(venue: 'uniswap-v2' | 'uniswap-v3' | 'uniswap-v4', options: { replacement?: bigint; failReplacement?: boolean; empty?: boolean } = {}) {
+function independentClient(venue: 'uniswap-v2' | 'uniswap-v3' | 'uniswap-v4', options: { replacement?: bigint; failReplacement?: boolean; empty?: boolean; referenceTick?: bigint; depth?: bigint; dust?: boolean } = {}) {
 	const calls: { blockTag: unknown; to: string }[] = []
 	const provider = multicallProvider(
 		network.multicall3,
 		({ blockTag, data, to }) => {
 			calls.push({ blockTag, to })
 			if (venue === 'uniswap-v4' && to === v4PoolManager) return v4Slot0(options.replacement ?? replacement)
-			if (venue === 'uniswap-v3' && to.toLowerCase() === poolAddress.toLowerCase()) {
+			if (to.toLowerCase() === poolAddress.toLowerCase()) {
+				const tick = options.referenceTick ?? (venue === 'uniswap-v3' ? 5n : -43400n)
 				const decoded = decodeFunctionData({ abi: poolAbi, data })
 				if (decoded.functionName === 'liquidity') return encodeAbiParameters([{ type: 'uint128' }], [options.empty ? 0n : 10n ** 24n])
-				if (decoded.functionName === 'slot0') return slot0(marginalSqrt(options.replacement ?? replacement), 5n)
+				if (decoded.functionName === 'slot0') return slot0(marginalSqrt(options.replacement ?? replacement), tick)
 				return encodeAbiParameters(
 					[{ type: 'int56[]' }, { type: 'uint160[]' }],
 					[
-						[0n, 300n],
+						[0n, tick * 60n],
 						[0n, 0n],
 					],
 				)
 			}
 			if (venue === 'uniswap-v3' && to.toLowerCase() === network.quoter.toLowerCase()) {
 				const decoded = decodeFunctionData({ abi: uniswapV3QuoterAbi, data })
-				const exactInput = decoded.functionName === 'quoteExactInputSingle' && decoded.args[0].tokenIn.toLowerCase() === rep.toLowerCase() ? 13n * 10n ** 17n : replacement
-				const amount = decoded.functionName === 'quoteExactOutputSingle' ? 132n * 10n ** 16n : exactInput
+				const sell = options.dust ? 0n : 13n * 10n ** 17n
+				const exactInput = decoded.functionName === 'quoteExactInputSingle' && decoded.args[0].tokenIn.toLowerCase() === rep.toLowerCase() ? sell : replacement
+				const buy = options.dust ? 1n : 132n * 10n ** 16n
+				const amount = decoded.functionName === 'quoteExactOutputSingle' ? buy : exactInput
 				return encodeAbiParameters(uniswapV3QuoterAbi[0].outputs, [amount, 0n, 0n, 0n])
 			}
 			if (venue === 'uniswap-v2' && to.toLowerCase() === pair.toLowerCase()) {
 				const decoded = decodeFunctionData({ abi: constantProductPairAbi, data })
 				if (decoded.functionName === 'token0') return encodeAbiParameters([{ type: 'address' }], [rep])
-				return encodeAbiParameters([{ type: 'uint112' }, { type: 'uint112' }, { type: 'uint32' }], [options.empty ? 0n : reserveToken, reserveWeth, 0n])
+				return encodeAbiParameters([{ type: 'uint112' }, { type: 'uint112' }, { type: 'uint32' }], [options.empty ? 0n : (options.depth ?? reserveToken), options.depth ?? reserveWeth, 0n])
 			}
 			if (venue === 'uniswap-v4' && to.toLowerCase() === v4Quoter.toLowerCase()) {
 				const decoded = decodeFunctionData({ abi: uniswapV4QuoterAbi, data })
@@ -385,25 +427,29 @@ function independentClient(venue: 'uniswap-v2' | 'uniswap-v3' | 'uniswap-v4', op
 }
 
 for (const venue of ['uniswap-v2', 'uniswap-v4'] as const) {
-	test(`${venue} alone supports report inspection and final quorum without a V3 dependency`, async () => {
-		const selected: Pool = { venue, address: venue === 'uniswap-v2' ? pair : v4PoolManager, fee: 3000, quoteToken: network.weth, token: rep }
+	test(`${venue} supports spot monitoring alone and rechecks the historical reference before execution`, async () => {
+		const unanchored: Pool = { venue, address: venue === 'uniswap-v2' ? pair : v4PoolManager, fee: 3000, quoteToken: network.weth, token: rep }
 		const enabled = { ...config, router: undefined, v2Router: venue === 'uniswap-v2' ? pair : undefined, v4PoolManager: venue === 'uniswap-v4' ? v4PoolManager : undefined, v4Quoter: venue === 'uniswap-v4' ? v4Quoter : undefined }
 		const inspection: ReportInspectionConfiguration = { ...enabled, execute: false, maxSpotTwapTicks: 0n, minimumProfitAttoWeth: 0n, minimumProfitBps: 0n, minimumRemainingBlocks: 1n, minimumRemainingSeconds: 1n, openOracle: oracle }
 		const reader = independentClient(venue)
-		const evaluated = await inspectReport(reader.client, undefined, inspection, report, [{ ...pool, spotTick: 1000n }, selected], 100n, marketBlock.hash, 101n, 1n, undefined, { decimals: 18, symbol: 'REP' }, true, true, false, [{ ...report.game, coordinator: reporter, openOracle: oracle }], () => {})
+		const evaluated = await inspectReport(reader.client, undefined, inspection, report, [{ ...pool, spotTick: 1000n }, unanchored], 100n, marketBlock.hash, 101n, 1n, undefined, { decimals: 18, symbol: 'REP' }, true, true, false, [{ ...report.game, coordinator: reporter, openOracle: oracle }], () => {})
 		expect(evaluated?.opportunity).toMatchObject({ decision: 'dry-run-opportunity', venue })
 		const saved = parseOperatorSettings(await Bun.file(new URL('../../config/operator.example.json', import.meta.url)).json())
 		const execution = { ...enabled, connectivity: saved.connectivity, quorumRpcUrls: ['https://second.example'], rpcQuorum: 1 as const, executor: reporter, openOracle: oracle, twapSeconds: 60 }
-		const snapshot = await executionReadQuorum([reader.client, independentClient(venue).client], execution, report, selected, venue, 3000, 100n, reporter)
-		expect(snapshot.v3State).toBeUndefined()
+		expect(reader.calls.every(call => call.to.toLowerCase() !== poolAddress.toLowerCase())).toBeTrue()
+		await expect(executionReadQuorum([reader.client], execution, report, unanchored, venue, 3000, 100n, reporter, 'full')).rejects.toThrow('Missing V3 TWAP')
+		const selected: Pool = { ...unanchored, reference: pool }
+		await expect(executionReadQuorum([independentClient(venue, { referenceTick: -44000n }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow('final V3 TWAP')
+		const snapshot = await executionReadQuorum([reader.client, independentClient(venue).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')
+		expect(snapshot.v3State.twapTick).toBe(-43400n)
 		expect(snapshot.replacementAmount2).toBe(venue === 'uniswap-v2' ? (calculateNextAmount1(report.game) * reserveToken) / reserveWeth : marginalReplacement(replacement, true))
 		expect(snapshot.sellHedgeQuote).toBe(venue === 'uniswap-v2' ? constantProductExactInput(report.game.currentAmount2, reserveToken, reserveWeth) : 13n * 10n ** 17n)
 		if (venue === 'uniswap-v2') expect(snapshot.buyHedgeQuote).toBe(constantProductExactOutput(report.game.currentAmount2 + calculateFee(report.game.currentAmount2, report.game.feePercentage) + calculateFee(report.game.currentAmount2, report.game.protocolFee), reserveWeth, reserveToken))
-		expect(reader.calls.every(call => call.blockTag === '0x64' && call.to.toLowerCase() !== network.quoter.toLowerCase() && call.to.toLowerCase() !== poolAddress.toLowerCase())).toBeTrue()
-		await expect(executionReadQuorum([reader.client, independentClient(venue, { empty: true }).client], execution, report, selected, venue, 3000, 100n, reporter)).rejects.toThrow()
+		expect(reader.calls.every(call => call.blockTag === '0x64' && call.to.toLowerCase() !== network.quoter.toLowerCase())).toBeTrue()
+		await expect(executionReadQuorum([reader.client, independentClient(venue, { empty: true }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow()
 		if (venue === 'uniswap-v4') {
-			await expect(executionReadQuorum([reader.client, independentClient(venue, { replacement: replacement + 1n }).client], execution, report, selected, venue, 3000, 100n, reporter)).rejects.toThrow()
-			await expect(executionReadQuorum([independentClient(venue, { failReplacement: true }).client], execution, report, selected, venue, 3000, 100n, reporter)).rejects.toThrow()
+			await expect(executionReadQuorum([reader.client, independentClient(venue, { replacement: replacement + 1n }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow()
+			await expect(executionReadQuorum([independentClient(venue, { failReplacement: true }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow()
 		}
 		const disabled = await evaluate(reader.client, { ...enabled, v2Router: undefined, v4PoolManager: undefined, v4Quoter: undefined }, report, selected, 1n, marketBlock, WETH_VALUATION)
 		expect(disabled.candidate).toBeUndefined()
@@ -414,10 +460,10 @@ test('V3 retains its own liquidity and TWAP reads in the final quorum', async ()
 	const saved = parseOperatorSettings(await Bun.file(new URL('../../config/operator.example.json', import.meta.url)).json())
 	const execution = { ...config, connectivity: saved.connectivity, quorumRpcUrls: ['https://second.example'], rpcQuorum: 1 as const, executor: reporter, openOracle: oracle, twapSeconds: 60 }
 	const reader = independentClient('uniswap-v3')
-	const snapshot = await executionReadQuorum([reader.client, independentClient('uniswap-v3').client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter)
+	const snapshot = await executionReadQuorum([reader.client, independentClient('uniswap-v3').client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter, 'full')
 	expect(snapshot.v3State).toMatchObject({ liquidity: 10n ** 24n, spotTick: 5n, twapTick: 5n })
 	expect(snapshot.replacementAmount2).toBe(marginalReplacement(replacement))
-	await expect(executionReadQuorum([independentClient('uniswap-v3', { empty: true }).client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter)).rejects.toThrow()
+	await expect(executionReadQuorum([independentClient('uniswap-v3', { empty: true }).client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter, 'full')).rejects.toThrow()
 })
 
 test('selects a profitable direction consistent with the same venue replacement ratio', async () => {
@@ -435,12 +481,12 @@ test('a higher-profit sell with a missing buy quote cannot block an executable a
 	expect(raw.buy).toBeUndefined()
 	const saved = parseOperatorSettings(await Bun.file(new URL('../../config/operator.example.json', import.meta.url)).json())
 	const execution = { ...config, connectivity: saved.connectivity, quorumRpcUrls: [], rpcQuorum: 1 as const, executor: reporter, openOracle: oracle, twapSeconds: 60 }
-	await expect(executionReadQuorum([quoter.client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter)).rejects.toThrow('Selected venue quote failed')
+	await expect(executionReadQuorum([quoter.client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter, 'full')).rejects.toThrow('Selected venue quote failed')
 	const inspection: ReportInspectionConfiguration = { ...config, execute: false, maxSpotTwapTicks: 100n, minimumProfitAttoWeth: 0n, minimumProfitBps: 0n, minimumRemainingBlocks: 1n, minimumRemainingSeconds: 1n, openOracle: oracle }
 	const alternative: Pool = { venue: 'uniswap-v4', address: v4PoolManager, fee: 3000, quoteToken: network.weth, token: rep }
 	const evaluated = await inspectReport(quoter.client, undefined, inspection, report, [pool, alternative], 100n, marketBlock.hash, 101n, 1n, undefined, { decimals: 18, symbol: 'REP' }, true, true, false, [{ ...report.game, coordinator: reporter, openOracle: oracle }], () => {})
 	expect(evaluated?.opportunity).toMatchObject({ decision: 'dry-run-opportunity', venue: 'uniswap-v4' })
-	const final = await executionReadQuorum([independentClient('uniswap-v4').client], execution, report, alternative, 'uniswap-v4', 3000, 100n, reporter)
+	const final = await executionReadQuorum([independentClient('uniswap-v4').client], execution, report, { ...alternative, reference: pool }, 'uniswap-v4', 3000, 100n, reporter, 'full')
 	expect(final.replacementAmount2).toBe(marginalReplacement(replacement, true))
 })
 
@@ -479,7 +525,7 @@ test('#1483: final execution rejects excessive impact even when a pool passed ea
 	const execution = { ...config, connectivity: saved.connectivity, quorumRpcUrls: [], rpcQuorum: 1 as const, executor: reporter, openOracle: oracle, twapSeconds: 60 }
 	for (const venue of ['uniswap-v3', 'uniswap-v4'] as const) {
 		const selected: Pool = venue === 'uniswap-v3' ? pool : { venue, address: v4PoolManager, quoteToken: network.weth, token: rep, fee: 3000 }
-		await expect(executionReadQuorum([independentClient(venue, { replacement: 10n ** 18n }).client], execution, report, selected, venue, 3000, 100n, reporter)).rejects.toThrow('maximum price impact')
+		await expect(executionReadQuorum([independentClient(venue, { replacement: 10n ** 18n }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow('maximum price impact')
 	}
 })
 
@@ -643,17 +689,149 @@ describe('#1274: reports collateralized in an allowlisted non-WETH token', () =>
 		const saved = parseOperatorSettings(await Bun.file(new URL('../../config/operator.example.json', import.meta.url)).json())
 		const execution = { ...config, collateralTokens, connectivity: saved.connectivity, quorumRpcUrls: ['https://second.example'], rpcQuorum: 1 as const, executor: reporter, openOracle: oracle }
 		const reader = usdcClient()
-		const snapshot = await executionReadQuorum([reader.client, usdcClient().client], execution, usdcReport, usdcPool, 'uniswap-v3', 3000, 100n, account)
+		const snapshot = await executionReadQuorum([reader.client, usdcClient().client], execution, usdcReport, usdcPool, 'uniswap-v3', 3000, 100n, account, 'full')
 		expect(snapshot).toMatchObject({ sellHedgeQuote: sellOut, buyHedgeQuote: buyIn, token1: usdcBalance, valuation })
 		expect(reader.balanceReads).toContain(usdc.toLowerCase())
 		expect(reader.balanceReads).not.toContain(network.weth.toLowerCase())
-		await expect(executionReadQuorum([usdcClient().client], { ...execution, collateralTokens: [] }, usdcReport, usdcPool, 'uniswap-v3', 3000, 100n, account)).rejects.toThrow('neither WETH nor an allowlisted collateral token')
-		await expect(executionReadQuorum([usdcClient().client], execution, usdcReport, pool, 'uniswap-v3', 3000, 100n, account)).rejects.toThrow('does not trade the report collateral')
+		await expect(executionReadQuorum([usdcClient().client], { ...execution, collateralTokens: [] }, usdcReport, usdcPool, 'uniswap-v3', 3000, 100n, account, 'full')).rejects.toThrow('neither WETH nor an allowlisted collateral token')
+		await expect(executionReadQuorum([usdcClient().client], execution, usdcReport, pool, 'uniswap-v3', 3000, 100n, account, 'full')).rejects.toThrow('does not trade the report collateral')
 	})
 
 	test('V4 native-ETH pools cannot hedge non-WETH collateral', async () => {
 		const quotes = await quoteVenue(usdcClient().client, { ...config, v4PoolManager, v4Quoter }, { venue: 'uniswap-v4', address: v4PoolManager, fee: 3000, quoteToken: usdc, token: rep }, { sellAmount: 1n, buyAmount: 1n, replacementAmount1: 1n }, 100n)
 		expect(quotes.failure).toBe('Uniswap V4 hedges settle only against native ETH for WETH collateral')
-		expect(executableVenueQuotes(quotes)).toBeUndefined()
+		expect(executableVenueQuotes(quotes, 'sell-rep')).toBeUndefined()
+		expect(executableVenueQuotes(quotes, 'buy-rep')).toBeUndefined()
 	})
+})
+
+const fundedWallet = { account: privateKeyToAccount(`0x${'22'.repeat(32)}`) }
+const fundedBalances = { attoWeth: 10n ** 24n, ethAttoEth: 10n ** 18n, repAttoRep: 10n ** 24n, tokens: new Map([[rep.toLowerCase(), 10n ** 24n]]) }
+function inspectFunded(client: ReturnType<typeof independentClient>['client'], game: typeof report.game, pools: Pool[], gasPrice = 1n, allowIndependentSettlement = false) {
+	const settings = { ...config, operatorSettings: { runtime: { allowIndependentSettlement } }, v2Router: pair, execute: true, minimumProfitAttoWeth: 0n, minimumProfitBps: 0n, minimumRemainingBlocks: 1n, minimumRemainingSeconds: 1n, openOracle: oracle }
+	return inspectReport(client, fundedWallet, settings, { ...report, game }, pools, 100n, marketBlock.hash, 101n, gasPrice, fundedBalances, { decimals: 18, symbol: 'REP' }, true, true, false, [{ ...game, coordinator: reporter, openOracle: oracle }], () => {})
+}
+
+test('#1910: a one-base-unit buy remains funded when the unused sell rounds to zero', async () => {
+	const reader = quoterClient({ replacementOut: 115n * 10n ** 18n, v3BuyIn: 1n, v3SellOut: 0n, v4: () => undefined })
+	const result = await inspectFunded(reader.client, { ...report.game, currentAmount2: 1n }, [pool])
+	expect(result?.candidate?.quote.direction).toBe('buy-rep')
+	expect(result?.candidate?.capitalAtRiskAttoWeth).toBeLessThan(riskLimits.maxPositionNotionalAttoWeth)
+	expect(result?.candidate?.capitalAtRiskAttoWeth).toBeGreaterThan(calculateNextAmount1(report.game))
+	const saved = parseOperatorSettings(await Bun.file(new URL('../../config/operator.example.json', import.meta.url)).json())
+	const execution = { ...config, connectivity: saved.connectivity, quorumRpcUrls: [], rpcQuorum: 1 as const, executor: reporter, openOracle: oracle }
+	const snapshot = await executionReadQuorum([independentClient('uniswap-v3', { dust: true }).client], execution, { ...report, game: { ...report.game, currentAmount2: 1n } }, pool, 'uniswap-v3', 3000, 100n, reporter, 'full')
+	expect(snapshot.buyHedgeQuote).toBe(1n)
+	expect(snapshot.sellHedgeQuote).toBeUndefined()
+})
+
+test('#1914: only the selected sell and replacement must fit the impact bound', async () => {
+	const inspect = (v3SellOut: bigint) => evaluate(quoterClient({ replacementOut: replacement, v3BuyIn: 2n * 10n ** 18n, v3SellOut, v4: () => undefined }).client, config, report, pool, 1n, marketBlock, WETH_VALUATION)
+	expect((await inspect(13n * 10n ** 17n)).candidate?.quote.direction).toBe('sell-rep')
+	expect((await inspect(12n * 10n ** 17n)).candidate).toBeUndefined()
+})
+
+for (const venue of ['uniswap-v2', 'uniswap-v4'] as const) {
+	test(`#1913: ${venue} cannot execute from spot alone`, async () => {
+		const selected: Pool = { venue, address: venue === 'uniswap-v2' ? pair : v4PoolManager, fee: 3000, quoteToken: network.weth, token: rep }
+		const reader = independentClient(venue)
+		expect((await inspectFunded(reader.client, report.game, [selected]))?.candidate).toBeUndefined()
+		expect((await inspectFunded(reader.client, report.game, [selected, pool]))?.candidate).toBeUndefined()
+		const anchored = { ...pool, spotTick: -43400n, twapTick: -43400n }
+		expect((await inspectFunded(reader.client, report.game, [selected, anchored]))?.candidate?.pool).toMatchObject({ venue, reference: { address: poolAddress, fee: 3000 } })
+	})
+}
+
+test('#2035: a sponsor operation batch does not switch off live disputes', async () => {
+	const reader = independentClient('uniswap-v3')
+	// A shared feed allows 4 million gas plus the batch, up to 10 million in total.
+	for (const callbackGasLimit of [4_000_000n, 4_000_001n, 4_600_000n, 10_000_000n]) expect((await inspectFunded(reader.client, { ...report.game, callbackGasLimit }, [pool]))?.candidate).toBeDefined()
+})
+
+test.each([4_000_000n, 4_600_000n, 10_000_000n])('#1915 #2035: the whole self-settled callback counts toward gross gas and the profit reserve at %s gas', async callbackGasLimit => {
+	const reader = independentClient('uniswap-v3')
+	const gasPrice = 6n * 10n ** 9n
+	const game = { ...report.game, callbackGasLimit, settlerRewardAttoEth: 0n }
+	const unpaid = (await inspectFunded(reader.client, game, [pool], gasPrice, true))?.candidate
+	const paid = (await inspectFunded(reader.client, { ...game, settlerRewardAttoEth: 10n ** 18n }, [pool], gasPrice, true))?.candidate
+	if (!paid || !unpaid) throw new Error('Expected profitable hedges')
+	const lifecycleGas = 900_000n + callbackGasLimit
+	expect(paid.projectedGasCostAttoWeth).toBe((1_200_000n + lifecycleGas) * gasPrice)
+	expect(paid.projectedGasCostAttoWeth).toBe(unpaid.projectedGasCostAttoWeth)
+	expect(paid.quote.netProfitAttoWeth - unpaid.quote.netProfitAttoWeth).toBe(lifecycleGas * gasPrice - riskLimits.lifecycleGasReserveAttoWeth)
+})
+
+test('V2 permits a bounded sale when only the fee-inclusive reverse buy exceeds impact', async () => {
+	const selected: Pool = { venue: 'uniswap-v2', address: pair, fee: 3000, quoteToken: network.weth, token: rep }
+	const client = independentClient('uniswap-v2').client
+	const evaluateSize = (tokens: bigint) => evaluate(client, { ...config, v2Router: pair }, { ...report, game: { ...report.game, currentAmount2: tokens * 10n ** 18n } }, selected, 1n, marketBlock, WETH_VALUATION)
+	expect((await evaluateSize(7000n)).candidate?.quote.direction).toBe('sell-rep')
+	expect((await evaluateSize(8400n)).candidate?.quote).toMatchObject({ partialSell: true, hedgeAmountAttoRep: (calculateNextAmount1(report.game) * reserveToken) / reserveWeth })
+})
+
+test('execution quorum tolerates a lagging or offline venue reader but rejects a revert', async () => {
+	const saved = parseOperatorSettings(await Bun.file(new URL('../../config/operator.example.json', import.meta.url)).json())
+	const execution = { ...config, connectivity: saved.connectivity, quorumRpcUrls: ['https://second.example', 'https://third.example'], rpcQuorum: 2 as const, executor: reporter, openOracle: oracle, twapSeconds: 60 }
+	const healthy = [independentClient('uniswap-v3').client, independentClient('uniswap-v3').client]
+	const snapshot = (error: Error) =>
+		executionReadQuorum(
+			[
+				...healthy,
+				createPublicClient({
+					chain: network.chain,
+					transport: custom({
+						request: async () => {
+							throw error
+						},
+					}),
+				}),
+			],
+			execution,
+			report,
+			pool,
+			'uniswap-v3',
+			3000,
+			100n,
+			reporter,
+			'full',
+		)
+	for (const error of [new RpcError('header not found', { code: -32000 }), new TypeError('fetch failed')]) expect((await snapshot(error)).replacementAmount2).toBe(marginalReplacement(replacement))
+	await expect(snapshot(new RpcError('execution reverted', { code: -32000 }))).rejects.toThrow('Selected venue quote failed')
+})
+
+test('#1914: oversized sale funds only the replacement stake, discounts surplus to zero and rechecks history', async () => {
+	const unit = 10n ** 18n
+	const game = { ...report.game, currentAmount2: 10n * unit }
+	const depth = 1_000n * unit
+	const selected: Pool = { venue: 'uniswap-v2', address: pair, fee: 3000, quoteToken: network.weth, token: rep }
+	const reader = independentClient('uniswap-v2', { depth, referenceTick: 0n })
+	const inspect = (size: bigint, reference = pool) => inspectFunded(reader.client, { ...game, currentAmount2: size }, [selected, reference])
+	const result = await inspect(game.currentAmount2)
+	const stake = calculateNextAmount1(game)
+	const proceeds = constantProductExactInput(stake, depth, depth)
+	expect(result?.candidate?.quote.hedgeAmountAttoRep).toBe(stake)
+	expect(result?.opportunity).toMatchObject({ requiredToken: '1.15' })
+	expect(result?.candidate?.quote.profitBeforeGasAttoWeth).toBe(proceeds - 1011n * 10n ** 15n)
+	expect(result?.candidate?.quote.netProfitAttoWeth).toBeGreaterThan(unit / 10n)
+	expect(result?.candidate?.capitalAtRiskAttoWeth).toBeGreaterThanOrEqual(3311n * 10n ** 15n)
+	expect((await inspect(100n * unit))?.candidate?.quote).toEqual(result?.candidate?.quote)
+	expect((await inspect(game.currentAmount2, { ...pool, twapTick: 500n, spotTick: 500n }))?.candidate).toBeUndefined()
+	const saved = parseOperatorSettings(await Bun.file(new URL('../../config/operator.example.json', import.meta.url)).json())
+	const execution = { ...config, v2Router: pair, connectivity: saved.connectivity, quorumRpcUrls: [], rpcQuorum: 1 as const, executor: reporter, openOracle: oracle }
+	const refresh = (referenceTick: bigint) => executionReadQuorum([independentClient('uniswap-v2', { depth, referenceTick }).client], execution, { ...report, game }, { ...selected, reference: pool }, selected.venue, 3000, 100n, reporter, 'full')
+	expect((await refresh(0n)).sellHedgeQuote).toBe(proceeds)
+	await expect(refresh(500n)).rejects.toThrow('final V3 TWAP')
+})
+
+test('#1914: the reported 25.3 REP size can be priced but still needs explicit funding limits', async () => {
+	const unit = 10n ** 18n
+	const game = { ...report.game, currentAmount1: (253n * unit) / 100n, currentAmount2: (253n * unit) / 10n }
+	const reader = independentClient('uniswap-v2', { depth: 3_000n * unit, referenceTick: 0n })
+	const selected: Pool = { venue: 'uniswap-v2', address: pair, fee: 3000, quoteToken: network.weth, token: rep }
+	const candidate = (await inspectFunded(reader.client, game, [selected, pool], 2_200_000_000n))?.candidate
+	if (!candidate) throw new Error('Expected a bounded sale')
+	expect(candidate.quote.hedgeAmountAttoRep).toBe(calculateNextAmount1(game))
+	expect(candidate.quote.netProfitAttoWeth).toBeGreaterThan((3n * unit) / 10n)
+	expect(candidateRiskMismatch(candidate, [], riskLimits)).toBe('Maximum position notional exceeded')
+	expect(candidateRiskMismatch(candidate, [], { ...riskLimits, maxPositionNotionalAttoWeth: 9n * unit })).toBeUndefined()
 })

@@ -65,11 +65,11 @@ test('a keyless scan at the anchor has complete history without being executable
 		escalationDeposits: [],
 		migrationRepSplits: [],
 	}
-	const keyless = { anchorBlockNumber: 132n, carryProofsComplete: false, discoveryComplete: true, index, wallet: undefined }
+	const keyless = { anchorBlockNumber: 132n, carriedDepositsComplete: false, discoveryComplete: true, index, wallet: undefined }
 	expect(canonicalScanReadiness(keyless)).toEqual({ executionReady: false, historyComplete: true })
 	expect(canonicalScanReadiness({ ...keyless, anchorBlockNumber: 133n })).toEqual({ executionReady: false, historyComplete: false })
 	expect(canonicalScanReadiness({ ...keyless, wallet })).toEqual({ executionReady: false, historyComplete: false })
-	expect(canonicalScanReadiness({ ...keyless, carryProofsComplete: true, wallet })).toEqual({ executionReady: true, historyComplete: true })
+	expect(canonicalScanReadiness({ ...keyless, carriedDepositsComplete: true, wallet })).toEqual({ executionReady: true, historyComplete: true })
 })
 
 const wallet = getAddress('0x0000000000000000000000000000000000000001')
@@ -122,7 +122,7 @@ function settings() {
 function snapshot(): EcosystemSnapshot {
 	return {
 		anchor: { baseFeePerGas: '1', blockHash: zeroHash, blockNumber: '10', timestamp: '20' },
-		auctions: [{ ...auctionFixture(), address: auction, engine: auction }],
+		auctions: [{ ...auctionFixture(), address: auction }],
 		chainId: 11155111,
 		deployments: { openOracle: oracle, questionData: wallet, securityPoolFactory: wallet, questionForker: wallet, tradingFactory: wallet, tradingRouter: wallet, weth, zoltar: wallet },
 		escalationDeposits: [],
@@ -134,7 +134,6 @@ function snapshot(): EcosystemSnapshot {
 		schemaVersion: 1,
 		universes: [
 			{
-				earliestForkTime: '0',
 				forkQuestionId: '0',
 				forkThresholdAttoRep: 1n.toString(),
 				forkTime: '0',
@@ -523,7 +522,7 @@ describe('canonical scan policy', () => {
 	test('shows role-restricted and dangerous ABI methods as explicit non-candidates', () => {
 		const coverage = completeOperationCoverage([])
 		const rawTransfer = coverage.find(operation => operation.definition.contract === 'ReputationToken' && operation.definition.method === 'transfer')
-		const roleCall = coverage.find(operation => operation.definition.contract === 'QuestionLedger' && operation.definition.method === 'setSystemState')
+		const roleCall = coverage.find(operation => operation.definition.contract === 'QuestionLedger' && operation.definition.method === 'activateForkMode')
 		expect(rawTransfer?.definition.classification).toBe('excluded-dangerous')
 		expect(rawTransfer?.eligibility.eligible).toBeFalse()
 		expect(roleCall?.definition.classification).toBe('role-restricted')

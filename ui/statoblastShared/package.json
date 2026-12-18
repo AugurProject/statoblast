@@ -129,6 +129,10 @@
 			"bun": "./ts/types/contracts.ts",
 			"default": "./js/types/contracts.js"
 		},
+		"./copy/protocolErrors.js": {
+			"bun": "./ts/copy/protocolErrors.ts",
+			"default": "./js/copy/protocolErrors.js"
+		},
 		"./copy/openOracle.js": {
 			"bun": "./ts/copy/openOracle.ts",
 			"default": "./js/copy/openOracle.js"
@@ -233,9 +237,13 @@
 			"bun": "./ts/protocol/reporting.ts",
 			"default": "./js/protocol/reporting.js"
 		},
-		"./protocol/reportingCarryState.js": {
-			"bun": "./ts/protocol/reportingCarryState.ts",
-			"default": "./js/protocol/reportingCarryState.js"
+		"./protocol/inheritedClaimBatch.js": {
+			"bun": "./ts/protocol/inheritedClaimBatch.ts",
+			"default": "./js/protocol/inheritedClaimBatch.js"
+		},
+		"./protocol/reportingCarriedClaims.js": {
+			"bun": "./ts/protocol/reportingCarriedClaims.ts",
+			"default": "./js/protocol/reportingCarriedClaims.js"
 		},
 		"./protocol/questionLedgerAbi.js": {
 			"bun": "./ts/protocol/questionLedgerAbi.ts",

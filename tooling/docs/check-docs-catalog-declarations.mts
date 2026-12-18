@@ -4,7 +4,7 @@ import { Window } from 'happy-dom'
 import { isPlainRecord } from '@zoltar/core-shared/validation/guards'
 
 export function assertInvariantCatalogLifecycleBoundaries(invariantsHtml: string): void {
-	for (const id of ['capital-health', 'capital-exit', 'share-settlement', 'escalation', 'forks', 'auctions', 'auction-refunds', 'oracle', 'lifecycle']) {
+	for (const id of ['i-capital-health', 'i-capital-exit', 'i-share-backing', 'i-reporter-claims', 'i-fork-choice', 'i-branch-auction', 'i-bid-refunds', 'i-price-acceptance', 'i-bounded-work']) {
 		assert.ok(invariantsHtml.includes(`id="${id}"`), `Invariant catalog must retain native ${id} ownership`)
 	}
 }
@@ -39,7 +39,7 @@ export function assertCoordinatorDataEventAndEnumDeclarations(coordinatorData: s
 	assert.ok(isPlainRecord(compiledContractArtifacts))
 	const compiledContracts = compiledContractArtifacts['contracts']
 	assert.ok(isPlainRecord(compiledContracts))
-	const coordinatorSourceArtifact = compiledContracts['contracts/statoblast/SharedPoolPriceFeed.sol']
+	const coordinatorSourceArtifact = compiledContracts['contracts/statoblast/oracle/SharedPoolPriceFeed.sol']
 	assert.ok(isPlainRecord(coordinatorSourceArtifact))
 	const coordinatorArtifact = coordinatorSourceArtifact['SharedPoolPriceFeed']
 	assert.ok(isPlainRecord(coordinatorArtifact))
@@ -104,7 +104,7 @@ export async function assertCoordinatorParameterTableValues(openOracleReferenceH
 		assert.ok(duration?.[1] !== undefined && duration[2] !== undefined, `Could not read ${name}`)
 		return BigInt(duration[1]) * (duration[2] === 'hours' ? 3600n : 60n)
 	}
-	const feed = await readFile('solidity/contracts/statoblast/SharedPoolPriceFeed.sol', 'utf8')
+	const feed = await readFile('solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol', 'utf8')
 	assert.match(feed, /FEED_SETTLEMENT_GAS_OVERHEAD = FEED_SETTLEMENT_CALLBACK_GAS;/)
 	const callbackGasLimit = readInteger(priceCoordinatorTypes, /FEED_SETTLEMENT_CALLBACK_GAS = ([0-9_]+);/, 'FEED_SETTLEMENT_CALLBACK_GAS')
 	const bountyOffset = readInteger(priceCoordinatorTypes, /REQUEST_BOUNTY_OFFSET_ATTO_ETH = ([0-9_]+);/, 'REQUEST_BOUNTY_OFFSET_ATTO_ETH')

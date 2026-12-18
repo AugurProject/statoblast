@@ -30,9 +30,9 @@ The network selector in the header controls Activity, **Operations**, **System s
 Useful Operations routes include:
 
 - `/operations/reports`, `/operations/escalations`, and `/operations/auctions` for OpenOracle and dispute resolution;
-- `/operations/risk` for capital positions ranked by risk, capital ledgers, the liquidation feed, fee economics per universe, question fee streams, and tagged pool observations; `/capital/:ledger/:owner` for one owner's position, read history, and liquidation history;
+- `/operations/risk` for capital positions ranked by risk, underwriter ledgers, the liquidation feed, fee economics per universe, question fee streams, and tagged pool observations; `/capital/:ledger/:owner` for one owner's position, read history, and liquidation history;
 - `/operations/forks` for Zoltar fork and Statoblast migration evidence;
-- `/operations/trading` for AMM price, liquidity, share and ETH volume, fee history, and recent market activity;
+- `/operations/trading` for AMM price, liquidity, share and collateral volume, fee history, and recent market activity;
 - `/operations/timeline` for cross-protocol semantic history;
 - `/operations/integrity` for reorgs, replay causes, migrations, indexer provenance, and canonical decode coverage by destination and selector.
 
@@ -44,7 +44,7 @@ Every visible route refreshes after a committed block notification and on the st
 
 augurScan indexes protocol logs, selected Uniswap events, and tagged state reads. Coverage starts at the configured boundary or the earliest verified deployment within it. Provider pruning can advance the log boundary independently of historical state availability.
 
-Security pool discovery starts with `SecurityPoolDeployed`, before the pool has questions. `SetupAdvanced` and `UniversePrepared` register the pool's components, and coverage includes the entire registering block, including the original settlement book's `BookCreated` event. A later question deployment can establish the bindings when indexing starts after setup.
+Security pool discovery starts with `SecurityPoolDeployed`, before the pool has questions. The factory creates and initializes the pool in that transaction, so the event registers every pool component and the origin underwriter ledger, and coverage includes the entire registering block, including the original claim ledger's `CollateralStateCreated` event. `UniversePrepared` registers each fork child's underwriter ledger. A later question deployment can establish the bindings when indexing starts after the pool deployment.
 
 By default, transaction coverage is log-based. Set `SCAN_DIRECT_CALLS=1` to scan full blocks for failed or eventless direct transactions to tracked contracts. Optional tracing adds internal calls to selected transactions.
 

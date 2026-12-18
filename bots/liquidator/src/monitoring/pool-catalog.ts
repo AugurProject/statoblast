@@ -1,6 +1,6 @@
 import { loadPoolDeploymentDate } from './pool-deployment-date.ts'
 import { errorMessage } from '@zoltar/core-shared/errors/errorMessage'
-import { questionLedgerAbi, securityPoolFactoryAbi, securityPoolCapitalLedgerAbi, zoltarQuestionDataAbi } from '@zoltar/bot-shared/contracts/abi'
+import { questionLedgerAbi, securityPoolFactoryAbi, securityPoolUnderwriterLedgerAbi, zoltarQuestionDataAbi } from '@zoltar/bot-shared/contracts/abi'
 import { formatDecimalAmount } from '@zoltar/bot-shared/infrastructure/json-validation'
 import { getAddress, zeroAddress, type Address } from '@zoltar/bot-shared/ethereum'
 import type { ReadClient } from './read-client.ts'
@@ -28,17 +28,16 @@ export type PoolCatalogPage = {
 const PAGE_SIZE = 12n
 const securityPoolAbi = [
 	{ type: 'function', name: 'collateralToken', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
-	{ type: 'function', name: 'capitalLedger', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248' }], outputs: [{ type: 'address' }] },
+	{ type: 'function', name: 'underwriterLedger', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248' }], outputs: [{ type: 'address' }] },
 ] as const
 
 async function findPoolDeployment(client: ReadClient, factory: Address, address: Address, blockNumber: bigint) {
-	const originId = await client.readContract({ abi: securityPoolFactoryAbi, address: factory, functionName: 'getQuestionLedgerOriginId', args: [address], blockNumber })
-	if (BigInt(originId) === 0n) return []
-	const universeId = await client.readContract({ abi: questionLedgerAbi, address, functionName: 'universeId', args: [], blockNumber })
-	const registered = await client.readContract({ abi: securityPoolFactoryAbi, address: factory, functionName: 'getQuestionLedger', args: [originId, universeId], blockNumber })
-	if (registered.toLowerCase() !== address.toLowerCase()) return []
-	const [parent, questionId, statoblastSecurityMultiplierBps] = await Promise.all([
+	// Only the factory's registry records a ledger's security pool, so a zero pool means the address is not a registered ledger.
+	const securityPool = await client.readContract({ abi: securityPoolFactoryAbi, address: factory, functionName: 'securityPoolOf', args: [address], blockNumber })
+	if (BigInt(securityPool) === 0n) return []
+	const [parent, universeId, questionId, statoblastSecurityMultiplierBps] = await Promise.all([
 		client.readContract({ abi: questionLedgerAbi, address, functionName: 'parent', args: [], blockNumber }),
+		client.readContract({ abi: questionLedgerAbi, address, functionName: 'universeId', args: [], blockNumber }),
 		client.readContract({ abi: questionLedgerAbi, address, functionName: 'questionId', args: [], blockNumber }),
 		client.readContract({ abi: questionLedgerAbi, address, functionName: 'statoblastSecurityMultiplierBps', args: [], blockNumber }),
 	])
@@ -80,11 +79,11 @@ export async function loadPoolCatalog(client: ReadClient, factory: Address, chai
 			try {
 				const securityPool = await client.readContract({ abi: securityPoolFactoryAbi, address: factory, functionName: 'securityPoolOf', args: [deployment.questionLedger], blockNumber })
 				if (securityPool === zeroAddress) throw new Error('Question has no backing security pool')
-				const capital = await client.readContract({ abi: securityPoolAbi, address: securityPool, functionName: 'capitalLedger', args: [deployment.universeId], blockNumber })
-				if (capital === zeroAddress) throw new Error('Security pool universe has no capital ledger')
+				const capital = await client.readContract({ abi: securityPoolAbi, address: securityPool, functionName: 'underwriterLedger', args: [deployment.universeId], blockNumber })
+				if (capital === zeroAddress) throw new Error('Security pool universe has no underwriter ledger')
 				const [systemState, [rep, commitment], collateralToken] = await Promise.all([
 					client.readContract({ abi: questionLedgerAbi, address: deployment.questionLedger, functionName: 'systemState', args: [], blockNumber }),
-					client.readContract({ abi: securityPoolCapitalLedgerAbi, address: capital, functionName: 'totals', args: [], blockNumber }),
+					client.readContract({ abi: securityPoolUnderwriterLedgerAbi, address: capital, functionName: 'totals', args: [], blockNumber }),
 					client.readContract({ abi: securityPoolAbi, address: securityPool, functionName: 'collateralToken', args: [], blockNumber }),
 				])
 				pool.metrics = { systemState: systemState.toString(), securityPool, sharedCommittedRep: formatDecimalAmount(rep), collateralToken, sharedCommitmentRaw: commitment.toString() }

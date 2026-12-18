@@ -1,14 +1,16 @@
 import { auctionFixture, readyChildFixture } from '../support/security-pool-fixtures.ts'
 import { describe, expect, test } from 'bun:test'
 import { decodeFunctionData, encodeAbiParameters } from '@zoltar/bot-shared/ethereum'
-import { sharedPoolPriceFeedAbi, erc1155Abi, genesisReputationTokenAbi, escalationGameAbi } from '@zoltar/bot-shared/contracts/abi'
+import { sharedPoolPriceFeedAbi, erc1155Abi, escalationGameAbi, genesisReputationTokenAbi, questionLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
+import { toEventSelector } from '@zoltar/core-shared/evm/ethereum'
 import { stepReceiptEvidenceDisposition } from '../../src/execution/receipt-validation.ts'
-import { CARRY_STORAGE_MAXIMUM_WITHDRAWALS } from '../../src/monitoring/carry-proof-storage.ts'
+import { CARRIED_DEPOSIT_MAXIMUM_WITHDRAWALS } from '../../src/monitoring/carried-deposit-scan.ts'
+import { escalationDepositId } from '../../src/operations/carry-types.ts'
 import { canonicalLifecyclePresence, CHAOS_OPERATION_CATALOG, evaluateOperationCatalog, reevaluateOperationContinuation } from '../../src/operations/catalog.ts'
 import { eligibleOperationPlans, urgentOperationPlans } from '../support/operation-plans.ts'
 import { validForkOutcomeRoutes } from '../../src/operations/fork-outcomes.ts'
 import type { OperationPlan } from '../../src/operations/types.ts'
-import { address, hash, snapshotFixture } from './fixture.ts'
+import { address, hash, reportCallback, snapshotFixture } from './fixture.ts'
 
 const permissiveOptions = {
 	allowHighRisk: true,
@@ -26,6 +28,11 @@ const permissiveOptions = {
 	minimumRepReserveAttoRep: (10n ** 18n).toString(),
 	seed: 0x1234_5678,
 } as const
+
+// The escalation deposit receipt check must follow the generated game ABI, not a hand-written signature.
+const depositOnOutcomeEvent = escalationGameAbi.find(item => item.type === 'event' && item.name === 'DepositOnOutcome')
+if (depositOnOutcomeEvent === undefined || depositOnOutcomeEvent.type !== 'event') throw new Error('Missing DepositOnOutcome event')
+const depositOnOutcomeTopic = toEventSelector(depositOnOutcomeEvent)
 
 describe('chaos operation catalog', () => {
 	test('has stable unique identifiers and covers every ecosystem', () => {
@@ -176,7 +183,7 @@ describe('chaos operation catalog', () => {
 		const pool = snapshot.pools[0]
 		if (pool === undefined) throw new Error('Pool fixture missing')
 		pool.pendingReportId = '42'
-		pool.reportEscrows = { '42': address(87) }
+		pool.reportSponsors = { '42': address(87) }
 		snapshot.reports = [
 			{
 				currentAmount1: '1000',
@@ -185,8 +192,8 @@ describe('chaos operation catalog', () => {
 				disputeDelay: '60',
 				escalationHalt: '100000',
 				flags: 7,
-				game: { callbackContract: address(87), callbackGasLimit: 500000, feePercentage: 0, lastReportOppoTime: '1', numReports: 1, protocolFee: 0, protocolFeeRecipient: address(30), settlerReward: '0' },
-				helper: { blockNumber: '99', blockTimestamp: '1999999500', creator: address(87) },
+				game: { callbackContract: reportCallback, callbackGasLimit: 500000, feePercentage: 0, lastReportOppoTime: '1', numReports: 1, protocolFee: 0, protocolFeeRecipient: address(30), settlerReward: '0' },
+				helper: { blockNumber: '99', blockTimestamp: '1999999500', creator: pool.priceFeed },
 				multiplier: 140,
 				openOracle: snapshot.deployments.openOracle,
 				reportId: '42',
@@ -209,7 +216,7 @@ describe('chaos operation catalog', () => {
 		const pool = snapshot.pools[0]
 		if (pool === undefined) throw new Error('Pool fixture missing')
 		pool.pendingReportId = '42'
-		pool.reportEscrows = { '42': address(87) }
+		pool.reportSponsors = { '42': address(87) }
 		const candidate = {
 			currentAmount1: '1000',
 			currentAmount2: '1000',
@@ -217,8 +224,8 @@ describe('chaos operation catalog', () => {
 			disputeDelay: '1',
 			escalationHalt: '100000',
 			flags: 7,
-			game: { callbackContract: address(87), callbackGasLimit: 8_000_001, feePercentage: 0, lastReportOppoTime: '1', numReports: 1, protocolFee: 0, protocolFeeRecipient: address(30), settlerReward: '0' },
-			helper: { blockNumber: '1', blockTimestamp: '1', creator: address(87) },
+			game: { callbackContract: reportCallback, callbackGasLimit: 8_000_001, feePercentage: 0, lastReportOppoTime: '1', numReports: 1, protocolFee: 0, protocolFeeRecipient: address(30), settlerReward: '0' },
+			helper: { blockNumber: '1', blockTimestamp: '1', creator: pool.priceFeed },
 			multiplier: 140,
 			openOracle: snapshot.deployments.openOracle,
 			reportId: '42',
@@ -283,23 +290,22 @@ describe('chaos operation catalog', () => {
 		expect(rebuilt.plan).toEqual(plan)
 	})
 
-	test('fork selection respects the earliest child fork time and skips child REP approvals', () => {
+	test('an unforked child universe is fork-eligible immediately and skips child REP approvals', () => {
 		const snapshot = snapshotFixture()
 		const universe = snapshot.universes[0]
 		if (universe === undefined) throw new Error('Missing universe fixture')
 		universe.id = '7'
+		universe.parentUniverseId = '0'
+		universe.forkingOutcomeIndex = '1'
 		universe.forkThresholdAttoRep = '1000'
-		universe.earliestForkTime = (BigInt(snapshot.anchor.timestamp) + 1n).toString()
 		const fork = CHAOS_OPERATION_CATALOG.find(operation => operation.id === 'zoltar.universe.fork')
 		if (fork === undefined) throw new Error('Missing fork operation')
-		expect(fork.buildPlan(snapshot, permissiveOptions)).toBeUndefined()
-		universe.earliestForkTime = snapshot.anchor.timestamp
 		const plan = fork.buildPlan(snapshot, permissiveOptions)
 		expect(plan?.steps.map(step => step.id)).toEqual(['fork-universe'])
 		if (plan === undefined) throw new Error('Missing child fork plan')
 		const continuation = fork.buildContinuationPlan?.(snapshot, permissiveOptions, { previousPlan: { ...plan, planningSeed: permissiveOptions.seed }, confirmedStepIds: [] })
 		expect(continuation?.steps.map(step => step.id)).toEqual(['fork-universe'])
-		universe.earliestForkTime = (BigInt(snapshot.anchor.timestamp) + 1n).toString()
+		universe.forkTime = snapshot.anchor.timestamp
 		expect(fork.buildContinuationPlan?.(snapshot, permissiveOptions, { previousPlan: { ...plan, planningSeed: permissiveOptions.seed }, confirmedStepIds: [] })).toBeUndefined()
 	})
 
@@ -351,9 +357,9 @@ describe('chaos operation catalog', () => {
 		const firstPool = snapshot.pools[0]
 		if (firstPool === undefined) throw new Error('OpenOracle dispute fixture is missing its first pool')
 		firstPool.pendingReportId = '41'
-		firstPool.reportEscrows = { '41': address(87) }
+		firstPool.reportSponsors = { '41': address(87) }
 		const secondCoordinator = address(91)
-		snapshot.pools.push({ ...firstPool, address: address(90), coordinator: secondCoordinator, priceFeed: address(81), pendingReportId: '42', reportEscrows: { '42': address(88) } })
+		snapshot.pools.push({ ...firstPool, address: address(90), coordinator: secondCoordinator, priceFeed: address(81), pendingReportId: '42', reportSponsors: { '42': address(88) } })
 		const report = {
 			currentAmount1: '1000',
 			currentAmount2: '1000',
@@ -361,8 +367,8 @@ describe('chaos operation catalog', () => {
 			disputeDelay: '60',
 			escalationHalt: '100000',
 			flags: 7,
-			game: { callbackContract: address(87), callbackGasLimit: 500000, feePercentage: 0, lastReportOppoTime: '1', numReports: 1, protocolFee: 0, protocolFeeRecipient: address(30), settlerReward: '0' },
-			helper: { blockNumber: '99', blockTimestamp: '1999999880', creator: address(87) },
+			game: { callbackContract: reportCallback, callbackGasLimit: 500000, feePercentage: 0, lastReportOppoTime: '1', numReports: 1, protocolFee: 0, protocolFeeRecipient: address(30), settlerReward: '0' },
+			helper: { blockNumber: '99', blockTimestamp: '1999999880', creator: firstPool.priceFeed },
 			multiplier: 140,
 			openOracle: snapshot.deployments.openOracle,
 			reportId: '41',
@@ -387,8 +393,7 @@ describe('chaos operation catalog', () => {
 
 		const competingReport = {
 			...report,
-			game: { ...report.game, callbackContract: address(88) },
-			helper: { ...report.helper, creator: address(88) },
+			helper: { ...report.helper, creator: address(81) },
 			reportId: '42',
 			stateHash: hash(42),
 		}
@@ -536,7 +541,7 @@ describe('chaos operation catalog', () => {
 			depositIndex: '2',
 			escalationGame: pool.escalationGame,
 			outcome: 2,
-			parentDepositIndex: '2',
+			depositId: '2',
 			pool: pool.address,
 			vault: snapshot.wallet.address,
 		}
@@ -544,7 +549,7 @@ describe('chaos operation catalog', () => {
 		expect(urgentOperationPlans(snapshot, permissiveOptions).some(candidate => candidate.definitionId === 'statoblast.escalation.withdraw')).toBe(false)
 		pool.escalationForkContinuation = true
 		const losing = urgentOperationPlans(snapshot, permissiveOptions).find(candidate => candidate.definitionId === 'statoblast.escalation.withdraw')
-		expect(losing?.steps[0]?.evidence[0]).toMatchObject({ signature: 'CarryDepositConsumed(uint256,uint256,address,uint8,uint256,uint8,uint256,bytes32)' })
+		expect(losing?.steps[0]?.evidence[0]).toMatchObject({ signature: 'LosingDepositSettled(uint256,address,uint8,uint256)' })
 
 		deposit.outcome = 1
 		const winning = urgentOperationPlans(snapshot, permissiveOptions).find(candidate => candidate.definitionId === 'statoblast.escalation.withdraw')
@@ -566,129 +571,103 @@ describe('chaos operation catalog', () => {
 		const pool = snapshot.pools[0]
 		if (pool === undefined) throw new Error('Fixture pool missing')
 		const plan = eligibleOperationPlans(snapshot, permissiveOptions).find(candidate => candidate.definitionId === 'statoblast.escalation.deposit-wallet-rep')
-		if (plan === undefined) throw new Error('Direct escalation deposit fixture is unavailable')
+		if (plan === undefined) throw new Error('Escalation deposit fixture is unavailable')
 		const approval = plan.steps[0]
 		const action = plan.steps[1]
 		const outcome = plan.metadata['outcome']
-		if (approval === undefined || action === undefined || typeof outcome !== 'number') throw new Error('Direct escalation workflow is incomplete')
+		if (approval === undefined || action === undefined || typeof outcome !== 'number') throw new Error('Escalation deposit workflow is incomplete')
 
-		expect(decodeFunctionData({ abi: genesisReputationTokenAbi, data: approval.data })).toMatchObject({ args: [pool.escalationGame, 1000n], functionName: 'approve' })
-		expect(decodeFunctionData({ abi: escalationGameAbi, data: action.data })).toMatchObject({ args: [BigInt(outcome), 1000n], functionName: 'depositRepOnOutcome' })
+		expect(decodeFunctionData({ abi: genesisReputationTokenAbi, data: approval.data })).toMatchObject({ args: [pool.address, 1000n], functionName: 'approve' })
+		expect(action.to).toBe(pool.address)
+		expect(decodeFunctionData({ abi: questionLedgerAbi, data: action.data })).toMatchObject({ args: [BigInt(outcome), 1000n], functionName: 'depositWalletRepToEscalationGame' })
 		expect(action.walletAssetDebits).toEqual([{ amount: '1000', asset: pool.repToken, category: 'rep', kind: 'erc20' }])
-		expect(action.preflightCalls).toEqual([expect.objectContaining({ caller: snapshot.wallet.address, expectedResult: '0x', to: pool.escalationGame })])
-		expect(action.evidence).toContainEqual(expect.objectContaining({ emitter: pool.escalationGame, equals: '1000', field: 'amountAttoRep', indexed: expect.objectContaining({ depositor: snapshot.wallet.address }), signature: 'DepositOnOutcome(address,uint8,uint256,uint256,uint256,uint256,uint256)' }))
-		expect(action.evidence).toContainEqual(expect.objectContaining({ emitter: pool.escalationGame, equals: '1000', field: 'cumulativeRepAmountAttoRep', signature: 'LocalDepositAppended(uint256,uint8,address,uint256,uint256,uint256)' }))
+		expect(action.preflightCalls).toEqual([expect.objectContaining({ caller: snapshot.wallet.address, expectedResult: '0x', to: pool.address })])
+		expect(action.evidence).toContainEqual(expect.objectContaining({ emitter: pool.escalationGame, equals: '1000', field: 'amountAttoRep', indexed: expect.objectContaining({ depositor: snapshot.wallet.address }), topic0: depositOnOutcomeTopic }))
+		expect(action.evidence).toContainEqual(expect.objectContaining({ emitter: pool.escalationGame, equals: '1000', field: 'cumulativeRepAmountAttoRep', topic0: depositOnOutcomeTopic }))
 		expect(action.evidence).toContainEqual(expect.objectContaining({ emitter: pool.repToken, equals: '1000', field: 'value', indexed: { from: snapshot.wallet.address, to: pool.escalationGame }, signature: 'Transfer(address,address,uint256)' }))
 		expect(plan.maximumCleanupTransactionCount).toBe(1)
 		expect(plan.lastValidBlockNumber).toBe('101')
 	})
 
-	test('builds one private next-block carry proof per lifecycle plan with exact Invalid-outcome evidence', () => {
+	test('builds one private next-block carried-deposit claim per lifecycle plan with exact Invalid-outcome evidence', () => {
 		const snapshot = snapshotFixture()
 		const pool = snapshot.pools[0]
 		if (pool === undefined) throw new Error('Pool fixture missing')
+		const originGame = address(83)
 		const candidate = {
 			amountAttoRep: 10n.toString(),
 			amountToWithdrawAttoRep: 12n.toString(),
 			burnAmountAttoRep: 3n.toString(),
-			claimSourceGame: address(83),
+			depositId: escalationDepositId(originGame, 0, 7n).toString(),
+			depositIndex: '7',
 			depositor: snapshot.wallet.address,
 			game: pool.escalationGame,
+			originGame,
 			outcome: 0 as const,
-			parentDepositIndex: '7',
 			pool: pool.address,
 			preflightExpectedResult: '0x' as const,
-			proof: {
-				amountAttoRep: 10n.toString(),
-				cumulativeAmountAttoRep: 10n.toString(),
-				depositor: snapshot.wallet.address,
-				leafIndex: '0',
-				merkleMountainRangePeakIndex: '0',
-				merkleMountainRangeSiblings: [],
-				parentDepositIndex: '7',
-				sourceNodeId: '9',
-			},
-			resultingCarryRoot: hash(80),
-			sourceGame: address(83),
-			sourceNodeId: '9',
-			sourcePool: address(84),
+			sourceGame: originGame,
 		}
-		snapshot.forkedCarryWithdrawals = [candidate, { ...candidate, outcome: 2, parentDepositIndex: '8', proof: { ...candidate.proof, parentDepositIndex: '8' } }]
+		const noClaim = { ...candidate, outcome: 2 as const, depositIndex: '8', depositId: escalationDepositId(originGame, 2, 8n).toString() }
+		snapshot.forkedCarryWithdrawals = [candidate, noClaim]
 		const plans = urgentOperationPlans(snapshot, permissiveOptions).filter(plan => plan.definitionId === 'statoblast.escalation.withdraw-forked')
 		expect(plans).toHaveLength(2)
 		const invalid = plans.find(plan => plan.metadata['outcome'] === 0)
 		expect(invalid?.lastValidBlockNumber).toBe('101')
-		expect(invalid?.metadata).toEqual({ claimSourceGame: address(83), game: pool.escalationGame, outcome: 0, parentDepositIndex: '7', pool: pool.address, sourceGame: address(83), sourceNodeId: '9' })
+		expect(invalid?.metadata).toEqual({ depositId: candidate.depositId, depositIndex: '7', game: pool.escalationGame, originGame, outcome: 0, pool: pool.address, sourceGame: originGame })
 		expect(invalid?.steps).toHaveLength(1)
-		expect(invalid?.steps[0]?.data.startsWith('0x276f2705')).toBeTrue()
-		expect(invalid?.steps[0]?.preflightCalls).toHaveLength(1)
-		expect(invalid?.steps[0]?.evidence).toContainEqual(expect.objectContaining({ equals: 0, field: 'reason', indexed: { depositor: snapshot.wallet.address, parentDepositIndex: '7', sourceNodeId: '9' } }))
-		expect(invalid?.steps[0]?.evidence).toContainEqual(expect.objectContaining({ equals: true, field: 'transferredRep', indexed: { depositor: snapshot.wallet.address, outcome: '0', parentDepositIndex: '7' } }))
-		expect(invalid?.steps[0]?.evidence).toContainEqual(expect.objectContaining({ equals: '12', field: 'amountToWithdrawAttoRep' }))
-		expect(invalid?.steps[0]?.evidence).toContainEqual(expect.objectContaining({ equals: '3', field: 'burnAmountAttoRep' }))
-		expect(invalid?.steps[0]?.evidence).toContainEqual(expect.objectContaining({ equals: hash(80), field: 'resultingCarryRoot' }))
+		const step = invalid?.steps[0]
+		if (step === undefined) throw new Error('Missing carried claim step')
+		expect(decodeFunctionData({ abi: questionLedgerAbi, data: step.data })).toMatchObject({ functionName: 'withdrawForkedEscalationDeposits', args: [0n, [{ originGame, depositIndex: 7n }]] })
+		expect(step.preflightCalls).toHaveLength(1)
+		expect(step.evidence).toContainEqual(expect.objectContaining({ equals: true, field: 'transferredRep', indexed: { depositor: snapshot.wallet.address, outcome: '0', depositId: candidate.depositId } }))
+		expect(step.evidence).toContainEqual(expect.objectContaining({ equals: '12', field: 'amountToWithdrawAttoRep' }))
+		expect(step.evidence).toContainEqual(expect.objectContaining({ equals: '3', field: 'burnAmountAttoRep' }))
 		const presence = canonicalLifecyclePresence(snapshot, { ...permissiveOptions, maxEthSpendAttoEth: 0n.toString(), maxRepSpendAttoRep: 0n.toString() }).filter(entry => entry.definitionId === 'statoblast.escalation.withdraw-forked')
-		expect(presence.map(entry => entry.metadata['parentDepositIndex'])).toEqual(['7', '8'])
+		expect(presence.map(entry => entry.metadata['depositIndex'])).toEqual(['7', '8'])
 	})
 
-	test('retains every lightweight carry identity when the verified proof page is bounded', () => {
+	test('retains every lightweight carry identity when the verified claim page is bounded', () => {
 		const snapshot = snapshotFixture()
 		const pool = snapshot.pools[0]
 		if (pool === undefined) throw new Error('Pool fixture missing')
 		pool.escalationFinalQuestionResolution = 1
 		pool.escalationResolved = true
-		pool.forkCarrySnapshotInitialized = true
 		pool.questionOutcome = 1
+		const originGame = address(83)
 		const candidate = {
 			amountAttoRep: 10n.toString(),
 			amountToWithdrawAttoRep: 10n.toString(),
 			burnAmountAttoRep: 0n.toString(),
-			claimSourceGame: address(83),
+			depositId: escalationDepositId(originGame, 1, 0n).toString(),
+			depositIndex: '0',
 			depositor: snapshot.wallet.address,
 			game: pool.escalationGame,
+			originGame,
 			outcome: 1 as const,
-			parentDepositIndex: '0',
 			pool: pool.address,
 			preflightExpectedResult: '0x' as const,
-			proof: {
-				amountAttoRep: 10n.toString(),
-				cumulativeAmountAttoRep: 10n.toString(),
-				depositor: snapshot.wallet.address,
-				leafIndex: '0',
-				merkleMountainRangePeakIndex: '0',
-				merkleMountainRangeSiblings: [],
-				parentDepositIndex: '0',
-				sourceNodeId: '0',
-			},
-			resultingCarryRoot: hash(80),
-			sourceGame: address(83),
-			sourceNodeId: '0',
-			sourcePool: address(84),
+			sourceGame: originGame,
 		}
-		const identityCount = CARRY_STORAGE_MAXIMUM_WITHDRAWALS + 8
-		snapshot.forkedCarryWithdrawals = Array.from({ length: CARRY_STORAGE_MAXIMUM_WITHDRAWALS }, (_, index) => ({
-			...candidate,
-			parentDepositIndex: index.toString(),
-			proof: { ...candidate.proof, parentDepositIndex: index.toString(), sourceNodeId: index.toString() },
-			sourceNodeId: index.toString(),
-		}))
+		const identityCount = CARRIED_DEPOSIT_MAXIMUM_WITHDRAWALS + 8
+		const identity = (index: number) => ({ depositIndex: index.toString(), depositId: escalationDepositId(originGame, 1, BigInt(index)).toString() })
+		snapshot.forkedCarryWithdrawals = Array.from({ length: CARRIED_DEPOSIT_MAXIMUM_WITHDRAWALS }, (_, index) => ({ ...candidate, ...identity(index) }))
 		snapshot.forkedCarryWithdrawalPresence = Array.from({ length: identityCount }, (_, index) => ({
-			claimSourceGame: candidate.claimSourceGame,
 			game: candidate.game,
+			originGame,
 			outcome: candidate.outcome,
-			parentDepositIndex: index.toString(),
 			pool: candidate.pool,
 			sourceGame: candidate.sourceGame,
-			sourceNodeId: index.toString(),
+			...identity(index),
 		}))
 
 		const plans = urgentOperationPlans(snapshot, permissiveOptions).filter(plan => plan.definitionId === 'statoblast.escalation.withdraw-forked')
 		const presence = canonicalLifecyclePresence(snapshot, permissiveOptions).filter(entry => entry.definitionId === 'statoblast.escalation.withdraw-forked')
 
-		expect(plans).toHaveLength(CARRY_STORAGE_MAXIMUM_WITHDRAWALS)
+		expect(plans).toHaveLength(CARRIED_DEPOSIT_MAXIMUM_WITHDRAWALS)
 		expect(presence).toHaveLength(identityCount)
-		expect(presence.at(-1)).toMatchObject({ blocksNovelty: true, metadata: { parentDepositIndex: (identityCount - 1).toString(), sourceNodeId: (identityCount - 1).toString() } })
-		expect(plans.some(plan => plan.metadata['parentDepositIndex'] === (identityCount - 1).toString())).toBeFalse()
+		expect(presence.at(-1)).toMatchObject({ blocksNovelty: true, metadata: identity(identityCount - 1) })
+		expect(plans.some(plan => plan.metadata['depositIndex'] === (identityCount - 1).toString())).toBeFalse()
 
 		snapshot.forkedCarryWithdrawals = []
 		pool.escalationResolved = false
@@ -717,7 +696,7 @@ describe('chaos operation catalog', () => {
 			depositIndex: index.toString(),
 			escalationGame: pool.escalationGame,
 			outcome: 1,
-			parentDepositIndex: index.toString(),
+			depositId: index.toString(),
 			pool: pool.address,
 			vault: snapshot.wallet.address,
 		}))
@@ -809,6 +788,26 @@ describe('chaos operation catalog', () => {
 		expect(find()).toBeUndefined()
 	})
 
+	test('share migration follows the chain finality of an operational source question, not native timestamps', () => {
+		const snapshot = snapshotFixture()
+		const pool = snapshot.pools[0]
+		const universe = snapshot.universes[0]
+		const shares = snapshot.wallet.shares[0]
+		if (pool === undefined || universe === undefined || shares === undefined) throw new Error('Missing fork')
+		universe.forkTime = '1000'
+		universe.forkQuestionId = '77'
+		pool.systemState = 0
+		// The game ends natively after the fork, yet the chain can report it final on the security pool clock (a child forked before its branch activated).
+		pool.escalationGameEndTime = '2000'
+		pool.questionOutcome = 1
+		shares.migrationProgressByRoute['0:0'] = '0'
+		pool.childPoolPreparations['0'] = readyChildFixture(pool.address, pool.securityPool)
+		const find = () => eligibleOperationPlans(snapshot, permissiveOptions).find(plan => plan.definitionId === 'trading.shares.migrate')
+		expect(find()).toBeUndefined()
+		pool.questionOutcome = 3
+		expect(find()).toBeDefined()
+	})
+
 	test('selects REP add and burn plans only from funded universes', () => {
 		const snapshot = snapshotFixture()
 		const fundedUniverse = snapshot.universes[0]
@@ -869,7 +868,7 @@ describe('chaos operation catalog', () => {
 		const pool = snapshot.pools[0]
 		if (pool === undefined) throw new Error('Pool fixture missing')
 		pool.pendingReportId = '42'
-		pool.reportEscrows = { '42': address(87) }
+		pool.reportSponsors = { '42': address(87) }
 		snapshot.reports.push({
 			currentAmount1: '1000',
 			currentAmount2: '1000',
@@ -879,8 +878,8 @@ describe('chaos operation catalog', () => {
 			disputeDelay: '60',
 			escalationHalt: '100000',
 			flags: 7,
-			game: { callbackContract: address(87), callbackGasLimit: 500000, feePercentage: 0, lastReportOppoTime: '1', numReports: 1, protocolFee: 0, protocolFeeRecipient: address(30), settlerReward: '0' },
-			helper: { blockNumber: '99', blockTimestamp: '1999999500', creator: address(87) },
+			game: { callbackContract: reportCallback, callbackGasLimit: 500000, feePercentage: 0, lastReportOppoTime: '1', numReports: 1, protocolFee: 0, protocolFeeRecipient: address(30), settlerReward: '0' },
+			helper: { blockNumber: '99', blockTimestamp: '1999999500', creator: pool.priceFeed },
 			multiplier: 140,
 			openOracle: snapshot.deployments.openOracle,
 			reportId: '42',
@@ -1047,7 +1046,7 @@ describe('chaos operation catalog', () => {
 		expect(skewed.find(candidate => candidate.definitionId === 'trading.liquidity.add-shares')).toBeUndefined()
 		expect(skewed.find(candidate => candidate.definitionId === 'trading.liquidity.add-eth')).toBeUndefined()
 
-		pair.status = 6
+		pair.status = 5
 		pair.totalSupply = '0'
 		pair.yesReserve = '0'
 		pair.noReserve = '0'
@@ -1063,7 +1062,7 @@ describe('chaos operation catalog', () => {
 		if (question === undefined || shares === undefined || pool === undefined) throw new Error('Trading fixture missing')
 		shares.yes = '1000000000000000000000'
 		shares.no = '1000000000000000000000'
-		pool.projectedSettlementCollateralAttoEth = '1000000000000000000000'
+		pool.projectedSettlementRawCollateral = '1000000000000000000000'
 		question.endTime = (BigInt(snapshot.anchor.timestamp) + 2_000n).toString()
 		let plans = eligibleOperationPlans(snapshot, permissiveOptions)
 		for (const definitionId of ['trading.liquidity.add-shares', 'trading.swap.exact-input', 'trading.position.exit']) {
@@ -1108,7 +1107,7 @@ describe('chaos operation catalog', () => {
 		const pool = snapshot.pools[0]
 		if (pool === undefined) throw new Error('Pool fixture missing')
 		pool.pendingReportId = '42'
-		pool.reportEscrows = { '42': address(87) }
+		pool.reportSponsors = { '42': address(87) }
 		snapshot.reports.push({
 			currentAmount1: '1000',
 			currentAmount2: '1000',
@@ -1118,8 +1117,8 @@ describe('chaos operation catalog', () => {
 			disputeDelay: '60',
 			escalationHalt: '100000',
 			flags: 7,
-			game: { callbackContract: address(87), callbackGasLimit: 500000, feePercentage: 0, lastReportOppoTime: '1', numReports: 1, protocolFee: 0, protocolFeeRecipient: address(30), settlerReward: '0' },
-			helper: { blockNumber: '99', blockTimestamp: '1999999880', creator: address(87) },
+			game: { callbackContract: reportCallback, callbackGasLimit: 500000, feePercentage: 0, lastReportOppoTime: '1', numReports: 1, protocolFee: 0, protocolFeeRecipient: address(30), settlerReward: '0' },
+			helper: { blockNumber: '99', blockTimestamp: '1999999880', creator: pool.priceFeed },
 			multiplier: 140,
 			openOracle: snapshot.deployments.openOracle,
 			reportId: '42',

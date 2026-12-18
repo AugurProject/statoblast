@@ -8,19 +8,9 @@ interface IOpenOracleAdversarialTarget {
 }
 
 contract OpenOracleRejectingETHReceiver is IERC1155Receiver {
-	bool public rejectETH = true;
-	bool public consumeAllGas;
 	bool public reenterOnReceive;
 	address public receiveReentryTarget;
 	bytes public receiveReentryData;
-
-	function setRejectETH(bool shouldReject) external {
-		rejectETH = shouldReject;
-	}
-
-	function setConsumeAllGas(bool shouldConsume) external {
-		consumeAllGas = shouldConsume;
-	}
 
 	function setReceiveReentry(address target, bytes calldata data) external {
 		receiveReentryTarget = target;
@@ -29,7 +19,7 @@ contract OpenOracleRejectingETHReceiver is IERC1155Receiver {
 	}
 
 	function execute(address target, bytes calldata data) external payable returns (bytes memory result) {
-		(bool success, bytes memory returnData) = target.call{value: msg.value}(data);
+		(bool success, bytes memory returnData) = target.call{ value: msg.value }(data);
 		if (!success) {
 			assembly {
 				revert(add(returnData, 32), mload(returnData))
@@ -65,11 +55,6 @@ contract OpenOracleRejectingETHReceiver is IERC1155Receiver {
 			}
 			return;
 		}
-		if (consumeAllGas) {
-			assembly {
-				invalid()
-			}
-		}
-		require(!rejectETH, 'OpenOracle test receiver rejects ETH');
+		revert('OpenOracle test receiver rejects ETH');
 	}
 }

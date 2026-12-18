@@ -6,7 +6,7 @@ import type { InjectedEthereum } from '@zoltar/ui-core-shared/wallet/injectedEth
 import { SEPOLIA_NETWORK_PROFILE } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
 import { createWalletClient, custom, decodeFunctionData, encodeAbiParameters, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import { shareTokenAbi } from '../../protocol/authorization.js'
-import { statoblast_QuestionLedger_QuestionLedger } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
+import { statoblast_questions_QuestionLedger_QuestionLedger } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
 import { simulateEntry, simulateExit, submitFreshEntry, submitFreshExit, submitFreshLiquidity, submitFreshSettlement } from '../../protocol/live.js'
 import { tradingContracts } from '../../generated/contractArtifact.js'
 import { MINIMUM_SLIPPAGE_BPS } from '../../protocol/tradeQuote.js'
@@ -22,7 +22,7 @@ const shareToken = `0x${'44'.repeat(20)}` as Address
 const transactionHash = `0x${'66'.repeat(32)}` as Hex
 const routerAbi = tradingContracts['contracts/trading/TwoWayConstantProductRouter.sol'].TwoWayConstantProductRouter.abi
 const pairAbi = tradingContracts['contracts/trading/TwoWayConstantProductPair.sol'].TwoWayConstantProductPair.abi
-const questionLedgerAbi = statoblast_QuestionLedger_QuestionLedger.abi
+const questionLedgerAbi = statoblast_questions_QuestionLedger_QuestionLedger.abi
 const configuration = deploymentConfigurationFixture({ chainId: 1, chainName: 'Test', rpcUrl: 'http://localhost', factory: `0x${'88'.repeat(20)}`, router: `0x${'99'.repeat(20)}` })
 const market = smallReserveMarketFixture({ pool, pair, shareToken, title: 'Block advance', description: 'Quote block advance fixture' })
 const uint256 = { type: 'uint256' } as const
@@ -41,7 +41,7 @@ function transactionOf(params: unknown) {
 
 // A chain whose head advances on demand; `longSharesOut` lets a test move the price between blocks.
 function createAdvancingChain() {
-	const chain: { redemptionAttoEth?: bigint; head: bigint; feeMarket: LiveMarket; longSharesOut: bigint; liquidityOut: bigint; sends: Hex[]; simulatedBlocks: unknown[]; blockRequests: unknown[]; transactionSimulations: string[] } = {
+	const chain: { redemptionRawCollateral?: bigint; head: bigint; feeMarket: LiveMarket; longSharesOut: bigint; liquidityOut: bigint; sends: Hex[]; simulatedBlocks: unknown[]; blockRequests: unknown[]; transactionSimulations: string[] } = {
 		head: 2n,
 		feeMarket: market,
 		longSharesOut: 10n,
@@ -84,13 +84,12 @@ function createAdvancingChain() {
 				throw new Error(`Unexpected share token simulation ${decoded.functionName}`)
 			}
 
-			const feeResponse = feeAccountingRpcResult(transaction.data, chain.feeMarket, chain.head, chain.redemptionAttoEth)
+			const feeResponse = feeAccountingRpcResult(transaction.data, chain.feeMarket, chain.head, chain.redemptionRawCollateral)
 			if (feeResponse !== undefined) return feeResponse
 			const decoded = decodeFunctionData({ abi: routerAbi, data: transaction.data })
 			chain.transactionSimulations.push(decoded.functionName)
 			if (decoded.functionName === 'enterPosition') return encodeAbiParameters([{ type: 'tuple', components: [uint256, uint256, uint256, uint256, uint256, uint256] }], [[10n, 10n, 2n, chain.longSharesOut, 5_000n, 5_001n]])
-			if (decoded.functionName === 'addLiquidityWithEth' || decoded.functionName === 'initializeWithEth' || decoded.functionName === 'createPairAndInitializeWithEth')
-				return encodeAbiParameters([{ type: 'tuple', components: [address, uint256, uint256, uint256, uint256, uint256, uint256] }], [[pair, 10n, 5n, 5n, 5n, 5n, chain.liquidityOut]])
+			if (decoded.functionName === 'provideLiquidity') return encodeAbiParameters([{ type: 'tuple', components: [address, uint256, uint256, uint256, uint256, uint256, uint256] }], [[pair, 10n, 5n, 5n, 5n, 5n, chain.liquidityOut]])
 			throw new Error(`Unexpected simulation ${decoded.functionName}`)
 		},
 	}
@@ -124,7 +123,7 @@ test.each([undefined, pair])('signs the accepted initial LP floor and rejects a 
 	const data = chain.sends[0]
 	if (data === undefined) throw new Error('Missing initialization transaction')
 	const sent = decodeFunctionData({ abi: routerAbi, data })
-	if (sent.functionName !== 'createPairAndInitializeWithEth' && sent.functionName !== 'initializeWithEth') throw new Error('Unexpected initialization route')
+	if (sent.functionName !== 'provideLiquidity') throw new Error('Unexpected initialization route')
 	expect(sent.args[7]).toBe(10n)
 	chain.head++
 	chain.liquidityOut = 9n
@@ -159,16 +158,16 @@ describe('submitting a quote after the chain advances', () => {
 				},
 				write,
 			)
-			const name = { initialize: 'createPairAndInitializeWithEth', add: 'addLiquidityWithEth', remove: 'removeLiquidity' }[operation]
+			const name = { initialize: 'provideLiquidity', add: 'provideLiquidity', remove: 'removeLiquidity' }[operation]
 			expect(chain.transactionSimulations.filter(value => value === name)).toHaveLength(1)
 			expect(chain.sends).toHaveLength(1)
 			const submitted = operation === 'remove' ? decodeFunctionData({ abi: pairAbi, data: chain.sends[0] ?? '0x' }) : decodeFunctionData({ abi: routerAbi, data: chain.sends[0] ?? '0x' })
-			expect(submitted.args?.at(-1)).toBe(9n + 7n * 60n)
+			expect(submitted.args?.at(operation === 'remove' ? -1 : -2)).toBe(9n + 7n * 60n)
 		}
 	})
 
 	test('retains a local redemption minimum with one fresh simulation and rejects a moved payout', async () => {
-		for (const minimumAttoEth of [9n, 11n]) {
+		for (const minimumRawCollateral of [9n, 11n]) {
 			const { chain, client } = createAdvancingChain()
 			chain.head = 9n
 			const pending = submitFreshSettlement(
@@ -179,17 +178,17 @@ describe('submitting a quote after the chain advances', () => {
 					operation: 'redeem-complete-set',
 					market,
 					amount: 10n,
-					expectedAttoEth: 10n,
-					minimumAttoEth,
+					expectedRawCollateral: 10n,
+					minimumRawCollateral,
 					deadline: { validityMinutes: 7n },
 					slippageBps: 500n,
 				},
 				write,
 			)
-			if (minimumAttoEth > 10n) await expect(pending).rejects.toThrow('approved minimum')
+			if (minimumRawCollateral > 10n) await expect(pending).rejects.toThrow('approved minimum')
 			else expect(await pending).toBe(transactionHash)
 			expect(chain.transactionSimulations).toEqual(['safeBatchTransferFrom'])
-			expect(chain.sends).toHaveLength(minimumAttoEth > 10n ? 0 : 1)
+			expect(chain.sends).toHaveLength(minimumRawCollateral > 10n ? 0 : 1)
 		}
 	})
 
@@ -215,9 +214,9 @@ describe('submitting a quote after the chain advances', () => {
 				['latest', false],
 			])
 			const submitted = decodeFunctionData({ abi: routerAbi, data: chain.sends[0] ?? '0x' })
-			expect(submitted.functionName).toBe(existingPair === undefined ? 'createPairAndInitializeWithEth' : 'initializeWithEth')
+			expect(submitted.functionName).toBe('provideLiquidity')
 			// The simulated 5 YES and 5 NO deposits, raised by the slippage setting, bound a pair initialized first by someone else.
-			expect(submitted.args).toEqual([existingPair ?? pool, 10n, 5_000n, 6n, 6n, 4n, 4n, 9n, account, quote.deadline])
+			expect(submitted.args).toEqual([pool, 10n, 5_000n, 6n, 6n, 4n, 4n, 9n, account, quote.deadline, 10n])
 		}
 	})
 
@@ -277,12 +276,12 @@ describe('submitting a quote after the chain advances', () => {
 			valuation: {
 				timestamp: 2n,
 				feeEndTime: 1_000n,
-				projectedCollateralAttoEth: 100n,
+				projectedRawCollateral: 100n,
 				feeAccounting: {
-					linearFee: { rateAttoEthPerSecond: 1n, endTime: 1_000n },
-					settlementCollateralAttoEth: 100n,
-					totalUnderwritingLimitAttoEth: 100n,
-					feeEligibleUnderwritingLimitAttoEth: 100n,
+					linearFee: { rateRawCollateralPerSecond: 1n, endTime: 1_000n },
+					settlementRawCollateral: 100n,
+					totalUnderwritingLimitRawCollateral: 100n,
+					healthyUnderwritingLimitRawCollateral: 100n,
 					lastFeeCheckpointNativeTime: 2n,
 				},
 			},
@@ -307,8 +306,8 @@ describe('submitting a quote after the chain advances', () => {
 				valuation: {
 					timestamp: 2n,
 					feeEndTime: 1_000n,
-					projectedCollateralAttoEth: 100n,
-					feeAccounting: { linearFee: { rateAttoEthPerSecond: 1n, endTime: 1_000n }, settlementCollateralAttoEth: 100n, totalUnderwritingLimitAttoEth: 100n, feeEligibleUnderwritingLimitAttoEth: 100n, lastFeeCheckpointNativeTime: 2n },
+					projectedRawCollateral: 100n,
+					feeAccounting: { linearFee: { rateRawCollateralPerSecond: 1n, endTime: 1_000n }, settlementRawCollateral: 100n, totalUnderwritingLimitRawCollateral: 100n, healthyUnderwritingLimitRawCollateral: 100n, lastFeeCheckpointNativeTime: 2n },
 				},
 			}
 			const send = quote.kind === 'sell' ? submitFreshExit(client, configuration, account, quote.value, write) : submitFreshLiquidity(client, configuration, account, quote.value, write)
@@ -337,7 +336,7 @@ describe('submitting a quote after the chain advances', () => {
 		expect(chain.sends).toHaveLength(6)
 		const winningRedemption = chain.sends[5]
 		if (winningRedemption === undefined) throw new Error('Missing winning redemption calldata')
-		expect(decodeFunctionData({ abi: questionLedgerAbi, data: winningRedemption })).toEqual({ functionName: 'redeemShares', args: [] })
+		expect(decodeFunctionData({ abi: questionLedgerAbi, data: winningRedemption })).toEqual({ functionName: 'redeemShares', args: [7n, 1202n] })
 		expect(chain.simulatedBlocks.length).toBeGreaterThan(0)
 		for (const block of chain.simulatedBlocks) expect(block).toBe('0x3')
 	})
@@ -351,7 +350,7 @@ describe('submitting a quote after the chain advances', () => {
 		expect(chain.sends).toHaveLength(1)
 		const submitted = decodeFunctionData({ abi: routerAbi, data: chain.sends[0] ?? '0x' })
 		expect(submitted.functionName).toBe('enterPosition')
-		expect(submitted.args).toEqual([pair, 10n, 1n, 9n, account, 2n + 7n * 60n])
+		expect(submitted.args).toEqual([pair, 10n, 1n, 9n, account, 2n + 7n * 60n, 10n])
 	})
 
 	test('rejects a later-block quote that falls below the approved minimum without broadcasting', async () => {
@@ -378,9 +377,9 @@ test('LP removal refuses an expired deadline after wallet-context checks (#1762)
 
 test('partial cash redemption uses the size-specific ledger quote (#1729)', async () => {
 	const { chain, client } = createAdvancingChain()
-	chain.redemptionAttoEth = 1n
-	chain.feeMarket = { ...market, settlementCollateralAttoEth: 0n }
+	chain.redemptionRawCollateral = 1n
+	chain.feeMarket = { ...market, settlementRawCollateral: 0n }
 	const quote = await simulateSettlement(client, configuration, market, account, 'redeem-complete-set', { amount: 2n })
-	expect(quote.expectedAttoEth).toBe(1n)
+	expect(quote.expectedRawCollateral).toBe(1n)
 	expect(await submitFreshSettlement(client, configuration, account, quote, async send => await send())).toBe(transactionHash)
 })

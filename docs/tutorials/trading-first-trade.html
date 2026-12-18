@@ -17,13 +17,13 @@
 			</header>
 			<section id="before-you-start">
 				<h2>Before you start</h2>
-				<p>Run <code>bun run app:serve:trading</code> and open <code data-simulation-security-pool="market-url">http://localhost:4163/?simulate=1&amp;genesis=yes#/market/0xef4a93DE9aa2F70b740F420E805c3c00361839B4</code>. No wallet extension or live funds are needed. For a live network, see <a href="../how-to/trading-configure-ui.html">Configure the Trading UI</a>.</p>
+				<p>Run <code>bun run app:serve:trading</code> and open <code data-simulation-security-pool="market-url">http://localhost:4163/?simulate=1&amp;genesis=yes#/market/0x50FE202FfD398C53C235d7BB3f3663cF3b8546DA</code>. No wallet extension or live funds are needed. For a live network, see <a href="../how-to/trading-configure-ui.html">Configure the Trading UI</a>.</p>
 			</section>
 			<section id="choose">
 				<h2>Check the market</h2>
 				<p>Check for the <strong>TRADING OPEN</strong> badge on the seeded market.</p>
 				<figure class="screenshot" id="fig-trading-markets" aria-labelledby="fig-trading-markets-caption">
-					<a class="screenshot-link" href="../assets/screenshots/trading/markets.png"><img width="410" height="525" src="../assets/screenshots/trading/markets.png" alt="The market card for Will this resolve? on the Markets tab, marked Trading open, with a Yes 50% and No 50% conditional price, 0.0089 ETH liquidity, and its closing date." loading="lazy" /></a>
+					<a class="screenshot-link" href="../assets/screenshots/trading/markets.png"><img width="410" height="525" src="../assets/screenshots/trading/markets.png" alt="The market card for Will this resolve? on the Markets tab, marked Trading open, with a Yes 50% and No 50% conditional price, about 0.0090 ETH liquidity, and its closing date." loading="lazy" /></a>
 					<figcaption id="fig-trading-markets-caption"><span class="figure-label">The seeded market.</span></figcaption>
 				</figure>
 			</section>
@@ -47,7 +47,7 @@
 					<a class="screenshot-link" href="../assets/screenshots/trading/buy-ticket.png"><img width="480" height="1160" src="../assets/screenshots/trading/buy-ticket.png" alt="The Trade tab with Buy and Yes selected and 0.002 ETH entered. The estimate shows Yes received, outcome payouts, Invalid insurance, average price, and minimum received above the Buy Yes button." loading="lazy" /></a>
 					<figcaption id="fig-trading-buy-caption"><span class="figure-label">A Yes purchase.</span> The bar at the top of the estimate shows how far the purchase moves the conditional price.</figcaption>
 				</figure>
-				<p>After confirmation, check that Yes and Invalid increased under <strong>Your position</strong>. See <a href="../explanation/trading/invalid-insurance.html">Invalid insurance</a> for how entry creates both balances.</p>
+				<p>After confirmation, check that Yes and Invalid increased under <strong>Your position</strong>. See <a href="../explanation/trading.html#invalid-insurance">Invalid insurance</a> for how entry creates both balances.</p>
 			</section>
 			<section id="sell">
 				<h2>Sell Yes</h2>

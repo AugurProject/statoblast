@@ -25,7 +25,7 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	...definitions('system', 'question', ['QuestionCreated'], ['questionId']),
 	...definitions('system', 'deployment', ['DeploymentAddressesSet']),
 	...definitions('system', 'reputation-token', ['ReputationTokenInitialized', 'Burn']),
-	...definitions('system', 'share-token', ['ApprovalForAll', 'AuthorizationUpdated', 'TransferSingle', 'TransferBatch', 'Migrate', 'SecurityPoolRecoveryRightsTransferred', 'SecurityPoolRecoveryRightsConsumed']),
+	...definitions('system', 'share-token', ['ApprovalForAll', 'TransferSingle', 'TransferBatch', 'Migrate']),
 	...definitions('risk', 'pool', ['CompleteSetRedeemedByTransfer'], ['questionLedger']),
 	...definitions('system', 'token-authorization', ['AuthorizationUsed', 'AuthorizationCanceled']),
 	...definitions('system', 'weth', ['Deposit', 'Withdrawal']),
@@ -35,16 +35,14 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	...definitions('oracle', 'open-oracle', ['InternalApproval']),
 	...definitions('oracle', 'price-feed', ['PriceCandidateAccepted', 'ReportFundingAssigned', 'ReportOperationAttempted']),
 	...definitions('escalation', 'escalation', [
-		'CarryDepositConsumed',
 		'ClaimDeposit',
 		'WinningHaircutPrepaid',
 		'DepositOnOutcome',
-		'ForkCarryCheckpoint',
 		'ForkContinuationResumed',
 		'GameContinuedFromFork',
 		'GameStarted',
 		'InheritedThresholdTie',
-		'LocalDepositAppended',
+		'LosingDepositSettled',
 		'NonDecisionReached',
 		'OrdinarySettlementInitialized',
 		'EscalationSurplusBurned',
@@ -55,27 +53,21 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	// The reporter ledger names the game it registers or schedules, so both join that game's history.
 	...definitions('escalation', 'escalation', ['GameRegistered', 'ReporterFinalityScheduled'], ['game']),
 	...definitions('risk', 'reporter-ledger', ['ReporterBalanceChanged'], ['universeId']),
-	...definitions('auction', 'auction', ['RepairAuctionStarted', 'BidSubmitted', 'RepairAuctionFinalized', 'BidSettled', 'FeesRemoved', 'RefundWithdrawn']),
-	...definitions('risk', 'pool', ['DeployQuestionLedger', 'QuestionLedgerRegistered', 'AwaitingForkContinuationSet', 'CompleteSetCreated', 'CompleteSetRedeemed', 'EscalationGameSet', 'QuestionAccountingCheckpoint', 'SharesRedeemed', 'SystemStateSet'], ['questionLedger']),
-	...definitions('risk', 'vault', ['PrincipalDeposited', 'PrincipalWithdrawn', 'CommitmentAuthorized', 'HealthTargetSet', 'EarningsClaimed'], ['owner']),
-	// Claiming a winning bid moves its lots into its bidder's own capital account, so the bidder is the owner.
-	...definitions('risk', 'vault', ['RepairAuctionBidMaterialized'], ['bidder']),
-	...definitions('risk', 'capital-position', ['CommitmentCured', 'CommitmentTakenOver', 'RepairAuctionCohortInstalled'], ['positionId', 'sourceId']),
-	...definitions('risk', 'security-pool', ['QuestionRegistered', 'CompleteSetsFunded', 'UniversePrepared', 'SetupAdvanced', 'RetirementServed', 'CapitalPriceAccepted', 'UnassignedFeesBurned']),
-	...definitions('risk', 'security-pool', ['SecurityPoolDeployed', 'SecurityPoolRegistered'], ['securityPool']),
+	...definitions('auction', 'auction', ['RepairAuctionOpened', 'BidSubmitted', 'RepairAuctionFinalized', 'BidSettled', 'BidClaimed', 'RefundWithdrawn']),
+	...definitions('risk', 'pool', ['DeployQuestionLedger', 'CompleteSetCreated', 'CompleteSetRedeemed', 'EscalationGameSet', 'QuestionAccountingCheckpoint', 'SharesRedeemed', 'SystemStateSet'], ['questionLedger']),
+	...definitions('risk', 'vault', ['PrincipalDeposited', 'PrincipalWithdrawn', 'CommitmentAuthorized', 'FreePrincipalPledged', 'HealthTargetSet', 'EarningsClaimed'], ['owner']),
+	// The bidder owns both a separate liquidating position and the claim into their account.
+	...definitions('risk', 'vault', ['RepairAuctionBidClaimed', 'RepairAuctionBidIsolated'], ['bidder']),
+	...definitions('risk', 'capital-position', ['UnbackedCommitmentRemoved', 'CommitmentTakenOver', 'UnclaimedAuctionPositionInstalled'], ['positionId', 'sourceId']),
+	...definitions('risk', 'security-pool', ['QuestionRegistered', 'CompleteSetsFunded', 'UniversePrepared', 'ReductionExecuted', 'CapitalPriceAccepted', 'UnassignedFeesBurned']),
+	...definitions('risk', 'security-pool', ['SecurityPoolDeployed'], ['securityPool']),
 	...definitions('oracle', 'price-feed', ['SharedPriceFeedRegistered'], ['priceFeed']),
-	// The security pool auction controls a uniform-price auction engine at another address; only the engine's events build the auction views.
-	...definitions('risk', 'security-pool-auction', ['RepairAuctionOpened', 'RepairAuctionClosed']),
-	...definitions('fork', 'security-pool-branch', ['ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'NeutralCashRecovered', 'ReporterForkFrozen'], ['universeId']),
+	...definitions('fork', 'security-pool-branch', ['ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'ReporterForkFrozen'], ['universeId']),
 	// The reporter ledger creates a child's reporter escrow under the forked source universe.
 	...definitions('fork', 'security-pool-branch', ['ReporterChildCreated'], ['sourceUniverseId']),
-	// One settlement book contract serves a security pool; each universe owns one numbered book in it.
-	...definitions('risk', 'settlement-book', ['BookCreated', 'SettlementMinted', 'SettlementRedeemed', 'FinalityScheduled', 'FinalClaimsFrozen', 'FeeStreamReplaced', 'AggregateFeesAccrued'], ['bookId']),
-	...definitions('risk', 'security-pool-services', ['ResolutionFeeCharged'], ['universeId']),
-	...definitions('risk', 'security-pool-settlement', ['SettlementRepaired'], ['universeId']),
-	...definitions('risk', 'settlement-book', ['SettlementBookRepaired'], ['bookId']),
-	// A report escrow completes one funded report for the shared feed that created it, so the event joins that feed's history.
-	...definitions('oracle', 'price-feed', ['ReportCompleted'], ['priceFeed']),
+	// One claim ledger serves a security pool; each universe owns one numbered collateral state in it.
+	...definitions('risk', 'collateral-state', ['CollateralStateCreated', 'SettlementMinted', 'SettlementRedeemed', 'FinalityScheduled', 'FinalClaimsFrozen', 'FeeStreamReplaced', 'AggregateFeesAccrued'], ['collateralStateId']),
+	...definitions('risk', 'security-pool-settlement', ['ResolutionFeeCharged'], ['universeId']),
 	...definitions('trading', 'amm', ['PositionExitedByTransfer', 'PairCreated', 'LiquidityAdded', 'LiquidityInitialized', 'LiquidityRemoved', 'PredeploymentSharesQuarantined', 'Swap', 'Sync', 'Transfer', 'Approval'], ['pair']),
 	...definitions('fork', 'fork', ['UniverseInitialized', 'UniverseForked', 'DeployChild', 'MigrationRepAdded', 'MigrationRepSplit', 'RepBurned'], ['universeId']),
 }
@@ -93,16 +85,13 @@ const listedTaxonomyContractKinds: readonly SystemContractKind[] = [
 	'ammFactory',
 	'ammPair',
 	'ammRouter',
-	'deploymentStatusOracle',
+	'deploymentStatusReader',
 	'escalationGame',
-	'escalationGameDepositDelegate',
 	'openOracle',
 	'openOracleArbitrageExecutor',
 	'reputationToken',
 	'questionLedger',
-	'securityPoolCapitalRepairAuctionDelegate',
-	'securityPoolCapitalLifecycleDelegate',
-	'questionLedgerDelegate',
+	'securityPoolUnderwriterOperationsDelegate',
 	'securityPoolFactory',
 	'shareToken',
 	'sharedPoolPriceFeed',
@@ -126,7 +115,7 @@ const unclassifiedEventNames = taxonomyContractKinds.flatMap(kind => {
 if (unclassifiedEventNames.length > 0) throw new Error(`Semantic event taxonomy is missing events emitted by indexed contracts: ${unclassifiedEventNames.join(', ')}`)
 
 // Entities numbered or keyed inside one contract: the identity is the emitter followed by that key.
-const addressScopedEntityTypes: ReadonlySet<string> = new Set(['vault', 'capital-position', 'security-pool-branch', 'settlement-book', 'reporter-ledger', 'security-pool-services', 'security-pool-settlement'])
+const addressScopedEntityTypes: ReadonlySet<string> = new Set(['vault', 'capital-position', 'security-pool-branch', 'collateral-state', 'reporter-ledger', 'security-pool-settlement'])
 
 const domainEntityIdentity = (definition: { readonly domain: string; readonly entityType: string }, address: string, identity: { identitySuffix: string | undefined; reportId: unknown }): string => {
 	if (definition.domain === 'report' && typeof identity.reportId === 'string') return `${address}:${identity.reportId}`
@@ -138,7 +127,6 @@ const domainProjectionFrom = (log: StoredLog): DomainEventProjection | undefined
 	const eventName = log.decoded.name
 	const data = log.decoded.arguments
 	if (eventName === undefined || data === undefined || log.decoded.status !== 'decoded') return undefined
-	// The custody contract identifies repairs by universe; its book identifies them by book ID.
 	const definition = eventDomains[eventName]
 	if (definition === undefined) return undefined
 	if (eventName === 'PriceCandidateAccepted' && log.contractKind !== 'sharedPoolPriceFeed') return undefined

@@ -1,20 +1,10 @@
-import { statoblast_QuestionLedger_QuestionLedger } from '../../../../types/contractArtifact'
+import { statoblast_questions_QuestionLedger_QuestionLedger } from '../../../../types/contractArtifact'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { SystemState } from '../../types/statoblastTypes'
 import type { QuestionOutcome } from '../../types/types'
-import { HIGH_GAS_SIMULATOR_WRITE_GAS } from '../constants'
+import { MAX_UINT256, HIGH_GAS_SIMULATOR_WRITE_GAS } from '../constants'
 import { type ReadClient, type WriteClient, writeContractAndWait } from '../clients'
-import { requireAddress, requireBigInt, requireBoolean } from '../utilities'
-
-const getAwaitingForkContinuationAbi = [
-	{
-		inputs: [],
-		name: 'awaitingForkContinuation',
-		outputs: [{ type: 'bool', name: '' }],
-		stateMutability: 'view',
-		type: 'function',
-	},
-] as const
+import { requireAddress, requireBigInt } from '../utilities'
 
 function requireSystemState(value: unknown): SystemState {
 	const state = requireBigInt(value, 'System state')
@@ -33,7 +23,7 @@ function requireSystemState(value: unknown): SystemState {
 export const withdrawFromEscalationGame = async (client: WriteClient, questionLedgerAddress: Address, outcome: QuestionOutcome, depositIndexes: bigint[]) => {
 	const hash = await writeContractAndWait(client, () =>
 		client.writeContract({
-			abi: statoblast_QuestionLedger_QuestionLedger.abi,
+			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 			functionName: 'withdrawFromEscalationGame',
 			address: questionLedgerAddress,
 			args: [outcome, depositIndexes],
@@ -43,13 +33,13 @@ export const withdrawFromEscalationGame = async (client: WriteClient, questionLe
 	return hash
 }
 
-export const createCompleteSet = async (client: WriteClient, questionLedgerAddress: Address, settlementCollateralAttoEth: bigint) => {
+export const mintCompleteSetShares = async (client: WriteClient, questionLedgerAddress: Address, shares: bigint) => {
 	return await writeContractAndWait(client, () =>
 		client.writeContract({
-			abi: statoblast_QuestionLedger_QuestionLedger.abi,
-			functionName: 'createCompleteSet',
+			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
+			functionName: 'mintCompleteSetShares',
 			address: questionLedgerAddress,
-			args: [settlementCollateralAttoEth, client.account.address, 0n, 0n],
+			args: [client.account.address, shares],
 			value: 0n,
 			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
 		}),
@@ -59,19 +49,19 @@ export const createCompleteSet = async (client: WriteClient, questionLedgerAddre
 export const redeemCompleteSet = async (client: WriteClient, questionLedgerAddress: Address, amountAttoShares: bigint) =>
 	await writeContractAndWait(client, () =>
 		client.writeContract({
-			abi: statoblast_QuestionLedger_QuestionLedger.abi,
+			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 			functionName: 'redeemCompleteSet',
 			address: questionLedgerAddress,
-			args: [amountAttoShares],
+			args: [amountAttoShares, 0n, MAX_UINT256],
 			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
 		}),
 	)
 
-export const getSettlementCollateralAttoEth = async (client: ReadClient, questionLedgerAddress: Address): Promise<bigint> =>
+export const getSettlementRawCollateral = async (client: ReadClient, questionLedgerAddress: Address): Promise<bigint> =>
 	requireBigInt(
 		await client.readContract({
-			abi: statoblast_QuestionLedger_QuestionLedger.abi,
-			functionName: 'settlementCollateralAttoEth',
+			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
+			functionName: 'settlementRawCollateral',
 			address: questionLedgerAddress,
 			args: [],
 		}),
@@ -81,7 +71,7 @@ export const getSettlementCollateralAttoEth = async (client: ReadClient, questio
 export const getShareTokenSupplyAttoShares = async (client: ReadClient, questionLedgerAddress: Address): Promise<bigint> =>
 	requireBigInt(
 		await client.readContract({
-			abi: statoblast_QuestionLedger_QuestionLedger.abi,
+			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 			functionName: 'shareTokenSupplyAttoShares',
 			address: questionLedgerAddress,
 			args: [],
@@ -92,28 +82,17 @@ export const getShareTokenSupplyAttoShares = async (client: ReadClient, question
 export const getSystemState = async (client: ReadClient, questionLedgerAddress: Address): Promise<SystemState> =>
 	requireSystemState(
 		await client.readContract({
-			abi: statoblast_QuestionLedger_QuestionLedger.abi,
+			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 			functionName: 'systemState',
 			address: questionLedgerAddress,
 			args: [],
 		}),
 	)
 
-export const getAwaitingForkContinuation = async (client: ReadClient, questionLedgerAddress: Address): Promise<boolean> =>
-	requireBoolean(
-		await client.readContract({
-			abi: getAwaitingForkContinuationAbi,
-			functionName: 'awaitingForkContinuation',
-			address: questionLedgerAddress,
-			args: [],
-		}),
-		'Awaiting fork continuation',
-	)
-
 export const getQuestionLedgersEscalationGame = async (client: ReadClient, questionLedgerAddress: Address): Promise<Address> =>
 	requireAddress(
 		await client.readContract({
-			abi: statoblast_QuestionLedger_QuestionLedger.abi,
+			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 			functionName: 'escalationGame',
 			address: questionLedgerAddress,
 			args: [],
@@ -124,10 +103,10 @@ export const getQuestionLedgersEscalationGame = async (client: ReadClient, quest
 export const redeemShares = async (client: WriteClient, questionLedgerAddress: Address) =>
 	await writeContractAndWait(client, () =>
 		client.writeContract({
-			abi: statoblast_QuestionLedger_QuestionLedger.abi,
+			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 			functionName: 'redeemShares',
 			address: questionLedgerAddress,
-			args: [],
+			args: [0n, MAX_UINT256],
 			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
 		}),
 	)
@@ -135,7 +114,7 @@ export const redeemShares = async (client: WriteClient, questionLedgerAddress: A
 export const getRepToken = async (client: ReadClient, questionLedgerAddress: Address): Promise<Address> =>
 	requireAddress(
 		await client.readContract({
-			abi: statoblast_QuestionLedger_QuestionLedger.abi,
+			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 			functionName: 'repToken',
 			address: questionLedgerAddress,
 			args: [],

@@ -8,13 +8,12 @@ import { statoblastPageHref, type StatoblastPoolPage } from '../../../lib/routin
 import { buildRouteHref, parseRouteHash } from '@zoltar/ui-core-shared/navigation/routing.js'
 import { useSecurityPoolPriceDeadline } from '../hooks/useSecurityPoolPriceDeadline.js'
 import { useSecurityPoolPriceFunds } from '../hooks/useSecurityPoolPriceFunds.js'
-import { useCallback, useEffect, useId, useRef } from 'preact/hooks'
+import { useCallback, useEffect } from 'preact/hooks'
 import { isAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { getWrongNetworkReason } from '@zoltar/ui-core-shared/wallet/network.js'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
 import { SkeletonList } from '@zoltar/ui-core-shared/components/Skeleton.js'
 import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
-import { InlineHint } from '@zoltar/ui-core-shared/components/InlineHint.js'
 import { TransactionScopeProvider } from '@zoltar/ui-core-shared/components/TransactionActionButton.js'
 import type { WriteOperationsParameters } from '../../../types/app.js'
 import { useSecurityPool } from '../hooks/useSecurityPool.js'
@@ -26,9 +25,7 @@ import { SecurityPoolSharedFork, type ForkQuestionRead } from './SecurityPoolSha
 import { SecurityPoolPriceReport } from './SecurityPoolPriceReport.js'
 import { accountPriceTarget } from '../hooks/useSecurityPoolPrice.js'
 import { SecurityPoolDeployment } from './SecurityPoolDeployment.js'
-import { SecurityPoolButton } from './SecurityPoolControls.js'
 import * as copy from '../../../copy/securityPool.js'
-import * as capitalCopy from '../../../copy/securityPoolCapital.js'
 
 /** `walletConnected` reports a wallet on any network; `parameters.accountAddress` is set only on the app's network. */
 export function SecurityPoolsSection({
@@ -44,7 +41,6 @@ export function SecurityPoolsSection({
 	forkQuestion,
 	forkQuestionRead,
 	forkChildren,
-	forkRecapitalizationDeadline,
 	onBranchCommitted,
 	openOracleHref,
 	registerPageRefresh,
@@ -58,7 +54,6 @@ export function SecurityPoolsSection({
 	forkQuestion?: MarketDetails | undefined
 	forkQuestionRead?: ForkQuestionRead | undefined
 	forkChildren?: readonly ZoltarChildUniverseSummary[] | undefined
-	forkRecapitalizationDeadline?: bigint | undefined
 	onBranchCommitted?: ((committed: boolean) => void) | undefined
 	openOracleHref?: string | undefined
 	page?: StatoblastPoolPage | undefined
@@ -71,7 +66,7 @@ export function SecurityPoolsSection({
 	activeUniverseId: bigint
 }) {
 	const readingWallet = walletAddress ?? parameters.accountAddress
-	const model = useSecurityPool({ accountAddress: readingWallet, enabled, environmentKey, activeUniverseId, cacheReads: cacheReads && !deploying, resumeSetup: deploying, securityPoolAddress: page?.pool })
+	const model = useSecurityPool({ accountAddress: readingWallet, enabled, environmentKey, activeUniverseId, cacheReads: cacheReads && !deploying, deploying, securityPoolAddress: page?.pool })
 	const refreshError = useStatoblastRefreshError(model.error, model.displayedAt)
 	useEffect(() => {
 		if (page?.tab !== 'price') onReadStatus?.(model.displayedAt, undefined)
@@ -88,11 +83,6 @@ export function SecurityPoolsSection({
 		else query.set('owner', owner)
 		window.location.hash = buildRouteHref(routeHash, `?${query}`)
 	}
-	const shownSetupStage = model.setup?.stage ?? model.savedSetupStage
-	const preparingPool = useRef<Address>()
-	if (page !== undefined && shownSetupStage !== undefined && shownSetupStage < 4) preparingPool.current = page.pool
-	const setupVerificationReasonId = useId()
-	const setupVerificationReason = model.setup === undefined && model.savedSetupStage !== undefined ? actions.preparationReason(1) : undefined
 	const priceDeadline = useSecurityPoolPriceDeadline(model.presentationSnapshot, model.displayedAt, model.refresh)
 	const capital = useSecurityPoolAggregate(model, actions, parameters.accountAddress)
 	const shown = model.presentationSnapshot
@@ -101,34 +91,12 @@ export function SecurityPoolsSection({
 	const connectedPositionOwner = model.ownerInput
 	let positionMode: 'own' | 'other' | 'none' = 'none'
 	if (hasPositionOwner) positionMode = connectedPositionOwner.toLowerCase() === readingWallet?.toLowerCase() ? 'own' : 'other'
-	const initialPoolLoading = model.loading && shown === undefined && shownSetupStage === undefined
+	const initialPoolLoading = model.loading && shown === undefined
 
 	return (
 		<div className='security-pool-flow'>
 			{deploying && <SecurityPoolDeployment actions={actions} model={model} />}
-			{!deploying && page !== undefined && <StatoblastPoolHead page={page} model={model} wallet={readingWallet} priceChecking={priceDeadline.status !== undefined} fundsRemain={(fundedPriceReports?.length ?? 0) > 0} />}
-			{!deploying && page !== undefined && shownSetupStage !== undefined && (shownSetupStage < 4 || preparingPool.current === page.pool) && (
-				<SectionBlock title={capitalCopy.prepareTitle} description={shownSetupStage === 4 ? undefined : capitalCopy.prepareHint}>
-					<UserMessage tone={shownSetupStage === 4 ? 'success' : 'neutral'} detail={capitalCopy.prepareProgress(shownSetupStage)} />
-					{setupVerificationReason === undefined ? undefined : <InlineHint id={setupVerificationReasonId} message={setupVerificationReason} />}
-					<ol className='statoblast-fork-steps'>
-						{capitalCopy.prepareStages.map((label, index) => (
-							<li key={label}>
-								<SecurityPoolButton
-									model={actions}
-									action={`prepareSecurityPool${index + 1}`}
-									label={label}
-									pendingLabel={capitalCopy.preparing}
-									reason={actions.preparationReason(index + 1)}
-									sharedReasonId={setupVerificationReason === undefined ? undefined : setupVerificationReasonId}
-									onClick={() => actions.prepare(index + 1)}
-								/>
-								<span>{shownSetupStage > index ? pageCopy.stepDone : pageCopy.sharedSetupStep}</span>
-							</li>
-						))}
-					</ol>
-				</SectionBlock>
-			)}
+			{!deploying && page !== undefined && <StatoblastPoolHead page={page} model={model} wallet={readingWallet} priceChecking={priceDeadline.status !== undefined} fundsRemain={fundedPriceReports?.walletFunds ?? false} />}
 			{priceDeadline.status === 'checking' && <UserMessage placement='section' announcement='polite' detail={pageCopy.priceWindowEndedChecking} />}
 			{priceDeadline.status === 'failed' && (
 				<button type='button' onClick={priceDeadline.retry}>
@@ -186,7 +154,7 @@ export function SecurityPoolsSection({
 							actions={actions}
 							bidder={parameters.accountAddress}
 							returnFundsOnly={(shown?.forkTime ?? 0n) > 0n}
-							defaultReportId={fundedPriceReports?.find(report => sameAddress(report.funder, parameters.accountAddress))?.reportId ?? fundedPriceReports?.[0]?.reportId}
+							defaultReportId={fundedPriceReports?.reports.find(report => sameAddress(report.funder, parameters.accountAddress))?.reportId ?? fundedPriceReports?.reports[0]?.reportId}
 							priceWindowChecking={priceDeadline.status !== undefined}
 							autoRefresh={autoRefresh ?? false}
 							registerPageRefresh={registerPageRefresh}
@@ -206,7 +174,6 @@ export function SecurityPoolsSection({
 							forkQuestion={forkQuestion}
 							forkQuestionRead={forkQuestionRead}
 							childUniverses={forkChildren}
-							forkRecapitalizationDeadline={forkRecapitalizationDeadline}
 							autoRefresh={autoRefresh}
 							registerPageRefresh={registerPageRefresh}
 							onBranchCommitted={onBranchCommitted}

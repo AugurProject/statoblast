@@ -1,3 +1,4 @@
+import { firstReportMinimum } from '@zoltar/ui-statoblast-shared/features/reporting/lib/reportingDomain.js'
 import * as pageCopy from '@zoltar/ui-statoblast-shared/copy/questionPage.js'
 import { AddressText, AddressValue } from '@zoltar/ui-core-shared/components/AddressValue.js'
 import { Badge } from '@zoltar/ui-core-shared/components/Badge.js'
@@ -54,7 +55,7 @@ export function StatoblastQuestionHead({
 	const title = getQuestionTitle(question.marketDetails)
 	const resolved = question.questionOutcome !== 'none' || reporting?.settlementState === 'resolved'
 	const started = question.ordinaryEscalationGameStarted || reporting?.status === 'active'
-	const paused = !resolved && reporting?.status === 'active' && reporting.forkContinuation && reporting.forkResumedAt === 0n
+	const paused = !resolved && reporting?.status === 'active' && reporting.forkContinuation && reporting.forkResumed === false
 	const nonDecision = question.hasReachedNonDecision ?? (reporting?.status === 'active' ? reporting.hasReachedNonDecision : undefined)
 	const checkingStage = !resolved && question.universeHasForked && (question.forkQuestionId === undefined || (question.forkQuestionId === page.questionId && nonDecision === undefined))
 	const forkStep = !resolved && !checkingStage && nonDecision === true
@@ -162,7 +163,7 @@ export function StatoblastQuestionHead({
 						<div>
 							<dt>{pageCopy.minimumFirstReport}</dt>
 							<dd>
-								<CurrencyValue value={reporting.startBondAttoRep} suffix={pageCopy.rep} />
+								<CurrencyValue value={firstReportMinimum(reporting)} rounding='up' suffix={pageCopy.rep} />
 							</dd>
 						</div>
 					)}

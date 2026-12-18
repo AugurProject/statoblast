@@ -143,7 +143,7 @@ function createOnchainStateDependencies(overrides: Partial<UseOnchainStateDepend
 	return {
 		getDeploymentSteps,
 		getWethAddress,
-		loadDeploymentStatusOracleSnapshot: mock(async () => ({
+		loadDeploymentStatusReaderSnapshot: mock(async () => ({
 			applicationDeploymentComplete: false,
 			deploymentStatuses: getDeploymentSteps().map(step => ({
 				...step,
@@ -235,7 +235,7 @@ describe('useOnchainState (integration)', () => {
 			getChainId: async () => '0x01',
 			readClient: createReadClient({ ethBalanceAttoEth: 123n, blockNumber: 100n, blockTimestamp: 200n }),
 		})
-		const loadDeploymentStatusOracleSnapshot = mock(async () => ({
+		const loadDeploymentStatusReaderSnapshot = mock(async () => ({
 			applicationDeploymentComplete: false,
 			deploymentStatuses,
 		}))
@@ -243,7 +243,7 @@ describe('useOnchainState (integration)', () => {
 
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot,
+			loadDeploymentStatusReaderSnapshot,
 			loadErc20Balance,
 		})
 		const resetEnvironment = installActiveEnvironmentForTesting(backend)
@@ -268,7 +268,7 @@ describe('useOnchainState (integration)', () => {
 			expect(requireHookState(hookState).currentTimestamp).toBe(200n)
 		})
 		expect(subscriptionState.readTransportModes).toEqual(['provider'])
-		expect(loadDeploymentStatusOracleSnapshot).toHaveBeenCalledTimes(1)
+		expect(loadDeploymentStatusReaderSnapshot).toHaveBeenCalledTimes(1)
 		expect(loadErc20Balance).toHaveBeenCalledTimes(1)
 
 		resetEnvironment()
@@ -285,7 +285,7 @@ describe('useOnchainState (integration)', () => {
 			accountAddress: accountB,
 			readClient: createReadClient({ blockNumber: 300n, blockTimestamp: 400n }),
 		})
-		const loadDeploymentStatusOracleSnapshot = mock(async () => ({
+		const loadDeploymentStatusReaderSnapshot = mock(async () => ({
 			applicationDeploymentComplete: false,
 			deploymentStatuses,
 		}))
@@ -293,7 +293,7 @@ describe('useOnchainState (integration)', () => {
 
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot,
+			loadDeploymentStatusReaderSnapshot,
 			loadErc20Balance,
 		})
 		let resetEnvironment = installActiveEnvironmentForTesting(backendA)
@@ -331,7 +331,7 @@ describe('useOnchainState (integration)', () => {
 		expect(subscriptionsB.stateHandler).not.toBeUndefined()
 		expect(subscriptionsB.accountHandler).not.toBeUndefined()
 		expect(subscriptionsB.chainHandler).not.toBeUndefined()
-		expect(loadDeploymentStatusOracleSnapshot).toHaveBeenCalledTimes(2)
+		expect(loadDeploymentStatusReaderSnapshot).toHaveBeenCalledTimes(2)
 		resetEnvironment()
 	})
 
@@ -349,7 +349,7 @@ describe('useOnchainState (integration)', () => {
 		})
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: false,
 				deploymentStatuses,
 			})),
@@ -396,13 +396,13 @@ describe('useOnchainState (integration)', () => {
 	})
 
 	test('surfaces a blocking error when the configured read RPC is on the wrong chain', async () => {
-		const loadDeploymentStatusOracleSnapshot = mock(async () => ({
+		const loadDeploymentStatusReaderSnapshot = mock(async () => ({
 			applicationDeploymentComplete: false,
 			deploymentStatuses,
 		}))
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot,
+			loadDeploymentStatusReaderSnapshot,
 			loadErc20Balance: mock(async () => 0n),
 		})
 		const wrongChainReadClient = {
@@ -429,7 +429,7 @@ describe('useOnchainState (integration)', () => {
 		})
 		expect(requireHookState(hookState).currentBlockNumber).toBeUndefined()
 		expect(requireHookState(hookState).currentTimestamp).toBeUndefined()
-		expect(loadDeploymentStatusOracleSnapshot).not.toHaveBeenCalled()
+		expect(loadDeploymentStatusReaderSnapshot).not.toHaveBeenCalled()
 
 		resetEnvironment()
 	})
@@ -462,12 +462,12 @@ describe('useOnchainState (integration)', () => {
 			getChainId: async () => readChainId,
 		} as ReadClient
 		const { backend } = createBackend({ hasWallet: false, readClient })
-		const loadDeploymentStatusOracleSnapshot = mock(async () => ({
+		const loadDeploymentStatusReaderSnapshot = mock(async () => ({
 			applicationDeploymentComplete: true,
 			deploymentStatuses: deploymentStatuses.map(step => ({ ...step, deployed: true })),
 		}))
 		const dependencies = createOnchainStateDependencies({
-			loadDeploymentStatusOracleSnapshot,
+			loadDeploymentStatusReaderSnapshot,
 		})
 		const resetEnvironment = installActiveEnvironmentForTesting(backend)
 		let hookState: UseOnchainStateState | undefined
@@ -479,7 +479,7 @@ describe('useOnchainState (integration)', () => {
 
 		await waitFor(() => expect(requireHookState(hookState).hasLoadedDeploymentStatuses).toBe(true))
 		expect(requireHookState(hookState).applicationDeploymentComplete).toBe(true)
-		expect(loadDeploymentStatusOracleSnapshot).toHaveBeenCalledTimes(1)
+		expect(loadDeploymentStatusReaderSnapshot).toHaveBeenCalledTimes(1)
 
 		readChainId = 11155111
 		await act(async () => {
@@ -491,20 +491,20 @@ describe('useOnchainState (integration)', () => {
 		expect(requireHookState(hookState).hasLoadedDeploymentStatuses).toBe(false)
 		expect(requireHookState(hookState).applicationDeploymentComplete).toBeUndefined()
 		expect(requireHookState(hookState).deploymentStatuses.every(step => !step.deployed)).toBe(true)
-		expect(loadDeploymentStatusOracleSnapshot).toHaveBeenCalledTimes(1)
+		expect(loadDeploymentStatusReaderSnapshot).toHaveBeenCalledTimes(1)
 		resetEnvironment()
 	})
 
 	test('keeps RPC-backed reads active when a connected wallet is on the wrong chain', async () => {
 		const account = getAddress('0x00000000000000000000000000000000000000a3')
-		const loadDeploymentStatusOracleSnapshot = mock(async () => ({
+		const loadDeploymentStatusReaderSnapshot = mock(async () => ({
 			applicationDeploymentComplete: false,
 			deploymentStatuses,
 		}))
 		const loadErc20Balance = mock(async () => 777n)
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot,
+			loadDeploymentStatusReaderSnapshot,
 			loadErc20Balance,
 		})
 		const rpcBlockTimestamp = BigInt(Math.floor(Date.now() / 1000))
@@ -539,7 +539,7 @@ describe('useOnchainState (integration)', () => {
 		expect(requireHookState(hookState).currentTimestamp).toBe(rpcBlockTimestamp)
 		expect(requireHookState(hookState).hasLoadedDeploymentStatuses).toBe(true)
 		expect(subscriptionState.readTransportModes).toEqual(['rpc'])
-		expect(loadDeploymentStatusOracleSnapshot).toHaveBeenCalledTimes(1)
+		expect(loadDeploymentStatusReaderSnapshot).toHaveBeenCalledTimes(1)
 
 		resetEnvironment()
 	})
@@ -614,13 +614,13 @@ describe('useOnchainState (integration)', () => {
 	})
 
 	test('uses the active backend label when surfacing a read-RPC chain mismatch', async () => {
-		const loadDeploymentStatusOracleSnapshot = mock(async () => ({
+		const loadDeploymentStatusReaderSnapshot = mock(async () => ({
 			applicationDeploymentComplete: false,
 			deploymentStatuses,
 		}))
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot,
+			loadDeploymentStatusReaderSnapshot,
 			loadErc20Balance: mock(async () => 0n),
 		})
 		const wrongChainReadClient = {
@@ -642,7 +642,7 @@ describe('useOnchainState (integration)', () => {
 		cleanupRenderedComponent = renderedComponent.cleanup
 
 		await waitFor(() => expect(requireHookState(hookState).readBackendMessage).toBe('Configured read RPC reports chain 11155111, but this app requires Browser simulation (1337).'))
-		expect(loadDeploymentStatusOracleSnapshot).not.toHaveBeenCalled()
+		expect(loadDeploymentStatusReaderSnapshot).not.toHaveBeenCalled()
 
 		resetEnvironment()
 	})
@@ -655,7 +655,7 @@ describe('useOnchainState (integration)', () => {
 		})
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot: mock(async () => {
+			loadDeploymentStatusReaderSnapshot: mock(async () => {
 				throw new Error('deployment status RPC failed')
 			}),
 			loadErc20Balance: mock(async () => 111n),
@@ -685,7 +685,7 @@ describe('useOnchainState (integration)', () => {
 		} as ReadClient
 		const { backend } = createBackend({ accountAddress: account, readClient })
 		const dependencies = createOnchainStateDependencies({
-			loadDeploymentStatusOracleSnapshot: mock(async () => {
+			loadDeploymentStatusReaderSnapshot: mock(async () => {
 				if (failRefresh) throw new Error('deployment refresh failed')
 				return {
 					applicationDeploymentComplete: true,
@@ -738,7 +738,7 @@ describe('useOnchainState (integration)', () => {
 			readClient: createReadClient({ ethBalanceAttoEth: 123n }),
 		})
 		const dependencies = createOnchainStateDependencies({
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: true,
 				deploymentStatuses: deploymentStatuses.map(step => ({ ...step, deployed: true })),
 			})),
@@ -808,7 +808,7 @@ describe('useOnchainState (integration)', () => {
 		})
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: true,
 				deploymentStatuses,
 			})),
@@ -833,7 +833,7 @@ describe('useOnchainState (integration)', () => {
 		const lateWalletBackend: ChainBackend = { ...backend, hasWallet: () => walletInjected }
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: false,
 				deploymentStatuses,
 			})),
@@ -867,7 +867,7 @@ describe('useOnchainState (integration)', () => {
 		})
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: false,
 				deploymentStatuses,
 			})),
@@ -911,7 +911,7 @@ describe('useOnchainState (integration)', () => {
 		})
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: false,
 				deploymentStatuses,
 			})),
@@ -956,7 +956,7 @@ describe('useOnchainState (integration)', () => {
 		})
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: false,
 				deploymentStatuses,
 			})),
@@ -1005,14 +1005,14 @@ describe('useOnchainState (integration)', () => {
 			getAccounts: async () => [account],
 		})
 
-		const loadDeploymentStatusOracleSnapshot = mock(async () => ({
+		const loadDeploymentStatusReaderSnapshot = mock(async () => ({
 			applicationDeploymentComplete: false,
 			deploymentStatuses,
 		}))
 		const loadErc20Balance = mock(async () => 0n)
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot,
+			loadDeploymentStatusReaderSnapshot,
 			loadErc20Balance,
 		})
 		const resetEnvironment = installActiveEnvironmentForTesting(backend)
@@ -1053,7 +1053,7 @@ describe('useOnchainState (integration)', () => {
 
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: false,
 				deploymentStatuses,
 			})),
@@ -1158,7 +1158,7 @@ describe('useOnchainState (integration)', () => {
 		})
 		const { backend } = createBackend({ accountAddress: account, readClient })
 		const dependencies = createOnchainStateDependencies({
-			loadDeploymentStatusOracleSnapshot: async () => {
+			loadDeploymentStatusReaderSnapshot: async () => {
 				throw new Error('deployment RPC failed')
 			},
 			loadErc20Balance: async () => {
@@ -1221,7 +1221,7 @@ describe('useOnchainState (integration)', () => {
 		})
 		let dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: false,
 				deploymentStatuses,
 			})),
@@ -1258,7 +1258,7 @@ describe('useOnchainState (integration)', () => {
 		}).backend
 		dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: false,
 				deploymentStatuses,
 			})),
@@ -1291,7 +1291,7 @@ describe('useOnchainState (integration)', () => {
 			},
 		})
 		const dependencies = createOnchainStateDependencies({
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: true,
 				deploymentStatuses: deploymentStatuses.map(step => ({ ...step, deployed: true })),
 			})),
@@ -1339,7 +1339,7 @@ describe('useOnchainState (integration)', () => {
 		})
 		let snapshotLoadCount = 0
 		const dependencies = createOnchainStateDependencies({
-			loadDeploymentStatusOracleSnapshot: mock(async () => {
+			loadDeploymentStatusReaderSnapshot: mock(async () => {
 				snapshotLoadCount += 1
 				if (snapshotLoadCount === 1)
 					return {
@@ -1404,7 +1404,7 @@ describe('useOnchainState (integration)', () => {
 		const { backend: replacementBackend } = createBackend({})
 		let snapshotLoadCount = 0
 		const dependencies = createOnchainStateDependencies({
-			loadDeploymentStatusOracleSnapshot: mock(async () => {
+			loadDeploymentStatusReaderSnapshot: mock(async () => {
 				snapshotLoadCount += 1
 				if (snapshotLoadCount === 1) return await staleSnapshot.promise
 				throw new Error('replacement deployment RPC failed')
@@ -1451,12 +1451,12 @@ describe('useOnchainState (integration)', () => {
 			},
 		} as ReadClient
 		const { backend } = createBackend({ hasWallet: false, readClient })
-		const loadDeploymentStatusOracleSnapshot = mock(async () => ({
+		const loadDeploymentStatusReaderSnapshot = mock(async () => ({
 			applicationDeploymentComplete: true,
 			deploymentStatuses: deploymentStatuses.map(step => ({ ...step, deployed: true })),
 		}))
 		const dependencies = createOnchainStateDependencies({
-			loadDeploymentStatusOracleSnapshot,
+			loadDeploymentStatusReaderSnapshot,
 		})
 		const resetEnvironment = installActiveEnvironmentForTesting(backend)
 		let hookState: UseOnchainStateState | undefined
@@ -1466,7 +1466,7 @@ describe('useOnchainState (integration)', () => {
 		const renderedComponent = await renderIntoDocument(h(Harness, {}))
 		cleanupRenderedComponent = renderedComponent.cleanup
 		await waitFor(() => expect(requireHookState(hookState).hasLoadedDeploymentStatuses).toBe(true))
-		expect(loadDeploymentStatusOracleSnapshot).toHaveBeenCalledTimes(1)
+		expect(loadDeploymentStatusReaderSnapshot).toHaveBeenCalledTimes(1)
 
 		validationFails = true
 		await act(async () => {
@@ -1481,7 +1481,7 @@ describe('useOnchainState (integration)', () => {
 		expect(requireHookState(hookState).deploymentStatusError).toBe('Deployment status could not be refreshed because read RPC validation failed.')
 		expect(requireHookState(hookState).hasLoadedDeploymentStatuses).toBe(false)
 		expect(requireHookState(hookState).deploymentStatuses.every(step => !step.deployed)).toBe(true)
-		expect(loadDeploymentStatusOracleSnapshot).toHaveBeenCalledTimes(1)
+		expect(loadDeploymentStatusReaderSnapshot).toHaveBeenCalledTimes(1)
 
 		// Once the RPC responds again, a retry restores the content without a reload.
 		validationFails = false
@@ -1505,14 +1505,14 @@ describe('useOnchainState (integration)', () => {
 		const { backend, subscriptionState } = createBackend({ accountAddress: account, getAccounts, readClient: providerReadClient })
 		backend.createReadClient = () => (subscriptionState.readTransportModes.at(-1) === 'rpc' ? fallbackReadClient : providerReadClient)
 		let snapshotLoads = 0
-		const loadDeploymentStatusOracleSnapshot = mock(async (readClient: ReadClient) => {
+		const loadDeploymentStatusReaderSnapshot = mock(async (readClient: ReadClient) => {
 			snapshotLoads += 1
 			if (snapshotLoads === 1) throw new Error('temporary provider deployment read failure')
 			await readClient.getBlock()
 			return { applicationDeploymentComplete: true, deploymentStatuses: deploymentStatuses.map(step => ({ ...step, deployed: true })) }
 		})
 		const loadErc20Balance = mock(async () => 555n)
-		const dependencies = createOnchainStateDependencies({ loadDeploymentStatusOracleSnapshot, loadErc20Balance })
+		const dependencies = createOnchainStateDependencies({ loadDeploymentStatusReaderSnapshot, loadErc20Balance })
 		const resetEnvironment = installActiveEnvironmentForTesting(backend)
 		let hookState: UseOnchainStateState | undefined
 		const Harness = createHarness(dependencies, state => {
@@ -1537,7 +1537,7 @@ describe('useOnchainState (integration)', () => {
 		expect(requireHookState(hookState).accountState).toBe(walletState)
 		expect(getAccounts).toHaveBeenCalledTimes(2)
 		expect(loadErc20Balance).toHaveBeenCalledTimes(1)
-		expect(loadDeploymentStatusOracleSnapshot).toHaveBeenCalledTimes(2)
+		expect(loadDeploymentStatusReaderSnapshot).toHaveBeenCalledTimes(2)
 		expect(fallbackChainId).not.toHaveBeenCalled()
 		expect(subscriptionState.readTransportModes).toEqual(['provider', 'provider'])
 		resetEnvironment()
@@ -1562,9 +1562,9 @@ describe('useOnchainState (integration)', () => {
 			const providerReadClient = createReadClient({ ethBalanceAttoEth: 123n })
 			const { backend, subscriptionState } = createBackend({ getAccounts, getChainId, readClient: providerReadClient })
 			backend.createReadClient = () => (subscriptionState.readTransportModes.at(-1) === 'rpc' ? fallbackReadClient : providerReadClient)
-			const loadDeploymentStatusOracleSnapshot = mock(async () => ({ applicationDeploymentComplete: true, deploymentStatuses: deploymentStatuses.map(step => ({ ...step, deployed: true })) }))
+			const loadDeploymentStatusReaderSnapshot = mock(async () => ({ applicationDeploymentComplete: true, deploymentStatuses: deploymentStatuses.map(step => ({ ...step, deployed: true })) }))
 			const loadErc20Balance = mock(async () => 555n)
-			const dependencies = createOnchainStateDependencies({ loadDeploymentStatusOracleSnapshot, loadErc20Balance })
+			const dependencies = createOnchainStateDependencies({ loadDeploymentStatusReaderSnapshot, loadErc20Balance })
 			const resetEnvironment = installActiveEnvironmentForTesting(backend)
 			let hookState: UseOnchainStateState | undefined
 			const Harness = createHarness(
@@ -1591,7 +1591,7 @@ describe('useOnchainState (integration)', () => {
 			expect(getAccounts).toHaveBeenCalledTimes(2)
 			expect(getChainId).toHaveBeenCalledTimes(change === 'disconnect' || change === 'accounts-unavailable' ? 1 : 2)
 			expect(loadErc20Balance).toHaveBeenCalledTimes(1)
-			expect(loadDeploymentStatusOracleSnapshot).toHaveBeenCalledTimes(2)
+			expect(loadDeploymentStatusReaderSnapshot).toHaveBeenCalledTimes(2)
 			expect(fallbackChainId).toHaveBeenCalledTimes(change === 'account' ? 0 : 1)
 			expect(subscriptionState.readTransportModes).toEqual(['provider', change === 'account' ? 'provider' : 'rpc'])
 			resetEnvironment()
@@ -1605,14 +1605,14 @@ describe('useOnchainState (integration)', () => {
 			isBootstrapped: true,
 			getAccounts,
 		})
-		const loadDeploymentStatusOracleSnapshot = mock(async () => ({
+		const loadDeploymentStatusReaderSnapshot = mock(async () => ({
 			applicationDeploymentComplete: false,
 			deploymentStatuses,
 		}))
 		const loadErc20Balance = mock(async () => 0n)
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot,
+			loadDeploymentStatusReaderSnapshot,
 			loadErc20Balance,
 		})
 		const resetEnvironment = installActiveEnvironmentForTesting(backend)
@@ -1664,14 +1664,14 @@ describe('useOnchainState (integration)', () => {
 			accountAddress: account,
 			readClient,
 		})
-		const loadDeploymentStatusOracleSnapshot = mock(async () => ({
+		const loadDeploymentStatusReaderSnapshot = mock(async () => ({
 			applicationDeploymentComplete: false,
 			deploymentStatuses,
 		}))
 		const loadErc20Balance = mock(async () => wethBalanceAttoEth)
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot,
+			loadDeploymentStatusReaderSnapshot,
 			loadErc20Balance,
 		})
 		const resetEnvironment = installActiveEnvironmentForTesting(backend)
@@ -1689,7 +1689,7 @@ describe('useOnchainState (integration)', () => {
 			expect(requireHookState(hookState).currentBlockNumber).toBe(100n)
 			expect(requireHookState(hookState).currentTimestamp).toBe(200n)
 		})
-		expect(loadDeploymentStatusOracleSnapshot).toHaveBeenCalledTimes(1)
+		expect(loadDeploymentStatusReaderSnapshot).toHaveBeenCalledTimes(1)
 		expect(loadErc20Balance).toHaveBeenCalledTimes(1)
 		const initialGetBlockCalls = getBlockCalls
 
@@ -1711,7 +1711,7 @@ describe('useOnchainState (integration)', () => {
 		})
 		expect(requireHookState(hookState).currentBlockNumber).toBe(100n)
 		expect(requireHookState(hookState).currentTimestamp).toBe(200n)
-		expect(loadDeploymentStatusOracleSnapshot).toHaveBeenCalledTimes(1)
+		expect(loadDeploymentStatusReaderSnapshot).toHaveBeenCalledTimes(1)
 		expect(loadErc20Balance).toHaveBeenCalledTimes(2)
 		expect(getBlockCalls).toBe(initialGetBlockCalls)
 		resetEnvironment()
@@ -1821,7 +1821,7 @@ describe('useOnchainState (integration)', () => {
 			},
 		})
 		const dependencies = createOnchainStateDependencies({
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: true,
 				deploymentStatuses: deploymentStatuses.map(step => ({ ...step, deployed: true })),
 			})),
@@ -1882,7 +1882,7 @@ describe('useOnchainState (integration)', () => {
 			} as ReadClient,
 		})
 		const dependencies = createOnchainStateDependencies({
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: true,
 				deploymentStatuses: deploymentStatuses.map(step => ({ ...step, deployed: true })),
 			})),
@@ -1921,7 +1921,7 @@ describe('useOnchainState (integration)', () => {
 		})
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: false,
 				deploymentStatuses,
 			})),
@@ -1956,7 +1956,7 @@ describe('useOnchainState (integration)', () => {
 		})
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps: () => deploymentStatuses,
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: false,
 				deploymentStatuses,
 			})),
@@ -1989,7 +1989,7 @@ describe('useOnchainState (integration)', () => {
 		})
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: false,
 				deploymentStatuses,
 			})),
@@ -2028,7 +2028,7 @@ describe('useOnchainState (integration)', () => {
 		const { backend, subscriptionState } = createBackend({ readClient })
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: false,
 				deploymentStatuses,
 			})),
@@ -2076,14 +2076,14 @@ describe('useOnchainState (integration)', () => {
 			isBootstrapped: true,
 			readClient,
 		})
-		const loadDeploymentStatusOracleSnapshot = mock(async () => ({
+		const loadDeploymentStatusReaderSnapshot = mock(async () => ({
 			applicationDeploymentComplete: false,
 			deploymentStatuses,
 		}))
 		const loadErc20Balance = mock(async () => 654n)
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot,
+			loadDeploymentStatusReaderSnapshot,
 			loadErc20Balance,
 		})
 		const resetEnvironment = installActiveEnvironmentForTesting(backend)
@@ -2106,7 +2106,7 @@ describe('useOnchainState (integration)', () => {
 		})
 		expect(requireHookState(hookState).currentBlockNumber).toBeUndefined()
 		expect(requireHookState(hookState).currentTimestamp).toBeUndefined()
-		expect(loadDeploymentStatusOracleSnapshot).toHaveBeenCalledTimes(1)
+		expect(loadDeploymentStatusReaderSnapshot).toHaveBeenCalledTimes(1)
 		expect(loadErc20Balance).toHaveBeenCalledTimes(1)
 		expect(getBlockCalls).toBe(0)
 		expect(watcher.starts).toEqual([])
@@ -2127,7 +2127,7 @@ describe('useOnchainState (integration)', () => {
 		const { backend } = createBackend({ accountAddress: account, readClient })
 		const dependencies = createOnchainStateDependencies({
 			getDeploymentSteps,
-			loadDeploymentStatusOracleSnapshot: mock(async () => ({
+			loadDeploymentStatusReaderSnapshot: mock(async () => ({
 				applicationDeploymentComplete: false,
 				deploymentStatuses,
 			})),

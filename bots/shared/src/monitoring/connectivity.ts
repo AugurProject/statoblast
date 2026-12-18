@@ -7,7 +7,9 @@ import { authenticatedRelayHeaders, type RelayAuthentication } from '../executio
 import { boundedJsonResponse, DEFAULT_RPC_RESPONSE_BYTES } from '../infrastructure/bounded-json.ts'
 import { flashbotsPrivateTransactionCompatibilityProfileAllowed } from './relay-compatibility.ts'
 import { MAINNET_CHAIN_ID, SEPOLIA_CHAIN_ID } from '@zoltar/core-shared/deployment/uniswapDeployments'
+import { checkedSubmissionThreshold, requireHealthyEndpoints, type EndpointCheck } from './endpoint-health.ts'
 
+export { EndpointCheckFailure, updateConnectivityEndpointChecks, updateSubmissionEndpointChecks, type EndpointCheck } from './endpoint-health.ts'
 export type { RelayAuthentication } from '../execution/relay-authentication.ts'
 
 export type NetworkName = 'mainnet' | 'sepolia'
@@ -19,17 +21,6 @@ export function presetNetworkChainId(network: NetworkName) {
 export type ConnectivitySettings = {
 	publicRpcUrls: readonly string[]
 	readRpcUrl: string
-}
-
-export type EndpointCheck = {
-	authenticatedAddress?: Address | undefined
-	chainId: number | undefined
-	checkedAt: string
-	error: string | undefined
-	failureDisposition?: 'connectivity-degraded' | 'safety-paused' | undefined
-	kind: 'private-relay' | 'public-rpc' | 'read-rpc'
-	status: 'failed' | 'healthy'
-	target: string
 }
 
 class EndpointTransportError extends Error {}
@@ -67,16 +58,6 @@ function endpointMethodFailure(error: unknown, url: string, method: string) {
 	if (error instanceof EndpointTransportError) return new EndpointTransportError(message, { cause: error })
 	if (error instanceof EndpointSafetyError) return new EndpointSafetyError(message, { cause: error, rpcError: error.rpcError })
 	return new Error(message, { cause: error })
-}
-
-export class EndpointCheckFailure extends Error {
-	readonly checks: readonly EndpointCheck[]
-
-	constructor(message: string, checks: readonly EndpointCheck[]) {
-		super(message)
-		this.name = 'EndpointCheckFailure'
-		this.checks = checks
-	}
 }
 
 function endpointUrl(value: string) {
@@ -527,67 +508,21 @@ async function checkPrivateRelayEndpoint(url: string, expectedChainId: number, r
 
 export async function checkConnectivity(settings: ConnectivitySettings, expectedChainId: number) {
 	const checks = await Promise.all([checkRpcEndpoint(settings.readRpcUrl, expectedChainId, 'read-rpc'), ...settings.publicRpcUrls.map(url => checkRpcEndpoint(url, expectedChainId, 'public-rpc'))])
-	const failed = checks.filter(check => check.status === 'failed')
-	if (failed.length !== 0) throw new EndpointCheckFailure(failed.map(check => (check.error?.includes(check.target) ? check.error : `${check.target}: ${check.error ?? 'endpoint check failed'}`)).join('; '), checks)
-	return checks
+	return requireHealthyEndpoints(checks)
 }
 
 export async function checkSubmissionEndpoints(settings: SubmissionSettings, expectedChainId: number, requiredMethods: readonly RelayMethod[] = ['eth_callBundle', 'eth_sendBundle', 'eth_sendPrivateTransaction']) {
 	if (settings.mode === 'public') return []
 	const checks = await Promise.all(settings.relayUrls.map(url => checkPrivateRelayEndpoint(url, expectedChainId, requiredMethods)))
-	const failed = checks.filter(check => check.status === 'failed')
-	const safetyFailure = failed.find(check => check.failureDisposition !== 'connectivity-degraded')
-	const healthyOriginCount = new Set(checks.filter(check => check.status === 'healthy').map(check => check.target)).size
-	if (safetyFailure !== undefined || healthyOriginCount < settings.minimumBundleRelaySuccesses) {
-		throw new EndpointCheckFailure(failed.map(check => (check.error?.includes(check.target) ? check.error : `${check.target}: ${check.error ?? 'relay check failed'}`)).join('; '), checks)
-	}
-	return checks
+	return checkedSubmissionThreshold(checks, settings.minimumBundleRelaySuccesses, 'relay check failed')
 }
 
-function checkedSubmissionThreshold(checks: readonly EndpointCheck[], requiredHealthyOriginCount: number, failureLabel: string) {
-	const failed = checks.filter(check => check.status === 'failed')
-	const safetyFailure = failed.find(check => check.failureDisposition !== 'connectivity-degraded')
-	const healthyOriginCount = new Set(checks.filter(check => check.status === 'healthy').map(check => check.target)).size
-	if (safetyFailure !== undefined || healthyOriginCount < requiredHealthyOriginCount) {
-		throw new EndpointCheckFailure(failed.map(check => (check.error?.includes(check.target) ? check.error : `${check.target}: ${check.error ?? failureLabel}`)).join('; '), checks)
-	}
-	return checks
-}
-
-export async function checkPublicTransactionSubmissionEndpoints(publicRpcUrls: readonly string[], expectedChainId: number) {
+export async function checkPublicTransactionSubmissionEndpoints(publicRpcUrls: readonly string[], expectedChainId: number): Promise<readonly EndpointCheck[]> {
 	if (publicRpcUrls.length === 0) throw new Error('Public submission preflight requires at least one RPC URL')
 	return checkedSubmissionThreshold(await Promise.all(publicRpcUrls.map(url => checkPublicTransactionSubmissionEndpoint(url, expectedChainId))), 1, 'public transaction endpoint check failed')
 }
 
-export async function checkPrivateTransactionSubmissionEndpoints(settings: SubmissionSettings, expectedChainId: number, authentication: RelayAuthentication) {
+export async function checkPrivateTransactionSubmissionEndpoints(settings: SubmissionSettings, expectedChainId: number, authentication: RelayAuthentication): Promise<readonly EndpointCheck[]> {
 	if (settings.mode === 'public') return []
 	return checkedSubmissionThreshold(await Promise.all(settings.relayUrls.map(url => checkPrivateTransactionRelayEndpoint(url, expectedChainId, authentication))), settings.minimumBundleRelaySuccesses, 'private transaction relay check failed')
-}
-
-function withConnectivityChecks(existing: readonly EndpointCheck[], connectivityChecks: readonly EndpointCheck[]) {
-	return [...connectivityChecks, ...existing.filter(check => check.kind === 'private-relay')]
-}
-
-function withSubmissionChecks(existing: readonly EndpointCheck[], submissionChecks: readonly EndpointCheck[]) {
-	return [...existing.filter(check => check.kind !== 'private-relay'), ...submissionChecks]
-}
-
-export async function updateConnectivityEndpointChecks(state: { endpointChecks: EndpointCheck[] }, check: () => Promise<readonly EndpointCheck[]>) {
-	try {
-		const connectivityChecks = await check()
-		state.endpointChecks = withConnectivityChecks(state.endpointChecks, connectivityChecks)
-	} catch (error) {
-		if (error instanceof EndpointCheckFailure) state.endpointChecks = withConnectivityChecks(state.endpointChecks, error.checks)
-		throw error
-	}
-}
-
-export async function updateSubmissionEndpointChecks(state: { endpointChecks: EndpointCheck[] }, check: () => Promise<readonly EndpointCheck[]>) {
-	try {
-		const submissionChecks = await check()
-		state.endpointChecks = withSubmissionChecks(state.endpointChecks, submissionChecks)
-	} catch (error) {
-		if (error instanceof EndpointCheckFailure) state.endpointChecks = withSubmissionChecks(state.endpointChecks, error.checks)
-		throw error
-	}
 }

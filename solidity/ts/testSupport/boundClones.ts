@@ -1,0 +1,59 @@
+import { encodeAbiParameters, encodeDeployData, parseAbiParameters, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { boundCloneInitCode } from '@zoltar/statoblast-shared/statoblast/securityPoolBoundClone'
+import {
+	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as feeStreamsArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterOperationsDelegate_SecurityPoolUnderwriterOperationsDelegate as lifecycleArtifact,
+	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as commitmentIndexArtifact,
+	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
+	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
+	test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
+} from '../types/contractArtifact'
+import { deployContract } from './deployContract'
+import type { WriteClient } from './simulator/utils/clients'
+
+/** Bindings of a shared price feed clone, as the security pool factory appends them. */
+export function priceFeedCloneBindings(feed: { securityPool: Address; universeId: bigint; repToken: Address }): Hex {
+	return encodeAbiParameters(parseAbiParameters('address, uint248, address'), [feed.securityPool, feed.universeId, feed.repToken])
+}
+
+export { boundCloneInitCode }
+
+function deployBoundClone(client: WriteClient, implementation: Address, bindings: Hex) {
+	return deployContract(client, boundCloneInitCode(implementation, bindings))
+}
+
+/** A claim ledger clone bound to `authority`, over a fresh implementation with `feeEndGranularity`. */
+export async function deployClaimLedger(client: WriteClient, authority: Address, minimumOutcomeRate: bigint, feeEndGranularity: number) {
+	const implementation = await deployContract(client, encodeDeployData({ abi: claimLedgerArtifact.abi, bytecode: `0x${claimLedgerArtifact.evm.bytecode.object}`, args: [feeEndGranularity] }))
+	return deployBoundClone(client, implementation, encodeAbiParameters(parseAbiParameters('address, uint256'), [authority, minimumOutcomeRate]))
+}
+
+/** A settlement custody clone bound to `securityPool` and its collateral `token`. */
+export async function deploySettlement(client: WriteClient, securityPool: Address, token: Address) {
+	const implementation = await deployContract(client, `0x${settlementArtifact.evm.bytecode.object}`)
+	return deployBoundClone(client, implementation, encodeAbiParameters(parseAbiParameters('address, address'), [securityPool, token]))
+}
+
+/** A reporter ledger clone bound to `securityPool`; the security pool must still call `initialize(originUniverseId)`. */
+export async function deployReporterLedger(client: WriteClient, securityPool: Address, zoltar: Address) {
+	const implementation = await deployContract(client, `0x${reporterArtifact.evm.bytecode.object}`)
+	return deployBoundClone(client, implementation, encodeAbiParameters(parseAbiParameters('address, address'), [securityPool, zoltar]))
+}
+
+/** A fork coordinator clone bound to `securityPool`, `zoltar` and the pool's origin universe. */
+export async function deployForkCoordinator(client: WriteClient, securityPool: Address, zoltar: Address, originUniverseId: bigint) {
+	const implementation = await deployContract(client, `0x${forkArtifact.evm.bytecode.object}`)
+	return deployBoundClone(client, implementation, encodeAbiParameters(parseAbiParameters('address, address, uint256'), [securityPool, zoltar, originUniverseId]))
+}
+
+/** Fresh shared implementations of the underwriter ledger and the modules each ledger clone binds or creates. */
+export async function deployCapitalImplementations(client: WriteClient) {
+	return {
+		capital: await deployContract(client, `0x${capitalArtifact.evm.bytecode.object}`),
+		lifecycle: await deployContract(client, `0x${lifecycleArtifact.evm.bytecode.object}`),
+		commitments: await deployContract(client, `0x${commitmentIndexArtifact.evm.bytecode.object}`),
+		fees: await deployContract(client, `0x${feeStreamsArtifact.evm.bytecode.object}`),
+	}
+}

@@ -1,4 +1,5 @@
-import { bytesToHex, concatHex, encodeAbiParameters, getAddress, hexToBytes, keccak256, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { priceReportRejectionReason } from '@zoltar/statoblast-shared/statoblast/priceReportRejection'
+import { getAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 
 export type ReplayLog = {
 	chainId: bigint
@@ -14,7 +15,7 @@ export type ReplayLog = {
 
 export type QuestionAccountingReplay = {
 	reason: bigint
-	settlementCollateralAttoEth: bigint
+	settlementRawCollateral: bigint
 	shareTokenSupplyAttoShares: bigint
 	lastSettlementSecurityPoolTime: bigint
 }
@@ -22,7 +23,6 @@ export type QuestionAccountingReplay = {
 export type PoolStateReplay = {
 	shareTokenSupplyAttoShares?: bigint
 	systemState?: bigint
-	awaitingForkContinuation?: boolean
 	escalationGame?: Address
 }
 
@@ -32,7 +32,7 @@ export type AuctionBidReplay = {
 	lots: bigint
 	minimumAttoRepPerLot: bigint
 	filledLots?: bigint
-	refundAttoEth?: bigint
+	refundRawCollateral?: bigint
 }
 
 export type PoolDeploymentReplay = {
@@ -48,26 +48,28 @@ export type PoolDeploymentReplay = {
 
 export type AuctionLifecycleReplay = {
 	closesAt?: bigint
-	lotAttoEth?: bigint
+	lotRawCollateral?: bigint
 	targetLots?: bigint
 	inventoryAttoRep?: bigint
-	maximumAttoRepPerLot?: bigint
+	conservativePrice?: bigint
+	minimumCollateralAttoRepPerLot?: bigint
+	maximumBidAttoRepPerLot?: bigint
 	attoRepPerLot?: bigint
 	filledLots?: bigint
-	raisedAttoEth?: bigint
+	raisedRawCollateral?: bigint
 	soldAttoRep?: bigint
 }
 
+/** One of a game's own deposits, keyed `${outcome}:${depositIndex}`. `depositId` packs the game, outcome and index. */
 export type DisputeStakedRepDepositReplay = {
-	nodeId: bigint
+	depositId: bigint
 	depositor: Address
 	outcome: bigint
 	amountAttoRep: bigint
-	parentDepositIndex: bigint
+	depositIndex: bigint
 	cumulativeRepAmountAttoRep: bigint
-	carryLeafIndex: bigint
 	consumed: boolean
-	consumptionReason?: bigint
+	consumption?: 'winningClaim' | 'losingSettlement'
 }
 
 export type QuestionReplay = {
@@ -104,33 +106,22 @@ export type UniverseForkReplay = {
 export type EscalationLifecycleReplay = {
 	ordinarySettlementOutcome?: bigint
 	ordinaryWinningReserveAttoRep?: bigint
-	activationTime?: bigint
+	/** Curve start in security pool time; a continuation keeps its source game's. */
+	startTime?: bigint
 	startBondAttoRep?: bigint
 	nonDecisionThresholdAttoRep?: bigint
 	nonDecisionState?: 'none' | 'local' | 'inheritedThresholdTie'
-	forkCarrySourceGame?: Address
 	inheritedThresholdTieSourceGame?: Address
 	forkContinuation?: boolean
-	elapsedAtFork?: bigint
 	resumedAt?: bigint
-	nonDecisionTimestamp?: bigint
+	nonDecisionTime?: bigint
 }
 
-export type EscalationConsumptionReplay = {
-	parentDepositIndex: bigint
-	sourceNodeId: bigint
-	depositor: Address
-	outcome: bigint
-	amountAttoRep: bigint
-	reason: bigint
-	resultingUnresolvedTotalAttoRep: bigint
-	resultingCarryRoot: Hex
-}
-
+/** A winning claim, keyed by `depositId`; the deposit may belong to the claiming game or an ancestor it carries. */
 export type EscalationClaimReplay = {
 	depositor: Address
 	outcome: bigint
-	parentDepositIndex: bigint
+	depositId: bigint
 	originalDepositAmountAttoRep: bigint
 	amountToWithdrawAttoRep: bigint
 	burnAmountAttoRep: bigint
@@ -154,15 +145,6 @@ export type CoordinatorReplay = {
 }
 
 type BigIntTriple = [bigint, bigint, bigint]
-type HexTriple = [Hex, Hex, Hex]
-type HexPeaksTriple = [Hex[], Hex[], Hex[]]
-type EscalationCarrySnapshotReplay = {
-	sourceGame: Address
-	carryRoots: HexTriple
-	carryPeaks: HexPeaksTriple
-	carryLeaves: HexPeaksTriple
-	leafCounts: BigIntTriple
-}
 
 export type EscalationClaimBundleReplay = {
 	claimRepUnits: bigint
@@ -186,27 +168,19 @@ export type ReplayState = {
 	pools: Map<Address, QuestionAccountingReplay>
 	poolStates: Map<Address, PoolStateReplay>
 	completeSetSupplies: Map<Address, bigint>
-	escalationCarrySnapshots: Map<Hex, EscalationCarrySnapshotReplay>
-	escalationSnapshots: Map<Address, Hex>
-	escalationCarryRoots: Map<Address, HexTriple>
-	escalationCarryPeaks: Map<Address, HexPeaksTriple>
-	escalationCarryLeaves: Map<Address, HexPeaksTriple>
-	escalationLeafCounts: Map<Address, BigIntTriple>
-	escalationUnresolvedTotals: Map<Address, BigIntTriple>
+	// Unconsumed principal of each game's own deposits. Inherited carry is copied by contract reads, not events.
+	escalationLocalUnresolvedTotals: Map<Address, BigIntTriple>
 	escalationResolutionBalances: Map<Address, BigIntTriple>
 	escalationDeposits: Map<Address, Map<string, DisputeStakedRepDepositReplay>>
 	escalationLifecycles: Map<Address, EscalationLifecycleReplay>
-	escalationConsumptions: Map<Address, Map<string, EscalationConsumptionReplay>>
 	escalationClaims: Map<Address, Map<string, EscalationClaimReplay>>
 	escalationClaimBundles: Map<Address, Map<Address, EscalationClaimBundleReplay>>
 	escalationVaultEscrowedRep: Map<Address, Map<Address, bigint>>
 	escalationLocalUnresolvedByVault: Map<Address, Map<Address, BigIntTriple>>
 	escalationSurplusBurned: Map<Address, bigint>
 	escalationResidualRepBurned: Map<Address, bigint>
-	escalationTotalEscrowedRep: Map<Address, bigint>
 	auctionBids: Map<Address, Map<string, AuctionBidReplay>>
 	auctions: Map<Address, AuctionLifecycleReplay>
-	authorizations: Map<Address, Map<Address, boolean>>
 	shareTokenBalances: Map<Address, Map<bigint, Map<Address, bigint>>>
 	shareTokenSupplies: Map<Address, Map<bigint, bigint>>
 	coordinators: Map<Address, CoordinatorReplay>
@@ -229,27 +203,18 @@ export function createReplayState(): ReplayState {
 		pools: new Map(),
 		poolStates: new Map(),
 		completeSetSupplies: new Map(),
-		escalationCarrySnapshots: new Map(),
-		escalationSnapshots: new Map(),
-		escalationCarryRoots: new Map(),
-		escalationCarryPeaks: new Map(),
-		escalationCarryLeaves: new Map(),
-		escalationLeafCounts: new Map(),
-		escalationUnresolvedTotals: new Map(),
+		escalationLocalUnresolvedTotals: new Map(),
 		escalationResolutionBalances: new Map(),
 		escalationDeposits: new Map(),
 		escalationLifecycles: new Map(),
-		escalationConsumptions: new Map(),
 		escalationClaims: new Map(),
 		escalationClaimBundles: new Map(),
 		escalationVaultEscrowedRep: new Map(),
 		escalationLocalUnresolvedByVault: new Map(),
 		escalationSurplusBurned: new Map(),
 		escalationResidualRepBurned: new Map(),
-		escalationTotalEscrowedRep: new Map(),
 		auctionBids: new Map(),
 		auctions: new Map(),
-		authorizations: new Map(),
 		shareTokenBalances: new Map(),
 		shareTokenSupplies: new Map(),
 		coordinators: new Map(),
@@ -324,6 +289,12 @@ function requireBoolean(args: Readonly<Record<string, unknown>>, field: string) 
 	return value
 }
 
+function requireNumber(args: Readonly<Record<string, unknown>>, field: string) {
+	const value = args[field]
+	if (typeof value !== 'number') throw new Error(`${field} must be a number`)
+	return value
+}
+
 function requireString(args: Readonly<Record<string, unknown>>, field: string) {
 	const value = args[field]
 	if (typeof value !== 'string') throw new Error(`${field} must be a string`)
@@ -363,34 +334,6 @@ function requireAddress(args: Readonly<Record<string, unknown>>, field: string) 
 	return getAddress(value)
 }
 
-function requireHex(args: Readonly<Record<string, unknown>>, field: string) {
-	const value = requireString(args, field)
-	if (!/^0x[0-9a-fA-F]+$/.test(value)) throw new Error(`${field} must be hex`)
-	return bytesToHex(hexToBytes(value))
-}
-
-function requireBigIntTriple(args: Readonly<Record<string, unknown>>, field: string): BigIntTriple {
-	const value = args[field]
-	if (!Array.isArray(value) || value.length !== 3 || value.some(entry => typeof entry !== 'bigint')) throw new Error(`${field} must contain three bigints`)
-	const first = value[0]
-	const second = value[1]
-	const third = value[2]
-	if (typeof first !== 'bigint' || typeof second !== 'bigint' || typeof third !== 'bigint') throw new Error(`${field} must contain three bigints`)
-	return [first, second, third]
-}
-
-function requireHexTriple(args: Readonly<Record<string, unknown>>, field: string): HexTriple {
-	const value = args[field]
-	if (!Array.isArray(value) || value.length !== 3) throw new Error(`${field} must contain three roots`)
-	const parseRoot = (entry: unknown) => {
-		if (typeof entry !== 'string' || !/^0x[0-9a-fA-F]+$/.test(entry)) {
-			throw new Error(`${field} must contain three hex roots`)
-		}
-		return bytesToHex(hexToBytes(entry))
-	}
-	return [parseRoot(value[0]), parseRoot(value[1]), parseRoot(value[2])]
-}
-
 function getOrCreateNestedMap<K, V>(outer: Map<Address, Map<K, V>>, emitter: Address) {
 	let inner = outer.get(emitter)
 	if (inner === undefined) {
@@ -400,77 +343,35 @@ function getOrCreateNestedMap<K, V>(outer: Map<Address, Map<K, V>>, emitter: Add
 	return inner
 }
 
-const ZERO_HASH = bytesToHex(new Uint8Array(32))
 const ZERO_ADDRESS: Address = '0x0000000000000000000000000000000000000000'
 
-function hashParent(left: Hex, right: Hex) {
-	return keccak256(concatHex([left, right]))
+/** Mirrors the contracts' deposit id: 160-bit game address | 8-bit outcome | 88-bit index. */
+export function escalationDepositId(game: Address, outcome: bigint, depositIndex: bigint) {
+	return (BigInt(game) << 96n) | (outcome << 88n) | depositIndex
 }
 
-function hashCarryLeaf(deposit: DisputeStakedRepDepositReplay) {
-	return keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint8' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [deposit.depositor, deposit.outcome, deposit.amountAttoRep, deposit.parentDepositIndex, deposit.cumulativeRepAmountAttoRep, deposit.nodeId]))
+function decodeEscalationDepositId(depositId: bigint) {
+	return { game: getAddress(`0x${(depositId >> 96n).toString(16).padStart(40, '0')}`), outcome: (depositId >> 88n) & 0xffn, depositIndex: depositId & ((1n << 88n) - 1n) }
 }
 
-function bagCarryPeaks(peaks: readonly Hex[], leafCount: bigint) {
-	if (leafCount === 0n) return ZERO_HASH
-	let root: Hex | undefined
-	for (let height = peaks.length - 1; height >= 0; height -= 1) {
-		if (((leafCount >> BigInt(height)) & 1n) === 0n) continue
-		const peak = peaks[height]
-		if (peak === undefined) throw new Error(`carry peak ${height.toString()} is missing`)
-		root = root === undefined ? peak : hashParent(peak, root)
-	}
-	if (root === undefined) throw new Error('carry root cannot be bagged')
-	return root
-}
-
-function appendCarryHash(peaks: Hex[], leafCount: bigint, leafHash: Hex) {
-	let carryHash = leafHash
-	let peakHeight = 0
-	while (((leafCount >> BigInt(peakHeight)) & 1n) === 1n) {
-		const priorPeak = peaks[peakHeight]
-		if (priorPeak === undefined) throw new Error(`carry peak ${peakHeight.toString()} is missing`)
-		carryHash = hashParent(priorPeak, carryHash)
-		peaks[peakHeight] = ZERO_HASH
-		peakHeight += 1
-	}
-	peaks[peakHeight] = carryHash
-}
-
-function cloneHexTriple(values: HexTriple): HexTriple {
-	return [values[0], values[1], values[2]]
-}
-
-function cloneBigIntTriple(values: BigIntTriple): BigIntTriple {
-	return [values[0], values[1], values[2]]
-}
-
-function cloneHexPeaksTriple(values: HexPeaksTriple): HexPeaksTriple {
-	return [values[0].slice(), values[1].slice(), values[2].slice()]
-}
-
-function appendCarryLeaf(state: ReplayState, emitter: Address, deposit: DisputeStakedRepDepositReplay) {
-	const outcomeIndex = Number.parseInt(deposit.outcome.toString(), 10)
-	const counts = state.escalationLeafCounts.get(emitter) ?? [0n, 0n, 0n]
-	const peaksByOutcome = state.escalationCarryPeaks.get(emitter) ?? [[], [], []]
-	const peaks = peaksByOutcome[outcomeIndex]
-	if (peaks === undefined) throw new Error('carry outcome is out of range')
-	const leafCount = counts[outcomeIndex]
-	if (leafCount === undefined) throw new Error('carry leaf count is missing')
-	const leavesByOutcome = state.escalationCarryLeaves.get(emitter) ?? [[], [], []]
-	const leaves = leavesByOutcome[outcomeIndex]
-	if (leaves === undefined) throw new Error('carry outcome leaves are out of range')
-	if (BigInt(leaves.length) !== leafCount) throw new Error('carry leaf history does not match the replayed leaf count')
-	const leafHash = hashCarryLeaf(deposit)
-	leaves.push(leafHash)
-	appendCarryHash(peaks, leafCount, leafHash)
-	counts[outcomeIndex] = leafCount + 1n
-	state.escalationLeafCounts.set(emitter, counts)
-	state.escalationCarryPeaks.set(emitter, peaksByOutcome)
-	state.escalationCarryLeaves.set(emitter, leavesByOutcome)
-	const roots = state.escalationCarryRoots.get(emitter) ?? [ZERO_HASH, ZERO_HASH, ZERO_HASH]
-	roots[outcomeIndex] = bagCarryPeaks(peaks, counts[outcomeIndex])
-	state.escalationCarryRoots.set(emitter, roots)
+/** Marks one of the emitter's own deposits consumed and releases its local unresolved principal. */
+function consumeLocalDeposit(state: ReplayState, emitter: Address, depositId: bigint, consumption: 'winningClaim' | 'losingSettlement') {
+	const { game, outcome, depositIndex } = decodeEscalationDepositId(depositId)
+	if (game !== emitter) return
+	const deposit = state.escalationDeposits.get(emitter)?.get(`${outcome.toString()}:${depositIndex.toString()}`)
+	if (deposit === undefined) throw new Error('consumed escalation deposit was never replayed')
+	if (deposit.consumed) throw new Error('escalation deposit consumed twice')
+	deposit.consumed = true
+	deposit.consumption = consumption
+	const index = Number(outcome)
+	const totals = state.escalationLocalUnresolvedTotals.get(emitter)
+	const total = totals?.[index]
+	if (totals === undefined || total === undefined || total < deposit.amountAttoRep) throw new Error('local unresolved REP cannot become negative')
+	totals[index] = total - deposit.amountAttoRep
+	const vaultTotals = state.escalationLocalUnresolvedByVault.get(emitter)?.get(deposit.depositor)
+	const vaultTotal = vaultTotals?.[index]
+	if (vaultTotals === undefined || vaultTotal === undefined || vaultTotal < deposit.amountAttoRep) throw new Error('vault unresolved REP cannot become negative')
+	vaultTotals[index] = vaultTotal - deposit.amountAttoRep
 }
 
 function setNestedBalance(balances: Map<string, Map<Address, bigint>>, key: string, account: Address, resultingBalance: bigint) {
@@ -553,10 +454,10 @@ export function reduceZoltarEvent(state: ReplayState, log: ReplayLog) {
 		children.set(outcomeIndex, childUniverseId)
 		const childReputationToken = requireAddress(log.args, 'childReputationToken')
 		const childUniverseTheoreticalSupplyAttoRep = requireBigInt(log.args, 'childUniverseTheoreticalSupplyAttoRep')
-		const parentUniverse = state.universes.get(parentUniverseId)
 		state.universes.set(childUniverseId, {
 			forkTime: 0n,
-			forkQuestionId: parentUniverse?.forkQuestionId ?? state.universeForks.get(parentUniverseId)?.questionId ?? 0n,
+			// A child has no fork question of its own until it forks.
+			forkQuestionId: 0n,
 			forkingOutcomeIndex: outcomeIndex,
 			reputationToken: childReputationToken,
 			parentUniverseId,
@@ -668,15 +569,6 @@ function applyShareTokenTransfer(state: ReplayState, token: Address, from: Addre
 }
 
 export function reduceShareTokenEvent(state: ReplayState, log: ReplayLog) {
-	if (log.eventName === 'AuthorizationUpdated') {
-		let authorizations = state.authorizations.get(log.emitter)
-		if (authorizations === undefined) {
-			authorizations = new Map()
-			state.authorizations.set(log.emitter, authorizations)
-		}
-		authorizations.set(requireAddress(log.args, 'account'), requireBoolean(log.args, 'authorized'))
-		return
-	}
 	if (log.eventName === 'TransferSingle') {
 		applyShareTokenTransfer(state, log.emitter, requireAddress(log.args, 'from'), requireAddress(log.args, 'to'), requireBigInt(log.args, 'id'), requireBigInt(log.args, 'value'))
 		return
@@ -699,7 +591,7 @@ export function reduceQuestionLedgerEvent(state: ReplayState, log: ReplayLog) {
 	if (log.eventName === 'QuestionAccountingCheckpoint') {
 		state.pools.set(log.emitter, {
 			reason: requireBigInt(log.args, 'reason'),
-			settlementCollateralAttoEth: requireBigInt(log.args, 'settlementCollateralAttoEth'),
+			settlementRawCollateral: requireBigInt(log.args, 'settlementRawCollateral'),
 			shareTokenSupplyAttoShares: requireBigInt(log.args, 'shareTokenSupplyAttoShares'),
 			lastSettlementSecurityPoolTime: requireBigInt(log.args, 'lastSettlementSecurityPoolTime'),
 		})
@@ -720,11 +612,6 @@ export function reduceQuestionLedgerEvent(state: ReplayState, log: ReplayLog) {
 		state.poolStates.set(log.emitter, poolState)
 		return
 	}
-	if (log.eventName === 'AwaitingForkContinuationSet') {
-		poolState.awaitingForkContinuation = requireBoolean(log.args, 'awaitingForkContinuation')
-		state.poolStates.set(log.emitter, poolState)
-		return
-	}
 	if (log.eventName === 'EscalationGameSet') {
 		poolState.escalationGame = requireAddress(log.args, 'escalationGame')
 		state.poolStates.set(log.emitter, poolState)
@@ -740,19 +627,10 @@ export function reduceEscalationEvent(state: ReplayState, log: ReplayLog) {
 		lifecycle.ordinarySettlementOutcome = outcome
 		lifecycle.ordinaryWinningReserveAttoRep = requireBigInt(log.args, 'reservedAttoRep')
 		state.escalationLifecycles.set(log.emitter, lifecycle)
-		state.escalationTotalEscrowedRep.set(log.emitter, requireBigInt(log.args, 'winningPrincipalAttoRep'))
-		// These maps expose effective rights; immutable deposit/consumption evidence stays intact.
+		// These maps expose effective rights; immutable deposit evidence stays intact.
 		for (const index of [0, 1, 2] as const) {
 			if (BigInt(index) === outcome) continue
-			const roots = state.escalationCarryRoots.get(log.emitter)
-			const peaks = state.escalationCarryPeaks.get(log.emitter)
-			const leaves = state.escalationCarryLeaves.get(log.emitter)
-			const counts = state.escalationLeafCounts.get(log.emitter)
-			const totals = state.escalationUnresolvedTotals.get(log.emitter)
-			if (roots !== undefined) roots[index] = ZERO_HASH
-			if (peaks !== undefined) peaks[index] = []
-			if (leaves !== undefined) leaves[index] = []
-			if (counts !== undefined) counts[index] = 0n
+			const totals = state.escalationLocalUnresolvedTotals.get(log.emitter)
 			if (totals !== undefined) totals[index] = 0n
 			for (const vaultTotals of state.escalationLocalUnresolvedByVault.get(log.emitter)?.values() ?? []) vaultTotals[index] = 0n
 		}
@@ -762,17 +640,13 @@ export function reduceEscalationEvent(state: ReplayState, log: ReplayLog) {
 	}
 	if (log.eventName === 'GameStarted') {
 		state.escalationLifecycles.set(log.emitter, {
-			activationTime: requireBigInt(log.args, 'activationTime'),
+			startTime: requireBigInt(log.args, 'startTime'),
 			startBondAttoRep: requireBigInt(log.args, 'startBondAttoRep'),
 			nonDecisionThresholdAttoRep: requireBigInt(log.args, 'nonDecisionThresholdAttoRep'),
 			nonDecisionState: 'none',
 			forkContinuation: false,
 		})
-		state.escalationCarryRoots.set(log.emitter, [ZERO_HASH, ZERO_HASH, ZERO_HASH])
-		state.escalationCarryPeaks.set(log.emitter, [[], [], []])
-		state.escalationCarryLeaves.set(log.emitter, [[], [], []])
-		state.escalationLeafCounts.set(log.emitter, [0n, 0n, 0n])
-		state.escalationUnresolvedTotals.set(log.emitter, [0n, 0n, 0n])
+		state.escalationLocalUnresolvedTotals.set(log.emitter, [0n, 0n, 0n])
 		state.escalationResolutionBalances.set(log.emitter, [0n, 0n, 0n])
 		return
 	}
@@ -781,9 +655,10 @@ export function reduceEscalationEvent(state: ReplayState, log: ReplayLog) {
 			startBondAttoRep: requireBigInt(log.args, 'startBondAttoRep'),
 			nonDecisionThresholdAttoRep: requireBigInt(log.args, 'nonDecisionThresholdAttoRep'),
 			nonDecisionState: 'none',
-			elapsedAtFork: requireBigInt(log.args, 'elapsedAtFork'),
+			startTime: requireBigInt(log.args, 'startTime'),
 			forkContinuation: true,
 		})
+		state.escalationLocalUnresolvedTotals.set(log.emitter, [0n, 0n, 0n])
 		return
 	}
 	if (log.eventName === 'ForkContinuationResumed') {
@@ -795,159 +670,57 @@ export function reduceEscalationEvent(state: ReplayState, log: ReplayLog) {
 	if (log.eventName === 'NonDecisionReached') {
 		const lifecycle = state.escalationLifecycles.get(log.emitter) ?? {}
 		lifecycle.nonDecisionState = 'local'
-		lifecycle.nonDecisionTimestamp = requireBigInt(log.args, 'nonDecisionTimestamp')
+		lifecycle.nonDecisionTime = requireBigInt(log.args, 'nonDecisionTime')
 		state.escalationLifecycles.set(log.emitter, lifecycle)
 		return
 	}
 	if (log.eventName === 'InheritedThresholdTie') {
 		const lifecycle = state.escalationLifecycles.get(log.emitter) ?? {}
 		const sourceGame = requireAddress(log.args, 'sourceGame')
-		if (lifecycle.forkCarrySourceGame === undefined) throw new Error('inherited threshold tie requires a preceding fork carry checkpoint')
-		if (lifecycle.forkCarrySourceGame !== sourceGame) throw new Error('inherited threshold tie source game does not match its fork carry checkpoint')
+		if (lifecycle.forkContinuation !== true) throw new Error('inherited threshold tie requires a fork continuation')
 		lifecycle.nonDecisionState = 'inheritedThresholdTie'
 		lifecycle.inheritedThresholdTieSourceGame = sourceGame
 		state.escalationLifecycles.set(log.emitter, lifecycle)
 		return
 	}
-	if (log.eventName === 'ForkCarryCheckpoint') {
-		const snapshotId = requireHex(log.args, 'snapshotId')
-		state.escalationSnapshots.set(log.emitter, snapshotId)
-		const carryRoots = requireHexTriple(log.args, 'carryRoots')
-		const leafCounts = requireBigIntTriple(log.args, 'leafCounts')
-		state.escalationCarryRoots.set(log.emitter, carryRoots)
-		state.escalationLeafCounts.set(log.emitter, leafCounts)
-		state.escalationUnresolvedTotals.set(log.emitter, requireBigIntTriple(log.args, 'unresolvedTotalsAttoRep'))
-		state.escalationResolutionBalances.set(log.emitter, requireBigIntTriple(log.args, 'resolutionBalancesAttoRep'))
-		const sourceGame = requireAddress(log.args, 'sourceGame')
-		let snapshot = state.escalationCarrySnapshots.get(snapshotId)
-		if (snapshot === undefined) {
-			const sourceCarryRoots = state.escalationCarryRoots.get(sourceGame)
-			const sourceCarryPeaks = state.escalationCarryPeaks.get(sourceGame)
-			const sourceCarryLeaves = state.escalationCarryLeaves.get(sourceGame)
-			const sourceLeafCounts = state.escalationLeafCounts.get(sourceGame)
-			if (sourceCarryRoots === undefined || sourceCarryPeaks === undefined || sourceCarryLeaves === undefined || sourceLeafCounts === undefined) {
-				throw new Error('fork carry checkpoint references unknown source carry state')
-			}
-			snapshot = {
-				sourceGame,
-				carryRoots: cloneHexTriple(sourceCarryRoots),
-				carryPeaks: cloneHexPeaksTriple(sourceCarryPeaks),
-				carryLeaves: cloneHexPeaksTriple(sourceCarryLeaves),
-				leafCounts: cloneBigIntTriple(sourceLeafCounts),
-			}
-		}
-		if (snapshot.sourceGame !== sourceGame) throw new Error('fork carry checkpoint source game does not match its fork snapshot')
-		for (let outcomeIndex = 0; outcomeIndex < 3; outcomeIndex += 1) {
-			const sourceOutcomePeaks = snapshot.carryPeaks[outcomeIndex]
-			const sourceLeafCount = snapshot.leafCounts[outcomeIndex]
-			const checkpointLeafCount = leafCounts[outcomeIndex]
-			const checkpointRoot = carryRoots[outcomeIndex]
-			if (sourceOutcomePeaks === undefined || sourceLeafCount === undefined || checkpointLeafCount === undefined || checkpointRoot === undefined) {
-				throw new Error('fork carry checkpoint outcome is incomplete')
-			}
-			if (sourceLeafCount !== checkpointLeafCount || snapshot.carryRoots[outcomeIndex] !== checkpointRoot || bagCarryPeaks(sourceOutcomePeaks, sourceLeafCount) !== checkpointRoot) {
-				throw new Error('fork carry checkpoint does not match its replayed fork snapshot')
-			}
-		}
-		state.escalationCarryPeaks.set(log.emitter, cloneHexPeaksTriple(snapshot.carryPeaks))
-		state.escalationCarryLeaves.set(log.emitter, cloneHexPeaksTriple(snapshot.carryLeaves))
-		const lifecycle = state.escalationLifecycles.get(log.emitter) ?? {}
-		lifecycle.forkCarrySourceGame = sourceGame
-		state.escalationLifecycles.set(log.emitter, lifecycle)
-		return
-	}
-	if (log.eventName === 'LocalDepositAppended') {
+	if (log.eventName === 'DepositOnOutcome') {
+		const depositor = requireAddress(log.args, 'depositor')
 		const outcome = requireBigInt(log.args, 'outcome')
-		if (outcome < 0n || outcome > 2n) throw new Error('local deposit outcome is out of range')
+		if (outcome < 0n || outcome > 2n) throw new Error('escalation deposit outcome is out of range')
+		const depositIndex = requireBigInt(log.args, 'depositIndex')
+		const outcomeIndex = Number(outcome)
+		const deposits = getOrCreateNestedMap(state.escalationDeposits, log.emitter)
+		const priorCount = [...deposits.values()].filter(deposit => deposit.outcome === outcome).length
+		if (BigInt(priorCount) !== depositIndex) throw new Error('escalation deposit index must extend the outcome deposit list')
 		const deposit: DisputeStakedRepDepositReplay = {
-			nodeId: requireBigInt(log.args, 'nodeId'),
-			depositor: requireAddress(log.args, 'depositor'),
+			depositId: escalationDepositId(log.emitter, outcome, depositIndex),
+			depositor,
 			outcome,
 			amountAttoRep: requireBigInt(log.args, 'amountAttoRep'),
-			parentDepositIndex: requireBigInt(log.args, 'parentDepositIndex'),
+			depositIndex,
 			cumulativeRepAmountAttoRep: requireBigInt(log.args, 'cumulativeRepAmountAttoRep'),
-			carryLeafIndex: state.escalationLeafCounts.get(log.emitter)?.[Number.parseInt(outcome.toString(), 10)] ?? 0n,
 			consumed: false,
 		}
-		getOrCreateNestedMap(state.escalationDeposits, log.emitter).set(`${outcome.toString()}:${deposit.parentDepositIndex.toString()}`, deposit)
+		deposits.set(`${outcome.toString()}:${depositIndex.toString()}`, deposit)
 		const unresolvedByVault = getOrCreateNestedMap(state.escalationLocalUnresolvedByVault, log.emitter)
-		const vaultTotals = unresolvedByVault.get(deposit.depositor) ?? [0n, 0n, 0n]
-		const outcomeIndex = Number.parseInt(outcome.toString(), 10)
-		const vaultOutcomeTotal = vaultTotals[outcomeIndex]
-		if (vaultOutcomeTotal === undefined) throw new Error('escalation deposit outcome is out of range')
-		vaultTotals[outcomeIndex] = vaultOutcomeTotal + deposit.amountAttoRep
-		unresolvedByVault.set(deposit.depositor, vaultTotals)
-		const unresolvedTotals = state.escalationUnresolvedTotals.get(log.emitter) ?? [0n, 0n, 0n]
-		const unresolvedOutcomeTotal = unresolvedTotals[outcomeIndex]
-		if (unresolvedOutcomeTotal === undefined) throw new Error('escalation deposit outcome is out of range')
-		unresolvedTotals[outcomeIndex] = unresolvedOutcomeTotal + deposit.amountAttoRep
-		state.escalationUnresolvedTotals.set(log.emitter, unresolvedTotals)
+		const vaultTotals = unresolvedByVault.get(depositor) ?? [0n, 0n, 0n]
+		vaultTotals[outcomeIndex] = (vaultTotals[outcomeIndex] ?? 0n) + deposit.amountAttoRep
+		unresolvedByVault.set(depositor, vaultTotals)
+		const unresolvedTotals = state.escalationLocalUnresolvedTotals.get(log.emitter) ?? [0n, 0n, 0n]
+		unresolvedTotals[outcomeIndex] = (unresolvedTotals[outcomeIndex] ?? 0n) + deposit.amountAttoRep
+		state.escalationLocalUnresolvedTotals.set(log.emitter, unresolvedTotals)
 		const resolutionBalancesAttoRep = state.escalationResolutionBalances.get(log.emitter) ?? [0n, 0n, 0n]
 		resolutionBalancesAttoRep[outcomeIndex] = deposit.cumulativeRepAmountAttoRep
 		state.escalationResolutionBalances.set(log.emitter, resolutionBalancesAttoRep)
-		appendCarryLeaf(state, log.emitter, deposit)
 		const bundles = getOrCreateNestedMap(state.escalationClaimBundles, log.emitter)
-		let bundle = bundles.get(deposit.depositor)
-		if (bundle === undefined) {
-			bundle = {
-				claimRepUnits: 0n,
-				depositor: deposit.depositor,
-			}
-			bundles.set(deposit.depositor, bundle)
-		}
+		const bundle = bundles.get(depositor) ?? { claimRepUnits: 0n, depositor }
 		bundle.claimRepUnits += deposit.amountAttoRep
-		return
-	}
-	if (log.eventName === 'DepositOnOutcome') {
-		const depositor = requireAddress(log.args, 'depositor')
+		bundles.set(depositor, bundle)
 		getOrCreateNestedMap(state.escalationVaultEscrowedRep, log.emitter).set(depositor, requireBigInt(log.args, 'resultingVaultDisputeStakedAttoRep'))
-		state.escalationTotalEscrowedRep.set(log.emitter, requireBigInt(log.args, 'resultingTotalDisputeStakedAttoRep'))
 		return
 	}
-	if (log.eventName === 'CarryDepositConsumed') {
-		const outcome = requireBigInt(log.args, 'outcome')
-		if (outcome < 0n || outcome > 2n) throw new Error('carry consumption outcome is out of range')
-		const index = Number.parseInt(outcome.toString(), 10)
-		const totals = state.escalationUnresolvedTotals.get(log.emitter) ?? [0n, 0n, 0n]
-		totals[index] = requireBigInt(log.args, 'resultingUnresolvedTotalAttoRep')
-		state.escalationUnresolvedTotals.set(log.emitter, totals)
-		const resultingCarryRoot = requireHex(log.args, 'resultingCarryRoot')
-		const parentDepositIndex = requireBigInt(log.args, 'parentDepositIndex')
-		const sourceNodeId = requireBigInt(log.args, 'sourceNodeId')
-		const reason = requireBigInt(log.args, 'reason')
-		const depositor = requireAddress(log.args, 'depositor')
-		const amountAttoRep = requireBigInt(log.args, 'amountAttoRep')
-		const consumption: EscalationConsumptionReplay = {
-			parentDepositIndex,
-			sourceNodeId,
-			depositor,
-			outcome,
-			amountAttoRep,
-			reason,
-			resultingUnresolvedTotalAttoRep: totals[index],
-			resultingCarryRoot,
-		}
-		getOrCreateNestedMap(state.escalationConsumptions, log.emitter).set(`${parentDepositIndex.toString()}:${sourceNodeId.toString()}`, consumption)
-		const deposit = state.escalationDeposits.get(log.emitter)?.get(`${outcome.toString()}:${parentDepositIndex.toString()}`)
-		if (deposit !== undefined && !deposit.consumed) {
-			deposit.consumed = true
-			deposit.consumptionReason = reason
-			const unresolvedByVault = state.escalationLocalUnresolvedByVault.get(log.emitter)
-			const vaultTotals = unresolvedByVault?.get(depositor)
-			if (vaultTotals !== undefined) {
-				const vaultOutcomeTotal = vaultTotals[index]
-				if (vaultOutcomeTotal === undefined) throw new Error('carry consumption outcome is out of range')
-				if (vaultOutcomeTotal < amountAttoRep) throw new Error('vault unresolved REP cannot become negative')
-				vaultTotals[index] = vaultOutcomeTotal - amountAttoRep
-			}
-		}
-		const carryRoots = state.escalationCarryRoots.get(log.emitter)
-		if (carryRoots !== undefined) carryRoots[index] = resultingCarryRoot
-		const replayedPeaks = state.escalationCarryPeaks.get(log.emitter)?.[index]
-		const replayedLeafCount = state.escalationLeafCounts.get(log.emitter)?.[index]
-		if (replayedPeaks !== undefined && replayedLeafCount !== undefined && bagCarryPeaks(replayedPeaks, replayedLeafCount) !== resultingCarryRoot) {
-			throw new Error('carry consumption root does not match replayed leaves')
-		}
+	if (log.eventName === 'LosingDepositSettled') {
+		consumeLocalDeposit(state, log.emitter, requireBigInt(log.args, 'depositId'), 'losingSettlement')
 		return
 	}
 	if (log.eventName === 'ClaimDeposit') {
@@ -958,11 +731,12 @@ export function reduceEscalationEvent(state: ReplayState, log: ReplayLog) {
 			if (consumedReserve > lifecycle.ordinaryWinningReserveAttoRep) throw new Error('ordinary winning reserve cannot become negative')
 			lifecycle.ordinaryWinningReserveAttoRep -= consumedReserve
 		}
-		const parentDepositIndex = requireBigInt(log.args, 'parentDepositIndex')
-		getOrCreateNestedMap(state.escalationClaims, log.emitter).set(`${outcome.toString()}:${parentDepositIndex.toString()}`, {
+		const depositId = requireBigInt(log.args, 'depositId')
+		consumeLocalDeposit(state, log.emitter, depositId, 'winningClaim')
+		getOrCreateNestedMap(state.escalationClaims, log.emitter).set(depositId.toString(), {
 			depositor: requireAddress(log.args, 'depositor'),
 			outcome,
-			parentDepositIndex,
+			depositId,
 			originalDepositAmountAttoRep: requireBigInt(log.args, 'originalDepositAmountAttoRep'),
 			amountToWithdrawAttoRep: requireBigInt(log.args, 'amountToWithdrawAttoRep'),
 			burnAmountAttoRep: requireBigInt(log.args, 'burnAmountAttoRep'),
@@ -972,7 +746,6 @@ export function reduceEscalationEvent(state: ReplayState, log: ReplayLog) {
 	}
 	if (log.eventName === 'VaultEscrowUpdated') {
 		getOrCreateNestedMap(state.escalationVaultEscrowedRep, log.emitter).set(requireAddress(log.args, 'vault'), requireBigInt(log.args, 'disputeStakedRepByVaultAttoRep'))
-		state.escalationTotalEscrowedRep.set(log.emitter, requireBigInt(log.args, 'totalDisputeStakedAttoRep'))
 		return
 	}
 	if (log.eventName === 'EscalationSurplusBurned') {
@@ -984,13 +757,15 @@ export function reduceEscalationEvent(state: ReplayState, log: ReplayLog) {
 }
 
 export function reduceAuctionEvent(state: ReplayState, log: ReplayLog) {
-	if (log.eventName === 'RepairAuctionStarted') {
+	if (log.eventName === 'RepairAuctionOpened') {
 		state.auctions.set(log.emitter, {
 			closesAt: requireBigInt(log.args, 'closesAt'),
-			lotAttoEth: requireBigInt(log.args, 'lotAttoEth'),
+			lotRawCollateral: requireBigInt(log.args, 'lotRawCollateral'),
 			targetLots: requireBigInt(log.args, 'targetLots'),
 			inventoryAttoRep: requireBigInt(log.args, 'inventoryAttoRep'),
-			maximumAttoRepPerLot: requireBigInt(log.args, 'maximumAttoRepPerLot'),
+			conservativePrice: requireBigInt(log.args, 'conservativePrice'),
+			minimumCollateralAttoRepPerLot: requireBigInt(log.args, 'minimumCollateralAttoRepPerLot'),
+			maximumBidAttoRepPerLot: requireBigInt(log.args, 'maximumBidAttoRepPerLot'),
 		})
 		return
 	}
@@ -998,7 +773,7 @@ export function reduceAuctionEvent(state: ReplayState, log: ReplayLog) {
 		const auction = state.auctions.get(log.emitter) ?? {}
 		auction.attoRepPerLot = requireBigInt(log.args, 'attoRepPerLot')
 		auction.filledLots = requireBigInt(log.args, 'filledLots')
-		auction.raisedAttoEth = requireBigInt(log.args, 'raisedAttoEth')
+		auction.raisedRawCollateral = requireBigInt(log.args, 'raisedRawCollateral')
 		auction.soldAttoRep = requireBigInt(log.args, 'soldAttoRep')
 		state.auctions.set(log.emitter, auction)
 		return
@@ -1023,7 +798,7 @@ export function reduceAuctionEvent(state: ReplayState, log: ReplayLog) {
 	const bid = bids.get(key)
 	if (bid === undefined) throw new Error(`BidSettled references unknown bid ${key}`)
 	bid.filledLots = requireBigInt(log.args, 'filledLots')
-	bid.refundAttoEth = requireBigInt(log.args, 'refundAttoEth')
+	bid.refundRawCollateral = requireBigInt(log.args, 'refundRawCollateral')
 }
 
 export function reduceCoordinatorEvent(state: ReplayState, log: ReplayLog) {
@@ -1066,7 +841,7 @@ export function reduceCoordinatorEvent(state: ReplayState, log: ReplayLog) {
 		coordinator.pendingReportMaxSettlementBaseFeeAttoEthPerGas = requireBigInt(log.args, 'pendingReportMaxSettlementBaseFeeAttoEthPerGas')
 		coordinator.lastPrice = requireBigInt(log.args, 'lastPrice')
 		coordinator.lastSettlementTimestamp = requireBigInt(log.args, 'lastSettlementTimestamp')
-		coordinator.reports.set(reportId, { status: 'Rejected', reason: requireString(log.args, 'reason') })
+		coordinator.reports.set(reportId, { status: 'Rejected', reason: priceReportRejectionReason(requireNumber(log.args, 'reason')) })
 		return
 	}
 	if (log.eventName === 'PendingReportRecovered') {

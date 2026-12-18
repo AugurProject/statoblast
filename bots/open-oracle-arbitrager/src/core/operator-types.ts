@@ -13,6 +13,8 @@ export type Pool = {
 	/** The token the hedge trades `token` against: WETH, or an allowlisted report collateral. V4 pools always quote native ETH as WETH. */
 	quoteToken: Address
 	token: Address
+	/** The V3 pool whose price history the replacement must match; a V3 pool without one is its own reference. */
+	reference?: { address: Address; fee: (typeof STANDARD_UNISWAP_FEES)[number] }
 } & ({ venue: 'uniswap-v3'; liquidity: bigint; spotTick: bigint; twapTick: bigint } | { venue: 'uniswap-v2' | 'uniswap-v4' })
 
 export type RawBalances = {

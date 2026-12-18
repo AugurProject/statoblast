@@ -241,10 +241,10 @@ test('invariant filters mark page-outline links whose sections they hide', async
 })
 
 test('invariant fragment navigation clears sticky explorer controls', async () => {
-	const cleanup = await loadDocument('docs/reference/invariants.html', 'http://localhost/docs/reference/invariants.html#pool-accounting')
+	const cleanup = await loadDocument('docs/reference/invariants.html', 'http://localhost/docs/reference/invariants.html#i-pool-custody')
 	try {
 		const explorer = document.querySelector<HTMLElement>('#invariant-explorer')
-		const target = document.querySelector<HTMLDetailsElement>('#pool-accounting')
+		const target = document.querySelector<HTMLDetailsElement>('#i-pool-custody')
 		if (explorer === null || target === null) throw new Error('Invariant fragment fixture is incomplete')
 		const scrollBy = installStickyExplorerLayout(explorer, target)
 
@@ -262,18 +262,18 @@ test('invariant index links reveal a filtered-out entry clear of the sticky expl
 	const cleanup = await loadDocument('docs/reference/invariants.html', 'http://localhost/docs/reference/invariants.html')
 	try {
 		const explorer = document.querySelector<HTMLElement>('#invariant-explorer')
-		const target = document.querySelector<HTMLDetailsElement>('#escalation')
+		const target = document.querySelector<HTMLDetailsElement>('#i-reporter-claims')
 		const keyword = document.querySelector<HTMLInputElement>('[data-invariant-filter]')
 		if (explorer === null || target === null || keyword === null) throw new Error('Invariant index navigation fixture is incomplete')
 		const scrollBy = installStickyExplorerLayout(explorer, target)
 
 		await runGeneratedRuntime('invariantExplorer')
-		keyword.value = 'UNI-01'
+		keyword.value = 'I-ONE-FORK'
 		keyword.dispatchEvent(new Event('input'))
 		expect(target.hidden).toBeTrue()
 		keyword.blur()
 
-		window.location.hash = '#escalation'
+		window.location.hash = '#i-reporter-claims'
 		window.dispatchEvent(new Event('hashchange'))
 
 		expect(target.hidden).toBeFalse()
@@ -282,79 +282,6 @@ test('invariant index links reveal a filtered-out entry clear of the sticky expl
 		expect(document.activeElement).not.toBe(keyword)
 		expect(target.style.scrollMarginTop).toBe('309px')
 		expect(scrollBy.lastOptions).toEqual({ behavior: 'instant', top: -309 })
-	} finally {
-		cleanup()
-	}
-})
-
-test('MMR planner updates valid output and guards invalid leaf and index boundaries', async () => {
-	const cleanup = await loadDocument('docs/reference/merkle-mountain-range.html', 'http://localhost/docs/reference/merkle-mountain-range.html')
-	try {
-		await runGeneratedRuntime('mmrProofPlanner')
-		await runGeneratedRuntime('interactiveTools')
-		const leafCount = document.querySelector<HTMLInputElement>('[data-tool-input="leafCount"]')
-		const peakHeight = document.querySelector<HTMLSelectElement>('[data-tool-input="peakHeight"]')
-		const leafIndex = document.querySelector<HTMLInputElement>('[data-tool-input="leafIndex"]')
-		const leafCountError = document.querySelector<HTMLElement>('#mmr-leaf-count-error')
-		const leafIndexError = document.querySelector<HTMLElement>('#mmr-leaf-index-error')
-		const selection = document.querySelector<HTMLOutputElement>('[data-mmr-output="selection"]')
-		const siblings = document.querySelector<HTMLOutputElement>('[data-mmr-output="mmrSiblings"]')
-		const heightTwo = Array.from(document.querySelectorAll<HTMLButtonElement>('.peak-choice-control button')).find(button => button.textContent === 'Height 2')
-		const preset = Array.from(document.querySelectorAll<HTMLButtonElement>('#mmr-proof-planner .interactive-tool-presets button')).find(button => button.textContent === '13 leaves, height 2')
-		const status = document.querySelector<HTMLElement>('#mmr-proof-planner .interactive-tool-status')
-		const snapshotGroup = leafCount?.closest<HTMLDetailsElement>('details.tool-control-group')
-		if (leafCount === null || peakHeight === null || leafIndex === null || leafCountError === null || leafIndexError === null || selection === null || siblings === null || heightTwo === undefined || preset === undefined || status === null || snapshotGroup === null || snapshotGroup === undefined)
-			throw new Error('MMR planner fixture is incomplete')
-
-		expect(peakHeight.value).toBe('2')
-		expect(peakHeight.tabIndex).toBe(-1)
-		expect(peakHeight.getAttribute('aria-hidden')).toBe('true')
-		expect(selection.value).toBe('Valid in-peak offset')
-		expect(siblings.value).toBe('4')
-		expect(heightTwo.getAttribute('aria-pressed')).toBe('true')
-		preset.click()
-		expect(preset.getAttribute('aria-pressed')).toBe('true')
-		const heightZero = Array.from(document.querySelectorAll<HTMLButtonElement>('.peak-choice-control button')).find(button => button.textContent === 'Height 0')
-		if (heightZero === undefined) throw new Error('MMR height-zero control is missing')
-		heightZero.focus()
-		heightZero.click()
-		expect(document.activeElement).toBe(heightZero)
-		expect(preset.getAttribute('aria-pressed')).toBe('false')
-		expect(status.textContent).toBe('')
-
-		snapshotGroup.open = false
-		leafCount.value = '0'
-		leafCount.dispatchEvent(new Event('input'))
-		expect(snapshotGroup.open).toBeTrue()
-		expect(leafCount.getAttribute('aria-invalid')).toBe('true')
-		expect(leafCount.getAttribute('aria-describedby')).toContain(leafCountError.id)
-		expect(leafCountError.hidden).toBeFalse()
-		expect(leafCountError.textContent).toContain('Enter an integer from 1 through')
-		expect(leafIndex.hasAttribute('aria-invalid')).toBeFalse()
-		expect(leafIndexError.hidden).toBeTrue()
-		expect(peakHeight.disabled).toBeTrue()
-		expect(Array.from(document.querySelectorAll<HTMLButtonElement>('.peak-choice-control button')).every(button => button.disabled)).toBeTrue()
-		expect(selection.value).toBe('—')
-		expect(status.textContent).toBe('Snapshot leaf count: Enter an integer from 1 through 2⁶⁴ − 1.')
-
-		leafCount.value = '8'
-		leafCount.dispatchEvent(new Event('input'))
-		expect(leafCount.hasAttribute('aria-invalid')).toBeFalse()
-		expect(leafCountError.hidden).toBeTrue()
-		expect(status.textContent).toBe('')
-		expect(peakHeight.value).toBe('3')
-		leafIndex.value = '8'
-		leafIndex.dispatchEvent(new Event('input'))
-		expect(leafIndex.getAttribute('aria-invalid')).toBe('true')
-		expect(leafIndex.getAttribute('aria-describedby')).toContain(leafIndexError.id)
-		expect(leafIndexError.hidden).toBeFalse()
-		expect(leafIndexError.textContent).toBe('Enter an offset from 0 through 7.')
-		expect(selection.value).toBe('Offset must be between 0 and 7')
-		leafIndex.value = '7'
-		leafIndex.dispatchEvent(new Event('input'))
-		expect(leafIndex.hasAttribute('aria-invalid')).toBeFalse()
-		expect(leafIndexError.hidden).toBeTrue()
-		expect(selection.value).toBe('Valid in-peak offset')
 	} finally {
 		cleanup()
 	}
@@ -383,8 +310,8 @@ test('deployment bit controls clear the active preset and stale status', async (
 })
 
 test('deployment decoder decodes a mask against the selected network mapping', async () => {
-	const mainnetSteps = getDeploymentSteps(MAINNET_NETWORK_PROFILE).filter(step => step.id !== 'deploymentStatusOracle')
-	const sepoliaSteps = getDeploymentSteps(SEPOLIA_NETWORK_PROFILE).filter(step => step.id !== 'deploymentStatusOracle')
+	const mainnetSteps = getDeploymentSteps(MAINNET_NETWORK_PROFILE).filter(step => step.id !== 'deploymentStatusReader')
+	const sepoliaSteps = getDeploymentSteps(SEPOLIA_NETWORK_PROFILE).filter(step => step.id !== 'deploymentStatusReader')
 	expect(mainnetSteps[1]?.id).toBe('multicall3')
 	expect(sepoliaSteps[1]?.id).toBe('reputationToken')
 	expect(sepoliaSteps).toHaveLength(mainnetSteps.length + 1)
@@ -430,7 +357,7 @@ test('deployment decoder decodes a mask against the selected network mapping', a
 })
 
 test('deployment decoder reads a complete Zoltar-only mask without reporting later steps as missing', async () => {
-	const sepoliaSteps = getDeploymentSteps(SEPOLIA_NETWORK_PROFILE).filter(step => step.id !== 'deploymentStatusOracle')
+	const sepoliaSteps = getDeploymentSteps(SEPOLIA_NETWORK_PROFILE).filter(step => step.id !== 'deploymentStatusReader')
 	const zoltarPrefixLength = sepoliaSteps.findIndex(step => step.id === 'zoltar') + 1
 	expect(zoltarPrefixLength).toBe(5)
 	const cleanup = await loadDocument('docs/reference/deployment-status.html', 'http://localhost/docs/reference/deployment-status.html')
@@ -438,26 +365,26 @@ test('deployment decoder reads a complete Zoltar-only mask without reporting lat
 	try {
 		await runGeneratedRuntime('deploymentMaskDecoder')
 		const network = document.querySelector<HTMLSelectElement>('[data-deployment-mask-network]')
-		const oracle = document.querySelector<HTMLSelectElement>('[data-deployment-mask-oracle]')
+		const reader = document.querySelector<HTMLSelectElement>('[data-deployment-mask-reader]')
 		const input = document.querySelector<HTMLInputElement>('#deployment-mask-input')
 		const summary = document.querySelector<HTMLOutputElement>('[data-deployment-mask-summary]')
 		const guidance = document.querySelector<HTMLElement>('[data-deployment-mask-guidance]')
-		if (network === null || oracle === null || input === null || summary === null || guidance === null) throw new Error('Deployment decoder oracle controls are missing')
+		if (network === null || reader === null || input === null || summary === null || guidance === null) throw new Error('Deployment decoder reader controls are missing')
 		network.value = 'sepolia'
 		network.dispatchEvent(new Event('change'))
-		oracle.value = 'zoltar'
-		oracle.dispatchEvent(new Event('change'))
+		reader.value = 'zoltar'
+		reader.dispatchEvent(new Event('change'))
 		input.value = '31'
 		input.dispatchEvent(new Event('input'))
-		expect(summary.value).toStartWith(`Sepolia Zoltar-only oracle: ${zoltarPrefixLength} of ${zoltarPrefixLength} tracked steps have set bits`)
+		expect(summary.value).toStartWith(`Sepolia Zoltar-only reader: ${zoltarPrefixLength} of ${zoltarPrefixLength} tracked steps have set bits`)
 		expect(guidance.textContent).toBe('No bits are set above the tracked manifest range.')
 		expect(document.querySelectorAll('[data-deployment-bit-toggle]')).toHaveLength(zoltarPrefixLength)
 		const statuses = Array.from(document.querySelectorAll<HTMLTableCellElement>('#sepolia-deployment-status-bit-mapping [data-deployment-bit-status]'))
 		expect(statuses).toHaveLength(sepoliaSteps.length)
 		expect(statuses.filter(cell => cell.textContent === 'Clear · no code')).toHaveLength(0)
-		expect(statuses.slice(zoltarPrefixLength).every(cell => cell.textContent === 'Not tracked · Zoltar-only oracle')).toBeTrue()
-		oracle.value = 'full'
-		oracle.dispatchEvent(new Event('change'))
+		expect(statuses.slice(zoltarPrefixLength).every(cell => cell.textContent === 'Not tracked · Zoltar-only reader')).toBeTrue()
+		reader.value = 'full'
+		reader.dispatchEvent(new Event('change'))
 		expect(summary.value).toStartWith(`Sepolia: ${zoltarPrefixLength} of ${sepoliaSteps.length} tracked steps have set bits`)
 	} finally {
 		restoreFetch()

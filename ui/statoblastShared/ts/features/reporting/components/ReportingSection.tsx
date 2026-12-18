@@ -20,11 +20,20 @@ import { WalletActionFixReason } from '@zoltar/ui-core-shared/components/WalletA
 import { getActiveAppChainWalletBlocker, withWalletBlocker } from '@zoltar/ui-core-shared/transactions/actionGuards.js'
 import { WarningSurface } from '@zoltar/ui-core-shared/components/WarningSurface.js'
 import { pickFirstReason } from '@zoltar/ui-core-shared/transactions/actionAvailability.js'
-import { formatCurrencyBalance, formatCurrencyInputBalance, formatRelativeTimestamp, formatTimestamp } from '@zoltar/ui-core-shared/lib/formatters.js'
-import * as zoltarCopy from '@zoltar/ui-zoltar-shared/copy/zoltar.js'
+import { formatCurrencyBalance, formatCurrencyInputBalance, formatDuration } from '@zoltar/ui-core-shared/lib/formatters.js'
 import { parseOptionalRepAmountInput } from '@zoltar/ui-core-shared/forms/formInputs.js'
 import { getWrongNetworkReason, isActiveAppChain } from '@zoltar/ui-core-shared/wallet/network.js'
-import { getEscalationPhase, getReportingMaxProfitContribution, getReportingMinimumOutcomeChangeContribution, getRemainingSelectedOutcomeContributionCapacity, isPoolQuestionFinalized, previewReportingContribution, reportingContributionTriggersFork } from '../lib/reportingDomain.js'
+import {
+	reportingReplyWindow,
+	REPORT_REPLY_DAY,
+	getEscalationPhase,
+	getReportingMaxProfitContribution,
+	getReportingMinimumOutcomeChangeContribution,
+	getRemainingSelectedOutcomeContributionCapacity,
+	isPoolQuestionFinalized,
+	previewReportingContribution,
+	reportingContributionTriggersFork,
+} from '../lib/reportingDomain.js'
 import { getReportingReportGuardMessage, getReportingWithdrawGuardMessage } from '../lib/reportingGuards.js'
 import type { ReportingDetails } from '../../../types/contracts.js'
 import { ReportingSettlementSection } from './ReportingSettlementSection.js'
@@ -103,6 +112,14 @@ export function ReportingSection({
 	const withdrawControlsLocked = !withdrawEscalationEnabled || withdrawControlsLockedReason !== undefined
 	const selectedAmount = parseOptionalRepAmountInput(reportingForm.reportAmount)
 	const selectedOutcome = reportingForm.selectedOutcome
+	const reply = reportingReplyWindow(effectiveReportingDetails, selectedOutcome)
+	const replyPreview = selectedAmount === undefined ? undefined : reply?.preview(selectedAmount)
+	let replyWarning
+	if (replyPreview !== undefined && replyPreview.seconds < REPORT_REPLY_DAY) {
+		const topUp = reply?.day === undefined || selectedAmount === undefined ? undefined : <RepAmount rounding='up' value={reply.day - selectedAmount} />
+		replyWarning = reportingCopy.replyWarning(replyPreview.seconds, topUp)
+	}
+	const defaultAmount = useRef<string>()
 	const outcomeSides = getOutcomeSides(effectiveReportingDetails)
 	const finalized = isPoolQuestionFinalized(effectiveReportingDetails)
 	const leadingOutcome = activeReportingDetails === undefined || (escalationPhase === 'Timed Out' && !finalized) ? undefined : getDisplayedLeadingEscalationOutcome(activeReportingDetails.sides)
@@ -120,13 +137,17 @@ export function ReportingSection({
 	const takingLeadWouldFork = reportingContributionTriggersFork(effectiveReportingDetails, selectedOutcome, minimumOutcomeChangeContribution.amountAttoRep)
 	const maxProfitContribution = selectedOutcome === undefined ? { amountAttoRep: undefined, reason: SELECT_OUTCOME_PRESET_REASON } : getReportingMaxProfitContribution(effectiveReportingDetails, selectedOutcome)
 	const remainingSelectedOutcomeCapacity = effectiveReportingDetails === undefined || selectedOutcome === undefined ? undefined : getRemainingSelectedOutcomeContributionCapacity(effectiveReportingDetails, selectedOutcome)
-	const minimumAmount = remainingSelectedOutcomeCapacity !== undefined && remainingSelectedOutcomeCapacity > 0n ? effectiveReportingDetails?.startBondAttoRep : undefined
+	const depositMinimum = effectiveReportingDetails?.status === 'not-started' ? minimumOutcomeChangeContribution.amountAttoRep : effectiveReportingDetails?.startBondAttoRep
+	const minimumAmount = remainingSelectedOutcomeCapacity !== undefined && remainingSelectedOutcomeCapacity > 0n ? depositMinimum : undefined
 	const minimumReason = remainingSelectedOutcomeCapacity === 0n ? reportingCopy.selectedSideCapacityEmpty : minimumOutcomeChangeContribution.reason
 	const takeLeadAmount = reportingStatus === 'active' && !takingLeadWouldFork ? minimumOutcomeChangeContribution.amountAttoRep : undefined
 	let takeLeadReason = minimumOutcomeChangeContribution.reason
 	if (takingLeadWouldFork) takeLeadReason = reportingCopy.takeLeadForkReason
 	else if (reportingStatus === 'not-started' && selectedOutcome !== undefined) takeLeadReason = reportingCopy.takeLeadBeforeFirstReport
+	const replyReason = minimumAmount === undefined ? minimumReason : reportingCopy.replyUnavailable
 	const outcomePresets = [
+		{ kind: 'day', amount: reply?.day, reason: reply?.day === undefined ? replyReason : undefined },
+		{ kind: 'twoDays', amount: reply?.twoDays, reason: reply?.twoDays === undefined ? replyReason : undefined },
 		{ kind: 'min', amount: minimumAmount, reason: minimumAmount === undefined ? minimumReason : undefined },
 		{ kind: 'takeLead', amount: takeLeadAmount, reason: takeLeadReason },
 	] as const
@@ -178,12 +199,7 @@ export function ReportingSection({
 	const reportOutcomeSelectionMessage = reportingStatus !== 'missing' && selectedOutcome === undefined && !reportControlsLocked && reportActionDisabledReason === reportingCopy.reportOutcomeSelectionRequired ? SELECT_OUTCOME_TO_ENABLE_REPORTING_MESSAGE : undefined
 	const showForkWorkflowAction = reportingStageKey === 'forkTriggered' && forkAlreadyTriggered && onOpenForkWorkflow !== undefined
 	const showTriggerZoltarForkAction = reportingStageKey === 'forkTriggered' && activeReportingDetails?.hasReachedNonDecision === true && !forkAlreadyTriggered && onTriggerZoltarFork !== undefined
-	// Zoltar rejects a fork until the parent fork response period ends; equal timestamps are allowed.
-	const parentForkResponseReason =
-		activeReportingDetails !== undefined && effectiveCurrentTimestamp !== undefined && effectiveCurrentTimestamp < activeReportingDetails.earliestForkTime
-			? zoltarCopy.formatParentForkResponseActiveReason(formatTimestamp(activeReportingDetails.earliestForkTime), formatRelativeTimestamp(activeReportingDetails.earliestForkTime, effectiveCurrentTimestamp))
-			: undefined
-	const forkUnavailableReason = activeReportingDetails?.canTriggerOwnFork === false ? reportingCopy.inheritedOutcomeCannotFork : parentForkResponseReason
+	const forkUnavailableReason = activeReportingDetails?.canTriggerOwnFork === false ? reportingCopy.inheritedOutcomeCannotFork : undefined
 	const resolvedTriggerZoltarForkAvailability = triggerZoltarForkAvailability?.disabled === true || forkUnavailableReason === undefined ? (triggerZoltarForkAvailability ?? { disabled: false, reason: undefined }) : { disabled: true, reason: forkUnavailableReason }
 	const forkTriggeredActions =
 		reportingStageKey !== 'forkTriggered' || (!showForkWorkflowAction && !showTriggerZoltarForkAction) ? undefined : (
@@ -267,13 +283,31 @@ export function ReportingSection({
 						))}
 					<div className='statoblast-report-draft'>
 						<div className='statoblast-report-inputs'>
-							<ReportingOutcomePicker sides={outcomeSides} details={effectiveReportingDetails} selectedOutcome={selectedOutcome} leadingOutcome={leadingOutcome} disabled={reportControlsLocked} onSelect={outcome => onReportingFormChange({ selectedOutcome: outcome })} />
+							<ReportingOutcomePicker
+								sides={outcomeSides}
+								details={effectiveReportingDetails}
+								selectedOutcome={selectedOutcome}
+								leadingOutcome={leadingOutcome}
+								disabled={reportControlsLocked}
+								onSelect={outcome => {
+									if (reportingForm.reportAmount !== '' && reportingForm.reportAmount !== defaultAmount.current) {
+										onReportingFormChange({ selectedOutcome: outcome })
+										return
+									}
+									const amount = reportingReplyWindow(effectiveReportingDetails, outcome)?.day
+									defaultAmount.current = amount === undefined ? '' : formatCurrencyInputBalance(amount)
+									onReportingFormChange({ selectedOutcome: outcome, reportAmount: defaultAmount.current })
+								}}
+							/>
 							<AmountField
 								disabled={reportControlsLocked}
 								id='reporting-contribution-amount'
 								label={reportingCopy.reportAmountFieldLabel}
 								fillMax={{ amount: maxContributionAmount.amountAttoRep, unavailableReason: reportControlsLocked ? reportControlsLockedReason : maxContributionAmount.reason, showUnavailableReason: false }}
-								onChange={reportAmount => onReportingFormChange({ reportAmount })}
+								onChange={reportAmount => {
+									defaultAmount.current = undefined
+									onReportingFormChange({ reportAmount })
+								}}
 								placeholder={reportingCopy.reportAmountPlaceholder}
 								unit={commonCopy.rep}
 								value={reportingForm.reportAmount}
@@ -287,7 +321,10 @@ export function ReportingSection({
 										className='secondary'
 										type='button'
 										onClick={() => {
-											if (amount !== undefined) onReportingFormChange({ reportAmount: formatCurrencyInputBalance(amount) })
+											if (amount === undefined) return
+											const reportAmount = formatCurrencyInputBalance(amount)
+											defaultAmount.current = kind === 'day' ? reportAmount : undefined
+											onReportingFormChange({ reportAmount })
 										}}
 										disabled={reportControlsLocked || amount === undefined}
 										aria-describedby={presetBlocker !== undefined && reason === presetBlocker ? presetBlockerId : undefined}
@@ -301,6 +338,7 @@ export function ReportingSection({
 									type='button'
 									onClick={() => {
 										if (maxProfitContribution.amountAttoRep === undefined) return
+										defaultAmount.current = undefined
 										onReportingFormChange({ reportAmount: formatCurrencyInputBalance(maxProfitContribution.amountAttoRep) })
 									}}
 									disabled={reportControlsLocked || maxProfitContribution.amountAttoRep === undefined}
@@ -310,6 +348,16 @@ export function ReportingSection({
 									{reportingCopy.rewardPreset(maxProfitContribution.amountAttoRep === undefined ? undefined : <RepAmount value={maxProfitContribution.amountAttoRep} />)}
 								</button>
 							</div>
+							{reply !== undefined && replyPreview !== undefined && (
+								<div>
+									<div>
+										{reportingCopy.replyLabel} <strong>{reportingCopy.replyDuration(replyPreview.seconds, formatDuration(replyPreview.seconds))}</strong>
+									</div>
+									<div className='detail'>{reportingCopy.replyStake(<RepAmount rounding='up' value={reply.minimum} />, <RepAmount value={replyPreview.extra} />)}</div>
+									{reportingStatus === 'not-started' && <UserMessage detail={reportingCopy.replyFirst} />}
+									{replyWarning !== undefined && <UserMessage tone='warning' detail={replyWarning} />}
+								</div>
+							)}
 							{presetBlocker === undefined ? undefined : <UserMessage id={presetBlockerId} className='detail' detail={presetBlocker} />}
 
 							{actualReportDepositAmount === undefined || selectedAmount === undefined || actualReportDepositAmount === selectedAmount ? undefined : (

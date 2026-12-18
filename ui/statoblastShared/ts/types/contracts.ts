@@ -108,7 +108,7 @@ export type OpenOracleReportDetails = OpenOracleReportSummary & {
 	stateHash: Hex
 	callbackContract: Address
 	callbackGasLimit: number
-	/** True only when the callback is the escrow a factory-registered shared price feed opened for this report, so settlement needs no return-data gas allowance. */
+	/** True only when the callback is the settlement relay of the factory-registered shared price feed that opened this report, so settlement needs no return-data gas allowance. */
 	trustedSettlementCallback: boolean
 	protocolFeeRecipient: Address
 	trackDisputes: boolean
@@ -122,8 +122,8 @@ export type OpenOracleReportDetails = OpenOracleReportSummary & {
 
 export type ListedQuestionLedger = {
 	securityPoolAddress: Address
-	mintingCapacityAttoEth?: bigint
-	settlementCollateralAttoEth: bigint
+	mintingCapacityRawCollateral?: bigint
+	settlementRawCollateral: bigint
 	feeAccrualState?: {
 		centralCheckpointTimestamp?: bigint
 		centralSettlement?: boolean
@@ -131,7 +131,7 @@ export type ListedQuestionLedger = {
 		feeEndTimestamp: bigint
 		lastFeeCheckpointNativeTime: bigint
 	}
-	feeEligibleUnderwritingLimitAttoEth: bigint
+	healthyUnderwritingLimitRawCollateral: bigint
 	hasEscalationGame: boolean
 	hasReachedNonDecision?: boolean | undefined
 	initialReportingResponseWindow?: bigint | undefined
@@ -144,7 +144,7 @@ export type ListedQuestionLedger = {
 	shareTokenSupplyAttoShares: bigint
 	systemState: QuestionLedgerSystemState
 	totalPoolHeldAttoRep: bigint
-	totalUnderwritingLimitAttoEth: bigint
+	totalUnderwritingLimitRawCollateral: bigint
 	universeHasForked: boolean
 	forkQuestionId?: bigint | undefined
 	forkedAt?: bigint | undefined
@@ -192,35 +192,28 @@ export type EscalationDeposit = {
 	depositor: Address
 }
 
-export type AuthenticatedForkClaim = {
+/** A winning claim of a deposit an ancestor game accepted, carried into this fork continuation. */
+export type CarriedDepositClaim = {
+	/** The continuation game that pays the claim. */
 	escalationGame: Address
 	outcome: ReportingOutcomeKey
-	snapshotRoot: Hex
-	snapshotLeafCount: bigint
+	/** The ancestor game that accepted the deposit, and its index there on `outcome`. */
+	originGame: Address
+	depositIndex: bigint
+	depositId: bigint
 	amountAttoRep: bigint
 	cumulativeAmountAttoRep: bigint
 	depositor: Address
-	parentDepositIndex: bigint
-	leafIndex: bigint
 }
 
 export type ImportedEscalationDeposit = {
-	claimIdentity?: AuthenticatedForkClaim
+	claimIdentity?: CarriedDepositClaim
 	amountAttoRep: bigint
 	cumulativeAmountAttoRep: bigint
 	depositor: Address
-	parentDepositIndex: bigint
-}
-
-export type CarriedDepositProof = {
-	depositor: Address
-	amountAttoRep: bigint
-	parentDepositIndex: bigint
-	cumulativeAmountAttoRep: bigint
-	sourceNodeId: bigint
-	leafIndex: bigint
-	merkleMountainRangeSiblings: Hex[]
-	merkleMountainRangePeakIndex: bigint
+	originGame: Address
+	depositIndex: bigint
+	depositId: bigint
 }
 
 export type EscalationSide = {
@@ -244,7 +237,7 @@ type EscalationMigrationEntitlementStatus = {
 type ReportingDetailsBase = {
 	reportingBlockedReason?: string
 	canTriggerOwnFork?: boolean
-	settlementCollateralAttoEth: bigint
+	settlementRawCollateral: bigint
 	currentTime: bigint
 	forkThresholdAttoRep: bigint
 	marketDetails: MarketDetails
@@ -269,18 +262,17 @@ export type ActiveReportingDetails = ReportingDetailsBase & {
 	reportingQuestionId?: bigint
 	bindingCapital: bigint
 	currentRequiredBond: bigint
-	/** Zoltar refuses this universe's fork before this time while its parent fork response period is active. */
-	earliestForkTime: bigint
 	escalationEndTime: bigint
 	latestEscalationEndTime?: bigint | undefined
 	escalationGameAddress: Address
 	hasReachedNonDecision: boolean
 	sides: EscalationSide[]
-	activationTime: bigint
-	totalCostAttoRep: bigint
+	/** Native time the attrition curve starts; a continuation's lies on its branch's native timeline. Undefined while
+	 * the game has no deadline: a fork continuation not yet resumed. */
+	activationTime: bigint | undefined
+	requiredSupportAttoRep: bigint
 	forkContinuation?: boolean | undefined
-	forkResumedAt?: bigint | undefined
-	forkElapsedAtStart?: bigint | undefined
+	forkResumed?: boolean | undefined
 }
 
 export type ReportingDetails =

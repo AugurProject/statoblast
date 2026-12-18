@@ -1,6 +1,6 @@
 import { securityPoolAuctionClaimBatch } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { collateralSpendContinuation } from './collateral-approval.ts'
-import { erc20Abi, securityPoolCapitalLedgerAbi, securityPoolRepairAuctionAbi, securityPoolForkCoordinatorAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, securityPoolUnderwriterLedgerAbi, securityPoolRepairAuctionAbi, securityPoolForkCoordinatorAbi } from '@zoltar/bot-shared/contracts/abi'
 import { erc20WalletDebit, erc20AllowanceEvidence, amount, choose, eligible, encodeStep, mixSeed, optionAmount, planBase } from '../planning.ts'
 import { inputInteger, inputMatches } from '../input-values.ts'
 import { timestampDeadlineHasRequiredSafety } from '../timing.ts'
@@ -9,7 +9,7 @@ import type { AuctionSnapshot, EcosystemSnapshot, OperationDefinition, PlanningO
 function bidTerms(snapshot: EcosystemSnapshot, options: PlanningOptions, auction: AuctionSnapshot) {
 	if (auction.collateralToken.toLowerCase() !== snapshot.deployments.weth.toLowerCase()) return undefined
 	if (!inputMatches(options, 'auction', auction.address) || options.allowHighRisk !== true || !auction.opened || auction.finalized || !timestampDeadlineHasRequiredSafety(amount(snapshot.anchor.timestamp), amount(auction.endTime), options)) return undefined
-	const lot = amount(auction.lotAttoEth)
+	const lot = amount(auction.lotRawCollateral)
 	const grid = amount(auction.repGrid)
 	if (lot === 0n || grid === 0n) return undefined
 	const lots = inputInteger(options, 'lots', 1n, 1n)
@@ -59,7 +59,7 @@ function auctionBidDefinition(): OperationDefinition {
 				label: 'Bid in security pool collateral repair auction',
 				metadata: { auction: auction.address, lots: terms.lots.toString(), minimumAttoRepPerLot: terms.minimum.toString(), collateralToken: auction.collateralToken, collateralSpender: auction.address, collateralBudget: terms.value.toString() },
 				deadlineTimestamp: auction.endTime,
-				postconditions: ['The engine records a funded bid for the wallet'],
+				postconditions: ['The auction records a funded bid for the wallet'],
 				risk: 'high',
 				snapshot,
 				maximumCleanupTransactionCount: 1,
@@ -77,7 +77,7 @@ function auctionBidDefinition(): OperationDefinition {
 								}),
 							]
 						: []),
-					encodeStep({ abi: securityPoolRepairAuctionAbi, args: [terms.lots, terms.minimum], functionName: 'submitBid', id: 'bid', label: 'Bid collateral lots', to: auction.address, value: 0n, walletAssetDebits: [erc20WalletDebit(auction.collateralToken, terms.value, 'weth')] }),
+					encodeStep({ abi: securityPoolRepairAuctionAbi, args: [terms.lots, terms.minimum, terms.value, amount(auction.endTime)], functionName: 'submitBid', id: 'bid', label: 'Bid collateral lots', to: auction.address, value: 0n, walletAssetDebits: [erc20WalletDebit(auction.collateralToken, terms.value, 'weth')] }),
 				],
 			})
 		},
@@ -91,7 +91,7 @@ function auctionBidDefinition(): OperationDefinition {
 type LifecycleKind = 'open' | 'finalize' | 'settle' | 'early-refund'
 function auctionLifecycle(kind: LifecycleKind): OperationDefinition {
 	const id = { open: 'statoblast.auction.start', finalize: 'statoblast.auction.finalize-route', settle: 'statoblast.auction.settle-bids', 'early-refund': 'statoblast.auction.refund' }[kind]
-	const method = { open: 'open', finalize: 'finalizeBranch', settle: 'refundBid', 'early-refund': 'refundBid' }[kind]
+	const method = { open: 'open', finalize: 'activateBranch', settle: 'refundBid', 'early-refund': 'refundBid' }[kind]
 	const label = { open: 'Open security pool collateral repair auction', finalize: 'Finalize security pool branch auction', settle: 'Refund unused auction bid collateral', 'early-refund': 'Refund provably losing bid' }[kind]
 	function candidates(snapshot: EcosystemSnapshot, options?: PlanningOptions) {
 		const now = amount(snapshot.anchor.timestamp)
@@ -162,18 +162,18 @@ function claimAuctionBidsDefinition(): OperationDefinition {
 			ecosystem: 'statoblast',
 			label,
 			metadata: metadata(auction),
-			postconditions: ['The capital ledger marks each listed bid claimed and moves winning lots into the wallet account'],
+			postconditions: ['The underwriter ledger marks each listed bid claimed and moves winning lots into the wallet account'],
 			priority: 'urgent',
 			risk: 'low',
 			snapshot,
-			steps: [encodeStep({ abi: securityPoolCapitalLedgerAbi, args: [batch(auction)], functionName: 'materializeRepairAuctionBids', id: 'materializeRepairAuctionBids', label, to: auction.capital })],
+			steps: [encodeStep({ abi: securityPoolUnderwriterLedgerAbi, args: [batch(auction)], functionName: 'claimRepairAuctionBids', id: 'claimRepairAuctionBids', label, to: auction.capital })],
 		})
 	}
 	return {
 		id,
 		label,
-		method: 'materializeRepairAuctionBids',
-		contract: 'SecurityPoolCapitalLedger',
+		method: 'claimRepairAuctionBids',
+		contract: 'SecurityPoolUnderwriterLedger',
 		classification: 'lifecycle-obligation',
 		ecosystem: 'statoblast',
 		risk: 'low',

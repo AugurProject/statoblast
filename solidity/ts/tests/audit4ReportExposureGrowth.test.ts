@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
+import { priceReportRejectionReason } from '@zoltar/statoblast-shared/statoblast/priceReportRejection'
 import { decodeEventLog, encodeFunctionData, keccak256, parseAbi } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact, statoblast_SecurityPool_SecurityPool as securityPoolArtifact } from '../types/contractArtifact'
+import { statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact, statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact } from '../types/contractArtifact'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
 import { openOracleSettle, openOracleSettleWithGasPrice, wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
@@ -15,7 +16,7 @@ const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint
 // explicit funding headroom can cover that growth without freezing other users.
 describe('audit4: settlement checks live exposure before accepting a report or its operations', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
-	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.capitalLedger })
+	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.underwriterLedger })
 
 	test('#1341 an underfunded price cannot discard bounded operations against a fresh accepted price', async () => {
 		// The fixture's accepted report is funded with 100 WETH, so the accepted exposure budget has headroom.
@@ -30,8 +31,8 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 		await approveToken(sponsor, await sponsor.readContract({ ...feed, functionName: 'reputationToken' }), address)
 
 		// Exactly the live-exposure minimum, with no headroom.
-		const minimum = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportAttoEthForPrice', args: [candidatePrice] })
-		const acceptedLimit = await sponsor.readContract({ ...feed, functionName: 'acceptedExposureLimitAttoEth' })
+		const minimum = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [candidatePrice] })
+		const acceptedLimit = await sponsor.readContract({ ...feed, functionName: 'acceptedExposureLimitRawCollateral' })
 		expect(acceptedLimit).toBeGreaterThan(100n * unit)
 		expect(minimum).toBe(unit / 100n + unit)
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
@@ -46,13 +47,13 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 
 		await fixture.base.mockWindow.advanceTime(481n)
 		const receipt = await sponsor.waitForTransactionReceipt({ hash: await openOracleSettle(griefer, report) })
-		const rejectedTopic = keccak256('PriceReportRejected(uint256,string,uint256,uint256,uint256,uint256)')
+		const rejectedTopic = keccak256('PriceReportRejected(uint256,uint8,uint256,uint256,uint256,uint256)')
 		const reasons = receipt.logs
 			.filter(log => log.address.toLowerCase() === address.toLowerCase() && log.topics[0] === rejectedTopic)
 			.map(log => {
 				const event = decodeEventLog({ abi: feedArtifact.abi, topics: log.topics, data: log.data })
 				if (event.eventName !== 'PriceReportRejected') throw new Error('Unexpected feed event')
-				return event.args.reason
+				return priceReportRejectionReason(event.args.reason)
 			})
 		expect(reasons).toEqual(['Report uneconomic'])
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(2n)
@@ -79,8 +80,8 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 		await approveToken(sponsor, await sponsor.readContract({ ...feed, functionName: 'reputationToken' }), address)
 
 		// Exactly the live-exposure minimum, with no headroom.
-		const minimum = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportAttoEthForPrice', args: [candidatePrice] })
-		const acceptedLimit = await sponsor.readContract({ ...feed, functionName: 'acceptedExposureLimitAttoEth' })
+		const minimum = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [candidatePrice] })
+		const acceptedLimit = await sponsor.readContract({ ...feed, functionName: 'acceptedExposureLimitRawCollateral' })
 		expect(acceptedLimit).toBeGreaterThan(100n * unit)
 		expect(minimum).toBe(unit / 100n + unit)
 		// Fund the additional 600,000 callback gas as well as ordinary settlement.
@@ -91,9 +92,9 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 
 		await writeContractAndWait(griefer, () => griefer.writeContract({ ...capital(), functionName: 'setCommitment', args: [100n * unit + 1n] }))
-		const [, , ceiling] = await sponsor.readContract({ ...feed, functionName: 'reportCandidates', args: [report] })
+		const [, ceiling] = await sponsor.readContract({ ...feed, functionName: 'reportCandidates', args: [report] })
 		await fixture.base.mockWindow.advanceTime(800n)
-		const freshFunding = await griefer.readContract({ ...feed, functionName: 'minimumToken1ReportAttoEthForPrice', args: [unit] })
+		const freshFunding = await griefer.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [unit] })
 		await wrapWeth(griefer, freshFunding)
 		await approveToken(griefer, await griefer.readContract({ ...feed, functionName: 'weth' }), address)
 		await approveToken(griefer, await griefer.readContract({ ...feed, functionName: 'reputationToken' }), address)
@@ -123,7 +124,7 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 		await wrapWeth(sponsor, 200n * unit)
 		await approveToken(sponsor, await sponsor.readContract({ ...feed, functionName: 'weth' }), address)
 		await approveToken(sponsor, await sponsor.readContract({ ...feed, functionName: 'reputationToken' }), address)
-		const minimum = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportAttoEthForPrice', args: [candidatePrice] })
+		const minimum = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [candidatePrice] })
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [candidatePrice, minimum + 1n, bounty], value: bounty }))
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })

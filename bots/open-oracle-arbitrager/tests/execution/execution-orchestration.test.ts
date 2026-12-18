@@ -124,6 +124,7 @@ describe('funded execution orchestration', () => {
 				tokenSymbol: 'REP',
 			},
 			hedgePool: address,
+			partialSell: true,
 			hedgeWethLimitAttoEth: 13n,
 			newAmount1: 17n,
 			newAmount2: 19n,
@@ -169,6 +170,7 @@ describe('funded execution orchestration', () => {
 		const decodedRequest = decoded.args[0]
 		expect(plan.sell.poolKey.fee).toBe(selectedV4Fee)
 		expect(plan.buy.poolKey.fee).toBe(selectedV4Fee)
+		expect(decodedRequest.partialSell).toBeTrue()
 		expect(decodedRequest.poolFee).toBe(BigInt(selectedV4Fee))
 		expect(decodedRequest.venue).toBe(2n)
 		expect(payload.executionIntent.poolFee).not.toBe(v3AnchorFee)
@@ -887,34 +889,35 @@ describe('funded execution orchestration', () => {
 		expect(candidates).toHaveLength(3)
 	})
 
-	test('labels the execution wallet current report as a non-executable self-report', () => {
+	test('allows live and dry-run opportunities without journaled exposure', () => {
 		expect(
 			opportunityDecision({
 				account: address,
-				currentReporter: address,
 				execute: true,
 				executionReady: true,
 				hasRequiredInventory: true,
 				profitable: true,
 			}),
-		).toBe('self-report')
+		).toBe('eligible')
 		expect(
 			opportunityDecision({
 				account: address,
-				currentReporter: address,
 				execute: false,
 				executionReady: true,
 				hasRequiredInventory: true,
 				profitable: true,
 			}),
-		).toBe('self-report')
+		).toBe('dry-run-opportunity')
+	})
+
+	test('keeps a journaled report blocked until its position is recovered', () => {
+		expect(opportunityDecision({ account: address, hasTrackedReport: true, execute: true, executionReady: true, hasRequiredInventory: true, profitable: true })).toBe('tracked-position')
 	})
 
 	test('labels executable opportunities as eligible until one is selected', () => {
 		expect(
 			opportunityDecision({
 				account: address,
-				currentReporter: reporter,
 				execute: true,
 				executionReady: true,
 				hasRequiredInventory: true,
@@ -927,7 +930,6 @@ describe('funded execution orchestration', () => {
 		expect(
 			opportunityDecision({
 				account: undefined,
-				currentReporter: reporter,
 				execute: true,
 				executionReady: true,
 				hasRequiredInventory: undefined,
@@ -937,7 +939,6 @@ describe('funded execution orchestration', () => {
 		expect(
 			opportunityDecision({
 				account: address,
-				currentReporter: reporter,
 				execute: true,
 				executionReady: true,
 				hasRequiredInventory: undefined,

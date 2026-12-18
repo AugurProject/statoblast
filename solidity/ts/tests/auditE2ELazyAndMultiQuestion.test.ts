@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { statoblast_QuestionLedger_QuestionLedger as poolArtifact, statoblast_QuestionForker_QuestionForker as forkerArtifact } from '../types/contractArtifact'
+import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_questions_QuestionForker_QuestionForker as forkerArtifact } from '../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { DAY } from '../testSupport/simulator/utils/constants'
-import { BRANCH_GAS, createE2E, INVALID, median, NO, NONE, WEEK, YES } from './auditE2EHarness'
+import { BRANCH_GAS, createE2E, INVALID, median, NO, NONE, YES } from './auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
+import { getZoltarNonDecisionThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
 
 const K = 1_000n * unit
 
@@ -33,9 +34,9 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		const r6 = e2e.account(6)
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
-		const ledger = await e2e.reporterLedger(U0)
+		const ledger = await e2e.reporterLedger()
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
-		const N = await owner.readContract({ ...e2e.zoltar(), functionName: 'getNonDecisionThresholdAttoRep', args: [U0] })
+		const N = await getZoltarNonDecisionThreshold(owner, U0)
 		const burnDivisor = await owner.readContract({ ...e2e.zoltar(), functionName: 'forkBurnDivisor' })
 		for (const [sender, outcome, amount] of thresholdPlan(N, reporters)) await e2e.deposit(sender, source, outcome, amount)
 		const game0 = await e2e.gameOf(source)
@@ -44,23 +45,22 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		const threshold = await owner.readContract({ ...e2e.zoltar(), functionName: 'getForkThresholdAttoRep', args: [U0] })
 		await writeContractAndWait(r6, () => r6.writeContract({ abi: forkerArtifact.abi, address: e2e.forker().address, functionName: 'forkZoltarWithOwnEscalationGame', args: [source], gas: BRANCH_GAS }))
 		const backing = live - threshold / burnDivisor
-		const fork0 = await e2e.forkTime(U0)
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		expect(await e2e.rep(A, ledger)).toBe(backing)
-		// Nobody materializes the question in the Yes child. That child forks on an unrelated question in week ten.
+		// Nobody materializes the question in the Yes child. That child forks on an unrelated question right after it activates.
 		await e2e.migrateWalletRep(r6, U0, 700n * K, [YES])
-		await base.mockWindow.setTime(fork0 + 10n * WEEK)
-		await e2e.forkOn(r6, A, await e2e.unrelatedQuestion('auditE2E lazy: fork of the fixed-outcome child'))
+		const forkA = await e2e.forkOn(r6, A, await e2e.unrelatedQuestion('auditE2E lazy: fork of the fixed-outcome child'))
+		expect(forkA).toBeLessThan((await e2e.activationTime(A)) + DAY)
 		await e2e.freeze(A, r6)
-		// The fixed outcome became final three days after activation, before this fork: the escrow stays in A.
+		// The fork fixed this outcome in A, so it is final from activation, before this fork: the escrow stays in A.
 		const [stateA, finalInA] = await e2e.ledgerQuestion(A, q)
 		expect(finalInA).toBe(true)
 		expect(stateA.balanceAttoRep).toBe(backing)
 		expect(await e2e.rep(A, ledger)).toBe(backing)
-		const bookA = await e2e.ledgerBook(A)
-		expect(bookA.finalAttoRep).toBe(backing)
-		expect(bookA.liveAttoRep).toBe(0n)
+		const collateralStateA = await e2e.ledgerState(A)
+		expect(collateralStateA.finalAttoRep).toBe(backing)
+		expect(collateralStateA.liveAttoRep).toBe(0n)
 		const child = await e2e.materialize(source, A)
 		const g = e2e.game(child.game)
 		expect(await owner.readContract({ ...g, functionName: 'getFinalQuestionResolution' })).toBe(BigInt(YES))
@@ -71,13 +71,13 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		expect(supplyA - (await e2e.supply(A))).toBe(0n)
 		const residual = await e2e.gameBalance(child.game)
 		expect(residual).toBe(backing - paid)
-		const escrow = await owner.readContract({ ...g, functionName: 'totalDisputeStakedAttoRep' })
+		const escrow = await owner.readContract({ ...g, functionName: 'getDisputeBackingAttoRep' })
 		if (residual === 0n && escrow === 0n) await expect(e2e.sweep(r6, child.game)).rejects.toThrow('No sweepable REP')
 		else await e2e.sweep(r6, child.game)
 		expect(await e2e.rep(A, ledger)).toBe(0n)
 		expect(supplyA - (await e2e.supply(A))).toBe(residual)
 		// The grandchildren inherit no reporter escrow for the already final question.
-		const AA = await e2e.activateBranch(A, YES)
+		const AA = await e2e.startAndActivateBranch(A, YES)
 		expect(await e2e.rep(AA, ledger)).toBe(0n)
 		const [stateAA] = await e2e.ledgerQuestion(AA, q)
 		expect(stateAA.balanceAttoRep).toBe(0n)
@@ -92,7 +92,7 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		const [r2, r3, r4, r5, r6] = [e2e.account(2), e2e.account(3), e2e.account(4), e2e.account(5), e2e.account(6)]
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
-		const ledger = await e2e.reporterLedger(U0)
+		const ledger = await e2e.reporterLedger()
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		const plan: readonly (readonly [WriteClient, number, bigint])[] = [
 			[r2, YES, 30n * K],
@@ -108,9 +108,10 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		const fork0 = await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('auditE2E lazy: first unrelated fork'))
 		expect(fork0).toBeLessThan(end0)
 		await e2e.choose(owner, U0, YES)
-		const A = await e2e.activateBranch(U0, YES)
-		// The child clock resumes at actual activation with the origin's remaining time.
-		const inheritedEnd = (await e2e.activationTime(A)) + end0 - fork0
+		const A = await e2e.startAndActivateBranch(U0, YES)
+		// The child clock resumes at actual activation with the origin's remaining time. Activation counts as the
+		// branch's first second of security pool time, so the resumed clock starts one second before it.
+		const inheritedEnd = (await e2e.activationTime(A)) - 1n + end0 - fork0
 		await e2e.migrateWalletRep(r6, U0, 700n * K, [YES])
 		await base.mockWindow.setTime(inheritedEnd + DAY)
 		await e2e.forkOn(r6, A, await e2e.unrelatedQuestion('auditE2E lazy: second unrelated fork'))
@@ -126,7 +127,7 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		const leaves = await e2e.lineageLeaves([game0], YES)
 		const losing = await e2e.lineageLeaves([game0], NO)
 		const loser = losing[0]
-		if (loser !== undefined) await expect(e2e.simulateInheritedClaim(owner, child.pool, NO, losing, loser)).rejects.toThrow('Not winning outcome')
+		if (loser !== undefined) await expect(e2e.simulateInheritedClaim(owner, child.pool, NO, loser)).rejects.toThrow('Not winning outcome')
 		const supplyA = await e2e.supply(A)
 		const { paid, burn } = await e2e.claimEveryWinner(r6, child.pool, YES, leaves, median(balances), balances[YES])
 		// 70k principal, 30k reward and 20k burn spend the whole 120k that survived the origin's surplus release.
@@ -138,7 +139,7 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		expect(await e2e.rep(A, ledger)).toBe(0n)
 		expect(supplyA - (await e2e.supply(A))).toBe(backing - paid)
 		// No reporter escrow reaches the grandchildren, and the origin never paid.
-		const AA = await e2e.activateBranch(A, YES)
+		const AA = await e2e.startAndActivateBranch(A, YES)
 		expect(await e2e.rep(AA, ledger)).toBe(0n)
 		expect(await e2e.rep(U0, ledger)).toBe(0n)
 		await expect(owner.simulateContract({ abi: poolArtifact.abi, address: source, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow()
@@ -155,9 +156,9 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		const reporters = [e2e.account(2), e2e.account(3), e2e.account(4), e2e.account(5)] as const
 		const [r2, r3, , r5] = reporters
 		const r6 = e2e.account(6)
-		const ledger = await e2e.reporterLedger(U0)
+		const ledger = await e2e.reporterLedger()
 		await base.mockWindow.setTime(fixture.secondEndTime + 1n)
-		const N = await owner.readContract({ ...e2e.zoltar(), functionName: 'getNonDecisionThresholdAttoRep', args: [U0] })
+		const N = await getZoltarNonDecisionThreshold(owner, U0)
 		const burnDivisor = await owner.readContract({ ...e2e.zoltar(), functionName: 'forkBurnDivisor' })
 		// The second question is contested first: Yes 60k against No 40k.
 		await e2e.deposit(r2, source2, YES, 60n * K)
@@ -183,7 +184,7 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		const [state2] = await e2e.ledgerQuestion(U0, q2)
 		expect([state1.balanceAttoRep, state1.winnerHaircutPaidByFork]).toEqual([live1 - haircut, true])
 		expect([state2.balanceAttoRep, state2.winnerHaircutPaidByFork]).toEqual([live2, false])
-		const A = await e2e.activateBranch(U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
 		expect(await e2e.rep(A, ledger)).toBe(live1 + live2 - haircut)
 		const child1 = await e2e.materialize(source1, A)
 		const child2 = await e2e.materialize(source2, A)

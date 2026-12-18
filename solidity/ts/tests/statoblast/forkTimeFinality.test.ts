@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { useSecurityPoolFixture } from './securityPoolFixture'
-import { statoblast_QuestionLedger_QuestionLedger as poolArtifact, statoblast_EscalationGame_EscalationGame as gameArtifact } from '../../types/contractArtifact'
+import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_escalation_EscalationGame_EscalationGame as gameArtifact } from '../../types/contractArtifact'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { getRepTokenAddress, getZoltarAddress, forkUniverse, getUniverseData } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
@@ -29,7 +29,7 @@ describe('Statoblast: fork-time escalation finality', () => {
 			await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [outcome, amount] }))
 		const game = await owner.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'escalationGame' })
 		const contract = { abi: gameArtifact.abi, address: game }
-		const activation = await owner.readContract({ ...contract, functionName: 'activationTime' })
+		const activation = await owner.readContract({ ...contract, functionName: 'startTime' })
 		const end = await owner.readContract({ ...contract, functionName: 'getEscalationGameEndDate' })
 		return { owner, base, pool, contract, bond, activation, end, unrelatedId: getQuestionId(unrelated, base.outcomes) }
 	}
@@ -44,7 +44,7 @@ describe('Statoblast: fork-time escalation finality', () => {
 		expect(await owner.readContract({ ...contract, functionName: 'getFinalQuestionResolution' })).toBe(BigInt(QuestionOutcome.None))
 		await base.mockWindow.setTime(end + delay)
 		expect(await owner.readContract({ ...contract, functionName: 'getFinalQuestionResolution' })).toBe(BigInt(QuestionOutcome.None))
-		expect(await owner.readContract({ ...contract, functionName: 'totalCostAttoRep' })).toBe(cost)
+		expect(await owner.readContract({ ...contract, functionName: 'requiredSupportAttoRep' })).toBe(cost)
 		await expect(owner.writeContract({ ...contract, functionName: 'settleOrdinaryGame' })).rejects.toThrow('Question not final')
 	})
 
@@ -59,7 +59,7 @@ describe('Statoblast: fork-time escalation finality', () => {
 		await base.mockWindow.setTime(activation - 13n)
 		await forkUniverse(owner, base.genesisUniverse, unrelatedId)
 		await base.mockWindow.setTime(activation + 50n * DAY)
-		expect(await owner.readContract({ ...contract, functionName: 'totalCostAttoRep' })).toBe(0n)
+		expect(await owner.readContract({ ...contract, functionName: 'requiredSupportAttoRep' })).toBe(0n)
 		expect(await owner.readContract({ ...contract, functionName: 'getFinalQuestionResolution' })).toBe(BigInt(QuestionOutcome.None))
 	})
 

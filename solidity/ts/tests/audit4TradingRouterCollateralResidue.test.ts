@@ -12,8 +12,8 @@ import {
 	trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory as factoryArtifact,
 	trading_TwoWayConstantProductRouter_TwoWayConstantProductRouter as routerArtifact,
 	trading_TwoWayConstantProductPair_TwoWayConstantProductPair as pairArtifact,
-	statoblast_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
+	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_tokens_ShareToken_ShareToken as sharesArtifact,
 } from '../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
@@ -33,7 +33,6 @@ const erc20Abi = [
 ] as const satisfies Abi
 
 const zoltarForkAbi = [
-	{ type: 'function', name: 'getForkRecapitalizationDeadline', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248' }], outputs: [{ type: 'uint256' }] },
 	{
 		type: 'function',
 		name: 'getChildUniverseId',
@@ -61,7 +60,7 @@ describe('audit4: router keeps no wrapped collateral or services allowance', () 
 		const factory = await deployContract(owner, encodeDeployData({ abi: factoryArtifact.abi, bytecode: `0x${factoryArtifact.evm.bytecode.object}`, args: [getInfraContractAddresses().securityPoolFactory, 30n] }))
 		const router = await deployContract(owner, encodeDeployData({ abi: routerArtifact.abi, bytecode: `0x${routerArtifact.evm.bytecode.object}`, args: [factory] }))
 		const collateral = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
-		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'services' })
+		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const deadline = fixture.base.questionData.endTime - 1n
 		const universeId = fixture.base.genesisUniverse
 		const ids = [universeId << 8n, (universeId << 8n) | 1n, (universeId << 8n) | 2n] as const
@@ -77,7 +76,7 @@ describe('audit4: router keeps no wrapped collateral or services allowance', () 
 			await fixture.refreshPrice()
 		}
 
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'createPairAndInitializeWithEth', args: [native.questionLedger, unit, 6_300n, maxUint256, maxUint256, 0n, 0n, 1n, account, deadline], value: 2n * unit }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'provideLiquidity', args: [native.questionLedger, unit, 6_300n, maxUint256, maxUint256, 0n, 0n, 1n, account, deadline, 2n * unit], value: 2n * unit }))
 		await expectEmptyRouter()
 		const pair = await owner.readContract({ abi: factoryArtifact.abi, address: factory, functionName: 'getPair', args: [native.questionLedger] })
 
@@ -88,13 +87,13 @@ describe('audit4: router keeps no wrapped collateral or services allowance', () 
 			[1n, 1_000_003n],
 		] as const) {
 			await advance(elapsed)
-			const entry = { abi: routerArtifact.abi, address: router, functionName: 'enterPosition' as const, args: [pair, cash, 1, 1n, account, deadline] as const, value: 2n * cash + unit }
+			const entry = { abi: routerArtifact.abi, address: router, functionName: 'enterPosition' as const, args: [pair, cash, 1, 1n, account, deadline, 2n * cash + unit] as const, value: 2n * cash + unit }
 			const quote = await owner.simulateContract(entry)
 			await writeContractAndWait(owner, () => owner.writeContract(entry))
 			await expectEmptyRouter()
 
 			await advance(elapsed + 5n)
-			await writeContractAndWait(owner, () => owner.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'addLiquidityWithEth', args: [pair, cash, 2n ** 256n - 1n, 2n ** 256n - 1n, 1n, account, deadline], value: 2n * cash + unit }))
+			await writeContractAndWait(owner, () => owner.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'provideLiquidity', args: [native.questionLedger, cash, 0n, 2n ** 256n - 1n, 2n ** 256n - 1n, 0n, 0n, 1n, account, deadline, 2n * cash + unit], value: 2n * cash + unit }))
 			await expectEmptyRouter()
 
 			const exitAmount = quote.result.completeSetShares / 3n
@@ -108,7 +107,7 @@ describe('audit4: router keeps no wrapped collateral or services allowance', () 
 // Audit pass 4: the pair cannot call ShareToken.migrate, so LP claims on a forked universe survive only if
 // withdrawn source shares stay transferable out of the pair and migratable by the LP afterwards.
 describe('audit4: LP claims survive a universe fork', () => {
-	const securityPool = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeAttoEth: 0n })
+	const securityPool = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeRawCollateral: 0n })
 	const fixture = securityPool.base
 
 	test('an LP withdraws source shares after the fork and materializes them in a child universe', async () => {
@@ -120,7 +119,7 @@ describe('audit4: LP claims survive a universe fork', () => {
 		const router = await deployContract(client, encodeDeployData({ abi: routerArtifact.abi, bytecode: `0x${routerArtifact.evm.bytecode.object}`, args: [factory] }))
 		const deadline = fixture.questionData.endTime - 1n
 		const amount = 1_000_000n
-		await writeContractAndWait(client, () => client.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'createPairAndInitializeWithEth', args: [native.questionLedger, amount, 5_000n, maxUint256, maxUint256, 0n, 0n, 1n, account, deadline], value: amount }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'provideLiquidity', args: [native.questionLedger, amount, 5_000n, maxUint256, maxUint256, 0n, 0n, 1n, account, deadline, amount], value: amount }))
 		const pair = await client.readContract({ abi: factoryArtifact.abi, address: factory, functionName: 'getPair', args: [native.questionLedger] })
 		const universeId = fixture.genesisUniverse
 		const yesId = (universeId << 8n) | 1n
@@ -144,15 +143,16 @@ describe('audit4: LP claims survive a universe fork', () => {
 		expect(await balance(pair, yesId)).toBe(pairYesBefore - withdrawnYes)
 		expect(await balance(pair, yesId)).toBeLessThanOrEqual(1_000n)
 
-		const activationDeadline = await client.readContract({ abi: zoltarForkAbi, address: getZoltarAddress(), functionName: 'getForkRecapitalizationDeadline', args: [universeId] })
+		const forks = await client.readContract({ abi: securityPoolArtifact.abi, address: securityPool.securityPool, functionName: 'forkController' })
+		const activationDeadline = await client.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'getForkRecapitalizationDeadline', args: [universeId] })
+		expect(activationDeadline).toBeGreaterThan(0n)
 		await fixture.mockWindow.setTime(activationDeadline + 1n)
 		// Prepare, start and activate the branch separately, as the production fork workflow does;
 		// share migration only materializes the question in an active branch.
-		const forks = await client.readContract({ abi: securityPoolArtifact.abi, address: securityPool.securityPool, functionName: 'forkController' })
 		const childUniverse = await client.readContract({ abi: zoltarForkAbi, address: getZoltarAddress(), functionName: 'getChildUniverseId', args: [universeId, 1n] })
 		await writeContractAndWait(client, () => client.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'prepareBranch', args: [universeId, 1n] }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'startBranch', args: [universeId, 1n] }))
-		await writeContractAndWait(client, () => client.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'finalizeBranch', args: [childUniverse] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [childUniverse] }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: sharesArtifact.abi, address: native.shareToken, functionName: 'migrate', args: [yesId, [1n]] }))
 		expect(await balance(account, (childUniverse << 8n) | 1n)).toBe(await balance(account, yesId))
 	})

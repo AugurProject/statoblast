@@ -1,3 +1,4 @@
+import { refundCapitalState } from '../support/capital-lens.js'
 import { discoverSecurityPoolCapital } from '../../src/monitoring/discovery-security-pools.ts'
 import { discoverPurchaseQuote } from '../../src/monitoring/discovery-purchase.ts'
 import type { ImmutableTopologyIdentity } from '../../src/monitoring/topology-identity.ts'
@@ -16,7 +17,7 @@ import { discoverChildPoolPreparations } from '../../src/monitoring/discovery-ch
 import { discoverPoolPriceFeed } from '../../src/monitoring/discovery-price-feed.ts'
 import { discoverEcosystemSnapshot } from '../../src/monitoring/discovery.ts'
 import { DISCOVERY_RPC_CONCURRENCY, DISCOVERY_RPC_QUEUE_LIMIT, drainConcurrent, limitDiscoveryConcurrency, mapWithConcurrency, type ChaosReadClient } from '../../src/monitoring/discovery-client.ts'
-import { discoverDirectEscalationDepositQuotes, relevantTokenSpenders } from '../../src/monitoring/discovery-escalation.ts'
+import { discoverEscalationDepositQuotes, relevantTokenSpenders } from '../../src/monitoring/discovery-escalation.ts'
 import { assertCanonicalPairGraph, assertCanonicalPoolGraph } from '../../src/monitoring/discovery-graph.ts'
 import { discoverShareInventory, trustedIndexedReportsForDiscovery } from '../../src/monitoring/discovery-share-inventory.ts'
 import { canonicalLifecyclePresence } from '../../src/operations/catalog.ts'
@@ -46,13 +47,13 @@ test('discovers a fully prepared security pool with no admitted questions', asyn
 	const identity = topologyIdentity()
 	const { chainId: _chainId, ...deployments } = identity
 	const capital = await discoverSecurityPoolCapital({ client: fake.client, deployments, wallet: address(1), anchorBlockNumber: 10n }, [], 10n)
-	expect(capital.map(item => item.securityPool)).toEqual([address(90)])
+	expect(capital).toEqual([expect.objectContaining({ securityPool: address(90), collateralToken: deployments.weth })])
 })
 
-test('discovers the fork schedule without reading unused universe supply', async () => {
-	const fake = fakeClient(10n, hash(99), { earliestForkTime: 123n, tokenTheoreticalSupplyAttoRep: 30_000_000n * 10n ** 18n, universeTheoreticalSupplyAttoRep: 20_000_000n * 10n ** 18n })
+test('discovers universes without reading unused universe supply', async () => {
+	const fake = fakeClient(10n, hash(99), { tokenTheoreticalSupplyAttoRep: 30_000_000n * 10n ** 18n, universeTheoreticalSupplyAttoRep: 20_000_000n * 10n ** 18n })
 	const snapshot = await discoverEcosystemSnapshot({ anchorBlockNumber: 10n, client: fake.client, deployments: snapshotFixture().deployments, wallet: undefined })
-	expect(snapshot.universes[0]?.earliestForkTime).toBe('123')
+	expect(snapshot.universes[0]?.forkTime).toBe('0')
 	expect(fake.contractReads.some(read => read.functionName === 'getUniverseTheoreticalSupplyAttoRep')).toBe(false)
 })
 
@@ -70,21 +71,15 @@ test('monitors inventory for a known execution address without requiring a signe
 test('discovers live shared exposure despite oversized fresh accepted capacity', async () => {
 	const fake = refundBackfillClient(false, { sharedExposure: 10n })
 	const snapshot = await discoverEcosystemSnapshot({ anchorBlockNumber: 10n, client: fake.client, deployments: snapshotFixture().deployments, wallet: undefined })
-	expect(snapshot.pools[0]).toMatchObject({ priceFeed: address(21), oracleExposureAttoEth: 10n.toString(), settlementCollateralAttoEth: 0n.toString(), oracleRequestFunding: { settlementBountyMultiplierBps: '30000' } })
+	expect(snapshot.pools[0]).toMatchObject({ priceFeed: address(21), oracleExposureRawCollateral: 10n.toString(), settlementRawCollateral: 0n.toString(), oracleRequestFunding: { settlementBountyMultiplierBps: '30000' } })
 })
 
-test('authenticates latest and retained candidate escrows at the same discovery block', async () => {
+test('authenticates latest and retained candidate sponsors at the same discovery block', async () => {
 	const fake = refundBackfillClient(false, { sharedExposure: 0n })
-	const funding = {
-		escalationHaltMultiplierBps: '10000',
-
-		initialReportPriorityFeeAttoEthPerGas: 1n.toString(),
-
-		settlementCallbackGasLimit: '1',
-	}
+	const funding = { escalationHaltMultiplierBps: '10000', initialReportPriorityFeeAttoEthPerGas: 1n.toString(), settlementCallbackGasLimit: '1' }
 	const snapshot = await discoverPoolPriceFeed(fake.client, address(21), 10n, funding, 1n, 7n, [6n, 9n])
-	expect(snapshot.reportEscrows).toEqual({ '6': address(86), '7': address(87) })
-	await expect(discoverPoolPriceFeed(fake.client, address(21), 10n, funding, 1n, 9n)).rejects.toThrow('pending report has no authenticated escrow')
+	expect({ sponsors: snapshot.reportSponsors, callback: snapshot.reportCallback }).toEqual({ sponsors: { '6': address(86), '7': address(87) }, callback: address(79) })
+	await expect(discoverPoolPriceFeed(fake.client, address(21), 10n, funding, 1n, 9n)).rejects.toThrow('pending report is not a registered candidate')
 })
 
 for (const shared of [false, true])
@@ -100,7 +95,6 @@ for (const shared of [false, true])
 				childUniverseId: '88',
 				childPool: ready ? address(93) : zeroAddress,
 				game: zeroAddress,
-				historyOutcomesInitialized: 0,
 				historyReady: ready,
 			})
 			expect(fake.contractReads.some(read => read.functionName === 'sharedPriceFeeds')).toBe(false)
@@ -290,7 +284,6 @@ interface GraphOverrides {
 	uniswapRouterWeth?: Address
 	uniswapPositionLiquidity?: bigint
 	uniswapFactory?: Address
-	earliestForkTime?: bigint
 	universeTheoreticalSupplyAttoRep?: bigint
 	uniswapPoolsByRep?: Readonly<Record<string, { initialized: boolean; liquidity: bigint; pool: Address }>>
 }
@@ -376,12 +369,8 @@ function fakeClient(anchorBlockNumber: bigint, blockHash = hash(99), graph: Grap
 				}
 				case 'getForkThresholdAttoRep':
 					return 100n
-				case 'getNonDecisionThresholdAttoRep':
-					return 200n
 				case 'getTotalTheoreticalSupply':
 					return graph.tokenTheoreticalSupplyAttoRep ?? 1_000_000n
-				case 'getEarliestForkTime':
-					return graph.earliestForkTime ?? 0n
 				case 'getUniverseTheoreticalSupplyAttoRep':
 					return graph.universeTheoreticalSupplyAttoRep ?? 1_000_000n
 				case 'forkBurnDivisor':
@@ -390,25 +379,25 @@ function fakeClient(anchorBlockNumber: bigint, blockHash = hash(99), graph: Grap
 					return 88n
 				case 'securityPoolOf':
 					return graph.childPreparation?.shared ? address(90) : zeroAddress
-				case 'getQuestionLedgerOriginId':
-					return hash(90)
 				case 'getChildQuestionLedgerCoordinator':
 					return graph.childPreparation?.ready ? address(91) : zeroAddress
-				case 'clocks':
-					return [0n, 0n, true, graph.childPreparation?.ready ?? false]
-				case 'getForkTime':
-					return 0n
-				case 'sourceGame':
-					return zeroAddress
+				case 'getForkSchedule':
+					return { phase: graph.childPreparation?.ready ? 1n : 0n, forkTime: 0n, choiceDeadline: 0n, activationDeadline: 0n }
+				case 'forkController':
+				case 'reporters':
+					return address(89)
+				case 'question':
+					return [{ balanceAttoRep: 0n, sourceGame: zeroAddress, finalAfter: 0, winnerHaircutPaidByFork: false }, false]
 				case 'questionId':
 					return 101n
-				case 'systemState':
-					return 0n
 				case 'getQuestionLedger':
 					return graph.childPreparation?.ready ? address(93) : zeroAddress
 				case 'sharedPriceFeeds':
 					return graph.childPreparation?.ready ? address(94) : zeroAddress
+				case 'getForkTime':
+				case 'systemState':
 				case 'getMigrationRepBalanceAttoRep':
+				case 'securityPoolCount':
 					return 0n
 				case 'getDeployedChildUniverses': {
 					const universeId = parameters.args?.[0]
@@ -439,8 +428,6 @@ function fakeClient(anchorBlockNumber: bigint, blockHash = hash(99), graph: Grap
 					if (graph.outcomeLabelPage !== undefined) return graph.outcomeLabelPage(questionId, start, count)
 					return [...(graph.outcomeLabelsByQuestion?.[questionId.toString()] ?? ['Yes', 'No'])].slice(Number(start), Number(start + count))
 				}
-				case 'securityPoolCount':
-					return 0n
 				case 'questionLedgerDeploymentCount':
 					return BigInt(graph.poolDeployments?.length ?? 0)
 				case 'questionLedgerDeploymentsRange': {
@@ -450,7 +437,6 @@ function fakeClient(anchorBlockNumber: bigint, blockHash = hash(99), graph: Grap
 					return [...(graph.poolDeployments ?? [])].slice(Number(start), Number(start + count))
 				}
 				case 'escalationGame':
-				case 'securityPoolCustody':
 					return zeroAddress
 				case 'balanceOf':
 				case 'allowance':
@@ -511,7 +497,7 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 				if (overrides.auctionOpeningError !== undefined) throw overrides.auctionOpeningError
 				return { result: undefined }
 			}
-			if (parameters.functionName === 'materializeRepairAuctionBids') {
+			if (parameters.functionName === 'claimRepairAuctionBids') {
 				expect(parameters.args).toEqual([[1n]])
 				return { result: [0n] }
 			}
@@ -525,12 +511,13 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 			// Geth evaluates BASEFEE as zero for eth_call without a nonzero fee.
 			const callBaseFee = (parameters.gasPrice ?? 0n) === 0n ? 0n : baseFeePerGas
 			switch (parameters.functionName) {
+				case 'poolState':
+				case 'ownerState':
+					return refundCapitalState(parameters.functionName)
 				case 'securityPoolCount':
 					return 1n
 				case 'securityPoolsRange':
 					return [address(90)]
-				case 'setupStage':
-					return 4n
 				case 'getRepToken':
 					return address(10)
 				case 'sharedPriceFeeds':
@@ -541,14 +528,15 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 					return pool
 				case 'factory':
 					return parameters.address === address(90) ? address(4) : address(8)
-				case 'capitalLedger':
+				case 'underwriterLedger':
 				case 'capital':
 					return address(91)
+				case 'lens':
 				case 'commitmentIndex':
 					return address(92)
-				case 'settlement':
+				case 'collateralCustody':
 					return address(93)
-				case 'ledger':
+				case 'claimLedger':
 					return address(94)
 				case 'forkController':
 				case 'forkAuthority':
@@ -556,30 +544,24 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 				case 'securityPool':
 					return parameters.address === address(92) ? address(91) : address(90)
 				case 'repairAuctions':
-				case 'controller':
 					return collateralRepairAuction
-				case 'engine':
-					return address(24)
 				case 'ownerAccount':
 					return [0n, 0n, 10000n, 0n]
-				case 'ownerCollateral':
 				case 'totals':
 					return [0n, 0n, 0n]
 				case 'bids':
 					return [address(1), false, false, 1n, 100n]
 				case 'purchaseQuote':
 					return 0n
-				case 'attoSharesToAttoEth':
+				case 'attoSharesToRawCollateral':
 					return parameters.args?.[0]
-				case 'attoEthToAttoShares':
+				case 'rawCollateralToAttoShares':
 					return overrides.purchaseShares ?? 0n
 				case 'opened':
 					return overrides.auctionOpened ?? true
 				case 'frozen':
 				case 'importing':
-				case 'exported':
-				case 'repairAuctionBidClaimed':
-				case 'awaitingForkContinuation':
+				case 'forkChoiceExported':
 				case 'isApprovedForAll':
 					return false
 				case 'securityMultiplierBps':
@@ -587,32 +569,27 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 				case 'acceptedPrice':
 				case 'conservativePrice':
 				case 'liquidationPrice':
-				case 'ownerConservativePrice':
 				case 'openingConservativePrice':
 					return 10n ** 18n
 				case 'closesAt':
 					return 2000n
 				case 'repGrid':
-				case 'lotAttoEth':
+				case 'lotRawCollateral':
 				case 'minimumCollateralAttoRepPerLot':
 					return 1n
-				case 'acceptedExposureLimitAttoEth':
+				case 'acceptedExposureLimitRawCollateral':
 				case 'maximumBidAttoRepPerLot':
 				case 'maximumAdmissibleBidAttoRepPerLot':
 					return 1000n
 				case 'originUniverseId':
 				case 'annualFeeBps':
-				case 'minimumPurchaseFeeAttoEth':
-				case 'minimumCommitmentAttoEth':
+				case 'minimumPurchaseFeeRawCollateral':
+				case 'minimumCommitmentRawCollateral':
 				case 'purchaseFeePeriod':
 				case 'resolutionFeePeriod':
-				case 'demandAttoEth':
-				case 'totalFreeAttoRep':
-				case 'getForkChoiceDeadline':
-				case 'currentBatch':
-				case 'nextBatch':
+				case 'demandRawCollateral':
 				case 'minimumOutcomeExchangeRate':
-				case 'settlementCollateralAttoEth':
+				case 'settlementRawCollateral':
 				case 'lastSettlementSecurityPoolTime':
 				case 'unclaimedRepairAuctionBids':
 				case 'universeId':
@@ -626,7 +603,7 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 				case 'questionId':
 					return 101n
 				case 'escalationGame':
-				case 'securityPoolCustody':
+				case 'getPair':
 					return address(0)
 				case 'shareTokenSupplyAttoShares':
 				case 'totalRepBackingUnits':
@@ -637,7 +614,7 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 				case 'priceValidUntil':
 				case 'pendingReportId':
 				case 'getQuestionOutcome':
-				case 'additionalMintCapacityAttoEth':
+				case 'additionalMintCapacityRawCollateral':
 				case 'getVaultOpenInterestAttoEth':
 				case 'vaultBadDebtAttoEth':
 					return 0n
@@ -653,18 +630,20 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 					return 100n
 				case 'lastPrice':
 					return 10n ** 18n
-				case 'aggregateExposureAttoEth':
+				case 'aggregateExposureRawCollateral':
 					expect(parameters.blockNumber).toBe(10n)
 					expect(parameters.address).toBe(address(21))
 					return overrides.sharedExposure ?? 0n
+				case 'reportCallback':
+					return address(79)
 				case 'reportCandidates':
 					expect(parameters.blockNumber).toBe(10n)
 					expect(parameters.address).toBe(address(21))
-					if (parameters.args?.[0] === 7n) return [address(87), address(1), 1n]
-					return [parameters.args?.[0] === 6n ? address(86) : zeroAddress, address(1), 1n]
+					if (parameters.args?.[0] === 7n) return [address(87), 1n]
+					return [parameters.args?.[0] === 6n ? address(86) : zeroAddress, 1n]
 				case 'minimumReportCollateral':
 					return 10_001n
-				case 'minimumToken1ReportAttoEth':
+				case 'minimumToken1ReportRawCollateral':
 					return 10_001n + ((overrides.sharedExposure ?? 0n) + 99n) / 100n
 				case 'gasConsumedOpenOracleReportPrice':
 				case 'getSettlementCallbackGasLimit':
@@ -673,7 +652,7 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 					return 1n
 				case 'targetPriceErrorForDispute':
 					return 1_000n
-				case 'getVaultUnderwritingLimitAttoEth':
+				case 'getVaultUnderwritingLimitRawCollateral':
 				case 'minimumToken2ReportAttoRep':
 					return 0n
 				case 'openOracleSecurityMultiplierBps':
@@ -701,20 +680,18 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 					return pool
 				case 'openOracle':
 					return address(6)
-				case 'services':
+				case 'collateralCustody':
 					return address(79)
 				case 'collateralToken':
 				case 'weth':
 					return address(7)
 				case 'getPendingSettlementOperationIds':
 					return []
-				case 'getPair':
-					return address(0)
 				case 'auctionStarted':
 				case 'minBidSizeAttoEth':
 					return 1n
 				case 'previewBid':
-					return { bidder: address(1), filledLots: 1n, usedAttoEth: 1n, principalAttoRep: 100n, refundAttoEth: overrides.auctionRefundAttoEth ?? 1n }
+					return { bidder: address(1), filledLots: 1n, usedRawCollateral: 1n, principalAttoRep: 100n, refundRawCollateral: overrides.auctionRefundAttoEth ?? 1n }
 				case 'finalized':
 					return overrides.auctionFinalized ?? false
 				default:
@@ -730,14 +707,13 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 	})
 	return { client, contractReads, pool, collateralRepairAuction }
 }
-
 describe('anchored ecosystem discovery', () => {
 	test.each([0n, 1n, 1_111_894_317n])('preserves the anchored base fee %s in oracle funding reads', async baseFeePerGas => {
 		const fake = refundBackfillClient(false, { baseFeePerGas })
 		const snapshot = await discoverEcosystemSnapshot({ anchorBlockNumber: 10n, client: fake.client, deployments: snapshotFixture().deployments, wallet: undefined })
 		expect(snapshot.pools).toHaveLength(1)
 		expect(snapshot.pools[0]).toMatchObject({
-			minimumToken1ReportAttoEth: 10001n.toString(),
+			minimumToken1ReportRawCollateral: 10001n.toString(),
 			requestPriceCostAttoEth: (392_002n * 3n * (baseFeePerGas + 1n) + 101n).toString(),
 		})
 	})
@@ -749,7 +725,7 @@ describe('anchored ecosystem discovery', () => {
 			client: fixture.client,
 			deployments: snapshotFixture().deployments,
 			wallet: address(1),
-			indexedAuctionBids: { [address(24).toLowerCase()]: [{ bidId: '1', lots: '1', minimumAttoRepPerLot: 100n.toString(), settled: false }] },
+			indexedAuctionBids: { [address(23).toLowerCase()]: [{ bidId: '1', lots: '1', minimumAttoRepPerLot: 100n.toString(), settled: false }] },
 		})
 		expect(snapshot.auctions[0]).toMatchObject({ finalized: true, refundableBidIds: ['1'], capital: address(91), claimableBidIds: ['1'], unclaimedBidIds: ['1'] })
 		expect(urgentOperationPlans(snapshot, { seed: 1, maximumBlockIntervalSeconds: 15 }).filter(plan => plan.definitionId === 'statoblast.auction.settle-bids')).toEqual([expect.objectContaining({ metadata: expect.objectContaining({ bidId: '1' }) })])
@@ -1302,10 +1278,10 @@ describe('anchored ecosystem discovery', () => {
 		const pools = Array.from({ length: 100 }, (_, index) => ({ ...template, address: address(1_000 + index), coordinator: address(1_100 + index), escalationGame: address(1_200 + index), repToken: address(2_000 + index) }))
 		const tokens = [fixture.deployments.weth, ...pools.map(pool => pool.repToken)]
 		const allowanceReads = tokens.reduce((total, token) => total + relevantTokenSpenders(fixture.deployments, pools, token).length, 0)
-		expect(allowanceReads).toBe(602)
+		expect(allowanceReads).toBe(502)
 	})
 
-	test('discovers each canonical escalation game as a deduplicated REP spender and omits the zero address', () => {
+	test('never treats an escalation game as a REP spender because wallet deposits approve the question ledger', () => {
 		const fixture = snapshotFixture()
 		const template = fixture.pools[0]
 		if (template === undefined) throw new Error('Pool fixture missing')
@@ -1313,15 +1289,14 @@ describe('anchored ecosystem discovery', () => {
 		const pools = [
 			{ ...template, escalationGame: address(0) },
 			{ ...template, address: address(91), escalationGame: game },
-			{ ...template, address: address(92), escalationGame: game },
 		]
 		const spenders = relevantTokenSpenders(fixture.deployments, pools, template.repToken)
-		expect(spenders).toContain(game)
+		expect(spenders).toContain(address(91))
+		expect(spenders).not.toContain(game)
 		expect(spenders).not.toContain(address(0))
-		expect(spenders.filter(spender => spender === game)).toHaveLength(1)
 	})
 
-	test('selects only exact threshold-filling direct escalation quotes', async () => {
+	test('selects only exact threshold-filling escalation deposit quotes', async () => {
 		const wallet = address(1)
 		const game = address(15)
 		const previews: Array<readonly AbiValue[]> = []
@@ -1339,8 +1314,9 @@ describe('anchored ecosystem discovery', () => {
 					}
 				}
 				if (property === 'simulateContract') {
-					return async (parameters: { args?: readonly AbiValue[]; functionName: string }) => {
-						if (parameters.functionName !== 'depositRepOnOutcome') throw new Error(`Unexpected simulation ${parameters.functionName}`)
+					return async (parameters: { address: Address; args?: readonly AbiValue[]; functionName: string }) => {
+						// The mutation runs through the question ledger, the only wallet deposit entry point.
+						if (parameters.functionName !== 'depositWalletRepToEscalationGame' || parameters.address !== address(14)) throw new Error(`Unexpected simulation ${parameters.functionName}`)
 						simulations.push(parameters.args ?? [])
 						return { result: undefined }
 					}
@@ -1348,7 +1324,7 @@ describe('anchored ecosystem discovery', () => {
 				throw new Error(`Unexpected client method ${String(property)}`)
 			},
 		})
-		const quotes = await discoverDirectEscalationDepositQuotes(client, wallet, game, 1_000n, [0n, 10n, 20n], 1_010n, 55n)
+		const quotes = await discoverEscalationDepositQuotes(client, wallet, address(14), game, 1_000n, [0n, 10n, 20n], 1_010n, 55n)
 		const acceptedAmountAttoRep = 1_000n.toString()
 		expect(quotes).toEqual([
 			{ acceptedAmountAttoRep: 0n.toString(), maximumDepositAttoRep: 0n.toString(), mutationExpectedSuccess: false, resultingCumulativeAmountAttoRep: 0n.toString() },
@@ -1359,7 +1335,7 @@ describe('anchored ecosystem discovery', () => {
 		expect(simulations).toEqual([[1, 1_000n]])
 	})
 
-	test('rejects a tie-decremented direct escalation quote without simulating it', async () => {
+	test('rejects a tie-decremented escalation deposit quote without simulating it', async () => {
 		const client = new Proxy({} as ChaosReadClient, {
 			get(_target, property) {
 				if (property === 'readContract') {
@@ -1376,14 +1352,14 @@ describe('anchored ecosystem discovery', () => {
 				throw new Error(`Unexpected client method ${String(property)}`)
 			},
 		})
-		expect(await discoverDirectEscalationDepositQuotes(client, address(1), address(15), 1_000n, [0n, 0n, 0n], 1_000n, 55n)).toEqual([
+		expect(await discoverEscalationDepositQuotes(client, address(1), address(14), address(15), 1_000n, [0n, 0n, 0n], 1_000n, 55n)).toEqual([
 			{ acceptedAmountAttoRep: 0n.toString(), maximumDepositAttoRep: 0n.toString(), mutationExpectedSuccess: false, resultingCumulativeAmountAttoRep: 0n.toString() },
 			{ acceptedAmountAttoRep: 0n.toString(), maximumDepositAttoRep: 0n.toString(), mutationExpectedSuccess: false, resultingCumulativeAmountAttoRep: 0n.toString() },
 			{ acceptedAmountAttoRep: 0n.toString(), maximumDepositAttoRep: 0n.toString(), mutationExpectedSuccess: false, resultingCumulativeAmountAttoRep: 0n.toString() },
 		])
 	})
 
-	test('keeps forked or otherwise reverted direct escalation previews ineligible', async () => {
+	test('keeps forked or otherwise reverted escalation deposit previews ineligible', async () => {
 		let simulations = 0
 		const client = new Proxy({} as ChaosReadClient, {
 			get(_target, property) {
@@ -1398,7 +1374,7 @@ describe('anchored ecosystem discovery', () => {
 				throw new Error(`Unexpected client method ${String(property)}`)
 			},
 		})
-		const quotes = await discoverDirectEscalationDepositQuotes(client, address(1), address(15), 1_000n, [0n, 0n, 0n], 1_000n, 55n)
+		const quotes = await discoverEscalationDepositQuotes(client, address(1), address(14), address(15), 1_000n, [0n, 0n, 0n], 1_000n, 55n)
 		expect(quotes.every(quote => quote.acceptedAmountAttoRep === '0' && !quote.mutationExpectedSuccess)).toBeTrue()
 		expect(simulations).toBe(0)
 	})
@@ -1555,7 +1531,7 @@ test('rejects a deployed trading router without its factory', async () => {
 	await expect(discoverEcosystemSnapshot({ anchorBlockNumber: 10n, client: fake.client, deployments: topologyIdentity(), wallet: address(1) })).rejects.toThrow('Configured trading router exists without its factory')
 })
 
-test.each(['universe forked', 'no saleable lots', 'quote is not funded and fresh'])('auction discovery rejects an anchored opening revert: %s', async reason => {
+test.each(['requires one day of bidding', 'no saleable lots', 'quote is not funded and fresh'])('auction discovery rejects an anchored opening revert: %s', async reason => {
 	const fake = refundBackfillClient(false, { auctionOpened: false, auctionOpeningError: new Error(`execution reverted: ${reason}`) })
 	const snapshot = await discoverEcosystemSnapshot({ anchorBlockNumber: 10n, client: fake.client, deployments: snapshotFixture().deployments, wallet: undefined })
 	expect(snapshot.auctions[0]?.openingExpectedSuccess).toBe(false)
@@ -1573,13 +1549,13 @@ test('#1506: purchase discovery uses additional capacity without subtracting exi
 	const { pools, deployments, wallet } = snapshotFixture()
 	const pool = pools[0]
 	if (pool === undefined) throw new Error('Missing purchase fixture')
-	Object.assign(pool, { additionalMintCapacityAttoEth: 100n.toString(), settlementCollateralAttoEth: 50n.toString() })
+	Object.assign(pool, { additionalMintCapacityRawCollateral: 100n.toString(), settlementRawCollateral: 50n.toString() })
 	const context = { anchorBlockNumber: 10n, client: refundBackfillClient(false, { purchaseShares: 50n }).client, deployments, wallet: wallet.address }
 	expect(await discoverPurchaseQuote({ ...context, purchaseQuoteAttoEth: 101n }, pool, 10n)).toBeUndefined()
-	expect(await discoverPurchaseQuote({ ...context, purchaseQuoteAttoEth: 100n }, pool, 10n)).toMatchObject({ mintAttoEth: 100n.toString() })
-	pool.settlementCollateralAttoEth = '101'
-	expect(await discoverPurchaseQuote({ ...context, purchaseQuoteAttoEth: 1n }, pool, 10n)).toMatchObject({ mintAttoEth: 1n.toString() })
-	pool.additionalMintCapacityAttoEth = '0'
+	expect(await discoverPurchaseQuote({ ...context, purchaseQuoteAttoEth: 100n }, pool, 10n)).toMatchObject({ mintRawCollateral: 100n.toString() })
+	pool.settlementRawCollateral = '101'
+	expect(await discoverPurchaseQuote({ ...context, purchaseQuoteAttoEth: 1n }, pool, 10n)).toMatchObject({ mintRawCollateral: 1n.toString() })
+	pool.additionalMintCapacityRawCollateral = '0'
 	expect(await discoverPurchaseQuote({ ...context, purchaseQuoteAttoEth: 1n }, pool, 10n)).toBeUndefined()
 })
 
@@ -1590,7 +1566,7 @@ test('#1701 fully filled bids do not schedule a zero-value standalone refund', a
 		client: fixture.client,
 		deployments: snapshotFixture().deployments,
 		wallet: address(1),
-		indexedAuctionBids: { [address(24).toLowerCase()]: [{ bidId: '1', lots: '1', minimumAttoRepPerLot: 100n.toString(), settled: false }] },
+		indexedAuctionBids: { [address(23).toLowerCase()]: [{ bidId: '1', lots: '1', minimumAttoRepPerLot: 100n.toString(), settled: false }] },
 	})
 	expect(snapshot.auctions[0]?.refundableBidIds).toEqual([])
 	expect(urgentOperationPlans(snapshot, { seed: 1, maximumBlockIntervalSeconds: 15 }).filter(plan => plan.definitionId === 'statoblast.auction.settle-bids')).toEqual([])

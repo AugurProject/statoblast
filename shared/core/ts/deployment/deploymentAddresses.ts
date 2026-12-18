@@ -8,8 +8,8 @@ export function zoltarDeploymentStatusStepAddresses(networkId: string, genesisRe
 	return [addresses.proxyDeployer, ...(networkId === 'sepolia' ? [genesisRepToken] : []), addresses.multicall3, addresses.zoltarQuestionData, addresses.zoltar]
 }
 
-type DeploymentStatusOracleAddressConfig = {
-	deploymentStatusOracleBytecode: () => Hex
+type DeploymentStatusReaderAddressConfig = {
+	deploymentStatusReaderBytecode: () => Hex
 	proxyDeployerAddress: Address
 	zeroSalt: Hex
 }
@@ -27,10 +27,10 @@ export function constructorArgumentsFromInitCode(initCode: Hex, creationBytecode
 	return initCode.slice(2 + creationBytecode.length)
 }
 
-export function createDeploymentStatusOracleAddressHelper(config: DeploymentStatusOracleAddressConfig) {
-	const getDeploymentStatusOracleAddress = () => getProxyDeployerCreate2Address(config.proxyDeployerAddress, config.zeroSalt, config.deploymentStatusOracleBytecode())
+export function createDeploymentStatusReaderAddressHelper(config: DeploymentStatusReaderAddressConfig) {
+	const getDeploymentStatusReaderAddress = () => getProxyDeployerCreate2Address(config.proxyDeployerAddress, config.zeroSalt, config.deploymentStatusReaderBytecode())
 
 	return {
-		getDeploymentStatusOracleAddress,
+		getDeploymentStatusReaderAddress,
 	}
 }

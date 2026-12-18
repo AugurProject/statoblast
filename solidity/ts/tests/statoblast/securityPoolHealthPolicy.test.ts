@@ -1,17 +1,19 @@
+import { readOwnerCollateral } from '../../testSupport/capitalLens'
+import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { minimumSecurityPoolHealthFactorBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import {
-	statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as artifact,
-	statoblast_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
-	test_statoblast_CapitalLedgerHarness_CapitalLedgerHarness as harnessArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as artifact,
+	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
+	test_statoblast_UnderwriterLedgerHarness_UnderwriterLedgerHarness as harnessArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
-import { deployCapitalLedgerHarness, fundCapitalOwners } from './securityPoolCapitalTestComponents'
+import { deployUnderwriterLedgerHarness, fundCapitalOwners } from './securityPoolCapitalTestComponents'
 
 const E = 10n ** 18n
 
@@ -30,7 +32,7 @@ describe('Statoblast: owner health policy', () => {
 		const now = (await alice.getBlock()).timestamp
 		return writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [amount, Number(now) + duration] }))
 	}
-	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemand', args: [amount] }))
+	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [amount] }))
 	const deposit = (client: WriteClient, amount: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'deposit', args: [amount] }))
 	const authorize = async (client: WriteClient, commitment: bigint) => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment] }))
@@ -46,7 +48,7 @@ describe('Statoblast: owner health policy', () => {
 		alice = createWriteClient(ethereum, TEST_ADDRESSES[0])
 		bob = createWriteClient(ethereum, TEST_ADDRESSES[1])
 		keeper = createWriteClient(ethereum, TEST_ADDRESSES[2])
-		const deployment = await deployCapitalLedgerHarness(alice)
+		const deployment = await deployUnderwriterLedgerHarness(alice)
 		harness = deployment.harness
 		ledger = deployment.ledger
 		token = deployment.token
@@ -57,8 +59,8 @@ describe('Statoblast: owner health policy', () => {
 	})
 
 	const target = (client: WriteClient, health: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setHealthTarget', args: [health] }))
-	const collateral = (client: WriteClient) => alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'ownerCollateral', args: [client.account.address] })
-	const retire = (client: WriteClient) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [0n] }))
+	const collateral = (client: WriteClient) => readOwnerCollateral(alice, ledger, client.account.address)
+	const exitCommitment = (client: WriteClient) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [0n] }))
 
 	test('withdrawal quote preserves the saved target and excludes earned income', async () => {
 		await target(alice, 12_000n)
@@ -68,7 +70,7 @@ describe('Statoblast: owner health policy', () => {
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundFees', value: 21n * E }))
 		await getAnvilWindowEthereum().advanceTime(86_401n)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
-		expect((await account(alice)).feesAttoEth + (await position(id)).ethFees).toBe(21n * E)
+		expect((await account(alice)).feesRawCollateral + (await position(id)).feesRawCollateral).toBe(21n * E)
 		expect([...(await collateral(alice))]).toEqual([126n * E, 100n * E, 0n])
 	})
 
@@ -126,13 +128,13 @@ describe('Statoblast: owner health policy', () => {
 		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 100n * E })
 	})
 
-	test('a pending retirement cannot be cancelled or reopened, even with abundant collateral', async () => {
+	test('a pending reduction cannot be cancelled or reopened, even with abundant collateral', async () => {
 		await deposit(alice, 200n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
-		await retire(alice)
-		await expect(authorize(alice, 100n * E)).rejects.toThrow('Retirement pending')
-		expect(await position(id)).toMatchObject({ commitment: 100n * E, remainingCommitment: 0n })
+		await exitCommitment(alice)
+		await expect(authorize(alice, 100n * E)).rejects.toThrow('Reduction pending')
+		expect(await position(id)).toMatchObject({ commitment: 100n * E, targetCommitment: 0n })
 		expect((await position(id)).batch).not.toBe(0n)
 	})
 
@@ -142,10 +144,10 @@ describe('Statoblast: owner health policy', () => {
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
 		await price((E * 11n) / 10n)
-		await expect(writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'takeOver', args: [id, 100n * E, 0n, 0n] }))).rejects.toThrow('Adverse observation missing')
+		await expect(writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 100n * E, 0n, 0n)))).rejects.toThrow('Adverse observation missing')
 		expect((await position(id)).commitment).toBe(100n * E)
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
-		expect((await account(keeper)).feesAttoEth).toBe(0n)
+		expect((await account(keeper)).feesRawCollateral).toBe(0n)
 		await expect(authorize(alice, 101n * E)).rejects.toThrow('Chosen health target unmet')
 	})
 
@@ -175,13 +177,13 @@ describe('Statoblast: owner health policy', () => {
 		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 100n * E })
 	})
 
-	test('settling a completed retirement permits idle target changes without an oracle', async () => {
+	test('settling a completed reduction permits idle target changes without an oracle', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
-		await retire(alice)
+		await exitCommitment(alice)
 		await demand(0n)
-		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'serveRetirement', args: [id] }))
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [id] }))
 		await price(E, 5)
 		await getAnvilWindowEthereum().advanceTime(6n)
 		await target(alice, 15_000n)
@@ -202,27 +204,27 @@ describe('Statoblast: owner health policy', () => {
 		await withdraw(alice, 60n * E)
 		expect((await account(alice)).freeAttoRep).toBe(0n)
 	})
-	test('retiring to a fixed commitment permits a backed target raise without exiting the position', async () => {
+	test('reducing to a fixed commitment permits a backed target raise without exiting the position', async () => {
 		await target(alice, 12_000n)
 		await deposit(alice, 126n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [80n * E] }))
-		expect(await position(id)).toMatchObject({ commitment: 100n * E, remainingCommitment: 80n * E })
+		expect(await position(id)).toMatchObject({ commitment: 100n * E, targetCommitment: 80n * E })
 		await expect(target(alice, 15_000n)).rejects.toThrow('Chosen health target unmet')
 		await demand(80n * E)
-		expect(await position(id)).toMatchObject({ commitment: 100n * E, remainingCommitment: 80n * E })
-		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'serveRetirement', args: [id] }))
-		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 80n * E, remainingCommitment: 0n, batch: 0n, releasedRep: 0n })
+		expect(await position(id)).toMatchObject({ commitment: 100n * E, targetCommitment: 80n * E })
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [id] }))
+		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 80n * E, targetCommitment: 0n, batch: 0n, releasedRep: 0n })
 		await target(alice, 15_000n)
 		expect([...(await collateral(alice))]).toEqual([126n * E, 80n * E, 0n])
 		await demand(0n)
-		// Anyone may serve a request; a position with no pending request is unchanged.
-		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'serveRetirement', args: [id] }))
+		// Anyone may execute a request; a position with no pending request is unchanged.
+		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [id] }))
 		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 80n * E, batch: 0n })
 	})
 
-	test('new partial retirement requests require economic minimums on both reduction and residual', async () => {
+	test('new partial reduction requests require economic minimums on both reduction and residual', async () => {
 		await deposit(alice, 126n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
@@ -231,12 +233,12 @@ describe('Statoblast: owner health policy', () => {
 		await request(100n * E)
 		expect(await position(id)).toMatchObject({ commitment: 100n * E, batch: 0n })
 		await expect(request(10n ** 15n - 1n)).rejects.toThrow('Commitment below minimum')
-		await expect(request(100n * E - 10n ** 15n + 1n)).rejects.toThrow('Retirement below economic minimum')
+		await expect(request(100n * E - 10n ** 15n + 1n)).rejects.toThrow('Reduction below economic minimum')
 		await request(100n * E - 10n ** 15n)
-		expect((await position(id)).remainingCommitment).toBe(100n * E - 10n ** 15n)
+		expect((await position(id)).targetCommitment).toBe(100n * E - 10n ** 15n)
 	})
 
-	test('an owner completes their own retirement without processing older requests or spending their reserved capacity', async () => {
+	test('an owner completes their own reduction without processing older requests or spending their reserved capacity', async () => {
 		await deposit(alice, 126n * E)
 		await deposit(bob, 126n * E)
 		const first = await authorize(alice, 100n * E)
@@ -245,12 +247,12 @@ describe('Statoblast: owner health policy', () => {
 		for (const client of [alice, bob]) await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [80n * E] }))
 		await deposit(keeper, 42n * E)
 		await authorize(keeper, 40n * E)
-		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'serveRetirement', args: [second] }))
-		expect(await position(first)).toMatchObject({ rep: 126n * E, commitment: 100n * E, remainingCommitment: 80n * E })
-		expect(await position(second)).toMatchObject({ rep: 126n * E, commitment: 80n * E, remainingCommitment: 0n, batch: 0n })
-		expect(await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'eligibleActiveCommitment', args: [E] })).toBe(200n * E)
-		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'serveRetirement', args: [first] }))
-		expect(await position(first)).toMatchObject({ commitment: 80n * E, remainingCommitment: 0n, batch: 0n })
+		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [second] }))
+		expect(await position(first)).toMatchObject({ rep: 126n * E, commitment: 100n * E, targetCommitment: 80n * E })
+		expect(await position(second)).toMatchObject({ rep: 126n * E, commitment: 80n * E, targetCommitment: 0n, batch: 0n })
+		expect(await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitmentForNewDemand', args: [E] })).toBe(200n * E)
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [first] }))
+		expect(await position(first)).toMatchObject({ commitment: 80n * E, targetCommitment: 0n, batch: 0n })
 	})
 
 	test('targeted completion makes no partial progress when an earlier request needs the spare backing', async () => {
@@ -262,8 +264,8 @@ describe('Statoblast: owner health policy', () => {
 		for (const client of [alice, bob]) await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [80n * E] }))
 		await deposit(keeper, 21n * E)
 		await authorize(keeper, 20n * E)
-		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'serveRetirement', args: [second] }))
-		expect(await position(first)).toMatchObject({ commitment: 100n * E, remainingCommitment: 80n * E })
-		expect(await position(second)).toMatchObject({ commitment: 100n * E, remainingCommitment: 80n * E })
+		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [second] }))
+		expect(await position(first)).toMatchObject({ commitment: 100n * E, targetCommitment: 80n * E })
+		expect(await position(second)).toMatchObject({ commitment: 100n * E, targetCommitment: 80n * E })
 	})
 })

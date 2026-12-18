@@ -6,7 +6,7 @@ import { shortIdentifier } from './identifier-format.ts'
 import type { NetworkRecord, OperationsCatalogSection, OperationsRenderContext, PagedOperationsCatalogSection } from './browser-types.ts'
 import { operationRecords, operationsCatalogRecords, operationsRiskPagination, operationsRiskRecords, type JsonRecord, type OperationsResponse } from './api-validation.ts'
 import { evidenceStatusLabel, historyInvalidationEvidencePresentation, historyInvalidationReasonLabel, timelineEntityTypeLabel, timelineOccurrenceFields } from './history-evidence.ts'
-import { capitalLedgerSummary, capitalPositionListLabel, capitalPositionPath, feeEconomicsSummary, questionFeeStreamSummary, capitalPositionSummary, liquidationSummary, liquidationTitle } from './capital-presentation.ts'
+import { underwriterLedgerSummary, capitalPositionListLabel, capitalPositionPath, feeEconomicsSummary, questionFeeStreamSummary, capitalPositionSummary, liquidationSummary, liquidationTitle } from './capital-presentation.ts'
 import { isConcludedEscalation, operationsForkChildCount, operationsRiskPresentation, operationsRouteFreshness } from './operations-presentation.ts'
 import { exactUnit, utcDateTime } from './format.ts'
 import { nativeSymbolFor } from './network-freshness.ts'
@@ -64,7 +64,7 @@ export const renderOperationsOverview = (deps: OperationsOverviewDeps, response:
 	const riskPagination = operationsRiskPagination(risk['pagination'], riskValue !== undefined)
 	const pools = operationsRiskRecords(risk['pools'])
 	const capitalPositions = operationRecords(risk['capitalPositions'])
-	const capitalLedgers = operationRecords(risk['capitalLedgers'])
+	const underwriterLedgers = operationRecords(risk['underwriterLedgers'])
 	const recentLiquidations = operationRecords(risk['recentLiquidations'])
 	const freshness = element('div', 'operations-freshness')
 	freshness.append(
@@ -149,20 +149,20 @@ export const renderOperationsOverview = (deps: OperationsOverviewDeps, response:
 			operationsHref(capitalPositionPath(item['ledger_address'], item['owner_address'])),
 		)
 	})
-	const capitalLedgerRows = capitalLedgers.map(item => {
+	const underwriterLedgerRows = underwriterLedgers.map(item => {
 		const state = isPlainRecord(item['read_result']) ? item['read_result'] : undefined
-		return operationRow(`Universe ${shortUniverseId(String(item['universe_id'] ?? 'unread'))}`, state === undefined ? 'Awaiting the first tagged ledger read' : capitalLedgerSummary(state, item['owner_count']), String(item['ledger_address'] ?? ''), item['block_number'])
+		return operationRow(`Universe ${shortUniverseId(String(item['universe_id'] ?? 'unread'))}`, state === undefined ? 'Awaiting the first tagged ledger read' : underwriterLedgerSummary(state, item['owner_count']), String(item['ledger_address'] ?? ''), item['block_number'])
 	})
 	const liquidationRows = recentLiquidations.map(item => {
 		const eventData = isPlainRecord(item['event_data']) ? item['event_data'] : {}
-		// A take-over or cure opens the source owner's position. A report operation opens its sponsor's address, since a sponsor need not hold a position.
+		// A take-over or removal of unbacked commitment opens the source owner's position. A report operation opens its sponsor's address, since a sponsor need not hold a position.
 		const sponsor = eventData['sponsor']
 		let href: string | undefined
 		if (typeof item['source_owner'] === 'string' && typeof item['ledger_address'] === 'string') href = operationsHref(capitalPositionPath(item['ledger_address'], item['source_owner']))
 		else if (item['event_name'] === 'ReportOperationAttempted' && typeof sponsor === 'string') href = operationsHref(`/address/${encodeURIComponent(sponsor.toLowerCase())}`)
 		return operationRow(liquidationTitle(item), liquidationSummary(item), String(item['tx_hash'] ?? ''), item['block_number'], href)
 	})
-	// Fees are accounted per universe: the settlement book accrues the annual fee, purchases fund the owners' vesting stream.
+	// Fees are accounted per universe: the claim ledger accrues the annual fee, purchases fund the owners' vesting stream.
 	const feeRows = operationRecords(risk['feeEconomics'] ?? data['feeEconomics']).flatMap(item => {
 		const summary = feeEconomicsSummary(item)
 		const universe = `Universe ${shortUniverseId(String(item['universe_id'] ?? 'unread'))}`
@@ -178,7 +178,7 @@ export const renderOperationsOverview = (deps: OperationsOverviewDeps, response:
 		const asset = collateralUnit(item)
 		return operationRow(
 			String(item['question_title'] ?? 'Augur AMM market'),
-			`${item['conditional_yes_bps'] === null || item['conditional_yes_bps'] === undefined ? 'No reserve price' : `${exactUnit(String(item['conditional_yes_bps']), 2, '%')} YES`} · ${exactUnit(String(item['eth_volume_24h_atto_eth'] ?? '0'), asset.decimals, asset.symbol)} 24-hour volume · ${exactUnit(String(item['eth_volume_atto_eth'] ?? '0'), asset.decimals, asset.symbol)} all-time volume · ${operationCounted(item['swap_count'], 'swap')} · ${operationCounted(item['lp_holder_count'], 'LP participant')}`,
+			`${item['conditional_yes_bps'] === null || item['conditional_yes_bps'] === undefined ? 'No reserve price' : `${exactUnit(String(item['conditional_yes_bps']), 2, '%')} YES`} · ${exactUnit(String(item['volume_24h_raw_collateral'] ?? '0'), asset.decimals, asset.symbol)} 24-hour volume · ${exactUnit(String(item['volume_raw_collateral'] ?? '0'), asset.decimals, asset.symbol)} all-time volume · ${operationCounted(item['swap_count'], 'swap')} · ${operationCounted(item['lp_holder_count'], 'LP participant')}`,
 			String(item['pair_address'] ?? ''),
 			item['price_block_number'],
 			operationsHref(`/operations/trading/${encodeURIComponent(String(item['pair_address'] ?? ''))}`),
@@ -268,9 +268,9 @@ export const renderOperationsOverview = (deps: OperationsOverviewDeps, response:
 				operationsPanel('Capital positions', capitalPositionRows, 'No capital position has been read yet.', {
 					label: capitalPositionListLabel(capitalPositions.length, Number(risk['capitalPositionTotal'] ?? capitalPositions.length)),
 				}),
-				operationsPanel('Capital ledgers', capitalLedgerRows, 'No capital ledger is indexed.'),
-				operationsPanel('Liquidation feed', liquidationRows, 'No take-over, cure or report operation matches this view.', { label: 'Latest 25 · attributed to universe and owner, not to a question pool' }),
-				operationsPanel('Fee economics', feeRows, 'No capital ledger has been read yet.'),
+				operationsPanel('Underwriter ledgers', underwriterLedgerRows, 'No underwriter ledger is indexed.'),
+				operationsPanel('Liquidation feed', liquidationRows, 'No take-over, removal of unbacked commitment or report operation matches this view.', { label: 'Latest 25 · attributed to universe and owner, not to a question pool' }),
+				operationsPanel('Fee economics', feeRows, 'No underwriter ledger has been read yet.'),
 				operationsPanel('Question fee streams', feeStreamRows, 'No question fee stream has been set.', { label: 'Latest 25 changes' }),
 				riskPoolPanel,
 			],
@@ -348,10 +348,10 @@ export const renderOperationsOverview = (deps: OperationsOverviewDeps, response:
 		operationsPanel('Active escalations', activeEscalationRows, `No active escalation games among ${number(escalations.length)} shown.`),
 		operationsPanel('Active auctions', activeAuctionRows, `No active auctions among ${number(auctions.length)} shown.`),
 		operationsPanel('Capital positions at risk', atRiskCapitalRows.slice(0, 5), `No capital position at risk among ${number(capitalPositions.length)} shown.`),
-		operationsPanel('Fee economics', feeRows, 'No capital ledger has been read yet.'),
+		operationsPanel('Fee economics', feeRows, 'No underwriter ledger has been read yet.'),
 		operationsPanel('Pool risk', poolRiskRows, 'No risk snapshots are available.'),
 		operationsPanel('Fork and migration progress', forkRows, 'No forks or migrations match this view.'),
-		operationsPanel('REP prices', [operationRow('Capital ledgers', 'See the accepted REP price for each ledger.', undefined, undefined, operationsHref('/operations/risk'))], ''),
+		operationsPanel('REP prices', [operationRow('Underwriter ledgers', 'See the accepted REP price for each ledger.', undefined, undefined, operationsHref('/operations/risk'))], ''),
 		operationsPanel('Recent semantic changes', changeRows, 'No changes match this view.'),
 	]
 	const grid = element('div', panels.length === 1 ? 'operations-grid operations-grid-single' : 'operations-grid')

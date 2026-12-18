@@ -4,9 +4,10 @@ import type { EcosystemSnapshot, OperationContinuationContext, OperationEvidence
 
 import { topologyMutationCapacityBlocker } from '../topology-capacity.ts'
 
-import { sharesToProjectedEth } from '../pool-economics.ts'
+import { sharesToProjectedRawCollateral } from '../pool-economics.ts'
 
-import { erc20Abi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, escalationGameAbi } from '@zoltar/bot-shared/contracts/abi'
+import { abiEventDeclaration, abiEventSignature } from '../../contracts/abi-events.ts'
 import { compareBigint } from '@zoltar/core-shared/math/bigint'
 
 import { isOracleRequestFundingError, poolOracleExposure, oracleRequestFundingEnvelope, oracleRequestSettlementCollateralCeiling, type OracleRequestFundingBounds } from '../oracle-request-funding.ts'
@@ -17,21 +18,13 @@ export const BINARY_OUTCOME_NONE = 3
 
 const LIFECYCLE_BATCH_LIMIT = 16
 
-export const CARRY_DEPOSIT_CONSUMED_SIGNATURE = 'CarryDepositConsumed(uint256,uint256,address,uint8,uint256,uint8,uint256,bytes32)'
+export const CLAIM_DEPOSIT_SIGNATURE = abiEventSignature(escalationGameAbi, 'ClaimDeposit')
 
-export const CARRY_DEPOSIT_CONSUMED_ABI = 'event CarryDepositConsumed(uint256 indexed parentDepositIndex, uint256 indexed sourceNodeId, address indexed depositor, uint8 outcome, uint256 amountAttoRep, uint8 reason, uint256 resultingUnresolvedTotalAttoRep, bytes32 resultingCarryRoot)'
+export const CLAIM_DEPOSIT_ABI = abiEventDeclaration(escalationGameAbi, 'ClaimDeposit')
 
-export const CLAIM_DEPOSIT_SIGNATURE = 'ClaimDeposit(address,uint8,uint256,uint256,uint256,uint256,bool)'
+export const DEPOSIT_ON_OUTCOME_SIGNATURE = abiEventSignature(escalationGameAbi, 'DepositOnOutcome')
 
-export const CLAIM_DEPOSIT_ABI = 'event ClaimDeposit(address indexed depositor, uint8 indexed outcome, uint256 indexed parentDepositIndex, uint256 originalDepositAmountAttoRep, uint256 amountToWithdrawAttoRep, uint256 burnAmountAttoRep, bool transferredRep)'
-
-export const DEPOSIT_ON_OUTCOME_SIGNATURE = 'DepositOnOutcome(address,uint8,uint256,uint256,uint256,uint256,uint256)'
-
-export const DEPOSIT_ON_OUTCOME_ABI = 'event DepositOnOutcome(address indexed depositor, uint8 indexed outcome, uint256 amountAttoRep, uint256 depositIndex, uint256 cumulativeRepAmountAttoRep, uint256 resultingVaultDisputeStakedAttoRep, uint256 resultingTotalDisputeStakedAttoRep)'
-
-export const LOCAL_DEPOSIT_APPENDED_SIGNATURE = 'LocalDepositAppended(uint256,uint8,address,uint256,uint256,uint256)'
-
-export const LOCAL_DEPOSIT_APPENDED_ABI = 'event LocalDepositAppended(uint256 indexed nodeId, uint8 indexed outcome, address indexed depositor, uint256 amountAttoRep, uint256 parentDepositIndex, uint256 cumulativeRepAmountAttoRep)'
+export const DEPOSIT_ON_OUTCOME_ABI = abiEventDeclaration(escalationGameAbi, 'DepositOnOutcome')
 
 export const ERC20_TRANSFER_SIGNATURE = 'Transfer(address,address,uint256)'
 
@@ -60,7 +53,7 @@ export function childRouteTopologyCapacityBlocker(snapshot: EcosystemSnapshot, p
 	})
 }
 
-export const operationalPools = (snapshot: EcosystemSnapshot) => snapshot.pools.filter(pool => pool.systemState === 0 && !pool.awaitingForkContinuation && pool.questionOutcome === BINARY_OUTCOME_NONE && snapshot.universes.find(universe => universe.id === pool.universeId)?.forkTime === '0')
+export const operationalPools = (snapshot: EcosystemSnapshot) => snapshot.pools.filter(pool => pool.systemState === 0 && pool.questionOutcome === BINARY_OUTCOME_NONE && snapshot.universes.find(universe => universe.id === pool.universeId)?.forkTime === '0')
 
 export function feeCheckpointDue(snapshot: EcosystemSnapshot, pool: PoolSnapshot) {
 	const target = feeCheckpointTarget(snapshot, pool)
@@ -85,16 +78,16 @@ export function poolAccountingCurrentEvidence(snapshot: EcosystemSnapshot, pool:
 	}
 }
 
-export function sharesToEth(pool: PoolSnapshot, attoShares: bigint) {
-	return sharesToProjectedEth(pool, attoShares)
+export function sharesToRawCollateral(pool: PoolSnapshot, attoShares: bigint) {
+	return sharesToProjectedRawCollateral(pool, attoShares)
 }
 
 export function escalationWithdrawalSafe(snapshot: EcosystemSnapshot, pool: PoolSnapshot) {
 	if (pool.escalationNonDecisionState !== 0) return false
 	const universe = snapshot.universes.find(candidate => candidate.id === pool.universeId)
 	if (universe === undefined) return false
-	const forkTime = amount(universe.forkTime)
-	return forkTime === 0n || forkTime > amount(pool.escalationGameEndTime) || pool.escalationHasReachedNonDecision
+	// The chain decides finality on the security pool clock, so a fork before the native deadline can still leave the question final.
+	return amount(universe.forkTime) === 0n || pool.questionOutcome !== BINARY_OUTCOME_NONE || pool.escalationHasReachedNonDecision
 }
 
 export function approvePool(snapshot: EcosystemSnapshot, pool: PoolSnapshot, required: bigint) {
@@ -157,7 +150,7 @@ export function approveCoordinatorToken(snapshot: EcosystemSnapshot, coordinator
 export type PreparedOracleRequest = {
 	envelope: OracleRequestFundingBounds
 	price: bigint
-	settlementCollateralCeilingAttoEth: bigint
+	settlementCeilingRawCollateral: bigint
 }
 
 function maximumWorkflowGasBudget(options: PlanningOptions, transactionCount: number) {
@@ -199,14 +192,14 @@ export function oracleRequestPreparation(snapshot: EcosystemSnapshot, pool: Pool
 			maximumNativePrincipalAttoEth: (nativeInventory < maximumEthPrincipal ? nativeInventory : maximumEthPrincipal).toString(),
 			maximumRepPrincipalAttoRep: (repInventory < maximumRepPrincipal ? repInventory : maximumRepPrincipal).toString(),
 			maximumWethPrincipalAttoEth: (amount(weth.balance) < maximumEthPrincipal ? amount(weth.balance) : maximumEthPrincipal).toString(),
-			proposedRepPerEthPrice: price.toString(),
-			settlementCollateralCeilingAttoEth: poolOracleExposure(pool),
+			proposedRepPerCollateralPrice: price.toString(),
+			settlementCeilingRawCollateral: poolOracleExposure(pool),
 		}
 		const currentEnvelope = oracleRequestFundingEnvelope(envelopeParameters)
-		const settlementCollateralCeilingAttoEth = amount(oracleRequestSettlementCollateralCeiling({ coordinator: pool.oracleRequestFunding, envelope: currentEnvelope }))
-		const envelope = oracleRequestFundingEnvelope({ ...envelopeParameters, settlementCollateralCeilingAttoEth: settlementCollateralCeilingAttoEth.toString() })
+		const settlementCeilingRawCollateral = amount(oracleRequestSettlementCollateralCeiling({ coordinator: pool.oracleRequestFunding, envelope: currentEnvelope }))
+		const envelope = oracleRequestFundingEnvelope({ ...envelopeParameters, settlementCeilingRawCollateral: settlementCeilingRawCollateral.toString() })
 		if (maximumFeePerGas(amount(snapshot.anchor.baseFeePerGas)) > amount(envelope.maximumBaseFeePerGas)) return undefined
-		const prepared = { envelope, price, settlementCollateralCeilingAttoEth }
+		const prepared = { envelope, price, settlementCeilingRawCollateral }
 		// Two exact approvals, one terminal request, and two possible cleanup approvals.
 		return oracleRequestInventoryIsFunded(snapshot, pool, options, prepared, 5) ? prepared : undefined
 	} catch (error) {

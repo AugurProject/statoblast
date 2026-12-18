@@ -135,7 +135,7 @@ async function discoverTokenInventory(context: EcosystemDiscoveryContext, univer
 			client.readContract({ abi: abis.openOracleAbi, address: deployments.openOracle, args: [wallet, wallet, address], blockNumber, functionName: 'internalAllowance' }),
 		])
 		const allowances: Record<string, string> = {}
-		const spenders = [...new Set([...relevantTokenSpenders(deployments, pools, address), ...capital.filter(position => sameAddress(position.repToken, address)).map(position => position.capitalLedger)])]
+		const spenders = [...new Set([...relevantTokenSpenders(deployments, pools, address), ...capital.filter(position => sameAddress(position.repToken, address)).map(position => position.underwriterLedger)])]
 		if (deployments.uniswapV3Factory !== undefined || context.discoverGenesisDeployment) spenders.push(canonicalUniswapDeployment(await client.getChainId()).router)
 		for (const spender of spenders) {
 			allowances[spender] = (await client.readContract({ abi: abis.erc20Abi, address, args: [wallet, spender], blockNumber, functionName: 'allowance' })).toString()

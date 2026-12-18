@@ -14,7 +14,7 @@ type DeploymentSectionDefinition = {
 const ZOLTAR_DEPLOYMENT_SECTIONS: DeploymentSectionDefinition[] = [
 	{
 		title: 'Utilities',
-		stepIds: ['proxyDeployer', 'deploymentStatusOracle', 'multicall3'],
+		stepIds: ['proxyDeployer', 'deploymentStatusReader', 'multicall3'],
 	},
 	{
 		title: 'Zoltar',

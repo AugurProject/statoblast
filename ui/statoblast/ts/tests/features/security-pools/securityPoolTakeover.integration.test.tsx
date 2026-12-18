@@ -12,12 +12,14 @@ import { loadSecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/stato
 import { useSecurityPoolFixture, unit } from '../../../../../../solidity/ts/tests/statoblast/securityPoolFixture'
 import { writeContractAndWait } from '../../../../../../solidity/ts/testSupport/simulator/utils/clients'
 import { getRepTokenAddress } from '../../../../../../solidity/ts/testSupport/simulator/utils/contracts/zoltar'
+import { redeemCompleteSet } from '../../../../../../solidity/ts/testSupport/simulator/utils/contracts/questionLedger'
+import { balanceOfShares } from '../../../../../../solidity/ts/testSupport/simulator/utils/contracts/statoblast'
 import { ReputationToken_ReputationToken as token } from '../../../../../../solidity/ts/types/contractArtifact'
 
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
 describe('manual takeover against native security pool contracts', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
-	for (const scenario of ['success', 'changed-price', 'rejected-bounds'] as const)
+	for (const scenario of ['expired', 'success', 'changed-price', 'rejected-bounds'] as const)
 		test(`manual takeover applies pledged takeover rewards atomically through ${scenario}`, async () => {
 			await fixture.prepare()
 			await fixture.mint(200n * unit)
@@ -32,14 +34,16 @@ describe('manual takeover against native security pool contracts', () => {
 			expect(initialSource.liquidationStarted).toBeGreaterThan(0n)
 			// Let the triggering quote expire without renewal while the auction reaches full terms.
 			await fixture.base.mockWindow.advanceTime(3601n)
+			if (scenario !== 'expired') await fixture.refreshPrice(fixture.base.questionId, 3n * unit)
 			const snapshot = { ...(await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: keeper.account.address, securityPool: fixture.securityPool })), collateral: { symbol: 'WETH', decimals: 18 } }
 			const original = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: owner.account.address, securityPool: fixture.securityPool })
 			const source = original.positions[0]
 			if (source === undefined) throw new Error('Missing distressed position')
 			expect(source.liquidationStarted).toBe(initialSource.liquidationStarted)
-			expect(snapshot.timestamp - source.liquidationStarted).toBeGreaterThanOrEqual(3600n)
-			expect(snapshot.priceValid).toBe(false)
-			expect(snapshot.timestamp).toBeGreaterThanOrEqual(snapshot.priceValidUntil)
+			expect(source.liquidationTerms).toEqual(initialSource.liquidationTerms)
+			expect(source.liquidationElapsed).toBeGreaterThanOrEqual(3600n)
+			expect(snapshot.priceValid).toBe(scenario !== 'expired')
+			expect(snapshot.timestamp >= snapshot.priceValidUntil).toBe(scenario === 'expired')
 			const backend = { ...createFakeBackend({ accountAddress: keeper.account.address }), createReadClient: () => keeper }
 			installActiveEnvironmentForTesting(backend)
 			let submitted = false
@@ -77,11 +81,11 @@ describe('manual takeover against native security pool contracts', () => {
 				await waitFor(() => expect(view.container.textContent).toContain('The resulting pledged REP exceeds your limit.'))
 				expect(button.disabled).toBe(true)
 			} else await waitFor(() => expect(button.disabled).toBe(false))
-			expect(snapshot.ownerCommitmentAttoEth).toBe(0n)
+			expect(snapshot.ownerCommitmentRawCollateral).toBe(0n)
 			await act(() => {
 				button.click()
 			})
-			if (scenario !== 'success') {
+			if (scenario !== 'success' && scenario !== 'expired') {
 				if (scenario === 'changed-price') {
 					await waitFor(() => expect(failure).toBeDefined(), { timeout: 30_000 })
 					expect(String(failure)).toContain(changedSinceReview)
@@ -90,9 +94,9 @@ describe('manual takeover against native security pool contracts', () => {
 				const after = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: keeper.account.address, securityPool: fixture.securityPool })
 				const sourceAfter = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: owner.account.address, securityPool: fixture.securityPool })
 				expect(after.ownerPrincipalAttoRep).toBe(snapshot.ownerPrincipalAttoRep)
-				expect(after.ownerCommitmentAttoEth).toBe(snapshot.ownerCommitmentAttoEth)
+				expect(after.ownerCommitmentRawCollateral).toBe(snapshot.ownerCommitmentRawCollateral)
 				expect(sourceAfter.ownerPrincipalAttoRep).toBe(original.ownerPrincipalAttoRep)
-				expect(sourceAfter.ownerCommitmentAttoEth).toBe(original.ownerCommitmentAttoEth)
+				expect(sourceAfter.ownerCommitmentRawCollateral).toBe(original.ownerCommitmentRawCollateral)
 				return
 			}
 			await waitFor(
@@ -103,11 +107,77 @@ describe('manual takeover against native security pool contracts', () => {
 				{ timeout: 30_000 },
 			)
 			const acquired = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: keeper.account.address, securityPool: fixture.securityPool })
-			expect(acquired.ownerCommitmentAttoEth).toBeGreaterThan(0n)
-			expect(acquired.ownerCommitmentAttoEth).toBe(200n * unit)
+			expect(acquired.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
+			expect(acquired.ownerCommitmentRawCollateral).toBe(200n * unit)
 			const retained = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: owner.account.address, securityPool: fixture.securityPool })
 			expect(retained.ownerPrincipalAttoRep).toBe(0n)
-			expect(retained.ownerCommitmentAttoEth + acquired.ownerCommitmentAttoEth).toBe(original.ownerCommitmentAttoEth)
+			expect(retained.ownerCommitmentRawCollateral + acquired.ownerCommitmentRawCollateral).toBe(original.ownerCommitmentRawCollateral)
 			expect(acquired.ownerPrincipalAttoRep).toBe(snapshot.ownerPrincipalAttoRep + original.ownerPrincipalAttoRep)
 		}, 300_000)
+	test('#2072 takes over a position whose pending reduction the takeover itself fulfils', async () => {
+		await fixture.prepare()
+		await fixture.mint(190n * unit)
+		const owner = fixture.owner()
+		const keeper = fixture.other()
+		// Only 10 is spare, so the rest of the reduction to 150 stays pending.
+		await fixture.authorize(150n * unit)
+		const pool = fixture.poolFor(fixture.base.questionId)
+		const [invalidShares] = await balanceOfShares(keeper, pool.shareToken, fixture.base.genesisUniverse, keeper.account.address)
+		await redeemCompleteSet(keeper, pool.questionLedger, (invalidShares * 45n) / 190n)
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: token.abi, address: getRepTokenAddress(fixture.base.genesisUniverse), functionName: 'transfer', args: [keeper.account.address, 3000n * unit] }))
+		await fixture.deposit(3000n * unit, keeper)
+		await fixture.refreshPrice(fixture.base.questionId, 5n * unit)
+		await fixture.base.mockWindow.advanceTime(1800n)
+		const snapshot = { ...(await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: keeper.account.address, securityPool: fixture.securityPool })), collateral: { symbol: 'WETH', decimals: 18 } }
+		const source = (await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: owner.account.address, securityPool: fixture.securityPool })).positions[0]
+		if (source === undefined) throw new Error('Missing distressed position')
+		expect(source.batch).not.toBe(0n)
+		installActiveEnvironmentForTesting({ ...createFakeBackend({ accountAddress: keeper.account.address }), createReadClient: () => keeper })
+		let submitted = false
+		let failure: unknown
+		const actions = {
+			ownerReason: undefined,
+			scope: [],
+			busy: undefined,
+			runSecurityPoolAction: async (_action: string, _label: string, build: () => SecurityPoolTransaction | Promise<SecurityPoolTransaction>) => {
+				try {
+					const request = await build()
+					await request.validateBeforeSubmit?.()
+					// A retried review re-reads the target and must sign the same released batch.
+					const data = await request.refreshReviewData?.()
+					expect(data).toBe(request.data)
+					await writeContractAndWait(keeper, () => keeper.sendTransaction({ ...request, gas: 8_000_000n }))
+					submitted = true
+				} catch (error) {
+					failure = error
+				}
+			},
+		}
+		const view = await renderIntoDocument(<SecurityPoolTakeover positionId={source.id} model={{ snapshot }} actions={actions} />)
+		lifecycle.trackRendered(view)
+		const fields = view.container.querySelectorAll('input')
+		for (const [index, value] of [source.id.toString(), '200', '3000', '5000', '300'].entries()) {
+			const field = fields[index]
+			if (field === undefined) throw new Error('Missing takeover bound')
+			await act(() => {
+				field.value = value
+				field.dispatchEvent(new Event('input', { bubbles: true }))
+			})
+		}
+		const button = [...view.container.querySelectorAll('button')].find(candidate => candidate.textContent === 'Take over position')
+		if (button === undefined) throw new Error('Missing takeover action')
+		await waitFor(() => expect(button.disabled).toBe(false))
+		await act(() => button.click())
+		await waitFor(
+			() => {
+				if (failure !== undefined) throw failure
+				expect(submitted).toBe(true)
+			},
+			{ timeout: 30_000 },
+		)
+		const acquired = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: keeper.account.address, securityPool: fixture.securityPool })
+		expect(acquired.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
+		expect(acquired.ownerPrincipalAttoRep).toBeGreaterThan(snapshot.ownerPrincipalAttoRep)
+		expect(acquired.positions[0]?.batch).toBe(0n)
+	}, 300_000)
 })

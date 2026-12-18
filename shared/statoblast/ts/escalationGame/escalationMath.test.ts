@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import {
 	computeEscalationAttritionCostAttoRep,
+	minimumFirstReportAttoRep,
 	computeEscalationCurveAttoRep,
 	computeEscalationFinalityElapsed,
 	ESCALATION_ACTIVATION_DELAY,
-	ESCALATION_TIME_LENGTH,
+	ESCALATION_DURATION,
 	getWinningEscalationDepositClaimAmount,
 	getWinningImportedEscalationDepositClaimAmount,
 	hasReachedNonDecision,
@@ -13,6 +14,17 @@ import {
 } from './escalationMath'
 
 describe('escalation math', () => {
+	test('only a new ordinary game requires 1.3 times the start bond', () => {
+		const opening = { startBondAttoRep: 11n * 10n ** 17n, nonDecisionThresholdAttoRep: 275000n * 10n ** 18n, balancesAttoRep: [0n, 0n, 0n], outcome: 'yes' } as const
+		const minimum = 1430000000000000000n
+		expect(minimumFirstReportAttoRep(opening.startBondAttoRep, opening.nonDecisionThresholdAttoRep)).toBe(minimum)
+		expect(projectEscalationDeposit({ ...opening, amountAttoRep: minimum - 1n })).toBeUndefined()
+		expect(projectEscalationDeposit({ ...opening, amountAttoRep: minimum })?.acceptedAmountAttoRep).toBe(minimum)
+		expect(projectEscalationDeposit({ ...opening, forkContinuation: true, amountAttoRep: opening.startBondAttoRep })?.acceptedAmountAttoRep).toBe(opening.startBondAttoRep)
+		expect(minimumFirstReportAttoRep(11n, 100n)).toBe(15n)
+		expect(minimumFirstReportAttoRep(5n, 5n)).toBe(5n)
+		expect(minimumFirstReportAttoRep(5n, 1n)).toBeUndefined()
+	})
 	test('finality uses the strict forward crossing through quantized and flat curves', () => {
 		const bond = 10n ** 18n
 		for (const [start, threshold, binding] of [
@@ -27,7 +39,7 @@ describe('escalation math', () => {
 			expect(computeEscalationAttritionCostAttoRep(start, threshold, elapsed + 1n)).toBeGreaterThan(binding)
 		}
 		expect(computeEscalationFinalityElapsed(bond, 10n * bond, 0n)).toBe(0n)
-		expect(computeEscalationFinalityElapsed(bond, 10n * bond, 10n * bond)).toBe(ESCALATION_TIME_LENGTH)
+		expect(computeEscalationFinalityElapsed(bond, 10n * bond, 10n * bond)).toBe(ESCALATION_DURATION)
 	})
 	test('ordinary intervals preserve total payout through reward rounding', () => {
 		const base = { bindingCapitalAttoRep: 7n, winningOutcomeBalanceAttoRep: 11n, ordinarySettlement: true }
@@ -38,23 +50,23 @@ describe('escalation math', () => {
 	})
 	test('includes the final two seconds of power-of-two forward plateaus', () => {
 		const bond = 10n ** 18n
-		expect(computeEscalationFinalityElapsed(bond, 8n * bond, 2n * bond)).toBe(ESCALATION_TIME_LENGTH / 3n + 2n)
-		expect(computeEscalationFinalityElapsed(bond, 8n * bond, 4n * bond)).toBe((ESCALATION_TIME_LENGTH * 2n) / 3n + 2n)
+		expect(computeEscalationFinalityElapsed(bond, 8n * bond, 2n * bond)).toBe(ESCALATION_DURATION / 3n + 2n)
+		expect(computeEscalationFinalityElapsed(bond, 8n * bond, 4n * bond)).toBe((ESCALATION_DURATION * 2n) / 3n + 2n)
 	})
 
 	test('maps a zero-log curve to its terminal step without an early projected deadline', () => {
 		const bond = 10n ** 18n
 		const threshold = bond + 10n ** 12n
-		expect(computeEscalationAttritionCostAttoRep(bond, threshold, ESCALATION_TIME_LENGTH - 1n)).toBe(bond)
-		expect(computeEscalationAttritionCostAttoRep(bond, threshold, ESCALATION_TIME_LENGTH)).toBe(threshold)
+		expect(computeEscalationAttritionCostAttoRep(bond, threshold, ESCALATION_DURATION - 1n)).toBe(bond)
+		expect(computeEscalationAttritionCostAttoRep(bond, threshold, ESCALATION_DURATION)).toBe(threshold)
 		for (const [cost, expectedTime] of [
 			[0n, 0n],
-			[bond, ESCALATION_TIME_LENGTH - 1n],
-			[bond + 1n, ESCALATION_TIME_LENGTH - 1n],
-			[bond + 10n ** 11n, ESCALATION_TIME_LENGTH - 1n],
-			[threshold - 1n, ESCALATION_TIME_LENGTH - 1n],
-			[threshold, ESCALATION_TIME_LENGTH],
-			[threshold + 1n, ESCALATION_TIME_LENGTH],
+			[bond, ESCALATION_DURATION - 1n],
+			[bond + 1n, ESCALATION_DURATION - 1n],
+			[bond + 10n ** 11n, ESCALATION_DURATION - 1n],
+			[threshold - 1n, ESCALATION_DURATION - 1n],
+			[threshold, ESCALATION_DURATION],
+			[threshold + 1n, ESCALATION_DURATION],
 		] as const) {
 			expect(computeEscalationFinalityElapsed(bond, threshold, cost)).toBe(expectedTime)
 		}
@@ -62,8 +74,8 @@ describe('escalation math', () => {
 
 	test('shares the contract forward curve and deposit projection', () => {
 		expect(computeEscalationAttritionCostAttoRep(1n, 8n, 0n)).toBe(1n)
-		expect(computeEscalationAttritionCostAttoRep(1n, 8n, ESCALATION_TIME_LENGTH / 3n)).toBe(2n)
-		expect(computeEscalationAttritionCostAttoRep(1n, 8n, ESCALATION_TIME_LENGTH)).toBe(8n)
+		expect(computeEscalationAttritionCostAttoRep(1n, 8n, ESCALATION_DURATION / 3n)).toBe(2n)
+		expect(computeEscalationAttritionCostAttoRep(1n, 8n, ESCALATION_DURATION)).toBe(8n)
 		expect(projectEscalationDeposit({ amountAttoRep: 1n, balancesAttoRep: [0n, 1n, 1n], nonDecisionThresholdAttoRep: 3n, outcome: 'yes', startBondAttoRep: 1n })).toMatchObject({ acceptedAmountAttoRep: 1n, projectedBalancesAttoRep: [0n, 2n, 1n], tieAdjusted: false })
 	})
 
@@ -74,7 +86,7 @@ describe('escalation math', () => {
 
 	test('accepts any deposit of at least the start bond, whatever the curve', () => {
 		expect(computeEscalationCurveAttoRep(1n, 8n, 0n)).toBe(0n)
-		expect(computeEscalationCurveAttoRep(1n, 8n, ESCALATION_TIME_LENGTH / 3n)).toBe(2n)
+		expect(computeEscalationCurveAttoRep(1n, 8n, ESCALATION_DURATION / 3n)).toBe(2n)
 		const base = { balancesAttoRep: [0n, 10n, 4n], nonDecisionThresholdAttoRep: 100n, outcome: 'no', startBondAttoRep: 2n } as const
 		expect(projectEscalationDeposit({ ...base, amountAttoRep: 2n })).toMatchObject({ acceptedAmountAttoRep: 2n, projectedBalancesAttoRep: [0n, 10n, 6n] })
 		expect(projectEscalationDeposit({ ...base, outcome: 'invalid', amountAttoRep: 2n })).toMatchObject({ projectedBalancesAttoRep: [2n, 10n, 4n] })
@@ -89,15 +101,16 @@ describe('escalation math', () => {
 		expect(projectEscalationEndTime({ ...base, balancesAttoRep: [0n, 2n, 4n] })).toBe(1000n + curveElapsed)
 		// Raising the median moves it later; it never passes the escalation interval.
 		expect(projectEscalationEndTime({ ...base, balancesAttoRep: [0n, 4n, 3n] })).toBeGreaterThan(1000n + curveElapsed)
-		expect(projectEscalationEndTime({ ...base, balancesAttoRep: [0n, 8n, 7n] })).toBeLessThanOrEqual(1000n + ESCALATION_TIME_LENGTH)
+		expect(projectEscalationEndTime({ ...base, balancesAttoRep: [0n, 8n, 7n] })).toBeLessThanOrEqual(1000n + ESCALATION_DURATION)
 	})
 
 	test('projects a resumed continuation with only its remaining curve time', () => {
-		const base = { activationTime: 0n, nonDecisionThresholdAttoRep: 8n, startBondAttoRep: 1n, balancesAttoRep: [0n, 4n, 2n] } as const
+		const base = { nonDecisionThresholdAttoRep: 8n, startBondAttoRep: 1n, balancesAttoRep: [0n, 4n, 2n] } as const
 		const curveElapsed = computeEscalationFinalityElapsed(1n, 8n, 2n)
-		expect(projectEscalationEndTime({ ...base, continuation: { forkElapsedAtStart: curveElapsed + 5n, forkResumedAt: 100n } })).toBe(100n)
-		expect(projectEscalationEndTime({ ...base, continuation: { forkElapsedAtStart: curveElapsed - 600n, forkResumedAt: 100n } })).toBe(700n)
-		expect(projectEscalationEndTime({ ...base, continuation: { forkElapsedAtStart: -ESCALATION_ACTIVATION_DELAY, forkResumedAt: 100n } })).toBe(100n + curveElapsed + ESCALATION_ACTIVATION_DELAY)
+		// Resumed at 100 with curveElapsed - 600 seconds already on the curve: 600 seconds remain.
+		expect(projectEscalationEndTime({ ...base, activationTime: 100n - (curveElapsed - 600n) })).toBe(700n)
+		// Resumed at 100 with the source's activation delay still pending.
+		expect(projectEscalationEndTime({ ...base, activationTime: 100n + ESCALATION_ACTIVATION_DELAY })).toBe(100n + curveElapsed + ESCALATION_ACTIVATION_DELAY)
 	})
 
 	test('requires two outcomes to reach the non-decision threshold', () => {

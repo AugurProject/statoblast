@@ -476,6 +476,8 @@ import { appendLandingSectionIndexes, docsSectionPages, docsTopicGroups } from '
 			return
 		}
 		const terms = searchTerms(query)
+		// Match a complete identifier before dropping prefixes such as A and I as filler words.
+		const identifier = searchInput.value.trim().toLowerCase()
 		const matchesByPath = new Map<string, { entry: StatoblastDocumentationSearchEntry; page: StatoblastDocumentationPage; sectionTitle: string; score: number }>()
 		for (const entry of searchIndex) {
 			const page = pagesByPath.get(entry.path)
@@ -485,7 +487,7 @@ import { appendLandingSectionIndexes, docsSectionPages, docsTopicGroups } from '
 			const title = normalized(page.title)
 			const haystack = normalized(`${page.title} ${sectionTitle} ${page.topic} ${keywords.join(' ')} ${page.summary} ${entry.heading} ${entry.text}`)
 			if (!terms.every(term => haystack.includes(term))) continue
-			const score = terms.reduce((total, term) => total + searchTermScore(entry, title, keywords, page.summary, term), entry.fragment === '' ? 1 : 0)
+			const score = entry.fragment === identifier ? Number.MAX_SAFE_INTEGER : terms.reduce((total, term) => total + searchTermScore(entry, title, keywords, page.summary, term), entry.fragment === '' ? 1 : 0)
 			const previous = matchesByPath.get(entry.path)
 			if (previous === undefined || score > previous.score) matchesByPath.set(entry.path, { entry, page, sectionTitle, score })
 		}

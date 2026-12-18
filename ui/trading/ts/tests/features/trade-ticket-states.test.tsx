@@ -161,7 +161,7 @@ describe('trade ticket states', () => {
 		const container = await renderTicket(positionTicket({ amount: '0.5' }))
 		const visible = container.querySelector('.transaction-review-details')?.textContent
 		for (const phrase of ['Average price', 'Minimum received', 'Yes after trade']) expect(visible).toContain(phrase)
-		// The profit is the payout shown beside the shares received less the ETH paid, with the return it makes.
+		// The profit is the payout shown beside the shares received less the collateral paid, with the return it makes.
 		expect(visible).toMatch(/Profit if the question resolves Yes≈ \+[\d.]+ ETH \(\+[\d.]+%\)/)
 		expect(visible).not.toContain('Price impact')
 		const details = container.querySelector('.trade-estimate details')?.textContent
@@ -182,7 +182,7 @@ describe('trade ticket states', () => {
 		{ fee: eth / 1_000n, feeText: '0.001 ETH (0.2% of the pre-fee amount)', spent: '0.49999 ETH', average: '50.29%', budgetAverage: '50.3%' },
 		{ fee: 1_234_567_890_123_456n, feeText: '0.001234567890123456 ETH (0.24% of the pre-fee amount)', spent: '0.499987654321098765 ETH', average: '50.32%', budgetAverage: '50.32%' },
 	])('a live buy displays the resolved $feeText and prices only the quoted spend (#1838)', async ({ fee, feeText, spent, average, budgetAverage }) => {
-		const quoted = liveMarketFixture({ ...market, requiresMintQuote: true, mintFees: { ...market.mintFees, minimumPurchaseFeeAttoEth: fee, annualFeeBps: 0n, purchaseFeePeriod: 604_800n, feePrincipalAttoEth: eth } })
+		const quoted = liveMarketFixture({ ...market, requiresMintQuote: true, mintFees: { ...market.mintFees, minimumPurchaseFeeRawCollateral: fee, annualFeeBps: 0n, purchaseFeePeriod: 604_800n, feePrincipalRawCollateral: eth } })
 		const blockReady = createDeferred<undefined>()
 		const client = createPublicClient({
 			transport: custom({
@@ -208,6 +208,7 @@ describe('trade ticket states', () => {
 		// Fee headroom stays in the wallet; the review names the executable spend separately from the budget.
 		expect(container.querySelector('.trade-estimate details')?.textContent).toContain(`Purchase fee${feeText}`)
 		expect(container.querySelector('.trade-estimate details')?.textContent).toContain(`Estimated collateral spent${spent}`)
+		expect(container.querySelector('.trade-estimate details')?.textContent).toMatch(/Est\. fee at reporting(≈ )?0\.00\d+ ETH \(\d\.\d{2}%\)/)
 		expect(container.querySelector('.transaction-review-details')?.textContent).toContain(`Average price${average}`)
 		if (average !== budgetAverage) expect(container.querySelector('.transaction-review-details')?.textContent).not.toContain(`Average price${budgetAverage}`)
 	})

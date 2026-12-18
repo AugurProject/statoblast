@@ -1,15 +1,15 @@
+import { writeForkChoice, readOwnerCollateral } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { decodeEventLog, encodeDeployData, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import {
 	ReputationToken_ReputationToken as tokenArtifact,
 	Zoltar_Zoltar as zoltarArtifact,
-	statoblast_QuestionLedger_QuestionLedger as poolArtifact,
-	statoblast_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
-	statoblast_QuestionForker_QuestionForker as forkerArtifact,
-	statoblast_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
-	statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
+	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
+	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
+	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
 	test_statoblast_CounterfeitSecurityPoolQuestionSource_CounterfeitSecurityPoolQuestionSource as counterfeitArtifact,
 } from '../../types/contractArtifact'
@@ -18,9 +18,10 @@ import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
 import { approveToken, getChildUniverseId, getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
-import { forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
+import { forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress, getZoltarNonDecisionThreshold } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { sourceGameOf } from '../../testSupport/securityPoolModules'
 
 describe('Statoblast: shared security pool fork entry', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
@@ -37,14 +38,14 @@ describe('Statoblast: shared security pool fork entry', () => {
 		const pool = fixture.poolFor(fixture.base.questionId).questionLedger
 		const securityPool = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
 		const controller = await owner.readContract({ ...securityPool, functionName: 'forkController' })
-		const reporters = await owner.readContract({ ...securityPool, functionName: 'reporterLedger', args: [universe] })
+		const reporters = await owner.readContract({ ...securityPool, functionName: 'reporters' })
 		const forker = getInfraContractAddresses().questionForker
 		const token = getRepTokenAddress(universe)
-		for (const recipient of [fixture.capitalLedger, reporters, forker, controller]) {
+		for (const recipient of [fixture.underwriterLedger, reporters, forker, controller]) {
 			await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'transfer', args: [recipient, surplus] }))
 		}
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
-		const threshold = await owner.readContract({ abi: zoltarArtifact.abi, address: getZoltarAddress(), functionName: 'getNonDecisionThresholdAttoRep', args: [universe] })
+		const threshold = await getZoltarNonDecisionThreshold(owner, universe)
 		const admission = await owner.readContract({ abi: zoltarArtifact.abi, address: getZoltarAddress(), functionName: 'getForkThresholdAttoRep', args: [universe] })
 		const report = own ? threshold : 100n * unit
 		await approveToken(owner, token, pool)
@@ -73,8 +74,8 @@ describe('Statoblast: shared security pool fork entry', () => {
 		}
 		expect(stateEvents).toEqual([1n])
 		const game = await owner.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'escalationGame' })
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: controller, functionName: 'choose', args: [universe, 1n] }))
-		expect(await owner.readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'frozenBackingAttoRep' })).toBe(1_000n * unit)
+		await writeContractAndWait(owner, () => writeForkChoice(owner, controller, universe, 1n))
+		expect((await owner.readContract({ abi: forkArtifact.abi, address: controller, functionName: 'forks', args: [universe] }))[0]).toBe(1_000n * unit)
 		const reporterBacking = await owner.readContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'balanceOfGame', args: [game] })
 		if (own) {
 			const divisor = await owner.readContract({ abi: zoltarArtifact.abi, address: getZoltarAddress(), functionName: 'forkBurnDivisor' })
@@ -84,19 +85,22 @@ describe('Statoblast: shared security pool fork entry', () => {
 		await fixture.base.mockWindow.setTime(time + 63n * DAY)
 		const child = getChildUniverseId(universe, 1)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: controller, functionName: 'startBranch', args: [universe, 1n] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: controller, functionName: 'finalizeBranch', args: [child] }))
-		const materialize = () => writeContractAndWait(owner, () => owner.writeContract({ abi: forkerArtifact.abi, address: forker, functionName: 'materializeSecurityPoolQuestion', args: [pool, child] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: controller, functionName: 'activateBranch', args: [child] }))
+		const materialize = () => writeContractAndWait(owner, () => owner.writeContract({ abi: forkerArtifact.abi, address: forker, functionName: 'materialize', args: [pool, child, true] }))
 		await materialize()
 		const childPool = await owner.readContract({ ...securityPool, functionName: 'getQuestionLedger', args: [fixture.base.questionId, child] })
 		const childGame = await owner.readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'escalationGame' })
-		// The continuation is registered only once its carry is installed, yet it already reads its canonical claim.
-		expect(await owner.readContract({ ...securityPool, functionName: 'sourceGame', args: [child, fixture.base.questionId] })).not.toBe(childGame)
+		// One materialization installs the whole carry and registers the continuation, which reads its canonical claim.
+		expect(await owner.readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'systemState' })).toBe(0n)
+		expect(await sourceGameOf(owner, securityPool.address, child, fixture.base.questionId)).toBe(childGame)
 		expect(await owner.readContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'balanceOfGame', args: [childGame] })).toBe(reporterBacking)
-		for (let outcome = 1; outcome < 3; outcome++) await materialize()
+		// Repeated materialization of the operational child changes nothing.
+		for (let retry = 0; retry < 2; retry++) await materialize()
+		expect(await sourceGameOf(owner, securityPool.address, child, fixture.base.questionId)).toBe(childGame)
 		expect(await owner.readContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'balanceOfGame', args: [childGame] })).toBe(reporterBacking)
-		const childCapital = await owner.readContract({ ...securityPool, functionName: 'capitalLedger', args: [child] })
-		expect((await owner.readContract({ abi: capitalArtifact.abi, address: childCapital, functionName: 'ownerCollateral', args: [owner.account.address] }))[0]).toBe(1_000n * unit)
-		for (const address of [fixture.capitalLedger, reporters, forker, controller]) expect(await getERC20Balance(owner, token, address)).toBe(surplus)
+		const childCapital = await owner.readContract({ ...securityPool, functionName: 'underwriterLedger', args: [child] })
+		expect((await readOwnerCollateral(owner, childCapital, owner.account.address))[0]).toBe(1_000n * unit)
+		for (const address of [fixture.underwriterLedger, reporters, forker, controller]) expect(await getERC20Balance(owner, token, address)).toBe(surplus)
 		const factory = { abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory }
 		expect(await owner.readContract({ ...factory, functionName: 'securityPoolOf', args: [childPool] })).toBe(fixture.securityPool)
 		expect(await owner.readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'parent' })).toBe(pool)
@@ -120,12 +124,12 @@ describe('Statoblast: shared security pool fork entry', () => {
 		}
 		const firstGame = await owner.readContract({ abi: poolArtifact.abi, address: firstPool, functionName: 'escalationGame' })
 		const secondGame = await owner.readContract({ abi: poolArtifact.abi, address: secondPool, functionName: 'escalationGame' })
-		const reporters = await owner.readContract({ ...first, functionName: 'reporterLedger', args: [universe] })
+		const reporters = await owner.readContract({ ...first, functionName: 'reporters' })
 		const target = { abi: reporterArtifact.abi, address: reporters }
 		const snapshot = async () => ({
 			balance: await getERC20Balance(owner, token, reporters),
 			claim: await owner.readContract({ ...target, functionName: 'balanceOfGame', args: [firstGame] }),
-			source: await owner.readContract({ ...first, functionName: 'sourceGame', args: [universe, fixture.base.questionId] }),
+			source: await sourceGameOf(owner, first.address, universe, fixture.base.questionId),
 		})
 		const before = await snapshot()
 		expect(before.claim).toBe(100n * unit)
@@ -137,12 +141,11 @@ describe('Statoblast: shared security pool fork entry', () => {
 		await expect(outsider.writeContract({ ...target, functionName: 'transferFromGame', args: [firstGame, outsider.account.address, unit] })).rejects.toThrow('Only canonical reporter game')
 		expect(await snapshot()).toEqual(before)
 		const factory = { abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory }
-		const firstOrigin = await owner.readContract({ ...factory, functionName: 'getQuestionLedgerOriginId', args: [firstPool] })
-		const secondOrigin = await owner.readContract({ ...factory, functionName: 'getQuestionLedgerOriginId', args: [secondPool] })
-		expect(firstOrigin).not.toBe(secondOrigin)
+		expect(await owner.readContract({ ...factory, functionName: 'securityPoolOf', args: [firstPool] })).toBe(fixture.securityPool)
+		expect(await owner.readContract({ ...factory, functionName: 'securityPoolOf', args: [secondPool] })).toBe(secondSecurityPool)
 		expect(firstGame).not.toBe(secondGame)
 	})
-	test.each(['prepareSecurityPoolQuestion', 'materializeSecurityPoolQuestion', 'createChildUniverse'] as const)('%s rejects a counterfeit source that returns a real pool as its new child', async functionName => {
+	test.each([false, true])('materialize (requireActivation %p) rejects a counterfeit factory that returns a real pool as its new child', async requireActivation => {
 		await fixture.prepare()
 		const owner = fixture.owner()
 		const attacker = fixture.other()
@@ -156,11 +159,10 @@ describe('Statoblast: shared security pool fork entry', () => {
 		const counterfeit = await deployContract(attacker, encodeDeployData({ abi: counterfeitArtifact.abi, bytecode: `0x${counterfeitArtifact.evm.bytecode.object}`, args: [universe, victim.address] }))
 		const forker = { abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker }
 		expect(await owner.readContract({ ...victim, functionName: 'systemState' })).toBe(0n)
-		const attack = () => (functionName === 'createChildUniverse' ? attacker.writeContract({ ...forker, functionName, args: [counterfeit, 1n] }) : attacker.writeContract({ ...forker, functionName, args: [counterfeit, universe] }))
-		// The counterfeit names its own universe as the target, which no longer descends from it, for the two
-		// question entrypoints; createChildUniverse targets a real child and reaches the provenance check,
-		// which rejects the real pool because its parent is not the counterfeit source.
-		await expect(writeContractAndWait(attacker, attack)).rejects.toThrow(functionName === 'createChildUniverse' ? 'Child pool does not continue the source' : 'Target universe does not descend from source')
+		const attack = () => attacker.writeContract({ ...forker, functionName: 'materialize', args: [counterfeit, getChildUniverseId(universe, 1), requireActivation] })
+		// The counterfeit is the derived parent of its own target child, and its factory deploys the real pool as that
+		// child; the forker refuses before using its privileges because the real pool's factory is not the counterfeit.
+		await expect(writeContractAndWait(attacker, attack)).rejects.toThrow('Child pool is not from the source factory')
 		expect(await owner.readContract({ ...victim, functionName: 'systemState' })).toBe(0n)
 	})
 })

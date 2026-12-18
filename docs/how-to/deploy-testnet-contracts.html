@@ -19,7 +19,7 @@
 				<section id="before-you-deploy">
 					<h2>Before you deploy</h2>
 					<ul>
-						<li>Complete the repository setup in the <a href="https://github.com/AugurProject/zoltar/blob/main/README.md">README</a>.</li>
+						<li>Complete the repository setup in the <a href="https://github.com/AugurProject/statoblast/blob/main/README.md">README</a>.</li>
 						<li>Use a dedicated testnet account. To size its balance without deploying, run the deployer once with <code>--max-total-cost-eth=0.000001</code>: its preflight aborts and the abort message reports the upper-bound cost of the missing steps. A normal run prints the same figure in its <code>Estimated maximum cost</code> log line.</li>
 						<li>Use an HTTPS RPC endpoint. Loopback HTTP endpoints are accepted for local test networks.</li>
 						<li>Make sure the deployer account has no pending transactions.</li>
@@ -29,7 +29,7 @@
 				</section>
 				<section id="deploy-with-github-actions">
 					<h2>Deploy with GitHub Actions</h2>
-					<p>Use the <a href="https://github.com/AugurProject/zoltar/blob/main/.github/workflows/deploy-testnet.yml">Deploy Testnet Contracts</a> workflow for a deployment from <code>main</code>.</p>
+					<p>Use the <a href="https://github.com/AugurProject/statoblast/blob/main/.github/workflows/deploy-testnet.yml">Deploy Testnet Contracts</a> workflow for a deployment from <code>main</code>.</p>
 					<ol>
 						<li>Create a protected GitHub environment named <code>testnet-deployment</code>.</li>
 						<li>Add the deployer's private key as the environment secret <code>TESTNET_DEPLOYER_PRIVATE_KEY</code>. Optionally add <code>ETHERSCAN_API_KEY</code> as well; without it post-deploy verification skips Etherscan.</li>
@@ -100,8 +100,14 @@
 				</section>
 				<section id="what-gets-deployed">
 					<h2>What gets deployed</h2>
-					<p>The deployer installs the shared dependencies and both genesis deployments of Zoltar, Statoblast, and Trading. Creating or funding a Uniswap pool is a separate step. See the <a href="../reference/deployment-status.html#ordering">deployment manifests</a> for addresses and the <a href="../reference/contract-inventory.html#testnet-uniswap-dependencies">contract inventory</a> for Uniswap dependencies by chain.</p>
+					<p>The deployer installs the shared dependencies and both genesis deployments of Zoltar, Statoblast, and Trading. Creating or funding a Uniswap pool is a separate step. See the <a href="../reference/deployment-status.html#ordering">deployment manifests</a> for addresses.</p>
 					<p>The bots use the Yes deployment in the tracked mainnet and Sepolia manifests, so on testnets they work only against Sepolia and Sepolia replays such as a local Anvil node with chain ID <code>11155111</code>. A deployment to another testnet is not usable by the bots until that chain has a generated manifest.</p>
+					<h3 id="testnet-uniswap-dependencies">Uniswap dependencies by chain</h3>
+					<p>Check the chain ID against <code>shared/core/ts/deployment/uniswapDeployments.ts</code>, the registry shared by the deployer, bots and UI.</p>
+					<ul>
+						<li><strong>Sepolia (11155111).</strong> The deployer checks the runtime code of WETH, the V3 factory, QuoterV2, the V4 PoolManager and V4 Quoter at their published addresses. On a local Sepolia replay it installs them from the original creation transactions in <code>scripts/artifacts/uniswap-deployment.json</code>. The V3 SwapRouter is deployed deterministically against the published factory.</li>
+						<li><strong>Other testnets.</strong> The deployer installs WETH, Uniswap V3 and V4, and the V3 SwapRouter deterministically from pinned bytecode.</li>
+					</ul>
 				</section>
 			</article>
 		</main>

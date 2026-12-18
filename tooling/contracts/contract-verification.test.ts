@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { repositoryRoot } from '../repo/root.mts'
 import { buildVerificationPlan, getExplorerTargets, getSourcifyTarget, parseDeploymentManifest, verifyContractsWithExplorer, verifyContractsWithSourcify, type DeploymentManifest, type ExplorerFetch, type ExplorerTarget, type StandardJsonInputs, type VerificationJob } from './contract-verification.mts'
-import { createArtifactLookup, main, parseVerificationRequest } from './verify-contracts.mts'
+import { buildStandardJsonInputs, createArtifactLookup, main, parseVerificationRequest } from './verify-contracts.mts'
 import { getDeploymentManifestFileName, getDeploymentManifestId } from './deployment-manifests.mts'
 
 async function loadRealManifest(networkId: 'mainnet' | 'sepolia', genesisOutcome: 'yes' | 'no' = 'yes'): Promise<DeploymentManifest> {
@@ -24,51 +24,30 @@ test('every manifest deployment step is either verifiable or explicitly skipped,
 			const manifest = await loadRealManifest(networkId, genesisOutcome)
 			const plan = buildVerificationPlan(manifest, artifactLookup)
 			expect(plan.skipped.map(step => step.id)).toEqual(['proxyDeployer'])
-			expect(plan.jobs.map(job => job.id)).toEqual([...manifest.deploymentSteps.map(step => step.id).filter(id => id !== 'proxyDeployer'), 'escalationGameProofVerifier'])
+			expect(plan.jobs.map(job => job.id)).toEqual(manifest.deploymentSteps.map(step => step.id).filter(id => id !== 'proxyDeployer'))
 		}
 	}
 })
 
-test('verification authenticates the directly deployed shared escalation deposit delegate', async () => {
+test('verification authenticates the directly deployed escalation game factory without constructor arguments', async () => {
 	const artifactLookup = await loadRealArtifactLookup()
 	const manifest = await loadRealManifest('sepolia')
-	const delegateStep = manifest.deploymentSteps.find(step => step.id === 'escalationGameDepositDelegate')
-	if (delegateStep === undefined) throw new Error('Missing escalation game deposit delegate deployment')
-	const delegate = buildVerificationPlan(manifest, artifactLookup).jobs.find(job => job.id === 'escalationGameDepositDelegate')
-	expect(delegate).toEqual({
-		address: delegateStep.address,
+	const factoryStep = manifest.deploymentSteps.find(step => step.id === 'escalationGameFactory')
+	if (factoryStep === undefined) throw new Error('Missing escalation game factory deployment')
+	const factory = buildVerificationPlan(manifest, artifactLookup).jobs.find(job => job.id === 'escalationGameFactory')
+	expect(factory).toEqual({
+		address: factoryStep.address,
 		compilerProfile: 'main',
 		constructorArguments: '',
-		contractIdentifier: 'contracts/statoblast/EscalationGameDepositDelegate.sol:EscalationGameDepositDelegate',
-		id: 'escalationGameDepositDelegate',
-		label: delegateStep.label,
+		contractIdentifier: 'contracts/statoblast/factories/EscalationGameFactory.sol:EscalationGameFactory',
+		id: 'escalationGameFactory',
+		label: factoryStep.label,
 	})
 })
 
-test('verification submits the factory-created escalation proof verifier listed in derived contracts', async () => {
-	const artifactLookup = await loadRealArtifactLookup()
-	for (const networkId of ['mainnet', 'sepolia'] as const) {
-		for (const genesisOutcome of ['yes', 'no'] as const) {
-			const manifest = await loadRealManifest(networkId, genesisOutcome)
-			const derived = manifest.derivedContracts.find(contract => contract.id === 'escalationGameProofVerifier')
-			if (derived === undefined) throw new Error('Missing escalation game proof verifier in derived contracts')
-			const plan = buildVerificationPlan(manifest, artifactLookup)
-			expect(plan.jobs.find(job => job.id === 'escalationGameProofVerifier')).toEqual({
-				address: derived.address,
-				compilerProfile: 'main',
-				constructorArguments: '',
-				contractIdentifier: 'contracts/statoblast/EscalationGameProofVerifier.sol:EscalationGameProofVerifier',
-				id: 'escalationGameProofVerifier',
-				label: derived.label,
-			})
-		}
-	}
-})
-
 test.each([
-	{ error: 'creates', name: 'a derived address that the creator did not create', tamper: (manifest: DeploymentManifest) => manifest.derivedContracts.map(contract => (contract.id === 'escalationGameProofVerifier' ? { ...contract, address: manifest.network.wethAddress } : contract)) },
 	{ error: 'its deployment step deploys', name: 'a derived address that contradicts its deployment step', tamper: (manifest: DeploymentManifest) => manifest.derivedContracts.map(contract => (contract.id === 'escalationGameFactory' ? { ...contract, address: manifest.network.wethAddress } : contract)) },
-	{ error: 'has no contract-verification definition', name: 'an unknown derived contract', tamper: (manifest: DeploymentManifest) => [...manifest.derivedContracts, { address: manifest.network.wethAddress, id: 'newDerivedModule', label: 'New' }] },
+	{ error: 'is not a deployment step', name: 'an unknown derived contract', tamper: (manifest: DeploymentManifest) => [...manifest.derivedContracts, { address: manifest.network.wethAddress, id: 'newDerivedModule', label: 'New' }] },
 ])('verification rejects $name instead of omitting it', async ({ error, tamper }) => {
 	const artifactLookup = await loadRealArtifactLookup()
 	const manifest = await loadRealManifest('sepolia')
@@ -210,6 +189,7 @@ const testJob: VerificationJob = {
 
 const testInputs: StandardJsonInputs = {
 	main: { compilerVersion: 'v0.8.39+commit.ce47f2c8', inputJson: '{"language":"Solidity"}' },
+	claimLedger: { compilerVersion: 'v0.8.39', inputJson: '{"language":"Solidity"}' },
 	openOracle: { compilerVersion: 'v0.8.28+commit.7893614a', inputJson: '{"language":"Solidity"}' },
 }
 
@@ -696,4 +676,26 @@ test('sourcify verification classifies undeployed contracts and bytecode mismatc
 	const noMatchOutcomes = await runSourcify(noMatch.fetchFn)
 	expect(noMatchOutcomes[0]?.status).toBe('failed')
 	expect(noMatchOutcomes[0]?.detail).toContain('no_match')
+})
+
+test('settlement verification selects the isolated profile and excludes unrelated sources', async () => {
+	const inputs = await buildStandardJsonInputs()
+	const input: unknown = JSON.parse(inputs.claimLedger.inputJson)
+	if (typeof input !== 'object' || input === null || !('sources' in input) || typeof input.sources !== 'object' || input.sources === null) throw new Error('Missing verification sources')
+	expect('contracts/Zoltar.sol' in input.sources).toBe(false)
+	expect('contracts/statoblast/securityPool/settlement/SecurityPoolSettlementState.sol' in input.sources).toBe(true)
+	const manifest = await loadRealManifest('sepolia')
+	const plan = buildVerificationPlan(manifest, await loadRealArtifactLookup())
+	const claimLedger = plan.jobs.find(job => job.id === 'securityPoolClaimLedgerImplementation')
+	if (claimLedger === undefined) throw new Error('Missing settlement verification job')
+	expect(claimLedger.compilerProfile).toBe('claimLedger')
+	const { calls, fetchFn } = createExplorerFetchStub(action => {
+		if (action === 'getsourcecode') return { result: [{ SourceCode: '' }], status: '1' }
+		return { result: action === 'verifysourcecode' ? 'test-guid' : 'Pass - Verified', status: '1' }
+	})
+	const outcomes = await verifyContractsWithExplorer({ fetchFn, inputs, jobs: [claimLedger], log: () => {}, sleep: immediateSleep, target: testTarget })
+	expect(outcomes[0]?.status).toBe('verified')
+	const submission = calls.find(call => call.type === 'POST')
+	expect(submission?.bodyParameters.get('sourceCode')).toBe(inputs.claimLedger.inputJson)
+	expect(submission?.bodyParameters.get('compilerversion')).toBe(inputs.claimLedger.compilerVersion)
 })

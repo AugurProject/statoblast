@@ -22,7 +22,7 @@ describe('security pool operator production integration', () => {
 		settings.approvedUniverses = [scope.universeId]
 		expect(await client.readContract({ address: settings.deployment.securityPoolFactory, abi: securityPoolFactoryAbi, functionName: 'securityPoolOf', args: [fixture.poolFor(fixture.base.questionId).questionLedger] })).toBe(fixture.securityPool)
 		const initial = await loadSecurityPoolObservation(client, settings, fixture.owner().account.address, scope, await client.getBlockNumber())
-		expect(initial.snapshot.capitalLedger).toBe(fixture.capitalLedger)
+		expect(initial.snapshot.underwriterLedger).toBe(fixture.underwriterLedger)
 		expect(initial.positions).toHaveLength(0)
 		await fixture.prepare()
 		const funded = await loadSecurityPoolObservation(client, settings, fixture.owner().account.address, scope, await client.getBlockNumber())

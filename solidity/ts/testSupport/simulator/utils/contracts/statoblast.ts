@@ -1,4 +1,4 @@
-import type { Address, Hex, TransactionLog } from '@zoltar/core-shared/evm/ethereum'
+import { type Address, decodeEventLog, getAddress, type Hex, parseAbiItem, toEventSelector, type TransactionLog, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
 	decodeOpenOracleStatePreimage,
 	getOpenOracleGameTuple,
@@ -13,7 +13,7 @@ import {
 } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { type ReadClient, type WriteClient, writeContractAndWait } from '../clients'
 import { WETH_ADDRESS } from '../constants'
-import { statoblast_openOracle_OpenOracle_OpenOracle, statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed, statoblast_tokens_ShareToken_ShareToken } from '../../../../types/contractArtifact'
+import { statoblast_openOracle_OpenOracle_OpenOracle, statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed, statoblast_tokens_ShareToken_ShareToken } from '../../../../types/contractArtifact'
 import type { QuestionOutcome } from '../../types/types'
 import { getInfraContractAddresses } from './deployStatoblast'
 import { HIGH_GAS_SIMULATOR_WRITE_GAS } from '../constants'
@@ -44,19 +44,19 @@ export const getDefaultInitialReportPrice = async (client: ReadClient, priceFeed
 	return lastPrice > 0n ? lastPrice : PRICE_PRECISION
 }
 
-export const fundCoordinatorInitialReport = async (client: WriteClient, priceFeed: Address, proposedRepPerEthPrice: bigint, requestedInitialAttoWeth = 0n) => {
+export const fundCoordinatorInitialReport = async (client: WriteClient, priceFeed: Address, proposedRepPerCollateralPrice: bigint, requestedInitialRawCollateral = 0n) => {
 	const feed = priceFeed
-	const rawReputationTokenAddress = await client.readContract({ abi: statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed.abi, functionName: 'reputationToken', address: priceFeed })
-	const minimumToken1ReportAttoEth = await client.readContract({
-		abi: statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
-		functionName: 'minimumToken1ReportAttoEthForPrice',
+	const rawReputationTokenAddress = await client.readContract({ abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi, functionName: 'reputationToken', address: priceFeed })
+	const minimumToken1ReportRawCollateral = await client.readContract({
+		abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
+		functionName: 'minimumToken1ReportRawCollateralForPrice',
 		address: feed,
-		args: [proposedRepPerEthPrice],
+		args: [proposedRepPerCollateralPrice],
 	})
 	const reputationTokenAddress = requireAddress(rawReputationTokenAddress, 'Oracle coordinator reputation token')
-	const bufferedMinimumToken1Report = minimumToken1ReportAttoEth * 2n
-	const maximumInitialAttoWeth = requestedInitialAttoWeth > bufferedMinimumToken1Report ? requestedInitialAttoWeth : bufferedMinimumToken1Report
-	const maximumAmount2 = (maximumInitialAttoWeth * proposedRepPerEthPrice + PRICE_PRECISION - 1n) / PRICE_PRECISION
+	const bufferedMinimumToken1Report = minimumToken1ReportRawCollateral * 2n
+	const maximumInitialAttoWeth = requestedInitialRawCollateral > bufferedMinimumToken1Report ? requestedInitialRawCollateral : bufferedMinimumToken1Report
+	const maximumAmount2 = (maximumInitialAttoWeth * proposedRepPerCollateralPrice + PRICE_PRECISION - 1n) / PRICE_PRECISION
 	const wethBalanceAttoEth: bigint = await client.readContract({
 		abi: ERC20_APPROVE_ABI,
 		functionName: 'balanceOf',
@@ -84,7 +84,7 @@ export const fundCoordinatorInitialReport = async (client: WriteClient, priceFee
 			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
 		}),
 	)
-	return { maximumAmount2, maximumInitialAttoWeth, minimumToken1ReportAttoEth, proposedRepPerEthPrice, requestedInitialAttoWeth }
+	return { maximumAmount2, maximumInitialAttoWeth, minimumToken1ReportRawCollateral, proposedRepPerCollateralPrice, requestedInitialRawCollateral }
 }
 
 export const requestPrice = async (client: WriteClient, priceFeed: Address) => {
@@ -92,13 +92,13 @@ export const requestPrice = async (client: WriteClient, priceFeed: Address) => {
 	return await requestPriceWithValue(client, priceFeed, costAttoEth, await getDefaultInitialReportPrice(client, priceFeed))
 }
 
-export const requestPriceWithValue = async (client: WriteClient, priceFeed: Address, value: bigint, proposedRepPerEthPrice?: bigint, requestedInitialAttoWeth = 0n, bountyAttoEth = value) => {
-	const resolvedInitialReportPrice = proposedRepPerEthPrice ?? (await getDefaultInitialReportPrice(client, priceFeed))
-	const { minimumToken1ReportAttoEth } = await fundCoordinatorInitialReport(client, priceFeed, resolvedInitialReportPrice, requestedInitialAttoWeth)
-	const budget = requestedInitialAttoWeth > minimumToken1ReportAttoEth ? requestedInitialAttoWeth : minimumToken1ReportAttoEth
+export const requestPriceWithValue = async (client: WriteClient, priceFeed: Address, value: bigint, proposedRepPerCollateralPrice?: bigint, requestedInitialRawCollateral = 0n, bountyAttoEth = value) => {
+	const resolvedInitialReportPrice = proposedRepPerCollateralPrice ?? (await getDefaultInitialReportPrice(client, priceFeed))
+	const { minimumToken1ReportRawCollateral } = await fundCoordinatorInitialReport(client, priceFeed, resolvedInitialReportPrice, requestedInitialRawCollateral)
+	const budget = requestedInitialRawCollateral > minimumToken1ReportRawCollateral ? requestedInitialRawCollateral : minimumToken1ReportRawCollateral
 	return await writeContractAndWait(client, () =>
 		client.writeContract({
-			abi: statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
+			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
 			functionName: 'requestSecurityPoolPrice',
 			address: priceFeed,
 			args: [resolvedInitialReportPrice, budget, bountyAttoEth],
@@ -111,7 +111,7 @@ export const requestPriceWithValue = async (client: WriteClient, priceFeed: Addr
 export const recoverSettledPendingReport = async (client: WriteClient, priceFeed: Address) =>
 	await writeContractAndWait(client, () =>
 		client.writeContract({
-			abi: statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
+			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
 			functionName: 'recoverSettledPendingReport',
 			address: priceFeed,
 			args: [],
@@ -121,23 +121,26 @@ export const recoverSettledPendingReport = async (client: WriteClient, priceFeed
 
 export const getPendingReportId = async (client: ReadClient, priceFeed: Address) =>
 	await client.readContract({
-		abi: statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
+		abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
 		functionName: 'pendingReportId',
 		address: priceFeed,
 		args: [],
 	})
 
-export const getPendingReportMaxSettlementBaseFee = async (client: ReadClient, priceFeed: Address) =>
-	await client.readContract({
-		abi: statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
-		functionName: 'pendingReportMaxSettlementBaseFeeAttoEthPerGas',
+/** The pending candidate's base-fee ceiling; zero once no report is pending. */
+export const getPendingReportMaxSettlementBaseFee = async (client: ReadClient, priceFeed: Address) => {
+	const [, maxSettlementBaseFee] = await client.readContract({
+		abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
+		functionName: 'reportCandidates',
 		address: priceFeed,
-		args: [],
+		args: [await getPendingReportId(client, priceFeed)],
 	})
+	return maxSettlementBaseFee
+}
 
 export const getIsPriceValid = async (client: ReadClient, priceFeed: Address) =>
 	await client.readContract({
-		abi: statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
+		abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
 		functionName: 'isPriceValid',
 		address: priceFeed,
 		args: [],
@@ -247,6 +250,19 @@ export const openOracleSettle = async (client: WriteClient, reportId: bigint) =>
 	)
 }
 
+/// Withdraws a settled, undisputed shared-feed report's funding from the sponsor's OpenOracle
+/// internal balance. Only the exact settled amounts are withdrawn, so credit from other reports stays.
+export const withdrawSettledReportFunding = async (client: WriteClient, reportId: bigint) => {
+	const { game } = (await loadOpenOracleEventState(client, reportId)).latest
+	if (game.currentReporter.toLowerCase() !== client.account.address.toLowerCase()) throw new Error(`Report ${reportId} is credited to ${game.currentReporter}, not ${client.account.address}`)
+	for (const [token, amount] of [
+		[game.token1, game.currentAmount1],
+		[game.token2, game.currentAmount2],
+	] as const) {
+		await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_openOracle_OpenOracle_OpenOracle.abi, functionName: 'withdraw', address: getInfraContractAddresses().openOracle, args: [token, amount] }))
+	}
+}
+
 export const openOracleSettleWithGasPrice = async (client: WriteClient, reportId: bigint, gasPrice: bigint) => {
 	const state = await loadOpenOracleEventState(client, reportId)
 	return await writeContractAndWait(client, () =>
@@ -263,7 +279,7 @@ export const openOracleSettleWithGasPrice = async (client: WriteClient, reportId
 
 export const getRequestPriceCostAttoEth = async (client: ReadClient, priceFeed: Address) =>
 	await client.readContract({
-		abi: statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
+		abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
 		functionName: 'getRequestPriceCostAttoEth',
 		address: priceFeed,
 		args: [],
@@ -325,7 +341,7 @@ export const getOpenOracleReportMeta = async (client: ReadClient, reportId: bigi
 
 export const getLastPrice = async (client: ReadClient, priceFeed: Address) =>
 	await client.readContract({
-		abi: statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
+		abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
 		functionName: 'lastPrice',
 		address: priceFeed,
 		args: [],
@@ -354,3 +370,35 @@ export const migrateShares = async (client: WriteClient, shareTokenAddress: Addr
 			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
 		}),
 	)
+
+/** Supply of one share token id, rebuilt from its mint and burn events: the token keeps no supply on-chain. */
+export const shareTokenSupply = async (client: Pick<WriteClient, 'getLogs'>, shareTokenAddress: Address, tokenId: bigint) => {
+	const abi = statoblast_tokens_ShareToken_ShareToken.abi
+	const transferTopics = new Set([
+		toEventSelector(parseAbiItem('event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 value)')),
+		toEventSelector(parseAbiItem('event TransferBatch(address indexed operator, address indexed from, address indexed to, uint256[] ids, uint256[] values)')),
+	])
+	const logs = await client.getLogs({ address: shareTokenAddress, fromBlock: 0n })
+	const minted = (from: Address, to: Address, amount: bigint) => (from === zeroAddress ? amount : 0n) - (to === zeroAddress ? amount : 0n)
+	let supply = 0n
+	for (const log of logs) {
+		const topic = log.topics[0]
+		if (topic === undefined || !transferTopics.has(topic)) continue
+		const event = decodeEventLog({ abi, data: log.data, topics: log.topics })
+		if (event.eventName === 'TransferSingle') {
+			if (event.args.id === tokenId) supply += minted(getAddress(event.args.from), getAddress(event.args.to), event.args.value)
+		} else if (event.eventName === 'TransferBatch') {
+			const { from, to, ids, values } = event.args
+			if (ids.length !== values.length) throw new Error('Malformed TransferBatch event')
+			for (let index = 0; index < ids.length; index++) {
+				const value = values[index]
+				if (value === undefined) throw new Error('TransferBatch value missing')
+				if (ids[index] === tokenId) supply += minted(getAddress(from), getAddress(to), value)
+			}
+		}
+	}
+	return supply
+}
+
+/** Supply of one outcome's shares in `universeId`, rebuilt from mint and burn events. */
+export const outcomeShareSupply = async (client: Pick<WriteClient, 'getLogs'>, shareTokenAddress: Address, universeId: bigint, outcome: number | bigint) => await shareTokenSupply(client, shareTokenAddress, (universeId << 8n) | BigInt(outcome))

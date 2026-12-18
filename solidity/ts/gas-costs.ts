@@ -1,23 +1,25 @@
+import { writeForkChoice } from './testSupport/capitalLens'
 import { wrapWeth } from './testSupport/simulator/utils/contracts/statoblast'
 import { bigintToSafeNumber, encodeDeployData, type Hash } from '@zoltar/core-shared/evm/ethereum'
-import { buildSecurityPoolDeploymentRequest, buildSecurityPoolPrepareNextRequest, securityPoolAddressFromDeploymentLogs } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { buildSecurityPoolDeploymentRequest, securityPoolAddressFromDeploymentLogs } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import {
-	statoblast_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_SecurityPoolOpenAdmissionPolicy_SecurityPoolOpenAdmissionPolicy as policyArtifact,
-	statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
-	statoblast_QuestionLedger_QuestionLedger as poolArtifact,
-	statoblast_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
-	statoblast_QuestionForker_QuestionForker as forkerArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
+	statoblast_securityPool_admission_SecurityPoolHorizonAdmissionPolicy_SecurityPoolHorizonAdmissionPolicy as policyArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
+	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
+	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
 } from './types/contractArtifact'
 import { createAnvilNodeForConnectionMode, getGasCostsAnvilConnectionMode } from './testSupport/simulator/anvilNode'
 import { createWriteClient, type WriteClient } from './testSupport/simulator/utils/clients'
-import { DAY, TEST_ADDRESSES } from './testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY, TEST_ADDRESSES } from './testSupport/simulator/utils/constants'
 import { setupTestAccounts, approveToken, getChildUniverseId } from './testSupport/simulator/utils/utilities'
-import { ensureZoltarDeployed, getRepTokenAddress, getZoltarAddress, deployChild, forkUniverse, getUniverseData } from './testSupport/simulator/utils/contracts/zoltar'
+import { ensureZoltarDeployed, getRepTokenAddress, getZoltarAddress, ensureChild, forkUniverse, getUniverseData } from './testSupport/simulator/utils/contracts/zoltar'
 import { ensureInfraDeployed, getInfraContractAddresses } from './testSupport/simulator/utils/contracts/deployStatoblast'
 import { manipulatePriceOracle } from './testSupport/simulator/utils/contracts/statoblastTestUtils'
 import { createQuestion, makeQuestion } from './testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
+import { settlementOf } from './testSupport/securityPoolModules'
 
 const unit = 10n ** 18n
 const numberFormatter = new Intl.NumberFormat('en-US')
@@ -55,22 +57,20 @@ try {
 	await ensureZoltarDeployed(owner)
 	await ensureInfraDeployed(owner)
 	const infra = getInfraContractAddresses()
-	const policyReceipt = await measure('1. Security pool deployment', 'Open question admission policy', owner, () => owner.sendTransaction({ data: encodeDeployData({ abi: policyArtifact.abi, bytecode: `0x${policyArtifact.evm.bytecode.object}` }) }))
+	const policyReceipt = await measure('1. Security pool deployment', 'Horizon question admission policy', owner, () => owner.sendTransaction({ data: encodeDeployData({ abi: policyArtifact.abi, bytecode: `0x${policyArtifact.evm.bytecode.object}`, args: [infra.zoltarQuestionData, 20n * 365n * DAY] }) }))
 	const policy = policyReceipt.contractAddress
 	if (policy === undefined) throw new Error('Missing admission policy')
 	const deployment = buildSecurityPoolDeploymentRequest({
 		owner: owner.account.address,
 		factory: infra.securityPoolFactory,
 		origin: { collateralToken: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2', minimumReportCollateral: 10n ** 16n, universeId: 0n, securityMultiplierBps: 20_000n, reportPriorityFeeAttoEthPerGas: 10n * 10n ** 9n },
-		maximumQuestionHorizonSeconds: 20n * 365n * DAY,
+
 		questionAdmissionPolicy: policy,
-		economics: { annualFeeBps: 0n, minimumPurchaseFeeAttoEth: unit / 1_000n, minimumCommitmentAttoEth: unit, minimumOutcomeRate: 10n ** 15n, purchaseFeePeriod: 7n * DAY, resolutionFeePeriod: 7n * DAY },
-		creationCode: `0x${securityPoolArtifact.evm.bytecode.object}`,
+		economics: { annualFeeBps: 0n, minimumPurchaseFeeRawCollateral: unit / 1_000n, minimumCommitmentRawCollateral: unit, minimumOutcomeRate: 10n ** 15n, purchaseFeePeriod: 7n * DAY, resolutionFeePeriod: 7n * DAY },
 	})
-	const deployed = await measure('1. Security pool deployment', 'Deploy shared security pool', owner, () => owner.sendTransaction({ ...deployment, gas: 16_777_216n }))
+	const deployed = await measure('1. Security pool deployment', 'Deploy and set up shared security pool', owner, () => owner.sendTransaction({ ...deployment, gas: 16_777_216n }))
 	const securityPoolAddress = securityPoolAddressFromDeploymentLogs(deployed.logs, infra.securityPoolFactory)
 	const securityPool = { abi: securityPoolArtifact.abi, address: securityPoolAddress }
-	for (let step = 1; step <= 4; step++) await measure('1. Security pool deployment', `Prepare security pool stage ${step}`, trader, () => trader.sendTransaction({ ...buildSecurityPoolPrepareNextRequest({ caller: trader.account.address, securityPool: securityPoolAddress }), gas: 16_777_216n }))
 	const question = makeQuestion('Shared security pool gas benchmark', (await anvil.getTime()) + 365n * DAY)
 	const outcomes = ['Yes', 'No']
 	await createQuestion(owner, question, outcomes)
@@ -78,20 +78,20 @@ try {
 	await measure('1. Security pool deployment', 'Register question', trader, () => trader.writeContract({ ...securityPool, functionName: 'addQuestion', args: [questionId] }))
 	const poolAddress = await owner.readContract({ ...securityPool, functionName: 'getQuestionLedger', args: [questionId, 0n] })
 	const pool = { abi: poolArtifact.abi, address: poolAddress }
-	const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...securityPool, functionName: 'capitalLedger', args: [0n] }) }
+	const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...securityPool, functionName: 'underwriterLedger', args: [0n] }) }
 	await approveToken(owner, getRepTokenAddress(0n), capital.address)
 	await measure('2. Shared underwriting and trading', 'Deposit shared REP principal', owner, () => owner.writeContract({ ...capital, functionName: 'deposit', args: [1_000n * unit] }))
 	const coordinator = await owner.readContract({ ...pool, functionName: 'priceFeed' })
 	await manipulatePriceOracle(owner, anvil, coordinator, unit, 100n * unit)
 	await measure('2. Shared underwriting and trading', 'Set owner commitment', owner, () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [200n * unit] }))
-	const quote = await trader.readContract({ ...securityPool, functionName: 'purchaseQuote', args: [0n, questionId, 100n * unit] })
+	const quote = await trader.readContract({ ...(await settlementOf(trader, securityPool.address)), functionName: 'purchaseQuote', args: [0n, questionId, 100n * unit] })
 	const collateral = await trader.readContract({ ...securityPool, functionName: 'collateralToken' })
-	const services = await trader.readContract({ ...securityPool, functionName: 'services' })
+	const services = await trader.readContract({ ...securityPool, functionName: 'collateralCustody' })
 	await wrapWeth(trader, 101n * unit + quote)
 	await approveToken(trader, collateral, services)
 	await measure('2. Shared underwriting and trading', 'Purchase complete sets', trader, () => trader.writeContract({ ...securityPool, functionName: 'createCompleteSet', args: [0n, questionId, 100n * unit, trader.account.address, 0n, 100n * unit + (quote * 10_100n + 9_999n) / 10_000n - 100n * unit], value: 0n }))
 	const shares = await trader.readContract({ ...pool, functionName: 'shareTokenSupplyAttoShares' })
-	await measure('2. Shared underwriting and trading', 'Return half of complete sets', trader, () => trader.writeContract({ ...pool, functionName: 'redeemCompleteSet', args: [shares / 2n] }))
+	await measure('2. Shared underwriting and trading', 'Return half of complete sets', trader, () => trader.writeContract({ ...pool, functionName: 'redeemCompleteSet', args: [shares / 2n, 0n, MAX_UINT256] }))
 	await measure('2. Shared underwriting and trading', 'Checkpoint question accounting', trader, () => trader.writeContract({ ...pool, functionName: 'updateSettlementCollateral' }))
 	// An unrelated native fork leaves this question open. All underwriting moves
 	// once at branch level; lazy question creation does not process owner lists.
@@ -101,17 +101,17 @@ try {
 	await approveToken(owner, getRepTokenAddress(0n), getZoltarAddress())
 	await measure('3. Shared fork', 'Trigger native fork', owner, () => forkUniverse(owner, 0n, getQuestionId(forkQuestion, outcomes)))
 	const branch = { abi: forkArtifact.abi, address: await owner.readContract({ ...securityPool, functionName: 'forkController' }) }
-	await measure('3. Shared fork', 'Deploy native child REP', owner, () => deployChild(owner, 0n, 1n))
+	await measure('3. Shared fork', 'Deploy native child REP', owner, () => ensureChild(owner, 0n, 1n))
 	await measure('3. Shared fork', 'Prepare branch capital and freeze source', owner, () => owner.writeContract({ ...branch, functionName: 'prepareBranch', args: [0n, 1n] }))
-	await measure('3. Shared fork', 'Choose prepared owner branch', owner, () => owner.writeContract({ ...branch, functionName: 'choose', args: [0n, 1n] }))
+	await measure('3. Shared fork', 'Choose prepared owner branch', owner, () => writeForkChoice(owner, branch.address, 0n, 1n))
 	const forkTime = (await getUniverseData(owner, 0n)).forkTime
 	await anvil.setTime(forkTime + 56n * DAY)
 	await measure('3. Shared fork', 'Migrate chosen branch once', owner, () => owner.writeContract({ ...branch, functionName: 'startBranch', args: [0n, 1n] }))
 	const child = getChildUniverseId(0n, 1)
 	await anvil.setTime(forkTime + 63n * DAY)
-	await measure('3. Shared fork', 'Activate shared branch', owner, () => owner.writeContract({ ...branch, functionName: 'finalizeBranch', args: [child] }))
+	await measure('3. Shared fork', 'Activate shared branch', owner, () => owner.writeContract({ ...branch, functionName: 'activateBranch', args: [child] }))
 	const forker = { abi: forkerArtifact.abi, address: infra.questionForker }
-	await measure('3. Shared fork', 'Materialize question without reporter history', owner, () => owner.writeContract({ ...forker, functionName: 'materializeSecurityPoolQuestion', args: [poolAddress, child] }))
+	await measure('3. Shared fork', 'Materialize question without reporter history', owner, () => owner.writeContract({ ...forker, functionName: 'materialize', args: [poolAddress, child, true] }))
 	console.log('Measured one-question security pool lifecycle; infrastructure, approvals and oracle funding are setup costs excluded from these rows.')
 	console.log('For auction and large-history transaction bounds, run the security pool auction and bounded fork gas test suites.')
 	const labelWidth = results.reduce((max, result) => (result.label.length > max ? result.label.length : max), 0)
@@ -133,7 +133,7 @@ try {
 			console.log(`# ${currentSection}`)
 		}
 		const line = `${result.label.padEnd(labelWidth)}  ${numberFormatter.format(result.gas).padStart(10)} gas  ${ethFormatter.format(gasCostInEth(result.gas)).padStart(10)} ETH  $${usdFormatter.format(gasCostInUsd(result.gas)).padStart(8)}`
-		console.log(line)
+		console.log(process.argv.includes('--report-gas') ? `gas:${result.label}=${result.gas}` : line)
 	}
 } finally {
 	await anvilNode.dispose()

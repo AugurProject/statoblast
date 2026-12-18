@@ -4,7 +4,7 @@ pragma solidity 0.8.39;
 import { ITwoWayConstantProductPair } from '../interfaces/ITwoWayConstantProductPair.sol';
 
 import { ERC20 } from '../../ERC20.sol';
-import { BinaryOutcomes } from '../../statoblast/BinaryOutcomes.sol';
+import { BinaryOutcomes } from '../../statoblast/libraries/BinaryOutcomes.sol';
 import { IERC1155Receiver } from '../../statoblast/interfaces/IERC1155Receiver.sol';
 import { IQuestionLedger, SystemState } from '../../statoblast/interfaces/IQuestionLedger.sol';
 
@@ -15,7 +15,7 @@ contract TradingMockWeth is ERC20 {
 	}
 	function withdraw(uint256 amount) external {
 		_burn(msg.sender, amount);
-		(bool success, ) = payable(msg.sender).call{value: amount}('');
+		(bool success, ) = payable(msg.sender).call{ value: amount }('');
 		require(success, 'Wrapped native withdrawal failed');
 	}
 	receive() external payable {
@@ -50,29 +50,24 @@ contract TradingMockQuestionData {
 contract TradingMockForker {
 	mapping(address => BinaryOutcomes.BinaryOutcome) public outcome;
 
-	function getQuestionOutcome(IQuestionLedger pool) external view returns (BinaryOutcomes.BinaryOutcome) {
-		return outcome[address(pool)];
+	function getQuestionOutcome(IQuestionLedger questionLedger) external view returns (BinaryOutcomes.BinaryOutcome) {
+		return outcome[address(questionLedger)];
 	}
 
-	function setQuestionOutcome(address pool, BinaryOutcomes.BinaryOutcome value) external {
-		outcome[pool] = value;
+	function setQuestionOutcome(address questionLedger, BinaryOutcomes.BinaryOutcome value) external {
+		outcome[questionLedger] = value;
 	}
 }
 
 contract TradingMockShareToken {
 	mapping(uint256 => mapping(address => uint256)) private balances;
 	mapping(address => mapping(address => bool)) private approvals;
-	mapping(uint248 => address) public canonicalQuestionLedgerByUniverse;
 	/// @dev Lets tests model a share token that reports a single transfer through the batch receiver hook.
 	bool public reportSingleTransfersAsBatches;
 
 	event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 value);
 	event TransferBatch(address indexed operator, address indexed from, address indexed to, uint256[] ids, uint256[] values);
 	event ApprovalForAll(address indexed owner, address indexed operator, bool approved);
-
-	function setCanonicalPool(uint248 universeId, address pool) external {
-		canonicalQuestionLedgerByUniverse[universeId] = pool;
-	}
 
 	function getTokenId(uint248 universeId, BinaryOutcomes.BinaryOutcome outcome) public pure returns (uint256) {
 		return (uint256(universeId) << 8) | uint8(outcome);
@@ -101,8 +96,7 @@ contract TradingMockShareToken {
 			ids[0] = id;
 			values[0] = value;
 			require(IERC1155Receiver(to).onERC1155BatchReceived(msg.sender, from, ids, values, data) == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
-		} else
-			require(IERC1155Receiver(to).onERC1155Received(msg.sender, from, id, value, data) == IERC1155Receiver.onERC1155Received.selector, 'Receiver rejected');
+		} else require(IERC1155Receiver(to).onERC1155Received(msg.sender, from, id, value, data) == IERC1155Receiver.onERC1155Received.selector, 'Receiver rejected');
 	}
 
 	function setReportSingleTransfersAsBatches(bool value) external {
@@ -113,8 +107,7 @@ contract TradingMockShareToken {
 		require(msg.sender == from || approvals[from][msg.sender], 'ERC1155 approval');
 		require(ids.length == values.length, 'ERC1155 length');
 		for (uint256 index = 0; index < ids.length; index++) _transfer(from, to, ids[index], values[index]);
-		if (to.code.length > 0)
-			require(IERC1155Receiver(to).onERC1155BatchReceived(msg.sender, from, ids, values, data) == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
+		if (to.code.length > 0) require(IERC1155Receiver(to).onERC1155BatchReceived(msg.sender, from, ids, values, data) == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
 	}
 
 	function mintCompleteSets(uint248 universeId, address account, uint256 amount) external {
@@ -126,8 +119,7 @@ contract TradingMockShareToken {
 			balances[ids[index]][account] += amount;
 		}
 		emit TransferBatch(msg.sender, address(0), account, ids, values);
-		if (account.code.length > 0)
-			require(IERC1155Receiver(account).onERC1155BatchReceived(msg.sender, address(0), ids, values, '') == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
+		if (account.code.length > 0) require(IERC1155Receiver(account).onERC1155BatchReceived(msg.sender, address(0), ids, values, '') == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
 	}
 
 	function burnCompleteSets(uint248 universeId, address account, uint256 amount) external {
@@ -141,8 +133,7 @@ contract TradingMockShareToken {
 	function mint(address account, uint256 id, uint256 amount) external {
 		balances[id][account] += amount;
 		emit TransferSingle(msg.sender, address(0), account, id, amount);
-		if (account.code.length > 0)
-			require(IERC1155Receiver(account).onERC1155Received(msg.sender, address(0), id, amount, '') == IERC1155Receiver.onERC1155Received.selector, 'Receiver rejected');
+		if (account.code.length > 0) require(IERC1155Receiver(account).onERC1155Received(msg.sender, address(0), id, amount, '') == IERC1155Receiver.onERC1155Received.selector, 'Receiver rejected');
 	}
 
 	function forceMintWithoutCallback(address account, uint256 id, uint256 amount) external {
@@ -160,35 +151,18 @@ contract TradingMockShareToken {
 }
 
 contract TradingMockCoreFactory {
-	bytes32 public constant ORIGIN_ID = keccak256('trading-test-origin');
-	mapping(address => bytes32) public originByPool;
-	mapping(bytes32 => mapping(uint248 => address)) public poolByOriginAndUniverse;
 	mapping(address => address) public securityPools;
-	function setSecurityPool(address pool, address securityPool) external {
-		securityPools[pool] = securityPool;
+	function setSecurityPool(address questionLedger, address securityPool) external {
+		securityPools[questionLedger] = securityPool;
 	}
-	function securityPoolOf(IQuestionLedger pool) external view returns (address) {
-		return securityPools[address(pool)];
-	}
-
-	function setPool(address pool, uint248 universeId) external {
-		originByPool[pool] = ORIGIN_ID;
-		securityPools[pool] = pool;
-		poolByOriginAndUniverse[ORIGIN_ID][universeId] = pool;
-	}
-
-	function getQuestionLedgerOriginId(IQuestionLedger pool) external view returns (bytes32) {
-		return originByPool[address(pool)];
-	}
-
-	function getQuestionLedger(bytes32 originId, uint248 universeId) external view returns (IQuestionLedger) {
-		return IQuestionLedger(payable(poolByOriginAndUniverse[originId][universeId]));
+	function securityPoolOf(IQuestionLedger questionLedger) external view returns (address) {
+		return securityPools[address(questionLedger)];
 	}
 }
 
 contract TradingMockSettlementSender {
 	function pay(address recipient) external payable {
-		(bool success, ) = recipient.call{value: msg.value}('');
+		(bool success, ) = recipient.call{ value: msg.value }('');
 		require(success, 'Settlement ETH transfer');
 	}
 }
@@ -202,9 +176,8 @@ contract TradingMockQuestionLedger {
 	TradingMockQuestionData public immutable questionData;
 	TradingMockForker public immutable questionForker;
 	SystemState public systemState = SystemState.Operational;
-	bool public awaitingForkContinuation;
 	TradingMockWeth public collateralToken = new TradingMockWeth();
-	function services() external view returns (address) {
+	function collateralCustody() external view returns (address) {
 		return address(this);
 	}
 	function weth() external view returns (TradingMockWeth) {
@@ -215,14 +188,17 @@ contract TradingMockQuestionLedger {
 	}
 	uint256 public sharesPerEth;
 	uint256 public shareTokenSupplyAttoShares;
-	uint256 public settlementCollateralAttoEth;
-	TradingMockSettlementSender public immutable settlement = new TradingMockSettlementSender();
-	address public securityPoolCustody;
+	uint256 public settlementRawCollateral;
+	TradingMockSettlementSender public immutable settlementSender = new TradingMockSettlementSender();
 	bool public paysNoCollateral;
+	bool private nativeRedemptionCallback;
 
-	function configureRedemption(bool noCollateral, bool centralCash) external {
+	function configureNativeRedemptionCallback(bool enabled) external {
+		nativeRedemptionCallback = enabled;
+	}
+
+	function configureRedemption(bool noCollateral) external {
 		paysNoCollateral = noCollateral;
-		securityPoolCustody = centralCash ? address(this) : address(0);
 	}
 
 	constructor(TradingMockShareToken token, TradingMockCoreFactory coreFactory, TradingMockZoltar mockZoltar, TradingMockQuestionData mockQuestionData, TradingMockForker mockForker, uint248 mockUniverseId, uint256 mockQuestionId, uint256 initialSharesPerEth) {
@@ -245,15 +221,11 @@ contract TradingMockQuestionLedger {
 		systemState = value;
 	}
 
-	function setAwaitingForkContinuation(bool value) external {
-		awaitingForkContinuation = value;
+	function rawCollateralToAttoShares(uint256 amountRawCollateral) public view returns (uint256) {
+		return amountRawCollateral * sharesPerEth;
 	}
 
-	function attoEthToAttoShares(uint256 amountAttoEth) public view returns (uint256) {
-		return amountAttoEth * sharesPerEth;
-	}
-
-	function attoSharesToAttoEth(uint256 amountAttoShares) public view returns (uint256) {
+	function attoSharesToRawCollateral(uint256 amountAttoShares) public view returns (uint256) {
 		return paysNoCollateral ? 0 : amountAttoShares / sharesPerEth;
 	}
 
@@ -266,28 +238,34 @@ contract TradingMockQuestionLedger {
 	function createCompleteSet(uint248 universe, uint256 question, uint256 cash, address recipient, uint256 minimumShares, uint256) external returns (uint256 amount) {
 		require(universe == universeId && question == questionId, 'Invalid mock security pool purchase');
 		collateralToken.transferFrom(msg.sender, address(this), cash);
-		amount = attoEthToAttoShares(cash);
+		amount = rawCollateralToAttoShares(cash);
 		require(amount > 0 && amount >= minimumShares, 'Mint is zero');
 		shareTokenSupplyAttoShares += amount;
-		settlementCollateralAttoEth += cash;
+		settlementRawCollateral += cash;
 		shareToken.mintCompleteSets(universeId, recipient, amount);
 	}
 
 	function createCompleteSet() external payable {
-		collateralToken.deposit{value: msg.value}();
-		uint256 amount = attoEthToAttoShares(msg.value);
+		collateralToken.deposit{ value: msg.value }();
+		uint256 amount = rawCollateralToAttoShares(msg.value);
 		require(amount > 0, 'Mint is zero');
 		shareTokenSupplyAttoShares += amount;
-		settlementCollateralAttoEth += msg.value;
+		settlementRawCollateral += msg.value;
 		shareToken.mintCompleteSets(universeId, msg.sender, amount);
 	}
 
-	function redeemCompleteSet(uint256 amount) external {
-		uint256 ethAmount = attoSharesToAttoEth(amount);
+	function redeemCompleteSet(uint256 amount, uint256 minimumCash, uint256 deadline) external returns (uint256 amountRawCollateral) {
+		require(block.timestamp <= deadline, 'Execution deadline passed');
+		if (nativeRedemptionCallback) {
+			(bool success, ) = msg.sender.call('');
+			require(success, 'Redemption ETH callback');
+		}
+		amountRawCollateral = attoSharesToRawCollateral(amount);
+		require(amountRawCollateral >= minimumCash, 'Minimum collateral output');
 		shareToken.burnCompleteSets(universeId, msg.sender, amount);
 		shareTokenSupplyAttoShares -= amount;
-		settlementCollateralAttoEth -= ethAmount;
-		collateralToken.transfer(msg.sender, ethAmount);
+		settlementRawCollateral -= amountRawCollateral;
+		collateralToken.transfer(msg.sender, amountRawCollateral);
 	}
 
 	receive() external payable {}
@@ -339,13 +317,13 @@ contract TradingReentrantRecipient is IERC1155Receiver {
 
 contract TradingMockSafe is IERC1155Receiver {
 	function execute(address target, bytes calldata data) external payable returns (bytes memory result) {
-		(bool success, bytes memory returned) = target.call{value: msg.value}(data);
+		(bool success, bytes memory returned) = target.call{ value: msg.value }(data);
 		require(success, 'Safe execution failed');
 		return returned;
 	}
 
-	function createCompleteSet(IQuestionLedger pool) external payable {
-		TradingMockQuestionLedger(payable(address(pool))).createCompleteSet{value: msg.value}();
+	function createCompleteSet(IQuestionLedger questionLedger) external payable {
+		TradingMockQuestionLedger(payable(address(questionLedger))).createCompleteSet{ value: msg.value }();
 	}
 
 	function transferBatch(address token, address from, address to, uint256[] calldata ids, uint256[] calldata values, bytes calldata data) external {

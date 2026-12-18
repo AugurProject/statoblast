@@ -1,4 +1,3 @@
-import { carryStorageAbi } from '../../src/contracts/carry-storage-abi.ts'
 import { describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -10,11 +9,10 @@ import { CHAOS_OPERATION_CATALOG } from '../../src/operations/catalog.ts'
 
 /** The shared ABI exports the chaos bot executes against; every one must map to a compiled artifact below. */
 const chaosContractAbis = {
-	securityPoolUniformPriceRepairAuctionAbi: contractAbis.securityPoolUniformPriceRepairAuctionAbi,
 	securityPoolRepairAuctionAbi: contractAbis.securityPoolRepairAuctionAbi,
 	securityPoolForkCoordinatorAbi: contractAbis.securityPoolForkCoordinatorAbi,
 	securityPoolCommitmentIndexAbi: contractAbis.securityPoolCommitmentIndexAbi,
-	securityPoolCapitalLedgerAbi: contractAbis.securityPoolCapitalLedgerAbi,
+	securityPoolUnderwriterLedgerAbi: contractAbis.securityPoolUnderwriterLedgerAbi,
 	securityPoolAbi: contractAbis.securityPoolAbi,
 	sharedPoolPriceFeedAbi: contractAbis.sharedPoolPriceFeedAbi,
 	erc1155Abi: contractAbis.erc1155Abi,
@@ -53,23 +51,21 @@ const {
 } = chaosContractAbis
 
 const curatedAbiBindings = [
-	{ abi: contractAbis.securityPoolUniformPriceRepairAuctionAbi, artifactSource: 'contracts/statoblast/SecurityPoolUniformPriceRepairAuction.sol', contract: 'SecurityPoolUniformPriceRepairAuction' },
-	{ abi: contractAbis.securityPoolRepairAuctionAbi, artifactSource: 'contracts/statoblast/SecurityPoolRepairAuction.sol', contract: 'SecurityPoolRepairAuction' },
-	{ abi: contractAbis.securityPoolForkCoordinatorAbi, artifactSource: 'contracts/statoblast/SecurityPoolForkCoordinator.sol', contract: 'SecurityPoolForkCoordinator' },
-	{ abi: contractAbis.securityPoolCommitmentIndexAbi, artifactSource: 'contracts/statoblast/SecurityPoolCommitmentIndex.sol', contract: 'SecurityPoolCommitmentIndex' },
-	{ abi: contractAbis.securityPoolCapitalLedgerAbi, artifactSource: 'contracts/statoblast/SecurityPoolCapitalLedger.sol', contract: 'SecurityPoolCapitalLedger' },
-	{ abi: contractAbis.securityPoolAbi, artifactSource: 'contracts/statoblast/SecurityPool.sol', contract: 'SecurityPool' },
-	{ abi: carryStorageAbi, artifactSource: 'contracts/statoblast/EscalationGame.sol', contract: 'EscalationGame', catalogSurface: false },
+	{ abi: contractAbis.securityPoolRepairAuctionAbi, artifactSource: 'contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol', contract: 'SecurityPoolRepairAuction' },
+	{ abi: contractAbis.securityPoolForkCoordinatorAbi, artifactSource: 'contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol', contract: 'SecurityPoolForkCoordinator' },
+	{ abi: contractAbis.securityPoolCommitmentIndexAbi, artifactSource: 'contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol', contract: 'SecurityPoolCommitmentIndex' },
+	{ abi: contractAbis.securityPoolUnderwriterLedgerAbi, artifactSource: 'contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol', contract: 'SecurityPoolUnderwriterLedger' },
+	{ abi: contractAbis.securityPoolAbi, artifactSource: 'contracts/statoblast/securityPool/SecurityPool.sol', contract: 'SecurityPool' },
 	{ abi: zoltarQuestionDataAbi, artifactSource: 'contracts/ZoltarQuestionData.sol', contract: 'ZoltarQuestionData' },
 	{ abi: zoltarAbi, artifactSource: 'contracts/Zoltar.sol', contract: 'Zoltar' },
 	{ abi: genesisReputationTokenAbi, artifactSource: 'contracts/GenesisReputationToken.sol', contract: 'GenesisReputationToken' },
 	{ abi: securityPoolFactoryAbi, artifactSource: 'contracts/statoblast/factories/SecurityPoolFactory.sol', contract: 'SecurityPoolFactory' },
-	{ abi: questionLedgerAbi, artifactSource: 'contracts/statoblast/QuestionLedger.sol', contract: 'QuestionLedger' },
-	{ abi: sharedPoolPriceFeedAbi, artifactSource: 'contracts/statoblast/SharedPoolPriceFeed.sol', contract: 'SharedPoolPriceFeed' },
-	{ abi: questionForkerAbi, artifactSource: 'contracts/statoblast/QuestionForker.sol', contract: 'QuestionForker' },
+	{ abi: questionLedgerAbi, artifactSource: 'contracts/statoblast/questions/QuestionLedger.sol', contract: 'QuestionLedger' },
+	{ abi: sharedPoolPriceFeedAbi, artifactSource: 'contracts/statoblast/oracle/SharedPoolPriceFeed.sol', contract: 'SharedPoolPriceFeed' },
+	{ abi: questionForkerAbi, artifactSource: 'contracts/statoblast/questions/QuestionForker.sol', contract: 'QuestionForker' },
 	{
 		abi: escalationGameAbi,
-		artifactSource: 'contracts/statoblast/EscalationGame.sol',
+		artifactSource: 'contracts/statoblast/escalation/EscalationGame.sol',
 		contract: 'EscalationGame',
 	},
 	{ abi: openOracleAbi, artifactSource: 'contracts/statoblast/openOracle/OpenOracle.sol', contract: 'OpenOracle' },
@@ -88,17 +84,12 @@ const expectedCanonicalManifest = [
 	'GenesisReputationToken:contracts/GenesisReputationToken.sol:static-endpoint',
 	'ReputationToken:contracts/ReputationToken.sol:dynamic-endpoint',
 	'SecurityPoolFactory:contracts/statoblast/factories/SecurityPoolFactory.sol:static-endpoint',
-	'QuestionLedgerDeployer:contracts/statoblast/factories/QuestionLedgerDeployer.sol:deployment-helper',
-	'QuestionLedger:contracts/statoblast/QuestionLedger.sol:dynamic-endpoint',
-	'QuestionLedgerDelegate:contracts/statoblast/QuestionLedgerDelegate.sol:delegate-module',
-	'SharedPoolPriceFeed:contracts/statoblast/SharedPoolPriceFeed.sol:dynamic-endpoint',
-	'SharedPoolReportEscrow:contracts/statoblast/SharedPoolReportEscrow.sol:dynamic-endpoint',
-	'SharedPoolPriceFeedDeploymentWorker:contracts/statoblast/factories/SharedPoolPriceFeedFactory.sol:static-endpoint',
-	'SharedPoolPriceFeedFactory:contracts/statoblast/factories/SharedPoolPriceFeedFactory.sol:static-endpoint',
-	'QuestionForker:contracts/statoblast/QuestionForker.sol:static-endpoint',
+	'QuestionLedger:contracts/statoblast/questions/QuestionLedger.sol:dynamic-endpoint',
+	'SharedPoolPriceFeed:contracts/statoblast/oracle/SharedPoolPriceFeed.sol:dynamic-endpoint',
+	'SharedPoolReportCallback:contracts/statoblast/oracle/SharedPoolReportCallback.sol:dynamic-endpoint',
+	'QuestionForker:contracts/statoblast/questions/QuestionForker.sol:static-endpoint',
 	'EscalationGameFactory:contracts/statoblast/factories/EscalationGameFactory.sol:static-endpoint',
-	'EscalationGame:contracts/statoblast/EscalationGame.sol:dynamic-endpoint',
-	'EscalationGameDepositDelegate:contracts/statoblast/EscalationGameDepositDelegate.sol:delegate-module',
+	'EscalationGame:contracts/statoblast/escalation/EscalationGame.sol:dynamic-endpoint',
 	'ShareTokenFactory:contracts/statoblast/factories/ShareTokenFactory.sol:static-endpoint',
 	'ShareToken:contracts/statoblast/tokens/ShareToken.sol:dynamic-endpoint',
 	'OpenOracle:contracts/statoblast/openOracle/OpenOracle.sol:static-endpoint',
@@ -106,28 +97,16 @@ const expectedCanonicalManifest = [
 	'TwoWayConstantProductFactory:contracts/trading/TwoWayConstantProductFactory.sol:static-endpoint',
 	'TwoWayConstantProductPair:contracts/trading/TwoWayConstantProductPair.sol:dynamic-endpoint',
 	'TwoWayConstantProductRouter:contracts/trading/TwoWayConstantProductRouter.sol:static-endpoint',
-	'SecurityPoolCapitalRepairAuctionDelegate:contracts/statoblast/SecurityPoolCapitalRepairAuctionDelegate.sol:delegate-module',
-	'SecurityPoolCapitalFeeStreams:contracts/statoblast/SecurityPoolCapitalFeeStreams.sol:dynamic-endpoint',
-	'SecurityPoolCapitalLedger:contracts/statoblast/SecurityPoolCapitalLedger.sol:dynamic-endpoint',
-	'SecurityPoolCapitalLifecycleDelegate:contracts/statoblast/SecurityPoolCapitalLifecycleDelegate.sol:delegate-module',
-	'SecurityPoolCommitmentIndex:contracts/statoblast/SecurityPoolCommitmentIndex.sol:dynamic-endpoint',
-	'SecurityPool:contracts/statoblast/SecurityPool.sol:dynamic-endpoint',
-	'SecurityPoolRepairAuction:contracts/statoblast/SecurityPoolRepairAuction.sol:dynamic-endpoint',
-	'SecurityPoolRepairAuctionDeployer:contracts/statoblast/SecurityPoolRepairAuction.sol:deployment-helper',
-	'SecurityPoolForkCoordinator:contracts/statoblast/SecurityPoolForkCoordinator.sol:dynamic-endpoint',
-	'SecurityPoolForkCoordinatorDeployer:contracts/statoblast/SecurityPoolForkCoordinator.sol:deployment-helper',
-	'SecurityPoolCapitalFeeStreamsDeployer:contracts/statoblast/SecurityPoolModuleDeployers.sol:deployment-helper',
-	'SecurityPoolCapitalLedgerDeployer:contracts/statoblast/SecurityPoolModuleDeployers.sol:deployment-helper',
-	'SecurityPoolCommitmentIndexDeployer:contracts/statoblast/SecurityPoolModuleDeployers.sol:deployment-helper',
-	'SecurityPoolServicesDeployer:contracts/statoblast/SecurityPoolModuleDeployers.sol:deployment-helper',
-	'SecurityPoolSettlementDeployer:contracts/statoblast/SecurityPoolModuleDeployers.sol:deployment-helper',
-	'SecurityPoolReporterLedgerDeployer:contracts/statoblast/SecurityPoolModuleDeployers.sol:deployment-helper',
-	'SecurityPoolSettlementBookDeployer:contracts/statoblast/SecurityPoolModuleDeployers.sol:deployment-helper',
-	'SecurityPoolServices:contracts/statoblast/SecurityPoolServices.sol:dynamic-endpoint',
-	'SecurityPoolSettlement:contracts/statoblast/SecurityPoolSettlement.sol:dynamic-endpoint',
-	'SecurityPoolReporterLedger:contracts/statoblast/SecurityPoolReporterLedger.sol:dynamic-endpoint',
-	'SecurityPoolSettlementBook:contracts/statoblast/SecurityPoolSettlementBook.sol:dynamic-endpoint',
-	'SecurityPoolUniformPriceRepairAuction:contracts/statoblast/SecurityPoolUniformPriceRepairAuction.sol:dynamic-endpoint',
+	'SecurityPoolCapitalFeeStreams:contracts/statoblast/securityPool/capital/SecurityPoolCapitalFeeStreams.sol:dynamic-endpoint',
+	'SecurityPoolUnderwriterLedger:contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol:dynamic-endpoint',
+	'SecurityPoolUnderwriterOperationsDelegate:contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol:delegate-module',
+	'SecurityPoolCommitmentIndex:contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol:dynamic-endpoint',
+	'SecurityPool:contracts/statoblast/securityPool/SecurityPool.sol:dynamic-endpoint',
+	'SecurityPoolRepairAuction:contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol:dynamic-endpoint',
+	'SecurityPoolForkCoordinator:contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol:dynamic-endpoint',
+	'SecurityPoolCollateralCustody:contracts/statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol:dynamic-endpoint',
+	'SecurityPoolReporterLedger:contracts/statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol:dynamic-endpoint',
+	'SecurityPoolClaimLedger:contracts/statoblast/securityPool/settlement/SecurityPoolClaimLedger.sol:dynamic-endpoint',
 ] as const
 
 const artifactPath = path.resolve(import.meta.dir, '../../../../solidity/artifacts/Contracts.json')
@@ -310,7 +289,6 @@ describe('contract operation classification', () => {
 		const excluded = new Map([
 			['contracts/chaos/GenesisUniswapV3Seeder.sol:GenesisUniswapV3Seeder', 'Genesis liquidity setup runs outside the regular operation catalog.'],
 			['contracts/statoblast/Multicall3.sol:Multicall3', 'Imported generic call transport does not own protocol state.'],
-			['contracts/statoblast/SecurityPoolSettlementState.sol:SecurityPoolSettlementWriter', 'Storage writer is linked into settlement and has no standalone state.'],
 			['contracts/statoblast/tokens/ERC1155.sol:ERC1155', 'The canonical ShareToken classifies the inherited transfer and approval operations.'],
 		])
 		const unclassified: string[] = []
@@ -333,16 +311,13 @@ describe('contract operation classification', () => {
 	test('keeps deployment helpers, direct delegates, orphan factories, and migration proxies out of random work', () => {
 		const helperContracts = new Set(CANONICAL_MUTATING_CONTRACT_MANIFEST.filter(entry => entry.exposure === 'deployment-helper' || entry.exposure === 'fallback-module').map(entry => entry.contract))
 		const directDelegateContracts = new Set(CANONICAL_MUTATING_CONTRACT_MANIFEST.filter(entry => entry.exposure === 'delegate-module').map(entry => entry.contract))
-		const orphanFactoryContracts = new Set(['EscalationGameFactory', 'SharedPoolPriceFeedFactory', 'ShareTokenFactory', 'UniformPriceDualCapBatchAuctionFactory'])
+		const orphanFactoryContracts = new Set(['EscalationGameFactory', 'ShareTokenFactory', 'UniformPriceDualCapBatchAuctionFactory'])
 		for (const entry of MUTATING_CONTRACT_SURFACE) {
 			if (helperContracts.has(entry.contract)) {
 				expect(['role-restricted', 'excluded-dangerous']).toContain(entry.classification)
 			}
 			if (directDelegateContracts.has(entry.contract)) expect(entry.classification, `${entry.contract}.${entry.method}`).toBe('excluded-dangerous')
-			if (orphanFactoryContracts.has(entry.contract)) {
-				const authenticatedFeedWiring = entry.contract === 'SharedPoolPriceFeedFactory' && ['deploySharedPoolPriceFeed', 'configureSharedPriceFeed', 'configureQuestionLedger'].includes(entry.method)
-				expect(entry.classification, `${entry.contract}.${entry.method}`).toBe(authenticatedFeedWiring ? 'role-restricted' : 'excluded-dangerous')
-			}
+			if (orphanFactoryContracts.has(entry.contract)) expect(entry.classification, `${entry.contract}.${entry.method}`).toBe('excluded-dangerous')
 		}
 	})
 
@@ -352,7 +327,8 @@ describe('contract operation classification', () => {
 		expect(classifiedMethod('WETH9', 'receive', 'receive')).toMatchObject({ abiEntryKind: 'receive', classification: wethDeposit?.classification, operationId: wethDeposit?.operationId })
 		expect(classifiedMethod('QuestionLedger', 'receive', 'receive')).toBeUndefined()
 		expect(classifiedMethod('TwoWayConstantProductRouter', 'receive', 'receive')).toMatchObject({ abiEntryKind: 'receive', classification: 'role-restricted' })
-		expect(classifiedMethod('EscalationGame', 'fallback', 'fallback')).toMatchObject({ abiEntryKind: 'fallback', classification: 'role-restricted' })
+		// The game has no fallback: wallet deposits enter only through the question ledger.
+		expect(classifiedMethod('EscalationGame', 'fallback', 'fallback')).toBeUndefined()
 	})
 
 	test('classifies every mutating method in the hand-maintained execution ABIs', () => {
@@ -405,7 +381,7 @@ describe('contract operation classification', () => {
 		const stepSelectors = new Set<string>()
 		const tradingFiles = readdirSync(path.resolve(import.meta.dir, '../../src/operations/trading')).map(file => `trading/${file}`)
 		const openOracleFiles = readdirSync(path.resolve(import.meta.dir, '../../src/operations/open-oracle')).map(file => `open-oracle/${file}`)
-		for (const file of [...openOracleFiles, 'statoblast.ts', 'statoblast/complete-sets.ts', 'statoblast/child-preparation.ts', ...tradingFiles, 'zoltar.ts']) {
+		for (const file of [...openOracleFiles, 'statoblast.ts', 'statoblast/complete-sets.ts', ...tradingFiles, 'zoltar.ts']) {
 			for (const selector of operationStepSelectors(path.resolve(import.meta.dir, '../../src/operations', file))) stepSelectors.add(selector)
 		}
 		for (const entry of MUTATING_CONTRACT_SURFACE.filter(candidate => candidate.classification === 'prerequisite')) {

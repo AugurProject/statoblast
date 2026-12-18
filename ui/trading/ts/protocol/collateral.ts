@@ -17,6 +17,11 @@ export function tokenFunded(market: CollateralMarket) {
 	return !collateralAsset(market).native
 }
 
+/** ETH attached to a router call: the whole budget for native collateral, none when the router pulls collateral tokens. */
+export function routerEthValue(market: CollateralMarket, budget: bigint) {
+	return tokenFunded(market) ? 0n : budget
+}
+
 export function formatCollateralAmount(value: bigint, market: CollateralMarket, digits = 2, rounding: 'nearest' | 'down' = 'nearest') {
 	const asset = collateralAsset(market)
 	const amount = rounding === 'down' ? formatTrimmedUnits(value, asset.decimals, digits) : formatRoundedUnits(value, asset.decimals, digits)
@@ -29,7 +34,7 @@ export async function loadTradingCollateralAsset(client: Pick<PublicClient, 'rea
 	if (known.symbol === 'USDC') return { token, symbol: known.symbol, decimals: known.decimals, native: false }
 	const [symbolResult, decimalsResult] = await Promise.allSettled([client.readContract({ address: token, abi: ABIS.mainnet.erc20, functionName: 'symbol', blockNumber }), client.readContract({ address: token, abi: ABIS.mainnet.erc20, functionName: 'decimals', blockNumber })])
 	const rawDecimals = decimalsResult.status === 'fulfilled' ? decimalsResult.value : undefined
-	if (rawDecimals === undefined || rawDecimals < 0n || rawDecimals > 255n) return { token, symbol: 'Collateral base units', decimals: 0, native: false }
+	if (rawDecimals === undefined || rawDecimals < 0n || rawDecimals > 255n) throw new Error('Cannot determine collateral precision. Retry before entering an amount.')
 	// Only the profile's WETH and USDC are identified by address; any other token's self-reported symbol carries its address (#1462).
 	const symbol = tokenDisplayLabel({ address: token, symbol: symbolResult.status === 'fulfilled' ? symbolResult.value : undefined, verified: false })
 	return { token, symbol, decimals: bigintToSafeNumber(rawDecimals, 'Collateral decimals'), native: false }

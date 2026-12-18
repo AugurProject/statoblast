@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { decodeFunctionData, encodeAbiParameters, parseAbi, parseAbiItem, parseAbiParameters, toEventSelector, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
-import { buildSecurityPoolDeploymentRequest, buildSecurityPoolPrepareNextRequest, exportSecurityPoolTransaction, securityPoolAddressFromDeploymentLogs, validateSecurityPoolEconomics, type SecurityPoolEconomicsConfig, type SecurityPoolOriginConfig } from './securityPool.js'
+import { boundCloneRuntimeCode, buildSecurityPoolDeploymentRequest, exportSecurityPoolTransaction, SECURITY_POOL_BINDING_WORDS, securityPoolAddressFromDeploymentLogs, securityPoolCloneConfiguration, validateSecurityPoolEconomics, type SecurityPoolEconomicsConfig, type SecurityPoolOriginConfig } from './securityPool.js'
 
 const owner: Address = '0x0000000000000000000000000000000000000001'
 const factory: Address = '0x0000000000000000000000000000000000000002'
@@ -8,34 +8,55 @@ const origin: SecurityPoolOriginConfig = { collateralToken: '0x00000000000000000
 const questionAdmissionPolicy: Address = '0x0000000000000000000000000000000000000004'
 const economics: SecurityPoolEconomicsConfig = {
 	annualFeeBps: 1_000n,
-	minimumPurchaseFeeAttoEth: 10n ** 15n,
-	minimumCommitmentAttoEth: 10n ** 15n,
+	minimumPurchaseFeeRawCollateral: 10n ** 15n,
+	minimumCommitmentRawCollateral: 10n ** 15n,
 	minimumOutcomeRate: 10n ** 15n,
 	purchaseFeePeriod: 7n * 86_400n,
 	resolutionFeePeriod: 7n * 86_400n,
 }
-// The security pool constructor's creator-chosen arguments, after the factory and deployer arguments the factory prepends.
+// The creator-chosen configuration every security pool clone binds.
 const configurationInputs = parseAbiParameters(
-	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,uint256 horizon,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeAttoEth,uint256 minimumCommitmentAttoEth,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
+	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
 )
-const factoryAbi = parseAbi(['function deploySecurityPool(bytes creationCode, bytes configuration) returns (address securityPool)'])
-const creationCode = '0x1234' as const
+const factoryAbi = parseAbi(['function deploySecurityPool(bytes configuration) returns (address securityPool)'])
 const topic = (value: Address) => encodeAbiParameters(parseAbiParameters('address'), [value])
-const base = { owner, factory, origin, questionAdmissionPolicy, maximumQuestionHorizonSeconds: 31_536_000n, economics, creationCode }
+const base = { owner, factory, origin, questionAdmissionPolicy, economics }
 
 describe('shared capital security pool deployment', () => {
-	test('asks the canonical factory to deploy the pinned creation code with only the creator configuration', () => {
+	test('asks the canonical factory to clone its pinned implementation with only the creator configuration', () => {
 		const request = buildSecurityPoolDeploymentRequest(base)
 		expect(request).toMatchObject({ account: owner, to: factory, value: 0n })
-		const configuration = encodeAbiParameters(configurationInputs, [origin, base.maximumQuestionHorizonSeconds, questionAdmissionPolicy, economics])
-		// The factory accepts exactly thirteen words: no deployer or factory address is the creator's to choose.
-		expect(configuration.length).toBe(2 + 13 * 64)
-		expect(decodeFunctionData({ abi: factoryAbi, data: request.data })).toEqual({ functionName: 'deploySecurityPool', args: [creationCode, configuration] })
+		const configuration = encodeAbiParameters(configurationInputs, [origin, questionAdmissionPolicy, economics])
+		// The factory accepts exactly twelve words: no deployer or factory address is the creator's to choose.
+		expect(configuration.length).toBe(2 + 12 * 64)
+		expect(SECURITY_POOL_BINDING_WORDS).toBe(12)
+		// A pool clone binds exactly that configuration; verifiers read it back with the same layout.
+		const runtime = boundCloneRuntimeCode(factory, configuration)
+		expect(securityPoolCloneConfiguration(runtime)).toBe(configuration)
+		expect(() => securityPoolCloneConfiguration(boundCloneRuntimeCode(factory, `${configuration}${'00'.repeat(32)}`))).toThrow('Could not verify the code or linked addresses for the security pool.')
+		expect(decodeFunctionData({ abi: factoryAbi, data: request.data })).toEqual({ functionName: 'deploySecurityPool', args: [configuration] })
 	})
 
-	test('rejects creation code that is not whole hexadecimal bytes', () => {
-		for (const invalid of ['0x', '0x123', '0xzz'] as const) expect(() => buildSecurityPoolDeploymentRequest({ ...base, creationCode: invalid })).toThrow('creation code')
-	})
+	for (const universeId of [0n, (1n << 248n) - 1n]) {
+		test(`named configuration groups retain the flat wire encoding at universe ${universeId}`, () => {
+			const request = buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, universeId } })
+			const flat = encodeAbiParameters(parseAbiParameters('address,uint256,uint248,uint256,uint256,address,uint256,uint256,uint256,uint256,uint48,uint48'), [
+				origin.collateralToken,
+				origin.minimumReportCollateral,
+				universeId,
+				origin.securityMultiplierBps,
+				origin.reportPriorityFeeAttoEthPerGas,
+				questionAdmissionPolicy,
+				economics.annualFeeBps,
+				economics.minimumPurchaseFeeRawCollateral,
+				economics.minimumCommitmentRawCollateral,
+				economics.minimumOutcomeRate,
+				economics.purchaseFeePeriod,
+				economics.resolutionFeePeriod,
+			])
+			expect(decodeFunctionData({ abi: factoryAbi, data: request.data })).toEqual({ functionName: 'deploySecurityPool', args: [flat] })
+		})
+	}
 
 	test('reads the deployed security pool only from the canonical factory deployment event', () => {
 		const securityPool: Address = '0x00000000000000000000000000000000000000AA'
@@ -48,8 +69,8 @@ describe('shared capital security pool deployment', () => {
 
 	test('validates configurable fees, economic position minimums and fee periods', () => {
 		const day = 86_400n
-		expect(() => validateSecurityPoolEconomics({ ...economics, minimumPurchaseFeeAttoEth: 0n })).not.toThrow()
-		expect(() => validateSecurityPoolEconomics({ ...economics, minimumCommitmentAttoEth: 0n })).toThrow('must be positive')
+		expect(() => validateSecurityPoolEconomics({ ...economics, minimumPurchaseFeeRawCollateral: 0n })).not.toThrow()
+		expect(() => validateSecurityPoolEconomics({ ...economics, minimumCommitmentRawCollateral: 0n })).toThrow('must be positive')
 		for (const purchaseFeePeriod of [0n, day - 1n, 30n * day + 1n]) expect(() => validateSecurityPoolEconomics({ ...economics, purchaseFeePeriod })).toThrow('Purchase fee period must be between 1 and 30 days.')
 		for (const purchaseFeePeriod of [day, 30n * day]) expect(() => validateSecurityPoolEconomics({ ...economics, purchaseFeePeriod })).not.toThrow()
 		for (const resolutionFeePeriod of [0n, day, 3n * day - 1n, 30n * day + 1n]) expect(() => validateSecurityPoolEconomics({ ...economics, resolutionFeePeriod })).toThrow('Resolution fee period must be between 3 and 30 days.')
@@ -57,10 +78,24 @@ describe('shared capital security pool deployment', () => {
 		expect(() => validateSecurityPoolEconomics({ ...economics, annualFeeBps: 10_001n })).toThrow('100%')
 		expect(() => validateSecurityPoolEconomics({ ...economics, annualFeeBps: 0n })).not.toThrow()
 		for (const minimumOutcomeRate of [0n, 10n ** 15n - 1n, 10n ** 18n + 1n]) expect(() => validateSecurityPoolEconomics({ ...economics, minimumOutcomeRate })).toThrow('Minimum outcome exchange rate must be between 0.001 and 1.')
-		for (const minimumOutcomeRate of [10n ** 15n, 10n ** 18n]) expect(() => validateSecurityPoolEconomics({ ...economics, minimumOutcomeRate })).not.toThrow()
+		expect(() => validateSecurityPoolEconomics({ ...economics, minimumOutcomeRate: 10n ** 15n })).not.toThrow()
 		expect(() => validateSecurityPoolEconomics({ ...economics, purchaseFeePeriod: 2n ** 48n })).toThrow('Purchase fee period is out of range.')
 		expect(() => validateSecurityPoolEconomics({ ...economics, resolutionFeePeriod: 2n ** 48n })).toThrow('Resolution fee period is out of range.')
-		expect(() => buildSecurityPoolDeploymentRequest({ ...base, maximumQuestionHorizonSeconds: 0n })).toThrow('positive')
+	})
+
+	test('a positive annual fee must leave a new question a fee budget for purchases', () => {
+		const day = 86_400n
+		const unit = 10n ** 18n
+		// ceil(1e18 * rate * (resolution period + 1 day) / 1 year), as the contract rounds it.
+		for (const { annualFeeBps, resolutionFeePeriod, cost } of [
+			{ annualFeeBps: 1_000n, resolutionFeePeriod: 7n * day, cost: 2_191_780_821_917_809n },
+			{ annualFeeBps: 10_000n, resolutionFeePeriod: 30n * day, cost: 84_931_506_849_315_069n },
+		]) {
+			const limits = { ...economics, annualFeeBps, resolutionFeePeriod }
+			expect(() => validateSecurityPoolEconomics({ ...limits, minimumOutcomeRate: unit - cost - 1n })).not.toThrow()
+			for (const minimumOutcomeRate of [unit - cost, unit]) expect(() => validateSecurityPoolEconomics({ ...limits, minimumOutcomeRate })).toThrow('New questions need room')
+		}
+		expect(() => validateSecurityPoolEconomics({ ...economics, annualFeeBps: 0n, minimumOutcomeRate: unit })).not.toThrow()
 	})
 
 	test('validates explicit universe, security multiplier and oracle priority fee without a seed pool', () => {
@@ -76,13 +111,6 @@ describe('shared capital security pool deployment', () => {
 		expect(() => exportSecurityPoolTransaction({ chainId: 0, request })).toThrow('Choose a valid chain ID.')
 		expect(() => exportSecurityPoolTransaction({ chainId: 1, request: { ...request, data: '0xabc' } })).toThrow('whole hexadecimal bytes')
 	})
-
-	test('setup resumes one fixed stage without granting callers configuration or asset authority', () => {
-		const request = buildSecurityPoolPrepareNextRequest({ caller: owner, securityPool: factory })
-		expect(request).toMatchObject({ account: owner, to: factory, value: 0n })
-		expect(decodeFunctionData({ abi: parseAbi(['function prepareNext()']), data: request.data })).toEqual({ functionName: 'prepareNext', args: [] })
-		expect(() => buildSecurityPoolPrepareNextRequest({ caller: owner, securityPool: zeroAddress })).toThrow('Security pool')
-	})
 })
 
 test('deployment rejects missing collateral and a zero or oversized report stake floor', () => {
@@ -91,8 +119,8 @@ test('deployment rejects missing collateral and a zero or oversized report stake
 })
 
 test('#1725 minimum purchase fee must fit an empty fee stream', () => {
-	expect(() => validateSecurityPoolEconomics({ ...economics, minimumPurchaseFeeAttoEth: (1n << 128n) - 1n })).not.toThrow()
-	expect(() => validateSecurityPoolEconomics({ ...economics, minimumPurchaseFeeAttoEth: 1n << 128n })).toThrow('fee stream')
+	expect(() => validateSecurityPoolEconomics({ ...economics, minimumPurchaseFeeRawCollateral: (1n << 128n) - 1n })).not.toThrow()
+	expect(() => validateSecurityPoolEconomics({ ...economics, minimumPurchaseFeeRawCollateral: 1n << 128n })).toThrow('fee stream')
 })
 
 test('#1647 deployment rejects underwriting and repair grids beyond the absolute REP supply', () => {
@@ -102,8 +130,8 @@ test('#1647 deployment rejects underwriting and repair grids beyond the absolute
 	}
 	expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, securityMultiplierBps: supply * 10_000n } })).not.toThrow()
 	const maximum = 100n * ((1n << 128n) - 1n - origin.minimumReportCollateral)
-	expect(() => buildSecurityPoolDeploymentRequest({ ...base, economics: { ...economics, minimumCommitmentAttoEth: maximum } })).not.toThrow()
-	expect(() => buildSecurityPoolDeploymentRequest({ ...base, economics: { ...economics, minimumCommitmentAttoEth: maximum + 1n } })).toThrow('report exposure')
+	expect(() => buildSecurityPoolDeploymentRequest({ ...base, economics: { ...economics, minimumCommitmentRawCollateral: maximum } })).not.toThrow()
+	expect(() => buildSecurityPoolDeploymentRequest({ ...base, economics: { ...economics, minimumCommitmentRawCollateral: maximum + 1n } })).toThrow('report exposure')
 })
 
 test('#1625 report floor must fit the halt multiplier at its inclusive endpoint', () => {

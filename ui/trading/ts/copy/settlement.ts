@@ -6,7 +6,7 @@ export const completeSetAction = 'Redeem sets'
 export const forkMigrationAction = 'Migrate'
 export const completeSetRedemptionGuidance = 'Burn equal amounts of your Yes, No, and Invalid shares for their share of the question’s collateral.'
 export { max } from '@zoltar/ui-core-shared/copy/common.js'
-/** The field takes ETH; the hint below it converts that to complete sets. */
+/** The field takes collateral; the hint below it converts that to complete sets. */
 export const formatCollateralToRedeem = (symbol: string) => `${symbol} to redeem`
 export const winningRedemptionUnavailable = 'Winning-outcome redemption becomes available after the question resolves.'
 export const migrationGuidance = 'Moves your whole balance of one share into the child universes you pick and permanently locks its transfers here. You can add child universes later.'
@@ -27,7 +27,7 @@ export const retryForkDetails = 'Retry fork details'
 export const completeSetAmountTooSmall = 'Amount too small to redeem any collateral.'
 export const childUniverseRequired = 'Select at least one child universe.'
 export const missingChildPoolBlocker = 'This selection includes a child universe where this question is not registered yet. Migrate into each such child universe separately.'
-export const inactiveBranchBlocker = 'Activate this branch in Statoblast under Fork choices and recovery before migrating.'
+export const inactiveBranchBlocker = 'Activate this branch in the pool’s Fork tab in Statoblast before migrating.'
 export const missingChildPoolWarning = 'For this share, migrate into each child universe where this question is not registered yet in a separate transaction. Another share can migrate into those child universes together once their question ledgers are ready.'
 
 export function redeemOutcomeAction(outcome: 'INVALID' | 'YES' | 'NO') {
@@ -42,7 +42,7 @@ export function completeSetsHeld(completeSets: string, value: string) {
 	return `You hold ${completeSets}, worth ${value}`
 }
 
-/** `available` is the ETH the held complete sets redeem for; `completeSets` is how many sets that is. */
+/** `available` is the collateral the held complete sets redeem for; `completeSets` is how many sets that is. */
 export function formatCompleteSetLimit(available: string, completeSets: string) {
 	return `Enter no more than ${available} (your ${completeSets}).`
 }

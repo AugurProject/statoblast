@@ -38,20 +38,6 @@ describe('raw lifecycle identity audit', () => {
 		})
 	})
 
-	test('keeps reporter resumption present independently of funding', () => {
-		const resume = snapshotFixture()
-		const resumePool = resume.pools[0]
-		if (resumePool === undefined) throw new Error('Resume pool missing')
-		resumePool.awaitingForkContinuation = true
-		resumePool.escalationForkCarryFundingComplete = false
-		resumePool.escalationForkResumedAt = '0'
-		expect(urgentOperationPlans(resume, options).find(plan => plan.definitionId === 'statoblast.escalation.resume')).toBeUndefined()
-		expect(canonicalLifecyclePresence(resume, options)).toContainEqual({ blocksNovelty: false, definitionId: 'statoblast.escalation.resume', ecosystem: 'statoblast', metadata: { pool: resumePool.address } })
-		resumePool.escalationForkCarryFundingComplete = true
-		expect(urgentOperationPlans(resume, options).find(plan => plan.definitionId === 'statoblast.escalation.resume')).toBeDefined()
-		expect(canonicalLifecyclePresence(resume, options).find(item => item.definitionId === 'statoblast.escalation.resume')).toMatchObject({ blocksNovelty: true })
-	})
-
 	test('keeps OpenOracle disputes selectable and out of raw lifecycle presence', () => {
 		const snapshot = snapshotFixture()
 		const pool = snapshot.pools[0]
@@ -113,15 +99,19 @@ test('native question preparation retains its identity while shared branch readi
 	expect(reevaluateOperationContinuation(snapshot, first, options).plan?.id).toBe(first.id)
 })
 
-test('pending native child history retains raw presence while branch activation is unavailable', () => {
+test.each([true, false])('materialization leaves no second child obligation with historyReady=%s', historyReady => {
 	const snapshot = snapshotFixture()
 	const pool = snapshot.pools[0]
-	if (!pool) throw new Error('Missing question')
-	const preparation = { ...readyChildFixture(pool.address, pool.securityPool), historyReady: false }
-	pool.childPoolPreparations['0'] = preparation
-	const first = urgentOperationPlans(snapshot, options).find(plan => plan.definitionId === 'statoblast.child.initialize-history')
-	if (!first) throw new Error('Missing history')
-	preparation.branchReady = false
-	expect(urgentOperationPlans(snapshot, options).find(plan => plan.definitionId === first.definitionId)).toBeUndefined()
-	expect(canonicalLifecyclePresence(snapshot, options)).toContainEqual({ blocksNovelty: false, definitionId: first.definitionId, ecosystem: 'statoblast', metadata: first.metadata })
+	const universe = snapshot.universes[0]
+	if (!pool || !universe) throw new Error('Missing question')
+	pool.systemState = 1
+	universe.forkTime = '1999999000'
+	universe.forkQuestionId = pool.questionId
+	const child = readyChildFixture(pool.address, pool.securityPool)
+	pool.childPoolPreparations['0'] = { ...child, childPool: address(0), historyReady: false }
+	const childPlans = () => urgentOperationPlans(snapshot, options).filter(plan => plan.metadata?.['pool'] === pool.address && plan.metadata['outcome'] === '0')
+	expect(childPlans().map(plan => plan.steps.map(step => step.id))).toEqual([['materialize']])
+	pool.childPoolPreparations['0'] = { ...child, historyReady }
+	expect(childPlans()).toEqual([])
+	expect(canonicalLifecyclePresence(snapshot, options).filter(item => item.metadata?.['pool'] === pool.address && item.metadata['outcome'] === '0')).toEqual([])
 })

@@ -1,8 +1,9 @@
+import { openCapital } from '../operations/statoblast/capital.ts'
 import { TransactionAwaitingRecovery } from '../execution/receipt-validation.ts'
 import { publicFailureReason } from '../execution/preflight-failure.ts'
 import { manualExecutionFeedback, type ManualExecution } from './operation-feedback.ts'
 import { operationInputCoverage } from '../operations/input-coverage.ts'
-import { inputChoices, inputFieldValue, operationInputSchema, resolveOperationInputs } from '../operations/input-schema.ts'
+import { inputChoices, inputFieldValue, manualTokenUnit, operationInputSchema, resolveOperationInputs } from '../operations/input-schema.ts'
 import { readableTransaction } from '../operations/transaction-description.ts'
 import { lifecycleObstructions } from './lifecycle-readiness.ts'
 import type { SignerOperationGate } from '@zoltar/bot-shared/execution/signer-operation-gate'
@@ -17,7 +18,7 @@ import { liveInventoryReadinessBlockers } from './live-readiness.ts'
 import { workflowNeedsContinuation } from './workflows.ts'
 import { assertOperationPrincipalCaps } from '../execution/safety.ts'
 
-export type ManualScan = Pick<Awaited<ReturnType<typeof performCanonicalScan>>, 'snapshot' | 'executionReady' | 'anchor' | 'indexComplete' | 'carryProofsComplete' | 'canonicalLifecyclePresenceComplete' | 'inventory'>
+export type ManualScan = Pick<Awaited<ReturnType<typeof performCanonicalScan>>, 'snapshot' | 'executionReady' | 'anchor' | 'indexComplete' | 'carriedDepositsComplete' | 'canonicalLifecyclePresenceComplete' | 'inventory'>
 
 type Options = {
 	configuration: ConfigurationState
@@ -49,9 +50,9 @@ function parseInputs(value: unknown): ManualInputs {
 	const inputs: Array<[string, ManualInput]> = []
 	for (const [key, value] of Object.entries(source)) {
 		const input = dashboardRecord(value, 'Operation input')
-		exactDashboardKeys(input, input['source'] === 'chaosbot' ? ['source'] : ['source', 'value'], 'Operation input')
+		exactDashboardKeys(input, input['source'] === 'chaosbot' ? ['source'] : ['source', 'value', ...(input['decimals'] === undefined ? [] : ['decimals'])], 'Operation input')
 		if (input['source'] === 'chaosbot') inputs.push([key, { source: 'chaosbot' }])
-		else if (input['source'] === 'custom' && typeof input['value'] === 'string') inputs.push([key, { source: 'custom', value: input['value'] }])
+		else if (input['source'] === 'custom' && typeof input['value'] === 'string') inputs.push([key, { source: 'custom', value: input['value'], ...(typeof input['decimals'] === 'number' ? { decimals: input['decimals'] } : {}) }])
 		else failure('Each input needs a chaosbot or custom source')
 	}
 	return Object.fromEntries(inputs)
@@ -102,7 +103,7 @@ export function createManualOperationController(options: Options) {
 		return blockers
 	}
 
-	function plans(scan: ManualScan, id: string, inputs: ManualInputs, selectedSeed: number, reviewedDeadlineTimestamp?: string) {
+	function plans(scan: ManualScan, id: string, inputs: ManualInputs, selectedSeed: number, reviewedDeadlineTimestamp?: string, submittedInputs = inputs) {
 		const settings = options.configuration.settings
 		const defaults = planningOptions(settings, selectedSeed)
 		let resolved
@@ -137,6 +138,9 @@ export function createManualOperationController(options: Options) {
 			const values = Object.fromEntries(fields.map((field): [string, string] => [field.key, inputFieldValue(field, plan)]))
 			for (const [key, value] of Object.entries(resolved.operationInputs ?? {})) {
 				const field = fields.find(field => field.key === key)
+				const input = submittedInputs[key]
+				const unit = field?.kind === 'amount' ? manualTokenUnit(scan.snapshot, plan.metadata, field) : undefined
+				if (unit !== undefined && input?.source === 'custom' && (unit.decimals === undefined || unit.decimals !== input.decimals)) blockers.push('The collateral precision is unavailable or changed. Review the amount again.')
 				const matches = field?.kind === 'address' || field?.kind === 'choice' ? values[key]?.toLowerCase() === value.toLowerCase() : values[key] === value
 				if (!matches) blockers.push(`The planner cannot honor the selected ${key}; change the input or target`)
 			}
@@ -149,10 +153,25 @@ export function createManualOperationController(options: Options) {
 				blockers.push('The operation exceeds the configured spending caps')
 			}
 		}
+		// The default target is the minimum. At that target there is no plan until the operator enters a higher amount.
+		let inputMetadata = candidates[0]?.metadata
+		if (inputMetadata === undefined && id === 'statoblast.capital.set-commitment') {
+			const pools = new Set(openCapital(scan.snapshot, resolved).map(capital => capital.securityPool))
+			const [securityPool] = pools
+			if (pools.size === 1 && securityPool !== undefined) inputMetadata = { securityPool }
+		}
 		return {
 			blockers: [...new Set(blockers)],
 			candidates,
-			fields: [...manualInputFields(defaults).map(field => ({ ...field, kind: 'integer', advanced: true })), ...operationInputSchema(id).map(field => ({ key: field.key, label: field.label, kind: field.kind, value: inputFieldValue(field, candidates[0]), choices: inputChoices(field, scan.snapshot), advanced: false }))],
+			fields: [
+				...manualInputFields(defaults).map(field => ({ ...field, kind: field.key === 'seed' ? 'integer' : 'amount', advanced: true })),
+				...operationInputSchema(id).map(field => {
+					const unit = manualTokenUnit(scan.snapshot, inputMetadata, field)
+					if (unit !== undefined && unit.decimals === undefined) return { key: field.key, label: `${field.label} (token precision unavailable)`, kind: 'unavailable', value: '', advanced: false }
+					const label = unit === undefined || unit.symbol === 'shares' ? field.label : `${field.label} (${unit.symbol})`
+					return { key: field.key, label, kind: field.kind, decimals: unit?.decimals, value: inputFieldValue(field, candidates[0]), choices: inputChoices(field, scan.snapshot), advanced: false }
+				}),
+			],
 		}
 	}
 
@@ -196,7 +215,7 @@ export function createManualOperationController(options: Options) {
 						if (current.revision !== options.configuration.revision) failure('Configuration changed. Preview the operation again')
 						const frozenInputs = { ...current.inputs }
 						for (const [key, value] of Object.entries(current.plan.operationInputs ?? {})) frozenInputs[key] = { source: 'custom', value }
-						const rebuilt = plans(scan, current.definitionId, frozenInputs, current.seed, current.plan.deadlineTimestamp)
+						const rebuilt = plans(scan, current.definitionId, frozenInputs, current.seed, current.plan.deadlineTimestamp, current.inputs)
 						if (rebuilt.blockers.length !== 0) failure(rebuilt.blockers.join('. '))
 						const plan = rebuilt.candidates.find(item => transactionIdentity(item) === transactionIdentity(current.plan))
 						if (plan === undefined) failure('Operation inputs or prerequisites changed. Preview the operation again')

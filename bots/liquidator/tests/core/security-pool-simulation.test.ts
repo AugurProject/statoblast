@@ -30,6 +30,7 @@ async function simulationFixture(mode: Mode) {
 						const position = observation.positions[0]
 						if (position === undefined) throw new Error('Fixture position missing')
 						position.maxHealthyPrice = observation.snapshot.liquidationPrice
+						position.liquidationStarted = 0n
 					}
 					if (mode === 'malformed' && index === 1) return Response.json({ id, jsonrpc: '2.0', result: 'malformed' })
 					if (mode === 'disagreement' && index === 1) return Response.json({ id, jsonrpc: '2.0', result: '0x' })

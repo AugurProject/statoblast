@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { SecurityPoolReporterLedger } from '../../statoblast/SecurityPoolReporterLedger.sol';
+import { SecurityPoolReporterLedger } from '../../statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol';
 
-/// @dev Attacker-controlled source pool, factory, security pool, and reporter ledger in one
+/// @dev Attacker-controlled source pool, factory, security pool, fork coordinator and reporter ledger in one
 /// contract. It reports itself canonical and returns a real pool as its new child.
 contract CounterfeitSecurityPoolQuestionSource {
 	uint248 public immutable universeId;
 	address private immutable victim;
-	bool private targetPrepared;
-	uint248 private preparedUniverse;
 	constructor(uint248 sourceUniverse, address victimPool) {
 		universeId = sourceUniverse;
 		victim = victimPool;
@@ -17,27 +15,21 @@ contract CounterfeitSecurityPoolQuestionSource {
 	function securityPoolFactory() external view returns (address) {
 		return address(this);
 	}
-	function getQuestionLedgerOriginId(address) external pure returns (bytes32) {
-		return bytes32(0);
+	/// @dev It is the question's ledger in its own universe and has none in the target.
+	function getQuestionLedger(address, uint256, uint248 requestedUniverseId) external view returns (address) {
+		return requestedUniverseId == universeId ? address(this) : address(0);
 	}
-	function getQuestionLedger(bytes32, uint248 universe) external view returns (address) {
-		// Canonical for the source lookup, but no existing child in the prepared target.
-		return universe == universeId && !(targetPrepared && universe == preparedUniverse) ? address(this) : address(0);
+	function originUniverseId() external view returns (uint248) {
+		return universeId;
 	}
 	function securityPoolOf(address) external view returns (address) {
 		return address(this);
 	}
-	function securityPoolCustody() external view returns (address) {
+	function forkController() external view returns (address) {
 		return address(this);
 	}
-	function prepareQuestionUniverse(uint248 universe) external {
-		targetPrepared = true;
-		preparedUniverse = universe;
-	}
-	function sourceGame(uint248, uint256) external pure returns (address) {
-		return address(0);
-	}
-	function reporterLedger(uint248) external view returns (address) {
+	function ensureReady(uint248) external {}
+	function reporters() external view returns (address) {
 		return address(this);
 	}
 	function checkpoint(uint248) external {}
@@ -51,12 +43,8 @@ contract CounterfeitSecurityPoolQuestionSource {
 	function statoblastSecurityMultiplierBps() external pure returns (uint256) {
 		return 0;
 	}
-	function prepareSecurityPoolPriceFeed(address, uint248) external pure returns (address) {
-		return address(0);
-	}
-	function deployChildQuestionLedger(address, address, uint248, uint256, uint256) external view returns (address) {
+	function deployChildQuestionLedger(address, uint248) external view returns (address) {
 		return victim;
 	}
-	function authorizeChildQuestionLedger(address) external {}
 	function registerChildQuestionLedger(address) external {}
 }

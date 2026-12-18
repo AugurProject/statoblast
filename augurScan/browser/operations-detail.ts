@@ -1,6 +1,6 @@
 import { capitalPositionSummary, capitalSummarizedFields, capitalSummaryMetrics } from './capital-presentation.ts'
 import { poolSummaryMetrics } from './pool-metrics.ts'
-import { claimProofDisclosure, escalationPayoutSummary, escalationPayoutTitle } from './escalation-payouts.ts'
+import { claimEvidenceDisclosure, escalationPayoutSummary, escalationPayoutTitle } from './escalation-payouts.ts'
 import { collateralUnit, type CollateralUnit } from '../src/collateral.ts'
 import { priceDecisionSummary, semanticFields } from './semantic-evidence.ts'
 import { identifierCopyButton } from './identifier-copy.ts'
@@ -16,6 +16,7 @@ import type { createOperationsComponents } from './operations-components.ts'
 import { nominalFeeSummary, lpBalanceSummary, sharePositionSummary, tradingActivityPanel, tradingVolumeRows } from './trading-panels.ts'
 import { captureViewState, restoreViewState } from './view-state.ts'
 import { isPlainRecord } from '@zoltar/core-shared/validation/guards'
+import { priceReportRejectionReason } from '@zoltar/statoblast-shared/statoblast/priceReportRejection'
 
 type Components = ReturnType<typeof createOperationsComponents>
 
@@ -50,21 +51,7 @@ export interface OperationsDetailDeps {
 
 const detailPageRecord = (data: JsonRecord, key: string): JsonRecord => (isPlainRecord(data[key]) ? data[key] : {})
 
-// ReportCompleted carries the feed's reportOutcome: 0 = deferred and still recoverable, 1 = accepted, 2 = rejected.
-const reportCompletionSummary = (outcome: unknown): string | undefined => {
-	switch (String(outcome)) {
-		case '0':
-			return 'Escrow settled the report; the feed deferred its price until a recovery at or below the base-fee ceiling'
-		case '1':
-			return 'Escrow settled the report; the feed accepted its price'
-		case '2':
-			return 'Escrow settled the report; the feed rejected its price'
-		default:
-			return undefined
-	}
-}
-
-// Overview holds current state, History keeps timelines with their pagers, and Evidence holds canonical records and proofs.
+// Overview holds current state, History keeps timelines with their pagers, and Evidence holds canonical records and claim evidence.
 type DetailTab = 'overview' | 'history' | 'evidence'
 
 /** Shows the panels of the requested detail tab and marks its link current; a tab without panels falls back to Overview. */
@@ -228,13 +215,13 @@ export const renderOperationsDetail = (deps: OperationsDetailDeps, response: Ope
 		const claims = isPlainRecord(result['claimEvidence']) ? result['claimEvidence'] : {}
 		const rows = operationRecords(claims['positions']).map(position => {
 			const row = operationRow(escalationPayoutTitle(position), escalationPayoutSummary(position), String(position['depositor']), snapshot['block_number'])
-			row.append(claimProofDisclosure(position, snapshot['block_number'], snapshot['block_hash']))
+			row.append(claimEvidenceDisclosure(position, snapshot['block_number'], snapshot['block_hash']))
 			return row
 		})
 		addPanel(
 			'evidence',
 			operationsPanel('Escalation payouts', rows, claims['status'] === 'available' ? 'No unconsumed deposits at this tagged block.' : `Payout evidence unavailable: ${String(claims['reason'] ?? 'Awaiting claim sampling')}`, {
-				label: `Tagged REP payouts to the depositor’s wallet. Refresh proofs after settlement.${claims['truncated'] === true ? ' First 250 positions shown.' : ''}`,
+				label: `Tagged REP payouts to the depositor’s wallet. Refresh after settlement.${claims['truncated'] === true ? ' First 250 positions shown.' : ''}`,
 			}),
 		)
 	}
@@ -331,9 +318,8 @@ export const renderOperationsDetail = (deps: OperationsDetailDeps, response: Ope
 			'Coordinator decisions',
 			decisionItems.map(decision => {
 				const argumentsValue = isPlainRecord(decision['arguments']) ? decision['arguments'] : {}
-				// The report's escrow runs every settlement callback and records the feed's outcome afterwards.
-				const completion = decision['event_name'] === 'ReportCompleted' ? reportCompletionSummary(argumentsValue['outcome']) : undefined
-				return operationRow(String(decision['event_name'] ?? 'Coordinator decision'), String(argumentsValue['reason'] ?? completion ?? priceDecisionSummary(decision, nativeSymbol) ?? decision['summary'] ?? 'Linked coordinator evidence'), String(decision['emitter_address'] ?? ''), decision['block_number'])
+				const rejection = decision['event_name'] === 'PriceReportRejected' && argumentsValue['reason'] !== undefined ? priceReportRejectionReason(String(argumentsValue['reason'])) : undefined
+				return operationRow(String(decision['event_name'] ?? 'Coordinator decision'), String(rejection ?? priceDecisionSummary(decision, nativeSymbol) ?? decision['summary'] ?? 'Linked coordinator evidence'), String(decision['emitter_address'] ?? ''), decision['block_number'])
 			}),
 			'No coordinator decision could be linked to this report.',
 		)
@@ -440,7 +426,9 @@ export const renderOperationsDetail = (deps: OperationsDetailDeps, response: Ope
 	if (demand.length > 0) {
 		// Levels arrive in fill order: the lowest REP-per-lot minimum fills first.
 		const demandLots = (lots: unknown, amount: unknown): string => (typeof amount === 'string' ? `${operationCounted(lots, 'lot')} (${exactUnit(amount, auctionUnit.decimals, auctionUnit.symbol)})` : operationCounted(lots, 'lot'))
-		const demandRows = demand.map(point => operationRow(`Minimum ${exactUnit(String(point['minimumAttoRepPerLot'] ?? '0'), 18, 'REP')} per lot`, `${demandLots(point['lots'], point['amountAttoEth'])} · cumulative ${demandLots(point['cumulativeLots'], point['cumulativeDemandAttoEth'])}`, undefined, undefined))
+		const demandRows = demand.map(point =>
+			operationRow(`Minimum ${exactUnit(String(point['minimumAttoRepPerLot'] ?? '0'), 18, 'REP')} per lot`, `${demandLots(point['lots'], point['amountRawCollateral'])} · cumulative ${demandLots(point['cumulativeLots'], point['cumulativeDemandRawCollateral'])}`, undefined, undefined),
+		)
 		addPanel('history', operationsPanel('Demand curve data', demandRows, 'No bids match this view.'))
 	}
 	const branches = operationRecords(data['branches'])
@@ -513,7 +501,7 @@ export const renderOperationsDetail = (deps: OperationsDetailDeps, response: Ope
 	const evidenceHasMore = evidencePage['hasMore'] === true && typeof evidencePage['nextCursor'] === 'string'
 	if (operationsDetailEvidencePanelVisible(route.kind, evidenceItems.length, evidenceHasMore, renderContext.focusLoadMore)) {
 		const evidenceTitles: Partial<Record<OperationsDetailRoute['kind'], string>> = { report: 'Report rounds', capital: 'Capital and liquidation events' }
-		// A take-over or cure names positions of one universe ledger; the chain does not tie it to a question pool.
+		// A take-over or removal of unbacked commitment names positions of one universe ledger; the chain does not tie it to a question pool.
 		const evidencePanel = operationsPanel(
 			evidenceTitles[route.kind] ?? 'Lifecycle timeline',
 			detailEvidenceRowsFor(route.kind, evidenceItems, route.kind === 'trading' ? collateralUnit(isPlainRecord(data['summary']) ? data['summary'] : {}) : auctionCollateral),

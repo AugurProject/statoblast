@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { capitalEventPresentation, capitalLedgerSummary, capitalPositionListLabel, feeEconomicsSummary, questionFeeStreamSummary, capitalPositionPath, capitalPositionSummary, capitalSummaryMetrics, liquidationSummary, liquidationTitle } from '../../browser/capital-presentation.ts'
+import { capitalEventPresentation, underwriterLedgerSummary, capitalPositionListLabel, feeEconomicsSummary, questionFeeStreamSummary, capitalPositionPath, capitalPositionSummary, capitalSummaryMetrics, liquidationSummary, liquidationTitle } from '../../browser/capital-presentation.ts'
 import { operationsDetailHeaderPresentation, operationsDetailSummaryPresentation, operationsRiskPresentation } from '../../browser/operations-presentation.ts'
 import { parseOperationsDetailRoute, canonicalOperationsPath, classifyRoute, routeDataContext, routeTitle } from '../../browser/routes.ts'
 import { semanticFields } from '../../browser/semantic-evidence.ts'
@@ -10,7 +10,7 @@ const bob = `0x${'b'.repeat(40)}`
 const usdc = { symbol: 'USDC', decimals: 6 }
 
 test('summarizes a position with REP principal and commitment in the ledger collateral', () => {
-	const state = { principalAttoRep: (475n * 10n ** 18n).toString(), commitmentAttoEth: '50000000', healthFactorBps: '9500', withdrawableAttoRep: '0', unclaimedFeesAttoEth: '1500000', collateral: usdc }
+	const state = { principalAttoRep: (475n * 10n ** 18n).toString(), commitmentRawCollateral: '50000000', healthFactorBps: '9500', withdrawableAttoRep: '0', unclaimedFeesRawCollateral: '1500000', collateral: usdc }
 	expect(capitalPositionSummary(state)).toBe('475 REP principal · 50 USDC commitment · health 95%')
 	expect(capitalSummaryMetrics(state)).toEqual([
 		['Principal', '475 REP'],
@@ -20,7 +20,7 @@ test('summarizes a position with REP principal and commitment in the ledger coll
 		['Credited fees awaiting claim', '1.5 USDC'],
 	])
 	// Without collateral metadata the commitment stays in explicit base units instead of borrowing ETH decimals.
-	expect(capitalPositionSummary({ principalAttoRep: '0', commitmentAttoEth: '7' })).toBe('0 REP principal · 7 collateral units commitment · no health factor')
+	expect(capitalPositionSummary({ principalAttoRep: '0', commitmentRawCollateral: '7' })).toBe('0 REP principal · 7 collateral units commitment · no health factor')
 	expect(capitalSummaryMetrics({ healthFactorBps: '12550' })[2]).toEqual(['Health factor', '125.5%'])
 	expect(capitalSummaryMetrics({})[2]).toEqual(['Health factor', 'No health factor'])
 	// Unclaimed repair-auction bids get their own card: losing bids still count, and winning lots show their REP.
@@ -29,13 +29,14 @@ test('summarizes a position with REP principal and commitment in the ledger coll
 })
 
 test('summarizes a ledger and says whether its price is fresh', () => {
-	const state = { pledgedAttoRep: (1_470n * 10n ** 18n).toString(), commitmentAttoEth: '150000000', healthyCommitmentAttoEth: '100000000', acceptedPrice: (200n * 10n ** 30n).toString(), priceValid: false, collateral: usdc }
-	expect(capitalLedgerSummary(state, 4)).toBe('1,470 REP pledged · 150 USDC committed · 100 USDC healthy · 200 REP/USDC · price expired · 4 owners')
-	expect(capitalLedgerSummary({ ...state, acceptedPrice: '1', collateral: { symbol: 'TKN', decimals: 38 } }, 4)).toContain('100 REP/TKN')
-	expect(capitalLedgerSummary({ ...state, priceValid: true }, '1')).toBe('1,470 REP pledged · 150 USDC committed · 100 USDC healthy · 200 REP/USDC · price fresh · 1 owner')
+	const state = { pledgedAttoRep: (1_470n * 10n ** 18n).toString(), commitmentRawCollateral: '150000000', healthyCommitmentRawCollateral: '100000000', acceptedPrice: (200n * 10n ** 30n).toString(), priceValid: false, collateral: usdc }
+	expect(underwriterLedgerSummary({ ...state, acceptedPrice: '0', healthyCommitmentRawCollateral: '0' }, 4)).toBe('1,470 REP pledged · 150 USDC committed · 0 USDC healthy · No accepted price · 4 owners')
+	expect(underwriterLedgerSummary(state, 4)).toBe('1,470 REP pledged · 150 USDC committed · 100 USDC healthy at the last accepted conservative price · 200 REP/USDC accepted · price expired · 4 owners')
+	expect(underwriterLedgerSummary({ ...state, acceptedPrice: '1', collateral: { symbol: 'TKN', decimals: 38 } }, 4)).toContain('100 REP/TKN')
+	expect(underwriterLedgerSummary({ ...state, priceValid: true }, '1')).toBe('1,470 REP pledged · 150 USDC committed · 100 USDC healthy at the last accepted conservative price · 200 REP/USDC accepted · price fresh · 1 owner')
 })
 
-test('attributes take-overs, cures and report operations to owners and a universe', () => {
+test('attributes take-overs, removals of unbacked commitment and report operations to owners and a universe', () => {
 	const takeover = { event_name: 'CommitmentTakenOver', event_data: { sourceId: '1', receiverId: '2', commitment: '40000000', takeoverRewardAttoRep: (25n * 10n ** 18n).toString() }, source_owner: alice, receiver_owner: bob, universe_id: '0', collateral: usdc }
 	expect(liquidationTitle(takeover)).toBe('Commitment take-over')
 	expect(liquidationSummary(takeover)).toBe('position 1 (0xaaaaaa…aaaaaa) → position 2 (0xbbbbbb…bbbbbb) · 40 USDC commitment · 25 REP takeover reward · universe 0')
@@ -45,13 +46,13 @@ test('attributes take-overs, cures and report operations to owners and a univers
 	expect(capitalPositionListLabel(1, 1)).toBe('1 position · most at risk first')
 	// An id whose owner no event or ledger read has supplied is stated as unresolved, never guessed.
 	expect(liquidationSummary({ ...takeover, receiver_owner: null })).toContain('position 2 (owner unresolved)')
-	expect(liquidationSummary({ event_name: 'CommitmentCured', event_data: { positionId: '1', removedCommitment: '10000000' }, source_owner: alice, universe_id: '0', collateral: usdc })).toBe('position 1 (0xaaaaaa…aaaaaa) · 10 USDC commitment removed · universe 0')
+	expect(liquidationSummary({ event_name: 'UnbackedCommitmentRemoved', event_data: { positionId: '1', removedCommitment: '10000000' }, source_owner: alice, universe_id: '0', collateral: usdc })).toBe('position 1 (0xaaaaaa…aaaaaa) · 10 USDC commitment removed · universe 0')
 	const operation = { event_name: 'ReportOperationAttempted', event_data: { reportId: '7', sponsor: bob, operationIndex: '0', success: true }, universe_id: '0' }
 	expect(liquidationTitle(operation)).toBe('Report operation')
 	expect(liquidationSummary(operation)).toBe('report 7 operation 0 · sponsor 0xbbbbbb…bbbbbb · succeeded · universe 0')
 	expect(liquidationSummary({ ...operation, event_data: { ...operation.event_data, success: false }, universe_id: null })).toBe('report 7 operation 0 · sponsor 0xbbbbbb…bbbbbb · failed')
 	// A ledger that has not been read yet has no collateral metadata or universe.
-	expect(liquidationSummary({ event_name: 'CommitmentCured', event_data: { positionId: '5', removedCommitment: '1' } })).toBe('position 5 (owner unresolved) · 1 collateral units commitment removed')
+	expect(liquidationSummary({ event_name: 'UnbackedCommitmentRemoved', event_data: { positionId: '5', removedCommitment: '1' } })).toBe('position 5 (owner unresolved) · 1 collateral units commitment removed')
 	expect(liquidationSummary({ event_name: 'Unknown' })).toBe('Capital evidence unavailable')
 })
 
@@ -60,33 +61,35 @@ test("presents an owner's ledger events in REP and the ledger collateral", () =>
 	expect(at('PrincipalDeposited', { owner: alice, amountAttoRep: (5n * 10n ** 18n).toString() })).toEqual({ title: 'Principal deposit', summary: '5 REP' })
 	expect(at('PrincipalWithdrawn', { owner: alice, recipient: bob, amountAttoRep: (5n * 10n ** 18n).toString() })).toEqual({ title: 'Principal withdrawal', summary: '5 REP to 0xbbbbbb…bbbbbb' })
 	expect(at('CommitmentAuthorized', { owner: alice, positionId: '7', rep: (5n * 10n ** 18n).toString(), commitment: '100000000', targetHealthFactorBps: '12000' })?.summary).toBe('position 7 · 5 REP backing 100 USDC · target health 120%')
-	expect(at('EarningsClaimed', { owner: alice, ethAmount: '1500000' })?.summary).toBe('1.5 USDC')
-	expect(at('RepairAuctionBidMaterialized', { bidId: '4', bidder: alice, positionId: '3', principal: (70n * 10n ** 18n).toString(), commitment: '10000000' })?.summary).toBe('bid 4 claimed into position 3 · 70 REP principal · 10 USDC commitment')
+	expect(at('FreePrincipalPledged', { owner: alice, positionId: '7', amountAttoRep: (2n * 10n ** 18n).toString(), rep: (5n * 10n ** 18n).toString(), commitment: '100000000' })).toEqual({ title: 'Free principal pledged', summary: '2 REP pledged to position 7 · 5 REP backing 100 USDC' })
+	expect(at('EarningsClaimed', { owner: alice, amountRawCollateral: '1500000' })?.summary).toBe('1.5 USDC')
+	expect(at('RepairAuctionBidClaimed', { bidId: '4', bidder: alice, positionId: '3', principal: (70n * 10n ** 18n).toString(), commitment: '10000000' })?.summary).toBe('bid 4 claimed into position 3 · 70 REP principal · 10 USDC commitment')
+	expect(at('RepairAuctionBidIsolated', { bidId: '4', bidder: alice, positionId: '3' })?.summary).toBe('bid 4 held separately in position 3 during liquidation')
 	expect(at('CommitmentTakenOver', {})).toBeUndefined()
 })
 
 test('summarizes cash fee economics and question stream status', () => {
 	const universe = {
 		collateral: usdc,
-		fees: { annualFeeBps: '200', purchaseFeePeriod: '86400', resolutionFeePeriod: '259200', vestingOutstandingAttoEth: '700000000', resolutionVestingOutstandingAttoEth: '50000000' },
-		accrued_atto_eth: '1250000000',
-		purchase_fees_atto_eth: '960000000',
-		claimed_atto_eth: '1100000000',
-		burned_atto_eth: '25000000',
+		fees: { annualFeeBps: '200', purchaseFeePeriod: '86400', resolutionFeePeriod: '259200', vestingOutstandingRawCollateral: '700000000', resolutionVestingOutstandingRawCollateral: '50000000' },
+		accrued_raw_collateral: '1250000000',
+		purchase_fees_raw_collateral: '960000000',
+		claimed_raw_collateral: '1100000000',
+		burned_raw_collateral: '25000000',
 	}
 	expect(feeEconomicsSummary(universe)).toEqual({
 		rates: '2% annual fee · 1-day purchase fee · 3-day resolution fee · 700 USDC purchase and 50 USDC resolution fees unreleased to owners',
-		flows: '1,250 USDC holding and resolution fees accrued · 960 USDC purchase fees to owners · 1,100 USDC claimed · 25 USDC burned by the capital ledger',
+		flows: '1,250 USDC holding and resolution fees accrued · 960 USDC purchase fees to owners · 1,100 USDC claimed · 25 USDC burned by the underwriter ledger',
 	})
-	expect(feeEconomicsSummary({ ...universe, fees: { ...universe.fees, vestingOutstandingAttoEth: '0' } }).rates).toContain('0 USDC purchase and 50 USDC resolution fees unreleased to owners')
+	expect(feeEconomicsSummary({ ...universe, fees: { ...universe.fees, vestingOutstandingRawCollateral: '0' } }).rates).toContain('0 USDC purchase and 50 USDC resolution fees unreleased to owners')
 	// A period that is not whole days is stated in seconds; an unreadable one is not guessed.
 	expect(feeEconomicsSummary({ ...universe, fees: { ...universe.fees, purchaseFeePeriod: '90000', resolutionFeePeriod: undefined } }).rates).toContain('90000-second purchase fee · unavailable resolution fee')
 	// Without a fee read the rates are not guessed; the event totals remain.
 	expect(feeEconomicsSummary({ ...universe, fees: undefined, fee_read_error: 'execution reverted' }).rates).toBe('Rates unavailable')
 	// Totals that have no source are stated as unavailable, never as zero.
-	expect(feeEconomicsSummary({ ...universe, accrued_atto_eth: null, purchase_fees_atto_eth: undefined }).flows).toBe('Unavailable holding and resolution fees accrued · Unavailable purchase fees to owners · 1,100 USDC claimed · 25 USDC burned by the capital ledger')
+	expect(feeEconomicsSummary({ ...universe, accrued_raw_collateral: null, purchase_fees_raw_collateral: undefined }).flows).toBe('Unavailable holding and resolution fees accrued · Unavailable purchase fees to owners · 1,100 USDC claimed · 25 USDC burned by the underwriter ledger')
 	const stream = { collateral: usdc, rate_claim_units_per_second: '203', rate_claim_units_per_year: '6401808000', end_timestamp: '1893456000' }
-	expect(questionFeeStreamSummary({ ...stream, book_fees_enabled: false }, 1_800_000_000n)).toBe('Scheduled fee stream · ends 2030-01-01 00:00:00 UTC')
+	expect(questionFeeStreamSummary({ ...stream, fees_enabled: false }, 1_800_000_000n)).toBe('Scheduled fee stream · ends 2030-01-01 00:00:00 UTC')
 	// At or after its end the stream no longer accrues, although its last rate is non-zero.
 	expect(questionFeeStreamSummary(stream, 1_893_456_000n)).toBe('Ended 2030-01-01 00:00:00 UTC')
 	expect(questionFeeStreamSummary(stream, undefined)).toBe('Scheduled fee stream · ends 2030-01-01 00:00:00 UTC')
@@ -96,7 +99,7 @@ test('summarizes cash fee economics and question stream status', () => {
 })
 
 test('question streams do not invent cash rates from indexed claim units', () => {
-	// A book can have ten raw collateral units per claim unit. The event alone lacks that index.
+	// A collateral state can have ten raw collateral units per claim unit. The event alone lacks that index.
 	const stream = { collateral: usdc, claim_unit_scale: '1000000000', rate_claim_units_per_second: '1000000000000', rate_claim_units_per_year: '31536000000000000000', end_timestamp: '1893456000' }
 	expect(questionFeeStreamSummary(stream, 1_800_000_000n)).toBe('Scheduled fee stream · ends 2030-01-01 00:00:00 UTC')
 })
@@ -123,7 +126,7 @@ test('capital detail uses the risk catalog, protocol state labels and readable l
 	] as const)
 		expect(operationsRiskPresentation(state, 'healthy').protocolState).toBe(label)
 	const fields = Object.fromEntries(
-		semanticFields({ liquidationPrice: (190n * 10n ** 30n).toString(), maxHealthyPrice: (2n ** 256n - 1n).toString(), liquidationStartedAt: '0', priceValidUntil: '1767225600', healthFactorBps: '9500', principalAttoRep: (475n * 10n ** 18n).toString(), commitmentAttoEth: '50000000', collateral: usdc }, 'ETH'),
+		semanticFields({ liquidationPrice: (190n * 10n ** 30n).toString(), maxHealthyPrice: (2n ** 256n - 1n).toString(), liquidationStartedAt: '0', priceValidUntil: '1767225600', healthFactorBps: '9500', principalAttoRep: (475n * 10n ** 18n).toString(), commitmentRawCollateral: '50000000', collateral: usdc }, 'ETH'),
 	)
 	expect(fields).toMatchObject({
 		// 36 - 6 collateral decimals: attoREP per whole USDC scaled by 1e18.

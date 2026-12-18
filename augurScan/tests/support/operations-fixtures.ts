@@ -36,10 +36,10 @@ export const storeOperationsEvidenceBlock = async ({ database, operationsChainId
 		const capitalEvidence = [
 			{ name: 'PrincipalDeposited', argumentsValue: { owner: address, amountAttoRep: 120n.toString() } },
 			{ name: 'CommitmentAuthorized', argumentsValue: { owner: address, positionId: '1', rep: '120', commitment: '100', targetHealthFactorBps: '12000' } },
-			{ name: 'CommitmentCured', argumentsValue: { positionId: '1', removedCommitment: '10' } },
+			{ name: 'UnbackedCommitmentRemoved', argumentsValue: { positionId: '1', removedCommitment: '10' } },
 			{ name: 'CommitmentTakenOver', argumentsValue: { sourceId: '1', receiverId: '2', commitment: '90', takeoverRewardAttoRep: 5n.toString() } },
 			// The decoder keeps the uint8 reason as a number.
-			{ name: 'QuestionAccountingCheckpoint', argumentsValue: { reason: 2, settlementCollateralAttoEth: 40n.toString(), shareTokenSupplyAttoShares: 40n.toString(), lastSettlementSecurityPoolTime: '1767225620' } },
+			{ name: 'QuestionAccountingCheckpoint', argumentsValue: { reason: 2, settlementRawCollateral: 40n.toString(), shareTokenSupplyAttoShares: 40n.toString(), lastSettlementSecurityPoolTime: '1767225620' } },
 		]
 		const capitalEvents = capitalEvidence.map(({ name, argumentsValue }, index) => ({
 			...decodedLog(hash, index + 2, oracle, name, argumentsValue),
@@ -71,13 +71,13 @@ export const storeOperationsEvidenceBlock = async ({ database, operationsChainId
 		expect(storedCapitalEvents).toEqual([
 			{ semantic_event_kind: 'PrincipalDeposited', entity_type: 'vault', entity_identity: `${oracle.toLowerCase()}:${address.toLowerCase()}` },
 			{ semantic_event_kind: 'CommitmentAuthorized', entity_type: 'vault', entity_identity: `${oracle.toLowerCase()}:${address.toLowerCase()}` },
-			{ semantic_event_kind: 'CommitmentCured', entity_type: 'capital-position', entity_identity: `${oracle.toLowerCase()}:1` },
+			{ semantic_event_kind: 'UnbackedCommitmentRemoved', entity_type: 'capital-position', entity_identity: `${oracle.toLowerCase()}:1` },
 			{ semantic_event_kind: 'CommitmentTakenOver', entity_type: 'capital-position', entity_identity: `${oracle.toLowerCase()}:1` },
 			{ semantic_event_kind: 'QuestionAccountingCheckpoint', entity_type: 'pool', entity_identity: oracle.toLowerCase() },
 		])
 		// The same checkpoint is the pool's accounting snapshot.
-		expect(await database.sql`SELECT reason, settlement_collateral_atto_eth::text, share_token_supply_atto_shares::text, last_settlement_portfolio_time::text AS last_settlement FROM pool_snapshots WHERE chain_id = ${operationsChainId}`).toEqual([
-			{ reason: 2, settlement_collateral_atto_eth: '40', share_token_supply_atto_shares: '40', last_settlement: '1767225620' },
+		expect(await database.sql`SELECT reason, settlement_raw_collateral::text, share_token_supply_atto_shares::text, last_settlement_security_pool_time::text AS last_settlement FROM pool_snapshots WHERE chain_id = ${operationsChainId}`).toEqual([
+			{ reason: 2, settlement_raw_collateral: '40', share_token_supply_atto_shares: '40', last_settlement: '1767225620' },
 		])
 		const indexedResponse = await handleApi(new Request(`http://localhost/api/v1/state/timeline?chainId=${operationsChainId}&event=CommitmentTakenOver`), database.sql)
 		if (indexedResponse === undefined) throw new Error('indexed timeline endpoint did not return a response')
@@ -210,9 +210,9 @@ export const seedRiskAndSecurityPoolEvidence = async ({ database, operationsChai
 			(
 				${operationsChainId}, 'pool', ${oracle.toLowerCase()}, 1, ${hash}, timestamptz '2026-01-01 00:00:20+00',
 				'augurscan.pool-risk.v1', 'success',
-				jsonb_build_object('settlementCollateralAttoEth', '1', 'currentMintingCapacityAttoEth', '2',
+				jsonb_build_object('settlementRawCollateral', '1', 'currentMintingCapacityRawCollateral', '2',
 					'totalBadDebtAttoEth', '0', 'systemState', '1',
-					'price', jsonb_build_object('repPerEth1e18', '100')), true
+					'price', jsonb_build_object('repPerCollateralScaled', '100')), true
 			)
 		`
 	await database.sql`
@@ -325,7 +325,7 @@ export const seedRiskAndSecurityPoolEvidence = async ({ database, operationsChai
 						'[]'::jsonb, '0x', 'PriceRequested', jsonb_build_object('reportId', '7'), '[]'::jsonb,
 						'decoded', 'Price requested', true, true),
 					(${operationsChainId}, ${transactionHash}, ${hash}, 1, 0, 21, ${promotedAddress.toLowerCase()},
-						'[]'::jsonb, '0x', 'PriceReportRejected', jsonb_build_object('reportId', '7', 'reason', 'first rejection'),
+						'[]'::jsonb, '0x', 'PriceReportRejected', jsonb_build_object('reportId', '7', 'reason', 6),
 						'[]'::jsonb, 'decoded', 'Price report rejected', true, true),
 					(${operationsChainId}, ${transactionHash}, ${hash}, 1, 0, 22, ${promotedAddress.toLowerCase()},
 						'[]'::jsonb, '0x', 'PendingReportRecovered', jsonb_build_object('reportId', '7'), '[]'::jsonb,

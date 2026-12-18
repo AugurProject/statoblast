@@ -48,8 +48,8 @@ function TradingSection(props: Parameters<typeof ProductionTradingSection>[0]) {
 function createSelectedPool(overrides: Partial<ListedQuestionLedger> = {}): ListedQuestionLedger {
 	const selectedPool: ListedQuestionLedger = {
 		securityPoolAddress: zeroAddress,
-		settlementCollateralAttoEth: 0n,
-		feeEligibleUnderwritingLimitAttoEth: overrides.totalUnderwritingLimitAttoEth ?? 5n * 10n ** 18n,
+		settlementRawCollateral: 0n,
+		healthyUnderwritingLimitRawCollateral: overrides.totalUnderwritingLimitRawCollateral ?? 5n * 10n ** 18n,
 		marketDetails: createMarketDetails(),
 		questionOutcome: 'none',
 		questionId: '0x01',
@@ -59,8 +59,8 @@ function createSelectedPool(overrides: Partial<ListedQuestionLedger> = {}): List
 		shareTokenSupplyAttoShares: 0n,
 		systemState: 'operational',
 		totalPoolHeldAttoRep: 0n,
-		totalUnderwritingLimitAttoEth: 5n * 10n ** 18n,
-		mintingCapacityAttoEth: overrides.totalUnderwritingLimitAttoEth ?? 5n * 10n ** 18n,
+		totalUnderwritingLimitRawCollateral: 5n * 10n ** 18n,
+		mintingCapacityRawCollateral: overrides.totalUnderwritingLimitRawCollateral ?? 5n * 10n ** 18n,
 		universeHasForked: false,
 		universeId: 1n,
 		...overrides,
@@ -114,7 +114,7 @@ function createTradingSectionProps(overrides: Partial<TradingSectionProps> = {})
 				questionId: 0n,
 				address: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
 				token: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
-				services: '0x0000000000000000000000000000000000000068',
+				collateralCustody: '0x0000000000000000000000000000000000000068',
 				securityPool: '0x0000000000000000000000000000000000000022',
 				symbol: 'WETH',
 				decimals: 18,
@@ -332,10 +332,10 @@ void describe('TradingSection', () => {
 	test('quotes shared backing and discloses the purchase fee when native spare capacity is exhausted', async () => {
 		const onCreateCompleteSet = mock(() => undefined)
 		const selectedPool = createSelectedPool({
-			settlementCollateralAttoEth: 10n ** 18n,
+			settlementRawCollateral: 10n ** 18n,
 			shareTokenSupplyAttoShares: 10n ** 18n,
-			totalUnderwritingLimitAttoEth: 10n ** 18n,
-			feeAccrualState: { linearFee: { rateAttoEthPerSecond: 0n, endTime: 100n }, lastFeeCheckpointNativeTime: 0n, feeEndTimestamp: 100n },
+			totalUnderwritingLimitRawCollateral: 10n ** 18n,
+			feeAccrualState: { linearFee: { rateRawCollateralPerSecond: 0n, endTime: 100n }, lastFeeCheckpointNativeTime: 0n, feeEndTimestamp: 100n },
 		})
 		const props = createTradingSectionProps({ selectedPool, onCreateCompleteSet, tradingForm: createTradingForm({ completeSetAmount: '0.1' }) })
 		const funding = props.collateralFunding
@@ -345,13 +345,14 @@ void describe('TradingSection', () => {
 				{...props}
 				collateralFunding={{
 					...funding,
-					mintQuote: { amount: 10n ** 17n, fee: 10n ** 16n, shares: 10n ** 17n, capacity: 10n ** 18n, maximumFee: 2n * 10n ** 16n, minimumShares: 10n ** 17n },
+					mintQuote: { estimatedResolutionFee: 2000000000000000n, amount: 10n ** 17n, fee: 10n ** 16n, shares: 10n ** 17n, capacity: 10n ** 18n, maximumFee: 2n * 10n ** 16n, minimumShares: 10n ** 17n },
 				}}
 			/>,
 		)
 		cleanupRenderedComponent = rendered.cleanup
 		fireEvent.click(within(document.body).getByRole('tab', { name: 'Mint sets' }))
 		const form = within(document.body).getByRole('tabpanel')
+		expect(form.textContent).toContain('1.82%')
 		expect(within(form).getByText('Fee')).not.toBeNull()
 		expect(getExactValueTitles(form, '0.01 WETH')).toHaveLength(1)
 		expect(within(form).getByText('You pay')).not.toBeNull()
@@ -479,7 +480,7 @@ void describe('TradingSection', () => {
 			<TradingSection
 				{...createTradingSectionProps({
 					selectedPool: createSelectedPool({
-						settlementCollateralAttoEth: 900_000_000_000_000_000n,
+						settlementRawCollateral: 900_000_000_000_000_000n,
 						shareTokenSupplyAttoShares: firstMintShareAmount,
 					}),
 					tradingDetails: createTradingDetails({
@@ -511,7 +512,7 @@ void describe('TradingSection', () => {
 		const renderedComponent = await renderIntoDocument(
 			<TradingSection
 				{...createTradingSectionProps({
-					selectedPool: createSelectedPool({ questionOutcome: 'yes', settlementCollateralAttoEth: 900_000_000_000_000_000n, shareTokenSupplyAttoShares: unit }),
+					selectedPool: createSelectedPool({ questionOutcome: 'yes', settlementRawCollateral: 900_000_000_000_000_000n, shareTokenSupplyAttoShares: unit }),
 					tradingDetails: createTradingDetails({ maxRedeemableCompleteSetsAttoShares: unit, shareBalances: createShareBalances({ yesAttoShares: unit, noAttoShares: unit, invalidAttoShares: unit }) }),
 				})}
 			/>,
@@ -525,7 +526,7 @@ void describe('TradingSection', () => {
 	})
 
 	void test('keeps minting inputs and the submit action without a review panel', async () => {
-		const renderedComponent = await renderIntoDocument(<TradingSection {...createTradingSectionProps({ selectedPool: createSelectedPool({ settlementCollateralAttoEth: 0n, shareTokenSupplyAttoShares: 0n }), tradingForm: createTradingForm({ completeSetAmount: '1' }) })} />)
+		const renderedComponent = await renderIntoDocument(<TradingSection {...createTradingSectionProps({ selectedPool: createSelectedPool({ settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 0n }), tradingForm: createTradingForm({ completeSetAmount: '1' }) })} />)
 		cleanupRenderedComponent = renderedComponent.cleanup
 		await act(() => {
 			fireEvent.click(within(document.body).getByRole('tab', { name: 'Mint sets' }))
@@ -535,15 +536,15 @@ void describe('TradingSection', () => {
 		expect(form.getByRole('button', { name: 'Mint complete sets' })).not.toBeNull()
 	})
 
-	void test('shows the minting disabled reason when total underwriting commitments remain unclaimed and none is fee eligible', async () => {
+	void test('shows the minting disabled reason when outstanding underwriting exists but none is healthy', async () => {
 		const renderedComponent = await renderIntoDocument(
 			<TradingSection
 				{...createTradingSectionProps({
 					selectedPool: createSelectedPool({
-						settlementCollateralAttoEth: 0n,
-						feeEligibleUnderwritingLimitAttoEth: 0n,
+						settlementRawCollateral: 0n,
+						healthyUnderwritingLimitRawCollateral: 0n,
 						totalPoolHeldAttoRep: 20n * 10n ** 18n,
-						totalUnderwritingLimitAttoEth: 0n,
+						totalUnderwritingLimitRawCollateral: 0n,
 						universeHasForked: false,
 					}),
 					tradingForm: createTradingForm({ completeSetAmount: '100' }),
@@ -570,7 +571,7 @@ void describe('TradingSection', () => {
 					onTradingFormChange: ({ completeSetAmount }) => {
 						if (completeSetAmount !== undefined) mintedAmount = completeSetAmount
 					},
-					selectedPool: createSelectedPool({ settlementCollateralAttoEth: 0n, totalUnderwritingLimitAttoEth: 5n * 10n ** 18n, mintingCapacityAttoEth: capacity }),
+					selectedPool: createSelectedPool({ settlementRawCollateral: 0n, totalUnderwritingLimitRawCollateral: 5n * 10n ** 18n, mintingCapacityRawCollateral: capacity }),
 				})}
 			/>,
 		)
@@ -611,7 +612,7 @@ void describe('TradingSection', () => {
 	})
 
 	void test('shows zero mint capacity without waiting for an unavailable price', async () => {
-		const rendered = await renderIntoDocument(<TradingSection {...createTradingSectionProps({ selectedPool: createSelectedPool({ totalUnderwritingLimitAttoEth: 0n, feeEligibleUnderwritingLimitAttoEth: 0n }) })} />)
+		const rendered = await renderIntoDocument(<TradingSection {...createTradingSectionProps({ selectedPool: createSelectedPool({ totalUnderwritingLimitRawCollateral: 0n, healthyUnderwritingLimitRawCollateral: 0n }) })} />)
 		cleanupRenderedComponent = rendered.cleanup
 		expect(document.body.textContent).toContain('No mint capacity remaining.')
 		expect(document.body.textContent).not.toContain('Loading mint capacity…')
@@ -626,7 +627,7 @@ void describe('TradingSection', () => {
 					onTradingFormChange: ({ completeSetAmount }) => {
 						if (completeSetAmount !== undefined) mintedAmount = completeSetAmount
 					},
-					selectedPool: createSelectedPool({ settlementCollateralAttoEth: 0n, totalUnderwritingLimitAttoEth: 10n * 10n ** 18n }),
+					selectedPool: createSelectedPool({ settlementRawCollateral: 0n, totalUnderwritingLimitRawCollateral: 10n * 10n ** 18n }),
 				})}
 			/>,
 		)
@@ -676,10 +677,10 @@ void describe('TradingSection', () => {
 					{...createTradingSectionProps({
 						selectedPool: createSelectedPool({
 							marketDetails: { ...createMarketDetails(), endTime: 1n },
-							feeAccrualState: { linearFee: { rateAttoEthPerSecond: 10n ** 17n, endTime: 200n }, feeEndTimestamp: 200n, lastFeeCheckpointNativeTime: 1n },
-							settlementCollateralAttoEth: 10n * 10n ** 18n,
+							feeAccrualState: { linearFee: { rateRawCollateralPerSecond: 10n ** 17n, endTime: 200n }, feeEndTimestamp: 200n, lastFeeCheckpointNativeTime: 1n },
+							settlementRawCollateral: 10n * 10n ** 18n,
 							shareTokenSupplyAttoShares: 10n * 10n ** 18n,
-							totalUnderwritingLimitAttoEth: 50n * 10n ** 18n,
+							totalUnderwritingLimitRawCollateral: 50n * 10n ** 18n,
 						}),
 						tradingForm: createTradingForm({ completeSetAmount: '1' }),
 					})}
@@ -702,9 +703,9 @@ void describe('TradingSection', () => {
 			<TradingSection
 				{...createTradingSectionProps({
 					selectedPool: createSelectedPool({
-						settlementCollateralAttoEth: 0n,
+						settlementRawCollateral: 0n,
 						shareTokenSupplyAttoShares: 10n * 10n ** 18n,
-						totalUnderwritingLimitAttoEth: 5n * 10n ** 18n,
+						totalUnderwritingLimitRawCollateral: 5n * 10n ** 18n,
 						universeHasForked: false,
 					}),
 					tradingForm: createTradingForm({ completeSetAmount: '1' }),
@@ -830,7 +831,7 @@ void describe('TradingSection', () => {
 		const renderedComponent = await renderIntoDocument(
 			<TradingSection
 				{...createTradingSectionProps({
-					selectedPool: createSelectedPool({ questionOutcome: 'yes', settlementCollateralAttoEth: 6n * 10n ** 18n, shareTokenSupplyAttoShares: 4n * 10n ** 18n }),
+					selectedPool: createSelectedPool({ questionOutcome: 'yes', settlementRawCollateral: 6n * 10n ** 18n, shareTokenSupplyAttoShares: 4n * 10n ** 18n }),
 					onRedeemShares: redeem,
 				})}
 			/>,
@@ -921,7 +922,7 @@ void describe('TradingSection', () => {
 	})
 
 	void test('shows the redeemable complete sets and their ETH value in the redeem form', async () => {
-		const renderedComponent = await renderIntoDocument(<TradingSection {...createTradingSectionProps({ selectedPool: createSelectedPool({ settlementCollateralAttoEth: 3n * 10n ** 18n, shareTokenSupplyAttoShares: 4n * 10n ** 18n }) })} />)
+		const renderedComponent = await renderIntoDocument(<TradingSection {...createTradingSectionProps({ selectedPool: createSelectedPool({ settlementRawCollateral: 3n * 10n ** 18n, shareTokenSupplyAttoShares: 4n * 10n ** 18n }) })} />)
 		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)

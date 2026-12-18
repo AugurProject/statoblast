@@ -65,24 +65,14 @@ export const demoOperationsDetail = (env: DemoEnvironment, path: string): unknow
 		const coordinatorDecision = {
 			event_name: 'PriceReportRejected',
 			summary: 'Replacement round was required',
-			arguments: { reportId: identity[1], reason: 'Report uneconomic' },
+			arguments: { reportId: identity[1], reason: 3 },
 			emitter_address: '0x7777777777777777777777777777777777777777',
 			block_number: operations.asOf.blockNumber,
 		}
 		const coordinatorDecisions = request.searchParams.has('decisionCursor')
 			? { items: [{ ...coordinatorDecision, event_name: 'PendingReportRecovered' }], limit: 100, hasMore: false }
 			: {
-					// The report's escrow, not the feed, emits the completion.
-					items: [
-						{
-							event_name: 'ReportCompleted',
-							summary: `ReportCompleted · reportId=${identity[1]} · priceFeed=${coordinatorDecision.emitter_address} · outcome=2`,
-							arguments: { reportId: identity[1], priceFeed: coordinatorDecision.emitter_address, outcome: 2 },
-							emitter_address: '0x8888888888888888888888888888888888888888',
-							block_number: operations.asOf.blockNumber,
-						},
-						coordinatorDecision,
-					],
+					items: [coordinatorDecision],
 					limit: 100,
 					hasMore: context.pageUrl.searchParams.get('decisionMore') === '1',
 					...(context.pageUrl.searchParams.get('decisionMore') === '1' ? { nextCursor: 'demo-decision-older' } : {}),
@@ -107,7 +97,7 @@ export const demoOperationsDetail = (env: DemoEnvironment, path: string): unknow
 		}
 	}
 	if (domain === 'escalations') {
-		const event = evidence('LocalDepositAppended', {
+		const event = evidence('DepositOnOutcome', {
 			depositor: '0xc9b36e44643fc5d882654ffd9791ae7171b0e9db',
 			outcome: '1',
 			amountAttoRep: '1250000000000000000000',
@@ -156,21 +146,21 @@ export const demoOperationsDetail = (env: DemoEnvironment, path: string): unknow
 								block_number: operations.asOf.blockNumber,
 								read_status: 'success',
 								source_method: 'augurscan.auction-state.v1',
-								// The auction's collateral is 6-decimal USDC, so attoEth amounts are USDC base units.
+								// The auction's collateral is 6-decimal USDC, so raw amounts are USDC base units.
 								read_result: {
 									collateral: auctionCollateral,
-									initialized: true,
+									opened: true,
 									finalized: true,
-									lotAttoEth: (10n ** 6n).toString(),
+									lotRawCollateral: (10n ** 6n).toString(),
 									targetLots: '3',
 									bidCount: '1',
-									clearing: { attoRepPerLot: (4n * 10n ** 18n).toString(), filledLots: '3', raisedAttoEth: (3n * 10n ** 6n).toString(), soldAttoRep: (12n * 10n ** 18n).toString() },
+									clearing: { attoRepPerLot: (4n * 10n ** 18n).toString(), filledLots: '3', raisedRawCollateral: (3n * 10n ** 6n).toString(), soldAttoRep: (12n * 10n ** 18n).toString() },
 								},
 							},
 				collateral: auctionCollateral,
-				finalization: evidence('RepairAuctionFinalized', { attoRepPerLot: (4n * 10n ** 18n).toString(), filledLots: '3', raisedAttoEth: (3n * 10n ** 6n).toString(), soldAttoRep: (12n * 10n ** 18n).toString() }),
+				finalization: evidence('RepairAuctionFinalized', { attoRepPerLot: (4n * 10n ** 18n).toString(), filledLots: '3', raisedRawCollateral: (3n * 10n ** 6n).toString(), soldAttoRep: (12n * 10n ** 18n).toString() }),
 				demandCurveTruncated: context.pageUrl.searchParams.get('demandTruncated') === '1',
-				demandCurve: [{ minimumAttoRepPerLot: (4n * 10n ** 18n).toString(), lots: '3', cumulativeLots: '3', amountAttoEth: (3n * 10n ** 6n).toString(), cumulativeDemandAttoEth: (3n * 10n ** 6n).toString() }],
+				demandCurve: [{ minimumAttoRepPerLot: (4n * 10n ** 18n).toString(), lots: '3', cumulativeLots: '3', amountRawCollateral: (3n * 10n ** 6n).toString(), cumulativeDemandRawCollateral: (3n * 10n ** 6n).toString() }],
 				events: evidencePage(bid),
 			},
 		}
@@ -234,11 +224,11 @@ export const demoOperationsDetail = (env: DemoEnvironment, path: string): unknow
 					no_fee_numerator_24h: '0',
 					yes_fee_numerator_7d: '2730000000000000000000',
 					no_fee_numerator_7d: '0',
-					eth_volume_atto_eth: '48250000000000000000',
-					eth_volume_24h_atto_eth: '6400000000000000000',
-					eth_volume_7d_atto_eth: '21700000000000000000',
-					eth_trade_count: 41,
-					eth_trade_count_24h: 5,
+					volume_raw_collateral: '48250000000000000000',
+					volume_24h_raw_collateral: '6400000000000000000',
+					volume_7d_raw_collateral: '21700000000000000000',
+					collateral_trade_count: 41,
+					collateral_trade_count_24h: 5,
 					collateral: { symbol: 'WETH', decimals: 18 },
 				},
 				activity: {

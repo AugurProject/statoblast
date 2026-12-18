@@ -45,6 +45,13 @@ export function TransactionActionButtonLockProvider({ children, lock }: { childr
 	return <TransactionActionButtonLockContext.Provider value={lock}>{children}</TransactionActionButtonLockContext.Provider>
 }
 
+/** Why an action on the enclosing object waits for another transaction's receipt. A `TransactionActionGroup` shows only its own message, so its owner includes this one. */
+export function usePendingTransactionReason() {
+	const lock = useContext(TransactionActionButtonLockContext)
+	const scope = useContext(TransactionScopeContext)
+	return !lock.promptOpen && isTransactionActionLockedBy(lock, scope) ? transactionCopy.waitingForPendingTransaction : undefined
+}
+
 /** `announce={false}` keeps a transient message, such as an estimate catching up with typing, out of the live region; the buttons still name it. */
 export function TransactionActionGroup({ announce = true, children, id, loading = false, message }: { announce?: boolean; children: ComponentChildren; id?: string | undefined; loading?: boolean; message: string | undefined }) {
 	const generatedId = useId()

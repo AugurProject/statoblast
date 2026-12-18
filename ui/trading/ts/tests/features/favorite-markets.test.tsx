@@ -23,7 +23,7 @@ function createMarket(index: number, overrides: Partial<LiveMarket> = {}): LiveM
 		questionId: BigInt(index),
 		shareToken: getAddress(`0x${(index + 0x200).toString(16).padStart(40, '0')}`),
 		title: `Market ${index.toString()}`,
-		tradingStatus: 6,
+		tradingStatus: 5,
 		...overrides,
 	})
 }
@@ -71,13 +71,13 @@ describe('favorite markets', () => {
 			const scope = { app: 'trading', kind: 'market', network: 'test-0x1' } as const
 			const valuation = {
 				feeEndTime: 3n,
-				projectedCollateralAttoEth: 4n,
+				projectedRawCollateral: 4n,
 				timestamp: 5n,
-				feeAccounting: { linearFee: { rateAttoEthPerSecond: 3n, rateScale: 1_000_000n, endTime: 9n }, settlementCollateralAttoEth: 10n, totalUnderwritingLimitAttoEth: 8n, feeEligibleUnderwritingLimitAttoEth: 7n, lastFeeCheckpointNativeTime: 2n },
+				feeAccounting: { linearFee: { rateRawCollateralPerSecond: 3n, rateScale: 1_000_000n, endTime: 9n }, settlementRawCollateral: 10n, totalUnderwritingLimitRawCollateral: 8n, healthyUnderwritingLimitRawCollateral: 7n, lastFeeCheckpointNativeTime: 2n },
 			}
 			const market = createMarket(1, { collateral: { token: '0x1111111111111111111111111111111111111111', symbol: 'USDC', decimals: 6, native: false }, originUniverseId: 7n, tradingStatus: undefined, valuation })
 			const { collateral: _collateral, ...legacyMarket } = createMarket(3)
-			const withoutCheckpoint = createMarket(2, { valuation: { feeEndTime: 3n, projectedCollateralAttoEth: 4n, timestamp: 5n } })
+			const withoutCheckpoint = createMarket(2, { valuation: { feeEndTime: 3n, projectedRawCollateral: 4n, timestamp: 5n } })
 			const items = [
 				{ data: market, fetchedAt: 1, id: market.pool },
 				{ data: withoutCheckpoint, fetchedAt: 1, id: withoutCheckpoint.pool },

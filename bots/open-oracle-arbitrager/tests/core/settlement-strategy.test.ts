@@ -24,7 +24,7 @@ describe('settlement eligibility', () => {
 		expect(settlementEligibilityMismatch(timedGame, 50n, 1_479n, wallet)).toBe('Settlement window has not ended')
 		expect(settlementEligibilityMismatch({ ...timedGame, settlementTimestamp: 1_500n }, 50n, 1_600n, wallet)).toBe('Report is already settled')
 		expect(settlementEligibilityMismatch({ ...timedGame, reportTimestamp: 0n }, 50n, 1_600n, wallet)).toBe('Report has not been submitted')
-		expect(settlementEligibilityMismatch({ ...timedGame, currentReporter: wallet }, 50n, 1_600n, wallet)).toBe('Own report settles through the position lifecycle')
+		expect(settlementEligibilityMismatch({ ...timedGame, currentReporter: wallet }, 50n, 1_600n, wallet)).toBe('Own report is excluded from third-party settlement')
 		expect(settlementEligibilityMismatch({ ...timedGame, currentReporter: wallet }, 50n, 1_600n, undefined)).toBeUndefined()
 	})
 

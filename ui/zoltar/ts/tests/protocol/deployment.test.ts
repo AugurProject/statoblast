@@ -4,7 +4,7 @@ import { describe, expect, mock, test } from 'bun:test'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { type Address, type Hash, type Hex, type TransactionReceipt, encodeDeployData, getAddress, getCreate2Address, keccak256 } from '@zoltar/core-shared/evm/ethereum'
-import { getDeploymentSteps, loadDeploymentStatusOracleSnapshot, withExpectedDeploymentRuntimeCodeHashes } from '@zoltar/ui-zoltar-shared/protocol/deployment.js'
+import { getDeploymentSteps, loadDeploymentStatusReaderSnapshot, withExpectedDeploymentRuntimeCodeHashes } from '@zoltar/ui-zoltar-shared/protocol/deployment.js'
 import { getGenesisReputationTokenAddress } from '@zoltar/ui-zoltar-shared/protocol/activeProtocolAddresses.js'
 import { PROXY_DEPLOYER_ADDRESS, ZERO_SALT } from '@zoltar/ui-zoltar-shared/protocol/zoltarDeploymentHelpers.js'
 import type { ReadClient, WriteClient } from '@zoltar/ui-core-shared/types/contracts.js'
@@ -13,7 +13,7 @@ import { createInitialTransactionTrayState, markTransactionPrepared, markTransac
 import { createFakeBackend, createFakeSimulationProfile } from '@zoltar/ui-core-shared/tests/testUtils/fakeBackend.js'
 import { getGenesisNetworkProfile, MAINNET_NETWORK_PROFILE, SEPOLIA_NETWORK_PROFILE } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
 import { getSepoliaGenesisRepDeployment } from '@zoltar/ui-core-shared/lib/sepoliaDeploymentConfig.js'
-import { DeploymentStatusOracle_DeploymentStatusOracle, ZoltarQuestionData_ZoltarQuestionData } from '@zoltar/ui-core-shared/contractArtifact.js'
+import { DeploymentStatusReader_DeploymentStatusReader, ZoltarQuestionData_ZoltarQuestionData } from '@zoltar/ui-core-shared/contractArtifact.js'
 import { PROXY_DEPLOYER_RUNTIME_CODE } from '@zoltar/core-shared/deployment/deploymentAddresses'
 import { assertStaticDeploymentArtifactRuntimeCodeHashes, fundCanonicalDeployerSigner } from '@zoltar/ui-zoltar-shared/protocol/deployment.js'
 import { isPlainRecord } from '@zoltar/core-shared/validation/guards'
@@ -97,13 +97,13 @@ describe('contract deployment internals', () => {
 		const hash = keccak256('0x1234')
 		const profiles = [MAINNET_NETWORK_PROFILE, SEPOLIA_NETWORK_PROFILE].flatMap(profile => (['yes', 'no'] as const).map(outcome => getGenesisNetworkProfile(profile, outcome)))
 		for (const profile of profiles) {
-			const [module] = withExpectedDeploymentRuntimeCodeHashes([{ id: 'securityPoolCommitmentIndexDeployer', label: 'Commitment index deployer', address: PROXY_DEPLOYER_ADDRESS, dependencies: [], deploy: async () => ZERO_HASH, expectedRuntimeCodeHash: hash }], profile)
+			const [module] = withExpectedDeploymentRuntimeCodeHashes([{ id: 'securityPoolCommitmentIndexImplementation', label: 'Commitment index implementation', address: PROXY_DEPLOYER_ADDRESS, dependencies: [], deploy: async () => ZERO_HASH, expectedRuntimeCodeHash: hash }], profile)
 			expect(module?.expectedRuntimeCodeHash).toBe(hash)
 		}
 	})
 
 	test('rejects generated deployment artifacts that do not match the pinned runtime hashes', () => {
-		expect(assertStaticDeploymentArtifactRuntimeCodeHashes()).toEqual(['deploymentStatusOracle', 'multicall3', 'zoltarQuestionData'])
+		expect(assertStaticDeploymentArtifactRuntimeCodeHashes()).toEqual(['deploymentStatusReader', 'multicall3', 'zoltarQuestionData'])
 		expect(() =>
 			assertStaticDeploymentArtifactRuntimeCodeHashes({
 				expectedRuntimeCodeHashes: { zoltarQuestionData: keccak256('0x01') },
@@ -170,17 +170,17 @@ describe('contract deployment internals', () => {
 		}
 	})
 
-	test('status oracle constructor order matches the deployment-step order on every public network', () => {
+	test('status reader constructor order matches the deployment-step order on every public network', () => {
 		for (const profile of [MAINNET_NETWORK_PROFILE, SEPOLIA_NETWORK_PROFILE]) {
 			const resetEnvironment = installActiveEnvironmentForTesting(createFakeBackend({ profile }))
 			try {
 				const steps = getDeploymentSteps()
-				const oracleStep = steps.find(step => step.id === 'deploymentStatusOracle')
-				if (oracleStep === undefined) throw new Error(`Expected ${profile.displayName} deploymentStatusOracle step`)
-				const trackedAddresses = steps.filter(step => step.id !== 'deploymentStatusOracle').map(step => step.address)
+				const oracleStep = steps.find(step => step.id === 'deploymentStatusReader')
+				if (oracleStep === undefined) throw new Error(`Expected ${profile.displayName} deploymentStatusReader step`)
+				const trackedAddresses = steps.filter(step => step.id !== 'deploymentStatusReader').map(step => step.address)
 				const expectedBytecode = encodeDeployData({
-					abi: DeploymentStatusOracle_DeploymentStatusOracle.abi,
-					bytecode: `0x${DeploymentStatusOracle_DeploymentStatusOracle.evm.bytecode.object}`,
+					abi: DeploymentStatusReader_DeploymentStatusReader.abi,
+					bytecode: `0x${DeploymentStatusReader_DeploymentStatusReader.evm.bytecode.object}`,
 					args: [trackedAddresses],
 				})
 				const expectedAddress = getCreate2Address({
@@ -205,12 +205,12 @@ describe('contract deployment internals', () => {
 		const resetEnvironment = installActiveEnvironmentForTesting(createFakeBackend({ profile: MAINNET_NETWORK_PROFILE }))
 		try {
 			const steps = getDeploymentSteps(MAINNET_NETWORK_PROFILE)
-			const oracleStep = steps.find(step => step.id === 'deploymentStatusOracle')
+			const oracleStep = steps.find(step => step.id === 'deploymentStatusReader')
 			const questionDataStep = steps.find(step => step.id === 'zoltarQuestionData')
 			if (oracleStep === undefined || questionDataStep === undefined) throw new Error('Expected mainnet oracle and question data deployment steps')
-			const oracleRuntimeCode = `0x${DeploymentStatusOracle_DeploymentStatusOracle.evm.deployedBytecode.object}` as Hex
+			const oracleRuntimeCode = `0x${DeploymentStatusReader_DeploymentStatusReader.evm.deployedBytecode.object}` as Hex
 			const questionDataRuntimeCode = `0x${ZoltarQuestionData_ZoltarQuestionData.evm.deployedBytecode.object}` as Hex
-			const snapshot = await loadDeploymentStatusOracleSnapshot(
+			const snapshot = await loadDeploymentStatusReaderSnapshot(
 				createMockReadClient({
 					getCode: async ({ address }) => {
 						if (address === oracleStep.address) return oracleRuntimeCode
@@ -224,7 +224,7 @@ describe('contract deployment internals', () => {
 				}) as ReadClient,
 			)
 			expect(snapshot.deploymentStatuses.find(step => step.id === 'proxyDeployer')?.deployed).toBe(true)
-			expect(snapshot.deploymentStatuses.find(step => step.id === 'deploymentStatusOracle')?.deployed).toBe(true)
+			expect(snapshot.deploymentStatuses.find(step => step.id === 'deploymentStatusReader')?.deployed).toBe(true)
 
 			let transactionTarget: Address | null | undefined
 			const transactionHash = `0x${'8'.repeat(64)}` as Hash
@@ -247,14 +247,14 @@ describe('contract deployment internals', () => {
 		}
 	})
 
-	test('reports shared steps installed by the other genesis root before this root has a status oracle', async () => {
+	test('reports shared steps installed by the other genesis root before this root has a status reader', async () => {
 		const resetEnvironment = installActiveEnvironmentForTesting(createFakeBackend({ profile: MAINNET_NETWORK_PROFILE }))
 		try {
 			const steps = getDeploymentSteps(MAINNET_NETWORK_PROFILE)
 			const questionDataStep = steps.find(step => step.id === 'zoltarQuestionData')
 			if (questionDataStep === undefined) throw new Error('Expected the question data deployment step')
 			const questionDataRuntimeCode = `0x${ZoltarQuestionData_ZoltarQuestionData.evm.deployedBytecode.object}` as Hex
-			const snapshot = await loadDeploymentStatusOracleSnapshot(
+			const snapshot = await loadDeploymentStatusReaderSnapshot(
 				createMockReadClient({
 					getCode: async ({ address }) => {
 						if (address === PROXY_DEPLOYER_ADDRESS) return PROXY_DEPLOYER_RUNTIME_CODE
@@ -303,12 +303,12 @@ describe('contract deployment internals', () => {
 
 			expect(oppositeRuntimeSteps.map(step => [step.id, step.address])).toEqual(alignedRuntimeSteps.map(step => [step.id, step.address]))
 
-			const oracleStep = oppositeRuntimeSteps.find(step => step.id === 'deploymentStatusOracle')
-			if (oracleStep === undefined) throw new Error(`Expected ${requestedProfile.displayName} deploymentStatusOracle step`)
-			const trackedAddresses = oppositeRuntimeSteps.filter(step => step.id !== 'deploymentStatusOracle').map(step => step.address)
+			const oracleStep = oppositeRuntimeSteps.find(step => step.id === 'deploymentStatusReader')
+			if (oracleStep === undefined) throw new Error(`Expected ${requestedProfile.displayName} deploymentStatusReader step`)
+			const trackedAddresses = oppositeRuntimeSteps.filter(step => step.id !== 'deploymentStatusReader').map(step => step.address)
 			const expectedOracleBytecode = encodeDeployData({
-				abi: DeploymentStatusOracle_DeploymentStatusOracle.abi,
-				bytecode: `0x${DeploymentStatusOracle_DeploymentStatusOracle.evm.bytecode.object}`,
+				abi: DeploymentStatusReader_DeploymentStatusReader.abi,
+				bytecode: `0x${DeploymentStatusReader_DeploymentStatusReader.evm.bytecode.object}`,
 				args: [trackedAddresses],
 			})
 			expect(oracleStep.address).toBe(
@@ -323,11 +323,11 @@ describe('contract deployment internals', () => {
 		}
 	})
 
-	test('loadDeploymentStatusOracleSnapshot reads deployment mask when the status oracle is deployed', async () => {
+	test('loadDeploymentStatusReaderSnapshot reads deployment mask when the status reader is deployed', async () => {
 		const resetEnvironment = installActiveEnvironmentForTesting(createFakeBackend({ profile: createFakeSimulationProfile() }))
 		try {
-			const oracleStep = createDeploymentSteps().find(step => step.id === 'deploymentStatusOracle')
-			if (oracleStep === undefined) throw new Error('Expected deploymentStatusOracle step')
+			const oracleStep = createDeploymentSteps().find(step => step.id === 'deploymentStatusReader')
+			if (oracleStep === undefined) throw new Error('Expected deploymentStatusReader step')
 			const readContractCalls: string[] = []
 			const readClient = createMockReadClient({
 				getCode: async ({ address }) => {
@@ -341,12 +341,12 @@ describe('contract deployment internals', () => {
 				},
 			})
 
-			const snapshot = await loadDeploymentStatusOracleSnapshot(readClient as ReadClient)
+			const snapshot = await loadDeploymentStatusReaderSnapshot(readClient as ReadClient)
 
 			expect(readContractCalls).toEqual(['getDeploymentMask'])
 			expect(snapshot.applicationDeploymentComplete).toBe(false)
 			expect(snapshot.deploymentStatuses.find(step => step.id === 'proxyDeployer')?.deployed).toBe(true)
-			expect(snapshot.deploymentStatuses.find(step => step.id === 'deploymentStatusOracle')?.deployed).toBe(true)
+			expect(snapshot.deploymentStatuses.find(step => step.id === 'deploymentStatusReader')?.deployed).toBe(true)
 			expect(snapshot.deploymentStatuses.find(step => step.id === 'multicall3')?.deployed).toBe(false)
 			expect(snapshot.deploymentStatuses.find(step => step.id === 'zoltarQuestionData')?.deployed).toBe(true)
 		} finally {
@@ -354,16 +354,16 @@ describe('contract deployment internals', () => {
 		}
 	})
 
-	test('loadDeploymentStatusOracleSnapshot rejects unexpected status-oracle code', async () => {
+	test('loadDeploymentStatusReaderSnapshot rejects unexpected status-oracle code', async () => {
 		const resetEnvironment = installActiveEnvironmentForTesting(createFakeBackend({ profile: SEPOLIA_NETWORK_PROFILE }))
 		try {
-			const oracleStep = createDeploymentSteps().find(step => step.id === 'deploymentStatusOracle')
-			if (oracleStep === undefined) throw new Error('Expected deploymentStatusOracle step')
+			const oracleStep = createDeploymentSteps().find(step => step.id === 'deploymentStatusReader')
+			if (oracleStep === undefined) throw new Error('Expected deploymentStatusReader step')
 			const readClient = createMockReadClient({
 				getCode: async ({ address }) => (address === oracleStep.address ? '0x1234' : undefined),
 			})
 
-			await expect(loadDeploymentStatusOracleSnapshot(readClient as ReadClient)).rejects.toThrow('Unexpected contract code for deploymentStatusOracle')
+			await expect(loadDeploymentStatusReaderSnapshot(readClient as ReadClient)).rejects.toThrow('Unexpected contract code for deploymentStatusReader')
 		} finally {
 			resetEnvironment()
 		}
@@ -371,8 +371,8 @@ describe('contract deployment internals', () => {
 
 	test('deployViaProxy-backed steps execute with a transaction through the proxy deployer', async () => {
 		const steps = createDeploymentSteps()
-		const oracleStep = steps.find(step => step.id === 'deploymentStatusOracle')
-		if (oracleStep === undefined) throw new Error('Expected deploymentStatusOracle step')
+		const oracleStep = steps.find(step => step.id === 'deploymentStatusReader')
+		if (oracleStep === undefined) throw new Error('Expected deploymentStatusReader step')
 		const questionDataStep = steps.find(step => step.id === 'zoltarQuestionData')
 		if (questionDataStep === undefined) throw new Error('Expected zoltarQuestionData step')
 
@@ -411,8 +411,8 @@ describe('contract deployment internals', () => {
 
 	test('deployViaProxy-backed steps inherit simulation prepared-transaction copy from the write client', async () => {
 		const steps = createDeploymentSteps()
-		const oracleStep = steps.find(step => step.id === 'deploymentStatusOracle')
-		if (oracleStep === undefined) throw new Error('Expected deploymentStatusOracle step')
+		const oracleStep = steps.find(step => step.id === 'deploymentStatusReader')
+		if (oracleStep === undefined) throw new Error('Expected deploymentStatusReader step')
 		let preparedPreview: Parameters<NonNullable<WriteClient['onTransactionPrepared']>>[0] | undefined
 		const txHash = `0x${'8'.repeat(64)}` as Hash
 		const client = asWriteClient({
@@ -433,8 +433,8 @@ describe('contract deployment internals', () => {
 
 	test('deployViaProxy-backed steps return the replacement hash when repriced in the wallet', async () => {
 		const steps = createDeploymentSteps()
-		const oracleStep = steps.find(step => step.id === 'deploymentStatusOracle')
-		if (oracleStep === undefined) throw new Error('Expected deploymentStatusOracle step')
+		const oracleStep = steps.find(step => step.id === 'deploymentStatusReader')
+		if (oracleStep === undefined) throw new Error('Expected deploymentStatusReader step')
 		const originalHash = `0x${'1'.repeat(64)}` as Hash
 		const replacementHash = `0x${'2'.repeat(64)}` as Hash
 		const onTransactionSubmitted = mock(() => undefined)
@@ -461,8 +461,8 @@ describe('contract deployment internals', () => {
 
 	test('deployViaProxy-backed steps reject cancelled replacement transactions', async () => {
 		const steps = createDeploymentSteps()
-		const oracleStep = steps.find(step => step.id === 'deploymentStatusOracle')
-		if (oracleStep === undefined) throw new Error('Expected deploymentStatusOracle step')
+		const oracleStep = steps.find(step => step.id === 'deploymentStatusReader')
+		if (oracleStep === undefined) throw new Error('Expected deploymentStatusReader step')
 		const originalHash = `0x${'3'.repeat(64)}` as Hash
 		const replacementHash = `0x${'4'.repeat(64)}` as Hash
 		const onTransactionSubmitted = mock(() => undefined)
@@ -489,8 +489,8 @@ describe('contract deployment internals', () => {
 		const resetEnvironment = installActiveEnvironmentForTesting(createFakeBackend({ profile: createFakeSimulationProfile() }))
 		try {
 			const steps = createDeploymentSteps()
-			const oracleStep = steps.find(step => step.id === 'deploymentStatusOracle')
-			if (oracleStep === undefined) throw new Error('Expected deploymentStatusOracle step')
+			const oracleStep = steps.find(step => step.id === 'deploymentStatusReader')
+			if (oracleStep === undefined) throw new Error('Expected deploymentStatusReader step')
 			let transactionState = markTransactionRequested(createInitialTransactionTrayState(), {
 				action: 'deploy',
 				source: 'deployment',

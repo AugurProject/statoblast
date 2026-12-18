@@ -1,5 +1,6 @@
 import { MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS, ORACLE_ESCALATION_HALT_MULTIPLIER_BPS } from '../initialReport/oracleInitialReport.js'
-export { securityPoolTakeoverSource, securityPoolTakeoverFill, securityPoolTakeoverTransfer } from './securityPoolTakeover.js'
+export { securityPoolTakeoverSource, securityPoolTakeoverFill } from './securityPoolTakeover.js'
+import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { type Address, type Hex, encodeAbiParameters, encodeFunctionData, formatUnits, isAddress, isHex, getAddress, parseAbi, parseAbiItem, parseAbiParameters, toEventSelector, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 
 export type SecurityPoolOriginConfig = {
@@ -11,8 +12,8 @@ export type SecurityPoolOriginConfig = {
 }
 export type SecurityPoolEconomicsConfig = {
 	annualFeeBps: bigint
-	minimumPurchaseFeeAttoEth: bigint
-	minimumCommitmentAttoEth: bigint
+	minimumPurchaseFeeRawCollateral: bigint
+	minimumCommitmentRawCollateral: bigint
 	minimumOutcomeRate: bigint
 	purchaseFeePeriod: bigint
 	resolutionFeePeriod: bigint
@@ -28,40 +29,56 @@ function address(value: Address, label: string) {
 export const minimumSecurityMultiplierBps = 10_500n
 const maximumFeeBps = 10_000n
 const minimumOutcomeRate = 10n ** 15n
+const outcomeRateScale = 10n ** 18n
 const secondsPerDay = 86_400n
 const minimumPurchaseFeePeriodDays = 1n
 const minimumResolutionFeePeriodDays = 3n
 const maximumFeePeriodDays = 30n
+/** Fee streams end on whole days, so rounding can remove up to one day of a question's fee budget. */
+const feeEndGranularityDays = 1n
 
 export function validateSecurityPoolEconomics(config: SecurityPoolEconomicsConfig) {
 	uint(config.annualFeeBps, 256, 'Annual fee')
-	uint(config.minimumPurchaseFeeAttoEth, 256, 'Minimum purchase fee')
-	uint(config.minimumCommitmentAttoEth, 256, 'Minimum commitment')
+	uint(config.minimumPurchaseFeeRawCollateral, 256, 'Minimum purchase fee')
+	uint(config.minimumCommitmentRawCollateral, 256, 'Minimum commitment')
 	uint(config.minimumOutcomeRate, 256, 'Minimum outcome exchange rate')
 	uint(config.purchaseFeePeriod, 48, 'Purchase fee period')
 	uint(config.resolutionFeePeriod, 48, 'Resolution fee period')
-	if (config.minimumPurchaseFeeAttoEth >= 1n << 128n) throw new Error('Minimum purchase fee exceeds fee stream capacity.')
+	if (config.minimumPurchaseFeeRawCollateral >= 1n << 128n) throw new Error('Minimum purchase fee exceeds fee stream capacity.')
 	if (config.annualFeeBps > maximumFeeBps) throw new Error(`Annual fee cannot exceed ${formatUnits(maximumFeeBps, 2)}%.`)
-	if (config.minimumCommitmentAttoEth === 0n) throw new Error('Minimum commitment must be positive.')
+	if (config.minimumCommitmentRawCollateral === 0n) throw new Error('Minimum commitment must be positive.')
 	if (config.purchaseFeePeriod < minimumPurchaseFeePeriodDays * secondsPerDay || config.purchaseFeePeriod > maximumFeePeriodDays * secondsPerDay) throw new Error(`Purchase fee period must be between ${minimumPurchaseFeePeriodDays} and ${maximumFeePeriodDays} days.`)
 	if (config.resolutionFeePeriod < minimumResolutionFeePeriodDays * secondsPerDay || config.resolutionFeePeriod > maximumFeePeriodDays * secondsPerDay) throw new Error(`Resolution fee period must be between ${minimumResolutionFeePeriodDays} and ${maximumFeePeriodDays} days.`)
-	if (config.minimumOutcomeRate < minimumOutcomeRate || config.minimumOutcomeRate > 10n ** 18n) throw new Error(`Minimum outcome exchange rate must be between ${formatUnits(minimumOutcomeRate, 18)} and 1.`)
+	if (config.minimumOutcomeRate < minimumOutcomeRate || config.minimumOutcomeRate > outcomeRateScale) throw new Error(`Minimum outcome exchange rate must be between ${formatUnits(minimumOutcomeRate, 18)} and 1.`)
+	const feeSeconds = config.resolutionFeePeriod + feeEndGranularityDays * secondsPerDay
+	const requiredFeeBudget = ceilDiv(outcomeRateScale * config.annualFeeBps * feeSeconds, maximumFeeBps * 365n * secondsPerDay)
+	if (config.annualFeeBps > 0n && requiredFeeBudget >= outcomeRateScale - config.minimumOutcomeRate) throw new Error('New questions need room for the resolution fee and some holding fees. Lower the minimum collateral reserved per share, the annual fee or the resolution fee period.')
 }
 
-const securityPoolFactoryAbi = parseAbi(['function deploySecurityPool(bytes creationCode, bytes configuration) returns (address securityPool)'])
-// Every member is a static word, so the constructor's two structs encode exactly as this flat list.
-const securityPoolConfigurationParameters = parseAbiParameters('address, uint256, uint248, uint256, uint256, uint256, address, uint256, uint256, uint256, uint256, uint48, uint48')
+const securityPoolFactoryAbi = parseAbi(['function deploySecurityPool(bytes configuration) returns (address securityPool)'])
+// These static named groups retain the original twelve-word configuration encoding.
+const securityPoolConfigurationParameters = parseAbiParameters(
+	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address questionAdmissionPolicy,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
+)
+
+/** Every security pool is a clone that binds one word per configuration member. */
+export const SECURITY_POOL_BINDING_WORDS = securityPoolConfigurationParameters.reduce((words, parameter) => words + (parameter.components?.length ?? 1), 0)
+
+/** The configuration a security pool clone binds, read from its runtime code. Rejects code with another layout. */
+export function securityPoolCloneConfiguration(code: Hex | undefined): Hex {
+	if (code === undefined || code.length !== 92 + SECURITY_POOL_BINDING_WORDS * 64) throw new Error('Could not verify the code or linked addresses for the security pool.')
+	return `0x${code.slice(92)}`
+}
 
 /**
- * The canonical factory deploys every security pool from its pinned creation code and module deployers, so the creator
- * supplies only the configuration. `creationCode` is the linked security pool creation code; it is injected so this SDK
- * does not depend on generated contracts, and the factory rejects any other code.
+ * The canonical factory deploys and sets up every security pool in one transaction as a clone of its pinned
+ * implementation, so the creator supplies only the configuration the clone binds.
  */
-export function buildSecurityPoolDeploymentRequest(parameters: { owner: Address; factory: Address; origin: SecurityPoolOriginConfig; maximumQuestionHorizonSeconds: bigint; questionAdmissionPolicy: Address; economics: SecurityPoolEconomicsConfig; creationCode: Hex }) {
+export function buildSecurityPoolDeploymentRequest(parameters: { owner: Address; factory: Address; origin: SecurityPoolOriginConfig; questionAdmissionPolicy: Address; economics: SecurityPoolEconomicsConfig }) {
 	address(parameters.origin.collateralToken, 'Collateral token')
 	uint(parameters.origin.minimumReportCollateral, 128, 'Report collateral floor')
 	if ((parameters.origin.minimumReportCollateral * ORACLE_ESCALATION_HALT_MULTIPLIER_BPS) / 10_000n >= 1n << 128n) throw new Error('Report collateral floor exceeds oracle halt limit.')
-	if (parameters.economics.minimumCommitmentAttoEth > 100n * ((1n << 128n) - 1n - parameters.origin.minimumReportCollateral)) throw new Error('Minimum commitment exceeds report exposure capacity.')
+	if (parameters.economics.minimumCommitmentRawCollateral > 100n * ((1n << 128n) - 1n - parameters.origin.minimumReportCollateral)) throw new Error('Minimum commitment exceeds report exposure capacity.')
 	let divisor = parameters.origin.securityMultiplierBps
 	let remainder = 10_000n
 	while (remainder !== 0n) [divisor, remainder] = [remainder, divisor % remainder]
@@ -77,27 +94,10 @@ export function buildSecurityPoolDeploymentRequest(parameters: { owner: Address;
 	if (parameters.origin.reportPriorityFeeAttoEthPerGas > MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS) throw new Error('Initial report priority fee exceeds OpenOracle limits.')
 	if (parameters.origin.reportPriorityFeeAttoEthPerGas === 0n) throw new Error('Report priority fee must be positive.')
 	address(parameters.questionAdmissionPolicy, 'Question rules')
-	uint(parameters.maximumQuestionHorizonSeconds, 48, 'Question horizon')
-	if (parameters.maximumQuestionHorizonSeconds === 0n) throw new Error('Question horizon must be positive.')
 	validateSecurityPoolEconomics(parameters.economics)
-	if (!isHex(parameters.creationCode, { strict: true }) || parameters.creationCode.length <= 2 || parameters.creationCode.length % 2 !== 0) throw new Error('Security pool creation code must contain whole hexadecimal bytes.')
 	const { origin, economics } = parameters
-	const configuration = encodeAbiParameters(securityPoolConfigurationParameters, [
-		origin.collateralToken,
-		origin.minimumReportCollateral,
-		origin.universeId,
-		origin.securityMultiplierBps,
-		origin.reportPriorityFeeAttoEthPerGas,
-		parameters.maximumQuestionHorizonSeconds,
-		parameters.questionAdmissionPolicy,
-		economics.annualFeeBps,
-		economics.minimumPurchaseFeeAttoEth,
-		economics.minimumCommitmentAttoEth,
-		economics.minimumOutcomeRate,
-		economics.purchaseFeePeriod,
-		economics.resolutionFeePeriod,
-	])
-	return { account: parameters.owner, to: parameters.factory, value: 0n, data: encodeFunctionData({ abi: securityPoolFactoryAbi, functionName: 'deploySecurityPool', args: [parameters.creationCode, configuration] }) }
+	const configuration = encodeAbiParameters(securityPoolConfigurationParameters, [origin, parameters.questionAdmissionPolicy, economics])
+	return { account: parameters.owner, to: parameters.factory, value: 0n, data: encodeFunctionData({ abi: securityPoolFactoryAbi, functionName: 'deploySecurityPool', args: [configuration] }) }
 }
 
 const securityPoolDeployedTopic = toEventSelector(parseAbiItem('event SecurityPoolDeployed(address indexed securityPool, address indexed creator)'))
@@ -118,13 +118,6 @@ export function securityPoolAddressFromDeploymentLogs(logs: readonly { address: 
 	throw new MissingSecurityPoolDeploymentEventError()
 }
 
-/** Each call completes one immutable setup stage; anyone can resume an interrupted setup until the origin universe forks. */
-export function buildSecurityPoolPrepareNextRequest(parameters: { caller: Address; securityPool: Address }) {
-	address(parameters.caller, 'Caller')
-	address(parameters.securityPool, 'Security pool')
-	return { account: parameters.caller, to: parameters.securityPool, data: encodeFunctionData({ abi: parseAbi(['function prepareNext()']), functionName: 'prepareNext' }), value: 0n }
-}
-
 /** @public Unsigned transaction export for external smart-account execution flows. */
 export function exportSecurityPoolTransaction(parameters: { chainId: number; request: { account: Address; to: Address; data: Hex; value: bigint } }) {
 	if (!Number.isSafeInteger(parameters.chainId) || parameters.chainId <= 0) throw new Error('Choose a valid chain ID.')
@@ -142,7 +135,7 @@ export {
 	buildSecurityPoolCapitalSetHealthRequest,
 	buildSecurityPoolCapitalDepositAndSetHealthRequest,
 	buildSecurityPoolCapitalSetCommitmentRequest,
-	buildSecurityPoolCapitalServeRetirementRequest,
+	buildSecurityPoolCapitalTryExecuteReductionRequest,
 	buildSecurityPoolCapitalClaimEarningsRequest,
 	loadSecurityPoolCapitalSnapshot,
 	loadSecurityPoolUnclaimedRepairAuctionBids,
@@ -151,9 +144,8 @@ export {
 	type SecurityPoolCapitalSnapshot,
 } from './securityPoolCapital.js'
 /** @public Explicitly bounded commitment takeovers for external keeper implementations. */
-export { buildSecurityPoolCapitalTakeOverRequest } from './securityPoolCapital.js'
 export { buildSecurityPoolCapitalTakeOverWithBoundsRequest } from './securityPoolCapital.js'
-export { buildSecurityPoolCapitalCureRequest } from './securityPoolCapital.js'
+export { buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest } from './securityPoolCapital.js'
 export { buildSecurityPoolMintRequest, loadSecurityPoolMintQuote } from './securityPoolMint.js'
 /** @public External clients can register an admitted question independently of purchasing shares. */
 export { buildSecurityPoolAddQuestionRequest } from './securityPoolMint.js'
@@ -162,8 +154,7 @@ export {
 	buildSecurityPoolForkPreparationRequest,
 	buildSecurityPoolForkStartRequest,
 	buildSecurityPoolForkFinalizeRequest,
-	buildSecurityPoolForkRecoveryRequest,
-	buildSecurityPoolRecoveryRightsTransferRequest,
+	decodeForkPhase,
 	loadSecurityPoolForkSnapshot,
 	type SecurityPoolForkSnapshot,
 } from './securityPoolFork.js'
@@ -184,6 +175,7 @@ export {
 	loadSecurityPoolAuctionSnapshot,
 	securityPoolAuctionOpeningReason,
 	quoteSecurityPoolAuctionBid,
+	securityPoolAuctionCurrentBackingPerLot,
 	buildSecurityPoolAuctionOpenRequest,
 	buildSecurityPoolAuctionBidRequest,
 	buildSecurityPoolAuctionMaterializeRequest,
@@ -196,4 +188,4 @@ export {
 	buildSecurityPoolAuctionRefundRequest,
 	type SecurityPoolAuctionBid,
 } from './securityPoolRepairAuction.js'
-export { boundCloneImplementation, boundCloneRuntimeCode, verifyBoundCloneCode, universeCloneBindings } from './securityPoolBoundClone.js'
+export { addressCloneBindings, boundCloneImplementation, boundCloneInitCode, boundCloneRuntimeCode, capitalCloneBindings, feeStreamsCloneBindings, repairAuctionCloneBindings, verifyBoundCloneCode, verifyBoundCloneOf } from './securityPoolBoundClone.js'

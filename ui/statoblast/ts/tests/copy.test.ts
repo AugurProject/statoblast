@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import * as securityPoolCopy from '@zoltar/ui-statoblast-shared/copy/securityPool.js'
 import * as transactionCopy from '@zoltar/ui-core-shared/copy/transaction.js'
 import * as openOracleCopy from '@zoltar/ui-statoblast-shared/copy/openOracle.js'
 import { expect, test } from 'bun:test'
@@ -13,11 +12,6 @@ test('creation outcomes use sentence case', () => {
 	expect(transactionCopy.creatingQuestion).toBe('Creating question')
 	expect(transactionCopy.questionCreated).toBe('Question created')
 	expect(openOracleCopy.reportCreated).toBe('Report created')
-})
-
-test('registration describes the actual question horizon in days or seconds', () => {
-	expect(securityPoolCopy.formatQuestionHorizonReason(30n * 86_400n)).toContain('30-day question horizon')
-	expect(securityPoolCopy.formatQuestionHorizonReason(90n)).toContain('90-second question horizon')
 })
 
 const depositSettlementWord = /\b(?:settle(?:s|d|ment|ments|able)?|settling|unsettled)\b/i
@@ -170,7 +164,7 @@ function hasRawDeploymentName(label: string) {
 	return words.some(word => word !== 'OpenOracle' && /[a-z]/.test(word) && /[A-Z\d]/.test(word.slice(1)))
 }
 
-test.each(['GenesisReputationToken', 'DeploymentStatusOracle', 'Multicall3', 'Set up (QuestionLedger)'])('rejects a raw name in the deployment label %s', label => {
+test.each(['GenesisReputationToken', 'DeploymentStatusReader', 'Multicall3', 'Set up (QuestionLedger)'])('rejects a raw name in the deployment label %s', label => {
 	expect(hasRawDeploymentName(label)).toBe(true)
 })
 
@@ -224,7 +218,7 @@ const sharedCopyUsingStatoblastTerminology = new Map([
 	['ui/coreShared/ts/copy/transaction.ts', new Set(['currentStateCheckFailed', 'formatOldDataCheck'])],
 	['ui/coreShared/ts/copy/userMessages.ts', new Set(['walletAddressChanged', 'walletDisconnected', 'walletInstallationRequired'])],
 	['ui/zoltarShared/ts/copy/forkTargets.ts', new Set(['targetChildUniverses'])],
-	['ui/zoltarShared/ts/copy/zoltar.ts', new Set(['formatParentForkResponseActiveReason', 'formatUnknownReportingOutcome'])],
+	['ui/zoltarShared/ts/copy/zoltar.ts', new Set(['formatUnknownReportingOutcome'])],
 	['ui/zoltarShared/ts/protocol/helpers.ts', new Set(['getEscalationSideLabel'])],
 ])
 

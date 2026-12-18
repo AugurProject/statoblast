@@ -17,7 +17,7 @@ const fixture = () => {
 			}
 			if (functionName === 'symbol') return 'USDC'
 			if (functionName === 'decimals') return 6n
-			if (functionName === 'awaitingForkContinuation' || functionName === 'isEscalationResolved') return false
+			if (functionName === 'isEscalationResolved') return false
 			return blockNumber ?? 0n
 		},
 	}
@@ -36,8 +36,8 @@ test('caches immutable collateral identity across blocks while sampling live amo
 	await sampleEntityState(client, target, 10n, undefined, cache)
 	const second = await sampleEntityState(client, target, 11n, undefined, cache)
 	for (const name of ['securityPoolFactory', 'securityPoolOf', 'collateralToken']) expect(calls.filter(call => call.startsWith(`${name}:`))).toHaveLength(1)
-	for (const name of ['symbol', 'decimals', 'settlementCollateralAttoEth']) expect(calls).toContain(`${name}:11`)
-	expect(second.readResult).toMatchObject({ settlementCollateralAttoEth: String(11n), collateral: { symbol: 'USDC', decimals: 6 } })
+	for (const name of ['symbol', 'decimals', 'settlementRawCollateral']) expect(calls).toContain(`${name}:11`)
+	expect(second.readResult).toMatchObject({ settlementRawCollateral: String(11n), collateral: { symbol: 'USDC', decimals: 6 } })
 	// Independent networks and invalidated history must discover identity again.
 	await sampleEntityState(client, target, 12n, undefined, new Map())
 	cache.clear()

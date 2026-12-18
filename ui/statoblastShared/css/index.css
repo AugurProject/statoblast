@@ -1233,12 +1233,12 @@
 }
 
 .statoblast-marked-meter,
-.statoblast-retirement-queue {
+.statoblast-reduction-queue {
 	position: relative;
 }
 
 .statoblast-marked-meter > span,
-.statoblast-retirement-queue > span {
+.statoblast-reduction-queue > span {
 	position: absolute;
 	inset-block: 0;
 	inline-size: 2px;
@@ -1274,13 +1274,13 @@
 	text-align: start;
 }
 
-.statoblast-retirement-queue {
+.statoblast-reduction-queue {
 	margin-block: var(--space-2);
 	block-size: 0.75rem;
 	background: var(--accent);
 }
 
-.statoblast-retirement-queue > div {
+.statoblast-reduction-queue > div {
 	block-size: 100%;
 	background: var(--divider-strong);
 }
@@ -1377,14 +1377,12 @@
 	border-block-end: 1px solid var(--divider-strong);
 }
 
-.statoblast-fork-workflow,
-.statoblast-share-recovery-workflow {
+.statoblast-fork-workflow {
 	margin: 0;
 	padding-inline-start: var(--space-5);
 }
 
-.statoblast-fork-workflow > li::marker,
-.statoblast-share-recovery-workflow > li::marker {
+.statoblast-fork-workflow > li::marker {
 	color: var(--muted);
 }
 
@@ -1392,19 +1390,13 @@
 	color: var(--success);
 }
 
-.statoblast-recovery-picker {
+.statoblast-fork-question-picker {
 	display: grid;
 	gap: var(--space-2);
 	min-inline-size: 0;
 }
 
-.statoblast-recovery-rights {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--space-2) var(--space-3);
-}
-
-.statoblast-recovery-transfer > :not(summary) {
+.statoblast-fork-question > :not(summary) {
 	margin-block-start: var(--space-3);
 }
 
@@ -3010,6 +3002,42 @@
 
 .statoblast-claim-actions {
 	justify-content: end;
+}
+
+.statoblast-claim-table--inherited th,
+.statoblast-claim-table--inherited td {
+	vertical-align: middle;
+}
+
+.statoblast-claim-table--inherited th > small {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0 var(--space-1);
+	color: var(--text-secondary);
+	font-weight: normal;
+}
+
+.statoblast-claim-select {
+	display: grid;
+	place-items: center;
+	min-block-size: 2.75rem;
+	cursor: pointer;
+}
+
+/* An inherited claim list can be dozens of rows long, so its actions stay in view while deposits are selected. */
+.statoblast-inherited-claim-actions {
+	position: sticky;
+	z-index: var(--z-sticky);
+	inset-block-end: 0;
+	padding-block: var(--space-2);
+	border-block-start: 1px solid var(--divider-strong);
+	background: var(--surface-section-opaque);
+}
+
+/* Keeps a row control reached with the keyboard above those actions. */
+.statoblast-claim-table--inherited :is(input, a, button) {
+	scroll-margin-block-end: 14rem;
 }
 
 @media (max-width: 40rem) {

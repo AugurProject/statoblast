@@ -1,14 +1,15 @@
+import { readOwnerCollateral, readRepairAuctionPositions } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
-import { statoblast_openOracle_OpenOracle_OpenOracle as oracleArtifact, statoblast_SharedPoolReportEscrow_SharedPoolReportEscrow as escrowArtifact } from '../../types/contractArtifact'
+import { statoblast_openOracle_OpenOracle_OpenOracle as oracleArtifact } from '../../types/contractArtifact'
 import { encodeFunctionData, parseAbi } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact, statoblast_SecurityPool_SecurityPool as securityPoolArtifact } from '../../types/contractArtifact'
+import { statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact, statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact } from '../../types/contractArtifact'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { ReputationToken_ReputationToken as tokenArtifact } from '../../types/contractArtifact'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
-import { loadOpenOracleEventState, openOracleSettle, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
+import { loadOpenOracleEventState, openOracleSettle, withdrawSettledReportFunding, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
@@ -18,7 +19,7 @@ function operationBatch(intent: {
 	bidId: bigint
 	commitment: bigint
 	minimumTakeoverReward: bigint
-	maximumOwnRep: bigint
+	maximumOwnAttoRep: bigint
 	maximumOwnerPrincipal: bigint
 	maximumOwnerCommitment: bigint
 	expectedTargetHealthFactorBps: bigint
@@ -30,14 +31,14 @@ function operationBatch(intent: {
 	const bounds = { maximumOwnerPrincipal: intent.maximumOwnerPrincipal, maximumOwnerCommitment: intent.maximumOwnerCommitment, expectedTargetHealthFactorBps: intent.expectedTargetHealthFactorBps, expectedAcceptedPriceEpoch: 0n, expectedSourceBatch: intent.expectedSourceBatch }
 	const data =
 		intent.bidId === 0n
-			? encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverWithBounds', args: [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnRep, bounds] })
-			: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [intent.bidId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnRep, bounds] })
+			? encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverWithBounds', args: [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnAttoRep, bounds] })
+			: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [intent.bidId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnAttoRep, bounds] })
 	return { gasLimit: 3_100_000n, minimumPrice: intent.minimumPrice, maximumPrice: intent.maximumPrice, deadline: intent.deadline, operations: [{ gasLimit: 3_000_000n, data }] }
 }
 
 describe('Statoblast: report sponsor takeover priority', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
-	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.capitalLedger })
+	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.underwriterLedger })
 	const prepare = async () => {
 		await fixture.prepare(400n * unit, 100n * unit)
 		await fixture.mint(100n * unit)
@@ -62,7 +63,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 				bidId: 0n,
 				commitment: 100n * unit,
 				minimumTakeoverReward: 0n,
-				maximumOwnRep: 3_000n * unit,
+				maximumOwnAttoRep: 3_000n * unit,
 				maximumOwnerPrincipal: 4_000n * unit,
 				maximumOwnerCommitment: 100n * unit,
 				expectedTargetHealthFactorBps: 10_000n,
@@ -81,15 +82,15 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(fixture.owner(), report)
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
-		const receiver = await sponsor.readContract({ ...capital(), functionName: 'ownerCollateral', args: [sponsor.account.address] })
+		const receiver = await readOwnerCollateral(sponsor, capital().address, sponsor.account.address)
 		expect(receiver[1]).toBeGreaterThan(0n)
 		expect(receiver[1]).toBe(100n * unit)
-		const source = await sponsor.readContract({ ...capital(), functionName: 'ownerCollateral', args: [fixture.owner().account.address] })
+		const source = await readOwnerCollateral(sponsor, capital().address, fixture.owner().account.address)
 		expect(source[0] + receiver[0]).toBe(3400n * unit)
 		expect(receiver[0]).toBe(3400n * unit)
 		expect(source[1] + receiver[1]).toBe(100n * unit)
 	})
-	for (const failure of ['expiry', 'price', 'takeover reward', 'funding', 'cohort', 'health target'] as const) {
+	for (const failure of ['expiry', 'price', 'takeover reward', 'funding', 'batch', 'health target'] as const) {
 		test(`a failed ${failure} bound preserves accepted price and both owners' funds`, async () => {
 			const { sponsor, feed, intent } = await prepare()
 			if (failure === 'expiry') {
@@ -98,8 +99,8 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			}
 			if (failure === 'price') intent.maximumPrice--
 			if (failure === 'takeover reward') intent.minimumTakeoverReward = 1_000n * unit
-			if (failure === 'funding') intent.maximumOwnRep = 0n
-			if (failure === 'cohort') intent.expectedSourceBatch = 1n
+			if (failure === 'funding') intent.maximumOwnAttoRep = 0n
+			if (failure === 'batch') intent.expectedSourceBatch = 1n
 			if (failure === 'health target') intent.expectedTargetHealthFactorBps = 12_000n
 			// Expiry and price must be valid at submission, then become invalid before acceptance.
 			if (failure === 'price') intent.minimumPrice = 0n
@@ -116,17 +117,39 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
 			expect(await sponsor.readContract({ ...capital(), functionName: 'isPriceValid' })).toBe(true)
 			expect(await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).toEqual(before)
-			expect((await sponsor.readContract({ ...capital(), functionName: 'ownerCollateral', args: [fixture.owner().account.address] }))[1]).toBe(100n * unit)
+			expect((await readOwnerCollateral(sponsor, capital().address, fixture.owner().account.address))[1]).toBe(100n * unit)
 		})
 	}
+	test('ordinary bounded takeovers require an exact epoch even after a sponsor operation', async () => {
+		const context = await prepare()
+		const { sponsor, feed, intent } = context
+		const bounds = { maximumOwnerPrincipal: intent.maximumOwnerPrincipal, maximumOwnerCommitment: intent.maximumOwnerCommitment, expectedTargetHealthFactorBps: intent.expectedTargetHealthFactorBps, expectedAcceptedPriceEpoch: 0n, expectedSourceBatch: intent.expectedSourceBatch }
+		const args = [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnAttoRep, bounds] as const
+		await expect(sponsor.writeContract({ ...capital(), functionName: 'takeOverWithBounds', args })).rejects.toThrow('Takeover price epoch changed')
+		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
+		// The report grants no lasting epoch permission, even when its operation succeeds.
+		const data = encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setHealthTarget', args: [10_000n] })
+		const batch = { ...operationBatch(intent), operations: [{ gasLimit: 300_000n, data }] }
+		await writeContractAndWait(sponsor, () => sponsor.writeContract({ abi: requestAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [4n * unit, 10n * unit, bounty, batch], value: bounty }))
+		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
+		await fixture.base.mockWindow.advanceTime(481n)
+		await openOracleSettle(fixture.owner(), report)
+		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).targetHealthFactorBps).toBe(10_000n)
+		await expect(sponsor.writeContract({ ...capital(), functionName: 'takeOverWithBounds', args })).rejects.toThrow('Takeover price epoch changed')
+		const epoch = await sponsor.readContract({ ...capital(), functionName: 'acceptedPriceEpoch' })
+		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...capital(), functionName: 'takeOverWithBounds', args: [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnAttoRep, { ...bounds, expectedAcceptedPriceEpoch: epoch }] }))
+		expect((await readOwnerCollateral(sponsor, capital().address, sponsor.account.address))[1]).toBe(intent.commitment)
+	})
+
 	test('only the canonical feed can execute a sponsor intent', async () => {
 		const { sponsor, intent } = await prepare()
 		const abi = parseAbi(['function executeReportOperation(address sponsor,bytes data)'])
-		await expect(sponsor.writeContract({ abi, address: fixture.capitalLedger, functionName: 'executeReportOperation', args: [sponsor.account.address, operationBatch(intent).operations[0]?.data ?? '0x'] })).rejects.toThrow('Only canonical shared feed')
+		await expect(sponsor.writeContract({ abi, address: fixture.underwriterLedger, functionName: 'executeReportOperation', args: [sponsor.account.address, operationBatch(intent).operations[0]?.data ?? '0x'] })).rejects.toThrow('Only canonical shared feed')
 	})
 
 	test.each([false, true])('an auction winner materialization rolls back with its failed takeover: %s', async failure => {
-		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
+		// Claims on the fork question are already final in the child, so live demand needs the second question.
+		const context = await prepareSecurityPoolCollateralRepairAuction(fixture, 10n * unit, fixture.secondQuestionId)
 		await context.report()
 		await context.open()
 		await context.bid(context.owner, 2n, (35n * unit) / 10n)
@@ -136,8 +159,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		const ledger = { abi: capitalArtifact.abi, address: context.capital }
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ ...ledger, functionName: 'setCommitment', args: [5n * unit] }))
 		const reportId = await context.report(5n * unit)
-		const [escrow] = await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'reportCandidates', args: [reportId] })
-		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: escrowArtifact.abi, address: escrow, functionName: 'withdrawFunding' }))
+		await withdrawSettledReportFunding(context.owner, reportId)
 		await context.mock.advanceTime(3601n)
 		const sponsor = createWriteClient(context.mock, TEST_ADDRESSES[2])
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'transfer', args: [sponsor.account.address, 150n * unit] }))
@@ -154,7 +176,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			bidId: winner.id,
 			commitment: 3n * unit,
 			minimumTakeoverReward: failure ? 10_000n * unit : 0n,
-			maximumOwnRep: 10_000n * unit,
+			maximumOwnAttoRep: 10_000n * unit,
 			maximumOwnerPrincipal: 20_000n * unit,
 			maximumOwnerCommitment: 10n * unit,
 			expectedTargetHealthFactorBps: 10_000n,
@@ -167,8 +189,8 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		const id = await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'pendingReportId' })
 		await context.mock.advanceTime(481n)
 		await openOracleSettle(context.other, id)
-		expect((await context.owner.readContract({ ...ledger, functionName: 'repairAuctionPositions', args: [[winner.id]] }))[0]?.claimed).toBe(!failure)
-		expect((await context.owner.readContract({ ...ledger, functionName: 'ownerCollateral', args: [sponsor.account.address] }))[1]).toBe(failure ? 0n : 3n * unit)
+		expect((await readRepairAuctionPositions(context.owner, ledger.address, [winner.id]))[0]?.claimed).toBe(!failure)
+		expect((await readOwnerCollateral(context.owner, ledger.address, sponsor.account.address))[1]).toBe(failure ? 0n : 3n * unit)
 	})
 	test('a starved takeover callback remains recoverable with sponsor priority', async () => {
 		const { sponsor, feed, intent } = await prepare()
@@ -179,7 +201,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		const preimage = (await loadOpenOracleEventState(sponsor, report)).latest
 		await fixture.base.mockWindow.advanceTime(481n)
 		const attacker = fixture.owner()
-		// The escrow burns an under-funded callback's gas, so OpenOracle rejects the whole settlement (InvalidGasLimit).
+		// The callback relay burns an under-funded callback's gas, so OpenOracle rejects the whole settlement (InvalidGasLimit).
 		await expect(writeContractAndWait(attacker, () => attacker.writeContract({ abi: oracleArtifact.abi, address: getInfraContractAddresses().openOracle, functionName: 'settle', args: [report, getOpenOracleGameTuple(preimage.game), getOpenOracleHelperTuple(preimage.helper)], gas: 1_500_000n }))).rejects.toThrow(
 			'0x98bdb2e0',
 		)
@@ -191,11 +213,11 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		await openOracleSettle(attacker, report)
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
 		expect(await sponsor.readContract({ ...feed, functionName: 'acceptedEpoch' })).toBe(epoch + 1n)
-		const repaired = await sponsor.readContract({ ...capital(), functionName: 'ownerCollateral', args: [sponsor.account.address] })
+		const repaired = await readOwnerCollateral(sponsor, capital().address, sponsor.account.address)
 		expect(repaired[1]).toBeGreaterThan(0n)
 		expect(repaired[1]).toBe(100n * unit)
 		expect(repaired[0]).toBe(3400n * unit)
-		const remaining = await sponsor.readContract({ ...capital(), functionName: 'ownerCollateral', args: [fixture.owner().account.address] })
+		const remaining = await readOwnerCollateral(sponsor, capital().address, fixture.owner().account.address)
 		expect(remaining[0] + repaired[0]).toBe(3400n * unit)
 	})
 })

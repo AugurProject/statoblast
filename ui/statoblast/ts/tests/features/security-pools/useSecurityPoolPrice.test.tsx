@@ -1,7 +1,7 @@
 import { MAINNET_NETWORK_PROFILE } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
 import { expect, mock, spyOn, test } from 'bun:test'
 import { act } from 'preact/test-utils'
-import { createWalletClient, custom, decodeFunctionData, parseAbi, publicActions, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { createWalletClient, custom, decodeFunctionData, maxUint256, parseAbi, publicActions, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
 import { installActiveEnvironmentForTesting, resetActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { createDeferred } from '@zoltar/ui-core-shared/tests/testUtils/deferred.js'
@@ -15,12 +15,12 @@ import type { SecurityPoolAccountSnapshot, SecurityPoolTransaction } from '@zolt
 import * as priceCopy from '@zoltar/ui-statoblast-shared/copy/securityPoolPrice.js'
 import { createReviewedClient } from '@zoltar/ui-statoblast-shared/protocol/reviewedClient.js'
 import { renderHookWithProps } from '../../support/renderHook.js'
-import { capitalSnapshot, owner, token, unit } from './capitalFixture.js'
-import { priceFixture, priceFeed, priceWeth } from './priceFixture.js'
+import { capital, capitalSnapshot, owner, securityPool, token, unit } from './capitalFixture.js'
+import { priceFixture, priceFeed, priceOracle, priceWeth } from './priceFixture.js'
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
 const abi = parseAbi([
-	'function prepareSecurityPoolPriceFeed(address source,uint248 universeId) returns (address)',
-	'function requestSecurityPoolPrice(uint256 proposedRepPerEthPrice,uint256 requestedInitialAttoWeth,uint256 bountyAttoEth) payable returns (uint256)',
+	'function ensurePriceFeed(address securityPool,uint248 universeId) returns (address)',
+	'function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth) payable returns (uint256)',
 	'function approve(address spender,uint256 amount) returns (bool)',
 	'function deposit() payable',
 ])
@@ -56,7 +56,7 @@ const usdc = MAINNET_NETWORK_PROFILE.usdcAddress
 /** Reports in the stablecoin `collateral`, whose minimum report is 2 units, with `balance` of it in the wallet. */
 function reportInStablecoin(fixture: ReturnType<typeof priceFixture>, collateral: typeof usdc, balance: bigint) {
 	fixture.values['collateralToken'] = collateral
-	fixture.values['minimumToken1ReportAttoEth'] = 2_000_000n
+	fixture.values['minimumToken1ReportRawCollateral'] = 2_000_000n
 	fixture.set(collateral, 'balanceOf', balance)
 }
 
@@ -74,7 +74,7 @@ test('price preparation blocks before start and creates only one explicit prepar
 	expect(state.hook.state().prepareReason).toBeUndefined()
 	await act(() => state.hook.state().prepare())
 	expect(state.requests).toHaveLength(1)
-	expect(decodeFunctionData({ abi, data: lastRequest(state.requests).data })).toEqual({ functionName: 'prepareSecurityPoolPriceFeed', args: [token, 42n] })
+	expect(decodeFunctionData({ abi, data: lastRequest(state.requests).data })).toEqual({ functionName: 'ensurePriceFeed', args: [securityPool, 42n] })
 	await state.hook.setProps({ target: { ...state.target, started: false } })
 	expect(state.hook.state().prepareReason).toContain('Start branch migration')
 	await expect(state.hook.state().prepare()).rejects.toThrow('Start branch migration')
@@ -93,7 +93,7 @@ test('wrapping and editable approvals remain independent from requesting a funde
 	await act(() => state.hook.state().refresh())
 	await waitFor(() => expect(state.hook.state().funding?.wrap).toBe(0n))
 	expect(state.hook.state().requestReason).toContain('Approve both')
-	await act(() => state.hook.state().approve('weth', 9n * unit))
+	await act(() => state.hook.state().approve('collateral', 9n * unit))
 	expect(state.requests).toHaveLength(2)
 	expect(decodeFunctionData({ abi, data: lastRequest(state.requests).data })).toEqual({ functionName: 'approve', args: [priceFeed, 9n * unit] })
 	await act(() => state.hook.state().approve('rep', 8n * unit))
@@ -121,15 +121,15 @@ test('a higher next-block bounty invalidates the price request but leaves token 
 		fixture.setHead(100n, 8n)
 	})
 	await act(() => state.hook.state().setPrice('2'))
-	await act(() => state.hook.state().approve('weth', 12n * unit))
-	const wethApproval = lastRequest(state.requests)
+	await act(() => state.hook.state().approve('collateral', 12n * unit))
+	const collateralApproval = lastRequest(state.requests)
 	await act(() => state.hook.state().approve('rep', 12n * unit))
 	const repApproval = lastRequest(state.requests)
 	await act(() => state.hook.state().request())
 	const request = lastRequest(state.requests)
 	await request.validateBeforeSubmit?.()
 	state.setHead(101n, 9n)
-	await wethApproval.validateBeforeSubmit?.()
+	await collateralApproval.validateBeforeSubmit?.()
 	await repApproval.validateBeforeSubmit?.()
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('Review the updated amounts before trying again')
 	await waitFor(() => expect(state.hook.state().funding?.bounty).toBeGreaterThan(request.value ?? 0n))
@@ -154,9 +154,9 @@ test('fresh approval checks reject changed identities, report sizing and closed 
 	await act(() => state.hook.state().setPrice('2'))
 	await act(() => state.hook.state().approve('rep', 4n * unit))
 	const request = lastRequest(state.requests)
-	state.values['minimumToken1ReportAttoEth'] = 3n * unit
+	state.values['minimumToken1ReportRawCollateral'] = 3n * unit
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('funding changed')
-	state.values['minimumToken1ReportAttoEth'] = 2n * unit
+	state.values['minimumToken1ReportRawCollateral'] = 2n * unit
 	state.values['isPriceReportingOpen'] = false
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('closed')
 	state.values['isPriceReportingOpen'] = true
@@ -200,16 +200,45 @@ test('settlement and recovery remain independent after funding closes', async ()
 	state.values['reportOutcome'] = 2n
 	await act(() => state.hook.state().refresh())
 	await waitFor(() => expect(state.hook.state().recoverReason).toBe('This report is already recovered.'))
-	expect(state.hook.state().withdrawReason).toBeUndefined()
-	await act(() => state.hook.state().withdraw())
-	expect(state.requests).toHaveLength(3)
+	expect(state.requests).toHaveLength(2)
 })
 
-test.each(['minimumToken1ReportAttoEth', 'reportCandidates'] as const)('retrying Review can recover a timed-out %s price read', async read => {
-	const state = await setup()
-	await act(() => state.hook.state().setReportId('9'))
+test('the wallet returns its OpenOracle balance whatever the current report’s state, one token per transaction', async () => {
+	const state = await setup(f => {
+		f.values['pendingReportId'] = 9n
+	})
 	await waitFor(() => expect(state.hook.state().report?.reportId).toBe(9n))
-	await act(() => state.hook.state().withdraw())
+	expect(state.hook.state().report?.state.settled).toBe(false)
+	expect(state.hook.state().balance).toEqual({ collateral: 2n * unit, rep: 4n * unit })
+	expect(state.hook.state().withdrawCollateralReason).toBeUndefined()
+	expect(state.hook.state().withdrawRepReason).toBeUndefined()
+	const withdrawTo = parseAbi(['function withdrawTo(address token,uint256 amount,address to) returns (uint256)'])
+	await act(() => state.hook.state().withdrawToken('rep'))
+	expect(decodeFunctionData({ abi: withdrawTo, data: lastRequest(state.requests).data }).args).toEqual([token, maxUint256, owner])
+	await lastRequest(state.requests).validateBeforeSubmit?.()
+	await act(() => state.hook.state().setRecipient(capital))
+	await act(() => state.hook.state().withdrawToken('collateral'))
+	expect(decodeFunctionData({ abi: withdrawTo, data: lastRequest(state.requests).data }).args).toEqual([priceWeth, maxUint256, capital])
+	await act(() => state.hook.state().setRecipient(priceOracle))
+	expect(state.hook.state().withdrawCollateralReason).toBe(priceCopy.invalidWithdrawalRecipient)
+})
+
+test('each token’s return names that token when its balance is empty', async () => {
+	const state = await setup(f => {
+		f.setHoldings(1n, 5n)
+	})
+	await waitFor(() => expect(state.hook.state().balance).toEqual({ collateral: 0n, rep: 4n }))
+	expect(state.hook.state().withdrawCollateralReason).toBe(priceCopy.noTokenFunding('WETH'))
+	expect(state.hook.state().withdrawRepReason).toBeUndefined()
+	state.setHoldings(1n, 1n)
+	await act(() => state.hook.state().refresh())
+	await waitFor(() => expect(state.hook.state().withdrawRepReason).toBe(priceCopy.noTokenFunding('REP')))
+})
+
+test.each(['minimumToken1ReportRawCollateral', 'isPriceReportingOpen'] as const)('retrying Review can recover a timed-out %s price read', async read => {
+	const state = await setup()
+	await waitFor(() => expect(state.hook.state().withdrawCollateralReason).toBeUndefined())
+	await act(() => state.hook.state().withdrawToken('collateral'))
 	const request = lastRequest(state.requests)
 	const { validateBeforeSubmit } = request
 	if (validateBeforeSubmit === undefined) throw new Error('Missing price review validation')
@@ -258,7 +287,7 @@ test.each(['minimumToken1ReportAttoEth', 'reportCandidates'] as const)('retrying
 test('an older report remains readable on a cold open while its RPC reads are unavailable', async () => {
 	const state = await setup()
 	await act(() => state.hook.state().setReportId('9'))
-	await waitFor(() => expect(state.hook.state().report?.wethCredit).toBe(2n * unit))
+	await waitFor(() => expect(state.hook.state().report?.sponsor).toBe(owner))
 	const failedClient = state.client.extend(() => ({
 		getBlock: async () => {
 			throw new Error('RPC unavailable')
@@ -269,9 +298,9 @@ test('an older report remains readable on a cold open while its RPC reads are un
 	lifecycle.trackRendered(restored)
 	await act(() => restored.state().setReportId('9'))
 	await waitFor(() => expect(restored.state().error).toContain('RPC unavailable'))
-	expect(restored.state().report).toMatchObject({ reportId: 9n, wethCredit: 2n * unit, repCredit: 4n * unit })
-	expect(restored.state().withdrawReason).toContain('RPC unavailable')
-	await expect(restored.state().withdraw()).rejects.toThrow('RPC unavailable')
+	expect(restored.state().report).toMatchObject({ reportId: 9n, sponsor: owner })
+	expect(restored.state().recoverReason).toContain('RPC unavailable')
+	await expect(restored.state().recover()).rejects.toThrow('RPC unavailable')
 	expect(state.requests).toHaveLength(0)
 })
 
@@ -324,14 +353,14 @@ test('new report funding stops one challenge period before the fixed preparation
 	expect(state.hook.state().fundingReason).toContain('Too little time')
 })
 
-test.each(['weth', 'rep'] as const)('the %s approval review names the exact selected allowance and branch feed spender', async tokenKind => {
+test.each(['collateral', 'rep'] as const)('the %s approval review names the exact selected allowance and branch feed spender', async tokenKind => {
 	const state = await setup()
 	await act(() => state.hook.state().setPrice('2'))
 	const amount = 9_125_000_000_000_000_000n
 	await act(() => state.hook.state().approve(tokenKind, amount))
 	const request = lastRequest(state.requests)
-	expect(state.labels.at(-1)).toBe(tokenKind === 'weth' ? 'Approve collateral for report' : 'Approve REP for report')
-	expect(request.reviewDescription).toContain(tokenKind === 'weth' ? '9.125 WETH' : '9.125 branch REP')
+	expect(state.labels.at(-1)).toBe(tokenKind === 'collateral' ? 'Approve collateral for report' : 'Approve REP for report')
+	expect(request.reviewDescription).toContain(tokenKind === 'collateral' ? '9.125 WETH' : '9.125 branch REP')
 	expect(request.reviewDescription).toContain(priceFeed)
 	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'approve', args: [priceFeed, amount] })
 })
@@ -352,7 +381,7 @@ test('a sponsor change during fresh price validation invalidates the reviewed ac
 	await act(() => state.hook.state().setPrice('2'))
 	await act(() => state.hook.state().approve('rep', 4n * unit))
 	const pending = createDeferred<bigint>()
-	state.values['minimumToken1ReportAttoEth'] = pending.promise
+	state.values['minimumToken1ReportRawCollateral'] = pending.promise
 	const validation = lastRequest(state.requests).validateBeforeSubmit?.()
 	if (validation === undefined) throw new Error('Missing pre-submit validation')
 	await state.hook.setProps({ bidder: token })
@@ -466,8 +495,8 @@ test('a collateral approval over an existing allowance is one approval with the 
 		f.setAllowances(1n, 0n)
 	}, capitalSnapshot())
 	await act(() => state.hook.state().setPrice('1'))
-	await act(() => state.hook.state().approve('weth', 2_000_000n))
+	await act(() => state.hook.state().approve('collateral', 2_000_000n))
 	await lastRequest(state.requests).validateBeforeSubmit?.()
-	expect(state.actionIds).toEqual(['approveSecurityPoolPriceWeth:universe'])
+	expect(state.actionIds).toEqual(['approveSecurityPoolPriceCollateral:universe'])
 	expect(decodeFunctionData({ abi, data: lastRequest(state.requests).data }).args).toEqual([priceFeed, 2_000_000n])
 })

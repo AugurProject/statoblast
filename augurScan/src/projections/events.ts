@@ -36,7 +36,7 @@ type PoolSnapshotProjection = {
 	type: 'poolSnapshot'
 	poolAddress: string
 	reason: number
-	settlementCollateralAttoEth: AtomicValue
+	settlementRawCollateral: AtomicValue
 	shareTokenSupplyAttoShares: AtomicValue
 	lastSettlementSecurityPoolTime: AtomicValue
 }
@@ -76,12 +76,12 @@ type AmmPriceProjection = {
 	conditionalNoBps: string
 }
 
-type RepEthPriceProjection = {
-	type: 'repEthPrice'
+type RepCollateralPriceProjection = {
+	type: 'repCollateralPrice'
 	coordinatorAddress: string
 	eventName: 'PriceReported'
 	reportId: string
-	repPerEth1e18: string
+	repPerCollateralScaled: string
 	settlementTimestamp: Date
 }
 
@@ -118,7 +118,7 @@ export type DomainEventProjection = {
 	relatedEntities: readonly string[]
 }
 
-export type Projection = QuestionProjection | PoolProjection | PoolSnapshotProjection | PoolStateProjection | UniverseProjection | AmmMarketProjection | AmmPriceProjection | RepEthPriceProjection | UniswapMarketProjection | UniswapPriceProjection | DomainEventProjection
+export type Projection = QuestionProjection | PoolProjection | PoolSnapshotProjection | PoolStateProjection | UniverseProjection | AmmMarketProjection | AmmPriceProjection | RepCollateralPriceProjection | UniswapMarketProjection | UniswapPriceProjection | DomainEventProjection
 
 const record = (value: unknown, name: string): Record<string, unknown> => {
 	if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${name} must be an object`)
@@ -167,12 +167,11 @@ const accountingReason = (value: unknown): number => {
 }
 
 const poolStateFields: Readonly<Record<string, readonly string[]>> = {
-	AwaitingForkContinuationSet: ['awaitingForkContinuation'],
-	CompleteSetCreated: ['resultingShareTokenSupplyAttoShares', 'resultingSettlementCollateralAttoEth'],
-	CompleteSetRedeemed: ['resultingShareTokenSupplyAttoShares', 'resultingSettlementCollateralAttoEth'],
+	CompleteSetCreated: ['resultingShareTokenSupplyAttoShares', 'resultingSettlementRawCollateral'],
+	CompleteSetRedeemed: ['resultingShareTokenSupplyAttoShares', 'resultingSettlementRawCollateral'],
 	EscalationGameSet: ['escalationGame'],
-	QuestionAccountingCheckpoint: ['settlementCollateralAttoEth', 'shareTokenSupplyAttoShares', 'lastSettlementSecurityPoolTime'],
-	SharesRedeemed: ['resultingShareTokenSupplyAttoShares', 'resultingSettlementCollateralAttoEth'],
+	QuestionAccountingCheckpoint: ['settlementRawCollateral', 'shareTokenSupplyAttoShares', 'lastSettlementSecurityPoolTime'],
+	SharesRedeemed: ['resultingShareTokenSupplyAttoShares', 'resultingSettlementRawCollateral'],
 	SystemStateSet: ['systemState'],
 }
 
@@ -327,11 +326,11 @@ export const eventProjectionsFrom = (log: StoredLog): readonly Projection[] => {
 	if (name === 'PriceReported')
 		return [
 			{
-				type: 'repEthPrice',
+				type: 'repCollateralPrice',
 				coordinatorAddress: log.address.toLowerCase(),
 				eventName: name,
 				reportId: integerString(args['reportId'], 'reportId'),
-				repPerEth1e18: integerString(args['price'], 'price'),
+				repPerCollateralScaled: integerString(args['price'], 'price'),
 				settlementTimestamp: timestamp(args['lastSettlementTimestamp'], 'lastSettlementTimestamp'),
 			},
 		]
@@ -350,7 +349,7 @@ export const eventProjectionsFrom = (log: StoredLog): readonly Projection[] => {
 				type: 'poolSnapshot',
 				poolAddress: log.address.toLowerCase(),
 				reason: accountingReason(args['reason']),
-				settlementCollateralAttoEth: integerString(args['settlementCollateralAttoEth'], 'settlementCollateralAttoEth'),
+				settlementRawCollateral: integerString(args['settlementRawCollateral'], 'settlementRawCollateral'),
 				shareTokenSupplyAttoShares: integerString(args['shareTokenSupplyAttoShares'], 'shareTokenSupplyAttoShares'),
 				lastSettlementSecurityPoolTime: integerString(args['lastSettlementSecurityPoolTime'], 'lastSettlementSecurityPoolTime'),
 			},

@@ -18,7 +18,7 @@ type TransactionWorkflow = ReturnType<typeof useTransactionWorkflow>
 type Refresh = (configuration?: DeploymentConfiguration, requestedStart?: bigint, owner?: WorkflowOwner, options?: Readonly<{ ownerMarket?: Address }>) => Promise<boolean>
 
 function priceMovedDetail(estimate: TradeEstimate, authoritativeLongShares: bigint, market: LiveMarket) {
-	// A buy receives shares, so their payout explains them; a sale pays with its shares, so they are named alone beside the ETH it receives.
+	// A buy receives shares, so their payout explains them; a sale pays with its shares, so they are named alone beside the collateral it receives.
 	return estimate.kind === 'entry' ? ticketCopy.formatRequotedReceive(formatOutcomeWithValue(authoritativeLongShares, estimate.side, market)) : ticketCopy.formatRequotedSell(formatOutcomeQuantity(authoritativeLongShares, estimate.side, 4, 'nearest', market))
 }
 
@@ -31,7 +31,7 @@ function withApprovedBounds(quote: Quote, estimate: TradeEstimate): Quote {
 	if (quote.kind === 'entry' && estimate.kind === 'entry') return { ...quote, value: { ...quote.value, minimumLongShares: estimate.minimumLongShares } }
 	if (quote.kind === 'exit' && estimate.kind === 'exit') {
 		const maximumLongShares = estimate.maximumLongShares < quote.value.longBalance ? estimate.maximumLongShares : quote.value.longBalance
-		return { ...quote, value: { ...quote.value, maximumLongShares, minimumEth: estimate.minimumAttoEth } }
+		return { ...quote, value: { ...quote.value, maximumLongShares, minimumRawCollateral: estimate.minimumRawCollateral } }
 	}
 	return quote
 }
@@ -83,11 +83,11 @@ export function createPositionTransactionController({
 				const quoteContext = { account, configuration, walletClient }
 				const quote: Quote =
 					estimate.kind === 'entry'
-						? { ...quoteContext, kind: 'entry', value: await withReadTimeout(services.simulateEntry(walletClient, configuration, market, account, side, estimate.payAttoEth, validityMinutes, slippageBps)) }
+						? { ...quoteContext, kind: 'entry', value: await withReadTimeout(services.simulateEntry(walletClient, configuration, market, account, side, estimate.payRawCollateral, validityMinutes, slippageBps)) }
 						: { ...quoteContext, kind: 'exit', value: await withReadTimeout(services.simulateExit(walletClient, configuration, market, account, side, estimate.quote.completeSetShares, validityMinutes, slippageBps)) }
-				if (authoritativeQuoteMoved(estimate, quote.value.result.totalLongShares, quote.kind === 'exit' ? quote.value.result.ethOut : undefined)) {
+				if (authoritativeQuoteMoved(estimate, quote.value.result.totalLongShares, quote.kind === 'exit' ? quote.value.result.rawCollateralOut : undefined)) {
 					let detail = priceMovedDetail(estimate, quote.value.result.totalLongShares, quote.value.market)
-					if (estimate.kind === 'exit' && quote.kind === 'exit' && quote.value.result.ethOut < estimate.minimumAttoEth) detail = ticketCopy.formatRequotedReceive(formatCollateralAmount(quote.value.result.ethOut, market, 18))
+					if (estimate.kind === 'exit' && quote.kind === 'exit' && quote.value.result.rawCollateralOut < estimate.minimumRawCollateral) detail = ticketCopy.formatRequotedReceive(formatCollateralAmount(quote.value.result.rawCollateralOut, market, 18))
 					// Reload the reserves before the ticket unlocks, so the estimate on screen shows the price the chain now quotes
 					// and pressing again cannot reuse the old one. A refresh that failed, timed out, or was held or superseded left the
 					// old estimate on screen, so the notice says the estimate could not be updated instead of asking for a review.
@@ -129,7 +129,7 @@ export function createPositionTransactionController({
 		submit,
 		setMode: (value: TradeMode) =>
 			resetPositionInput(() => {
-				// Buy amounts are ETH and sell amounts are shares, so an amount never carries across directions.
+				// Buy amounts are collateral and sell amounts are shares, so an amount never carries across directions.
 				if (value !== mode) setAmount('')
 				setMode(value)
 			}),

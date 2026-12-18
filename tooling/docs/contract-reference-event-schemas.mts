@@ -1,15 +1,5 @@
 export const documentedEventSchemas: Array<{ name: string; parameters: string; sourcePath: string }> = [
 	{
-		name: 'SecurityPoolRecoveryRightsConsumed',
-		parameters: 'uint248 indexed universeId,address indexed holder,uint256 amountAttoShares,uint256 cumulativeAttoShares',
-		sourcePath: 'solidity/contracts/statoblast/tokens/ShareToken.sol',
-	},
-	{
-		name: 'SecurityPoolRecoveryRightsTransferred',
-		parameters: 'uint248 indexed universeId,address indexed from,address indexed to,uint256[3] amountsAttoShares',
-		sourcePath: 'solidity/contracts/statoblast/tokens/ShareToken.sol',
-	},
-	{
 		name: 'OrdinarySettlementInitialized',
 		parameters: 'BinaryOutcomes.BinaryOutcome indexed outcome,uint256 winningPrincipalAttoRep,uint256 reservedAttoRep',
 		sourcePath: 'solidity/contracts/statoblast/interfaces/IEscalationGame.sol',
@@ -50,11 +40,6 @@ export const documentedEventSchemas: Array<{ name: string; parameters: string; s
 		sourcePath: 'solidity/contracts/Zoltar.sol',
 	},
 	{
-		name: 'QuestionLedgerRegistered',
-		parameters: 'bytes32 indexed originId,bytes32 indexed poolId,uint248 indexed universeId,IQuestionLedger questionLedger',
-		sourcePath: 'solidity/contracts/statoblast/factories/SecurityPoolFactory.sol',
-	},
-	{
 		name: 'SharedPriceFeedRegistered',
 		parameters: 'address indexed securityPool,uint248 indexed universeId,address indexed priceFeed',
 		sourcePath: 'solidity/contracts/statoblast/factories/SecurityPoolFactory.sol',
@@ -85,30 +70,16 @@ export const documentedEventSchemas: Array<{ name: string; parameters: string; s
 		sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
 	},
 	{
-		name: 'AwaitingForkContinuationSet',
-		parameters: 'bool awaitingForkContinuation',
-		sourcePath: 'solidity/contracts/statoblast/QuestionLedgerStorage.sol',
-	},
-	{
 		name: 'SystemStateSet',
 		parameters: 'SystemState systemState',
-		sourcePath: 'solidity/contracts/statoblast/QuestionLedger.sol',
+		sourcePath: 'solidity/contracts/statoblast/questions/QuestionLedger.sol',
 	},
 	{
 		name: 'VaultEscrowUpdated',
-		parameters: 'address indexed vault,uint256 disputeStakedRepByVaultAttoRep,uint256 totalDisputeStakedAttoRep',
-		sourcePath: 'solidity/contracts/statoblast/EscalationGameState.sol',
+		parameters: 'address indexed vault,uint256 disputeStakedRepByVaultAttoRep',
+		sourcePath: 'solidity/contracts/statoblast/escalation/EscalationGame.sol',
 	},
 ]
 export const delegateEventDeclarationMirrors: Array<{ name: string; sourcePath: string }> = []
-export const assemblyEventEmissions: Array<{ dataArguments: string; indexedArguments: string; name: string; signature: string; signatureConstant: string; sourcePath: string }> = [
-	{
-		dataArguments: 'outcomeIndex, amountAttoRep, reason, carryTotalAttoRep, carryRoot',
-		indexedArguments: 'parentDepositIndex, sourceNodeId, depositor',
-		name: 'CarryDepositConsumed',
-		signature: 'CarryDepositConsumed(uint256,uint256,address,uint8,uint256,uint8,uint256,bytes32)',
-		signatureConstant: 'CARRY_DEPOSIT_CONSUMED_SIGNATURE',
-		sourcePath: 'solidity/contracts/statoblast/EscalationGameCarry.sol',
-	},
-]
-export const referencedEventAbiFingerprint = '35d1591a1526f6e0c705d40f1ff3e0d62cfd9cde3d645cd5b9a4aa9fb7ef3974'
+export const assemblyEventEmissions: Array<{ dataArguments: string; indexedArguments: string; name: string; signature: string; signatureConstant: string; sourcePath: string }> = []
+export const referencedEventAbiFingerprint = '33f86dbd34f85bc2a00fc541a35c9a633e68a9a4c9e95f811432f42376404a6d'

@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createWalletClient, createRpcEndpointPool, privateKeyToAccount } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
-import { paddedTransactionGas } from '@zoltar/bot-shared/execution/transaction-submission'
-import { securityPoolCapitalLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
+import { DEFAULT_TRANSACTION_VALIDITY_BLOCKS, paddedTransactionGas } from '@zoltar/bot-shared/execution/transaction-submission'
+import { securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
 import { mainnet } from '@zoltar/core-shared/evm/ethereum'
 import { capitalUnit as E, useCapitalTestFixture } from '../../../../solidity/ts/tests/statoblast/securityPoolCapitalTestFixture'
 import { createWriteClient, writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
@@ -82,10 +82,13 @@ describe('security pool operator production gas execution', () => {
 		const pool = createRpcEndpointPool([endpoint])
 		const wallet = createWalletClient({ account, chain: mainnet, transport: custom(ethereum) })
 		const state = initialRuntimeState(false, account.address, 1)
-		const sourceId = 33n
+		// The importer alternates backing and assigns every third position to the active batch.
+		const queuedId = 33n
+		const activeId = 31n
 		// Only authenticated discovery is injected. Every changing quote field is
 		// reread from the deployed contracts before the real submission path runs.
-		const refresh: typeof refreshSecurityPoolExecution = async () => {
+		const refresh: typeof refreshSecurityPoolExecution = async (_wallet, _settings, _scopes, _pool, _target, sourceId) => {
+			if (typeof sourceId !== 'bigint') throw new Error('Expected a direct position')
 			const observation = securityPoolObservation()
 			const block = await sender.getBlock()
 			if (block.number === undefined || block.hash === undefined) throw new Error('Missing production fixture block')
@@ -103,15 +106,15 @@ describe('security pool operator production gas execution', () => {
 					...source,
 					id: sourceId,
 					liquidationStarted: await sender.readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [sourceId] }),
-					retirementStatus: 'Retiring',
-					stalledRetirement: false,
+					reductionStatus: source.batch === 0n ? 'No pending reduction' : 'Reducing',
+					stalledReduction: false,
 				},
 			]
 			const snapshot = observation.snapshot
 			snapshot.securityPool = fixture.harness.address
 			snapshot.universeId = 1n
 			snapshot.owner = account.address
-			snapshot.capitalLedger = fixture.capital.address
+			snapshot.underwriterLedger = fixture.capital.address
 			snapshot.commitmentIndex = fixture.commitments.address
 			snapshot.repToken = fixture.token.address
 			snapshot.blockNumber = block.number
@@ -123,18 +126,22 @@ describe('security pool operator production gas execution', () => {
 			snapshot.liquidationPrice = await sender.readContract({ ...fixture.capital, functionName: 'liquidationPrice' })
 			snapshot.priceValidUntil = await sender.readContract({ ...fixture.capital, functionName: 'priceValidUntil' })
 			snapshot.priceValid = await sender.readContract({ ...fixture.capital, functionName: 'isPriceValid' })
-			snapshot.demandAttoEth = await sender.readContract({ ...fixture.capital, functionName: 'demandAttoEth' })
+			snapshot.demandRawCollateral = await sender.readContract({ ...fixture.capital, functionName: 'demandRawCollateral' })
 			snapshot.totalPledgedAttoRep = totals[0]
-			snapshot.totalCommitmentAttoEth = totals[1]
+			snapshot.totalCommitmentRawCollateral = totals[1]
 			snapshot.ownerAccount = owner
 			snapshot.ownerPrincipalAttoRep = owner.freeAttoRep
-			snapshot.ownerCommitmentAttoEth = 0n
+			snapshot.ownerCommitmentRawCollateral = 0n
 			snapshot.positions = []
-			// Constructor economics of CapitalLedgerHarness (no public getters).
-			snapshot.economics.minimumCommitmentAttoEth = 10n ** 15n
+			// Constructor economics of UnderwriterLedgerHarness (no public getters).
+			snapshot.economics.minimumCommitmentRawCollateral = 10n ** 15n
 			return { observation, totalPrincipal: snapshot.ownerPrincipalAttoRep, allowance: await sender.readContract({ ...fixture.token, functionName: 'allowance', args: [account.address, fixture.capital.address] }) }
 		}
 		try {
+			const queued = await refresh(wallet, settings, [], pool, securityPoolObservation(), queuedId)
+			await expect(executeSecurityPoolTakeover(wallet, settings, state, pool, queued.observation, queuedId, async () => true, { refresh, submit: submitCall })).rejects.toThrow('A target queued for reduction requires an existing receiver position')
+			expect(estimates).toHaveLength(0)
+			const sourceId = activeId
 			const target = await refresh(wallet, settings, [], pool, securityPoolObservation(), sourceId)
 			state.securityPoolScopes = [target.observation.nextScope]
 			const source = await fixture.position(sourceId)
@@ -167,10 +174,10 @@ describe('security pool operator production gas execution', () => {
 	})
 })
 
-describe('atomic unpaid cure and security pool takeover', () => {
+describe('atomic unbacked commitment removal and security pool takeover', () => {
 	const fixture = useCapitalTestFixture()
-	for (const retainedCommitment of [0n, 90n * E])
-		test(`acquires an insolvent residual atomically after unpaid cure (retained commitment ${retainedCommitment})`, async () => {
+	for (const reductionTarget of [0n, 90n * E])
+		test(`acquires an insolvent residual atomically after removing unbacked commitment (retained commitment ${reductionTarget})`, async () => {
 			const ethereum = fixture.getAnvilWindowEthereum()
 			const sender = fixture.client()
 			const account = privateKeyToAccount(`0x${'01'.repeat(32)}`)
@@ -178,7 +185,7 @@ describe('atomic unpaid cure and security pool takeover', () => {
 			await ethereum.setBalance(account.address, 100n * E)
 			const buyer = createWriteClient(ethereum, BigInt(account.address))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'beginImport' }))
-			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'importChoice', args: [sender.account.address, { rep: 105n * E, commitment: 100n * E, batch: retainedCommitment === 0n ? 0n : 1n, remainingCommitment: retainedCommitment, retirementOrder: 0n }, 10_000n] }))
+			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'importChoice', args: [sender.account.address, { rep: 105n * E, commitment: 100n * E, batch: reductionTarget === 0n ? 0n : 1n, targetCommitment: reductionTarget, reductionOrder: 0n }, 10_000n] }))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'mint', args: [fixture.capital.address, 105n * E] }))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'finishImport', args: [90n * E] }))
 			await fixture.price(2n * E)
@@ -201,11 +208,11 @@ describe('atomic unpaid cure and security pool takeover', () => {
 				observation.acceptedPriceEpoch = await buyer.readContract({ ...fixture.capital, functionName: 'acceptedPriceEpoch' })
 				observation.walletRep = await buyer.readContract({ ...fixture.token, functionName: 'balanceOf', args: [account.address] })
 				observation.walletAttoEth = await buyer.getBalance({ address: account.address })
-				observation.positions = [{ ...source, id: 1n, liquidationStarted: await buyer.readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [1n] }), retirementStatus: 'No pending reduction', stalledRetirement: false }]
+				observation.positions = [{ ...source, id: 1n, liquidationStarted: await buyer.readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [1n] }), reductionStatus: 'No pending reduction', stalledReduction: false }]
 				Object.assign(observation.snapshot, {
 					owner: account.address,
 					repToken: fixture.token.address,
-					capitalLedger: fixture.capital.address,
+					underwriterLedger: fixture.capital.address,
 					blockNumber: block.number,
 					blockHash: block.hash,
 					timestamp: block.timestamp,
@@ -217,15 +224,15 @@ describe('atomic unpaid cure and security pool takeover', () => {
 					ownerPrincipalAttoRep: owner.freeAttoRep,
 					priceValidUntil: block.timestamp + 1000n,
 				})
-				observation.snapshot.totalCommitmentAttoEth = (await buyer.readContract({ ...fixture.capital, functionName: 'totals' }))[1]
-				observation.snapshot.demandAttoEth = await buyer.readContract({ ...fixture.capital, functionName: 'demandAttoEth' })
-				observation.snapshot.economics.minimumCommitmentAttoEth = 10n ** 15n
+				observation.snapshot.totalCommitmentRawCollateral = (await buyer.readContract({ ...fixture.capital, functionName: 'totals' }))[1]
+				observation.snapshot.demandRawCollateral = await buyer.readContract({ ...fixture.capital, functionName: 'demandRawCollateral' })
+				observation.snapshot.economics.minimumCommitmentRawCollateral = 10n ** 15n
 				return { observation, totalPrincipal: owner.freeAttoRep, allowance: 0n }
 			}
 			const current = await refresh(wallet, settings, [], pool, securityPoolObservation(), 1n)
 			const target = current.observation.positions[0]
 			if (target === undefined) throw new Error('Missing test target')
-			expect(target).toMatchObject({ rep: 105n * E, commitment: 100n * E, batch: retainedCommitment === 0n ? 0n : 1n, remainingCommitment: retainedCommitment })
+			expect(target).toMatchObject({ rep: 105n * E, commitment: 100n * E, batch: reductionTarget === 0n ? 0n : 1n, targetCommitment: reductionTarget })
 			expect(securityPoolTakeoverPlan(current.observation, target, settings, current.totalPrincipal, true).plan).toMatchObject({ commitment: 90n * E, minimumTakeoverReward: 105n * E, ownFunding: 0n, expectedSourceBatch: 0n })
 			let submitted = 0
 			const submit: typeof submitCall = async (_wallet, _settings, _state, _pool, call) => {
@@ -240,7 +247,7 @@ describe('atomic unpaid cure and security pool takeover', () => {
 			expect(submitted).toBe(1)
 			expect(await fixture.position(1n)).toMatchObject({ rep: 0n, commitment: 0n })
 			const receiver = await buyer.readContract({ ...fixture.capital, functionName: 'ownerAccount', args: [account.address] })
-			expect(await fixture.position(receiver.positionId)).toMatchObject({ rep: 305n * E, commitment: 90n * E, batch: 0n, remainingCommitment: 0n })
+			expect(await fixture.position(receiver.positionId)).toMatchObject({ rep: 305n * E, commitment: 90n * E, batch: 0n, targetCommitment: 0n })
 		})
 })
 
@@ -253,7 +260,7 @@ describe('direct takeover against a holding-fee security pool', () => {
 		await fixture.prepare(300n * E, 100n * E)
 		await fixture.mint(90n * E)
 		await fixture.deposit(900n * E, buyer)
-		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolCapitalLedgerAbi, address: fixture.capitalLedger, functionName: 'setHealthTarget', args: [15_000n] }))
+		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }))
 		await fixture.refreshPrice(fixture.base.questionId, 3n * E)
 		const settings = securityPoolSettings()
 		settings.runtime.execute = true
@@ -296,9 +303,113 @@ describe('direct takeover against a holding-fee security pool', () => {
 		const after = await observe()
 		expect(transactions).toBe(1)
 		expect(state.paused).toBe(false)
-		expect(after.snapshot.demandAttoEth).toBeLessThan(first.snapshot.demandAttoEth)
-		expect(after.snapshot.ownerCommitmentAttoEth).toBeGreaterThan(0n)
-		expect(after.snapshot.ownerCommitmentAttoEth).toBeLessThanOrEqual(plan.requestedCommitment ?? plan.commitment)
+		expect(after.snapshot.demandRawCollateral).toBeLessThan(first.snapshot.demandRawCollateral)
+		expect(after.snapshot.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
+		expect(after.snapshot.ownerCommitmentRawCollateral).toBeLessThanOrEqual(plan.requestedCommitment ?? plan.commitment)
 		expect((after.positions.find(position => position.owner === source.account.address)?.rep ?? 0n) + after.snapshot.ownerPrincipalAttoRep).toBe(target.rep + first.snapshot.ownerPrincipalAttoRep)
+	})
+})
+
+for (const annualFeeBps of [100n, 1_000n])
+	describe(`partial takeover limited by keeper principal with a ${annualFeeBps} bps holding fee`, () => {
+		const fixture = useSecurityPoolFixture({ annualFeeBps })
+
+		test('the signed amount remains valid when included at the end of its window (#2030)', async () => {
+			const buyer = fixture.other()
+			await fixture.prepare(220n * E, 100n * E)
+			await fixture.mint(95n * E)
+			// Enough principal for a partial, but not for the full repair.
+			await fixture.deposit(100n * E, buyer)
+			await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }))
+			await fixture.refreshPrice(fixture.base.questionId, (15n * E) / 10n)
+			await fixture.base.mockWindow.advanceTime(24n)
+			const settings = securityPoolSettings()
+			settings.runtime.execute = true
+			const { securityPoolFactory, zoltar } = getInfraContractAddresses()
+			settings.deployment = { ...settings.deployment, securityPoolFactory, zoltar }
+			const scope = { address: fixture.securityPool, universeId: fixture.base.genesisUniverse, nextPositionId: 1n, sweepEnd: 0n }
+			settings.selectedSecurityPools = [scope]
+			settings.approvedUniverses = [scope.universeId]
+			const observe = async () => {
+				const block = await buyer.getBlock()
+				if (block.number === undefined) throw new Error('Missing test block')
+				return loadSecurityPoolObservation(buyer, settings, buyer.account.address, scope, block.number, [1n])
+			}
+			const refresh: typeof refreshSecurityPoolExecution = async () => {
+				const observation = await observe()
+				return { observation, totalPrincipal: observation.managedPrincipalAttoRep ?? 0n, allowance: 0n }
+			}
+			const first = await observe()
+			const target = first.positions[0]
+			if (target === undefined) throw new Error('Missing keeper target')
+			expect(first.holdingFees.elapsedSeconds).toBeGreaterThan(0n)
+			expect(first.holdingFees.accruedRawCollateral).toBeGreaterThan(0n)
+			const { plan, reason } = securityPoolTakeoverPlan(first, target, settings, first.managedPrincipalAttoRep ?? 0n, true)
+			if (plan === undefined) throw new Error(`Keeper could not quote the distressed position: ${reason}`)
+			expect(plan).toMatchObject({ ownFunding: 0n })
+			expect(plan.requestedCommitment).toBeUndefined()
+			const submit: typeof submitCall = async (_wallet, _settings, _state, _pool, call) => {
+				await buyer.call({ to: call.to, data: call.data, value: call.value })
+				await fixture.base.mockWindow.advanceTime(12n)
+				await call.preSubmit?.()
+				await fixture.base.mockWindow.advanceTime(DEFAULT_TRANSACTION_VALIDITY_BLOCKS * 12n - 12n)
+				return writeContractAndWait(buyer, () => buyer.sendTransaction({ to: call.to, data: call.data, value: call.value }))
+			}
+			const wallet = createWalletClient({ account: buyer.account, chain: mainnet, transport: custom(fixture.base.mockWindow) })
+			await executeSecurityPoolTakeover(wallet, settings, initialRuntimeState(false, buyer.account.address, 1), createRpcEndpointPool(['https://unused.example']), first, 1n, async () => true, { refresh, submit })
+			expect((await observe()).snapshot.ownerCommitmentRawCollateral).toBe(plan.commitment)
+		})
+	})
+
+describe('partial takeover that restores conservative backing in a zero-fee security pool', () => {
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
+
+	test('a keeper without funds for the full repair restores a small vault (#2045)', async () => {
+		const buyer = fixture.other()
+		await fixture.prepare((612n * E) / 100n, (25n * E) / 10n)
+		await fixture.mint((24n * E) / 10n)
+		// Enough principal to restore the source, but not to take its whole commitment.
+		await fixture.deposit(5n * E, buyer)
+		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }))
+		await fixture.refreshPrice(fixture.base.questionId, (15n * E) / 10n)
+		await fixture.base.mockWindow.advanceTime(2_100n)
+		const settings = securityPoolSettings()
+		const { securityPoolFactory, zoltar } = getInfraContractAddresses()
+		settings.deployment = { ...settings.deployment, securityPoolFactory, zoltar }
+		const scope = { address: fixture.securityPool, universeId: fixture.base.genesisUniverse, nextPositionId: 1n, sweepEnd: 0n }
+		settings.selectedSecurityPools = [scope]
+		settings.approvedUniverses = [scope.universeId]
+		const observe = async () => {
+			const block = await buyer.getBlock()
+			if (block.number === undefined) throw new Error('Missing test block')
+			return loadSecurityPoolObservation(buyer, settings, buyer.account.address, scope, block.number, [1n])
+		}
+		const observation = { ...(await observe()), walletRep: 0n }
+		settings.strategy.walletAttoRepReserve = 0n
+		const target = observation.positions[0]
+		if (target === undefined) throw new Error('Missing keeper target')
+		const { plan, reason } = securityPoolTakeoverPlan(observation, target, settings, observation.managedPrincipalAttoRep ?? 0n, true)
+		if (plan === undefined) throw new Error(`Keeper could not quote the distressed position: ${reason}`)
+		expect(plan).toMatchObject({ commitment: (15n * E) / 10n, ownFunding: 0n })
+		await writeContractAndWait(buyer, () =>
+			buyer.writeContract({
+				abi: securityPoolUnderwriterLedgerAbi,
+				address: fixture.underwriterLedger,
+				functionName: 'takeOverWithBounds',
+				args: [
+					1n,
+					plan.commitment,
+					plan.minimumTakeoverReward,
+					plan.maximumOwnAttoRep,
+					{ maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: observation.acceptedPriceEpoch, expectedSourceBatch: plan.expectedSourceBatch },
+				],
+			}),
+		)
+		const after = await observe()
+		const source = after.positions.find(position => position.id === 1n)
+		if (source === undefined) throw new Error('Missing source position')
+		expect(after.snapshot.ownerCommitmentRawCollateral).toBe(plan.commitment)
+		expect(source.commitment).toBe(E)
+		expect(source.maxHealthyPrice).toBeGreaterThanOrEqual(observation.snapshot.conservativePrice)
 	})
 })

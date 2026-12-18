@@ -72,8 +72,7 @@ export function useTradingCollateral({ pool, amountInput, ...parameters }: Write
 			})()
 				.catch(error => {
 					if (active && getActiveBackend() === backend) {
-						const previous = collateralLoaded.peek()
-						collateralLoaded.value = { ...(previous?.key === collateralKey ? previous : { key: collateralKey }), error: getErrorMessage(error, collateralCopy.fundingReadFailed) }
+						collateralLoaded.value = { key: collateralKey, ...(identity === undefined ? {} : { collateral: identity }), error: getErrorMessage(error, collateralCopy.fundingReadFailed) }
 					}
 				})
 				.finally(() => {
@@ -140,7 +139,7 @@ export function useTradingCollateral({ pool, amountInput, ...parameters }: Write
 
 	const approve = async (amount: bigint) => {
 		if (approvalPending.value || collateral === undefined || accountAddress === undefined || selectedCollateral?.error !== undefined) return
-		const { token, services } = collateral
+		const { token, collateralCustody } = collateral
 		approvalPending.value = true
 		try {
 			await runWriteAction(
@@ -151,7 +150,7 @@ export function useTradingCollateral({ pool, amountInput, ...parameters }: Write
 				}),
 				async (account, context) => {
 					const client = createWalletWriteClient(account, { onTransactionPrepared, onTransactionSubmitted, reviewSignal: context.reviewSignal })
-					const hash = await client.writeContract({ address: token, abi: ABIS.mainnet.erc20, functionName: 'approve', args: [services, amount] })
+					const hash = await client.writeContract({ address: token, abi: ABIS.mainnet.erc20, functionName: 'approve', args: [collateralCustody, amount] })
 					const receipt = await client.waitForTransactionReceipt({ hash })
 					if (receipt.status !== 'success') throw new Error(collateralCopy.approvalFailed)
 					return { hash }

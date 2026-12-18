@@ -4,9 +4,10 @@ import { ABIS } from '@zoltar/ui-core-shared/abis.js'
 import { Zoltar_Zoltar as zoltarArtifact } from '@zoltar/ui-core-shared/contractArtifact.js'
 import { advanceSimulationTime } from '@zoltar/ui-core-shared/simulation/clock.js'
 import { mintSimulationGenesisRep, requireQaAccount, reportBootstrapProgress, type BootstrapScenarioApplyParameters } from '@zoltar/ui-core-shared/simulation/bootstrap.js'
-import { statoblast_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact, statoblast_QuestionForker_QuestionForker as forkerArtifact } from '../contractArtifact.js'
+import { statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact, statoblast_questions_QuestionForker_QuestionForker as forkerArtifact } from '../contractArtifact.js'
 import { getInfraContractAddresses } from '../protocol/deploymentHelpers.js'
-import { sendSecurityPoolTransaction } from '../protocol/securityPool.js'
+import { loadSecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { sendSecurityPoolTransaction, securityPoolReadClient } from '../protocol/securityPool.js'
 
 /** Keep the wallet's parent shares and prepare their shared Yes-branch settlement. */
 export async function forkSeededSecurityPool(parameters: BootstrapScenarioApplyParameters, securityPool: Address, parentPool: Address, questionId: bigint) {
@@ -25,11 +26,14 @@ export async function forkSeededSecurityPool(parameters: BootstrapScenarioApplyP
 	await reportBootstrapProgress(onProgress, poolFork.forking, 0.99)
 	await send(zoltar, encodeFunctionData({ abi: zoltarArtifact.abi, functionName: 'forkUniverse', args: [0n, questionId, (1n << 256n) - 1n] }), poolFork.fork)
 	const controller = await reader.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'forkController' })
-	await send(controller, encodeFunctionData({ abi: forkArtifact.abi, functionName: 'choose', args: [0n, 1n] }), poolFork.chooseYes)
+	const source = await loadSecurityPoolCapitalSnapshot({ client: securityPoolReadClient(reader), securityPool, owner, universeId: 0n })
+	const [position] = source.positions
+	if (position === undefined) throw new Error(poolFork.ownerMissing)
+	await send(controller, encodeFunctionData({ abi: forkArtifact.abi, functionName: 'choose', args: [0n, 1n, position.rep, position.commitment, source.timestamp + 1200n] }), poolFork.chooseYes)
 	await advanceSimulationTime(memoryClient, 63n * 86_400n)
 	await reportBootstrapProgress(onProgress, poolFork.preparing, 0.992)
 	await send(controller, encodeFunctionData({ abi: forkArtifact.abi, functionName: 'startBranch', args: [0n, 1n] }), poolFork.startYes)
 	const child = await reader.readContract({ abi: zoltarArtifact.abi, address: zoltar, functionName: 'getChildUniverseId', args: [0n, 1n] })
-	await send(controller, encodeFunctionData({ abi: forkArtifact.abi, functionName: 'finalizeBranch', args: [child] }), poolFork.activateYes)
-	await send(infrastructure.questionForker, encodeFunctionData({ abi: forkerArtifact.abi, functionName: 'prepareSecurityPoolQuestion', args: [parentPool, child] }), poolFork.prepareQuestion)
+	await send(controller, encodeFunctionData({ abi: forkArtifact.abi, functionName: 'activateBranch', args: [child] }), poolFork.activateYes)
+	await send(infrastructure.questionForker, encodeFunctionData({ abi: forkerArtifact.abi, functionName: 'materialize', args: [parentPool, child, false] }), poolFork.prepareQuestion)
 }

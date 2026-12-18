@@ -8,12 +8,12 @@ import { getZoltarContractAddresses } from '@zoltar/ui-zoltar-shared/protocol/zo
 import type { ReadClient, ReportingOutcomeKey } from '@zoltar/ui-core-shared/types/contracts.js'
 import type { NetworkProfile } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
 import {
-	statoblast_EscalationGame_EscalationGame,
-	statoblast_QuestionLedger_QuestionLedger,
-	statoblast_SecurityPool_SecurityPool,
-	statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger,
-	statoblast_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex,
-	statoblast_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator,
+	statoblast_escalation_EscalationGame_EscalationGame,
+	statoblast_questions_QuestionLedger_QuestionLedger,
+	statoblast_securityPool_SecurityPool_SecurityPool,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger,
+	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex,
+	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator,
 	statoblast_tokens_ShareToken_ShareToken,
 } from '../contractArtifact.js'
 import { isReadCheckpointRecent } from './readCheckpoint.js'
@@ -23,7 +23,7 @@ import { getInfraContractAddresses } from './deploymentHelpers.js'
 import { QUESTION_LEDGER_QUESTION_OUTCOME_ABI } from './questionLedgerAbi.js'
 import { securityPoolCollateral } from './collateral.js'
 import { reportingDepositStore } from './reportingDeposits.js'
-import { reportingPrincipalRead } from './reportingDepositSearch.js'
+import { reportingDepositConsumedRead, reportingDepositRead, reportingPrincipalRead } from './reportingDepositSearch.js'
 import * as copy from '../copy/watchlist.js'
 import { decodeStoredValue, type StoredValueReader } from '@zoltar/ui-core-shared/lib/storedValueReader.js'
 import type { ListedQuestionLedger, TradingShareBalances } from '../types/contracts.js'
@@ -43,7 +43,7 @@ export type WatchlistRow = {
 	annualFee?: bigint
 	purchaseFeePeriod?: bigint
 	minimumFee?: bigint
-	admission?: 'open' | 'fixed' | 'custom'
+	admission?: 'horizon' | 'fixed' | 'custom'
 	observedAt?: bigint
 	nonDecision?: boolean
 	priceValid?: boolean
@@ -94,7 +94,7 @@ function decodeWatchlistRow(value: unknown): WatchlistRow | undefined {
 		optional('forkChoiceRecorded', read.boolean)
 		optional('forkBranchStarted', read.boolean)
 		optional('forkBranchReady', read.boolean)
-		optional('admission', key => read.oneOf(key, ['open', 'fixed', 'custom'] as const))
+		optional('admission', key => read.oneOf(key, ['horizon', 'fixed', 'custom'] as const))
 		optional('shares', key => {
 			const shares = read.record(key)
 			return { yesAttoShares: shares.bigint('yesAttoShares'), noAttoShares: shares.bigint('noAttoShares'), invalidAttoShares: shares.bigint('invalidAttoShares') }
@@ -122,9 +122,9 @@ export function decodeWatchlistRows(value: unknown): WatchlistRow[] | undefined 
 	})
 }
 
-const poolAbi = statoblast_SecurityPool_SecurityPool.abi
-const capitalAbi = statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger.abi
-const forkAbi = statoblast_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator.abi
+const poolAbi = statoblast_securityPool_SecurityPool_SecurityPool.abi
+const capitalAbi = statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger.abi
+const forkAbi = statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator.abi
 const reportingSides: readonly ReportingOutcomeKey[] = ['invalid', 'yes', 'no']
 
 type ReadWatchlistBatch = <const Calls extends readonly unknown[]>(calls: Calls) => ReturnType<typeof readOptionalMulticall<Calls>>
@@ -169,7 +169,6 @@ function watchlistForkReads(read: ReadWatchlistBatch, profile: NetworkProfile, u
 	const { zoltarQuestionData } = getZoltarContractAddresses(profile)
 	const universeContract = { abi: Zoltar_Zoltar.abi, address: zoltar } as const
 	let universe: Promise<{ forkedAt: bigint; forkQuestionId: bigint } | undefined> | undefined
-	let deadline: Promise<bigint | undefined> | undefined
 	return {
 		universe: () =>
 			(universe ??= read([{ ...universeContract, functionName: 'universes', args: [universeId] }]).then(([value]) => {
@@ -177,7 +176,6 @@ function watchlistForkReads(read: ReadWatchlistBatch, profile: NetworkProfile, u
 				const [forkedAt, forkQuestionId] = value.result
 				return { forkedAt, forkQuestionId }
 			})),
-		deadline: () => (deadline ??= read([{ ...universeContract, functionName: 'getForkChoiceDeadline', args: [universeId] }]).then(([value]) => (value.status === 'success' ? value.result : undefined))),
 		universeContract,
 		zoltarQuestionData,
 	}
@@ -187,12 +185,16 @@ async function readPoolFork(read: ReadWatchlistBatch, fork: ReturnType<typeof wa
 	const universe = await fork.universe()
 	if (universe === undefined || universe.forkedAt === 0n) return universe
 	if (owner === undefined || owner === zeroAddress) return universe
-	const [deadline, [controller]] = await Promise.all([fork.deadline(), read([{ abi: poolAbi, address: pool, functionName: 'forkController' }])])
+	const [controller] = await read([{ abi: poolAbi, address: pool, functionName: 'forkController' }])
 	const fields: Partial<WatchlistRow> = { ...universe }
-	if (deadline !== undefined && deadline > 0n) fields.forkChoiceDeadline = deadline
 	if (controller.status !== 'success' || controller.result === zeroAddress) return fields
 	const coordinator = { abi: forkAbi, address: controller.result } as const
-	const [choice] = await read([{ ...coordinator, functionName: 'choices', args: [universeId, owner] }])
+	// Each pool's coordinator owns its choice window; it stays zero until this pool's own branch is ready.
+	const [deadline, choice] = await read([
+		{ ...coordinator, functionName: 'getForkChoiceDeadline', args: [universeId] },
+		{ ...coordinator, functionName: 'choices', args: [universeId, owner] },
+	])
+	if (deadline.status === 'success' && deadline.result > 0n) fields.forkChoiceDeadline = deadline.result
 	if (choice.status !== 'success') return fields
 	const [outcome, recorded] = choice.result
 	fields.forkChoiceRecorded = recorded
@@ -204,10 +206,13 @@ async function readPoolFork(read: ReadWatchlistBatch, fork: ReturnType<typeof wa
 	if (label.status === 'success' && label.result !== '') fields.forkChoiceOutcome = label.result
 	if (child.status === 'success') {
 		fields.forkChildUniverse = child.result
-		const [branch] = await read([{ ...coordinator, functionName: 'branches', args: [child.result] }])
-		if (branch.status === 'success' && branch.result[0] === universeId && branch.result[1] === outcome && branch.result[5]) {
+		const [branch, ready] = await read([
+			{ ...coordinator, functionName: 'branches', args: [child.result] },
+			{ ...coordinator, functionName: 'isReady', args: [child.result] },
+		])
+		if (branch.status === 'success' && ready.status === 'success' && branch.result[0] === universeId && branch.result[1] === outcome && branch.result[5]) {
 			fields.forkBranchStarted = branch.result[6]
-			fields.forkBranchReady = branch.result[7]
+			fields.forkBranchReady = ready.result
 		}
 	}
 	return fields
@@ -216,11 +221,11 @@ async function readPoolFork(read: ReadWatchlistBatch, fork: ReturnType<typeof wa
 async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: bigint, entity: WatchlistEntity, owner: Address | undefined, universeId: bigint, profile: NetworkProfile): Promise<WatchlistRow> {
 	const address = entity.pool
 	const [capital, collateral, fee, purchase, minimum, policy] = await read([
-		{ abi: poolAbi, address, functionName: 'capitalLedger', args: [universeId] },
+		{ abi: poolAbi, address, functionName: 'underwriterLedger', args: [universeId] },
 		{ abi: poolAbi, address, functionName: 'collateralToken' },
 		{ abi: poolAbi, address, functionName: 'annualFeeBps' },
 		{ abi: poolAbi, address, functionName: 'purchaseFeePeriod' },
-		{ abi: poolAbi, address, functionName: 'minimumPurchaseFeeAttoEth' },
+		{ abi: poolAbi, address, functionName: 'minimumPurchaseFeeRawCollateral' },
 		{ abi: poolAbi, address, functionName: 'questionAdmissionPolicy' },
 	])
 	const row: WatchlistRow = { entity, status: 'pool' }
@@ -241,36 +246,55 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 	}
 	if (capital.status !== 'success' || capital.result === zeroAddress) return row
 	const ledger = capital.result
-	const [price, demand, totals, position, account, index, conservativePrice, multiplier] = await read([
-		{ abi: capitalAbi, address: ledger, functionName: 'isPriceValid' },
-		{ abi: capitalAbi, address: ledger, functionName: 'demandAttoEth' },
-		{ abi: capitalAbi, address: ledger, functionName: 'totals' },
-		{ abi: capitalAbi, address: ledger, functionName: 'ownerCollateral', args: [owner ?? zeroAddress] },
-		{ abi: capitalAbi, address: ledger, functionName: 'ownerAccount', args: [owner ?? zeroAddress] },
-		{ abi: capitalAbi, address: ledger, functionName: 'commitmentIndex' },
-		{ abi: capitalAbi, address: ledger, functionName: 'ownerConservativePrice', args: [owner ?? zeroAddress] },
-		{ abi: capitalAbi, address: ledger, functionName: 'securityMultiplierBps' },
+	// These groups coalesce into one batch. Broad lens snapshots also calculate capacity,
+	// reduction and liquidation fields that this row does not display.
+	const [poolReads, ownerReads] = await Promise.all([
+		read([
+			{ abi: capitalAbi, address: ledger, functionName: 'isPriceValid' },
+			{ abi: capitalAbi, address: ledger, functionName: 'demandRawCollateral' },
+			{ abi: capitalAbi, address: ledger, functionName: 'totals' },
+		]),
+		owner === undefined
+			? undefined
+			: read([
+					{ abi: capitalAbi, address: ledger, functionName: 'ownerAccount', args: [owner] },
+					{ abi: capitalAbi, address: ledger, functionName: 'commitmentIndex' },
+				]),
 	])
+	const [price, demand, totals] = poolReads
 	if (totals.status === 'success') row.capacity = totals.result[2]
 	if (price.status === 'success') row.priceValid = price.result
 	if (demand.status === 'success') row.demand = demand.result
-	if (owner !== undefined && account.status === 'success') {
-		row.earnedCollateral = account.result.feesAttoEth
-		if (position.status === 'success') {
-			const [principal, commitment] = position.result
-			row.commitment = commitment
-			if (account.result.positionId === 0n) row.pledged = commitment === 0n ? 0n : principal - account.result.freeAttoRep
-			else if (index.status === 'success' && index.result !== zeroAddress) {
-				const [deposited] = await read([{ abi: statoblast_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex.abi, address: index.result, functionName: 'accountOf', args: [account.result.positionId] }])
-				if (deposited.status === 'success') row.pledged = principal - account.result.freeAttoRep - deposited.result.releasedRep
-			}
-			if (row.pledged !== undefined && price.status === 'success' && price.result && conservativePrice.status === 'success' && multiplier.status === 'success') {
-				// Match the capital ledger's nested upward rounding for full backing.
-				const value = (commitment * conservativePrice.result + 10n ** 18n - 1n) / 10n ** 18n
-				const backing = (value * multiplier.result + 9_999n) / 10_000n
-				if (backing > 0n) row.healthBps = (row.pledged * 10_000n) / backing
-			}
-		}
+	if (owner === undefined || ownerReads === undefined) return row
+	const [account, index] = ownerReads
+	if (account.status !== 'success') return row
+	row.earnedCollateral = account.result.feesRawCollateral
+	if (account.result.positionId === 0n) {
+		row.commitment = 0n
+		row.pledged = 0n
+		return row
+	}
+	if (index.status !== 'success' || index.result === zeroAddress) return row
+	const [positionReads, healthReads] = await Promise.all([
+		read([{ abi: statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex.abi, address: index.result, functionName: 'accountOf', args: [account.result.positionId] }]),
+		price.status === 'success' && price.result
+			? read([
+					{ abi: capitalAbi, address: ledger, functionName: 'ownerConservativePrice', args: [owner] },
+					{ abi: capitalAbi, address: ledger, functionName: 'securityMultiplierBps' },
+				])
+			: undefined,
+	])
+	const [position] = positionReads
+	if (position.status !== 'success') return row
+	row.commitment = position.result.commitment
+	row.pledged = position.result.rep
+	if (healthReads === undefined) return row
+	const [ownerPrice, multiplier] = healthReads
+	if (ownerPrice.status === 'success' && multiplier.status === 'success') {
+		// Match the underwriter ledger's nested upward rounding for full backing.
+		const value = (row.commitment * ownerPrice.result + 10n ** 18n - 1n) / 10n ** 18n
+		const backing = (value * multiplier.result + 9_999n) / 10_000n
+		if (backing > 0n) row.healthBps = (row.pledged * 10_000n) / backing
 	}
 	return row
 }
@@ -278,8 +302,8 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 async function readQuestionRow(read: ReadWatchlistBatch, fork: ReturnType<typeof watchlistForkReads>, entity: Extract<WatchlistEntity, { kind: 'question' }>, ledger: Address, owner: Address | undefined, universeId: bigint, profile: NetworkProfile, includeDeposits: boolean): Promise<WatchlistRow> {
 	const infrastructure = getInfraContractAddresses(profile)
 	const questionData = getZoltarContractAddresses(profile).zoltarQuestionData
-	const ledgerAbi = statoblast_QuestionLedger_QuestionLedger.abi
-	const gameAbi = statoblast_EscalationGame_EscalationGame.abi
+	const ledgerAbi = statoblast_questions_QuestionLedger_QuestionLedger.abi
+	const gameAbi = statoblast_escalation_EscalationGame_EscalationGame.abi
 	const [reads, universe] = await Promise.all([
 		read([
 			{ abi: ledgerAbi, address: ledger, functionName: 'shareToken' },
@@ -332,12 +356,16 @@ async function readQuestionRow(read: ReadWatchlistBatch, fork: ReturnType<typeof
 		const saved = reportingDepositStore(profile)
 			.read()
 			.filter(deposit => deposit.pool.toLowerCase() === entity.pool.toLowerCase() && deposit.questionId === entity.questionId && deposit.universeId === universeId && deposit.depositor.toLowerCase() === owner.toLowerCase())
-		const indices = saved.map(({ outcome, index }) => ({ abi: gameAbi, address: gameAddress, functionName: 'getDepositsByOutcome', args: [reportingSides.indexOf(outcome), index, 1n] }) as const)
-		const matches = indices.length === 0 ? [] : await read(indices)
-		if (matches.some(result => result.status === 'failure')) return row
-		const found = matches.reduce((sum, result) => {
+		const matches = saved.length === 0 ? [] : await read(saved.map(({ outcome, index }) => reportingDepositRead(gameAddress, outcome, index, 1n)))
+		const consumed = saved.length === 0 ? [] : await read(saved.map(({ outcome, index }) => reportingDepositConsumedRead(gameAddress, outcome, index)))
+		if (matches.some(result => result.status === 'failure') || consumed.some(result => result.status === 'failure')) return row
+		const found = matches.reduce((sum, result, offset) => {
 			const deposit = result.status === 'success' ? result.result[0] : undefined
-			return deposit?.depositor.toLowerCase() === owner.toLowerCase() ? sum + deposit.amountAttoRep : sum
+			const outcome = saved[offset]?.outcome
+			// A side with no unresolved principal is fully claimed or settled, so its saved deposits no longer count.
+			const sideOpen = outcome !== undefined && totals[reportingSides.indexOf(outcome)]?.result !== 0n
+			const unconsumed = consumed[offset]?.status === 'success' && consumed[offset].result === false
+			return sideOpen && unconsumed && deposit?.depositor.toLowerCase() === owner.toLowerCase() ? sum + deposit.amountAttoRep : sum
 		}, 0n)
 		if (total > found) row.missingDeposits = total - found
 	}

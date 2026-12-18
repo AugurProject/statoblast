@@ -1,30 +1,30 @@
+import { writeForkChoice } from '../testSupport/capitalLens'
 import { expect } from 'bun:test'
-import { decodeEventLog, toEventSelector, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, toEventSelector, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import {
-	statoblast_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_QuestionLedger_QuestionLedger as poolArtifact,
-	statoblast_QuestionForker_QuestionForker as forkerArtifact,
-	statoblast_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as coordinatorArtifact,
-	statoblast_EscalationGame_EscalationGame as gameArtifact,
-	statoblast_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
-	statoblast_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_SecurityPoolSettlementBook_SecurityPoolSettlementBook as bookArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
+	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
+	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
+	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as coordinatorArtifact,
+	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
+	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	statoblast_tokens_ShareToken_ShareToken as shareArtifact,
 	Zoltar_Zoltar as zoltarArtifact,
 } from '../types/contractArtifact'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
-import { BURN_ADDRESS, DAY, TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
+import { MAX_UINT256, BURN_ADDRESS, DAY, TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { addressString } from '../testSupport/simulator/utils/bigint'
 import { approveToken, getChildUniverseId, getERC20Balance } from '../testSupport/simulator/utils/utilities'
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import { addRepToMigrationBalance, forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress, splitMigrationRep } from '../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
-import { hashCarryLeaf, hashParent } from './carryProofHelpers'
 import type { useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 // Shared end-to-end harness for the auditE2E* integration tests. It drives the real
-// security pool fixture through native forks and rebuilds carry proofs from on-chain nodes.
+// security pool fixture through native forks and claims carried deposits from the games that accepted them.
 
 export const INVALID = 0
 export const YES = 1
@@ -34,59 +34,21 @@ export const OUTCOMES = [INVALID, YES, NO] as const
 export const BRANCH_GAS = 16_777_216n
 export const WEEK = 7n * DAY
 
+/** One deposit as read from the game that accepted it; a continuation claims it by (`game`, `localIndex`). */
 export type CarryLeaf = {
-	hash: Hex
 	depositor: Address
 	amount: bigint
-	parentDepositIndex: bigint
 	cumulative: bigint
-	sourceNodeId: bigint
-	leafIndex: bigint
 	game: Address
-	/** Index inside the owning game's local deposit list for this outcome. */
+	/** Index inside the owning game's deposit list for this outcome. */
 	localIndex: bigint
+	/** Packed id: game address | outcome | local index. */
+	depositId: bigint
 }
 
-const subtreeHash = (hashes: readonly Hex[], start: number, height: number): Hex => {
-	if (height === 0) {
-		const leaf = hashes[start]
-		if (leaf === undefined) throw new Error(`Missing carry leaf ${start}`)
-		return leaf
-	}
-	const half = 2 ** (height - 1)
-	return hashParent(subtreeHash(hashes, start, height - 1), subtreeHash(hashes, start + half, height - 1))
-}
+const depositIdOf = (game: Address, outcome: number | bigint, index: bigint) => (BigInt(game) << 96n) | (BigInt(outcome) << 88n) | index
 
-const peaksOf = (leafCount: number) => {
-	const peaks: { height: number; start: number }[] = []
-	let start = 0
-	for (let height = 31; height >= 0; height--) {
-		if (((leafCount >> height) & 1) === 0) continue
-		peaks.push({ height, start })
-		start += 2 ** height
-	}
-	return peaks
-}
-
-/** Sibling list and peak height in the exact layout `computeMerkleMountainRangeRootFromProof` expects. */
-const buildMmrProof = (hashes: readonly Hex[], leafIndex: number) => {
-	const peaks = peaksOf(hashes.length)
-	const own = peaks.find(peak => leafIndex >= peak.start && leafIndex < peak.start + 2 ** peak.height)
-	if (own === undefined) throw new Error('Leaf is outside the carry range')
-	const siblings: Hex[] = []
-	const offset = leafIndex - own.start
-	for (let level = 0; level < own.height; level++) {
-		const block = (offset >> level) ^ 1
-		siblings.push(subtreeHash(hashes, own.start + block * 2 ** level, level))
-	}
-	for (const peak of [...peaks].sort((left, right) => left.height - right.height)) {
-		if (peak.height === own.height) continue
-		siblings.push(subtreeHash(hashes, peak.start, peak.height))
-	}
-	return { siblings, peakHeight: BigInt(own.height) }
-}
-
-/** Mirror of `EscalationGameProofVerifier.computeAllocatedWinningWithdrawal`. */
+/** Mirror of `EscalationGameMath.computeAllocatedWinningWithdrawal`. */
 export const expectedWinningClaim = (amount: bigint, cumulative: bigint, binding: bigint, winningBalance: bigint) => {
 	const cap = binding + binding / 2n
 	const eligiblePrincipal = winningBalance < cap ? winningBalance : cap
@@ -120,15 +82,15 @@ export function createE2E(fixture: Fixture) {
 	const forker = () => ({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker })
 	const zoltar = () => ({ abi: zoltarArtifact.abi, address: getZoltarAddress() })
 	const coordinator = async () => ({ abi: coordinatorArtifact.abi, address: await owner().readContract({ ...securityPool(), functionName: 'forkController' }) })
-	const reporterLedger = (universe: bigint) => owner().readContract({ ...securityPool(), functionName: 'reporterLedger', args: [universe] })
-	const capital = (universe: bigint) => owner().readContract({ ...securityPool(), functionName: 'capitalLedger', args: [universe] })
-	const settlement = () => owner().readContract({ ...securityPool(), functionName: 'settlement' })
-	const services = () => owner().readContract({ ...securityPool(), functionName: 'services' })
+	const reporterLedger = () => owner().readContract({ ...securityPool(), functionName: 'reporters' })
+	const capital = (universe: bigint) => owner().readContract({ ...securityPool(), functionName: 'underwriterLedger', args: [universe] })
+	const settlement = () => owner().readContract({ ...securityPool(), functionName: 'collateralCustody' })
 	const collateral = () => owner().readContract({ ...securityPool(), functionName: 'collateralToken' })
-	const book = async () => ({ abi: bookArtifact.abi, address: await owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'ledger' }) })
-	const bookId = async (universe: bigint) => owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'bookIds', args: [universe] })
-	const bookQuestion = async (universe: bigint, questionId: bigint) => owner().readContract({ ...(await book()), functionName: 'question', args: [await bookId(universe), questionId] })
-	const bookTotals = async (universe: bigint) => owner().readContract({ ...(await book()), functionName: 'totals', args: [await bookId(universe)] })
+	const claimLedger = async () => ({ abi: claimLedgerArtifact.abi, address: await owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'claimLedger' }) })
+	const collateralStateId = async (universe: bigint) => owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'collateralStateIds', args: [universe] })
+	const collateralStateQuestion = async (universe: bigint, questionId: bigint) => owner().readContract({ ...(await claimLedger()), functionName: 'question', args: [await collateralStateId(universe), questionId] })
+	const collateralStateQuestionClaim = async (universe: bigint, questionId: bigint) => owner().readContract({ ...(await claimLedger()), functionName: 'questionClaim', args: [await collateralStateId(universe), questionId] })
+	const collateralStateTotals = async (universe: bigint) => owner().readContract({ ...(await claimLedger()), functionName: 'totals', args: [await collateralStateId(universe)] })
 	const rep = (universe: bigint, holder: Address) => getERC20Balance(owner(), getRepTokenAddress(universe), holder)
 	const cash = async (holder: Address) => getERC20Balance(owner(), await collateral(), holder)
 	const supply = (universe: bigint) => owner().readContract({ ...zoltar(), functionName: 'getUniverseTheoreticalSupplyAttoRep', args: [universe] })
@@ -137,12 +99,12 @@ export function createE2E(fixture: Fixture) {
 	const gameOf = (pool: Address) => owner().readContract({ abi: poolArtifact.abi, address: pool, functionName: 'escalationGame' })
 	const poolOf = (questionId: bigint, universe: bigint) => owner().readContract({ ...securityPool(), functionName: 'getQuestionLedger', args: [questionId, universe] })
 	const game = (address: Address) => ({ abi: gameArtifact.abi, address })
-	const ledgerQuestion = async (universe: bigint, questionId: bigint) => owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(universe), functionName: 'question', args: [universe, questionId] })
-	const ledgerBook = async (universe: bigint) => {
-		const [liveAttoRep, finalAttoRep, , , , , exists, isSealed] = await owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(universe), functionName: 'books', args: [universe] })
+	const ledgerQuestion = async (universe: bigint, questionId: bigint) => owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(), functionName: 'question', args: [universe, questionId] })
+	const ledgerState = async (universe: bigint) => {
+		const [liveAttoRep, finalAttoRep, , , , , exists, isSealed] = await owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(), functionName: 'books', args: [universe] })
 		return { liveAttoRep, finalAttoRep, exists, isSealed }
 	}
-	const gameBalance = async (address: Address) => owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(fixture.base.genesisUniverse), functionName: 'balanceOfGame', args: [address] })
+	const gameBalance = async (address: Address) => owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(), functionName: 'balanceOfGame', args: [address] })
 	const balances = (address: Address) => owner().readContract({ ...game(address), functionName: 'getOutcomeBalancesAttoRep' })
 
 	/** A new question that has already ended, so anyone can fork a universe on it. */
@@ -167,7 +129,7 @@ export function createE2E(fixture: Fixture) {
 		const target = await coordinator()
 		await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'freeze', args: [universe], gas: BRANCH_GAS }))
 		await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'prepareBranch', args: [universe, BigInt(outcome)], gas: BRANCH_GAS }))
-		const hash = await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'choose', args: [universe, BigInt(outcome)], gas: BRANCH_GAS }))
+		const hash = await writeContractAndWait(sender, () => writeForkChoice(sender, target.address, universe, BigInt(outcome), BRANCH_GAS))
 		return (await sender.getTransactionReceipt({ hash })).gasUsed
 	}
 	const freeze = async (universe: bigint, sender = owner()) => {
@@ -177,31 +139,33 @@ export function createE2E(fixture: Fixture) {
 	/** Each branch step is its own transaction, as on mainnet. `finalize` can be skipped to interleave an auction. */
 	const startBranch = async (parent: bigint, outcome: number, sender = owner()) => {
 		const target = await coordinator()
-		const choiceDeadline = (await forkTime(parent)) + 8n * WEEK
+		const choiceDeadline = await owner().readContract({ ...target, functionName: 'getForkChoiceDeadline', args: [parent] })
+		if (choiceDeadline === 0n) throw new Error('Parent fork schedule unavailable')
 		if ((await mock().getTime()) < choiceDeadline) await mock().setTime(choiceDeadline)
 		await freeze(parent, sender)
 		await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'prepareBranch', args: [parent, BigInt(outcome)], gas: BRANCH_GAS }))
 		await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'startBranch', args: [parent, BigInt(outcome)], gas: BRANCH_GAS }))
 		return getChildUniverseId(parent, outcome)
 	}
-	const finalizeBranch = async (parent: bigint, outcome: number, sender = owner()) => {
+	const activateBranch = async (parent: bigint, outcome: number, sender = owner()) => {
 		const target = await coordinator()
 		const child = getChildUniverseId(parent, outcome)
-		const deadline = (await forkTime(parent)) + 9n * WEEK
+		const deadline = await owner().readContract({ ...target, functionName: 'getForkRecapitalizationDeadline', args: [parent] })
+		if (deadline === 0n) throw new Error('Parent fork schedule unavailable')
 		if ((await mock().getTime()) < deadline) await mock().setTime(deadline)
-		await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'finalizeBranch', args: [child], gas: BRANCH_GAS }))
+		await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'activateBranch', args: [child], gas: BRANCH_GAS }))
 		return child
 	}
-	const activateBranch = async (parent: bigint, outcome: number, sender = owner()) => {
+	const startAndActivateBranch = async (parent: bigint, outcome: number, sender = owner()) => {
 		await startBranch(parent, outcome, sender)
-		return finalizeBranch(parent, outcome, sender)
+		return activateBranch(parent, outcome, sender)
 	}
 	const activationTime = async (universe: bigint) => {
-		const [, wallAnchor] = await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'clocks', args: [universe] })
-		return BigInt(wallAnchor)
+		const [, activatedAt] = await owner().readContract({ ...(await coordinator()), functionName: 'clocks', args: [universe] })
+		return BigInt(activatedAt)
 	}
 	const materialize = async (source: Address, child: bigint, sender = owner()) => {
-		for (let step = 0; step < 3; step++) await writeContractAndWait(sender, () => sender.writeContract({ ...forker(), functionName: 'materializeSecurityPoolQuestion', args: [source, child], gas: BRANCH_GAS }))
+		await writeContractAndWait(sender, () => sender.writeContract({ ...forker(), functionName: 'materialize', args: [source, child, true], gas: BRANCH_GAS }))
 		const questionId = await owner().readContract({ abi: poolArtifact.abi, address: source, functionName: 'questionId' })
 		const pool = await poolOf(questionId, child)
 		return { pool, game: await gameOf(pool), universe: child }
@@ -215,79 +179,28 @@ export function createE2E(fixture: Fixture) {
 		return before - (await getERC20Balance(owner(), token, sender.account.address))
 	}
 
-	/** Every local deposit node of one game, in creation order. */
-	const readNodes = async (address: Address) => {
-		const nodes: { id: bigint; parentNodeId: bigint; depositor: Address; outcome: bigint; amount: bigint; parentDepositIndex: bigint; cumulative: bigint; carryLeafIndex: bigint }[] = []
-		for (let id = 1n; ; id++) {
-			const [parentNodeId, depositor, outcome, amount, parentDepositIndex, cumulative, carryLeafIndex] = await owner().readContract({ ...game(address), functionName: 'nodes', args: [id] })
-			if (depositor === zeroAddress) return nodes
-			nodes.push({ id, parentNodeId, depositor, outcome: BigInt(outcome), amount, parentDepositIndex, cumulative, carryLeafIndex })
-		}
+	/** The deposits one game accepted on `outcome`, in arrival order. */
+	const localLeaves = async (address: Address, outcome: number) => {
+		const count = await owner().readContract({ ...game(address), functionName: 'getDepositCount', args: [outcome] })
+		const deposits = await owner().readContract({ ...game(address), functionName: 'getDeposits', args: [outcome, 0n, count] })
+		return deposits.map((entry, index): CarryLeaf => ({ depositor: entry.depositor, amount: entry.amountAttoRep, cumulative: entry.cumulativeAmountAttoRep, game: address, localIndex: BigInt(index), depositId: depositIdOf(address, outcome, BigInt(index)) }))
 	}
-	/** The exported carry leaves of one outcome after walking `lineage` (oldest game first). */
+	/** Every deposit on `outcome` carried through `lineage` (oldest game first). */
 	const lineageLeaves = async (lineage: readonly Address[], outcome: number) => {
 		const leaves: CarryLeaf[] = []
-		for (const address of lineage) {
-			const local = (await readNodes(address)).filter(node => node.outcome === BigInt(outcome))
-			for (const [localIndex, node] of local.entries()) {
-				if (node.carryLeafIndex !== BigInt(leaves.length)) throw new Error(`Carry leaf index ${node.carryLeafIndex} does not continue the lineage at ${leaves.length}`)
-				leaves.push({
-					hash: hashCarryLeaf(node.depositor, outcome, node.amount, node.parentDepositIndex, node.cumulative, node.id),
-					depositor: node.depositor,
-					amount: node.amount,
-					parentDepositIndex: node.parentDepositIndex,
-					cumulative: node.cumulative,
-					sourceNodeId: node.id,
-					leafIndex: BigInt(leaves.length),
-					game: address,
-					localIndex: BigInt(localIndex),
-				})
-			}
-		}
+		for (const address of lineage) leaves.push(...(await localLeaves(address, outcome)))
 		return leaves
 	}
-	/** The deposits made in one game itself, positioned where they sit in that game's exported carry range. */
-	const localLeaves = async (address: Address, outcome: number) =>
-		(await readNodes(address))
-			.filter(node => node.outcome === BigInt(outcome))
-			.map(
-				(node, localIndex): CarryLeaf => ({
-					hash: hashCarryLeaf(node.depositor, outcome, node.amount, node.parentDepositIndex, node.cumulative, node.id),
-					depositor: node.depositor,
-					amount: node.amount,
-					parentDepositIndex: node.parentDepositIndex,
-					cumulative: node.cumulative,
-					sourceNodeId: node.id,
-					leafIndex: node.carryLeafIndex,
-					game: address,
-					localIndex: BigInt(localIndex),
-				}),
-			)
-	const proofFor = (leaves: readonly CarryLeaf[], leaf: CarryLeaf) => {
-		const { siblings, peakHeight } = buildMmrProof(
-			leaves.map(entry => entry.hash),
-			Number(leaf.leafIndex),
-		)
-		return {
-			depositor: leaf.depositor,
-			amountAttoRep: leaf.amount,
-			parentDepositIndex: leaf.parentDepositIndex,
-			cumulativeAmountAttoRep: leaf.cumulative,
-			sourceNodeId: leaf.sourceNodeId,
-			leafIndex: leaf.leafIndex,
-			merkleMountainRangeSiblings: siblings,
-			merkleMountainRangePeakIndex: peakHeight,
-		}
-	}
+	/** The claim entry naming the ancestor game that accepted `leaf` and its index there. */
+	const claimFor = (leaf: CarryLeaf) => ({ originGame: leaf.game, depositIndex: leaf.localIndex })
 	/** Claims `claimed` (all owned by one depositor) in a single transaction and returns the wallet delta. */
-	const claimInherited = async (sender: WriteClient, pool: Address, outcome: number, leaves: readonly CarryLeaf[], claimed: readonly CarryLeaf[]) => {
+	const claimInherited = async (sender: WriteClient, pool: Address, outcome: number, claimed: readonly CarryLeaf[]) => {
 		const universe = await owner().readContract({ abi: poolArtifact.abi, address: pool, functionName: 'universeId' })
 		const beneficiary = claimed[0]?.depositor
 		if (beneficiary === undefined) throw new Error('Nothing to claim')
 		const before = await rep(universe, beneficiary)
-		const proofs = claimed.map(leaf => proofFor(leaves, leaf))
 		const supplyBefore = await supply(universe)
-		const hash = await writeContractAndWait(sender, () => sender.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawForkedEscalationDeposits', args: [outcome, proofs], gas: BRANCH_GAS }))
+		const hash = await writeContractAndWait(sender, () => sender.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawForkedEscalationDeposits', args: [outcome, claimed.map(claimFor)], gas: BRANCH_GAS }))
 		const receipt = await sender.getTransactionReceipt({ hash })
 		const claimEvent = gameArtifact.abi.find(item => item.type === 'event' && item.name === 'ClaimDeposit')
 		if (claimEvent === undefined) throw new Error('ClaimDeposit event missing')
@@ -311,16 +224,16 @@ export function createE2E(fixture: Fixture) {
 		for (const depositor of [...new Set(leaves.map(leaf => leaf.depositor))].reverse()) {
 			const mine = leaves.filter(leaf => leaf.depositor === depositor).reverse()
 			const expected = mine.map(leaf => expectedWinningClaim(leaf.amount, leaf.cumulative, binding, winningBalance))
-			const received = await claimInherited(sender, pool, outcome, leaves, mine)
+			const received = await claimInherited(sender, pool, outcome, mine)
 			expect(received).toBe(expected.reduce((sum, claim) => sum + claim.payout, 0n))
 			paid += received
 			burn += expected.reduce((sum, claim) => sum + claim.burn, 0n)
 			const again = mine[0]
-			if (again !== undefined) await expect(simulateInheritedClaim(sender, pool, outcome, leaves, again)).rejects.toThrow()
+			if (again !== undefined) await expect(simulateInheritedClaim(sender, pool, outcome, again)).rejects.toThrow('Deposit settled')
 		}
 		return { paid, burn }
 	}
-	const simulateInheritedClaim = (sender: WriteClient, pool: Address, outcome: number, leaves: readonly CarryLeaf[], leaf: CarryLeaf) => sender.simulateContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawForkedEscalationDeposits', args: [outcome, [proofFor(leaves, leaf)]] })
+	const simulateInheritedClaim = (sender: WriteClient, pool: Address, outcome: number, leaf: CarryLeaf) => sender.simulateContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawForkedEscalationDeposits', args: [outcome, [claimFor(leaf)]] })
 	const claimLocal = async (sender: WriteClient, pool: Address, outcome: number, indexes: readonly bigint[], beneficiary: Address) => {
 		const universe = await owner().readContract({ abi: poolArtifact.abi, address: pool, functionName: 'universeId' })
 		const before = await rep(universe, beneficiary)
@@ -335,7 +248,7 @@ export function createE2E(fixture: Fixture) {
 	const redeemShares = async (sender: WriteClient, pool: Address) => {
 		const universe = await owner().readContract({ abi: poolArtifact.abi, address: pool, functionName: 'universeId' })
 		const before = { cash: await cash(sender.account.address), rep: await rep(universe, sender.account.address) }
-		await writeContractAndWait(sender, () => sender.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'redeemShares', args: [], gas: BRANCH_GAS }))
+		await writeContractAndWait(sender, () => sender.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'redeemShares', args: [0n, MAX_UINT256], gas: BRANCH_GAS }))
 		return { cash: (await cash(sender.account.address)) - before.cash, rep: (await rep(universe, sender.account.address)) - before.rep }
 	}
 
@@ -350,12 +263,12 @@ export function createE2E(fixture: Fixture) {
 		reporterLedger,
 		capital,
 		settlement,
-		services,
 		collateral,
-		book,
-		bookId,
-		bookQuestion,
-		bookTotals,
+		claimLedger,
+		collateralStateId,
+		collateralStateQuestion,
+		collateralStateQuestionClaim,
+		collateralStateTotals,
 		rep,
 		cash,
 		supply,
@@ -365,7 +278,7 @@ export function createE2E(fixture: Fixture) {
 		poolOf,
 		game,
 		ledgerQuestion,
-		ledgerBook,
+		ledgerState,
 		gameBalance,
 		balances,
 		unrelatedQuestion,
@@ -374,15 +287,14 @@ export function createE2E(fixture: Fixture) {
 		choose,
 		freeze,
 		startBranch,
-		finalizeBranch,
 		activateBranch,
+		startAndActivateBranch,
 		activationTime,
 		materialize,
 		deposit,
-		readNodes,
 		lineageLeaves,
 		localLeaves,
-		proofFor,
+		claimFor,
 		claimInherited,
 		claimEveryWinner,
 		simulateInheritedClaim,

@@ -9,7 +9,7 @@ import { requireFixedAdmissionQuestionLimit } from '../../../protocol/securityPo
 import { deployment as copy } from '../../../copy/securityPoolTransactions.js'
 import { creationInvalid, enterOrigin, horizonInvalid } from '../../../copy/securityPool.js'
 
-export type CuratedAdmissionMode = 'open' | 'fixed'
+export type CuratedAdmissionMode = 'horizon' | 'fixed'
 export type SecurityPoolCreationDraft = {
 	annualFeePercent: string
 	purchaseFeePeriodDays: string
@@ -48,7 +48,7 @@ export function initialDeploymentDraft(originInput: string): DeploymentDraft {
 		multiplierInput: '200',
 		priorityFeeInput: (DEFAULT_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS / 10n ** 9n).toString(),
 		horizonDays: '30',
-		admissionMode: 'open',
+		admissionMode: 'horizon',
 		fixedQuestions: '',
 		economicsDraft: defaultSecurityPoolCreationDraft(),
 	}
@@ -81,8 +81,8 @@ function collateralAmount(value: string, decimals: number) {
 export function parseSecurityPoolCreationEconomics(draft: SecurityPoolCreationDraft, decimals = 18) {
 	const config = {
 		annualFeeBps: securityPoolBasisPoints(draft.annualFeePercent, copy.annualHoldingFee),
-		minimumPurchaseFeeAttoEth: collateralAmount(draft.minimumPurchaseFee, decimals),
-		minimumCommitmentAttoEth: collateralAmount(draft.minimumCommitment, decimals),
+		minimumPurchaseFeeRawCollateral: collateralAmount(draft.minimumPurchaseFee, decimals),
+		minimumCommitmentRawCollateral: collateralAmount(draft.minimumCommitment, decimals),
 		minimumOutcomeRate: parseSecurityPoolAmount(draft.minimumOutcomeRate),
 		purchaseFeePeriod: feePeriodSeconds(draft.purchaseFeePeriodDays, copy.purchaseFeePeriod),
 		resolutionFeePeriod: feePeriodSeconds(draft.resolutionFeePeriodDays, copy.resolutionFeePeriod),
@@ -145,9 +145,12 @@ export function parseDeploymentDraft(draft: DeploymentDraft, profile: NetworkPro
 		origin = { collateralToken: collateral.address, minimumReportCollateral, universeId: originUniverse, securityMultiplierBps, reportPriorityFeeAttoEthPerGas }
 		if (fixedQuestionError !== undefined) throw new Error(fixedQuestionError)
 		economics = parseSecurityPoolCreationEconomics(draft.economicsDraft, collateral.decimals)
-		if (!/^\d+$/.test(draft.horizonDays)) throw new Error(horizonInvalid)
-		horizon = BigInt(draft.horizonDays) * 86400n
-		if (horizon === 0n || horizon >= 1n << 48n) throw new Error(horizonInvalid)
+		horizon = 0n
+		if (draft.admissionMode === 'horizon') {
+			if (!/^\d+$/.test(draft.horizonDays)) throw new Error(horizonInvalid)
+			horizon = BigInt(draft.horizonDays) * 86400n
+			if (horizon === 0n || horizon >= 1n << 48n) throw new Error(horizonInvalid)
+		}
 	} catch (failure) {
 		creationError = getErrorMessage(failure, creationInvalid)
 	}
@@ -164,8 +167,8 @@ export function securityPoolDeploymentReviewDescription(mode: CuratedAdmissionMo
 	return [
 		copy.reviewOrigin(deployment.origin.universeId, deployment.origin.collateralToken, deployment.policy),
 		copy.reviewQuestionRules(mode, duration(deployment.horizon)),
-		copy.reviewFees(formatUnits(config.annualFeeBps, 2), duration(config.purchaseFeePeriod), amount(config.minimumPurchaseFeeAttoEth), duration(config.resolutionFeePeriod)),
-		copy.reviewCommitment(amount(config.minimumCommitmentAttoEth)),
+		copy.reviewFees(formatUnits(config.annualFeeBps, 2), duration(config.purchaseFeePeriod), amount(config.minimumPurchaseFeeRawCollateral), duration(config.resolutionFeePeriod)),
+		copy.reviewCommitment(amount(config.minimumCommitmentRawCollateral)),
 		copy.reviewBacking(formatUnits(deployment.origin.securityMultiplierBps, 2), `${formatUnits(config.minimumOutcomeRate, 18)} ${collateral.symbol}`),
 		copy.reviewPriceReport(amount(deployment.origin.minimumReportCollateral), formatUnits(deployment.origin.reportPriorityFeeAttoEthPerGas, 9)),
 	].join(' ')

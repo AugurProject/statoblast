@@ -1,3 +1,5 @@
+import { SECURITY_POOL_BINDING_WORDS } from '@zoltar/statoblast-shared/statoblast/securityPool'
+
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const coreContractReferences: ContractReference[] = [
 	{
@@ -50,40 +52,28 @@ export const coreContractReferences: ContractReference[] = [
 					},
 				],
 				preconditions:
-					'Question ID not already created; end time is on or after start time. Scalar questions use no labels, require display maximum greater than minimum, and positive ticks. Categorical labels use 1–64 printable ASCII characters with single interior spaces, must be unique ignoring ASCII case, and cannot use the reserved protocol names Invalid or Malformed (`Reserved protocol outcome label`). Their `keccak256(abi.encode(label))` values are strictly descending.',
+					'Question ID not already created; end time is on or after start time. Scalar questions use no labels, require display maximum greater than minimum, and positive ticks. For categorical questions, set `numTicks`, `displayValueMin` and `displayValueMax` to zero and leave `answerUnit` empty. Labels use 1–64 printable ASCII characters with single interior spaces, must be unique ignoring ASCII case, and cannot use the reserved protocol names Invalid or Malformed (`Reserved protocol outcome label`). Their `keccak256(abi.encode(label))` values are strictly descending.',
 				signals: '`QuestionCreated`',
 			},
 		],
 	},
 	{
-		compiledAbiFingerprint: '33995cbb0c63dae7172180f00d67eaad0acef24af79cc01fcd1cb1833d2ab4a4',
+		compiledAbiFingerprint: 'b5f0ea6cb3858a6d8262ad46a6d300ce21393a16f32229c283141bfe30771b68',
 		name: 'Zoltar',
 		purpose: 'Registers universe forks, charges the [fork haircut](./glossary.html#fork-haircut), and mints branch-specific [child REP](./glossary.html#child-rep).',
-		readAbiFingerprint: 'f11467451d506235e5d3a7d2b9b90989d3f22eaa2a061cbb20c24d99ae97667a',
+		readAbiFingerprint: '4d2bd40cc0b1cab13197c148121e27bd42d58c2df0afd49e0b083c8c6b9b63eb',
 		readSurface:
-			'Use `universes`, `forkThresholdDivisor`, `forkBurnDivisor`, `zoltarQuestionData`, `genesisReputationToken`, `childReputationTokenCount`, `getForkTime`, `getForkChoiceDeadline`, `getForkRecapitalizationDeadline`, `getEarliestForkTime`, `getRepToken`, `getForkThresholdAttoRep`, `getNonDecisionThresholdAttoRep`, `getUniverseTheoreticalSupplyAttoRep`, `getChildUniverseId`, `getDeployedChildUniverses`, `getMigrationRepBalanceAttoRep`, and `getChildMigrationRepAmountsAttoRep` to reconstruct universe and migration state. The choice and recap deadlines are the native fork time plus eight and nine weeks. A child may next fork at its parent fork time plus ten weeks; origin universes have no parent cooldown, and `getEarliestForkTime` reverts with `Unknown universe` for an ID with no REP token. Late preparation never moves these timestamps. The child migration getter accepts an array of child universe IDs and returns cumulative amounts in the same order, with zero for unused IDs. Before the first genesis fork, theoretical supply follows the external REP token minus Zoltar burns. The external token’s gross theoretical supply must remain at least the cumulative Zoltar genesis burns and at most 11,000,000 REP (18 decimals). Outside that range, the supply getter and dependent genesis fork and burn calls revert, even if the net supply would fit. At the first genesis fork the net value is frozen; that fork freezes the child admission caps. Later external supply changes do not enlarge them. The fork threshold is the live universe theoretical supply divided by `forkThresholdDivisor`, rounded up, so every nonzero-supply universe has a positive fork cost. `UniverseInitialized` contains the genesis supply snapshot. Read the current supply from `getUniverseTheoreticalSupplyAttoRep` and discover children and their REP tokens through `DeployChild`. The [constructor](solidity/contracts/Zoltar.sol) enforces the genesis REP supply and divisor bounds. Genesis REP uses ordinary ERC-20 approvals because the configured mainnet genesis tokens, Augur V2’s REP Yes and REP No fork child tokens, do not implement ERC-2612 or ERC-3009. [Mainnet genesis tokens](../explanation/zoltar.html#mainnet-genesis-tokens) explains their supply growth and the low REP No fork threshold.',
-		securityBoundary: 'These calls depend on [A15 intended question selection](./security-model.html#assumption-a15) and [A25 safe immutable parameters](./security-model.html#assumption-a25).',
+			'Use `universes`, `forkThresholdDivisor`, `forkBurnDivisor`, `zoltarQuestionData`, `genesisReputationToken`, `childReputationTokenCount`, `getForkTime`, `getRepToken`, `getForkThresholdAttoRep`, `getUniverseTheoreticalSupplyAttoRep`, `getChildUniverseId`, `getDeployedChildUniverses`, `getMigrationRepBalanceAttoRep`, and `getChildMigrationRepAmountsAttoRep` to reconstruct universe and migration state. A universe’s `forkQuestionId` is the question it forked on and stays zero until it forks; the question that created a child universe is its parent’s `forkQuestionId`. Zoltar has no fork cooldown: a child universe can fork as soon as it exists, and `forkUniverse` reverts with `Unknown universe` for an ID with no REP token. Statoblast owner-choice and recapitalization deadlines are not Zoltar state. The child migration getter accepts an array of child universe IDs and returns cumulative amounts in the same order, with zero for unused IDs. Before the first genesis fork, theoretical supply follows the external REP token minus Zoltar burns. The external token’s gross theoretical supply must remain at least the cumulative Zoltar genesis burns and at most 11,000,000 REP (18 decimals). Outside that range, the supply getter and dependent genesis fork and burn calls revert, even if the net supply would fit. At the first genesis fork the net value is frozen; that fork freezes the child admission caps. Later external supply changes do not enlarge them. The fork threshold is the live universe theoretical supply divided by `forkThresholdDivisor`, rounded up, so every nonzero-supply universe has a positive fork cost. `UniverseInitialized` contains the genesis supply snapshot. Read the current supply from `getUniverseTheoreticalSupplyAttoRep` and discover children and their REP tokens through `DeployChild`. The [constructor](solidity/contracts/Zoltar.sol) enforces the genesis REP supply and divisor bounds. Genesis REP uses ordinary ERC-20 approvals because the configured mainnet genesis tokens, Augur V2’s REP Yes and REP No fork child tokens, do not implement ERC-2612 or ERC-3009. [Mainnet genesis tokens](../explanation/zoltar.html#mainnet-genesis-tokens) explains their supply growth and the low REP No fork threshold.',
+		securityBoundary: 'Fork eligibility follows the onchain question and time checks. Interpreting an outcome requires [A-UNIQUE-ANSWER](./security-model.html#a-unique-answer). Assess threshold reachability with the [configuration check](./security-model.html#configuration-check).',
 		readDeclarations: [
 			{
 				name: 'getForkTime',
-			},
-			{
-				name: 'getForkChoiceDeadline',
-			},
-			{
-				name: 'getForkRecapitalizationDeadline',
-			},
-			{
-				name: 'getEarliestForkTime',
 			},
 			{
 				name: 'getRepToken',
 			},
 			{
 				name: 'getForkThresholdAttoRep',
-			},
-			{
-				name: 'getNonDecisionThresholdAttoRep',
 			},
 			{
 				name: 'getUniverseTheoreticalSupplyAttoRep',
@@ -132,7 +122,7 @@ export const coreContractReferences: ContractReference[] = [
 						name: 'forkUniverse',
 					},
 				],
-				preconditions: 'Initialized and unforked universe; existing ended question; sufficient caller REP; the live fork threshold must not exceed the caller’s maximum; a child must have reached its parent fork timestamp plus ten weeks. Genesis REP requires allowance; child REP is burned directly without allowance.',
+				preconditions: 'Initialized and unforked universe; existing ended question; sufficient caller REP; the live fork threshold must not exceed the caller’s maximum. Genesis REP requires allowance; child REP is burned directly without allowance.',
 				signals: 'The REP burn events (genesis REP `Transfer` to the burn address, or child REP `Transfer` and `Burn`), then `UniverseForked`',
 			},
 			{
@@ -148,16 +138,16 @@ export const coreContractReferences: ContractReference[] = [
 				signals: 'The REP burn events (genesis REP `Transfer` to the burn address, or child REP `Transfer` and `Burn`), then `RepBurned`',
 			},
 			{
-				call: '`deployChild(universeId, outcomeIndex)`',
+				call: '`ensureChild(universeId, outcomeIndex)`',
 				caller: 'Anyone',
-				effect: 'Deploys the deterministic child REP token and initializes the child universe.',
+				effect: 'Returns the child universe ID, first deploying the deterministic child REP token and initializing the child universe if the child does not exist yet. An existing child is returned unchanged.',
 				declarations: [
 					{
-						name: 'deployChild',
+						name: 'ensureChild',
 					},
 				],
-				preconditions: 'Parent forked; outcome is well formed; child is not already deployed.',
-				signals: '`ReputationTokenInitialized` and `DeployChild`',
+				preconditions: 'For a missing child: parent forked and outcome well formed.',
+				signals: '`ReputationTokenInitialized` and `DeployChild` only when the child is deployed',
 			},
 			{
 				call: '`addRepToMigrationBalance(universeId, amountAttoRep)`',
@@ -172,29 +162,17 @@ export const coreContractReferences: ContractReference[] = [
 				signals: 'The REP burn events (genesis REP `Transfer` to the burn address, or child REP `Transfer` and `Burn`), then `MigrationRepAdded`',
 			},
 			{
-				call: '`prepareAndSplitMigrationRep(universeId, amountAttoRep, outcomeIndexes, preparationAttoRep)`',
-				caller: 'Parent REP holder',
+				call: '`splitMigrationRep(universeId, amountAttoRep, outcomeIndexes, preparationAttoRep)`',
+				caller: 'Migration-balance or parent REP holder',
 				effect:
-					'Adds the supplied preparation amount to migration credit, then splits the requested REP into the supplied outcomes using the existing migration checks. Both steps revert together on failure. Callers compute any preparation shortfall from cumulative child migration amounts, rather than current child token holdings.',
-				declarations: [
-					{
-						name: 'prepareAndSplitMigrationRep',
-					},
-				],
-				preconditions: 'Forked universe; positive split amount; nonempty valid outcomes; sufficient parent REP for the exact `preparationAttoRep` supplied and sufficient migration credit for every split. Outcome order is unrestricted. Genesis REP requires allowance for preparation; child REP needs no allowance.',
-				signals: 'The `addRepToMigrationBalance` signals when `preparationAttoRep` is positive; `ReputationTokenInitialized` and `DeployChild` when children are deployed; child REP `Transfer` and `MigrationRepSplit` for each destination',
-			},
-			{
-				call: '`splitMigrationRep(universeId, amountAttoRep, outcomeIndexes)`',
-				caller: 'Migration-balance holder',
-				effect: 'Mints `amountAttoRep` of child REP into every selected branch, deploying missing children lazily.',
+					'When `preparationAttoRep` is positive, first adds it to migration credit as `addRepToMigrationBalance` does; then mints `amountAttoRep` of child REP into every selected branch, deploying missing children lazily. Both steps revert together on failure. Callers compute any preparation shortfall from cumulative child migration amounts, rather than current child token holdings.',
 				declarations: [
 					{
 						name: 'splitMigrationRep',
 					},
 				],
-				preconditions: "Universe forked; positive split amount; nonempty list of well-formed outcomes; the cumulative amount per child must not exceed the caller's migration balance.",
-				signals: '`ReputationTokenInitialized` and `DeployChild` when children are deployed; child REP `Transfer`, then `MigrationRepSplit`, per selected branch',
+				preconditions: "Universe forked; positive split amount; nonempty list of well-formed outcomes in any order; sufficient parent REP for the exact `preparationAttoRep` supplied (genesis REP requires allowance; child REP needs none); the cumulative amount per child must not exceed the caller's migration balance.",
+				signals: 'The `addRepToMigrationBalance` signals when `preparationAttoRep` is positive; `ReputationTokenInitialized` and `DeployChild` when children are deployed; child REP `Transfer`, then `MigrationRepSplit`, per selected branch',
 			},
 		],
 	},
@@ -389,12 +367,56 @@ export const coreContractReferences: ContractReference[] = [
 		],
 	},
 	{
-		compiledAbiFingerprint: '9b521a068702fff0e4bce7d33f193db196e25cc0ca0b784a8068f0baaf1704cd',
+		compiledAbiFingerprint: '4e4cc67c479f8bedea4d24bc2c7bd6cbe4437ce2819b10ea02b549839b0960fe',
 		name: 'SecurityPoolFactory',
-		purpose: 'Deploys every security pool from pinned creation code and module deployers, and deploys and registers their question ledgers and shared price feeds. No standalone deployment entry point exists.',
-		readAbiFingerprint: 'a7d60ae91087dd66ac321fcf80bfbf5db502f65befac62ae82775552d0f09213',
+		moduleSections: [
+			{
+				title: 'Pool configuration and admission',
+				paragraphs: [
+					'Only the factory initializes a pool. It binds the ERC-20 collateral token, report stake floor, admission policy and economic settings, creates the settlement, reporter and fork modules, and activates the origin with its underwriter ledger and shared feed in the deployment transaction.',
+					'The collateral token must report 6 to 18 decimals. `OriginConfig.securityMultiplierBps` sets the protocol backing requirement. `EconomicsConfig` fixes `annualFeeBps` (up to 10,000), `minimumPurchaseFeeRawCollateral`, positive `minimumCommitmentRawCollateral`, and `minimumOutcomeRate` (10¹⁵ to 10¹⁸). The purchase and resolution fee periods are in seconds, respectively 1–30 and 3–30 days. With a positive annual fee, `1e18 − minimumOutcomeRate` must exceed the fee on 1e18 over the resolution fee period plus one day; otherwise creation reverts.',
+					'Anyone may register an eligible open question before the origin forks. `isQuestionAllowed` gates both registration and purchases, including purchases on registered questions. Policy denial or failure cannot block exits, claims or fork migration. A horizon policy admits questions within its closing window and retains registered questions. A fixed policy stores a nonempty, duplicate-free list with at most 64 entries per read. Other policies can implement the same interface.',
+				],
+			},
+			{
+				title: 'Module authority',
+				paragraphs: [
+					'The pool creates bound clones with independent storage. [SecurityPoolBoundClones](solidity/contracts/statoblast/libraries/SecurityPoolBoundClones.sol) reads each clone’s bindings from its runtime code. The implementation alone cannot act as the clone. The canonical question ledger is the one registered by the factory for the pool, universe and question. A matching implementation address alone does not establish that relationship.',
+					'The [underwriter ledger](#provider-capital) holds provider REP and delegates lifecycle changes to `SecurityPoolUnderwriterOperationsDelegate` in the ledger’s storage. Direct mutation calls to the delegate revert. Auction installation runs in the ledger itself. Bid claims run through the delegate. Only the bound pool or fork coordinator can export or import positions.',
+					'[Settlement](./contracts/questionledger.html#settlement-accounting) holds question collateral. Only canonical games can debit their own balances in `SecurityPoolReporterLedger`. A fork can charge admission only to its triggering question. Finalized reporter escrow stays in the source universe while live balances migrate once per branch.',
+				],
+			},
+			{
+				title: 'Provider capital',
+				paragraphs: [
+					'The [underwriter ledger](solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol) records one primary position per participating owner, pool and universe. Check [isolated bids](./contracts/questionforker.html#auction-claims) separately for additional exposure. `deposit(amount)` adds REP to that position or to idle principal. `setCommitment(commitment)` specifies the entire commitment in raw collateral units. The call compares this total with the commitment at execution, so [a winning bid claimed first](../explanation/collateral-repair-auctions.html#claims-and-commitment-changes) can turn an intended raise into a queued reduction. A raise requires a fresh price, backing at the owner’s target and funded report coverage. `setCommitmentWithReport` can prove extra coverage with a fresh accepted report. Its price floor binds the owner until the next canonical price epoch.',
+					'`setHealthTarget` and `depositAndSetHealthTarget` require a fresh price and sufficient backing to raise a live target. The target governs voluntary changes and takeover receipt. The protocol multiplier still determines liquidation eligibility.',
+					'The read-only lens at `ledger.lens()` exposes pool totals and mint capacity through `poolState(ledger)`, and the position, credited income and reduction preview through `ownerState(ledger, owner)`. The ledger’s `totals()` and the lens’s `healthyCommitmentRawCollateral` measure backed commitment at the last accepted conservative price. They report zero healthy commitment before the first accepted price. Check `priceValid` separately for [operations requiring a fresh price](../explanation/statoblast.html#rep-price-validity). These reads do not checkpoint income. `ownerCollateral` excludes earnings and unclaimed auction lots.',
+				],
+			},
+			{
+				title: 'Withdrawals and commitment reduction',
+				paragraphs: [
+					'`withdrawPrincipal(amount, recipient)` releases idle principal without a price check. Pledged withdrawals require an unforked position, a fresh price, healthy commitment covering demand and enough remaining REP at `ownerConservativePrice(owner)` to meet the owner’s target.',
+					'A reduction through `setCommitment` may remove unbacked commitment immediately at a fresh price when the minimum and capacity allow. At a stale price or for a deficit below the minimum, the full reduction queues. Zero requests a full exit. A nonzero residual and a queued reduction must each meet `minimumCommitmentRawCollateral`. A pending request cannot be changed or cancelled through this call.',
+					'The commitment index’s `previewReduction` estimates capacity after reserving earlier reductions in request order. Anyone may call `tryExecuteReduction(positionId)` for a position. A successful call can leave the request pending if the price is stale or the request is not ready. Withdrawal also attempts the owner’s ready request. A partial exit keeps all principal behind the remaining commitment. A full exit releases it to the owner. Backing top-ups and fork imports preserve queue order. Adding commitment to a queued receiver moves its request to the tail.',
+				],
+			},
+			{
+				title: 'Liquidation bounds',
+				paragraphs: [
+					'The commitment index exposes `liquidationTerms(id)` with the triggering liquidation price, conservative repair price and remaining spare allowance in raw collateral units. The ledger’s `liquidationStarted(id)` returns the original timestamp, or zero without an outstanding adverse observation. `liquidationElapsed(id)` includes time after expiry. `takeoverRewardPaidAttoRep(id)` counts prior payments in the same auction.',
+					'The liquidation price divides the accepted price by one plus the dispute error and rounds down. The repair price divides it by one minus the error and rounds up. Later reports cannot change either source price. The receiver must meet its current conservative floor and chosen target. Deposits into the source revert, including through sponsored operations.',
+					'`takeOverRepairAuctionBid` applies the [bid claim rules](./contracts/questionforker.html#auction-claims) first. Both it and `takeOverWithBounds` use the original repair price for the source, including the initial free removal after expiry. A removal that restores backing ends the auction without a transfer and requires a zero minimum reward. A transfer checks the price epoch, receiver target, source [reduction batch](./glossary.html#commitment-reduction), receiver’s own REP and resulting position limits, and minimum reward. Only a [sponsored takeover](./open-oracle.html#sponsor-takeover) can omit the epoch. A partial fill that does not restore the source’s backing at the original repair price keeps the same auction open.',
+					'Report funding limits [commitment growth](./open-oracle.html#shared-report-coverage). The ledger applies no report-based REP cap to an individual takeover or to the sum of rewards paid at one price.',
+					'The reward vests linearly up to the source’s pledged REP over one hour. Partial fills consume a proportional amount. On full replacement the source keeps unused principal and all old earnings. An active receiver does not inherit a reduction request. A queued receiver must be in the source reduction batch. See [liquidations](../explanation/liquidations.html) for the transfer sequence.',
+				],
+			},
+		],
+		purpose: 'Deploys every security pool as a clone of one implementation with pinned shared module implementations, and deploys and registers their question ledgers and shared price feeds. No standalone deployment entry point exists.',
+		readAbiFingerprint: '64e5d4a950590b681eca0eb17711ee70f861fefbea7279c8961a3dd724f662a0',
 		readSurface:
-			'Each question derives its start bond as max(1 REP, universe theoretical REP supply / 10,000,000). `questionLedgerDeploymentCount` and strict `questionLedgerDeploymentsRange` enumerate canonical question ledgers. `isSecurityPool` is true only for a security pool this factory deployed, and `securityPoolCreationCodeHash` is the hash of the only creation code it deploys. `securityPoolCount` and strict `securityPoolsRange` enumerate, in registration order, the factory-deployed security pools that have configured their namespace; a deployed security pool is listed when its final setup step calls `initializeSecurityPoolPriceFeed`. `getQuestionLedgerId`, `getQuestionLedger` and `getQuestionLedgerOriginId` identify their lineage. `getQuestionOriginId` includes the caller security pool namespace. `securityPoolOf` returns the factory-deployed security pool a ledger belongs to; `sharedPriceFeeds` is indexed by security pool and universe. `maximumReportCollateral` exposes the largest collateral report floor whose escalation halt fits the oracle amount domain. `maximumReportPriorityFeeAttoEthPerGas` exposes the configured feed-factory ceiling used to reject over-cap security pool creation before setup. `zoltar` identifies the protocol root.',
+			'Each question ledger derives its configured start bond as max(1 REP, universe theoretical REP supply / 10,000,000). The Escalation Game uses that amount [capped below the non-decision threshold](./contracts/escalationgame.html#required-support-threshold). `questionLedgerDeploymentCount` and strict `questionLedgerDeploymentsRange` enumerate canonical question ledgers. `isSecurityPool` is true only for a security pool this factory deployed, and every such pool is an EIP-1167 clone of `securityPoolImplementation`, which this factory\u2019s constructor deploys with the nine pinned module implementations. `securityPoolCount` and strict `securityPoolsRange` enumerate, in deployment order, the security pools this factory deployed; `deploySecurityPool` records each one. The factory holds the only registry of question ledgers: `getQuestionLedger(securityPool, questionId, universeId)` returns a security pool\u2019s canonical ledger of a question in a universe, or zero, and `securityPoolOf` returns the security pool of a canonical ledger and zero for any other address. `sharedPriceFeeds` is indexed by security pool and universe; each feed is a clone of `sharedPriceFeedImplementation`. Every question ledger is a CREATE2 clone of `questionLedgerImplementation`, which this factory\u2019s constructor deploys, salted with `keccak256(abi.encode(securityPool, questionId, universeId))`; a question\u2019s share token is salted with `keccak256(abi.encode(securityPool, questionId))`. `maximumReportCollateral` exposes the largest collateral report floor whose escalation halt fits the oracle amount domain. `maximumReportPriorityFeeAttoEthPerGas` returns the shared price feed implementation\u2019s `maximumReportPriorityFeeAttoEthPerGas`, the ceiling a security pool\u2019s `initialize` uses to reject an over-cap priority fee before setup. `zoltar` identifies the protocol root.',
 		readDeclarations: [
 			{ name: 'maximumReportCollateral' },
 			{ name: 'maximumReportPriorityFeeAttoEthPerGas' },
@@ -411,30 +433,27 @@ export const coreContractReferences: ContractReference[] = [
 				name: 'securityPoolsRange',
 			},
 			{
-				name: 'getQuestionLedgerId',
-			},
-			{
 				name: 'getQuestionLedger',
-			},
-			{
-				name: 'getQuestionLedgerOriginId',
-			},
-			{
-				name: 'getQuestionOriginId',
-			},
-			{
-				name: 'securityPoolOf',
 			},
 		],
 		readStorageDeclarations: [
 			{
+				name: 'securityPoolOf',
+			},
+			{
 				name: 'isSecurityPool',
 			},
 			{
-				name: 'securityPoolCreationCodeHash',
+				name: 'securityPoolImplementation',
 			},
 			{
 				name: 'sharedPriceFeeds',
+			},
+			{
+				name: 'sharedPriceFeedImplementation',
+			},
+			{
+				name: 'questionLedgerImplementation',
 			},
 			{
 				name: 'zoltar',
@@ -443,94 +462,57 @@ export const coreContractReferences: ContractReference[] = [
 		sourcePath: 'solidity/contracts/statoblast/factories/SecurityPoolFactory.sol',
 		interactions: [
 			{
-				call: '`deploySecurityPool(creationCode, configuration)`',
+				call: '`deploySecurityPool(configuration)`',
 				caller: 'Anyone',
 				effect:
-					'Deploys a `SecurityPool` whose leading constructor arguments are this factory and its nine pinned module deployers, records it in `isSecurityPool`, and returns its address. The deployment uses CREATE2 with a salt derived from the caller and the number of security pools that caller has deployed, so the address depends on its creator and no other deployment can occupy it. `configuration` is the ABI encoding of the origin configuration, question horizon, admission policy and economics, in that order: the only values the creator chooses.',
+					'Deploys a `SecurityPool` as an EIP-1167 clone of `securityPoolImplementation` that binds `configuration`, records it in `isSecurityPool` and the security pool registry, calls the security pool\u2019s `initialize`, and returns its address. `initialize` validates the configuration and creates the pool\u2019s modules as EIP-1167 clones of the pinned implementations, so the pool is fully set up when this call returns. The deployment uses CREATE2 with a salt derived from the caller and the number of security pools that caller has deployed, so the address depends on its creator and no other deployment can occupy it. `configuration` is the ABI encoding of the origin configuration, admission policy and economics, in that order: the only values the creator chooses.',
 				declarations: [
 					{
 						name: 'deploySecurityPool',
 					},
 				],
-				preconditions:
-					'`keccak256(creationCode)` equals `securityPoolCreationCodeHash` (`Security pool creation code is not canonical`); `configuration` is exactly 13 words (`Security pool configuration length invalid`). The security pool constructor\u2019s own checks apply and revert the deployment, including that every pinned module deployer holds code.',
-				signals: '`SecurityPoolDeployed` with the security pool and the caller. Setup continues through the security pool\u2019s `prepareNext`.',
+				preconditions: `\`configuration\` is exactly ${SECURITY_POOL_BINDING_WORDS} words (\`Security pool configuration length invalid\`). The security pool’s \`initialize\` checks apply and revert the deployment.`,
+				signals: '`SecurityPoolDeployed` with the security pool and the caller, then `SharedPriceFeedRegistered` for the origin universe’s feed, which the pool’s `initialize` creates through `ensurePriceFeed`.',
 			},
 			{
-				call: '`initializeSecurityPoolPriceFeed(universeId, priorityFee)`',
-				caller: 'A security pool this factory deployed, within its own caller-address namespace',
-				effect: 'Creates the caller namespace\u2019s oracle configuration from the priority fee, appends the caller to the security pool registry, and deploys the namespace\u2019s feed for that universe. Security pool setup calls this once, in its last stage, before any question is admitted.',
-				declarations: [
-					{
-						name: 'initializeSecurityPoolPriceFeed',
-					},
-				],
-				preconditions:
-					'The caller has not configured its namespace before (`Security pool already configured`). The security pool’s constructor already required the universe to have a REP token and a nonzero priority fee at most the feed-factory ceiling, and its setup requires the universe to be unforked. The feed starts without an accepted price. The caller satisfies `isSecurityPool` (`Security pool is not canonical`), so no other contract can open a namespace. This call neither registers a question nor allocates REP.',
-				signals: 'Returns the new feed address and emits `SecurityPoolRegistered` and `SharedPriceFeedRegistered` with the security pool, universe and feed address.',
-			},
-			{
-				call: '`initializeSecurityPoolPriceFeedForUniverse(universeId)`',
-				caller: 'A security pool, within its own caller-address namespace',
-				effect: 'Creates or retrieves the caller namespace\u2019s feed for an already registered child universe, using the oracle configuration from the namespace\u2019s `initializeSecurityPoolPriceFeed` call. No question needs to be deployed first.',
-				declarations: [
-					{
-						name: 'initializeSecurityPoolPriceFeedForUniverse',
-					},
-				],
-				preconditions: 'The caller has configured its namespace (`Security pool configuration missing`). The factory does not check the target universe: a canonical security pool calls this only to activate a fork child it has already prepared, so the child has a security pool clock and a REP token.',
-				signals: 'Returns the canonical feed address. A newly deployed feed emits `SharedPriceFeedRegistered`.',
-			},
-			{
-				call: '`prepareSecurityPoolPriceFeed(source, universeId)`',
-				caller: 'Anyone',
-				effect: 'Creates or retrieves a target universe feed in the canonical source question ledger\u2019s security pool namespace without moving provider capital.',
-				declarations: [
-					{
-						name: 'prepareSecurityPoolPriceFeed',
-					},
-				],
-				preconditions: 'Canonical source question ledger registered to a security pool; the security pool clock recognizes the target; the target REP token exists.',
-				signals: 'Returns the canonical feed address. A newly deployed feed emits `SharedPriceFeedRegistered`.',
-			},
-			{
-				call: '`deploySecurityPoolQuestionLedger(universeId, questionId, statoblastSecurityMultiplierBps, initialReportPriorityFeeAttoEthPerGas)`',
-				caller: 'A security pool with a configured namespace, within its own caller-address namespace',
+				call: '`ensurePriceFeed(securityPool, universeId)`',
+				caller: 'The security pool itself for any universe; anyone else for a universe the pool\u2019s fork coordinator knows',
 				effect:
-					'Creates a separate origin ledger and share token in the caller namespace, referencing the canonical namespace/universe shared REP/collateral feed. Security pool admission calls this from the security pool contract, after its immutable admission policy allows the question; it then enforces the question horizon, with failure reverting deployment.',
+					'Creates the security pool\u2019s shared feed for the universe as an EIP-1167 clone of `sharedPriceFeedImplementation` bound to the pool, the universe and its REP token, or returns the existing one. The pool calls this for its origin universe during `initialize` and for each fork child when the branch activates; anyone may create a preparing branch\u2019s feed early. The feed address and bindings depend only on the pool and the universe, so the caller changes nothing.',
+				declarations: [
+					{
+						name: 'ensurePriceFeed',
+					},
+				],
+				preconditions: 'The security pool satisfies `isSecurityPool` (`Security pool is not canonical`). A caller other than the pool needs the pool\u2019s fork coordinator to know the universe (`Unknown security pool universe`). The universe\u2019s REP token exists (`REP token missing`).',
+				signals: 'Returns the canonical feed address. A newly deployed feed emits `SharedPriceFeedRegistered`.',
+			},
+			{
+				call: '`deploySecurityPoolQuestionLedger(universeId, questionId)`',
+				caller: 'A security pool this factory deployed, within its own caller-address namespace',
+				effect:
+					'Creates a separate origin ledger clone and share token in the caller namespace, referencing the canonical namespace/universe shared REP/collateral feed, initializes the ledger, records it in the registry and `securityPoolOf`, and makes it the share token\u2019s canonical ledger for the universe, all in the same call. Security pool admission calls this from the security pool contract, after its immutable admission policy allows the question; the admission policy owns any question time-window restriction.',
 				declarations: [
 					{
 						name: 'deploySecurityPoolQuestionLedger',
 					},
 				],
 				preconditions:
-					'The caller has configured its namespace (`Security pool configuration missing`), which only a factory-deployed security pool can do. The question exists (`Question does not exist`), has not ended, has exactly the outcomes `Yes` and `No`, and the universe escalation threshold exceeds the initial escalation deposit; no lineage for this question/configuration has been claimed in the caller namespace. The calling canonical security pool guarantees its validated multiplier, its stored priority fee, an unforked origin universe and that universe\u2019s REP token, so the factory does not recheck them. The namespace is derived from msg.sender and cannot be supplied on behalf of another security pool.',
-				signals: '`QuestionLedgerRegistered` and `DeployQuestionLedger`',
+					'The caller satisfies `isSecurityPool` (`Security pool is not canonical`). The question exists (`Question does not exist`), has not ended, has exactly the outcomes `Yes` and `No`, and the universe escalation threshold exceeds the initial escalation deposit; the caller has no ledger of this question in the universe yet (`Question ledger already deployed`). The factory reads the security multiplier and priority fee from the calling pool, their only home; the canonical pool guarantees an unforked origin universe and that universe\u2019s REP token, so the factory does not recheck them. The namespace is derived from msg.sender and cannot be supplied on behalf of another security pool.',
+				signals: '`DeployQuestionLedger`',
 			},
 			{
-				call: '`prepareSecurityPoolChildPriceFeed(parent, outcomeIndex)`',
-				caller: 'Anyone',
-				effect: 'Prepares the child universe\u2019s REP token and shared feed in a separate transaction before creating a child question ledger. Repeated preparation returns the same feed without moving capital or selecting any owner\u2019s migration.',
-				declarations: [
-					{
-						name: 'prepareSecurityPoolChildPriceFeed',
-					},
-				],
-				preconditions: 'The parent is a canonical question ledger in PoolForked state. Its namespace and oracle configuration determine the feed; Zoltar determines the selected child universe and its REP token.',
-				signals: 'Returns the canonical child feed address. A newly deployed feed emits `SharedPriceFeedRegistered`. Child REP deployment may emit Zoltar events.',
-			},
-			{
-				call: '`deployChildQuestionLedger(parent, shareToken, universeId, questionId, statoblastSecurityMultiplierBps)`',
+				call: '`deployChildQuestionLedger(parent, universeId)`',
 				caller: '`QuestionForker` only (`Only question forker`)',
-				effect: 'Creates and registers a canonical child question ledger with the parent share token and its canonical security pool branch feed.',
+				effect:
+					'Creates and initializes a canonical child question ledger clone with the parent\u2019s security pool, question and share token, the pool\u2019s security multiplier and its branch feed, creating that feed if no one has yet, records it in the registry and `securityPoolOf`, and makes it the share token\u2019s canonical ledger for the universe.',
 				declarations: [
 					{
 						name: 'deployChildQuestionLedger',
 					},
 				],
-				preconditions:
-					'Parent is the canonical question ledger for its lineage; supplied share token equals the parent share token; no question ledger has already been claimed for the parent origin in the target universe; a security pool child feed has already been prepared; deployment arguments satisfy downstream constructors and wiring.',
-				signals: '`QuestionLedgerRegistered`, then `DeployQuestionLedger`',
+				preconditions: 'Parent is a canonical question ledger (`Parent pool is not canonical`); the security pool has no ledger of the question in the target universe yet (`Question ledger already deployed`); the ledger initialization succeeds.',
+				signals: 'In emitted order: `SharedPriceFeedRegistered` when the branch feed is newly deployed, then `DeployQuestionLedger`.',
 			},
 		],
 	},

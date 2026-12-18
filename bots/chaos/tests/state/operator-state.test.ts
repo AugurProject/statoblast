@@ -42,7 +42,7 @@ function protocolIndex(): NonNullable<DurableState['protocolIndex']> {
 				depositIndex: '3',
 				escalationGame: emitter,
 				outcome: 1,
-				parentDepositIndex: '8',
+				depositId: '8',
 				pool: getAddress('0x0000000000000000000000000000000000000021'),
 				vault: getAddress('0x0000000000000000000000000000000000000022'),
 			},
@@ -107,7 +107,7 @@ function workflow(): DurableWorkflow {
 		operationId: 'statoblast.security-pool.setup',
 		planId: 'plan:one',
 		planningSeed: 1,
-		postconditions: ['Setup advanced'],
+		postconditions: ['Universe prepared'],
 		priority: 'random',
 		risk: 'low',
 		semanticDeadlineBlockNumber: '144',
@@ -117,19 +117,19 @@ function workflow(): DurableWorkflow {
 				data: '0x1234',
 				evidence: [
 					{
-						abi: 'event SetupAdvanced(uint8 stage)',
+						abi: 'event UniversePrepared(uint248 indexed universeId, address underwriterLedger)',
 						emitter,
-						equals: '1',
-						field: 'stage',
-						indexed: {},
+						equals: emitter,
+						field: 'underwriterLedger',
+						indexed: { universeId: '1' },
 						kind: 'decoded-event-field',
-						signature: 'SetupAdvanced(uint8)',
+						signature: 'UniversePrepared(uint248,address)',
 						topic0,
 					},
 				],
 				gasLimit: '12000000',
 				id: 'setup',
-				label: 'Advance setup',
+				label: 'Prepare universe',
 				preflightCalls: [
 					{
 						caller: getAddress('0x0000000000000000000000000000000000000021'),
@@ -179,7 +179,7 @@ async function pendingIntent(): Promise<PendingTransactionIntent> {
 		data: '0x1234',
 		hash: keccak256(serializedTransaction),
 		id: 'intent:one',
-		label: 'Advance setup',
+		label: 'Prepare universe',
 		maxBlockNumber: 120n,
 		mode: 'public',
 		nonce: 3n,
@@ -198,7 +198,7 @@ async function pendingIntent(): Promise<PendingTransactionIntent> {
 					relation: 'changed',
 				},
 			],
-			postconditions: ['The security pool setup stage advanced'],
+			postconditions: ['The token holder balance changed'],
 			storageBaselines: [{ args: [account.address, emitter], contract: emitter, functionName: 'tokenHolder', value: '9' }],
 		},
 		sender: account.address,
@@ -483,13 +483,13 @@ describe('chaos-bot durable state', () => {
 		expect(restored.pendingTransactions[0]?.semanticExpectation.storageBaselines).toEqual([{ args: [privateKeyToAccount(`0x${'11'.repeat(32)}`).address, emitter], contract: emitter, functionName: 'tokenHolder', value: '9' }])
 		expect(restored.workflows[0]?.semanticDeadlineBlockNumber).toBe('144')
 		expect(restored.workflows[0]?.steps[0]?.evidence[0]).toEqual({
-			abi: 'event SetupAdvanced(uint8 stage)',
+			abi: 'event UniversePrepared(uint248 indexed universeId, address underwriterLedger)',
 			emitter,
-			equals: '1',
-			field: 'stage',
-			indexed: {},
+			equals: emitter,
+			field: 'underwriterLedger',
+			indexed: { universeId: '1' },
 			kind: 'decoded-event-field',
-			signature: 'SetupAdvanced(uint8)',
+			signature: 'UniversePrepared(uint248,address)',
 			topic0,
 		})
 		expect(restored.workflows[0]?.steps[0]?.preflightCalls).toEqual([
@@ -785,7 +785,7 @@ describe('chaos-bot durable state', () => {
 		expect(restored.protocolIndex).toEqual(state.protocolIndex)
 		expect(restored.protocolIndex?.reports[0]?.stateHash).toBe(`0x${'55'.repeat(32)}`)
 		expect(restored.protocolIndex?.auctionBids[emitter.toLowerCase()]?.[0]).toEqual({ bidId: '2', lots: '25', minimumAttoRepPerLot: 7n.toString(), settled: false })
-		expect(restored.protocolIndex?.escalationDeposits[0]).toMatchObject({ depositIndex: '3', parentDepositIndex: '8', claimed: false })
+		expect(restored.protocolIndex?.escalationDeposits[0]).toMatchObject({ depositIndex: '3', depositId: '8', claimed: false })
 		expect(restored.protocolIndex?.migrationRepSplits[0]?.childMigrationRepAmountAttoRep).toBe('25')
 	})
 

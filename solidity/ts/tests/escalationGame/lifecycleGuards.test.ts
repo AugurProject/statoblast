@@ -1,15 +1,14 @@
 import assert from '../../testSupport/simulator/utils/assert'
 import { beforeEach, describe, test } from 'bun:test'
-import { initializeGameForkCarrySnapshotAbi } from '../carrySnapshotAbis'
-import { zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
+import { getAddress, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import type { AnvilWindowEthereum } from '../../testSupport/simulator/AnvilWindowEthereum'
 import { createWriteClient, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { contractExists } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
-import { getActivationTime, getBalances, getQuestionResolution, readEscalationGameEndDate, readCarryPeaks, readCarryLeafCount, readCarryTotal, readCarryRoot } from '../../testSupport/simulator/utils/contracts/escalationGame'
-import { statoblast_EscalationGame_EscalationGame, statoblast_EscalationGameProofVerifier_EscalationGameProofVerifier, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as escalationGameProofTestPoolArtifact } from '../../types/contractArtifact'
-import { ESCALATION_TIME_LENGTH, FRESH_FORK_RESPONSE_PERIOD, zeroHash, zeroPeakArray } from './carryHelpers'
+import { deployEscalationGameMath, getActivationTime, getBalances, getQuestionResolution, readEscalationGameEndDate, readCarryTotal } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { statoblast_escalation_EscalationGame_EscalationGame, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as escalationGameProofTestPoolArtifact } from '../../types/contractArtifact'
+import { ESCALATION_DURATION, FRESH_FORK_RESPONSE_PERIOD } from './carryHelpers'
 import { useEscalationGameFixture } from './fixture'
 
 describe('Escalation Game: lifecycle and guards', () => {
@@ -25,12 +24,8 @@ describe('Escalation Game: lifecycle and guards', () => {
 		fundEscalationGame,
 		depositOnOutcomeViaProofTestQuestionLedger,
 		depositOnOutcomeViaTestQuestionLedger,
-		withdrawDepositViaProofTestQuestionLedger,
-		initializeSnapshotViaTestQuestionLedger,
-		initializeSnapshotWithResolutionBalancesViaTestQuestionLedger,
-		initializeSnapshotFromSourceViaTestQuestionLedger,
+		claimCarriedDepositViaTestQuestionLedger,
 		deployForkContinuationEscalationGame,
-		readOutcomeCarrySnapshot,
 	} = fixture
 	let mockWindow: AnvilWindowEthereum
 	let client: WriteClient
@@ -40,31 +35,54 @@ describe('Escalation Game: lifecycle and guards', () => {
 		client = fixture.client
 	})
 
+	for (const outcome of [QuestionOutcome.Invalid, QuestionOutcome.Yes, QuestionOutcome.No]) {
+		test(`ordinary reporter registration occurs once when the first outcome is ${outcome}`, async () => {
+			const game = await deployEscalationGameTestQuestionLedger()
+			const registrations = () => client.readContract({ abi: escalationGameProofTestPoolArtifact.abi, address: game.testQuestionLedgerAddress, functionName: 'reporterGameRegistrations' })
+			assert.strictEqual(await registrations(), 0n)
+			await depositOnOutcomeViaTestQuestionLedger(game.testQuestionLedgerAddress, client.account.address, outcome, 2n * reportBond)
+			assert.strictEqual(await registrations(), 1n)
+			await depositOnOutcomeViaTestQuestionLedger(game.testQuestionLedgerAddress, client.account.address, outcome, reportBond)
+			assert.strictEqual(await registrations(), 1n)
+		})
+	}
+
+	test('continuation resume registers once and local deposits do not register again', async () => {
+		const game = await deployForkContinuationEscalationGame(-FRESH_FORK_RESPONSE_PERIOD)
+		const registrations = () => client.readContract({ abi: escalationGameProofTestPoolArtifact.abi, address: game.testQuestionLedgerAddress, functionName: 'reporterGameRegistrations' })
+		assert.strictEqual(await registrations(), 0n)
+		await resumeEscalationFromFork(game.escalationGameAddress)
+		assert.strictEqual(await registrations(), 1n)
+		await depositOnOutcomeViaProofTestQuestionLedger(game.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
+		assert.strictEqual(await registrations(), 1n)
+	})
+
 	test('#1669 the deposit preview rejects an unresumed continuation and opens after resume', async () => {
 		const child = await deployForkContinuationEscalationGame()
-		const preview = () => client.readContract({ abi: statoblast_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'previewDepositOnOutcome', args: [QuestionOutcome.Yes, reportBond] })
+		const preview = () => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'previewDepositOnOutcome', args: [QuestionOutcome.Yes, reportBond] })
 		await assert.rejects(preview(), /Invalid deposit preview/)
-		await initializeSnapshotViaTestQuestionLedger(child.testQuestionLedgerAddress, [zeroPeakArray(), zeroPeakArray(), zeroPeakArray()], [0n, 0n, 0n], [0n, 0n, 0n])
 		await resumeEscalationFromFork(child.escalationGameAddress)
 		assert.deepStrictEqual(await preview(), [reportBond, reportBond])
 	})
 
-	test('a start-bond lead flip at activation buys no response period beyond the curve', async () => {
+	test('a minimum opening stake leaves a day at activation without restarting the clock', async () => {
 		const { escalationGameAddress: game, testQuestionLedgerAddress: pool } = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaTestQuestionLedger(pool, client.account.address, QuestionOutcome.Yes, reportBond)
+		const opening = (reportBond * 13n + 9n) / 10n
+		await depositOnOutcomeViaTestQuestionLedger(pool, client.account.address, QuestionOutcome.Yes, opening)
 		const activation = await getActivationTime(client, game)
 		assert.strictEqual(await readEscalationGameEndDate(client, game), activation)
 		await mockWindow.setTime(activation - 1n)
 		await depositOnOutcomeViaTestQuestionLedger(pool, client.account.address, QuestionOutcome.No, 2n * reportBond)
 		assert.strictEqual((await client.getBlock()).timestamp, activation)
-		// The deadline is the curve crossing of the median (Yes's start bond), not a fresh response period.
+		// The deadline is the curve crossing of the median (Yes's opening stake), not a fresh response period.
 		const end = await readEscalationGameEndDate(client, game)
-		const median = await client.readContract({ abi: statoblast_EscalationGame_EscalationGame.abi, address: game, functionName: 'getBindingCapitalAttoRep' })
-		const curveAt = (elapsed: bigint) => client.readContract({ abi: statoblast_EscalationGame_EscalationGame.abi, address: game, functionName: 'computeIterativeAttritionCostAttoRep', args: [elapsed] })
+		const median = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getBindingCapitalAttoRep' })
+		const curveAt = (elapsed: bigint) => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'computeIterativeAttritionCostAttoRep', args: [elapsed] })
 		assert.ok((await curveAt(end - activation)) <= median)
 		assert.ok((await curveAt(end - activation + 1n)) > median)
+		assert.ok(end >= activation + 86_400n)
 		assert.ok(end < activation + FRESH_FORK_RESPONSE_PERIOD)
-		const finalResolution = () => client.readContract({ abi: statoblast_EscalationGame_EscalationGame.abi, address: game, functionName: 'getFinalQuestionResolution' })
+		const finalResolution = () => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getFinalQuestionResolution' })
 		await mockWindow.setTime(end + 1n)
 		assert.strictEqual(await finalResolution(), BigInt(QuestionOutcome.No))
 	})
@@ -79,11 +97,25 @@ describe('Escalation Game: lifecycle and guards', () => {
 
 		const activationTime = await getActivationTime(client, escalationGame)
 		assert.strictEqual(activationTime !== 0n, true, 'game was started')
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, reportBond)
+		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 2n * reportBond)
 		const outcomeBalancesAfterDeposit = await getBalances(client, escalationGame)
 		assert.strictEqual(outcomeBalancesAfterDeposit.yes, 0n, 'yes stake')
-		assert.strictEqual(outcomeBalancesAfterDeposit.no, reportBond, 'no stake')
+		assert.strictEqual(outcomeBalancesAfterDeposit.no, 2n * reportBond, 'no stake')
 		assert.strictEqual(outcomeBalancesAfterDeposit.invalid, 0n, 'invalid stake')
+	})
+
+	test('#1357 both start paths reject zero, inverted and equal logarithm inputs before evaluating the logarithm', async () => {
+		const game = await deployEscalationGameWithProofPool()
+		const target = { abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game.escalationGameAddress, gas: 200_000n }
+		const invalidInputs: Array<[bigint, bigint]> = [
+			[0n, 1n],
+			[2n, 1n],
+			[1n, 1n],
+		]
+		for (const [bond, threshold] of invalidInputs) {
+			await assert.rejects(client.simulateContract({ ...target, functionName: 'start', args: [bond, threshold] }), /Invalid game start/)
+			await assert.rejects(client.simulateContract({ ...target, functionName: 'startFromFork', args: [bond, threshold, QuestionOutcome.None, false, zeroAddress] }), /Invalid game start/)
+		}
 	})
 
 	test('start and fork-resume lifecycle guards report every reachable failure reason', async () => {
@@ -91,7 +123,7 @@ describe('Escalation Game: lifecycle and guards', () => {
 		const unauthorized = await deployEscalationGameWithProofPool()
 		await assert.rejects(
 			attacker.writeContract({
-				abi: statoblast_EscalationGame_EscalationGame.abi,
+				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 				address: unauthorized.escalationGameAddress,
 				functionName: 'start',
 				args: [reportBond, nonDecisionThresholdAttoRep],
@@ -107,7 +139,7 @@ describe('Escalation Game: lifecycle and guards', () => {
 		await startEscalation(subRepBond.escalationGameAddress, 1n, 2n)
 		assert.strictEqual(
 			await client.readContract({
-				abi: statoblast_EscalationGame_EscalationGame.abi,
+				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 				address: subRepBond.escalationGameAddress,
 				functionName: 'startBondAttoRep',
 				args: [],
@@ -120,62 +152,43 @@ describe('Escalation Game: lifecycle and guards', () => {
 		await assert.rejects(startEscalation(alreadyStarted.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep), /Invalid game start/)
 		await assert.rejects(resumeEscalationFromFork(alreadyStarted.escalationGameAddress), /No fork mode/)
 
-		const excessiveForkTime = await deployEscalationGameWithProofPool()
-		await assert.rejects(startEscalationFromFork(excessiveForkTime.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_TIME_LENGTH + 1n), /execution reverted|Reverted without a reason/i)
-
 		const fork = await deployForkContinuationEscalationGame()
 		await assert.rejects(
 			attacker.writeContract({
-				abi: statoblast_EscalationGame_EscalationGame.abi,
+				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 				address: fork.escalationGameAddress,
 				functionName: 'resumeFromFork',
 				args: [],
 			}),
-			/Only pool/,
+			/Only question ledger/,
 		)
-		await assert.rejects(resumeEscalationFromFork(fork.escalationGameAddress), /Fork carry underfunded/)
-		await initializeSnapshotViaTestQuestionLedger(fork.testQuestionLedgerAddress, [zeroPeakArray(), zeroPeakArray(), zeroPeakArray()], [0n, 0n, 0n], [0n, 0n, 0n])
 		await resumeEscalationFromFork(fork.escalationGameAddress)
 		await assert.rejects(resumeEscalationFromFork(fork.escalationGameAddress), /Fork resumed/)
 	})
 
-	test('carry snapshot initialization guards reject wrong callers, modes, repeated snapshots, oversized counts, and bad ids', async () => {
-		const normal = await deployEscalationGameTestQuestionLedger()
-		await assert.rejects(initializeSnapshotViaTestQuestionLedger(normal.testQuestionLedgerAddress, [zeroPeakArray(), zeroPeakArray(), zeroPeakArray()], [0n, 0n, 0n], [0n, 0n, 0n]), /No fork mode/)
-
-		const unauthorized = await deployForkContinuationEscalationGame()
-		await assert.rejects(
-			client.writeContract({
-				abi: initializeGameForkCarrySnapshotAbi,
-				address: unauthorized.escalationGameAddress,
-				functionName: 'initializeForkCarryOutcome',
-				args: [zeroAddress, zeroHash(), zeroPeakArray(), 0n, 0n, 0n],
-			}),
-			/Only pool/,
-		)
-
-		const repeated = await deployForkContinuationEscalationGame()
-		const emptySnapshot = [zeroPeakArray(), zeroPeakArray(), zeroPeakArray()] as const
-		await initializeSnapshotViaTestQuestionLedger(repeated.testQuestionLedgerAddress, emptySnapshot, [0n, 0n, 0n], [0n, 0n, 0n])
-		await assert.rejects(initializeSnapshotViaTestQuestionLedger(repeated.testQuestionLedgerAddress, emptySnapshot, [0n, 0n, 0n], [0n, 0n, 0n]), /Snapshot initialized/)
-
-		const oversized = await deployForkContinuationEscalationGame()
-		await assert.rejects(initializeSnapshotViaTestQuestionLedger(oversized.testQuestionLedgerAddress, emptySnapshot, [1n << 64n, 0n, 0n], [0n, 0n, 0n]), /Leaf count high/)
-
-		const badId = await deployForkContinuationEscalationGame()
-		await assert.rejects(initializeSnapshotFromSourceViaTestQuestionLedger(badId.testQuestionLedgerAddress, client.account.address, `0x${'0'.repeat(63)}1`, emptySnapshot, [0n, 0n, 0n], [0n, 0n, 0n]), /Snapshot id mismatch/)
+	test('a continuation installs its carry as it starts, from a real source only', async () => {
+		const startArgs = (source: Address) => [reportBond, nonDecisionThresholdAttoRep, QuestionOutcome.None, false, source] as const
+		const fork = await deployEscalationGameWithProofPool()
+		const start = (source: Address) => client.simulateContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: fork.escalationGameAddress, functionName: 'startFromFork', args: startArgs(source) })
+		await assert.rejects(start(zeroAddress), /Bad source game/)
+		await assert.rejects(start(fork.escalationGameAddress), /Bad source game/)
+		await startEscalationFromFork(fork.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, 0n)
+		// No separate carry step exists: the started continuation already names its source, and cannot start again.
+		assert.strictEqual(getAddress(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: fork.escalationGameAddress, functionName: 'sourceGame' })), getAddress(fork.testQuestionLedgerAddress))
+		await assert.rejects(start(fork.testQuestionLedgerAddress), /Invalid game start/)
 	})
 
 	test('deposit preview rejects a tie trim that accepts zero REP (#1413)', async () => {
 		const { escalationGameAddress, testQuestionLedgerAddress } = await deployEscalationGameWithProofPool()
-		await startEscalation(escalationGameAddress, 1n, 2n)
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 1n)
-		const preview = (amount: bigint) => client.readContract({ abi: statoblast_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'previewDepositOnOutcome', args: [QuestionOutcome.No, amount] })
+		await startEscalation(escalationGameAddress, 1n, 3n)
+		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n)
+		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 1n)
+		const preview = (amount: bigint) => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'previewDepositOnOutcome', args: [QuestionOutcome.No, amount] })
 		await assert.rejects(preview(1n), /Invalid deposit preview/)
-		assert.deepStrictEqual(await preview(2n), [2n, 2n])
+		assert.deepStrictEqual(await preview(2n), [2n, 3n])
 	})
 
-	test('deposit preview and recording guards cover resolved, full, and maximum-height deposits', async () => {
+	test('deposit preview and recording guards cover resolved and full outcomes', async () => {
 		const record = (testQuestionLedgerAddress: Address, amountAttoRep: bigint, expectedCumulativeAmount: bigint) =>
 			client.writeContract({
 				abi: escalationGameProofTestPoolArtifact.abi,
@@ -187,7 +200,7 @@ describe('Escalation Game: lifecycle and guards', () => {
 		const fresh = await deployEscalationGameTestQuestionLedger()
 		await assert.rejects(
 			client.readContract({
-				abi: statoblast_EscalationGame_EscalationGame.abi,
+				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 				address: fresh.escalationGameAddress,
 				functionName: 'previewDepositOnOutcome',
 				args: [QuestionOutcome.None, reportBond],
@@ -199,7 +212,7 @@ describe('Escalation Game: lifecycle and guards', () => {
 		await depositOnOutcomeViaProofTestQuestionLedger(full.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, nonDecisionThresholdAttoRep)
 		await assert.rejects(
 			client.readContract({
-				abi: statoblast_EscalationGame_EscalationGame.abi,
+				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 				address: full.escalationGameAddress,
 				functionName: 'previewDepositOnOutcome',
 				args: [QuestionOutcome.Yes, reportBond],
@@ -209,13 +222,12 @@ describe('Escalation Game: lifecycle and guards', () => {
 		await assert.rejects(record(full.testQuestionLedgerAddress, reportBond, nonDecisionThresholdAttoRep + reportBond), /Outcome full/)
 
 		const resolved = await deployEscalationGameWithProofPool()
-		await startEscalationFromFork(resolved.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_TIME_LENGTH, QuestionOutcome.Yes)
-		await initializeSnapshotViaTestQuestionLedger(resolved.testQuestionLedgerAddress, [zeroPeakArray(), zeroPeakArray(), zeroPeakArray()], [0n, 0n, 0n], [0n, 0n, 0n])
+		await startEscalationFromFork(resolved.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_DURATION, QuestionOutcome.Yes, { carryTotals: [0n, 0n, 0n] })
 		await resumeEscalationFromFork(resolved.escalationGameAddress)
 		await mockWindow.advanceTime(FRESH_FORK_RESPONSE_PERIOD + 1n)
 		await assert.rejects(
 			client.readContract({
-				abi: statoblast_EscalationGame_EscalationGame.abi,
+				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 				address: resolved.escalationGameAddress,
 				functionName: 'previewDepositOnOutcome',
 				args: [QuestionOutcome.Yes, reportBond],
@@ -223,26 +235,21 @@ describe('Escalation Game: lifecycle and guards', () => {
 			/Invalid deposit preview/,
 		)
 		await assert.rejects(depositOnOutcomeViaProofTestQuestionLedger(resolved.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond), /Invalid deposit preview/)
-
-		const maximumHeight = await deployForkContinuationEscalationGame()
-		await initializeSnapshotViaTestQuestionLedger(maximumHeight.testQuestionLedgerAddress, [zeroPeakArray(), zeroPeakArray(), zeroPeakArray()], [0n, (1n << 64n) - 1n, 0n], [0n, 0n, 0n])
-		await assert.rejects(record(maximumHeight.testQuestionLedgerAddress, reportBond, reportBond), /MMR too tall/)
 	})
 
 	for (const elapsed of [1n, FRESH_FORK_RESPONSE_PERIOD - 1n, FRESH_FORK_RESPONSE_PERIOD, FRESH_FORK_RESPONSE_PERIOD + 1n]) {
 		test(`an expired continuation rejects a response at elapsed ${elapsed} without a fresh grace period`, async () => {
 			const parent = await deployEscalationGameTestQuestionLedger()
 			await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 100n * reportBond)
-			const child = await deployForkContinuationEscalationGame(0n, 100n * reportBond)
-			await initializeSnapshotViaTestQuestionLedger(child.testQuestionLedgerAddress, [zeroPeakArray(), await readCarryPeaks(client, parent.escalationGameAddress, QuestionOutcome.Yes), zeroPeakArray()], [0n, 1n, 0n], [0n, 100n * reportBond, 0n])
+			const child = await deployForkContinuationEscalationGame(0n, { source: parent.escalationGameAddress })
 			await fundEscalationGame(child.escalationGameAddress, 300n * reportBond)
 			await resumeEscalationFromFork(child.escalationGameAddress)
-			const resumedAt = await client.readContract({ abi: statoblast_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'forkResumedAt' })
+			const resumedAt = await fixture.readContinuationResumedAt(child.escalationGameAddress)
 			const beforeBoundary = await mockWindow.anvilSnapshot()
 			await mockWindow.setTime(resumedAt + elapsed)
 			assert.strictEqual(await getQuestionResolution(client, child.escalationGameAddress), QuestionOutcome.Yes)
-			const finalResolution = await client.readContract({ abi: statoblast_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'getFinalQuestionResolution' })
-			const preview = () => client.readContract({ abi: statoblast_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'previewDepositOnOutcome', args: [QuestionOutcome.No, 300n * reportBond] })
+			const finalResolution = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'getFinalQuestionResolution' })
+			const preview = () => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'previewDepositOnOutcome', args: [QuestionOutcome.No, 300n * reportBond] })
 			// Deposit in a transaction as well: the preview inside execution must not diverge from the read-only quote.
 			const record = () => depositOnOutcomeViaProofTestQuestionLedger(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 300n * reportBond)
 			const recordAtBoundary = async () => {
@@ -258,22 +265,14 @@ describe('Escalation Game: lifecycle and guards', () => {
 		})
 	}
 
-	test('proof verifier public boundaries expose deterministic error reasons', async () => {
-		const { proofVerifierAddress } = await deployEscalationGameWithProofPool()
-		const verifierAbi = statoblast_EscalationGameProofVerifier_EscalationGameProofVerifier.abi
+	test('escalation math boundaries expose deterministic error reasons', async () => {
+		const math = await deployEscalationGameMath(client)
 
-		await assert.rejects(client.readContract({ abi: verifierAbi, address: proofVerifierAddress, functionName: 'computeIterativeAttritionCostAttoRep', args: [1n, 2n, 0n, 2n, 1n] }), /Time too high/)
-		await assert.rejects(client.readContract({ abi: verifierAbi, address: proofVerifierAddress, functionName: 'computeMerkleMountainRangeRootFromProof', args: [zeroHash(), 1n, 0n, 64n, []] }), /Bad carry peak/)
-		await assert.rejects(client.readContract({ abi: verifierAbi, address: proofVerifierAddress, functionName: 'computeMerkleMountainRangeRootFromProof', args: [zeroHash(), 3n, 2n, 1n, []] }), /Bad carry peak/)
-		await assert.rejects(client.readContract({ abi: verifierAbi, address: proofVerifierAddress, functionName: 'computeMerkleMountainRangeRootFromProof', args: [zeroHash(), 2n, 2n, 1n, []] }), /Bad carry leaf/)
-		await assert.rejects(client.readContract({ abi: verifierAbi, address: proofVerifierAddress, functionName: 'computeMerkleMountainRangeRootFromProof', args: [zeroHash(), 2n, 0n, 1n, []] }), /Bad MMR proof length/)
-		// A leaf count with no set bit below the 64 peak heights has no peak that can hold an in-range leaf.
-		await assert.rejects(client.readContract({ abi: verifierAbi, address: proofVerifierAddress, functionName: 'computeMerkleMountainRangeRootFromProof', args: [zeroHash(), 1n << 64n, 0n, 0n, []] }), /Carry peak absent/)
+		await assert.rejects(client.readContract({ ...math, functionName: 'computeIterativeAttritionCostAttoRep', args: [1n, 2n, 0n, 2n, 1n] }), /Time too high/)
 	})
 
-	test('proof verifier preserves exact power-of-two logarithm components', async () => {
-		const { proofVerifierAddress } = await deployEscalationGameWithProofPool()
-		const verifierAbi = statoblast_EscalationGameProofVerifier_EscalationGameProofVerifier.abi
+	test('escalation math preserves exact power-of-two logarithm components', async () => {
+		const math = await deployEscalationGameMath(client)
 		const lowValue = 10n ** 18n
 		const ln2Scaled = 693_147n
 
@@ -281,8 +280,7 @@ describe('Escalation Game: lifecycle and guards', () => {
 			const highValue = lowValue << exponent
 			assert.strictEqual(
 				await client.readContract({
-					abi: verifierAbi,
-					address: proofVerifierAddress,
+					...math,
 					functionName: 'computeLnRatioScaled',
 					args: [lowValue, highValue],
 				}),
@@ -292,14 +290,12 @@ describe('Escalation Game: lifecycle and guards', () => {
 		}
 
 		const belowBoundary = await client.readContract({
-			abi: verifierAbi,
-			address: proofVerifierAddress,
+			...math,
 			functionName: 'computeLnRatioScaled',
 			args: [lowValue, 2n * lowValue - 1n],
 		})
 		const aboveBoundary = await client.readContract({
-			abi: verifierAbi,
-			address: proofVerifierAddress,
+			...math,
 			functionName: 'computeLnRatioScaled',
 			args: [lowValue, 2n * lowValue + 1n],
 		})
@@ -307,32 +303,22 @@ describe('Escalation Game: lifecycle and guards', () => {
 		assert.ok(aboveBoundary >= ln2Scaled, 'ratio immediately above two should retain the normalized ln(2) component')
 	})
 
-	test('carried proof verification rejects a zero amount before mutating the inherited snapshot', async () => {
+	test('a rejected carried claim leaves the inherited carry untouched', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
-		const { peaks: parentPeaks, leafCount: parentLeafCount, carryTotal: parentCarryTotal } = await readOutcomeCarrySnapshot(parent.escalationGameAddress, QuestionOutcome.Yes)
+		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
+		const parentCarryTotal = await readCarryTotal(client, parent.escalationGameAddress, QuestionOutcome.Yes)
 
 		const child = await deployEscalationGameWithProofPool()
-		await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_TIME_LENGTH, QuestionOutcome.Yes, parentCarryTotal)
-		await initializeSnapshotWithResolutionBalancesViaTestQuestionLedger(child.testQuestionLedgerAddress, [zeroPeakArray(), parentPeaks, zeroPeakArray()], [0n, parentLeafCount, 0n], [0n, parentCarryTotal, 0n], [0n, parentCarryTotal, 0n])
+		await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_DURATION, QuestionOutcome.Yes, { source: parent.escalationGameAddress })
 		await resumeEscalationFromFork(child.escalationGameAddress)
 		await mockWindow.advanceTime(FRESH_FORK_RESPONSE_PERIOD + 1n)
-		assert.strictEqual(await getQuestionResolution(client, child.escalationGameAddress), QuestionOutcome.Yes, 'real inherited snapshot should resolve to the fixed child outcome')
-		const childCarryRootBefore = await readCarryRoot(client, child.escalationGameAddress, QuestionOutcome.Yes)
+		assert.strictEqual(await getQuestionResolution(client, child.escalationGameAddress), QuestionOutcome.Yes, 'the carried balances should resolve to the fixed child outcome')
 
-		const zeroAmountProof = {
-			depositor: client.account.address,
-			amountAttoRep: 0n,
-			parentDepositIndex: 0n,
-			cumulativeAmountAttoRep: 0n,
-			sourceNodeId: 0n,
-			leafIndex: 0n,
-			merkleMountainRangeSiblings: [],
-			merkleMountainRangePeakIndex: 0n,
-		}
-		await assert.rejects(withdrawDepositViaProofTestQuestionLedger(child.testQuestionLedgerAddress, QuestionOutcome.Yes, zeroAmountProof), /Bad carry proof/)
-		assert.strictEqual(await readCarryLeafCount(client, child.escalationGameAddress, QuestionOutcome.Yes), parentLeafCount, 'a rejected zero-amount proof must preserve the inherited leaf count')
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), parentCarryTotal, 'a rejected zero-amount proof must preserve the inherited carry total')
-		assert.strictEqual(await readCarryRoot(client, child.escalationGameAddress, QuestionOutcome.Yes), childCarryRootBefore, 'a rejected zero-amount proof must preserve the inherited carry root')
+		const claim = (origin: Address, depositIndex: bigint) => claimCarriedDepositViaTestQuestionLedger(child.testQuestionLedgerAddress, origin, QuestionOutcome.Yes, depositIndex)
+		await assert.rejects(claim(parent.escalationGameAddress, 1n), /Bad deposit index/)
+		await assert.rejects(claim(child.escalationGameAddress, 0n), /Not a carried game/)
+		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), parentCarryTotal, 'a rejected claim must preserve the inherited carry total')
+		await claim(parent.escalationGameAddress, 0n)
+		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), 0n)
 	})
 })

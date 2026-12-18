@@ -12,7 +12,7 @@ const wrapped = (execution: `0x${string}`, mode = zeroHash) => encodeFunctionDat
 test('decodes a shared security pool capital deposit inside a delegation', () => {
 	const depositAbi = parseAbi(['function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)'])
 	const deposit = encodeFunctionData({ abi: depositAbi, functionName: 'depositAndSetHealthTarget', args: [110n * 10n ** 18n, 12000n] })
-	const decoded = decodeAction(undefined, wrapped(concatHex([target, toHex(0n, { size: 32 }), deposit])), new Map([[target.toLowerCase(), 'Security pool capital']]), new Map(), new Map([[target.toLowerCase(), 'securityPoolCapitalLedger']]))
+	const decoded = decodeAction(undefined, wrapped(concatHex([target, toHex(0n, { size: 32 }), deposit])), new Map([[target.toLowerCase(), 'Security pool capital']]), new Map(), new Map([[target.toLowerCase(), 'securityPoolUnderwriterLedger']]))
 	expect(decoded.status).toBe('decoded')
 	expect(decoded.summary).toContain('Security pool capital')
 	expect(decoded.summary).toContain('depositAndSetHealthTarget')
@@ -124,7 +124,7 @@ test('collects only supported inner token amounts, deduplicated and within the d
 })
 
 test('nested pool redemptions resolve the inner target collateral rather than guessing native units', () => {
-	const call = encodeFunctionData({ abi: parseAbi(['function redeemCompleteSet(uint256 amountAttoShares)']), functionName: 'redeemCompleteSet', args: [1_000_000n] })
+	const call = encodeFunctionData({ abi: parseAbi(['function redeemCompleteSet(uint256 amountAttoShares,uint256 minimumCash,uint256 deadline)']), functionName: 'redeemCompleteSet', args: [1_000_000n, 0n, 1200n] })
 	const decoded = decodeAction(undefined, wrapped(concatHex([target, toHex(0n, { size: 32 }), call])), labels, new Map(), kinds, { nativeSymbol: 'ETH', collateralByAddress: new Map([[target.toLowerCase(), { symbol: 'USDC', decimals: 6 }]]) })
 	expect(decoded.summary).toContain('=1 shares')
 	expect(decoded.summary).not.toContain('0.000000000001 shares')

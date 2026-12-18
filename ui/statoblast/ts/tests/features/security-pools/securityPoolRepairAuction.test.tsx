@@ -8,8 +8,9 @@ import { createDeferred } from '@zoltar/ui-core-shared/tests/testUtils/deferred.
 import { unscopedTransaction } from '@zoltar/ui-core-shared/transactions/transactionScope.js'
 import { SecurityPoolRepairAuction } from '@zoltar/ui-statoblast-shared/features/security-pools/components/SecurityPoolRepairAuction.js'
 import type { SecurityPoolAuctionParameters } from '@zoltar/ui-statoblast-shared/features/security-pools/hooks/useSecurityPoolAuction.js'
-import { auctionFixture } from './auctionFixture.js'
-import { capitalSnapshot, owner, unit } from './capitalFixture.js'
+import { auctionAddress, auctionFixture } from './auctionFixture.js'
+import { auctionCloneCode } from './capitalClient.js'
+import { capital, capitalSnapshot, owner, unit } from './capitalFixture.js'
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
 const actions: SecurityPoolAuctionParameters['actions'] = { scope: unscopedTransaction, busy: undefined, ownerReason: undefined, runSecurityPoolAction: async () => undefined }
 function button(container: HTMLElement, text: string) {
@@ -35,27 +36,32 @@ test('the auction shows its recapitalization deadline, lot layout, and the curre
 	expect(view.container.querySelector('time')?.dateTime).toBe('1970-01-01T01:00:00.000Z')
 	expect(view.container.querySelector('[role="img"][aria-label*="10 lots"]')).not.toBeNull()
 	const scale = view.container.querySelector('.statoblast-auction-ask-scale')
-	expect(scale?.textContent).toContain('100% health')
-	expect(scale?.textContent).toContain('4.00')
+	expect(scale?.textContent).toContain('Minimum ask')
+	expect(scale?.textContent).toContain('0.000000000000000002')
 	expect(scale?.textContent).not.toContain('Your lowest')
 	expect(scale?.textContent).toContain('Highest now')
+	// One lot at 2 REP and a 200% multiplier.
+	expect(metric(view.container, 'Each winning lot gets at least, at the latest price')).toContain('4.00')
+	expect(metric(view.container, 'REP you get if fully filled, at least')).toBeDefined()
 })
 
 test('an unaffordable default lot disables opening even when smaller lots would fit the inventory', async () => {
 	const fixture = await auctionFixture()
 	Object.assign(fixture.values, {
 		opened: false,
-		initialized: false,
 		closesAt: 100_000n,
-		shortfallAttoEth: 60n,
-		minimumCommitmentAttoEth: 15n,
-		lotAttoEth: 15n,
+		shortfallRawCollateral: 60n,
+		minimumCommitmentRawCollateral: 15n,
+		lotRawCollateral: 15n,
 		targetLots: 4n,
 		securityMultiplierBps: 10_500n,
 		repGrid: 21n,
 		conservativePrice: unit,
 		inventoryAttoRep: 21n,
 	})
+	// The underwriter ledger clone binds the pool's minimum commitment, and the auction clone its sale terms.
+	fixture.source.codes.set(capital, fixture.source.capitalCode(42n, { minimumCommitmentRawCollateral: 15n }))
+	fixture.source.codes.set(auctionAddress, auctionCloneCode({ universeId: 42n, closesAt: 100_000n, inventoryAttoRep: 21n, shortfallRawCollateral: 60n, minimumCommitmentRawCollateral: 15n }))
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />))
 	await waitFor(() => expect(view.container.textContent).toContain('The auction inventory cannot back one collateral lot at the minimum health target.'))
 	const open = button(view.container, 'Open repair auction')
@@ -91,7 +97,7 @@ test('an open bid shows the lower-ask reason only when the verified limit proves
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />))
 	await waitFor(() => expect(view.container.textContent).toContain('In contention'))
 	expect(view.container.textContent).not.toContain('Lower asks already fill the auction')
-	fixture.values['earlyRefundAttoEth'] = 2n * unit
+	fixture.values['earlyRefundRawCollateral'] = 2n * unit
 	await act(() => button(view.container, 'Refresh auction').click())
 	await waitFor(() => expect(view.container.textContent).toContain('Lower asks already fill the auction'))
 	expect(view.container.textContent).toContain('Outbid')
@@ -118,9 +124,9 @@ test('a fully filled bid in a finalized auction offers no refund, because the en
 	expect([...view.container.querySelectorAll('button')].some(candidate => candidate.textContent === 'Withdraw this bid’s refund')).toBe(false)
 })
 
-test('#1371 a full book displays no admissible limit rather than a price below the backing floor', async () => {
+test('#1371 a full book with no admissible grid point reports no available limit', async () => {
 	const fixture = await auctionFixture()
-	fixture.values['maximumAdmissibleBidAttoRepPerLot'] = 3n * unit
+	fixture.values['maximumAdmissibleBidAttoRepPerLot'] = 0n
 	const view = await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />)
 	lifecycle.trackRendered(view)
 	await waitFor(() => expect(view.container.textContent).toContain('Bid 1'))
@@ -164,11 +170,23 @@ test('auction funding controls and bid rows stay in place through reload and fai
 	fixture.values['repGrid'] = 2n
 	await act(() => pending.resolve(2n))
 	await waitFor(() => expect(button(view.container, 'Refresh auction').disabled).toBe(false))
-	fixture.values['controller'] = owner
+	// A clone bound to other sale terms is not this branch's auction.
+	fixture.values['closesAt'] = 3_001n
 	await act(() => button(view.container, 'Refresh auction').click())
-	await waitFor(() => expect(view.container.textContent).toContain('The auction status or contract address does not match this branch.'))
+	await waitFor(() => expect(view.container.textContent).toContain('Could not verify the code or linked addresses for the security pool auction.'))
 	expect(button(view.container, 'Submit funded bid').disabled).toBe(true)
 	expect(view.container.textContent).toContain('Bid 1')
+})
+
+test('#1999 blocked winning claims show the price requirement and keep the bid visible', async () => {
+	const fixture = await auctionFixture()
+	Object.assign(fixture.values, { finalized: true, isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, 1n], liquidationStarted: 30n })
+	const view = await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />)
+	lifecycle.trackRendered(view)
+	await waitFor(() => expect(view.container.textContent).toContain('liquidation ends'))
+	expect(button(view.container, 'Claim bid').disabled).toBe(true)
+	expect(button(view.container, 'Claim all bids').disabled).toBe(true)
+	expect(metric(view.container, 'REP pledged by this bid')).toContain('100.00')
 })
 
 test('funded winners show live fees until their bid is claimed, then the claim shows as done', async () => {
@@ -258,12 +276,12 @@ test('an early refund becomes available once better bids exclude the bid and clo
 	const refund = button(view.container, 'Withdraw this bid’s refund')
 	expect(refund.disabled).toBe(true)
 	expect(view.container.textContent).toContain('This bid may still win')
-	fixture.values['earlyRefundAttoEth'] = 2n * unit
+	fixture.values['earlyRefundRawCollateral'] = 2n * unit
 	await act(() => button(view.container, 'Refresh auction').click())
 	await waitFor(() => expect(refund.disabled).toBe(false))
 	expect(view.container.textContent).toContain('Better asks or earlier bids at the same ask take the available lots')
 	expect(view.container.querySelector('[data-label="WETH refundable"]')?.textContent).toContain('2.00')
-	fixture.values['earlyRefundAttoEth'] = 0n
+	fixture.values['earlyRefundRawCollateral'] = 0n
 	fixture.values['bids'] = [owner, true, false, 2n, 60n * unit]
 	await act(() => button(view.container, 'Refresh auction').click())
 	await waitFor(() => expect(view.container.textContent).toContain('This bid’s unused collateral was refunded.'))
@@ -278,7 +296,6 @@ test.each([
 	{ maximumAcceptableBid: 0n, reason: 'Better funded bids leave no admissible new limit' },
 ])('#1371 excluded bids show $reason without an allowance-read failure', async ({ maximumAcceptableBid, reason }) => {
 	const fixture = await auctionFixture()
-	// The default 120% health target requires 4.8 REP per lot.
 	fixture.values['maximumAdmissibleBidAttoRepPerLot'] = maximumAcceptableBid
 	const view = await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />)
 	lifecycle.trackRendered(view)

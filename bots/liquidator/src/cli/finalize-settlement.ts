@@ -1,4 +1,5 @@
-import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, getAddress, http, privateKeyToAccount } from '@zoltar/bot-shared/ethereum'
+import { erc20Abi, securityPoolAbi } from '@zoltar/bot-shared/contracts/abi'
+import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, getAddress, http, parseUnits, privateKeyToAccount } from '@zoltar/bot-shared/ethereum'
 import { finalizationRequest, scanSettlementFinalizations, settlementFinalizationCandidate } from '#monitoring/settlement-finalization'
 
 function required(name: string) {
@@ -16,13 +17,13 @@ function positiveInteger(name: string) {
 const args = process.argv.slice(2)
 if (args.length > 0 && (args.length !== 1 || args[0] !== '--help')) throw new Error('Expected no arguments or --help')
 if (args[0] === '--help') {
-	console.log(`Settlement finalizer: scan a Statoblast security pool once for funded final questions.
+	console.log(`Settlement finalizer: scan a Statoblast security pool once for unreserved claims of final questions, including underfunded universes.
 Set SETTLEMENT_RPC_URL, SETTLEMENT_CHAIN_ID, SETTLEMENT_SECURITY_POOL and
-SETTLEMENT_MINIMUM_CASH (raw collateral units).
+SETTLEMENT_MINIMUM_COLLATERAL (decimal token amount, for example 1.5).
 
 For submission, supply a dedicated SETTLEMENT_PRIVATE_KEY plus
 SETTLEMENT_MAX_TRANSACTIONS per run, SETTLEMENT_MAX_GAS per transaction and
-SETTLEMENT_MAX_GAS_PRICE in attoETH per gas. Run one instance per signer on a timer.`)
+SETTLEMENT_MAX_GAS_PRICE_NANOETH in nanoETH. Run one instance per signer on a timer.`)
 	process.exit(0)
 }
 
@@ -30,11 +31,21 @@ const url = required('SETTLEMENT_RPC_URL')
 const chainId = Number(positiveInteger('SETTLEMENT_CHAIN_ID'))
 if (!Number.isSafeInteger(chainId)) throw new Error('Invalid settlement chain ID')
 const securityPool = getAddress(required('SETTLEMENT_SECURITY_POOL'))
-const minimumCash = positiveInteger('SETTLEMENT_MINIMUM_CASH')
 const chain = defineChain({ id: chainId, name: 'Settlement chain', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [url] } } })
 const client = createPublicClient({ chain, transport: http(url) })
 if ((await client.getChainId()) !== chainId) throw new Error('Settlement RPC chain ID does not match configuration')
 
+function positiveAmount(name: string, decimals: number) {
+	const input = required(name)
+	if (!/^(0|[1-9]\d*)(\.\d+)?$/.test(input) || (input.split('.')[1]?.length ?? 0) > decimals) throw new Error(`${name} must be a decimal amount with at most ${decimals} places`)
+	const amount = parseUnits(input, decimals)
+	if (amount <= 0n || amount >= 1n << 256n) throw new Error(`${name} is out of range`)
+	return amount
+}
+
+const collateral = await client.readContract({ address: securityPool, abi: securityPoolAbi, functionName: 'collateralToken' })
+const decimals = await client.readContract({ address: collateral, abi: erc20Abi, functionName: 'decimals' })
+const minimumCash = positiveAmount('SETTLEMENT_MINIMUM_COLLATERAL', Number(decimals))
 const key = process.env['SETTLEMENT_PRIVATE_KEY']
 let sender
 if (key !== undefined) {
@@ -45,7 +56,7 @@ if (key !== undefined) {
 		wallet: createWalletClient({ account, chain, transport: http(url) }),
 		maximumTransactions: positiveInteger('SETTLEMENT_MAX_TRANSACTIONS'),
 		maximumGas: positiveInteger('SETTLEMENT_MAX_GAS'),
-		maximumGasPrice: positiveInteger('SETTLEMENT_MAX_GAS_PRICE'),
+		maximumGasPrice: positiveAmount('SETTLEMENT_MAX_GAS_PRICE_NANOETH', 9),
 	}
 }
 

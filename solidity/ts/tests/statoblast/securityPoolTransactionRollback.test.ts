@@ -1,12 +1,13 @@
+import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
 import { encodeDeployData, encodeFunctionData, parseAbi } from '@zoltar/core-shared/evm/ethereum'
 import { deployContract } from '../../testSupport/deployContract'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import {
-	statoblast_SecurityPoolSettlement_SecurityPoolSettlement as settlementArtifact,
-	statoblast_QuestionLedger_QuestionLedger as poolArtifact,
-	statoblast_SecurityPool_SecurityPool as securityPoolArtifact,
-	statoblast_SecurityPoolCapitalLedger_SecurityPoolCapitalLedger as capitalArtifact,
+	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
+	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_tokens_ShareToken_ShareToken as sharesArtifact,
 	test_statoblast_OpenOracleAdversarialHarnesses_OpenOracleRejectingETHReceiver as receiverArtifact,
 } from '../../types/contractArtifact'
@@ -21,10 +22,10 @@ describe('Security pool question transaction rollback', () => {
 		const client = fixture.owner()
 		const ids = await Promise.all([0n, 1n, 2n].map(outcome => client.readContract({ abi: sharesArtifact.abi, address: addresses().shareToken, functionName: 'getTokenId', args: [fixture.base.genesisUniverse, outcome] })))
 		return {
-			snapshot: await client.readContract({ abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'settlement' }), functionName: 'snapshotQuestion', args: [pool().address] }),
+			snapshot: await client.readContract({ abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' }), functionName: 'snapshotQuestion', args: [pool().address] }),
 			collateral: await collateralBalance(client, fixture.securityPool, pool().address),
 			shares: await client.readContract({ abi: sharesArtifact.abi, address: addresses().shareToken, functionName: 'balanceOfBatch', args: [ids.map(() => holder), ids] }),
-			capital: await client.readContract({ abi: capitalArtifact.abi, address: fixture.capitalLedger, functionName: 'totals' }),
+			capital: await client.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'totals' }),
 		}
 	}
 	test('a recipient that rejects native ETH can receive ERC20 redemption collateral', async () => {
@@ -37,7 +38,7 @@ describe('Security pool question transaction rollback', () => {
 		if (shares === undefined || shares === 0n) throw new Error('Receiver must own a complete set')
 		expect(before.shares).toEqual([shares, shares, shares])
 		const balance = await collateralBalance(client, fixture.securityPool, receiver)
-		await writeContractAndWait(client, () => client.writeContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'execute', args: [pool().address, encodeFunctionData({ abi: poolArtifact.abi, functionName: 'redeemCompleteSet', args: [shares] })] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'execute', args: [pool().address, encodeFunctionData({ abi: poolArtifact.abi, functionName: 'redeemCompleteSet', args: [shares, 0n, MAX_UINT256] })] }))
 		expect((await state(receiver)).shares).toEqual([0n, 0n, 0n])
 		expect(await collateralBalance(client, fixture.securityPool, receiver)).toBeGreaterThan(balance)
 	})
@@ -46,7 +47,7 @@ describe('Security pool question transaction rollback', () => {
 		const before = await state()
 		const client = fixture.owner()
 		const collateral = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
-		const services = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'services' })
+		const services = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		await writeContractAndWait(client, () => client.writeContract({ abi: parseAbi(['function approve(address,uint256) returns (bool)']), address: collateral, functionName: 'approve', args: [services, 3n * unit] }))
 		await expect(client.writeContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'createCompleteSet', args: [fixture.base.genesisUniverse, fixture.base.questionId, 2n * unit, client.account.address, 0n, 3n * unit - 2n * unit], value: 0n })).rejects.toThrow(
 			'Purchase exceeds healthy capacity',
