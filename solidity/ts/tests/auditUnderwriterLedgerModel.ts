@@ -612,16 +612,19 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	// The adapter reports no bidder for an unknown bid, including bid zero.
 	if (bid === undefined) return fail('Auction bid missing')
 	const owner = ownerOf(m, bid.owner)
+	// Before a fork, lots wait in their own position while the owner's position is liquidating (#2087).
+	const ownerLiquidating = () => m.forkTime === 0n && started(m, owner.positionId) !== 0n
 	if (bid.claimed) {
 		if (!bid.isolated) return owner.positionId
 		settle(m, bid.owner)
 		const rest = positionOf(m, bid.positionId)
+		if (ownerLiquidating()) return rest.id
 		const existing = findPosition(m, owner.positionId)
 		if (m.forkTime === 0n && started(m, rest.id) !== 0n) {
 			// A repeat claim can use the bidder's existing surplus only with direct consent.
 			if (caller !== bid.owner) return rest.id
 			if (existing !== undefined) {
-				if (!priceValid(m) || existing.distress !== undefined) return rest.id
+				if (!priceValid(m)) return rest.id
 				if (existing.rep + rest.rep < requiredRep(existing.k + rest.k, m.cons, targetOf(owner))) return rest.id
 			}
 		}
@@ -682,7 +685,7 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	m.auctionPositionLots -= bid.lots
 	const existing = findPosition(m, owner.positionId)
 	let id: bigint
-	const separate = existing !== undefined && source.distress !== undefined && m.forkTime === 0n
+	const separate = existing !== undefined && m.forkTime === 0n && (source.distress !== undefined || ownerLiquidating())
 	if (existing === undefined || separate) {
 		id = create(m, bid.owner, 0n, principal, k, source.price, 0n)
 		positionOf(m, id).distress = source.distress
@@ -702,8 +705,8 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	}
 	bid.positionId = id
 	owner.settledEth += ownedEth
-	// Before a fork, free REP backs the claimed lots only outside liquidation.
-	if (owner.free !== 0n && m.forkTime === 0n) {
+	// Only lots joining the primary can use free REP, and only before a fork and outside liquidation.
+	if (!separate && owner.free !== 0n && m.forkTime === 0n) {
 		const { rep, k } = positionOf(m, id)
 		const backing = rep + owner.free
 		if (started(m, id) === 0n) {

@@ -487,17 +487,29 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		await importChoice(first.account.address, active(REP, 2n * LOT))
 		await activate(5n * LOT)
 		const existing = (await owner(first.account.address)).positionId
+		const before = await position(existing)
 		const price = (5n * ATTO_ETH_PER_ETH) / 4n
 		await setPrice(price, 60n)
 		const start = await liquidationStarted(existing)
 		expect(start).not.toBe(0n)
 		await getAnvilWindowEthereum().advanceTime(61n)
-		await expect(materialize(1n)).rejects.toThrow('Liquidation active')
+		// The healthy lots wait in their own position instead of reverting the claim (#2087).
+		await materialize(1n)
+		const separate = await isolated(1n)
+		expect(separate).not.toBe(0n)
+		expect(await liquidationStarted(separate)).toBe(0n)
 		expect(await liquidationStarted(existing)).toBe(start)
-		expect((await bidPosition(1n)).claimed).toBe(false)
+		expect(await position(existing)).toMatchObject({ rep: before.rep, commitment: before.commitment })
+		expect(await unclaimed(first.account.address)).toBe(1n)
 		await setPrice(price)
-		await expect(materialize(1n)).rejects.toThrow('Liquidation active')
+		// A repeat claim leaves the separate position waiting without reverting another bidder's claim in the batch.
+		await writeContractAndWait(caller, () => caller.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimRepairAuctionBids', args: [[1n, 2n]] }))
+		expect(await isolated(1n)).toBe(separate)
+		expect(await unclaimed(second.account.address)).toBe(0n)
+		expect(await readOwnerCollateral(caller, capital, second.account.address)).toMatchObject({ principal: REP, commitment: LOT })
 		expect(await liquidationStarted(existing)).toBe(start)
+		expect(await position(existing)).toMatchObject({ rep: before.rep, commitment: before.commitment })
+		expect(await unclaimed(first.account.address)).toBe(1n)
 	})
 
 	test('#1999 a fork still permits a stale bidder to claim and export after reporting closes', async () => {
@@ -522,7 +534,10 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect(await liquidationStarted(existing)).not.toBe(0n)
 		await getAnvilWindowEthereum().advanceTime(7200n)
 		await setPrice((5n * ATTO_ETH_PER_ETH) / 4n)
-		await expect(materialize(1n)).rejects.toThrow('Liquidation active')
+		const before = await position(existing)
+		await materialize(1n)
+		expect(await isolated(1n)).not.toBe(0n)
+		expect(await position(existing)).toMatchObject({ rep: before.rep, commitment: before.commitment })
 		await getAnvilWindowEthereum().advanceTime(86_400n)
 		await setPrice((7n * ATTO_ETH_PER_ETH) / 4n)
 		expect(await liquidationElapsed(existing)).toBeGreaterThanOrEqual(93_600n)
@@ -565,6 +580,28 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect(await liquidationStarted(existing)).toBe(existingStart)
 		// Without carrying the payment, the same clock would reopen the whole penalty on REP that already paid it.
 		expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeoverRewardPaidAttoRep', args: [existing] })).toBe(paid)
+	})
+
+	test('a claim after a fork ends a funded remainder auction as it ends an unfunded one (#2092)', async () => {
+		// The imported position becomes unhealthy above price 6, the lots above 2.
+		await importChoice(first.account.address, active(6n * REP, 2n * LOT))
+		await activate(5n * LOT)
+		const existing = (await owner(first.account.address)).positionId
+		await setPrice(11n * ATTO_ETH_PER_ETH)
+		await getAnvilWindowEthereum().advanceTime(1800n)
+		await fundKeeper(10n * REP)
+		// A funded partial fill pins the remainder's auction.
+		const takeover = await writeContractAndWait(caller, async () => caller.sendTransaction(await takeoverRequest(caller, capital, existing, LOT, 0n, 10n * REP)))
+		expect(await takeoverReward(takeover)).toBeGreaterThan(0n)
+		expect((await position(existing)).commitment).toBe(LOT)
+		expect(await liquidationStarted(existing)).not.toBe(0n)
+		const forkTime = (await caller.getBlock()).timestamp
+		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [forkTime] }))
+		await materialize(1n)
+		expect(await isolated(1n)).toBe(0n)
+		expect((await position(existing)).commitment).toBe(3n * LOT)
+		expect(await liquidationStarted(existing)).toBe(0n)
+		expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeoverRewardPaidAttoRep', args: [existing] })).toBe(0n)
 	})
 
 	test('a partial deposit cannot reset a paid auction, but fully backing the remainder resolves it', async () => {

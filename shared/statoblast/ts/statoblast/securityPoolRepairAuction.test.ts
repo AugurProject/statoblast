@@ -360,6 +360,17 @@ describe('security pool collateral repair auction SDK', () => {
 		expect((await read({ ownerCollateral: [unit, 0n, unit], isPriceValid: false })).auction?.bids[0]?.repeatClaim).toBe('primary')
 		expect(securityPoolAuctionClaimReason(await read({ getForkTime: 50n, isPriceValid: false }), 1n)).toBeUndefined()
 	})
+	test('a fully transferred isolated win waits for the primary liquidation to end before collecting fees', async () => {
+		const separate = { bids: [bidder, false, true, 2n, 5n * unit], isolatedBidPosition: 5n, repairAuctionPosition: [bidder, 0n, 0n, 0n, false, 7n], ownerAccount: [0n, 0n, 12_000n, 9n], liquidationStarted: 30n }
+		const source = fixture(separate, { finalized: true })
+		const snapshot = await load(source)
+		expect(securityPoolAuctionClaimReason(snapshot, 1n)).toContain('liquidation ends')
+		expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, snapshot)).toEqual([])
+		expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, await load(source, 0n, 1))).toEqual([])
+		const forked = await load(fixture({ ...separate, getForkTime: 50n }, { finalized: true }))
+		expect(securityPoolAuctionClaimReason(forked, 1n)).toBeUndefined()
+	})
+
 	test('#1999 healthy wins cannot merge into liquidation even with a fresh price', async () => {
 		const stale = { repairAuctionPosition: [bidder, 6n * unit, unit, 0n, false, 7n], isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, 9n], liquidationStarted: 30n }
 		const options = { finalized: true, losingBid: 2n }

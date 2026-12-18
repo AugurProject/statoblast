@@ -1069,7 +1069,7 @@ const principalOf = (a: Snapshot, o: number) => {
 const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: number, result: TakeoverResult | undefined, unmaterialized: (o: number) => boolean, queueOrder: ReadonlyMap<bigint, bigint>, claimed: { owner: number; principal: bigint; auctionPositionId: bigint } | undefined) => {
 	const issues: string[] = []
 	if (op.c === 'beginImport' || op.c === 'installRepairAuction' || op.c === 'setBid' || op.c === 'importChoice' || op.c === 'finishImport') return issues
-	// A distressed bid can add a separate position without changing the primary.
+	// A bid can be isolated if either the bid or the primary is distressed.
 	// Demand is unchanged; only the bidder and auction position explain the backing delta.
 	if (claimed !== undefined) {
 		if (after.demand !== before.demand) issues.push(`SOLVENCY.claimDemand: ${op.c} changed demand`)
@@ -1378,7 +1378,13 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		let attempts = 0
 		const fails = async (candidate: Operation[]) => {
 			attempts++
-			const outcome = await run(seed, steps, candidate)
+			// Removing a setup operation can leave a trace the model cannot replay, such as a filled bid
+			// without its installed auction position (#2092). Such a candidate does not reproduce the failure.
+			const outcome = await run(seed, steps, candidate).catch((error: unknown) => {
+				if (error instanceof Error && error.message.startsWith('MODEL:')) return undefined
+				throw error
+			})
+			if (outcome === undefined) return undefined
 			return outcome.failure !== undefined && outcome.failure.tag === tag ? outcome.trace.slice(0, outcome.failure.step + 1) : undefined
 		}
 		for (let chunk = Math.max(1, Math.floor(current.length / 2)); chunk >= 1 && attempts < 400; chunk = Math.floor(chunk / 2)) {
@@ -1409,7 +1415,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		const steps = positiveFuzzInteger('AUDIT_FUZZ_STEPS', 70)
 		const failures: string[] = []
 		// Seeds 33 and 89 exercise idle REP on healthy and liquidating winning lots.
-		const seeds = auditFuzzSeeds([1, 8, 30, 33, 54, 65, 74, 89, 93, 96, 1536, 2598, 2644])
+		const seeds = auditFuzzSeeds([1, 8, 30, 33, 54, 65, 74, 89, 93, 96, 1536, 2598, 2644, 3692, 5050, 5119, 5138, 5153])
 		for (const seed of seeds) {
 			const outcome = await run(seed, steps, undefined)
 			if (seed === seeds[0]) await driver.verifyDecoding()

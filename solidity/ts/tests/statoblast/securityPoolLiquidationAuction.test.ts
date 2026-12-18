@@ -545,6 +545,25 @@ describe('Statoblast: two-stage liquidation auction', () => {
 		expect(await f.position(source)).toMatchObject({ rep: 105n * E + 1n, commitment: 100n * E })
 	})
 
+	test('a covering report cancels a previously available free cut and preserves the recovered backing (#2082, #2086)', async () => {
+		await f.fundOwners()
+		await f.deposit(0, 105n * E)
+		const source = await f.authorize(0, 100n * E)
+		await f.deposit(2, 105n * E)
+		// Half of the commitment is spare at the trigger price.
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [50n * E] }))
+		await f.price(2n * E)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).not.toBe(0n)
+		expect((await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] }))[2]).toBe(50n * E)
+		await f.price(E)
+		await expect(take(source, 25n * E, 0n)).rejects.toThrow('Adverse observation missing')
+		await settle(source)
+		expect(await f.position(source)).toMatchObject({ rep: 105n * E, commitment: 100n * E })
+		expect(await f.client().readContract({ ...f.capital, functionName: 'remainingActiveCapacity' })).toBe(50n * E)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(0n)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(0n)
+	})
+
 	test('an expired healthy quote cannot authorize takeover without an adverse observation', async () => {
 		await f.fundOwners()
 		await f.deposit(0, 105n * E)

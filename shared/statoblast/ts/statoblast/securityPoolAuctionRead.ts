@@ -336,7 +336,8 @@ function decodeRepairAuctionPositions(value: unknown, length: number) {
 }
 
 function bidClaimBlock(forkTime: bigint, mergeReason: string | undefined, commitment: bigint, started: bigint, isolated: boolean) {
-	if (forkTime !== 0n || commitment === 0n) return undefined
+	// An emptied isolated win still waits to collect fees. A losing bid can always settle.
+	if (forkTime !== 0n || (commitment === 0n && !isolated)) return undefined
 	if (started === 0n) return mergeReason
 	if (isolated) return 'Review this bid separately with Claim bid.'
 	return undefined
@@ -379,7 +380,8 @@ export async function loadSecurityPoolAuctionClaimableBidIds(client: AuctionRead
 				const id = chunk[index]
 				if (id === undefined || position.bidder !== snapshot.bidder) throw new Error('Auction capital position identity mismatch.')
 				if (position.claimed) return undefined
-				const isolated = position.liquidationStarted !== 0n && decodeUint(await read(snapshot.underwriterLedger, 'isolatedBidPosition', [id]), 'Isolated bid position', 96) !== 0n
+				const checkIsolation = position.liquidationStarted !== 0n || (position.commitmentRawCollateral === 0n && auction.mergeReason !== undefined)
+				const isolated = checkIsolation && decodeUint(await read(snapshot.underwriterLedger, 'isolatedBidPosition', [id]), 'Isolated bid position', 96) !== 0n
 				if (bidClaimBlock(snapshot.forkTime, auction.mergeReason, position.commitmentRawCollateral, position.liquidationStarted, isolated)) return undefined
 				return { id, started: position.liquidationStarted }
 			}),

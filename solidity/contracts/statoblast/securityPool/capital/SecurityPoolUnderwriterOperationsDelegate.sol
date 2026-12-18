@@ -280,8 +280,9 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	}
 
 	/// @dev Permissionless claims must not combine different liquidation prices,
-	/// clocks or rewards. A distressed bid with an existing owner position gets
-	/// its own active leaf until a later claim can safely join the remainder.
+	/// clocks or rewards. A distressed bid with an existing owner position, or any
+	/// bid whose owner position is liquidating, gets its own active leaf until a
+	/// later claim can safely join the remainder.
 	function claimBid(uint256 bidId) external onlyDelegateCall returns (uint96) {
 		require(!importing, 'Auction capital unavailable');
 		ISecurityPoolRepairAuctionCapital.BidPosition memory bid = _repairAuction(forkAuthority(), universeId()).claimBid(bidId);
@@ -301,10 +302,16 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		uint96 source;
 		uint256 principal;
 		uint256 commitment;
+		// Lots cannot join a liquidating owner position before a fork. They wait in their own
+		// position, so one waiting bid never reverts a batch of other bidders' claims (#2087).
+		bool ownerLiquidating = !forked && account.positionId != 0 && commitmentIndex.liquidationStarted(account.positionId) != 0;
 		if (isolated == 0) {
 			(source, principal, commitment) = _claimWinningLots(account, bid.filledLots);
-			if (!forked && account.positionId != 0 && commitmentIndex.liquidationStarted(source) != 0) return _isolateBid(bidId, bidder, source, principal, commitment);
+			// Lots wait if the owner is liquidating, or if distressed lots would join an existing position.
+			bool mustWait = ownerLiquidating || (!forked && account.positionId != 0 && commitmentIndex.liquidationStarted(source) != 0);
+			if (mustWait) return _isolateBid(bidId, bidder, source, principal, commitment);
 		} else {
+			if (ownerLiquidating) return isolated;
 			if (!forked && commitmentIndex.liquidationStarted(isolated) != 0 && !_canAdoptBid(bidder, account, isolated)) return isolated;
 			source = isolated;
 			(principal, commitment) = _settleIsolatedBid(bidId, account, isolated);
@@ -322,7 +329,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	function _canAdoptBid(address bidder, Owner storage account, uint96 isolated) private view returns (bool) {
 		if (msg.sender != bidder) return false;
 		if (account.positionId == 0) return true;
-		if (!isPriceValid() || commitmentIndex.liquidationStarted(account.positionId) != 0) return false;
+		if (!isPriceValid()) return false;
 		SecurityPoolCommitmentIndex.Account memory current = commitmentIndex.accountOf(account.positionId);
 		SecurityPoolCommitmentIndex.Account memory bid = commitmentIndex.accountOf(isolated);
 		return current.rep + bid.rep >= _requiredRep(bidder, current.commitment + bid.commitment, _target(account), securityMultiplierBps());
@@ -336,7 +343,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		return (auctionPosition.positionId, filledLots * auctionPosition.repPerLot, filledLots * auctionPosition.commitmentPerLot);
 	}
 
-	/// @dev Move distressed lots into their own position. The bid stays unclaimed until that auction ends.
+	/// @dev Keep lots separate while the bidder or the lots are in liquidation.
 	function _isolateBid(uint256 bidId, address bidder, uint96 source, uint256 principal, uint256 commitment) private returns (uint96 isolated) {
 		isolated = commitmentIndex.moveRepairAuctionShare(source, bidder, 0, principal, commitment, 0);
 		isolatedBidPosition[bidId] = isolated;
@@ -357,6 +364,8 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	function _joinOwnerPosition(address bidder, uint96 source, uint256 principal, uint256 commitment, bool forked) private {
 		Owner storage account = owners[bidder].account;
 		uint96 existing = account.positionId;
+		// Invariant guard: before a fork, claimBid already parks lots aimed at a liquidating owner
+		// position, so this cannot fail. It keeps a future caller from merging into a live auction.
 		require(forked || commitmentIndex.liquidationStarted(existing) == 0, 'Liquidation active');
 		if (existing == 0 && source != unclaimedAuctionPosition.positionId) {
 			account.positionId = source;
