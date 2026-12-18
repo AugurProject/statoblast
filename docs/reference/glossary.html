@@ -93,7 +93,7 @@
 					<dt id="escalation-game">Escalation Game</dt>
 					<dd>The local Statoblast dispute mechanism in which REP-backed balances accumulate behind Invalid, Yes, and No.</dd>
 					<dt id="start-bond">Start bond</dt>
-					<dd>The starting point of the Escalation Game curve and the minimum offer for later deposits. The configured bond is the larger of 1 REP and theoretical REP supply at question ledger deployment divided by 10<sup>7</sup>. The opening minimum is 1.3 times the effective start bond, rounded up to the nearest attoREP and capped at the non-decision threshold. See <a href="./contracts/escalationgame.html">Escalation Game deposit rules</a> for exceptions and continuations.</dd>
+					<dd>The starting point of the Escalation Game curve and the minimum offer for later deposits. The configured bond is the larger of 1 REP and theoretical REP supply at question ledger deployment divided by 10<sup>7</sup>. The effective bond is that amount, capped at one attoREP below the <a href="#non-decision-threshold">non-decision threshold</a> when the game deploys. The opening minimum is 1.3 times the effective start bond, rounded up to the nearest attoREP and capped at the threshold. See <a href="./contracts/escalationgame.html">Escalation Game deposit rules</a> for exceptions and continuations.</dd>
 					<dt id="binding-capital">Binding capital</dt>
 					<dd>The median of the three outcome balances. See <a href="../explanation/escalation-game.html#lifecycle-first">Escalation Game deadlines</a> for its role in finality.</dd>
 					<dt id="required-support">Required support</dt>
