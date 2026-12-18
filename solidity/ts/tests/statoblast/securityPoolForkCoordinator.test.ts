@@ -8,6 +8,7 @@ import {
 	statoblast_tokens_ShareToken_ShareToken as sharesArtifact,
 	test_statoblast_ShareTokenMigrationTestPool_ShareTokenMigrationTestPool as poolArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
+	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
 	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as servicesArtifact,
@@ -204,7 +205,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(0n)
 	})
 
-	test('a shortfall below the minimum commitment burns the unchosen inventory when the branch starts', async () => {
+	test('a shortfall below the minimum commitment offers one minimum lot, and activation burns the inventory it did not sell', async () => {
 		// Leave 1,000 attoETH of claims, so the unchosen half of the cash is far below the minimum commitment.
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [0n, 1n, 200n * E - 1_000n, buyer.account.address] }))
 		await choose(alice, 1n)
@@ -212,10 +213,15 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await moveTo(forkTime + 8n * week)
 		await start(1n)
 		const child = await childId(1n)
-		expect((await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [child] })).repairAuction).toBe(zeroAddress)
+		const auction = (await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [child] })).repairAuction
+		expect(auction).not.toBe(zeroAddress)
+		const minimum = await owner.readContract({ ...rootTarget(), functionName: 'minimumCommitmentRawCollateral' })
+		expect(await owner.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'targetLots' })).toBe(1n)
+		expect(await owner.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'lotRawCollateral' })).toBe(minimum)
 		const token = await owner.readContract({ ...zoltarTarget(), functionName: 'getRepToken', args: [child] })
-		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [forks] })).toBe(0n)
-		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(150n * E)
+		const inventory = await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [forks] })
+		expect(inventory).toBeGreaterThan(0n)
+		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(150n * E + inventory)
 		await moveTo(forkTime + 9n * week)
 		await finalize(child)
 		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [engine] })).toBe(0n)

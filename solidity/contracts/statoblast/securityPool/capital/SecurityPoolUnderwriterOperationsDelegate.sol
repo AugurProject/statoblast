@@ -52,7 +52,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	}
 
 	/// @dev The ledger has authenticated the canonical feed, which validated the price (open
-	/// reporting, fresh report, nonzero liquidation price), and checkpointed accrued fees.
+	/// reporting, fresh report, nonzero liquidation price), checkpointed accrued fees and reserved matured claims.
 	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty) external onlyDelegateCall {
 		acceptedPriceEpoch = epoch;
 		acceptedPrice = price;

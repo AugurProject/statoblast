@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import { zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
+	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
@@ -10,8 +10,9 @@ import {
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
-import { DAY } from '../../testSupport/simulator/utils/constants'
+import { BURN_ADDRESS, DAY } from '../../testSupport/simulator/utils/constants'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
+import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { createE2E } from '../auditE2EHarness'
 import { repairAuctionControls } from './securityPoolCollateralRepairAuctionFixture'
@@ -19,7 +20,8 @@ import { repairAuctionControls } from './securityPoolCollateralRepairAuctionFixt
 describe('Statoblast: underfunded settlement', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 
-	test('#1247 unchosen backing below the minimum commitment is burned without an auction, and the child stays underfunded by less than that minimum', async () => {
+	// One minimum-size provider follows No, so the Yes child is short by less than one minimum lot.
+	const startShortChild = async () => {
 		const owner = fixture.owner()
 		const other = fixture.other()
 		await fixture.prepare()
@@ -28,25 +30,51 @@ describe('Statoblast: underfunded settlement', () => {
 		const minimum = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'minimumCommitmentRawCollateral' })
 		await fixture.authorize(minimum, other)
 		await fixture.mint(10n * unit, fixture.secondQuestionId)
-		const { forks, forkTime, child } = await fixture.forkAndStartContestedYesBranch()
-		expect(await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'repairAuctions', args: [child] })).toBe(zeroAddress)
-		// The shortfall is below the minimum commitment, so no auction sells the backing that chose No: starting the branch burns it.
-		const rep = { abi: tokenArtifact.abi, address: getRepTokenAddress(child) }
-		const childRep = (holder: Address) => owner.readContract({ ...rep, functionName: 'balanceOf', args: [holder] })
-		const capitalAddress = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'underwriterLedger', args: [child] })
-		expect(await childRep(forks)).toBe(0n)
-		expect(await owner.readContract({ ...rep, functionName: 'totalSupply' })).toBe((await childRep(capitalAddress)) + (await childRep(owner.account.address)))
-		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
+		const { forks, forkTime } = await fixture.forkAndStartContestedYesBranch()
+		const controls = await repairAuctionControls(fixture, { forks, parent: fixture.base.genesisUniverse, outcome: 1, deadline: forkTime + 63n * DAY })
+		const auction = { abi: auctionArtifact.abi, address: controls.auction }
+		const shortfall = await owner.readContract({ ...auction, functionName: 'shortfallRawCollateral' })
+		expect(shortfall).toBeGreaterThan(0n)
+		expect(shortfall).toBeLessThan(minimum)
+		// The auction sells a single lot of the minimum commitment, larger than the shortfall.
+		expect(await owner.readContract({ ...auction, functionName: 'targetLots' })).toBe(1n)
+		expect(await owner.readContract({ ...auction, functionName: 'lotRawCollateral' })).toBe(minimum)
+		await controls.report(unit)
+		await controls.open()
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
-		const ledger = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
-		const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [child] })
-		const claimLedger = { abi: claimLedgerArtifact.abi, address: ledger }
-		const [cash, units] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [collateralStateId] })
-		const deficit = units - cash
-		expect(deficit).toBeGreaterThan(0n)
-		expect(deficit).toBeLessThan(minimum)
-		expect(await childRep(settlement)).toBe(0n)
+		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' }) }
+		const totals = async () => {
+			const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [controls.child] })
+			const [cash, units] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [collateralStateId] })
+			return { collateralStateId, cash, units }
+		}
+		const collateral = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
+		const burned = () => owner.readContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'balanceOf', args: [addressString(BURN_ADDRESS)] })
+		return { ...controls, auctionContract: auction, minimum, shortfall, totals, burned, claimLedger }
+	}
+
+	test('#1247 a shortfall below the minimum commitment sells one minimum lot, burns the excess and fully funds the child', async () => {
+		const context = await startShortChild()
+		const floor = await context.owner.readContract({ ...context.auctionContract, functionName: 'minimumCollateralAttoRepPerLot' })
+		await context.bid(context.owner, 1n, floor)
+		await context.closingQuote()
+		const burnedBefore = await context.burned()
+		await context.finalize()
+		expect((await context.burned()) - burnedBefore).toBe(context.minimum - context.shortfall)
+		const { collateralStateId, cash, units } = await context.totals()
+		expect(cash).toBe(units)
+		// Purchases reopen at par in the repaired child.
+		expect(await context.owner.readContract({ ...context.claimLedger, functionName: 'quoteMint', args: [collateralStateId, fixture.secondQuestionId, unit] })).toBe(unit)
+	})
+
+	test('#1247 a one-lot auction nobody fills burns the unchosen REP and leaves the child short by less than the minimum', async () => {
+		const context = await startShortChild()
+		await context.closingQuote()
+		await context.finalize()
+		expect(await context.balance(context.forks)).toBe(0n)
+		expect(await context.balance(context.auction)).toBe(0n)
+		const { cash, units } = await context.totals()
+		expect(units - cash).toBe(context.shortfall)
 	})
 
 	test('#2039 providers of an underfunded universe can exit while a winner holds out, and the holder keeps its proportional payout', async () => {

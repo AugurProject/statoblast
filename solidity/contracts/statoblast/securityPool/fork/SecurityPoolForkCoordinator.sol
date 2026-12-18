@@ -440,12 +440,14 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 
 	/// @dev Only collateral backs claims. Burn unchosen REP if the branch
 	/// needs no auction, otherwise hold it here until the auction settles.
+	/// Any shortfall gets an auction: one below the minimum commitment sells a single
+	/// minimum lot, and the auction burns the collateral it raises above the shortfall.
 	function _allocateBranchInventory(uint248 child, Branch storage branch, Fork storage fork, uint256 inventoryAttoRep) private {
 		if (inventoryAttoRep == 0) return;
 		SecurityPoolCollateralCustody settlement = securityPool().collateralCustody();
 		uint256 targetCash = settlement.claimLedger().requiredForkCash(settlement.collateralStateIds(branch.parent));
 		uint256 collateralShortfall = targetCash - _parentCash(branch);
-		if (fork.units == 0 || collateralShortfall < securityPool().minimumCommitmentRawCollateral()) {
+		if (fork.units == 0 || collateralShortfall == 0) {
 			zoltar().burnRep(child, inventoryAttoRep);
 			return;
 		}

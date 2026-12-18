@@ -166,7 +166,8 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		openingConservativePrice = price;
 		uint256 floor = _lotFloor(price);
 		// Fewer, larger lots bound all collateral rounding while still covering the
-		// whole deficit. A single full-deficit lot is the liveness exception.
+		// whole deficit. A single lot is the liveness exception, including the one minimum lot
+		// that covers a shortfall below the minimum commitment.
 		while (targetLots > 1 && floor >= _roundingLimit(price)) {
 			(targetLots, lotRawCollateral) = _coveringLots(shortfallRawCollateral(), targetLots / 2, minimumLotRawCollateral());
 			floor = _lotFloor(price);
