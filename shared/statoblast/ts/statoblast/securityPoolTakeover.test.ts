@@ -87,7 +87,7 @@ test('the first-hour shortfall and second-hour fallback share one budget across 
 	expect(quote(7200n).maximumTakeoverReward).toBe(source.rep)
 	const fill = securityPoolTakeoverFill(quote(3600n), unit, unit)
 	expect(fill.takeoverReward).toBe(budget / 2n)
-	const remainder = { ...source, rep: source.rep - fill.takeoverReward, commitment: 50n * unit, liquidationTerms: [2n * unit, 2n * unit, 0n, budget, true] as const, takeoverRewardPaidAttoRep: fill.takeoverReward }
+	const remainder = { ...source, rep: source.rep - fill.takeoverReward, commitment: 50n * unit, liquidationTerms: [2n * unit, 2n * unit, 0n, budget] as const, takeoverRewardPaidAttoRep: fill.takeoverReward }
 	for (const elapsed of [3600n, 3601n, 5400n, 7199n, 7200n, 7201n]) {
 		expect(securityPoolTakeoverSource(pool, { ...remainder, liquidationElapsed: elapsed }).maximumTakeoverReward + fill.takeoverReward).toBe(quote(elapsed).maximumTakeoverReward)
 	}

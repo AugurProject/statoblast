@@ -78,7 +78,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	function initialize(SecurityPoolCommitmentIndex index, ICapitalFeeStreams streams) external {
 		require(msg.sender == securityPool(), 'Only security pool');
 		require(address(commitmentIndex) == address(0), 'Capital already initialized');
-		index.initialize();
+		index.initialize(securityMultiplierBps());
 		streams.initialize();
 		commitmentIndex = index;
 		feeStreams = streams;
@@ -261,18 +261,11 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// @dev The caller has required an unforked universe.
 	function _tryExecuteReduction(uint96 id) private {
 		if (id == 0 || !isPriceValid()) return;
-		SecurityPoolCommitmentIndex.Reduction memory result = commitmentIndex.tryExecuteReduction(conservativePrice, demandRawCollateral, id);
-		pendingCreditAttoRep += result.rep;
-		// Partial reduction retains all REP. Reprice the smaller commitment immediately.
-		if (result.positionIdToReprice != 0) _repriceAfterReduction(id);
-		if (result.commitment != 0) emit ReductionExecuted(result.rep, result.commitment);
-	}
-
-	/// @dev The index changed this leaf's commitment without its health key.
-	/// Finish the update before any other operation can use aggregate capacity.
-	function _repriceAfterReduction(uint96 id) private {
 		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
-		_replace(id, position.rep, position.commitment);
+		uint256 reducedMaxPrice = CapitalMath.maximumHealthyPriceOf(position.rep, position.targetCommitment, securityMultiplierBps());
+		SecurityPoolCommitmentIndex.Reduction memory result = commitmentIndex.tryExecuteReduction(conservativePrice, demandRawCollateral, id, reducedMaxPrice);
+		pendingCreditAttoRep += result.rep;
+		if (result.commitment != 0) emit ReductionExecuted(result.rep, result.commitment);
 	}
 
 	/// @dev A purchase reserves its full cash before the claim ledger mints. Only an
@@ -282,7 +275,6 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_requireOpen();
 		if (newDemandRawCollateral > demandRawCollateral) {
 			require(_hasAcceptedPrice() && newDemandRawCollateral - demandRawCollateral <= _remainingActiveCapacity(), 'Healthy commitment insufficient');
-			commitmentIndex.consumeSpare(newDemandRawCollateral - demandRawCollateral);
 		}
 		demandRawCollateral = newDemandRawCollateral;
 	}
@@ -527,7 +519,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	function finishForkImport(uint256 fundedDemand) external onlyForkAuthority {
 		(uint256 pledged, ) = commitmentIndex.totals();
 		require(repToken().balanceOf(address(this)) >= pledged + totalFreeAttoRep + pendingCreditAttoRep, 'Fork principal unfunded');
-		commitmentIndex.sealImports();
+		commitmentIndex.sealImports(unclaimedAuctionPosition.positionId, unclaimedAuctionPosition.commitmentPerLot);
 		importing = false;
 		demandRawCollateral = fundedDemand;
 	}
@@ -559,11 +551,6 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	function liquidationStarted(uint96 id) public view returns (uint48 started) {
 		return commitmentIndex.liquidationStarted(id);
-	}
-
-	function _replace(uint96 id, uint256 rep, uint256 commitment) private {
-		uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(rep, commitment, securityMultiplierBps());
-		_replaceAndClear(id, rep, commitment, maxPrice);
 	}
 
 	// Unclaimed auction position installation and bid claims

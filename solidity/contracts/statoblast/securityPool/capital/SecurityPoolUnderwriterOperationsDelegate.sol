@@ -164,7 +164,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	function takeOver(address receiverOwner, bool allowUnspecifiedEpoch, uint96 id, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnAttoRep, TakeoverBounds calldata bounds) external onlyDelegateCall returns (uint96 receiverId) {
 		uint256 multiplier = securityMultiplierBps();
 		uint256 minimumCommitment = minimumCommitmentRawCollateral();
-		(SecurityPoolCommitmentIndex.UnbackedRemoval memory removal, SecurityPoolCommitmentIndex.Account memory source, uint256 transferredCommitment, uint256 takeoverReward, uint256 sourceDebitAttoRep) = commitmentIndex.takeover({ id: id, auctionPositionId: unclaimedAuctionPosition.positionId, receiver: receiverOwner, requested: commitment, minimumCommitment: minimumCommitment, demand: demandRawCollateral, multiplier: multiplier });
+		(SecurityPoolCommitmentIndex.UnbackedRemoval memory removal, SecurityPoolCommitmentIndex.Account memory source, uint256 transferredCommitment, uint256 takeoverReward, uint256 sourceDebitAttoRep) = commitmentIndex.takeover({ id: id, auctionPositionId: unclaimedAuctionPosition.positionId, receiver: receiverOwner, requested: commitment, minimumCommitment: minimumCommitment, multiplier: multiplier });
 		require(takeoverReward >= minimumTakeoverReward, 'Takeover reward below minimum');
 		_recordUnbackedRemoval(id, removal);
 		// A removal that alone repairs the source leaves nothing to take over.

@@ -183,12 +183,13 @@ export function SecurityPoolTakeover({
 	if (reason === undefined && (id === undefined || id === 0n)) reason = copy.enterTarget
 	if (reason === undefined && fresh === undefined) reason = target.error !== undefined ? copy.currentTargetRequired : (target.error ?? copy.loading)
 	if (reason === undefined && snapshot !== undefined && (snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing)) reason = copy.inactive
-	const distressed = preview !== undefined && displayedSnapshot !== undefined && preview.position.owner !== displayedSnapshot.owner && preview.position.commitment !== 0n && preview.started !== 0n
+	const distressed = preview !== undefined && displayedSnapshot !== undefined && preview.position.commitment !== 0n && preview.started !== 0n
 	// Takeover rewards remain pledged in the receiver vault. A removal of unbacked commitment that restores health stands without a transfer.
 	const removalRestoresHealth = distressed && source?.healthy === true && source.removed !== 0n
 	let removalReason = reason
 	if (reason === undefined && (!distressed || (source?.healthy === true && !removalRestoresHealth))) reason = removalReason = copy.notEligible
 	if (reason === undefined && removalRestoresHealth) reason = copy.removeUnbackedInstead
+	if (reason === undefined && preview?.position.owner === displayedSnapshot?.owner) reason = removalReason = copy.notEligible
 	if (reason === undefined && source?.maximumTakeoverCommitment === 0n) reason = copy.additionalBacking
 	if (removalReason === undefined && !removalRestoresHealth) removalReason = copy.takeOverInstead
 	if (reason === undefined && (commitment === undefined || commitment === 0n || maximumOwnAttoRep === undefined || maximumOwnerPrincipal === undefined || maximumOwnerCommitment === undefined)) reason = copy.enterBounds

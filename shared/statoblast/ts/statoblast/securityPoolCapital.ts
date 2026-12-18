@@ -13,7 +13,7 @@ function minimumHealthMessage() {
 const abi = [
 	...capitalLensReadAbi,
 	...parseAbi([
-		'function liquidationTerms(uint96 id) view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 firstHourAttoRep, bool funded)',
+		'function liquidationTerms(uint96 id) view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 firstHourAttoRep)',
 		'function lens() view returns (address)',
 		'function unclaimedRepairAuctionBids(address owner) view returns (uint256)',
 		'function originUniverseId() view returns (uint248)',
@@ -74,7 +74,7 @@ type SecurityPoolCapitalPosition = {
 	maxHealthyPrice: bigint
 	releasedRep: bigint
 	feesRawCollateral: bigint
-	liquidationTerms?: readonly [bigint, bigint, bigint, bigint, boolean] | undefined
+	liquidationTerms?: readonly [bigint, bigint, bigint, bigint] | undefined
 	liquidationStarted: bigint
 	takeoverRewardPaidAttoRep?: bigint
 	liquidationElapsed?: bigint
@@ -382,8 +382,8 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 			const liquidationStarted = decodeUint(started, 'Liquidation start', 48)
 			let liquidationTerms: SecurityPoolCapitalPosition['liquidationTerms']
 			if (liquidationStarted !== 0n) {
-				const [trigger, repair, spare, firstHour, funded] = decodeFields(await read(commitmentIndex, 'liquidationTerms', [account.positionId]), ['liquidation', 'conservative', 'spare', 'firstHourAttoRep', 'funded'], 'Invalid liquidation terms')
-				liquidationTerms = [decodeUint(trigger, 'Liquidation price'), decodeUint(repair, 'Price for required backing'), decodeUint(spare, 'Spare commitment'), decodeUint(firstHour, 'First-hour reward'), decodeBool(funded, 'Funded takeover')]
+				const [trigger, repair, spare, firstHour] = decodeFields(await read(commitmentIndex, 'liquidationTerms', [account.positionId]), ['liquidation', 'conservative', 'spare', 'firstHourAttoRep'], 'Invalid liquidation terms')
+				liquidationTerms = [decodeUint(trigger, 'Liquidation price'), decodeUint(repair, 'Price for required backing'), decodeUint(spare, 'Spare commitment'), decodeUint(firstHour, 'First-hour reward')]
 			}
 			positions.push({
 				id: account.positionId,

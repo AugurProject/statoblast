@@ -13,7 +13,16 @@ abstract contract SecurityPoolCommitmentTree {
 	// Leaves hold one position; internal nodes aggregate principal and commitment.
 	// Fee balances may remain lazy on internal nodes. Only a
 	// detached leaf is ever marked released.
+	/// Positions that have not yet been allocated spare in an open liquidation.
+	/// A zero count clears the entire subtree lazily, like a deferred fee credit.
+	struct Eligible {
+		uint256 commitment;
+		uint256 rep;
+		uint256 count;
+	}
+
 	struct Node {
+		Eligible eligible;
 		uint256 parent;
 		uint256 left;
 		uint256 right;
@@ -38,6 +47,22 @@ abstract contract SecurityPoolCommitmentTree {
 	mapping(uint96 => Position) internal positions;
 	mapping(uint96 => uint256) internal roots;
 
+	uint96 internal constant ACTIVE_BATCH = 0;
+	uint96 public lastPositionId;
+	uint96 public currentBatch;
+	uint96 public nextBatch;
+
+	struct Account {
+		address owner;
+		uint96 batch;
+		uint256 rep;
+		uint256 commitment;
+		uint256 maxHealthyPrice;
+		uint256 releasedRep;
+		uint256 feesRawCollateral;
+		uint256 targetCommitment;
+	}
+
 	function _before(Node storage a, Node storage b) private view returns (bool) {
 		return a.lowestMaxHealthyPrice < b.lowestMaxHealthyPrice || (a.lowestMaxHealthyPrice == b.lowestMaxHealthyPrice && a.positionId < b.positionId);
 	}
@@ -46,6 +71,7 @@ abstract contract SecurityPoolCommitmentTree {
 		Node storage node = nodes[nodeId];
 		Node storage left = nodes[node.left];
 		Node storage right = nodes[node.right];
+		_sumEligible(node, left, right);
 		node.rep = left.rep + right.rep;
 		node.commitment = left.commitment + right.commitment;
 		node.lowestMaxHealthyPrice = left.lowestMaxHealthyPrice;
@@ -53,6 +79,39 @@ abstract contract SecurityPoolCommitmentTree {
 		node.positionId = left.positionId;
 		node.height = uint16(Math.max(left.height, right.height) + 1);
 		node.targetCommitment = left.targetCommitment + right.targetCommitment;
+	}
+
+	function _sumEligible(Node storage node, Node storage left, Node storage right) private {
+		node.eligible.commitment = left.eligible.commitment + right.eligible.commitment;
+		node.eligible.rep = left.eligible.rep + right.eligible.rep;
+		node.eligible.count = left.eligible.count + right.eligible.count;
+	}
+
+	/// @dev Only the path crossing the threshold needs to descend. Fully
+	/// distressed subtrees contribute their aggregate once, across all reports.
+	function _collectDistress(uint256 cursor, uint256 price, Eligible memory total) internal {
+		if (cursor == 0) return;
+		Node storage node = nodes[cursor];
+		if (node.eligible.count == 0 || node.lowestMaxHealthyPrice >= price) return;
+		if (node.highestMaxHealthyPrice < price) {
+			total.rep += node.eligible.rep;
+			total.commitment += node.eligible.commitment;
+			total.count += node.eligible.count;
+			delete node.eligible;
+			return;
+		}
+		_collectDistress(node.left, price, total);
+		_collectDistress(node.right, price, total);
+		_sumEligible(node, nodes[node.left], nodes[node.right]);
+	}
+
+	function _exclude(uint256 cursor) internal {
+		delete nodes[cursor].eligible;
+		while (nodes[cursor].parent != 0) {
+			cursor = nodes[cursor].parent;
+			Node storage node = nodes[cursor];
+			_sumEligible(node, nodes[node.left], nodes[node.right]);
+		}
 	}
 
 	/// @dev The caller attaches the new branch to its parent.
@@ -168,16 +227,28 @@ abstract contract SecurityPoolCommitmentTree {
 		_refresh(replacement);
 	}
 
-	function _healthyAmount(uint256 cursor, uint256 price, bool retained) internal view returns (uint256 amount) {
+	enum Capacity {
+		Full,
+		Retained,
+		OutsideLiquidation
+	}
+
+	function _capacity(Node storage node, Capacity mode) private view returns (uint256) {
+		if (mode == Capacity.Retained) return node.targetCommitment;
+		if (mode == Capacity.OutsideLiquidation) return node.eligible.commitment;
+		return node.commitment;
+	}
+
+	function _healthyAmount(uint256 cursor, uint256 price, Capacity mode) internal view returns (uint256 amount) {
 		while (cursor != 0) {
 			Node storage node = nodes[cursor];
-			if (retained && node.targetCommitment == 0) return amount;
-			if (node.lowestMaxHealthyPrice >= price) return amount + (retained ? node.targetCommitment : node.commitment);
-			if (node.highestMaxHealthyPrice < price) return amount;
+			// A cleared ancestor overrides any stale eligibility below it.
+			if (_capacity(node, mode) == 0 || node.highestMaxHealthyPrice < price) return amount;
+			if (node.lowestMaxHealthyPrice >= price) return amount + _capacity(node, mode);
 			if (nodes[node.right].lowestMaxHealthyPrice < price) {
 				cursor = node.right;
 			} else {
-				amount += retained ? nodes[node.right].targetCommitment : nodes[node.right].commitment;
+				amount += _capacity(nodes[node.right], mode);
 				cursor = node.left;
 			}
 		}
@@ -190,6 +261,10 @@ abstract contract SecurityPoolCommitmentTree {
 		if (node.left == 0) return;
 		Node storage left = nodes[node.left];
 		Node storage right = nodes[node.right];
+		if (node.eligible.count == 0) {
+			delete left.eligible;
+			delete right.eligible;
+		}
 		if (node.collateralFees != 0) {
 			uint256 fees = Math.mulDiv(node.collateralFees, left.commitment, node.commitment);
 			_addFees(left, fees);
@@ -235,5 +310,87 @@ abstract contract SecurityPoolCommitmentTree {
 			collateralFees = child == node.left ? leftFees : collateralFees - leftFees;
 			cursor = child;
 		}
+	}
+
+	// Batch roots, aggregate capacity and leaf accounting
+
+	/// @dev The closed reduction batch's root, or zero when no batch is current.
+	function _currentRoot() internal view returns (uint256) {
+		return currentBatch == 0 ? 0 : roots[currentBatch];
+	}
+
+	function _promote() internal {
+		if (_currentRoot() != 0) return;
+		currentBatch = 0;
+		if (roots[nextBatch] == 0) return;
+		currentBatch = nextBatch;
+		require(nextBatch != type(uint96).max, 'Reduction batch IDs exhausted');
+		++nextBatch;
+	}
+
+	function totals() public view returns (uint256 rep, uint256 commitment) {
+		Node storage active = nodes[roots[ACTIVE_BATCH]];
+		Node storage current = nodes[_currentRoot()];
+		Node storage next = nodes[roots[nextBatch]];
+		return (active.rep + current.rep + next.rep, active.commitment + current.commitment + next.commitment);
+	}
+
+	/// @notice Existing demand counts all healthy commitment until exit.
+	function healthyCommitment(uint256 conservativePrice) public view returns (uint256) {
+		return _healthyTotal(conservativePrice, Capacity.Full);
+	}
+
+	function _healthyTotal(uint256 price, Capacity mode) internal view returns (uint256) {
+		return _healthyAmount(roots[ACTIVE_BATCH], price, mode) + _healthyAmount(_currentRoot(), price, mode) + _healthyAmount(roots[nextBatch], price, mode);
+	}
+
+	function accountOf(uint96 id) public view returns (Account memory account) {
+		Position storage position = positions[id];
+		if (position.node == 0) return account;
+		Node storage leaf = nodes[position.node];
+		account.owner = position.owner;
+		account.batch = position.batch;
+		account.maxHealthyPrice = leaf.lowestMaxHealthyPrice;
+		account.targetCommitment = leaf.targetCommitment;
+		(bool released, uint256 collateralFees) = _preview(position.node);
+		account.feesRawCollateral = collateralFees;
+		if (released) {
+			if (!position.releasedRepClaimed) account.releasedRep = leaf.rep;
+		} else {
+			account.rep = leaf.rep;
+			account.commitment = leaf.commitment;
+		}
+	}
+
+	/// @dev Split and merge both debit a detached source at its post-transfer price.
+	/// Proportional auction claims keep their price and liquidation history separately.
+	function _debitSource(Node storage source, uint256 rep, uint256 commitment, uint256 remainingMaxPrice) internal {
+		source.rep -= rep;
+		source.commitment -= commitment;
+		source.lowestMaxHealthyPrice = remainingMaxPrice;
+	}
+
+	/// @dev After a debit the source keeps as much of its reduction target as
+	/// it can still cover. Only the excess can follow the commitment to the receiver.
+	/// For example, transferring 60 from 100 with a target of 70 leaves a target
+	/// of 40 here and passes 30 to the receiver before the minimum-size check.
+	function _takeExcessTarget(Node storage source) internal returns (uint256 excess) {
+		if (source.targetCommitment > source.commitment) {
+			excess = source.targetCommitment - source.commitment;
+			source.targetCommitment = source.commitment;
+		}
+	}
+
+	function _claim(uint96 id) internal returns (uint256 releasedRep, uint256 feesRawCollateral, uint256 commitment) {
+		_touch(id);
+		Position storage position = positions[id];
+		Node storage leaf = nodes[position.node];
+		if (leaf.released && !position.releasedRepClaimed) {
+			releasedRep = leaf.rep;
+			position.releasedRepClaimed = true;
+		}
+		feesRawCollateral = leaf.collateralFees;
+		leaf.collateralFees = 0;
+		if (!leaf.released) commitment = leaf.commitment;
 	}
 }

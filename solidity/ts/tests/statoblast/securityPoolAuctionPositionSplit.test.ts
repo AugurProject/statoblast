@@ -42,7 +42,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		const implementation = await deployContract(client, encodeDeployData({ abi: artifact.abi, bytecode: `0x${artifact.evm.bytecode.object}` }))
 		// The index binds its underwriter ledger as one ABI word; the test account plays the ledger.
 		address = await deployContract(client, boundCloneInitCode(implementation, addressCloneBindings(client.account.address)))
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'initialize' }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'initialize', args: [10_500n] }))
 		await setBaselineSnapshot()
 	})
 
@@ -159,7 +159,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'initBatches', args: [1n, 2n] }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'importPosition', args: [owner(1), 100n, 10n, 10n, 0n, 0n, 0n] }))
 		await expect(split(1n, 50n, 5n)).rejects.toThrow('Commitment imports are open')
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'sealImports' }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'sealImports', args: [0n, 0n] }))
 		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ abi: artifact.abi, address, functionName: 'moveRepairAuctionShare', args: [1n, owner(2), 0n, 50n, 5n, 0n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(split(99n, 50n, 5n)).rejects.toThrow('Unknown commitment position')
 		await expect(split(1n, 0n, 5n)).rejects.toThrow('Invalid auction commitment split')
@@ -169,7 +169,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		await expect(split(1n, 50n, 5n, zeroAddress)).rejects.toThrow('Invalid commitment position')
 		await request(1n)
 		await expect(split(1n, 50n, 5n)).rejects.toThrow('Auction position is not active')
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'tryExecuteReduction', args: [0n, 0n, 0n] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'tryExecuteReduction', args: [0n, 0n, 0n, 0n] }))
 		await expect(split(1n, 50n, 5n)).rejects.toThrow('Auction position is not active')
 		const source = await create(100n, 10n, 10n)
 		await split(source, 100n, 10n)

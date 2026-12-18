@@ -16,6 +16,137 @@ describe('Statoblast: two-stage liquidation auction', () => {
 	}
 	const take = (source: bigint, commitment: bigint, minimumTakeoverReward: bigint) => writeContractAndWait(f.client(2), async () => f.client(2).sendTransaction(await takeoverRequest(f.client(2), f.capital.address, source, commitment, minimumTakeoverReward, 105n * E + 10n)))
 
+	test.each([false, true])('a keeper cannot spend another position’s share of a shortfall (reverse order %s)', async reverse => {
+		await f.fundOwners()
+		await f.deposit(0, 105n * E)
+		await f.deposit(1, 105n * E)
+		const first = await f.authorize(0, 100n * E)
+		const second = await f.authorize(1, 100n * E)
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [150n * E] }))
+		await f.price(2n * E)
+		const allowance = async (id: bigint) => (await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [id] }))[2]
+		const share = await allowance(first)
+		expect(share).toBeLessThanOrEqual(25n * E)
+		expect(share).toBeGreaterThanOrEqual(25n * E - 2n)
+		expect(await allowance(second)).toBe(share)
+		await f.price(3n * E)
+		await f.authorize(reverse ? 1 : 0, 0n)
+		expect(await allowance(reverse ? first : second)).toBe(share)
+		await f.authorize(reverse ? 0 : 1, 0n)
+		for (const id of [first, second]) {
+			expect((await f.position(id)).commitment).toBe(100n * E - share)
+			expect(await allowance(id)).toBe(0n)
+		}
+	})
+
+	test('unequal deficits share proportionally and a later cohort can only reserve newly available capacity', async () => {
+		await f.fundOwners()
+		await f.deposit(0, 105n * E)
+		await f.deposit(1, 210n * E)
+		await f.deposit(2, 210n * E)
+		const small = await f.authorize(0, 100n * E)
+		const large = await f.authorize(1, 200n * E)
+		const later = await f.authorize(2, 100n * E)
+		const demand = (amount: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [amount] }))
+		const share = async (id: bigint) => (await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [id] }))[2]
+		await demand(325n * E)
+		await f.price(2n * E)
+		const first = await share(small)
+		const second = await share(large)
+		expect(first).toBeGreaterThanOrEqual(25n * E - 2n)
+		expect([0n, 1n]).toContain(second - first * 2n)
+		expect(await share(later)).toBe(0n)
+		await demand(315n * E)
+		await f.price(4n * E)
+		expect(await share(later)).toBe(10n * E)
+		expect(await share(small)).toBe(first)
+		expect(await share(large)).toBe(second)
+		expect(await f.client().readContract({ ...f.commitments, functionName: 'reservedSpareRawCollateral' })).toBe(85n * E)
+	})
+
+	test('a partially recovered pool cannot sell backing that a reserved free cut will remove', async () => {
+		await f.fundOwners()
+		await f.deposit(0, (1575n * E) / 10n)
+		await f.deposit(1, 105n * E)
+		const id = await f.authorize(0, 100n * E)
+		await f.authorize(1, 100n * E)
+		await f.price(2n * E)
+		await f.price((15n * E) / 10n)
+		// Only the first position is healthy again. Its pending 25 ETH cut
+		// must not leave the pool short after it sells new complete sets.
+		const demand = (amount: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [amount] }))
+		await expect(demand(100n * E)).rejects.toThrow('Healthy commitment insufficient')
+		await writeContractAndWait(f.client(), async () => f.client().sendTransaction(await takeoverRequest(f.client(), f.capital.address, id, 100n * E, 0n, 0n)))
+		expect((await f.position(id)).commitment).toBe(75n * E)
+		await demand(75n * E)
+	})
+
+	test('a healthy exit cannot release the backing needed after a partially recovered position takes its cut', async () => {
+		await f.fundOwners()
+		await f.deposit(0, (1575n * E) / 10n)
+		await f.deposit(1, 105n * E)
+		await f.deposit(2, 210n * E)
+		const id = await f.authorize(0, 100n * E)
+		await f.authorize(1, 100n * E)
+		const exit = await f.authorize(2, 100n * E)
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [75n * E] }))
+		await f.price(2n * E)
+		await f.price((15n * E) / 10n)
+		await f.authorize(2, 0n)
+		expect((await f.position(exit)).commitment).toBe(100n * E)
+		await writeContractAndWait(f.client(), async () => f.client().sendTransaction(await takeoverRequest(f.client(), f.capital.address, id, 100n * E, 0n, 0n)))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.capital, functionName: 'tryExecuteReduction', args: [exit] }))
+		expect((await f.position(exit)).commitment).toBe(0n)
+		expect((await f.position(id)).commitment).toBe(75n * E)
+	})
+
+	test('a purchase cannot borrow a queued exit to cover a recovered active position’s reserved cut', async () => {
+		await f.fundOwners()
+		await f.deposit(0, 105n * E)
+		await f.deposit(1, 210n * E)
+		const source = await f.authorize(0, 100n * E)
+		const exit = await f.authorize(1, 100n * E)
+		const demand = (amount: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [amount] }))
+		await demand(40n * E)
+		await f.price(2n * E)
+		await f.authorize(1, 0n)
+		expect((await f.position(exit)).commitment).toBe(100n * E)
+		await f.price(E)
+		await expect(demand(50n * E + 1n)).rejects.toThrow('Healthy commitment insufficient')
+		await demand(50n * E)
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.capital, functionName: 'tryExecuteReduction', args: [exit] }))
+		expect((await f.position(exit)).commitment).toBe(0n)
+		await writeContractAndWait(f.client(), async () => f.client().sendTransaction(await takeoverRequest(f.client(), f.capital.address, source, 100n * E, 0n, 0n)))
+		expect((await f.position(source)).commitment).toBe(50n * E)
+	})
+
+	test('a reserved cut survives purchases and exits after price recovery, including a self-submitted free cut', async () => {
+		await f.fundOwners()
+		await f.deposit(0, 105n * E)
+		const id = await f.authorize(0, 100n * E)
+		await f.deposit(1, 210n * E)
+		const exit = await f.authorize(1, 100n * E)
+		const demand = (amount: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [amount] }))
+		await demand(100n * E)
+		await f.price(2n * E)
+		await f.price(E)
+		await expect(demand(150n * E + 1n)).rejects.toThrow('Healthy commitment insufficient')
+		await demand(150n * E)
+		await f.authorize(1, 0n)
+		expect((await f.position(exit)).commitment).toBe(100n * E)
+		await writeContractAndWait(f.client(), async () => f.client().sendTransaction(await takeoverRequest(f.client(), f.capital.address, id, 100n * E, 0n, 0n)))
+		expect(await f.position(id)).toMatchObject({ rep: 105n * E, commitment: 50n * E })
+		expect(await f.client().readContract({ ...f.commitments, functionName: 'reservedSpareRawCollateral' })).toBe(0n)
+		await demand(50n * E)
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.capital, functionName: 'tryExecuteReduction', args: [exit] }))
+		expect((await f.position(exit)).commitment).toBe(0n)
+	})
+
+	test('a position cannot receive its own funded takeover', async () => {
+		const id = await prepare()
+		await expect(writeContractAndWait(f.client(), async () => f.client().sendTransaction(await takeoverRequest(f.client(), f.capital.address, id, 100n * E, 0n, 0n)))).rejects.toThrow('Cannot take over own position')
+	})
+
 	test('pre-trigger deposits protect principal and later capacity cannot fund a free cut', async () => {
 		await f.fundOwners()
 		await f.deposit(0, 105n * E)
@@ -65,12 +196,12 @@ describe('Statoblast: two-stage liquidation auction', () => {
 		await take(source, E, 0n)
 		const budget = (21n * E) / 10n
 		const terms = () => f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] })
-		expect([...(await terms())]).toEqual([2n * E, 2n * E, 0n, budget, true])
+		expect([...(await terms())]).toEqual([2n * E, 2n * E, 0n, budget])
 		const first = await f.position(source)
 		expect(first.commitment).toBe(50n * E)
 		expect(105n * E - first.rep).toBeGreaterThanOrEqual((7n * E) / 10n)
 		expect(105n * E - first.rep).toBeLessThan((71n * E) / 100n)
-		await expect(f.deposit(0, 200n * E)).rejects.toThrow('Liquidation active')
+		await expect(f.deposit(0, 1n)).rejects.toThrow('Liquidation active')
 		await f.getAnvilWindowEthereum().advanceTime(3600n)
 		await take(source, E, 0n)
 		expect((await terms())[3]).toBe(budget)
@@ -82,7 +213,24 @@ describe('Statoblast: two-stage liquidation auction', () => {
 		expect((await f.position((await f.owner(2)).positionId)).rep).toBe(210n * E)
 	})
 
-	test('even a transfer rounded to zero reward closes owner recovery', async () => {
+	test('restoring the remainder after a paid fill preserves previous transfers and rewards', async () => {
+		const source = await prepare()
+		await f.getAnvilWindowEthereum().advanceTime(1800n)
+		await take(source, E, 1n)
+		const receiver = (await f.owner(2)).positionId
+		const received = await f.position(receiver)
+		expect(received.rep).toBeGreaterThan(105n * E)
+		const remainder = await f.position(source)
+		const needed = (remainder.commitment * 21n) / 10n - remainder.rep
+		await expect(f.deposit(0, needed - 1n)).rejects.toThrow('Liquidation active')
+		await f.deposit(0, needed)
+		expect(await f.position(receiver)).toEqual(received)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(0n)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(0n)
+		await expect(take(source, E, 0n)).rejects.toThrow('Adverse observation missing')
+	})
+
+	test('a one-unit transfer cannot disable owner recovery', async () => {
 		await f.fundOwners()
 		await f.deposit(0, 105n * E)
 		const source = await f.authorize(0, 100n * E)
@@ -93,7 +241,9 @@ describe('Statoblast: two-stage liquidation auction', () => {
 		await take(source, 1n, 0n)
 		expect(await f.position(source)).toMatchObject({ rep: 105n * E, commitment: 100n * E - 1n })
 		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(0n)
-		await expect(f.deposit(0, 105n * E)).rejects.toThrow('Liquidation active')
+		await f.deposit(0, 105n * E)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(0n)
+		expect((await f.position((await f.owner(2)).positionId)).commitment).toBe(10n * E + 1n)
 	})
 
 	test('two targets share one original free cut even after demand falls', async () => {
@@ -108,12 +258,18 @@ describe('Statoblast: two-stage liquidation auction', () => {
 		await demand(150n * E)
 		await f.price(2n * E)
 		await demand(0n)
-		await take(first, 100n * E, 0n)
-		expect(await f.position(first)).toMatchObject({ rep: 105n * E, commitment: 50n * E })
+		const allowance = async (id: bigint) => (await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [id] }))[2]
+		const share = await allowance(first)
+		expect(share).toBeLessThanOrEqual(25n * E)
+		// Even a full recovery cannot donate the unused share to the other auction.
+		await f.deposit(0, 105n * E)
+		expect(await allowance(first)).toBe(0n)
+		expect(await allowance(second)).toBe(share)
 		await f.deposit(2, 105n * E)
-		await f.getAnvilWindowEthereum().advanceTime(3600n)
+		await f.getAnvilWindowEthereum().advanceTime(7200n)
 		await take(second, 100n * E, 105n * E)
 		expect(await f.position(second)).toMatchObject({ rep: 0n, commitment: 0n })
+		expect(await f.client().readContract({ ...f.commitments, functionName: 'reservedSpareRawCollateral' })).toBe(0n)
 	})
 
 	test('a funded receiver after recovery is assessed against current backing without inheriting historical distress', async () => {
@@ -247,7 +403,7 @@ describe('Statoblast: two-stage liquidation auction', () => {
 		await f.getAnvilWindowEthereum().advanceTime(1000n)
 		for (const price of [E, 3n * E, E]) {
 			await f.price(price)
-			expect([...(await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] }))]).toEqual([2n * E, 2n * E, 0n, 105n * E, true])
+			expect([...(await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] }))]).toEqual([2n * E, 2n * E, 0n, 105n * E])
 			expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(started)
 			expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(paid)
 		}

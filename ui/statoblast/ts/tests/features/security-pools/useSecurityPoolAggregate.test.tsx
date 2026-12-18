@@ -530,7 +530,7 @@ const liquidating = (priceValid = true, rep = 20n * unit) => {
 	return capitalSnapshot({
 		priceValid,
 		allowanceAttoRep: 100n * unit,
-		positions: base.positions.map(position => ({ ...position, rep, maxHealthyPrice: (((rep * 10_000n) / 10_500n) * unit) / (10n * unit), liquidationStarted: 1n, liquidationTerms: [base.liquidationPrice, base.conservativePrice, 0n, 0n, false] as const })),
+		positions: base.positions.map(position => ({ ...position, rep, maxHealthyPrice: (((rep * 10_000n) / 10_500n) * unit) / (10n * unit), liquidationStarted: 1n, liquidationTerms: [base.liquidationPrice, base.conservativePrice, 0n, 0n] as const })),
 	})
 }
 
@@ -542,9 +542,16 @@ test('a fresh full deposit can restore a liquidating position', async () => {
 	expect(hook.state().depositReason).toBeUndefined()
 })
 
-test.each([true, false])('a funded fill or stale price blocks a recovery deposit (fresh=%s)', async priceValid => {
-	const snapshot = liquidating(priceValid)
-	const { hook, requests } = await setup({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, liquidationTerms: [snapshot.liquidationPrice, snapshot.conservativePrice, 0n, 0n, priceValid] as const })) })
+test('a funded fill still allows a full deposit on the remaining commitment', async () => {
+	const snapshot = liquidating(true)
+	const { hook } = await setup({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, liquidationTerms: [snapshot.liquidationPrice, snapshot.conservativePrice, 0n, unit] as const })) })
+	await act(() => hook.state().setDepositAmount('10'))
+	expect(hook.state().depositReason).toBeUndefined()
+})
+
+test('a stale price blocks a recovery deposit', async () => {
+	const snapshot = liquidating(false)
+	const { hook, requests } = await setup({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, liquidationTerms: [snapshot.liquidationPrice, snapshot.conservativePrice, 0n, 0n] as const })) })
 	await act(() => {
 		hook.state().setDepositAmount('10')
 		hook.state().setHealthDepositAmount('10')

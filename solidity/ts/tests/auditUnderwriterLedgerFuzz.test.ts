@@ -41,6 +41,7 @@ import {
 	removeUnbackedCommitment,
 	eligible,
 	eligibleActive,
+	reserved,
 	findPosition,
 	inTree,
 	integral,
@@ -747,7 +748,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 				cached(`capital.${functionName}`, () => encodeFunctionData({ abi: capitalAbi, functionName })),
 				first,
 			)
-		const indexScalar = (functionName: 'currentBatch' | 'nextBatch' | 'lastPositionId') =>
+		const indexScalar = (functionName: 'currentBatch' | 'nextBatch' | 'lastPositionId' | 'reservedSpareRawCollateral') =>
 			add(
 				index,
 				cached(`index.${functionName}`, () => encodeFunctionData({ abi: indexAbi, functionName })),
@@ -786,6 +787,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			cached('index.totals', () => encodeFunctionData({ abi: indexAbi, functionName: 'totals' })),
 			pairFrom,
 		)
+		const spare = indexScalar('reservedSpareRawCollateral')
 		const currentBatch = indexScalar('currentBatch')
 		const nextBatch = indexScalar('nextBatch')
 		const lastPositionId = indexScalar('lastPositionId')
@@ -828,11 +830,11 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 				first,
 			),
 		)
-		const repairPrices = ids.map(id =>
+		const terms = ids.map(id =>
 			add(
 				index,
 				cached(`index.terms.${id}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'liquidationTerms', args: [id] })),
-				data => word(data, 1),
+				data => ({ price: word(data, 1), spare: word(data, 2) }),
 			),
 		)
 		const stored = addresses.map(address =>
@@ -863,6 +865,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			demand: demand(),
 			totalFree: totalFree(),
 			pendingCredit: pendingCredit(),
+			reserved: spare(),
 			currentBatch: currentBatch(),
 			nextBatch: nextBatch(),
 			lastPositionId: lastPositionId(),
@@ -878,7 +881,8 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			indexTotals: indexTotals(),
 			addresses,
 			accounts: accounts.map(decode => decode()),
-			repairPrices: repairPrices.map(decode => decode()),
+			repairPrices: terms.map(decode => decode().price),
+			shares: terms.map(decode => decode().spare),
 			startedAt: startedAt.map(decode => decode()),
 			stored: stored.map(decode => decode()),
 			collaterals: collaterals.map(decode => decode()),
@@ -927,6 +931,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	check('INDEX.commitment', a.indexTotals[1], totalCommitment(m))
 	check('TOTALS.healthy', a.totals[2], m.accepted === 0n ? 0n : eligible(m, m.cons))
 	check('ELIGIBLE', a.healthyCommitment, eligible(m, m.cons))
+	check('RESERVATION', a.reserved, reserved(m))
 	check('ELIGIBLE.active', a.healthyCommitmentForNewDemand, eligibleActive(m, m.cons))
 	check('POSITIONS.count', a.lastPositionId, BigInt(m.positions.length))
 	check('STREAM.releasedThrough', a.releasedThrough, m.importing ? a.releasedThrough : m.releasedThrough)
@@ -954,6 +959,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 			check(`${tag}.key`, account.maxHealthyPrice, maxHealthyPrice(account.rep, account.commitment))
 		}
 		check(`LIQUIDATION[${p.id}].started`, a.startedAt[Number(p.id) - 1], started(m, p.id))
+		check(`LIQUIDATION[${p.id}].share`, a.shares[Number(p.id) - 1], inTree(p) ? (p.share ?? 0n) : 0n)
 		check(`LIQUIDATION[${p.id}].repairPrice`, a.repairPrices[Number(p.id) - 1], inTree(p) && p.trigger !== undefined ? m.history[p.trigger]?.cons : 0n)
 		if (!within(account.feesRawCollateral, p.feesRawCollateral, p.dust)) issues.push(`FEES.position[${p.id}].eth: actual ${account.feesRawCollateral} model ${p.feesRawCollateral / SCALE} dust ${p.dust}`)
 		pendingEth += account.feesRawCollateral

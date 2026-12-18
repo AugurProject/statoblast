@@ -36,7 +36,7 @@ const securityPoolMonitorAbi = [
 	parseAbiItem('function getRepToken(uint248 universeId) view returns (address)'),
 	parseAbiItem('function lastPositionId() view returns (uint96)'),
 	parseAbiItem('function accountOf(uint96 id) view returns ((address owner,uint96 batch,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 releasedRep,uint256 feesRawCollateral,uint256 targetCommitment) account)'),
-	parseAbiItem('function liquidationTerms(uint96 id) view returns (uint256,uint256,uint256,uint256,bool)'),
+	parseAbiItem('function liquidationTerms(uint96 id) view returns (uint256,uint256,uint256,uint256)'),
 	parseAbiItem('function liquidationStarted(uint96 id) view returns (uint48)'),
 	parseAbiItem('function takeoverRewardPaidAttoRep(uint96 id) view returns (uint256)'),
 	parseAbiItem('function liquidationElapsed(uint96 id) view returns (uint256)'),
@@ -111,7 +111,7 @@ async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPo
 		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'liquidationElapsed', args: [id], blockNumber }),
 		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'liquidationTerms', args: [id], blockNumber }),
 	])
-	if (!Array.isArray(terms) || terms.length !== 5) throw new Error('Invalid liquidation terms')
+	if (!Array.isArray(terms) || terms.length !== 4) throw new Error('Invalid liquidation terms')
 	const account = record(rawAccount, 'Security pool position')
 	const owner = address(account['owner'])
 	let reductionStatus = 'No pending reduction'

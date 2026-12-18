@@ -6,56 +6,45 @@ import { SecurityPoolCapitalMath as CapitalMath } from '../../statoblast/securit
 import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 
 contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
+	function validate(uint96 batch) external view {
+		if (roots[batch] != 0) _check(roots[batch], 0);
+	}
+
+	/// Validate each subtree before relying on its stored aggregates. The only
+	/// ordering key absent from the node itself is its rightmost position ID.
+	function _check(uint256 id, uint256 parent) private view returns (uint96 lastId) {
+		Node storage node = nodes[id];
+		assert(node.parent == parent && !node.released);
+		if (node.left == 0) {
+			assert(node.right == 0 && node.height == 0 && node.lowestMaxHealthyPrice == node.highestMaxHealthyPrice);
+			Position storage position = positions[node.positionId];
+			assert(position.node == id && node.commitment != 0);
+			assert(node.targetCommitment == 0 || (position.batch != 0 && node.targetCommitment < node.commitment));
+			return node.positionId;
+		}
+		uint96 leftLast = _check(node.left, id);
+		lastId = _check(node.right, id);
+		Node storage left = nodes[node.left];
+		Node storage right = nodes[node.right];
+		assert(left.height <= right.height + 1 && right.height <= left.height + 1);
+		assert(left.highestMaxHealthyPrice < right.lowestMaxHealthyPrice || (left.highestMaxHealthyPrice == right.lowestMaxHealthyPrice && leftLast < right.positionId));
+		assert(node.rep == left.rep + right.rep && node.commitment == left.commitment + right.commitment);
+		assert(node.height == (left.height > right.height ? left.height : right.height) + 1);
+		assert(node.lowestMaxHealthyPrice == left.lowestMaxHealthyPrice && node.highestMaxHealthyPrice == right.highestMaxHealthyPrice && node.positionId == left.positionId);
+		assert(node.targetCommitment == left.targetCommitment + right.targetCommitment);
+	}
+}
+
+contract CommitmentIndexHarness {
 	/// @notice The maximum backing price; a zero commitment returns the uint256 maximum sentinel and
 	/// overflow reverts rather than saturating.
 	function maximumHealthyPrice(uint256 rep, uint256 commitment, uint256 multiplier) external pure returns (uint256) {
 		return CapitalMath.maximumHealthyPriceOf(rep, commitment, multiplier);
 	}
-	struct Checked {
-		uint256 rep;
-		uint256 commitment;
-		uint256 lowestMaxHealthyPrice;
-		uint256 highestMaxHealthyPrice;
-		uint96 firstId;
-		uint96 lastId;
-		uint16 height;
-		uint256 leaves;
-		uint256 targetCommitment;
-	}
-	function validate(uint96 batch) external view returns (uint256 leaves, uint16 height) {
-		if (roots[batch] == 0) return (0, 0);
-		Checked memory result = _check(roots[batch], 0);
-		return (result.leaves, result.height);
-	}
-	function _check(uint256 id, uint256 parent) private view returns (Checked memory result) {
-		Node storage node = nodes[id];
-		require(node.parent == parent && !node.released, 'Invalid live parent');
-		if (node.left == 0) {
-			require(node.right == 0 && node.height == 0 && node.lowestMaxHealthyPrice == node.highestMaxHealthyPrice, 'Invalid leaf');
-			require(positions[node.positionId].node == id && node.commitment != 0, 'Invalid leaf identity');
-			Position storage position = positions[node.positionId];
-			bool leafPartial = node.targetCommitment != 0;
-			require(!leafPartial || (position.batch != 0 && node.targetCommitment < node.commitment), 'Invalid partial reduction goal');
-			return Checked(node.rep, node.commitment, node.lowestMaxHealthyPrice, node.lowestMaxHealthyPrice, node.positionId, node.positionId, 0, 1, node.targetCommitment);
-		}
-		Checked memory left = _check(node.left, id);
-		Checked memory right = _check(node.right, id);
-		require(left.height <= right.height + 1 && right.height <= left.height + 1, 'Unbalanced commitment tree');
-		require(left.highestMaxHealthyPrice < right.lowestMaxHealthyPrice || (left.highestMaxHealthyPrice == right.lowestMaxHealthyPrice && left.lastId < right.firstId), 'Unordered commitment tree');
-		uint16 height = (left.height > right.height ? left.height : right.height) + 1;
-		require(node.rep == left.rep + right.rep && node.commitment == left.commitment + right.commitment, 'Wrong commitment aggregates');
-		require(node.height == height && node.lowestMaxHealthyPrice == left.lowestMaxHealthyPrice && node.highestMaxHealthyPrice == right.highestMaxHealthyPrice && node.positionId == left.firstId, 'Wrong commitment bounds');
-		uint256 retained = left.targetCommitment + right.targetCommitment;
-		require(node.targetCommitment == retained, 'Wrong partial reduction aggregate');
-		return Checked(node.rep, node.commitment, node.lowestMaxHealthyPrice, node.highestMaxHealthyPrice, left.firstId, right.lastId, height, left.leaves + right.leaves, retained);
-	}
-}
 
-contract CommitmentIndexHarness {
 	InspectableCommitmentIndex public immutable index;
 	uint256 public releasedRep;
 	uint256 public reducedCommitment;
-	uint96 public positionIdToReprice;
 	uint256 public unassignedRawCollateral;
 	mapping(uint96 => uint256) public paidRep;
 	mapping(uint96 => uint256) public paidFeesRawCollateral;
@@ -63,7 +52,7 @@ contract CommitmentIndexHarness {
 	constructor() {
 		InspectableCommitmentIndex implementation = new InspectableCommitmentIndex();
 		index = InspectableCommitmentIndex(SecurityPoolBoundClones.create(address(implementation), abi.encode(address(this))));
-		index.initialize();
+		index.initialize(10_500);
 	}
 	struct PositionSnapshot {
 		SecurityPoolCommitmentIndex.Account account;
@@ -96,7 +85,7 @@ contract CommitmentIndexHarness {
 	}
 
 	function sealImports() external {
-		index.sealImports();
+		index.sealImports(0, 0);
 	}
 	function create(address owner, uint256 rep, uint256 commitment, uint256 price) external returns (uint96) {
 		return index.create(owner, rep, commitment, price);
@@ -137,15 +126,16 @@ contract CommitmentIndexHarness {
 		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral);
 	}
 	function tryExecuteReduction(uint256 price, uint256 demand) external {
-		_recordReduction(index.tryExecuteReduction(price, demand, 0));
+		_recordReduction(index.tryExecuteReduction(price, demand, 0, 0));
 	}
 	function tryExecutePositionReduction(uint96 id, uint256 price, uint256 demand) external {
-		_recordReduction(index.tryExecuteReduction(price, demand, id));
+		SecurityPoolCommitmentIndex.Account memory before = index.accountOf(id);
+		SecurityPoolCommitmentIndex.Reduction memory result = index.tryExecuteReduction(price, demand, id, before.maxHealthyPrice);
+		_recordReduction(result);
 	}
 	function _recordReduction(SecurityPoolCommitmentIndex.Reduction memory result) private {
 		releasedRep += result.rep;
 		reducedCommitment += result.commitment;
-		positionIdToReprice = result.positionIdToReprice;
 	}
 	function claim(uint96 id) external {
 		(uint256 rep, uint256 feesRawCollateral, ) = index.claim(id);

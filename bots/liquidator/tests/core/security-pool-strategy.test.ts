@@ -179,72 +179,24 @@ test('a removal that restores health is screened out of takeovers', () => {
 	expect(evaluate(observation).reason).toBe('Removing unbacked commitment restores target health without a takeover')
 })
 
-function deadlocked() {
-	// Two targets each short of backing; the spare covers either deficit but not both.
+test.each([true, false])('a free cut is never submitted to change a second target’s reward (fresh price %s)', fresh => {
 	const observation = securityPoolObservation()
-	const position = observation.positions[0]
-	if (position === undefined) throw new Error('Fixture position missing')
-	position.rep = 100n * unit
-	observation.positions.push({ ...position, id: 2n })
-	observation.snapshot.totalCommitmentRawCollateral = 200n * unit
-	observation.snapshot.demandRawCollateral = 195n * unit
-	return observation
-}
-
-test.each([false, true])('price expiry allows the unpaid removal and follow-up (needs deposit: %s)', needsDeposit => {
-	const observation = deadlocked()
-	if (!needsDeposit) observation.snapshot.ownerPrincipalAttoRep = 500n * unit
-	observation.snapshot.priceValidUntil = observation.snapshot.timestamp
-	observation.snapshot.priceValid = false
-	expect(evaluate(observation).plan?.unpaidRemoval).toBe(true)
-})
-
-test('a removal that restores its target is submitted without a takeover reward only when it opens another position to a profitable takeover', () => {
-	const observation = deadlocked()
-	const result = evaluate(observation)
-	expect(result.reason).toBe('Unpaid commitment removal ready; it opens another position to takeover')
-	// Zero consent: the call can remove unbacked commitment and nothing else.
-	expect(result.plan).toMatchObject({ positionId: 1n, unpaidRemoval: true, minimumTakeoverReward: 0n, ownFunding: 0n, maximumOwnAttoRep: 0n, maximumOwnerPrincipal: 0n, maximumOwnerCommitment: 0n, commitment: 100n * unit })
-	expect(result.plan?.netRewardAttoEth).toBeGreaterThan(0n)
-	// Once the removal has spent the spare, the other position is a paid takeover.
-	const second = observation.positions[1]
-	if (second === undefined) throw new Error('Fixture position missing')
-	const restored = securityPoolUnbackedRemovalOutcome(observation, observation.positions[0] ?? second)
-	observation.snapshot.totalCommitmentRawCollateral -= restored.removed
-	const paid = securityPoolTakeoverPlan(observation, second, securityPoolSettings(), observation.snapshot.ownerPrincipalAttoRep, true)
-	expect(paid.plan).toMatchObject({ positionId: 2n, unpaidRemoval: false })
-	expect(paid.plan?.minimumTakeoverReward).toBe(100n * unit)
-	expect(paid.plan?.netRewardAttoEth).toBeGreaterThan(0n)
-})
-
-test('no removal is submitted when it opens nothing, when the opened takeover is unprofitable, or without gas for both', () => {
-	const alone = deadlocked()
-	alone.positions.pop()
-	expect(evaluate(alone)).toEqual({ reason: 'Removing unbacked commitment restores target health without a takeover' })
-	const settings = securityPoolSettings()
-	settings.securityPoolPolicy.minimumNetRewardAttoEth = 1_000n * unit
-	expect(evaluate(deadlocked(), settings).plan).toBeUndefined()
-	const funded = securityPoolSettings()
-	funded.securityPoolPolicy.maximumOwnFundingAttoRep = 0n
-	expect(evaluate(deadlocked(), funded).plan).toBeUndefined()
-	const poor = deadlocked()
-	poor.walletAttoEth = securityPoolSettings().strategy.maximumGasCostAttoEth * 3n + securityPoolSettings().securityPoolPolicy.walletReserveAttoEth
-	expect(evaluate(poor).plan).toBeUndefined()
-	// A position that is already a paid takeover needs no removal elsewhere first.
-	const open = deadlocked()
-	const second = open.positions[1]
-	if (second === undefined) throw new Error('Fixture position missing')
-	second.rep = 10n * unit
-	second.commitment = 100n * unit
-	expect(evaluate(open).plan).toBeUndefined()
-})
-
-test('a plan cannot turn from a removal into a takeover, or back, between quote and signature', () => {
-	const removal = evaluate(deadlocked()).plan
-	if (removal === undefined) throw new Error('Fixture removal missing')
-	expect(() => assertSecurityPoolPlanStillAllowed(removal, removal, 'takeover')).not.toThrow()
-	expect(() => assertSecurityPoolPlanStillAllowed(removal, { ...removal, unpaidRemoval: false }, 'takeover')).toThrow('terms changed')
-	expect(() => assertSecurityPoolPlanStillAllowed({ ...removal, unpaidRemoval: false }, removal, 'takeover')).toThrow('terms changed')
+	const first = observation.positions[0]
+	if (first === undefined) throw new Error('Fixture position missing')
+	first.rep = 100n * unit
+	const { snapshot } = observation
+	snapshot.priceValid = fresh
+	snapshot.totalCommitmentRawCollateral = 200n * unit
+	snapshot.demandRawCollateral = 195n * unit
+	first.liquidationTerms = [snapshot.liquidationPrice, snapshot.conservativePrice, 5n * unit]
+	const second = { ...first, id: 2n, liquidationTerms: [snapshot.liquidationPrice, snapshot.conservativePrice, 0n] as const }
+	observation.positions.push(second)
+	expect(evaluate(observation).plan).toBeUndefined()
+	const quote = () => securityPoolTakeoverPlan(observation, second, securityPoolSettings(), snapshot.ownerPrincipalAttoRep, true).plan
+	const before = quote()
+	expect(before?.minimumTakeoverReward).toBe(100n * unit)
+	snapshot.totalCommitmentRawCollateral -= securityPoolUnbackedRemovalOutcome(observation, first).removed
+	expect(quote()?.minimumTakeoverReward).toBe(before?.minimumTakeoverReward)
 })
 
 test('removing unbacked commitment is unpaid and takes exactly the rounded-up deficit, limited like the index', () => {
@@ -516,7 +468,7 @@ test('#2030 a partial keeps its size as holding fees lower demand through the in
 			const { plan } = securityPoolTakeoverPlan(observation, target, settings, 0n, true)
 			if (plan === undefined) throw new Error('Missing partial plan')
 			const stored = securityPoolUnbackedRemovalOutcome(observation, target)
-			expect(plan).toMatchObject({ ownFunding: 0n, unpaidRemoval: false })
+			expect(plan).toMatchObject({ ownFunding: 0n })
 			expect(plan.commitment).toBeLessThan(stored.maximumTakeoverCommitment)
 			for (const seconds of [0n, 12n, 150n, 300n]) {
 				const at = { ...observation.snapshot, demandRawCollateral: 95n * unit - feesOver(elapsedSeconds + seconds) }
@@ -711,31 +663,4 @@ test('a full repair that would need a top-up later yields to a partial the curre
 		expect(fill.takeoverReward).toBeGreaterThanOrEqual(plan.minimumTakeoverReward)
 		expect((82n * unit) / 10n + fill.takeoverReward).toBeGreaterThanOrEqual((fill.commitment * 459n) / 100n)
 	}
-})
-
-test('an unpaid removal prices the partial it unlocks at the reward left once that partial can be signed', () => {
-	const settings = securityPoolSettings()
-	settings.securityPoolPolicy.takeoverIncomeHorizonSeconds = 0
-	const { observation, target } = healingPartialObservation(0n, (34n * unit) / 10n)
-	const price = observation.snapshot.conservativePrice
-	// Its full repair becomes the whole commitment 400 seconds from now: after a direct takeover window, inside this one.
-	Object.assign(target, { liquidationElapsed: 4_400n, liquidationTerms: [observation.snapshot.liquidationPrice, price, unit] })
-	// The other position needs all the spare commitment, so removing it leaves the target to a takeover.
-	const removable = { ...target, id: 2n, rep: (306n * unit) / 10n, commitment: 11n * unit, liquidationTerms: [observation.snapshot.liquidationPrice, price, unit] as const }
-	observation.positions = [removable, target]
-	observation.snapshot.totalCommitmentRawCollateral = (135n * unit) / 10n
-	observation.snapshot.demandRawCollateral = (125n * unit) / 10n
-	const { plan, reason } = securityPoolTakeoverPlan(observation, removable, settings, 0n, true)
-	if (plan === undefined) throw new Error(`Missing removal plan: ${reason}`)
-	expect(plan.unpaidRemoval).toBe(true)
-	const later = structuredClone(observation)
-	const laterTarget = later.positions[1]
-	if (laterTarget === undefined) throw new Error('Missing later target')
-	Object.assign(laterTarget, { liquidationElapsed: 4_568n, liquidationTerms: [observation.snapshot.liquidationPrice, price, 0n] })
-	later.snapshot.totalCommitmentRawCollateral -= unit
-	const followUp = securityPoolTakeoverPlan(later, laterTarget, settings, 0n, true).plan
-	if (followUp === undefined) throw new Error('Missing follow-up plan')
-	expect(plan.netRewardAttoEth).toBeLessThanOrEqual(followUp.netRewardAttoEth)
-	settings.securityPoolPolicy.minimumNetRewardAttoEth = followUp.netRewardAttoEth + 1n
-	expect(securityPoolTakeoverPlan(observation, removable, settings, 0n, true).plan).toBeUndefined()
 })

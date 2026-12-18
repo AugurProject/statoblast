@@ -158,7 +158,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 	})
 
 	test('removing unbacked commitment never takes more than spare capacity and leaves each residual fully backed', async () => {
-		await activate(2n * LOT)
+		await activate(LOT + LOT / 3n)
 		// At price 4 the first lot's deficit is a whole minimum, so the owner's reduction is applied
 		// rather than queued; a smaller deficit would queue (#1449).
 		await setPrice(4n * ATTO_ETH_PER_ETH)
@@ -170,7 +170,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		const required = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'requiredRep', args: [reduced.commitment, 10_000n] })
 		expect(reduced.rep).toBeGreaterThanOrEqual(required)
 		expect((await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'totals' })).commitment).toBe(2n * LOT)
-		// Demand now consumes every remaining commitment, so the second winner's exit can only wait in the queue.
+		// The second winner is already at the minimum. Its own reservation cannot release backed REP.
 		await materialize(2n)
 		const secondId = (await owner(second.account.address)).positionId
 		await setCommitment(second, 0n)
@@ -521,7 +521,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeoverRewardPaidAttoRep', args: [existing] })).toBe(paid)
 	})
 
-	test('a deposit cannot restart a partially filled auction or clear its penalty', async () => {
+	test('a partial deposit cannot reset a paid auction, but fully backing the remainder resolves it', async () => {
 		// The imported position becomes unhealthy above price 6, the lots above 2.
 		await importChoice(first.account.address, active(6n * REP, 2n * LOT))
 		await activate(5n * LOT)
@@ -537,9 +537,16 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect(await takeoverReward(takeover)).toBeGreaterThan(0n)
 		const paid = await takeoverReward(takeover)
 		expect(await liquidationStarted(existing)).toBeGreaterThan(0n)
-		await expect(first.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'deposit', args: [4n * REP] })).rejects.toThrow('Liquidation active')
+		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [first.account.address, 4n * REP] }))
+		await writeContractAndWait(first, () => first.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'approve', args: [capital, 4n * REP] }))
+		await expect(first.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'deposit', args: [1n] })).rejects.toThrow('Liquidation active')
 		await materialize(1n)
 		expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeoverRewardPaidAttoRep', args: [existing] })).toBe(paid)
+		const receiver = (await owner(caller.account.address)).positionId
+		const before = await position(receiver)
+		await writeContractAndWait(first, () => first.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'deposit', args: [4n * REP] }))
+		expect(await liquidationStarted(existing)).toBe(0n)
+		expect(await position(receiver)).toEqual(before)
 	})
 
 	test.each([1n, 2n])('lots merged into a queued reduction (batch %s) keep the owner’s requested reduction', async batch => {

@@ -49,7 +49,7 @@ const requireModel = (condition: boolean, reason: string) => {
 	if (!condition) throw new ModelRevert(reason)
 }
 
-type Position = { id: bigint; order: bigint; batch: bigint; rep: bigint; k: bigint; price: bigint; remaining: bigint; released: boolean; repClaimed: boolean; boundary: number; pinned?: number; feesRawCollateral: bigint; dust: bigint; paidRep: bigint; paidEth: bigint }
+type Position = { id: bigint; order: bigint; batch: bigint; rep: bigint; k: bigint; price: bigint; remaining: bigint; released: boolean; repClaimed: boolean; boundary: number; pinned?: number; share?: bigint; allocated?: boolean; feesRawCollateral: bigint; dust: bigint; paidRep: bigint; paidEth: bigint }
 type Model = {
 	now: bigint
 	lastOrder: bigint
@@ -57,8 +57,8 @@ type Model = {
 	currentBatch: bigint
 	nextBatch: bigint
 	lastBatch: bigint
-	history: { price: bigint; time: bigint; limit: bigint }[]
-	spent: bigint
+	history: { price: bigint; time: bigint; budget: bigint; bound: bigint; pending: number; left: bigint }[]
+	reserved: bigint
 	importsOpen: boolean
 	imported: boolean
 	released: bigint
@@ -76,7 +76,17 @@ const batchMembers = (m: Model, batch: bigint) =>
 		.sort((a, b) => ascending(a.price, b.price) || ascending(a.id, b.id))
 const eligible = (m: Model, price: bigint) => live(m).reduce((sum, p) => sum + (p.price >= price ? p.k : 0n), 0n)
 const activeCommitment = (p: { batch: bigint; k: bigint; remaining: bigint }) => (p.batch === 0n ? p.k : p.remaining)
-const eligibleActive = (m: Model, price: bigint) => live(m).reduce((sum, p) => sum + (p.price >= price ? activeCommitment(p) : 0n), 0n)
+const unreserved = (m: Model) => max(0n, live(m).reduce((sum, p) => sum + p.k, 0n) - m.reserved)
+const afterCuts = (m: Model, price: bigint) =>
+	max(
+		eligible(m, price) - m.reserved,
+		live(m).reduce((sum, p) => sum + (p.price < price || p.allocated ? 0n : p.k), 0n),
+	)
+const eligibleActive = (m: Model, price: bigint) => {
+	const active = live(m).reduce((sum, p) => sum + (p.price >= price ? activeCommitment(p) : 0n), 0n)
+	const unaffected = live(m).reduce((sum, p) => sum + (p.price < price || p.batch !== 0n || p.allocated ? 0n : p.k), 0n)
+	return min(unreserved(m), max(unaffected, active - m.reserved))
+}
 const trigger = (m: Model, p: Position) => p.pinned ?? m.history.findIndex((entry, i) => i >= p.boundary && entry.price > p.price)
 const started = (m: Model, p: Position) => (inTree(p) ? (m.history[trigger(m, p)]?.time ?? 0n) : 0n)
 const operational = (m: Model) => requireModel(!m.importsOpen, 'Commitment imports are open')
@@ -86,6 +96,7 @@ const known = (m: Model, id: bigint) => {
 	return p
 }
 const reinsert = (p: Position) => {
+	p.allocated = p.pinned !== undefined
 	if (p.remaining !== 0n && p.k <= p.remaining) {
 		p.remaining = 0n
 		p.batch = 0n
@@ -122,7 +133,7 @@ const preview = (m: Model, id: bigint, price: bigint, demand: bigint) => {
 	if (p === undefined || !inTree(p) || p.batch === 0n) return { status: 'NoRequest' as const, reduction: 0n, ahead: 0n, effective }
 	const reduction = p.k - p.remaining
 	const healthy = eligible(m, price)
-	const spare = healthy > demand ? healthy - demand : 0n
+	const spare = max(0n, afterCuts(m, price) - demand)
 	const ahead = live(m)
 		.filter(q => q.batch !== 0n && q.order < p.order)
 		.reduce((sum, q) => sum + q.k - q.remaining, 0n)
@@ -131,7 +142,7 @@ const preview = (m: Model, id: bigint, price: bigint, demand: bigint) => {
 		if (trigger(m, p) >= 0) return 'Liquidating'
 		if (healthy < demand) return 'DemandExceedsHealthy'
 		if (spare < ahead) return 'EarlierRequests'
-		return p.price >= price && spare - ahead < reduction ? 'InsufficientSpare' : 'Ready'
+		return (p.price >= price && spare - ahead < reduction) || unreserved(m) - demand < ahead + reduction ? 'InsufficientSpare' : 'Ready'
 	}
 	const status = statusOf()
 	return { status, reduction, ahead, effective }
@@ -144,12 +155,12 @@ const tryExecuteReduction = (m: Model, price: bigint, demand: bigint, id: bigint
 	if (result.status !== 'Ready') return
 	const p = known(m, id)
 	m.reducedCommitment += result.reduction
-	m.spent += result.reduction
 	if (p.remaining === 0n) {
 		m.released += p.rep
 		p.released = true
 	} else {
 		p.k = p.remaining
+		p.boundary = m.history.length
 		reinsert(p)
 	}
 }
@@ -264,9 +275,11 @@ const apply = (m: Model, op: Operation) => {
 			const total = live(m).reduce((sum, q) => sum + q.k, 0n)
 			let spare = total > op.demand ? total - op.demand : 0n
 			if (terms !== undefined) {
-				spare = min(spare, terms.limit > m.spent ? terms.limit - m.spent : 0n)
+				const missing = max(0n, p.k - (((p.rep * BPS) / 10_500n) * WAD) / terms.price)
+				const share = p.share ?? (terms.budget === 0n ? 0n : (missing * terms.budget) / terms.bound)
+				spare = min(spare, share)
 				if (op.ownerExit) spare = min(spare, p.k - min(p.k, op.minimum))
-			}
+			} else spare = max(0n, spare - m.reserved)
 			if ((op.ownerExit || op.target !== 0n) && p.k - supported < op.minimum) return
 			const reduction = p.k - supported
 			let removed = min(p.k - op.target, min(reduction, spare))
@@ -281,17 +294,46 @@ const apply = (m: Model, op: Operation) => {
 				if (remaining === 0n) replace(m, p.id, 0n, 0n, 0n)
 				else replace(m, p.id, p.rep, remaining, (((p.rep * BPS) / op.multiplier) * WAD) / remaining)
 			}
-			m.spent += removed
+			if (removed > 0n && terms !== undefined) {
+				if (p.share === undefined) {
+					const originalK = remaining + removed
+					const missing = max(0n, originalK - (((p.rep * BPS) / 10_500n) * WAD) / terms.price)
+					p.share = (missing * terms.budget) / terms.bound
+					terms.left -= p.share
+					if (--terms.pending === 0) m.reserved -= terms.left
+				}
+				p.share -= removed
+				m.reserved -= removed
+				p.allocated = true
+			}
 			if (remaining <= supported) {
 				delete p.pinned
 				p.boundary = epoch < 0 ? m.history.length : epoch + 1
+				m.reserved -= p.share ?? 0n
+				delete p.share
+				const next = trigger(m, p)
+				p.allocated = next >= 0
+				if (next >= 0) {
+					p.pinned = next
+					p.share = 0n
+				}
 			} else if (epoch >= 0 && removed !== 0n) p.pinned = epoch
 			return
 		}
 		case 'observe':
 			operational(m)
 			for (const price of op.second === undefined ? [op.first] : [op.first, op.second]) {
-				m.history.push({ price, time: m.now, limit: m.spent + live(m).reduce((total, entry) => total + entry.k, 0n) })
+				// This harness varies health keys independently of REP. Use its bound multiplier for the
+				// reservation and the operation's own multiplier for the separate cut calculation.
+				const group = live(m).filter(p => !p.allocated && p.price < price)
+				for (const p of group) p.allocated = true
+				const rounding = max(0n, BigInt(group.length) - 1n)
+				const k = group.reduce((sum, p) => sum + p.k, 0n)
+				const backing = max(0n, (group.reduce((sum, p) => sum + p.rep, 0n) * BPS) / 10_500n - rounding)
+				const bound = price === 0n ? 0n : max(0n, k - max(0n, (backing * WAD) / price - rounding))
+				const budget = min(bound, unreserved(m))
+				m.history.push({ price, time: m.now, bound, budget, pending: group.length, left: budget })
+				m.reserved += budget
 			}
 			return
 		case 'credit':
@@ -645,7 +687,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		const wide = random.chance(0.5)
 		const capacity = random.pick([6, 20, 60, 150, 300])
 		const imports = random.chance(0.25)
-		let m: Model = { now: genesis, lastOrder: 0n, positions: [], currentBatch: 0n, nextBatch: 1n, lastBatch: 1n, history: [], spent: 0n, importsOpen: false, imported: false, released: 0n, reducedCommitment: 0n, creditedEth: 0n, unassignedRawCollateral: 0n }
+		let m: Model = { now: genesis, lastOrder: 0n, positions: [], currentBatch: 0n, nextBatch: 1n, lastBatch: 1n, history: [], reserved: 0n, importsOpen: false, imported: false, released: 0n, reducedCommitment: 0n, creditedEth: 0n, unassignedRawCollateral: 0n }
 		const trace: Operation[] = []
 		const total = fixed === undefined ? steps : fixed.length
 		for (let step = 0; step < total; step++) {

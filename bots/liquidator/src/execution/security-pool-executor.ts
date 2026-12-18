@@ -28,14 +28,12 @@ export async function refreshSecurityPoolExecution(
 	target: SecurityPoolObservation,
 	positionId: SecurityPoolTarget | undefined,
 	readers?: Parameters<typeof readSecurityPoolExecutionSnapshot>[6],
-	unlockedTarget?: SecurityPoolTarget,
 ): Promise<{ observation: SecurityPoolObservation; totalPrincipal: bigint | undefined; allowance: bigint }> {
-	const targets = [positionId, unlockedTarget].filter(candidate => candidate !== undefined)
 	const result = await readSecurityPoolExecutionSnapshot(
 		wallet,
 		settings,
 		pool,
-		scopes.map(scope => ({ scope, targets: positionId !== undefined && scope.address === target.selection.address && scope.universeId === target.selection.universeId ? targets : [] })),
+		scopes.map(scope => ({ scope, targets: positionId !== undefined && scope.address === target.selection.address && scope.universeId === target.selection.universeId ? [positionId] : [] })),
 		target.selection,
 		async ({ client, observation, blockNumber }) => client.readContract({ address: observation.snapshot.repToken, abi: erc20Abi, functionName: 'allowance', args: [wallet.account.address, observation.snapshot.underwriterLedger], blockNumber }),
 		readers,
@@ -53,12 +51,11 @@ export async function executeSecurityPoolTakeover(
 	positionId: SecurityPoolTarget,
 	priceAllowed: (observation: SecurityPoolObservation) => Promise<boolean>,
 	execution = { refresh: refreshSecurityPoolExecution, submit: submitCall },
-	unlockedTarget?: SecurityPoolTarget,
 ) {
 	if (!settings.securityPoolPolicy.allowFundedTakeovers || !settings.runtime.execute) throw new Error('Funded security pool automation is disabled')
 	if (state.pendingTransactions.length !== 0) throw new Error('Pending recovery blocks security pool exposure changes')
 	const refresh = async (requestedCommitment?: bigint) => {
-		const current = await execution.refresh(wallet, settings, state.securityPoolScopes, pool, target, positionId, undefined, unlockedTarget)
+		const current = await execution.refresh(wallet, settings, state.securityPoolScopes, pool, target, positionId)
 		const position = current.observation.positions.find(position => sameSecurityPoolTarget(securityPoolTarget(position), positionId))
 		if (position === undefined) throw new SecurityPoolOpportunityExpired('Security pool target position is missing')
 		const marketAllowed = await priceAllowed(current.observation)
@@ -97,7 +94,6 @@ export async function executeSecurityPoolTakeover(
 					})
 				: { to: base.underwriterLedger, value: 0n, data: encodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, functionName: 'takeOverRepairAuctionBid', args: [positionId.bidId, plan.requestedCommitment ?? plan.commitment, plan.minimumTakeoverReward, plan.maximumOwnAttoRep, bounds] }) }
 		label = typeof positionId === 'bigint' ? `Take over security pool position ${positionId}` : `Take over auction bid ${positionId.bidId} bidder ${positionId.bidder} position`
-		if (plan.unpaidRemoval) label = typeof positionId === 'bigint' ? `Remove unbacked commitment from security pool position ${positionId} without a takeover reward` : `Remove unbacked commitment from auction bid ${positionId.bidId} bidder ${positionId.bidder} position without a takeover reward`
 	}
 	const preSubmit = async () => {
 		const latest = await refresh(action === 'takeover' && plan.requestedCommitment === undefined ? plan.commitment : undefined)
@@ -111,8 +107,7 @@ export async function executeSecurityPoolTakeover(
 		pool,
 		{
 			...request,
-			// A removal of unbacked commitment spends none of the owner's principal, so funding recorded for a takeover stays recorded.
-			securityPoolFunding: action === 'approval' || plan.unpaidRemoval ? undefined : { key: `${base.underwriterLedger.toLowerCase()}:${base.owner.toLowerCase()}`, operation: action === 'principal' ? 'fund' : 'consume', target: positionId, amount: action === 'principal' ? plan.ownFunding : 0n },
+			securityPoolFunding: action === 'approval' ? undefined : { key: `${base.underwriterLedger.toLowerCase()}:${base.owner.toLowerCase()}`, operation: action === 'principal' ? 'fund' : 'consume', target: positionId, amount: action === 'principal' ? plan.ownFunding : 0n },
 			capFeeToGasBudget: action === 'takeover',
 			gas: 'estimate',
 			gasBudgetExceeded: () => {
@@ -132,7 +127,6 @@ export function assertSecurityPoolPlanStillAllowed(original: SecurityPoolTakeove
 	const commitmentCovered = original.requestedCommitment !== undefined && current.commitment >= original.commitment && current.commitment <= original.requestedCommitment
 	if ((!commitmentCovered && original.commitment !== current.commitment) || original.expectedSourceBatch !== current.expectedSourceBatch || original.maximumOwnerPrincipal > current.maximumOwnerPrincipal || original.maximumOwnerCommitment > current.maximumOwnerCommitment)
 		throw new SecurityPoolOpportunityExpired('Security pool exposure or batch changed before submission')
-	if (original.unpaidRemoval !== current.unpaidRemoval) throw new SecurityPoolOpportunityExpired('Security pool takeover terms changed before submission')
 	if ((action === 'approval' || action === 'principal') && original.ownFunding !== current.ownFunding) throw new SecurityPoolOpportunityExpired('Security pool funding requirement changed before submission')
 	if (action === 'takeover' && (current.ownFunding !== 0n || current.minimumTakeoverReward < original.minimumTakeoverReward || current.maximumOwnAttoRep > original.maximumOwnAttoRep)) throw new SecurityPoolOpportunityExpired('Security pool takeover terms changed before submission')
 }

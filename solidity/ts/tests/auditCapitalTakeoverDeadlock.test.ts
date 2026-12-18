@@ -3,11 +3,8 @@ import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './statoblast/securityPoolCapitalTestFixture'
 
-// Audit regression: `_takeOver` removes unbacked target commitment first and then requires it to still be
-// unhealthy. When the target's own deficit fit in `totalCommitment - demand`, the removal restored
-// it, the quote reverted, and the revert undid the removal. The spare was never consumed, so with
-// several unhealthy owners whose combined deficit exceeded it, no position could be taken over
-// while outstanding demand stayed under-backed. A removal that restores the target now stands without a takeover reward.
+// Two equal deficits once needed an unpaid transaction to make either takeover payable.
+// A receiver can now back either position directly, without choosing who loses the spare.
 describe('audit: a target restored by removing unbacked commitment no longer blocks every takeover', () => {
 	const fixture = useCapitalTestFixture()
 	const alice = 0
@@ -18,7 +15,7 @@ describe('audit: a target restored by removing unbacked commitment no longer blo
 	const totals = () => fixture.client().readContract({ ...fixture.capital, functionName: 'totals' })
 	const started = (id: bigint) => fixture.client().readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
 
-	test('the first call removes unbacked commitment, and the position left without spare is taken over', async () => {
+	test.each([true, false])('both takeovers make progress without spending the other reservation (reverse %s)', async reverse => {
 		await fixture.fundOwners()
 		// Two owners each back 100 ETH of commitment exactly (multiplier 1.05, price 1).
 		await fixture.deposit(alice, 105n * E)
@@ -35,22 +32,25 @@ describe('audit: a target restored by removing unbacked commitment no longer blo
 
 		await fixture.deposit(keeper, 1_000n * E)
 		await fixture.getAnvilWindowEthereum().advanceTime(7_200n)
-		// Alice's deficit fits the spare. The call restores her position and pays no takeover reward.
-		await takeOver(a, 100n * E)
-		expect(await fixture.position(a)).toMatchObject({ rep: 105n * E, commitment: 50n * E })
-		expect(await started(a)).toBe(0n)
-		expect((await fixture.owner(keeper)).positionId).toBe(0n)
-		expect((await fixture.owner(keeper)).freeAttoRep).toBe(1_000n * E)
-		expect((await totals())[2]).toBe(50n * E)
-		// A healthy position cannot be touched again.
-		await expect(takeOver(a, 50n * E)).rejects.toThrow('Adverse observation missing')
-
-		// No spare remains for Bob, so his position is now open to a real takeover.
-		await takeOver(b, 100n * E)
+		const [first, second] = reverse ? [b, a] : [a, b]
+		const reserved = () => fixture.client().readContract({ ...fixture.commitments, functionName: 'reservedSpareRawCollateral' })
+		const share = async (id: bigint) => (await fixture.client().readContract({ ...fixture.commitments, functionName: 'liquidationTerms', args: [id] }))[2]
+		expect(await reserved()).toBe(50n * E)
+		const cut = await share(first)
+		expect(cut).toBeGreaterThanOrEqual(25n * E - 2n)
+		expect(cut).toBeLessThanOrEqual(25n * E)
+		await takeOver(first, 100n * E)
+		expect(await fixture.position(first)).toMatchObject({ rep: 0n, commitment: 0n })
+		expect(await started(first)).toBe(0n)
 		const receiver = (await fixture.owner(keeper)).positionId
-		expect(await fixture.position(receiver)).toMatchObject({ rep: 1105n * E, commitment: 100n * E })
-		expect(await fixture.position(b)).toMatchObject({ rep: 0n, commitment: 0n })
-		// Demand is fully backed by healthy commitment again.
-		expect((await totals())[2]).toBe(150n * E)
+		expect(await fixture.position(receiver)).toMatchObject({ rep: 1105n * E, commitment: 100n * E - cut })
+		expect(await share(second)).toBe(cut)
+		expect(await reserved()).toBe(50n * E - cut)
+		await expect(takeOver(first, 50n * E)).rejects.toThrow('Adverse observation missing')
+		await takeOver(second, 100n * E)
+		expect(await fixture.position(receiver)).toMatchObject({ rep: 1210n * E, commitment: 200n * E - 2n * cut })
+		expect(await fixture.position(second)).toMatchObject({ rep: 0n, commitment: 0n })
+		expect(await reserved()).toBe(0n)
+		expect((await totals())[2]).toBeGreaterThanOrEqual(150n * E)
 	})
 })
