@@ -308,6 +308,13 @@ const apply = (m: Model, op: Operation) => {
 				}
 				p.share -= removed
 				m.reserved -= removed
+				if (remaining > supported && (supported < op.minimum || remaining - supported > p.share)) {
+					const limit = min(p.share, max(0n, remaining - op.minimum))
+					let keep = p.share === remaining ? p.share : limit
+					if (limit < op.minimum) keep = 0n
+					m.reserved -= p.share - keep
+					p.share = keep
+				}
 				p.allocated = true
 			}
 			if (remaining <= supported) {

@@ -997,7 +997,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 						const last = await maximumPrice((rep * 10000n) / target, commitment, multiplier)
 						for (const price of [last, last + 1n]) {
 							if (price === 0n) continue
-							const needed = await client.readContract({ abi: artifact.abi, address, functionName: 'requiredRep', args: [commitment, price, multiplier, target] })
+							const needed = await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requiredRep', args: [commitment, price, multiplier, target] })
 							expect(needed <= rep).toBe(price <= last)
 						}
 					}
@@ -1013,7 +1013,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 			const multiplier = factor * 10000n
 			const backing = factor * (lastQuotient + 1n)
 			const maximumPrice = (rep: bigint) => client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'maximumHealthyPrice', args: [rep, 1n, multiplier] })
-			expect(await client.readContract({ abi: artifact.abi, address, functionName: 'requiredRep', args: [1n, maxWord, multiplier, 10000n] })).toBe(backing)
+			expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requiredRep', args: [1n, maxWord, multiplier, 10000n] })).toBe(backing)
 			expect(await maximumPrice(backing - 1n)).toBe(lastQuotient * scale)
 			await expect(maximumPrice(backing)).rejects.toThrow(/overflow|0x11/i)
 		}
@@ -1023,7 +1023,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		const scale = 10n ** 18n
 		const quotient = wordMax / scale
 		const maximumPrice = (rep: bigint) => client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'maximumHealthyPrice', args: [rep, 1n, 10000n] })
-		const required = (price: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'requiredRep', args: [1n, price, 10000n, 10000n] })
+		const required = (price: bigint) => client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requiredRep', args: [1n, price, 10000n, 10000n] })
 		expect(await required(wordMax)).toBe(quotient + 1n)
 		expect(await maximumPrice(quotient)).toBe(quotient * scale)
 		expect(await required(quotient * scale)).toBe(quotient)
@@ -1031,7 +1031,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await expect(maximumPrice(quotient + 1n)).rejects.toThrow('overflow')
 		// An exactly representable maximum has no uint256 successor to quote.
 		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'maximumHealthyPrice', args: [wordMax, scale, 10000n] })).toBe(wordMax)
-		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'requiredRep', args: [scale, wordMax, 10000n, 10000n] })).toBe(wordMax)
+		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requiredRep', args: [scale, wordMax, 10000n, 10000n] })).toBe(wordMax)
 	})
 	test('rep-grid alignment preserves the healthy price across identical winning lots', async () => {
 		for (const [multiplier, grid] of [

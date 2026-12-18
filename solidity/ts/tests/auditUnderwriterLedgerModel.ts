@@ -370,6 +370,16 @@ export const tryExecuteReduction = (m: Model, id: bigint) => {
 	}
 	return result.k !== 0n
 }
+// A live pledged position cannot release all its REP through a cut, even
+// at zero support. A full allocation still permits a minimum-sized owner exit.
+const trimAllowance = (p: ModelPosition, commitment: bigint, supported: bigint) => {
+	const spare = p.share ?? 0n
+	if (supported >= MINC && commitment - supported <= spare) return
+	const usable = min(spare, max(0n, commitment - MINC))
+	if (usable < MINC) p.share = 0n
+	else if (spare !== commitment) p.share = usable
+}
+
 // Owners remove unbacked commitment at the liquidation price; a takeover removes it at the conservative price it repairs to (#1571).
 export const removeUnbackedCommitment = (m: Model, id: bigint, target: bigint, ownerExit: boolean, price = m.liq) => {
 	requireModel(id !== 0n && id !== m.auctionPositionId, 'Claim an individual repair auction bid')
@@ -403,7 +413,10 @@ export const removeUnbackedCommitment = (m: Model, id: bigint, target: bigint, o
 	const remaining = p.k - removed
 	if (removed !== 0n) {
 		assign(m, p)
-		if (p.share !== undefined) p.share -= removed
+		if (p.share !== undefined) {
+			p.share -= removed
+			trimAllowance(p, remaining, supported)
+		}
 		if (remaining === 0n) {
 			const freed = p.rep
 			indexReplace(m, id, 0n, 0n, 0n)
@@ -468,6 +481,7 @@ const settleFreeCut = (m: Model) => {
 	const lots = candidate.id === m.auctionPositionId ? m.auctionPositionLots : 1n
 	const supported = ((((candidate.rep / lots) * BPS) / MULTIPLIER) * WAD) / terms.cons
 	const remaining = candidate.k - min(allowance, candidate.k - lots * supported)
+	if (lots === 1n) trimAllowance(candidate, candidate.k, supported)
 	if (allowance === 0n || remaining / lots < MINC) return
 	const price = maxHealthyPrice(candidate.rep / lots, remaining / lots)
 	if (price < terms.cons) return

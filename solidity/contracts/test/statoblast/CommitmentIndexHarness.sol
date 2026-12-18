@@ -36,6 +36,16 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 }
 
 contract CommitmentIndexHarness {
+	/// @notice Returns required backing in attoREP for a commitment in raw collateral token units.
+	/// @param commitment Underwritten amount in raw collateral token units.
+	/// @param price AttoREP per raw collateral token unit, scaled by SecurityPoolUtils.PRICE_PRECISION.
+	/// @param multiplier Security multiplier in basis points.
+	/// @param health Target health factor in basis points; 10,000 is 100%.
+	/// @dev Each conversion rounds up separately to avoid understating required backing.
+	function requiredRep(uint256 commitment, uint256 price, uint256 multiplier, uint256 health) external pure returns (uint256) {
+		return CapitalMath.requiredRepOf(commitment, price, multiplier, health);
+	}
+
 	/// @notice The maximum backing price; a zero commitment returns the uint256 maximum sentinel and
 	/// overflow reverts rather than saturating.
 	function maximumHealthyPrice(uint256 rep, uint256 commitment, uint256 multiplier) external pure returns (uint256) {

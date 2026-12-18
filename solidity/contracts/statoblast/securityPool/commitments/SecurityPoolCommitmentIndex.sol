@@ -333,7 +333,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		// rounded per-lot limits. Release any excess allocation on resolution.
 		uint256 supported = CapitalMath.repBackedAmount(leaf.rep / lots, backingMultiplierBps, observations[epoch].conservativePrice);
 		uint256 remaining = supported * lots;
-		if (supported < minimum || remaining < leaf.commitment - allowance) return (id, 0, 0);
+		if (supported < minimum || remaining < leaf.commitment - allowance) {
+			// A bidder may combine lots that are too small to repair individually.
+			if (lots == 1) _releaseUnusable(id, leaf.commitment, minimum);
+			return (id, 0, 0);
+		}
 		uint256 threshold = CapitalMath.maximumHealthyPriceOf(leaf.rep / lots, supported, backingMultiplierBps);
 		removed = leaf.commitment - remaining;
 		if (id == auctionId) {
@@ -342,6 +346,18 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 		_restoreAfterCut(id, epoch, threshold);
 		updatePosition(id, leaf.rep, remaining, threshold);
+	}
+
+	/// For an incomplete repair, both the cut and the remaining position must
+	/// meet the minimum. Preserve the whole-commitment sentinel at zero support:
+	/// it forbids a takeover cut while still permitting a capped owner exit.
+	function _releaseUnusable(uint96 id, uint256 commitment, uint256 minimum) private {
+		uint256 spare = liquidations[id].spare;
+		uint256 usable = Math.min(spare, Math.saturatingSub(commitment, minimum));
+		if (usable < minimum) usable = 0;
+		if (usable == spare || (usable != 0 && spare == commitment)) return;
+		reservedSpareRawCollateral -= spare - usable;
+		liquidations[id].spare = usable;
 	}
 
 	function _restoreAfterCut(uint96 id, uint64 epoch, uint256 threshold) private {
@@ -454,11 +470,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return Math.saturatingSub(_spare(demand), reservedSpareRawCollateral);
 	}
 
-	function _spare(uint256 demand) private view returns (uint256) {
-		(, uint256 total) = totals();
-		return Math.saturatingSub(total, demand);
-	}
-
 	// An owner's own removal requires a fresh price. A takeover's removal requires an existing adverse observation.
 	function _removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 spare, uint256 targetCommitment, bool ownerExit) private returns (UnbackedRemoval memory result) {
 		Account memory account = accountOf(id);
@@ -479,7 +490,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 				_pin(id, epoch);
 				liquidations[id].spare -= removed;
 				reservedSpareRawCollateral -= removed;
-				if (remaining <= supported) _restoreAfterCut(id, epoch, CapitalMath.maximumHealthyPriceOf(account.rep, remaining, multiplier));
+				if (remaining <= supported) {
+					_restoreAfterCut(id, epoch, CapitalMath.maximumHealthyPriceOf(account.rep, remaining, multiplier));
+				} else if (supported < minimumCommitment || remaining - supported > liquidations[id].spare) {
+					_releaseUnusable(id, remaining, minimumCommitment);
+				}
 			}
 			if (remaining == 0) {
 				updatePosition(id, 0, 0, 0);
@@ -513,16 +528,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	// Capacity and fee distribution
 
-	/// @notice Returns required backing in attoREP for a commitment in raw collateral token units.
-	/// @param commitment Underwritten amount in raw collateral token units.
-	/// @param price AttoREP per raw collateral token unit, scaled by SecurityPoolUtils.PRICE_PRECISION.
-	/// @param multiplier Security multiplier in basis points.
-	/// @param health Target health factor in basis points; 10,000 is 100%.
-	/// @dev Each conversion rounds up separately to avoid understating required backing.
-	function requiredRep(uint256 commitment, uint256 price, uint256 multiplier, uint256 health) external pure returns (uint256) {
-		return CapitalMath.requiredRepOf(commitment, price, multiplier, health);
-	}
-
 	/// A price recovery can make reserved commitment count as healthy again.
 	/// Protect against every outstanding cut landing on healthy positions,
 	/// without discounting healthy positions outside liquidation.
@@ -549,19 +554,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		(, uint256 total) = totals();
 		if (total == 0) return amountRawCollateral;
 		require(!importsOpen, 'Commitment imports are open');
-		uint256 remaining = _healthyTotal(0, Capacity.OutsideLiquidation);
-		uint256 earned = Math.mulDiv(amountRawCollateral, remaining, total);
-		unassignedRawCollateral = amountRawCollateral - earned;
-		uint256[3] memory batchRoots = [roots[ACTIVE_BATCH], _currentRoot(), roots[nextBatch]];
-		for (uint256 i; i < 3; i++) {
-			Node storage root = nodes[batchRoots[i]];
-			uint256 commitment = root.eligible.commitment;
-			if (commitment == 0) continue;
-			uint256 batchFees = Math.mulDiv(earned, commitment, remaining);
-			_addFees(root, batchFees);
-			remaining -= commitment;
-			earned -= batchFees;
-		}
+		return _creditEligible(amountRawCollateral, total);
 	}
 
 	// Reduction requests and execution

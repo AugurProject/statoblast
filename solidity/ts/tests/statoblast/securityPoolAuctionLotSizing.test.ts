@@ -1,11 +1,11 @@
+import { deployCommitmentIndexHarness } from './securityPoolCommitmentIndexHarness'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { encodeDeployData, toHex, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
 	test_statoblast_CapitalRepairAuctionHarness_RepairAuctionLotSizingHarness as harnessArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
-	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
-	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	test_statoblast_CommitmentIndexHarness_CommitmentIndexHarness as mathArtifact,
 } from '../../types/contractArtifact'
 import { getContractOutput, loadContractsJson, normalizeStorageLayout } from '../contractArtifactHelpers'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
@@ -18,7 +18,7 @@ describe('Statoblast: full-deficit auction lot sizing', () => {
 	const node = useIsolatedAnvilNode()
 	let client: WriteClient
 	let root: Address
-	let index: Address
+	let math: Address
 	let implementation: Address
 	beforeAll(async () => {
 		await setupTestAccounts(node.getAnvilWindowEthereum())
@@ -28,8 +28,7 @@ describe('Statoblast: full-deficit auction lot sizing', () => {
 		const rootReceipt = await client.waitForTransactionReceipt({ hash: await client.sendTransaction({ data: encodeDeployData({ abi: harnessArtifact.abi, bytecode: `0x${harnessArtifact.evm.bytecode.object}`, args: [components.contractAddress] }) }) })
 		if (!rootReceipt.contractAddress) throw new Error('Missing lot-sizing dependencies')
 		root = rootReceipt.contractAddress
-		const ledger = await client.readContract({ abi: harnessArtifact.abi, address: root, functionName: 'ledger' })
-		index = await client.readContract({ abi: capitalArtifact.abi, address: ledger, functionName: 'commitmentIndex' })
+		math = (await deployCommitmentIndexHarness(client)).harness
 		const implementationReceipt = await client.waitForTransactionReceipt({ hash: await client.sendTransaction({ data: `0x${auctionArtifact.evm.bytecode.object}` }) })
 		if (!implementationReceipt.contractAddress) throw new Error('Missing auction implementation')
 		implementation = implementationReceipt.contractAddress
@@ -55,7 +54,7 @@ describe('Statoblast: full-deficit auction lot sizing', () => {
 		const lots = await client.readContract({ ...target, functionName: 'targetLots' })
 		const lot = await client.readContract({ ...target, functionName: 'lotRawCollateral' })
 		const rounded = await client.readContract({ ...target, functionName: 'minimumCollateralAttoRepPerLot' })
-		const required = await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'requiredRep', args: [lot, price, 10_500n, 10_000n] })
+		const required = await client.readContract({ abi: mathArtifact.abi, address: math, functionName: 'requiredRep', args: [lot, price, 10_500n, 10_000n] })
 		return { lots, lot, rounded, required, withinOnePercent: rounded * unit * 10_000n * 100n < lot * price * 10_500n * 101n, gas: (await client.waitForTransactionReceipt({ hash: transaction })).gasUsed }
 	}
 	const expectCoveringLots = (result: { lots: bigint; lot: bigint }, shortfall: bigint) => {
@@ -70,7 +69,7 @@ describe('Statoblast: full-deficit auction lot sizing', () => {
 	])('rejects unaffordable default lots without searching smaller lots ($shortfall, $minimum, $inventory)', async ({ shortfall, minimum, inventory }) => {
 		// A 20-attoETH lot covers the configured minimum and needs exactly one
 		// REP grid of collateral. Its affordability must not change lot sizing.
-		const smallerRequired = await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'requiredRep', args: [20n, unit, 10_500n, 10_000n] })
+		const smallerRequired = await client.readContract({ abi: mathArtifact.abi, address: math, functionName: 'requiredRep', args: [20n, unit, 10_500n, 10_000n] })
 		expect(20n).toBeGreaterThanOrEqual(minimum)
 		expect(smallerRequired).toBe(21n)
 		expect(smallerRequired).toBeLessThanOrEqual(inventory)

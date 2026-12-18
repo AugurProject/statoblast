@@ -54,6 +54,92 @@ describe('Statoblast: two-stage liquidation auction', () => {
 		expect(before - (await reserved())).toBe(50n * E)
 	})
 
+	test.each([
+		{ units: 1n, spare: 1n, usable: 0n },
+		{ units: 4n, spare: 4n, usable: 3n },
+		{ units: 8n, spare: 2n, usable: 2n },
+	])('review keeps only usable spare for a $units-minimum commitment with $spare minimums available', async ({ units, spare, usable }) => {
+		const minimum = E / 1000n
+		const commitment = units * minimum
+		await f.fundOwners()
+		await f.deposit(0, (commitment * 105n) / 100n)
+		const id = await f.authorize(0, commitment)
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [commitment - spare * minimum] }))
+		await f.price(8n * E)
+		const terms = () => f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [id] })
+		const before = await terms()
+		expect(before[2]).toBeGreaterThan(0n)
+		await checkpoint()
+		expect([...(await terms())]).toEqual([before[0], before[1], usable * minimum, before[3]])
+		expect(await f.client().readContract({ ...f.commitments, functionName: 'reservedSpareRawCollateral' })).toBe(usable * minimum)
+		expect((await f.position(id)).commitment).toBe(commitment)
+	})
+
+	test('review releases a partial allowance below the minimum without ending liquidation', async () => {
+		await f.fundOwners()
+		await f.deposit(0, 105n * E)
+		const source = await f.authorize(0, 100n * E)
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [100n * E - 1n] }))
+		await f.price(2n * E)
+		expect(await f.client().readContract({ ...f.commitments, functionName: 'reservedSpareRawCollateral' })).toBe(1n)
+		await checkpoint()
+		expect(await f.client().readContract({ ...f.commitments, functionName: 'reservedSpareRawCollateral' })).toBe(0n)
+		expect((await f.position(source)).commitment).toBe(100n * E)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBeGreaterThan(0n)
+	})
+
+	test.each([true, false])('after an owner cut, a subminimum allowance survives only for an exact repair (exact=%s)', async exact => {
+		const minimum = E / 1000n
+		await f.fundOwners()
+		await f.deposit(0, (105n * minimum) / 10n)
+		const id = await f.authorize(0, 10n * minimum)
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [8n * minimum] }))
+		await f.price(exact ? (5n * E) / 4n : 2n * E)
+		await f.authorize(0, (17n * minimum) / 2n)
+		const reserved = () => f.client().readContract({ ...f.commitments, functionName: 'reservedSpareRawCollateral' })
+		expect(await reserved()).toBe(exact ? minimum / 2n : 0n)
+		await checkpoint()
+		expect(await reserved()).toBe(0n)
+		expect((await f.position(id)).commitment).toBe(exact ? 8n * minimum : (17n * minimum) / 2n)
+	})
+
+	test('a blocked exit releases an unusable reservation without requiring the distressed owner or a buyer', async () => {
+		const minimum = E / 1000n
+		await f.fundOwners()
+		await f.deposit(0, (minimum * 105n) / 100n)
+		const source = await f.authorize(0, minimum)
+		await f.deposit(1, 210n * E)
+		const exit = await f.authorize(1, 100n * E)
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [minimum] }))
+		await f.price(2n * E)
+		await f.authorize(1, 0n)
+		await f.price(E)
+		const retry = () => writeContractAndWait(f.client(1), () => f.client(1).writeContract({ ...f.capital, functionName: 'tryExecuteReduction', args: [exit] }))
+		expect(await f.client().readContract({ ...f.commitments, functionName: 'reservedSpareRawCollateral' })).toBe(minimum / 2n)
+		await retry()
+		expect((await f.position(exit)).commitment).toBe(100n * E)
+		expect(await f.client().readContract({ ...f.commitments, functionName: 'reservedSpareRawCollateral' })).toBe(0n)
+		await retry()
+		expect((await f.position(exit)).commitment).toBe(0n)
+		expect((await f.position(source)).commitment).toBe(minimum)
+	})
+
+	test.each([1n, 3n])('zero support at %s minimums preserves only a feasible owner exit and never frees pledged REP', async units => {
+		const minimum = E / 1000n
+		const commitment = units * minimum
+		await f.fundOwners()
+		const rep = (commitment * 105n) / 100n
+		await f.deposit(0, rep)
+		const source = await f.authorize(0, commitment)
+		await f.price((1n << 254n) - 1n)
+		await checkpoint()
+		const reserved = () => f.client().readContract({ ...f.commitments, functionName: 'reservedSpareRawCollateral' })
+		expect(await reserved()).toBe(units === 1n ? 0n : commitment)
+		await f.authorize(0, 0n)
+		expect(await f.position(source)).toMatchObject({ commitment: minimum, rep })
+		expect(await reserved()).toBe(0n)
+	})
+
 	test('a paid repair cannot block a later free repair or have its quote changed by maintenance', async () => {
 		const source = await prepare()
 		await f.deposit(1, 210n * E)

@@ -315,7 +315,24 @@ abstract contract SecurityPoolCommitmentTree {
 		return Math.mulDiv(fees, weight, weight + right.eligible.commitment);
 	}
 
-	function _addFees(Node storage node, uint256 fees) internal {
+	/// Split the earned share using only commitments outside liquidation.
+	function _creditEligible(uint256 amountRawCollateral, uint256 total) internal returns (uint256 unassignedRawCollateral) {
+		uint256 remaining = _healthyTotal(0, Capacity.OutsideLiquidation);
+		uint256 earned = Math.mulDiv(amountRawCollateral, remaining, total);
+		unassignedRawCollateral = amountRawCollateral - earned;
+		uint256[3] memory batchRoots = [roots[ACTIVE_BATCH], _currentRoot(), roots[nextBatch]];
+		for (uint256 i; i < 3; i++) {
+			Node storage root = nodes[batchRoots[i]];
+			uint256 commitment = root.eligible.commitment;
+			if (commitment == 0) continue;
+			uint256 batchFees = Math.mulDiv(earned, commitment, remaining);
+			_addFees(root, batchFees);
+			remaining -= commitment;
+			earned -= batchFees;
+		}
+	}
+
+	function _addFees(Node storage node, uint256 fees) private {
 		if (fees == 0) return;
 		uint256 totalFees = uint256(node.collateralFees) + fees;
 		require(totalFees <= type(uint128).max, 'Fee budget exceeds token domain');
@@ -381,6 +398,11 @@ abstract contract SecurityPoolCommitmentTree {
 	/// @notice Existing demand counts all healthy commitment until exit.
 	function healthyCommitment(uint256 conservativePrice) public view returns (uint256) {
 		return _healthyTotal(conservativePrice, Capacity.Full);
+	}
+
+	function _spare(uint256 demand) internal view returns (uint256) {
+		(, uint256 total) = totals();
+		return Math.saturatingSub(total, demand);
 	}
 
 	function _healthyTotal(uint256 price, Capacity mode) internal view returns (uint256) {
