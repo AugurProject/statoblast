@@ -1052,10 +1052,28 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 		const actual = after.healthyCommitment - before.healthyCommitment
 		if (actual !== expected) issues.push(`SOLVENCY.claimBacking: ${op.c} changed eligible backing by ${actual}, expected ${expected}`)
 	}
+	// Healthy commitment counts whole positions whose threshold reaches the price.
+	const healthyAt = (snapshot: Snapshot, price: (id: bigint) => bigint) => snapshot.accounts.reduce((sum, account, index) => (account.commitment !== 0n && account.maxHealthyPrice >= price(BigInt(index + 1)) ? sum + account.commitment : sum), 0n)
+	const current = healthyAt(after, () => after.conservative)
+	if (current !== after.healthyCommitment) issues.push(`SOLVENCY.healthyAt: positions sum to ${current}, ledger reports ${after.healthyCommitment}`)
+	// A takeover, and an owner's reduction while its auction is open, cut the position at the auction's locked
+	// repair price (#2082). After a recovery that cut can remove commitment the current price backs, so healthy
+	// commitment may fall below demand until unhealthy positions are repaired (#2086). Measure that position at
+	// its locked price when it exceeds the current one, where the cut can only restore backing, and every other
+	// position, including a takeover receiver, at the current price that the receiver is checked against. After a
+	// further decline the current price is the stricter one, so it applies to the position too.
+	let lockedId = 0n
+	if (op.c === 'takeover') lockedId = op.id
+	else if (op.c === 'commit') lockedId = before.stored[op.o]?.positionId ?? 0n
+	const locked = lockedId !== 0n && (before.startedAt[Number(lockedId) - 1] ?? 0n) !== 0n ? (before.repairPrices[Number(lockedId) - 1] ?? 0n) : 0n
 	// Other fixed-price operations retain the healthy-shortfall monotonicity check.
 	if (claimed === undefined && op.c !== 'price' && op.c !== 'price2' && before.conservative === after.conservative) {
-		const shortfallBefore = before.demand > before.healthyCommitment ? before.demand - before.healthyCommitment : 0n
-		const shortfallAfter = after.demand > after.healthyCommitment ? after.demand - after.healthyCommitment : 0n
+		const shortfall = (snapshot: Snapshot) => {
+			const healthy = healthyAt(snapshot, id => (id === lockedId && locked > snapshot.conservative ? locked : snapshot.conservative))
+			return snapshot.demand > healthy ? snapshot.demand - healthy : 0n
+		}
+		const shortfallBefore = shortfall(before)
+		const shortfallAfter = shortfall(after)
 		if (shortfallAfter > shortfallBefore) issues.push(`SOLVENCY.shortfall: ${op.c} grew the healthy shortfall from ${shortfallBefore} to ${shortfallAfter}`)
 	}
 	// (b) batch order: while the batch that was current still has members, the next batch is
@@ -1307,7 +1325,13 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		let attempts = 0
 		const fails = async (candidate: Operation[]) => {
 			attempts++
-			const outcome = await run(seed, steps, candidate)
+			// Removing a setup operation can leave a trace the model cannot replay, such as a filled bid
+			// without its installed auction position (#2092). Such a candidate does not reproduce the failure.
+			const outcome = await run(seed, steps, candidate).catch((error: unknown) => {
+				if (error instanceof Error && error.message.startsWith('MODEL:')) return undefined
+				throw error
+			})
+			if (outcome === undefined) return undefined
 			return outcome.failure !== undefined && outcome.failure.tag === tag ? outcome.trace.slice(0, outcome.failure.step + 1) : undefined
 		}
 		for (let chunk = Math.max(1, Math.floor(current.length / 2)); chunk >= 1 && attempts < 400; chunk = Math.floor(chunk / 2)) {
@@ -1349,7 +1373,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		const steps = positiveFuzzInteger('AUDIT_FUZZ_STEPS', 70)
 		const failures: string[] = []
 		// Seeds 33 and 89 exercise idle REP on healthy and liquidating winning lots.
-		const seeds = auditFuzzSeeds([1, 8, 30, 33, 54, 65, 74, 89, 93, 96, 1536, 2598, 2644])
+		const seeds = auditFuzzSeeds([1, 8, 30, 33, 54, 65, 74, 89, 93, 96, 1536, 2598, 2644, 3692, 5050, 5119, 5138, 5153])
 		for (const seed of seeds) {
 			const outcome = await run(seed, steps, undefined)
 			if (seed === seeds[0]) await driver.verifyDecoding()

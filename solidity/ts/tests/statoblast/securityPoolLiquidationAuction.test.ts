@@ -163,6 +163,23 @@ describe('Statoblast: one-hour liquidation auction', () => {
 		expect(await f.position(source)).toMatchObject({ rep: 0n, commitment: 0n })
 	})
 
+	test('a recovery keeps the locked free cut that the trigger price made available (#2082, #2086)', async () => {
+		await f.fundOwners()
+		await f.deposit(0, 105n * E)
+		const source = await f.authorize(0, 100n * E)
+		await f.deposit(2, 105n * E)
+		// Half of the commitment is spare at the trigger price.
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [50n * E] }))
+		await f.price(2n * E)
+		await f.price(E)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).not.toBe(0n)
+		// The keeper removes the unbacked commitment at the locked repair price for free, even though the current price backs it.
+		await take(source, 25n * E, 0n)
+		expect(await f.position(source)).toMatchObject({ rep: 105n * E, commitment: 50n * E })
+		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(0n)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(0n)
+	})
+
 	test('an expired healthy quote cannot authorize takeover without an adverse observation', async () => {
 		await f.fundOwners()
 		await f.deposit(0, 105n * E)
