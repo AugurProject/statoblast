@@ -870,7 +870,9 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireModel(m.importing, 'Commitment imports are sealed')
 			m.importing = false
 			m.demand = op.demand
-			if (priceValid(m)) observe(m)
+			if (!priceValid(m)) return undefined
+			if (m.forkTime === 0n) checkpoint(m)
+			observe(m)
 			return undefined
 		case 'fork':
 			// The mock sets the native fork time; the ledger freezes in the same or a later transaction.

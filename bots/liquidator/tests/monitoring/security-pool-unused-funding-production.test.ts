@@ -16,7 +16,7 @@ describe('security pool abandoned funding integration', () => {
 	// preserving multiple equal lots while retaining profitable holding-fee income.
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 1971n })
 	test('a restarted keeper returns only its journaled funding after a competing keeper takes the position', async () => {
-		const context = await prepareKeeperCollateralRepairAuction(fixture)
+		const context = await prepareKeeperCollateralRepairAuction(fixture, { liveClaimsOnly: true })
 		await context.report()
 		await context.open()
 		const terms = await repairAuctionTerms(context)

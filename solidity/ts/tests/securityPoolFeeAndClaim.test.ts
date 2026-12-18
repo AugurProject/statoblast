@@ -1,17 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import {
-	ReputationToken_ReputationToken as tokenArtifact,
-	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
-	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
-} from '../types/contractArtifact'
+import { ReputationToken_ReputationToken as tokenArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '../types/contractArtifact'
 import { statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact } from '../types/contractArtifact'
 import { readOwnerCollateral } from '../testSupport/capitalLens'
 import { repairAuctionControls } from './statoblast/securityPoolCollateralRepairAuctionFixture'
 import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
-import { DAY, MAX_UINT256 } from '../testSupport/simulator/utils/constants'
+import { DAY } from '../testSupport/simulator/utils/constants'
 import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zoltar'
-import { approveToken } from '../testSupport/simulator/utils/utilities'
 import { BRANCH_GAS, createE2E } from './auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -19,43 +14,55 @@ import { createQuestion, makeQuestion } from '../testSupport/simulator/utils/con
 
 describe('holding fee budget', () => {
 	const fixture = useSecurityPoolFixture({ minimumOutcomeRate: (8n * unit) / 10n })
-	test('materializing during runoff preserves provider income after a full repair', async () => {
+	test('materializing during runoff preserves provider income once a later fork repairs the claims', async () => {
 		const e2e = createE2E(fixture)
 		const owner = fixture.owner()
 		const passive = fixture.other()
 		const trader = e2e.account(2)
-		const sponsor = e2e.account(3)
+		const idle = e2e.account(4)
+		const forker = e2e.account(6)
 		const U0 = fixture.base.genesisUniverse
 		const q = fixture.secondQuestionId
-		for (const each of [trader, sponsor]) await wrapWeth(each, 1_000n * unit)
+		await wrapWeth(trader, 1_000n * unit)
 		await fixture.prepare()
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(U0), functionName: 'transfer', args: [passive.account.address, 1_000n * unit] }))
-		await fixture.deposit(1_000n * unit, passive)
-		await fixture.authorize(200n * unit, passive)
+		for (const provider of [passive, idle]) {
+			await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(U0), functionName: 'transfer', args: [provider.account.address, 1_000n * unit] }))
+			await fixture.deposit(1_000n * unit, provider)
+			await fixture.authorize(200n * unit, provider)
+		}
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(U0), functionName: 'transfer', args: [forker.account.address, 1_000_000n * unit] }))
 		await fixture.mint(100n * unit, q, { sender: trader })
 		// The passive owner takes its collateral to another branch, so this child opens in runoff.
-		await fixture.forkAndStartContestedYesBranch()
+		await fixture.forkAndStartContestedYesBranch(async () => {
+			await e2e.choose(idle, U0, 1)
+		})
 		const child = await e2e.activateBranch(U0, 1)
-		const settlement = { abi: settlementArtifact.abi, address: await e2e.settlement() }
-		const materialize = () => e2e.materialize(fixture.poolFor(q).questionLedger, child, trader)
-		const topUp = async () => {
-			await approveToken(sponsor, await e2e.collateral(), settlement.address)
-			await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...settlement, functionName: 'topUp', args: [child, MAX_UINT256], gas: BRANCH_GAS }))
-		}
 		const ledger = await e2e.claimLedger()
-		const isCashFunded = async () => owner.readContract({ ...ledger, functionName: 'isCashFunded', args: [await e2e.collateralStateId(child)] })
-		await materialize()
-		expect(await isCashFunded()).toBe(false)
-		await topUp()
-		expect(await isCashFunded()).toBe(true)
-		const now = await fixture.base.mockWindow.getTime()
-		const capital = { abi: capitalArtifact.abi, address: await e2e.capital(child) }
-		await fixture.base.mockWindow.setTime(now + 365n * DAY)
+		const isCashFunded = async (universe: bigint) => owner.readContract({ ...ledger, functionName: 'isCashFunded', args: [await e2e.collateralStateId(universe)] })
+		await e2e.materialize(fixture.poolFor(q).questionLedger, child, trader)
+		expect(await isCashFunded(child)).toBe(false)
+
+		// The idle provider makes no choice in the next fork, so its REP is sold there for the whole shortfall.
+		await e2e.migrateWalletRep(forker, U0, 700_000n * unit, [1])
+		await writeContractAndWait(forker, () => forker.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(child), functionName: 'transfer', args: [owner.account.address, 200n * unit] }))
+		const forkTime = await e2e.forkOn(forker, child, await e2e.unrelatedQuestion('holding fee budget: second fork'))
+		await e2e.choose(owner, child, 1)
+		await e2e.startBranch(child, 1)
+		const context = await repairAuctionControls(fixture, { forks: await owner.readContract({ ...e2e.securityPool(), functionName: 'forkController' }), parent: child, outcome: 1, deadline: forkTime + 63n * DAY })
+		await context.report(unit)
+		await context.open()
+		const read = (functionName: 'targetLots' | 'minimumCollateralAttoRepPerLot') => owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName })
+		await context.bid(passive, await read('targetLots'), await read('minimumCollateralAttoRepPerLot'))
+		await context.closingQuote(unit)
+		await context.finalize()
+		expect(await isCashFunded(context.child)).toBe(true)
+
+		const capital = { abi: capitalArtifact.abi, address: context.capital }
+		await fixture.base.mockWindow.setTime((await fixture.base.mockWindow.getTime()) + 365n * DAY)
 		const before = await e2e.cash(owner.account.address)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'claimEarnings', args: [owner.account.address], gas: BRANCH_GAS }))
-		const income = (await e2e.cash(owner.account.address)) - before
-
-		expect(income).toBeGreaterThan(9n * unit)
+		// The owner holds 200 of about 267 commitment, and the claims pay 10 per year.
+		expect((await e2e.cash(owner.account.address)) - before).toBeGreaterThan(6n * unit)
 	})
 	test('a purchase cannot extend an exhausted question without a holding fee', async () => {
 		await fixture.prepare()

@@ -76,9 +76,9 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 
 		// Collateral: exactly the deficit reaches the child collateral state; the sub-lot surplus is burned.
 		const childCollateralStateId = await read({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
-		expect((await read({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [childCollateralStateId] }))[0]).toBe(targetCash)
+		expect((await read({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'questionClaim', args: [childCollateralStateId, fixture.base.questionId] }))[1]).toBe(targetCash)
 		expect(await read({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'isCashFunded', args: [childCollateralStateId] })).toBe(true)
-		expect(await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'demandRawCollateral' })).toBe(targetCash)
+		expect(await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'demandRawCollateral' })).toBe(0n)
 		expect((await burnedCollateralBalance(context.owner, fixture.securityPool)) - burnedBefore).toBe(raisedRawCollateral - shortfall)
 		expect(await collateralBalance(context.owner, fixture.securityPool, context.forks)).toBe(forksBefore)
 		expect(await collateralBalance(context.owner, fixture.securityPool, context.auction)).toBe(0n)

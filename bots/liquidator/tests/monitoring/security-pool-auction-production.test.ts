@@ -22,7 +22,7 @@ describe('security pool operator funded auction capital integration', () => {
 	// preserving multiple equal lots while retaining profitable holding-fee income.
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 1971n })
 	test('a keeper authenticates lazy winners and acquires a distressed winner with bounded gas', async () => {
-		const context = await prepareKeeperCollateralRepairAuction(fixture)
+		const context = await prepareKeeperCollateralRepairAuction(fixture, { liveClaimsOnly: true })
 		await context.report()
 		await context.open()
 		const terms = await repairAuctionTerms(context)

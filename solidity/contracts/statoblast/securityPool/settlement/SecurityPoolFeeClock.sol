@@ -15,9 +15,9 @@ import { SecurityPoolMaturityMap } from '../commitments/SecurityPoolMaturityMap.
 /// but the calendar keeps advancing. Expired streams cannot charge on resume.
 ///
 /// Example with an initial offset of zero. A cash shortfall pauses fees at 110.
-/// Funding returns at 120. A fork seals at 130. The child resumes with fee time 200
-/// at pool time 130. A stream running from 100 to 205 earns 10 + 10 + 5 seconds
-/// through pool time 135. A finality deadline of 135 still waits until 136.
+/// A fork seals at 130. A fully funded child resumes with fee time 200 at pool
+/// time 130. A stream running from 100 to 205 earns 10 + 5 seconds through
+/// pool time 135. A finality deadline of 135 still waits until 136.
 ///
 /// Checkpoint before changing any rate or funding mode. That leaves exactly
 /// one mode and one schedule to integrate between the old and new checkpoints.

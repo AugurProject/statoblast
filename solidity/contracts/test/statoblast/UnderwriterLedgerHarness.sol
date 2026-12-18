@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { HoldingFeeCheckpoint } from '../../statoblast/interfaces/ICapitalAccounting.sol';
+import { HoldingFeeCheckpoint, MaturedClaims } from '../../statoblast/interfaces/ICapitalAccounting.sol';
 
 import { SecurityPoolUnderwriterLedger } from '../../statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol';
 import { SecurityPoolCapitalState } from '../../statoblast/securityPool/capital/SecurityPoolCapitalState.sol';
@@ -98,7 +98,7 @@ contract UnderwriterLedgerHarness {
 	function mint(address owner, uint256 amount) external {
 		zoltar.mint(owner, amount);
 	}
-	function checkpointCapitalFees(uint248) external pure returns (HoldingFeeCheckpoint memory) {
+	function checkpointCapitalFees(uint248, MaturedClaims) external pure returns (HoldingFeeCheckpoint memory) {
 		return HoldingFeeCheckpoint(false, 0, 0);
 	}
 	function priceFeed(uint248) external view returns (address) {
@@ -162,6 +162,7 @@ contract UnderwriterLedgerHarness {
 	}
 	function finishImport(uint256 demand) external {
 		ledger.finishForkImport(demand);
+		ledger.recordActivationPrice();
 	}
 	/// @dev Populate the production import path, including custody.
 	/// Profiles exercise clustered keys and alternating healthy/unhealthy owners.

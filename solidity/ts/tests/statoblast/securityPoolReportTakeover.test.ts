@@ -148,7 +148,8 @@ describe('Statoblast: report sponsor takeover priority', () => {
 	})
 
 	test.each([false, true])('an auction winner materialization rolls back with its failed takeover: %s', async failure => {
-		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
+		// Claims on the fork question are already final in the child, so live demand needs the second question.
+		const context = await prepareSecurityPoolCollateralRepairAuction(fixture, 10n * unit, fixture.secondQuestionId)
 		await context.report()
 		await context.open()
 		await context.bid(context.owner, 2n, (35n * unit) / 10n)

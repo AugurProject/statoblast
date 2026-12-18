@@ -2,7 +2,7 @@
 pragma solidity 0.8.39;
 
 import { SecurityPoolSettlementPolicy } from './SecurityPoolSettlementPolicy.sol';
-import { HoldingFeeCheckpoint } from '../../interfaces/ICapitalAccounting.sol';
+import { HoldingFeeCheckpoint, MaturedClaims } from '../../interfaces/ICapitalAccounting.sol';
 import { ClaimUnits } from './SecurityPoolSettlementState.sol';
 import { SecurityPoolFeePolicy } from './SecurityPoolFeePolicy.sol';
 import { IQuestionLedger, QuestionSnapshot } from '../../interfaces/IQuestionLedger.sol';
@@ -83,7 +83,6 @@ contract SecurityPoolCollateralCustody {
 	mapping(uint248 => UniverseSettlement) public universes;
 
 	event ResolutionFeeCharged(uint248 indexed universeId, uint256 indexed questionId, uint256 rawCash);
-	event CollateralToppedUp(uint248 indexed universeId, address indexed sponsor, uint256 rawCash);
 
 	/// @notice Record ID in claimLedger for this universe, or zero if it has no record.
 	function collateralStateIds(uint248 universeId) external view returns (uint64) {
@@ -334,9 +333,11 @@ contract SecurityPoolCollateralCustody {
 
 	/// @notice Checkpoint a mature claim even before the child question ledger is deployed.
 	/// The payout leaves the active basket, so it stops counting as underwriting demand. An underfunded
-	/// collateral state reserves it at the current rate and keeps its unpaid shares eligible for repair.
+	/// collateral state reserves it at the current rate.
 	function finalizeQuestion(uint248 universeId, uint256 questionId) external {
-		SecurityPoolUnderwriterLedger capital = _unforkedCapital(universeId);
+		require(!custodyEntered, 'Settlement reentry');
+		require(securityPool().zoltar().getForkTime(universeId) == 0, 'Settlement universe forked');
+		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
 		uint64 collateralStateId = _collateralStateId(universeId);
 		_checkpointCapital(universeId, capital);
 		claimLedger.finalizeQuestion(collateralStateId, questionId, securityPool().forkController().securityPoolTime(universeId));
@@ -345,23 +346,29 @@ contract SecurityPoolCollateralCustody {
 
 	/// @dev Owner operations enter through capital. Settlement operations instead
 	/// push the same result directly, with no round trip through capital.
-	function checkpointCapitalFees(uint248 universeId) external returns (HoldingFeeCheckpoint memory) {
+	/// The ledger chooses whether matured claims are reserved first; see `MaturedClaims`.
+	function checkpointCapitalFees(uint248 universeId, MaturedClaims maturedClaims) external returns (HoldingFeeCheckpoint memory) {
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
 		require(msg.sender == address(capital), 'Only universe underwriter ledger');
-		return _checkpointCollateralState(universeId);
+		return _checkpointCollateralState(universeId, maturedClaims);
 	}
 
 	function _checkpointCapital(uint248 universeId, SecurityPoolUnderwriterLedger capital) private {
 		// An importing child has no live weights or accrual yet.
 		if (capital.importing()) return;
-		HoldingFeeCheckpoint memory result = _checkpointCollateralState(universeId);
+		HoldingFeeCheckpoint memory result = _checkpointCollateralState(universeId, MaturedClaims.KeepPending);
 		capital.checkpointFromSettlement(result);
 	}
 
-	function _checkpointCollateralState(uint248 universeId) private custodyLock returns (HoldingFeeCheckpoint memory result) {
+	function _checkpointCollateralState(uint248 universeId, MaturedClaims maturedClaims) private custodyLock returns (HoldingFeeCheckpoint memory result) {
 		uint64 collateralStateId = _collateralStateId(universeId);
 		if (_collateralStatus(collateralStateId).isSealed) return result;
-		claimLedger.checkpointFees(collateralStateId, _clock().securityPoolTime(universeId));
+		uint48 timestamp = _clock().securityPoolTime(universeId);
+		if (maturedClaims == MaturedClaims.Reserve) {
+			claimLedger.freezeMatured(collateralStateId, timestamp);
+		} else {
+			claimLedger.checkpointFees(collateralStateId, timestamp);
+		}
 		result.active = true;
 		(result.earnedFees, result.demand, ) = _reserveCapitalFees(universeId, collateralStateId);
 	}
@@ -425,47 +432,7 @@ contract SecurityPoolCollateralCustody {
 		Collateral.send(collateralToken(), msg.sender, amount);
 	}
 
-	// Repair and fork funding
-
-	/// @notice Restore an impaired branch by replacing the cash deficit of its active claims and repairable reserve.
-	/// This is a donation: no shares, commitments or REP are paid to the sponsor.
-	/// The deficit is read after the checkpoint, so redemptions that
-	/// move it before inclusion do not invalidate a donor's bounded transaction.
-	/// @param maximumCash Largest deficit the sponsor agrees to supply.
-	/// @return rawCash The whole deficit pulled from the sponsor.
-	function topUp(uint248 universeId, uint256 maximumCash) external returns (uint256 rawCash) {
-		SecurityPoolUnderwriterLedger capital = _unforkedCapital(universeId);
-		_checkpointCapital(universeId, capital);
-		uint64 collateralStateId = _collateralStateId(universeId);
-		rawCash = _repair(universeId, collateralStateId, capital, maximumCash);
-		// The custody lock is released before capital synchronizes the repaired
-		// cash demand from the repaired collateral state.
-		_checkpointCapital(universeId, capital);
-	}
-
-	function _repair(uint248 universeId, uint64 collateralStateId, SecurityPoolUnderwriterLedger capital, uint256 maximumCash) private custodyLock returns (uint256 cash) {
-		// topUp checkpointed demand to active cash. A child collateral state becomes available
-		// in the same activation transaction that finishes capital import.
-		uint256 demand = _collateralStatus(collateralStateId).activeCash;
-		cash = claimLedger.repairDeficit(collateralStateId);
-		require(cash != 0, 'No settlement deficit');
-		require(cash <= maximumCash, 'Settlement deficit exceeds maximum');
-		Collateral.pull(collateralToken(), msg.sender, address(this), cash);
-		claimLedger.topUp(collateralStateId, cash);
-		// Reserve the remaining unpaid winners at par. Only the live basket needs underwriting.
-		claimLedger.freezeMatured(collateralStateId, _collateralStatus(collateralStateId).poolTime);
-		uint256 live = _collateralStatus(collateralStateId).activeCash;
-		// Record increases here. The closing checkpoint releases any decrease.
-		if (live > demand) capital.setDemandAfterTopUp(live);
-		emit CollateralToppedUp(universeId, msg.sender, cash);
-	}
-
-	/// @dev Shared prologue of the permissionless entry points that checkpoint unforked capital.
-	function _unforkedCapital(uint248 universeId) private view returns (SecurityPoolUnderwriterLedger capital) {
-		require(!custodyEntered, 'Settlement reentry');
-		require(securityPool().zoltar().getForkTime(universeId) == 0, 'Settlement universe forked');
-		capital = securityPool().underwriterLedger(universeId);
-	}
+	// Fork funding
 
 	/// @dev Capital.freeze checkpoints every fee through the fork time before sealing, so none remain.
 	function sealUniverse(uint248 universeId, uint48 timestamp) external onlyForkAuthority custodyLock returns (uint256 rawCash, uint256 units) {

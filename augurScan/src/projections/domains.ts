@@ -68,8 +68,6 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	// One claim ledger serves a security pool; each universe owns one numbered collateral state in it.
 	...definitions('risk', 'collateral-state', ['CollateralStateCreated', 'SettlementMinted', 'SettlementRedeemed', 'FinalityScheduled', 'FinalClaimsFrozen', 'FeeStreamReplaced', 'AggregateFeesAccrued'], ['collateralStateId']),
 	...definitions('risk', 'security-pool-settlement', ['ResolutionFeeCharged'], ['universeId']),
-	...definitions('risk', 'security-pool-settlement', ['CollateralToppedUp'], ['universeId']),
-	...definitions('risk', 'collateral-state', ['CollateralStateRepaired'], ['collateralStateId']),
 	...definitions('trading', 'amm', ['PositionExitedByTransfer', 'PairCreated', 'LiquidityAdded', 'LiquidityInitialized', 'LiquidityRemoved', 'PredeploymentSharesQuarantined', 'Swap', 'Sync', 'Transfer', 'Approval'], ['pair']),
 	...definitions('fork', 'fork', ['UniverseInitialized', 'UniverseForked', 'DeployChild', 'MigrationRepAdded', 'MigrationRepSplit', 'RepBurned'], ['universeId']),
 }
@@ -129,7 +127,6 @@ const domainProjectionFrom = (log: StoredLog): DomainEventProjection | undefined
 	const eventName = log.decoded.name
 	const data = log.decoded.arguments
 	if (eventName === undefined || data === undefined || log.decoded.status !== 'decoded') return undefined
-	// The custody contract identifies repairs by universe; the claim ledger uses a collateral state ID.
 	const definition = eventDomains[eventName]
 	if (definition === undefined) return undefined
 	if (eventName === 'PriceCandidateAccepted' && log.contractKind !== 'sharedPoolPriceFeed') return undefined

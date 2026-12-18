@@ -7,7 +7,7 @@ import { SecurityPoolCapitalBindings } from '../../libraries/bindings/SecurityPo
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
-import { PURCHASE_FEE_SCHEDULE, RESOLUTION_FEE_SCHEDULE, ICapitalFeeStreams, HoldingFeeCheckpoint, ICapitalSettlementAccounting } from '../../interfaces/ICapitalAccounting.sol';
+import { PURCHASE_FEE_SCHEDULE, RESOLUTION_FEE_SCHEDULE, ICapitalFeeStreams, HoldingFeeCheckpoint, MaturedClaims, ICapitalSettlementAccounting } from '../../interfaces/ICapitalAccounting.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { SecurityPoolUnderwriterOperationsDelegate } from './SecurityPoolUnderwriterOperationsDelegate.sol';
 
@@ -147,7 +147,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	function _deposit(address owner, uint256 amount) private {
 		_requireOpen();
 		require(owner != forkAuthority() && amount > 0, 'Invalid capital deposit');
-		_checkpointAccounting();
+		_checkpoint(MaturedClaims.KeepPending);
 		_creditOwner(owner);
 		Owner storage account = owners[owner].account;
 		if (account.positionId == 0) {
@@ -166,7 +166,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _withdrawPrincipal(address owner, uint256 amount, address recipient) private {
-		_checkpointAccounting();
+		_checkpoint(MaturedClaims.KeepPending);
 		if (zoltar().getForkTime(universeId()) == 0) _tryExecuteReduction(owners[owner].account.positionId);
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.withdrawPrincipal, (owner, amount, recipient)));
 	}
@@ -190,7 +190,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// @dev Also used before takeovers can materialize bids or change weights.
 	function _prepareOpenOperation() private {
 		_requireOpen();
-		_checkpointAccounting();
+		_checkpoint(MaturedClaims.KeepPending);
 	}
 
 	/// @dev The caller has required an open universe, checkpointed fees, and settled the owner.
@@ -304,27 +304,18 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		demandRawCollateral = newDemandRawCollateral;
 	}
 
-	/// @notice Account for collateral donated to restore existing claims.
-	/// The canonical settlement checkpoints old fees before receiving cash,
-	/// then supplies its actual active cash balance. No new shares are minted.
-	function setDemandAfterTopUp(uint256 newDemandRawCollateral) external {
-		_requireInitialized();
-		require(msg.sender == address(ISecurityPool(securityPool()).collateralCustody()), 'Only canonical settlement');
-		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.setDemandAfterTopUp, (newDemandRawCollateral)));
-	}
-
 	/// @notice Adopt the canonical feed's newly accepted price. The feed calls only after it
 	/// has required open reporting, a fresh report and a nonzero liquidation price, outside any
 	/// report operation, and passes its new acceptance epoch and dispute uncertainty.
-	/// @dev Checkpoint outstanding demand before updating the price and liquidation state.
+	/// @dev Reserve claims already final before the observation fixes the takeover allowance; see `MaturedClaims`.
 	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty) external onlyPriceFeed {
-		_checkpointAccounting();
+		_checkpoint(MaturedClaims.Reserve);
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.acceptPrice, (price, validUntil, epoch, uncertainty)));
 	}
 
 	// Settlement checkpoints and fees
 	function checkpoint() external nonReentrant {
-		_checkpointAccounting();
+		_checkpoint(MaturedClaims.KeepPending);
 	}
 
 	/// @dev The bound settlement has already reserved the collateral state income. Apply
@@ -334,10 +325,10 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_applyCheckpoint(result);
 	}
 
-	function _checkpointAccounting() private {
+	function _checkpoint(MaturedClaims maturedClaims) private {
 		if (importing || checkpointing) return;
 		checkpointing = true;
-		_applyCheckpoint(ICapitalSettlementAccounting(collateralCustody()).checkpointCapitalFees(universeId()));
+		_applyCheckpoint(ICapitalSettlementAccounting(collateralCustody()).checkpointCapitalFees(universeId(), maturedClaims));
 		checkpointing = false;
 	}
 
@@ -404,7 +395,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _claimEarnings(address owner, address recipient) private {
-		_checkpointAccounting();
+		_checkpoint(MaturedClaims.KeepPending);
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.claimEarnings, (owner, recipient)));
 	}
 
@@ -501,7 +492,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	function freeze() external onlyForkAuthority returns (uint256 backingAttoRep, uint256 commitmentRawCollateral) {
 		require(zoltar().getForkTime(universeId()) != 0, 'Universe has not forked');
 		require(!frozen, 'Capital already frozen');
-		_checkpointAccounting();
+		_checkpoint(MaturedClaims.KeepPending);
 		(backingAttoRep, commitmentRawCollateral) = commitmentIndex.totals();
 		frozen = true;
 	}
@@ -546,7 +537,17 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		commitmentIndex.sealImports();
 		importing = false;
 		demandRawCollateral = fundedDemand;
-		if (isPriceValid()) commitmentIndex.recordObservation(liquidationPrice, conservativePrice, fundedDemand);
+	}
+
+	/// @notice Record a price accepted while the branch prepared as its first observation.
+	/// @dev The coordinator calls this once the child's clock runs, because the claims its fork decided are final only
+	/// from then. Reserve them first, as in `acceptPrice`. A child that has itself forked admits no takeovers, so it
+	/// leaves matured claims for its fork seal to reserve. It still records the observation, so its liquidation state
+	/// matches a child that forked after activation.
+	function recordActivationPrice() external onlyForkAuthority {
+		if (!isPriceValid()) return;
+		if (zoltar().getForkTime(universeId()) == 0) _checkpoint(MaturedClaims.Reserve);
+		commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral);
 	}
 
 	/// @notice Send the frozen pledged backing to the fork coordinator, which migrates it once.
@@ -597,7 +598,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _claimRepairAuctionBids(uint256[] memory bidIds) private returns (uint96[] memory positionIds) {
-		_checkpointAccounting();
+		_checkpoint(MaturedClaims.KeepPending);
 		positionIds = new uint96[](bidIds.length);
 		for (uint256 slot = 0; slot < bidIds.length; slot++) positionIds[slot] = _claimRepairAuctionBid(bidIds[slot]);
 	}

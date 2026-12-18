@@ -15,11 +15,10 @@ export const questionLedgerContractReference: ContractReference = {
 			],
 		},
 		{
-			title: 'Mature claims and repair',
+			title: 'Mature claims',
 			paragraphs: [
-				'Redemption and `SecurityPoolCollateralCustody.finalizeQuestion(universeId, questionId)` first reserve a mature question’s payout, which removes it from underwriting demand. Anyone may finalize. A fully funded universe reserves each question at par. Below the inherited funding target, purchases and ordinary holding fees stop, and mature questions join one shared reserve at the current rate. Their unpaid winning shares remain eligible for repair. A fork seals mature claims at the source’s current rate.',
-				'Anyone may call `SecurityPoolCollateralCustody.topUp(universeId, maximumCash)` to donate the claim ledger’s entire `repairDeficit(collateralStateId)` after checkpointing: the active cash deficit plus the shared reserve’s deficit. The sponsor sets `maximumCash` in raw collateral units. Redemption can reduce the deficit before inclusion. Maturity alone does not.',
-				'The donation restores live claims and unpaid mature claims, including those already in the shared reserve. Reserves made at par and completed payouts stay unchanged. The call reverts if the deficit is zero, exceeds the sponsor’s maximum, or requires an increase in live demand beyond total underwriting commitment. The sponsor receives no assets or commitments. Fully funded universes resume holding fees and can mint subject to available capacity.',
+				'Redemption and `SecurityPoolCollateralCustody.finalizeQuestion(universeId, questionId)` first reserve a mature question’s payout, which removes it from underwriting demand. Anyone may finalize. Accepting a price, or a fork child activating with a valid price, first reserves all mature questions in the universe together and then records the spare commitment available for free removal before a [takeover](./contracts/securitypoolfactory.html#liquidation-bounds). A question that becomes final later leaves that amount unchanged. A fully funded universe reserves mature questions at par. Below the inherited funding target, purchases and ordinary holding fees stop, and each reserve takes the current rate. A fork seals mature claims at the source’s current rate.',
+				'A reserve keeps the rate it was made at. Within a universe, no call adds collateral for existing claims; a later fork’s child can still be funded up to the inherited target. Tokens sent directly to the contracts change neither payouts nor demand. Purchases reopen in an underfunded universe once every remaining claim has been redeemed or reserved.',
 			],
 		},
 		{

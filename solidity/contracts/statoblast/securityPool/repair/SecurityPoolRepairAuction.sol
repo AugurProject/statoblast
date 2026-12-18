@@ -166,7 +166,8 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		openingConservativePrice = price;
 		uint256 floor = _lotFloor(price);
 		// Fewer, larger lots bound all collateral rounding while still covering the
-		// whole deficit. A single full-deficit lot is the liveness exception.
+		// whole deficit. A single lot is the liveness exception, including the one minimum lot
+		// that covers a shortfall below the minimum commitment.
 		while (targetLots > 1 && floor >= _roundingLimit(price)) {
 			(targetLots, lotRawCollateral) = _coveringLots(shortfallRawCollateral(), targetLots / 2, minimumLotRawCollateral());
 			floor = _lotFloor(price);
@@ -259,7 +260,8 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		Clearing memory gross = sale.gross;
 		clearing = gross;
 		emit RepairAuctionFinalized(gross.attoRepPerLot, gross.filledLots, gross.raisedRawCollateral, gross.soldAttoRep);
-		// Equal lots round up. The child collateral state accepts only the deficit, so burn the excess.
+		// Lots of at least the minimum commitment can raise more than the deficit: equal lots round up, and a
+		// deficit below the minimum sells one whole minimum lot. The child accepts only the deficit, so burn the rest.
 		if (sale.surplusRawCollateral != 0) Collateral.send(collateralToken(), Constants.BURN_ADDRESS, sale.surplusRawCollateral);
 		result = Clearing({ attoRepPerLot: gross.attoRepPerLot, filledLots: gross.filledLots, raisedRawCollateral: sale.netRawCollateral, soldAttoRep: gross.soldAttoRep, raiseLimitReached: gross.raiseLimitReached });
 		Collateral.send(collateralToken(), authority, sale.netRawCollateral);

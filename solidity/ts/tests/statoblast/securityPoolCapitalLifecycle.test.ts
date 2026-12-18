@@ -21,7 +21,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		const delegate = await sender.readContract({ ...fixture.capital, functionName: 'underwriterOperationsDelegate' })
 		const delegateAbi = delegateArtifact.abi
 		expect(await sender.readContract({ abi: delegateAbi, address: delegate, functionName: 'implementation' })).toBe(delegate)
-		const ownerUpdates = [encodeFunctionData({ abi: delegateAbi, functionName: 'setHealthTarget', args: [sender.account.address, 10_000n] }), encodeFunctionData({ abi: delegateAbi, functionName: 'setDemandAfterTopUp', args: [0n] })]
+		const ownerUpdates = [encodeFunctionData({ abi: delegateAbi, functionName: 'setHealthTarget', args: [sender.account.address, 10_000n] })]
 		for (const data of [...ownerUpdates, encodeFunctionData({ abi: delegateAbi, functionName: 'acceptPrice', args: [E, 1_000_000, 1n, 0n] }), encodeFunctionData({ abi: delegateAbi, functionName: 'authorize', args: [sender.account.address, E, 0n, false, 0n, 0n] })])
 			await expect(sender.call({ to: delegate, data })).rejects.toThrow('Only capital delegatecall')
 		// Migration runs in the ledger itself. Every entry must authenticate the fork authority.
@@ -30,6 +30,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'importChoice', args: [sender.account.address, { rep: 2n * E, commitment: E, batch: 0n, targetCommitment: 0n, reductionOrder: 0n }, 10_000n] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'exportChoice', args: [sender.account.address] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'finishForkImport', args: [0n] }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'recordActivationPrice' }),
 		]) {
 			await expect(sender.call({ to: fixture.capital.address, data })).rejects.toThrow('Only fork authority')
 			await expect(sender.call({ to: delegate, data })).rejects.toThrow()

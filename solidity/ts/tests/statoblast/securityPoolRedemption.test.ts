@@ -152,9 +152,9 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		}
 	})
 
-	test('fork, first child report and repair fit their budgets with settlement, fee and reporter schedules populated together', async () => {
+	test('fork, first child report and finalization fit their budgets with settlement, fee and reporter schedules populated together', async () => {
 		const owner = fixture.owner()
-		const donor = fixture.other()
+		const other = fixture.other()
 		const { genesisUniverse, mockWindow, outcomes, questionData } = fixture.base
 		const forkQuestion = fixture.secondQuestionId
 		const forkAt = fixture.secondEndTime + 1n
@@ -181,9 +181,9 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 			streams.push(await register(`Combined gas fee stream ${index}`, streamEnd))
 		}
 		await fixture.prepare()
-		await writeContractAndWait(owner, () => owner.writeContract({ address: rep, abi: tokenArtifact.abi, functionName: 'transfer', args: [donor.account.address, 5n * unit] }))
-		await fixture.deposit(5n * unit, donor)
-		await fixture.authorize(unit, donor)
+		await writeContractAndWait(owner, () => owner.writeContract({ address: rep, abi: tokenArtifact.abi, functionName: 'transfer', args: [other.account.address, 5n * unit] }))
+		await fixture.deposit(5n * unit, other)
+		await fixture.authorize(unit, other)
 		await fixture.mint(unit, forkQuestion)
 		await fixture.mint(unit, fixture.base.questionId)
 		for (const { id } of reported) await fixture.mint(unit, id)
@@ -262,7 +262,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		if (victim === undefined) throw new Error('Missing full-depth fee redemption question')
 		const fullDepth = await mockWindow.anvilSnapshot()
 		const victimPool = fixture.poolFor(victim).questionLedger
-		const fullDepthRedemption = await writeContractAndWait(donor, () => donor.writeContract({ abi: poolArtifact.abi, address: victimPool, functionName: 'redeemCompleteSet', args: [unit / 10n, 0n, MAX_UINT256], gas: 16_777_216n }))
+		const fullDepthRedemption = await writeContractAndWait(other, () => other.writeContract({ abi: poolArtifact.abi, address: victimPool, functionName: 'redeemCompleteSet', args: [unit / 10n, 0n, MAX_UINT256], gas: 16_777_216n }))
 		const fullDepthRedemptionGas = (await owner.getTransactionReceipt({ hash: fullDepthRedemption })).gasUsed
 		expect(fullDepthRedemptionGas).toBeLessThan(16_777_216n)
 		// #1453: at full depth the first report used about 95% of the per-transaction cap because it also
@@ -300,8 +300,8 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const freezeHash = await writeContractAndWait(owner, () => owner.writeContract({ ...forks, functionName: 'freeze', args: [genesisUniverse], gas: 1_500_000n }))
 		expect((await settlementState()).frozenStateId).not.toBe(0n)
 		await writeContractAndWait(owner, () => writeForkChoice(owner, forks.address, genesisUniverse, 1n))
-		// The donor follows another branch, which leaves this child the deficit the repair below pays.
-		await writeContractAndWait(donor, () => writeForkChoice(donor, forks.address, genesisUniverse, 2n))
+		// The other provider follows another branch, which leaves this child underfunded.
+		await writeContractAndWait(other, () => writeForkChoice(other, forks.address, genesisUniverse, 2n))
 		const child = getChildUniverseId(genesisUniverse, 1)
 		await mockWindow.setTime(forkTime + 56n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forks, functionName: 'startBranch', args: [genesisUniverse, 1n] }))
@@ -341,15 +341,11 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const [cash] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [childCollateralStateId] })
 		const deficit = (await owner.readContract({ ...claimLedger, functionName: 'requiredCash', args: [childCollateralStateId] })) - cash
 		expect(deficit).toBeGreaterThan(0n)
-		const collateral = await owner.readContract({ ...securityPool(), functionName: 'collateralToken' })
-		await approveToken(donor, collateral, engine)
-		const repairAbi = parseAbi(['function topUp(uint248 universeId, uint256 maximumCashRawCollateral) returns (uint256)'])
-		const repairHash = await writeContractAndWait(donor, () => donor.writeContract({ abi: repairAbi, address: engine, functionName: 'topUp', args: [child, deficit], gas: 1_500_000n }))
-		expect(await owner.readContract({ ...claimLedger, functionName: 'isCashFunded', args: [childCollateralStateId] })).toBe(true)
+		const finalizeHash = await writeContractAndWait(other, () => other.writeContract({ abi: settlementArtifact.abi, address: engine, functionName: 'finalizeQuestion', args: [child, reportTarget], gas: 1_500_000n }))
 		const [, frozenChildClaim] = await owner.readContract({ ...claimLedger, functionName: 'scaledQuestion', args: [childCollateralStateId, reportTarget] })
 		expect(frozenChildClaim).not.toBe(0n)
 		if (process.env['COMMITMENT_REPORT_GAS'] === '1') {
-			const [purchase, refresh, freeze, priceFeed, activate, report, dispute, repair] = await Promise.all([purchaseHash, refreshHash, freezeHash, priceFeedHash, activateHash, reportHash, disputeHash, repairHash].map(hash => owner.getTransactionReceipt({ hash })))
+			const [purchase, refresh, freeze, priceFeed, activate, report, dispute, finalize] = await Promise.all([purchaseHash, refreshHash, freezeHash, priceFeedHash, activateHash, reportHash, disputeHash, finalizeHash].map(hash => owner.getTransactionReceipt({ hash })))
 			console.log({
 				combinedPurchaseGas: purchase?.gasUsed,
 				combinedFeeRefreshGas: refresh?.gasUsed,
@@ -358,7 +354,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 				combinedBranchActivationGas: activate?.gasUsed,
 				combinedChildReportGas: report?.gasUsed,
 				combinedChildDisputeGas: dispute?.gasUsed,
-				combinedCollateralRepairGas: repair?.gasUsed,
+				combinedFinalizationGas: finalize?.gasUsed,
 			})
 		}
 	})

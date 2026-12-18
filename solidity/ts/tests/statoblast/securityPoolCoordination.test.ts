@@ -11,6 +11,8 @@ import { getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 const PURCHASE_FEES = 0
+const KEEP_PENDING_CLAIMS = 0
+const RESERVE_MATURED_CLAIMS = 1
 
 describe('Security pool purchase and checkpoint ownership', () => {
 	const fixture = useSecurityPoolFixture()
@@ -24,11 +26,12 @@ describe('Security pool purchase and checkpoint ownership', () => {
 		await fixture.mint(10n * unit)
 		const target = await services()
 		const universe = fixture.base.genesisUniverse
-		await expect(fixture.other().writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe] })).rejects.toThrow('Only universe underwriter ledger')
+		const policies = [KEEP_PENDING_CLAIMS, RESERVE_MATURED_CLAIMS]
+		for (const policy of policies) await expect(fixture.other().writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe, policy] })).rejects.toThrow('Only universe underwriter ledger')
 		await fixture.base.mockWindow.impersonateAccount(fixture.securityPool)
 		await fixture.base.mockWindow.setBalance(fixture.securityPool, unit)
 		const root = createWriteClient(fixture.base.mockWindow, BigInt(fixture.securityPool))
-		await expect(root.writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe] })).rejects.toThrow('Only universe underwriter ledger')
+		for (const policy of policies) await expect(root.writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe, policy] })).rejects.toThrow('Only universe underwriter ledger')
 		for (const client of [root, fixture.other()]) {
 			await expect(client.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'checkpointFromSettlement', args: [{ active: true, earnedFees: unit, demand: 0n }] })).rejects.toThrow('Only capital settlement')
 			await expect(client.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'setDemandForPurchase', args: [0n] })).rejects.toThrow('Only demand accounting')
@@ -36,8 +39,8 @@ describe('Security pool purchase and checkpoint ownership', () => {
 		await fixture.base.mockWindow.impersonateAccount(fixture.underwriterLedger)
 		await fixture.base.mockWindow.setBalance(fixture.underwriterLedger, unit)
 		const caller = createWriteClient(fixture.base.mockWindow, BigInt(fixture.underwriterLedger))
-		await writeContractAndWait(caller, () => caller.writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe] }))
-		await expect(caller.writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe + 1n] })).rejects.toThrow('Only universe underwriter ledger')
+		for (const policy of policies) await writeContractAndWait(caller, () => caller.writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe, policy] }))
+		for (const policy of policies) await expect(caller.writeContract({ ...target, functionName: 'checkpointCapitalFees', args: [universe + 1n, policy] })).rejects.toThrow('Only universe underwriter ledger')
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'checkpoint' }))
 	})
 
