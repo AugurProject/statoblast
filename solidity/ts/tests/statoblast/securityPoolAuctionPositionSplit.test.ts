@@ -20,7 +20,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 	const account = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'accountOf', args: [id] })
 	const started = async (id: bigint) => BigInt(await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationStarted', args: [id] }))
 	const totals = async () => [...(await client.readContract({ abi: artifact.abi, address, functionName: 'totals' }))]
-	const validate = () => client.readContract({ abi: artifact.abi, address, functionName: 'validate', args: [0n] })
+	const validate = () => client.simulateContract({ abi: artifact.abi, address, functionName: 'validate', args: [0n] })
 	const create = async (rep: bigint, commitment: bigint, price: bigint) => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'create', args: [owner(1), rep, commitment, price] }))
 		return client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
@@ -42,7 +42,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		const implementation = await deployContract(client, encodeDeployData({ abi: artifact.abi, bytecode: `0x${artifact.evm.bytecode.object}` }))
 		// The index binds its underwriter ledger as one ABI word; the test account plays the ledger.
 		address = await deployContract(client, boundCloneInitCode(implementation, addressCloneBindings(client.account.address)))
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'initialize', args: [10_500n] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'initialize', args: [10_500n, 1n] }))
 		await setBaselineSnapshot()
 	})
 

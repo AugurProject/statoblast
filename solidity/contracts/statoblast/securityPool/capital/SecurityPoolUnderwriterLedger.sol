@@ -78,7 +78,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	function initialize(SecurityPoolCommitmentIndex index, ICapitalFeeStreams streams) external {
 		require(msg.sender == securityPool(), 'Only security pool');
 		require(address(commitmentIndex) == address(0), 'Capital already initialized');
-		index.initialize(securityMultiplierBps());
+		index.initialize(securityMultiplierBps(), minimumCommitmentRawCollateral());
 		streams.initialize();
 		commitmentIndex = index;
 		feeStreams = streams;
@@ -248,27 +248,24 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// it; an owner cannot keep an ineligible request reserving spare it does not supply.
 	/// A stale price or a request that is not ready can leave the position unchanged.
 	function tryExecuteReduction(uint96 id) external nonReentrant {
-		// A completed exit already paid for one tree update. Only a blocked
-		// attempt advances another position that could be holding up exits.
-		if (!_tryExecuteOwnerReduction(id)) _settleFreeCut();
+		_tryExecuteOwnerReduction(id);
 	}
 
-	function _tryExecuteOwnerReduction(uint96 id) private returns (bool) {
+	function _tryExecuteOwnerReduction(uint96 id) private {
 		_prepareOpenOperation();
 		// The unclaimed auction position must be claimed bid by bid, never reduced as an owner's position.
 		require(id == 0 || id != unclaimedAuctionPosition.positionId, 'Claim an individual repair auction bid');
-		return _tryExecuteReduction(id);
+		_tryExecuteReduction(id);
 	}
 
 	/// @dev The caller has required an unforked universe.
-	function _tryExecuteReduction(uint96 id) private returns (bool) {
-		if (id == 0 || !isPriceValid()) return false;
+	function _tryExecuteReduction(uint96 id) private {
+		if (id == 0 || !isPriceValid()) return;
 		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
 		uint256 reducedMaxPrice = CapitalMath.maximumHealthyPriceOf(position.rep, position.targetCommitment, securityMultiplierBps());
 		SecurityPoolCommitmentIndex.Reduction memory result = commitmentIndex.tryExecuteReduction(conservativePrice, demandRawCollateral, id, reducedMaxPrice);
 		pendingCreditAttoRep += result.rep;
 		if (result.commitment != 0) emit ReductionExecuted(result.rep, result.commitment);
-		return result.commitment != 0;
 	}
 
 	/// @dev A purchase reserves its full cash before the claim ledger mints. Only an
@@ -280,7 +277,6 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 			require(_hasAcceptedPrice() && newDemandRawCollateral - demandRawCollateral <= _remainingActiveCapacity(), 'Healthy commitment insufficient');
 		}
 		demandRawCollateral = newDemandRawCollateral;
-		_settleFreeCut();
 	}
 
 	/// @dev Release demand when the fork authority seals the source collateral state.
@@ -305,14 +301,13 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	// Settlement checkpoints and fees
 	function checkpoint() external nonReentrant {
 		_checkpoint(MaturedClaims.KeepPending);
-		_settleFreeCut();
 	}
 
-	/// Old earnings have already vested. Never change fork weights, sponsor
-	/// operations or a receiver's signed takeover as a side effect of review.
-	function _settleFreeCut() private {
-		if (importing || frozen || !_hasAcceptedPrice() || zoltar().getForkTime(universeId()) != 0) return;
-		(uint96 id, uint256 removed, uint256 lotSize) = commitmentIndex.settleFreeCut(minimumCommitmentRawCollateral());
+	/// @notice Anyone can apply one reserved repair or release an unusable
+	/// allowance. Ordinary purchases and withdrawals never pay for this work.
+	function settleFreeCut(uint96 id) external nonReentrant {
+		_prepareOpenOperation();
+		(uint256 removed, uint256 lotSize) = commitmentIndex.settleFreeCut(id);
 		if (removed == 0) return;
 		if (lotSize != 0) unclaimedAuctionPosition.commitmentPerLot = lotSize;
 		emit UnbackedCommitmentRemoved(id, removed);

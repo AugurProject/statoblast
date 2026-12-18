@@ -265,9 +265,7 @@ test.each([
 	const request = requests[0]
 	if (request === undefined) throw new Error('Missing removal transaction')
 	const decoded = decodeFunctionData({ abi: capitalArtifact.abi, data: request.data })
-	if (decoded.functionName !== 'takeOverWithBounds') throw new Error('Wrong removal entry point')
-	// No takeover reward is requested, and zero consent keeps the call from acquiring anything if the removal stops being enough.
-	expect(decoded.args).toEqual([2n, 10n * unit, 0n, 0n, { maximumOwnerPrincipal: 0n, maximumOwnerCommitment: 0n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 4n, expectedSourceBatch: 0n }])
+	expect(decoded).toEqual({ functionName: 'settleFreeCut', args: [2n] })
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.()).toEqual([{ label: 'Target commitment', value: '10 WETH → 7.142857142857142857 WETH' }])
 	reader.setRead('demandRawCollateral', 20n * unit, capital)
@@ -275,6 +273,43 @@ test.each([
 	reader.setRead('demandRawCollateral', 10n * unit, capital)
 	reader.setRead('acceptedPriceEpoch', 5n, capital)
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
+})
+
+test('a reserved share below the minimum can be released without a takeover and is rechecked before submission', async () => {
+	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit - unit / 2n })
+	const reader = installTakeoverReader(snapshot)
+	const requests: SecurityPoolTransaction[] = []
+	const view = await renderTakeover(snapshot, {
+		...idleActions,
+		runSecurityPoolAction: async (_action, _label, build) => {
+			requests.push(await build())
+		},
+	})
+	await fill(view.container.querySelector('input') ?? undefined, '2')
+	await openTypedPosition(view)
+	await waitFor(() => expect(action(view, 'Release unused capacity')?.disabled).toBe(false))
+	const release = action(view, 'Release unused capacity')
+	if (release === undefined || release.disabled) throw new Error('Missing capacity release')
+	await act(() => release.click())
+	const request = requests[0]
+	if (request === undefined) throw new Error('Missing capacity release transaction')
+	expect(decodeFunctionData({ abi: capitalArtifact.abi, data: request.data })).toEqual({ functionName: 'settleFreeCut', args: [2n] })
+	await request.validateBeforeSubmit?.()
+	expect(request.readReviewRows?.()).toEqual([{ label: 'Reserved capacity', value: '0.5 WETH → 0 WETH' }])
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 0n, 0n], index)
+	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
+})
+
+test('an aggregate repair auction position cannot use ordinary position actions', async () => {
+	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 10n * unit })
+	const reader = installTakeoverReader(snapshot)
+	reader.setRead('unclaimedAuctionPosition', [snapshot.owner, 2n, 2n, 0n, 0n, 0n, 0n, 0n], capital)
+	const view = await renderTakeover(snapshot, idleActions)
+	await fill(view.container.querySelector('input') ?? undefined, '2')
+	await openTypedPosition(view)
+	await waitFor(() => expect(view.container.textContent).toContain('Choose an individual repair auction bid.'))
+	expect(action(view, 'Remove unbacked commitment')?.disabled).toBe(true)
+	expect(action(view, 'Take over position')?.disabled).toBe(true)
 })
 
 test('a partial takeover may leave the source between the two prices', async () => {

@@ -113,6 +113,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			const carolId = ids[3]
 			if (aliceId === undefined || bobId === undefined || carolId === undefined) throw new Error('Missing economic model position')
 			let price = E
+			let pendingBacking = 0n
 			let fundedEth = 0n
 			let paidEth = 0n
 			const principal = 1361n * U
@@ -122,8 +123,8 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			const trace: string[] = []
 			const check = async () => {
 				let feesEth = 0n
-				let healthy = 0n
-				let active = 0n
+				let healthy = pendingBacking
+				let active = pendingBacking
 				let totalK = 0n
 				for (let i = 0; i < expected.length; i++) {
 					const entry = expected[i]
@@ -177,6 +178,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 				() => fixture.price(2n * E),
 				() => {
 					price = 2n * E
+					pendingBacking = 60n * U - E / 1000n
 				},
 			)
 			await action(
@@ -184,6 +186,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 				() => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [60n * U] })),
 				() => {
 					alice.commitment = 60n * U
+					pendingBacking = 0n
 				},
 			)
 			await action(

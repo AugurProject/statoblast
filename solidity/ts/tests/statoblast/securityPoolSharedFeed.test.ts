@@ -275,8 +275,12 @@ describe('Statoblast: central capital shared price feed', () => {
 		const normal = await getPendingReportId(owner, coordinator)
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, adverse)
-		expect(await capacity()).toBe(0n)
-		await expect(fixture.mint(unit)).rejects.toThrow('Purchase exceeds healthy capacity')
+		// The fully reserved cut already contributes backed capacity. A
+		// pending recovery cannot make the unsupported part saleable.
+		const afterAdverse = await capacity()
+		expect(afterAdverse).toBeGreaterThan(45n * unit)
+		expect(afterAdverse).toBeLessThan(46n * unit)
+		await expect(fixture.mint(afterAdverse + unit)).rejects.toThrow('Purchase exceeds healthy capacity')
 		await openOracleSettle(owner, normal)
 		// Recovery does not sell the part already set aside for the adverse report.
 		const address = await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'commitmentIndex' })

@@ -2412,6 +2412,7 @@ export const securityPoolUnderwriterLedgerAbi = [
 	},
 	{ type: 'function', name: 'setDemandForPurchase', stateMutability: 'nonpayable', inputs: [{ name: 'newDemandRawCollateral', type: 'uint256', internalType: 'uint256' }], outputs: [] },
 	{ type: 'function', name: 'setHealthTarget', stateMutability: 'nonpayable', inputs: [{ name: 'targetHealthFactorBps', type: 'uint256', internalType: 'uint256' }], outputs: [] },
+	{ type: 'function', name: 'settleFreeCut', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint96', internalType: 'uint96' }], outputs: [] },
 	{
 		type: 'function',
 		name: 'takeOverRepairAuctionBid',
@@ -2727,7 +2728,16 @@ export const securityPoolCommitmentIndexAbi = [
 		],
 		outputs: [],
 	},
-	{ type: 'function', name: 'initialize', stateMutability: 'nonpayable', inputs: [{ name: 'multiplier', type: 'uint256', internalType: 'uint256' }], outputs: [] },
+	{
+		type: 'function',
+		name: 'initialize',
+		stateMutability: 'nonpayable',
+		inputs: [
+			{ name: 'multiplier', type: 'uint256', internalType: 'uint256' },
+			{ name: 'minimum', type: 'uint256', internalType: 'uint256' },
+		],
+		outputs: [],
+	},
 	{ type: 'function', name: 'lastPositionId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint96', internalType: 'uint96' }] },
 	{ type: 'function', name: 'latestObservationEpoch', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint64', internalType: 'uint64' }] },
 	{ type: 'function', name: 'liquidationElapsed', stateMutability: 'view', inputs: [{ name: 'id', type: 'uint96', internalType: 'uint96' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
@@ -2873,9 +2883,8 @@ export const securityPoolCommitmentIndexAbi = [
 		type: 'function',
 		name: 'settleFreeCut',
 		stateMutability: 'nonpayable',
-		inputs: [{ name: 'minimum', type: 'uint256', internalType: 'uint256' }],
+		inputs: [{ name: 'id', type: 'uint96', internalType: 'uint96' }],
 		outputs: [
-			{ name: 'id', type: 'uint96', internalType: 'uint96' },
 			{ name: 'removed', type: 'uint256', internalType: 'uint256' },
 			{ name: 'newLotSize', type: 'uint256', internalType: 'uint256' },
 		],
@@ -5082,14 +5091,14 @@ export const securityPoolRuntimeIdentities = {
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0xcedc908202f6ed1b90dacc40df33afacda9afe2637a7bab2e39fb153f96762a7', runtimeCodeLength: 21781, immutableReferences: { '35369': [{ length: 32, start: 11471 }] } },
-	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0xade3c3dad1ee031b84b8489af2b7a23c518944f839a62a7bc93dc898b9a0bf3a', runtimeCodeLength: 23614, immutableReferences: {} },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0xa7b300f232a51b0e88b0ac517b385ded7a2a124a1000250d0ccf9304ab1dfe8c', runtimeCodeLength: 21602, immutableReferences: { '35369': [{ length: 32, start: 11529 }] } },
+	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x88ce3b9d9e1d564e3de5ceb2545bdd7dc319b2c3e67e67f655f0592bef0a0803', runtimeCodeLength: 23963, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xc1e6aa334ec64d61a4a4907763eaf221e20e93abf18d3c8223d8338f5f203ebc', runtimeCodeLength: 3349, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0x167cea26fc07d2aebdc518a12d119adbb531363fd889193066ee44a8be0a4e8d',
 		runtimeCodeLength: 18075,
 		immutableReferences: {
-			'58418': [
+			'58607': [
 				{ length: 32, start: 11983 },
 				{ length: 32, start: 13551 },
 				{ length: 32, start: 14260 },
@@ -5115,10 +5124,10 @@ export const securityPoolRuntimeIdentities = {
 	SecurityPoolReporterLedger: { runtimeCodeHash: '0xdf78624c37e5aebf52a46d2278dae4abc3c89c2b567db14fccb58224770b2fce', runtimeCodeLength: 15407, immutableReferences: {} },
 	SecurityPoolForkCoordinator: { runtimeCodeHash: '0x3455a46b5e0abb4e993e29ff794add73ff15b9b6d4bf006dce4774ea960792f5', runtimeCodeLength: 19588, immutableReferences: {} },
 	SecurityPoolUnderwriterOperationsDelegate: {
-		runtimeCodeHash: '0x47295701cd5b45a05cb5605447572944de5b27a3f2f00b480e541dac63de1119',
-		runtimeCodeLength: 17599,
+		runtimeCodeHash: '0x79b0c3efeb991993f6be8300bea34a8b33ce3fa258e0b8917ca610fa796d745d',
+		runtimeCodeLength: 17789,
 		immutableReferences: {
-			'38121': [
+			'38089': [
 				{ length: 32, start: 542 },
 				{ length: 32, start: 820 },
 				{ length: 32, start: 1635 },

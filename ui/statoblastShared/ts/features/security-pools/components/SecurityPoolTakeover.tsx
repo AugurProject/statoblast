@@ -9,7 +9,7 @@ import { requiredSecurityPoolCollateral } from '../lib/capital.js'
 import * as collateralCopy from '../../../copy/collateral.js'
 import { useSignal } from '@preact/signals'
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks'
-import { minimumSecurityPoolHealthFactorBps, buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest, buildSecurityPoolCapitalTakeOverWithBoundsRequest, securityPoolTakeoverSource, securityPoolTakeoverFill } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { minimumSecurityPoolHealthFactorBps, buildSecurityPoolCapitalSettleFreeCutRequest, buildSecurityPoolCapitalTakeOverWithBoundsRequest, securityPoolTakeoverSource, securityPoolTakeoverFill } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
 import { CurrencyValue } from '@zoltar/ui-core-shared/components/CurrencyValue.js'
@@ -42,7 +42,17 @@ function LiquidationTime({ timestamp }: { timestamp: bigint }) {
 }
 
 /** `source` is the position after the ledger's own removal of unbacked commitment, which runs before it checks the signed reduction batch. */
-type ReviewTarget = Pick<LiquidationTarget, 'epoch' | 'position'> & { source: ReturnType<typeof securityPoolTakeoverSource> }
+type ReviewTarget = Pick<LiquidationTarget, 'epoch' | 'position' | 'spare' | 'triggerPrice'> & { source: ReturnType<typeof securityPoolTakeoverSource> }
+
+// Mirror the index's minimum for both sides of a partial cut. A whole-position
+// allowance stays reserved for an owner exit when a partial cut is possible.
+function releasableCapacity({ position, spare, source, triggerPrice }: ReviewTarget, minimum: bigint) {
+	if (triggerPrice === 0n || spare === 0n || (source.healthy && source.commitment > 0n)) return 0n
+	const limit = position.commitment - minimum
+	const usable = spare < limit ? spare : limit
+	if (usable < minimum) return spare
+	return spare === position.commitment ? 0n : spare - usable
+}
 
 function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, positionId: bigint, build: (target: ReviewTarget) => { data: `0x${string}` }, compare: (target: ReviewTarget) => readonly ReviewRow[]) {
 	let rows: readonly ReviewRow[] = []
@@ -57,7 +67,7 @@ function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, p
 			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'demandRawCollateral', blockNumber }),
 			client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [positionId], blockNumber }),
 		])
-		return { epoch, position, source: securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral, demandRawCollateral }, { ...position, liquidationTerms }) }
+		return { epoch, position, triggerPrice: liquidationTerms[0], spare: liquidationTerms[2], source: securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral, demandRawCollateral }, { ...position, liquidationTerms }) }
 	}
 	let baseline = expected
 	return {
@@ -185,13 +195,19 @@ export function SecurityPoolTakeover({
 	if (reason === undefined && snapshot !== undefined && (snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing)) reason = copy.inactive
 	const distressed = preview !== undefined && displayedSnapshot !== undefined && preview.position.commitment !== 0n && preview.started !== 0n
 	// Takeover rewards remain pledged in the receiver vault. A removal of unbacked commitment that restores health stands without a transfer.
-	const removalRestoresHealth = distressed && source?.healthy === true && source.removed !== 0n
+	const removalRestoresHealth = distressed && source?.healthy === true && source.removed !== 0n && source.commitment > 0n
+	const release = distressed && !preview.aggregateAuction && displayedSource !== undefined && releasableCapacity({ ...preview, source: displayedSource }, displayedSnapshot.economics.minimumCommitmentRawCollateral) > 0n
+	const removalLabel = release ? copy.releaseCapacity : copy.removeUnbacked
+	if (reason === undefined && fresh?.aggregateAuction) reason = copy.aggregateAuction
 	let removalReason = reason
-	if (reason === undefined && (!distressed || (source?.healthy === true && !removalRestoresHealth))) reason = removalReason = copy.notEligible
+	if (reason === undefined && (!distressed || (source?.healthy === true && !removalRestoresHealth && !release))) reason = removalReason = copy.notEligible
 	if (reason === undefined && removalRestoresHealth) reason = copy.removeUnbackedInstead
-	if (reason === undefined && preview?.position.owner === displayedSnapshot?.owner) reason = removalReason = copy.notEligible
+	if (reason === undefined && preview?.position.owner === displayedSnapshot?.owner) {
+		reason = copy.notEligible
+		if (!release) removalReason = copy.notEligible
+	}
 	if (reason === undefined && source?.maximumTakeoverCommitment === 0n) reason = copy.additionalBacking
-	if (removalReason === undefined && !removalRestoresHealth) removalReason = copy.takeOverInstead
+	if (removalReason === undefined && !removalRestoresHealth && !release) removalReason = copy.takeOverInstead
 	if (reason === undefined && (commitment === undefined || commitment === 0n || maximumOwnAttoRep === undefined || maximumOwnerPrincipal === undefined || maximumOwnerCommitment === undefined)) reason = copy.enterBounds
 	if (reason === undefined && snapshot !== undefined && source !== undefined && commitment !== undefined && maximumOwnAttoRep !== undefined && maximumOwnerPrincipal !== undefined && maximumOwnerCommitment !== undefined) {
 		const { commitment: transferred, takeoverReward } = securityPoolTakeoverFill(source, commitment, snapshot.economics.minimumCommitmentRawCollateral)
@@ -212,12 +228,18 @@ export function SecurityPoolTakeover({
 	const removeUnbackedCommitment = async () => {
 		if (removalReason !== undefined || snapshot === undefined || fresh === undefined || source === undefined || id === undefined) throw new Error(removalReason ?? copy.notEligible)
 		const reviewed = { ...fresh, source }
-		const build = (target: ReviewTarget) => buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest({ owner: snapshot.owner, underwriterLedger: snapshot.underwriterLedger, positionId: id, commitment: target.position.commitment, expectedAcceptedPriceEpoch: target.epoch, expectedSourceBatch: target.position.batch })
-		await actions.runSecurityPoolAction('removeSecurityPoolUnbackedCommitment', copy.removeUnbacked, () => ({
-			...build(reviewed),
-			reviewDescription: copy.removeUnbackedReview,
-			...liquidationReview(snapshot, reviewed, id, build, ({ position, source: reduced }) => {
-				if (!reduced.healthy || reduced.removed === 0n) throw new Error(changedSinceReview)
+		const build = () => buildSecurityPoolCapitalSettleFreeCutRequest({ owner: snapshot.owner, underwriterLedger: snapshot.underwriterLedger, positionId: id })
+		await actions.runSecurityPoolAction('removeSecurityPoolUnbackedCommitment', removalLabel, () => ({
+			...build(),
+			reviewDescription: release ? copy.releaseCapacityReview : copy.removeUnbackedReview,
+			...liquidationReview(snapshot, reviewed, id, build, target => {
+				const { position, source: reduced, spare } = target
+				if (release) {
+					const released = releasableCapacity(target, snapshot.economics.minimumCommitmentRawCollateral)
+					if (released === 0n) throw new Error(changedSinceReview)
+					return [reviewBalance(copy.reservedCapacity, spare, spare - released, snapshot.collateral.decimals, snapshot.collateral.symbol)]
+				}
+				if (!reduced.healthy || reduced.removed === 0n || reduced.commitment === 0n || target.triggerPrice === 0n) throw new Error(changedSinceReview)
 				return [reviewBalance(copy.targetCommitment, position.commitment, reduced.commitment, snapshot.collateral.decimals, snapshot.collateral.symbol)]
 			}),
 		}))
@@ -390,7 +412,7 @@ export function SecurityPoolTakeover({
 			{distressed && <p className='detail'>{copy.fillHint}</p>}
 			<div className='actions'>
 				<SecurityPoolButton model={actions} action='takeOverSecurityPoolPosition' label={copy.takeOver} pendingLabel={copy.takingOver} reason={reason} sharedReasonId={reasonId} onClick={takeOver} />
-				<SecurityPoolButton model={actions} action='removeSecurityPoolUnbackedCommitment' label={copy.removeUnbacked} pendingLabel={copy.removingUnbacked} reason={removalReason} sharedReasonId={showTakeoverOnly ? removalReasonId : reasonId} onClick={removeUnbackedCommitment} />
+				<SecurityPoolButton model={actions} action='removeSecurityPoolUnbackedCommitment' label={removalLabel} pendingLabel={release ? copy.releasingCapacity : copy.removingUnbacked} reason={removalReason} sharedReasonId={showTakeoverOnly ? removalReasonId : reasonId} onClick={removeUnbackedCommitment} />
 			</div>
 			{sharedReason === undefined || reasonShownInForm ? undefined : (
 				<div className='tx-action-feedback shared-action-reason'>

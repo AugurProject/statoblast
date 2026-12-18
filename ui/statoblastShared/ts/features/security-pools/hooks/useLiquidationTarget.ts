@@ -36,15 +36,16 @@ export type TakeoverSnapshot = Pick<
 
 async function loadTarget(snapshot: TakeoverSnapshot, id: bigint) {
 	const client = createConnectedReadClient()
-	const [position, started, epoch, takeoverRewardPaidAttoRep, elapsed, liquidationTerms] = await Promise.all([
+	const [position, started, epoch, takeoverRewardPaidAttoRep, elapsed, liquidationTerms, [, auctionPositionId]] = await Promise.all([
 		client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [id], blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'liquidationStarted', args: [id], blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'takeoverRewardPaidAttoRep', args: [id], blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'liquidationElapsed', args: [id], blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [id], blockNumber: snapshot.blockNumber }),
+		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'unclaimedAuctionPosition', blockNumber: snapshot.blockNumber }),
 	])
-	return { position, started, epoch, takeoverRewardPaidAttoRep, elapsed, triggerPrice: liquidationTerms[0], repairPrice: liquidationTerms[1], spare: liquidationTerms[2], firstHourAttoRep: liquidationTerms[3] }
+	return { position, aggregateAuction: id === auctionPositionId, started, epoch, takeoverRewardPaidAttoRep, elapsed, triggerPrice: liquidationTerms[0], repairPrice: liquidationTerms[1], spare: liquidationTerms[2], firstHourAttoRep: liquidationTerms[3] }
 }
 
 export type LiquidationTarget = Awaited<ReturnType<typeof loadTarget>>
@@ -86,6 +87,7 @@ function decodeTarget(value: unknown) {
 					feesRawCollateral: position.bigint('feesRawCollateral'),
 					targetCommitment: position.bigint('targetCommitment'),
 				},
+				aggregateAuction: target.boolean('aggregateAuction'),
 				started: target.bigint('started'),
 				epoch: target.bigint('epoch'),
 				takeoverRewardPaidAttoRep: target.bigint('takeoverRewardPaidAttoRep'),

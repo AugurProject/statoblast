@@ -181,7 +181,7 @@
 						</tbody>
 					</table>
 				</div>
-				<p>Purchase capacity counts only active healthy commitment, excluding queued reductions. It cannot exceed total commitment less the amounts reserved for <a href="./liquidations.html#rule">free reductions</a>. When prices recover, the pool also protects healthy commitment that could still be removed by those cuts. It counts healthy active positions outside liquidation in full. While cuts are reserved, the pool may count less of the commitment that queued owners plan to keep. It subtracts existing demand from the resulting capacity. Returning complete sets reduces demand. If REP falls after expiry, purchases can increase demand before a new report reveals the shortfall.</p>
+				<p>Purchase capacity counts only active healthy commitment, excluding queued reductions. It cannot exceed total commitment less the amounts reserved for <a href="./liquidations.html#rule">free reductions</a>. When prices recover, the pool also protects healthy commitment that could still be removed by those cuts. It counts healthy active positions outside liquidation in full and can include a conservative estimate of the backing left after fully reserved cuts. While cuts are reserved, the pool may count less of the commitment that queued owners plan to keep. It subtracts existing demand from the resulting capacity. Returning complete sets reduces demand. If REP falls after expiry, purchases can increase demand before a new report reveals the shortfall.</p>
 			</section>
 			<section class="paper-section" id="question-security-pools">
 				<div class="section-heading">

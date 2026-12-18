@@ -174,6 +174,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 				getOutcomeLabels: ['Yes', 'No'],
 				getForkThresholdAttoRep: 4n * 10n ** 18n,
 				getUniverseTheoreticalSupplyAttoRep: 1_000_000n * 10n ** 18n,
+				unclaimedAuctionPosition: [owner, 0n, 0n, 0n, 0n, 0n, 0n, 0n],
 				...overrides,
 			}
 			if (request.functionName === 'poolState') return overrides['poolState'] ?? capitalPoolStateFixture({ ...values, securityPool })

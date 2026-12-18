@@ -38,6 +38,7 @@ const abi = [
 		'function setCommitment(uint256 commitment) returns (uint96)',
 		'function setCommitmentWithReport(uint256 reportId,uint256 commitment) returns (uint96)',
 		'function tryExecuteReduction(uint96 id)',
+		'function settleFreeCut(uint96 id)',
 		'function claimEarnings(address recipient)',
 		'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) returns (uint96)',
 	]),
@@ -241,18 +242,9 @@ export function buildSecurityPoolCapitalTakeOverWithBoundsRequest(parameters: Ca
 	])
 }
 
-/**
- * Restores a position under an adverse observation by removing its unbacked commitment, when the shared spare absorbs the
- * whole deficit. The ledger pays no takeover reward for this, so the call asks for none. Zero consent makes it revert
- * instead of acquiring anything if the removal no longer restores the position.
- */
-export function buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest(parameters: CapitalRequest & { positionId: bigint; commitment: bigint; expectedAcceptedPriceEpoch: bigint; expectedSourceBatch: bigint }) {
-	return buildSecurityPoolCapitalTakeOverWithBoundsRequest({
-		...parameters,
-		minimumTakeoverReward: 0n,
-		maximumOwnAttoRep: 0n,
-		bounds: { maximumOwnerPrincipal: 0n, maximumOwnerCommitment: 0n, expectedTargetHealthFactorBps: minimumSecurityPoolHealthFactorBps, expectedAcceptedPriceEpoch: parameters.expectedAcceptedPriceEpoch, expectedSourceBatch: parameters.expectedSourceBatch },
-	})
+/** Apply the position's reserved repair or release an unusable allowance without acquiring any commitment. */
+export function buildSecurityPoolCapitalSettleFreeCutRequest(parameters: CapitalRequest & { positionId: bigint }) {
+	return request(parameters, 'settleFreeCut', [positive(parameters.positionId, 'Position ID', 96)])
 }
 
 /**

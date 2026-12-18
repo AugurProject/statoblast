@@ -69,25 +69,25 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect((await position(id)).commitment).toBe(100n * E)
 	})
 
-	test('an underwater owner cuts its unbacked commitment at once, which adds to the healthy spare an earlier request waits for', async () => {
+	test('an owner’s cut replaces the group estimate without releasing a queued exit early', async () => {
 		const aliceId = await commit(alice, 105n * E, 100n * E)
 		const bobId = await commit(bob, 210n * E, 100n * E)
 		await commit(carol, 420n * E, 100n * E)
 		await demand(200n * E)
 		await price(2n * E)
-		// Bob and carol remain healthy and exactly cover demand, so bob's full exit has no spare and waits.
+		// Alice’s pending backing covers less than Bob’s whole exit.
 		await setCommitment(bob, 0n)
 		expect((await position(bobId)).batch).not.toBe(0n)
 		expect((await position(bobId)).commitment).toBe(100n * E)
 		const healthyBefore = await healthy()
-		expect(healthyBefore).toBe(200n * E)
+		expect(healthyBefore).toBe(250n * E - E / 1000n)
 		// Alice's 105 REP backs 50 ETH at this price, so her 50 ETH deficit is removed without queueing.
 		await setCommitment(alice, 50n * E)
 		const reduced = await position(aliceId)
 		expect(reduced.commitment).toBe(50n * E)
 		expect(reduced.batch).toBe(0n)
 		expect(reduced.rep).toBe(105n * E)
-		// The reduced remainder adds 50 spare, but Bob's full request remains all-or-nothing and queued for that position.
+		// Only the conservative minimum discount disappears on settlement.
 		expect((await position(bobId)).commitment).toBe(100n * E)
 		expect(await healthy()).toBe(250n * E)
 		await demand(150n * E)

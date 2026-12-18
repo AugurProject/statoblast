@@ -359,7 +359,9 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect((await account(keeper)).feesRawCollateral).toBe(0n)
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBeGreaterThan(0n)
 		await demand(100n * E - minimumK)
-		// The automatic cut covers only the 100-unit deficit. The already
+		expect((await position(id)).commitment).toBe(100n * E)
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'settleFreeCut', args: [id] }))
+		// The targeted cut covers only the 100-unit deficit. The already
 		// authorized reduction keeps its target and can now execute normally.
 		expect(await position(id)).toMatchObject({ commitment: 100n * E - 100n, targetCommitment: 100n * E - minimumK, rep: 105n * E })
 		await setCommitment(alice, 100n * E - minimumK)
@@ -967,7 +969,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await collateralBalance(alice, harness, ledger)).toBe(earned)
 	})
 
-	test('stale time preserves equal fees, distress pauses them and automatic recovery resumes them', async () => {
+	test('stale time preserves equal fees, distress pauses them and targeted recovery resumes them', async () => {
 		await deposit(alice, 105n * E)
 		await deposit(bob, 210n * E)
 		const a = await authorize(alice, 100n * E)
@@ -985,6 +987,8 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(oldB).toBeLessThan(552n * E)
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
+		expect(await position(a)).toMatchObject({ feesRawCollateral: oldA, commitment: 100n * E })
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'settleFreeCut', args: [a] }))
 		expect(await position(a)).toMatchObject({ feesRawCollateral: oldA, commitment: 50n * E })
 		expect((await position(b)).feesRawCollateral).toBeGreaterThanOrEqual(oldB + 50n * E)
 		expect((await position(b)).feesRawCollateral).toBeLessThan(oldB + 52n * E)

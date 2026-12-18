@@ -70,7 +70,7 @@ import {
 // Seeded stateful fuzz of the capital layer against an independent naive reference model.
 //
 // The model keeps a flat list of positions and recomputes every aggregate by scanning it; it
-// has no tree, no lazy tags and no epochs. Distress is the timestamp of the first adverse
+// has no tree or lazy tags. Distress is the timestamp of the first adverse
 // observation since the latest recovery, fees are exact pro-rata rationals, and vesting is a
 // list of streams integrated directly. Every step is executed on-chain and in the model, the
 // complete observable state is compared, and independent conservation, health, liquidation
@@ -317,7 +317,9 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 		return generateTakeover(m, random, owners)
 	}
 	if (!priceValid(m) && random.chance(0.5)) return generatePrice(m, random)
-	// A distressed auction position is liquidated one bid at a time, through its materialization.
+	const candidates = live(m).filter(p => p.distress !== undefined)
+	if (candidates.length > 0 && random.chance(0.15)) return { c: 'settleFreeCut', o, id: random.pick(candidates).id }
+	// A funded takeover of a distressed auction position requires materializing a bid.
 	if (m.auctionPositionId !== 0n && started(m, m.auctionPositionId) !== 0n && random.chance(0.3)) {
 		const open = Object.entries(m.bids).filter(([, bid]) => bid.positionId === 0n && ownerOf(m, bid.owner).positionId === 0n && ownerOf(m, bid.owner).free === 0n && !ownerOf(m, bid.owner).forkChoiceExported)
 		if (open.length !== 0) {
@@ -652,6 +654,8 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'fundFees' }), op.amount)]
 			case 'creditTimed':
 				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'creditFees' }), op.amount)]
+			case 'settleFreeCut':
+				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'settleFreeCut', args: [op.id] }))]
 			case 'checkpoint':
 				return [asOwner(op.o, encodeFunctionData({ abi: capitalAbi, functionName: 'checkpoint' }))]
 			case 'materialize':
@@ -933,6 +937,19 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	check('ELIGIBLE', a.healthyCommitment, eligible(m, m.cons))
 	check('RESERVATION', a.reserved, reserved(m))
 	check('ELIGIBLE.active', a.healthyCommitmentForNewDemand, eligibleActive(m, m.cons))
+	// Bound both views directly from on-chain REP, independently of the model's
+	// observation credits. Queued exits retain only their target for new demand.
+	if (a.conservative > 0n) {
+		let backed = 0n
+		let retained = 0n
+		for (const account of a.accounts) {
+			const supported = (((account.rep * BPS) / MULTIPLIER) * WAD) / a.conservative
+			backed += min(account.commitment, supported)
+			retained += min(account.batch === 0n ? account.commitment : account.targetCommitment, supported)
+		}
+		if (a.healthyCommitment > backed) issues.push(`SOLVENCY.healthy: ${a.healthyCommitment} exceeds backed commitment ${backed}`)
+		if (a.healthyCommitmentForNewDemand > retained) issues.push(`SOLVENCY.newDemand: ${a.healthyCommitmentForNewDemand} exceeds retained backing ${retained}`)
+	}
 	check('POSITIONS.count', a.lastPositionId, BigInt(m.positions.length))
 	check('STREAM.releasedThrough', a.releasedThrough, m.importing ? a.releasedThrough : m.releasedThrough)
 	const releasedEth = integral(m, m.releasedThrough)
@@ -1055,7 +1072,10 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 				return sum + (account !== undefined && account.maxHealthyPrice >= snapshot.conservative ? account.commitment : 0n)
 			}, 0n)
 		const expected = backing(after) - backing(before)
-		const actual = after.healthyCommitment - before.healthyCommitment
+		// The healthy view also includes guaranteed backing from pending repairs.
+		// Isolate the raw threshold change attributable to this claim.
+		const raw = (snapshot: Snapshot) => snapshot.accounts.reduce((sum, account) => sum + (account.maxHealthyPrice >= snapshot.conservative ? account.commitment : 0n), 0n)
+		const actual = raw(after) - raw(before)
 		if (actual !== expected) issues.push(`SOLVENCY.claimBacking: ${op.c} changed eligible backing by ${actual}, expected ${expected}`)
 	}
 	// A full, reserved restoration is independent of the FIFO queue. A recovered
@@ -1072,6 +1092,14 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 		const recoveredCuts = before.accounts.reduce((sum, account, offset) => sum + (account.maxHealthyPrice >= before.conservative && restored(offset) ? (before.shares[offset] ?? 0n) : 0n), 0n)
 		if (shortfallAfter > shortfallBefore + recoveredCuts) issues.push(`SOLVENCY.shortfall: ${op.c} grew the healthy shortfall from ${shortfallBefore} to ${shortfallAfter}`)
 	}
+	// Checkpoints and reports never alter commitments. An explicit cut or reduction
+	// can only affect the specified position, even when it cannot be settled.
+	if (op.c === 'checkpoint' || op.c === 'price' || op.c === 'price2' || op.c === 'demand' || op.c === 'syncDemand' || op.c === 'settleFreeCut' || op.c === 'tryExecuteReduction') {
+		for (const [offset, account] of before.accounts.entries()) {
+			if ('id' in op && op.id === BigInt(offset + 1)) continue
+			if (account.commitment !== after.accounts[offset]?.commitment) issues.push(`SCOPE.commitment: ${op.c} changed unrelated position ${offset + 1}`)
+		}
+	}
 	// (b) batch order: while the batch that was current still has members, the next batch is
 	// processed only through an explicit action on one of its positions, and a targeted execution
 	// leaves every earlier healthy request of the current batch fully reserved.
@@ -1082,13 +1110,13 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 			const was = before.accounts[offset]
 			const now = after.accounts[offset]
 			if (was === undefined || now === undefined || was.commitment === 0n || was.batch !== before.nextBatch) continue
-			if (now.commitment < was.commitment && !restored(offset) && !(op.c === 'tryExecuteReduction' && op.id === BigInt(offset + 1))) issues.push(`ORDER.batch: ${op.c} reduced next-batch position ${offset + 1} while the current batch still has members`)
+			if (now.commitment < was.commitment && !(op.c === 'tryExecuteReduction' && op.id === BigInt(offset + 1))) issues.push(`ORDER.batch: ${op.c} reduced next-batch position ${offset + 1} while the current batch still has members`)
 		}
 	}
 	if (op.c === 'tryExecuteReduction' && op.id !== 0n && after.timestamp < after.validUntil) {
 		const target = before.accounts[Number(op.id) - 1]
 		const afterReduction = after.accounts[Number(op.id) - 1]
-		if (target !== undefined && afterReduction !== undefined && afterReduction.commitment < target.commitment && !restored(Number(op.id) - 1)) {
+		if (target !== undefined && afterReduction !== undefined && afterReduction.commitment < target.commitment) {
 			const spare = after.healthyCommitment > after.demand ? after.healthyCommitment - after.demand : 0n
 			let reserved = 0n
 			const targetOrder = queueOrder.get(op.id)
@@ -1336,7 +1364,31 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		return current
 	}
 
-	test('a public checkpoint restores identical auction lots before bids claim their shares and resume earning', async () => {
+	test('funded groups back new demand independently at each observation price', async () => {
+		baseline = ''
+		const until = genesis + 30n * DAY
+		const trace: Operation[] = [
+			{ c: 'price', price: WAD, until },
+			{ c: 'deposit', o: 0, amount: requiredRep(10n * MINC, WAD, BPS) },
+			{ c: 'commit', o: 0, value: 10n * MINC },
+			{ c: 'deposit', o: 1, amount: requiredRep(12n * MINC, WAD, BPS) },
+			{ c: 'commit', o: 1, value: 12n * MINC },
+			{ c: 'price', price: 2n * WAD, until },
+			{ c: 'demand', value: 8n * MINC },
+			{ c: 'checkpoint', o: 0 },
+			{ c: 'settleFreeCut', o: 0, id: 2n },
+			{ c: 'price2', first: 2n * WAD, second: 3n * WAD, until },
+			// Returning to the earlier price reactivates the first group's remaining credit.
+			{ c: 'price', price: 2n * WAD, until },
+			{ c: 'settleFreeCut', o: 1, id: 1n },
+			{ c: 'price', price: 3n * WAD, until },
+			{ c: 'settleFreeCut', o: 1, id: 2n },
+		]
+		const outcome = await run(1, trace.length, trace)
+		expect(outcome.failure?.issues).toBeUndefined()
+	})
+
+	test('only explicit settlement restores identical auction lots before bids claim their shares and resume earning', async () => {
 		baseline = ''
 		const until = genesis + 30n * DAY
 		const trace: Operation[] = [
@@ -1349,6 +1401,10 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 			{ c: 'price', price: 2n * WAD, until },
 			{ c: 'creditTimed', amount: WAD },
 			{ c: 'checkpoint', o: 0 },
+			{ c: 'tryExecuteReduction', o: 0, id: 0n },
+			{ c: 'demand', value: 0n },
+			{ c: 'settleFreeCut', o: 0, id: 1n },
+			{ c: 'settleFreeCut', o: 1, id: 1n },
 			{ c: 'creditTimed', amount: WAD },
 			{ c: 'materialize', o: 0, bid: 1n },
 			{ c: 'materialize', o: 0, bid: 3n },
@@ -1368,9 +1424,9 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 			{ c: 'finishImport', demand: 0n },
 			{ c: 'price', price: (3n * WAD) / 2n, until: genesis + 30n * DAY },
 			// Each lot supports less than the minimum. Grouping two lots also recovers one rounding unit.
-			{ c: 'checkpoint', o: 0 },
+			{ c: 'settleFreeCut', o: 0, id: 1n },
 			{ c: 'materialize', o: 1, bid: 2n },
-			{ c: 'checkpoint', o: 0 },
+			{ c: 'settleFreeCut', o: 0, id: 2n },
 			{ c: 'creditTimed', amount: WAD },
 			{ c: 'materialize', o: 0, bid: 1n },
 		]

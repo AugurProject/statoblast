@@ -235,7 +235,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 					for (const winner of bids) if (!winner.owner.takenOver) winner.expectedAttoEthScaled += value * winner.lots
 				} else if (choice === 3 && !forked) await setPrice(pick([UNIT, UNIT / 2n, (UNIT * 3n) / 4n, UNIT - 1n]))
 				else if (choice === 4) {
-					// Third parties cannot act on the shared auction position. A deposit credits only its caller.
+					// Third parties cannot take over or execute a reduction on the shared auction position.
 					expect(await reasonOf(async () => keeper.call(await takeoverRequest(keeper, capital, auctionPositionId, LOT, 0n, 0n)))).not.toBe('no revert')
 					expect(await reasonOf(() => keeper.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'tryExecuteReduction', args: [auctionPositionId] }))).not.toBe('no revert')
 					expect(await reasonOf(() => keeper.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'registerRepairAuctionBidder', args: [keeper.account.address] }))).toContain('Only the repair auction')
@@ -283,11 +283,18 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 					// The taken-over bidder's account stays usable.
 					const hash = await writeContractAndWait(holder.client, () => holder.client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'checkpoint' }))
 					const checkpoint = await holder.client.waitForTransactionReceipt({ hash })
-					const cuts = checkpoint.logs.filter(log => getAddress(log.address) === getAddress(capital) && log.topics[0] === toEventSelector(parseAbiItem('event UnbackedCommitmentRemoved(uint96 indexed positionId,uint256 removedCommitment)')))
+					const removal = toEventSelector(parseAbiItem('event UnbackedCommitmentRemoved(uint96 indexed positionId,uint256 removedCommitment)'))
+					expect(checkpoint.logs.some(log => getAddress(log.address) === getAddress(capital) && log.topics[0] === removal)).toBe(false)
+					const account = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'ownerAccount', args: [pick(owners).address] })
+					const id = account.positionId === 0n || below(2) === 0 ? auctionPositionId : account.positionId
+					const settlement = await writeContractAndWait(keeper, () => keeper.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'settleFreeCut', args: [id] }))
+					const settled = await keeper.waitForTransactionReceipt({ hash: settlement })
+					const cuts = settled.logs.filter(log => getAddress(log.address) === getAddress(capital) && log.topics[0] === removal)
 					expect(cuts.length).toBeLessThanOrEqual(1)
 					for (const log of cuts) {
 						const event = decodeEventLog({ abi: capitalArtifact.abi, data: log.data, topics: log.topics })
-						if (event.eventName !== 'UnbackedCommitmentRemoved') throw new Error('Missing checkpoint removal')
+						if (event.eventName !== 'UnbackedCommitmentRemoved') throw new Error('Missing settlement removal')
+						expect(event.args.positionId).toBe(id)
 						// Unclaimed lots are already minimum-sized. A claimed position can still shrink to its supported amount.
 						expect(event.args.positionId).not.toBe(auctionPositionId)
 						const leaf = await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [event.args.positionId] })

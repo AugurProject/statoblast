@@ -165,6 +165,12 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		uint256 multiplier = securityMultiplierBps();
 		uint256 minimumCommitment = minimumCommitmentRawCollateral();
 		(SecurityPoolCommitmentIndex.Account memory source, TakeoverPlan memory plan) = _prepareTakeover(id, receiverOwner, commitment, minimumCommitment, multiplier);
+		// A delayed free repair may expose a later auction. A receiver
+		// requiring payment can fund it atomically under the same bounds.
+		// A zero-minimum call keeps its original removal-only semantics.
+		if (plan.commitment == 0 && minimumTakeoverReward != 0 && commitmentIndex.liquidationStarted(id) != 0) {
+			(source, plan) = _prepareTakeover(id, receiverOwner, Math.min(commitment, source.commitment), minimumCommitment, multiplier);
+		}
 		require(plan.reward >= minimumTakeoverReward, 'Takeover reward below minimum');
 		if (plan.commitment == 0) return 0;
 		_creditOwner(receiverOwner);

@@ -37,6 +37,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// scaled by SecurityPoolUtils.PRICE_PRECISION.
 	struct Observation {
 		uint48 timestamp;
+		uint256 backingNode;
 		/// A position whose maximum healthy price is below this one becomes distressed.
 		uint256 liquidationPrice;
 		/// A distressed position must regain backing at this price.
@@ -56,6 +57,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint64 epoch;
 		/// When a funded repair opened this auction for its remainder, otherwise zero.
 		uint48 remainderStarted;
+		bool counted;
 		uint256 rewardPaidAttoRep;
 		/// Fixed on the first transfer, even when it pays zero. Zero until then.
 		uint256 firstHourAttoRep;
@@ -66,8 +68,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @dev Accepted liquidation prices. The first one above a position's threshold triggers its auction.
 	SecurityPoolPriceHistory.History private liquidationPrices;
 	mapping(uint96 positionId => Liquidation) private liquidations;
-	/// Reserved cuts are never available to a purchase, exit or another report.
-	uint256 public reservedSpareRawCollateral;
 	uint256 private backingMultiplierBps;
 	uint96 private auctionId;
 	uint256 private lotSize;
@@ -114,9 +114,10 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	/// @dev The bound underwriter ledger initializes its fresh clone once, in the transaction that creates it.
-	function initialize(uint256 multiplier) external onlyUnderwriterLedger {
+	function initialize(uint256 multiplier, uint256 minimum) external onlyUnderwriterLedger {
 		require(nextBatch == 0, 'Commitment index initialized');
 		backingMultiplierBps = multiplier;
+		minimumPosition = minimum;
 		nextBatch = 1;
 	}
 
@@ -210,7 +211,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 				liquidations[receiverId].epoch = liquidations[id].epoch;
 				liquidations[receiverId].spare = share;
 				// A group of claimed lots can clear the minimum even when one lot cannot.
-				_exclude(positions[receiverId].node, share == 0 ? 0 : ~liquidations[id].epoch + 1);
+				_exclude(positions[receiverId].node);
 			}
 		} else {
 			reservedSpareRawCollateral -= share;
@@ -280,9 +281,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		observation.conservativePrice = conservativePrice;
 		liquidationPrices.record(epoch, liquidationPrice);
 		Eligible memory group;
-		_collectDistress(roots[ACTIVE_BATCH], liquidationPrice, group, ~epoch + 1);
-		_collectDistress(_currentRoot(), liquidationPrice, group, ~epoch + 1);
-		_collectDistress(roots[nextBatch], liquidationPrice, group, ~epoch + 1);
+		_collectDistress(roots[ACTIVE_BATCH], liquidationPrice, group);
+		_collectDistress(_currentRoot(), liquidationPrice, group);
+		_collectDistress(roots[nextBatch], liquidationPrice, group);
 		if (group.count == 0) return;
 		uint256 rounding = group.count - 1;
 		uint256 backing = Math.saturatingSub(Math.mulDiv(group.rep, 10_000, backingMultiplierBps), rounding);
@@ -290,12 +291,18 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 bound = Math.saturatingSub(group.commitment, supported);
 		// Auction lots divide exactly at the multiplier. Account for the
 		// second floor per lot so splitting a bid never creates a rounding debt.
+		uint256 virtualBacking;
 		if (auctionId != 0 && _distressObservation(auctionId) == epoch) {
-			uint256 lots = nodes[positions[auctionId].node].commitment / lotSize;
+			Node storage virtualPosition = nodes[positions[auctionId].node];
+			uint256 lots = virtualPosition.commitment / lotSize;
+			virtualBacking = lots * CapitalMath.repBackedAmount(virtualPosition.rep / lots, backingMultiplierBps, conservativePrice);
 			bound = Math.min(group.commitment, bound + lots - 1);
 		}
 		uint256 budget = Math.min(bound, _unreserved(demandRawCollateral));
 		if (budget == 0) return;
+		// Partial funding can still require a paid transfer. Count only
+		// groups where each exact deficit is covered by its own allowance.
+		if (budget == bound) observation.backingNode = _includeBacking(epoch, conservativePrice, group.commitment - bound, virtualBacking, group.count);
 		observation.budget = budget;
 		observation.deficitBound = bound;
 		observation.unassigned = budget;
@@ -312,6 +319,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		if (observation.budget != 0) {
 			(, , uint256 share) = _termsAt(id, epoch);
 			auction.spare = share;
+			auction.counted = observation.backingNode != 0 && id != auctionId;
 			observation.unassigned -= share;
 			if (--observation.count == 0) reservedSpareRawCollateral -= observation.unassigned;
 		}
@@ -320,14 +328,14 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @notice Review one candidate without funding a takeover. A virtual
 	/// auction must remain divisible into identical, independently valid lots.
-	function settleFreeCut(uint256 minimum) external onlyUnderwriterLedger returns (uint96 id, uint256 removed, uint256 newLotSize) {
-		id = _popReview();
-		if (id == 0) return (0, 0, 0);
+	function settleFreeCut(uint96 id) external onlyUnderwriterLedger returns (uint256 removed, uint256 newLotSize) {
 		uint64 epoch = _distressObservation(id);
+		if (epoch == 0) return (0, 0);
+		uint256 minimum = minimumPosition;
 		_pin(id, epoch);
 		Node storage leaf = nodes[positions[id].node];
 		uint256 allowance = liquidations[id].spare;
-		if (allowance == 0) return (id, 0, 0);
+		if (allowance == 0) return (0, 0);
 		uint256 lots = id == auctionId ? leaf.commitment / lotSize : 1;
 		// Claimed lots can support more together than the sum of their
 		// rounded per-lot limits. Release any excess allocation on resolution.
@@ -336,7 +344,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		if (supported < minimum || remaining < leaf.commitment - allowance) {
 			// A bidder may combine lots that are too small to repair individually.
 			if (lots == 1) _releaseUnusable(id, leaf.commitment, minimum);
-			return (id, 0, 0);
+			return (0, 0);
 		}
 		uint256 threshold = CapitalMath.maximumHealthyPriceOf(leaf.rep / lots, supported, backingMultiplierBps);
 		removed = leaf.commitment - remaining;
@@ -461,13 +469,20 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @dev End the auction. Later lookups search only observations after `epoch`.
 	function _resolveAt(uint96 id, uint64 epoch) private {
+		_debitBacking(id);
 		reservedSpareRawCollateral -= liquidations[id].spare;
 		delete liquidations[id];
 		positions[id].lastRestoredHealthyEpoch = epoch;
 	}
 
-	function _unreserved(uint256 demand) private view returns (uint256) {
-		return Math.saturatingSub(_spare(demand), reservedSpareRawCollateral);
+	/// Pledged REP is unchanged through voluntary partial cuts. Debit its
+	/// original support once, before a deposit, restoration or funded transfer.
+	function _debitBacking(uint96 id) private {
+		Liquidation storage auction = liquidations[id];
+		if (!auction.counted) return;
+		auction.counted = false;
+		uint256 supported = CapitalMath.repBackedAmount(nodes[positions[id].node].rep, backingMultiplierBps, observations[auction.epoch].conservativePrice);
+		_consumeBacking(observations[auction.epoch].backingNode, Math.saturatingSub(supported, minimumPosition));
 	}
 
 	// An owner's own removal requires a fresh price. A takeover's removal requires an existing adverse observation.
@@ -510,6 +525,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	function recordTakeover(uint96 id, uint256 threshold, uint256 firstHour, uint256 takeoverReward) external onlyUnderwriterLedger {
 		uint64 observation = _distressObservation(id);
 		_pin(id, observation);
+		_debitBacking(id);
 		reservedSpareRawCollateral -= liquidations[id].spare;
 		liquidations[id].spare = 0;
 		if (threshold < observations[observation].conservativePrice) {
@@ -522,30 +538,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			// price is worse it needs a separate auction, never a backdated one.
 			uint64 latest = latestObservationEpoch;
 			_resolveAt(id, latest);
-			if (threshold < observations[latest].liquidationPrice) liquidations[id] = Liquidation({ epoch: latest, remainderStarted: CheckedCast.toUint48(block.timestamp), rewardPaidAttoRep: 0, firstHourAttoRep: 0, spare: 0 });
+			if (threshold < observations[latest].liquidationPrice) liquidations[id] = Liquidation({ epoch: latest, remainderStarted: CheckedCast.toUint48(block.timestamp), counted: false, rewardPaidAttoRep: 0, firstHourAttoRep: 0, spare: 0 });
 		}
 	}
 
 	// Capacity and fee distribution
-
-	/// A price recovery can make reserved commitment count as healthy again.
-	/// Protect against every outstanding cut landing on healthy positions,
-	/// without discounting healthy positions outside liquidation.
-	function _afterCuts(uint256 price, uint256 healthy) private view returns (uint256) {
-		if (reservedSpareRawCollateral == 0) return healthy;
-		return Math.max(Math.saturatingSub(healthy, reservedSpareRawCollateral), _healthyTotal(price, Capacity.OutsideLiquidation));
-	}
-
-	/// @notice New demand may use only the amount each reducing owner explicitly retains.
-	function healthyCommitmentForNewDemand(uint256 conservativePrice) external view returns (uint256) {
-		uint256 active = _healthyAmount(roots[ACTIVE_BATCH], conservativePrice, Capacity.Full) + _healthyAmount(_currentRoot(), conservativePrice, Capacity.Retained) + _healthyAmount(roots[nextBatch], conservativePrice, Capacity.Retained);
-		if (reservedSpareRawCollateral == 0) return active;
-		// An exiting position cannot cover a reservation against active capacity.
-		// Count the unaffected active batch in full. Retained queued amounts
-		// can contribute only after reserving the worst-case cut.
-		uint256 unaffected = _healthyAmount(roots[ACTIVE_BATCH], conservativePrice, Capacity.OutsideLiquidation);
-		return Math.min(_unreserved(0), Math.max(unaffected, Math.saturatingSub(active, reservedSpareRawCollateral)));
-	}
 
 	/// @notice Positions in liquidation keep earlier credits but earn nothing
 	/// more until restored. Quarantine their share rather than paying a windfall
@@ -708,7 +705,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		require(lastPositionId != type(uint96).max, 'Commitment IDs exhausted');
 		id = ++lastPositionId;
 		uint256 node = ++lastNode;
-		nodes[node] = Node({ eligible: Eligible(commitment, rep, 1), parent: 0, left: 0, right: 0, rep: rep, commitment: commitment, collateralFees: 0, lowestMaxHealthyPrice: price, highestMaxHealthyPrice: price, positionId: id, height: 0, released: false, priority: 0, deferredPriority: 0, targetCommitment: targetCommitment });
+		nodes[node] = Node({ eligible: Eligible(commitment, rep, 1), parent: 0, left: 0, right: 0, rep: rep, commitment: commitment, collateralFees: 0, lowestMaxHealthyPrice: price, highestMaxHealthyPrice: price, positionId: id, height: 0, released: false, deferredExclusion: false, targetCommitment: targetCommitment });
 		positions[id] = Position({ owner: owner, batch: batch, node: node, releasedRepClaimed: false, lastRestoredHealthyEpoch: latestObservationEpoch });
 		_insert(batch, node);
 		if (batch != ACTIVE_BATCH) _registerReduction(id, order, commitment - targetCommitment);
@@ -726,10 +723,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 		if (leaf.commitment != 0) {
 			if (liquidations[leaf.positionId].epoch == 0) {
-				leaf.priority = 0;
 				leaf.eligible = Eligible(leaf.commitment, leaf.rep, 1);
 			} else {
-				if (liquidations[leaf.positionId].spare == 0) leaf.priority = 0;
 				delete leaf.eligible;
 			}
 			_insert(position.batch, position.node);

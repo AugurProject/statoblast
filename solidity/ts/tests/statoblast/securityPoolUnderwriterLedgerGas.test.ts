@@ -30,12 +30,62 @@ async function fundHistoricalFees(fixture: ReturnType<typeof useCapitalTestFixtu
 // An eightfold population increase may grow logarithmic paths; it is not O(1).
 describe('Statoblast: production capital reduction gas', () => {
 	const fixture = useCapitalTestFixture()
+	test('separate reports keep their own backing through rotations, recovery and out-of-order settlement', async () => {
+		const sender = fixture.client()
+		await importOwners(fixture, 64, false, 0n)
+		const estimates: { price: bigint; backed: bigint; id: bigint }[] = []
+		for (let i = 0n; i < 64n; ++i) {
+			const backing = ((42n * E + i * 10n ** 12n) * 10000n) / 10500n
+			const price = backing / 20n + 1n
+			const hash = await fixture.price(price)
+			expect((await sender.waitForTransactionReceipt({ hash })).gasUsed).toBeLessThan(3_000_000n)
+			estimates.push({ price, backed: (backing * E) / price - E / 1000n, id: i + 1n })
+		}
+		const at = (price: bigint) => sender.readContract({ ...fixture.commitments, functionName: 'healthyCommitment', args: [price] })
+		for (const { price, id } of estimates) {
+			const expected = estimates.filter(entry => entry.price >= price).reduce((sum, entry) => sum + entry.backed, 0n)
+			expect(await at(price)).toBe(expected)
+			if (id % 2n === 0n) continue
+			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [id] }))
+		}
+		await fixture.price(2n * E)
+		for (const { id } of estimates) {
+			if (id % 2n === 0n) await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [id] }))
+		}
+		expect(await sender.readContract({ ...fixture.commitments, functionName: 'reservedSpareRawCollateral' })).toBe(0n)
+		expect(await at(2n * E)).toBe(estimates.reduce((sum, entry) => sum + entry.backed + E / 1000n, 0n))
+	})
+
+	test('1,000 distressed positions restore capacity together and a buyer pays for no individual cut', async () => {
+		const sender = fixture.client()
+		await importOwners(fixture, 1000, false, 0n)
+		const report = await fixture.price((5n * E) / 2n)
+		const acceptance = (await sender.waitForTransactionReceipt({ hash: report })).gasUsed
+		expect(acceptance).toBeLessThan(3_000_000n)
+		const capacity = () => sender.readContract({ ...fixture.capital, functionName: 'remainingActiveCapacity' })
+		const before = await capacity()
+		expect(before).toBeGreaterThan(2600n * E)
+		const reserved = () => sender.readContract({ ...fixture.commitments, functionName: 'reservedSpareRawCollateral' })
+		const budget = await reserved()
+		const hash = await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'setDemandForPurchase', args: [before] }))
+		const purchase = (await sender.waitForTransactionReceipt({ hash })).gasUsed
+		expect(purchase).toBeLessThan(1_000_000n)
+		expect(await capacity()).toBe(0n)
+		expect(await reserved()).toBe(budget)
+		const cut = await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [1000n] }))
+		const repair = (await sender.waitForTransactionReceipt({ hash: cut })).gasUsed
+		expect(repair).toBeLessThan(3_000_000n)
+		expect((await fixture.position(1000n)).commitment).toBeLessThan(20n * E)
+		expect((await fixture.position(1n)).commitment).toBe(20n * E)
+		console.info({ acceptance, purchase, repair })
+	})
+
 	for (const alternating of [false, true]) {
 		test(`${alternating ? 'alternating health' : 'clustered health'} at 64 and 512 owners retains bounded production transaction gas`, async () => {
 			const ethereum = fixture.getAnvilWindowEthereum()
 			const sender = fixture.client()
 			const baseline = await ethereum.anvilSnapshot()
-			const measurements: { owners: number; checkpoint: bigint; purchase: bigint; preview: bigint; targeted: bigint; claim: bigint }[] = []
+			const measurements: { owners: number; repair: bigint; purchase: bigint; preview: bigint; targeted: bigint; claim: bigint }[] = []
 			for (const count of [64, 512]) {
 				if (count === 512) await ethereum.anvilRevert(baseline)
 				await importOwners(fixture, count, alternating, BigInt(count) * 2n * E)
@@ -51,24 +101,24 @@ describe('Statoblast: production capital reduction gas', () => {
 						expect((await sender.waitForTransactionReceipt({ hash })).gasUsed).toBeLessThan(3_000_000n)
 					}
 				}
-				const measuredCut = async (hash: Hash) => {
+				const measuredCut = async (hash: Hash, expected: number) => {
 					const receipt = await sender.waitForTransactionReceipt({ hash })
 					const cuts = receipt.logs
 						.filter(log => log.address.toLowerCase() === fixture.capital.address.toLowerCase())
 						.map(log => decodeEventLog({ abi: fixture.capital.abi, topics: log.topics, data: log.data }))
 						.filter(log => log.eventName === 'UnbackedCommitmentRemoved')
-					expect(cuts).toHaveLength(1)
-					expect(cuts[0]?.args.removedCommitment).toBeGreaterThan(0n)
+					expect(cuts).toHaveLength(expected)
+					if (expected !== 0) expect(cuts[0]?.args.removedCommitment).toBeGreaterThan(0n)
 					return receipt.gasUsed
 				}
 				await prepareCut()
-				const checkpointHash = await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'checkpoint' }))
-				const checkpoint = await measuredCut(checkpointHash)
+				const repairHash = await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [1n] }))
+				const repair = await measuredCut(repairHash, 1)
 				await ethereum.anvilRevert(snapshot)
 				const beforePurchase = await ethereum.anvilSnapshot()
 				await prepareCut()
 				const purchaseHash = await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'setDemandForPurchase', args: [BigInt(count) * 2n * E + 1n] }))
-				const purchase = await measuredCut(purchaseHash)
+				const purchase = await measuredCut(purchaseHash, 0)
 				await ethereum.anvilRevert(beforePurchase)
 				const before = await sender.readContract({ ...fixture.capital, functionName: 'totals' })
 				const claimant = createWriteClient(ethereum, 0x1001n)
@@ -93,13 +143,13 @@ describe('Statoblast: production capital reduction gas', () => {
 				expect(before[1] - after[1]).toBe(10n * E)
 				expect(after[0]).toBe(before[0])
 				expect(await fixture.position(2n)).toMatchObject({ batch: 0n, commitment: 10n * E, targetCommitment: 0n })
-				for (const gas of [checkpoint, purchase, preview, targeted, claim]) expect(gas).toBeLessThan(3_000_000n)
-				measurements.push({ owners: count, checkpoint, purchase, preview, targeted, claim })
+				for (const gas of [repair, purchase, preview, targeted, claim]) expect(gas).toBeLessThan(3_000_000n)
+				measurements.push({ owners: count, repair, purchase, preview, targeted, claim })
 			}
 			const small = measurements[0]
 			const large = measurements[1]
 			if (small === undefined || large === undefined) throw new Error('Missing production gas populations')
-			for (const operation of ['checkpoint', 'purchase', 'preview', 'targeted', 'claim'] as const) expect(large[operation]).toBeLessThan(small[operation] * 3n + 250_000n)
+			for (const operation of ['repair', 'purchase', 'preview', 'targeted', 'claim'] as const) expect(large[operation]).toBeLessThan(small[operation] * 3n + 250_000n)
 			if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ productionLedgerGas: measurements, alternating })
 		})
 	}

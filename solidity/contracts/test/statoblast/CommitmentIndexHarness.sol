@@ -1,11 +1,26 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { SecurityPoolCommitmentTree } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentTree.sol';
 import { SecurityPoolCommitmentIndex } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from '../../statoblast/securityPool/capital/SecurityPoolCapitalMath.sol';
 import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 
+interface ICommitmentTreeValidation {
+	function validate(uint96 batch) external view;
+}
+
 contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
+	CommitmentTreeValidator private immutable validator = new CommitmentTreeValidator();
+
+	/// Test-only delegate reads the clone's tree through the same base layout.
+	function validate(uint96 batch) external {
+		(bool valid, ) = address(validator).delegatecall(abi.encodeCall(CommitmentTreeValidator.validate, (batch)));
+		assert(valid);
+	}
+}
+
+contract CommitmentTreeValidator is SecurityPoolCommitmentTree {
 	function validate(uint96 batch) external view {
 		if (roots[batch] != 0) _check(roots[batch], 0);
 	}
@@ -62,7 +77,7 @@ contract CommitmentIndexHarness {
 	constructor() {
 		InspectableCommitmentIndex implementation = new InspectableCommitmentIndex();
 		index = InspectableCommitmentIndex(SecurityPoolBoundClones.create(address(implementation), abi.encode(address(this))));
-		index.initialize(10_500);
+		index.initialize(10_500, 1);
 	}
 	struct PositionSnapshot {
 		SecurityPoolCommitmentIndex.Account account;
@@ -79,10 +94,11 @@ contract CommitmentIndexHarness {
 	}
 
 	function validateAll() external view {
-		index.validate(0);
+		ICommitmentTreeValidation validator = ICommitmentTreeValidation(address(index));
+		validator.validate(0);
 		uint96 current = index.currentBatch();
-		if (current != 0) index.validate(current);
-		index.validate(index.nextBatch());
+		if (current != 0) validator.validate(current);
+		validator.validate(index.nextBatch());
 	}
 	function initBatches(uint96 currentId, uint96 nextId) external {
 		index.initBatches(currentId, nextId);
