@@ -36,7 +36,6 @@ export function capitalSnapshot(overrides: Partial<SecurityPoolAccountSnapshot> 
 		priceValidUntil: 2_000n,
 		priceValid: true,
 		demandRawCollateral: 10n * unit,
-		maturedDemandRawCollateral: 0n,
 		totalPledgedAttoRep: 100n * unit,
 		totalCommitmentRawCollateral: 20n * unit,
 		healthyCommitmentRawCollateral: 20n * unit,

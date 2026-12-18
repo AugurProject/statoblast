@@ -16,7 +16,6 @@ export function refundCapitalState(functionName: 'poolState' | 'ownerState') {
 		priceValidUntil: 0n,
 		isPriceValid: true,
 		demandRawCollateral: 0n,
-		maturedDemandRawCollateral: 0n,
 		totalFreeAttoRep: 0n,
 		totals: [0n, 0n, 0n],
 		getForkTime: 0n,

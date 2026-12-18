@@ -22,6 +22,9 @@ struct HoldingFeeCheckpoint {
 
 /// @dev Whether a capital checkpoint leaves claims already final in demand, or first moves them all to a
 /// reserve. One aggregate covers every matured claim, so the cost does not grow with the question count.
+/// Price acceptance and fork-child activation reserve, because the first adverse observation fixes the
+/// spare commitment that later takeovers may remove without a reward. Claims that become final afterwards
+/// leave that allowance unchanged.
 enum MaturedClaims {
 	KeepPending,
 	Reserve

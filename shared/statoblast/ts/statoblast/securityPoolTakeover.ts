@@ -1,12 +1,11 @@
 /**
- * The ledger first reserves claims that are already final, so they no longer count as demand. It then removes unbacked
- * commitment, within spare capacity, before quoting a takeover. No REP leaves the target and
+ * The ledger removes unbacked commitment, within spare capacity, before quoting a takeover. No REP leaves the target and
  * nobody is paid in that step. It measures health at the conservative repair price; `healthy` means the removal alone
  * restores the position and settles the takeover with no transfer.
  * A smaller fill leaves the auction open until the source meets the conservative repair price.
  */
 export function securityPoolTakeoverSource(
-	snapshot: { timestamp?: bigint; conservativePrice: bigint; securityMultiplierBps: bigint; totalCommitmentRawCollateral: bigint; demandRawCollateral: bigint; maturedDemandRawCollateral: bigint; economics: { minimumCommitmentRawCollateral: bigint } },
+	snapshot: { timestamp?: bigint; conservativePrice: bigint; securityMultiplierBps: bigint; totalCommitmentRawCollateral: bigint; demandRawCollateral: bigint; economics: { minimumCommitmentRawCollateral: bigint } },
 	position: { rep: bigint; commitment: bigint; batch: bigint; targetCommitment: bigint; liquidationTerms?: readonly [bigint, bigint, bigint] | undefined; liquidationStarted?: bigint; takeoverRewardPaidAttoRep?: bigint; liquidationElapsed?: bigint },
 ) {
 	const [, conservativePrice, allowance] = position.liquidationTerms?.[0] ? position.liquidationTerms : [undefined, snapshot.conservativePrice, undefined]
@@ -14,8 +13,7 @@ export function securityPoolTakeoverSource(
 	const minimum = snapshot.economics.minimumCommitmentRawCollateral
 	const backing = (position.rep * 10_000n) / snapshot.securityMultiplierBps
 	const supported = (backing * 10n ** 18n) / conservativePrice
-	const demand = snapshot.demandRawCollateral > snapshot.maturedDemandRawCollateral ? snapshot.demandRawCollateral - snapshot.maturedDemandRawCollateral : 0n
-	const available = snapshot.totalCommitmentRawCollateral > demand ? snapshot.totalCommitmentRawCollateral - demand : 0n
+	const available = snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n
 	const spare = allowance !== undefined && allowance < available ? allowance : available
 	let removed = 0n
 	if (supported < position.commitment) {

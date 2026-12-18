@@ -38,8 +38,6 @@ contract SecurityPoolCapitalLens {
 		uint48 priceValidUntil;
 		bool priceValid;
 		uint256 demandRawCollateral;
-		/// @dev Part of demandRawCollateral whose claims are already final. A takeover reserves it before it measures spare commitment.
-		uint256 maturedDemandRawCollateral;
 		uint256 totalFreeAttoRep;
 		uint256 pendingCreditAttoRep;
 		uint256 totalPledgedAttoRep;
@@ -76,7 +74,6 @@ contract SecurityPoolCapitalLens {
 		result.securityPool = host.securityPool();
 		result.universeId = host.universeId();
 		result.commitmentIndex = host.commitmentIndex();
-		SecurityPoolCollateralCustody custody = SecurityPoolCollateralCustody(host.collateralCustody());
 		require(address(result.commitmentIndex) != address(0), 'Capital not initialized');
 		result.repToken = address(host.repToken());
 		result.securityMultiplierBps = host.securityMultiplierBps();
@@ -93,7 +90,7 @@ contract SecurityPoolCapitalLens {
 		result.currentBatch = result.commitmentIndex.currentBatch();
 		result.nextBatch = result.commitmentIndex.nextBatch();
 		result.lastPositionId = result.commitmentIndex.lastPositionId();
-		result.availableMintCapacityRawCollateral = custody.availableMintCapacity(result.universeId);
+		result.availableMintCapacityRawCollateral = SecurityPoolCollateralCustody(host.collateralCustody()).availableMintCapacity(result.universeId);
 		ISecurityPoolForkCoordinator coordinator = ISecurityPoolForkCoordinator(host.forkAuthority());
 		ISecurityPoolForkCoordinator.ForkSchedule memory schedule = coordinator.getForkSchedule(result.universeId);
 		result.forkTime = schedule.forkTime;
@@ -101,7 +98,6 @@ contract SecurityPoolCapitalLens {
 		result.forkRecapitalizationDeadline = schedule.activationDeadline;
 		result.frozen = host.frozen();
 		result.importing = host.importing();
-		if (!result.importing) result.maturedDemandRawCollateral = custody.claimLedger().maturedCash(custody.collateralStateIds(result.universeId), coordinator.securityPoolTime(result.universeId));
 	}
 	/// @notice An owner's own account and lazy indexed position. Unclaimed winning bids remain separate.
 	/// @dev accruedFeesRawCollateral includes only fees credited to the account or index, not future checkpoint income.

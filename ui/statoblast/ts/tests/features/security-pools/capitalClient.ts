@@ -146,7 +146,6 @@ export function capitalClient(initial = capitalSnapshot()) {
 				priceValidUntil: snapshot.priceValidUntil,
 				isPriceValid: snapshot.priceValid,
 				demandRawCollateral: snapshot.demandRawCollateral,
-				maturedDemandRawCollateral: snapshot.maturedDemandRawCollateral,
 				availableMintCapacity: snapshot.availableMintCapacityRawCollateral,
 				totalFreeAttoRep: snapshot.totalFreeAttoRep,
 				frozen: snapshot.frozen,

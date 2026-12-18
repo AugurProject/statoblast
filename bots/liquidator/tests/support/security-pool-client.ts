@@ -150,7 +150,6 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		priceValidUntil: snapshot.priceValidUntil,
 		isPriceValid: true,
 		demandRawCollateral: snapshot.demandRawCollateral,
-		maturedDemandRawCollateral: snapshot.maturedDemandRawCollateral,
 		availableMintCapacity: snapshot.availableMintCapacityRawCollateral,
 		totalFreeAttoRep: 0n,
 		frozen: false,
@@ -224,7 +223,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 						if (getAddress(parameters.address) === module('SecurityPoolClaimLedger')) return module('SecurityPoolCollateralCustody')
 					}
 					if (parameters.functionName === 'implementation') return getAddress(parameters.address)
-					if (parameters.functionName === 'poolState' && typeof values['poolState'] !== 'function') return values['poolState'] ?? capitalPoolStateFixture(values)
+					if (parameters.functionName === 'poolState') return values['poolState'] ?? capitalPoolStateFixture(values)
 					if (parameters.functionName === 'ownerState') return values['ownerState'] ?? capitalOwnerStateFixture(values)
 					if (!(parameters.functionName in values)) throw new Error(`Unexpected read ${parameters.functionName}`)
 					const value = values[parameters.functionName]

@@ -25,24 +25,18 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 			if (confirmed.hash !== receipt.blockHash) throw new Error('Takeover receipt block changed during reconciliation')
 			if (submission.hash === undefined) throw new Error('Takeover submission block is missing')
 			const atReceipt = { address: ledger, abi: securityPoolUnderwriterLedgerAbi, blockNumber } as const
-			const [epoch, lens, index, importing, frozen, zoltar, universeId] = await Promise.all([
+			const [epoch, oldDemand, demand, index, importing, frozen, zoltar, universeId] = await Promise.all([
 				client.readContract({ ...atReceipt, functionName: 'acceptedPriceEpoch' }),
-				client.readContract({ ...atReceipt, functionName: 'lens' }),
+				client.readContract({ ...atReceipt, functionName: 'demandRawCollateral', blockNumber: intent.submissionBlock }),
+				client.readContract({ ...atReceipt, functionName: 'demandRawCollateral' }),
 				client.readContract({ ...atReceipt, functionName: 'commitmentIndex' }),
 				client.readContract({ ...atReceipt, functionName: 'importing' }),
 				client.readContract({ ...atReceipt, functionName: 'frozen' }),
 				client.readContract({ ...atReceipt, functionName: 'zoltar' }),
 				client.readContract({ ...atReceipt, functionName: 'universeId' }),
 			])
-			// A takeover releases matured demand itself, so a claim that matures before inclusion changes the fill while
-			// stored demand stays the same: the revert also undoes the release.
-			const demandAt = async (block: bigint) => {
-				const { demandRawCollateral, maturedDemandRawCollateral } = await client.readContract({ address: lens, abi: securityPoolCapitalLensAbi, functionName: 'poolState', args: [ledger], blockNumber: block })
-				return { demandRawCollateral, maturedDemandRawCollateral }
-			}
-			const [priorDemand, demand] = await Promise.all([demandAt(intent.submissionBlock), demandAt(blockNumber)])
 			const forkTime = await client.readContract({ address: zoltar, abi: zoltarAbi, functionName: 'getForkTime', args: [universeId], blockNumber })
-			const positionId = call.functionName === 'takeOverWithBounds' ? target : await claimedBidPositionId(client, atReceipt, lens, target)
+			const positionId = call.functionName === 'takeOverWithBounds' ? target : await claimedBidPositionId(client, atReceipt, target)
 			const position = positionId === 0n ? undefined : await client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'accountOf', args: [positionId], blockNumber })
 			// A competing free cut or funded takeover may have completed the auction.
 			const [liquidationStarted, priorLiquidationStarted] =
@@ -56,13 +50,13 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 			const [receiptCheck, submissionCheck] = await Promise.all([client.getBlock({ blockNumber }), client.getBlock({ blockNumber: intent.submissionBlock })])
 			if (receiptCheck.hash !== confirmed.hash || submissionCheck.hash !== submission.hash) throw new Error('Takeover evidence changed during reconciliation')
 			const inactive = importing || frozen || forkTime !== 0n
-			return { endpoint, value: { epoch, priorDemand, demand, position, priorPosition, liquidationStarted, priorLiquidationStarted, inactive, submissionHash: submission.hash } }
+			return { endpoint, value: { epoch, oldDemand, demand, position, priorPosition, liquidationStarted, priorLiquidationStarted, inactive, submissionHash: submission.hash } }
 		}),
 		quorum,
 	)
 	if (state.inactive) return 'Capital universe inactive'
 	if (state.epoch !== bounds.expectedAcceptedPriceEpoch) return 'Accepted price epoch changed'
-	if (state.priorDemand.demandRawCollateral !== state.demand.demandRawCollateral || state.priorDemand.maturedDemandRawCollateral !== state.demand.maturedDemandRawCollateral) return 'Security pool demand changed'
+	if (state.oldDemand !== state.demand) return 'Security pool demand changed'
 	if (state.position !== undefined && state.position.commitment === 0n) return 'Target position is no longer live'
 	if (state.position !== undefined && state.position.batch !== bounds.expectedSourceBatch) return 'Target reduction batch changed'
 	// Only a liquidation that was running when the takeover was signed and ended before it landed is an expiry.
@@ -72,7 +66,8 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 }
 
 /** Resolve isolated bids separately from a bidder's primary position. */
-async function claimedBidPositionId(client: ReadClient, atReceipt: { address: `0x${string}`; abi: typeof securityPoolUnderwriterLedgerAbi; blockNumber: bigint }, lens: `0x${string}`, bidId: bigint) {
+async function claimedBidPositionId(client: ReadClient, atReceipt: { address: `0x${string}`; abi: typeof securityPoolUnderwriterLedgerAbi; blockNumber: bigint }, bidId: bigint) {
+	const lens = await client.readContract({ ...atReceipt, functionName: 'lens' })
 	const [bid] = await client.readContract({ ...atReceipt, address: lens, abi: securityPoolCapitalLensAbi, functionName: 'repairAuctionPositions', args: [atReceipt.address, [bidId]] })
 	if (bid === undefined) return 0n
 	if (!bid.claimed) return client.readContract({ ...atReceipt, functionName: 'isolatedBidPosition', args: [bidId] })

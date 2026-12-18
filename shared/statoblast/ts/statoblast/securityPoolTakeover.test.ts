@@ -2,18 +2,11 @@ import { expect, test } from 'bun:test'
 import { securityPoolTakeoverSource, securityPoolTakeoverFill } from './securityPoolTakeover.js'
 
 const unit = 10n ** 18n
-const snapshot = { conservativePrice: (12n * unit) / 10n, securityMultiplierBps: 10_500n, totalCommitmentRawCollateral: 101n * unit, demandRawCollateral: 100n * unit, maturedDemandRawCollateral: 0n, economics: { minimumCommitmentRawCollateral: unit } }
+const snapshot = { conservativePrice: (12n * unit) / 10n, securityMultiplierBps: 10_500n, totalCommitmentRawCollateral: 101n * unit, demandRawCollateral: 100n * unit, economics: { minimumCommitmentRawCollateral: unit } }
 const position = { rep: (105n * unit) / 100n, commitment: unit, batch: 0n, targetCommitment: 0n }
 
 test('#1254 a minimum-size removal cannot take commitment that still has REP backing', () => {
 	expect(securityPoolTakeoverSource(snapshot, position)).toMatchObject({ removed: 0n, commitment: unit, rep: position.rep, healthy: false })
-})
-
-test('#2078 demand from claims already final counts as spare commitment', () => {
-	const target = { ...position, rep: (315n * unit) / 100n, commitment: 3n * unit }
-	const state = { ...snapshot, totalCommitmentRawCollateral: 100n * unit }
-	expect(securityPoolTakeoverSource(state, target)).toMatchObject({ removed: 0n, healthy: false })
-	expect(securityPoolTakeoverSource({ ...state, maturedDemandRawCollateral: 40n * unit }, target)).toMatchObject({ removed: unit / 2n, healthy: true, maximumTakeoverCommitment: 0n })
 })
 
 test('#2053 a takeover first removes an unbacked deficit below the minimum exactly, and only when spare covers all of it', () => {

@@ -689,16 +689,6 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 			const [chain, ...questions] = await Promise.all([readCollateralState(collateralStateId), ...QUESTIONS.map(id => client.readContract({ ...target, functionName: 'scaledQuestion', args: [BigInt(collateralStateId), BigInt(id)] }))])
 			const where = `collateral state ${collateralStateId}`
 			if (chain.required !== requiredCash(expected)) return `${where}: required cash ${chain.required} != model ${requiredCash(expected)}`
-			if (quotes) {
-				// The view must report what a bulk reservation would release before any new fees.
-				for (const timestamp of [expected.ts, expected.ts + 1, expected.ts + RESPONSE + 1]) {
-					const later = { ...expected, ts: timestamp }
-					const units = expected.isSealed ? 0n : [...expected.questions.values()].reduce((total, state) => (state.frozen === 0 && isMature(later, state) ? total + state.units : total), 0n)
-					const matured = await client.readContract({ ...target, functionName: 'maturedCash', args: [BigInt(collateralStateId), timestamp] })
-					const released = cashFor(expected.cash, expected.units, units, expected.remainder)
-					if (matured !== released) return `${where}: matured cash ${matured} != model ${released} at ${timestamp}`
-				}
-			}
 			if (chain.cash !== expected.cash) return `${where}: cash ${chain.cash} != model ${expected.cash}`
 			if (chain.units !== expected.units) return `${where}: units ${chain.units} != model ${expected.units}`
 			if (chain.feeCash !== expected.feeCash) return `${where}: feeCash ${chain.feeCash} != model ${expected.feeCash}`

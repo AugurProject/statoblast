@@ -187,16 +187,10 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_creditOwner(owner);
 	}
 
+	/// @dev Also used before takeovers can materialize bids or change weights.
 	function _prepareOpenOperation() private {
 		_requireOpen();
 		_checkpointAccounting();
-	}
-
-	/// @dev Every takeover starts here, before it materializes a bid or reads demand. Claims already
-	/// final must not use up the spare commitment that removes unbacked commitment without a reward.
-	function _prepareTakeover() private {
-		_requireOpen();
-		_checkpointAccounting(MaturedClaims.Reserve);
 	}
 
 	/// @dev The caller has required an open universe, checkpointed fees, and settled the owner.
@@ -313,8 +307,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// @notice Adopt the canonical feed's newly accepted price. The feed calls only after it
 	/// has required open reporting, a fresh report and a nonzero liquidation price, outside any
 	/// report operation, and passes its new acceptance epoch and dispute uncertainty.
-	/// @dev Acceptance fixes the spare commitment that later takeovers may use without a reward. Reserve claims
-	/// already final first, so they do not shrink it.
+	/// @dev Reserve claims already final before the observation fixes the takeover allowance; see `MaturedClaims`.
 	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty) external onlyPriceFeed {
 		_checkpointAccounting(MaturedClaims.Reserve);
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.acceptPrice, (price, validUntil, epoch, uncertainty)));
@@ -427,12 +420,12 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	// Takeovers and report operations
 	/// @notice Keeper-owned acquisition with signed owner exposure and quote bounds.
 	function takeOverWithBounds(uint96 id, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnAttoRep, TakeoverBounds calldata bounds) external nonReentrant returns (uint96 receiverId) {
-		_prepareTakeover();
+		_prepareOpenOperation();
 		return _takeOver(msg.sender, EpochPolicy.Exact, id, TakeoverRequest({ commitment: commitment, minimumReward: minimumTakeoverReward, maximumOwnAttoRep: maximumOwnAttoRep, bounds: bounds }));
 	}
 
 	function takeOverRepairAuctionBid(uint256 bidId, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnAttoRep, TakeoverBounds calldata bounds) external nonReentrant returns (uint96 receiverId) {
-		_prepareTakeover();
+		_prepareOpenOperation();
 		uint96 id = _claimRepairAuctionBid(bidId);
 		return _takeOver(msg.sender, EpochPolicy.Exact, id, TakeoverRequest({ commitment: commitment, minimumReward: minimumTakeoverReward, maximumOwnAttoRep: maximumOwnAttoRep, bounds: bounds }));
 	}
@@ -476,7 +469,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// lots before the takeover so the source is an individual owner position.
 	/// @dev Auction bid IDs use a full word. Direct position IDs must decode as uint96.
 	function _executeReportTakeover(address sponsor, bytes4 selector, bytes calldata arguments) private {
-		_prepareTakeover();
+		_prepareOpenOperation();
 		uint96 id;
 		TakeoverRequest memory request;
 		if (selector == this.takeOverRepairAuctionBid.selector) {
@@ -489,7 +482,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_takeOver(sponsor, EpochPolicy.AllowUnspecified, id, request);
 	}
 
-	/// @dev The caller has required an open universe, checkpointed fees and released matured demand. The
+	/// @dev The caller has required an open universe and checkpointed fees. The
 	/// index requires an adverse observation before it removes unbacked commitment.
 	/// The source retains trigger prices through expiry. Receiver backing uses current terms.
 	function _takeOver(address owner, EpochPolicy epochPolicy, uint96 id, TakeoverRequest memory request) private returns (uint96) {

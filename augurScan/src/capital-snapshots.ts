@@ -189,9 +189,7 @@ export const underwriterLedgerSnapshot = async (ledger: Address, read: StateRead
 	const pool = state.pool
 	const [controller, feed] = await Promise.all([call(state.securityPool, 'securityPool', 'forkController'), call(state.securityPool, 'securityPool', 'priceFeed', [state.universeId])])
 	const totals = [pool['totalPledgedAttoRep'], pool['totalCommitmentRawCollateral'], pool['healthyCommitmentRawCollateral']]
-	const commitment = quantity(totals[1], 'totals.commitment')
-	const demand = quantity(pool['demandRawCollateral'], 'demandRawCollateral')
-	const maturedDemand = quantity(pool['maturedDemandRawCollateral'], 'maturedDemandRawCollateral')
+	const demand = pool['demandRawCollateral']
 	const free = pool['totalFreeAttoRep']
 	const pendingCredit = pool['pendingCreditAttoRep']
 	const lastPositionId = pool['lastPositionId']
@@ -202,12 +200,11 @@ export const underwriterLedgerSnapshot = async (ledger: Address, read: StateRead
 		commitmentIndex: state.index.toLowerCase(),
 		priceFeed: address(feed, 'priceFeed').toLowerCase(),
 		pledgedAttoRep: quantity(totals[0], 'totals.rep').toString(),
-		commitmentRawCollateral: commitment.toString(),
+		commitmentRawCollateral: quantity(totals[1], 'totals.commitment').toString(),
 		healthyCommitmentRawCollateral: quantity(totals[2], 'totals.healthy').toString(),
-		demandRawCollateral: demand.toString(),
-		maturedDemandRawCollateral: maturedDemand.toString(),
-		// Commitment above demand, less the matured claims that every take-over reserves first. While it covers a position's deficit, the ledger restores that position by removing its unbacked commitment instead of allowing a take-over.
-		spareCommitmentRawCollateral: (commitment + maturedDemand > demand ? commitment + maturedDemand - demand : 0n).toString(),
+		demandRawCollateral: quantity(demand, 'demandRawCollateral').toString(),
+		// Commitment above demand. While it covers a position's deficit, the ledger restores that position by removing its unbacked commitment instead of allowing a take-over.
+		spareCommitmentRawCollateral: (quantity(totals[1], 'totals.commitment') > quantity(demand, 'demandRawCollateral') ? quantity(totals[1], 'totals.commitment') - quantity(demand, 'demandRawCollateral') : 0n).toString(),
 		totalFreeAttoRep: quantity(free, 'totalFreeAttoRep').toString(),
 		pendingCreditAttoRep: quantity(pendingCredit, 'pendingCreditAttoRep').toString(),
 		frozenBackingAttoRep: quantity(fork[0], 'forks.pledgedAttoRep').toString(),

@@ -169,7 +169,7 @@ function paidTakeoverPlan(
 	const quote = securityPoolStableFill(observation, position, requestedCommitment === undefined ? takeoverWindowBlocks(afterRemoval, 0n, allowance) * SIGNED_TRANSACTION_SLOT_SECONDS : 0n)
 	// Price each candidate at its quoted reward and today's fee rate. Projected income cannot pay for gas.
 	const gasBudget = settings.strategy.maximumGasCostAttoEth * 3n
-	const annualFees = ((snapshot.demandRawCollateral - snapshot.maturedDemandRawCollateral) * snapshot.economics.annualFeeBps) / BPS
+	const annualFees = (snapshot.demandRawCollateral * snapshot.economics.annualFeeBps) / BPS
 	const netReward = ({ commitment, takeoverReward }: ReturnType<typeof quote>) => {
 		const projectedIncome = (annualFees * commitment * BigInt(policy.takeoverIncomeHorizonSeconds)) / (snapshot.totalCommitmentRawCollateral - source.removed) / 31_536_000n
 		return (takeoverReward * UNIT) / snapshot.ownerConservativePrice + projectedIncome - gasBudget

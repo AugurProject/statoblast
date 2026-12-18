@@ -494,14 +494,6 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		return _freezeMatured(collateralStateId, collateralState, securityPoolTimestamp, DustPolicy.CreditToFees);
 	}
 
-	/// @notice Active cash that freezeMatured would move into a reserve, before fees accrued since the checkpoint.
-	function maturedCash(uint64 collateralStateId, uint48 securityPoolTimestamp) external view returns (uint256) {
-		UniverseCollateralState storage collateralState = collateralStates[collateralStateId];
-		if (collateralState.isSealed) return 0;
-		(ClaimUnits units, ) = _maturedWeight(collateralState, securityPoolTimestamp);
-		return SettlementMath.release(_backing(collateralStateId, collateralState), units).cash;
-	}
-
 	/// @notice Value at the checkpoint, including active claims in sealed sources.
 	function redemptionValueAtCheckpoint(uint64 collateralStateId, uint256 questionId, uint256 shares) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);

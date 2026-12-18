@@ -52,7 +52,6 @@ const ledgerOutputs: Outputs = {
 	getForkTime: [0n],
 	totals: [900n, 40n, 30n],
 	demandRawCollateral: [25n],
-	maturedDemandRawCollateral: [5n],
 	totalFreeAttoRep: [5n],
 	pendingCreditAttoRep: [1n],
 	forkController: [controller],
@@ -124,7 +123,6 @@ const reader =
 				'takeoverRewardPaidAttoRep',
 				'liquidationPrice',
 				'liquidationStarted',
-				'maturedDemandRawCollateral',
 				'nextBatch',
 				'originUniverseId',
 				'ownerAccount',
@@ -172,9 +170,8 @@ test('an underwriter ledger snapshot reads its price, totals, feed and last posi
 		commitmentRawCollateral: '40',
 		healthyCommitmentRawCollateral: '30',
 		demandRawCollateral: '25',
-		maturedDemandRawCollateral: '5',
-		// totals().commitment 40 above the 20 of demand left once matured claims are reserved.
-		spareCommitmentRawCollateral: '20',
+		// totals().commitment 40 above demand 25.
+		spareCommitmentRawCollateral: '15',
 		totalFreeAttoRep: '5',
 		pendingCreditAttoRep: '1',
 		frozenBackingAttoRep: '0',

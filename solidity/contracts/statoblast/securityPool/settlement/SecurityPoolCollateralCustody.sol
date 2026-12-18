@@ -346,7 +346,7 @@ contract SecurityPoolCollateralCustody {
 
 	/// @dev Owner operations enter through capital. Settlement operations instead
 	/// push the same result directly, with no round trip through capital.
-	/// Price acceptance and takeovers reserve matured claims, because demand limits the unbacked commitment removed without a reward.
+	/// The ledger chooses whether matured claims are reserved first; see `MaturedClaims`.
 	function checkpointCapitalFees(uint248 universeId, MaturedClaims maturedClaims) external returns (HoldingFeeCheckpoint memory) {
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
 		require(msg.sender == address(capital), 'Only universe underwriter ledger');

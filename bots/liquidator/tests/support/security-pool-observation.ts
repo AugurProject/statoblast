@@ -51,7 +51,6 @@ export function securityPoolObservation(): SecurityPoolObservation {
 			priceValidUntil: 5000n,
 			priceValid: true,
 			demandRawCollateral: 100n * unit,
-			maturedDemandRawCollateral: 0n,
 			totalPledgedAttoRep: 99n * unit,
 			totalCommitmentRawCollateral: 100n * unit,
 			healthyCommitmentRawCollateral: 0n,

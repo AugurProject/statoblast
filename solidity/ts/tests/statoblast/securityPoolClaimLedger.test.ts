@@ -877,19 +877,6 @@ describe('Statoblast: central internal settlement units', () => {
 			expect(await reserve(firstReserve)).toEqual([0n, 0n, 2n])
 			expect(await reserve(bulkReserve)).toEqual([0n, 0n, 2n])
 		})
-
-		test('#2078 matured cash reports exactly the demand that a bulk reservation releases', async () => {
-			const matured = (timestamp: number) => client.readContract({ ...target(), functionName: 'maturedCash', args: [2n, timestamp] })
-			await impair()
-			expect(await matured(cutoff - 1)).toBe(0n)
-			expect(await matured(cutoff)).toBe(150n)
-			await finalize(1n)
-			expect(await matured(cutoff)).toBe(100n)
-			const [active] = await collateralState(2n)
-			await freeze(2n, cutoff)
-			expect((await collateralState(2n))[0]).toBe(active - 100n)
-			expect(await matured(cutoff)).toBe(0n)
-		})
 	})
 
 	test('runoff redemptions preview exactly and conserve the residual through maturity', async () => {
