@@ -11,6 +11,12 @@ contract SecurityPoolSettlementHarness is SecurityPoolCollateralCustody {
 	function redeem(address questionLedger, address recipient, uint256 shares, uint48 timestamp) external onlySecurityPool returns (uint256 cashRawCollateral, Snapshot memory snapshot) {
 		return _redeem(questionLedger, recipient, shares, timestamp);
 	}
+	/// @notice Quote at the last collateral state checkpoint, without projecting later fees.
+	function redemptionValueAtCheckpoint(address questionLedger, uint256 shares) external view returns (uint256 rawCash) {
+		(QuestionSource memory source, uint64 collateralStateId) = _question(questionLedger);
+		(rawCash, ) = claimLedger.redemptionValueAtCheckpoint(collateralStateId, source.questionId, shares);
+	}
+
 	function checkpointQuestion(address questionLedger, uint48 timestamp) external onlySecurityPool returns (Snapshot memory snapshot) {
 		return _checkpointQuestion(questionLedger, timestamp);
 	}
