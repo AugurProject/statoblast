@@ -31,7 +31,8 @@ enum MaturedClaims {
 }
 
 interface ICapitalSettlementAccounting {
-	/// @dev Reserve holding fees through fork-aware pool time. The ledger applies the
-	/// returned credit and demand before changing underwriting weights.
+	/// @dev Reserve holding fees through fork-aware pool time, first reserving matured claims when
+	/// `maturedClaims` is `Reserve`. The ledger applies the returned credit and demand before
+	/// changing underwriting weights.
 	function checkpointCapitalFees(uint248 universeId, MaturedClaims maturedClaims) external returns (HoldingFeeCheckpoint memory);
 }

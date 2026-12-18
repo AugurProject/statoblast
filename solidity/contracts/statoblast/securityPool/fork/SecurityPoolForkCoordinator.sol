@@ -422,7 +422,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		if (branch.chosenPledgedAttoRep != 0) token.safeTransfer(address(childCapital), branch.chosenPledgedAttoRep);
 		(, uint256 forkQuestionId, , , ) = zoltar().universes(branch.parent);
 		securityPool().reporters().createChild(branch.parent, branch.outcome, forkQuestionId, _inheritsFixedAnswer(branch));
-		_allocateBranchInventory(child, branch, fork, migratingPrincipalAttoRep - branch.chosenPledgedAttoRep);
+		_allocateBranchInventory(child, branch, migratingPrincipalAttoRep - branch.chosenPledgedAttoRep);
 		emit BranchStarted(child, _parentCash(branch));
 	}
 
@@ -442,12 +442,12 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	/// needs no auction, otherwise hold it here until the auction settles.
 	/// Any shortfall gets an auction: one below the minimum commitment sells a single
 	/// minimum lot, and the auction burns the collateral it raises above the shortfall.
-	function _allocateBranchInventory(uint248 child, Branch storage branch, Fork storage fork, uint256 inventoryAttoRep) private {
+	function _allocateBranchInventory(uint248 child, Branch storage branch, uint256 inventoryAttoRep) private {
 		if (inventoryAttoRep == 0) return;
 		SecurityPoolCollateralCustody settlement = securityPool().collateralCustody();
 		uint256 targetCash = settlement.claimLedger().requiredForkCash(settlement.collateralStateIds(branch.parent));
 		uint256 collateralShortfall = targetCash - _parentCash(branch);
-		if (fork.units == 0 || collateralShortfall == 0) {
+		if (collateralShortfall == 0) {
 			zoltar().burnRep(child, inventoryAttoRep);
 			return;
 		}

@@ -147,7 +147,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	function _deposit(address owner, uint256 amount) private {
 		_requireOpen();
 		require(owner != forkAuthority() && amount > 0, 'Invalid capital deposit');
-		_checkpointAccounting();
+		_checkpoint(MaturedClaims.KeepPending);
 		_creditOwner(owner);
 		Owner storage account = owners[owner].account;
 		if (account.positionId == 0) {
@@ -166,7 +166,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _withdrawPrincipal(address owner, uint256 amount, address recipient) private {
-		_checkpointAccounting();
+		_checkpoint(MaturedClaims.KeepPending);
 		if (zoltar().getForkTime(universeId()) == 0) _tryExecuteReduction(owners[owner].account.positionId);
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.withdrawPrincipal, (owner, amount, recipient)));
 	}
@@ -190,7 +190,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// @dev Also used before takeovers can materialize bids or change weights.
 	function _prepareOpenOperation() private {
 		_requireOpen();
-		_checkpointAccounting();
+		_checkpoint(MaturedClaims.KeepPending);
 	}
 
 	/// @dev The caller has required an open universe, checkpointed fees, and settled the owner.
@@ -309,13 +309,13 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// report operation, and passes its new acceptance epoch and dispute uncertainty.
 	/// @dev Reserve claims already final before the observation fixes the takeover allowance; see `MaturedClaims`.
 	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty) external onlyPriceFeed {
-		_checkpointAndReserveMatured();
+		_checkpoint(MaturedClaims.Reserve);
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.acceptPrice, (price, validUntil, epoch, uncertainty)));
 	}
 
 	// Settlement checkpoints and fees
 	function checkpoint() external nonReentrant {
-		_checkpointAccounting();
+		_checkpoint(MaturedClaims.KeepPending);
 	}
 
 	/// @dev The bound settlement has already reserved the collateral state income. Apply
@@ -325,15 +325,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_applyCheckpoint(result);
 	}
 
-	function _checkpointAccounting() private {
-		_checkpointWith(MaturedClaims.KeepPending);
-	}
-
-	function _checkpointAndReserveMatured() private {
-		_checkpointWith(MaturedClaims.Reserve);
-	}
-
-	function _checkpointWith(MaturedClaims maturedClaims) private {
+	function _checkpoint(MaturedClaims maturedClaims) private {
 		if (importing || checkpointing) return;
 		checkpointing = true;
 		_applyCheckpoint(ICapitalSettlementAccounting(collateralCustody()).checkpointCapitalFees(universeId(), maturedClaims));
@@ -403,7 +395,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _claimEarnings(address owner, address recipient) private {
-		_checkpointAccounting();
+		_checkpoint(MaturedClaims.KeepPending);
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.claimEarnings, (owner, recipient)));
 	}
 
@@ -500,7 +492,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	function freeze() external onlyForkAuthority returns (uint256 backingAttoRep, uint256 commitmentRawCollateral) {
 		require(zoltar().getForkTime(universeId()) != 0, 'Universe has not forked');
 		require(!frozen, 'Capital already frozen');
-		_checkpointAccounting();
+		_checkpoint(MaturedClaims.KeepPending);
 		(backingAttoRep, commitmentRawCollateral) = commitmentIndex.totals();
 		frozen = true;
 	}
@@ -554,7 +546,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// matches a child that forked after activation.
 	function recordActivationPrice() external onlyForkAuthority {
 		if (!isPriceValid()) return;
-		if (zoltar().getForkTime(universeId()) == 0) _checkpointAndReserveMatured();
+		if (zoltar().getForkTime(universeId()) == 0) _checkpoint(MaturedClaims.Reserve);
 		commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral);
 	}
 
@@ -606,7 +598,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _claimRepairAuctionBids(uint256[] memory bidIds) private returns (uint96[] memory positionIds) {
-		_checkpointAccounting();
+		_checkpoint(MaturedClaims.KeepPending);
 		positionIds = new uint96[](bidIds.length);
 		for (uint256 slot = 0; slot < bidIds.length; slot++) positionIds[slot] = _claimRepairAuctionBid(bidIds[slot]);
 	}
