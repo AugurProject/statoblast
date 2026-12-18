@@ -157,7 +157,7 @@ export function referencedSelectors({ declarations, live, isDeployable }: Caller
  * through a modifier) while no live Solidity code calls them, so the only allowed caller never does. Roles that may hold
  * an account (see `possibleAccountRoles`) are skipped, since an account can call from outside.
  */
-export function reportUncalledRestrictedFunctions(context: CallerContext): void {
+export function reportUncalledRestrictedFunctions(context: CallerContext, isTestCall: (declaration: Declaration) => boolean): void {
 	const { declarations, live, variables, shouldReport, report, analyzer, sourceText } = context
 	const accountRoles = possibleAccountRoles(context.sources)
 	const selectors = referencedSelectors(context)
@@ -168,6 +168,7 @@ export function reportUncalledRestrictedFunctions(context: CallerContext): void 
 		const selector = text(node, 'functionSelector')
 		if (declaration.kind !== 'function' || container === undefined || !live.has(container.id) || !shouldReport(declaration.file) || selector === undefined || selectors.has(selector)) continue
 		if (text(container.node, 'contractKind') !== 'contract' || text(node, 'kind') !== 'function' || (visibility !== 'external' && visibility !== 'public')) continue
+		if (isTestCall(declaration)) continue
 		const guards = senderGuards(child(node, 'body'), analyzer)
 		for (const invocation of childList(node, 'modifiers')) {
 			const modifier = declarations.get(integer(child(invocation, 'modifierName') ?? invocation, 'referencedDeclaration') ?? -1)

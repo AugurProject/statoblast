@@ -1,4 +1,4 @@
-import { child, childList, type Report, type SolcNode, text, typeDescription, walk } from './unreachable-ast.mts'
+import { child, childList, integerList, type Report, type SolcNode, text, typeDescription, walk } from './unreachable-ast.mts'
 import { type Analyzer, type ConstantLookup, constantBoolean, constantInteger, literalNode, statementCompletions } from './unreachable-control-flow.mts'
 import type { Declaration } from './unreachable-liveness.mts'
 
@@ -91,7 +91,8 @@ export function reportConstantReturns({ declarations, live, shouldReport, report
 		const summary = summaries.get(declaration.id)
 		const visibility = text(declaration.node, 'visibility')
 		if (summary === undefined || declaration.kind !== 'function' || !live.has(declaration.id) || !shouldReport(declaration.file) || (visibility !== 'internal' && visibility !== 'private')) continue
-		if (declaration.node['virtual'] === true) continue
+		// A fixed override does not decide a virtual call when another implementation can return a different value.
+		if (declaration.node['virtual'] === true || integerList(declaration.node, 'baseFunctions').some(base => !summaries.has(base))) continue
 		report(declaration.node, 'constant-return', `function ${declaration.name} always returns ${text(summary, 'value') ?? ''}, so every check on its result is decided`)
 	}
 }

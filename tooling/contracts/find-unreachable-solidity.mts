@@ -247,7 +247,7 @@ export function findUnreachableCode(sources: readonly AnalyzedSource[], options:
 	reportOverwrittenStorage({ declarations, live, variables, shouldReport, report, lineOf })
 	reportConstantReturns({ declarations, live, shouldReport, report }, returns)
 	const callerContext = { sources, declarations, live, variables, isDeployable, shouldReport, report, analyzer: silent, sourceText: createSourceText(sources) }
-	reportUncalledRestrictedFunctions(callerContext)
+	reportUncalledRestrictedFunctions(callerContext, declaration => isTestFile(declaration.file) && options.offChain?.isDeployedByName(declaration.name) === true)
 	reportIgnoredReturnValues(callerContext, options.offChain?.isDeployedByName)
 	if (options.offChain !== undefined) {
 		const { isConsumedByName, isDeployedByName } = options.offChain

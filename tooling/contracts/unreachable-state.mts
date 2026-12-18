@@ -70,7 +70,9 @@ function accessOf(reference: SolcNode, parents: ReadonlyMap<SolcNode, SolcNode>,
 	}
 	// `push` and `pop` change the array they are called on; a call on a contract or address only reads it.
 	if (parent?.nodeType === 'MemberAccess' && ['push', 'pop'].includes(text(parent, 'memberName') ?? '')) return VARIES
-	if ((typeDescription(top, 'typeIdentifier') ?? '').includes('_storage')) return VARIES
+	// Mappings are always storage references, but solc omits the location suffix on mapping types.
+	const type = typeDescription(top, 'typeIdentifier') ?? ''
+	if (type.startsWith('t_mapping') || type.includes('_storage')) return VARIES
 	return 'read'
 }
 

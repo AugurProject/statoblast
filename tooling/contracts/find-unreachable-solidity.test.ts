@@ -1343,3 +1343,38 @@ test('constructor arguments do not fold for contracts TypeScript may deploy outs
 	// A contract the given deployments include is assumed to be deployed outside Solidity only as they record.
 	expect(scan(files, undefined, { offChain: offChain(['Factory', 'Pool']), deployments: new Map([['Example.sol:Pool', [{ label: 'sepolia yes', values: [30n] }]]]) })).toEqual([['constant-condition', 1]])
 })
+
+test('writes through nested mapping aliases keep reads and their branches live', () => {
+	expect(
+		single(
+			'contract Registry {',
+			'mapping(uint256 => mapping(uint256 => address)) private entries;',
+			'function set(uint256 group, uint256 key, address value) external { mapping(uint256 => address) storage row = entries[group]; row[key] = value; }',
+			'function get(uint256 group, uint256 key) public view returns (address) { return entries[group][key]; }',
+			'function exists(uint256 group, uint256 key) external view returns (bool) { if (get(group, key) != address(0)) return true; return false; }',
+			'function verify(uint256 group, uint256 key) external view { require(get(group, key) != address(0)); revert("registered"); }',
+			'}',
+		),
+	).toEqual([])
+})
+
+test('different constant overrides do not decide checks at a virtual call site', () => {
+	expect(
+		single(
+			'abstract contract Base { function words() internal pure virtual returns (uint256);',
+			'function small() external pure returns (bool) { if (words() == 1) return true; return false; } }',
+			'contract A is Base { function words() internal pure override returns (uint256) { return 1; } }',
+			'contract B is Base { function words() internal pure override returns (uint256) { return 3; } }',
+		),
+	).toEqual([])
+})
+
+test('restricted harness functions may be called by tests acting as the authorized account', () => {
+	const files = {
+		'Harness.sol': ['contract Harness { address public immutable pool; uint256 public count;', 'constructor(address authority) { pool = authority; }', 'function checkpoint() external { require(msg.sender == pool); count++; }', '}'].join('\n'),
+	}
+	const offChain = { isDeployedByName: (name: string) => name === 'Harness' || name === 'checkpoint', isConsumedByName: () => false, testReadsOf: () => [] }
+	expect(scan(files, undefined, { offChain, isTestFile: () => true })).toEqual([])
+	expect(scan(files, undefined, { offChain })).toContainEqual(['uncalled-restricted-function', 3])
+	expect(scan(files, undefined, { isTestFile: () => true })).toContainEqual(['uncalled-restricted-function', 3])
+})
