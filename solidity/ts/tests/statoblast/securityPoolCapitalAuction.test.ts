@@ -536,6 +536,27 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeoverRewardPaidAttoRep', args: [existing] })).toBe(paid)
 	})
 
+	test('a claim after a fork ends a funded remainder auction as it ends an unfunded one (#2092)', async () => {
+		// The imported position becomes unhealthy above price 6, the lots above 2.
+		await importChoice(first.account.address, active(6n * REP, 2n * LOT))
+		await activate(5n * LOT)
+		const existing = (await owner(first.account.address)).positionId
+		await setPrice(7n * ATTO_ETH_PER_ETH)
+		await getAnvilWindowEthereum().advanceTime(3601n)
+		await fundKeeper(10n * REP)
+		// A funded partial fill pins the remainder's auction.
+		await writeContractAndWait(caller, async () => caller.sendTransaction(await takeoverRequest(caller, capital, existing, LOT, 0n, 10n * REP)))
+		expect((await position(existing)).commitment).toBe(LOT)
+		expect(await liquidationStarted(existing)).not.toBe(0n)
+		const forkTime = (await caller.getBlock()).timestamp
+		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [forkTime] }))
+		await materialize(1n)
+		expect(await isolated(1n)).toBe(0n)
+		expect((await position(existing)).commitment).toBe(3n * LOT)
+		expect(await liquidationStarted(existing)).toBe(0n)
+		expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeoverRewardPaidAttoRep', args: [existing] })).toBe(0n)
+	})
+
 	test('a deposit cannot restart a partially filled auction or clear its penalty', async () => {
 		// The imported position becomes unhealthy above price 6, the lots above 2.
 		await importChoice(first.account.address, active(6n * REP, 2n * LOT))

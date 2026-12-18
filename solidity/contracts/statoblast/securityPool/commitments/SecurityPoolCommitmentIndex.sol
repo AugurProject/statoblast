@@ -218,14 +218,15 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return receiverId;
 	}
 
-	/// @dev A merge keeps the receiver's history, independent of the auction position.
-	/// A queued receiver keeps the same reduction by retaining all new lots.
+	/// @dev A merge keeps the receiver's history, independent of the auction position, and ends its
+	/// auction. Before a fork a liquidating receiver never merges; after one, a funded remainder's
+	/// pinned auction ends like an unfunded one (#2092). A queued receiver keeps the same reduction by retaining all new lots.
 	function _mergeAuctionShare(uint96 receiverId, uint256 rep, uint256 commitment, uint256 receiverMaxPrice) private {
 		_touch(receiverId);
 		Position storage receiver = positions[receiverId];
 		Node storage to = nodes[receiver.node];
 		require(!to.released && to.commitment != 0, 'Position is not live');
-		receiver.lastRestoredHealthyEpoch = latestObservationEpoch;
+		_resolveAt(receiverId, latestObservationEpoch);
 		_detach(receiver.batch, receiver.node);
 		to.rep += rep;
 		to.commitment += commitment;

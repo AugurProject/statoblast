@@ -1311,7 +1311,13 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		let attempts = 0
 		const fails = async (candidate: Operation[]) => {
 			attempts++
-			const outcome = await run(seed, steps, candidate)
+			// Removing a setup operation can leave a trace the model cannot replay, such as a filled bid
+			// without its installed auction position (#2092). Such a candidate does not reproduce the failure.
+			const outcome = await run(seed, steps, candidate).catch((error: unknown) => {
+				if (error instanceof Error && error.message.startsWith('MODEL:')) return undefined
+				throw error
+			})
+			if (outcome === undefined) return undefined
 			return outcome.failure !== undefined && outcome.failure.tag === tag ? outcome.trace.slice(0, outcome.failure.step + 1) : undefined
 		}
 		for (let chunk = Math.max(1, Math.floor(current.length / 2)); chunk >= 1 && attempts < 400; chunk = Math.floor(chunk / 2)) {
