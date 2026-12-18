@@ -44,8 +44,6 @@ interface IQuestionLedger {
 	function questionId() external view returns (uint256);
 	function universeId() external view returns (uint248);
 	function zoltar() external view returns (Zoltar);
-	function statoblastSecurityMultiplierBps() external view returns (uint256);
-	function parent() external view returns (IQuestionLedger);
 	function systemState() external view returns (SystemState);
 	function shareToken() external view returns (IShareToken);
 	function repToken() external view returns (ReputationToken);

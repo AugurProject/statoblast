@@ -17,7 +17,6 @@ import { DelegateCall } from '../../libraries/DelegateCall.sol';
 import { IERC20 } from '../../../IERC20.sol';
 import { SafeERC20Ops } from '../../../SafeERC20Ops.sol';
 import { Constants } from '../../../Constants.sol';
-import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
 /// @notice Exact REP custody and individually authorized underwriting.
 /// @dev Each owner controls one primary position. Distressed auction bids
@@ -88,14 +87,6 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	function ownerAccount(address owner) external view returns (Owner memory) {
 		return owners[owner].account;
-	}
-
-	function effectiveTime() public view returns (uint48) {
-		uint256 timestamp = block.timestamp;
-		uint256 forkTimestamp = zoltar().getForkTime(universeId());
-		if (forkTimestamp != 0) timestamp = Math.min(timestamp, forkTimestamp);
-		require(timestamp <= type(uint48).max, 'Capital clock exhausted');
-		return uint48(timestamp);
 	}
 
 	/// @notice Healthy commitment uses the last accepted conservative price. Check isPriceValid() separately for operations requiring a fresh price.
