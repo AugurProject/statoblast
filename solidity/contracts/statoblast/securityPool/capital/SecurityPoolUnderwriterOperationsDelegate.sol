@@ -276,12 +276,16 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		uint256 commitment;
 		// Lots cannot join a liquidating owner position before a fork. They wait in their own
 		// position, so one waiting bid never reverts a batch of other bidders' claims (#2087).
-		bool ownerLiquidating = !forked && commitmentIndex.liquidationStarted(account.positionId) != 0;
+		bool ownerLiquidating = !forked && account.positionId != 0 && commitmentIndex.liquidationStarted(account.positionId) != 0;
+		bool mustWait;
 		if (isolated == 0) {
 			(source, principal, commitment) = _claimWinningLots(account, bid.filledLots);
-			if (ownerLiquidating || (!forked && account.positionId != 0 && commitmentIndex.liquidationStarted(source) != 0)) return _isolateBid(bidId, bidder, source, principal, commitment);
+			// Distressed lots wait only when they would join an existing owner position.
+			mustWait = ownerLiquidating || (!forked && account.positionId != 0 && commitmentIndex.liquidationStarted(source) != 0);
+			if (mustWait) return _isolateBid(bidId, bidder, source, principal, commitment);
 		} else {
-			if (ownerLiquidating || (!forked && commitmentIndex.liquidationStarted(isolated) != 0)) return isolated;
+			mustWait = ownerLiquidating || (!forked && commitmentIndex.liquidationStarted(isolated) != 0);
+			if (mustWait) return isolated;
 			source = isolated;
 			(principal, commitment) = _settleIsolatedBid(bidId, account, isolated);
 		}
@@ -321,6 +325,8 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	function _joinOwnerPosition(address bidder, uint96 source, uint256 principal, uint256 commitment, bool forked) private {
 		Owner storage account = owners[bidder].account;
 		uint96 existing = account.positionId;
+		// Invariant guard: before a fork, claimBid already parks lots aimed at a liquidating owner
+		// position, so this cannot fail. It keeps a future caller from merging into a live auction.
 		require(forked || commitmentIndex.liquidationStarted(existing) == 0, 'Liquidation active');
 		if (existing == 0 && source != unclaimedAuctionPosition.positionId) {
 			account.positionId = source;
