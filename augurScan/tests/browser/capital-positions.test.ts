@@ -21,7 +21,7 @@ for (const viewport of qaViewports) {
 				expect(positions).toContain('Critical · 12,350 REP principal · 50 USDC commitment · health 86.66%')
 				expect(positions).toContain('Warning · health below the scanner threshold · 13,000 REP principal · 40 USDC commitment · health 114.03%')
 				expect(positions).toContain('700 REP principal · 0 USDC commitment · no health factor')
-				expect(await evaluate(`${panel('Underwriter ledgers')}.textContent`)).toContain('25,350 REP pledged · 90 USDC committed · 40 USDC healthy at the last accepted conservative price · 200 REP/USDC accepted · price fresh · 3 owners')
+				expect(await evaluate(`${panel('Underwriter ledgers')}.textContent`)).toContain('25,350 REP pledged · 90 USDC committed · 79.206349 USDC healthy at the last accepted conservative price · 200 REP/USDC accepted · price fresh · 3 owners')
 				const feed = await evaluate(`${panel('Liquidation feed')}.textContent`)
 				expect(feed).toContain('attributed to universe and owner, not to a question pool')
 				expect(feed).toContain('position 7 (0x000000…579bde) → position 12 (0xcccccc…cccccc) · 40 USDC commitment · 300 REP takeover reward · universe 0')
@@ -48,7 +48,8 @@ for (const viewport of qaViewports) {
 				const cards = await evaluate(`Object.fromEntries([...document.querySelectorAll('#operations-content .operations-metrics > *')].map(card => [card.querySelector('span')?.textContent, card.querySelector('strong')?.textContent]))`)
 				expect(cards).toMatchObject({ 'Protocol state': 'Take-over preconditions met', Principal: '12,350 REP', Commitment: '50 USDC', 'Health factor': '86.66%', Withdrawable: '0 REP', 'Credited fees awaiting claim': '1.5 USDC' })
 				const risk = await evaluate(`${panel('Current risk state')}.textContent`)
-				expect(risk).toContain('Critical · The take-over clock has started. Later prices cannot cancel liquidation.')
+				expect(risk).toContain('Critical · The take-over clock is active. Liquidation ends when pledged REP covers the commitment at the latest accepted conservative price.')
+				expect(risk).toContain('A paid transfer requires a pool shortfall')
 				expect(risk).toContain('190 REP/USDC')
 				// Fields shown as cards are not repeated, so no two rows share a label.
 				const labels = (await evaluate(`[...${panel('Current risk state')}.querySelectorAll('.operations-row strong')].map(node => node.textContent)`)) as string[]

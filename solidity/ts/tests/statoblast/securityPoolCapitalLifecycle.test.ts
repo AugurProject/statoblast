@@ -137,10 +137,12 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					if (entry.commitment !== 0n) expect(position.batch !== 0n).toBe(entry.queued)
 					feesEth += owner.feesRawCollateral + position.feesRawCollateral
 					totalK += entry.commitment
-					if (entry.commitment !== 0n && (((entry.principal * 10_000n) / 10_500n) * E) / entry.commitment >= price) {
-						healthy += entry.commitment
-						active += entry.queued ? entry.remaining : entry.commitment
-					}
+					// Only Alice can be underbacked in this trace, so there is no aggregate rounding loss.
+					const supported = (((entry.principal * 10_000n) / 10_500n) * E) / price
+					const backed = supported < entry.commitment ? supported : entry.commitment
+					healthy += backed
+					if (!entry.queued) active += backed
+					else if (backed === entry.commitment) active += entry.remaining
 				}
 				// Schedule 0 holds the purchase fees this ledger custodies.
 				const outstandingRawCollateral = await sender.readContract({ ...streams, functionName: 'outstandingRawCollateral', args: [0] })
@@ -233,7 +235,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			)
 			await action('repeating her request cannot remove unbacked commitment without nominal headroom', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [60n * U] })))
 			await action('raise healthy owner target', () => writeContractAndWait(fixture.client(3), () => fixture.client(3).writeContract({ ...fixture.capital, functionName: 'setHealthTarget', args: [12_000n] })))
-			await ethereum.advanceTime(3601n)
+			await ethereum.advanceTime(7201n)
 			await action(
 				'takeover transfers queued reduction and inherited residual intent',
 				async () => writeContractAndWait(fixture.client(2), async () => fixture.client(2).sendTransaction(await takeoverRequest(fixture.client(2), fixture.capital.address, aliceId, 50n * U, 0n, 500n * U))),

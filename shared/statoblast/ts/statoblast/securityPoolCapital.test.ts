@@ -7,7 +7,7 @@ import {
 	buildSecurityPoolCapitalTryExecuteReductionRequest,
 	buildSecurityPoolCapitalSetCommitmentRequest,
 	buildSecurityPoolCapitalSetHealthRequest,
-	buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest,
+	buildSecurityPoolCapitalSettleFreeCutRequest,
 	buildSecurityPoolCapitalTakeOverWithBoundsRequest,
 	buildSecurityPoolCapitalWithdrawPrincipalRequest,
 	loadSecurityPoolCapitalSnapshot,
@@ -29,6 +29,7 @@ const abi = parseAbi([
 	'function setCommitment(uint256 commitment)',
 	'function setCommitmentWithReport(uint256 reportId,uint256 commitment)',
 	'function tryExecuteReduction(uint96 id)',
+	'function settleFreeCut(uint96 id)',
 	'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
 	'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds)',
 ])
@@ -134,11 +135,11 @@ describe('personal security pool capital SDK', () => {
 		expect(() => buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...parameters, bounds: { ...bounds, expectedSourceBatch: 1n << 96n } })).toThrow('Expected reduction batch ID is out of range.')
 		expect(() => buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...parameters, bounds: { ...bounds, maximumOwnerPrincipal: -1n } })).toThrow('Maximum pledged REP is out of range.')
 	})
-	test('an unpaid removal of unbacked commitment asks for no takeover reward and consents to no exposure', () => {
-		const request = buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest({ ...base, positionId: 3n, commitment: 20n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n })
+	test('settling a free cut targets one position without any takeover authorization', () => {
+		const request = buildSecurityPoolCapitalSettleFreeCutRequest({ ...base, positionId: 3n })
 		expect(request).toMatchObject({ account: owner, to: underwriterLedger, value: 0n })
-		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'takeOverWithBounds', args: [3n, 20n, 0n, 0n, { maximumOwnerPrincipal: 0n, maximumOwnerCommitment: 0n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n }] })
-		expect(() => buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest({ ...base, positionId: 0n, commitment: 20n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n })).toThrow('Position ID')
+		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'settleFreeCut', args: [3n] })
+		for (const positionId of [0n, 1n << 96n]) expect(() => buildSecurityPoolCapitalSettleFreeCutRequest({ ...base, positionId })).toThrow('Position ID')
 	})
 	test('reduction service requires the owner position instead of global processing', () => {
 		expect(() => buildSecurityPoolCapitalTryExecuteReductionRequest({ ...base, positionId: 0n })).toThrow('Position ID')

@@ -151,48 +151,73 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 
 	function removeUnbackedCommitment(uint96 id, uint256 targetCommitment, bool ownerExit) external onlyDelegateCall returns (uint256 removed) {
 		// The ledger passes only the caller's own live position, never the unclaimed auction position.
-		SecurityPoolCommitmentIndex.UnbackedRemoval memory result = commitmentIndex.removeUnbackedCommitment(id, liquidationPrice, securityMultiplierBps(), minimumCommitmentRawCollateral(), demandRawCollateral, targetCommitment, ownerExit);
+		SecurityPoolCommitmentIndex.UnbackedRemoval memory result = commitmentIndex.removeUnbackedCommitment(id, liquidationPrice, securityMultiplierBps(), minimumCommitmentRawCollateral(), demandRawCollateral, targetCommitment, ownerExit, type(uint256).max);
 		removed = result.removed;
 		_recordUnbackedRemoval(id, result);
 	}
 
-	/// @dev The ledger has checkpointed earnings. The index first removes
-	/// unbacked commitment within spare capacity and records the takeover reward before
-	/// returning a quote. Only after checking receiver consent and backing do we
-	/// transfer the position and reconcile free REP. A failed bound
-	/// reverts the removal and reward record with the transfer.
+	/// @dev Quote the transfer at the post-cut size after checkpointing fees.
+	/// A funded fill takes the same fraction of the cut and the reward.
+	/// A failed receiver bound reverts the entire operation.
 	function takeOver(address receiverOwner, bool allowUnspecifiedEpoch, uint96 id, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnAttoRep, TakeoverBounds calldata bounds) external onlyDelegateCall returns (uint96 receiverId) {
 		uint256 multiplier = securityMultiplierBps();
 		uint256 minimumCommitment = minimumCommitmentRawCollateral();
-		(SecurityPoolCommitmentIndex.UnbackedRemoval memory removal, SecurityPoolCommitmentIndex.Account memory source, uint256 transferredCommitment, uint256 takeoverReward, uint256 sourceDebitAttoRep) = commitmentIndex.takeover({ id: id, auctionPositionId: unclaimedAuctionPosition.positionId, receiver: receiverOwner, requested: commitment, minimumCommitment: minimumCommitment, demand: demandRawCollateral, multiplier: multiplier });
-		require(takeoverReward >= minimumTakeoverReward, 'Takeover reward below minimum');
-		_recordUnbackedRemoval(id, removal);
-		// A removal that alone repairs the source leaves nothing to take over.
-		if (transferredCommitment == 0) return 0;
+		(SecurityPoolCommitmentIndex.Account memory source, TakeoverPlan memory plan) = _prepareTakeover(id, receiverOwner, commitment, minimumCommitment, multiplier);
+		require(plan.reward >= minimumTakeoverReward, 'Takeover reward below minimum');
+		if (plan.commitment == 0) return 0;
 		_creditOwner(receiverOwner);
 		Owner storage receiver = owners[receiverOwner].account;
 		SecurityPoolCommitmentIndex.Account memory existing = _checkedReceiver(receiver, source.batch, bounds, allowUnspecifiedEpoch);
-		TakeoverPlan memory plan;
-		plan.commitment = transferredCommitment;
-		plan.debit = sourceDebitAttoRep;
-		plan.reward = takeoverReward;
 		plan.freePrincipal = receiver.freeAttoRep;
-		_checkAndPriceTransfer(plan, source, receiverOwner, existing, maximumOwnAttoRep, multiplier, minimumCommitment, bounds);
+		_checkAndPriceTransfer(plan, receiverOwner, existing, maximumOwnAttoRep, multiplier, minimumCommitment, bounds);
 		receiverId = _transferTakeoverPosition(id, receiver, plan, receiverOwner, minimumCommitment);
 		_reconcilePrincipal(receiver, source.owner, plan);
 		emit CommitmentTakenOver(id, receiverId, plan.commitment, plan.reward);
 	}
 
+	/// Quote against the size after a complete repair's cut. A partial fill
+	/// removes the same fraction of the current cut as of the quoted commitment.
+	/// Each later fill recomputes spare from the remaining deficit.
+	function _prepareTakeover(uint96 id, address receiver, uint256 requested, uint256 minimum, uint256 multiplier) private returns (SecurityPoolCommitmentIndex.Account memory source, TakeoverPlan memory plan) {
+		(, uint256 repairPrice, uint256 spare, uint256 elapsed, uint256 paid) = commitmentIndex.liquidationTerms(id);
+		require(repairPrice != 0, 'Adverse observation missing');
+		source = commitmentIndex.accountOf(id);
+		require(requested != 0 && requested <= source.commitment, 'Invalid takeover commitment');
+		require(id != unclaimedAuctionPosition.positionId, 'Claim an individual repair auction bid');
+		uint256 supported = CapitalMath.repBackedAmount(source.rep, multiplier, repairPrice);
+		uint256 cut = CapitalMath.removableUnbackedCommitment({ commitment: source.commitment, amountAttoRep: source.rep, supported: supported, targetCommitment: 0, minimumCommitment: minimum, spare: spare, ownerExit: false });
+		uint256 outstanding = source.commitment - cut;
+		uint256 fullCommitment;
+		if (outstanding > supported) {
+			require(supported >= minimum || spare < source.commitment - supported, 'Backing already covers demand');
+			require(source.owner != receiver, 'Cannot take over own position');
+			// Do not reward the extra commitment transferred solely to meet
+			// the size floor. The guard above leaves a positive net deficit.
+			uint256 shortfall = CapitalMath.repairShortfall(source.rep, source.commitment - spare, repairPrice, multiplier);
+			uint256 unpaid = CapitalMath.vestedRewardRemaining(source.rep, paid, elapsed, shortfall);
+			CapitalMath.TakeoverTerms memory terms = CapitalMath.TakeoverTerms({ minimumCommitment: minimum, multiplierBps: multiplier, conservativePrice: repairPrice });
+			(plan.commitment, plan.reward, plan.debit, fullCommitment) = CapitalMath.quoteTakeover(source.rep, outstanding, requested, unpaid, terms);
+			cut = Math.mulDiv(cut, plan.commitment, fullCommitment);
+		}
+		if (cut != 0) {
+			SecurityPoolCommitmentIndex.UnbackedRemoval memory removal = commitmentIndex.removeUnbackedCommitment({ id: id, price: repairPrice, multiplier: multiplier, minimumCommitment: minimum, demand: demandRawCollateral, targetCommitment: 0, ownerExit: false, maximumCut: cut });
+			_recordUnbackedRemoval(id, removal);
+			source = commitmentIndex.accountOf(id);
+			if (plan.commitment == 0) return (source, plan);
+		}
+		plan.remainingMaxPrice = CapitalMath.maximumHealthyPriceOf(source.rep - plan.debit, source.commitment - plan.commitment, multiplier);
+		commitmentIndex.recordTakeover(id, plan.remainingMaxPrice, plan.reward);
+	}
+
 	/// @dev Price both post-transfer positions before the first index write
 	/// that moves commitment. A receiver pledges all idle REP plus the reward.
-	function _checkAndPriceTransfer(TakeoverPlan memory plan, SecurityPoolCommitmentIndex.Account memory source, address receiverOwner, SecurityPoolCommitmentIndex.Account memory existing, uint256 maximumOwnAttoRep, uint256 multiplier, uint256 minimumCommitment, TakeoverBounds calldata bounds) private view {
+	function _checkAndPriceTransfer(TakeoverPlan memory plan, address receiverOwner, SecurityPoolCommitmentIndex.Account memory existing, uint256 maximumOwnAttoRep, uint256 multiplier, uint256 minimumCommitment, TakeoverBounds calldata bounds) private view {
 		require(plan.freePrincipal <= maximumOwnAttoRep, 'Receiver consent exceeded');
 		plan.receiverCommitment = existing.commitment + plan.commitment;
 		uint256 required = _requiredRep(receiverOwner, plan.receiverCommitment, _target(owners[receiverOwner].account), multiplier);
 		plan.receiverPrincipalAttoRep = existing.rep + plan.freePrincipal + plan.reward;
 		require(plan.receiverPrincipalAttoRep >= required, 'Receiver collateral insufficient');
 		require(plan.receiverCommitment >= minimumCommitment, 'Receiver commitment below minimum');
-		plan.remainingMaxPrice = CapitalMath.maximumHealthyPriceOf(source.rep - plan.debit, source.commitment - plan.commitment, multiplier);
 		require(plan.receiverPrincipalAttoRep <= bounds.maximumOwnerPrincipal, 'Takeover owner principal exceeds limit');
 		require(plan.receiverCommitment <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit');
 		plan.receiverMaxPrice = CapitalMath.maximumHealthyPriceOf(plan.receiverPrincipalAttoRep, plan.receiverCommitment, multiplier);
@@ -283,8 +308,8 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 			bool mustWait = ownerLiquidating || (!forked && account.positionId != 0 && commitmentIndex.liquidationStarted(source) != 0);
 			if (mustWait) return _isolateBid(bidId, bidder, source, principal, commitment);
 		} else {
-			bool mustWait = ownerLiquidating || (!forked && commitmentIndex.liquidationStarted(isolated) != 0);
-			if (mustWait) return isolated;
+			if (ownerLiquidating) return isolated;
+			if (!forked && commitmentIndex.liquidationStarted(isolated) != 0 && !_canAdoptBid(bidder, account, isolated)) return isolated;
 			source = isolated;
 			(principal, commitment) = _settleIsolatedBid(bidId, account, isolated);
 		}
@@ -295,6 +320,19 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		return account.positionId;
 	}
 
+	/// @dev The caller has excluded a liquidating primary position.
+	/// Only a direct repeat claim by the bidder may use an existing
+	/// position's surplus to cure a distressed bid. An empty account can adopt
+	/// the leaf unchanged, preserving its auction, and then use ordinary controls.
+	function _canAdoptBid(address bidder, Owner storage account, uint96 isolated) private view returns (bool) {
+		if (msg.sender != bidder) return false;
+		if (account.positionId == 0) return true;
+		if (!isPriceValid()) return false;
+		SecurityPoolCommitmentIndex.Account memory current = commitmentIndex.accountOf(account.positionId);
+		SecurityPoolCommitmentIndex.Account memory bid = commitmentIndex.accountOf(isolated);
+		return current.rep + bid.rep >= _requiredRep(bidder, current.commitment + bid.commitment, _target(account), securityMultiplierBps());
+	}
+
 	/// @dev Debit a bid's lots and fees from the unclaimed auction position, which still holds the backing.
 	function _claimWinningLots(Owner storage account, uint256 filledLots) private returns (uint96 source, uint256 principal, uint256 commitment) {
 		UnclaimedAuctionPosition storage auctionPosition = unclaimedAuctionPosition;
@@ -303,7 +341,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		return (auctionPosition.positionId, filledLots * auctionPosition.repPerLot, filledLots * auctionPosition.commitmentPerLot);
 	}
 
-	/// @dev Move distressed lots into their own position. The bid stays unclaimed until that auction ends.
+	/// @dev Keep lots separate while the bidder or the lots are in liquidation.
 	function _isolateBid(uint256 bidId, address bidder, uint96 source, uint256 principal, uint256 commitment) private returns (uint96 isolated) {
 		isolated = commitmentIndex.moveRepairAuctionShare(source, bidder, 0, principal, commitment, 0);
 		isolatedBidPosition[bidId] = isolated;

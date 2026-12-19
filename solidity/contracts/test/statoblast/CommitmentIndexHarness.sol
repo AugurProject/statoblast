@@ -1,61 +1,116 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { Math } from '../../statoblast/openOracle/openzeppelin/contracts/utils/math/Math.sol';
+import { SecurityPoolCommitmentTree } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentTree.sol';
 import { SecurityPoolCommitmentIndex } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from '../../statoblast/securityPool/capital/SecurityPoolCapitalMath.sol';
 import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 
+interface ICommitmentTreeValidation {
+	function validate(uint96 batch) external view;
+	function validateBacking() external view;
+}
+
 contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
+	CommitmentTreeValidator private immutable validator = new CommitmentTreeValidator();
+
+	/// Ordering tests intentionally supply arbitrary health keys unrelated to
+	/// the collateral. Such keys still select the fully covered suffix but
+	/// cannot imply any partial backing below the threshold. Consistent keys
+	/// exercise the production conversion and rounding without modification.
+	function _refreshBacking(Node storage leaf) internal override {
+		super._refreshBacking(leaf);
+		if (CapitalMath.maximumHealthyPriceOf(leaf.rep, leaf.commitment, backingMultiplierBps) != leaf.lowestMaxHealthyPrice) leaf.backingUnits = 0;
+	}
+
+	/// Test-only delegate reads the clone's tree through the same base layout.
+	function validate(uint96 batch) external {
+		(bool valid, ) = address(validator).delegatecall(abi.encodeCall(CommitmentTreeValidator.validate, (batch)));
+		assert(valid);
+	}
+
+	function validateBacking() external {
+		(bool valid, ) = address(validator).delegatecall(abi.encodeCall(CommitmentTreeValidator.validateBacking, ()));
+		assert(valid);
+	}
+}
+
+contract CommitmentTreeValidator is SecurityPoolCommitmentTree {
+	function validate(uint96 batch) external view {
+		if (roots[batch] != 0) _check(roots[batch], 0);
+	}
+
+	/// Keep this distinct from the balance walk so the largest fixtures
+	/// can validate each family of invariants within an RPC gas limit.
+	function validateBacking() external view {
+		if (roots[ACTIVE_BATCH] != 0) _checkBacking(roots[ACTIVE_BATCH]);
+		if (_currentRoot() != 0) _checkBacking(_currentRoot());
+		if (roots[nextBatch] != 0) _checkBacking(roots[nextBatch]);
+	}
+
+	function _checkBacking(uint256 id) private view {
+		Node storage node = nodes[id];
+		if (node.left == 0) {
+			assert(node.members == 1 && node.backingFees == 0);
+			uint256 units = Math.mulDiv(node.rep, 10_000, backingMultiplierBps);
+			assert(node.backingUnits == (Math.mulDiv(units, 1e18, node.commitment) == node.lowestMaxHealthyPrice ? units : 0));
+			return;
+		}
+		_checkBacking(node.left);
+		_checkBacking(node.right);
+		Node storage left = nodes[node.left];
+		Node storage right = nodes[node.right];
+		assert(node.members == left.members + right.members && node.backingUnits == left.backingUnits + right.backingUnits);
+		assert(node.backingFees == 0 || node.backingUnits != 0);
+	}
+
+	/// Validate each subtree before relying on its stored aggregates. The only
+	/// ordering key absent from the node itself is its rightmost position ID.
+	function _check(uint256 id, uint256 parent) private view returns (uint96 lastId) {
+		Node storage node = nodes[id];
+		assert(node.parent == parent && !node.released);
+		if (node.left == 0) {
+			assert(node.right == 0 && node.height == 0 && node.lowestMaxHealthyPrice == node.highestMaxHealthyPrice);
+			Position storage position = positions[node.positionId];
+			assert(position.node == id && node.commitment != 0);
+			assert(node.targetCommitment == 0 || (position.batch != 0 && node.targetCommitment < node.commitment));
+			return node.positionId;
+		}
+		uint96 leftLast = _check(node.left, id);
+		lastId = _check(node.right, id);
+		Node storage left = nodes[node.left];
+		Node storage right = nodes[node.right];
+		assert(left.height <= right.height + 1 && right.height <= left.height + 1);
+		assert(left.highestMaxHealthyPrice < right.lowestMaxHealthyPrice || (left.highestMaxHealthyPrice == right.lowestMaxHealthyPrice && leftLast < right.positionId));
+		assert(node.rep == left.rep + right.rep && node.commitment == left.commitment + right.commitment);
+		assert(node.height == (left.height > right.height ? left.height : right.height) + 1);
+		assert(node.lowestMaxHealthyPrice == left.lowestMaxHealthyPrice && node.highestMaxHealthyPrice == right.highestMaxHealthyPrice && node.positionId == left.positionId);
+		assert(node.targetCommitment == left.targetCommitment + right.targetCommitment);
+	}
+}
+
+contract CommitmentIndexHarness {
+	/// @notice Returns required backing in attoREP for a commitment in raw collateral token units.
+	/// @param commitment Underwritten amount in raw collateral token units.
+	/// @param price AttoREP per raw collateral token unit, scaled by SecurityPoolUtils.PRICE_PRECISION.
+	/// @param multiplier Security multiplier in basis points.
+	/// @param health Target health factor in basis points; 10,000 is 100%.
+	/// @dev Each conversion rounds up separately to avoid understating required backing.
+	function requiredRep(uint256 commitment, uint256 price, uint256 multiplier, uint256 health) external pure returns (uint256) {
+		return CapitalMath.requiredRepOf(commitment, price, multiplier, health);
+	}
+
 	/// @notice The maximum backing price; a zero commitment returns the uint256 maximum sentinel and
 	/// overflow reverts rather than saturating.
 	function maximumHealthyPrice(uint256 rep, uint256 commitment, uint256 multiplier) external pure returns (uint256) {
 		return CapitalMath.maximumHealthyPriceOf(rep, commitment, multiplier);
 	}
-	struct Checked {
-		uint256 rep;
-		uint256 commitment;
-		uint256 lowestMaxHealthyPrice;
-		uint256 highestMaxHealthyPrice;
-		uint96 firstId;
-		uint96 lastId;
-		uint16 height;
-		uint256 leaves;
-		uint256 targetCommitment;
-	}
-	function validate(uint96 batch) external view returns (uint256 leaves, uint16 height) {
-		if (roots[batch] == 0) return (0, 0);
-		Checked memory result = _check(roots[batch], 0);
-		return (result.leaves, result.height);
-	}
-	function _check(uint256 id, uint256 parent) private view returns (Checked memory result) {
-		Node storage node = nodes[id];
-		require(node.parent == parent && !node.released, 'Invalid live parent');
-		if (node.left == 0) {
-			require(node.right == 0 && node.height == 0 && node.lowestMaxHealthyPrice == node.highestMaxHealthyPrice, 'Invalid leaf');
-			require(positions[node.positionId].node == id && node.commitment != 0, 'Invalid leaf identity');
-			Position storage position = positions[node.positionId];
-			bool leafPartial = node.targetCommitment != 0;
-			require(!leafPartial || (position.batch != 0 && node.targetCommitment < node.commitment), 'Invalid partial reduction goal');
-			return Checked(node.rep, node.commitment, node.lowestMaxHealthyPrice, node.lowestMaxHealthyPrice, node.positionId, node.positionId, 0, 1, node.targetCommitment);
-		}
-		Checked memory left = _check(node.left, id);
-		Checked memory right = _check(node.right, id);
-		require(left.height <= right.height + 1 && right.height <= left.height + 1, 'Unbalanced commitment tree');
-		require(left.highestMaxHealthyPrice < right.lowestMaxHealthyPrice || (left.highestMaxHealthyPrice == right.lowestMaxHealthyPrice && left.lastId < right.firstId), 'Unordered commitment tree');
-		uint16 height = (left.height > right.height ? left.height : right.height) + 1;
-		require(node.rep == left.rep + right.rep && node.commitment == left.commitment + right.commitment, 'Wrong commitment aggregates');
-		require(node.height == height && node.lowestMaxHealthyPrice == left.lowestMaxHealthyPrice && node.highestMaxHealthyPrice == right.highestMaxHealthyPrice && node.positionId == left.firstId, 'Wrong commitment bounds');
-		uint256 retained = left.targetCommitment + right.targetCommitment;
-		require(node.targetCommitment == retained, 'Wrong partial reduction aggregate');
-		return Checked(node.rep, node.commitment, node.lowestMaxHealthyPrice, node.highestMaxHealthyPrice, left.firstId, right.lastId, height, left.leaves + right.leaves, retained);
-	}
-}
 
-contract CommitmentIndexHarness {
 	InspectableCommitmentIndex public immutable index;
 	uint256 public releasedRep;
+	uint256 public constant demandRawCollateral = 0;
 	uint256 public reducedCommitment;
-	uint96 public positionIdToReprice;
 	uint256 public unassignedRawCollateral;
 	mapping(uint96 => uint256) public paidRep;
 	mapping(uint96 => uint256) public paidFeesRawCollateral;
@@ -63,7 +118,7 @@ contract CommitmentIndexHarness {
 	constructor() {
 		InspectableCommitmentIndex implementation = new InspectableCommitmentIndex();
 		index = InspectableCommitmentIndex(SecurityPoolBoundClones.create(address(implementation), abi.encode(address(this))));
-		index.initialize();
+		index.initialize(10_500, 1);
 	}
 	struct PositionSnapshot {
 		SecurityPoolCommitmentIndex.Account account;
@@ -73,6 +128,7 @@ contract CommitmentIndexHarness {
 	}
 
 	function positionSnapshots(uint96 count) external view returns (PositionSnapshot[] memory snapshots) {
+		ICommitmentTreeValidation(address(index)).validateBacking();
 		snapshots = new PositionSnapshot[](count);
 		for (uint96 id = 1; id <= count; ++id) {
 			snapshots[id - 1] = PositionSnapshot(index.accountOf(id), index.liquidationStarted(id), paidRep[id], paidFeesRawCollateral[id]);
@@ -80,10 +136,11 @@ contract CommitmentIndexHarness {
 	}
 
 	function validateAll() external view {
-		index.validate(0);
+		ICommitmentTreeValidation validator = ICommitmentTreeValidation(address(index));
+		validator.validate(0);
 		uint96 current = index.currentBatch();
-		if (current != 0) index.validate(current);
-		index.validate(index.nextBatch());
+		if (current != 0) validator.validate(current);
+		validator.validate(index.nextBatch());
 	}
 	function initBatches(uint96 currentId, uint96 nextId) external {
 		index.initBatches(currentId, nextId);
@@ -96,7 +153,7 @@ contract CommitmentIndexHarness {
 	}
 
 	function sealImports() external {
-		index.sealImports();
+		index.sealImports(0, 0);
 	}
 	function create(address owner, uint256 rep, uint256 commitment, uint256 price) external returns (uint96) {
 		return index.create(owner, rep, commitment, price);
@@ -131,21 +188,22 @@ contract CommitmentIndexHarness {
 		index.clearLiquidation(id);
 	}
 	function removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) external {
-		index.removeUnbackedCommitment(id, price, multiplier, minimumCommitment, demand, target, ownerExit);
+		index.removeUnbackedCommitment(id, price, multiplier, minimumCommitment, demand, target, ownerExit, type(uint256).max);
 	}
 	function credit(uint256 amountRawCollateral) external {
-		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral);
+		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, demandRawCollateral);
 	}
 	function tryExecuteReduction(uint256 price, uint256 demand) external {
-		_recordReduction(index.tryExecuteReduction(price, demand, 0));
+		_recordReduction(index.tryExecuteReduction(price, demand, 0, 0));
 	}
 	function tryExecutePositionReduction(uint96 id, uint256 price, uint256 demand) external {
-		_recordReduction(index.tryExecuteReduction(price, demand, id));
+		SecurityPoolCommitmentIndex.Account memory before = index.accountOf(id);
+		SecurityPoolCommitmentIndex.Reduction memory result = index.tryExecuteReduction(price, demand, id, before.maxHealthyPrice);
+		_recordReduction(result);
 	}
 	function _recordReduction(SecurityPoolCommitmentIndex.Reduction memory result) private {
 		releasedRep += result.rep;
 		reducedCommitment += result.commitment;
-		positionIdToReprice = result.positionIdToReprice;
 	}
 	function claim(uint96 id) external {
 		(uint256 rep, uint256 feesRawCollateral, ) = index.claim(id);
@@ -153,7 +211,7 @@ contract CommitmentIndexHarness {
 		paidFeesRawCollateral[id] += feesRawCollateral;
 	}
 	function creditAndClaim(uint256 amountRawCollateral, uint96[3] calldata ids) external {
-		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral);
+		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, demandRawCollateral);
 		for (uint256 i; i < 3; i++) {
 			(uint256 rep, uint256 feesRawCollateral, ) = index.claim(ids[i]);
 			paidRep[ids[i]] += rep;

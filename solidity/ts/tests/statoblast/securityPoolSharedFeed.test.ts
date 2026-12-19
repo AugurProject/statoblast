@@ -274,11 +274,17 @@ describe('Statoblast: central capital shared price feed', () => {
 		const normal = await getPendingReportId(owner, coordinator)
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, adverse)
-		expect(await capacity()).toBe(0n)
-		await expect(fixture.mint(unit)).rejects.toThrow('Purchase exceeds healthy capacity')
+		// Only current REP backing contributes capacity. A
+		// pending recovery cannot make the unsupported part saleable.
+		const afterAdverse = await capacity()
+		expect(afterAdverse).toBeGreaterThan(46n * unit)
+		expect(afterAdverse).toBeLessThan(47n * unit)
+		await expect(fixture.mint(afterAdverse + unit)).rejects.toThrow('Purchase exceeds healthy capacity')
 		await openOracleSettle(owner, normal)
-		expect(await capacity()).toBeGreaterThanOrEqual(99n * unit)
-		expect(await capacity()).toBeLessThan(100n * unit)
+		const recovered = await capacity()
+		expect(recovered).toBeGreaterThan(0n)
+		expect(recovered).toBeGreaterThanOrEqual(99n * unit)
+		expect(recovered).toBeLessThan(100n * unit)
 	})
 
 	test('more than 64 pending reports leave purchase capacity and its gas cost unchanged', async () => {

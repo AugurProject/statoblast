@@ -27,7 +27,11 @@ describe('Statoblast: remaining accepted-price assumptions (#1344)', () => {
 		await withdraw()
 		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(60n * unit)
 		await fixture.refreshPrice(fixture.base.questionId, unit)
-		expect((await owner.readContract({ ...capital, functionName: 'totals' }))[2]).toBe(0n)
+		const [, , backed] = await owner.readContract({ ...capital, functionName: 'totals' })
+		const multiplier = await owner.readContract({ ...capital, functionName: 'securityMultiplierBps' })
+		const conservative = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
+		expect(backed).toBe((((60n * unit * 10_000n) / multiplier) * unit) / conservative)
+		expect(backed).toBeLessThan(await owner.readContract({ ...capital, functionName: 'demandRawCollateral' }))
 	})
 
 	test('an undisputed wrong-high closing price still increases a winning bid’s REP allocation', async () => {

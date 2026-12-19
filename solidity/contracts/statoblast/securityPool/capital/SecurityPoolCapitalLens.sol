@@ -130,7 +130,7 @@ contract SecurityPoolCapitalLens {
 		principal = withdrawable + position.rep;
 		commitment = position.commitment;
 		if (commitment == 0) return (principal, 0, principal, reduction);
-		if (index.liquidationStarted(owner.positionId) != 0 || host.importing() || host.forkChoiceExported(holder) || host.zoltar().getForkTime(host.universeId()) != 0 || !host.isPriceValid() || index.healthyCommitment(host.conservativePrice()) < host.demandRawCollateral()) return (principal, commitment, withdrawable, reduction);
+		if ((reduction.status != SecurityPoolCommitmentIndex.ReductionStatus.Ready && index.liquidationStarted(owner.positionId) != 0) || host.importing() || host.forkChoiceExported(holder) || host.zoltar().getForkTime(host.universeId()) != 0 || !host.isPriceValid() || index.healthyCommitment(host.conservativePrice()) < host.demandRawCollateral()) return (principal, commitment, withdrawable, reduction);
 		uint256 target = owner.targetHealthFactorBps == 0 ? SecurityPoolUtils.BPS_DENOMINATOR : owner.targetHealthFactorBps;
 		uint256 withdrawalCommitment = commitment;
 		if (position.batch != 0 && reduction.status == SecurityPoolCommitmentIndex.ReductionStatus.Ready) withdrawalCommitment -= position.commitment - position.targetCommitment;

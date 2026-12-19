@@ -104,7 +104,7 @@ export async function executeSecurityPoolAutomation(
 				const { plan } = securityPoolTakeoverPlan(securityPool, position, runtime.settings, totalPrincipal, marketAllowed)
 				if (plan === undefined) continue
 				try {
-					await execution.takeover(activeWallet, runtime.settings, state, runtime.readPool, securityPool, securityPoolTarget(position), priceAllowed, undefined, plan.unlockedTarget)
+					await execution.takeover(activeWallet, runtime.settings, state, runtime.readPool, securityPool, securityPoolTarget(position), priceAllowed)
 					return true
 				} catch (error) {
 					if (!(error instanceof SecurityPoolOpportunityExpired) || state.pendingTransactions.length !== 0) throw error

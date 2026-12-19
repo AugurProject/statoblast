@@ -1,3 +1,4 @@
+import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { errorMessage } from '@zoltar/core-shared/errors/errorMessage'
 import { isObjectRecord } from '@zoltar/core-shared/validation/guards'
 import { abiForKind } from './abi-catalog.ts'
@@ -7,6 +8,7 @@ import type { StateRead } from './snapshots.ts'
 import type { SystemContractKind } from './system-interfaces.ts'
 
 const BPS = 10_000n
+const PRICE_PRECISION = 10n ** 18n
 
 // viem returns a uint48 as a number and wider integers as bigint.
 const quantity = (value: unknown, name: string): bigint => {
@@ -348,8 +350,9 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 			repairAuctionPendingCommitmentRawCollateral: pending.commitment.toString(),
 			repairAuctionPendingEarnedRawCollateral: pending.earnedRawCollateral.toString(),
 		}
-	// The pure index formula at the protocol health floor; it rejects a zero price, so it is read only once a price exists.
-	const required = commitment === 0n || state.liquidationPrice === 0n ? undefined : quantity(await call(state.index, 'securityPoolCommitmentIndex', 'requiredRep', [commitment, state.liquidationPrice, state.multiplier, BPS]), 'requiredRep')
+	// Match SecurityPoolCapitalMath.requiredRepOf at the protocol health floor.
+	// Price and multiplier conversions each round up before the health ratio rounds down.
+	const required = commitment === 0n || state.liquidationPrice === 0n ? undefined : ceilDiv(ceilDiv(commitment * state.liquidationPrice, PRICE_PRECISION) * state.multiplier, BPS)
 	return {
 		...ledgerFields(state),
 		ledger: ledger.toLowerCase(),

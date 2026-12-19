@@ -527,11 +527,31 @@ test.each([true, false])('authenticated Capital remains actionable during or aft
 /** A 20 REP / 10 ETH position below the 2 REP/ETH price; at least 1 REP more backs it at the repair price. */
 const liquidating = (priceValid = true, rep = 20n * unit) => {
 	const base = capitalSnapshot()
-	return capitalSnapshot({ priceValid, allowanceAttoRep: 100n * unit, positions: base.positions.map(position => ({ ...position, rep, maxHealthyPrice: (((rep * 10_000n) / 10_500n) * unit) / (10n * unit), liquidationStarted: 1n })) })
+	return capitalSnapshot({
+		priceValid,
+		allowanceAttoRep: 100n * unit,
+		positions: base.positions.map(position => ({ ...position, rep, maxHealthyPrice: (((rep * 10_000n) / 10_500n) * unit) / (10n * unit), liquidationStarted: 1n, liquidationTerms: [base.liquidationPrice, base.conservativePrice, 0n] as const })),
+	})
 }
 
-test.each([true, false])('even a full deposit cannot end liquidation (fresh=%s)', async priceValid => {
-	const { hook, requests } = await setup(liquidating(priceValid))
+test('a fresh full deposit can restore a liquidating position', async () => {
+	const { hook } = await setup(liquidating())
+	await act(() => hook.state().setDepositAmount('0.999999999999999999'))
+	expect(hook.state().fundingReason).toContain('1 REP')
+	await act(() => hook.state().setDepositAmount('1'))
+	expect(hook.state().depositReason).toBeUndefined()
+})
+
+test('a funded fill still allows a full deposit on the remaining commitment', async () => {
+	const snapshot = liquidating(true)
+	const { hook } = await setup({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, liquidationTerms: [snapshot.liquidationPrice, snapshot.conservativePrice, 0n] as const })) })
+	await act(() => hook.state().setDepositAmount('10'))
+	expect(hook.state().depositReason).toBeUndefined()
+})
+
+test('a stale price blocks a recovery deposit', async () => {
+	const snapshot = liquidating(false)
+	const { hook, requests } = await setup({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, liquidationTerms: [snapshot.liquidationPrice, snapshot.conservativePrice, 0n] as const })) })
 	await act(() => {
 		hook.state().setDepositAmount('10')
 		hook.state().setHealthDepositAmount('10')

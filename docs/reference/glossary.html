@@ -68,7 +68,7 @@
 					<dt id="vault">Vault</dt>
 					<dd>An owner’s capital account: its own REP principal, commitment and fee claims in the shared underwriter ledger. Claiming a winning repair-auction bid moves its lots into the bidder’s own vault and normally pledges the bidder’s free REP.</dd>
 					<dt id="underwriting-commitment">Underwriting commitment</dt>
-					<dd>An owner’s authorized amount of collateral obligations. Every outstanding commitment earns a proportional share of fees. Only active commitment backed at the <a href="../explanation/statoblast.html#rep-price-validity">last accepted conservative price</a> contributes to purchase capacity, even after that price expires. Losses from a distressed position stay with its owner.</dd>
+					<dd>An owner’s authorized amount of collateral obligations. The part backed at the <a href="../explanation/statoblast.html#rep-price-validity">last accepted conservative price</a> earns a share of <a href="../explanation/fees.html#security-pool-fees">fees</a> even during liquidation. Losses from a distressed position stay with its owner.</dd>
 					<dt id="commitment-reduction">Commitment reduction</dt>
 					<dd>An owner’s request to lower their underwriting commitment to a target, or to zero for a full exit. A request that cannot complete immediately waits in a queue. Queued requests are grouped into reduction batches: the current batch is closed to new requests, which join the next one. A position with a queued reduction can take over another only when both are in the same batch.</dd>
 					<dt id="security-multiplier">Security multiplier</dt>
@@ -133,7 +133,7 @@
 					<dt id="receiver-vault">Receiver vault</dt>
 					<dd>The vault that receives transferred commitment and a <a href="#takeover-reward">takeover reward</a> taken from the target vault’s pledged REP, supplies the remaining backing and earns future fees. It must remain healthy on its whole resulting commitment; the takeover reward remains pledged principal.</dd>
 					<dt id="takeover-reward">Takeover reward</dt>
-					<dd>REP a receiver vault gains by taking over distressed commitment. It is taken from the <a href="#target-vault">target vault</a>’s pledged REP, not paid by the protocol, and grows linearly from zero to all of that REP over one hour from the start of liquidation; a partial takeover receives a proportional share.</dd>
+					<dd>REP a receiver vault gains by taking over distressed commitment. It comes from the <a href="#target-vault">target vault</a>’s pledged REP. The <a href="../explanation/liquidations.html#capacity-and-health">two-hour auction</a> limits the reward by both the pledge and the current REP shortfall.</dd>
 					<dt id="liquidation-penalty">Liquidation penalty</dt>
 					<dd>Pledged REP the <a href="#target-vault">target vault</a> loses to the receiver as the <a href="#takeover-reward">takeover reward</a>.</dd>
 					<dt id="operator">Operator</dt>

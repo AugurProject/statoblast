@@ -87,9 +87,8 @@ export async function authenticateSecurityPoolAuction(client: ReadClient, snapsh
 }
 
 /**
- * A takeover of a winning bid first claims that one bid, moving its lots into the bidder's own position (merging into
- * any position the bidder already held), so the target is that resulting position, not the bid's lots alone. The claim
- * is simulated at the pinned block to read the exact position the takeover would act on.
+ * Simulate the individual claim at the pinned block. A keeper's claim can leave
+ * distressed lots separate from an existing position, so use the returned ID.
  */
 export async function loadSecurityPoolAuctionPosition(client: ReadClient, multicall3: Address, snapshot: SecurityPoolCapitalSnapshot, auction: Awaited<ReturnType<typeof authenticateSecurityPoolAuction>>, bidId: bigint): Promise<SecurityPoolPosition | undefined> {
 	if (bidId <= 0n || bidId > auction.bidCount) throw new Error('Auction bid is outside the authenticated registry')
@@ -121,16 +120,14 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 			materialize,
 			{ address: snapshot.commitmentIndex, abi: indexAbi, functionName: 'accountOf', args: [id] },
 			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'liquidationStarted', args: [id] },
-			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'takeoverRewardPaidAttoRep', args: [id] },
-			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'liquidationElapsed', args: [id] },
 			{ address: snapshot.commitmentIndex, abi: indexAbi, functionName: 'liquidationTerms', args: [id] },
 		],
 		allowFailure: false,
 		blockNumber,
 		multicallAddress: multicall3,
 	})
-	const terms = merged[5]
-	if (!Array.isArray(terms) || terms.length !== 3) throw new Error('Invalid liquidation terms')
+	const terms = merged[3]
+	if (!Array.isArray(terms) || terms.length !== 5) throw new Error('Invalid liquidation terms')
 	const account = record(merged[1], 'Merged auction position')
 	if (address(account['owner']) !== bidder) throw new Error('Merged auction position belongs to another owner')
 	const batch = uint(account['batch'])
@@ -145,8 +142,8 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 		targetCommitment: uint(account['targetCommitment']),
 		liquidationTerms: [uint(terms[0]), uint(terms[1]), uint(terms[2])],
 		liquidationStarted: uint(merged[2]),
-		liquidationElapsed: uint(merged[4]),
-		takeoverRewardPaidAttoRep: uint(merged[3]),
+		liquidationElapsed: uint(terms[3]),
+		takeoverRewardPaidAttoRep: uint(terms[4]),
 		reductionStatus: batch === 0n ? 'No pending reduction' : 'Bidder position has a pending reduction',
 		stalledReduction: false,
 	}

@@ -68,7 +68,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
 	})
 
-	test('a liquidating owner cannot partially top up even after an oracle recovery restores indexed health', async () => {
+	test('a covering report ends liquidation and lets the owner deposit any amount again', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
@@ -76,12 +76,13 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBeGreaterThan(0n)
 		await expect(deposit(alice, 52n * E)).rejects.toThrow('Liquidation active')
 		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 100n * E })
-		expect(await healthy()).toBe(0n)
+		expect(await healthy()).toBe((200n * E) / 3n)
 		await price(E)
-		await expect(deposit(alice, 53n * E)).rejects.toThrow('Liquidation active')
 		expect(await healthy()).toBe(100n * E)
-		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBeGreaterThan(0n)
-		expect((await position(id)).commitment).toBe(100n * E)
+		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
+		await deposit(alice, 1n)
+		expect(await position(id)).toMatchObject({ commitment: 100n * E, rep: 105n * E + 1n })
+		expect([...(await readOwnerCollateral(alice, ledger, alice.account.address))]).toEqual([105n * E + 1n, 100n * E, 1n])
 	})
 
 	test('withdrawals stop at the owner collateral floor including a one-attoREP boundary', async () => {
@@ -121,7 +122,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect(await position(id)).toMatchObject({ rep: 210n * E, commitment: 100n * E, targetCommitment: 0n })
 	})
 
-	test('oracle recovery preserves equal underwriting income before and after the price change', async () => {
+	test('fees accrue on supported commitment and return to full weight immediately on price recovery', async () => {
 		await deposit(alice, 105n * E)
 		await deposit(bob, 210n * E)
 		const a = await authorize(alice, 100n * E)
@@ -136,15 +137,26 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		const restoredAt = (await alice.getBlock()).timestamp
 		const priorAlice = await earnedEth(alice, a)
 		const priorBob = await earnedEth(bob, b)
-		expect(priorAlice).toBe(((restoredAt - fundedAt) * E) / 2n)
-		// Both vaults underwrite the same amount despite different collateral health.
+		// Alice backs two thirds of her commitment. Bob backs all of his.
+		const elapsedFees = (restoredAt - fundedAt) * E
+		const supported = (200n * E) / 3n
+		const earned = (elapsedFees * (supported + 100n * E)) / (200n * E)
+		expect(priorAlice).toBe((earned * supported) / (supported + 100n * E))
+		expect(priorAlice + priorBob).toBe(earned)
 		expect(priorBob).toBe(((restoredAt - fundedAt) * E) / 2n)
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'checkpoint' }))
 		const laterAlice = (await earnedEth(alice, a)) - priorAlice
 		const laterBob = (await earnedEth(bob, b)) - priorBob
-		expect(laterAlice).toBeGreaterThanOrEqual(50n * E)
 		expect(laterAlice).toBe(laterBob)
+		expect(laterBob).toBeGreaterThanOrEqual(50n * E)
+		await deposit(alice, 53n * E)
+		const resumedAlice = await earnedEth(alice, a)
+		const resumedBob = await earnedEth(bob, b)
+		await getAnvilWindowEthereum().advanceTime(100n)
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'checkpoint' }))
+		expect((await earnedEth(alice, a)) - resumedAlice).toBeGreaterThanOrEqual(50n * E)
+		expect((await earnedEth(alice, a)) - resumedAlice).toBe((await earnedEth(bob, b)) - resumedBob)
 	})
 
 	test('a partial repair transfers a proportional pledged takeover reward without changing custody', async () => {
@@ -179,19 +191,24 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect((await position((await account(keeper)).positionId)).commitment).toBe(50n * E)
 	})
 
-	test('liquidation blocks partial top-ups through oracle recovery', async () => {
+	test('an improved but still adverse price lets the owner restore at the new exact floor', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
 		await price((3n * E) / 2n)
-		expect(await healthy()).toBe(0n)
+		expect(await healthy()).toBe((200n * E) / 3n)
 		await expect(deposit(alice, 52n * E)).rejects.toThrow('Liquidation active')
 		expect((await position(id)).rep).toBe(105n * E)
-		expect(await healthy()).toBe(0n)
-		await price(E)
-		await expect(deposit(alice, 53n * E)).rejects.toThrow('Liquidation active')
+		expect(await healthy()).toBe((200n * E) / 3n)
+		await price((5n * E) / 4n)
+		const shortfall = (105n * E) / 4n
+		await expect(deposit(alice, shortfall - 1n)).rejects.toThrow('Liquidation active')
 		expect((await position(id)).rep).toBe(105n * E)
+		expect(await healthy()).toBe(80n * E)
+		await deposit(alice, shortfall)
+		expect((await position(id)).rep).toBe(105n * E + shortfall)
 		expect(await healthy()).toBe(100n * E)
+		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
 	})
 
 	test('an existing receiver with a queued reduction cannot assume active obligations or leave its batch', async () => {
@@ -221,14 +238,14 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await price(2n * E)
 		expect((await position(id)).feesRawCollateral).toBeGreaterThanOrEqual(200n * E)
 		expect((await position(id)).rep).toBe(105n * E)
-		expect(await healthy()).toBe(0n)
+		expect(await healthy()).toBe(50n * E)
 		expect([...(await readOwnerCollateral(alice, ledger, alice.account.address))]).toEqual([105n * E, 100n * E, 0n])
 		const before = await collateralBalance(alice, harness, alice.account.address)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'claimEarnings', args: [alice.account.address] }))
 		const after = await collateralBalance(alice, harness, alice.account.address)
 		expect(after - before).toBeGreaterThanOrEqual(200n * E)
 		expect((await position(id)).rep).toBe(105n * E)
-		expect(await healthy()).toBe(0n)
+		expect(await healthy()).toBe(50n * E)
 		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBeGreaterThan(0n)
 	})
 

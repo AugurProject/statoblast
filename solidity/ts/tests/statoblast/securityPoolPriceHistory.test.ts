@@ -13,6 +13,7 @@ describe('Statoblast: accepted price history', () => {
 	let address: Address
 	const record = (prices: readonly bigint[]) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'record', args: [prices] }))
 	const search = async (threshold: bigint) => [...(await client.readContract({ abi: artifact.abi, address, functionName: 'search', args: [threshold] }))]
+	const recoveries = async (threshold: bigint) => [...(await client.readContract({ abi: artifact.abi, address, functionName: 'recoveries', args: [threshold] }))]
 	/** Scan the prices directly. Epoch `n` is the price at index `n - 1`. */
 	const scan = (prices: readonly bigint[], threshold: bigint) => Array.from({ length: prices.length + 1 }, (_, afterEpoch) => BigInt(prices.findIndex((price, index) => index >= afterEpoch && price > threshold) + 1))
 
@@ -26,6 +27,21 @@ describe('Statoblast: accepted price history', () => {
 
 	test('an empty history has no match', async () => {
 		expect(await search(0n)).toEqual([0n])
+		expect(await recoveries(0n)).toEqual([0n])
+	})
+
+	test('recovery requires conservative coverage and resets the clock before the next breach', async () => {
+		for (const [liquidation, conservative] of [
+			[6n, 7n],
+			[4n, 6n],
+			[4n, 5n],
+			[6n, 7n],
+			[5n, 6n],
+		] as const) {
+			await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'recordPair', args: [liquidation, conservative] }))
+		}
+		expect(await recoveries(5n)).toEqual([0n, 0n, 0n, 3n, 3n, 3n])
+		expect(await search(5n)).toEqual([1n, 4n, 4n, 4n, 0n, 0n])
 	})
 
 	test('every start and threshold agrees with a linear scan as the history grows', async () => {
@@ -42,6 +58,15 @@ describe('Statoblast: accepted price history', () => {
 			await record(batch)
 			for (const threshold of thresholds) expect(await search(threshold)).toEqual(scan(prices, threshold))
 		}
+		for (const threshold of thresholds) {
+			let last = 0n
+			const expected = [0n]
+			for (const [index, price] of prices.entries()) {
+				if (price <= threshold) last = BigInt(index + 1)
+				expected.push(last)
+			}
+			expect(await recoveries(threshold)).toEqual(expected)
+		}
 	})
 
 	test('a price equal to the threshold does not match, up to the largest price', async () => {
@@ -50,5 +75,8 @@ describe('Statoblast: accepted price history', () => {
 		expect(await search(4n)).toEqual([1n, 2n, 3n, 0n])
 		expect(await search(5n)).toEqual([2n, 2n, 0n, 0n])
 		expect(await search(maximum)).toEqual([0n, 0n, 0n, 0n])
+		expect(await recoveries(4n)).toEqual([0n, 0n, 0n, 0n])
+		expect(await recoveries(5n)).toEqual([0n, 1n, 1n, 3n])
+		expect(await recoveries(maximum)).toEqual([0n, 1n, 2n, 3n])
 	})
 })

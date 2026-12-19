@@ -40,6 +40,46 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		return { id, required, supported }
 	}
 
+	test.each([MINIMUM, 2n * MINIMUM, 100n * E])('a one-unit shortage cannot vest the whole pledge even after two hours (size %s)', async commitment => {
+		const { id, required, supported } = await underwater(commitment, 100n * E + commitment / 2n + 1n, 2n * E)
+		await fixture.getAnvilWindowEthereum().advanceTime(7200n)
+		const receiver = fixture.client(alice)
+		const before = (await totals())[1]
+		await writeContractAndWait(receiver, async () => receiver.sendTransaction(await takeoverRequest(receiver, fixture.capital.address, id, commitment, 0n, 0n)))
+		const remaining = await fixture.position(id)
+		const retained = remaining.rep + (await fixture.owner(bob)).freeAttoRep
+		// One raw unit at price 2 and multiplier 1.05 rounds up to 3 attoREP.
+		expect(required - retained).toBe(6n)
+		expect(before - (await totals())[1]).toBe(commitment === MINIMUM ? 0n : commitment - supported - 1n)
+		expect(await started(id)).toBe(0n)
+	})
+
+	test('a one-unit shortage rounds the linear reward down only after scaling the doubled shortfall', async () => {
+		const { id, required } = await underwater(100n * E, 150n * E + 1n, 2n * E)
+		await fixture.getAnvilWindowEthereum().setTime((await started(id)) + 5399n)
+		const receiver = fixture.client(alice)
+		await writeContractAndWait(receiver, async () => receiver.sendTransaction(await takeoverRequest(receiver, fixture.capital.address, id, 100n * E, 4n, 0n)))
+		// 3 attoREP shortfall × 2 × 5400 / 7200 = 4.5, rounded down to 4.
+		expect(required - (await fixture.position(id)).rep).toBe(4n)
+	})
+
+	test('a minimum-sized position cannot lose its pledge when backing covers demand', async () => {
+		const { id, required } = await underwater(MINIMUM, 0n, 2n * E)
+		await fixture.deposit(keeper, 100n * E)
+		await fixture.getAnvilWindowEthereum().advanceTime(7200n)
+		await expect(takeOver(id, MINIMUM)).rejects.toThrow('Backing already covers demand')
+		expect(await fixture.position(id)).toMatchObject({ commitment: MINIMUM, rep: required })
+		await setCommitment(bob, 0n)
+		expect((await fixture.position(id)).commitment).toBe(0n)
+	})
+
+	test('time with enough aggregate backing cannot vest rewards for a future shortage', async () => {
+		const { id } = await underwater(10n * E, 104n * E, 2n * E)
+		await fixture.getAnvilWindowEthereum().advanceTime(7200n)
+		await fixture.price(4n * E)
+		expect(await started(id)).toBe((await admin().getBlock()).timestamp)
+	})
+
 	// One and a half minimums with a quarter-minimum deficit: the call removes exactly the deficit,
 	// so the pledged principal still backs all of the remaining commitment (#2053).
 	test('a takeover removes a deficit below the minimum without releasing backed principal', async () => {
@@ -63,12 +103,12 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		expect(commitment - supported).toBeLessThan(MINIMUM)
 
 		// A caller with no principal cannot turn a minimum-sized removal into a free exit.
-		await expect(takeOver(id, commitment)).rejects.toThrow('Receiver collateral insufficient')
+		await expect(takeOver(id, commitment)).rejects.toThrow('Backing already covers demand')
 		expect(await fixture.position(id)).toMatchObject({ rep: required, commitment })
 		expect(await started(id)).toBeGreaterThan(0n)
 		expect((await fixture.owner(keeper)).positionId).toBe(0n)
 		expect((await fixture.owner(bob)).freeAttoRep).toBe(0n)
-		expect((await totals())[2]).toBe(100n * E)
+		expect((await totals())[2]).toBe(100n * E + supported)
 	})
 
 	// Without spare the call removes nothing. A repair needs only the quarter-minimum deficit,
@@ -82,10 +122,10 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		expect((await fixture.owner(keeper)).positionId).toBe(0n)
 	})
 
-	// Three minimums backed for only 0.6 of one, with spare of two and a half or of everything: the uncovered 2.4
+	// Three minimums backed for only 0.6 of one, with spare of two or two and a quarter: the uncovered 2.4
 	// would leave 0.6. The cut shrinks to two minimums, so exactly the minimum is left, and that
 	// remainder, still under water, is what the keeper takes over.
-	for (const demand of [100n * E + MINIMUM / 2n, 0n])
+	for (const demand of [100n * E + MINIMUM, 100n * E + (MINIMUM * 3n) / 4n])
 		test(`a minimum residual can be replaced while principal not paid as a takeover reward remains with its owner (demand ${demand})`, async () => {
 			const commitment = 3n * MINIMUM
 			const { id, required } = await underwater(commitment, demand, 5n * E)
@@ -108,9 +148,7 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		expect(await started(id)).toBe(original)
 	})
 
-	// Design property, not a defect: between the liquidation price (accepted / (1 + error)) and
-	// the conservative price (accepted / (1 - error)) a position is neither healthy capacity nor
-	// in distress. It still underwrites existing demand and earns its proportional fees.
+	// Inside the error band, only the conservatively backed fraction earns fees.
 	test('commitment inside the price error band earns fees and cannot be removed or taken over', async () => {
 		await fixture.fundOwners()
 		await harnessWrite('setPriceError', 200_000n)
@@ -125,7 +163,9 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 
 		// REP weakens by 1%, well inside the 2% band on either side of the accepted price.
 		await fixture.price((101n * E) / 100n)
-		expect((await totals())[2]).toBe(100n * E)
+		const conservative = await admin().readContract({ ...fixture.capital, functionName: 'conservativePrice' })
+		const backed = (((required * 10_000n) / 10_500n) * E) / conservative
+		expect((await totals())[2]).toBe(100n * E + backed)
 		expect(await started(b)).toBe(0n)
 		await fixture.deposit(keeper, 1_000n * E)
 		await expect(takeOver(b, 100n * E)).rejects.toThrow('Adverse observation missing')
@@ -138,13 +178,14 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		await writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.capital, functionName: 'checkpoint' }))
 		const earnedByAlice = (await fixture.position(a)).feesRawCollateral
 		const earnedByBob = (await fixture.position(b)).feesRawCollateral
-		expect(earnedByBob).toBe(E / 2n)
-		expect(earnedByAlice).toBe(E / 2n)
-		expect(await admin().readContract({ ...fixture.capital, functionName: 'pendingBurnCash' })).toBe(0n)
+		const earned = E
+		expect(earnedByBob).toBe((earned * backed) / (100n * E + backed))
+		expect(earnedByAlice + earnedByBob).toBe(earned)
+		expect(await admin().readContract({ ...fixture.capital, functionName: 'pendingBurnCash' })).toBe(E - earned)
 		await writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.capital, functionName: 'flushBurn' }))
-		expect(await burned()).toBe(0n)
+		expect(await burned()).toBe(E - earned)
 
-		// Bob keeps every unit of principal: an unhealthy exit needs no spare and no keeper.
+		// With no outstanding demand Bob can withdraw all of his principal.
 		await setCommitment(bob, 0n)
 		await writeContractAndWait(fixture.client(bob), () => fixture.client(bob).writeContract({ ...fixture.capital, functionName: 'withdrawPrincipal', args: [required, fixture.client(bob).account.address] }))
 		expect((await fixture.owner(bob)).freeAttoRep).toBe(0n)

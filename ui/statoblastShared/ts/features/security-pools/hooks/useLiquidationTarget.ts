@@ -1,3 +1,4 @@
+import { readRequiredMulticall } from '@zoltar/ui-zoltar-shared/protocol/core.js'
 import { useEffect, useState } from 'preact/hooks'
 import { createActiveEnvironmentGuard, getActiveBackend } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { getErrorDetail } from '@zoltar/ui-core-shared/lib/errors.js'
@@ -34,25 +35,40 @@ export type TakeoverSnapshot = Pick<
 	| 'positions'
 > & { collateral: { symbol: string; decimals: number }; liquidationDuration?: bigint | undefined }
 
+/** Takeovers checkpoint fees before computing the allowance. Simulate both in one call. */
+export async function readTakeoverTerms(client: Parameters<typeof readRequiredMulticall>[0], snapshot: TakeoverSnapshot, id: bigint, blockNumber: bigint) {
+	const ledger = { address: snapshot.underwriterLedger, abi: capital.abi }
+	const [, demandRawCollateral, liquidationTerms] = await readRequiredMulticall(
+		client,
+		[
+			{ ...ledger, functionName: 'checkpoint' },
+			{ ...ledger, functionName: 'demandRawCollateral' },
+			{ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [id] },
+		],
+		blockNumber,
+	)
+	const [trigger, repair, spare, liquidationElapsed, takeoverRewardPaidAttoRep] = liquidationTerms
+	return { demandRawCollateral, liquidationTerms: [trigger, repair, spare] as const, liquidationElapsed, takeoverRewardPaidAttoRep }
+}
+
 async function loadTarget(snapshot: TakeoverSnapshot, id: bigint) {
 	const client = createConnectedReadClient()
-	const [position, started, epoch, takeoverRewardPaidAttoRep, elapsed, liquidationTerms] = await Promise.all([
+	const [position, started, epoch, { demandRawCollateral, liquidationTerms, liquidationElapsed: elapsed, takeoverRewardPaidAttoRep }, [, auctionPositionId]] = await Promise.all([
 		client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [id], blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'liquidationStarted', args: [id], blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber: snapshot.blockNumber }),
-		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'takeoverRewardPaidAttoRep', args: [id], blockNumber: snapshot.blockNumber }),
-		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'liquidationElapsed', args: [id], blockNumber: snapshot.blockNumber }),
-		client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [id], blockNumber: snapshot.blockNumber }),
+		readTakeoverTerms(client, snapshot, id, snapshot.blockNumber),
+		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'unclaimedAuctionPosition', blockNumber: snapshot.blockNumber }),
 	])
-	return { position, started, epoch, takeoverRewardPaidAttoRep, elapsed, triggerPrice: liquidationTerms[0], repairPrice: liquidationTerms[1], spare: liquidationTerms[2] }
+	return { position, demandRawCollateral, aggregateAuction: id === auctionPositionId, started, epoch, takeoverRewardPaidAttoRep, elapsed, triggerPrice: liquidationTerms[0], repairPrice: liquidationTerms[1], spare: liquidationTerms[2] }
 }
 
 export type LiquidationTarget = Awaited<ReturnType<typeof loadTarget>>
 export type LiquidationHealth = { bps: bigint; threshold: bigint; belowLiquidation: boolean }
 
-export function liquidationHealth(pool: TakeoverSnapshot, position: Pick<LiquidationTarget['position'], 'commitment' | 'maxHealthyPrice'>, terms?: readonly bigint[]): LiquidationHealth | undefined {
-	const liquidation = terms?.[0] || pool.liquidationPrice
-	const repair = terms?.[1] || pool.conservativePrice
+export function liquidationHealth(pool: TakeoverSnapshot, position: Pick<LiquidationTarget['position'], 'commitment' | 'maxHealthyPrice'>): LiquidationHealth | undefined {
+	const liquidation = pool.liquidationPrice
+	const repair = pool.conservativePrice
 	if (position.commitment === 0n || repair <= 0n || liquidation <= 0n) return undefined
 	return {
 		bps: (position.maxHealthyPrice * 10_000n) / repair,
@@ -86,6 +102,8 @@ function decodeTarget(value: unknown) {
 					feesRawCollateral: position.bigint('feesRawCollateral'),
 					targetCommitment: position.bigint('targetCommitment'),
 				},
+				demandRawCollateral: target.bigint('demandRawCollateral'),
+				aggregateAuction: target.boolean('aggregateAuction'),
 				started: target.bigint('started'),
 				epoch: target.bigint('epoch'),
 				takeoverRewardPaidAttoRep: target.bigint('takeoverRewardPaidAttoRep'),
@@ -130,7 +148,7 @@ export function useLiquidationTarget(snapshot: TakeoverSnapshot | undefined, pre
 				if (!current || !environment.isCurrent()) return
 				setResult({ key: requestKey, value })
 				setObserved({ identity, target: value, snapshot, savedAt: Date.now() })
-				cache?.write({ target: value, blockHash: snapshot.blockHash, health: liquidationHealth(snapshot, value.position, [value.triggerPrice, value.repairPrice]) }, { number: snapshot.blockNumber, timestamp: snapshot.timestamp })
+				cache?.write({ target: value, blockHash: snapshot.blockHash, health: liquidationHealth(snapshot, value.position) }, { number: snapshot.blockNumber, timestamp: snapshot.timestamp })
 			})
 			.catch(error => {
 				if (current && environment.isCurrent()) setResult({ key: requestKey, error: getErrorDetail(error, copy.unavailable) ?? copy.unavailable })
@@ -148,7 +166,7 @@ export function useLiquidationTarget(snapshot: TakeoverSnapshot | undefined, pre
 	return {
 		fresh: loaded?.value,
 		target,
-		health: target !== undefined && displaySnapshot !== undefined ? liquidationHealth(displaySnapshot, target.position, [target.triggerPrice, target.repairPrice]) : lastSaved?.health,
+		health: target !== undefined && displaySnapshot !== undefined ? liquidationHealth(displaySnapshot, target.position) : lastSaved?.health,
 		displayedAt: lastObserved?.savedAt ?? lastSaved?.savedAt,
 		displaySnapshot,
 		loading: identity !== undefined && loaded === undefined,
